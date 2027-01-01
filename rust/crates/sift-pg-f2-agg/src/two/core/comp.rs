@@ -386,10 +386,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if has_enum && pb.comp_cube < 0 {
                 let pd =
                     sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR)?;
-                if pd.is_null() {
-                    return Ok(false);
-                }
-                let pdr = &*pd;
+                let Some(pdr) = pd.as_ref() else { return Ok(false) };
                 let offs = opt_slice(pdr.off, (pdr.n as usize) + 1);
                 let total = offs.last().copied().unwrap_or(0) as usize;
                 let bytes = opt_slice(pdr.bytes, total);
@@ -418,21 +415,18 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let pd = if is_str {
                 let p =
                     sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR)?;
-                if p.is_null() {
-                    return Ok(false);
-                }
-                p
+                let Some(dict) = p.as_ref() else { return Ok(false) };
+                Some(dict)
             } else {
-                ptr::null()
+                None
             };
-            pb.comp_is_str = is_str;
+            pb.comp_is_str = pd.is_some();
             for j in 0..naggs {
                 if ext.agg_fclause[j] > 0 {
                     if ctx.sp.filter_is_str[j] != is_str {
                         return Ok(false);
                     }
-                    pb.filter_code[j] = if is_str {
-                        let pdr = &*pd;
+                    pb.filter_code[j] = if let Some(pdr) = pd {
                         let offs = opt_slice(pdr.off, (pdr.n as usize) + 1);
                         let total = offs.last().copied().unwrap_or(0) as usize;
                         let bytes = opt_slice(pdr.bytes, total);

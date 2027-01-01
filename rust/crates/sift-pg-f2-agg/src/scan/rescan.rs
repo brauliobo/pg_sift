@@ -83,6 +83,7 @@ pub struct SiftRescanScan {
 #[derive(Copy, Clone, Debug)]
 struct RescanBeginView {
     eligible: bool,
+    nkey: c_int,
     key0: c_int,
     sort_flag0: u32,
     scan_cx: *mut HostMemCtx,

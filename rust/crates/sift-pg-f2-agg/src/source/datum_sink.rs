@@ -1,22 +1,17 @@
-use crate::common::call_eb;
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
-use crate::leaf::pg::{
-    CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_vet_slice,
-    sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey,
-};
+use crate::leaf::pg::{CF2Batch, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey};
 use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::opt_ptr;
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
 use crate::source::table_arms::sift_agg_fold_cols;
 use crate::stats::colstat::sift_agg_colstat_note;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
-use sift_abi::handles::SiftAggScan;
 use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
@@ -207,14 +202,10 @@ pub(crate) unsafe fn sift_f2_agg_scan_leaves(
     }
     Ok(leaves)
 }
-pub unsafe fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
-    if s.is_null() {
-        return;
-    }
-    unsafe {
-        let state = s.cast::<CAggScan<'_>>();
-        let counts = core::mem::take(&mut (*state).grans);
-        let stats = &mut *(*state).stats;
+impl CAggScan<'_> {
+    pub(crate) fn flush_grans(&mut self) {
+        let counts = core::mem::take(&mut self.grans);
+        let stats = unsafe { &mut *self.stats_ptr() };
         stats.grans = stats.grans.wrapping_add(counts.scanned);
         stats.grans_pruned_zone = stats.grans_pruned_zone.wrapping_add(counts.pruned_zone);
         stats.grans_pruned_bloom = stats.grans_pruned_bloom.wrapping_add(counts.pruned_bloom);
@@ -243,21 +234,17 @@ pub unsafe fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
         }
     }
 }
-pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: Option<&CAggScan<'_>>) -> bool {
+pub(crate) unsafe fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
     unsafe {
-        let Some(scan) = s else {
-            return false;
-        };
-
         scan.emit.is_none()
-            && scan.pipe.is_null()
+            && scan.pipe.is_none()
             && scan.rows.is_none()
             && scan.gate.is_none()
             && scan.group.is_some()
             && scan.bq.is_none()
             && scan.bq_uncast.is_none()
             && (*scan.spec).ext.is_null()
-            && scan.scope_member.is_null()
+            && scan.scope_member_col.is_none()
             && scan.router.is_none()
             && (*scan.spec).cpu_rows.is_null()
             && !(*scan.spec).tid_range
@@ -268,59 +255,34 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: Option<&CAggScan<'_>>) -> bool
             && scan.cols.iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(arg: *mut c_void, b_ptr: &CF2Batch) -> Result<(), SiftError> {
-    unsafe {
-        let (s, b) = (arg, b_ptr);
-        let scan = &*s.cast::<CAggScan<'_>>();
-        let stats = &mut *scan.stats;
-        let mut visible = false;
-        call_eb(|eb| sift_f2as_pg_agg_arms_batch_ctrl(s.cast(), b_ptr, true, &mut visible, eb))?;
-        let noted = if let Some(stat) = &mut (*s.cast::<CAggScan<'_>>()).stat
-            && visible
-        {
-            sift_agg_colstat_note(stat, &*core::ptr::from_ref(b_ptr).cast())
-        } else {
-            u64::MAX
-        };
-        if noted != u64::MAX {
-            stats.batches += (b.n as u64).div_ceil(VEC_LEN as u64);
-            stats.rows += noted;
-            return call_eb(|eb| {
-                sift_f2as_pg_agg_arms_batch_ctrl(s.cast(), ptr::null(), false, ptr::null_mut(), eb);
-            });
-        }
-        let bv = crate::views::ScanBatchView::from_cf2(b, 0);
-        let has_part = bv.part().is_some();
-        let why = if !visible && has_part && bv.has_col_delta() {
-            5
-        } else {
-            sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as i32
-        };
-        let pgen: u64 = bv.part_gen();
-        let mut loop_res = Ok(());
-        for off in (0..b.n).step_by(VEC_LEN) {
-            let n = (VEC_LEN as i32).min(b.n - off);
-            stats.batches += 1;
-            let kept = match call_eb(|eb| sift_f2as_pg_agg_vet_slice(s.cast(), b.part, b.live, b.tid, why, off, n, eb))
-            {
-                Ok(k) => k,
-                Err(e) => {
-                    loop_res = Err(e);
-                    break;
-                }
-            };
-            if kept > 0 {
-                if let Err(e) = call_eb(|eb| {
-                    sift_f2as_pg_agg_fold_slice(s.cast(), b.views.cast(), b.scores, b.tid, pgen, off, n, eb);
-                }) {
-                    loop_res = Err(e);
-                    break;
-                }
+impl CAggScan<'_> {
+    pub(crate) unsafe fn consume_batch(&mut self, b: &CF2Batch) -> Result<(), SiftError> {
+        let batch = unsafe { crate::views::ScanBatchView::from_cf2(b, self.schema.ncols()) };
+        unsafe { self.start_batch(&batch) }?;
+        let result = self.fold_batch(&batch);
+        self.end_batch();
+        result
+    }
+
+    fn fold_batch(&mut self, batch: &crate::views::ScanBatchView<'_>) -> Result<(), SiftError> {
+        let visible = self.batch_visible(batch);
+        if visible && let Some(stat) = &mut self.stat {
+            let noted = unsafe { sift_agg_colstat_note(stat, &*ptr::from_ref(batch.raw).cast()) };
+            if noted != u64::MAX {
+                let stats = unsafe { &mut *self.stats_ptr() };
+                stats.batches += batch.n().div_ceil(VEC_LEN) as u64;
+                stats.rows += noted;
+                return Ok(());
             }
         }
-        let end_res = call_eb(|eb| {
-            sift_f2as_pg_agg_arms_batch_ctrl(s.cast(), ptr::null(), false, ptr::null_mut(), eb);
-        });
-        loop_res.and(end_res)
+        let why = batch.vet_reason(visible);
+        for off in (0..batch.raw.n).step_by(VEC_LEN) {
+            let n = (VEC_LEN as i32).min(batch.raw.n - off);
+            unsafe { (*self.stats_ptr()).batches += 1 };
+            if self.vet_slice(batch, why, off, n)? > 0 {
+                self.fold_slice(batch, off, n)?;
+            }
+        }
+        Ok(())
     }
 }

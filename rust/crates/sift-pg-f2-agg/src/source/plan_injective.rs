@@ -1,19 +1,13 @@
 use crate::common::call_eb;
 use crate::leaf::pg::{
     sift_f2as_pg_inj_elem_eval_batch, sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive,
-    sift_f2as_pg_mcxt_delete, sift_f2as_pg_phase, sift_r3_pg_mcxt_create,
+    sift_f2as_pg_mcxt_delete, sift_r3_pg_mcxt_create,
 };
-use crate::leaf::pg_req::{f2_palloc_in, scan};
-use crate::leaf::scan_planning::begin_index_morsel;
-use crate::scan::fill::CAggScan;
-use crate::scan::fill::opt_ptr;
-use crate::scan::layout::scan_state;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_host::SiftError;
-use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_agg_exec::unnest::plan::CSiftUnEmit;
@@ -24,8 +18,6 @@ use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSi
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
-use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_cdview;
-use sift_pg_f2_storage::storage::store::scan::sift_f2_store_morsel_set_cdview;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
@@ -50,135 +42,6 @@ fn distinct_f64_bits(v: f64) -> u64 {
     } else {
         v.to_bits()
     }
-}
-unsafe fn prepare_index_plan(s: &mut CAggScan<'_>, router: *const c_void) {
-    unsafe {
-        crate::scan::fill::scan::run::set_router_visibility(
-            &mut *s,
-            router.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
-        );
-        if let Some(scan) = s.scan {
-            scan_state(scan).router.set(router);
-        }
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
-    s: &mut CAggScan<'_>,
-    router: *const c_void,
-    bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2as_pg_phase(0);
-        if s.scan.is_some() {
-            prepare_index_plan(s, router);
-            let emit_m = emit.cast_mut();
-            sift_pg_base::pg::error::pg_try(|eb| {
-                scan::sift_pg_f2scan_f2_par_plan_stream(
-                    opt_ptr(s.scan).cast(),
-                    emit_m.cast(),
-                    arg.cast(),
-                    bytes as u64,
-                    eb,
-                )
-            })?;
-        } else if !s.unsatisfiable {
-            crate::source::store_plan::sift_r3_pg_store_par_stream(
-                &mut *opt_ptr(s.store_scan).cast(),
-                bytes,
-                emit,
-                arg,
-            )?;
-        }
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
-    s: &mut CAggScan<'_>,
-    lookup: *const c_void,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2as_pg_phase(1);
-        if s.scan.is_some() {
-            call_eb(|eb| begin_index_morsel(s, ptr::null(), 0, lookup, arg, eb))?;
-        } else {
-            let lookup_m = lookup.cast_mut();
-            sift_pg_base::pg::error::pg_try(|eb| {
-                scan::sift_pg_f2scan_f2_store_morsel_stream(
-                    opt_ptr(s.store_scan).cast(),
-                    lookup_m.cast(),
-                    arg.cast(),
-                    eb,
-                )
-            })?;
-        }
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
-    s: &mut CAggScan<'_>,
-    read_fn: *const c_void,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2as_pg_phase(2);
-        if s.scan.is_some() {
-            sift_f2_scan_morsel_set_cdview(
-                s.index_scan()?,
-                sift_pg_f2_storage::storage::root::HostCallback::from_raw(read_fn, arg),
-            );
-        } else {
-            sift_f2_store_morsel_set_cdview(opt_ptr(s.store_scan).cast(), read_fn.cast_mut(), arg);
-        }
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
-    s: &mut CAggScan<'_>,
-    router: *const c_void,
-    out: *mut CSiftParPlan,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2as_pg_phase(3);
-        if s.scan.is_some() {
-            prepare_index_plan(s, router);
-            sift_pg_base::pg::error::pg_try(|eb| {
-                scan::sift_pg_f2scan_f2_par_plan_build(opt_ptr(s.scan).cast(), out.cast(), eb)
-            })?;
-        } else if s.unsatisfiable {
-            let ref_bytes = size_of::<crate::scan::fill::scan::CSiftParPartRef>();
-            let refs = call_eb(|eb| f2_palloc_in(ptr::null_mut(), ref_bytes, false, eb))?;
-            {
-                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>()).fill(0);
-                let out_r = &mut *out;
-                out_r.refs = refs.cast();
-                out_r.ref_bytes = ref_bytes;
-            }
-        } else {
-            crate::source::store_plan::sift_r3_pg_store_par_plan(&mut *opt_ptr(s.store_scan).cast(), out.cast())?;
-        }
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
-    s: &mut CAggScan<'_>,
-    staged_dead: *const u64,
-    nstaged: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2as_pg_phase(4);
-        if s.scan.is_some() {
-            call_eb(|eb| begin_index_morsel(s, staged_dead, nstaged, ptr::null(), ptr::null_mut(), eb))?;
-        } else {
-            let sd_m = staged_dead.cast_mut();
-            sift_pg_base::pg::error::pg_try(|eb| {
-                scan::sift_pg_f2scan_f2_store_scan_morsel_begin(opt_ptr(s.store_scan).cast(), sd_m.cast(), eb)
-            })?;
-        }
-    }
-    Ok(())
 }
 unsafe fn mark_slot0_derives(
     spec: &sift_abi::handles::SiftAggSpec,

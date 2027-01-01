@@ -275,7 +275,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                 inner_spec.cast(),
                 inner_group.cast(),
                 &*heap,
-                &*index,
+                index.as_ref(),
                 keys.cast(),
                 nkeys,
                 snap.as_ref(),
