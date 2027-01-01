@@ -18,7 +18,8 @@ pending_bytes(void)
 {
 	SqInv *inv = NULL;
 	SqFailure failure = {0};
-	SqAddCall add = {.text = (const uint8 *) "word", .len = 4, .stemmer = "none"};
+	const SqOptions opts = {.stemmer = "none"};
+	SqAddCall add = {.text = (const uint8 *) "word", .len = 4, .opts = &opts};
 
 	CHECK(sq_inv_bytes(&inv) == 0);
 	sq_inv_op(&inv, (SqInvOp) {SQ_INV_ADD, .add = {sq_key(1), &add, &failure}});
