@@ -45,7 +45,7 @@
 40	struct	SiftF2PullPrune
 21	struct	SiftF2Rel
 35	struct	SiftF2ScopeCfg
-26	struct	SiftF2ScopeLayout
+27	struct	SiftF2ScopeLayout
 49	struct	SiftF2Store
 18	struct	SiftF2StoreOpts
 26	struct	SiftGranVecCursor
@@ -74,7 +74,6 @@
 14	struct	SiftScopeCubeAcc
 15	struct	SiftScopeExecStats
 16	struct	SiftScopeImpactPlan
-26	struct	SiftScopeLayout
 10	struct	SiftScopeLayoutListCube
 12	struct	SiftScopeLeafAgg
 13	struct	SiftScopeLeg

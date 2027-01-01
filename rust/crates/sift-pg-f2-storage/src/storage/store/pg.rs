@@ -7,9 +7,7 @@ use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::host::{SiftScopeL2RootC, SiftScopeMetaC};
 pub(crate) use crate::storage::store::types::sift_store_mvcc;
-use crate::storage::store::types::{
-    CSiftColDeltaGranMap, CSiftF2GranuleBuf, CSiftScopePlanSynopsis, CSiftStorePart,
-};
+use crate::storage::store::types::{CSiftColDeltaGranMap, CSiftF2GranuleBuf, CSiftScopePlanSynopsis, CSiftStorePart};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;

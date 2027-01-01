@@ -93,7 +93,7 @@
 3	fn	crun_key
 7	fn	cseg_prune_sets_try
 3	fn	cstr_of
-10	fn	cvals_shrink
+9	fn	cvals_shrink
 2	fn	def_arrlen_head
 2	fn	def_arrlen_head
 4	fn	def_is_shape
@@ -101,6 +101,7 @@
 6	fn	dict_peek_or_look
 2	fn	entry_key
 5	fn	f1c_err_format_newer_rs
+7	fn	fast_return
 6	fn	find_bytes
 9	fn	flat_max
 7	fn	fmix64
@@ -114,8 +115,7 @@
 16	fn	gord_window
 5	fn	gorder_count
 5	fn	gorder_ends
-16	fn	gorder_group_at
-19	fn	gorder_head
+15	fn	gorder_group_at
 5	fn	gorder_slot
 15	fn	gorder_tids
 17	fn	gorder_tids_groups
@@ -149,7 +149,6 @@
 2	fn	opt_connect
 5	fn	opt_str
 3	fn	order_array_options
-4	fn	order_leaves
 17	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
@@ -166,6 +165,7 @@
 9	fn	root_cap
 2	fn	row_hash
 8	fn	row_list_len
+16	fn	row_order
 3	fn	run_head_count
 2	fn	rv_from_c
 11	fn	scan_prune_group_tids_impl
@@ -226,6 +226,7 @@
 33	fn	sift_rs_col_hist_subtract
 3	fn	sift_rs_col_lane_n
 15	fn	sift_rs_col_maint_sql
+7	fn	sift_rs_colb_range_of_row
 3	fn	sift_rs_colb_range_of_val
 15	fn	sift_rs_cwbuf_batches_shared
 4	fn	sift_rs_f1_dirchain_memo_oldest
@@ -507,12 +508,16 @@
 1	text	invalid column unit: the TID directory of a key-cut unit doe
 1	text	is not a column of the index
 1	text	key_order is a list of column names: \"%\
+1	text	missing JSON tag allocation
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
+1	text	missing document leaf
+1	text	missing document leaf
 1	text	missing scope run schema
 1	text	missing segment context
+1	text	missing verify segment context
 1	text	missing write transaction
 1	text	missing write transaction
 1	text	no memory for the rows of a batch

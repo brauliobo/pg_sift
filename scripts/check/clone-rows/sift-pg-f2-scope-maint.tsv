@@ -1,7 +1,7 @@
 13	block	collect_live_member_days
 12	block	patch_desc_section
 12	block	read_excl_month_range_stored
-10	block	refresh_run_stream_assembly
+12	block	refresh_run_stream_assembly
 13	block	sift_rs_f2a_scope_key_gross_cube
 19	block	sift_rs_f2a_scope_load_l1_node_state
 8	block	sift_rs_f2a_scope_repair_l2_from_l1

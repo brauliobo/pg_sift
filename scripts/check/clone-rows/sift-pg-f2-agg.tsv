@@ -74,7 +74,6 @@
 5	fn	bound_upper
 8	fn	cells_flush
 2	fn	col_def_array_image
-10	fn	col_def_info
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
 2	fn	collation_eq_ok

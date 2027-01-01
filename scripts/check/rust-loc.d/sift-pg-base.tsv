@@ -1,4 +1,4 @@
-14197
+14349
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -22,3 +22,4 @@
 +6	Bug fix: propagate aggregate allocation failures before scans lose rows or use null buffers
 +1	planner: compare scope summaries with stored aggregates across partial months
 +8	pg: keep Rust frames on a private stack and entry argument errors catchable
++152	column paths and names borrow their bytes from the schema

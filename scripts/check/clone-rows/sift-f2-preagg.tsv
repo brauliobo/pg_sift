@@ -147,7 +147,7 @@
 6	fn	fact_size
 17	fn	filter_vals_dense_branchless
 5	fn	find_elem_leaf
-8	fn	find_group
+9	fn	find_group
 4	fn	find_scalar_leaf
 24	fn	from_u8
 9	fn	group

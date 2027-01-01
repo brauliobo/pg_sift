@@ -130,7 +130,6 @@
 8	struct	SiftCPaggDimC
 7	struct	SiftCPaggRollupC
 18	struct	SiftCTestC
-15	struct	SiftCValsC
 11	struct	SiftCZoneC
 16	struct	SiftCardEst
 16	struct	SiftCardPred

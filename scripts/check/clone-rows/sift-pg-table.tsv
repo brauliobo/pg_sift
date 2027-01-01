@@ -148,7 +148,6 @@
 3	fn	to_loc
 6	fn	to_raw_head
 3	fn	to_shm_loc
-4	fn	unpack
 3	fn	upgrade_meta
 9	fn	validate_paths_spec
 6	fn	view
