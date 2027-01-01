@@ -90,9 +90,8 @@ unsafe fn test_documents(
     passed: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let tids = crate::engine::pg::src_docs::row_tids(s, rows.as_ptr(), rows.len())?;
-        for (&row, t) in rows.iter().zip(&tids) {
-            let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16) | u64::from(t.ip_posid);
+        let tags = crate::engine::pg::src_docs::row_tags(s, rows)?;
+        for (&row, tag) in rows.iter().zip(tags) {
             if let Document::Value(doc) = fetch_doc(s, tag, attno)? {
                 let re = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: key)
                     .try_run()?;
@@ -164,7 +163,7 @@ pub unsafe fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
             let jt = jt?;
             s.jtag[idx] = jt;
             for r in 0..s.unit.nrow as usize {
-                *jt.add(r) = u8::from(src_bit(has.as_ptr(), r));
+                *jt.add(r) = u8::from(src_bit(&has, r));
             }
             Ok(())
         });

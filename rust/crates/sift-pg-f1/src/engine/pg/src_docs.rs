@@ -47,8 +47,8 @@ pub(crate) fn nwords(nrow: c_int) -> usize {
     ((nrow.max(0) as usize) + 63) / 64
 }
 #[inline]
-pub(crate) unsafe fn src_bit(bits: *const u64, r: usize) -> bool {
-    ((unsafe { opt_slice(bits, (r >> 6) + 1)[r >> 6] } >> (r & 63)) & 1) != 0
+pub(crate) fn src_bit(bits: &[u64], r: usize) -> bool {
+    ((bits[r >> 6] >> (r & 63)) & 1) != 0
 }
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
@@ -155,40 +155,33 @@ pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC, tag: u64, att: c_int) -> Resu
     };
     Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
 }
-unsafe fn doc_type(doc: usize, path: *mut sift_abi::PgNode) -> Result<u8, SiftError> {
-    let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: path).try_run()? };
+unsafe fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
+    let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path).try_run()? };
     Ok(r.i32s_2 as u8)
 }
 unsafe fn fetch_types(
     s: &mut SiftF1SrcC,
     l: &SiftSrcLeafC,
     rows: &[u32],
-    bits: *mut u64,
-    tags: *mut u8,
+    bits: &mut [u64],
+    tags: &mut [u8],
 ) -> Result<(), SiftError> {
     unsafe {
         if rows.is_empty() {
             return Ok(());
         }
-        let tids = row_tids(s, rows.as_ptr(), rows.len())?;
-        let nrow = s.unit.nrow.max(0) as usize;
-        let tags_sl = opt_slice_mut(tags, nrow);
-        let bits_sl = opt_slice_mut(bits, nwords(s.unit.nrow));
-        for (j, &row) in rows.iter().enumerate() {
-            let t = tids[j];
-            let blk = (u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo);
-            let tag = (blk << 16) | u64::from(t.ip_posid);
+        for (&row, tag) in rows.iter().zip(row_tags(s, rows)?) {
             let r = row as usize;
             match fetch_doc(s, tag, l.attno)? {
-                Document::Missing => bits_sl[r >> 6] &= !(1u64 << (r & 63)),
-                Document::Null => tags_sl[r] = JT_NONE,
-                Document::Value(doc) => tags_sl[r] = doc_type(doc, l.path)?,
+                Document::Missing => bits[r >> 6] &= !(1u64 << (r & 63)),
+                Document::Null => tags[r] = JT_NONE,
+                Document::Value(doc) => tags[r] = doc_type(doc, l)?,
             }
         }
         Ok(())
     }
 }
-unsafe fn heap_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, bits: *mut u64, tags: *mut u8) -> Result<(), SiftError> {
+unsafe fn heap_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, bits: &mut [u64], tags: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
         let mut rows = [0u32; SIFT_VEC_LEN];
         let (mut k, nrow) = (0usize, s.unit.nrow as usize);
@@ -218,22 +211,17 @@ pub unsafe fn sift_f1_src_filter_types(
             let s = &mut *s_p;
             let l = &*l_p;
             let nw = nwords(s.unit.nrow);
-            let mut given = vec![0u64; nw + 8];
-            sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
+            let given = opt_slice(bits, nw).to_vec();
             let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits).try_run()?;
             if rft.b1 {
                 out = rft.b0;
                 return Ok(());
             }
-            sift_pg_base::guard::copy_opt(given.as_ptr(), bits, nw);
-            let mut tags = vec![0u8; (s.unit.nrow.max(1)) as usize + 64];
-            heap_types(s, l, bits, tags.as_mut_ptr())?;
-            out = sift_rs_eng_filter_json_types(
-                opt_slice_mut(bits, (nw as u32) as usize),
-                opt_slice(tags.as_ptr(), (s.unit.nrow as u32) as usize),
-                &SIFT_SRC_JT_MASKS,
-                types,
-            );
+            let bits = opt_slice_mut(bits, nw);
+            bits.copy_from_slice(&given);
+            let mut tags = vec![0; s.unit.nrow as usize];
+            heap_types(s, l, bits, &mut tags)?;
+            out = sift_rs_eng_filter_json_types(bits, &tags, &SIFT_SRC_JT_MASKS, types);
             Ok(())
         });
     }
@@ -249,24 +237,19 @@ pub unsafe fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
             drop(_old_mcxt);
             let jtag = jtag_res?;
             s.jtag[i as usize] = jtag;
+            let tags = opt_slice_mut(jtag, s.unit.nrow as usize);
             let jl = &*s.jleaf[i as usize];
             let mut bits = vec![0u64; nw + 8];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
-                sift_pg_base::guard::copy_opt(s.bits, bits.as_mut_ptr(), nw);
+                bits[..nw].copy_from_slice(opt_slice(s.bits, nw));
                 let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr()).try_run()?;
                 if !rft.b0 && rft.b1 {
                     continue;
                 }
                 if !rft.b1 {
-                    let sbits = s.bits;
-                    heap_types(s, jl, sbits, jtag)?;
-                    return Ok(());
+                    return heap_types(s, jl, opt_slice_mut(s.bits, nw), tags);
                 }
-                sift_rs_eng_scatter_json_tag(
-                    opt_slice(bits.as_ptr(), (nw as u32) as usize),
-                    opt_slice_mut(jtag, (s.unit.nrow as u32) as usize),
-                    t as u8,
-                );
+                sift_rs_eng_scatter_json_tag(&bits[..nw], tags, t as u8);
             }
             Ok(())
         });
@@ -285,7 +268,7 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
         let mut vals = [0usize; SIFT_AGG_MAX_COLS];
         let mut nulls = [false; SIFT_AGG_MAX_COLS];
         for (r, &tag) in b_tags.iter().enumerate() {
-            if !b.mask.is_null() && !src_bit(b.mask, r) {
+            if !b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r) {
                 continue;
             }
             let found = fetch_columns(s, tag, &atts[..nd], &mut vals, &mut nulls)?;
@@ -391,7 +374,7 @@ pub unsafe fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_int, r: u32, 
         let nu = n as usize;
         let ru = r as usize;
         let v = &s.read_vec[s.col_read[idx] as usize];
-        let ovf = !v.ovf.is_null() && src_bit(v.ovf, ru);
+        let ovf = !v.ovf.is_null() && src_bit(opt_slice(v.ovf, (ru >> 6) + 1), ru);
         if !ovf && !v.isnull.is_null() && opt_slice(v.isnull, ru + 1)[ru] != 0 {
             return;
         }
@@ -486,7 +469,9 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     continue;
                 }
                 for r in 0..bn {
-                    if !src_bit(s.unheld[i], r) || (!b.mask.is_null() && !src_bit(b.mask, r)) {
+                    if !src_bit(opt_slice(s.unheld[i], nw), r)
+                        || (!b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r))
+                    {
                         continue;
                     }
                     s.reread[r >> 6] |= 1u64 << (r & 63);
@@ -538,7 +523,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
             }
             let poison = sift_f1_member_poison(s.col_mem[i]);
             for (r, &tag) in b_tags.iter().enumerate() {
-                if !src_bit(poison, r) || (!b.mask.is_null() && !src_bit(b.mask, r)) {
+                if !src_bit(opt_slice(poison, nw), r) || (!b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r)) {
                     continue;
                 }
                 s.reread[r >> 6] |= 1u64 << (r & 63);
@@ -576,14 +561,19 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         Ok(())
     }
 }
-pub(crate) unsafe fn row_tids(
+pub(super) unsafe fn row_tags(
     s: &mut SiftF1SrcC,
-    rows: *const u32,
-    n: usize,
-) -> Result<[CItemPointerData; SIFT_VEC_LEN], SiftError> {
+    rows: &[u32],
+) -> Result<impl Iterator<Item = u64> + use<>, SiftError> {
+    if rows.len() > SIFT_VEC_LEN {
+        return Err(SiftError::invariant("row selection exceeds one vector"));
+    }
     let mut tids = [CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; SIFT_VEC_LEN];
     let _rt = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), p3: rows.cast_mut(), i32s_3: n as i32, p4: tids.as_mut_ptr()).try_run()?
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 15, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), p3: rows.as_ptr().cast_mut(), i32s_3: rows.len() as i32, p4: tids.as_mut_ptr()).try_run()?
     };
-    Ok(tids)
+    Ok(tids
+        .into_iter()
+        .take(rows.len())
+        .map(|t| (u64::from(t.bi_hi) << 32) | (u64::from(t.bi_lo) << 16) | u64::from(t.ip_posid)))
 }
