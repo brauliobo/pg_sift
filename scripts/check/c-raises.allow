@@ -371,7 +371,6 @@ sift_f2_invalidator_register
 sift_f2_ord_plan_init
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_maint_step_budget_spent
-sift_f2_pg_misc_op
 sift_f2_pg_pr_init_hook
 sift_f2_pg_rel_info
 sift_f2_pg_tranche
@@ -400,7 +399,6 @@ sift_f2e_pg_collate_is_c
 sift_f2e_pg_pdel_idx_has
 sift_f2pg_two_shared_flush_all_cb
 sift_f2pg_two_shared_try_gran_cb
-sift_f2pg_two_shared_try_whole_cb
 sift_f2s3_chk_blocks_notice
 sift_f2s3_chk_heap_close
 sift_f2s3_hp_end

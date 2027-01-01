@@ -136,6 +136,8 @@ def our_calls(root, wanted):
         for wname, head_words, direct, words in wrap_recs:
             if wname == "AP_PG_CALL":
                 head_words = head_words[:1]
+            elif wname == "F2_LEAF":
+                head_words = head_words[1:2]
             for name in [w for w in head_words if w in wanted][:1]:
                 s = calls.setdefault(name, set())
                 s.update(direct)
@@ -206,8 +208,10 @@ def _run_selftest(root):
             return [fault.split(": ")[1].split()[0] for fault in check(root)[0]]
         put(QUIET, "pfree\tcaller\n")
         put(ALLOW, "")
-        put("postgres/wrapper.c", "AP_PG_CALL(read_value, (void *p, SiftErrBuf *err), server_read(p))\n")
         put("rust/crates/a/src/wrapper.rs", 'unsafe extern "C" { fn read_value(p: *mut u8, err: *mut SiftErrBuf); fn server_read(p: *mut u8); }\n')
+        put("postgres/wrapper.c", "F2_LEAF(Status, read_value, (void *p, SiftErrBuf *err)) { server_read(p); }\n")
+        assert not names(), "a call in a leaf body is not its definition"
+        put("postgres/wrapper.c", "AP_PG_CALL(read_value, (void *p, SiftErrBuf *err), server_read(p))\n")
         assert not names(), "a call inside a status wrapper is not its definition"
         put("rust/crates/a/src/wrapper.rs", 'unsafe extern "C" { fn read_value(p: *mut u8); fn server_read(p: *mut u8); }\n')
         assert names() == ["read_value"], names()
