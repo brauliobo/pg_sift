@@ -59,39 +59,31 @@ sift_pg_base::from_zeros!(CSiftIoBufMeta);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftExtentReadStream {
-    pub rel: *mut sift_abi::HostRel,
-    pub expect_type: u16,
-    pub expect_gen: u64,
-    pub expect_part_id: u32,
-    pub bas: *mut sift_pg_sys::pg::BufferAccessStrategyData,
-    pub paced: bool,
-    pub stream: *mut sift_abi::HostReadStream,
-    pub extents: *const CSiftExtent,
-    pub pagestart: *const u64,
-    pub nextents: u32,
-    pub ext_cursor: u32,
-    pub cur_lpage: u64,
-    pub end_lpage: u64,
-    pub reqs: *const CSiftBlockReq,
-    pub nreqs: u32,
-    pub req_cursor: u32,
+    rel: *mut sift_abi::HostRel,
+    expect_type: u16,
+    expect_gen: u64,
+    expect_part_id: u32,
+    bas: *mut sift_pg_sys::pg::BufferAccessStrategyData,
+    paced: bool,
+    stream: *mut sift_abi::HostReadStream,
+    extents: *const CSiftExtent,
+    pagestart: *const u64,
+    nextents: u32,
+    ext_cursor: u32,
+    cur_lpage: u64,
+    end_lpage: u64,
+    reqs: *const CSiftBlockReq,
+    nreqs: u32,
+    req_cursor: u32,
 }
 sift_pg_base::from_zeros!(CSiftExtentReadStream);
-pub use sift_pg_table::types::CSiftNewPageLog;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftPageOpaque {
-    ptype: u16,
-    flags: u16,
-    part_id: u32,
-    generation: u64,
-}
 use crate::manifest::core_f2_wrap_f2r::{
     sift_f2r_pg_blk_extend_logged_try, sift_f2r_pg_blk_lock, sift_f2r_pg_blk_new_raw_try, sift_f2r_pg_blk_pin_try,
     sift_f2r_pg_extend_zeroed_release_try, sift_f2r_pg_ios_close_stream, sift_f2r_pg_ios_next_buf_try,
     sift_f2r_pg_ios_open_stream_try, sift_f2r_pg_ios_pace_and_progress, sift_f2r_pg_meta_version_now_try,
     sift_f2r_pg_nbuffers, sift_f2r_pg_recycled_failed_before, sift_f2r_pg_rel_meta_ident, sift_f2r_pg_xlog_catch_rel,
 };
+pub use sift_pg_table::types::CSiftNewPageLog;
 pub unsafe extern "C" fn sift_rs_ios_next_block_cb(ios_raw: *mut c_void, meta: *mut CSiftIoBufMeta) -> u32 {
     unsafe {
         let (ios, m) = (&mut *ios_raw.cast::<CSiftExtentReadStream>(), &mut *meta);
@@ -119,22 +111,25 @@ fn ios_begin_stream(ios: &mut CSiftExtentReadStream, mode: u32, nblocks: u64) ->
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();
     let ios_ptr = core::ptr::from_mut(ios).cast();
-    unsafe { sift_f2r_pg_ios_open_stream_try(&*ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream) }
+    unsafe {
+        let Some(rel) = ios.rel.as_ref() else {
+            return Err(SiftError::invariant("uninitialized read stream"));
+        };
+        sift_f2r_pg_ios_open_stream_try(rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream)
+    }
 }
-unsafe fn ios_reset_common<'a>(
-    ios: *mut CSiftExtentReadStream,
+fn ios_reset_common(
+    s: &mut CSiftExtentReadStream,
     rel: &sift_abi::HostRel,
     expect_type: u32,
     expect_gen: u64,
     expect_part_id: u32,
-) -> &'a mut CSiftExtentReadStream {
-    let s = unsafe { &mut *ios };
+) {
     *s = sift_pg_base::zero::FromZeros::new_zeroed();
     s.rel = rel.as_ptr();
     s.expect_type = expect_type as u16;
     s.expect_gen = expect_gen;
     s.expect_part_id = expect_part_id;
-    s
 }
 
 #[unsafe(no_mangle)]
@@ -152,7 +147,8 @@ pub unsafe extern "C" fn sift_ios_begin_range(
     mode: u32,
 ) {
     pg_call_res(rel, || {
-        let s = unsafe { ios_reset_common(ios, &*rel, expect_type, expect_gen, expect_part_id) };
+        let s = unsafe { &mut *ios };
+        ios_reset_common(s, unsafe { &*rel }, expect_type, expect_gen, expect_part_id);
         s.extents = extents;
         s.pagestart = pagestart;
         s.nextents = nextents;
@@ -165,26 +161,28 @@ pub unsafe extern "C" fn sift_ios_begin_range(
     });
 }
 
-pub(crate) unsafe fn sift_ios_begin_reqs(
-    ios: *mut CSiftExtentReadStream,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ios_begin_reqs(
+    ios: &mut CSiftExtentReadStream,
     rel: &sift_abi::HostRel,
-    reqs: *const CSiftBlockReq,
-    nreqs: u32,
+    reqs: &[CSiftBlockReq],
     expect_type: u32,
     expect_gen: u64,
     expect_part_id: u32,
     mode: u32,
-) {
-    pg_call_res(rel.as_ptr(), || {
-        let s = unsafe { ios_reset_common(ios, rel, expect_type, expect_gen, expect_part_id) };
-        s.reqs = reqs;
-        s.nreqs = nreqs;
-        sift_f2r_pg_ios_pace_and_progress(0, nreqs);
-        ios_begin_stream(s, mode, u64::from(nreqs))
-    });
+) -> Result<(), SiftError> {
+    let nreqs = reqs.len() as u32;
+    ios_reset_common(ios, rel, expect_type, expect_gen, expect_part_id);
+    ios.reqs = reqs.as_ptr();
+    ios.nreqs = nreqs;
+    sift_f2r_pg_ios_pace_and_progress(0, nreqs);
+    ios_begin_stream(ios, mode, u64::from(nreqs))
 }
-fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: *mut CSiftIoBufMeta) -> Result<i32, SiftError> {
+fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: Option<&mut CSiftIoBufMeta>) -> Result<i32, SiftError> {
     unsafe {
+        let Some(rel) = ios.rel.as_ref() else {
+            return Err(SiftError::invariant("uninitialized read stream"));
+        };
         if ios.paced {
             sift_f2r_pg_ios_pace_and_progress(1, 1);
         }
@@ -193,7 +191,7 @@ fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: *mut CSiftIoBufMeta
         if !ios.stream.is_null() {
             sift_f2r_pg_ios_next_buf_try(
                 ios.stream.cast(),
-                &*ios.rel,
+                rel,
                 ios.bas.cast(),
                 INVALID_BLOCK_NUMBER,
                 &mut buf,
@@ -207,25 +205,27 @@ fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: *mut CSiftIoBufMeta
             if blk == INVALID_BLOCK_NUMBER {
                 return Ok(INVALID_BUFFER);
             }
-            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), &*ios.rel, ios.bas.cast(), blk, &mut buf, &mut m)?;
+            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), rel, ios.bas.cast(), blk, &mut buf, &mut m)?;
         }
         sift_f2r_pg_ios_pace_and_progress(2, 1);
         sift_f2r_pg_blk_lock(buf, BUFFER_LOCK_SHARE);
-        let page = sift_f2_pg_buf_page(buf);
+        let page = &*sift_f2_pg_buf_page(buf).cast::<[u8; BLCKSZ]>();
         if let Err(e) =
-            page_expect_snap_inner(&*ios.rel, page, m.blkno, ios.expect_type, ios.expect_gen, ios.expect_part_id, 0)
+            page_expect_snap_inner(rel, page, m.blkno, ios.expect_type, ios.expect_gen, ios.expect_part_id, 0)
         {
             sift_f2_pg_buf_unlock_release(buf);
             return Err(e);
         }
-        sift_pg_base::guard::write_opt(meta_out, m);
+        if let Some(out) = meta_out {
+            *out = m;
+        }
         Ok(buf)
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_next(ios: *mut CSiftExtentReadStream, meta: *mut CSiftIoBufMeta) -> i32 {
     let s = unsafe { &mut *ios };
-    pg_call_res(s.rel, || ios_next_inner(s, meta))
+    pg_call_res(s.rel, || ios_next_inner(s, unsafe { meta.as_mut() }))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
@@ -249,14 +249,8 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
 ) {
     pg_call_res(rel, || {
         let mut ios = <CSiftExtentReadStream as FromZeros>::new_zeroed();
-        ios.rel = rel;
-        ios.expect_type = expect_type as u16;
-        ios.expect_gen = expect_gen;
-        ios.expect_part_id = expect_part_id;
-        ios.reqs = reqs;
-        ios.nreqs = nreqs;
-        sift_f2r_pg_ios_pace_and_progress(0, nreqs);
-        ios_begin_stream(&mut ios, mode, u64::from(nreqs))?;
+        let (rel_ref, req_sl) = unsafe { (&*rel, opt_slice(reqs, nreqs as usize)) };
+        ios_begin_reqs(&mut ios, rel_ref, req_sl, expect_type, expect_gen, expect_part_id, mode)?;
         struct EndIos(*mut CSiftExtentReadStream);
         impl Drop for EndIos {
             fn drop(&mut self) {
@@ -266,7 +260,7 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
         let _end = EndIos(&raw mut ios);
         let mut meta = CSiftIoBufMeta::default();
         loop {
-            let buf = ios_next_inner(&mut ios, &mut meta)?;
+            let buf = ios_next_inner(&mut ios, Some(&mut meta))?;
             if buf == INVALID_BUFFER {
                 break;
             }
@@ -383,11 +377,8 @@ fn recycled_err(rel: &HostRel, blk: u32, ptype: u16, generation: u64, snap_manif
 }
 
 /// The pages of a Format 2 relation. A page that a standby recycled during a scan asks for a retry.
-///
-/// # Safety
-/// As for [`PgPages::new`].
-pub unsafe fn f2_pages<'r>(rel: &HostRel) -> PgPages<'r> {
-    // SAFETY: the caller keeps the promises of `new`.
+pub fn f2_pages<'r>(rel: &'r HostRel) -> PgPages<'r> {
+    // SAFETY: `rel` stays open for `'r`.
     unsafe { PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page) }
 }
 
@@ -426,42 +417,31 @@ pub(crate) fn report_damage(rel: &HostRel, found: SiftError) -> SiftError {
 
 pub(crate) fn page_expect_snap_inner(
     rel: &sift_abi::HostRel,
-    page: *const u8,
+    page: &[u8; BLCKSZ],
     blk: u32,
     ptype: u16,
     generation: u64,
     part_id: u32,
     snap_manifest_ver: u64,
 ) -> Result<(), SiftError> {
-    let rc = unsafe { sift_rs_f2_check_page_expect(page, ptype, generation, part_id, SIFT_PART_ID_ANY) };
+    let rc = unsafe { sift_rs_f2_check_page_expect(page.as_ptr(), ptype, generation, part_id, SIFT_PART_ID_ANY) };
     if rc == 0 {
         return Ok(());
     }
-    let lsn = PgPageHeader::decode(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).lsn();
+    let lsn = PgPageHeader::decode(page).lsn();
     if standby_recycled_inner(rel, blk, lsn, snap_manifest_ver)? {
         return Err(recycled_err(rel, blk, ptype, generation, snap_manifest_ver));
     }
     if rc == 1 {
         return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid page layout.")));
     }
-    let o = unsafe { &*page.add(SIFT_PAGE_SPECIAL_OFFSET).cast::<CSiftPageOpaque>() };
+    let o = &page[SIFT_PAGE_SPECIAL_OFFSET..];
+    let found_type = u16::from_ne_bytes([o[0], o[1]]);
+    let found_part = u32::from_ne_bytes([o[4], o[5], o[6], o[7]]);
+    let found_gen = u64::from_ne_bytes([o[8], o[9], o[10], o[11], o[12], o[13], o[14], o[15]]);
     Err(SiftError::corrupt_index(format!(
-        "Block {blk}: expected page type {ptype} of partition {part_id}, found type {} of partition {} generation {}.",
-        o.ptype, o.part_id, o.generation
+        "Block {blk}: expected page type {ptype} of partition {part_id}, found type {found_type} of partition {found_part} generation {found_gen}."
     )))
-}
-pub(crate) fn sift_page_expect_snap(
-    rel: &sift_abi::HostRel,
-    page: *const u8,
-    blk: u32,
-    ptype: u32,
-    generation: u64,
-    part_id: u32,
-    snap_manifest_ver: u64,
-) {
-    pg_call_res(rel.as_ptr(), || {
-        page_expect_snap_inner(rel, page, blk, ptype as u16, generation, part_id, snap_manifest_ver)
-    });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_expect(
@@ -472,26 +452,35 @@ pub unsafe extern "C" fn sift_page_expect(
     generation: u64,
     part_id: u32,
 ) {
-    sift_page_expect_snap(unsafe { &*rel }, page, blk, ptype, generation, part_id, 0);
+    let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
+    pg_call_res(rel, || page_expect_snap_inner(rel_ref, page_ref, blk, ptype as u16, generation, part_id, 0));
 }
 pub(crate) fn store_open_meta_inner(
     rel: &sift_abi::HostRel,
-    page: *const u8,
+    page: &[u8; BLCKSZ],
     am: u32,
     min_size: usize,
     for_write: bool,
 ) -> Result<*const c_void, SiftError> {
-    let hdr = unsafe { page.add(SIFT_PAGE_DATA_OFFSET) };
-    let fmt_major = u16::from_ne_bytes(unsafe { *hdr.add(4).cast::<[u8; 2]>() });
-    let struct_size = u16::from_ne_bytes(unsafe { *hdr.add(10).cast::<[u8; 2]>() }) as usize;
+    let hdr = &page[SIFT_PAGE_DATA_OFFSET..];
+    let fmt_major = u16::from_ne_bytes([hdr[4], hdr[5]]);
+    let struct_size = u16::from_ne_bytes([hdr[10], hdr[11]]) as usize;
     let need_ident = fmt_major != SIFT_FORMAT2_MAJOR || struct_size < min_size;
     let mut is_tbl = false;
     let mut ident = c"".as_ptr();
-    unsafe { sift_f2r_pg_rel_meta_ident(rel, need_ident, &mut is_tbl, &mut ident) };
     unsafe {
-        sift_rs_f2_validate_store_meta(page, am as u16, min_size, for_write, || rel_name_str(rel), is_tbl, ident)
-    }?;
-    Ok(hdr.cast())
+        sift_f2r_pg_rel_meta_ident(rel, need_ident, &mut is_tbl, &mut ident);
+        sift_rs_f2_validate_store_meta(
+            page.as_ptr(),
+            am as u16,
+            min_size,
+            for_write,
+            || rel_name_str(rel),
+            is_tbl,
+            ident,
+        )?;
+    }
+    Ok(hdr.as_ptr().cast())
 }
 pub unsafe extern "C" fn sift_store_open_meta(
     rel: *mut sift_abi::HostRel,
@@ -500,7 +489,8 @@ pub unsafe extern "C" fn sift_store_open_meta(
     min_size: usize,
     for_write: bool,
 ) -> *const c_void {
-    pg_call_res(rel, || store_open_meta_inner(unsafe { &*rel }, page, am, min_size, for_write))
+    let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
+    pg_call_res(rel, || store_open_meta_inner(rel_ref, page_ref, am, min_size, for_write))
 }
 pub unsafe extern "C" fn sift_meta_seal(page: *mut u8, struct_size: usize) {
     unsafe { sift_rs_f2_meta_seal(page, struct_size) };

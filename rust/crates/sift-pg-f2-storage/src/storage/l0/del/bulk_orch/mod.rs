@@ -8,7 +8,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
-    PartLocateHit, sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs, sift_rs_del_unresolved_waiting_alloc,
+    CombinedRecs, PartLocateHit, collect_unresolved_waiting, combine_recs, sift_rs_del_locate_part_with_cs,
 };
 use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{
@@ -39,36 +39,6 @@ use sift_pg_base::pg::{LockMode, PartLock};
 use std::collections::HashSet;
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
 use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL};
-pub(super) struct CombinedRecs {
-    pub recs: *mut CPendDelRec,
-    pub keep: *mut CPendDelRec,
-    pub nkeep: c_int,
-    pub running: *mut bool,
-    pub n: c_int,
-}
-pub(super) unsafe fn combine_recs(
-    pend: *const CPendDelRec,
-    npend: c_int,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
-) -> Result<CombinedRecs, SiftError> {
-    let mut out =
-        CombinedRecs { recs: ptr::null_mut(), keep: ptr::null_mut(), nkeep: 0, running: ptr::null_mut(), n: 0 };
-    unsafe {
-        sift_rs_del_combine_recs(
-            pend,
-            npend,
-            recs_in,
-            n_in,
-            &mut out.recs,
-            &mut out.keep,
-            &mut out.nkeep,
-            &mut out.running,
-            &mut out.n,
-        )
-    }?;
-    Ok(out)
-}
 pub(super) unsafe fn build_remapped_set(rm: *const CSiftCdRemapMap) -> HashSet<u64> {
     unsafe {
         let mut set = HashSet::new();
@@ -124,12 +94,12 @@ unsafe fn locate_part_if_candidate(
         sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
         let full = pd_full(d);
         let is_remapped = remapped.contains(&((*d).part_gen));
-        if !is_remapped && !cs.may_hold(done.as_ptr(), full.tid_min, full.tid_max) {
+        if !is_remapped && !cs.may_hold(done, full.tid_min, full.tid_max) {
             return Ok(None);
         }
         let (eff_tid_min, eff_tid_max) = if is_remapped { (0, 0) } else { (full.tid_min, full.tid_max) };
         pcx.switch();
-        sift_rs_del_locate_part_with_cs(rel, d, part_id, cs, eff_tid_min, eff_tid_max, done.as_mut_ptr(), rm_ptr, false)
+        sift_rs_del_locate_part_with_cs(rel, d, part_id, cs, eff_tid_min, eff_tid_max, done, rm_ptr.as_ref(), false)
             .map(Some)
     }
 }
@@ -156,8 +126,13 @@ pub(super) unsafe fn write_merged_dv(
         }
         let dv_gen = *dv_gen_cur;
         *dv_gen_cur += 1;
-        let (mut bytes, mut len) = (ptr::null_mut(), 0u32);
-        sift_r3_dv_image_merge(img, v, nm, (*d).part_gen, dv_gen, ngranules, grows, &mut len, &mut bytes)?;
+        let (bytes, len) = sift_r3_dv_image_merge(
+            img.as_ref(),
+            sift_pg_base::guard::opt_slice(v, nm.max(0) as usize),
+            (*d).part_gen,
+            dv_gen,
+            sift_pg_base::guard::opt_slice(grows, ngranules as usize),
+        )?;
         let stream = CDvStream { dv_gen, bytes, len, _pad: 0 };
         let mut next = *d;
         next.dv_blk = INVALID_BLOCK_NUMBER;
@@ -180,29 +155,6 @@ pub(super) unsafe fn compute_pend_settleable(
         let pend_base = if npin > 0 { *pend_pages.add((npin - 1) as usize) } else { settled };
         Ok((nin_recs, npin, pend_base))
     }
-}
-pub(super) unsafe fn collect_unresolved_waiting(
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: &[bool],
-    running: *const bool,
-    wait: u16,
-    budgeted: bool,
-) -> Result<(*mut CPendDelRec, c_int), SiftError> {
-    let (mut waiting, mut nwaiting) = (ptr::null_mut(), 0);
-    unsafe {
-        sift_rs_del_unresolved_waiting_alloc(
-            recs,
-            n,
-            done.as_ptr(),
-            running,
-            wait,
-            budgeted && sift_f2_pg_maint_step_budget_spent(),
-            &mut waiting,
-            &mut nwaiting,
-        )
-    }?;
-    Ok((waiting, nwaiting))
 }
 pub(super) unsafe fn append_pend_release_extents(
     rel_ext: &mut *mut CExtent,
@@ -238,34 +190,24 @@ unsafe fn stage_fold_pend(
     tv: &CPartTailViewBuf,
     ed: &mut CDelCommitEdit,
     pend_base: u32,
-    keep: *const CPendDelRec,
-    nsettle: c_int,
-    nin_recs: c_int,
-    waiting: *const CPendDelRec,
-    nwaiting: c_int,
+    keep: &[CPendDelRec],
+    waiting: &[CPendDelRec],
     wait: u16,
-    suffix: *const CPendDelRec,
-    nsuffix: c_int,
+    suffix: &[CPendDelRec],
     suffix_wait: u16,
     pend_head_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut blk = sift_r3_del_pend_settle_try(
-            rel,
-            part_id,
-            pend_base,
-            keep.add(nin_recs.max(0) as usize),
-            nsettle - nin_recs,
-        )?;
+        let mut blk = sift_r3_del_pend_settle_try(rel, part_id, pend_base, keep)?;
         ed.new_pend_del_blk = blk;
         *pend_head_out = blk;
-        if nwaiting > 0 {
-            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, waiting, nwaiting, wait)?;
+        if !waiting.is_empty() {
+            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, waiting, wait)?;
             ed.new_pend_del_blk = blk;
             *pend_head_out = blk;
         }
-        if nsuffix > 0 {
-            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, suffix, nsuffix, suffix_wait)?;
+        if !suffix.is_empty() {
+            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, suffix, suffix_wait)?;
             ed.new_pend_del_blk = blk;
             *pend_head_out = blk;
         }
@@ -302,14 +244,13 @@ pub(super) unsafe fn append_pd_recs(
     rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<(), SiftError> {
-    if n <= 0 {
+    if recs.is_empty() {
         return Ok(());
     }
-    unsafe { sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, waiting).map(|_| ()) }
+    unsafe { sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, waiting).map(|_| ()) }
 }
 
 unsafe fn build_stage_and_commit(
@@ -322,14 +263,10 @@ unsafe fn build_stage_and_commit(
     rel_ext: *const CExtent,
     nrel: c_int,
     fold: bool,
-    keep: *const CPendDelRec,
-    nsettle: c_int,
-    nin_recs: c_int,
-    waiting: *const CPendDelRec,
-    nwaiting: c_int,
+    keep: &[CPendDelRec],
+    waiting: &[CPendDelRec],
     wait: u16,
-    suffix: *const CPendDelRec,
-    nsuffix: c_int,
+    suffix: &[CPendDelRec],
     tail_wait: u16,
     guard: &mut UncommittedGuard,
     pend_rb: &mut PendRollbackGuard,
@@ -355,13 +292,9 @@ unsafe fn build_stage_and_commit(
                 &mut ed,
                 pend_rb.pend_base,
                 keep,
-                nsettle,
-                nin_recs,
                 waiting,
-                nwaiting,
                 wait,
                 suffix,
-                nsuffix,
                 tail_wait,
                 &mut pend_rb.pend_head,
             )?;
@@ -373,7 +306,7 @@ pub(super) struct PartScanArgs<'a> {
     pub rel: *mut HostRel,
     pub part_id: u64,
     pub entry: &'a CSiftPartitionEntry,
-    pub comb: &'a CombinedRecs,
+    pub comb: &'a CombinedRecs<'a>,
     pub done: &'a mut [bool],
     pub remapped: &'a HashSet<u64>,
     pub rm_ptr: *const CSiftCdRemapMap,
@@ -389,8 +322,13 @@ pub(super) unsafe fn try_prepare_dv_delta(
         if hit.nm <= 0 || hit.unaborted || !dvd_part_takes(d) {
             return Ok(ptr::null_mut());
         }
-        let mut app = ptr::null_mut();
-        (sift_r3_dv_prepare_delta(d, hit.dead_rows.cast(), hit.mk, hit.nm, dst_cx, &mut app))?;
+        let app = sift_r3_dv_prepare_delta(
+            &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(),
+            hit.dead_rows.cast(),
+            hit.mk,
+            hit.nm,
+            dst_cx,
+        )?;
         Ok(app)
     }
 }
@@ -404,7 +342,7 @@ where
 {
     unsafe {
         let pcx = CxScopeGuard::create_inactive(cx_name)?;
-        let cs = CandSet::build(sift_pg_base::guard::opt_slice(args.comb.recs, args.comb.n.max(0) as usize));
+        let cs = CandSet::build(args.comb.recs);
         let mut left = u64::from(args.entry.nparts);
         visit_parts(&*args.rel, &*ptr::from_ref(args.entry).cast(), &mut |part| {
             if args.remaining <= 0 || (args.budgeted && sift_f2_pg_maint_step_budget_spent()) {
@@ -427,15 +365,14 @@ pub(crate) unsafe fn del_bulk_range_orch(
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
+    recs_in: &[CPendDelRec],
     fold: bool,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nested = PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);
         let max_retries = limit_of(c"del_lockfree_retries", SIFT_DEL_LOCKFREE_RETRIES) as c_int;
-        if n_in == 0 {
+        if recs_in.is_empty() {
             let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
             if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)? && tv.pd_head() == INVALID_BLOCK_NUMBER {
@@ -445,12 +382,12 @@ pub(crate) unsafe fn del_bulk_range_orch(
         let (mem, root_cx) = sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr())?;
         let _mem_guard = MemGuard::enter(root_cx, mem);
         let mut resolved = 0;
-        if !nested && (n_in > 0 || fold) && !spec.is_null() {
+        if !nested && (!recs_in.is_empty() || fold) && !spec.is_null() {
             let mut fell_back_l0 = false;
             for attempt in 0..max_retries {
                 if attempt > 0 {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    if n_in == 0 && sift_r3_del_maint_step_active() && sift_f2_pg_maint_step_budget_spent() {
+                    if recs_in.is_empty() && sift_r3_del_maint_step_active() && sift_f2_pg_maint_step_budget_spent() {
                         return Ok(0);
                     }
                 }
@@ -466,7 +403,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     fell_back_l0 = true;
                     break;
                 }
-                if n_in == 0 && tv.pd_head() == INVALID_BLOCK_NUMBER {
+                if recs_in.is_empty() && tv.pd_head() == INVALID_BLOCK_NUMBER {
                     return Ok(0);
                 }
                 let mut range_changed = false;
@@ -478,7 +415,6 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         key_lo,
                         key_hi,
                         recs_in,
-                        n_in,
                         fold,
                         mem.cast(),
                         &mut resolved,
@@ -492,7 +428,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     return Ok(resolved);
                 }
             }
-            if !fell_back_l0 && n_in == 0 && sift_r3_del_maint_step_active() {
+            if !fell_back_l0 && recs_in.is_empty() && sift_r3_del_maint_step_active() {
                 return Ok(0);
             }
         }
@@ -507,14 +443,16 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     key_lo,
                     key_hi,
                     recs_in,
-                    n_in,
                     fold,
                     spec,
                     mem.cast(),
                     allow_flush.then_some(&mut flush),
                 )?
             };
-            if resolved < 0 || flush == INVALID_BLOCK_NUMBER || (n_in == 0 && sift_f2_pg_maint_step_budget_spent()) {
+            if resolved < 0
+                || flush == INVALID_BLOCK_NUMBER
+                || (recs_in.is_empty() && sift_f2_pg_maint_step_budget_spent())
+            {
                 break;
             }
             flush_slab(rel, part_id, &*key_lo.cast(), &*spec, flush)?;

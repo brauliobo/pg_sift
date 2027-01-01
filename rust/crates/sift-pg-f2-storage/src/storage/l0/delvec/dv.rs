@@ -1,15 +1,12 @@
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{corrupt_err, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
-use crate::f2::storage::l0::delvec::dv_delta::{
-    dvd_deserialize_impl, dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl,
-};
+use crate::f2::storage::l0::delvec::dv_delta::{dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl};
 use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvWalk, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
-    DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_NGRANULES_OFF, DESC_PART_GEN_OFF, INVALID_BLOCK_NUMBER,
-    SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK, SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED,
-    SIFT_PAGE_PAYLOAD, desc_u32_mut, desc_u64_mut, dv_entries_off, dv_horizon_open, fxid_follows, fxid_is_valid,
-    payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try, sift_r3_dv_vis_deleted_cached_try,
-    sift_r3_dv_xid_fxid_at, xid_is_normal, xid_is_valid,
+    INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK,
+    SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, SiftR3DvdDeserializeArgs, dv_entries_off, dv_horizon_open,
+    fxid_follows, fxid_is_valid, payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try,
+    sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at, sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
@@ -18,6 +15,7 @@ use sift_abi::HostRel;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 #[derive(Copy, Clone)]
 pub(super) struct Tup {
     pub(super) granule: u32,
@@ -80,14 +78,7 @@ pub(super) fn merge_rows(g: &mut CDvGran, base: Option<&CDvGran>, m: &[Tup]) -> 
     g.ndead = k as i32;
     Ok(())
 }
-pub(super) fn marks_sorted(
-    marks: *const CDvMark,
-    n: c_int,
-    ngranules: u32,
-    granule_rows: *const u16,
-) -> Result<Vec<Tup>, SiftError> {
-    let count = n.max(0) as usize;
-    let (ms, grows) = unsafe { (raw_slice(marks, count), raw_slice(granule_rows, ngranules as usize)) };
+pub(super) fn marks_sorted(ms: &[CDvMark], grows: &[u16]) -> Result<Vec<Tup>, SiftError> {
     let mut v = Vec::with_capacity(ms.len());
     for (k, mk) in ms.iter().enumerate() {
         if (mk.granule as usize) >= grows.len() || mk.row >= grows[mk.granule as usize] {
@@ -134,19 +125,11 @@ pub(super) fn dv_row_seen(
 }
 pub(crate) fn read_stream_impl(
     rel: &HostRel,
-    desc: *const CPartDesc,
+    desc: &CSiftPartDesc,
     len_out: &mut u32,
 ) -> Result<*mut c_char, SiftError> {
-    let (dv_blk, dv_nblocks, dv_gen) = unsafe {
-        (
-            *desc_u32_mut(desc.cast_mut(), DESC_DV_BLK_OFF),
-            *desc_u32_mut(desc.cast_mut(), DESC_DV_NBLOCKS_OFF),
-            *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF),
-        )
-    };
-    let (d_ngran, part_gen) = unsafe {
-        (*desc_u32_mut(desc.cast_mut(), DESC_NGRANULES_OFF), *desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF))
-    };
+    let (dv_blk, dv_nblocks, dv_gen) = (desc.dv_blk, desc.dv_nblocks, desc.dv_gen);
+    let (d_ngran, part_gen) = (desc.ngranules, desc.part_gen);
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
     let used = unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr())? };
     let hsz = core::mem::size_of::<CDvHeaderData>();
@@ -266,19 +249,18 @@ pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Res
         Ok(true)
     }
 }
-pub(crate) fn dv_walk_begin_impl(
+pub unsafe fn sift_r3_dv_walk_begin(
     w: &mut CDvWalk,
     rel: &HostRel,
-    desc: *const CPartDesc,
+    desc: &CSiftPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (part_gen, dv_gen) =
-            (*desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF), *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF));
+        let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
         let tail = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         *w = CDvWalk {
             rel: rel.as_ptr(),
-            desc,
+            dv_gen,
             granule_rows,
             bytes: ptr::null(),
             len: 0,
@@ -299,7 +281,12 @@ pub(crate) fn dv_walk_begin_impl(
         if why.is_null() && w.base_len < w.len {
             let hz = dv_horizon_open()?;
             let ngranules = (*w.bytes.cast::<CDvHeaderData>()).ngranules;
-            why = dvd_read_tail_impl(&mut *w.tail, w.bytes, w.base_len, w.len, granule_rows, ngranules, &hz.ops)?;
+            why = dvd_read_tail_impl(
+                &mut *w.tail,
+                &raw_slice(w.bytes.cast(), w.len as usize)[w.base_len as usize..],
+                raw_slice(granule_rows, ngranules as usize),
+                &hz.ops,
+            )?;
         }
         if !why.is_null() {
             let msg = CStr::from_ptr(why).to_string_lossy();
@@ -308,10 +295,10 @@ pub(crate) fn dv_walk_begin_impl(
         Ok(())
     }
 }
-pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool, SiftError> {
+pub(crate) unsafe fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool, SiftError> {
     unsafe {
         let h = &*w.bytes.cast::<CDvHeaderData>();
-        let ent_off = dv_entries_off(w.bytes.cast::<u8>()) as usize;
+        let ent_off = dv_entries_off(h, raw_slice(w.bytes.cast(), w.base_len as usize))?;
         let (ent, tail) = (w.bytes.add(ent_off).cast::<CDvGranuleEntry>(), &*w.tail);
         let e = w.e;
         let t = w.t;
@@ -326,7 +313,7 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
             let (eg, tg) = ((*ent.add(e as usize)).granule_id, (*tail.gran.add(t as usize)).granule_id);
             eg.min(tg)
         };
-        let dv_gen = *desc_u64_mut(w.desc.cast_mut(), DESC_DV_GEN_OFF);
+        let dv_gen = w.dv_gen;
         if gid >= h.ngranules {
             return Err(corrupt_err(format!("The deletion vector {dv_gen} names granule {gid} of {}.", h.ngranules)));
         }
@@ -351,8 +338,15 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
         if !w.ent.is_null() {
             scope_free(g.rows);
             scope_free(g.xmax);
-            let prev = if w.ent > ent { w.ent.sub(1) } else { ptr::null() };
-            why = dvd_read_granule_impl(g, &*w.ent, prev, h, w.bytes, w.base_len, w.granule_rows)?;
+            let prev = (w.ent > ent).then(|| &*w.ent.sub(1));
+            why = dvd_read_granule_impl(
+                g,
+                &*w.ent,
+                prev,
+                h,
+                raw_slice(w.bytes.cast(), w.base_len as usize),
+                raw_slice(w.granule_rows, h.ngranules as usize),
+            )?;
         }
         if !why.is_null() {
             let msg = CStr::from_ptr(why).to_string_lossy();
@@ -366,13 +360,9 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
         Ok(true)
     }
 }
-pub(crate) fn dv_extents_impl(rel: &HostRel, d: *const CPartDesc, out: *mut *mut CExtent) -> Result<c_int, SiftError> {
+pub(crate) fn dv_extents_impl(rel: &HostRel, d: &CSiftPartDesc, out: &mut *mut CExtent) -> Result<c_int, SiftError> {
     unsafe {
-        let (dv_blk, dv_nblocks, dv_gen) = (
-            *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
-            *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF),
-            *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF),
-        );
+        let (dv_blk, dv_nblocks, dv_gen) = (d.dv_blk, d.dv_nblocks, d.dv_gen);
         if dv_blk == INVALID_BLOCK_NUMBER {
             *out = ptr::null_mut();
             return Ok(0);
@@ -404,9 +394,9 @@ pub(crate) fn dv_extents_impl(rel: &HostRel, d: *const CPartDesc, out: *mut *mut
         Ok(1)
     }
 }
-pub(crate) fn dv_read_stream_impl(
+pub(crate) unsafe fn dv_read_stream_impl(
     rel: &HostRel,
-    desc: *const CPartDesc,
+    desc: &CSiftPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,
 ) -> Result<*mut CDv, SiftError> {
@@ -414,13 +404,22 @@ pub(crate) fn dv_read_stream_impl(
         let mut len = 0u32;
         let bytes = read_stream_impl(rel, desc, &mut len)?;
         *stream_len = len;
-        let (part_gen, dv_gen) =
-            (*desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF), *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF));
+        let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
         let hz = dv_horizon_open().inspect_err(|_| scope_free(bytes))?;
         let mut why = ptr::null();
-        let res = dvd_deserialize_impl(bytes, len, part_gen, dv_gen, granule_rows, &hz.ops, &mut why);
+        let mut dv = ptr::null_mut();
+        let res = sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
+            bytes,
+            len,
+            part_gen,
+            dv_gen,
+            granule_rows,
+            ops: &hz.ops,
+            why: &mut why,
+            out: &mut dv,
+        });
         scope_free(bytes);
-        let dv = res?;
+        res?;
         if dv.is_null() {
             let msg = if why.is_null() { "unknown" } else { CStr::from_ptr(why).to_str().unwrap_or("damaged") };
             return Err(corrupt_err(format!("The deletion vector {dv_gen} is damaged: {msg}.")));
@@ -428,16 +427,14 @@ pub(crate) fn dv_read_stream_impl(
         Ok(dv)
     }
 }
-pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> bool {
-    unsafe {
-        let p = bytes.add(e.payload_off as usize).cast::<u8>();
-        match e.kind & SIFT_DVG_KIND_MASK {
-            SIFT_DV_ALL_DEAD => true,
-            SIFT_DV_BITMAP => (((*p.add((row >> 3) as usize)) >> (row & 7)) & 1) != 0,
-            _ => {
-                let (rows, _) = sift_pg_base::guard::opt_slice(p, usize::from(e.ndead) * 2).as_chunks::<2>();
-                rows.binary_search_by_key(&row, |&b| u16::from_ne_bytes(b)).is_ok()
-            }
+pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: &[u8], row: u16) -> bool {
+    let offset = e.payload_off as usize;
+    match e.kind & SIFT_DVG_KIND_MASK {
+        SIFT_DV_ALL_DEAD => true,
+        SIFT_DV_BITMAP => ((bytes[offset + (row >> 3) as usize] >> (row & 7)) & 1) != 0,
+        _ => {
+            let (rows, _) = bytes[offset..offset + usize::from(e.ndead) * 2].as_chunks::<2>();
+            rows.binary_search_by_key(&row, |&b| u16::from_ne_bytes(b)).is_ok()
         }
     }
 }

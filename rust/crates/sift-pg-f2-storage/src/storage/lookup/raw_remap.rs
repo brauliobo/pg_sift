@@ -17,7 +17,7 @@ use crate::host::sift_preagg_refresh_stats;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostLookupCache, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostLookupCache, HostRel};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashMap;
@@ -82,12 +82,12 @@ pub type RawNoteRefFn = unsafe fn(
 use crate::host::{pg_try_eb, sift_preagg_cell_merge, sift_preagg_gran_read};
 const _: () = assert!(size_of::<CDerivedLookupEntry>() == 80);
 #[inline]
-unsafe fn sift_r3_raw_gran_read_try(
+fn sift_r3_raw_gran_read_try(
     rel: &HostRel,
-    pp: *const CPreaggPart,
+    pp: &CPreaggPart,
     cube: c_int,
     g: u32,
-    out: *mut CPreaggGran,
+    out: &mut CPreaggGran,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         pg_try_eb(err, || {
@@ -96,55 +96,50 @@ unsafe fn sift_r3_raw_gran_read_try(
     })
 }
 #[inline]
-unsafe fn sift_r3_raw_prefetch_fks_try(
-    cache: *mut HostLookupCache,
-    fks: *mut i64,
-    nfks: c_int,
-) -> Result<(), sift_host::SiftError> {
+fn sift_r3_raw_prefetch_fks_try(cache: &mut HostLookupCache, fks: &mut [i64]) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         pg_try_eb(err, || {
-            sift_derived_cache_prefetch_fks(cache.cast(), fks, nfks, sift_f2c_current_mem_ctx());
+            sift_derived_cache_prefetch_fks(
+                cache.as_ptr().cast(),
+                fks.as_mut_ptr(),
+                fks.len() as c_int,
+                sift_f2c_current_mem_ctx(),
+            );
         })
     })
 }
 #[inline]
-unsafe fn sift_r3_raw_cache_entity_try(
-    cache: *mut HostLookupCache,
+fn sift_r3_raw_cache_entity_try(
+    cache: &mut HostLookupCache,
     fk: i64,
-    attr_out: *mut *const c_void,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *attr_out = ptr::null();
-        *ok_out = false;
+) -> Result<(bool, *const c_void), sift_host::SiftError> {
+    let mut attr_out = ptr::null();
+    let mut ok_out = false;
+    sift_pg_base::guard::call_host(|err| unsafe {
         pg_try_eb(err, || {
-            *ok_out = sift_derived_cache_entity(cache, fk, attr_out);
+            ok_out = sift_derived_cache_entity(cache.as_ptr(), fk, &mut attr_out);
         })
-    }
+    })?;
+    Ok((ok_out, attr_out))
 }
 #[inline]
-unsafe fn sift_r3_raw_cache_probe_try(
-    cache: *mut HostLookupCache,
-    lkey: *const CDerivedLookupKey,
-    invalid_out: *mut bool,
-    out0: *mut *const c_void,
-    out1: *mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
+fn sift_r3_raw_cache_probe_try(
+    cache: &mut HostLookupCache,
+    lkey: &CDerivedLookupKey,
+) -> Result<(bool, [*const c_void; 2]), sift_host::SiftError> {
+    let mut invalid = false;
+    let mut out = [ptr::null(); 2];
     sift_pg_base::guard::call_host(|err| unsafe {
-        *invalid_out = false;
-        *out0 = ptr::null();
-        *out1 = ptr::null();
         pg_try_eb(err, || {
             let mut scratch = CDerivedLookupEntry::default();
-            let entry = sift_derived_cache_probe(cache, lkey, &mut scratch);
-            if !entry.is_null() {
-                *invalid_out = (*entry).invalid;
-                *out0 = (*entry).out[0].cast();
-                *out1 = (*entry).out[1].cast();
+            let entry = sift_derived_cache_probe(cache.as_ptr(), lkey, &mut scratch);
+            if let Some(ent) = entry.as_ref() {
+                invalid = ent.invalid;
+                out = [ent.out[0].cast(), ent.out[1].cast()];
             }
         })
-    })
+    })?;
+    Ok((invalid, out))
 }
 
 #[inline]
@@ -155,16 +150,14 @@ unsafe fn sift_r3_raw_intern_try(
     p: *const c_char,
     len: u32,
     hash: u32,
-    code_out: *mut u32,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *ok_out = false;
+) -> Result<(bool, u32), sift_host::SiftError> {
+    let (mut ok_out, mut code) = (false, 0u32);
+    sift_pg_base::guard::call_host(|err| unsafe {
         pg_try_eb(err, || {
-            *ok_out = cb(arg, oi, p, len, hash, code_out);
+            ok_out = cb(arg, oi, p, len, hash, &mut code);
         })
-    }
+    })?;
+    Ok((ok_out, code))
 }
 
 #[inline]
@@ -227,10 +220,10 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
         if rpa.hdr.ncubes == 0 || g >= rpa.hdr.ngranules {
             return false;
         }
-        if !dst_raw.is_null() {
+        if let Some(dst_rc) = dst_raw.cast::<crate::f2::storage::lookup::codecs::SiftLookupRawCubeBuild>().as_mut() {
             let _ = crate::f2::storage::lookup::codecs::sift_lookup_raw_copy_granule(
-                dst_raw.cast(),
-                src.cast(),
+                Some(dst_rc),
+                &*src.cast(),
                 g,
                 slot,
                 gd,
@@ -238,45 +231,42 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
         }
         let mut ok = false;
         pg_global::result(|| {
-            lookup_raw_remap_inner(
-                out_pa,
+            ok = lookup_raw_remap_inner(
+                &mut *out_pa,
                 rcp.cast(),
                 src,
                 g,
                 slot,
                 gd,
-                cache,
+                &mut *cache,
                 intern_fn,
                 intern_arg,
                 note_ref,
                 ref_arg,
                 dependent_out,
-                &mut ok,
-            )
+            )?;
+            Ok(())
         });
         ok
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn lookup_raw_remap_inner(
-    out_pa: *mut CPreaggBuild,
+    opa: &mut CPreaggBuild,
     rcp: *const u8,
     src: *const u8,
     g: u32,
     slot: u32,
     gd: *const CGranuleDesc,
-    cache: *mut HostLookupCache,
+    cache: &mut HostLookupCache,
     intern_fn: RawInternFn,
     intern_arg: *mut c_void,
     note_ref: Option<RawNoteRefFn>,
     ref_arg: *mut c_void,
-    dependent_out: *mut bool,
-    out_ok: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    dependent_out: &mut bool,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        {
-            out_ok.write(false)
-        };
         let (rpa_ptr, pa_sec, n_raw, pa_len) = {
             let rp = rcp;
             (
@@ -286,7 +276,7 @@ unsafe fn lookup_raw_remap_inner(
                 rp.add(OFF_RAWPART_HDR + OFF_RAWHDR_PREAGG_LEN).cast::<u32>().read(),
             )
         };
-        let (rpa, opa) = (&*rpa_ptr, &mut *out_pa);
+        let rpa = &*rpa_ptr;
         let ncubes = opa.plan.ncubes.max(0) as usize;
         let nrcubes = usize::from(rpa.hdr.ncubes);
         let (src_hdr_ptr, n_out, lk_key1, src_source, src_preagg) = {
@@ -356,9 +346,7 @@ unsafe fn lookup_raw_remap_inner(
                     out_cells[k] = cs.to_vec();
                 }
                 if !gran.cells.is_null() {
-                    {
-                        sift_host_free(gran.cells)
-                    };
+                    sift_host_free(gran.cells);
                 }
                 out_ncells[k] = gran.ncells;
                 out_flags[k] = scd.flags & SIFT_PCUBE_NULL_GROUPS;
@@ -366,7 +354,13 @@ unsafe fn lookup_raw_remap_inner(
             }
             let mut m =
                 CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
-            let Some(rk) = match_raw_cube(&out_cd, src_hdr_ptr.cast(), base_ncols, rpa, &mut m) else {
+            let Some(rk) = match_raw_cube(
+                &out_cd,
+                &*src_hdr_ptr.cast::<crate::f2::storage::lookup::raw_map::CDerivedListHdr>(),
+                base_ncols,
+                rpa,
+                &mut m,
+            ) else {
                 ok = false;
                 break;
             };
@@ -411,7 +405,7 @@ unsafe fn lookup_raw_remap_inner(
             if raw_ncells == 0 {
                 continue;
             }
-            let has_eidx = !{ cache.byte_add(OFF_CACHE_ENTITY_IDX).cast::<*const c_void>().read() }.is_null();
+            let has_eidx = !cache.as_ptr().byte_add(OFF_CACHE_ENTITY_IDX).cast::<*const c_void>().read().is_null();
             if has_eidx {
                 let mut fks = Vec::with_capacity(raw_ncells as usize);
                 for ci in 0..(raw_ncells as usize) {
@@ -424,7 +418,7 @@ unsafe fn lookup_raw_remap_inner(
                         fks.push(in_cell.keys[m.fk_dim as usize]);
                     }
                 }
-                sift_r3_raw_prefetch_fks_try(cache, fks.as_mut_ptr(), fks.len() as c_int)?;
+                sift_r3_raw_prefetch_fks_try(cache, &mut fks)?;
             }
             let mut ht: HashMap<RemapGroupKey, u32> = HashMap::with_capacity(raw_ncells as usize);
             let mut cells = vec![0u8; (raw_ncells as usize) * csize];
@@ -481,9 +475,8 @@ unsafe fn lookup_raw_remap_inner(
                     any_dep = true;
                     let mut attr_ptr = ptr::null();
                     if !fk_null {
-                        let ent_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                            sift_r3_raw_cache_entity_try(cache, fk, &mut attr_ptr, output, eb)
-                        })?;
+                        let (ent_ok, ap) = sift_r3_raw_cache_entity_try(cache, fk)?;
+                        attr_ptr = ap;
                         if !ent_ok {
                             ok = false;
                             break;
@@ -497,29 +490,25 @@ unsafe fn lookup_raw_remap_inner(
                         _pad: 0,
                     };
                     if !attr_ptr.is_null() {
-                        {
-                            let ap = attr_ptr.cast::<u8>();
-                            lkey.attribute_len = ap.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
-                            lkey.attribute = ap.add(OFF_DSTR_DATA).cast::<c_char>();
-                        }
+                        let ap = attr_ptr.cast::<u8>();
+                        lkey.attribute_len = ap.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
+                        lkey.attribute = ap.add(OFF_DSTR_DATA).cast::<c_char>();
                     }
-                    let mut invalid = false;
-                    let mut entry_out = [ptr::null(); 2];
-                    if !lkey.attribute.is_null() && lkey.has_keys(lk_key1 != 0) {
-                        sift_r3_raw_cache_probe_try(cache, &lkey, &mut invalid, &mut entry_out[0], &mut entry_out[1])?;
-                    }
+                    let (invalid, entry_out) = if !lkey.attribute.is_null() && lkey.has_keys(lk_key1 != 0) {
+                        sift_r3_raw_cache_probe_try(cache, &lkey)?
+                    } else {
+                        (false, [ptr::null(); 2])
+                    };
                     if invalid {
                         ok = false;
                         break;
                     }
                     for i in 0..usize::from(n_out).min(2) {
                         if !entry_out[i].is_null() {
-                            {
-                                let ep = entry_out[i].cast::<u8>();
-                                out_len[i] = ep.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
-                                out_hash[i] = ep.add(OFF_DSTR_HASH).cast::<u32>().read_unaligned();
-                                out_p[i] = ep.add(OFF_DSTR_DATA).cast::<c_char>();
-                            }
+                            let ep = entry_out[i].cast::<u8>();
+                            out_len[i] = ep.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
+                            out_hash[i] = ep.add(OFF_DSTR_HASH).cast::<u32>().read_unaligned();
+                            out_p[i] = ep.add(OFF_DSTR_DATA).cast::<c_char>();
                         }
                     }
                     if let Some(nr_cb) = note_ref
@@ -558,22 +547,14 @@ unsafe fn lookup_raw_remap_inner(
                         if out_p[oi].is_null() {
                             gkey.null_mask |= 1u16 << d;
                         } else {
-                            let mut code = 0u32;
-                            let iok = sift_pg_base::guard::host_out(false, |output, eb| {
-                                {
-                                    sift_r3_raw_intern_try(
-                                        intern_fn,
-                                        intern_arg,
-                                        oi as c_int,
-                                        out_p[oi],
-                                        out_len[oi],
-                                        out_hash[oi],
-                                        &mut code,
-                                        output,
-                                        eb,
-                                    )
-                                }
-                            })?;
+                            let (iok, code) = sift_r3_raw_intern_try(
+                                intern_fn,
+                                intern_arg,
+                                oi as c_int,
+                                out_p[oi],
+                                out_len[oi],
+                                out_hash[oi],
+                            )?;
                             if !iok {
                                 ok = false;
                                 break;
@@ -620,35 +601,26 @@ unsafe fn lookup_raw_remap_inner(
                     break;
                 }
                 let mut put_ok = false;
-                {
-                    crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
-                        out_pa,
-                        k as c_int,
-                        slot,
-                        out_cells[k].as_ptr().cast(),
-                        out_ncells[k],
-                        out_flags[k],
-                        gd,
-                        &mut put_ok,
-                    )
-                }?;
+                crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
+                    opa,
+                    k as c_int,
+                    slot,
+                    out_cells[k].as_ptr().cast(),
+                    out_ncells[k],
+                    out_flags[k],
+                    gd,
+                    &mut put_ok,
+                )?;
                 ok &= put_ok;
             }
         }
         if ok {
-            if !dependent_out.is_null() {
-                {
-                    dependent_out.write(any_dep)
-                };
-            }
+            *dependent_out = any_dep;
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.intermediate_cube_remaps += 1;
             }
         }
-        {
-            out_ok.write(ok)
-        };
-        Ok(())
+        Ok(ok)
     }
 }

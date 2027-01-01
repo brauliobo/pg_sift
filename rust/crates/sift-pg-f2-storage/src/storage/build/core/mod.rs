@@ -48,13 +48,12 @@ pub use crate::f2::consts::{
     SIFT_INLINE_EXTENT_RESERVE, SIFT_PART_HDR_SIZE, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT,
 };
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;
+pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
 pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
 pub use crate::f2::storage::abi::consts::{GRANULE_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
 pub use crate::f2::storage::abi::consts::{
     SIFT_PACKED_SLOT_MAX_BYTES, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N,
 };
-pub const SIFT_AUX_BUDGET_SIZE: usize = 48;
-pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
 pub const SIFT_KLL_COLS_SIZE: usize = 2052;
 pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 /// C-ABI mirror of `SiftF2BuildRange` (48 bytes).

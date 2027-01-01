@@ -154,7 +154,7 @@ pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
 }
 /// Checks the header of a page that belongs to no part.
 pub(crate) fn sift_f2_pg_page_expect(rel: &HostRel, page: &Page, blk: u32, ptype: u16) -> Result<(), SiftError> {
-    crate::manifest::rt::io_meta::page_expect_snap_inner(rel, page.as_ptr(), blk, ptype, 0, 0, 0)
+    crate::manifest::rt::io_meta::page_expect_snap_inner(rel, page, blk, ptype, 0, 0, 0)
 }
 #[inline]
 pub unsafe fn sift_f2_pg_page_expect_try(
@@ -165,7 +165,8 @@ pub unsafe fn sift_f2_pg_page_expect_try(
     generation: u64,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    crate::manifest::rt::io_meta::page_expect_snap_inner(unsafe { &*rel }, page, blk, ptype, generation, part_id, 0)
+    let (rel, page) = unsafe { (&*rel, &*page.cast()) };
+    crate::manifest::rt::io_meta::page_expect_snap_inner(rel, page, blk, ptype, generation, part_id, 0)
 }
 pub fn rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
     let mut a = pg_leaf!(Cf2Blocks; p0: rel.as_ptr());

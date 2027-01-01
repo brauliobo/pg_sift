@@ -274,9 +274,8 @@ pub unsafe fn sift_r3_part_write_joined(
                 sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_POINT, 0, pt.cast(), len, false);
             }
         }
-        let mut aux = CAuxBudget::default();
-        sift_aux_begin(
-            (&raw mut aux).cast(),
+
+        let mut aux = sift_aux_begin(
             gtotal + dict_len,
             gtotal + dict_len,
             inline_sec_bytes(&secs, nsec as usize),
@@ -295,16 +294,16 @@ pub unsafe fn sift_r3_part_write_joined(
         )?;
         for sec in &secs[before as usize..nsec as usize] {
             if sec.tag == SEC_KEY_MARKS {
-                sift_aux_marks((&raw mut aux).cast(), sift_key_marks_aux_bytes(sec.data, sec.len));
+                sift_aux_marks(&mut aux, sift_key_marks_aux_bytes(sec.data, sec.len));
             } else if sec.tag == SEC_COL_STATS {
-                sift_aux_charge((&raw mut aux).cast(), sec.len);
+                sift_aux_charge(Some(&mut aux), sec.len);
             }
         }
         let skip_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_gpw_skip_join_try(rel, src.cast(), n, &mut aux, &mut skipsec, output, eb)
+            sift_r3_gpw_skip_join_try(rel, src.cast(), n, (&raw mut aux).cast(), &mut skipsec, output, eb)
         })?;
         if skip_ok {
-            sift_aux_charge((&raw mut aux).cast(), skipsec.len);
+            sift_aux_charge(Some(&mut aux), skipsec.len);
             super::super::write_stream::add_nonnull_sec(
                 secs.as_mut_ptr(),
                 &mut nsec,

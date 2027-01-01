@@ -13,23 +13,24 @@ use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
+use crate::f2::storage::build::scan::op_dispatch::scan_col_flags;
 use crate::f2::storage::build::scan::types::{
-    COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo, CSiftCfiltPred,
-    CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED, GSTAT_DIRTY, SIFT_CFILT_WORDS,
-    SIFT_COL_CMP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, STAT_EXACT, STAT_RECHECK, V_MAYBE,
-    load_chunks_and_stat, load_dead_mask, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set,
-    sift_scan_pg_stat,
+    COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanPgInfo, CSiftCfiltPred, CSiftLazyGranule,
+    FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED, GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COL_CMP_EXT_BASE,
+    SIFT_DV_MASK_WORDS, STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, scan_pg_set,
+    sift_scan_pg_gran_stat, sift_scan_pg_stat,
 };
 use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
+use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_overlaps};
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::host::{
     sift_f2_entry_meets_keys, sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip, sift_f2_undecided,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_l0::scan_algo::{
@@ -42,22 +43,20 @@ use sift_host::SiftError;
 pub(crate) fn cur_mcxt() -> *mut sift_abi::HostMemCtx {
     unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
 }
-pub(crate) unsafe fn scan_emit_impl(
+pub(crate) fn scan_emit_impl(
     s: &sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
     tid: u64,
     v: c_int,
-    views: *const CColView,
+    views: Option<&[CColView]>,
     r: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let info = CScanPgInfo::load(s.as_ptr());
-        let maybe = v == V_MAYBE as i32 || info.flag(FLG_RECHECK_ALL);
-        sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1);
-        filters::put(s.as_ptr(), schema, tid, maybe, views.cast(), r)?;
-        sift_scan_pg_set(s.as_ptr(), 7, 1);
-        Ok(())
-    }
+    let info = CScanPgInfo::load(s);
+    let maybe = v == V_MAYBE as i32 || info.flag(FLG_RECHECK_ALL);
+    sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1);
+    filters::put(s, schema, tid, maybe, views, r)?;
+    scan_pg_set(s, 7, 1);
+    Ok(())
 }
 pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exceptions: bool) -> bool {
     match unsafe { (b.as_ref(), z.as_ref()) } {
@@ -75,73 +74,107 @@ pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exc
         _ => false,
     }
 }
-pub unsafe fn sift_f2_scan_active_rows(active: *const u64, live: u32, n: c_int, rows: *mut u16) -> c_int {
-    let nr = n.max(0) as usize;
-    let nw = nr.div_ceil(64);
-    let (act, dst) =
-        unsafe { (crate::guard::opt_slice(active, nw), crate::guard::opt_slice_mut(rows, SIFT_POINT_ROWS_MAX)) };
-    active_rows_sparse(act, live, nr, dst) as i32
+pub(crate) fn sift_f2_scan_active_rows(active: &[u64], live: u32, n: c_int, rows: &mut [u16]) -> c_int {
+    active_rows_sparse(active, live, n.max(0) as usize, rows) as i32
 }
-pub unsafe fn sift_f2_scan_bitmap_answers(
+pub(crate) fn sift_f2_scan_bitmap_answers(
     s: &sift_abi::HostF2Scan,
-    decided: *const bool,
+    decided: &[bool],
     pend_hit: bool,
     few: bool,
 ) -> bool {
-    unsafe {
-        let info = CScanPgInfo::load(s.as_ptr());
-        let dec = crate::guard::opt_slice(decided, info.npreds.max(0) as usize);
-        scan_bitmap_answers(
-            info.flag(FLG_HAS_SINK),
-            info.nsink_leaves,
-            !info.bridge.is_null(),
-            info.flag(FLG_TIDS_UNNEEDED),
-            pend_hit,
-            few,
-            dec,
-        )
-    }
+    let info = CScanPgInfo::load(s);
+    scan_bitmap_answers(
+        info.flag(FLG_HAS_SINK),
+        info.nsink_leaves,
+        !info.bridge.is_null(),
+        info.flag(FLG_TIDS_UNNEEDED),
+        pend_hit,
+        few,
+        decided,
+    )
 }
-pub(crate) unsafe fn scan_sink_bitmap_impl(
+pub(crate) fn scan_sink_bitmap_impl(
     s: &sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    dg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    active: *const u64,
+    schema: &CSiftColSchema,
+    dg: Option<&CDvGran>,
+    snap: Option<&sift_abi::HostSnap>,
+    active: &[u64],
     n: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut dead = [0u64; SIFT_DV_MASK_WORDS];
-        let mut live = [0u64; SIFT_CFILT_WORDS + 2];
-        let maybe = [0u64; SIFT_CFILT_WORDS + 2];
-        let nw = (n.max(0) as usize).div_ceil(64);
-        let has_dead = load_dead_mask(dg, snap, &mut dead)?;
-        if has_dead {
-            sift_scan_pg_gran_stat(s, GSTAT_DIRTY, n.max(0) as u64);
-        }
-        let act = crate::guard::opt_slice(active, nw);
-        apply_dead_to_live(act, has_dead.then_some(&dead[..nw]), nw, &mut live[..nw]);
-        let nc = ((*schema).ncols_raw()).max(0) as usize;
-        let views = pg_alloc_cur(nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
-        let info = CScanPgInfo::load(s.as_ptr());
-        let mut batch = CScanBatchView {
-            views,
-            tid: ptr::null(),
-            live: live.as_ptr(),
-            scores: info.bscores,
-            maybe: maybe.as_ptr(),
-            part: info.part,
-            n,
-            batch_flags: 0,
-            ..CScanBatchView::default()
-        };
-        op_dispatch_ops::scan_call_sink(s, &raw mut batch)
+    let mut dead = [0u64; SIFT_DV_MASK_WORDS];
+    let mut live = [0u64; SIFT_CFILT_WORDS + 2];
+    let maybe = [0u64; SIFT_CFILT_WORDS + 2];
+    let nw = (n.max(0) as usize).div_ceil(64);
+    let has_dead = load_dead_mask(dg, snap, &mut dead)?;
+    if has_dead {
+        sift_scan_pg_gran_stat(s, GSTAT_DIRTY, n.max(0) as u64);
     }
+    apply_dead_to_live(active, has_dead.then_some(&dead[..nw]), nw, &mut live[..nw]);
+    let nc = schema.ncols();
+    let views = pg_alloc_cur(nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
+    let info = CScanPgInfo::load(s);
+    let batch = CScanBatchView {
+        views,
+        tid: ptr::null(),
+        live: live.as_ptr(),
+        scores: info.bscores,
+        maybe: maybe.as_ptr(),
+        part: info.part,
+        n,
+        batch_flags: 0,
+        ..CScanBatchView::default()
+    };
+    op_dispatch_ops::scan_call_sink(s, &batch)
 }
 pub unsafe extern "C" fn compile_preds(s: *mut sift_abi::HostF2Scan, schema: *const CSiftColSchema) {
-    run_pg(ptr::null_mut(), || filters::compile(s, schema));
+    run_pg(ptr::null_mut(), || filters::compile(unsafe { &*s }, unsafe { &*schema }));
 }
 
+pub(crate) fn part_cfilt_typed(
+    rel: &sift_abi::HostRel,
+    part: &CSiftPart,
+    schema: &CSiftColSchema,
+    exc: &[CVariantExcSummary],
+    preds: &[CColPred],
+    cf_ok: &[bool],
+    cf: &mut [CSiftCfiltPred],
+) -> Result<bool, SiftError> {
+    if preds.is_empty() {
+        return Ok(true);
+    }
+    let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
+    let col_has_exc = (!exc.is_empty()).then(|| {
+        let ecols: Vec<i32> = exc.iter().map(|e| i32::from(e.col)).collect();
+        build_col_has_exc(&ecols, sv.ncols())
+    });
+    for ((p, &ok_k), cfk) in preds.iter().zip(cf_ok).zip(cf) {
+        let Some(col_def) = sv.col(p.col as usize) else {
+            continue;
+        };
+        let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
+        let is_str = (is_ext || (ok_k && cfk.str))
+            && !unsafe { sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) };
+        if is_str {
+            let (loaded, count) = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
+            if loaded {
+                if count == 0 {
+                    let blocked =
+                        col_has_exc.as_ref().is_some_and(|flags| flags.get(p.col as usize).copied().unwrap_or(false))
+                            && op_dispatch_ops::scan_exc_blocks_pred(rel, None, part, schema, p.col, p, exc, 0, true)?;
+                    if !blocked {
+                        return Ok(false);
+                    }
+                }
+                continue;
+            }
+        }
+        if ok_k && cfk.str && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX) {
+            let _ = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, true)?;
+        }
+    }
+    Ok(true)
+}
 pub(crate) unsafe fn part_cfilt_impl(
     rel: &sift_abi::HostRel,
     part: *const CSiftPart,
@@ -153,65 +186,20 @@ pub(crate) unsafe fn part_cfilt_impl(
     cf_ok: *const bool,
     cf: *mut CSiftCfiltPred,
 ) -> Result<bool, SiftError> {
+    if npreds <= 0 {
+        return Ok(true);
+    }
+    let np = npreds as usize;
     unsafe {
-        if npreds <= 0 {
-            return Ok(true);
-        }
-        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
-        let nc = sv.map_or(0, |s| s.ncols());
-        let col_has_exc = if nexc > 0 {
-            let mut ecols = Vec::with_capacity(nexc as usize);
-            for i in 0..nexc as usize {
-                ecols.push(i32::from((*exc.add(i)).col));
-            }
-            Some(build_col_has_exc(&ecols, nc))
-        } else {
-            None
-        };
-        for k in 0..npreds as usize {
-            let (p, ok_k, cfk) = (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k));
-            let Some(col_def) = sv.and_then(|s| s.col(p.col as usize)) else {
-                continue;
-            };
-            let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
-            let is_str = (is_ext || (ok_k && cfk.str))
-                && !{ sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) };
-            if is_str {
-                let (loaded, count) = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
-                if loaded {
-                    if count == 0 {
-                        let blocked = if let Some(ref flags) = col_has_exc {
-                            if (p.col as usize) < flags.len() && flags[p.col as usize] {
-                                op_dispatch_ops::scan_exc_blocks_pred(
-                                    rel,
-                                    ptr::null_mut(),
-                                    part,
-                                    schema,
-                                    p.col,
-                                    p,
-                                    exc,
-                                    nexc,
-                                    0,
-                                    true,
-                                )?
-                            } else {
-                                false
-                            }
-                        } else {
-                            false
-                        };
-                        if !blocked {
-                            return Ok(false);
-                        }
-                    }
-                    continue;
-                }
-            }
-            if ok_k && cfk.str && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX) {
-                let _ = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, true)?;
-            }
-        }
-        Ok(true)
+        part_cfilt_typed(
+            rel,
+            &*part,
+            &*schema,
+            crate::guard::opt_slice(exc, nexc.max(0) as usize),
+            crate::guard::opt_slice(preds, np),
+            crate::guard::opt_slice(cf_ok, np),
+            sift_pg_base::guard::opt_slice_mut(cf, np),
+        )
     }
 }
 pub unsafe extern "C" fn sift_f2_part_cfilt(
@@ -227,85 +215,89 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
 ) -> bool {
     run_pg_out(rel, false, || unsafe { part_cfilt_impl(&*rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf) })
 }
-pub(crate) unsafe fn scan_part_preds_impl(
+pub(crate) fn scan_part_preds_impl(
     rel: &sift_abi::HostRel,
     s: &sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    part: *const CSiftPart,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    pp: *mut CPartPreds,
+    schema: &CSiftColSchema,
+    part: &CSiftPart,
+    exc: &[CVariantExcSummary],
+    pp: &mut CPartPreds,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let ppr = &mut *pp;
-        ppr.skip = ptr::null_mut();
-        ppr.sq = ptr::null_mut();
-        ppr.cf = ptr::null_mut();
-        let info = CScanPgInfo::load(s.as_ptr());
-        if info.npreds <= 0 {
-            return Ok(true);
-        }
-        let np = info.npreds as usize;
-        ppr.sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast();
-        ppr.cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast();
-        sift_pg_base::guard::copy_opt(info.cf, ppr.cf, np);
-        if !part_cfilt_impl(rel, part, schema, exc, nexc, info.preds, info.npreds, info.cf_ok, ppr.cf)? {
-            return Ok(false);
-        }
-        ppr.skip = op_dispatch_ops::scan_skip_open(rel, part)?.cast();
-        if !ppr.skip.is_null() {
-            for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np).iter().enumerate() {
-                *ppr.sq.add(k) =
-                    op_dispatch_ops::scan_skip_query(s, schema, p.col, k, ppr.skip.cast(), p, ppr.cf.add(k))?.cast();
-            }
-        }
-        Ok(true)
+    pp.skip = ptr::null_mut();
+    pp.sq = ptr::null_mut();
+    pp.cf = ptr::null_mut();
+    let info = CScanPgInfo::load(s);
+    if info.npreds <= 0 {
+        return Ok(true);
     }
+    let np = info.npreds as usize;
+    let (sq_ptr, cf_ptr) = unsafe {
+        let sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast::<*mut core::ffi::c_void>();
+        let cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast::<CSiftCfiltPred>();
+        sift_pg_base::guard::copy_opt(info.cf, cf, np);
+        (sq, cf)
+    };
+    pp.sq = sq_ptr;
+    pp.cf = cf_ptr;
+    let (preds, cf_ok, cf_sl) = unsafe {
+        (
+            sift_pg_base::guard::opt_slice(info.preds, np),
+            sift_pg_base::guard::opt_slice(info.cf_ok, np),
+            sift_pg_base::guard::opt_slice_mut(cf_ptr, np),
+        )
+    };
+    if !part_cfilt_typed(rel, part, schema, exc, preds, cf_ok, cf_sl)? {
+        return Ok(false);
+    }
+    let skip_ptr = op_dispatch_ops::scan_skip_open(rel, part)?;
+    pp.skip = skip_ptr.cast();
+    if let Some(skip_ref) = unsafe { skip_ptr.as_mut() } {
+        let sq_sl = unsafe { sift_pg_base::guard::opt_slice_mut(sq_ptr, np) };
+        for (k, p) in preds.iter().enumerate() {
+            let dc =
+                unsafe { cf_sl[k].part.cast::<crate::f2::storage::store::types_scan::CSiftDictPredCache>().as_ref() };
+            sq_sl[k] = op_dispatch_ops::scan_skip_query(s, schema, p.col, k, skip_ref, p, dc)?.cast();
+        }
+    }
+    Ok(true)
 }
 pub(crate) unsafe fn load_pred_chunks_impl(
     rel: &sift_abi::HostRel,
     s: &sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    lg: *mut CSiftLazyGranule,
-    decided: *const bool,
+    schema: &CSiftColSchema,
+    lg: &mut CSiftLazyGranule,
+    decided: &[bool],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let info = CScanPgInfo::load(s.as_ptr());
-        let np = info.npreds.max(0) as usize;
-        let mut pcols = Vec::with_capacity(np);
-        let mut pnleaves = Vec::with_capacity(np);
-        for p in sift_pg_base::guard::opt_slice(info.preds, np) {
-            pcols.push(p.col);
-            let mut mop =
-                CScanOp { schema, k: p.col, p0: crate::host::input_ptr(core::ptr::from_ref(p)), ..Default::default() };
-            sift_scan_pg_misc_cb(5, &mut mop);
-            pnleaves.push(mop.n);
-        }
-        let nloaded = ({ (*schema).ncols_raw() }.max(0) as usize) + 1;
-        let (dec, ld) = (crate::guard::opt_slice(decided, np), crate::guard::opt_slice((*lg).loaded, nloaded));
-        let chunks = collect_pred_chunks(&pcols, &pnleaves, dec, ld);
-        load_chunks_and_stat(rel, s, lg, &chunks)?;
-        Ok(())
+    let info = CScanPgInfo::load(s);
+    let np = info.npreds.max(0) as usize;
+    let mut pcols = Vec::with_capacity(np);
+    let mut pnleaves = Vec::with_capacity(np);
+    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) } {
+        pcols.push(p.col);
+        pnleaves.push(scan_col_flags(schema, p.col, Some(p)).0);
     }
+    let nloaded = (schema.ncols()) + 1;
+    let ld = unsafe { crate::guard::opt_slice(lg.loaded, nloaded) };
+    let chunks = collect_pred_chunks(&pcols, &pnleaves, decided, ld);
+    load_chunks_and_stat(rel, s, lg, &chunks)
 }
 pub(crate) unsafe fn load_payload_chunks_impl(
     rel: &sift_abi::HostRel,
     s: &sift_abi::HostF2Scan,
-    lg: *mut CSiftLazyGranule,
+    lg: &mut CSiftLazyGranule,
     need_tids: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let info = CScanPgInfo::load(s.as_ptr());
-        let nloaded = ((*lg).nchunks).max(0) as usize;
-        let (rl, sl, ld) = (
+    let info = CScanPgInfo::load(s);
+    let nloaded = lg.nchunks.max(0) as usize;
+    let (rl, sl, ld) = unsafe {
+        (
             crate::guard::opt_slice(info.ret_leaf, info.nret.max(0) as usize),
             crate::guard::opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize),
-            crate::guard::opt_slice((*lg).loaded, nloaded),
-        );
-        let chunks = collect_payload_chunks(need_tids, info.flag(FLG_HAS_SINK), rl, sl, ld);
-        load_chunks_and_stat(rel, s, lg, &chunks)?;
-        Ok(())
-    }
+            crate::guard::opt_slice(lg.loaded, nloaded),
+        )
+    };
+    let chunks = collect_payload_chunks(need_tids, info.flag(FLG_HAS_SINK), rl, sl, ld);
+    load_chunks_and_stat(rel, s, lg, &chunks)
 }
 pub unsafe extern "C" fn load_rest(
     rel: *mut sift_abi::HostRel,
@@ -316,33 +308,48 @@ pub unsafe extern "C" fn load_rest(
     need_tids: bool,
 ) {
     run_pg(rel, || unsafe {
-        load_pred_chunks_impl(&*rel, &*s, schema, lg, decided)?;
-        load_payload_chunks_impl(&*rel, &*s, lg, need_tids)
+        let (rel_ref, s_ref, schema_ref, lg_ref) = (&*rel, &*s, &*schema, &mut *lg);
+        let np = CScanPgInfo::load(s_ref).npreds.max(0) as usize;
+        let dec = crate::guard::opt_slice(decided, np);
+        load_pred_chunks_impl(rel_ref, s_ref, schema_ref, lg_ref, dec)?;
+        load_payload_chunks_impl(rel_ref, s_ref, lg_ref, need_tids)
     });
 }
-fn partition_search_plan(plan: *const CPlanSnapshotPrefix, from: c_int, bound: *const u8, find_last: bool) -> c_int {
-    let (n, parts, bnd) = unsafe {
-        let p = &*plan;
-        let n = p.npartitions.max(0) as usize;
-        let parts = crate::guard::opt_slice(p.partitions, n);
-        let bnd = if bound.is_null() { None } else { Some(&*bound.cast::<[u8; SIFT_BOUND_BYTES]>()) };
-        (n, parts, bnd)
-    };
+fn partition_search_plan(
+    parts: &[CSiftPartitionEntry],
+    from: c_int,
+    bound: Option<&[u8; SIFT_BOUND_BYTES]>,
+    find_last: bool,
+) -> c_int {
     if find_last {
-        last_overlapping_partition(n, from.max(0) as usize, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi))
+        last_overlapping_partition(parts.len(), from.max(0) as usize, bound, |i| (&parts[i].key_lo, &parts[i].key_hi))
     } else {
-        first_reaching_partition(n, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi)) as i32
+        first_reaching_partition(parts.len(), bound, |i| (&parts[i].key_lo, &parts[i].key_hi)) as i32
     }
 }
 pub unsafe extern "C" fn sift_f2_first_reaching(plan: *const CPlanSnapshotPrefix, lo: *const u8) -> c_int {
-    partition_search_plan(plan, 0, lo, false)
+    let (parts, bnd) = unsafe {
+        let p = &*plan;
+        (
+            crate::guard::opt_slice(p.partitions, p.npartitions.max(0) as usize),
+            lo.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref(),
+        )
+    };
+    partition_search_plan(parts, 0, bnd, false)
 }
 pub unsafe extern "C" fn sift_f2_last_overlapping(
     plan: *const CPlanSnapshotPrefix,
     from: c_int,
     hi: *const u8,
 ) -> c_int {
-    partition_search_plan(plan, from, hi, true)
+    let (parts, bnd) = unsafe {
+        let p = &*plan;
+        (
+            crate::guard::opt_slice(p.partitions, p.npartitions.max(0) as usize),
+            hi.cast::<[u8; SIFT_BOUND_BYTES]>().as_ref(),
+        )
+    };
+    partition_search_plan(parts, from, bnd, true)
 }
 pub unsafe extern "C" fn sift_f2_part_wanted(
     s: *mut sift_abi::HostF2Scan,
@@ -350,7 +357,7 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
     d: *const CSiftPartDesc,
 ) -> bool {
     unsafe {
-        let info = CScanPgInfo::load(s);
+        let info = CScanPgInfo::load(&*s);
         let (desc, has_cd) = (&*d, (*tv).has_col_delta);
         let skip_sl = crate::guard::opt_slice(info.skip_gens, info.nskip_gens.max(0) as usize);
         (info.router.is_null() || sift_scope_router_wants_part(info.router.cast(), desc.part_gen))
@@ -374,7 +381,7 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {
-    run_pg(ptr::null_mut(), || filters::count(scan.cast()));
+    run_pg(ptr::null_mut(), || filters::count(unsafe { &*scan }));
 }
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,

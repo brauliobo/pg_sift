@@ -21,7 +21,6 @@ use crate::f2::manifest::pg_io::{
 use crate::f2::manifest::rt::walk::{CSiftF2BlockWalk, walk_blocks_inner};
 use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_void};
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_f2_fsm::sweep::{
@@ -197,20 +196,6 @@ struct Named {
     kinds: [u32; SIFT_NBLK_KINDS],
 }
 
-unsafe extern "C" fn on_extent(named: *mut c_void, kind: u32, _generation: u64, start: u32, nblocks: u32) {
-    sift_pg_base::ffi_catch_keep!((), {
-        // SAFETY: the walk passes the value of `sweep_walk` that it was made with.
-        let named = unsafe { &mut *named.cast::<Named>() };
-        if let Some(count) = named.kinds.get_mut(kind as usize) {
-            *count = count.wrapping_add(nblocks);
-        }
-        match named.held.last_mut() {
-            Some(last) if last.0.wrapping_add(last.1) == start => last.1 = last.1.wrapping_add(nblocks),
-            _ => named.held.push((start, nblocks)),
-        }
-    })
-}
-
 /// What one walk over the relation found.
 #[derive(Debug)]
 struct SweepPass {
@@ -249,23 +234,33 @@ fn sweep_walk(rel: &HostRel) -> Result<Result<SweepPass, String>, SiftError> {
     let (file, nblocks) = (rel.locator(), rel_nblocks(rel)?);
     let meta = read_meta_inner(rel)?;
     let mut named = Named::default();
-    let mut walk = CSiftF2BlockWalk::new(rel.as_ptr(), meta.clone(), on_extent, (&raw mut named).cast());
+    let mut on_extent = |kind: u32, _generation: u64, start: u32, nblocks: u32| {
+        if let Some(count) = named.kinds.get_mut(kind as usize) {
+            *count = count.wrapping_add(nblocks);
+        }
+        match named.held.last_mut() {
+            Some(last) if last.0.wrapping_add(last.1) == start => last.1 = last.1.wrapping_add(nblocks),
+            _ => named.held.push((start, nblocks)),
+        }
+    };
+    let mut walk = CSiftF2BlockWalk::new(rel, meta.clone(), &mut on_extent);
     walk.walk_free = true;
     walk.keep_slabs = true;
     if !walk_blocks_inner(&mut walk)? {
-        // SAFETY: the reason is a constant of the walk, or null.
-        let why = (!walk.why.is_null()).then(|| unsafe { CStr::from_ptr(walk.why) }.to_string_lossy().into_owned());
+        let why = walk.why.map(|s| s.to_string_lossy().into_owned());
         return Ok(Err(why.unwrap_or_else(|| "walk failed".to_owned())));
     }
+    let (root, slabs) = (walk.root, walk.slabs);
+    drop(on_extent);
     sift_f2_pg_phase_visit(9);
     let mut names = SweepAccumulator::new();
     named.held.iter().for_each(|&(start, nblocks)| names.record(0, start, nblocks));
-    Ok(match names.finish(meta.high_water, &walk.slabs)? {
+    Ok(match names.finish(meta.high_water, &slabs)? {
         SweepPlan::Aborted(reason) => Err(abort_text(reason).to_owned()),
         SweepPlan::Complete { orphans, total_blocks } => {
             let orphan = |r: sift_host::ExtentRange| CSiftExtent { start: r.start.as_u32(), nblocks: r.nblocks };
             let orphans = orphans.into_iter().map(orphan).collect();
-            Ok(SweepPass { file, nblocks, meta, root: walk.root, named, orphans, blocks: total_blocks })
+            Ok(SweepPass { file, nblocks, meta, root, named, orphans, blocks: total_blocks })
         }
     })
 }

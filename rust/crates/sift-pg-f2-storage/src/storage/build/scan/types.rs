@@ -13,18 +13,22 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
+use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
+use crate::f2::storage::store::op_dispatch_scan::skip_kind_is_bloom;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostRel;
 pub use sift_abi::col::{
     SIFT_COL_CMP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL as ABI_COLOP_NOTNULL,
     SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, HostSnap};
 pub use sift_f2_part::build_scan_consts::*;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,9 +82,9 @@ pub struct CScanPgInfo {
 sift_pg_base::from_zeros!(CScanPgInfo);
 impl CScanPgInfo {
     #[inline]
-    pub(crate) unsafe fn load(s: *const sift_abi::HostF2Scan) -> Self {
+    pub(crate) fn load(s: &HostF2Scan) -> Self {
         let mut out: Self = FromZeros::new_zeroed();
-        unsafe { sift_scan_pg_info(s.cast_mut(), &mut out) };
+        unsafe { sift_scan_pg_info(s.as_ptr(), &mut out) };
         out
     }
     #[inline]
@@ -243,57 +247,79 @@ unsafe extern "C" {
     pub(crate) fn sift_scan_pg_misc_cb_c(op: c_int, a: *mut CScanOp);
 }
 #[inline]
-pub(crate) unsafe fn sift_scan_pg_gran_stat(s: &sift_abi::HostF2Scan, field: c_int, add: u64) {
-    unsafe { super::op_dispatch::scan_pg_gran_stat(s, field, add) };
+pub(crate) fn sift_scan_pg_gran_stat(s: &HostF2Scan, field: c_int, add: u64) {
+    super::op_dispatch::scan_pg_gran_stat(s, field, add);
 }
+pub(crate) use super::op_dispatch::scan_pdel_has as sift_scan_pg_pdel_has;
 pub(crate) use super::op_dispatch::scan_pg_stat as sift_scan_pg_stat;
-pub(crate) use super::op_dispatch::{
-    dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
-};
-pub(crate) struct ExactCxGuard(pub(crate) *mut c_void);
+pub(crate) fn scan_pg_set(s: &HostF2Scan, field: c_int, val: usize) {
+    unsafe { sift_scan_pg_set(s.as_ptr(), field, val) }
+}
+pub(crate) struct ExactCxGuard(*mut HostMemCtx);
 impl ExactCxGuard {
-    pub(crate) fn new(parent: *mut sift_abi::HostMemCtx, name: &'static CStr) -> Result<Self, SiftError> {
+    pub(crate) fn new(parent: McxtRef<'_>, name: &'static CStr) -> Result<Self, SiftError> {
         let mut cx = ptr::null_mut();
         unsafe {
             sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
-                parent,
+                parent.as_ptr(),
                 name.as_ptr(),
                 &mut cx
             ))
         }?;
-        Ok(Self(cx.cast()))
+        Ok(Self(cx))
+    }
+    #[inline]
+    pub(crate) fn as_mcxt(&self) -> McxtRef<'_> {
+        // SAFETY: `self.0` is an allocated context owned by this guard.
+        unsafe { &*self.0 }
+    }
+    #[inline]
+    pub(crate) fn as_ptr(&self) -> *mut HostMemCtx {
+        self.0
+    }
+    #[inline]
+    pub(crate) fn reset(&self) {
+        // SAFETY: `self.0` is a live context owned by this guard.
+        unsafe { crate::f2::storage::common::pg_mcxt_reset(self.0) };
+    }
+    #[inline]
+    pub(crate) fn into_raw(self) -> *mut HostMemCtx {
+        let cx = self.0;
+        core::mem::forget(self);
+        cx
     }
 }
 impl Drop for ExactCxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { crate::f2::storage::common::pg_mcxt_delete(self.0.cast()) };
+            unsafe { crate::f2::storage::common::pg_mcxt_delete(self.0) };
         }
     }
 }
-pub(crate) struct PartCxResetGuard(pub(crate) *mut c_void);
-impl Drop for PartCxResetGuard {
+pub(crate) struct PartCxResetGuard<'a>(Option<McxtRef<'a>>);
+impl Drop for PartCxResetGuard<'_> {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { crate::f2::storage::common::pg_mcxt_reset(self.0.cast()) };
+        if let Some(cx) = self.0 {
+            unsafe { crate::f2::storage::common::pg_mcxt_reset(cx.as_ptr()) };
         }
     }
 }
-pub(crate) unsafe fn ensure_part_cx_guard(
-    s: &sift_abi::HostF2Scan,
-    info: &CScanPgInfo,
-) -> Result<(PartCxResetGuard, *mut c_void), SiftError> {
+pub(crate) fn ensure_part_cx_guard<'a>(
+    s: &'a HostF2Scan,
+    always_use: bool,
+) -> Result<(PartCxResetGuard<'a>, Option<McxtRef<'a>>), SiftError> {
+    let info = CScanPgInfo::load(s);
     let mut part_cx = info.part_cx;
-    let use_part_cx = !info.flag(FLG_HAS_PINWIN);
+    let use_part_cx = always_use || !info.flag(FLG_HAS_PINWIN);
     if use_part_cx && part_cx.is_null() {
-        let g = ExactCxGuard::new(info.cx, c"sift f2 scan part")?;
-        part_cx = g.0.cast();
-        core::mem::forget(g);
-        unsafe { sift_scan_pg_set(s.as_ptr(), 6, part_cx as usize) };
+        let parent = unsafe { McxtRef::from_raw(info.cx) };
+        part_cx = ExactCxGuard::new(parent, c"sift f2 scan part")?.into_raw();
+        scan_pg_set(s, 6, part_cx as usize);
     }
-    Ok((PartCxResetGuard(if use_part_cx { part_cx.cast() } else { ptr::null_mut() }), part_cx.cast()))
+    let cx = unsafe { part_cx.as_ref() };
+    Ok((PartCxResetGuard(if use_part_cx { cx } else { None }), cx))
 }
-pub(crate) unsafe fn rel_key_sig(rel: &HostRel) -> u32 {
+pub(crate) fn rel_key_sig(rel: &HostRel) -> u32 {
     let mut f_ptr = ptr::null();
     unsafe {
         crate::f2::storage::col_delta::sift_cd_pg_col_info(
@@ -310,67 +336,67 @@ pub(crate) unsafe fn rel_key_sig(rel: &HostRel) -> u32 {
         )
     }
 }
-pub(crate) unsafe fn load_chunks_and_stat(
+pub(crate) fn load_chunks_and_stat(
     rel: &HostRel,
-    s: &sift_abi::HostF2Scan,
-    lg: *mut CSiftLazyGranule,
+    s: &HostF2Scan,
+    lg: &mut CSiftLazyGranule,
     chunks: &[c_int],
 ) -> Result<(), SiftError> {
     if !chunks.is_empty() {
         let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, chunks)?;
-        unsafe { sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, bytes) };
+        sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, bytes);
     }
     Ok(())
 }
-pub(crate) unsafe fn skip_probe_one(
+pub(crate) fn skip_probe_one(
     rel: &HostRel,
-    s: &sift_abi::HostF2Scan,
-    part: *const CSiftPart,
-    skip: *mut c_void,
-    sqk: *mut c_void,
+    s: &HostF2Scan,
+    part: &CSiftPart,
+    skip: &mut CSkipReader,
+    sqk: &mut CSkipQuery,
     g: u32,
     no_nulls: bool,
 ) -> Result<c_int, SiftError> {
-    let (verdict, kind) =
-        super::op_dispatch_ops::scan_skip_probe_kind(rel, part, skip.cast(), sqk.cast(), g, no_nulls)?;
+    let (verdict, kind) = super::op_dispatch_ops::scan_skip_probe_kind(rel, part, skip, sqk, g, no_nulls)?;
     if verdict == SIFT_SKIP_PRUNE {
-        let mut mop = CScanOp { k: kind, ..Default::default() };
-        unsafe {
-            sift_scan_pg_stat(STAT_SKIP_PRUNED, 1);
-            sift_scan_pg_misc_cb(7, &mut mop);
-            sift_scan_pg_gran_stat(s, if mop.b0 { GSTAT_PRUNED_BLOOM } else { GSTAT_PRUNED_SKIP }, 1);
-        }
+        sift_scan_pg_stat(STAT_SKIP_PRUNED, 1);
+        sift_scan_pg_gran_stat(s, if skip_kind_is_bloom(kind) { GSTAT_PRUNED_BLOOM } else { GSTAT_PRUNED_SKIP }, 1);
     }
     Ok(verdict)
 }
-pub(crate) unsafe fn exc_blocks_pred_op(
+pub(crate) fn exc_blocks_pred_op(
     rel: &HostRel,
-    pin: *mut CSiftF2PartPin,
-    part: *const CSiftPart,
-    schema: *const CSiftColSchema,
+    pin: Option<&mut CSiftF2PartPin>,
+    part: &CSiftPart,
+    schema: &CSiftColSchema,
     p: &CColPred,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
+    exc: &[CVariantExcSummary],
     g: u32,
 ) -> Result<bool, SiftError> {
-    super::op_dispatch_ops::scan_exc_blocks_pred(rel, pin, part, schema, p.col, p, exc, nexc, g, false)
+    super::op_dispatch_ops::scan_exc_blocks_pred(rel, pin, part, schema, p.col, p, exc, g, false)
 }
-pub(crate) unsafe fn row_mask_for_granule(info: &CScanPgInfo, s: &sift_abi::HostF2Scan, g: u32) -> *const u64 {
-    if !info.flag(FLG_HAS_ROW_MASK) {
-        return ptr::null();
+pub(crate) fn row_mask_for_granule<'a>(
+    s: &'a HostF2Scan,
+    has_row_mask: bool,
+    g: u32,
+    nrows: usize,
+) -> Option<&'a [u64]> {
+    if !has_row_mask {
+        return None;
     }
     let mut mop = CScanOp { s: s.as_ptr(), g, ..Default::default() };
-    unsafe { sift_scan_pg_misc_cb(10, &mut mop) };
-    mop.p0.cast::<u64>()
+    unsafe { sift_scan_pg_misc_cb_c(10, &mut mop) };
+    let p = mop.p0.cast::<u64>();
+    (!p.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(p, nrows.div_ceil(64)) })
 }
-pub(crate) unsafe fn load_dead_mask(
-    dg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
+pub(crate) fn load_dead_mask(
+    dg: Option<&CDvGran>,
+    snap: Option<&HostSnap>,
     dead: &mut [u64],
 ) -> Result<bool, SiftError> {
-    if dg.is_null() {
+    let Some(dg) = dg else {
         return Ok(false);
-    }
+    };
     super::op_dispatch_ops::scan_dv_mask64(dg, snap, dead)
 }
 pub(crate) const MIN_PREFETCH_PAGES: usize = sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;

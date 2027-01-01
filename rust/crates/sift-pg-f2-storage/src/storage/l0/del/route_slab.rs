@@ -18,7 +18,7 @@ use crate::f2::storage::l0::ops::slab_flush_rows;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -37,8 +37,7 @@ pub fn pd_has_resolved_xid(page: &[u8], mut in_progress: impl FnMut(u32) -> bool
     if page.len() < data_off {
         return false;
     }
-    let used = usize::from(u16_at(page, 12).saturating_sub(24));
-    let n = used.saturating_sub(hdr_sz).min(page.len() - data_off) / rec_sz;
+    let n = super::pend::pd_held(page);
     for chunk in page[data_off..data_off + n * rec_sz].chunks_exact(rec_sz) {
         let (tid, xmax) = (u64_at(chunk, 0), u32_at(chunk, 8));
         if (tid & SIFT_PD_TID_SUCC) == 0 && (!xid_is_normal(xmax) || !in_progress(xmax)) {
@@ -404,7 +403,13 @@ pub unsafe fn sift_r3_del_route(
                 blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
             }
         } else {
-            let pages = sift_r3_del_pd_append_try(&*rel, part_id, key_lo, recs, n, 0)?;
+            let pages = sift_r3_del_pd_append_try(
+                &*rel,
+                part_id,
+                key_lo,
+                sift_pg_base::guard::opt_slice(recs, n.max(0) as usize),
+                0,
+            )?;
             let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
             let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
             if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {

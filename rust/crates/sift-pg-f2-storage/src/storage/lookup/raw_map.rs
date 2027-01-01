@@ -89,7 +89,7 @@ fn to_shape(cd: &SiftPreaggCubeDesc) -> RawCubeShape {
 pub(crate) fn same_payload_impl(a: &SiftPreaggCubeDesc, b: &SiftPreaggCubeDesc) -> bool {
     raw_cube_same_payload(&to_shape(a), &to_shape(b))
 }
-fn map_build_typed(
+pub(crate) fn sift_raw_cube_map_build(
     out_cd: &SiftPreaggCubeDesc,
     h: &CDerivedListHdr,
     base_ncols: c_int,
@@ -124,48 +124,46 @@ fn map_build_typed(
 pub(crate) fn cube_has_lookup_out_dim(cd: &SiftPreaggCubeDesc, base_ncols: c_int, n_out: u16) -> bool {
     safe_cube_has_lookup_out_dim(cd.ndims, &cd.dim_leaf, base_ncols, n_out)
 }
-pub(crate) unsafe fn match_raw_cube(
+pub(crate) fn match_raw_cube(
     out_cd: &SiftPreaggCubeDesc,
-    h: *const CDerivedListHdr,
+    hdr: &CDerivedListHdr,
     base_ncols: c_int,
     rpa: &CPreaggPart,
     m_out: &mut CRawCubeMap,
 ) -> Option<usize> {
+    let n_raw = if hdr.raw_key_leaf[1] >= 0 { 2usize } else { 1usize };
+    let mut expected = *out_cd;
+    let mut em = CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
+    if !sift_raw_cube_map_build(out_cd, hdr, base_ncols, &mut expected, &mut em) {
+        return None;
+    }
+    for d in 0..usize::from(expected.ndims) {
+        let idx = i32::from(expected.dim_leaf[d]) - base_ncols;
+        if idx >= 0 && (idx as usize) < n_raw {
+            expected.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
+        }
+    }
+    let mut best: Option<usize> = None;
+    for rk in 0..usize::from(rpa.hdr.ncubes) {
+        let rcd = &rpa.cube[rk];
+        if out_cd.cell_size() != rcd.cell_size() {
+            continue;
+        }
+        let is_sub = unsafe { sift_preagg_cube_dims_subset(&expected, rcd) };
+        if !same_payload_impl(&expected, rcd)
+            || ((out_cd.flags & SIFT_PCUBE_PER_FACT) != 0 && rcd.ndims != expected.ndims)
+            || !is_sub
+        {
+            continue;
+        }
+        if best.is_none_or(|b| rcd.ndims < rpa.cube[b].ndims) {
+            best = Some(rk);
+        }
+    }
+    let best_k = best?;
+    let rcd = &rpa.cube[best_k];
+    *m_out = CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
     unsafe {
-        let hdr = &*h.cast::<CDerivedListHdr>();
-        let n_raw = if hdr.raw_key_leaf[1] >= 0 { 2usize } else { 1usize };
-        let mut expected = *out_cd;
-        let mut em =
-            CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
-        if !map_build_typed(out_cd, hdr, base_ncols, &mut expected, &mut em) {
-            return None;
-        }
-        for d in 0..usize::from(expected.ndims) {
-            let idx = i32::from(expected.dim_leaf[d]) - base_ncols;
-            if idx >= 0 && (idx as usize) < n_raw {
-                expected.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
-            }
-        }
-        let mut best: Option<usize> = None;
-        for rk in 0..usize::from(rpa.hdr.ncubes) {
-            let rcd = &rpa.cube[rk];
-            if out_cd.cell_size() != rcd.cell_size() {
-                continue;
-            }
-            let is_sub = sift_preagg_cube_dims_subset(&expected, rcd);
-            if !same_payload_impl(&expected, rcd)
-                || ((out_cd.flags & SIFT_PCUBE_PER_FACT) != 0 && rcd.ndims != expected.ndims)
-                || !is_sub
-            {
-                continue;
-            }
-            if best.is_none_or(|b| rcd.ndims < rpa.cube[b].ndims) {
-                best = Some(rk);
-            }
-        }
-        let best_k = best?;
-        let rcd = &rpa.cube[best_k];
-        *m_out = CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
         m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
         for i in 0..n_raw {
             m_out.raw_dim[i] =
@@ -181,8 +179,8 @@ pub(crate) unsafe fn match_raw_cube(
                 m_out.out_to_raw[d] = sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
             }
         }
-        Some(best_k)
     }
+    Some(best_k)
 }
 pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
     sort_preagg_group_cells(cells, nc, csize);
@@ -218,58 +216,46 @@ pub unsafe fn sift_derived_list_matches_plan(src: *const u8, plan: *const SiftPr
 unsafe extern "C" {
     fn sift_r3_raw_note_source_view_visit();
 }
-pub(crate) unsafe fn sift_raw_cube_source_view(
-    raw_plan: *const SiftPreaggPlan,
+pub(crate) fn sift_raw_cube_source_view(
+    rp: &SiftPreaggPlan,
     base_ncols: c_int,
     n_raw: c_int,
-    stored: &CPreaggPart,
-    view: *mut CPreaggPart,
-    dim_from: *mut [i8; SIFT_PREAGG_MAX_DIMS],
+    st: &CPreaggPart,
+    vw: &mut CPreaggPart,
+    dim_from: &mut [[i8; SIFT_PREAGG_MAX_DIMS]],
 ) -> bool {
-    unsafe {
-        sift_r3_raw_note_source_view_visit();
-        let (rp, st, vw) = (&*raw_plan, stored, &mut *view);
-        *vw = *st;
-        vw.hdr.ncubes = rp.ncubes as u16;
-        let base_u = base_ncols.max(0) as u16;
-        let end_u = base_u.saturating_add(n_raw.max(0) as u16);
-        for k in 0..(rp.ncubes.max(0) as usize) {
-            let mut want = rp.cube[k];
-            for d in 0..usize::from(want.ndims) {
-                if want.dim_leaf[d] >= base_u && want.dim_leaf[d] < end_u {
-                    want.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (want.dim_leaf[d] - base_u);
-                }
-            }
-            let mut matched = None;
-            for rk in 0..usize::from(st.hdr.ncubes) {
-                let scd = &st.cube[rk];
-                let is_sub = sift_preagg_cube_dims_subset(&want, scd);
-                if scd.ndims == want.ndims && same_payload_impl(&want, scd) && is_sub {
-                    matched = Some(rk);
-                    break;
-                }
-            }
-            let Some(rk) = matched else {
-                return false;
-            };
-            vw.cube[k] = st.cube[rk];
-            vw.sketches[k] = st.sketches[rk];
-            let df = &mut *dim_from.add(k);
-            for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
-                *slot = sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d]) as i8;
+    unsafe { sift_r3_raw_note_source_view_visit() };
+    *vw = *st;
+    vw.hdr.ncubes = rp.ncubes as u16;
+    let base_u = base_ncols.max(0) as u16;
+    let end_u = base_u.saturating_add(n_raw.max(0) as u16);
+    for k in 0..(rp.ncubes.max(0) as usize) {
+        let mut want = rp.cube[k];
+        for d in 0..usize::from(want.ndims) {
+            if want.dim_leaf[d] >= base_u && want.dim_leaf[d] < end_u {
+                want.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (want.dim_leaf[d] - base_u);
             }
         }
-        true
+        let mut matched = None;
+        for rk in 0..usize::from(st.hdr.ncubes) {
+            let scd = &st.cube[rk];
+            let is_sub = unsafe { sift_preagg_cube_dims_subset(&want, scd) };
+            if scd.ndims == want.ndims && same_payload_impl(&want, scd) && is_sub {
+                matched = Some(rk);
+                break;
+            }
+        }
+        let Some(rk) = matched else {
+            return false;
+        };
+        vw.cube[k] = st.cube[rk];
+        vw.sketches[k] = st.sketches[rk];
+        let df = &mut dim_from[k];
+        for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
+            *slot = unsafe { sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d]) } as i8;
+        }
     }
-}
-pub(crate) unsafe fn sift_raw_cube_map_build(
-    out_cd: *const SiftPreaggCubeDesc,
-    h: *const CDerivedListHdr,
-    base_ncols: c_int,
-    raw_cd: *mut SiftPreaggCubeDesc,
-    m: *mut CRawCubeMap,
-) -> bool {
-    unsafe { map_build_typed(&*out_cd, &*h.cast::<CDerivedListHdr>(), base_ncols, &mut *raw_cd, &mut *m) }
+    true
 }
 /* ---- Lookup Route & Derived-List Header Guarded Shims ---- */
 pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {

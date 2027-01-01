@@ -9,13 +9,13 @@ use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc, scope_fr
 use crate::f2::storage::l0::del::{
     CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK, SIFT_PD_TID_RUN,
     SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK,
-    sift_r3_del_global_vis_removable_fxid, sift_r3_del_page_get_used, sift_r3_del_pd_read_page_try,
+    sift_r3_del_global_vis_removable_fxid, sift_r3_del_pd_read_page_try,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 pub use crate::storage::l0::del::pend::stamp::{
     SiftR3PendDelReadChainArgs, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build,
     sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
-    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
+    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -71,9 +71,9 @@ pub use crate::f2::storage::l0::del::pg::{
     sift_r3_pend_release_until_quiet, sift_r3_pend_wal_conflict_try,
 };
 #[inline]
-fn pd_held(page: *const u8) -> usize {
-    let used = unsafe { sift_r3_del_page_get_used(page) } as usize;
-    used.saturating_sub(core::mem::size_of::<CPendDelPageData>()) / core::mem::size_of::<CPendDelRec>()
+pub(super) fn pd_held(page: &[u8]) -> usize {
+    let start = 24 + size_of::<CPendDelPageData>();
+    usize::from(u16_at(page, 12)).min(page.len()).saturating_sub(start) / size_of::<CPendDelRec>()
 }
 pub fn pd_decode(page: &[u8], out: &mut [CPendDelRec]) -> Option<usize> {
     let hdr_sz = core::mem::size_of::<CPendDelPageData>();
@@ -82,8 +82,7 @@ pub fn pd_decode(page: &[u8], out: &mut [CPendDelRec]) -> Option<usize> {
     if page.len() < data_off {
         return None;
     }
-    let used = usize::from(u16_at(page, 12).saturating_sub(24));
-    let held = used.saturating_sub(hdr_sz).min(page.len() - data_off) / rec_sz;
+    let held = pd_held(page);
     let rec_at = |idx: usize| {
         let off = data_off + idx * rec_sz;
         CPendDelRec { tid: u64_at(page, off), xmax: u32_at(page, off + 8), cmax: u32_at(page, off + 12) }
@@ -125,24 +124,24 @@ pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftEr
     }
 }
 #[inline]
-fn pair_kept(recs: *const CPendDelRec, i: usize, n: usize) -> bool {
+fn pair_kept(recs: &[CPendDelRec], i: usize) -> bool {
     unsafe {
-        let r = *recs.add(i);
+        let r = recs[i];
         (r.tid & SIFT_PD_TID_UPDATED) != 0
-            && i + 1 < n
+            && i + 1 < recs.len()
             && xid_is_normal(r.xmax)
             && !sift_r3_pend_global_vis_removable_xid(r.xmax)
     }
 }
-pub(crate) fn pdel_idx_build_impl(tids: *const u64, n: c_int) -> Result<*mut CPendDelIndex, SiftError> {
+pub(crate) fn pdel_idx_build_impl(tids: &[u64]) -> Result<*mut CPendDelIndex, SiftError> {
     unsafe {
         let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
-        let slots = ((n.max(0) as usize) * 2).max(16).next_power_of_two();
+        let slots = (tids.len() * 2).max(16).next_power_of_two();
         let htab = alloc_huge(slots * 8, true)?.cast::<u64>();
         let mask = (slots - 1) as u32;
         let mut tid_min = u64::MAX;
         let (mut tid_max, mut blk_bloom) = (0u64, 0u64);
-        for &tid in sift_pg_base::guard::opt_slice(tids, n.max(0) as usize) {
+        for &tid in tids {
             let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32) & mask;
             tid_min = tid_min.min(tid);
             tid_max = tid_max.max(tid);
@@ -152,7 +151,7 @@ pub(crate) fn pdel_idx_build_impl(tids: *const u64, n: c_int) -> Result<*mut CPe
             }
             *htab.add(slot as usize) = tid;
         }
-        (*px).n = n;
+        (*px).n = tids.len() as c_int;
         (*px).mask = mask;
         (*px).htab = htab;
         (*px).tid_min = tid_min;
@@ -204,7 +203,7 @@ pub(crate) fn read_chain_impl(
                 (*snap).tail_next_blk = pd.next_or_prev_blk;
                 (*snap).tail_lsn = sift_r3_pend_page_lsn(page_buf.0.as_ptr());
                 (*snap).tail_nrecs = pd.nrecs;
-                (*snap).tail_held = pd_held(page_buf.0.as_ptr()) as u16;
+                (*snap).tail_held = pd_held(&page_buf.0) as u16;
                 (*snap).tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
                 (*snap).rev = rev;
             }

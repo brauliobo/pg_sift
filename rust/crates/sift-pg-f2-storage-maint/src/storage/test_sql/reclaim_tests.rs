@@ -197,7 +197,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         if !unaborted {
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
             let cx = pg_xact_ctx(0)?.cur_cx;
-            { sift_r3_dv_prepare_delta((&raw const d).cast::<CPartDesc>(), image.cast(), &mark, 1, cx, &mut append) }?;
+            append = sift_r3_dv_prepare_delta(&d, image.cast(), &mark, 1, cx)?;
             if !append.is_null() {
                 crate::guard::call_host(|eb| {
                     sift_r3_dv_write_delta(rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)

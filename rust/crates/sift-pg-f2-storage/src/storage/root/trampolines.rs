@@ -208,7 +208,16 @@ pub unsafe extern "C" fn sift_skip_build(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_skip_build(rows.cast(), gstart, ng, dicts.cast(), promos.cast(), aux.cast(), out_buf, out)
+            sift_rs_skip_build(
+                rows.cast(),
+                gstart,
+                ng,
+                dicts.cast(),
+                promos.cast(),
+                aux.cast::<crate::f2::storage::meta::aux_budget::SiftAuxBudget>().as_ref(),
+                out_buf,
+                out,
+            )
         })
     }
 }

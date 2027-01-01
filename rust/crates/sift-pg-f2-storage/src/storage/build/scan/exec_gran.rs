@@ -2,79 +2,86 @@ use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
 };
+use crate::f2::storage::build::scan::op_dispatch::{
+    scan_col_flags, scan_daymask_col, scan_dict_cache_info, scan_mask_empty, scan_needs_tix,
+};
 use crate::f2::storage::build::scan::sparse_gran::scan_run_granule_impl;
 use crate::f2::storage::build::scan::types::{
-    CConjunctInit, CGranuleWindow, COL_CMP_EQ, COL_CMP_KEY_EXISTS, COL_CMP_NOTNULL, CPartCx, CPartPreds, CScanOp,
-    CScanPgInfo, CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY, FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_ROW_MASK,
-    FLG_SURVEY, FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY, GSTAT_PRUNED_ROUTER, GSTAT_PRUNED_SKIP,
-    GSTAT_PRUNED_TID, GSTAT_PRUNED_ZONE, GSTAT_SCANNED, GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV,
-    SIFT_PF_FIRST_GRANULES, SIFT_PF_WINDOW_GRANULES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, SIFT_STORE_PRUNE_SKIP,
-    SIFT_STORE_PRUNE_ZONE, STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE, STAT_ZONE_SKIPPED,
-    exc_blocks_pred_op, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
-    skip_probe_one,
+    CConjunctInit, CGranuleWindow, COL_CMP_EQ, COL_CMP_KEY_EXISTS, COL_CMP_NOTNULL, CPartCx, CPartPreds, CScanPgInfo,
+    CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY, FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_ROW_MASK, FLG_SURVEY,
+    FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY, GSTAT_PRUNED_ROUTER, GSTAT_PRUNED_SKIP, GSTAT_PRUNED_TID,
+    GSTAT_PRUNED_ZONE, GSTAT_SCANNED, GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV, SIFT_PF_FIRST_GRANULES,
+    SIFT_PF_WINDOW_GRANULES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, SIFT_STORE_PRUNE_SKIP, SIFT_STORE_PRUNE_ZONE,
+    STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE, STAT_ZONE_SKIPPED, exc_blocks_pred_op,
+    row_mask_for_granule, scan_pg_set, sift_scan_pg_gran_stat, sift_scan_pg_stat, skip_probe_one,
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
 use crate::f2::storage::col_delta::srv_scan::{
     CSiftCdiMapSlot, sift_cdi_map_granule, sift_cdi_part_patches, sift_cdi_pin_exceptions,
 };
 use crate::f2::storage::col_delta::{McxtRestoreGuard, check_interrupts, run_pg, run_pg_out};
-use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
+use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::meta::daymask::sift_daymask_overlaps;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::point_dir::candidates::{sift_point_cands_next, sift_point_cands_rows};
+use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
+use crate::f2::storage::store::types_scan::CSiftDictPredCache;
 use crate::host::sift_f2_pending_granule;
 use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
+use core::ptr::{self, from_mut, from_ref};
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_col::host::types::CTidIndexEntry;
 
-pub(crate) unsafe fn scan_sparse_rows_impl(
-    rel: &sift_abi::HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    part: *const CSiftPart,
-    gd: *const CGranuleDesc,
-    exceptions: *const bool,
-    decided: *mut bool,
-    rows: *mut u16,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scan_sparse_rows_impl(
+    rel: &HostRel,
+    s: &HostF2Scan,
+    schema: &CSiftColSchema,
+    part: &CSiftPart,
+    gd: Option<&CGranuleDesc>,
+    exceptions: &[bool],
+    decided: &mut [bool],
+    rows: &mut [u16],
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        if gd.is_null() {
-            return Ok(-1);
+    let Some(gd) = gd else {
+        return Ok(-1);
+    };
+    let info = CScanPgInfo::load(s);
+    let cap = gd.nrows / SIFT_NULL_SPARSE_MAX_DIV as u16;
+    let out_len = usize::from(cap).min(rows.len());
+    let out_sl = &mut rows[..out_len];
+    let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
+    let preds = unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) };
+    for (k, p) in preds.iter().enumerate() {
+        let Some(d) = sv.col(p.col as usize) else {
+            continue;
+        };
+        let (_, multi_lane, _) = scan_col_flags(schema, p.col, None);
+        if decided[k] || p.op != COL_CMP_NOTNULL || d.parent >= 0 || d.lane > 0 || multi_lane || exceptions[k] {
+            continue;
         }
-        let info = CScanPgInfo::load(s);
-        let cap = { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV as u16;
-        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
-        for k in 0..info.npreds.max(0) as usize {
-            let (dec_k, exc_k, p) = (*decided.add(k), *exceptions.add(k), &*info.preds.add(k));
-            let Some(d) = sv.and_then(|s| s.col(p.col as usize)) else {
-                continue;
-            };
-            let mut mop = CScanOp { schema, k: p.col, ..Default::default() };
-            sift_scan_pg_misc_cb(5, &mut mop);
-            if dec_k || p.op != COL_CMP_NOTNULL || d.parent >= 0 || d.lane > 0 || mop.b0 || exc_k {
-                continue;
-            }
-            let n = super::op_dispatch_ops::scan_read_nonnull_rows(rel, part, gd, p.col, rows, cap)?;
-            if n <= c_int::from(cap) {
-                *decided.add(k) = true;
-                return Ok(n);
-            }
+        let n = super::op_dispatch_ops::scan_read_nonnull_rows(rel, part, gd, p.col, out_sl)?;
+        if n <= c_int::from(cap) {
+            decided[k] = true;
+            return Ok(n);
         }
-        Ok(-1)
     }
+    Ok(-1)
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn probe_skips(
-    rel: &sift_abi::HostRel,
-    s: &sift_abi::HostF2Scan,
-    info: &CScanPgInfo,
-    part: *const CSiftPart,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    part: &CSiftPart,
     pp: &CPartPreds,
     zones: &[*const SiftZone],
     g0: u32,
@@ -83,16 +90,23 @@ unsafe fn probe_skips(
     decided: &mut [bool],
 ) -> Result<bool, SiftError> {
     unsafe {
+        let Some(skip_ref) = pp.skip.cast::<CSkipReader>().as_mut() else {
+            return Ok(true);
+        };
         if pp.sq.is_null() {
             return Ok(true);
         }
-        for (k, &sqk) in (sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize)).iter().enumerate() {
-            if sqk.is_null() || decided[k] || exceptions[k] {
+        let np = CScanPgInfo::load(s).npreds.max(0) as usize;
+        for (k, &sqk) in (sift_pg_base::guard::opt_slice(pp.sq, np)).iter().enumerate() {
+            let Some(sq_ref) = sqk.cast::<CSkipQuery>().as_mut() else {
+                continue;
+            };
+            if decided[k] || exceptions[k] {
                 continue;
             }
             sift_scan_pg_stat(STAT_SKIP_PROBED, 1);
             let no_nulls = !zones[k].is_null() && (*zones[k].add((g - g0) as usize)).nnull == 0;
-            let sv = skip_probe_one(rel, s, part, pp.skip, sqk, g, no_nulls)?;
+            let sv = skip_probe_one(rel, s, part, skip_ref, sq_ref, g, no_nulls)?;
             if sv == SIFT_SKIP_PRUNE {
                 return Ok(false);
             }
@@ -104,29 +118,30 @@ unsafe fn probe_skips(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn granule_ruled_out(
-    rel: &sift_abi::HostRel,
-    s: &sift_abi::HostF2Scan,
-    info: &CScanPgInfo,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    schema: &CSiftColSchema,
+    pin: &mut CSiftF2PartPin,
     pp: &CPartPreds,
-    dir: *const CGranuleDesc,
+    dir: Option<&[CGranuleDesc]>,
     zones: &[*const SiftZone],
     g0: u32,
     g: u32,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    tix: *const c_void,
+    exc: &[CVariantExcSummary],
+    tix: Option<&[CTidIndexEntry]>,
     decided: &mut [bool],
     exceptions: &mut [bool],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let part = (*pin).part;
-        let bridge_miss = sift_f2_scan_bridge_granule_miss(s.as_ptr(), pp.cd_map, g, tix.cast());
+        let info = CScanPgInfo::load(s);
+        let part = &*pin.part;
+        let tix_ptr = tix.map_or(ptr::null(), |t| t.as_ptr().cast());
+        let bridge_miss = sift_f2_scan_bridge_granule_miss(s.as_ptr(), pp.cd_map, g, tix_ptr);
         let router_miss = !bridge_miss
             && !info.router.is_null()
-            && !sift_scope_router_wants(info.router.cast(), (*part).hdr().part_gen, g);
+            && !sift_scope_router_wants(info.router.cast(), part.hdr().part_gen, g);
         if bridge_miss || router_miss {
             if router_miss {
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ROUTER, 1);
@@ -136,28 +151,29 @@ unsafe fn granule_ruled_out(
             }
             return Ok(true);
         }
+        let pp_exc = sift_pg_base::guard::opt_slice(pp.exc, pp.nexc.max(0) as usize);
         let np = info.npreds.max(0) as usize;
         if pp.npatch > 0 || pp.nexc > 0 {
             for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np).iter().enumerate() {
                 let mut has_exc = pp.npatch > 0 && sift_f2_exc_has(pp.patch, pp.npatch, g, p.col);
                 if !has_exc && pp.nexc > 0 && p.op != COL_CMP_KEY_EXISTS {
-                    has_exc = exc_blocks_pred_op(rel, pin, part, schema, p, pp.exc, pp.nexc, g)?;
+                    has_exc = exc_blocks_pred_op(rel, Some(pin), part, schema, p, pp_exc, g)?;
                 }
                 exceptions[k] = has_exc;
             }
         }
-        let nrows = if dir.is_null() { 0 } else { u32::from((*dir.add(g as usize)).nrows) };
+        let nrows = dir.and_then(|d| d.get(g as usize)).map_or(0, |gd| u32::from(gd.nrows));
         let mut zone_skip = false;
         for k in 0..np {
             if zone_skip || zones[k].is_null() {
                 continue;
             }
             let (p, z) = (&*info.preds.add(k), &*zones[k].add((g - g0) as usize));
-            let col_def = &(*schema).cols()[p.col as usize];
+            let col_def = &schema.cols()[p.col as usize];
             let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
             let zv = sift_f2_zone_verdict(
-                core::ptr::from_ref(col_def).cast(),
-                core::ptr::from_ref(p).cast(),
+                from_ref(col_def).cast(),
+                from_ref(p).cast(),
                 z,
                 nrows,
                 exceptions[k],
@@ -167,13 +183,10 @@ unsafe fn granule_ruled_out(
             decided[k] = zv == ZoneVerdict::ZAll;
         }
         if !zone_skip && info.nzones > 0 {
-            zone_skip =
-                super::op_dispatch_ops::scan_zones_exclude(rel, s, schema, pin, g, u32::from(nrows), exc, nexc)?;
+            zone_skip = super::op_dispatch_ops::scan_zones_exclude(rel, s, schema, pin, g, nrows, exc)?;
         }
         if !zone_skip && pp.dm_use && !pp.daymask.is_null() {
-            let mut dm_op = CScanOp { pp: core::ptr::from_ref(pp).cast_mut(), ..Default::default() };
-            sift_scan_pg_misc_cb(13, &mut dm_op);
-            let dm_col = dm_op.k;
+            let dm_col = scan_daymask_col(pp);
             if !sift_f2_exc_has(pp.patch, pp.npatch, g, dm_col)
                 && !sift_f2_exc_has(pp.exc, pp.nexc, g, dm_col)
                 && !sift_daymask_overlaps(pp.daymask.cast(), g, pp.dm_lo, pp.dm_hi)
@@ -189,16 +202,23 @@ unsafe fn granule_ruled_out(
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
             return Ok(true);
         }
-        if sift_f2_scan_tid_granule_miss(s.as_ptr(), pp.cd_map, g, tix.cast()) {
+        if sift_f2_scan_tid_granule_miss(s.as_ptr(), pp.cd_map, g, tix_ptr) {
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
             return Ok(true);
         }
-        if !probe_skips(rel, s, info, part, pp, zones, g0, g, exceptions, decided)? {
+        if !probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided)? {
             return Ok(true);
         }
         if info.ndyn_preds > 0 {
             let gm = sift_cdi_map_granule(pp.cd_map.cast(), g);
-            let verdict = super::op_dispatch_ops::scan_dyn_prune_granule(rel, s, schema, pin, g, gm.cast())?;
+            let verdict = super::op_dispatch_ops::scan_dyn_prune_granule(
+                rel,
+                s,
+                schema,
+                pin,
+                g,
+                gm.cast::<crate::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
+            )?;
             if verdict == SIFT_STORE_PRUNE_ZONE {
                 sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
@@ -213,39 +233,40 @@ unsafe fn granule_ruled_out(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn scan_granules(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    pp: *const CPartPreds,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    schema: &CSiftColSchema,
+    pin: &mut CSiftF2PartPin,
+    pp: &CPartPreds,
     g0: u32,
     g1: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
+    px: Option<&HostPendingIndex>,
+    snap: Option<&HostSnap>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (part, dir, ppr) = ((*pin).part, (*pin).gdir, &*pp);
+        let (part, dir_ptr) = (&*pin.part, pin.gdir);
+        let ng = part.hdr().ngranules as usize;
+        let dir = (!dir_ptr.is_null()).then(|| sift_pg_base::guard::opt_slice(dir_ptr, ng));
         let info = CScanPgInfo::load(s);
-        let mut need_tix = CScanOp { s, px, ..Default::default() };
-        sift_scan_pg_misc_cb(6, &mut need_tix);
-        let tix =
-            if need_tix.b0 { super::op_dispatch_ops::scan_pin_tidx(&*rel, pin)?.cast_mut() } else { ptr::null_mut() };
+        let tix_ptr =
+            if scan_needs_tix(s, px) { super::op_dispatch_ops::scan_pin_tidx(rel, pin)? } else { ptr::null() };
+        let tix = (!tix_ptr.is_null()).then(|| sift_pg_base::guard::opt_slice(tix_ptr, ng));
         let np = info.npreds.max(1) as usize;
         let mut zones = vec![ptr::null::<SiftZone>(); np];
         for k in 0..info.npreds.max(0) as usize {
             let col = (*info.preds.add(k)).col;
-            let zp = super::op_dispatch_ops::scan_pin_zones(&*rel, pin, col)?;
+            let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, col)?;
             zones[k] = if zp.is_null() { ptr::null() } else { zp.add(g0 as usize) };
         }
         let bound_zones = if !info.bound.is_null() {
             let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
-            super::op_dispatch_ops::scan_pin_zones(&*rel, pin, bcol)?
+            super::op_dispatch_ops::scan_pin_zones(rel, pin, bcol)?
         } else {
             ptr::null()
         };
-        let _gcx_guard = ExactCxGuard::new(info.cx, c"sift f2 granule")?;
-        let gcx = _gcx_guard.0;
+        let gcx = ExactCxGuard::new(McxtRef::from_raw(info.cx), c"sift f2 granule")?;
         let mut win_dec = vec![false; SIFT_PF_WINDOW_GRANULES * np];
         let mut win_exc = vec![false; SIFT_PF_WINDOW_GRANULES * np];
         let mut win = CGranuleWindow {
@@ -258,20 +279,20 @@ unsafe fn scan_granules(
         let mut offer_zones = vec![ptr::null::<SiftZone>(); np];
         let mut offer_exc = vec![false; np];
         let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
+        let mut dec_buf = vec![false; np];
+        let mut exc_buf = vec![false; np];
+        let pp_exc = sift_pg_base::guard::opt_slice(pp.exc, pp.nexc.max(0) as usize);
+        let px_ptr = px.map_or(ptr::null_mut(), HostPendingIndex::as_ptr).cast_const();
+        let has_rm = info.flag(FLG_HAS_ROW_MASK);
         for g in g0..g1 {
             check_interrupts()?;
-            let tix_g = if tix.is_null() { ptr::null() } else { (tix.cast::<u8>().add((g as usize) * 24)).cast() };
-            let pend_hit = sift_f2_pending_granule(ppr.cd_map, g, px, tix_g);
-            let mask = if info.flag(FLG_HAS_ROW_MASK) {
-                let mut mop = CScanOp { s, g, ..Default::default() };
-                sift_scan_pg_misc_cb(10, &mut mop);
-                mop.p0.cast::<u64>()
-            } else {
-                ptr::null()
-            };
+            let tix_g = tix.and_then(|t| t.get(g as usize)).map_or(ptr::null(), |x| from_ref(x).cast());
+            let pend_hit = sift_f2_pending_granule(pp.cd_map, g, px_ptr, tix_g);
+            let nr = dir.and_then(|d| d.get(g as usize)).map_or(0, |gd| usize::from(gd.nrows));
+            let mask = row_mask_for_granule(s, has_rm, g, nr);
             if g == win.end && info.preloaded.is_null() {
                 {
-                    let _mg = McxtRestoreGuard::switch_to(gcx.cast());
+                    let _mg = McxtRestoreGuard::switch_to(gcx.as_ptr());
                     let wn =
                         (if g == g0 { SIFT_PF_FIRST_GRANULES } else { SIFT_PF_WINDOW_GRANULES as u32 }).min(g1 - g);
                     win.base = g;
@@ -280,40 +301,39 @@ unsafe fn scan_granules(
                     win_exc.fill(false);
                     for i in 0..wn as usize {
                         win.skipped[i] = granule_ruled_out(
-                            &*rel,
-                            &*s,
-                            &info,
+                            rel,
+                            s,
                             schema,
                             pin,
-                            ppr,
+                            pp,
                             dir,
                             &zones,
                             g0,
                             g + i as u32,
-                            ppr.exc,
-                            ppr.nexc,
+                            pp_exc,
                             tix,
                             &mut win_dec[i * np..(i + 1) * np],
                             &mut win_exc[i * np..(i + 1) * np],
                         )?;
                     }
                 }
-                pg_mcxt_reset(gcx.cast());
+                gcx.reset();
                 super::op_dispatch_ops::scan_prefetch_window(
-                    &*rel,
-                    &*s,
+                    rel,
+                    s,
                     pin,
+                    dir_ptr.as_ref(),
                     pp,
                     schema,
                     g0,
                     snap,
                     px,
-                    zones.as_ptr(),
-                    bound_zones,
-                    &raw mut win,
-                    tix,
-                    offer_zones.as_mut_ptr(),
-                    offer_exc.as_mut_ptr(),
+                    &zones,
+                    bound_zones.as_ref(),
+                    &mut win,
+                    tix_ptr.as_ref(),
+                    &mut offer_zones,
+                    &mut offer_exc,
                 )?;
             }
             let wi = if info.preloaded.is_null() { (g - win.base) as usize } else { 0 };
@@ -322,75 +342,68 @@ unsafe fn scan_granules(
             }
             if !info.preloaded.is_null() && !bound_zones.is_null() {
                 let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
-                let bexc = sift_f2_exc_has(ppr.exc, ppr.nexc, g, bcol);
+                let bexc = sift_f2_exc_has(pp.exc, pp.nexc, g, bcol);
                 if sift_f2_bound_excludes(info.bound, bound_zones.add(g as usize), bexc) {
-                    sift_scan_pg_gran_stat(&*s, GSTAT_PRUNED_ZONE, 1);
+                    sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                     continue;
                 }
             }
             if info.flag(FLG_SURVEY) {
-                sift_scan_pg_gran_stat(&*s, GSTAT_SURVEY, 1);
+                sift_scan_pg_gran_stat(s, GSTAT_SURVEY, 1);
                 continue;
             }
-            if !mask.is_null() {
-                let mut eop = CScanOp {
-                    p0: crate::host::input_ptr(mask),
-                    n: c_int::from((*dir.add(g as usize)).nrows),
-                    b0: true,
-                    ..Default::default()
-                };
-                sift_scan_pg_misc_cb(11, &mut eop);
-                if eop.b1 {
-                    sift_scan_pg_gran_stat(&*s, GSTAT_PRUNED_TID, 1);
-                    continue;
-                }
-            }
-            let dg = super::op_dispatch_ops::scan_pin_dv_granule(&*rel, pin, g)?.cast_mut();
-            if mask.is_null() && info.flag(FLG_HAS_PINWIN) {
-                if super::filters::take(s, rel, schema, pin, pp, g, win_dec[wi * np..].as_ptr(), px, snap)? {
-                    if !dg.is_null() && dg.cast::<u16>().read_unaligned() > 0 {
-                        sift_scan_pg_gran_stat(&*s, GSTAT_DIRTY, u64::from((*dir.add(g as usize)).nrows));
-                    }
-                    sift_scan_pg_gran_stat(&*s, GSTAT_SCANNED, 1);
-                    continue;
-                }
-            }
-            let outer_cx = cur_mcxt();
+            if let Some(m) = mask
+                && scan_mask_empty(m, nr)
             {
-                let _mg = McxtRestoreGuard::switch_to(gcx.cast());
-                super::op_dispatch_ops::scan_cfstr_memo_open(gcx.cast())?;
-                let dec_src = if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
-                    (*info.preloaded).decided
+                sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
+                continue;
+            }
+            let dg = super::op_dispatch_ops::scan_pin_dv_granule(rel, pin, g)?.cast::<CDvGran>().as_ref();
+            if mask.is_none() && info.flag(FLG_HAS_PINWIN) {
+                if super::filters::take(s, rel, schema, pin, pp, g, &win_dec[wi * np..], px, snap)? {
+                    if let Some(dg_ref) = dg
+                        && from_ref(dg_ref).cast::<u16>().read_unaligned() > 0
+                    {
+                        sift_scan_pg_gran_stat(s, GSTAT_DIRTY, nr as u64);
+                    }
+                    sift_scan_pg_gran_stat(s, GSTAT_SCANNED, 1);
+                    continue;
+                }
+            }
+            let outer_cx = McxtRef::from_raw(cur_mcxt());
+            {
+                let _mg = McxtRestoreGuard::switch_to(gcx.as_ptr());
+                super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
+                if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
+                    dec_buf.copy_from_slice(sift_pg_base::guard::opt_slice((*info.preloaded).decided, np));
                 } else {
-                    win_dec[wi * np..].as_ptr()
-                };
-                let decided_buf = pg_alloc_in(gcx.cast(), np, false)?;
-                sift_pg_base::guard::copy_opt(dec_src.cast::<u8>(), decided_buf, np);
-                let exc_ptr: *const bool = if info.preloaded.is_null() {
-                    win_exc[wi * np..].as_ptr()
+                    dec_buf.copy_from_slice(&win_dec[wi * np..(wi + 1) * np]);
+                }
+                let exc_sl: &[bool] = if info.preloaded.is_null() {
+                    &win_exc[wi * np..(wi + 1) * np]
                 } else {
-                    let ep = pg_alloc_in(gcx.cast(), np, true)?.cast::<bool>();
-                    if ppr.npatch > 0 || ppr.nexc > 0 {
+                    exc_buf.fill(false);
+                    if pp.npatch > 0 || pp.nexc > 0 {
                         for (k, p) in
                             sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize).iter().enumerate()
                         {
-                            let mut he = ppr.npatch > 0 && sift_f2_exc_has(ppr.patch, ppr.npatch, g, p.col);
-                            if !he && ppr.nexc > 0 && p.op != COL_CMP_KEY_EXISTS {
-                                he = exc_blocks_pred_op(&*rel, pin, part, schema, p, ppr.exc, ppr.nexc, g)?;
+                            let mut he = pp.npatch > 0 && sift_f2_exc_has(pp.patch, pp.npatch, g, p.col);
+                            if !he && pp.nexc > 0 && p.op != COL_CMP_KEY_EXISTS {
+                                he = exc_blocks_pred_op(rel, Some(pin), part, schema, p, pp_exc, g)?;
                             }
-                            *ep.add(k) = he;
+                            exc_buf[k] = he;
                         }
                     }
-                    ep
+                    &exc_buf
                 };
                 sift_scan_pg_stat(STAT_READ, 1);
+                let gd_opt = dir.and_then(|d| d.get(g as usize));
                 let ncand = if !info.preloaded.is_null() {
                     -1
                 } else if !info.cands.is_null() {
                     sift_point_cands_rows(info.cands.cast(), g, cand.as_mut_ptr(), cand.len() as i32)
                 } else {
-                    let gdp = if dir.is_null() { ptr::null() } else { dir.add(g as usize) };
-                    scan_sparse_rows_impl(&*rel, s, schema, part, gdp, exc_ptr, decided_buf.cast(), cand.as_mut_ptr())?
+                    scan_sparse_rows_impl(rel, s, schema, part, gd_opt, exc_sl, &mut dec_buf, &mut cand)?
                 };
                 if ncand >= 0 {
                     sift_scan_pg_stat(STAT_SPARSE, 1);
@@ -400,87 +413,90 @@ unsafe fn scan_granules(
                     lg = *(*info.preloaded).granule;
                 } else {
                     super::op_dispatch_ops::scan_lazy_granule_open_desc(
-                        &*rel,
+                        rel,
                         part,
                         g,
-                        dir.add(g as usize),
-                        &raw mut lg,
+                        &*dir_ptr.add(g as usize),
+                        &mut lg,
                     )?;
-                    sift_scan_pg_gran_stat(&*s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
+                    sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
                 }
                 scan_run_granule_impl(
-                    &*rel,
-                    &*s,
+                    rel,
+                    s,
                     schema,
                     part,
                     pp,
                     dg,
                     px,
                     snap,
-                    gcx.cast(),
+                    gcx.as_mcxt(),
                     g,
-                    &raw mut lg,
-                    decided_buf.cast(),
-                    exc_ptr,
+                    &mut lg,
+                    &mut dec_buf,
+                    exc_sl,
                     mask,
                     ncand,
-                    cand.as_ptr(),
+                    &mut cand,
                     pend_hit,
-                    ptr::null(),
+                    None,
                     outer_cx,
                 )?;
             }
-            pg_mcxt_reset(gcx.cast());
+            gcx.reset();
         }
         Ok(())
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_span_impl(
-    rel: &sift_abi::HostRel,
-    s: &sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    pp: *const CPartPreds,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    schema: &CSiftColSchema,
+    pin: &mut CSiftF2PartPin,
+    pp: &CPartPreds,
     lo: u32,
     hi: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
+    px: Option<&HostPendingIndex>,
+    snap: Option<&HostSnap>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let info = CScanPgInfo::load(s.as_ptr());
+        let info = CScanPgInfo::load(s);
         if info.cands.is_null() {
-            return scan_granules(rel.as_ptr(), s.as_ptr(), schema, pin, pp, lo, hi, px, snap);
+            return scan_granules(rel, s, schema, pin, pp, lo, hi, px, snap);
         }
         let spans = expand_point_cand_spans(lo, hi, |at| sift_point_cands_next(info.cands.cast(), at));
         for (a, b) in spans {
-            scan_granules(rel.as_ptr(), s.as_ptr(), schema, pin, pp, a, b, px, snap)?;
+            scan_granules(rel, s, schema, pin, pp, a, b, px, snap)?;
         }
         Ok(())
     }
 }
 pub unsafe extern "C" fn scan_span(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const CPartPreds,
     lo: u32,
     hi: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) {
-    run_pg(rel, || unsafe { scan_span_impl(&*rel, &*s, schema, pin, pp, lo, hi, px, snap) });
+    run_pg(rel, || unsafe {
+        scan_span_impl(&*rel, &*s, &*schema, &mut *pin, &*pp, lo, hi, px.as_ref(), snap.as_ref())
+    });
 }
 unsafe fn price_filter(
-    rel: &sift_abi::HostRel,
-    s: &sift_abi::HostF2Scan,
-    info: &CScanPgInfo,
-    pin: *mut CSiftF2PartPin,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    pin: &mut CSiftF2PartPin,
     pp: &CPartPreds,
     schema: &CSiftColSchema,
 ) -> Result<(), SiftError> {
     unsafe {
+        let info = CScanPgInfo::load(s);
         if info.flag(FLG_AF_SEEN_ANY) || info.npreds <= 0 {
             return Ok(());
         }
@@ -488,12 +504,11 @@ unsafe fn price_filter(
         let mut init = vec![CConjunctInit::default(); np];
         super::op_dispatch_ops::scan_afilt_init(s, &mut init, false)?;
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
-        let ng = crate::f2::storage::abi::PartViewRef::from_ptr((*pin).part).map_or(0, |pv| pv.ngranules() as usize);
+        let ng = crate::f2::storage::abi::PartViewRef::from_ptr(pin.part).map_or(0, |pv| pv.ngranules() as usize);
         for (k, slot) in init.iter_mut().enumerate().take(np) {
             let p = &*info.preds.add(k);
-            let mut dop = CScanOp { p0: { pp.cf.add(k) }.cast(), ..Default::default() };
-            sift_scan_pg_misc_cb(9, &mut dop);
-            let has_dict = dop.b1;
+            let dc = (*pp.cf.add(k)).part.cast::<CSiftDictPredCache>().as_ref();
+            let (has_dict, n_matches, n_maybe, total_dict) = scan_dict_cache_info(dc);
             let is_int_eq =
                 !has_dict && p.op == COL_CMP_EQ && sv.col(p.col as usize).is_some_and(|c| c.store == SIFT_COLS_INT);
             let esel = if is_int_eq {
@@ -511,9 +526,9 @@ unsafe fn price_filter(
             };
             let (pass, cpu) = price_filter_prior(
                 has_dict,
-                dop.u0 as u32,
-                dop.u1 as u32,
-                dop.u2 as u32,
+                n_matches,
+                n_maybe,
+                total_dict,
                 is_int_eq,
                 slot.pass_prior,
                 slot.cpu_ns_row,
@@ -526,85 +541,100 @@ unsafe fn price_filter(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_open_slot_impl(
-    rel: &sift_abi::HostRel,
-    s: &sift_abi::HostF2Scan,
-    slot: *mut CSiftCdiMapSlot,
-    schema: *const CSiftColSchema,
-    e: *const CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
+    rel: &HostRel,
+    s: &HostF2Scan,
+    slot: Option<&mut CSiftCdiMapSlot>,
+    schema: &CSiftColSchema,
+    e: &CSiftPartitionEntry,
+    tv: Option<&CSiftPartTailView>,
     ver: u64,
-    pin: *mut CSiftF2PartPin,
-    snap: *mut sift_abi::HostSnap,
+    pin: &mut CSiftF2PartPin,
+    snap: Option<&HostSnap>,
     only_g: u32,
-    cx: *mut CPartCx,
+    cx: &mut CPartCx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let patched = !tv.is_null() && (*tv).has_col_delta;
-        let cxr = &mut *cx;
-        cxr.pin = pin;
+        let patched = tv.is_some_and(|t| t.has_col_delta);
+        cx.pin = pin;
         {
             let mut cd_map = ptr::null();
-            cxr.pp.exc = sift_cdi_pin_exceptions(
+            cx.pp.exc = sift_cdi_pin_exceptions(
                 s,
-                slot,
+                slot.map_or(ptr::null_mut(), from_mut),
                 rel,
                 schema,
                 e,
-                tv,
+                tv.map_or(ptr::null(), from_ref),
                 ver,
                 pin,
-                snap,
+                snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
                 only_g,
-                &raw mut cxr.pp.nexc,
+                &raw mut cx.pp.nexc,
                 &mut cd_map,
             );
-            cxr.pp.cd_map = cd_map.cast();
-            cxr.pp.patch = sift_cdi_part_patches(s, cd_map, schema, &raw mut cxr.pp.npatch);
+            cx.pp.cd_map = cd_map.cast();
+            cx.pp.patch = sift_cdi_part_patches(s, cd_map, schema, &raw mut cx.pp.npatch);
         }
-        if !(scan_part_preds_impl(rel, s, schema, (*pin).part, cxr.pp.exc, cxr.pp.nexc, &raw mut cxr.pp)?) {
+        let exc_sl = sift_pg_base::guard::opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
+        let part_ref = &*pin.part;
+        if !(scan_part_preds_impl(rel, s, schema, part_ref, exc_sl, &mut cx.pp)?) {
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);
             return Ok(false);
         }
-        super::op_dispatch_ops::scan_stride_begin_and_seed(rel, s, pin, &raw mut cxr.pp)?;
-        let info = CScanPgInfo::load(s.as_ptr());
-        price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))?;
+        let desc = pin.desc;
+        super::op_dispatch_ops::scan_stride_begin_and_seed(rel, s, pin, part_ref, &desc, &mut cx.pp)?;
+        let info = CScanPgInfo::load(s);
+        price_filter(rel, s, pin, &cx.pp, schema)?;
         if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
-            let _ = super::op_dispatch_ops::scan_call_part_sink(s, info.part, false)?;
+            let _ = super::op_dispatch_ops::scan_call_part_sink(s, info.part.as_ref(), false)?;
         }
-        let info2 = CScanPgInfo::load(s.as_ptr());
-        sift_scan_pg_set(s.as_ptr(), 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
-        let pt = super::op_dispatch_ops::scan_point(rel, s, schema, pin, patched, (&raw mut cxr.pc).cast())?;
-        sift_scan_pg_set(s.as_ptr(), 3, pt as usize);
+        let info2 = CScanPgInfo::load(s);
+        scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
+        let pt = super::op_dispatch_ops::scan_point(rel, s, schema, pin, patched, &mut cx.pc)?;
+        scan_pg_set(s, 3, pt as usize);
         Ok(true)
     }
 }
 pub unsafe extern "C" fn part_open_slot(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut sift_abi::HostSnap,
+    snap: *mut HostSnap,
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {
     run_pg_out(rel, false, || unsafe {
-        part_open_slot_impl(&*rel, &*s, slot, schema, e, tv, ver, pin, snap, only_g, cx)
+        part_open_slot_impl(
+            &*rel,
+            &*s,
+            slot.as_mut(),
+            &*schema,
+            &*e,
+            tv.as_ref(),
+            ver,
+            &mut *pin,
+            snap.as_ref(),
+            only_g,
+            &mut *cx,
+        )
     })
 }
 pub unsafe extern "C" fn part_open(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut sift_abi::HostSnap,
+    snap: *mut HostSnap,
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {

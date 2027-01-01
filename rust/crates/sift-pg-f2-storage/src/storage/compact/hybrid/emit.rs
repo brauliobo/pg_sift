@@ -8,7 +8,7 @@ use crate::f2::storage::compact::hybrid::dict::HybridDicts;
 use crate::f2::storage::compact::runner::CCompactDead;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
-    SiftAuxBudget, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_aux_skip_budget,
+    sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_aux_skip_budget,
 };
 use crate::f2::storage::meta::key_marks::{HeldKeyMarks, sift_key_marks_aux_bytes, sift_key_marks_sound};
 use crate::f2::storage::meta::mstats::{
@@ -432,9 +432,9 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             return Err(invalid_err("null emit_aux_secs arg"));
         }
         *skip_status_out = 0;
-        let mut aux = SiftAuxBudget { cap: 0, rem: 0, d_total: 0, d_comp: 0, nrows: 0, ng: 0, level: 0 };
+
         let nr32 = nrows.min(u64::from(u32::MAX)) as u32;
-        sift_aux_begin(&mut aux, gtotal_plus_dict, gtotal_plus_dict, fixed_inline, nr32, ng, 2);
+        let mut aux = sift_aux_begin(gtotal_plus_dict, gtotal_plus_dict, fixed_inline, nr32, ng, 2);
         let np = ngens.max(0) as usize;
         let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ng as usize));
         if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs) {
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 push_sec(secs, &mut *(nsec_inout), SiftSectionTag::SecMergeableStats as u16, merged.cast(), mlen);
             }
         }
-        let sbudget = sift_aux_skip_budget(&aux);
+        let sbudget = sift_aux_skip_budget(Some(&aux));
         let agg_cap = off_max.min(64 << 20);
         let auto_cap = sbudget.min(agg_cap);
         let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
@@ -486,7 +486,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             skip_bad_part_out,
         )?;
         if *skip_status_out == 1 && !swire.is_null() {
-            let _ = sift_aux_charge(&mut aux, swlen);
+            let _ = sift_aux_charge(Some(&mut aux), swlen);
             push_sec(secs, &mut *(nsec_inout), SiftSectionTag::SecSkipIndex as u16, swire.cast(), swlen);
         }
         if !has_fold && np > 0 {

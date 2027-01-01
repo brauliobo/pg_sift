@@ -85,7 +85,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let _walk = ScratchCx::enter(c"sift compact dv walk".as_ptr())?;
         let mut w: CDvWalk = FromZeros::new_zeroed();
-        sift_r3_dv_walk_begin(&mut w, &*rel, d.cast(), grows)?;
+        sift_r3_dv_walk_begin(&mut w, &*rel, &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
         let dr = &mut *dead;
         dr.stream_len = w.len;
         let hc_next = sift_f2d_xid_horizon_next(hc.cast());

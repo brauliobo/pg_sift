@@ -17,7 +17,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::HashSet;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
 pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
@@ -47,40 +46,21 @@ pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
 }
 
-pub(crate) unsafe fn sift_r3_del_bulk_range_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
-    fold: bool,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    out_resolved: &mut c_int,
-) -> Result<(), SiftError> {
-    let res = unsafe {
-        crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
-            &*rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
-        )?
-    };
-    *out_resolved = res;
-    Ok(())
+struct DeletePart<'a> {
+    rel: &'a HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+    dir: &'a [CGranuleDesc],
+    dead: Option<&'a CDvImage>,
+    remap: Option<&'a CSiftCdRemapMap>,
 }
-#[inline]
-fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part).hdr().part_gen }
-}
-#[inline]
-fn part_nrows_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part).hdr().nrows }
-}
-#[inline]
-fn part_ngranules_of(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*part).hdr().ngranules }
-}
-#[inline]
-fn row_dead(dead_rows: *const CDvImage, g: u32, row: u16) -> bool {
-    !dead_rows.is_null() && unsafe { sift_dv_image_dead(dead_rows, g, row) }
+
+impl DeletePart<'_> {
+    fn dead(&self, g: u32, row: u16) -> bool {
+        self.dead.is_some_and(|img| sift_dv_image_dead(img, g, row))
+    }
+    fn superseded(&self, g: u32, row: u16, tid: u64) -> bool {
+        self.remap.is_some_and(|rm| unsafe { sift_cd_remap_supersedes(rm, self.part.hdr().part_gen, g, row, tid) })
+    }
 }
 pub(crate) struct DelOrder<'a> {
     pub recs: &'a [CPendDelRec],
@@ -137,12 +117,11 @@ impl<'a> CandSet<'a> {
     pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
         self.order.range(lo, hi)
     }
-    pub unsafe fn may_hold(&self, done: *const bool, tid_min: u64, tid_max: u64) -> bool {
+    pub fn may_hold(&self, done: &[bool], tid_min: u64, tid_max: u64) -> bool {
         if tid_max == 0 {
             return true;
         }
         let (from, to) = self.order.range(tid_min, tid_max);
-        let done = unsafe { sift_pg_base::guard::opt_slice(done, self.order.recs.len()) };
         self.order.ord[from..to].iter().any(|&idx| !done[idx as usize])
     }
     #[inline]
@@ -155,15 +134,14 @@ impl<'a> CandSet<'a> {
     }
 }
 fn locate_remapped(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    rm: *const CSiftCdRemapMap,
+    target: &DeletePart<'_>,
     recs: &[CPendDelRec],
     done: &mut [bool],
     mk: &mut Vec<CDvMark>,
-    dead_rows: *const CDvImage,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pgen = part_gen_of(part);
+        let pgen = target.part.hdr().part_gen;
+        let Some(rm) = target.remap else { return Ok(()) };
         for (rec, marked) in recs.iter().zip(done) {
             sift_pg_base::pg::check_interrupts()?;
             if *marked {
@@ -174,7 +152,7 @@ fn locate_remapped(
                 continue;
             }
             let mr = &*m;
-            if mr.part_gen != pgen || row_dead(dead_rows, mr.granule_id, mr.row) {
+            if mr.part_gen != pgen || target.dead(mr.granule_id, mr.row) {
                 continue;
             }
             mk.push(CDvMark { granule: mr.granule_id, row: mr.row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
@@ -184,10 +162,8 @@ fn locate_remapped(
     }
 }
 struct HashMatchCtx<'a> {
-    part_gen: u64,
+    target: &'a DeletePart<'a>,
     o: &'a DelOrder<'a>,
-    dead_rows: *const CDvImage,
-    rm: *const CSiftCdRemapMap,
     done: &'a mut [bool],
     cur_ord: usize,
     cur_tid: u64,
@@ -198,9 +174,7 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
-            if (!ctx.rm.is_null() && sift_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
-                || row_dead(ctx.dead_rows, g, row)
-            {
+            if ctx.target.superseded(g, row, ctx.cur_tid) || ctx.target.dead(g, row) {
                 return;
             }
             for &idx in ctx.o.ord[ctx.cur_ord..].iter().take_while(|&&idx| ctx.o.recs[idx as usize].tid == ctx.cur_tid)
@@ -219,30 +193,27 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
 }
 
 fn locate_via_tid_hash(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
+    target: &DeletePart<'_>,
     cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
-    done: *mut bool,
+    done: &mut [bool],
     remaining: usize,
     mk: &mut Vec<CDvMark>,
-    dead_rows: *const CDvImage,
-    rm: *const CSiftCdRemapMap,
 ) -> Result<bool, SiftError> {
     unsafe {
         let o = &cs.order;
-        let use_range = tid_max != 0 && rm.is_null();
+        let DeletePart { rel, part, dir, .. } = *target;
+        let use_range = tid_max != 0 && target.remap.is_none();
         let (from, to) = if use_range { o.range(tid_min, tid_max) } else { (0, o.ord.len()) };
         if use_range && from == to {
             return Ok(true);
         }
-        let marks = sift_pg_base::guard::opt_slice(done, o.recs.len());
+
         let range_rem = if use_range {
             let mut c = 0usize;
             for &idx in &o.ord[from..to] {
-                if !marks[idx as usize] {
+                if !done[idx as usize] {
                     c += 1;
                 }
             }
@@ -253,7 +224,7 @@ fn locate_via_tid_hash(
         } else {
             remaining
         };
-        let nrows = part_nrows_of(part);
+        let nrows = part.hdr().nrows;
         if range_rem == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (range_rem as u64) * 32 >= nrows {
             return Ok(false);
         }
@@ -268,7 +239,7 @@ fn locate_via_tid_hash(
         }
         let mut hdr = CTidHashHdr::default();
         crate::f2::storage::part::base::api::part_read_section_bytes(
-            rel,
+            rel.as_ptr(),
             part,
             se.cast(),
             0,
@@ -286,7 +257,7 @@ fn locate_via_tid_hash(
         let mut k = from;
         for grp in o.ord[from..to].chunk_by(|&a, &b| o.recs[a as usize].tid == o.recs[b as usize].tid) {
             let tid = o.recs[grp[0] as usize].tid;
-            if let Some(off) = grp.iter().position(|&idx| !marks[idx as usize]) {
+            if let Some(off) = grp.iter().position(|&idx| !done[idx as usize]) {
                 let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
                 targets.push((bkt, k + off));
             }
@@ -298,11 +269,9 @@ fn locate_via_tid_hash(
         targets.sort_unstable();
         let mut probe = CTidHashProbe { hdr, granule: u32::MAX, _pad: 0, tids: ptr::null_mut() };
         let mut ctx = HashMatchCtx {
-            part_gen: part_gen_of(part),
+            target,
             o,
-            dead_rows,
-            rm,
-            done: sift_pg_base::guard::opt_slice_mut(done, o.recs.len()),
+            done,
             cur_ord: 0,
             cur_tid: 0,
             hits: Vec::with_capacity(range_rem),
@@ -313,9 +282,9 @@ fn locate_via_tid_hash(
             ctx.cur_ord = ord_idx;
             ctx.cur_tid = o.recs[o.ord[ord_idx] as usize].tid;
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-                &*rel,
+                rel,
                 part,
-                dir,
+                dir.as_ptr(),
                 nrows,
                 ctx.cur_tid,
                 &mut probe,
@@ -337,97 +306,71 @@ fn locate_via_tid_hash(
 }
 
 fn mark_granule(
-    part_gen: u64,
+    target: &DeletePart<'_>,
     g: u32,
-    tids: *const u64,
-    nrows: u16,
+    tids: &[u64],
     cs: &CandSet<'_>,
-    done: *mut bool,
+    done: &mut [bool],
     mk: &mut Vec<CDvMark>,
-    dead_rows: *const CDvImage,
-    rm: *const CSiftCdRemapMap,
     hits: &mut Vec<(u32, u16)>,
 ) {
-    unsafe {
-        let o = &cs.order;
-        hits.clear();
-        let done = sift_pg_base::guard::opt_slice_mut(done, o.recs.len());
-        for (r, &tid) in sift_pg_base::guard::opt_slice(tids, usize::from(nrows)).iter().enumerate() {
-            let r = r as u16;
-            let first = cs.first_for(tid);
-            if first == 0
-                || (!rm.is_null() && sift_cd_remap_supersedes(rm, part_gen, g, r, tid))
-                || row_dead(dead_rows, g, r)
-            {
-                continue;
-            }
-            for &idx in o.ord[(first - 1) as usize..].iter().take_while(|&&idx| o.recs[idx as usize].tid == tid) {
-                let i = idx as usize;
-                if !done[i] {
-                    done[i] = true;
-                    hits.push((i as u32, r));
-                    break;
-                }
+    let o = &cs.order;
+    hits.clear();
+
+    for (r, &tid) in tids.iter().enumerate() {
+        let r = r as u16;
+        let first = cs.first_for(tid);
+        if first == 0 || target.superseded(g, r, tid) || target.dead(g, r) {
+            continue;
+        }
+        for &idx in o.ord[(first - 1) as usize..].iter().take_while(|&&idx| o.recs[idx as usize].tid == tid) {
+            let i = idx as usize;
+            if !done[i] {
+                done[i] = true;
+                hits.push((i as u32, r));
+                break;
             }
         }
-        sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
-        for &(target, row) in hits.iter() {
-            let rec = o.recs[target as usize];
-            mk.push(CDvMark { granule: g, row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
-        }
+    }
+    sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
+    for &(target, row) in hits.iter() {
+        let rec = o.recs[target as usize];
+        mk.push(CDvMark { granule: g, row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
     }
 }
 
-pub(crate) fn locate_ordered_impl(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
+fn locate_ordered_impl(
+    target: &DeletePart<'_>,
     cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
-    done: *mut bool,
+    done: &mut [bool],
     remaining: usize,
     mk: &mut Vec<CDvMark>,
-    dead_rows: *const CDvImage,
-    rm: *const CSiftCdRemapMap,
 ) -> Result<(), SiftError> {
     unsafe {
         let o = &cs.order;
-        if !rm.is_null() {
-            locate_remapped(part, rm, o.recs, sift_pg_base::guard::opt_slice_mut(done, o.recs.len()), mk, dead_rows)?;
-        }
-        if locate_via_tid_hash(
-            rel,
-            part,
-            dir,
-            cs,
-            tid_min,
-            tid_max,
-            done,
-            remaining.saturating_sub(mk.len()),
-            mk,
-            dead_rows,
-            rm,
-        )? {
+        let DeletePart { rel, part, dir, .. } = *target;
+        locate_remapped(target, o.recs, done, mk)?;
+        if locate_via_tid_hash(target, cs, tid_min, tid_max, done, remaining.saturating_sub(mk.len()), mk)? {
             return Ok(());
         }
-        let ng = part_ngranules_of(part);
+        let ng = dir.len();
         let mut len = 0u64;
         let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, output, eb)
+            sift_r3_del_part_read_sec_try(rel.as_ptr(), part, SEC_TID_INDEX, &mut len, output, eb)
         })?;
         if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
             return Err(corrupt_err("The part has no usable TID index.".to_string()));
         }
-        let tix = sec_ptr.cast::<CTidIndexEntry>();
-        let pgen = part_gen_of(part);
+        let tix = sift_pg_base::guard::opt_slice(sec_ptr.cast::<CTidIndexEntry>(), ng);
         let mut hits: Vec<(u32, u16)> = Vec::new();
-        for g in 0..ng {
+        for (g, te) in tix.iter().enumerate() {
             if mk.len() >= remaining {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let te = *tix.add(g as usize);
+
             if (te.blk_bloom & cs.bloom) == 0 {
                 continue;
             }
@@ -435,11 +378,11 @@ pub(crate) fn locate_ordered_impl(
             if from == to {
                 continue;
             }
-            let nrows = dir.byte_add((g as usize) * 64 + 12).cast::<u16>().read_unaligned();
+            let nrows = usize::from(dir[g].nrows);
             let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb)
+                sift_r3_del_part_read_tids_try(rel.as_ptr(), part, dir.as_ptr(), g as u32, output, eb)
             })?;
-            mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
+            mark_granule(target, g as u32, sift_pg_base::guard::opt_slice(tids, nrows), cs, done, mk, &mut hits);
             scope_free(tids);
         }
         Ok(())
@@ -461,26 +404,26 @@ pub unsafe fn sift_del_locate(
 }
 
 pub(crate) unsafe fn sift_r3_del_locate_with_cs(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
+    rel: &HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
+    dir: &[CGranuleDesc],
     cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
-    done: *mut bool,
-    base: *const CDvImage,
-    rm: *const CSiftCdRemapMap,
+    done: &mut [bool],
+    base: Option<&CDvImage>,
+    rm: Option<&CSiftCdRemapMap>,
 ) -> Result<(*mut CDvMark, c_int), SiftError> {
     unsafe {
-        let marks = sift_pg_base::guard::opt_slice(done, cs.order.recs.len());
-        let remaining = if tid_max != 0 && rm.is_null() {
+        let target = DeletePart { rel, part, dir, dead: base, remap: rm };
+        let remaining = if tid_max != 0 && rm.is_none() {
             let (from, to) = cs.range(tid_min, tid_max);
-            cs.order.ord[from..to].iter().filter(|&&idx| !marks[idx as usize]).count()
+            cs.order.ord[from..to].iter().filter(|&&idx| !done[idx as usize]).count()
         } else {
-            marks.iter().filter(|&&marked| !marked).count()
+            done.iter().filter(|&&marked| !marked).count()
         };
         let mut mk: Vec<CDvMark> = Vec::new();
-        locate_ordered_impl(rel, part, dir, cs, tid_min, tid_max, done, remaining, &mut mk, base, rm)?;
+        locate_ordered_impl(&target, cs, tid_min, tid_max, done, remaining, &mut mk)?;
         if mk.is_empty() {
             Ok((ptr::null_mut(), 0))
         } else {
@@ -507,7 +450,17 @@ pub unsafe fn sift_r3_del_locate(
 ) -> Result<(), SiftError> {
     unsafe {
         let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
-        (*marks_out, *out_n) = sift_r3_del_locate_with_cs(rel, part, dir, &cs, 0, 0, done, base, rm.cast())?;
+        (*marks_out, *out_n) = sift_r3_del_locate_with_cs(
+            &*rel,
+            &*part,
+            sift_pg_base::guard::opt_slice(dir, (*part).hdr().ngranules as usize),
+            &cs,
+            0,
+            0,
+            sift_pg_base::guard::opt_slice_mut(done, cs.order.recs.len()),
+            base.as_ref(),
+            rm.cast::<CSiftCdRemapMap>().as_ref(),
+        )?;
         Ok(())
     }
 }
@@ -541,56 +494,32 @@ pub unsafe fn sift_r3_del_bulk_range(
     out_resolved: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut res = 0;
-        sift_r3_del_bulk_range_try(rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res)?;
-        *out_resolved = res;
+        let recs = sift_pg_base::guard::opt_slice(recs_in, n_in.max(0) as usize);
+        *out_resolved = super::bulk_orch::del_bulk_range_orch(&*rel, part_id, key_lo, key_hi, recs, fold, spec)?;
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_del_drop_aborted(
-    recs: *mut CPendDelRec,
-    n: c_int,
-    running_out: *mut bool,
-    out_n: &mut c_int,
-) -> Result<(), SiftError> {
+pub(super) fn sift_r3_del_drop_aborted(
+    recs: &mut [CPendDelRec],
+    running: &mut [core::mem::MaybeUninit<bool>],
+) -> Result<usize, SiftError> {
     unsafe {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let mut out = 0usize;
-        for i in 0..n.max(0) as usize {
-            let rec = *recs.add(i);
+        for i in 0..recs.len() {
+            let rec = recs[i];
             let hst = if xid_is_normal(rec.xmax) {
                 sift_r3_dv_horizon_status_try(&mut hc, rec.xmax)
             } else {
                 SIFT_H_COMMITTED_OLD
             };
             if hst != SIFT_H_ABORTED {
-                *running_out.add(out) = hst == SIFT_H_RUNNING;
-                *recs.add(out) = rec;
+                running[out].write(hst == SIFT_H_RUNNING);
+                recs[out] = rec;
                 out += 1;
             }
         }
-        *out_n = out as i32;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_r3_del_unresolved_waiting(
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *const bool,
-    running: *const bool,
-    keep_all: bool,
-    out: *mut CPendDelRec,
-) -> c_int {
-    unsafe {
-        let mut k = 0usize;
-        for i in 0..n.max(0) as usize {
-            if !(*done.add(i)) && (keep_all || { *running.add(i) }) {
-                *out.add(k) = *recs.add(i);
-                k += 1;
-            }
-        }
-        let _ = HashSet::<u64>::new;
-        k as i32
+        Ok(out)
     }
 }

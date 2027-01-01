@@ -269,16 +269,16 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
                 out.blocks_after = blks;
                 return Ok(());
             }
-            struct MaintUnlock {
-                rel: *mut sift_abi::HostRel,
+            struct MaintUnlock<'a> {
+                rel: &'a sift_abi::HostRel,
                 col: bool,
             }
-            impl Drop for MaintUnlock {
+            impl Drop for MaintUnlock<'_> {
                 fn drop(&mut self) {
-                    unsafe { sift_f2i_pg_maintain_unlock(&*self.rel, self.col) };
+                    unsafe { sift_f2i_pg_maintain_unlock(self.rel, self.col) };
                 }
             }
-            let _ul = MaintUnlock { rel, col };
+            let _ul = MaintUnlock { rel: &*rel, col };
             let (b_dead, b_cnt, b_blks) = read_shape(&*rel)?;
             let step = sift_f2i_pg_maintain_run_try(&*rel, col, force)?;
             if col {

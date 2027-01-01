@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::{sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta};
 use crate::f2::manifest::fsm::rt::alloc_stream;
-use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::rt::io_meta::f2_pages;
@@ -365,12 +364,8 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     rel: &HostRel,
     guard: *mut sift_abi::HostBuildGuard,
 ) -> Result<u32, SiftError> {
-    if !guard.is_null() {
-        let mut out = 0u32;
-        unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut out)? };
-        return Ok(out);
-    }
-    alloc_meta_page_top(rel)
+    let g = unsafe { guard.cast::<crate::f2::manifest::fsm::release_guard::CSiftUncommittedGuard>().as_mut() };
+    sift_rs_uncommitted_guard_alloc_meta(g, rel)
 }
 
 /// Gives back the blocks of a part that no manifest names. What it cannot read or release is left to the sweep of
@@ -389,7 +384,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         INVALID_BLOCK_NUMBER => Ok(Vec::new()),
         head => {
             // SAFETY: the relation of the part is open.
-            let pages = unsafe { f2_pages(rel) };
+            let pages = f2_pages(rel);
             read_extlist(&pages, head, part_gen, part_id, nlisted.max(0) as usize).map(|list| list.pages)
         }
     };

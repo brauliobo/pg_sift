@@ -1,17 +1,16 @@
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::{
-    CChainStamp, CDv, CDvDeltaChunkHdr32, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvXmaxEntry,
-    SIFT_DV_ALL_DEAD, SIFT_DV_ARRAY16, SIFT_DV_BITMAP, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAX_MARKS,
-    SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_FLAG_RLE_XMAX, SIFT_DV_FLAG_SINGLE_XMAX, SIFT_DV_MAGIC,
-    SIFT_DVG_KIND_MASK, SIFT_DVG_RLE_XMAX, SIFT_DVG_SINGLE_XMAX, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, dv_entries_off,
-    dv_hdr_ver_ok, fxid_follows, fxid_is_valid, sift_r3_dv_ops_fxid, sift_r3_dv_read_page_lsn_try, xid_is_valid,
+    CChainStamp, CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvXmaxEntry, SIFT_DV_ALL_DEAD, SIFT_DV_ARRAY16,
+    SIFT_DV_BITMAP, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_DELTA_TAIL,
+    SIFT_DV_FLAG_RLE_XMAX, SIFT_DV_FLAG_SINGLE_XMAX, SIFT_DV_MAGIC, SIFT_DVG_KIND_MASK, SIFT_DVG_RLE_XMAX,
+    SIFT_DVG_SINGLE_XMAX, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_hdr_ver_ok, fxid_follows,
+    fxid_is_valid, sift_r3_dv_ops_fxid, sift_r3_dv_read_page_lsn_try, xid_is_valid,
 };
-use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char};
+use core::mem::offset_of;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::bytes::{u16_at, u32_at};
 use sift_f2_l0::delvec_algo::{
     DvDecodeErr, dv_decode_delta_chunk_hdr, dv_decode_delta_chunk_rows, dv_decode_granule_rows, dv_decode_granule_xmax,
     dv_gran_merge_union,
@@ -127,11 +126,10 @@ fn gran_new(b: &DeltaBucket) -> Result<CDvGran, SiftError> {
 fn decode_granule(
     g: &mut CDvGran,
     e: &CDvGranuleEntry,
-    prev: *const CDvGranuleEntry,
+    prev: Option<&CDvGranuleEntry>,
     h: &CDvHeaderData,
-    bytes: *const c_char,
-    end: u32,
-    granule_rows: *const u16,
+    buf: &[u8],
+    granule_rows: &[u16],
 ) -> Result<*const c_char, SiftError> {
     unsafe {
         let kind = e.kind & SIFT_DVG_KIND_MASK;
@@ -145,12 +143,11 @@ fn decode_granule(
         {
             return Ok(ERR_BAD_FORM.as_ptr());
         }
-        let prev_ref = prev.as_ref();
-        if e.granule_id >= h.ngranules || prev_ref.is_some_and(|p| e.granule_id <= p.granule_id) || e.ndead == 0 {
+        if e.granule_id >= h.ngranules || prev.is_some_and(|p| e.granule_id <= p.granule_id) || e.ndead == 0 {
             return Ok(ERR_BAD_ORDER.as_ptr());
         }
         g.granule_id = e.granule_id;
-        let nr = (*granule_rows.add(e.granule_id as usize)) as u32;
+        let nr = granule_rows[e.granule_id as usize] as u32;
         if nr > (SIFT_GRANULE_ROWS as u32) || (e.ndead as u32) > nr {
             return Ok(ERR_TOO_MANY.as_ptr());
         }
@@ -160,8 +157,7 @@ fn decode_granule(
         g.xid_max = e.xid_max;
         g.rows = scope_alloc(nd * 2, false)?.cast();
         g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.cast();
-        let (buf, out_r, out_x_raw) =
-            (raw_slice(bytes.cast::<u8>(), end as usize), raw_slice_mut(g.rows, nd), raw_slice_mut(g.xmax, nd));
+        let (out_r, out_x_raw) = (raw_slice_mut(g.rows, nd), raw_slice_mut(g.xmax, nd));
         if let Err(err) = dv_decode_granule_rows(buf, kind as u8, e.payload_off, nd, nr, out_r) {
             return Ok(err_cstr(err));
         }
@@ -181,15 +177,14 @@ fn decode_granule(
 pub(crate) fn dvd_read_granule_impl(
     g: &mut CDvGran,
     e: &CDvGranuleEntry,
-    prev: *const CDvGranuleEntry,
+    prev: Option<&CDvGranuleEntry>,
     h: &CDvHeaderData,
-    bytes: *const c_char,
-    end: u32,
-    granule_rows: *const u16,
+    buf: &[u8],
+    granule_rows: &[u16],
 ) -> Result<*const c_char, SiftError> {
     unsafe {
         *g = FromZeros::new_zeroed();
-        let why = decode_granule(g, e, prev, h, bytes, end, granule_rows)?;
+        let why = decode_granule(g, e, prev, h, buf, granule_rows)?;
         if !why.is_null() && !g.rows.is_null() {
             scope_free(g.rows);
             scope_free(g.xmax);
@@ -197,101 +192,62 @@ pub(crate) fn dvd_read_granule_impl(
         Ok(why)
     }
 }
-pub(super) fn decode_chunk_hdr(
-    p: *const c_char,
-    avail: u32,
-    out: &mut CDvDeltaChunkHdr32,
-    hdr_bytes: &mut usize,
-    need: &mut u32,
-) -> *const c_char {
-    let buf = unsafe { raw_slice(p.cast::<u8>(), avail as usize) };
-    match dv_decode_delta_chunk_hdr(buf) {
-        Ok(parsed) => {
-            *out = CDvDeltaChunkHdr32 {
-                magic: parsed.magic,
-                nmarks: parsed.nmarks,
-                granule_id: parsed.granule_id,
-                chunk_flags: parsed.chunk_flags,
-                pad: 0,
-                xmax: parsed.xmax,
-                cmax: parsed.cmax,
-            };
-            *hdr_bytes = parsed.hdr_bytes;
-            *need = parsed.total_bytes;
-            ptr::null()
-        }
-        Err(e) => err_cstr(e),
-    }
-}
-pub(crate) fn dvd_read_tail_impl(
+pub(super) unsafe fn dvd_read_tail_impl(
     dv: &mut CDv,
-    bytes: *const c_char,
-    from: u32,
-    len: u32,
-    granule_rows: *const u16,
-    ngranules: u32,
+    mut tail: &[u8],
+    granule_rows: &[u16],
     ops: &CDvOps,
 ) -> Result<*const c_char, SiftError> {
     unsafe {
         let mut buckets: HashMap<u32, DeltaBucket> = HashMap::new();
-        let (mut seq, mut pos) = (0u32, from);
-        let mut why: *const c_char = ptr::null();
-        while len > pos && why.is_null() {
-            let mut c = CDvDeltaChunkHdr32::default();
-            let (mut need, mut hdr_bytes) = (0u32, 0usize);
-            why = decode_chunk_hdr(bytes.add(pos as usize), len - pos, &mut c, &mut hdr_bytes, &mut need);
-            if why.is_null()
-                && (c.nmarks == 0
-                    || (c.nmarks as usize) > SIFT_DV_DELTA_MAX_MARKS
-                    || c.granule_id >= ngranules
-                    || (c.chunk_flags & !SIFT_DV_DELTA_SETTLED) != 0)
+        let mut seq = 0u32;
+        while !tail.is_empty() {
+            let c = match dv_decode_delta_chunk_hdr(tail) {
+                Ok(c) => c,
+                Err(e) => return Ok(err_cstr(e)),
+            };
+            if c.nmarks == 0
+                || c.nmarks as usize > SIFT_DV_DELTA_MAX_MARKS
+                || c.granule_id as usize >= granule_rows.len()
+                || c.chunk_flags & !SIFT_DV_DELTA_SETTLED != 0
             {
-                why = ERR_TAIL_BAD.as_ptr();
+                return Ok(ERR_TAIL_BAD.as_ptr());
             }
-            if why.is_null()
-                && (need > len - pos || ((c.chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (c.xmax != 0 || c.cmax != 0)))
+            if c.total_bytes as usize > tail.len()
+                || (c.chunk_flags & SIFT_DV_DELTA_SETTLED != 0 && (c.xmax != 0 || c.cmax != 0))
             {
-                why = ERR_TAIL_SETTLED.as_ptr();
+                return Ok(ERR_TAIL_SETTLED.as_ptr());
             }
-            if why.is_null() {
-                let (grows, row_bytes) = (
-                    *granule_rows.add(c.granule_id as usize),
-                    raw_slice(bytes.add(pos as usize + hdr_bytes).cast::<u8>(), (len - pos) as usize - hdr_bytes),
-                );
-                let rows = match dv_decode_delta_chunk_rows(row_bytes, c.nmarks as usize, grows) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        why = err_cstr(e);
-                        Vec::new()
-                    }
-                };
-                if why.is_null() {
-                    let x = CDvXmaxEntry { xmax: c.xmax, cmax: c.cmax };
-                    let fx = if xid_is_valid(x.xmax) {
-                        let mut out_fx = 0u64;
-                        sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx)?;
-                        out_fx
-                    } else {
-                        0
-                    };
-                    let b = buckets.entry(c.granule_id).or_insert_with(|| DeltaBucket {
-                        gid: c.granule_id,
-                        grows,
-                        rows: Vec::with_capacity(16),
-                        xid_max: 0,
-                    });
-                    for &row in &rows {
-                        b.rows.push(DeltaRow { row, seq, x });
-                    }
-                    seq += 1;
-                    if fxid_is_valid(fx) && (!fxid_is_valid(b.xid_max) || fxid_follows(fx, b.xid_max)) {
-                        b.xid_max = fx;
-                    }
-                }
-                pos += need;
+            let grows = granule_rows[c.granule_id as usize];
+            let (chunk, rest) = tail.split_at(c.total_bytes as usize);
+            tail = rest;
+            let rows = match dv_decode_delta_chunk_rows(&chunk[c.hdr_bytes..], c.nmarks as usize, grows) {
+                Ok(r) => r,
+                Err(e) => return Ok(err_cstr(e)),
+            };
+            let x = CDvXmaxEntry { xmax: c.xmax, cmax: c.cmax };
+            let fx = if xid_is_valid(x.xmax) {
+                let mut out_fx = 0u64;
+                sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx)?;
+                out_fx
+            } else {
+                0
+            };
+            let b = buckets.entry(c.granule_id).or_insert_with(|| DeltaBucket {
+                gid: c.granule_id,
+                grows,
+                rows: Vec::with_capacity(16),
+                xid_max: 0,
+            });
+            for &row in &rows {
+                b.rows.push(DeltaRow { row, seq, x });
+            }
+            seq += 1;
+            if fxid_is_valid(fx) && (!fxid_is_valid(b.xid_max) || fxid_follows(fx, b.xid_max)) {
+                b.xid_max = fx;
             }
         }
-        if why.is_null() && !buckets.is_empty() {
+        if !buckets.is_empty() {
             let mut blist: Vec<DeltaBucket> = buckets.into_values().collect();
             sift_host::sort::sort_unstable_by_key(&mut blist[..], |b| b.gid);
             for b in &mut blist {
@@ -334,201 +290,107 @@ pub(crate) fn dvd_read_tail_impl(
             dv.gran = out;
             dv.ndirty = k as i32;
         }
-        Ok(why)
-    }
-}
-pub(crate) fn dvd_deserialize_impl(
-    bytes: *const c_char,
-    len: u32,
-    part_gen: u64,
-    dv_gen: u64,
-    granule_rows: *const u16,
-    ops: &CDvOps,
-    why: &mut *const c_char,
-) -> Result<*mut CDv, SiftError> {
-    unsafe {
-        let mut base_len = 0u32;
-        *why = sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &mut base_len);
-        if !(*why).is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let h = &*bytes.cast::<CDvHeaderData>();
-        let ent = bytes.add(dv_entries_off(bytes.cast()) as usize).cast::<CDvGranuleEntry>();
-        let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
-        let gcap = h.ndirty_granules.max(1) as usize;
-        let cx = sift_r3_mcxt_current();
-        let gran = match sift_f2d_alloc_huge(cx, gcap * core::mem::size_of::<CDvGran>(), true) {
-            Ok(p) => p,
-            Err(e) => {
-                scope_free(dv);
-                return Err(e);
-            }
-        };
-        (*dv).part_gen = part_gen;
-        (*dv).dv_gen = dv_gen;
-        (*dv).ngranules = h.ngranules;
-        (*dv).stream_flags = h.flags;
-        (*dv).stream_xid_max = h.xid_max;
-        (*dv).gran = gran.cast();
-        for i in 0..h.ndirty_granules as usize {
-            if !(*why).is_null() {
-                break;
-            }
-            let prev = if i > 0 { ent.add(i - 1) } else { ptr::null() };
-            let dst = &mut *(*dv).gran.add((*dv).ndirty as usize);
-            *why = dvd_read_granule_impl(dst, &*ent.add(i), prev, h, bytes, base_len, granule_rows)?;
-            if (*why).is_null() {
-                (*dv).ndirty += 1;
-            }
-        }
-        if (*why).is_null() && base_len < len {
-            *why = dvd_read_tail_impl(&mut *dv, bytes, base_len, len, granule_rows, h.ngranules, ops)?;
-        }
-        if !(*why).is_null() {
-            for i in 0..(*dv).ndirty as usize {
-                let g = &*(*dv).gran.add(i);
-                scope_free(g.rows);
-                scope_free(g.xmax);
-            }
-            scope_free((*dv).gran);
-            scope_free(dv);
-            return Ok(ptr::null_mut());
-        }
-        Ok(dv)
+        Ok(ptr::null())
     }
 }
 fn bare_span_rows(g: u32, grow: u32, nrows: u64) -> u16 {
     let at = (g as u64) * (grow as u64);
     if grow == 0 || grow > (SIFT_GRANULE_ROWS as u32) || at >= nrows { 0 } else { (grow as u64).min(nrows - at) as u16 }
 }
-fn bare_need(bytes: *const c_char, len: u32, e: &CDvGranuleEntry) -> u32 {
-    unsafe {
-        let kind = e.kind & SIFT_DVG_KIND_MASK;
-        if e.ndead == 0 || (e.ndead as u32) > (SIFT_GRANULE_ROWS as u32) {
-            return 0;
+fn bare_need(bytes: &[u8], kind: u16, ndead: u16, off: usize) -> u32 {
+    if ndead == 0 || u32::from(ndead) > SIFT_GRANULE_ROWS as u32 {
+        return 0;
+    }
+    match kind {
+        SIFT_DV_ALL_DEAD => ndead.into(),
+        SIFT_DV_ARRAY16 => {
+            let end = off + usize::from(ndead) * 2;
+            bytes.get(end - 2..end).map_or(0, |b| u32::from(u16::from_ne_bytes([b[0], b[1]])) + 1)
         }
-        if kind == SIFT_DV_ALL_DEAD {
-            return e.ndead as u32;
-        }
-        if kind == SIFT_DV_ARRAY16 && (e.payload_off as u64) + (e.ndead as u64) * 2 <= len as u64 {
-            let mut row = 0u16;
-            sift_pg_base::guard::copy_opt(
-                bytes.add(e.payload_off as usize + ((e.ndead as usize) - 1) * 2).cast::<u8>(),
-                (&raw mut row).cast::<u8>(),
-                2,
-            );
-            return (row as u32) + 1;
-        }
-        if kind == SIFT_DV_BITMAP && (e.payload_off as u64) + (SIFT_DV_BITMAP_BYTES as u64) <= len as u64 {
-            let bm = bytes.add(e.payload_off as usize).cast::<u8>();
-            let mut need = 0u32;
-            for (i, &b) in sift_pg_base::guard::opt_slice(bm, SIFT_DV_BITMAP_BYTES).iter().enumerate() {
-                if b != 0 {
-                    need = (i as u32) * 8 + (8 - b.leading_zeros());
-                }
-            }
-            return need;
-        }
-        0
+        SIFT_DV_BITMAP => bytes
+            .get(off..off + SIFT_DV_BITMAP_BYTES)
+            .and_then(|bm| bm.iter().enumerate().rev().find(|(_, b)| **b != 0))
+            .map_or(0, |(i, b)| (i as u32 + 1) * 8 - b.leading_zeros()),
+        _ => 0,
     }
 }
-fn bare_fit(bytes: *const c_char, len: u32, grows: &[u16]) -> bool {
-    unsafe {
-        let h = &*bytes.cast::<CDvHeaderData>();
-        let ent_off = dv_entries_off(bytes.cast()) as u64;
-        if h.ndirty_granules > h.ngranules
-            || ent_off > len as u64
-            || ent_off + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64) > len as u64
-        {
-            return false;
-        }
-        let ent = bytes.add(ent_off as usize).cast::<CDvGranuleEntry>();
-        for i in 0..h.ndirty_granules as usize {
-            let e = &*ent.add(i);
-            let (id, kind) = (e.granule_id, e.kind & SIFT_DVG_KIND_MASK);
-            let need = if id < h.ngranules && (i == 0 || id > (*ent.add(i - 1)).granule_id) {
-                bare_need(bytes, len, e)
+pub(super) fn bare_rows(h: &CDvHeaderData, bytes: &[u8], grow: u32, nrows: u64, grows: &mut [u16]) -> bool {
+    let ng = grows.len();
+    if h.ndirty_granules > h.ngranules {
+        return false;
+    }
+    let Ok(off) = dv_entries_off(h, bytes) else { return false };
+    let size = size_of::<CDvGranuleEntry>();
+    let Some(entries) = bytes.get(off..off + h.ndirty_granules as usize * size) else { return false };
+    let needs = || {
+        let mut previous = None;
+        entries.chunks_exact(size).map(move |chunk| {
+            let id = u32_at(chunk, offset_of!(CDvGranuleEntry, granule_id)) as usize;
+            let kind = u16_at(chunk, offset_of!(CDvGranuleEntry, kind)) & SIFT_DVG_KIND_MASK;
+            let ordered = previous.replace(id).is_none_or(|prev| prev < id);
+            let need = if id < ng && ordered {
+                let ndead = u16_at(chunk, offset_of!(CDvGranuleEntry, ndead));
+                let payload = u32_at(chunk, offset_of!(CDvGranuleEntry, payload_off)) as usize;
+                bare_need(bytes, kind, ndead, payload)
             } else {
                 0
             };
-            if need == 0 {
-                continue;
-            }
-            if need > grows[id as usize] as u32 || (kind == SIFT_DV_ALL_DEAD && need != grows[id as usize] as u32) {
-                return false;
-            }
+            (id, need, kind == SIFT_DV_ALL_DEAD)
+        })
+    };
+    let (mut sum, mut ok_stride) = (0u64, true);
+    for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
+        let r = bare_span_rows(g as u32, grow, nrows);
+        *grow_slot = r;
+        if r == 0 {
+            ok_stride = false;
+            break;
         }
-        true
+        sum += r as u64;
     }
-}
-pub(super) fn bare_rows(bytes: *const c_char, len: u32, grow: u32, nrows: u64, grows: &mut [u16]) -> bool {
-    unsafe {
-        let h = &*bytes.cast::<CDvHeaderData>();
-        let ng = h.ngranules as usize;
-        let (mut sum, mut ok_stride) = (0u64, true);
-        for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
-            let r = bare_span_rows(g as u32, grow, nrows);
-            *grow_slot = r;
-            if r == 0 {
-                ok_stride = false;
-                break;
-            }
-            sum += r as u64;
-        }
-        if ok_stride && sum == nrows && bare_fit(bytes, len, grows) {
-            return true;
-        }
-        let ent_off = dv_entries_off(bytes.cast()) as u64;
-        if !(1..=(SIFT_GRANULE_ROWS as u32)).contains(&grow)
-            || nrows < h.ngranules as u64
-            || nrows > (h.ngranules as u64) * (grow as u64)
-            || h.ndirty_granules > h.ngranules
-            || ent_off > len as u64
-            || ent_off + (h.ndirty_granules as u64) * (core::mem::size_of::<CDvGranuleEntry>() as u64) > len as u64
-        {
+    if ok_stride
+        && sum == nrows
+        && needs().all(|(id, need, all)| {
+            need == 0 || (need <= u32::from(grows[id]) && (!all || need == u32::from(grows[id])))
+        })
+    {
+        return true;
+    }
+    if !(1..=SIFT_GRANULE_ROWS as u32).contains(&grow) || nrows < ng as u64 || nrows > ng as u64 * grow as u64 {
+        return false;
+    }
+    let mut room = vec![1u8; ng];
+    grows.fill(1);
+    let mut sum = ng as u64;
+    for (id, need, all) in needs() {
+        if need == 0 || need > grow {
             return false;
         }
-        let ent = bytes.add(ent_off as usize).cast::<CDvGranuleEntry>();
-        let mut room = vec![1u8; ng];
-        grows.fill(1);
-        let mut sum = h.ngranules as u64;
-        for i in 0..h.ndirty_granules as usize {
-            let e = &*ent.add(i);
-            let id = e.granule_id;
-            let need = if id < h.ngranules && (i == 0 || id > (*ent.add(i - 1)).granule_id) {
-                bare_need(bytes, len, e)
-            } else {
-                0
-            };
-            if need == 0 || need > grow {
-                return false;
-            }
-            if (e.kind & SIFT_DVG_KIND_MASK) == SIFT_DV_ALL_DEAD {
-                room[id as usize] = 0;
-            }
-            if need > grows[id as usize] as u32 {
-                sum += (need - grows[id as usize] as u32) as u64;
-                grows[id as usize] = need as u16;
-            }
-            if sum > nrows {
-                return false;
-            }
+        if all {
+            room[id] = 0;
         }
-        for g in 0..ng {
-            if sum >= nrows {
-                break;
-            }
-            if room[g] != 0 {
-                let add = (nrows - sum).min((grow - grows[g] as u32) as u64) as u16;
-                grows[g] += add;
-                sum += add as u64;
-            }
+        if need > grows[id] as u32 {
+            sum += (need - grows[id] as u32) as u64;
+            grows[id] = need as u16;
         }
-        sum == nrows
+        if sum > nrows {
+            return false;
+        }
     }
+    for g in 0..ng {
+        if sum >= nrows {
+            break;
+        }
+        if room[g] != 0 {
+            let add = (nrows - sum).min((grow - grows[g] as u32) as u64) as u16;
+            grows[g] += add;
+            sum += add as u64;
+        }
+    }
+    sum == nrows
 }
 pub(super) fn dv_head_page(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     gen_id: u64,
     page: &mut [u8; SIFT_PAGE_PAYLOAD],
@@ -536,7 +398,7 @@ pub(super) fn dv_head_page(
 ) -> Result<CDvHeaderData, SiftError> {
     unsafe {
         let mut used = 0u32;
-        sift_r3_dv_read_page_lsn_try(&*rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
+        sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
         let mut h = CDvHeaderData::default();
         let hsz = core::mem::size_of::<CDvHeaderData>();
         sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
@@ -552,7 +414,7 @@ pub(super) fn dv_head_page(
         Ok(h)
     }
 }
-pub(crate) fn dv_stamp_impl(rel: *mut HostRel, dv_blk: u32) -> Result<CChainStamp, SiftError> {
+pub(crate) fn dv_stamp_impl(rel: &HostRel, dv_blk: u32) -> Result<CChainStamp, SiftError> {
     let mut page = [0u8; SIFT_PAGE_PAYLOAD];
     let mut lsn = 0u64;
     let h = dv_head_page(rel, dv_blk, 0, &mut page, &mut lsn)?;

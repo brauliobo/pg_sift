@@ -126,7 +126,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         ];
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let track_res = sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int);
+        let track_res = sift_rs_uncommitted_guard_track_extents(Some(&mut *guard), &ext);
         if let Err(e) = track_res {
             sift_uncommitted_guard_disarm(&mut *guard);
             return Err(e);
@@ -135,7 +135,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             requests::ReleaseUnpublished { relation: (rel.raw()).cast(), guard: (&raw mut *guard).cast(), mode: 2 };
         let first = rc.call();
         let res = if first.is_err() {
-            let ok = guard.next == 1 && !guard.ext.is_null() && { (*guard.ext).nblocks < 31 };
+            let ok = matches!(guard.extents(), [e] if e.nblocks < 31);
             if !ok {
                 Err(err_msg("the interrupted release must have one partial extent left"))
             } else {
@@ -155,9 +155,8 @@ pub fn sql_f2_release_uncommitted(fcinfo: *mut sift_abi::HostCallInfo) -> Result
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let mut blk = INVALID_BLOCK_NUMBER;
         let res = (0..arg_i32(fcinfo, 1)?)
-            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(&mut *guard, &*rel.raw(), &mut blk));
+            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(Some(&mut *guard), &*rel.raw()).map(|_| ()));
         sift_uncommitted_guard_abort_quiet(&mut *guard);
         res?;
         Ok(SqlRet::Void)

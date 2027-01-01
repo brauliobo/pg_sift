@@ -289,10 +289,6 @@ pub(super) unsafe fn insp_granules_run_rs(
         Ok(())
     }
 }
-unsafe extern "C" fn extent_collect_cb(ctx: *mut c_void, kind: u32, g_val: u64, start: u32, nblocks: u32) {
-    let out = unsafe { &mut *ctx.cast::<Vec<(u32, u64, u32, u32)>>() };
-    out.push((kind, g_val, start, nblocks));
-}
 unsafe fn open_worker_or_null(fcinfo: &sift_abi::HostCallInfo) -> Result<Option<RelCloseGuard>, SiftError> {
     unsafe {
         let g = open_f2(fcinfo, 2)?;
@@ -375,12 +371,14 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
             let g = open_f2(fcinfo, 3)?;
             let rsi = srf_init(fcinfo.as_ptr(), 0)?;
             let mut rows: Vec<(u32, u64, u32, u32)> = Vec::new();
-            let mut walk =
-                CSiftF2BlockWalk::new(g.rel, read_meta_inner(&*g.rel)?, extent_collect_cb, (&raw mut rows).cast());
+            let mut on_extent = |kind, g_val, start, nblocks| rows.push((kind, g_val, start, nblocks));
+            let mut walk = CSiftF2BlockWalk::new(&*g.rel, read_meta_inner(&*g.rel)?, &mut on_extent);
             walk.strict = true;
             walk.walk_free = false;
             walk.emit_pool = true;
             let _ = walk_blocks_inner(&mut walk)?;
+            drop(walk);
+            drop(on_extent);
             for (kind, g_val, start, mut nb) in rows {
                 if kind == SIFT_BLK_SLAB_FREE {
                     if start >= g.nblocks {

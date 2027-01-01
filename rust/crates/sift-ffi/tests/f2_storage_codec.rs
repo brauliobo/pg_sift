@@ -20,8 +20,8 @@ use sift_pg_f2_storage::storage::cube::core::{
 };
 use sift_pg_f2_storage::storage::cube::fit::{SiftTimeStrideC, sift_tstride_build};
 use sift_pg_f2_storage::storage::meta::aux_budget::{
-    SiftAuxBudget, sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats, sift_aux_kll_k,
-    sift_aux_marks, sift_aux_skip_budget, sift_aux_trigram_ok,
+    sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats, sift_aux_kll_k, sift_aux_marks,
+    sift_aux_skip_budget, sift_aux_trigram_ok,
 };
 use sift_pg_f2_storage::storage::meta::daymask::{
     SiftDayColIn, SiftDaymaskC, sift_daymask_add_granule, sift_daymask_begin, sift_daymask_concat, sift_daymask_finish,
@@ -318,15 +318,14 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         sift_host_free(merged);
         sift_host_free(mblob);
 
-        let mut ab = SiftAuxBudget::default();
-        sift_aux_begin(&mut ab, 10_000_000, 8_000_000, 500, 200_000, 32, 1);
+        let mut ab = sift_aux_begin(10_000_000, 8_000_000, 500, 200_000, 32, 1);
         assert!(sift_aux_marks(&mut ab, 1024));
         assert!(sift_aux_col_stats(&mut ab, 512));
-        assert!(sift_aux_skip_budget(&ab) > 0);
+        assert!(sift_aux_skip_budget(Some(&ab)) > 0);
         assert_eq!(sift_aux_kll_k(&ab, 200), 200);
         assert!(sift_aux_bloom_ok(&ab, 100));
         assert!(sift_aux_trigram_ok(&ab, true, 24, false));
-        assert!(sift_aux_charge(&mut ab, 256));
+        assert!(sift_aux_charge(Some(&mut ab), 256));
 
         let census = SiftF2Census {
             parts: 4,

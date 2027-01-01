@@ -16,22 +16,20 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
 use sift_f2_part::lookup::cache::{GranuleRefDeduper, derive_granule_tags_ok};
 use sift_f2_scope_store::dims_decode::key_row_present;
-pub(super) unsafe fn dict_intern(b: &mut SiftDerivedListBuild, i: usize, p: *const c_char, len: u32) -> Option<u32> {
-    unsafe {
-        let (db, sl) = (&mut *b.dict[i], opt_slice(p.cast::<u8>(), len as usize));
-        match db.intern(sl) {
-            Some(c) => Some(c),
-            None => {
-                b.skip = true;
-                None
-            }
+use sift_pg_base::pg::McxtRef;
+pub(super) unsafe fn dict_intern(b: &mut SiftDerivedListBuild, i: usize, bytes: &[u8]) -> Option<u32> {
+    match unsafe { &mut *b.dict[i] }.intern(bytes) {
+        Some(c) => Some(c),
+        None => {
+            b.skip = true;
+            None
         }
     }
 }
-pub(super) unsafe fn refs_init(refs: &mut LookupRefs, cx: *mut sift_abi::HostMemCtx) {
+pub(super) fn refs_init(refs: &mut LookupRefs, cx: McxtRef<'_>) {
     *refs = sift_pg_base::zero::FromZeros::new_zeroed();
     refs.complete = true;
-    if let Ok((d, _)) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GranuleRefDeduper::new()) } {
+    if let Ok((d, _)) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), GranuleRefDeduper::new()) } {
         refs.deduper = d;
     }
 }
@@ -47,8 +45,8 @@ pub(super) unsafe fn remember_ref(
         let n_out = b.h.n_out;
         let o0 = entry.filter(|_| n_out >= 1).map_or(ptr::null(), |e| e.out[0]);
         let o1 = entry.filter(|_| n_out >= 2).map_or(ptr::null(), |e| e.out[1]);
-        let used = sift_deps_writer_used_bytes(b.deps_writer);
-        let max_b = sift_deps_writer_max_bytes(b.deps_writer);
+        let used = sift_deps_writer_used_bytes(b.deps_writer.as_ref());
+        let max_b = sift_deps_writer_max_bytes(b.deps_writer.as_ref());
         let opt_c = |p: *const c_char, l: u32| -> Option<&[u8]> {
             (!p.is_null()).then(|| opt_slice(p.cast::<u8>(), l as usize))
         };
@@ -99,26 +97,26 @@ pub(super) unsafe fn remember_ref(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn derive_granule(
     b: &mut SiftDerivedListBuild,
     meta: &CLookupCacheMeta,
     g: u32,
-    cols: *const SiftColIn,
-    dicts: *const *const SiftDictEnc,
+    cols: &[SiftColIn],
+    dicts: Option<&[*const SiftDictEnc]>,
     nrows: c_int,
-    selected: *const bool,
-    out: *mut SiftColIn,
+    selected: Option<&[bool]>,
+    out: &mut [SiftColIn],
     dependent: &mut bool,
     refs: &mut LookupRefs,
 ) -> bool {
     unsafe {
         let nr = nrows.max(0) as usize;
         let c = b.cache;
-        let fk_ptr = cols.add(meta.fk as usize);
-        let fk = &*fk_ptr;
-        let list = &*cols.add(meta.group as usize);
-        let flag_ptr = if meta.bypass >= 0 { cols.add(meta.bypass as usize) } else { ptr::null() };
-        let flag = flag_ptr.as_ref();
+        let fk = &cols[meta.fk as usize];
+        let list = &cols[meta.group as usize];
+        let flag = usize::try_from(meta.bypass).ok().and_then(|i| cols.get(i));
+        let flag_ptr = flag.map_or(ptr::null(), core::ptr::from_ref);
         let eoff = opt_slice(list.eoff, nr + 1);
         let base = eoff[0];
         let n = eoff[nr] - base;
@@ -134,10 +132,18 @@ pub(super) unsafe fn derive_granule(
             col.group1 = b.h.list_group1 as u16;
             col.dcode = code_arr[i];
             col.isnull = null_arr[i];
-            out.add(i).write(col);
+            out[i] = col;
         }
-        sift_derived_cache_prefetch_entities(c, fk_ptr.cast(), flag_ptr.cast(), nrows, selected, b.granule);
-        let sel_s = opt_slice(selected, nr);
+        let sel_ptr = selected.map_or(ptr::null(), <[bool]>::as_ptr);
+        sift_derived_cache_prefetch_entities(
+            c,
+            core::ptr::from_ref(fk).cast(),
+            flag_ptr.cast(),
+            nrows,
+            sel_ptr,
+            b.granule,
+        );
+        let sel_s = selected.unwrap_or(&[]);
         let flag_tag = flag.map_or(&[][..], |fl| opt_slice(fl.tag, nr));
         let flag_null = flag.map_or(&[][..], |fl| opt_slice(fl.isnull, nr));
         let fk_null_s = opt_slice(fk.isnull, nr);
@@ -169,8 +175,11 @@ pub(super) unsafe fn derive_granule(
                         break;
                     }
                     let rl = meta.raw[i] as usize;
-                    let rdict = if dicts.is_null() { ptr::null() } else { *dicts.add(rl) };
-                    let _ = sift_lookup_elem_str(&*cols.add(rl), rdict, e, &mut key.keys[i], &mut key.lengths[i]);
+                    let rdict = dicts.and_then(|ds| ds.get(rl).copied()).and_then(|p| p.as_ref());
+                    if let Some((kp, kl)) = sift_lookup_elem_str(&cols[rl], rdict, e) {
+                        key.keys[i] = kp;
+                        key.lengths[i] = kl;
+                    }
                 }
                 let mut scratch = CDerivedLookupEntry::default();
                 let mut entry_ptr: *mut CDerivedLookupEntry = ptr::null_mut();
@@ -189,7 +198,8 @@ pub(super) unsafe fn derive_granule(
                         for i in 0..n_out {
                             let o = ent.out[i];
                             if let Some(oh) = o.as_ref() {
-                                let Some(cval) = dict_intern(b, i, o.add(1).cast(), oh.len) else {
+                                let sl = opt_slice(o.add(1).cast::<u8>(), oh.len as usize);
+                                let Some(cval) = dict_intern(b, i, sl) else {
                                     return false;
                                 };
                                 ent.dict_code[i] = cval;
@@ -218,7 +228,7 @@ pub(super) unsafe fn derive_granule(
                     if p.is_null() {
                         continue;
                     }
-                    let Some(cval) = dict_intern(b, i, p, len) else {
+                    let Some(cval) = dict_intern(b, i, opt_slice(p.cast::<u8>(), len as usize)) else {
                         return false;
                     };
                     code_arr[i].add(e as usize).write(cval);
@@ -230,32 +240,25 @@ pub(super) unsafe fn derive_granule(
 }
 pub(super) unsafe fn derive_granule_ok(
     meta: &CLookupCacheMeta,
-    cols: *const SiftColIn,
+    cols: &[SiftColIn],
     nrows: c_int,
-    selected: *const bool,
+    selected: Option<&[bool]>,
 ) -> bool {
     let nr = usize::try_from(nrows).unwrap_or(0);
     unsafe {
-        let sel = if selected.is_null() { None } else { Some(opt_slice(selected, nr)) };
-        let eoff_ptr = (*cols.add(meta.group as usize)).eoff;
+        let eoff_ptr = cols[meta.group as usize].eoff;
         let eoff = opt_slice(eoff_ptr, nr + 1);
         let nelems = eoff.get(nr).copied().unwrap_or(0).saturating_sub(eoff.first().copied().unwrap_or(0)) as usize;
         let row_tag = |idx: c_int| -> Option<&[u8]> {
-            if idx < 0 {
-                return None;
-            }
-            let tp = (*cols.add(idx as usize)).tag;
-            if tp.is_null() { None } else { Some(opt_slice(tp, nr)) }
+            let tp = usize::try_from(idx).ok().and_then(|i| cols.get(i))?.tag;
+            (!tp.is_null()).then(|| opt_slice(tp, nr))
         };
         let elem_tag = |idx: c_int| -> Option<&[u8]> {
-            if idx < 0 {
-                return None;
-            }
-            let tp = (*cols.add(idx as usize)).tag;
-            if tp.is_null() { None } else { Some(opt_slice(tp, nelems)) }
+            let tp = usize::try_from(idx).ok().and_then(|i| cols.get(i))?.tag;
+            (!tp.is_null()).then(|| opt_slice(tp, nelems))
         };
         let t_arr =
             [row_tag(meta.fk), row_tag(meta.group), row_tag(meta.bypass), elem_tag(meta.raw[0]), elem_tag(meta.raw[1])];
-        derive_granule_tags_ok(nr, sel, eoff, t_arr)
+        derive_granule_tags_ok(nr, selected, eoff, t_arr)
     }
 }

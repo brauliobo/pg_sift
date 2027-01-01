@@ -3,7 +3,11 @@ use crate::storage::build::stream::*;
 use sift_f2_part::point_dir::{point_hash_bytes, point_hash_i64};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
-fn stream_skip_finish_impl(w: &CStreamWriterPtr, aux: *const c_void, out: &mut CPartBuf) -> Result<bool, SiftError> {
+fn stream_skip_finish_impl(
+    w: &CStreamWriterPtr,
+    aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
+    out: &mut CPartBuf,
+) -> Result<bool, SiftError> {
     unsafe {
         let budget = sift_r3_saux_skip_budget(aux);
         let nstreams = *w.nskip_streams();
@@ -345,7 +349,7 @@ pub unsafe fn sift_r3_stream_skip_add(
 }
 pub unsafe fn sift_r3_stream_skip_finish(
     w: *mut c_void,
-    aux: *const c_void,
+    aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
     out: *mut CPartBuf,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {

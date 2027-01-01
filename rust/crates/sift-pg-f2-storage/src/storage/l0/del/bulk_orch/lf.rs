@@ -20,8 +20,7 @@ pub(super) unsafe fn lf_attempt(
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
+    recs_in: &[CPendDelRec],
     fold: bool,
     mem: *mut u8,
     resolved_out: &mut c_int,
@@ -56,7 +55,7 @@ pub(super) unsafe fn lf_attempt(
                 &mut ready,
             )?;
             if !ready {
-                if n_in == 0 {
+                if recs_in.is_empty() {
                     *resolved_out = 0;
                     return Ok(true);
                 }
@@ -82,17 +81,17 @@ pub(super) unsafe fn lf_attempt(
                     )
                 })?;
             }
-        } else if n_in == 0 {
+        } else if recs_in.is_empty() {
             *resolved_out = 0;
             return Ok(true);
         }
-        let comb = combine_recs(pend, npend, recs_in, n_in)?;
+        let comb = combine_recs(sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize), recs_in)?;
         let rm_ptr = sift_r3_del_cdi_remap_load_try(&*rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
         let remapped = build_remapped_set(rm_ptr);
-        let mut done = vec![false; comb.n.max(1) as usize];
+        let mut done = vec![false; comb.recs.len().max(1)];
         let mut work = Vec::new();
-        let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
+        let budgeted = recs_in.is_empty() && sift_r3_del_maint_step_active();
         let (mut resolved, mut dv_gen_cur, mut gen_end) = (0, 0u64, 0u64);
         let mut scan = PartScanArgs {
             rel,
@@ -103,7 +102,7 @@ pub(super) unsafe fn lf_attempt(
             remapped: &remapped,
             rm_ptr,
             budgeted,
-            remaining: comb.n,
+            remaining: comb.recs.len() as c_int,
         };
         scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |left, d, hit, pcx| {
             if hit.nm > 0 {
@@ -140,11 +139,11 @@ pub(super) unsafe fn lf_attempt(
         if fold_pd {
             sift_r3_del_gate_try(0)?;
         }
-        if n_in > 0 {
+        if !recs_in.is_empty() {
             sift_r3_del_gate_try(1)?;
         }
         let wait = sift_pend_del_wait_reason(rel, false);
-        let (waiting, nwaiting) = collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
+        let waiting = collect_unresolved_waiting(&comb, &done, wait, budgeted)?;
         drop(vac_guard);
         let lock_guard = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
         let mut now_entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -235,7 +234,7 @@ pub(super) unsafe fn lf_attempt(
             pend_rb.settled = settled;
             pend_rb.settled_pages = settled_pages;
             pend_rb.nsettled_pages = nsettled_pages;
-            nsettle = comb.nkeep;
+            nsettle = comb.keep.len() as c_int;
             let check_np = if nsettled_pages == 0 && nsuffix == 0 { npend_pages } else { 0 };
             let (ir, np, pb) = compute_pend_settleable(&*rel, part_id, pend_pages, check_np, nsettle, settled)?;
             nin_recs = ir;
@@ -274,21 +273,17 @@ pub(super) unsafe fn lf_attempt(
             rel_ext,
             nrel,
             fold_pd,
-            comb.keep,
-            nsettle,
-            nin_recs,
+            &comb.keep[nin_recs as usize..nsettle as usize],
             waiting,
-            nwaiting,
             wait,
-            suffix,
-            nsuffix,
+            sift_pg_base::guard::opt_slice(suffix, nsuffix.max(0) as usize),
             snap.tail_wait,
             &mut guard,
             &mut pend_rb,
         )?;
         if !fold_pd {
-            append_pd_recs(&*rel, part_id, key_lo, comb.keep, comb.nkeep, 0)?;
-            append_pd_recs(&*rel, part_id, key_lo, waiting, nwaiting, wait)?;
+            append_pd_recs(&*rel, part_id, key_lo, comb.keep, 0)?;
+            append_pd_recs(&*rel, part_id, key_lo, waiting, wait)?;
         }
         sift_r3_del_mem_used(mem);
         drop(lock_guard);

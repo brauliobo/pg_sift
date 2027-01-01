@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(rel: &HostRel, page: *const 
     let am_kind = unsafe { (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).common.am_kind };
     crate::manifest::rt::io_meta::store_open_meta_inner(
         rel,
-        page,
+        unsafe { &*page.cast() },
         u32::from(am_kind),
         core::mem::size_of::<SiftColMetaPageData>(),
         false,
@@ -370,7 +370,7 @@ pub unsafe fn sift_mf_pg_page_expect_snap_try(
     res_to_status(
         crate::manifest::rt::io_meta::page_expect_snap_inner(
             unsafe { &*rel },
-            page,
+            unsafe { &*page.cast() },
             blk,
             ptype,
             generation,
@@ -429,7 +429,8 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
         if n == 1 {
             sift_mf_pg_write_image_try(rel, *blks, imgs)
         } else if n > 1 {
-            crate::manifest::rt::bulk::pages_write_inner(rel, blks, n, mf_copy_page_cb, imgs.cast_mut().cast())
+            let sl = sift_pg_base::guard::opt_slice(blks, n as usize);
+            crate::manifest::rt::bulk::pages_write_inner(rel, sl, mf_copy_page_cb, imgs.cast_mut().cast())
         } else {
             Ok(())
         }

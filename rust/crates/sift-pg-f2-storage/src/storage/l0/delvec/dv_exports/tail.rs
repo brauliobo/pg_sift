@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_dv_extents(
@@ -7,14 +8,14 @@ pub unsafe fn sift_r3_dv_extents(
     out: *mut *mut CExtent,
     out_n: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let n = dv_extents_impl(rel, d, out)?;
+    let n = unsafe { dv_extents_impl(rel, &*d.cast::<CSiftPartDesc>(), &mut *out)? };
     unsafe { *out_n = n };
     Ok(())
 }
 pub unsafe fn sift_r3_dv_release(rel: &sift_abi::HostRel, d: *const CPartDesc) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut exts = ptr::null_mut();
-        let n = dv_extents_impl(rel, d, &mut exts)?;
+        let n = dv_extents_impl(rel, &*d.cast::<CSiftPartDesc>(), &mut exts)?;
         if n > 0 {
             let res = sift_r3_dv_fsm_release_try(rel.as_ptr(), opt_slice(exts, n.max(0) as usize), n);
             scope_free(exts);
@@ -31,7 +32,7 @@ pub unsafe fn sift_r3_dv_extents_push(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut exts = ptr::null_mut();
-        let ne = dv_extents_impl(rel, d, &mut exts)?;
+        let ne = dv_extents_impl(rel, &*d.cast::<CSiftPartDesc>(), &mut exts)?;
         if ne <= 0 {
             return Ok(());
         }
@@ -48,7 +49,7 @@ pub unsafe fn sift_r3_dv_read_stream(
     stream_len: *mut u32,
     out: *mut *mut CDv,
 ) -> Result<(), sift_host::SiftError> {
-    let dv = dv_read_stream_impl(rel, desc, granule_rows, stream_len)?;
+    let dv = unsafe { dv_read_stream_impl(rel, &*desc.cast::<CSiftPartDesc>(), granule_rows, stream_len)? };
     unsafe { *out = dv };
     Ok(())
 }
@@ -63,14 +64,6 @@ pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<()
         *out = bits;
         Ok(())
     }
-}
-pub fn sift_r3_dv_walk_begin(
-    w: &mut CDvWalk,
-    rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    granule_rows: *const u16,
-) -> Result<(), sift_host::SiftError> {
-    dv_walk_begin_impl(w, rel, desc, granule_rows)
 }
 pub unsafe fn sift_r3_dv_walk_next(
     w: &mut CDvWalk,
@@ -105,7 +98,7 @@ pub unsafe fn sift_r3_dv_read_masks(
             let mut hc = CXidHorizonCacheBuf([0; 528]);
             sift_r3_dv_horizon_init_try(&mut hc, 0)?;
             let mut walk = <CDvWalk as FromZeros>::new_zeroed();
-            dv_walk_begin_impl(&mut walk, rel, desc, rows)?;
+            sift_r3_dv_walk_begin(&mut walk, rel, &*desc.cast::<CSiftPartDesc>(), rows)?;
             let mut g = <CDvGran as FromZeros>::new_zeroed();
             while dv_walk_next_impl(&mut walk, &mut g)? {
                 let _ = gran_unabort(&mut g, &mut hc)?;
@@ -143,7 +136,7 @@ pub unsafe fn sift_r3_dv_image_read(
         sift_r3_dv_count_image_walk();
         let img = scope_alloc(core::mem::size_of::<CDvImage>(), true)?.cast::<CDvImage>();
         let mut w = <CDvWalk as FromZeros>::new_zeroed();
-        dv_walk_begin_impl(&mut w, rel, desc, granule_rows)?;
+        sift_r3_dv_walk_begin(&mut w, rel, &*desc.cast::<CSiftPartDesc>(), granule_rows)?;
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let h = &*w.bytes.cast::<CDvHeaderData>();
@@ -178,44 +171,31 @@ pub unsafe fn sift_r3_dv_image_read(
 }
 
 pub unsafe fn sift_r3_dv_image_merge(
-    img: *const CDvImage,
-    marks: *const CDvMark,
-    n: c_int,
+    img: Option<&CDvImage>,
+    marks: &[CDvMark],
     part_gen: u64,
     dv_gen: u64,
-    ngranules: u32,
-    granule_rows: *const u16,
-    len: &mut u32,
-    out: *mut *mut c_char,
-) -> Result<(), SiftError> {
+    granule_rows: &[u16],
+) -> Result<(*mut c_char, u32), SiftError> {
     unsafe {
-        let nimg = if !img.is_null() { (*img).n } else { 0 };
-        let mut t = marks_sorted(marks, n, ngranules, granule_rows)?;
+        let mut slots = img.map_or(&[][..], |im| opt_slice(im.g, im.n as usize)).iter().peekable();
+        let mut t = marks_sorted(marks, granule_rows)?;
         let hz = dv_horizon_open()?;
-        let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
-        let mut a = 0u32;
+        let b = sift_dvb_new(&hz.ops, granule_rows.len() as u32, part_gen, dv_gen);
         let mut i = 0usize;
-        while a != nimg || i != t.len() {
-            let gid = if a == nimg {
-                t[i].granule
-            } else if i == t.len() {
-                (*(*img).g.add(a as usize)).granule_id
-            } else {
-                (*(*img).g.add(a as usize)).granule_id.min(t[i].granule)
-            };
-            let s = if a < nimg && (*(*img).g.add(a as usize)).granule_id == gid {
-                let p = (*img).g.add(a as usize);
-                a += 1;
-                Some(&*p)
-            } else {
-                None
-            };
+        while let Some(gid) = match (slots.peek(), t.get(i)) {
+            (Some(s), Some(m)) => Some(s.granule_id.min(m.granule)),
+            (Some(s), None) => Some(s.granule_id),
+            (None, Some(m)) => Some(m.granule),
+            (None, None) => None,
+        } {
+            let s = slots.next_if(|s| s.granule_id == gid).zip(img);
             let (run_start, m) = marks_run(&mut t, &mut i, gid);
             if m > 0 {
                 let mut base = <CDvGran as FromZeros>::new_zeroed();
                 let mut g = CDvGran {
                     granule_id: gid,
-                    granule_rows: *granule_rows.add(gid as usize),
+                    granule_rows: granule_rows[gid as usize],
                     _pad0: 0,
                     ndead: 0,
                     _pad1: 0,
@@ -223,16 +203,14 @@ pub unsafe fn sift_r3_dv_image_merge(
                     xmax: ptr::null_mut(),
                     xid_max: 0,
                 };
-                let bg = if let Some(ig) = s {
+                let bg = if let Some((ig, im)) = s {
                     if !ig.ent.is_null() {
-                        let im = &*img;
                         let why = dvd_read_granule_impl(
                             &mut base,
                             &*ig.ent,
-                            ptr::null(),
+                            None,
                             &*im.bytes.cast::<CDvHeaderData>(),
-                            im.bytes,
-                            im.base_len,
+                            opt_slice(im.bytes.cast(), im.base_len as usize),
                             granule_rows,
                         )?;
                         if !why.is_null() {
@@ -254,9 +232,9 @@ pub unsafe fn sift_r3_dv_image_merge(
                 if !base.rows.is_null() {
                     sift_dv_gran_free(&mut base);
                 }
-            } else if let Some(ig) = s {
+            } else if let Some((ig, im)) = s {
                 if !ig.ent.is_null() {
-                    dvb_raw_impl(&mut *b, &*ig.ent, (*img).bytes)?;
+                    dvb_raw_impl(&mut *b, &*ig.ent, opt_slice(im.bytes.cast(), im.base_len as usize))?;
                 } else {
                     dvb_gran_impl(&mut *b, &ig.patch)?;
                 }
@@ -265,9 +243,6 @@ pub unsafe fn sift_r3_dv_image_merge(
         let Some(mut bx) = sift_pg_base::guard::take_raw_box(b) else {
             return Err(SiftError::invalid("dvb_finish: null builder"));
         };
-        let (ptr, out_len) = dvb_finish_impl(&mut bx, ptr::null())?;
-        *len = out_len;
-        *out = ptr;
-        Ok(())
+        dvb_finish_impl(&mut bx, &[])
     }
 }

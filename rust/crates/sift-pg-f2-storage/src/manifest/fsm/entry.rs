@@ -19,7 +19,6 @@ use crate::f2::manifest::pg_io::pg_call_res;
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats, CSiftTailCoarse};
 use core::ffi::{CStr, c_char, c_int};
 use sift_abi::HostRel;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
 
 pub unsafe extern "C" fn sift_fsm_quarantine_peek(rel: &HostRel) -> CSiftFsmQuarantinePeek {
@@ -38,26 +37,34 @@ pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut sift_abi::HostRel,
 ) -> u32 {
-    let mut b = INVALID_BLOCK_NUMBER;
-    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_uncommitted_guard_alloc_meta(g, &*rel, &mut b)) };
-    b
+    let (guard, rel_ref) = unsafe { (g.as_mut(), &*rel) };
+    pg_call_res(rel, || sift_rs_uncommitted_guard_alloc_meta(guard, rel_ref))
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
 ) {
-    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_track_extents(g, ext, n)) };
+    unsafe {
+        let (guard, sl) = (g.as_mut(), sift_pg_base::guard::opt_slice(ext, n.max(0) as usize));
+        pg_global::result(|| sift_rs_uncommitted_guard_track_extents(guard, sl));
+    }
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
     n: c_int,
 ) {
-    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_track_blocks(g, blks, n)) };
+    unsafe {
+        let (guard, sl) = (g.as_mut(), sift_pg_base::guard::opt_slice(blks, n.max(0) as usize));
+        pg_global::result(|| sift_rs_uncommitted_guard_track_blocks(guard, sl));
+    }
 }
 pub unsafe fn sift_uncommitted_guard_transfer(dst: *mut CSiftUncommittedGuard, src: *mut CSiftUncommittedGuard) {
-    unsafe { pg_global::result(|| sift_rs_uncommitted_guard_transfer(dst, src)) };
+    unsafe {
+        let (d, s) = (dst.as_mut(), src.as_mut());
+        pg_global::result(|| sift_rs_uncommitted_guard_transfer(d, s));
+    }
 }
 pub unsafe fn sift_fsm_move_meta_below(rel: &HostRel, cut: u32, pages: u32) -> bool {
     pg_call_res(rel.as_ptr(), || move_meta_below(rel, cut, pages))

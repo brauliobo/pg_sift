@@ -14,7 +14,9 @@ pub struct SiftKeyValC {
     pub len: u32,
 }
 sift_pg_base::from_zeros!(SiftKeyValC);
-pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<WireKeyVal<'a>> {
+/// # Safety
+/// For variable-length key kinds with `v.len > 0`, `v.p` must be valid for `v.len` bytes for `'a`.
+pub(crate) unsafe fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<WireKeyVal<'a>> {
     if v.isnull {
         return Some(WireKeyVal::Null);
     }
@@ -37,8 +39,7 @@ pub unsafe fn sift_key_val_encodable(c: *const SiftKeyCol, v: *const SiftKeyValC
     if c.is_null() || v.is_null() {
         return false;
     }
-    let (col, val) = unsafe { (&*c, &*v) };
-    let Some(w) = c_val_to_wire(col, val) else {
+    let Some((col, w)) = (unsafe { c_val_to_wire(&*c, &*v).map(|w| (&*c, w)) }) else {
         return false;
     };
     key_val_encodable(col, w)
@@ -116,11 +117,10 @@ pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const 
     if a.is_null() || b.is_null() {
         return 0;
     }
-    let (col, va, vb) = unsafe { (c, &*a, &*b) };
-    let (Some(wa), Some(wb)) = (c_val_to_wire(col, va), c_val_to_wire(col, vb)) else {
+    let (Some(wa), Some(wb)) = (unsafe { (c_val_to_wire(c, &*a), c_val_to_wire(c, &*b)) }) else {
         return 0;
     };
-    match key_val_cmp(col, wa, wb) {
+    match key_val_cmp(c, wa, wb) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,

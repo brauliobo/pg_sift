@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_pdel_idx_build(
     n: c_int,
     out: *mut *mut CPendDelIndex,
 ) -> Result<(), sift_host::SiftError> {
-    let px = pdel_idx_build_impl(tids, n)?;
+    let px = pdel_idx_build_impl(unsafe { sift_pg_base::guard::opt_slice(tids, n.max(0) as usize) })?;
     unsafe { *out = px };
     Ok(())
 }
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_pdel_idx_chain(
             *out = parent.cast_mut();
             return Ok(());
         }
-        let px = pdel_idx_build_impl(disk, ndisk)?;
+        let px = pdel_idx_build_impl(sift_pg_base::guard::opt_slice(disk, ndisk.max(0) as usize))?;
         if !parent.is_null() {
             let p = &*parent;
             (*px).parent = parent;
@@ -88,43 +88,26 @@ pub unsafe fn sift_r3_pdel_idx_chain(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_pend_del_unpair(
-    recs: *mut CPendDelRec,
-    n: c_int,
-    spare: c_int,
-    keep: &mut *mut CPendDelRec,
-    nkeep: &mut c_int,
-    out_n: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nu = n.max(0) as usize;
-        let mut nk = 0usize;
-        for i in 0..nu {
-            if ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) == 0 && pair_kept(recs, i, nu) {
-                nk += 2;
-            }
+pub(crate) fn sift_r3_pend_del_unpair(recs: &mut [CPendDelRec]) -> Result<(*mut CPendDelRec, usize, usize), SiftError> {
+    let pairs = (0..recs.len()).filter(|&i| recs[i].tid & SIFT_PD_TID_SUCC == 0 && pair_kept(recs, i)).count();
+    let keep = alloc_huge((pairs * 2).max(1) * size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
+    let slots =
+        unsafe { sift_pg_base::guard::opt_slice_mut(keep.cast::<core::mem::MaybeUninit<CPendDelRec>>(), pairs * 2) };
+    let (mut kept, mut out) = (0, 0);
+    for i in 0..recs.len() {
+        let r = recs[i];
+        if r.tid & SIFT_PD_TID_SUCC != 0 {
+            continue;
         }
-        let kbuf = alloc_huge((nk + spare.max(0) as usize).max(1) * core::mem::size_of::<CPendDelRec>(), false)?
-            .cast::<CPendDelRec>();
-        let (mut kpos, mut out) = (0usize, 0usize);
-        for i in 0..nu {
-            let r = *recs.add(i);
-            if (r.tid & SIFT_PD_TID_SUCC) != 0 {
-                continue;
-            }
-            if pair_kept(recs, i, nu) {
-                *kbuf.add(kpos) = r;
-                *kbuf.add(kpos + 1) = *recs.add(i + 1);
-                kpos += 2;
-            }
-            *recs.add(out) = CPendDelRec { tid: r.tid & SIFT_PD_TID_MASK, xmax: r.xmax, cmax: r.cmax };
-            out += 1;
+        if pair_kept(recs, i) {
+            slots[kept].write(r);
+            slots[kept + 1].write(recs[i + 1]);
+            kept += 2;
         }
-        *keep = kbuf;
-        *nkeep = kpos as i32;
-        *out_n = out as i32;
-        Ok(())
+        recs[out] = CPendDelRec { tid: r.tid & SIFT_PD_TID_MASK, ..r };
+        out += 1;
     }
+    Ok((keep, kept, out))
 }
 pub unsafe fn sift_pend_del_read(
     p_0: &sift_abi::HostRel,
@@ -222,7 +205,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, page_ptr)?;
         let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
         let nrecs = pd.nrecs;
-        let held = pd_held(page_ptr) as u16;
+        let held = pd_held(sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ)) as u16;
         let (wait, next_blk) = (pd.flags & SIFT_PEND_DEL_WAIT_MASK, pd.next_or_prev_blk);
         let lsn = sift_r3_pend_page_lsn(page_ptr);
         if lsn == s.tail_lsn
@@ -311,9 +294,9 @@ pub unsafe fn sift_r3_pend_del_settleable(
             let blk = *pages.add(idx as usize);
             sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_ptr)?;
             let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
-            let held = pd_held(page_ptr);
-            let recs = page_ptr.add(24 + hdr_sz).cast::<CPendDelRec>();
-            let all_kept = (0..held).all(|i| ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i, held));
+            let held = pd_held(sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ));
+            let recs = sift_pg_base::guard::opt_slice(page_ptr.add(24 + hdr_sz).cast::<CPendDelRec>(), held);
+            let all_kept = (0..held).all(|i| (recs[i].tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i));
             let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK)) == SIFT_PEND_DEL_REV
                 && nrecs + (pd.nrecs as i32) < nsettle
                 && all_kept;

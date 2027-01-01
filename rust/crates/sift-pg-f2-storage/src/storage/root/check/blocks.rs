@@ -6,16 +6,16 @@ use crate::f2::manifest::core_io::sift_f2_block_label;
 use crate::f2::storage::common::{corrupt_err, pg_rs_call};
 use crate::guard::run_ffi;
 use crate::host::sift_mem_trim_os;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use sift_abi::HostRel;
 use sift_host::SiftError;
-struct BlocksLockGuard {
-    rel: *mut HostRel,
+struct BlocksLockGuard<'a> {
+    rel: &'a HostRel,
     held: bool,
 }
-impl Drop for BlocksLockGuard {
+impl Drop for BlocksLockGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_f2s3_chk_blocks_unlock(&*self.rel, self.held) };
+        sift_f2s3_chk_blocks_unlock(self.rel, self.held);
     }
 }
 struct WalkCollect {
@@ -23,19 +23,6 @@ struct WalkCollect {
     seq: i64,
     claims: Vec<(i64, i64, i64, i32)>,
     oob: Option<(i32, u32, u32)>,
-}
-unsafe extern "C" fn block_claim_collect_cb(ctx: *mut c_void, kind: u32, _gen: u64, start: u32, nblocks: u32) {
-    let kind = kind as i32;
-    let w = unsafe { &mut *ctx.cast::<WalkCollect>() };
-    if u64::from(start) + u64::from(nblocks) > u64::from(w.high_water) {
-        if w.oob.is_none() {
-            w.oob = Some((kind, start, nblocks));
-        }
-        return;
-    }
-    let seq = w.seq;
-    w.seq += 1;
-    w.claims.push((i64::from(start), seq, i64::from(start) + i64::from(nblocks), kind));
 }
 fn block_label(kind: i32) -> &'static str {
     let ptr = sift_f2_block_label(kind as u32);
@@ -58,7 +45,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
             sift_f2s3_chk_blocks_notice(rel, c"the owners of its blocks".as_ptr(), why.as_ptr());
             return Ok(());
         }
-        let _lock = BlocksLockGuard { rel, held };
+        let _lock = BlocksLockGuard { rel: &*rel, held };
         let mut readonly = false;
         let mut leaks = false;
         let mut complete = false;
@@ -79,16 +66,23 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         }
         let mut wc = WalkCollect { high_water, seq: 0, claims: Vec::new(), oob: None };
         let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?;
-        let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(
-            rel,
-            meta,
-            block_claim_collect_cb,
-            (&raw mut wc).cast(),
-        );
+        let mut on_extent = |kind: u32, _gen: u64, start: u32, nblocks: u32| {
+            let kind = kind as i32;
+            if u64::from(start) + u64::from(nblocks) > u64::from(wc.high_water) {
+                wc.oob.get_or_insert((kind, start, nblocks));
+                return;
+            }
+            let seq = wc.seq;
+            wc.seq += 1;
+            wc.claims.push((i64::from(start), seq, i64::from(start) + i64::from(nblocks), kind));
+        };
+        let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(&*rel, meta, &mut on_extent);
         walk.strict = true;
         walk.walk_free = true;
         walk.emit_pool = true;
         let _ = crate::f2::manifest::rt::walk::walk_blocks_inner(&mut walk)?;
+        drop(walk);
+        drop(on_extent);
         if let Some((kind, start, nblocks)) = wc.oob {
             return Err(corrupt_err(format!(
                 "A {} at block {start} holds {nblocks} blocks and the index was allocated only up to block {high_water}.",

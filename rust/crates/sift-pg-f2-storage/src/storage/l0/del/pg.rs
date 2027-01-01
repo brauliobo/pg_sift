@@ -6,7 +6,6 @@ use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta, sift_uncommitted_guard_abort_quiet,
     sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
-use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, part_tail_commit_heads_inner};
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
@@ -15,13 +14,13 @@ use crate::f2::storage::abi::base::CPendDelRec;
 pub(super) use crate::f2::storage::abi::consts::{MAX_GENERIC_XLOG_PAGES, WALK_MAX};
 use crate::f2::storage::build::bl::page_mut;
 use crate::f2::storage::build::du::{WriteDeletes, buf_page_and_blk, mf_part_tail_read_res, unlock_release_buf};
-use crate::f2::storage::l0::del::pend::{CMetaNew, sift_r3_pend_del_stamp};
+use crate::f2::storage::l0::del::pend::{CMetaNew, pd_held, sift_r3_pend_del_stamp};
 use crate::f2::storage::l0::del::pend_xlog::{pd_append, sift_pd_encode, sift_pd_range_meta};
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CXlPdAppend, SIFT_PD_CHAIN_ALL, SIFT_PEND_DEL_CAP,
     SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PAGES_MASK, SIFT_PEND_DEL_PAGES_SHIFT, SIFT_PEND_DEL_REV,
-    SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK, sift_r3_del_page_get_used,
+    SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK,
 };
 use crate::f2::storage::l0::delvec::CChainStamp;
 use core::ffi::{c_int, c_void};
@@ -42,61 +41,31 @@ fn pd_chain_pages(flags: u16) -> c_int {
     i32::from((flags & SIFT_PEND_DEL_PAGES_MASK) >> SIFT_PEND_DEL_PAGES_SHIFT)
 }
 #[inline]
-pub(super) unsafe fn pd_hdr(page: *const u8) -> &'static CPendDelPageData {
-    unsafe { &*page.add(24).cast::<CPendDelPageData>() }
+pub(super) unsafe fn pd_hdr(page: *const u8) -> CPendDelPageData {
+    unsafe { *page.add(24).cast::<CPendDelPageData>() }
 }
 #[inline]
-unsafe fn pd_held(page: *const u8) -> c_int {
-    let used = unsafe { sift_r3_del_page_get_used(page) } as usize;
-    (used.saturating_sub(size_of::<CPendDelPageData>()) / size_of::<CPendDelRec>()) as c_int
+unsafe fn pd_put(page: *const u8, recs: &[CPendDelRec], rec: &mut CXlPdAppend, enc: &mut [CPendDelRec]) -> usize {
+    let room = SIFT_PEND_DEL_CAP.saturating_sub(pd_held(unsafe { opt_slice(page, sift_abi::pg::BLCKSZ) }));
+    let count = usize::from(unsafe { pd_hdr(page) }.nrecs);
+    let (take, held) = sift_pd_encode(recs, room, count, Some(enc));
+    rec.take = take as u16;
+    rec.held = held as u16;
+    sift_pd_range_meta(recs, rec);
+    take
 }
-#[inline]
-unsafe fn pd_put(
-    page: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
-    rec: &mut CXlPdAppend,
-    enc: *mut CPendDelRec,
-) -> c_int {
-    unsafe {
-        let have = if rec.is_new != 0 { 0 } else { pd_held(page) };
-        let count = if rec.is_new != 0 { 0 } else { i32::from(pd_hdr(page).nrecs) };
-        let mut held: c_int = 0;
-        let take = sift_pd_encode(recs, n, (SIFT_PEND_DEL_CAP as c_int) - have, count, enc, &mut held);
-        rec.take = take as u16;
-        rec.held = held as u16;
-
-        sift_pd_range_meta(recs, rec);
-        take
+unsafe fn pd_room(page: *const u8, recs: &[CPendDelRec], waiting: u16) -> usize {
+    let hdr = unsafe { pd_hdr(page) };
+    if (hdr.flags & SIFT_PEND_DEL_SETTLED) != 0 || (hdr.flags & SIFT_PEND_DEL_WAIT_MASK) != waiting {
+        return 0;
     }
+    let room = SIFT_PEND_DEL_CAP.saturating_sub(pd_held(unsafe { opt_slice(page, sift_abi::pg::BLCKSZ) }));
+    sift_pd_encode(recs, room, usize::from(hdr.nrecs), None).0
 }
-#[inline]
-unsafe fn pd_room(page: *const u8, recs: *const CPendDelRec, n: c_int, waiting: u16) -> c_int {
-    unsafe {
-        let hdr = pd_hdr(page);
-        if (hdr.flags & SIFT_PEND_DEL_SETTLED) != 0 || (hdr.flags & SIFT_PEND_DEL_WAIT_MASK) != waiting {
-            return 0;
-        }
-        let mut held: c_int = 0;
-        sift_pd_encode(
-            recs,
-            n,
-            (SIFT_PEND_DEL_CAP as c_int) - pd_held(page),
-            i32::from(hdr.nrecs),
-            ptr::null_mut(),
-            &mut held,
-        )
-    }
-}
-/* ---- Core pending-delete page helpers (also called by l0_ffi) ---- */
 pub(crate) unsafe fn meta_new_inner(rel: *mut sift_abi::HostRel, guard: *mut c_void) -> Result<CMetaNew, SiftError> {
-    let mut blk = INVALID_BLOCK_NUMBER;
-    if !guard.is_null() {
-        unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), &*rel, &mut blk) }?;
-    } else {
-        blk = alloc_meta_page_top(unsafe { &*rel })?;
-    }
-    let gen_id = new_gen_inner(unsafe { &*rel }, 1)?;
+    let rel_ref = unsafe { &*rel };
+    let blk = sift_rs_uncommitted_guard_alloc_meta(unsafe { guard.cast::<CSiftUncommittedGuard>().as_mut() }, rel_ref)?;
+    let gen_id = new_gen_inner(rel_ref, 1)?;
     Ok(CMetaNew { blk, _pad: 0, gen_id })
 }
 fn lock_pd_page_buf(
@@ -170,9 +139,8 @@ fn is_fold_due(
     Ok(due)
 }
 fn has_room_for(page: &PgBuf, recs: &[CPendDelRec]) -> bool {
-    let count = recs.len() as c_int;
     // SAFETY: `page` holds pending deletes and is locked.
-    unsafe { pd_room(page.page().as_ptr(), recs.as_ptr(), count, 0) == count }
+    unsafe { pd_room(page.page().as_ptr(), recs, 0) == recs.len() }
 }
 /// The page that takes the next deletes of the partition, locked.
 fn dels_page(rel: &HostRel, part_id: u64, head: u32) -> Result<PgBuf, SiftError> {
@@ -187,9 +155,7 @@ pub(crate) fn dels_fit(
     recs: &[CPendDelRec],
 ) -> Result<bool, SiftError> {
     if tail.pd_head == INVALID_BLOCK_NUMBER {
-        let (count, cap) = (recs.len() as c_int, SIFT_PEND_DEL_CAP as c_int);
-        // SAFETY: without a place for the records this only counts them.
-        return Ok(unsafe { sift_pd_encode(recs.as_ptr(), count, cap, 0, ptr::null_mut(), &mut 0) } == count);
+        return Ok(sift_pd_encode(recs, SIFT_PEND_DEL_CAP, 0, None).0 == recs.len());
     }
     let page = dels_page(rel, entry.part_id, tail.pd_head)?;
     if !has_room_for(&page, recs) {
@@ -231,30 +197,26 @@ fn put_dels(page: &mut Page, rec: &CXlPdAppend, enc: &[CPendDelRec]) -> Result<(
     pd_append(rec, encoded).ready(page)?.apply();
     Ok(())
 }
-unsafe fn pd_build_new_rec(
+fn pd_build_new_rec(
     page: CMetaNew,
     part_id: u64,
     add_flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     enc: &mut [CPendDelRec; SIFT_PEND_DEL_CAP],
-) -> (CXlPdAppend, c_int) {
-    unsafe {
-        let mut rec = CXlPdAppend {
-            gen_id: page.gen_id,
-            part_id: part_id as u32,
-            prev_blk: INVALID_BLOCK_NUMBER,
-            add_flags,
-            is_new: 1,
-            ..CXlPdAppend::default()
-        };
-        let mut held: c_int = 0;
-        let took = sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP as c_int, 0, enc.as_mut_ptr(), &mut held);
-        rec.take = took as u16;
-        rec.held = held as u16;
-        sift_pd_range_meta(recs, &mut rec);
-        (rec, took)
-    }
+) -> (CXlPdAppend, usize) {
+    let mut rec = CXlPdAppend {
+        gen_id: page.gen_id,
+        part_id: part_id as u32,
+        prev_blk: INVALID_BLOCK_NUMBER,
+        add_flags,
+        is_new: 1,
+        ..CXlPdAppend::default()
+    };
+    let (took, held) = sift_pd_encode(recs, SIFT_PEND_DEL_CAP, 0, Some(enc));
+    rec.take = took as u16;
+    rec.held = held as u16;
+    sift_pd_range_meta(recs, &mut rec);
+    (rec, took)
 }
 /// Starts the pending deletes of a partition with `recs`, on a new page.
 pub(crate) fn start_dels(
@@ -264,11 +226,10 @@ pub(crate) fn start_dels(
     part_id: u64,
     recs: &[CPendDelRec],
 ) -> Result<(), SiftError> {
-    let (count, flags) = (recs.len() as c_int, pd_set_chain_pages(SIFT_PEND_DEL_REV, 1));
+    let flags = pd_set_chain_pages(SIFT_PEND_DEL_REV, 1);
     let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
-    // SAFETY: `enc` has room for a page of records.
-    let (rec, took) = unsafe { pd_build_new_rec(page, part_id, flags, recs.as_ptr(), count, &mut enc) };
-    if took != count {
+    let (rec, took) = pd_build_new_rec(page, part_id, flags, recs, &mut enc);
+    if took != recs.len() {
         return Err(SiftError::invariant("the first page of pending deletes holds all of its records"));
     }
     let slot = log.register_new(PgBuf::new_blk(rel, page.blk)?)?;
@@ -285,9 +246,8 @@ pub(crate) fn add_dels(
 ) -> Result<PageSlot, SiftError> {
     let page = locked.map_or_else(|| dels_page(rel, part_id, head), Ok)?;
     let (mut rec, mut enc) = (CXlPdAppend::default(), [CPendDelRec::default(); SIFT_PEND_DEL_CAP]);
-    let count = recs.len() as c_int;
     // SAFETY: the page holds pending deletes and is locked, and `enc` has room for a page of records.
-    if unsafe { pd_put(page.page().as_ptr(), recs.as_ptr(), count, &mut rec, enc.as_mut_ptr()) } != count {
+    if unsafe { pd_put(page.page().as_ptr(), recs, &mut rec, &mut enc) } != recs.len() {
         return Err(SiftError::invariant("pending deletes fit after the check under the lock of the partition"));
     }
     let slot = log.register(page)?;
@@ -302,23 +262,23 @@ pub(super) unsafe fn write_new_pages_inner(
     pages: *mut c_int,
     count_pages: bool,
     flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     guard: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
-        let mut done: c_int = 0;
-        while n > done {
+        let mut done = 0;
+        while recs.len() > done {
             let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES];
             let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES];
             let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES] = [ptr::null(); MAX_GENERIC_XLOG_PAGES];
             let mut nb: usize = 0;
-            while MAX_GENERIC_XLOG_PAGES > nb && n > done {
-                let out = pool.as_mut_ptr().add(nb * SIFT_PEND_DEL_CAP);
-                let mut held: c_int = 0;
-                let cur_recs = recs.add(done as usize);
-                let take = sift_pd_encode(cur_recs, n - done, SIFT_PEND_DEL_CAP as c_int, 0, out, &mut held);
+            for out in pool.chunks_exact_mut(SIFT_PEND_DEL_CAP) {
+                if done == recs.len() {
+                    break;
+                }
+                let cur_recs = &recs[done..];
+                let (take, held) = sift_pd_encode(cur_recs, SIFT_PEND_DEL_CAP, 0, Some(out));
                 let count = if count_pages {
                     *pages += 1;
                     *pages
@@ -339,7 +299,7 @@ pub(super) unsafe fn write_new_pages_inner(
                 };
 
                 sift_pd_range_meta(cur_recs, &mut batch[nb]);
-                enc_ptrs[nb] = out;
+                enc_ptrs[nb] = out.as_ptr();
                 *head = meta[nb].blk;
                 done += take;
                 nb += 1;
@@ -366,8 +326,7 @@ pub(super) unsafe fn write_chain_pages_inner(
     pages: *mut c_int,
     count_pages: bool,
     flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     commit: bool,
 ) -> Result<u32, SiftError> {
     unsafe {
@@ -385,7 +344,6 @@ pub(super) unsafe fn write_chain_pages_inner(
                 count_pages,
                 flags,
                 recs,
-                n,
                 (&raw mut guard).cast(),
             )?;
 
@@ -428,23 +386,21 @@ unsafe fn extend_chain_inner(
     head: &mut u32,
     buf: c_int,
     pages: &mut c_int,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     waiting: u16,
-) -> Result<c_int, SiftError> {
+) -> Result<usize, SiftError> {
     unsafe {
         let (pg, old) = buf_page_and_blk(buf);
         let rev = ({ pd_hdr(pg).flags } & SIFT_PEND_DEL_REV) != 0;
 
         unlock_release_buf(buf);
         if rev {
-            *head =
-                write_chain_pages_inner(rel, part_id, entry, tv, key_lo, *head, pages, true, waiting, recs, n, true)?;
-            return Ok(n);
+            *head = write_chain_pages_inner(rel, part_id, entry, tv, key_lo, *head, pages, true, waiting, recs, true)?;
+            return Ok(recs.len());
         }
         let page = meta_new_inner(rel, ptr::null_mut())?;
         let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
-        let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, n, &mut enc);
+        let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, &mut enc);
         let mut wr = WriteDeletes {
             oid: page.blk,
             snapshot: crate::host::input_ptr(&raw const rec),
@@ -463,8 +419,7 @@ pub(super) unsafe fn pend_del_append_inner(
     rel: *mut sift_abi::HostRel,
     mut part_id: u64,
     key_lo: *const u8,
-    mut recs: *const CPendDelRec,
-    mut n: c_int,
+    mut recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -475,15 +430,15 @@ pub(super) unsafe fn pend_del_append_inner(
         mf_part_tail_read_res(&*rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())?;
         let mut head = tv_buf.pd_head();
         let mut pages: c_int = 0;
-        while n > 0 {
+        while !recs.is_empty() {
             let take = if head == INVALID_BLOCK_NUMBER {
                 head = write_chain_pages_inner(
-                    rel, part_id, &entry_buf, &tv_buf, key_lo, head, &mut pages, true, waiting, recs, n, true,
+                    rel, part_id, &entry_buf, &tv_buf, key_lo, head, &mut pages, true, waiting, recs, true,
                 )?;
-                n
+                recs.len()
             } else {
                 let (buf, pg) = pd_append_target(rel, part_id as u32, head, &mut pages)?;
-                if { pd_room(pg, recs, n, waiting) } > 0 {
+                if { pd_room(pg, recs, waiting) } > 0 {
                     let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
                     let mut rec = CXlPdAppend {
                         part_id: part_id as u32,
@@ -491,7 +446,7 @@ pub(super) unsafe fn pend_del_append_inner(
                         prev_blk: INVALID_BLOCK_NUMBER,
                         ..CXlPdAppend::default()
                     };
-                    let t = pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr());
+                    let t = pd_put(pg, recs, &mut rec, &mut enc);
                     let encoded =
                         opt_slice(enc.as_ptr().cast::<u8>(), usize::from(rec.held) * size_of::<CPendDelRec>());
                     pd_append(&rec, encoded).ready(page_mut(pg.cast()))?;
@@ -504,13 +459,12 @@ pub(super) unsafe fn pend_del_append_inner(
                     t
                 } else {
                     extend_chain_inner(
-                        rel, part_id, &entry_buf, &tv_buf, key_lo, &mut head, buf, &mut pages, recs, n, waiting,
+                        rel, part_id, &entry_buf, &tv_buf, key_lo, &mut head, buf, &mut pages, recs, waiting,
                     )?
                 }
             };
             tv_buf.0[48..52].copy_from_slice(&head.to_ne_bytes());
-            recs = recs.add(take as usize);
-            n -= take;
+            recs = &recs[take..];
         }
         Ok(pages)
     }

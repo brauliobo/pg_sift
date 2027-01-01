@@ -100,7 +100,7 @@ pub use crate::f2::storage::abi::base::CVariantExcSummary;
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use sift_pg_col::host::types::part::CZone;
 pub use sift_pg_col::host::types::{
-    CAuxBudget, CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput, CTidHashBuild,
+    CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput, CTidHashBuild,
 };
 /// C-ABI mirror of `SiftPartIn` (112 bytes).
 #[repr(C)]

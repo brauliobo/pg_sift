@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::maxalign64;
 use crate::f2::storage::abi::structs::CSiftRows;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use sift_f2_part::skip_streams::{
     IntGranuleSkip, SKIP_HASH_TAB_N as TAB_N, SKIP_TRI_CANCEL_BYTES as TRI_CANCEL_BYTES, SKIP_TRI_TAB_N as TRI_TAB_N,
     SkipBuilderCore as Builder, SkipCandidate as Candidate, SkipStream as Stream, build_int_granule_skip,
@@ -389,7 +389,7 @@ pub unsafe fn sift_rs_skip_build(
     ng_in: c_int,
     dicts: *const *const CDictEnc,
     promos: *const CColPromo,
-    aux: *const c_void,
+    aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
     out: *mut CPartBuf,
     built_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_skip_build(
                 cands.push(Candidate { col: c, kind: SkipKind::BloomSb, want: wide, weight: 0, is_explicit: true });
             } else if budget > 0
                 && (c != lead || col.kind == (SIFT_CELL_STR as i32))
-                && crate::f2::storage::meta::aux_budget::sift_aux_bloom_ok(aux.cast(), ndict)
+                && aux.is_some_and(|b| crate::f2::storage::meta::aux_budget::sift_aux_bloom_ok(b, ndict))
             {
                 cands.push(Candidate { col: c, kind: SkipKind::BloomSb, want: wide, weight: 0, is_explicit: false });
             }
@@ -500,12 +500,9 @@ pub unsafe fn sift_rs_skip_build(
             } else if budget > 0
                 && col.kind == (SIFT_CELL_STR as i32)
                 && !small_dict
-                && crate::f2::storage::meta::aux_budget::sift_aux_trigram_ok(
-                    aux.cast(),
-                    true,
-                    view.avg_len(nrows),
-                    promoted,
-                )
+                && aux.is_some_and(|b| {
+                    crate::f2::storage::meta::aux_budget::sift_aux_trigram_ok(b, true, view.avg_len(nrows), promoted)
+                })
             {
                 cands.push(Candidate { col: c, kind: SkipKind::TrigramSb, want: text, weight: 0, is_explicit: false });
             }

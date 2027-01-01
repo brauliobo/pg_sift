@@ -1,9 +1,9 @@
 pub mod tail;
 pub use self::tail::{
     dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
-    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release, sift_r3_dv_walk_begin,
-    sift_r3_dv_walk_next,
+    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release, sift_r3_dv_walk_next,
 };
+pub use super::dv::sift_r3_dv_walk_begin;
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -67,13 +67,8 @@ pub unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *con
     }
 }
 pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
-    let (dv_blk, flags, dv_max_xid) = unsafe {
-        (
-            *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
-            *desc_u16_mut(d.cast_mut(), DESC_FLAGS_OFF),
-            *desc_u64_mut(d.cast_mut(), DESC_DV_MAX_XID_OFF),
-        )
-    };
+    let d = unsafe { &*d };
+    let (dv_blk, flags, dv_max_xid) = (d.dv_blk, d.flags, d.dv_max_xid);
     dv_blk != INVALID_BLOCK_NUMBER
         && (fxid_is_valid(dv_max_xid) || (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0)
         && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
@@ -81,16 +76,15 @@ pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
 pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
     unsafe { (*image).bytes.cast::<CDvHeaderData>() }
 }
-pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
+pub fn sift_dv_image_dead(img: &CDvImage, granule: u32, row: u16) -> bool {
     unsafe {
-        let img = &*img;
         let slots = sift_pg_base::guard::opt_slice(img.g, img.n as usize);
         let Ok(idx) = slots.binary_search_by_key(&granule, |s| s.granule_id) else {
             return false;
         };
         let s = &slots[idx];
         if !s.ent.is_null() {
-            return raw_dead(&*s.ent, img.bytes, row);
+            return raw_dead(&*s.ent, sift_pg_base::guard::opt_slice(img.bytes.cast(), img.base_len as usize), row);
         }
         let mut dead = false;
         let _ = sift_dv_find(&s.patch, row, &mut dead);
@@ -282,15 +276,14 @@ pub unsafe fn sift_r3_dv_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hz = dv_horizon_open()?;
-        let (bytes, len32) = serialize_dv(&*dv, ptr::null(), &hz.ops)?;
+        let (bytes, len32) = serialize_dv(&*dv, &[], &hz.ops)?;
         let stream = CDvStream { bytes, len: len32, _pad: 0, dv_gen: { (*dv).dv_gen } };
         let mut dp = desc;
         let res = sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut());
         scope_free(bytes);
         res?;
 
-        *out_ext =
-            CExtent { start: *desc_u32_mut(desc, DESC_DV_BLK_OFF), nblocks: *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF) };
+        *out_ext = CExtent { start: (*desc).dv_blk, nblocks: (*desc).dv_nblocks };
 
         Ok(())
     }

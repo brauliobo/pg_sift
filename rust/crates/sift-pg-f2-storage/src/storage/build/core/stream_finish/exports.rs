@@ -194,10 +194,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             )?;
         }
         append_buf_sec(&mut secs, &mut nsec, SEC_VARIANT_EXC, &*w.excs());
-        let mut aux = [0u8; SIFT_AUX_BUDGET_SIZE];
+
         let inline_b = sift_r3_bs_part_inline_sec_bytes(opt_slice(secs.as_ptr(), nsec.max(0) as usize));
-        crate::f2::storage::meta::aux_budget::sift_aux_begin(
-            aux.as_mut_ptr().cast(),
+        let mut aux = crate::f2::storage::meta::aux_budget::sift_aux_begin(
             *w.gdata_bytes() + dict_len,
             *w.gdata_comp_bytes() + dict_len,
             inline_b,
@@ -221,7 +220,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                     crate::f2::storage::meta::key_marks::sift_key_marks_sound(marks, marks_len, w.km_spec().cast(), ng);
                 if !marks.is_null()
                     && !crate::f2::storage::meta::aux_budget::sift_aux_marks(
-                        aux.as_mut_ptr().cast(),
+                        &mut aux,
                         sift_r3_bs_key_marks_aux_bytes(marks.cast(), marks_len),
                     )
                 {
@@ -257,12 +256,12 @@ pub unsafe fn sift_r3_part_stream_finish(
             &mut stats_len,
         );
         *w.col_stats() = ptr::null_mut();
-        let stats_in = crate::f2::storage::meta::aux_budget::sift_aux_col_stats(aux.as_mut_ptr().cast(), stats_len);
+        let stats_in = crate::f2::storage::meta::aux_budget::sift_aux_col_stats(&mut aux, stats_len);
         let mut skipsec = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut skip_ok = false;
-        sift_r3_stream_skip_finish(w.0.cast(), aux.as_ptr().cast(), &mut skipsec, &mut skip_ok)?;
+        sift_r3_stream_skip_finish(w.0.cast(), Some(&aux), &mut skipsec, &mut skip_ok)?;
         if skip_ok {
-            crate::f2::storage::meta::aux_budget::sift_aux_charge(aux.as_mut_ptr().cast(), skipsec.len);
+            crate::f2::storage::meta::aux_budget::sift_aux_charge(Some(&mut aux), skipsec.len);
             append_section(&mut secs, &mut nsec, SEC_SKIP_INDEX, 0, skipsec.data.cast(), skipsec.len);
         }
         let mut pointsec = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
@@ -273,17 +272,12 @@ pub unsafe fn sift_r3_part_stream_finish(
             append_section(&mut secs, &mut nsec, SEC_POINT, 0, pointsec.data.cast(), pointsec.len as u64);
         }
         crate::f2::storage::build::stream::point::sift_stream_point_free(w.0.cast());
-        if *w.has_kll()
-            && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(aux.as_ptr().cast(), u32::from(u16::MAX)) as u16)
-                > 0
+        if *w.has_kll() && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(&aux, u32::from(u16::MAX)) as u16) > 0
         {
             let nsec_before = nsec;
             crate::host::sift_rs_f2_kll_add_section((*w.kll()).cast(), secs.as_mut_ptr().cast(), &mut nsec)?;
             if nsec > nsec_before
-                && !crate::f2::storage::meta::aux_budget::sift_aux_charge(
-                    aux.as_mut_ptr().cast(),
-                    secs[(nsec - 1) as usize].len,
-                )
+                && !crate::f2::storage::meta::aux_budget::sift_aux_charge(Some(&mut aux), secs[(nsec - 1) as usize].len)
             {
                 nsec = nsec_before;
             }

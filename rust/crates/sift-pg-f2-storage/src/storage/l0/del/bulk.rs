@@ -1,91 +1,82 @@
+use super::pend::stamp::sift_r3_pend_del_unpair;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::common::{limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge};
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
-use crate::f2::storage::l0::del::delete::{
-    CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs, sift_r3_del_unresolved_waiting,
-};
-use crate::f2::storage::l0::del::{
-    INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB, sift_r3_pend_del_unpair,
-};
+use crate::f2::storage::l0::del::delete::{CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs};
+use crate::f2::storage::l0::del::{INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB};
 use crate::f2::storage::l0::delvec::dv::CDvImage;
 use crate::f2::storage::l0::delvec::v2_append::sift_r3_dv_write_delta;
 use crate::f2::storage::l0::delvec::{
-    CDvAppend, CDvMark, DESC_DV_BLK_OFF, DESC_SEC_FLAGS_OFF, SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN,
-    SIFT_PART_DESC_HAS_DELTA_TAIL, desc_u32_mut, sift_r3_dv_image_read,
+    CDvAppend, CDvMark, SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+    sift_r3_dv_image_read,
 };
 use crate::f2::storage::part::base::sift_r3_part_open_desc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::del_route::{count_unresolved, dv_delta_updated_section_flags, lf_view_raced};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
-pub unsafe fn sift_rs_del_combine_recs(
-    pend: *const CPendDelRec,
-    npend: c_int,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
-    recs_out: &mut *mut CPendDelRec,
-    keep_out: &mut *mut CPendDelRec,
-    nkeep_out: &mut c_int,
-    running_out: &mut *mut bool,
-    out_n: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub(super) struct CombinedRecs<'a> {
+    pub recs: &'a [CPendDelRec],
+    pub keep: &'a [CPendDelRec],
+    pub running: &'a [bool],
+}
+
+pub(super) unsafe fn combine_recs<'a>(
+    pend: &'a [CPendDelRec],
+    recs_in: &'a [CPendDelRec],
+) -> Result<CombinedRecs<'a>, sift_host::SiftError> {
     unsafe {
-        let total = (n_in as i64) + (npend as i64);
-        if total >= i64::from(i32::MAX) {
+        let (npend, n_in) = (pend.len(), recs_in.len());
+        let total = npend + n_in;
+        if total >= i32::MAX as usize {
             return Err(limit_err(
                 format!("sift: a bulk delete of {n_in} rows meets {npend} pending deletes, more than {}", i32::MAX - 1),
                 "Delete the rows in smaller batches.",
             ));
         }
-        let tot_u = total.max(0) as usize;
-        let rec_bytes = tot_u.max(1) * core::mem::size_of::<CPendDelRec>();
+
+        let rec_bytes = total.max(1) * core::mem::size_of::<CPendDelRec>();
         let recs_ptr = scope_alloc_huge(rec_bytes)?.cast::<CPendDelRec>();
-        let np = npend.max(0) as usize;
-        let ni = n_in.max(0) as usize;
-        let dst = raw_slice_mut(recs_ptr, tot_u);
-        if np > 0 {
-            dst[..np].copy_from_slice(raw_slice(pend, np));
-        }
-        if ni > 0 {
-            dst[np..np + ni].copy_from_slice(raw_slice(recs_in, ni));
-        }
-        let mut unp = 0;
-        sift_r3_pend_del_unpair(recs_ptr, tot_u as i32, 0, keep_out, nkeep_out, &mut unp)?;
-        let run_ptr = scope_alloc_huge((unp.max(1) as usize) * core::mem::size_of::<bool>())?.cast::<bool>();
-        let mut out_cnt = 0;
-        sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt)?;
-        *recs_out = recs_ptr;
-        *running_out = run_ptr;
-        *out_n = out_cnt;
-        Ok(())
+        sift_pg_base::guard::copy_opt(pend.as_ptr(), recs_ptr, npend);
+        sift_pg_base::guard::copy_opt(recs_in.as_ptr(), recs_ptr.add(npend), n_in);
+        let dst = raw_slice_mut(recs_ptr, total);
+        let (keep, nkeep, unp) = sift_r3_pend_del_unpair(dst)?;
+
+        let run_ptr = scope_alloc_huge(unp.max(1))?.cast::<bool>();
+        let running = raw_slice_mut(run_ptr.cast::<core::mem::MaybeUninit<bool>>(), unp);
+        let out_cnt = sift_r3_del_drop_aborted(&mut dst[..unp], running)?;
+        Ok(CombinedRecs { recs: &dst[..out_cnt], keep: raw_slice(keep, nkeep), running: raw_slice(run_ptr, out_cnt) })
     }
 }
 
-pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *const bool,
-    running: *const bool,
+pub(super) unsafe fn collect_unresolved_waiting<'a>(
+    comb: &CombinedRecs<'a>,
+    done: &[bool],
     wait: u16,
-    budget_spent: bool,
-    out_ptr: &mut *mut CPendDelRec,
-    out_n: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+    budgeted: bool,
+) -> Result<&'a [CPendDelRec], sift_host::SiftError> {
     unsafe {
-        let nu = n.max(0) as usize;
-        let nun = count_unresolved(raw_slice(done, nu));
+        let budget_spent = budgeted && crate::f2::storage::root::pg_prims::sift_f2_pg_maint_step_budget_spent();
+        let done = &done[..comb.recs.len()];
+        let nun = count_unresolved(done);
         if nun == 0 {
-            *out_n = 0;
-            return Ok(());
+            return Ok(&[]);
         }
         let keep_all = budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
         let buf = scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.cast::<CPendDelRec>();
-        let cnt = sift_r3_del_unresolved_waiting(recs, n, done, running, keep_all, buf);
-        *out_ptr = buf;
-        *out_n = cnt;
-        Ok(())
+
+        let slots = raw_slice_mut(buf.cast::<core::mem::MaybeUninit<CPendDelRec>>(), nun);
+        let mut cnt = 0;
+        for (i, r) in comb.recs.iter().enumerate() {
+            if !done[i] && (keep_all || comb.running[i]) {
+                slots[cnt].write(*r);
+                cnt += 1;
+            }
+        }
+        Ok(raw_slice(buf, cnt))
     }
 }
 
@@ -105,8 +96,8 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
-    done: *mut bool,
-    rm: *const CSiftCdRemapMap,
+    done: &mut [bool],
+    rm: Option<&CSiftCdRemapMap>,
     mut unaborted: bool,
 ) -> Result<PartLocateHit, sift_host::SiftError> {
     unsafe {
@@ -116,19 +107,16 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
         sift_pg_base::host_result!(sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir))?;
         let ng = (&*part).hdr().ngranules;
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
-        let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
-        let dst = raw_slice_mut(grows, ng as usize);
-        for (g, slot) in dst.iter_mut().enumerate() {
-            let off = g * 64 + 12;
-            *slot = u16::from_ne_bytes([dir_bytes[off], dir_bytes[off + 1]]);
+        let dir = raw_slice(dir, ng as usize);
+        for (i, granule) in dir.iter().enumerate() {
+            grows.add(i).write(granule.nrows);
         }
-        let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
+        let dv_blk = (*d).dv_blk;
         let mut dead = ptr::null_mut();
         if dv_blk != INVALID_BLOCK_NUMBER {
             sift_r3_dv_image_read(rel, d, grows, &mut unaborted, &mut dead)?;
         }
-        let (mk, nm) =
-            sift_r3_del_locate_with_cs(rel.as_ptr(), part, dir, cs, tid_min, tid_max, done, dead.cast_const(), rm)?;
+        let (mk, nm) = sift_r3_del_locate_with_cs(rel, &*part, dir, cs, tid_min, tid_max, done, dead.as_ref(), rm)?;
         Ok(PartLocateHit { nm, mk, dead_rows: dead.cast_const(), ngranules: ng, grows, unaborted })
     }
 }
@@ -143,10 +131,10 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
         sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), d, append))?;
         let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
         {
-            let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
+            let cur = (*d.cast::<CSiftPartDesc>()).section_flags;
             if let Some(next_flags) = dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into()) {
                 let mut next = *d;
-                *desc_u32_mut(&mut next, DESC_SEC_FLAGS_OFF) = next_flags;
+                (*ptr::from_mut(&mut next).cast::<CSiftPartDesc>()).section_flags = next_flags;
                 updated.push(next);
             }
         }

@@ -43,13 +43,10 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     }
     Ok(())
 }
-pub(crate) use crate::host::sift_f2_undecided;
-#[inline]
-pub unsafe fn sift_f2d_aux_skip_budget(aux: *const c_void) -> u64 {
-    unsafe { crate::f2::storage::meta::aux_budget::sift_aux_skip_budget(aux.cast()) }
-}
 pub use crate::f2::storage::build::stream::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
 pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_f2d_part_read_tids_try;
+pub use crate::f2::storage::meta::aux_budget::sift_aux_skip_budget as sift_f2d_aux_skip_budget;
+pub(crate) use crate::host::sift_f2_undecided;
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: &HostRel,

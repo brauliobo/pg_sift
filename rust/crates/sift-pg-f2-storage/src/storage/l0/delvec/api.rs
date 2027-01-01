@@ -83,7 +83,9 @@ pub unsafe fn sift_dv_walk_begin(
     granule_rows: *const u16,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_r3_dv_walk_begin(&mut *w, rel, desc, granule_rows));
+        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+            sift_r3_dv_walk_begin(w, rel, &*desc.cast::<sift_pg_base::abi::CSiftPartDesc>(), granule_rows)
+        });
     }
 }
 pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
@@ -117,7 +119,16 @@ pub unsafe fn sift_dv_image_merge(
 ) -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |p| {
-            sift_r3_dv_image_merge(img, marks, n, part_gen, dv_gen, ngranules, granule_rows, len, p)
+            let (bytes, size) = sift_r3_dv_image_merge(
+                img.as_ref(),
+                sift_pg_base::guard::opt_slice(marks, n.max(0) as usize),
+                part_gen,
+                dv_gen,
+                sift_pg_base::guard::opt_slice(granule_rows, ngranules as usize),
+            )?;
+            *len = size;
+            *p = bytes;
+            Ok(())
         })
     }
 }

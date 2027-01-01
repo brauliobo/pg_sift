@@ -209,24 +209,21 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
             if w.excs.len > 0 {
                 unsafe { add_sec(&mut secs, &mut nsec, SEC_VARIANT_EXC, w.excs.data.cast(), w.excs.len) };
             }
-            let mut aux = CAuxBudget::default();
+
             let data_bytes = w.gdata.len + w.dictsec.len;
             let comp_b = if batch.is_some() {
                 unsafe { sift_part_compressible_bytes(rows.cast(), data_bytes) }
             } else {
                 w.gdata.len
             };
-            unsafe {
-                sift_aux_begin(
-                    (&raw mut aux).cast(),
-                    data_bytes,
-                    comp_b,
-                    inline_sec_bytes(&secs, nsec as usize),
-                    w.nrows as u32,
-                    w.ng as u32,
-                    w.level as u32,
-                );
-            }
+            let mut aux = sift_aux_begin(
+                data_bytes,
+                comp_b,
+                inline_sec_bytes(&secs, nsec as usize),
+                w.nrows as u32,
+                w.ng as u32,
+                w.level as u32,
+            );
             let mut marks = ptr::null_mut();
             let mut marks_len = 0u64;
             let result = sift_pg_base::guard::call_host(|eb| unsafe {
@@ -242,7 +239,7 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
             w.marks = ptr::null_mut();
             result?;
             if !marks.is_null()
-                && !unsafe { sift_aux_marks((&raw mut aux).cast(), sift_key_marks_aux_bytes(marks.cast(), marks_len)) }
+                && !unsafe { sift_aux_marks(&mut aux, sift_key_marks_aux_bytes(marks.cast(), marks_len)) }
             {
                 marks = ptr::null_mut();
             }
@@ -258,7 +255,7 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
                     &mut statsec
                 ))
             }?;
-            let stats_in = unsafe { sift_aux_col_stats((&raw mut aux).cast(), stats_len) };
+            let stats_in = sift_aux_col_stats(&mut aux, stats_len);
             let mut has_tid_hash = false;
             let mut has_row_pack = false;
             let mut skipsec = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
@@ -282,14 +279,14 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
                             w.ng,
                             w.dicts.cast(),
                             w.promos,
-                            (&raw mut aux).cast(),
+                            Some(&aux),
                             &mut skipsec,
                             &mut ok,
                         )
                     }?;
                     if ok {
                         unsafe {
-                            sift_aux_charge((&raw mut aux).cast(), skipsec.len);
+                            sift_aux_charge(Some(&mut aux), skipsec.len);
                             add_nonnull_sec(
                                 secs.as_mut_ptr(),
                                 &mut nsec,
@@ -360,14 +357,16 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
                 if has_row_pack {
                     unsafe { add_sec(&mut secs, &mut nsec, SEC_ROW_PACK, rdata.cast(), rlen) };
                 }
-                if !input.kll.is_null() && unsafe { sift_r3_gpw_aux_kll_explicit_k(&aux, u16::MAX) } > 0 {
+                if !input.kll.is_null()
+                    && unsafe { sift_r3_gpw_aux_kll_explicit_k((&raw const aux).cast(), u16::MAX) } > 0
+                {
                     let seed = if !input.admission.is_null() { unsafe { *input.tid } } else { w.part_gen };
                     unsafe {
                         sift_pg_base::host_result!(sift_r3_gpw_kll_build_sec_try(
                             w.cx.cast(),
                             rows.cast(),
                             seed,
-                            (&raw mut aux),
+                            (&raw mut aux).cast(),
                             secs.as_mut_ptr(),
                             &mut nsec
                         ))

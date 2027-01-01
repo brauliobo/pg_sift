@@ -144,11 +144,10 @@ pub unsafe fn sift_r3_del_pd_append_try(
     rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<c_int, SiftError> {
-    unsafe { pend_del_append_inner(rel.as_ptr(), part_id, key_lo, recs, n, waiting) }
+    unsafe { pend_del_append_inner(rel.as_ptr(), part_id, key_lo, recs, waiting) }
 }
 pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = WriteDeletes::op(16, 2);
@@ -322,8 +321,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     rel: &HostRel,
     part_id: u64,
     settled: u32,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
 ) -> Result<u32, SiftError> {
     unsafe {
         write_chain_pages_inner(
@@ -337,7 +335,6 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
             false,
             SIFT_PEND_DEL_SETTLED,
             recs,
-            n,
             false,
         )
     }
@@ -347,8 +344,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     rel: &HostRel,
     part_id: u64,
     below: u32,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<u32, SiftError> {
     let mut pages: c_int = 0;
@@ -364,7 +360,6 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
             true,
             waiting,
             recs,
-            n,
             false,
         )
     }

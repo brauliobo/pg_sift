@@ -17,7 +17,7 @@ pub mod v2_append;
 pub mod write;
 pub(crate) use self::consolidate::sift_r3_dv_set_meta_try;
 pub use crate::abi::consts::SIFT_DV_MAGIC;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::CExtent;
 pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
     dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
@@ -79,15 +79,12 @@ pub(crate) fn dv_hdr_ver_ok(h: &CDvHeaderData) -> bool {
     h.version == SIFT_DV_VERSION || dv_hdr_is_v2(h)
 }
 #[inline]
-pub(crate) fn dv_entries_off(bytes: *const u8) -> u32 {
-    unsafe {
-        let h = &*bytes.cast::<CDvHeaderData>();
-        if dv_hdr_is_v2(h) {
-            let cov = &*bytes.add(core::mem::size_of::<CDvHeaderData>()).cast::<CDvCoverage>();
-            cov.entries_off
-        } else {
-            core::mem::size_of::<CDvHeaderData>() as u32
-        }
+fn dv_entries_off(h: &CDvHeaderData, bytes: &[u8]) -> Result<usize, sift_host::SiftError> {
+    let start = size_of::<CDvHeaderData>();
+    if dv_hdr_is_v2(h) {
+        Ok(sift_f2_l0::delvec::DvCoverage::decode(&bytes[start..])?.entries_off as usize)
+    } else {
+        Ok(start)
     }
 }
 pub use crate::f2::storage::abi::base::CDvXmaxEntry;
@@ -133,27 +130,6 @@ const _: () = assert!(core::mem::size_of::<CDvStream>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvQPage>() == 40);
 const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr32>() == 20);
-#[inline]
-pub(crate) unsafe fn desc_u16_mut(d: *mut CPartDesc, off: usize) -> *mut u16 {
-    unsafe { d.byte_add(off).cast::<u16>() }
-}
-#[inline]
-pub(crate) unsafe fn desc_u32_mut(d: *mut CPartDesc, off: usize) -> *mut u32 {
-    unsafe { d.byte_add(off).cast::<u32>() }
-}
-#[inline]
-pub(crate) unsafe fn desc_u64_mut(d: *mut CPartDesc, off: usize) -> *mut u64 {
-    unsafe { d.byte_add(off).cast::<u64>() }
-}
-pub const DESC_PART_GEN_OFF: usize = 0;
-pub const DESC_FLAGS_OFF: usize = 10;
-pub const DESC_DV_BLK_OFF: usize = 16;
-pub const DESC_DV_NBLOCKS_OFF: usize = 20;
-pub const DESC_DV_GEN_OFF: usize = 24;
-pub const DESC_DV_MAX_XID_OFF: usize = 48;
-pub const DESC_NDEAD_OFF: usize = 64;
-pub const DESC_NGRANULES_OFF: usize = 224;
-pub const DESC_SEC_FLAGS_OFF: usize = 228;
 pub use crate::abi::consts::SIFT_H_RUNNING;
 pub use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY};
 /// C-ABI mirror of `SiftDvWalk` (72 bytes).
@@ -161,7 +137,7 @@ pub use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, 
 #[derive(Copy, Clone, Debug)]
 pub struct CDvWalk {
     pub rel: *mut HostRel,
-    pub desc: *const CPartDesc,
+    dv_gen: u64,
     pub granule_rows: *const u16,
     pub bytes: *const c_char,
     pub len: u32,

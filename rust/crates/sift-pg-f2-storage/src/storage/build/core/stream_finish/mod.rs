@@ -5,14 +5,14 @@ use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, 
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{
-    CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4, SIFT_INLINE_EXTENT_RESERVE,
-    SIFT_PACKED_SLOT_MAX_BYTES, SIFT_PAGE_PAYLOAD, SIFT_PART_HDR_SIZE, SIFT_STREAM_EXTENT_BLKS,
-    SIFT_STREAM_STAGE_BYTES, f2rel_spec, shared_dicts, shared_dictsec, shared_npromo, shared_promos,
-    sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try,
-    sift_r3_bs_bulk_run_end_try, sift_r3_bs_derived_finish_try, sift_r3_bs_emit_page_io_try,
-    sift_r3_bs_fsm_alloc_bulk_extent_try, sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try,
-    sift_r3_bs_granule_rows, sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_part_inline_sec_bytes,
-    sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_release_one_part_quiet,
+    CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_F2_FMT_2_4, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_SLOT_MAX_BYTES,
+    SIFT_PAGE_PAYLOAD, SIFT_PART_HDR_SIZE, SIFT_STREAM_EXTENT_BLKS, SIFT_STREAM_STAGE_BYTES, f2rel_spec, shared_dicts,
+    shared_dictsec, shared_npromo, shared_promos, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try,
+    sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try, sift_r3_bs_derived_finish_try,
+    sift_r3_bs_emit_page_io_try, sift_r3_bs_fsm_alloc_bulk_extent_try, sift_r3_bs_fsm_alloc_meta_page_try,
+    sift_r3_bs_fsm_release_try, sift_r3_bs_granule_rows, sift_r3_bs_key_marks_aux_bytes,
+    sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_cell_counts_try,
+    sift_r3_bs_release_one_part_quiet,
 };
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,

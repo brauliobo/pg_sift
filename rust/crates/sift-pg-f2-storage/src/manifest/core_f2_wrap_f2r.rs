@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
+use super::pg_io::CSiftXlog;
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
 use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests};
@@ -22,18 +22,6 @@ const SIFT_BLK_PROJ: u32 = 13;
 use crate::f2::consts::SIFT_BULK_PAGES;
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
 /* ---- `f2_rt_walk`, `f2_rt_bulk`, `f2_rt_io_meta` wrappers (`sift_f2r_pg_*`) ---- */
-#[inline]
-pub(crate) unsafe fn sift_f2r_pg_emit_try(
-    emit: SiftF2BlockEmitFn,
-    ctx: *mut c_void,
-    kind: u32,
-    generation: u64,
-    start: u32,
-    nblocks: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| emit(ctx, kind, generation, start, nblocks)) }
-}
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
     rel: &HostRel,

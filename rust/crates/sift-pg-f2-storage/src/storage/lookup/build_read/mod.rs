@@ -170,19 +170,20 @@ pub(super) fn dep_bytes(ng: u32) -> u64 {
     (u64::from(ng) + 7) / 8
 }
 unsafe fn init_build_struct(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: sift_pg_base::pg::McxtRef<'_>,
     cache: *mut sift_abi::HostLookupCache,
     owns_cache: bool,
     schema: *const sift_abi::handles::SiftColSchema,
     ncols: c_int,
 ) -> *mut SiftDerivedListBuild {
     unsafe {
+        let cx_ptr = cx.as_ptr();
         let mut meta = CLookupCacheMeta::new_zeroed();
         sift_host_lookup_cache_meta(cache, &raw mut meta);
         let b = host_alloc_bytes(size_of::<SiftDerivedListBuild>(), true).cast::<SiftDerivedListBuild>();
         let b = &mut *b;
-        b.cx = cx;
-        b.granule = sift_mem_allocset_create(cx, c"sift derived list granule".as_ptr()).cast();
+        b.cx = cx_ptr;
+        b.granule = sift_mem_allocset_create(cx_ptr, c"sift derived list granule".as_ptr()).cast();
         b.cache = cache;
         b.owns_cache = owns_cache;
         *meta.next_part_id += 1;
@@ -193,7 +194,8 @@ unsafe fn init_build_struct(
         b.schema = schema.cast();
         b.ncols = ncols;
         for i in 0..usize::from(meta.h.n_out) {
-            let Ok((d, _)) = sift_pg_base::pg::mcxt::pg_own_box(cx, LookupDictBuilder::new(DERIVED_DICT_BYTES as u64))
+            let Ok((d, _)) =
+                sift_pg_base::pg::mcxt::pg_own_box(cx_ptr, LookupDictBuilder::new(DERIVED_DICT_BYTES as u64))
             else {
                 return ptr::null_mut();
             };
@@ -234,7 +236,8 @@ pub unsafe extern "C" fn sift_derived_list_begin(
             MemoryContextDelete(cx.cast());
             return ptr::null_mut();
         }
-        let b_ptr = init_build_struct(cx.cast(), cache, owns_cache, schema.cast(), ncols);
+        let cx_ref = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast());
+        let b_ptr = init_build_struct(cx_ref, cache, owns_cache, schema.cast(), ncols);
         let b = &mut *b_ptr;
         b.decl = decl.cast();
         b.row_card = row_card;
@@ -263,7 +266,8 @@ pub unsafe fn sift_derived_list_begin_on_view(
             MemoryContextDelete(cx.cast());
             sift_host_lookup_unavailable_cache(source.cast());
         }
-        let b_ptr = init_build_struct(cx.cast(), cache, owns_cache, schema.cast(), ncols);
+        let cx_ref = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast());
+        let b_ptr = init_build_struct(cx_ref, cache, owns_cache, schema.cast(), ncols);
         let b = &mut *b_ptr;
         drop(_mcxt_old);
         if track_granules {
@@ -282,7 +286,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
                 b.raw_plan = plan;
                 b.raw_ng = ng;
                 b.raw_cap = (cap / 4).min(4u64 << 20);
-                b.raw_cube = sift_lookup_raw_begin(cx.cast(), plan, &raw const b.h, ng, b.raw_cap, false);
+                b.raw_cube = sift_lookup_raw_begin(cx_ref, &*plan, &b.h, ng, b.raw_cap, false);
             }
         }
         b.budget = CPreaggBudget { slack: SIFT_PAG_BUDGET_SLACK, ..CPreaggBudget::default() };
@@ -358,7 +362,8 @@ unsafe fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
         }
         let off = *dict.off.add(k as usize);
         let len = *dict.off.add((k as usize) + 1) - off;
-        let Some(code) = dict_intern(&mut *copy.build, dleaf, dict.bytes.add(off as usize), len) else {
+        let bytes = crate::guard::opt_slice(dict.bytes.add(off as usize).cast::<u8>(), len as usize);
+        let Some(code) = dict_intern(&mut *copy.build, dleaf, bytes) else {
             return false;
         };
         *key = i64::from(code);
@@ -411,11 +416,16 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
                 sift_host_lookup_cache_reset_scratch(b.cache);
             }
         }
-        if slot == 0 && b.raw_cube.is_null() && src.has_raw_cube && !b.raw_plan.is_null() {
-            b.raw_cube = sift_lookup_raw_begin(b.cx, b.raw_plan, &raw const b.h, b.raw_ng, b.raw_cap, true);
+        if slot == 0
+            && b.raw_cube.is_null()
+            && src.has_raw_cube
+            && let Some(rp) = b.raw_plan.as_ref()
+        {
+            let cx_ref = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(b.cx);
+            b.raw_cube = sift_lookup_raw_begin(cx_ref, rp, &b.h, b.raw_ng, b.raw_cap, true);
         }
-        if !b.raw_cube.is_null() {
-            let _ = sift_lookup_raw_copy_granule(b.raw_cube, src_ptr, g, slot, gd);
+        if let Some(rc) = b.raw_cube.as_mut() {
+            let _ = sift_lookup_raw_copy_granule(Some(rc), src, g, slot, gd);
         }
         if b.skip {
             return false;
@@ -463,7 +473,7 @@ pub(super) unsafe fn commit_granule_refs(
         }
         let Some(ded) = refs.deduper.as_ref().filter(|d| d.complete) else {
             if *dependent {
-                sift_deps_writer_mark_candidate(b.deps_writer, g);
+                sift_deps_writer_mark_candidate(b.deps_writer.as_mut(), g);
             }
             return;
         };
@@ -499,7 +509,8 @@ unsafe fn remap_intern_cb(
     _hash: u32,
     code_out: *mut u32,
 ) -> bool {
-    let Some(cval) = (unsafe { dict_intern(&mut *arg.cast(), out_idx as usize, p, len) }) else {
+    let bytes = unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) };
+    let Some(cval) = (unsafe { dict_intern(&mut *arg.cast(), out_idx as usize, bytes) }) else {
         return false;
     };
     unsafe { code_out.write(cval) };
@@ -568,13 +579,17 @@ pub unsafe fn sift_derived_list_remap_granule(
         if b.skip || b.pa.is_null() || !src.has_raw_cube {
             return false;
         }
-        if slot == 0 && b.raw_cube.is_null() && !b.raw_plan.is_null() {
-            b.raw_cube = sift_lookup_raw_begin(b.cx, b.raw_plan, &raw const b.h, b.raw_ng, b.raw_cap, true);
+        if slot == 0
+            && b.raw_cube.is_null()
+            && let Some(rp) = b.raw_plan.as_ref()
+        {
+            let cx_ref = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(b.cx);
+            b.raw_cube = sift_lookup_raw_begin(cx_ref, rp, &b.h, b.raw_ng, b.raw_cap, true);
         }
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(b.granule);
         let mut refs = LookupRefs::new_zeroed();
         if !b.deps_writer.is_null() {
-            refs_init(&mut refs, b.granule);
+            refs_init(&mut refs, <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(b.granule));
         }
         let mut rctx = RemapRefCtx { b: b_ptr, refs: &mut refs };
         let mut dependent = false;
@@ -611,8 +626,8 @@ pub unsafe fn sift_derived_list_skip_granule(b_ptr: *mut SiftDerivedListBuild, g
             let pa = b.pa;
             pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *pa, g));
         }
-        if !b.raw_cube.is_null() {
-            sift_lookup_raw_skip_granule(b.raw_cube, g);
+        if let Some(rc) = b.raw_cube.as_ref() {
+            sift_lookup_raw_skip_granule(Some(rc), g);
         }
     }
 }

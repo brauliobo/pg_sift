@@ -16,10 +16,7 @@ use crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free;
 use crate::f2::storage::l0::gbuf::CSiftF2PartPin;
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_open, sift_f2_pin_release};
-use crate::f2::storage::l0::uniq::{
-    CF2KeySet, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, plan_manifest_ver, plan_npartitions, plan_partitions,
-    plan_partlists, plan_tails, tv_l0_head,
-};
+use crate::f2::storage::l0::uniq::CF2KeySet;
 use crate::f2::storage::part::base::api::{sift_part_section, sift_r3_part_read_section_bytes};
 use crate::f2::storage::part::base::part_ncols;
 use crate::f2::storage::part::marks::sift_f2_key_plan;
@@ -47,6 +44,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull;
+use sift_pg_table::types::CSiftPlanSnapshot;
 #[inline]
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind == SIFT_CELL_STR as c_int && hint == SIFT_CHINT_AUTO
@@ -75,7 +73,8 @@ struct HeapVm {
 struct PlanWalk {
     q: *const CSiftGpuQueryFull,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    view: *const c_void,
+    view: *const CSiftPlanSnapshot,
+    current: *mut crate::abi::sift_types::CSiftPartDesc,
     vm: HeapVm,
     has_vm: bool,
     att_bloom: u64,
@@ -392,19 +391,21 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let store = store_open_impl(rel)?;
             let mut pr = ColumnProjection { index: mcxt.cast(), ..ColumnProjection::new(8, 0, rel) };
             pr.buffer_result()?;
-            let mut view = pr.predicate;
-            if plan_tails(view).is_null() {
+            let mut view = &*pr.predicate.cast::<CSiftPlanSnapshot>();
+            if view.tails.is_null() {
                 let mut hr = ColumnProjection { index: plan_cx.cast(), ..ColumnProjection::new(8, 1, rel) };
                 hr.buffer_result()?;
-                view = hr.predicate;
+                view = &*hr.predicate.cast::<CSiftPlanSnapshot>();
             }
-            let ver = plan_manifest_ver(view);
+            let ver = view.manifest_version;
             let mut si = StorageMetadata::new(4, 0, snap);
             si.inspect();
             {
                 (*w).q = q;
                 (*w).store = store;
                 (*w).view = view;
+                (*w).current =
+                    stor_mcxt_alloc_zero(plan_cx, size_of::<crate::abi::sift_types::CSiftPartDesc>())?.cast();
                 (*w).has_vm = vet;
                 (*w).vm.vmbuf = INVALID_BUFFER;
             }
@@ -432,9 +433,9 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             {
                 (*w).att_bloom = bloom;
                 *walk_out = w.cast();
-                *view_out = view.cast();
+                *view_out = ptr::from_ref(view).cast();
                 *manifest_out = ver;
-                *npartitions_out = plan_npartitions(view);
+                *npartitions_out = view.npartitions;
                 *xmin_out = crate::f2::storage::part::vis::sift_vis_snap_xmin(snap);
             }
             Ok(())
@@ -459,10 +460,10 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         }
         let w = &mut *walk_p.cast::<PlanWalk>();
         let idx = part_idx as usize;
-        let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
-        let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
-        let part_id = e.cast::<u64>().read_unaligned();
-        let pd_head = u32::from_ne_bytes(*(tv.add(48).cast::<[u8; 4]>()));
+        let e = (*w.view).partitions.add(idx);
+        let tv = (*w.view).tails.add(idx);
+        let part_id = (*e).part_id;
+        let pd_head = (*tv).pd_head;
         let q = &*w.q;
         let mut pr = ColumnProjection {
             kind: 3,
@@ -476,10 +477,10 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         let st = pr.buffer(err);
         if st == SiftStatus::Ok {
             w.cur_pdel = pr.predicate;
-            let has_cd = *tv.add(217).cast::<bool>();
+            let has_cd = (*tv).has_col_delta;
             {
-                *nparts_out = (*plan_partlists(w.view).add(idx)).nparts;
-                *has_l0_out = tv_l0_head(tv) != INVALID_BLOCK_NUMBER;
+                *nparts_out = (*w.view).partition_nparts(idx) as c_int;
+                *has_l0_out = (*tv).l0_head != INVALID_BLOCK_NUMBER;
                 *has_cd_out = has_cd;
             }
         }
@@ -522,14 +523,16 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
 ) -> SiftStatus {
     unsafe {
         let (w, kp) = (&*walk_p.cast::<PlanWalk>(), &*kp_p.cast::<KeyPrune>());
-        let d = { (*plan_partlists(w.view).add(part_idx as usize)).parts.add(j as usize) };
-        let nrows = (*d).nrows;
-        let skip = nrows == 0 || (has_in_vals && !has_cd && !{ sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)) });
-        {
-            *desc_out = d.cast();
-            *skip_out = skip;
-        }
-        SiftStatus::Ok
+        crate::guard::run_ffi(_err, || {
+            let d = (*w.view)
+                .part_at(&*(*w.q).rel, part_idx as usize, j as usize)?
+                .ok_or_else(|| SiftError::invariant("the GPU plan lost a partition descriptor"))?;
+            *w.current = d;
+            *desc_out = w.current.cast();
+            *skip_out =
+                d.nrows == 0 || (has_in_vals && !has_cd && !sift_f2_part_overlaps(w.current.cast(), &raw const kp.ks));
+            Ok(())
+        })
     }
 }
 #[derive(Debug)]
@@ -570,9 +573,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let q = &*w.q;
             let rel = q.rel;
             let idx = part_idx as usize;
-            let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
-            let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
-            let part_id = e.cast::<u64>().read_unaligned();
+            let e = (*w.view).partitions.add(idx);
+            let tv = (*w.view).tails.add(idx);
+            let part_id = (*e).part_id;
             if w.has_vm {
                 let sd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();
                 let tid_min = sd.tid_min;
@@ -602,7 +605,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let pp = &*pin.cast::<CSiftF2PartPin>();
             let part = pp.part;
             let ng = part_ngranules(part.cast());
-            let has_cd = *tv.add(217).cast::<bool>();
+            let has_cd = (*tv).has_col_delta;
             let mut ok = true;
             if has_cd {
                 let mut bloom = w.att_bloom;
@@ -623,7 +626,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     predicate: crate::host::input_ptr(tv),
                     context: q.snap.cast(),
                     value: pp.part_gen,
-                    size: plan_manifest_ver(w.view),
+                    size: (*w.view).manifest_version,
                     offset: bloom,
                     oid: ng,
                     ..Default::default()

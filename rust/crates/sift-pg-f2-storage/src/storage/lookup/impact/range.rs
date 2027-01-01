@@ -41,21 +41,23 @@ fn check_rdep_state(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_payload_range(
     pcache: &mut PlanPayloadCache,
     payload_id: u64,
     phys_ng: u32,
-    dlp: *mut SiftDerivedListPart,
+    dlp: &mut SiftDerivedListPart,
     range: &CDerivedPayloadRange,
     span: u32,
-    cache: *mut sift_abi::HostLookupCache,
-    budget: *mut SiftPlanBudget,
+    cache: &mut sift_abi::HostLookupCache,
+    budget: Option<&mut SiftPlanBudget>,
     stop_on_first_dirty: bool,
     note_stats: bool,
-    dirty_bits: *mut u64,
+    mut dirty_bits: Option<&mut [u64]>,
     impact: &mut CLookupPartImpact,
 ) -> bool {
     unsafe {
+        let budget_ptr = budget.map_or(ptr::null_mut(), core::ptr::from_mut);
         let check_len = if range.len > 0 { range.len } else { phys_ng };
         if u64::from(range.physical_start) + u64::from(check_len) > u64::from(phys_ng) {
             impact.dirty_granules += span;
@@ -64,16 +66,16 @@ pub(super) unsafe fn plan_payload_range(
             return stop_on_first_dirty;
         }
         {
-            let dh = &*hdr_of_part(dlp);
+            let dh = hdr_of_part(dlp);
             let (es, ls) = hdr_stamp_bytes(dh);
-            let dirty = sift_derived_list_dirty_view(cache, dh);
+            let dirty = sift_derived_list_dirty_view(cache.as_ptr(), dh);
             let (mut rstate, mut rdep_ok, mut rdep_bm) =
                 check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             if rstate == 0 {
                 sift_derived_list_load_deps(dlp);
-                let charge = if (*dlp).deps_v2_len > 0 { (*dlp).deps_v2_len } else { BLCKSZ as u64 };
-                let _ = sift_plan_budget_charge(budget, charge);
-                if !(*dlp).deps_v2_hdr.is_null() && ((*(*dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
+                let charge = if dlp.deps_v2_len > 0 { dlp.deps_v2_len } else { BLCKSZ as u64 };
+                let _ = sift_plan_budget_charge(budget_ptr, charge);
+                if !dlp.deps_v2_hdr.is_null() && ((*dlp.deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
                     let (e, _) = (*pcache).get_or_insert(payload_id);
                     e.bypass_only = true;
                     e.rdep_ready = true;
@@ -105,7 +107,7 @@ pub(super) unsafe fn plan_payload_range(
                 if !dirty.is_null() {
                     let b_cost =
                         u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64 + u64::from(nchanged) * 4;
-                    let _ = sift_plan_budget_charge(budget, b_cost);
+                    let _ = sift_plan_budget_charge(budget_ptr, b_cost);
                 }
                 (rstate, rdep_ok, rdep_bm) =
                     check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
@@ -117,10 +119,10 @@ pub(super) unsafe fn plan_payload_range(
                 }
                 return false;
             }
-            if !(*dlp).deps_loaded {
+            if !dlp.deps_loaded {
                 sift_derived_list_load_deps(dlp);
-                let charge = if (*dlp).deps_v2_len > 0 { (*dlp).deps_v2_len } else { BLCKSZ as u64 };
-                let _ = sift_plan_budget_charge(budget, charge);
+                let charge = if dlp.deps_v2_len > 0 { dlp.deps_v2_len } else { BLCKSZ as u64 };
+                let _ = sift_plan_budget_charge(budget_ptr, charge);
             }
             for k in 0..check_len {
                 let (pslot, lgran) = (range.physical_start + k, range.logical_start + k);
@@ -133,15 +135,15 @@ pub(super) unsafe fn plan_payload_range(
                 }
                 let mut route_changed = false;
                 let dep = sift_derived_list_granule_dependent(dlp, pslot);
-                let unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache, &mut route_changed);
-                if !(*dlp).deps_v2_slots.is_null() {
-                    let rlen = (*(*dlp).deps_v2_slots.add(pslot as usize)).refs_len;
-                    let _ = sift_plan_budget_charge(budget, u64::from(rlen) + 64);
-                } else if !(*dlp).refs.is_null() {
-                    let rlen = (*(*dlp).refs.add(pslot as usize)).len;
-                    let _ = sift_plan_budget_charge(budget, u64::from(rlen) + 64);
+                let unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache.as_ptr(), &mut route_changed);
+                if !dlp.deps_v2_slots.is_null() {
+                    let rlen = (*dlp.deps_v2_slots.add(pslot as usize)).refs_len;
+                    let _ = sift_plan_budget_charge(budget_ptr, u64::from(rlen) + 64);
+                } else if !dlp.refs.is_null() {
+                    let rlen = (*dlp.refs.add(pslot as usize)).len;
+                    let _ = sift_plan_budget_charge(budget_ptr, u64::from(rlen) + 64);
                 }
-                sift_host_lookup_cache_reset_scratch(cache);
+                sift_host_lookup_cache_reset_scratch(cache.as_ptr());
                 if unchanged && !route_changed {
                     #[cfg(feature = "testing")]
                     if note_stats {
@@ -150,7 +152,7 @@ pub(super) unsafe fn plan_payload_range(
                     continue;
                 }
                 impact.dirty_granules += 1;
-                mark_bit(dirty_bits, lgran);
+                mark_bit(dirty_bits.as_deref_mut(), lgran);
                 if unchanged && route_changed {
                     impact.route_only_granules += 1;
                     impact.kinds |= SIFT_LOOKUP_IMPACT_ROUTE_ONLY;

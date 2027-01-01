@@ -19,7 +19,7 @@ mod violation;
 pub use crate::f2::consts::{SIFT_UNIQ_BLOOM_BLOCK_BYTES, SIFT_UNIQ_BLOOM_PROBES};
 pub use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
 pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_pg_base::pg::RelFields as _;
 pub const SIFT_UNIQ_BLOOM_MAX_BYTES: usize = 1024 * 1024;
@@ -101,13 +101,6 @@ const _: () = assert!(core::mem::size_of::<CChainStamp>() == 32);
 const _: () = assert!(core::mem::size_of::<CPlanPartList>() == 32);
 const _: () = assert!(core::mem::size_of::<CF2KeyRange>() == 104);
 const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);
-pub const SIZEOF_PLAN_SNAPSHOT: usize = 608;
-pub const SIZEOF_PARTITION_ENTRY: usize = 192;
-pub const SIZEOF_PART_TAIL_VIEW: usize = 264;
-#[inline]
-pub(crate) fn tv_l0_head(tv: *const u8) -> u32 {
-    unsafe { *tv.add(28).cast() }
-}
 pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 pub use crate::host::sift_cache_limit_bytes as sift_r3_uniq_cache_limit_bytes;
 pub use crate::host::sift_cache_used_in_xact as sift_r3_uniq_cache_used_in_xact;
@@ -119,18 +112,3 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink,
     sift_r3_uniq_test_dsm_fail_owned,
 };
-sift_pg_base::ptr_field_accessors! {
-    pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int = @84;
-    pub(crate) fn plan_partitions_mut(p: *mut c_void) -> *mut *mut u8 = @88;
-    pub(crate) fn plan_partlists_mut(p: *mut c_void) -> *mut *mut CPlanPartList = @96;
-    pub(crate) fn plan_tails_mut(p: *mut c_void) -> *mut *mut u8 = @104;
-}
-sift_pg_base::ptr_field_accessors! { val;
-    pub fn plan_manifest_ver(p: *const c_void) -> u64 = @16;
-    pub(crate) fn plan_npartitions(p: *const c_void) -> c_int = @84;
-    pub(crate) fn plan_partitions(p: *const c_void) -> *const u8 = @88;
-    pub(crate) fn plan_partlists(p: *const c_void) -> *mut CPlanPartList = @96;
-    pub(crate) fn plan_tails(p: *const c_void) -> *const u8 = @104;
-    pub(crate) fn plan_parts_fp(p: *const c_void) -> u64 = @592;
-    pub(crate) fn plan_vis_fp(p: *const c_void) -> u64 = @600;
-}

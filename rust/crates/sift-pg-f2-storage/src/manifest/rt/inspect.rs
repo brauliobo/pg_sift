@@ -126,19 +126,19 @@ pub(crate) use crate::manifest::core_f2_wrap_f2i::{
     sift_f2i_pg_space_extras, sift_f2i_pg_visit_cb_try,
 };
 pub use sift_pg_table::types::SiftF2PartitionFn;
-struct InspectHorizonGuard {
-    rel: *mut sift_abi::HostRel,
+struct InspectHorizonGuard<'a> {
+    rel: &'a sift_abi::HostRel,
     guarded: bool,
 }
-impl InspectHorizonGuard {
-    fn enter(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
+impl<'a> InspectHorizonGuard<'a> {
+    fn enter(rel: &'a sift_abi::HostRel) -> Result<Self, SiftError> {
         let guarded = sift_f2i_pg_horizon_guard_try(rel)?;
-        Ok(Self { rel: rel.as_ptr(), guarded })
+        Ok(Self { rel, guarded })
     }
 }
-impl Drop for InspectHorizonGuard {
+impl Drop for InspectHorizonGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_f2i_pg_horizon_unguard(&*self.rel, self.guarded) };
+        sift_f2i_pg_horizon_unguard(self.rel, self.guarded);
     }
 }
 pub(crate) fn inspect_free_inner(rel: &sift_abi::HostRel) -> Result<CSiftF2Free, SiftError> {

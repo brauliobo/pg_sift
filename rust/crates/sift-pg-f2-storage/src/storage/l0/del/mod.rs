@@ -114,10 +114,6 @@ const _: () = assert!(core::mem::size_of::<CPendDelPageData>() == 32);
 const _: () = assert!(core::mem::size_of::<CXlPdAppend>() == 40);
 const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
 pub use crate::f2::storage::granule::core::sift_xid_to_fxid as sift_r3_del_xid_to_fxid;
-#[inline]
-pub unsafe fn sift_r3_del_page_get_used(page: *const u8) -> u32 {
-    unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(page.cast()) }
-}
 pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, enc: *const CPendDelRec) {
     unsafe {
         pg_global::result(|| crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc));

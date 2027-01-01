@@ -28,6 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::lookup::cache::assemble_derived_list_section;
 use sift_f2_part::lookup::dict::raw_cube_within_limit;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
@@ -49,13 +50,17 @@ pub unsafe extern "C" fn sift_derived_list_add(
         }
         let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
         sift_host_lookup_cache_meta(b.cache, &raw mut meta);
-        if !derive_granule_ok(&meta, cols, nrows, selected) {
-            sift_lookup_raw_abort(b.raw_cube);
+        let ncols = b.ncols as usize;
+        let nr = nrows.max(0) as usize;
+        let cols_sl = opt_slice(cols, ncols);
+        let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
+        if !derive_granule_ok(&meta, cols_sl, nrows, sel_opt) {
+            sift_lookup_raw_abort(b.raw_cube.as_mut());
             sift_derived_list_skip_granule(b, g);
             return false;
         }
-        let ncols = b.ncols as usize;
-        let n = ncols + usize::from(b.h.n_out);
+        let n_out = usize::from(b.h.n_out);
+        let n = ncols + n_out;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.granule);
         let all = host_alloc_bytes(n * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let adict = host_alloc_bytes(n * size_of::<*const SiftDictEnc>(), true).cast::<*const SiftDictEnc>();
@@ -65,23 +70,25 @@ pub unsafe extern "C" fn sift_derived_list_add(
         }
         let mut refs = <LookupRefs as FromZeros>::new_zeroed();
         if !b.deps_writer.is_null() {
-            refs_init(&mut refs, b.granule);
+            refs_init(&mut refs, sift_pg_base::pg::McxtRef::from_raw(b.granule));
         }
         let mut dependent = false;
+        let adict_sl = opt_slice(adict, n);
+        let out_sl = sift_pg_base::guard::opt_slice_mut(all.add(ncols), n_out);
         let derived =
-            derive_granule(b, &meta, g, cols, adict, nrows, selected, all.add(ncols), &mut dependent, &mut refs);
+            derive_granule(b, &meta, g, cols_sl, Some(adict_sl), nrows, sel_opt, out_sl, &mut dependent, &mut refs);
         sift_host_lookup_cache_reset_scratch(b.cache);
         if derived {
             commit_granule_refs(b, g, &mut refs, &mut dependent);
-        } else if !b.deps_writer.is_null() {
-            sift_deps_writer_mark_candidate(b.deps_writer, g);
+        } else {
+            sift_deps_writer_mark_candidate(b.deps_writer.as_mut(), g);
         }
         if dependent || !derived {
             mark_dependent(b, g);
         }
         if !derived {
             b.skip |= !b.explicit_plan;
-            sift_lookup_raw_abort(b.raw_cube);
+            sift_lookup_raw_abort(b.raw_cube.as_mut());
             sift_derived_list_skip_granule(b, g);
             drop(_mcxt);
             MemoryContextReset(b.granule);
@@ -94,7 +101,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             rows.nrows = nrows;
             rows.cols = all;
             let month = sift_host_lookup_schema_date_col(b.schema, b.ncols, cols);
-            set_rows_preagg_decl(&mut rows, b.decl);
+            rows.preagg_decl = b.decl.cast();
             if sift_pag_plan_derived(
                 &rows,
                 adict,
@@ -131,14 +138,14 @@ pub unsafe extern "C" fn sift_derived_list_add(
                     out_all: &mut complete,
                 })
             });
-            if !b.raw_cube.is_null() {
+            if let Some(rc) = b.raw_cube.as_mut() {
                 if complete {
-                    let _ = sift_lookup_raw_add(b.raw_cube, g, cols, adict, nrows, selected, gbytes);
-                    if sift_lookup_raw_used(b.raw_cube) > b.raw_cap {
-                        sift_lookup_raw_abort(b.raw_cube);
+                    let _ = sift_lookup_raw_add(Some(rc), g, cols_sl, Some(adict_sl), nrows, selected, gbytes);
+                    if sift_lookup_raw_used(Some(rc)) > b.raw_cap {
+                        sift_lookup_raw_abort(Some(rc));
                     }
                 } else {
-                    sift_lookup_raw_abort(b.raw_cube);
+                    sift_lookup_raw_abort(Some(rc));
                 }
             }
         }
@@ -147,12 +154,8 @@ pub unsafe extern "C" fn sift_derived_list_add(
         complete
     }
 }
-#[inline]
-unsafe fn set_rows_preagg_decl(rows: &mut SiftRows, decl: *const c_void) {
-    rows.preagg_decl = decl.cast();
-}
-unsafe fn close_build(b_ptr: *mut SiftDerivedListBuild, lock: c_int) {
-    let Some(b) = (unsafe { b_ptr.as_mut() }) else {
+unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
+    let Some(b) = b else {
         return;
     };
     let cx = b.cx;
@@ -167,7 +170,7 @@ unsafe fn close_build(b_ptr: *mut SiftDerivedListBuild, lock: c_int) {
     }
 }
 pub unsafe fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
-    unsafe { close_build(b, ACCESS_SHARE_LOCK) };
+    unsafe { close_build(b.as_mut(), ACCESS_SHARE_LOCK) };
 }
 pub unsafe fn sift_derived_list_set_deps_out(
     b_ptr: *mut SiftDerivedListBuild,
@@ -240,9 +243,11 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                     sift_deps_writer_finish(b.deps_writer, ng, &raw mut b.rdep, deps_sec, deps_has_refs);
                     b.deps_writer = ptr::null_mut();
                 }
-                if !raw_sec.is_null() && !b.raw_cube.is_null() {
+                if !raw_sec.is_null()
+                    && let Some(rc) = b.raw_cube.as_ref()
+                {
                     let mut rlen = 0u64;
-                    let rdata = sift_lookup_raw_finish(b.raw_cube, ng, images, &mut rlen);
+                    let rdata = sift_lookup_raw_finish(Some(rc), ng, images, &mut rlen);
                     if !rdata.is_null() {
                         if !raw_cube_within_limit(rlen, pa_len, b.base_bytes) {
                             sift_host_free(rdata);
@@ -293,7 +298,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             sift_host_lookup_cache_meta(b.cache, &raw mut meta);
             *meta.published = true;
         }
-        close_build(b_ptr, if !out_data.is_null() { NO_LOCK } else { ACCESS_SHARE_LOCK });
+        close_build(Some(b), if !out_data.is_null() { NO_LOCK } else { ACCESS_SHARE_LOCK });
         len.write(out_len);
         out_data.cast()
     }

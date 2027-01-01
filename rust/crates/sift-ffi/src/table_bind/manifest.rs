@@ -18,16 +18,24 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     sift_bulk_begin: |w, rel| unsafe { crate::f2::manifest::rt::bulk::sift_bulk_begin(w.cast(), rel) },
     sift_bulk_end: |w| unsafe { crate::f2::manifest::rt::bulk::bulk_end_inner(&mut *w.cast()) },
     sift_bulk_extend: crate::f2::manifest::rt::bulk::bulk_extend_inner,
-    sift_bulk_page: |w, blk| unsafe { crate::f2::manifest::rt::bulk::bulk_page_inner(&mut *w.cast(), blk) },
+    sift_bulk_page: |w, blk| crate::f2::manifest::rt::bulk::bulk_page_inner(unsafe { &mut *w.cast() }, blk),
     sift_bulk_run_abort: |run| unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) },
     sift_bulk_run_begin: |rel, ext, next| unsafe {
-        crate::f2::manifest::rt::bulk::bulk_run_begin_inner(&*rel, ext, next).map(|p| p.cast())
+        crate::f2::manifest::rt::bulk::bulk_run_begin_inner(
+            &*rel,
+            sift_pg_base::guard::opt_slice(ext, next.max(0) as usize),
+        )
+        .map(|p| p.cast())
     },
     sift_bulk_run_end: |run| unsafe { crate::f2::manifest::rt::bulk::bulk_run_end_inner(run.cast()) },
     sift_bulk_run_fresh: |run, blk| unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_fresh(run.cast(), blk) },
-    sift_bulk_run_page: |run| unsafe { crate::f2::manifest::rt::bulk::bulk_run_page_inner(run.cast()) },
+    sift_bulk_run_page: |run| crate::f2::manifest::rt::bulk::bulk_run_page_inner(unsafe { &mut *run.cast() }),
     sift_bulk_run_write: |run, blk, page| unsafe {
-        crate::f2::manifest::rt::bulk::bulk_run_write_inner(run.cast(), blk, page)
+        crate::f2::manifest::rt::bulk::bulk_run_write_inner(
+            &mut *run.cast(),
+            blk,
+            &mut *page.cast::<[u8; sift_abi::pg::BLCKSZ]>(),
+        )
     },
     sift_cdi_walk_group: crate::f2::manifest::fm_entry::sift_cdi_walk_group,
     sift_col_delta_admit: crate::f2::manifest::col_delta::sift_col_delta_admit,

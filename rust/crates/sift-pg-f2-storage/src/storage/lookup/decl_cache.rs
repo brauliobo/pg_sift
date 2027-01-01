@@ -267,19 +267,6 @@ pub unsafe fn sift_rs_entity_filter_missing_fks(
         Ok(())
     }
 }
-unsafe fn build_lookup_key(
-    p0: *const c_char,
-    l0: u32,
-    p1: *const c_char,
-    l1: u32,
-    p2: *const c_char,
-    l2: u32,
-) -> LookupCacheKey {
-    let opt = |p: *const c_char, l: u32| -> Option<&[u8]> {
-        if p.is_null() { None } else { Some(unsafe { opt_slice(p.cast::<u8>(), l as usize) }) }
-    };
-    LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2))
-}
 #[derive(Debug)]
 pub struct SiftRsLookupLruFindArgs {
     pub h: *mut c_void,
@@ -296,7 +283,9 @@ pub unsafe fn sift_rs_lookup_lru_find(
     SiftRsLookupLruFindArgs { h, p0, l0, p1, l1, p2, l2, touch_lru, entry_out }: SiftRsLookupLruFindArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (host, key) = (&mut *h.cast::<LookupCacheHost>(), build_lookup_key(p0, l0, p1, l1, p2, l2));
+        let opt = |p: *const c_char, l: u32| (!p.is_null()).then(|| opt_slice(p.cast::<u8>(), l as usize));
+        let (host, key) =
+            (&mut *h.cast::<LookupCacheHost>(), LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2)));
         let ptr = host.lookup.find(&key, touch_lru) as *mut u8;
         entry_out.write(ptr.cast());
         Ok(())
@@ -318,7 +307,11 @@ pub struct SiftRsLookupLruInsertArgs {
 pub unsafe fn sift_rs_lookup_lru_insert(
     SiftRsLookupLruInsertArgs { h, p0, l0, p1, l1, p2, l2, entry, charge, track_lru }: SiftRsLookupLruInsertArgs,
 ) -> Result<(), sift_host::SiftError> {
-    let (host, key) = unsafe { (&mut *h.cast::<LookupCacheHost>(), build_lookup_key(p0, l0, p1, l1, p2, l2)) };
+    let opt = |p: *const c_char, l: u32| (!p.is_null()).then(|| unsafe { opt_slice(p.cast::<u8>(), l as usize) });
+    let (host, key) = (
+        unsafe { &mut *h.cast::<LookupCacheHost>() },
+        LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2)),
+    );
     host.lookup.insert(key, entry as usize, charge, track_lru);
     Ok(())
 }

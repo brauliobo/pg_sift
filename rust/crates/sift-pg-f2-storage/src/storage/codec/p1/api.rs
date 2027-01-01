@@ -85,5 +85,14 @@ pub unsafe extern "C" fn sift_stream_skip_finish(
     aux: *const SiftAuxBudget,
     out: *mut CPartBuf,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |ok| sift_r3_stream_skip_finish(w.cast(), aux.cast(), out, ok)) }
+    unsafe {
+        pg_global::result_out(false, |ok| {
+            sift_r3_stream_skip_finish(
+                w.cast(),
+                aux.cast::<crate::f2::storage::meta::aux_budget::SiftAuxBudget>().as_ref(),
+                out,
+                ok,
+            )
+        })
+    }
 }

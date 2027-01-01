@@ -24,7 +24,7 @@ use crate::f2::storage::l0::delvec::dv_exports::{
     sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_extents_push, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
 use crate::f2::storage::l0::delvec::write::{
-    CDvBuilder, sift_dvb_new, sift_r3_dvb_finish, sift_r3_dvb_gran, sift_r3_dvb_raw,
+    CDvBuilder, dvb_raw_impl, sift_dvb_new, sift_r3_dvb_finish, sift_r3_dvb_gran,
 };
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream, CDvWalk, CDvWriteFn,
@@ -100,7 +100,10 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
     Ok(n)
 }
 pub unsafe fn sift_r3_dv_guard_track_extents(g: *mut c_void, exts: *const CExtent, n: c_int) -> Result<(), SiftError> {
-    unsafe { sift_rs_uncommitted_guard_track_extents(g.cast(), exts, n) }
+    let (guard, sl) = unsafe {
+        (g.cast::<CSiftUncommittedGuard>().as_mut(), sift_pg_base::guard::opt_slice(exts, n.max(0) as usize))
+    };
+    sift_rs_uncommitted_guard_track_extents(guard, sl)
 }
 pub unsafe fn sift_r3_dv_write_fn_try(
     write_fn: CDvWriteFn,
@@ -403,7 +406,7 @@ unsafe fn dv_fold_prepare(
                 *grows.add(i) = (*dir.add(i)).nrows;
             }
             let mut w = <CDvWalk as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_r3_dv_walk_begin(&mut w, rel, d, grows)?;
+            sift_r3_dv_walk_begin(&mut w, rel, &*ptr::from_ref(d).cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
             let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
@@ -418,7 +421,11 @@ unsafe fn dv_fold_prepare(
                     let step = if w.patched {
                         sift_r3_dvb_gran(&mut *builder, &g)
                     } else {
-                        sift_r3_dvb_raw(&mut *builder, &*w.ent, w.bytes)
+                        dvb_raw_impl(
+                            &mut *builder,
+                            &*w.ent,
+                            sift_pg_base::guard::opt_slice(w.bytes.cast(), w.base_len as usize),
+                        )
                     };
 
                     sift_dv_gran_free(&mut g);

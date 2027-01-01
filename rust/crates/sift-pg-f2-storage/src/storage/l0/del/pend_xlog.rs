@@ -7,92 +7,74 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_xid_to_fxid,
 };
 use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid};
-use core::ffi::c_int;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::pend_del::{NewPendDelPage, PendDelAppend};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::wal::{RedoRead, WalRecord, describe};
 use sift_pg_base::wal_record;
-#[inline]
-fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
-    if n <= 1 {
-        return false;
-    }
-    let (t0, t1) = unsafe { ((*recs).tid, (*recs.add(1)).tid) };
-    (t0 & SIFT_PD_TID_UPDATED) != 0 && (t1 & SIFT_PD_TID_SUCC) != 0
+fn run_pairs(recs: &[CPendDelRec], max: usize) -> usize {
+    let (first, next) = (recs[0], recs[1]);
+    1 + recs
+        .chunks_exact(2)
+        .take(max)
+        .enumerate()
+        .skip(1)
+        .take_while(|&(j, pair)| {
+            let (a, b) = (pair[0], pair[1]);
+            a.tid & SIFT_PD_TID_UPDATED != 0
+                && b.tid & SIFT_PD_TID_SUCC != 0
+                && a.xmax == first.xmax
+                && a.cmax == first.cmax
+                && a.tid == first.tid.wrapping_add(j as u64)
+                && b.tid == next.tid.wrapping_add(j as u64)
+        })
+        .count()
 }
-fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
-    unsafe {
-        let (r0, r1) = (*recs, *recs.add(1));
-        let mut k: c_int = 1;
-        for j in 1..max {
-            if !is_pair(recs.add((2 * j) as usize), n - 2 * j) {
-                break;
-            }
-            let (rk0, rk1) = (*recs.add((2 * j) as usize), *recs.add((2 * j + 1) as usize));
-            if rk0.xmax != r0.xmax
-                || rk0.cmax != r0.cmax
-                || rk0.tid != r0.tid.wrapping_add(j as u64)
-                || rk1.tid != r1.tid.wrapping_add(j as u64)
-            {
-                break;
-            }
-            k = j + 1;
+
+pub fn sift_pd_encode(
+    recs: &[CPendDelRec],
+    room: usize,
+    have: usize,
+    mut out: Option<&mut [CPendDelRec]>,
+) -> (usize, usize) {
+    let (mut done, mut held) = (0, 0);
+    let limit = (PD_MAX_RECS as usize).saturating_sub(have);
+    while done < recs.len() && held < room && done < limit {
+        let cur = &recs[done..];
+        let pair = matches!(cur, [a,b,..] if a.tid & SIFT_PD_TID_UPDATED != 0 && b.tid & SIFT_PD_TID_SUCC != 0);
+        let width = if pair { 2 } else { 1 };
+        if held + width > room || done + width > limit {
+            break;
         }
-        k
-    }
-}
-pub unsafe fn sift_pd_encode(
-    recs: *const CPendDelRec,
-    n: c_int,
-    room: c_int,
-    have: c_int,
-    out: *mut CPendDelRec,
-    held: &mut c_int,
-) -> c_int {
-    unsafe {
-        let mut done: c_int = 0;
-        let mut h: c_int = 0;
-        while n > done && room > h {
-            let cur = recs.add(done as usize);
-            let pair = is_pair(cur, n - done);
-            let pairs = if pair { run_pairs(cur, n - done, (PD_MAX_RECS - have - done) / 2) } else { 0 };
-            let width: c_int = if pair { 2 } else { 1 };
-            let step = (2 * pairs).max(1);
-            if h + width > room || have + done + step > PD_MAX_RECS {
-                break;
+        let pairs = if pair { run_pairs(cur, (limit - done) / 2) } else { 0 };
+        if let Some(dst) = out.as_deref_mut() {
+            dst[held..held + width].copy_from_slice(&cur[..width]);
+            if pairs > 1 {
+                dst[held].tid |= SIFT_PD_TID_RUN;
+                dst[held + 1].xmax = pairs as u32;
             }
-            if !out.is_null() {
-                sift_pg_base::guard::copy_opt(cur, out.add(h as usize), width.max(0) as usize);
-                if pairs > 1 {
-                    (*out.add(h as usize)).tid |= SIFT_PD_TID_RUN;
-                    (*out.add((h + 1) as usize)).xmax = pairs as u32;
-                }
-            }
-            h += width;
-            done += step;
         }
-        *held = h;
-        done
+        held += width;
+        done += (2 * pairs).max(1);
     }
+    (done, held)
 }
-pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, r: &mut CXlPdAppend) {
-    unsafe {
-        r.min_xid = 0;
-        r.max_xid = 0;
-        for &item in sift_pg_base::guard::opt_slice(recs, r.take as usize) {
-            let f = sift_r3_del_xid_to_fxid(item.xmax);
-            if (item.tid & SIFT_PD_TID_SUCC) != 0 {
-                continue;
-            }
-            if (item.tid & SIFT_PD_TID_UPDATED) == 0 {
-                r.add_flags |= SIFT_PEND_DEL_PLAIN;
-            }
-            r.min_xid = fxid_older(r.min_xid, f);
-            if !fxid_is_valid(r.max_xid) || fxid_follows(f, r.max_xid) {
-                r.max_xid = f;
-            }
+
+pub(super) fn sift_pd_range_meta(recs: &[CPendDelRec], r: &mut CXlPdAppend) {
+    r.min_xid = 0;
+    r.max_xid = 0;
+    for item in &recs[..usize::from(r.take)] {
+        let f = sift_r3_del_xid_to_fxid(item.xmax);
+        if (item.tid & SIFT_PD_TID_SUCC) != 0 {
+            continue;
+        }
+        if (item.tid & SIFT_PD_TID_UPDATED) == 0 {
+            r.add_flags |= SIFT_PEND_DEL_PLAIN;
+        }
+        r.min_xid = fxid_older(r.min_xid, f);
+        if !fxid_is_valid(r.max_xid) || fxid_follows(f, r.max_xid) {
+            r.max_xid = f;
         }
     }
 }
