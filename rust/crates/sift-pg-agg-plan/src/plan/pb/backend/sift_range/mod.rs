@@ -24,13 +24,14 @@ use crate::plan::host::client::{
     read,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::{inspect, operations, pg};
+use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::exports::card::{
     sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att, sift_agg_reads_other_score,
 };
 use crate::plan::pb::exports::join::{sift_agg_range_join_list_vals, sift_agg_scope_spec_unpack};
 use crate::plan::qual::exports::sift_agg_json_member;
+use crate::plan::scope::pg::store;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
 use core::ffi::c_void;
 use core::ptr;
@@ -366,16 +367,7 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
                 if (features.json & (1 << 14)) != 0 {
                     let ks = pg::make_string(ky, 1)?;
                     let kl = pg::list1(ks)?;
-                    let ins = [ioid, 0, (cl + 1) as u64, (kl) as usize as u64];
-                    let mut ka = crate::plan::host::operations::ApScopeExec {
-                        action: 7,
-                        mode: 13,
-                        scope: ops.cast(),
-                        context: ins.as_ptr() as *mut _,
-                        ..Default::default()
-                    };
-                    operations::scope_exec(&mut ka)?;
-                    lf = ka.action as i64;
+                    lf = store::key_leaf(ops, ioid as u32, false, (cl + 1) as i32, kl.cast())? as i64;
                 }
             }
         }

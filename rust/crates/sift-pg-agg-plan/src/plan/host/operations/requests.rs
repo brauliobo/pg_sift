@@ -88,23 +88,6 @@ pub struct ApScopeCatalog {
 const _: () = assert!(size_of::<ApScopeCatalog>() == 208);
 #[repr(C)]
 #[derive(Default, Debug, Clone, Copy)]
-pub struct ApScopeExec {
-    pub scope: *mut u8,
-    pub state: *mut u8,
-    pub context: *mut sift_abi::HostMemCtx,
-    pub reserved_pointers: [*mut c_void; 5],
-    pub action: u64,
-    pub mode: u64,
-    pub flags: u64,
-    pub count: u64,
-    pub reserved_values: [u64; 4],
-    pub kind: i64,
-    pub reserved_indices: [i64; 3],
-    pub reserved_costs: [f64; 6],
-}
-const _: () = assert!(size_of::<ApScopeExec>() == 208);
-#[repr(C)]
-#[derive(Default, Debug, Clone, Copy)]
 pub struct ApCtePredicate {
     pub node: *mut sift_abi::PgNode,
     pub context: *mut sift_abi::HostMemCtx,
@@ -184,5 +167,4 @@ impl_ap_builders!(ApStarPlan; p: [0 => plan, 1 => input, 2 => expression, 3 => t
 impl_ap_builders!(ApStarBuild; p: [0 => aggregate, 1 => context, 2 => input, 3 => reserved_pointers[0], 4 => reserved_pointers[1], 5 => reserved_pointers[2], 6 => reserved_pointers[3], 7 => reserved_pointers[4]]; u: [0 => action, 1 => final_fn, 2 => combine_fn, 3 => serialize_fn, 4 => deserialize_fn, 5 => transition_type, 6 => final_extra, 7 => owner]; i: [0 => kind, 1 => index, 2 => object_aggregate, 3 => object_function]; d: [0 => reserved_costs[0], 1 => reserved_costs[1], 2 => reserved_costs[2], 3 => reserved_costs[3], 4 => reserved_costs[4], 5 => reserved_costs[5]]);
 impl_ap_builders!(ApStarExec; p: [0 => state, 1 => input, 2 => context, 3 => output, 4 => slot, 5 => plan, 6 => keys, 7 => reserved_pointers[0]]; u: [0 => action, 1 => value, 2 => flags, 3 => count, 4 => size, 5 => limit, 6 => reserved_values[0], 7 => reserved_values[1]]; i: [0 => kind, 1 => index, 2 => reserved_indices[0], 3 => reserved_indices[1]]; d: [0 => rows, 1 => reserved_costs[0], 2 => reserved_costs[1], 3 => reserved_costs[2], 4 => reserved_costs[3], 5 => reserved_costs[4]]);
 impl_ap_builders!(ApScopeCatalog; p: [0 => object, 1 => descriptor, 2 => context, 3 => reserved_pointers[0], 4 => reserved_pointers[1], 5 => reserved_pointers[2], 6 => reserved_pointers[3], 7 => reserved_pointers[4]]; u: [0 => action, 1 => lookup, 2 => flags, 3 => type_id, 4 => reserved_values[0], 5 => reserved_values[1], 6 => reserved_values[2], 7 => reserved_values[3]]; i: [0 => kind, 1 => reserved_indices[0], 2 => reserved_indices[1], 3 => reserved_indices[2]]; d: [0 => rows, 1 => reserved_costs[0], 2 => reserved_costs[1], 3 => reserved_costs[2], 4 => reserved_costs[3], 5 => reserved_costs[4]]);
-impl_ap_builders!(ApScopeExec; p: [0 => scope, 1 => state, 2 => context, 3 => reserved_pointers[0], 4 => reserved_pointers[1], 5 => reserved_pointers[2], 6 => reserved_pointers[3], 7 => reserved_pointers[4]]; u: [0 => action, 1 => mode, 2 => flags, 3 => count, 4 => reserved_values[0], 5 => reserved_values[1], 6 => reserved_values[2], 7 => reserved_values[3]]; i: [0 => kind, 1 => reserved_indices[0], 2 => reserved_indices[1], 3 => reserved_indices[2]]; d: [0 => reserved_costs[0], 1 => reserved_costs[1], 2 => reserved_costs[2], 3 => reserved_costs[3], 4 => reserved_costs[4], 5 => reserved_costs[5]]);
 impl_ap_builders!(ApCtePredicate; p: [0 => node, 1 => context, 2 => argument, 3 => result, 4 => query, 5 => reserved_pointers[0], 6 => reserved_pointers[1], 7 => reserved_pointers[2]]; u: [0 => predicate, 1 => type_id, 2 => collation, 3 => reserved_values[0], 4 => reserved_values[1], 5 => reserved_values[2], 6 => reserved_values[3], 7 => reserved_values[4]]; i: [0 => attribute, 1 => reserved_indices[0], 2 => reserved_indices[1], 3 => reserved_indices[2]]; d: [0 => reserved_costs[0], 1 => reserved_costs[1], 2 => reserved_costs[2], 3 => reserved_costs[3], 4 => reserved_costs[4], 5 => reserved_costs[5]]);

@@ -1,63 +1,12 @@
 #![cfg(feature = "host-pg")]
-use super::u2p;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::host_op;
 use crate::plan::host::{pg, snapshot};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
-#[derive(Clone, Copy, Debug)]
-#[repr(u64)]
-pub enum HostOperation {
-    Group = 3,
-    Fold = 4,
-    Cache = 5,
-    Store = 6,
-    Scope = 7,
-}
-fn padded<const N: usize>(values: [u64; N]) -> [u64; 16] {
-    let mut args = [0; 16];
-    args[..N].copy_from_slice(&values);
-    args
-}
-pub fn host_pointer_operation<const N: usize>(
-    operation: HostOperation,
-    target: *const PgNode,
-    action: u64,
-    args: [*mut PgNode; N],
-) -> Result<[u64; 4], SiftError> {
-    host_operation(operation, target, action, args.map(crate::plan::join::pg::u64_pm))
-}
-pub fn host_operation<const N: usize>(
-    operation: HostOperation,
-    target: *const PgNode,
-    action: u64,
-    values: [u64; N],
-) -> Result<[u64; 4], SiftError> {
-    let mut args = padded(values);
-    let mut ap = crate::plan::host::operations::ApScopeExec { action: operation as u64, ..Default::default() };
-    host_op!(ap, scope_exec, u[1] = [action], p = [target.cast_mut(), u2p(action), args.as_mut_ptr().cast()])?;
-    Ok([ap.action, ap.mode, ap.flags, ap.count])
-}
-fn explain<const N: usize>(state: *mut PgNode, is_union: bool, values: [u64; N]) -> Result<(), SiftError> {
-    let mut args = padded(values);
-    let mut ap = crate::plan::host::operations::ApScopeExec::default();
-    host_op!(ap, scope_exec, u = [0, u64::from(is_union)], p = [state, ptr::null_mut(), args.as_mut_ptr().cast()])
-}
-fn union_memo<const N: usize>(
-    memo: NodeOpt<'_>,
-    action: u64,
-    values: [u64; N],
-) -> Result<crate::plan::host::operations::ApScopeExec, SiftError> {
-    let mut args = padded(values);
-    let mut ap =
-        crate::plan::host::operations::ApScopeExec { kind: memo.as_ptr() as usize as i64, ..Default::default() };
-    host_op!(ap, scope_exec, u = [2, action], p = [memo.as_ptr(), ptr::null_mut(), args.as_mut_ptr().cast()])?;
-    Ok(ap)
-}
 pub fn eval_switch(a: NodeOpt<'_>, b: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let v = pg::eval_switch(a.as_ptr(), b)?;
     Ok((v.value, v.is_null, v.ty))
@@ -74,49 +23,6 @@ pub fn planstate_ps_exprcontext_fields(a: NodeOpt<'_>) -> Result<(*mut PgNode, *
     let sn = fd_ptr(st, FD_ESTATE_ES_SNAPSHOT);
     let qc = fd_ptr(st, FD_ESTATE_ES_QUERY_CXT);
     Ok((ec, sn, qc))
-}
-pub fn exec_ap_scope_exec_2_24(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-    value4: u64,
-    value5: u64,
-    value6: u64,
-    value7: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeExec::default();
-
-    let mut args =
-        [2, value1, value2, value3, value4, value5, value6, (value7) as usize as u64, 0, 0, 0, 0, 0, 0, 0, 0];
-    {
-        host_op!(ap, scope_exec, u = [1], p = [a, b, args.as_mut_ptr().cast()])?;
-        Ok(ap.action)
-    }
-}
-pub fn exec_ap_scope_exec_1_24(
-    a: NodeOpt<'_>,
-    b: NodeOpt<'_>,
-    value1: u64,
-    value2: u64,
-    value3: u64,
-    value7: NodeOpt<'_>,
-) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeExec::default();
-
-    let mut args = [1, value1, value2, value3, 0, 0, 0, (value7.as_ptr()) as usize as u64, 0, 0, 0, 0, 0, 0, 0, 0];
-    host_op!(ap, scope_exec, u = [1], p = [a.as_ptr(), b.as_ptr(), args.as_mut_ptr().cast()])?;
-    Ok((ap.scope.cast(), ap.state.cast()))
-}
-pub fn exec_ap_scope_exec_0_24(a: NodeOpt<'_>, b: NodeOpt<'_>, value7: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeExec::default();
-
-    let mut args = [0, 0, 0, 0, 0, 0, 0, value7, 0, 0, 0, 0, 0, 0, 0, 0];
-    {
-        host_op!(ap, scope_exec, u = [1], p = [a.as_ptr(), b.as_ptr(), args.as_mut_ptr().cast()])?;
-        Ok(ap.action)
-    }
 }
 pub fn slot_attr(a: NodeOpt<'_>, value0: u64) -> Result<(u64, u64), SiftError> {
     let ap = pg::slot_attr(a.as_ptr(), value0 as i64)?;
@@ -199,10 +105,6 @@ pub fn slot_desc(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     }
     Ok(out.cast())
 }
-pub fn open_union_memo(a: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let ap = union_memo(a, 4, [])?;
-    Ok((ap.scope.cast(), ap.state.cast()))
-}
 pub fn set_aggspec_relid(a: NodeOpt<'_>, value1: u64) -> Result<(), SiftError> {
     fd_set(a.as_ptr(), FD_SIFTAGGSPEC_RELID, value1);
     Ok(())
@@ -254,43 +156,7 @@ pub fn runtime_keys(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(), S
     pg::runtime_keys(a, b, value0 as i64)?;
     Ok(())
 }
-pub fn explain_scan(
-    a: *mut PgNode,
-    value0: u64,
-    value1: *mut PgNode,
-    value2: u64,
-    value3: u64,
-    value4: *mut PgNode,
-    value5: *mut PgNode,
-    value6: *mut PgNode,
-) -> Result<(), SiftError> {
-    explain(
-        a,
-        false,
-        [
-            value0,
-            value1 as usize as u64,
-            value2,
-            value3,
-            value4 as usize as u64,
-            value5 as usize as u64,
-            value6 as usize as u64,
-        ],
-    )
-}
-pub fn explain_union(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: u64,
-    value2: *mut PgNode,
-    value3: u64,
-) -> Result<(), SiftError> {
-    explain(a, true, [value0 as usize as u64, value1, value2 as usize as u64, value3])
-}
 pub fn custom_rescan(a: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::custom_rescan(a)?;
     Ok(())
-}
-pub fn union_member_memo(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(union_memo(a, 0, [])?.scope.cast())
 }

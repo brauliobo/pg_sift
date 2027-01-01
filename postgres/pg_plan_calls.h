@@ -86,22 +86,6 @@ typedef struct ApScopeCatalog
 	double reserved_costs[5];
 } ApScopeCatalog;
 
-typedef struct ApScopeExec
-{
-	void * scope;
-	void * state;
-	void * context;
-	void * reserved_pointers[5];
-	uint64 action;
-	uint64 mode;
-	uint64 flags;
-	uint64 count;
-	uint64 reserved_values[4];
-	int64 kind;
-	int64 reserved_indices[3];
-	double reserved_costs[6];
-} ApScopeExec;
-
 typedef struct ApCtePredicate
 {
 	void * node;
@@ -146,7 +130,18 @@ typedef struct ApMinimalTuple
 } ApMinimalTuple;
 extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_exec(ApScopeExec *a, SiftErrBuf *err);
+extern void *sift_ap_union_memo_slot(int slot);
+extern SiftStatus sift_ap_union_memo_publish(void *memo, void **published, void **context, SiftErrBuf *err);
+extern SiftStatus sift_ap_member_pairs_visit(SiftErrBuf *err);
+extern SiftStatus sift_ap_acc_combine(const void *call, void *into, const void *from, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_flags(const void *call, const void *vec, uint16 row, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_set_nan(void *acc, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_fsum_add(const void *call, void *acc, const void *vec, uint16 row, int64 *cols, int64 *top, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_fsum_set(void *acc, const int64 *cols, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_add_row(void *acc, const void *vec, uint16 row, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_combine(void *acc, const void *from, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_set_i128(void *acc, uint64 lo, int64 hi, SiftErrBuf *err);
+extern SiftStatus sift_ap_cell_narrow_int(const void *vec, uint16 row, int64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_asof_open(void *context, int dir, bool strict, void *next, void *retain, void *arg, void **out, SiftErrBuf *err);
 struct SiftAsofHit;
 extern SiftStatus sift_ap_asof_probe(void *stream, int64 key, bool key_null, int64 ts, bool ts_null, struct SiftAsofHit *out, SiftErrBuf *err);

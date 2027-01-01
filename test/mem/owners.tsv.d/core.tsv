@@ -218,7 +218,6 @@ postgres/exec/buffile.c	write	sift_host_buffile_write
 postgres/rt/util.c	allocate	sift_util_alloc_huge_aligned sift_util_mcxt_register_cb
 postgres/rt/util.c	loop	sift_util_raise
 postgres/plan/cost/stats.c	loop	ap_scan_constraint ap_stat_nan
-postgres/plan/join/semi.c		ap_e_scope_exec
 postgres/plan/join/semi.c	allocate	ap_e_s1_exec ap_gen_init_fn
 postgres/plan/join/semi.c	callback	ap_hyb_agg_exec ap_hyb_pathlist_hook ap_hyb_upper_hook ap_semi_planner
 postgres/plan/join/semi.c	loop	ap_recfn_open_body

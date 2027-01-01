@@ -1,10 +1,8 @@
 //! Adds the rows that the small side of a push join keeps to its groups.
 use super::exec::PushState;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::fields::*;
 use crate::plan::host::join as join_host;
-use crate::plan::host::{invoke, snapshot};
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
+use crate::plan::scope::pg::store::{self, IndexRun};
 use crate::plan::scope::route_plan::sift_agg_scope_router;
 use core::ffi::c_int;
 use core::ptr;
@@ -53,24 +51,18 @@ pub(super) fn add_rows(
     }
     // SAFETY: `spec` is a live aggregate plan.
     let router = unsafe { pg_try_call(|| sift_agg_scope_router(spec.cast()) as *mut PgNode) }?;
-    invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-        zone_op(st.ops, FD_SIFTZONEOPS_SCAN_RUN),
-        spec.cast(),
-        st.group,
-        st.heap,
-        st.index,
-        keys.cast(),
-        nkeys as u64,
-        snap,
-        ptr::null_mut(),
-        0,
+    let read = IndexRun {
+        spec: spec.cast(),
+        group: st.group,
+        heap: st.heap,
+        index: st.index,
+        keys: keys.cast(),
+        nkeys: nkeys as u64,
+        snapshot: snap,
         router,
-        ptr::from_mut(&mut st.stats).cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )
-    .map(drop)
+        stats: ptr::from_mut(&mut st.stats).cast(),
+    };
+    store::scan_run(st.ops, read)
 }
 
 fn add_table_rows(
@@ -79,32 +71,8 @@ fn add_table_rows(
     ecxt: *mut PgNode,
     snap: *mut PgNode,
 ) -> Result<(), SiftError> {
-    let context = snapshot::planner_settings().current_context;
-    let quals = invoke::ptr_ptr_ptr_ptr_ptr(
-        zone_op(st.ops, FD_SIFTZONEOPS_COMPILE_QUALS),
-        st.heap,
-        spec.indexqual.cast(),
-        spec.jsonqual.cast(),
-        context.cast(),
-    )?;
-    invoke::void_ptr_ptr_ptr(zone_op(st.ops, FD_SIFTZONEOPS_BIND_QUALS), st.heap, quals, ecxt)?;
-    invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-        zone_op(st.ops, FD_SIFTZONEOPS_SCAN_TABLE),
-        ptr::from_mut(spec).cast(),
-        st.group,
-        st.heap,
-        quals,
-        snap,
-        ptr::null_mut(),
-        0,
-        ptr::from_mut(&mut st.stats).cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )
-    .map(drop)
-}
-
-fn zone_op(ops: *mut PgNode, method: u16) -> *mut PgNode {
-    field_pointer(field_pointer(ops, FD_SIFTSTOREOPS_ZONE).cast_const().cast(), method)
+    let quals = store::compile_quals(st.ops, st.heap, spec.indexqual.cast(), spec.jsonqual.cast())?;
+    store::bind_quals(st.ops, st.heap, quals, ecxt)?;
+    let stats = ptr::from_mut(&mut st.stats).cast();
+    store::scan_table(st.ops, ptr::from_mut(spec).cast(), st.group, st.heap, quals, snap, stats)
 }

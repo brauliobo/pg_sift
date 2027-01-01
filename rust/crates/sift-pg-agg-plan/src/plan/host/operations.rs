@@ -34,11 +34,6 @@ pub(crate) fn star_plan(a: &mut ApStarPlan) -> Result<(), SiftError> {
         pg_star_plan(a)
     }
 }
-pg_operation!(pg_scope_exec, sift_ap_scope_exec, ApScopeExec);
-#[inline]
-pub(crate) fn scope_exec(a: &mut ApScopeExec) -> Result<(), SiftError> {
-    if exec::runtime::scope_join::scope_exec(a)? { Ok(()) } else { pg_scope_exec(a) }
-}
 pg_operation!(pg_star_build, sift_ap_star_build, ApStarBuild);
 #[inline]
 pub(crate) fn star_build(a: &mut ApStarBuild) -> Result<(), SiftError> {

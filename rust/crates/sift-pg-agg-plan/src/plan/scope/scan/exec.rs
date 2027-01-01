@@ -1,21 +1,30 @@
 //! "Sift Scope Scan": aggregates the rows of the members that the scope keys of a query have.
+mod index_rows;
 use super::*;
 use crate::pg::node_ptr;
+use crate::plan::fuse::show::{sift_agg_scope_show, sift_agg_scope_show_scan};
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
 use crate::plan::host::invoke;
 use crate::plan::node::misc::exec_reset_res;
+use crate::plan::node::misc::sift_agg_exec_begin;
+use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::store::{self, MemberRead};
 use crate::plan::scope::pg::{cat, exec};
 use crate::plan::scope::plan_path::emit::parts_kept;
 use core::ffi::CStr;
 use core::ptr::NonNull;
+use index_rows::GroupInput;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::group::CSiftAggGroup;
+use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
 use sift_pg_base::pg::executor::{Child, Executor, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_sys::pg::{self, TupleTableSlot};
 use std::ffi::CString;
@@ -53,6 +62,21 @@ fn price(prices: u64, at: i32) -> Result<f64, SiftError> {
     Ok(text.parse().unwrap_or(0.0))
 }
 
+unsafe extern "C" {
+    safe fn sift_ap_member_pairs_visit(err: &mut SiftErrBuf) -> SiftStatus;
+}
+
+/// What the plan says of a scope for `EXPLAIN`: `ScopeShow` of the C side.
+#[repr(C)]
+#[derive(Debug)]
+struct ScopeShow {
+    rel: *mut PgNode,
+    spec: *const CScopeSpec,
+    key: *mut PgNode,
+    nkeys: i64,
+    fallback: *const c_char,
+}
+
 /// What the plan says about one table or index with a scope, before it is opened.
 #[derive(Clone, Copy, Debug)]
 struct SourcePlan {
@@ -73,7 +97,8 @@ impl SourcePlan {
         let params = crate::pg::node_ptr(exec::parameters(state)?);
         let scan: *mut CSiftAggSpec =
             crate::ile::host_spec::spec_unpack_impl(crate::pg::node_ptr(scan).cast(), params)?.cast();
-        exec::host_pointer_operation(exec::HostOperation::Group, scan.cast(), 9, [state])?;
+        // SAFETY: the plan was just unpacked for the node of `state`.
+        unsafe { pg_try_call(|| sift_agg_exec_begin(scan, state.cast())) }?;
         let prices = Prices::read(prices)?;
         let spec = NonNull::new(spec).ok_or_else(missing)?;
         let mut plan = Self { spec, scan: NonNull::new(scan).ok_or_else(missing)?, prices, ops: ptr::null_mut() };
@@ -90,16 +115,13 @@ impl SourcePlan {
         Ok(exec::spec_unnest(self.scan.as_ptr().cast())? != 0)
     }
 
-    fn scope_op<const N: usize>(&self, action: u64, args: [u64; N]) -> Result<[u64; 4], SiftError> {
-        exec::host_operation(exec::HostOperation::Scope, self.ops, action, args)
-    }
-
-    /// Kept granules, total granules and routed partitions.
-    fn router_counts(&self, router: u64) -> Result<(i64, i64, u32), SiftError> {
-        exec::host_operation(exec::HostOperation::Store, self.ops, 3, [router]).map(router_counts)
+    /// The parts that a router keeps, all its parts, and the parts it reads.
+    fn router_counts(&self, router: u64) -> Result<store::RouterCounts, SiftError> {
+        store::router_counts(self.ops, crate::pg::node_ptr(router))
     }
 }
 
+#[cfg(test)]
 fn router_counts([kept, total, parts, _]: [u64; 4]) -> (i64, i64, u32) {
     (kept as i64, total as i64, parts as u32)
 }
@@ -145,20 +167,29 @@ impl ScopeScanSource {
             let index_quals = exec::spec_index_qual(scan.cast())?;
             // SAFETY: `SourcePlan::read` unpacked it into the memory of the query.
             let json_quals = unsafe { (*scan).jsonqual };
-            let args = [rel, index_quals, json_quals.cast(), node.executor()?.memory().as_ptr().cast()];
-            source.table_quals = u2p(exec::host_pointer_operation(exec::HostOperation::Scope, plan.ops, 14, args)?[0]);
+            let memory = node.executor()?.memory().as_ptr().cast();
+            source.table_quals = store::compile_quals_in(plan.ops, rel, index_quals, json_quals.cast(), memory)?;
             return Ok(source);
         }
         source.heap = cat::table_open(tail::relation_attr(rel, 1)?.3)?;
-        let args = [
-            scan.cast(),
-            rel,
-            (&raw mut source.keys).cast(),
-            (&raw mut source.nkeys).cast(),
-            (&raw mut source.runtime_keys).cast(),
-            (&raw mut source.nruntime).cast(),
-        ];
-        exec::host_pointer_operation(exec::HostOperation::Group, node.as_ptr().cast::<PgNode>(), 11, args)?;
+        // SAFETY: `SourcePlan::read` unpacked it into the memory of the query.
+        let (json_quals, index_quals) = unsafe { ((*scan).jsonqual, (*scan).indexqual) };
+        // SAFETY: the node and the index are open, and the keys are written into the source.
+        unsafe {
+            pg_try_call(|| {
+                sift_agg_qual_scankeys(
+                    node.as_ptr().cast(),
+                    json_quals.cast(),
+                    rel.cast(),
+                    index_quals.cast(),
+                    1,
+                    (&raw mut source.keys).cast(),
+                    &mut source.nkeys,
+                    (&raw mut source.runtime_keys).cast(),
+                    &mut source.nruntime,
+                )
+            })
+        }?;
         Ok(source)
     }
 
@@ -170,12 +201,7 @@ impl ScopeScanSource {
             PgRef::from_raw(snapshot(node)?)
         })?;
         if is_table {
-            exec::host_pointer_operation(
-                exec::HostOperation::Scope,
-                self.plan.ops,
-                15,
-                [self.rel, self.table_quals, expressions.cast()],
-            )?;
+            store::bind_quals(self.plan.ops, self.rel, self.table_quals, expressions)?;
         } else if self.nruntime > 0 {
             exec::runtime_keys(expressions, self.runtime_keys.cast(), self.nruntime as u64)?;
         }
@@ -291,8 +317,12 @@ impl Members {
         let (plan, spec) = (&source.plan, source.plan.spec());
         let (mut kept, mut total, mut routed_parts, mut distinct) = (0, 0, 0, 0.0);
         if self.router != 0 {
-            (kept, total, routed_parts) = plan.router_counts(self.router)?;
-            if total > 0 && !spec.is_table && plan.scope_op(12, [spec.relid.into()])?[0] as i32 == spec.member_col {
+            let counts = plan.router_counts(self.router)?;
+            (kept, total, routed_parts) = (counts.kept, counts.total, counts.parts);
+            if total > 0
+                && !spec.is_table
+                && store::lead_att(plan.ops, spec.relid.into(), false)? as i32 == spec.member_col
+            {
                 let columns = u2p::<i16>(tail::relation_shape(source.rel)?.3);
                 // SAFETY: the open index keeps the numbers of its columns, and the member column is one of them.
                 let column = if columns.is_null() { 0 } else { unsafe { *columns.add(spec.member_col as usize - 1) } };
@@ -445,23 +475,22 @@ impl ScopeScan {
         if !run.keys.is_empty() {
             let outputs = arrays.chunks_mut(ngroups).zip(routers.chunks_mut(ngroups));
             for (source, (arrays, routers)) in self.sources.iter().zip(outputs) {
-                let args = [
-                    p2u(source.heap),
-                    p2u(source.rel),
-                    source.plan.spec().ord as u64,
-                    p2u(snapshot(node)?),
-                    self.key_type.into(),
-                    p2u(run.keys.as_ptr()),
-                    run.keys.len() as u64,
-                    source.member_type()?.oid.into(),
-                    p2u(source.keys),
-                    source.nkeys as u64,
-                    p2u(run.memory),
-                    by_key.into(),
-                    p2u(arrays.as_mut_ptr()),
-                    p2u(routers.as_mut_ptr()),
-                ];
-                source.plan.scope_op(18, args)?;
+                let read = MemberRead {
+                    heap: source.heap,
+                    index: source.rel,
+                    ord: source.plan.spec().ord,
+                    snapshot: snapshot(node)?,
+                    key_type: self.key_type,
+                    keys: &run.keys,
+                    member_type: source.member_type()?.oid,
+                    scan_keys: source.keys.cast(),
+                    nscan_keys: source.nkeys,
+                    memory: run.memory.cast(),
+                    by_key,
+                    arrays,
+                    routers,
+                };
+                store::key_members(source.plan.ops, read)?;
             }
         }
         Ok(arrays.into_iter().zip(routers).map(|(arrays, router)| Members { arrays, router }).collect())
@@ -479,7 +508,7 @@ impl ScopeScan {
         let members = self.members(node, run, ngroups)?;
         let cell = |(at, members): (usize, &Members)| {
             let source = &self.sources[at / ngroups];
-            exec::host_operation(exec::HostOperation::Group, ptr::null_mut(), 12, [])?;
+            call_host(|err| sift_ap_member_pairs_visit(err))?;
             Ok(ScanGroupCell {
                 pairs: members.pairs(),
                 bytes: members.bytes(source)?,
@@ -571,52 +600,28 @@ impl ScopeScan {
             exec::set_aggspec_scope_weights(weighted.cast(), (&raw const weights) as *mut PgNode)?;
             scan = weighted;
         }
-        let (snapshot, stats) = (p2u(snapshot(node)?), p2u(&raw mut run.stats));
-        let (scan, group) = (scan.cast::<PgNode>(), p2u(group));
-        if spec.is_table {
-            if unnests {
-                plan.scope_op(17, [p2u(scan), group, p2u(source.rel), snapshot, members.router, stats])?;
-            } else {
-                plan.scope_op(16, [p2u(scan), group, p2u(source.rel), p2u(source.table_quals), snapshot, stats])?;
-            }
-            return Ok(());
+        let (snapshot, scan) = (snapshot(node)?, scan.cast::<PgNode>());
+        if !spec.is_table {
+            let group = NonNull::new(group).ok_or_else(|| SiftError::invariant("a scope scan has no group"))?;
+            let input = GroupInput { spec: scan, group, snapshot, unnests };
+            return source.add_index_rows(input, members, self.serial_why, run);
         }
-        let array = if members.hash_filter(source)? {
-            ptr::null_mut()
-        } else {
-            tail::construct_array(
-                members.arrays.member.cast(),
-                member.oid.into(),
-                i64::from(member.len) as u64,
-                member.by_value.into(),
-                member.align.into(),
-                members.arrays.n.into(),
-            )?
-        };
-        let serial_why = self.serial_why.map_or(ptr::null(), CStr::as_ptr);
-        run.serial_because = if guc_snapshot()?.2 > 0 { serial_why } else { ptr::null() };
-        let args = [
-            p2u(source.rel),
-            p2u(plan.ops),
-            p2u(array),
-            members.router,
-            source.nkeys as u64,
-            p2u(source.keys),
-            p2u(source.runtime_keys),
-            source.nruntime as u64,
-            spec.member_col as u64,
-            group,
-            snapshot,
-            p2u(run.serial_because),
-            unnests.into(),
-            stats,
-            self.serial_why.is_some().into(),
-        ];
-        let done = exec::host_operation(exec::HostOperation::Cache, scan, p2u(source.heap), args)?;
-        if !unnests {
-            (run.workers, run.serial_because) = (done[0] as i32, u2p(done[1]));
+        let (group, stats) = (group.cast::<PgNode>(), (&raw mut run.stats).cast());
+        if unnests {
+            let read = store::IndexRun {
+                spec: scan,
+                group,
+                heap: source.rel,
+                index: ptr::null_mut(),
+                keys: ptr::null_mut(),
+                nkeys: 0,
+                snapshot,
+                router: crate::pg::node_ptr(members.router),
+                stats,
+            };
+            return store::unnest_run(plan.ops, read);
         }
-        Ok(())
+        store::scan_table(plan.ops, scan, group, source.rel, source.table_quals, snapshot, stats)
     }
 
     fn stop(&mut self) -> Result<(), SiftError> {
@@ -757,16 +762,25 @@ impl CustomNode for ScopeScan {
         }
         let join = run.and_then(|run| run.join.as_deref());
         if let Some(source) = self.sources.first() {
-            exec::explain_scan(
-                out.as_ptr().cast(),
-                p2u(source.rel),
-                self.first.spec.as_ptr().cast(),
-                list_first(p2u(node.plan().custom_exprs))?,
-                run.map_or(-1, |run| run.keys.len() as i64) as u64,
-                join.map_or(ptr::null(), CStr::as_ptr) as *mut PgNode,
-                node.as_ptr().cast(),
-                ancestors.map_or(ptr::null(), ptr::from_ref) as *mut PgNode,
-            )?;
+            let show = ScopeShow {
+                rel: source.rel,
+                spec: self.first.spec.as_ptr(),
+                key: crate::pg::node_ptr(list_first(p2u(node.plan().custom_exprs))?),
+                nkeys: run.map_or(-1, |run| run.keys.len() as i64),
+                fallback: join.map_or(ptr::null(), CStr::as_ptr),
+            };
+            let ancestors = ancestors.map_or(ptr::null(), ptr::from_ref);
+            // SAFETY: the node, its ancestors and the state belong to the running EXPLAIN.
+            unsafe {
+                pg_try_call(|| {
+                    sift_agg_scope_show(
+                        (&raw const show).cast(),
+                        node.as_ptr().cast(),
+                        ancestors.cast_mut().cast(),
+                        out.as_ptr().cast(),
+                    )
+                })
+            }?;
         }
         out.text(c"Scope Source", if join.is_some() { c"Join" } else { c"Member scan" })?;
         let Some(run) = run.filter(|_| join.is_none()) else {
@@ -774,12 +788,18 @@ impl CustomNode for ScopeScan {
         };
         out.integer(c"Scope Members", run.members)?;
         if self.sources.len() == 1 && run.router != 0 {
-            let (kept, total, _) = self.first.router_counts(run.router)?;
-            out.integer(c"Scope Granules Kept", kept)?;
-            out.integer(c"Scope Granules Total", total)?;
+            let counts = self.first.router_counts(run.router)?;
+            out.integer(c"Scope Granules Kept", counts.kept)?;
+            out.integer(c"Scope Granules Total", counts.total)?;
         }
-        let stats = (&raw const run.stats) as *mut PgNode;
-        let (workers, serial) = (run.workers as u64, run.serial_because as *mut PgNode);
-        Ok(exec::explain_union(out.as_ptr().cast(), stats, workers, serial, self.first.unnests()?.into())?)
+        invoke::void_ptr_int_ptr_bool_ptr(
+            sift_agg_scope_show_scan as *mut PgNode,
+            (&raw const run.stats).cast_mut().cast(),
+            run.workers as u64,
+            run.serial_because.cast_mut().cast(),
+            self.first.unnests()?.into(),
+            out.as_ptr().cast(),
+        )?;
+        Ok(())
     }
 }

@@ -5,7 +5,8 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
 use crate::plan::host::invoke;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::format::{SummaryKeys, key_rows};
+use crate::plan::scope::pg::{cat, exec, nodes, store};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::planning::planning;
@@ -68,23 +69,10 @@ pub fn route_exact_share_memo(
     let snap = cat::tail::watched_snapshot()?;
     let mut exact = 1.0f64;
     if !snap.is_null() {
-        let r = exec::host_operation(
-            exec::HostOperation::Store,
-            ops,
-            0,
-            [
-                (rel) as usize as u64,
-                (summary) as usize as u64,
-                ord as u64,
-                (snap) as usize as u64,
-                (k.as_ptr() as *mut PgNode) as usize as u64,
-                k.len() as u64,
-                rcx as usize as u64,
-            ],
-        )?[0];
-        if r != 0 {
-            let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [r])?;
-            let (kept, total) = (cnts[0] as i64, cnts[1] as i64);
+        let (snapshot, memory) = (snap.cast(), rcx.cast());
+        let r = store::build_router(ops, false, rel.cast(), summary.cast(), ord, snapshot, k, memory)?;
+        if !r.is_null() {
+            let store::RouterCounts { kept, total, .. } = store::router_counts(ops, r)?;
             if total > 0 && kept < total {
                 exact = kept as f64 / total as f64;
             }
@@ -111,7 +99,7 @@ pub fn route_share_summary(
 ) -> Result<f64, SiftError> {
     ROUTE_WHY.with(|c| c.set(0));
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
-    let fl = if ops.is_null() { 0 } else { exec::host_operation(exec::HostOperation::Store, ops.cast(), 100, [])?[0] };
+    let fl = store::capabilities(ops);
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
         ROUTE_WHY.with(|c| c.set(1));
         return Ok(1.0);
@@ -166,14 +154,9 @@ pub fn route_share_summary(
             key_share = (sr / live_rows as f64).clamp(0.0, 1.0);
             share = card_route_share_pg(relid, is_table, member_col, key_share)?;
         } else if n > 0 && summary_oid != 0 && has_v && live_rows > 0 {
-            let kr = exec::host_operation(
-                exec::HostOperation::Store,
-                ops.cast(),
-                5,
-                [u64::from(relid), u64::from(summary_oid), ord as u64, k_slice.as_ptr() as u64, n as u64],
-            )?;
-            if kr[0] != 0 {
-                key_share = (kr[1] as f64 / live_rows as f64).clamp(0.0, 1.0);
+            let format = store::scope_format(ops);
+            if let Some(stats) = key_rows(format, SummaryKeys { relid, summary_oid, ord, keys: k_slice })? {
+                key_share = (stats.rows as f64 / live_rows as f64).clamp(0.0, 1.0);
                 share = card_route_share_pg(relid, is_table, member_col, key_share)?;
             } else if join_share > 0.0 {
                 used_join = true;
@@ -198,16 +181,9 @@ pub fn route_share_summary(
             });
         }
         if share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && summary_oid != 0 && active_snap {
-            let er = exec::host_operation(
-                exec::HostOperation::Store,
-                ops.cast(),
-                6,
-                [u64::from(summary_oid), ord as u64, k_slice.as_ptr() as u64, n as u64],
-            )?;
-            let exact = if er[0] != 0 {
-                f64::from_bits(er[1])
-            } else {
-                route_exact_share_memo(ops.cast_mut(), relid, is_table, summary_oid, ord, k_slice)?
+            let exact = match store::share_estimate(ops, summary_oid, ord, k_slice)? {
+                Some(estimate) => estimate,
+                None => route_exact_share_memo(ops.cast_mut(), relid, is_table, summary_oid, ord, k_slice)?,
             };
             if exact <= ROUTE_SHARE_MAX {
                 share = exact;
@@ -360,11 +336,7 @@ fn fact_att_of(is_table: bool, index: Option<PgRef<'_, IndexOptInfo>>, fatt: i16
 pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
     // SAFETY: `p` is a live `CAggPlan` built during planning.
     let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
-    let fl = if plan.ops.is_null() {
-        0
-    } else {
-        exec::host_operation(exec::HostOperation::Store, plan.ops.cast(), 100, [])?[0]
-    };
+    let fl = store::capabilities(plan.ops.cast());
     if (guc_snapshot()?.0 & 1) == 0
         || !plan.spec.route.is_null()
         || plan.spec.ext.is_null()
@@ -413,23 +385,18 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                     let Some(fa) = fact_att_of(plan.is_table, index, fatt) else { continue };
                     let kcol = xd.kcol[k];
                     let mut consider_one = |rel: PgRef<'_, RelOptInfo>, att: i16| -> Result<(), SiftError> {
-                        let rk = exec::host_operation(
-                            exec::HostOperation::Store,
+                        let Some((ord, keys, summary)) = store::route_key(
                             plan.ops.cast(),
-                            7,
-                            [
-                                p2u(root.as_ptr()),
-                                p2u(fact_rel.as_ptr()),
-                                p2u(rel.as_ptr()),
-                                p2u(plan.index),
-                                fa as u64,
-                                att as u64,
-                            ],
-                        )?;
-                        if rk[0] == 0 {
+                            root.as_ptr().cast(),
+                            fact_rel.as_ptr().cast(),
+                            rel.as_ptr().cast(),
+                            plan.index.cast(),
+                            fa,
+                            att,
+                        )?
+                        else {
                             return Ok(());
-                        }
-                        let (ord, keys, summary) = (rk[1] as i64 as i32, crate::pg::node_ptr(rk[2]), rk[3] as u32);
+                        };
                         let has_rp = rescan_param(PgRef::from_raw(keys.cast()))?;
                         plan.route_why = if has_rp { c"rescan_param".as_ptr() } else { ptr::null() };
                         if has_rp {
@@ -566,8 +533,8 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                         continue;
                     }
                     let Some(fa) = fact_att_of(plan.is_table, index, fatt) else { continue };
-                    let sc_ptr = exec::host_operation(exec::HostOperation::Scope, plan.ops.cast(), 6, [])?[0];
-                    let mut fact = ScopePlan::new(&*u2p::<CSiftScopeOpsPrefix>(sc_ptr), root, fact_rel);
+                    let format = &*store::scope_format(plan.ops.cast()).cast::<CSiftScopeOpsPrefix>();
+                    let mut fact = ScopePlan::new(format, root, fact_rel);
                     fact.index = index;
                     let routes = route_members(&fact, Some(dim), fa, SIFT_AGG_SCOPE_ROUTES_MAX)?;
                     if !routes.is_empty() {

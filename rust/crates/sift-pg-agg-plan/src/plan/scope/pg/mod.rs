@@ -7,7 +7,11 @@ pub mod cat_walk;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 #[cfg(feature = "host-pg")]
+pub mod format;
+#[cfg(feature = "host-pg")]
 pub mod nodes;
+#[cfg(feature = "host-pg")]
+pub mod store;
 pub use crate::pg::p2u;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client as ap_host;

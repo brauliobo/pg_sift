@@ -356,17 +356,6 @@ pub fn column_definition(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> 
     };
     Ok((out[0], out[1]))
 }
-pub fn scope_exec(a0: *mut PgNode, a2: *mut PgNode, a3: *mut PgNode, a4: *mut PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeExec::default();
-    let qcx = fd_ptr(field_pointer(a0, FD_PLANSTATE_STATE), FD_ESTATE_ES_QUERY_CXT);
-    let ins = [a3, a4, ptr::null_mut(), qcx];
-    ap.action = 7;
-    ap.mode = 14;
-    ap.scope = a2.cast();
-    ap.context = ins.as_ptr() as *mut _;
-    operations::scope_exec(&mut ap)?;
-    Ok(ap.action)
-}
 pub fn init_scan_keys(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarExec::default();

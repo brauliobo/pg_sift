@@ -264,74 +264,48 @@ AP_PG_CALL(sift_ap_scope_shell, (void *shell, void *state, int64 write, void **o
 		   ApScopeShell *sh = shell;
 		   if (write) sh->rs = state; *out = sh->rs)
 
-/* op 405: Irreducible Scope exec leaves (rest in Rust ap_host_e) */
-static void
-ap_e_scope_exec(ApScopeExec *a)
+void *
+sift_ap_union_memo_slot(int slot)
 {
-	uint64		sub = a->action;
-	uint64		b = a->mode;
-	const uint64 *in = (const uint64 *) a->context;
-	void	   *p0 = a->scope, *p1 = a->state;
+	return &ap_union_memo[slot];
+}
 
-	if (sub == 2)
-	{
-		if (b == 0)
-			a->scope = &ap_union_memo[(int) a->kind];
-		else if (b == 1)
-		{
-			ApUnionMemberMemo *m = (ApUnionMemberMemo *) p0;
+static void
+ap_union_memo_publish(ApUnionMemberMemo *memo, void **published, MemoryContext *context)
+{
+	ApUnionMemberMemo *m = memo != NULL ? memo : &ap_union_memo[SIFT_RING_SLOT(ap_union_memo_ring, AP_UNION_MEMO_N)];
+	MemoryContext mcx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope union members");
 
-			m->memo.used = sift_cache_tick();
-			a->action = sift_scope_changed(AP_U2P(in[0]), (int) in[1], m->stamp, AP_U2P(in[2]), 64, AP_U2P(in[3]), 1, NULL, AP_U2P(in[4])) == SIFT_CONN_OK;
-		}
-		else
-		{
-			ApUnionMemberMemo *m = p0 != NULL ? (ApUnionMemberMemo *) p0 : &ap_union_memo[SIFT_RING_SLOT(ap_union_memo_ring, AP_UNION_MEMO_N)];
-			MemoryContext mcx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope union members");
+	sift_scope_memo_register(&ap_union_memo_reg, &ap_union_memo_kind);
+	*published = sift_scope_memo_publish(&m->memo, mcx) ? m : NULL;
+	*context = mcx;
+}
 
-			sift_scope_memo_register(&ap_union_memo_reg, &ap_union_memo_kind);
-			a->scope = sift_scope_memo_publish(&m->memo, mcx) ? m : NULL;
-			a->state = mcx;
-		}
-	}
-	else if (sub == 3)
-	{
-		if (b == 8)
-			sift_agg_acc_combine(group_acc_op(p0), sift_agg_nan_op(p0), AP_U2P(in[0]), AP_U2P(in[1]));
-		else
-			sift_phase_visit(sift_resource_id(scope_members_lookup, member_pairs_visits, count));
-		a->action = 0;
-	}
-	else if (sub == 4)
-	{
-		const SiftAggCall *ac = (const SiftAggCall *) p0;
-		AggAcc	   *acc = (AggAcc *) p1;
-		const SiftVec *v = AP_U2P(in[0]);
-		const uint16 r = (uint16) in[1];
+static int64
+ap_cell_fsum_add(const SiftAggCall *call, AggAcc *acc, const SiftVec *v, uint16 row, int64 *cols)
+{
+	fsum_add(acc, ((const double *) v->data)[row], sift_agg_nan_op(call));
+	if (fsum_top(acc) >= 0)
+		fsum_cols(acc, cols);
+	return fsum_top(acc);
+}
 
-		if (in[2] == 2)
-		{
-			fsum_add(acc, ((const double *) v->data)[r], sift_agg_nan_op(ac));
-			a->mode = (uint64) (int64) fsum_top(acc);
-			if (fsum_top(acc) >= 0)
-				fsum_cols(acc, AP_U2P(in[3]));
-			a->action = 0;
-		}
-		else
-			a->action =
-				in[2] == 0
-					? ((sift_agg_agg_takes_nan(ac) ? 1ULL : 0ULL) | (group_sum_wide(ac) ? 2ULL : 0ULL) |
-					   (v != NULL && acc_nan_row(v, r) ? 4ULL : 0ULL) | (v != NULL && is_valid(v, r) ? 8ULL : 0ULL))
-				: in[2] == 1 ? (acc_wide_set_nan(acc), 0)
-				: in[2] == 3 ? (fsum_set_cols(acc, AP_U2P(in[3])), 0)
-				: in[2] == 4 ? (v->type == SVEC_NUM256	 ? acc_wide_add_i256(acc, &((const SiftI256 *) v->data)[r])
-								: v->type == SVEC_NUM128 ? acc_wide_add_i128(acc, ((const SiftI128 *) v->data)[r])
-														 : acc_wide_add_i64(acc, sift_vec_int(v, r)),
-								0)
-				: in[2] == 5 ? (acc_wide_combine(acc, AP_U2P(in[3])), 0)
-				: in[2] == 6 ? (acc_set_i128(acc, (SiftI128){.lo = in[3], .hi = (int64) in[4]}), 0)
-							 : (uint64) sift_vec_int(group_sum_narrow(v), r);
-	}
+static void
+ap_cell_add_row(AggAcc *acc, const SiftVec *v, uint16 row)
+{
+	if (v->type == SVEC_NUM256)
+		acc_wide_add_i256(acc, &((const SiftI256 *) v->data)[row]);
+	else if (v->type == SVEC_NUM128)
+		acc_wide_add_i128(acc, ((const SiftI128 *) v->data)[row]);
+	else
+		acc_wide_add_i64(acc, sift_vec_int(v, row));
+}
+
+static uint64
+ap_cell_flags(const SiftAggCall *call, const SiftVec *v, uint16 row)
+{
+	return (sift_agg_agg_takes_nan(call) ? 1ULL : 0ULL) | (group_sum_wide(call) ? 2ULL : 0ULL) |
+		(v != NULL && acc_nan_row(v, row) ? 4ULL : 0ULL) | (v != NULL && is_valid(v, row) ? 8ULL : 0ULL);
 }
 
 /* ---- S1 Hybrid PG Hooks, CustomScan Vtables & Irreducible Exec Leaves (op 407) ---- */
@@ -921,7 +895,25 @@ AP_PG_CALL(sift_ap_bigint_overflow, (SiftErrBuf *err),
 	ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 )
 
-AP_PG_CALL(sift_ap_scope_exec, (ApScopeExec *a, SiftErrBuf *err), ap_e_scope_exec(a))
+AP_PG_CALL(sift_ap_union_memo_publish, (void *memo, void **published, void **context, SiftErrBuf *err),
+		   ap_union_memo_publish(memo, published, (MemoryContext *) context))
+AP_PG_CALL(sift_ap_member_pairs_visit, (SiftErrBuf *err),
+		   sift_phase_visit(sift_resource_id(scope_members_lookup, member_pairs_visits, count)))
+AP_PG_CALL(sift_ap_acc_combine, (const void *call, void *into, const void *from, SiftErrBuf *err),
+		   sift_agg_acc_combine(group_acc_op(call), sift_agg_nan_op(call), into, from))
+AP_PG_CALL(sift_ap_cell_flags, (const void *call, const void *vec, uint16 row, uint64 *out, SiftErrBuf *err),
+		   *out = ap_cell_flags(call, vec, row))
+AP_PG_CALL(sift_ap_cell_set_nan, (void *acc, SiftErrBuf *err), acc_wide_set_nan(acc))
+AP_PG_CALL(sift_ap_cell_fsum_add, (const void *call, void *acc, const void *vec, uint16 row, int64 *cols, int64 *top, SiftErrBuf *err),
+		   *top = ap_cell_fsum_add(call, acc, vec, row, cols))
+AP_PG_CALL(sift_ap_cell_fsum_set, (void *acc, const int64 *cols, SiftErrBuf *err), fsum_set_cols(acc, cols))
+AP_PG_CALL(sift_ap_cell_add_row, (void *acc, const void *vec, uint16 row, SiftErrBuf *err),
+		   ap_cell_add_row(acc, vec, row))
+AP_PG_CALL(sift_ap_cell_combine, (void *acc, const void *from, SiftErrBuf *err), acc_wide_combine(acc, from))
+AP_PG_CALL(sift_ap_cell_set_i128, (void *acc, uint64 lo, int64 hi, SiftErrBuf *err),
+		   acc_set_i128(acc, (SiftI128) {.lo = lo, .hi = hi}))
+AP_PG_CALL(sift_ap_cell_narrow_int, (const void *vec, uint16 row, int64 *out, SiftErrBuf *err),
+		   *out = sift_vec_int(group_sum_narrow(vec), row))
 AP_PG_CALL(sift_ap_asof_open, (void *context, int dir, bool strict, void *next, void *retain, void *arg, void **out, SiftErrBuf *err),
 		   *out = sift_asof_open(context, (SiftAsofSpec) {.dir = (SiftAsofDir) dir, .strict = strict},
 								 (SiftAsofNext) next, (SiftAsofRetain) retain, arg))

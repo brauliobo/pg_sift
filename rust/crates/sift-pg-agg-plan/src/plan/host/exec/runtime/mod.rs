@@ -1,50 +1,30 @@
-use crate::hooks::{
-    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate, sift_agg_group_takes_cells,
-    sift_agg_group_update_cells, sift_agg_par_run, sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run,
-    sift_agg_pipe_semi, sift_agg_scope_member_key, sift_scope_changed, sift_scope_members, sift_scope_take,
-};
-use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
-use crate::plan::host::{inlines, invoke, pg};
-use crate::plan::star::run_exports::{sift_agg_star_attach, star_dim};
-use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::pg_try_call;
-use sift_pg_sys::pg::get_func_rettype;
-pub mod scope_join;
-use super::u2p;
-use crate::plan::host::fields::*;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-#[repr(C)]
-#[derive(Debug)]
-pub struct ScopeShow {
-    a: *const c_void,
-    b: *const c_void,
-    c: *const c_void,
-    d: i64,
-    e: *const c_void,
-}
+use crate::hooks::{sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run, sift_agg_pipe_semi};
 use crate::plan::bridge::shells::sift_star_probe;
-use crate::plan::fuse::show::{sift_agg_scope_show, sift_agg_scope_show_scan};
 use crate::plan::group::node::sift_agg_group_update;
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::externs::{
-    CreateStandaloneExprContext, ExecPrepareExpr, ScanKeyInit, getTypeInputInfo, index_getnext_slot, index_rescan,
-    tuplestore_tuple_count,
+    CreateStandaloneExprContext, ExecPrepareExpr, getTypeInputInfo, tuplestore_tuple_count,
 };
-use crate::plan::node::datum::vec_datum_res;
+use crate::plan::host::fields::*;
+use crate::plan::host::{inlines, invoke, pg};
 use crate::plan::node::direct::tuplestore_gettupleslot;
-use crate::plan::node::misc::sift_agg_exec_begin;
-use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
     sift_agg_clause_bind, sift_agg_clause_make_params, sift_agg_pgexpr_derive, sift_agg_pgexpr_eval,
     sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars,
 };
+use crate::plan::star::run_exports::{sift_agg_star_attach, star_dim};
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgNode;
+use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExprContext, TupleDescInitEntry,
-    TupleDescInitEntryCollation, fmgr_info, index_endscan, table_slot_create, tuplestore_end,
+    TupleDescInitEntryCollation, fmgr_info, tuplestore_end,
 };
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg::get_func_rettype;
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;

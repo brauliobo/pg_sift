@@ -4,11 +4,18 @@ use sift_abi::acc::Acc;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
+mod cells;
+#[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::guard;
+use crate::hooks::sift_agg_group_update_cells;
 use crate::plan::abi::scope::{CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col};
 use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MAX_KEYS};
+use crate::plan::host::client::fd_get;
+use crate::plan::host::fields::FD_SIFTAGGGROUP_SPEC;
+use crate::plan::host::invoke;
+use crate::plan::node::datum::vec_datum_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
@@ -102,18 +109,13 @@ fn row_weight(w: *const CSiftScopeWeights, member: *const CSiftVec, row: u16) ->
             let s = guard::opt_slice(wt.sorted, wt.nsorted as usize);
             return Ok(u32::from(sorted_member_contains(s, vec_int_at(mv, row))));
         }
-        let dr = crate::plan::scope::pg::exec::host_operation(
-            crate::plan::scope::pg::exec::HostOperation::Fold,
-            member.cast(),
-            u64::from(row),
-            [u64::from(wt.col.typid), 0, 8],
-        )?;
-        if dr[1] != 0 {
+        let (value, is_null) = vec_datum_res(mv, row, wt.col.typid, 0)?;
+        if is_null {
             return Ok(0);
         }
-        let cnt = (*weight_entry(w, dr[0])?).count;
+        let cnt = (*weight_entry(w, value)?).count;
         if !wt.byval && mv.ty() != SVEC_DATUM {
-            pg_free(crate::pg::node_ptr(dr[0]))?;
+            pg_free(crate::pg::node_ptr(value))?;
         }
         Ok(cnt)
     }
@@ -177,12 +179,7 @@ fn scale_agg_cell(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ac, acc_r) = (&*a, &mut *acc);
-        let fl = crate::plan::scope::pg::exec::host_operation(
-            crate::plan::scope::pg::exec::HostOperation::Fold,
-            a.cast(),
-            acc as usize as u64,
-            [v as usize as u64, u64::from(r)],
-        )?[0];
+        let fl = cells::flags(ac, v.as_ref(), r)?;
         let takes_nan = (fl & 1) != 0;
         let sum_wide = (fl & 2) != 0;
         let nan_row = (fl & 4) != 0;
@@ -194,12 +191,7 @@ fn scale_agg_cell(
         if !valid {
             if takes_nan && nan_row {
                 if sum_wide {
-                    let _ = crate::plan::scope::pg::exec::host_operation(
-                        crate::plan::scope::pg::exec::HostOperation::Fold,
-                        a.cast(),
-                        acc as usize as u64,
-                        [v as usize as u64, u64::from(r), 1],
-                    )?;
+                    cells::set_nan(acc_r)?;
                 } else {
                     acc_r.aux = i64::from(extra);
                 }
@@ -209,59 +201,30 @@ fn scale_agg_cell(
         let vec_r = &*v;
         if vec_r.ty() == SVEC_F64 {
             let mut cols = [0i64; 3];
-            let fold_fsum = |op: u64, ptr: *const i64| {
-                crate::plan::scope::pg::exec::host_operation(
-                    crate::plan::scope::pg::exec::HostOperation::Fold,
-                    a.cast(),
-                    acc as usize as u64,
-                    [v as usize as u64, u64::from(r), op, ptr as usize as u64],
-                )
-            };
-            let fr = fold_fsum(2, cols.as_mut_ptr())?;
-            if (fr[1] as i64) >= 0 {
+            if cells::fsum_add(ac, acc_r, vec_r, r, &mut cols)? >= 0 {
                 scale_fsum_cols(&mut cols, extra);
-                let _ = fold_fsum(3, cols.as_ptr())?;
+                cells::fsum_set(acc_r, &cols)?;
             }
             acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
         } else if sum_wide {
             let mut step = Acc::default();
             step.n = 1;
-            let _ = crate::plan::scope::pg::exec::host_operation(
-                crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast(),
-                (&raw mut step) as usize as u64,
-                [v as usize as u64, u64::from(r), 4],
-            )?;
-            let fold = |into: *mut PgNode, from: *const PgNode| {
-                let operands = [v as usize as u64, u64::from(r), 5, from as usize as u64];
-                let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
-                crate::plan::scope::pg::exec::host_operation(kind, a.cast(), into as usize as u64, operands)
-            };
+            cells::add_row(&mut step, vec_r, r)?;
             let mut m = extra;
             while m != 0 {
                 if (m & 1) != 0 {
-                    fold(acc.cast(), (&raw const step).cast())?;
+                    cells::combine(acc_r, &step)?;
                 }
                 if m > 1 {
                     let dbl = step;
-                    fold((&raw mut step).cast(), (&raw const dbl).cast())?;
+                    cells::combine(&mut step, &dbl)?;
                 }
                 m >>= 1;
             }
         } else {
-            let val = crate::plan::scope::pg::exec::host_operation(
-                crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast(),
-                acc as usize as u64,
-                [v as usize as u64, u64::from(r), 7],
-            )?[0] as i64;
+            let val = cells::narrow_int(vec_r, r)?;
             let (lo, hi) = scale_i64_to_i128(val, extra);
-            let _ = crate::plan::scope::pg::exec::host_operation(
-                crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast(),
-                acc as usize as u64,
-                [v as usize as u64, u64::from(r), 6, lo, hi as u64],
-            )?;
+            cells::set_i128(acc_r, lo, hi)?;
             acc_r.n = i64::from(extra);
         }
         Ok(())
@@ -276,14 +239,7 @@ pub fn scan_fold_scaled(
     args: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp_ptr = crate::pg::node_ptr(
-            crate::plan::scope::pg::exec::host_operation(
-                crate::plan::scope::pg::exec::HostOperation::Group,
-                group.as_ptr(),
-                4,
-                [],
-            )?[0],
-        );
+        let sp_ptr = crate::pg::node_ptr(fd_get(group.as_ptr(), FD_SIFTAGGGROUP_SPEC));
         let spec = &*sp_ptr.cast::<CSiftAggSpec>();
         let naggs = spec.calls.len();
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;
@@ -311,11 +267,13 @@ pub fn scan_fold_scaled(
                 }
             }
         }
-        let _ = crate::plan::scope::pg::exec::host_pointer_operation(
-            crate::plan::scope::pg::exec::HostOperation::Group,
+        invoke::void_ptr_ptr_ptr_ptr_ptr(
+            sift_agg_group_update_cells as *mut PgNode,
             group.as_ptr(),
-            6,
-            [extra_bs.cast_mut().cast(), keys.cast_mut().cast(), args.cast_mut().cast(), cells.as_mut_ptr().cast()],
+            extra_bs.cast_mut().cast(),
+            keys.cast_mut().cast(),
+            args.cast_mut().cast(),
+            cells.as_mut_ptr().cast(),
         )?;
         Ok(())
     }

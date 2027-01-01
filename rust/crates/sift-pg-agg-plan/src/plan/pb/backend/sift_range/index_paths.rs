@@ -5,6 +5,7 @@ use crate::plan::consts;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, field_pointer, list_node, struct_size};
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
+use crate::plan::scope::pg::store;
 use core::ffi::c_void;
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -90,20 +91,7 @@ pub fn open_flags(root: *mut PgNode, spec: *mut PgNode) -> Result<OpenFlagsResul
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let ops = store_ops_for_oid(relid as u32, is_table != 0)?.cast_mut().cast::<PgNode>();
     let features = inspect::features(ops);
-    Ok(if (features.scope & 4) != 0 {
-        let ins = [relid];
-        let mut ca = crate::plan::host::operations::ApScopeExec {
-            action: 7,
-            mode: 11,
-            scope: ops.cast(),
-            context: ins.as_ptr() as *mut _,
-            ..Default::default()
-        };
-        operations::scope_exec(&mut ca)?;
-        ca.action
-    } else {
-        0
-    })
+    Ok(if (features.scope & 4) != 0 { u64::from(store::cached_open(ops, relid)?) } else { 0 })
 }
 #[derive(Debug, Default)]
 pub struct DimensionPathsResult {
@@ -185,16 +173,7 @@ pub fn leading_attribute(index: *mut HostIndexOptInfo) -> Result<i64, SiftError>
     let features = inspect::features(ops);
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {
-        let ins = [ioid, 0];
-        let mut la = crate::plan::host::operations::ApScopeExec {
-            action: 7,
-            mode: 12,
-            scope: ops.cast(),
-            context: ins.as_ptr() as *mut _,
-            ..Default::default()
-        };
-        operations::scope_exec(&mut la)?;
-        let l = la.action as i64;
+        let l = store::lead_att(ops, ioid, false)? as i64;
         if l > 0 && l <= nc as i64 {
             res = arr_rw(ik, 4, (l - 1) as u64, false, 1) as i64;
         }

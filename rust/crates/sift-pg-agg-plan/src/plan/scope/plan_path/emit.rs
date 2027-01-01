@@ -7,7 +7,8 @@ use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::given_keys::{is_key, is_runtime_stable};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::format::{SummaryKeys, key_rows};
+use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
@@ -30,20 +31,8 @@ pub(super) fn key_stats(p: &ScopePlan<'_>) -> Result<Option<ScopeKeyStats>, Sift
     if keys.is_empty() {
         return Ok(None);
     }
-    let [ok, rows, members, granules] = exec::host_operation(
-        exec::HostOperation::Store,
-        core::ptr::null_mut(),
-        5,
-        [
-            u64::from(p.spec.relid),
-            u64::from(p.spec.summary_oid),
-            p.spec.ord as u64,
-            p2u(keys.as_ptr()),
-            keys.len() as u64,
-            p2u(ptr::from_ref(p.scope)),
-        ],
-    )?;
-    Ok((ok != 0).then_some(ScopeKeyStats { rows, members, granules }))
+    let (relid, summary_oid, ord) = (p.spec.relid, p.spec.summary_oid, p.spec.ord);
+    key_rows(ptr::from_ref(p.scope).cast(), SummaryKeys { relid, summary_oid, ord, keys: &keys })
 }
 pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     let stats = key_stats(pl)?;
@@ -489,12 +478,7 @@ pub fn add_path_parts(
                     if is_tab { part.layout.member_col as i16 } else { fact_attno(part, part.layout.member_col)? };
                 let frows = f64::from_bits(scope_pg::relation_size(part.fact.as_ptr().cast())?[0]).max(1.0);
                 let js = (f64::from_bits(in_rows) / frows).min(1.0);
-                let lead = exec::host_operation(
-                    exec::HostOperation::Scope,
-                    part.store_node(),
-                    12,
-                    [u64::from(part.spec.relid), u64::from(is_tab)],
-                )?[0] as i64 as i16;
+                let lead = store::lead_att(part.store_node(), part.spec.relid.into(), is_tab)? as i64 as i16;
                 let kept = if lead == memb {
                     js
                 } else {
@@ -610,7 +594,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                 sift_agg_scope_scan_methods.as_ptr().cast_mut().cast::<PgNode>()
             } else {
                 let ops = crate::plan::host::pg::store_ops(u64::from(spec.relid), spec.is_table)?;
-                crate::pg::node_ptr(exec::host_operation(exec::HostOperation::Scope, ops, 5, [])?[0]).cast()
+                store::scan_methods(ops).cast()
             };
             let plan = cat::set_plan_targetlist_fields(
                 bp4.2,

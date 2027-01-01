@@ -6,6 +6,8 @@ use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::matching::{Query, key_clause};
+#[cfg(feature = "host-pg")]
+use probe::{EqKey, IndexProbe};
 use sift_abi::{HostRel, PgNode};
 use sift_pg_base::pg::borrow::PgRef;
 
@@ -25,6 +27,8 @@ pub(super) mod members;
 pub(super) mod node;
 #[cfg(feature = "host-pg")]
 pub mod paths;
+#[cfg(feature = "host-pg")]
+pub(super) mod probe;
 const DEPEND_REL_ID: u64 = 2608;
 const OPCLASS_REL_ID: u64 = 2616;
 const OPFAMILY_REL_ID: u64 = 2753;
@@ -151,18 +155,15 @@ pub fn union_probe_pair(
     if !plan.ok {
         return Ok(false);
     }
-    let found = crate::plan::scope::pg::exec::exec_ap_scope_exec_2_24(
-        heap.as_ptr().cast(),
-        idx,
-        plan.att0 as u64,
-        u64::from(plan.eq0),
-        i64_to_datum(plan.val0, plan.typ0),
-        plan.att1 as u64,
-        u64::from(plan.eq1),
-        i64_to_datum(plan.val1, plan.typ1),
-        snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
-    )?;
-    Ok(found != 0)
+    let keys = [
+        EqKey { column: plan.att0 as i16, eq_proc: u32::from(plan.eq0), value: i64_to_datum(plan.val0, plan.typ0) },
+        EqKey { column: plan.att1 as i16, eq_proc: u32::from(plan.eq1), value: i64_to_datum(plan.val1, plan.typ1) },
+    ];
+    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let probe = IndexProbe::open(heap.as_ptr().cast(), idx, &keys, snapshot)?;
+    let found = probe.next()?;
+    probe.close()?;
+    Ok(found)
 }
 pub fn union_probe_twohop(
     p: &CSiftScopeUnionProbe,
@@ -187,31 +188,24 @@ pub fn union_probe_twohop(
         if imem != 1 || eq_fn == 0 || !i64_fits_type(member, p.via_mtype) {
             return Ok(false);
         }
-        let r = crate::plan::scope::pg::exec::exec_ap_scope_exec_1_24(
-            PgRef::from_raw(p.via_rel.cast()),
-            PgRef::from_raw(p.via_idx.cast()),
-            imem as u64,
-            u64::from(eq_fn),
-            i64_to_datum(member, p.via_mtype),
-            PgRef::from_raw(snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast()),
-        )?;
-        let (sc, slot) = (r.0, r.1);
+        let key = EqKey { column: imem as i16, eq_proc: eq_fn.into(), value: i64_to_datum(member, p.via_mtype) };
+        let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+        let probe = IndexProbe::open(p.via_rel.cast(), p.via_idx.cast(), &[key], snapshot)?;
         let mut found = false;
-        while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(PgRef::from_raw(sc), PgRef::from_raw(slot), 1)? != 0
-        {
+        while probe.next()? {
             if !p.via_pred_state.is_null()
                 && let Some(econtext) = econtext
             {
                 let ok = crate::plan::scope::pg::exec::exec_qual(
                     PgRef::from_raw(p.via_pred_state.cast()),
                     PgRef::from_raw(econtext.as_ptr().cast()),
-                    PgRef::from_raw(slot),
+                    probe.slot(),
                 )?;
                 if ok == 0 {
                     continue;
                 }
             }
-            let ga = crate::plan::scope::pg::exec::slot_attr(PgRef::from_raw(slot), leg.via_join as u64)?;
+            let ga = crate::plan::scope::pg::exec::slot_attr(probe.slot(), leg.via_join as u64)?;
             if ga.1 != 0 {
                 continue;
             }
@@ -233,7 +227,7 @@ pub fn union_probe_twohop(
                 break;
             }
         }
-        let _ = crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(PgRef::from_raw(sc), PgRef::from_raw(slot), 2)?;
+        probe.close()?;
         Ok(found)
     }
 }

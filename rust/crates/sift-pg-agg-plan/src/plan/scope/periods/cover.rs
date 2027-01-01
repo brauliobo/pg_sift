@@ -2,14 +2,15 @@ use super::is_int_type;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::fields::FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH;
+use crate::plan::host::client::{fd_get, fd_ptr};
+use crate::plan::host::fields::{FD_SIFTSCOPEOPS_EXEC, FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::given_keys::key_bound;
 use crate::plan::scope::match_driver::folded_semi;
 use crate::plan::scope::matching::pairs::{match_is_semi_or_written, member_equality, plain_relation};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::format::{self, SummaryKeys};
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty,
     bms_is_member, bms_overlap, bms_union, expr_type_mod_coll, list_first, list_len, list_nth, list_ptrs, p2u, rel_at,
@@ -117,17 +118,9 @@ pub fn cover_semi_rel_ok(root: PlanRootOpt<'_>, rel: NodeOpt<'_>) -> Result<bool
         && nodes::rel_security_ok(root.as_ptr().cast(), rel.as_ptr())? != 0
         && nodes::volatile(crate::pg::node_ptr(r0_info.1))? == 0)
 }
-fn scope_key_op(p: &ScopePlan<'_>, op: u64, keys: &[i64], extra: [u64; 2]) -> Result<[u64; 4], SiftError> {
-    let args = [
-        u64::from(p.spec.relid),
-        u64::from(p.spec.summary_oid),
-        p.spec.ord as u64,
-        p2u(keys.as_ptr()),
-        keys.len() as u64,
-        extra[0],
-        extra[1],
-    ];
-    exec::host_operation(exec::HostOperation::Scope, p.scope_node(), op, args)
+const NO_KEYS: SummaryKeys<'_> = SummaryKeys { relid: 0, summary_oid: 0, ord: 0, keys: &[] };
+fn summary_keys<'a>(p: &ScopePlan<'_>, keys: &'a [i64]) -> SummaryKeys<'a> {
+    SummaryKeys { relid: p.spec.relid, summary_oid: p.spec.summary_oid, ord: p.spec.ord, keys }
 }
 /// Takes `member = ANY (integers)` as the members that the scan of a scope key covers.
 pub fn compile_member_cover(p: &mut ScopePlan<'_>, clause: u64) -> Result<bool, SiftError> {
@@ -184,20 +177,16 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
     }
     let key = p.key_expr.and_then(|key| key.cast::<Const>());
     let Some(key) = key.and_then(|key| exprs::integer(Some(key.node()))) else { return Ok(true) };
-    let args = [
-        u64::from(p.spec.relid),
-        u64::from(p.spec.summary_oid),
-        p.spec.ord as u64,
-        key as u64,
-        p2u(members.as_ptr()),
-        members.len() as u64,
-    ];
-    Ok(exec::host_operation(exec::HostOperation::Scope, p.scope_node(), 0, args)?[0] != 0)
+    format::members_covered(p.scope, p.spec.relid, p.spec.summary_oid, p.spec.ord, key, members)
 }
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
 pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
     let Some(key) = p.key_expr.and_then(|key| key.cast::<Const>()) else { return Ok(true) };
-    if !p.spec.ranged || p.spec.nhi <= 0 || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null() {
+    if !p.spec.ranged
+        || p.spec.nhi <= 0
+        || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null()
+        || format::topk_window_in_reach(p.scope, NO_KEYS, 0, 0)? == format::TOPK_REACH_UNKNOWN
+    {
         return Ok(true);
     }
     let keys = exprs::integer_keys(key)?;
@@ -217,7 +206,7 @@ pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
         Ok(time.last_micros(value, inclusive))
     });
     topk_window(bounds, p.spec.limit, p.spec.offset, |last, want| {
-        Ok(scope_key_op(p, 1, &keys, [last as u64, want as u64])?[0] != 0)
+        Ok(format::topk_window_in_reach(p.scope, summary_keys(p, &keys), last, want.into())? != 0)
     })
 }
 
@@ -349,7 +338,7 @@ impl Joins {
 /// The relation among `base` that only filters the members, and its member column when the join repeats it.
 pub fn folded_rel(scope: NodeOpt<'_>, root: PlanRootOpt<'_>, base: u64) -> Result<(u32, i16), SiftError> {
     let folded = folded_semi(root, unsafe { PgRef::from_raw(u2p(base)) })?;
-    if folded != 0 || exec::host_operation(exec::HostOperation::Scope, scope.as_ptr(), 4, [])?[0] == 0 {
+    if folded != 0 || fd_get(scope.as_ptr(), FD_SIFTSCOPEOPS_EXEC) == 0 {
         return Ok((folded, 0));
     }
     let joins = Joins::new(root.as_ptr(), base)?;
@@ -370,13 +359,13 @@ pub fn key_state(
     if keys.is_empty() {
         return Ok(false);
     }
-    let r = scope_key_op(pl, 2, &keys, [0, 0])?;
-    if r[0] != 0 {
-        *published = r[1] != 0;
-        *dirty_members = r[2] as i64 as i32;
-        *dirty_lookup_pages = f64::from_bits(r[3]);
+    let state = format::key_summary_state(pl.scope, summary_keys(pl, &keys))?;
+    if let Some(state) = state {
+        *published = state.published;
+        *dirty_members = state.dirty_members;
+        *dirty_lookup_pages = state.dirty_lookup_pages;
     }
-    Ok(r[0] != 0)
+    Ok(state.is_some())
 }
 pub fn resolve_semi(
     scope: NodeOpt<'_>,

@@ -3,14 +3,16 @@ use crate::hooks::{cachebudget_evict_sift_cache_tick, sift_scope_changed, sift_s
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::host::scope::summary;
 use crate::plan::join::lookup_found::CSiftConnKeys;
-use crate::plan::scope::pg::{cat, exec};
+use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
+use core::ffi::c_int;
 use core::ptr::NonNull;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostMemCtx, HostSnap, PgNode};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};
@@ -74,7 +76,7 @@ impl KeyMembers {
         memory: McxtRef<'_>,
     ) -> Result<Option<Self>, SiftError> {
         let snapshot = snapshot.map_or(core::ptr::null_mut(), HostSnap::as_ptr);
-        let Some(memo) = find_memo(probe)? else {
+        let Some(memo) = find_memo(probe) else {
             return Ok(None);
         };
         let scratch = PgMemCtx::growing(memory, c"sift scope union member changes")?;
@@ -156,11 +158,20 @@ impl KeyMembers {
     }
 }
 
-fn find_memo(probe: &CSiftScopeUnionProbe) -> Result<Option<NonNull<CUnionMemberMemo>>, SiftError> {
+unsafe extern "C" {
+    fn sift_ap_union_memo_slot(slot: c_int) -> *mut CUnionMemberMemo;
+    fn sift_ap_union_memo_publish(
+        memo: *mut CUnionMemberMemo,
+        published: &mut *mut CUnionMemberMemo,
+        memory: &mut *mut HostMemCtx,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+fn find_memo(probe: &CSiftScopeUnionProbe) -> Option<NonNull<CUnionMemberMemo>> {
     for slot in 0..UNION_MEMBER_SLOTS {
-        let memo = NonNull::new(
-            exec::union_member_memo(unsafe { PgRef::from_raw(crate::pg::node_ptr(slot)) })?.cast::<CUnionMemberMemo>(),
-        );
+        // SAFETY: C keeps `UNION_MEMBER_SLOTS` memos.
+        let memo = NonNull::new(unsafe { sift_ap_union_memo_slot(slot as c_int) });
         // SAFETY: the slots are static, and only this backend changes them.
         if memo.is_some_and(|memo| unsafe {
             let memo = memo.as_ref();
@@ -168,10 +179,10 @@ fn find_memo(probe: &CSiftScopeUnionProbe) -> Result<Option<NonNull<CUnionMember
                 && (memo.index, memo.ord, memo.key) == (probe.scope_ix, probe.scope_ord, probe.target_key)
                 && same_legs(&memo.legs, &probe.legs)
         }) {
-            return Ok(memo);
+            return memo;
         }
     }
-    Ok(None)
+    None
 }
 
 fn remember(
@@ -179,14 +190,16 @@ fn remember(
     members: &[i64],
     stamp: [CSiftConnStamp; SIFT_SCOPE_JOURNALS],
 ) -> Result<(), SiftError> {
-    let slot = find_memo(probe)?.map_or(core::ptr::null_mut(), |memo| memo.as_ptr().cast());
-    let (memo, memory) = exec::open_union_memo(unsafe { PgRef::from_raw(slot) })?;
+    let slot = find_memo(probe).map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    let (mut memo, mut memory) = (core::ptr::null_mut::<CUnionMemberMemo>(), core::ptr::null_mut::<HostMemCtx>());
+    // SAFETY: `slot` is null or a static slot that the publish empties.
+    unsafe { host_result!(sift_ap_union_memo_publish(slot, &mut memo, &mut memory)) }?;
     // SAFETY: the memo is null or a static slot that was just emptied, and its memory lives until it is emptied again.
     unsafe {
-        let Some(memo) = memo.cast::<CUnionMemberMemo>().as_mut() else {
+        let Some(memo) = memo.as_mut() else {
             return Ok(());
         };
-        let kept: &mut [i64] = <McxtRef<'_>>::from_raw(memory.cast()).alloc_slice(members)?;
+        let kept: &mut [i64] = <McxtRef<'_>>::from_raw(memory).alloc_slice(members)?;
         (memo.index, memo.ord, memo.key) = (probe.scope_ix, probe.scope_ord, probe.target_key);
         (memo.legs, memo.stamp) = (probe.legs, stamp);
         (memo.members, memo.n) = (kept.as_mut_ptr(), kept.len() as u32);

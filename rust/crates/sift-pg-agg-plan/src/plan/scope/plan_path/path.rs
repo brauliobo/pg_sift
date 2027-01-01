@@ -4,7 +4,7 @@ use crate::plan::host::scope::summary;
 use crate::plan::scope::costs::{SourcePrice, cold_share};
 use crate::plan::scope::facts::compile_facts;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::{cat, exec, nodes, store};
 use crate::plan::scope::pg_leaf::raw;
 use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -39,8 +39,7 @@ pub fn scan_price(
         - input.map_or(0.0, |p| p.total_cost());
     let cached = match ix {
         Some(index) if pl.summary_index.is_some() && pl.ops.is_some() => {
-            exec::host_operation(exec::HostOperation::Scope, pl.store_node().cast(), 11, [index.indexoid().into()])?[0]
-                != 0
+            store::cached_open(pl.store_node(), index.indexoid().into())?
         }
         _ => false,
     };

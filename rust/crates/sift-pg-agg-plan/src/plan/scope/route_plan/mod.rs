@@ -20,7 +20,7 @@ use crate::plan::scope::options::{
 };
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::{cat, exec, nodes, store};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, expr_eq, guc_snapshot, lappend, list_append_unique_oid, list_first,
     list_len, list_make1, list_member_oid, list_nth, list_oids, p2u, pg_alloc_typed, scope_pg_call, strip_relabel, u2p,
@@ -98,20 +98,7 @@ fn route_build_one(
     let router = if summary.is_null() {
         0
     } else {
-        exec::host_operation(
-            exec::HostOperation::Store,
-            ops,
-            u64::from(by_member),
-            [
-                (index) as usize as u64,
-                (summary) as usize as u64,
-                ord as u64,
-                (snap) as usize as u64,
-                keys.as_ptr() as u64,
-                keys.len() as u64,
-                (cx) as usize as u64,
-            ],
-        )?[0]
+        p2u(store::build_router(ops, by_member, index, summary, ord, snap, keys, cx)?)
     };
     if !summary.is_null() && summary != index {
         if router != 0 {
@@ -199,15 +186,8 @@ fn route_combine_step(
     r.router = router.as_ptr().cast_const().cast();
     if (*combined).is_null() {
         *combined = router.as_ptr();
-    } else if (exec::host_operation(exec::HostOperation::Store, ops.as_ptr(), 100, [])?[0] & 16) != 0 {
-        *combined = crate::pg::node_ptr(
-            exec::host_operation(
-                exec::HostOperation::Store,
-                ops.as_ptr(),
-                2,
-                [(*combined) as usize as u64, (router.as_ptr()) as usize as u64, (cx.as_ptr()) as usize as u64],
-            )?[0],
-        );
+    } else if (store::capabilities(ops.as_ptr()) & 16) != 0 {
+        *combined = store::router_intersect(ops.as_ptr(), *combined, router.as_ptr(), cx.as_ptr().cast())?;
     }
     Ok(())
 }
@@ -257,10 +237,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
             }
             (*head).router = combined.cast_const().cast();
             if !combined.is_null() {
-                let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [(combined) as usize as u64])?;
+                let counts = store::router_counts(ops, combined)?;
                 let route = &mut *head;
-                route.kept = cnts[0] as i64;
-                route.total = cnts[1] as i64;
+                route.kept = counts.kept;
+                route.total = counts.total;
             }
             invoke::source_close(index, u64::from(is_table))?;
             Ok(())
@@ -312,7 +292,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             if index.is_null() || ops.is_null() {
                 return Ok(());
             }
-            let fl = exec::host_operation(exec::HostOperation::Store, ops, 100, [])?[0];
+            let fl = store::capabilities(ops);
             if (fl & (1 | 4 | 8)) != (1 | 4 | 8) {
                 return Ok(());
             }
@@ -356,10 +336,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                     route.active_summary_oid = oid;
                     route.active_ord = ord;
                 }
-                let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [(combined) as usize as u64])?;
+                let counts = store::router_counts(ops, combined)?;
                 let route = &mut *head;
-                route.kept = cnts[0] as i64;
-                route.total = cnts[1] as i64;
+                route.kept = counts.kept;
+                route.total = counts.total;
                 let rt = scope_router_inner(PgRef::from_raw(spec.cast_const().cast()))?;
                 let _ = tail::scan_source_router(PgRef::from_raw(sources.cast()), 1, 0, PgRef::from_raw(rt))?;
             }
@@ -378,15 +358,8 @@ pub unsafe fn sift_agg_scope_routers_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bo
             if sa.0.is_null() || sb.0.is_null() || sa.2.is_null() {
                 return Ok(false);
             }
-            let fl = exec::host_operation(exec::HostOperation::Store, sa.2, 100, [])?[0];
-            Ok((fl & 32) != 0
-                && exec::host_operation(
-                    exec::HostOperation::Store,
-                    sa.2,
-                    4,
-                    [(sa.0) as usize as u64, (sb.0) as usize as u64],
-                )?[0]
-                    != 0)
+            let fl = store::capabilities(sa.2);
+            Ok((fl & 32) != 0 && store::routers_equal(sa.2, sa.0, sb.0)?)
         })
     }
 }

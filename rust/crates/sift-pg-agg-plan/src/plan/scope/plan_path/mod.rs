@@ -38,7 +38,7 @@ use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
 use crate::plan::scope::periods::{Periods, is_int_type, period_slot};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::{cat, exec, format, nodes, store};
 use crate::plan::scope::pg_leaf::{
     bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, collect_rtis, copy_obj, cost_snapshot,
     cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail,
@@ -493,9 +493,7 @@ fn topk_order(pl: &mut ScopePlan<'_>, sgc: u64) -> Result<bool, SiftError> {
     let has_ring = if !pl.summary.is_null() {
         bms_is_member(col, (pl.layout.ring_cols) as usize as u64)?
     } else {
-        exec::host_operation(exec::HostOperation::Scope, pl.scope_node(), 3, [(pl.irel) as usize as u64, col as u64])?
-            [0]
-            != 0
+        format::ring_col(pl.scope, pl.irel.cast(), col)?
     };
     let sgi = nodes::sortgroupclause_sortop_fields(sgc)?;
     if !has_ring || nodes::operator_strategy(sgi.0, u64::from(opfamily(pl, col)?))? != 5 {
@@ -546,15 +544,7 @@ fn topk_fetch_key(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         let v = cat::make_var(u64::from(fid), 0, 0, 0, att as u64)?;
         let col = index_col(pl, v)?;
         let cls = nodes::type_class(u64::from(ty))?[0];
-        if col > 0
-            && exec::host_operation(
-                exec::HostOperation::Scope,
-                pl.store_node().cast(),
-                10,
-                [irel_oid, u64::from(pl.index.is_none()), col as u64, cls],
-            )?[0]
-                != 0
-        {
+        if col > 0 && store::leaf_holds(pl.store_node(), irel_oid, pl.index.is_none(), col, cls)? {
             pl.spec.fetch_index = index.indexoid();
             pl.spec.fetch_col = col;
             return Ok(true);
@@ -583,13 +573,13 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
             let vty = if is_var { scope_pg::variable(e, 1)?[0] as u32 } else { 0 };
             let holds = !is_key
                 && col >= 1
-                && exec::host_operation(
-                    exec::HostOperation::Scope,
+                && store::leaf_holds(
                     pl.store_node(),
-                    10,
-                    [relid, u64::from(pl.index.is_none()), col as u64, nodes::type_class(u64::from(vty))?[0]],
-                )?[0]
-                    != 0;
+                    relid,
+                    pl.index.is_none(),
+                    col,
+                    nodes::type_class(u64::from(vty))?[0],
+                )?;
             if !is_key && !holds {
                 let dwhat = topk_dim_expr(pl, e, &mut dim_needed)?;
                 if dwhat == -1 {
@@ -627,13 +617,7 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
                 td.fk_att = dr.fk_att;
                 td.fk_type = ftype;
                 if fcol > 0
-                    && exec::host_operation(
-                        exec::HostOperation::Scope,
-                        pl.store_node(),
-                        10,
-                        [relid, 0, fcol as u64, nodes::type_class(u64::from(ftype))?[0]],
-                    )?[0]
-                        != 0
+                    && store::leaf_holds(pl.store_node(), relid, false, fcol, nodes::type_class(u64::from(ftype))?[0])?
                 {
                     td.fk_col = fcol;
                 } else {

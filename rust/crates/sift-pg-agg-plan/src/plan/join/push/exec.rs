@@ -9,9 +9,10 @@ use crate::plan::join::pg::{
     pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::child_resno;
+use crate::plan::scope::pg::store;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::scope::route_plan::{build_route, explain_route};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgNode;
@@ -318,14 +319,8 @@ fn push_run(
                 )?;
                 (*route_ptr).router = router.map_or(ptr::null(), |r| r.as_ptr().cast());
                 if let Some(router) = router {
-                    let (kept_p, total_p) =
-                        ((&raw mut (*route_ptr).kept).cast::<c_void>(), (&raw mut (*route_ptr).total).cast::<c_void>());
-                    join_host::complex::tail::dimension_cache_scope(
-                        st.ops,
-                        router.as_ptr().cast(),
-                        kept_p.cast(),
-                        total_p.cast(),
-                    )?;
+                    let counts = store::router_counts(st.ops, router.as_ptr().cast())?;
+                    ((*route_ptr).kept, (*route_ptr).total) = (counts.kept, counts.total);
                 }
             }
         }

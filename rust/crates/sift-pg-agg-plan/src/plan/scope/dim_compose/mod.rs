@@ -10,13 +10,14 @@ use crate::plan::consts::{
     OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
     SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT,
 };
+use crate::plan::host::pg as host_pg;
 use crate::plan::scope::columns::column_path;
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::{PlannedRel, is_int_type};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
     copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
@@ -232,7 +233,7 @@ fn match_key_exists_dim(pl: &ScopePlan<'_>, n: u64) -> Result<Option<i32>, SiftE
         return Ok(None);
     }
     let op = nodes::op_expr_fields(n)?;
-    let o_fl = exec::host_operation(exec::HostOperation::Store, pl.store_node(), 100, [])?[0];
+    let o_fl = store::capabilities(pl.store_node());
     if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS || list_len(op.0)? != 2 || (o_fl & 4096) == 0 {
         return Ok(None);
     }
@@ -251,13 +252,8 @@ fn match_key_exists_dim(pl: &ScopePlan<'_>, n: u64) -> Result<Option<i32>, SiftE
     }
     let ks = text_datum_to_string(kc[2])?;
     let cks = cstr_to_pg(&ks)?;
-    let kl = list_make1(cat::make_string(cks.cast())?)?;
-    let leaf = exec::host_operation(
-        exec::HostOperation::Scope,
-        pl.store_node(),
-        13,
-        [u64::from(pl.spec.relid), u64::from(pl.spec.is_table), col as u64, kl],
-    )?[0] as i64 as i32;
+    let kl = host_pg::list1(host_pg::make_string(cks.cast(), 1)?)?;
+    let leaf = store::key_leaf(pl.store_node(), pl.spec.relid, pl.spec.is_table, col, kl)? as i64 as i32;
     let d = if leaf >= 0 { sift_agg_scope_find_layout_dim(pl, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) } else { -1 };
     Ok(if d >= 0 { Some(d) } else { None })
 }

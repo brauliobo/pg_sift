@@ -4,7 +4,7 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
-use crate::plan::host::{invoke, operations, pg, snapshot};
+use crate::plan::host::{invoke, pg, snapshot};
 use core::ffi::{c_char, c_void};
 use sift_abi::PgNode;
 use sift_abi::ffi::CSiftConnStamp;
@@ -342,39 +342,13 @@ pub fn dimension_cache_find(
         invoke::ptr_ptr_int_ptr_ptr(proof, index.as_ptr(), conn, ptr::from_mut(stamp).cast(), (&raw mut clean).cast())?;
     Ok((why.cast(), clean))
 }
-pub fn dimension_cache_scope(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let args = [value0, value1, value2];
-    unsafe {
-        let mut ap = crate::plan::host::operations::ApScopeExec::default();
-        let out = 0u64;
-        ap.action = 6;
-        ap.mode = 3;
-        ap.scope = a.cast();
-        ap.context = args.as_ptr() as *mut _;
-        operations::scope_exec(&mut ap)?;
-        if !value1.is_null() {
-            core::ptr::write_unaligned(value1.cast::<i64>(), ap.action as i64);
-        }
-        if !value2.is_null() {
-            core::ptr::write_unaligned(value2.cast::<i64>(), ap.mode as i64);
-        }
-        Ok(out)
-    }
-}
 pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let ops = { hooks::store_ops_for_oid(a as u32, b != 0)?.cast_mut().cast::<PgNode>() };
     if !ops.is_null() {
         let z = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
         let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
-        let mut ea = crate::plan::host::operations::ApScopeExec::default();
-        host_op!(ea, scope_exec, u = [6, 100], p = [ops])?;
-        let has_rk = ((ea.action >> 6) & 1) != 0;
+        let has_rk = ((crate::plan::scope::pg::store::capabilities(ops) >> 6) & 1) != 0;
         let has_conn = fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0;
         let _ = sc;
         out = [(ops) as usize as u64, u64::from(z != 0), u64::from(has_conn), u64::from(has_rk)];

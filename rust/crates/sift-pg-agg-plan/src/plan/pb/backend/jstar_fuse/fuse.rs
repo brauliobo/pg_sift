@@ -1,7 +1,8 @@
 use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
-use crate::plan::host::{inlines, inspect, operations, pg};
+use crate::plan::host::{inlines, inspect, pg};
+use crate::plan::scope::pg::store;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
@@ -57,16 +58,7 @@ pub(crate) fn arm_keys<'a>(
     let la = if np > 0 {
         0
     } else if (inspect::features(ops).order & (1 << 10)) != 0 {
-        let ins = [rid, u64::from(tb)];
-        let mut la_a = crate::plan::host::operations::ApScopeExec {
-            action: 7,
-            mode: 12,
-            scope: ops.cast(),
-            context: ins.as_ptr() as *mut _,
-            ..Default::default()
-        };
-        operations::scope_exec(&mut la_a)?;
-        la_a.action as i64
+        store::lead_att(ops, rid.into(), tb)? as i64
     } else {
         0
     };

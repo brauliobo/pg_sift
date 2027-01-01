@@ -5,11 +5,14 @@
 use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
 use crate::pg::NodeOpt;
 use crate::plan::cte::tree;
+use crate::plan::host::client::{fd_ptr, field_pointer};
+use crate::plan::host::fields::{FD_ESTATE_ES_QUERY_CXT, FD_PLANSTATE_STATE};
 use crate::plan::hybrid::state::{HybShell, RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE, scan_ptr};
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{executor, star_leaves};
 use crate::plan::s1::hybrid::{custom_scan, exec};
+use crate::plan::scope::pg::store;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
@@ -560,13 +563,14 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let exists_state = crate::plan::host::pg::init_qual(ex_l, sh_ptr)?;
 
     let (table_quals, keys, rtkeys, nkeys, nrt, sizeof_sk, hint_keys, hint_rtkeys, nhint, nhrt) = if is_table {
-        let tq = exec::scope_exec(sh_ptr, ops, heap, std_l)?;
+        let memory = fd_ptr(field_pointer(sh_ptr, FD_PLANSTATE_STATE), FD_ESTATE_ES_QUERY_CXT);
+        let tq = store::compile_quals_in(ops, heap, std_l, core::ptr::null_mut(), memory)?;
         (tq, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     } else {
         let sk0 = exec::init_scan_keys(sh_ptr, store_index.cast(), std_l)?;
         let hk0 = exec::init_scan_keys(sh_ptr, store_index.cast(), hint_l)?;
         (
-            0,
+            core::ptr::null_mut(),
             sk0.0,
             sk0.1,
             (sk0.2 & 0xffff_ffff) as i32,
@@ -612,7 +616,7 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         st.rt_econtext = core::ptr::NonNull::new(rt_econtext.cast());
         st.heapslot = core::ptr::NonNull::new(heapslot.cast());
         st.cxt = u64_p(cxt);
-        st.table_quals = core::ptr::NonNull::new(crate::pg::node_ptr(table_quals).cast());
+        st.table_quals = core::ptr::NonNull::new(table_quals.cast());
         st.keys = keys;
         st.rtkeys = rtkeys;
         st.nkeys = nkeys;

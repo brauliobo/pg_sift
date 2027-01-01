@@ -1,19 +1,35 @@
 use crate::guard::opt_slice;
+use crate::hooks::{group_filter_invalidate, sift_agg_group_takes_cells};
 use crate::plan::abi::scope::CSiftScopeWeights;
-use crate::plan::scope::pg::{exec, nodes};
+use crate::plan::group::node::sift_agg_group_update;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::fields::FD_SIFTAGGGROUP_SPEC;
+use crate::plan::host::invoke;
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;
+use sift_abi::PgNode;
 use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggGroup, SiftVec};
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
+use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::CSiftBatchSel;
+use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::scan::{
     build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable, scan_weight_mode,
     sorted_member_contains,
 };
 use sift_vec::VEC_LEN;
+unsafe extern "C" {
+    safe fn sift_ap_acc_combine(
+        call: &CSiftAggCall,
+        into: &mut Acc,
+        from: &Acc,
+        err: &mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+}
 type SiftAggBatchFn = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
 #[inline]
 fn exact_float_guc() -> Result<bool, sift_host::SiftError> {
@@ -59,19 +75,16 @@ pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut Acc, mu
             if ac.n == 0 && ac.aux == 0 {
                 return Ok(true);
             }
-            let combine = |into: *mut Acc, from: *const Acc| {
-                let accumulators = [into as usize as u64, from as usize as u64];
-                exec::host_operation(exec::HostOperation::Group, a.cast(), 8, accumulators)
-            };
+            let combine = |into: &mut Acc, from: &Acc| call_host(|err| sift_ap_acc_combine(call, into, from, err));
             let mut res = Acc::default();
             let (mut step, mut m) = (*ac, mult);
             while m != 0 {
                 if (m & 1) != 0 {
-                    combine(&raw mut res, &raw const step)?;
+                    combine(&mut res, &step)?;
                 }
                 if m > 1 {
                     let dbl = step;
-                    combine(&raw mut step, &raw const dbl)?;
+                    combine(&mut step, &dbl)?;
                 }
                 m >>= 1;
             }
@@ -139,16 +152,12 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
             while active.n_active != 0 {
                 let _ = nodes::check_stack()?;
                 active.all_active = active.n_active == n_raw;
-                let _ = exec::host_operation(
-                    exec::HostOperation::Group,
-                    emit_fn as *mut sift_abi::PgNode,
-                    13,
-                    [
-                        (arg) as usize as u64,
-                        (&raw const active) as usize as u64,
-                        keys as usize as u64,
-                        args as usize as u64,
-                    ],
+                invoke::void_ptr_ptr_ptr_ptr(
+                    emit_fn as *mut PgNode,
+                    arg.cast(),
+                    (&raw const active).cast_mut().cast(),
+                    keys.cast_mut().cast(),
+                    args.cast_mut().cast(),
                 )?;
                 decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
             }
@@ -169,12 +178,12 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
             let mut weight = [0u32; VEC_LEN];
             let mut active: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             let add_rows = |rows: &CSiftBatchSel| {
-                let inputs = [core::ptr::from_ref(rows).cast::<u8>(), keys.cast(), args.cast()];
-                exec::host_operation(
-                    exec::HostOperation::Group,
+                invoke::void_ptr_ptr_ptr_ptr(
+                    sift_agg_group_update as *mut PgNode,
                     group.cast(),
-                    5,
-                    inputs.map(|input| input as usize as u64),
+                    core::ptr::from_ref(rows).cast_mut().cast(),
+                    keys.cast_mut().cast(),
+                    args.cast_mut().cast(),
                 )
             };
             let max_w = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
@@ -183,9 +192,9 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                 active.all_active = active.n_active == n_raw;
                 add_rows(&active)?;
                 if max_w > 1 {
-                    let gi = exec::host_operation(exec::HostOperation::Group, group.cast(), 4, [])?;
-                    let spec_ptr = crate::pg::node_ptr(gi[0]).cast::<CSiftAggSpec>();
-                    let takes_cells = !crate::pg::node_ptr(gi[1]).is_null();
+                    let spec_ptr =
+                        crate::pg::node_ptr(fd_get(group.cast(), FD_SIFTAGGGROUP_SPEC)).cast::<CSiftAggSpec>();
+                    let takes_cells = invoke::bool_ptr(sift_agg_group_takes_cells as *mut PgNode, group.cast())? != 0;
                     if let Some(sp) = spec_ptr.as_ref() {
                         let aggs = &*sp.calls;
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
@@ -220,7 +229,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                     }
                 }
             }
-            let _ = exec::host_operation(exec::HostOperation::Group, group.cast(), 7, [])?;
+            group_filter_invalidate(group.cast::<CSiftAggGroup>().as_mut());
             Ok(())
         });
     }
