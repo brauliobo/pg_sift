@@ -362,7 +362,7 @@ pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), S
     if has {
         unsafe { sift_rs_scope_coded(index, &mut coded) }?;
         if !coded {
-            unsafe { sift_rs_scope_two_paths(index, &mut two) }?;
+            two = sift_rs_scope_two_paths(index)?;
         }
     }
     Ok((has, coded, two))

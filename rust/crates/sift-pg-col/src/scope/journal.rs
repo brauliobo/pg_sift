@@ -516,17 +516,15 @@ pub(super) fn journals_changed(
     }
 }
 /* ---- Exported FFI entrypoints ---- */
-pub unsafe fn sift_rs_scope_has_journal(index: &HostRel, scope: c_int, out: *mut bool) -> Result<(), SiftError> {
+pub(super) fn sift_rs_scope_has_journal(index: &HostRel, scope: c_int) -> Result<bool, SiftError> {
     let mut j = ScopeJournals::empty(index.as_ptr(), scope);
     let ok = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)?;
     j.close()?;
-    unsafe { *out = ok };
-    Ok(())
+    Ok(ok)
 }
-pub unsafe fn sift_rs_scope_two_paths(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
+pub fn sift_rs_scope_two_paths(index: &HostRel) -> Result<bool, SiftError> {
     let (_, _, c_joined, _) = unsafe { super::host_b2::specs_info(index, -1) }?;
-    *out = c_joined;
-    Ok(())
+    Ok(c_joined)
 }
 pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
     SJ.with(|s| {

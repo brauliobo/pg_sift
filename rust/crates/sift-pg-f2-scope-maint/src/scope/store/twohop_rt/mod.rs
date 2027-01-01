@@ -236,15 +236,11 @@ impl<'a> PairReader<'a> {
     /// The journal of a relation: 0 for the pairs, and the number of a hop for the others. 0 when it has none.
     fn journal<'r>(&self, pairs: &'r PairRel, hop: i32) -> Result<Option<Journal<'r>>, SiftError> {
         let (rel, a, b, btree) = (&*pairs.rel, pairs.a, pairs.b, pairs.btree);
-        let mut oid = INVALID_OID;
-        // SAFETY: the relation is open.
-        unsafe {
-            if self.is_joined() {
-                oid = sift_rs_scope_hop_journal(rel, hop, a, b, btree)?;
-            } else {
-                sift_rs_scope_journal_index(rel, a, b, btree, &raw mut oid)?;
-            }
-        }
+        let oid = if self.is_joined() {
+            sift_rs_scope_hop_journal(rel, hop, a, b, btree)?
+        } else {
+            sift_rs_scope_journal_index(rel, a, b, btree)?
+        };
         Ok((oid != INVALID_OID).then_some(Journal { rel, oid, btree }))
     }
     /// Puts the pairs of the changed members into `out`. Returns the rows it read, `None` when no index finds them.

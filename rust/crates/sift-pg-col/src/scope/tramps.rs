@@ -94,7 +94,12 @@ pub unsafe fn sift_scope_legs_find(index: *mut HostRel, scope: c_int, legs: *mut
     unsafe { pg_result_out(index, 0, |out| sift_rs_scope_legs_find(&*index, scope, legs, out)) }
 }
 pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_int) -> bool {
-    unsafe { pg_result_out(index, false, |out| sift_rs_scope_has_journal(&*index, scope, out)) }
+    unsafe {
+        pg_result_out(index, false, |out| {
+            *out = sift_rs_scope_has_journal(&*index, scope)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_scope_take(
     index: *mut HostRel,
@@ -190,19 +195,9 @@ pub unsafe fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> boo
     }
 }
 pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
-    unsafe { pg_global::result_out(false, |o| crate::scope::make::sift_rs_scope_journal_managed(i, o)) }
-}
-pub unsafe fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) -> u32 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |o| {
-            crate::scope::make::sift_rs_scope_journal_index(&*r.cast::<sift_abi::HostRel>(), m, k, bt, o)
-        })
-    }
-}
-pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, bt: u32) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |o| {
-            *o = crate::scope::make::sift_rs_scope_hop_journal(&*r.cast::<sift_abi::HostRel>(), h, a, b, bt)?;
+        pg_global::result_out(false, |o| {
+            *o = crate::scope::make::sift_rs_scope_journal_managed(i)?;
             Ok(())
         })
     }

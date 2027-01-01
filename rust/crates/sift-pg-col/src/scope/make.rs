@@ -1,4 +1,3 @@
-use crate::host::agg::sift_rs_scope_hop_attrs;
 use crate::pg_prim::sift_cpg_pfree;
 use crate::{
     host::f2::sift_rs_f2b_group_journals_by_heap, host::f2::sift_rs_f2b_managed_journal_comment,
@@ -13,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
+use sift_scope_plan::scan_routing::hop_journal_attrs;
 const MANAGED_MEMO_N: usize = 8;
 use crate::abi::consts::SIFT_JOURNAL_EMPTY;
 #[derive(Copy, Clone, Default)]
@@ -37,7 +37,7 @@ sift_pg_base::pg_backend_local! {
         })
     };
 }
-fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
+pub fn sift_rs_scope_journal_managed(index: u32) -> Result<bool, SiftError> {
     if !unsafe { super::host_b2::journal_managed_precheck(u64::from(index)) }? {
         return Ok(false);
     }
@@ -60,13 +60,9 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
     }
     Ok(managed)
 }
-pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Result<(), SiftError> {
-    unsafe { *out = journal_managed_inner(index)? };
-    Ok(())
-}
 fn journal_cand_rank(ioid: u32, open: Option<&IndexRel>, scope_key: i16) -> Result<c_int, SiftError> {
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
-        return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
+        return Ok(if sift_rs_scope_journal_managed(ioid)? { 2 } else { 0 });
     }
     let owned;
     let index = match open {
@@ -79,7 +75,12 @@ fn journal_cand_rank(ioid: u32, open: Option<&IndexRel>, scope_key: i16) -> Resu
     let att = host_out(0i16, |o, eb| unsafe { super::ffi::sift_sc_tagatt(index.as_ptr(), o, eb) })?;
     Ok(sift_scope_plan::scan_routing::journal_rank_score(att, scope_key))
 }
-fn journal_index_inner(rel: &HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
+pub fn sift_rs_scope_journal_index(
+    rel: &HostRel,
+    member: i16,
+    scope_key: i16,
+    pair_btree: u32,
+) -> Result<u32, SiftError> {
     let mut pair_pred = None;
     let mut best = 0;
     let mut best_rank = -1;
@@ -130,26 +131,9 @@ fn journal_index_inner(rel: &HostRel, member: i16, scope_key: i16, pair_btree: u
     }
     Ok(best)
 }
-pub unsafe fn sift_rs_scope_journal_index(
-    rel: &HostRel,
-    member: i16,
-    scope_key: i16,
-    pair_btree: u32,
-    out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe { *out = journal_index_inner(rel, member, scope_key, pair_btree)? };
-    Ok(())
-}
-pub unsafe fn sift_rs_scope_hop_journal(
-    rel: &HostRel,
-    hop: c_int,
-    a: i16,
-    b: i16,
-    btree: u32,
-) -> Result<u32, SiftError> {
-    let (mut member, mut scope_key) = (0i16, 0i16);
-    sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key);
-    journal_index_inner(rel, member, scope_key, btree)
+pub fn sift_rs_scope_hop_journal(rel: &HostRel, hop: c_int, a: i16, b: i16, btree: u32) -> Result<u32, SiftError> {
+    let (member, scope_key) = hop_journal_attrs(hop, a, b);
+    sift_rs_scope_journal_index(rel, member, scope_key, btree)
 }
 pub(super) fn sift_rs_scope_journal_make(
     key_name: &str,
@@ -162,12 +146,7 @@ pub(super) fn sift_rs_scope_journal_make(
 ) -> Result<u32, SiftError> {
     unsafe { super::host_b2::journal_make_lock_check(key_name, rel, i64::from(member), i64::from(key)) }?;
     let (a, b) = if hop == 2 { (key, member) } else { (member, key) };
-    let existing = {
-        let mut m = 0i16;
-        let mut k = 0i16;
-        sift_rs_scope_hop_attrs(hop, a, b, &mut m, &mut k);
-        journal_index_inner(rel, m, k, btree)?
-    };
+    let existing = sift_rs_scope_hop_journal(rel, hop, a, b, btree)?;
     if existing != 0 {
         return Ok(existing);
     }

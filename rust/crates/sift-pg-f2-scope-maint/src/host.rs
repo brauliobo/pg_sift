@@ -352,9 +352,7 @@ pub use sift_pg_col::gran::tramps_b::{
     sift_part_dicts_verify, sift_part_granule_dir, sift_part_read_granule, sift_part_read_granule_into,
     sift_part_read_nonnull_rows, sift_part_read_tstride,
 };
-pub use sift_pg_col::scope::tramps::{
-    sift_scope_hop_journal, sift_scope_journal_index, sift_scope_pairs_multiset, sift_scope_time_leaf,
-};
+pub use sift_pg_col::scope::tramps::{sift_scope_pairs_multiset, sift_scope_time_leaf};
 pub use sift_pg_table::cd::api_io::{sift_col_delta_part_att_bloom, sift_col_delta_read_captured_chain};
 pub use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find};
 pub use sift_pg_table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};

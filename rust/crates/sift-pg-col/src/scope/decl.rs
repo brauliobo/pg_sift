@@ -242,12 +242,11 @@ pub unsafe fn sift_rs_scope_resolve(
                     &mut ks_list
                 ))?;
                 for h in 0..npath {
-                    let mut joid = 0u32;
-                    if joined {
-                        joid = sift_rs_scope_hop_journal(&rels[h], h as c_int, atts[h][0], atts[h][1], btrees[h])?;
+                    let joid = if joined {
+                        sift_rs_scope_hop_journal(&rels[h], h as c_int, atts[h][0], atts[h][1], btrees[h])?
                     } else {
-                        sift_rs_scope_journal_index(&rels[h], atts[h][0], atts[h][1], btrees[h], &mut joid)?;
-                    }
+                        sift_rs_scope_journal_index(&rels[h], atts[h][0], atts[h][1], btrees[h])?
+                    };
                     if joid != 0 {
                         push_unique(&mut keep, joid);
                     } else {

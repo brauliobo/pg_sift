@@ -84,9 +84,7 @@ pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, Sif
     }
 }
 pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
-    let mut out = false;
-    unsafe { sift_rs_scope_journal_managed(oid, &mut out) }?;
-    Ok(out)
+    sift_rs_scope_journal_managed(oid)
 }
 pub(super) unsafe fn pull_varattnos(
     bm: *mut sift_abi::PgNode,

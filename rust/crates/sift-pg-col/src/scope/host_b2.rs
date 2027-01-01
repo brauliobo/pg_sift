@@ -60,7 +60,7 @@ pub(super) fn resolve_hop(
     // SAFETY: path resolution uses this declaration before looking up any other scope.
     let (rel, member, key, btree) = unsafe { sift_rs_scope_path_index(heap, idx, spec_at(idx, scope)?, hop) }?;
     let Some(relation) = rel.filter(|_| btree != 0) else { return Ok(None) };
-    let journal = unsafe { sift_rs_scope_hop_journal(&relation, hop, member, key, btree) }?;
+    let journal = sift_rs_scope_hop_journal(&relation, hop, member, key, btree)?;
     Ok((journal != 0).then_some(ResolvedHop { relation, btree, journal, member, key }))
 }
 pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void) {
