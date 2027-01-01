@@ -324,9 +324,9 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
 
 #[test]
 fn lazy_shared_inline_key_borrows_the_input_view() {
-    use sift_pg_agg_plan::plan::abi::star::{CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR};
+    use sift_pg_agg_plan::plan::abi::star::{CSiftStarRow, SIFT_STAR_MAX_PAY, SSC_STR};
     use sift_pg_agg_plan::plan::star::lazy_probe::{
-        CItemPointerData, CLazyProbeView, CLazySharedEnt, sift_rs_lazy_shared_finish_row,
+        CItemPointerData, CLazyProbeView, CLazySharedEnt, LazyKeys, sift_rs_lazy_shared_finish_row,
     };
     use sift_pg_base::zero::FromZeros;
     let mut view: CLazyProbeView = FromZeros::new_zeroed();
@@ -348,11 +348,11 @@ fn lazy_shared_inline_key_borrows_the_input_view() {
         pay_len: [0; SIFT_STAR_MAX_PAY],
     };
     let mut row: CSiftStarRow = FromZeros::new_zeroed();
-    let keys = [sift_pg_agg_exec::abi::vec::make_strview(b"abc"); SIFT_STAR_MAX_KEYS];
-    let ints = [0i64; SIFT_STAR_MAX_KEYS];
+    let mut keys = LazyKeys::default();
+    keys.strs[0] = sift_pg_agg_exec::abi::vec::make_strview(b"abc");
     unsafe {
-        sift_rs_lazy_shared_finish_row(&view, &entry, ints.as_ptr(), keys.as_ptr(), 0, &mut row);
-        assert_eq!(row.key_p[0], keys[0].as_ptr().cast());
+        sift_rs_lazy_shared_finish_row(&view, &entry, &keys, 0, &mut row);
+        assert_eq!(row.key_p[0], keys.strs[0].as_ptr().cast());
     }
 }
 
