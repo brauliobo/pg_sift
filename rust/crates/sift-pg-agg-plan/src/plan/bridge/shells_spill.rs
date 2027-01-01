@@ -20,7 +20,6 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::spill::set::SpillPartitions;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -94,7 +93,7 @@ pub unsafe fn sift_star_radix_stream_nulls(
                 if more && sift_star_dim_add(&mut batch, &row) {
                     continue;
                 }
-                host_result!(sift_rs_star_dim_finish(&mut batch))?;
+                sift_rs_star_dim_finish(&mut batch)?;
                 {
                     let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer);
                     crate::guard::call_host(|e| {

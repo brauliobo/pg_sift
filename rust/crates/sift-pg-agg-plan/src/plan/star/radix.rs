@@ -10,7 +10,6 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::spill::set::SpillPartitions;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::zero::FromZeros;
 /// The rows of a dimension that does not fit its budget.
@@ -233,7 +232,7 @@ impl StarRadix {
                 }
             }
             if fits {
-                host_result!(sift_rs_star_dim_finish(dim))?;
+                sift_rs_star_dim_finish(dim)?;
             }
         }
         dim.nnull = nnull;

@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_host_limit_get};
+use crate::c::{sift_host_interrupt_pending, sift_host_limit_get};
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign, star_dense_shape, star_mix64,
@@ -12,11 +12,11 @@ use crate::plan::star::dense::{
 use crate::plan::star::push::sift_star_keep_exact;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_cost::star::dim_cost::{
     STAR_DENSE_KEY_MAX, StarDenseEstCalcArgs, star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc,
     star_table_est_calc,
 };
+use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::zero::FromZeros;
 const STAR_INDEX_ROW_BYTES: u64 = 24;
@@ -554,9 +554,8 @@ pub(crate) fn star_dim_add_key(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool
         added
     }
 }
-pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftError> {
     unsafe {
-        let d = &mut *d_ptr;
         if star_preserves_dim(d.shape.mode) {
             let mb = (d.nrows as usize).div_ceil(64) * 8;
             d.matched = host_alloc_in(ptr::null_mut(), mb, true).cast();
@@ -565,7 +564,7 @@ pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftEr
             range_index(d);
             d.unique_keys = false;
             d.finished = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if d.dense || !d.head.is_null() {
             d.ndistinct = d.nrows;
@@ -578,10 +577,7 @@ pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftEr
             let (mask, mut inserted) = (ht_cap - 1, 0u32);
             for i in (0..d.nrows).rev() {
                 if (i & 1023) == 0 && sift_host_interrupt_pending() {
-                    let st = sift_host_check_interrupts(err);
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    sift_pg_base::pg::check_interrupts()?;
                 }
                 if d.rows().has_null_key(i as usize) {
                     continue;
@@ -606,11 +602,9 @@ pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftEr
             }
             d.unique_keys = d.ndistinct == inserted;
         }
-        if let Err(error) = sift_star_keep_exact(d) {
-            return sift_pg_base::guard::write_error(err, &error);
-        }
+        sift_star_keep_exact(d)?;
         d.finished = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_star_dim_view(

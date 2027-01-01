@@ -213,7 +213,7 @@ pub unsafe fn sift_asof_close(s: *mut CSiftAsofStream) {
 }
 /* ---- Star join engine shells ---- */
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
-    unsafe { pg_global::call(|eb| sift_rs_star_dim_finish(d, eb)) };
+    unsafe { pg_global::result(|| sift_rs_star_dim_finish(&mut *d)) };
 }
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     unsafe {
