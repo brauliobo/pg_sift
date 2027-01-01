@@ -19,7 +19,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_agg_exec::par::chunk_pool::head_word;
 use sift_host::SiftError;
-use sift_pg_core::sys::runtime::shm_morsel::morsel_queue_sized;
+use sift_pg_core::sys::runtime::shm_morsel::morsel_queue_from_raw;
 use sift_pg_sys::pg::WaitEventExtensionNew;
 use sift_shm::morsel::{Morsel, MorselHead};
 static RADIX_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
@@ -63,7 +63,7 @@ fn coord_reset_parts(c: ParCoord<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 fn morsels_init(c: ParCoord<'_>, granules: u32) -> Result<(), SiftError> {
-    let queue = unsafe { morsel_queue_sized(c.morsel_head(), 1) };
+    let queue = unsafe { morsel_queue_from_raw(c.morsel_head(), Some(1)) };
     invariant_check(queue.init(&[granules], None, c.n_participants), "one part and a participant fit the morsel queue")
 }
 /// # Safety

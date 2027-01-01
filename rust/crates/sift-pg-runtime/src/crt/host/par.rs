@@ -6,7 +6,7 @@ use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, ParEnd, sift_rs_par_
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
 use crate::csys::par_pool::{self, CParLease};
-use crate::runtime::shm_morsel::morsel_queue_sized;
+use crate::runtime::shm_morsel::morsel_queue_from_raw;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem;
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
         let n = n_parts as usize;
         let granules = sift_pg_base::guard::opt_slice(granules, n);
         let work = (!work.is_null()).then(|| sift_pg_base::guard::opt_slice(work, n));
-        if !morsel_queue_sized(q, n_parts).init(granules, work, n_participants) {
+        if !morsel_queue_from_raw(q, Some(n_parts)).init(granules, work, n_participants) {
             let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
             pg_global::result(|| {
                 Err(pg_err(

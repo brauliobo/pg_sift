@@ -9,7 +9,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_agg_exec::par::chunk_pool::{ChunkPool, NO_CHUNK, head_chunk, head_word, reserve};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_core::sys::runtime::shm_morsel::morsel_queue;
+use sift_pg_core::sys::runtime::shm_morsel::morsel_queue_from_raw;
 use sift_pg_sys::pg::{Barrier, FileSet};
 use sift_shm::morsel::{MorselHead, MorselQueue};
 
@@ -70,7 +70,7 @@ impl<'a> ParHdr<'a> {
     }
     #[inline]
     pub fn morsels(self) -> MorselQueue<'a> {
-        unsafe { morsel_queue(self.area::<MorselHead>(self.morsel_off)) }
+        unsafe { morsel_queue_from_raw(self.area::<MorselHead>(self.morsel_off), None) }
     }
     #[inline]
     pub fn barrier(self) -> *mut Barrier {
@@ -117,7 +117,7 @@ impl<'a> ParHdr<'a> {
 impl<'a> ParCoord<'a> {
     #[inline]
     pub fn morsels(self) -> MorselQueue<'a> {
-        unsafe { morsel_queue(self.morsel_head()) }
+        unsafe { morsel_queue_from_raw(self.morsel_head(), None) }
     }
     #[inline]
     pub fn morsel_head(self) -> *mut MorselHead {

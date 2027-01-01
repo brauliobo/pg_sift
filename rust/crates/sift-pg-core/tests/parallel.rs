@@ -26,7 +26,7 @@ impl<const LEN: usize> Segment<LEN> {
 fn compact_queue_claims_only_nonempty_parts() {
     let mut segment = Segment::<{ end_of(5) }>::dirty();
     let head = segment.head();
-    let queue = unsafe { morsel_queue_sized(head, 5) };
+    let queue = unsafe { morsel_queue_from_raw(head, Some(5)) };
     assert!(queue.init(&[0, 5, 0, 3, 0], Some(&[0, 1, 0, 9, 0]), 4));
     let mut claimed = Vec::new();
     let mut out = MaybeUninit::uninit();
@@ -77,7 +77,7 @@ fn one_writer_publishes_a_complete_error() {
 fn workers_claim_each_granule_once_across_lane_counts() {
     let parts = [0, 123, 1, 0, 391, 65, 0];
     let mut segment = Segment::<{ end_of(7) }>::dirty();
-    let queue = unsafe { morsel_queue_sized(segment.head(), 7) };
+    let queue = unsafe { morsel_queue_from_raw(segment.head(), Some(7)) };
     for participants in [1, 2, 7, 32, 65] {
         for work in [None, Some([0, 1000, 1, 0, 30, 0, 0].as_slice())] {
             assert!(queue.init(&parts, work, participants));
@@ -105,7 +105,7 @@ fn workers_claim_each_granule_once_across_lane_counts() {
 fn drain_and_claims_split_every_granule_once() {
     let parts = [4096, 0, 8192, 1];
     let mut segment = Segment::<{ end_of(4) }>::dirty();
-    let queue = unsafe { morsel_queue_sized(segment.head(), 4) };
+    let queue = unsafe { morsel_queue_from_raw(segment.head(), Some(4)) };
     for _ in 0..50 {
         assert!(queue.init(&parts, None, 4));
         let barrier = std::sync::Barrier::new(4);
@@ -132,7 +132,7 @@ fn drain_and_claims_split_every_granule_once() {
 #[test]
 fn queue_rejects_more_granules_than_a_cursor_holds() {
     let mut segment = Segment::<{ end_of(2) }>::dirty();
-    let queue = unsafe { morsel_queue_sized(segment.head(), 2) };
+    let queue = unsafe { morsel_queue_from_raw(segment.head(), Some(2)) };
     assert!(!queue.init(&[u32::MAX, 1], None, 2));
 }
 
