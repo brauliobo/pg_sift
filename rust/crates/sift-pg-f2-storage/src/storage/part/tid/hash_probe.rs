@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                 buffer[..filled].sort_unstable();
                 dir_ptr.write(CTidDir { n: filled as u64, entry: entries });
                 let pin_cx = (&*pin).cx;
-                if sift_f2d_cache_adopt_and_commit(dcx, pin_cx) {
+                if sift_f2d_cache_adopt_and_commit(dcx, pin_cx)? {
                     d = dir_ptr;
                 } else {
                     d = ptr::null_mut();

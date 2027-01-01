@@ -203,17 +203,18 @@ pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
         }
     }
 }
-pub unsafe fn sift_f2d_cache_adopt_and_commit(dcx: *mut HostMemCtx, parent: *mut HostMemCtx) -> bool {
+pub unsafe fn sift_f2d_cache_adopt_and_commit(
+    dcx: *mut HostMemCtx,
+    parent: *mut HostMemCtx,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let _ = crate::host::sift_rs_r3_cache_adopt_in(dcx, parent, &mut eb);
+        sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(dcx, parent))?;
         let mut ok = false;
-        let st = crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb);
-        if st != SiftStatus::Ok || !ok {
+        let committed = sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok));
+        if committed.is_err() || !ok {
             sift_r3_cache_delete_context(dcx);
-            return false;
         }
-        true
+        committed.map(|()| ok)
     }
 }
 pub unsafe fn sift_f2d_daymask_open_into(
