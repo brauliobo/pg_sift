@@ -623,7 +623,7 @@ pub(super) fn nd_member(
 }
 
 #[inline]
-fn or_words(dst: &mut [u64], src: &[u64]) {
+pub fn or_words(dst: &mut [u64], src: &[u64]) {
     for (d, &s) in dst.iter_mut().zip(src.iter()) {
         *d |= s;
     }

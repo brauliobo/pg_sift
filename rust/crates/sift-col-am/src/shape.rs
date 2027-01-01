@@ -373,13 +373,7 @@ pub fn filter_parity_bits(vals: &[i64], negate: bool, bits: &mut [u64]) {
     }
 }
 
-/// Bitwise OR `src` into `dst`.
-pub fn bitmap_or_into(dst: &mut [u64], src: &[u64]) {
-    for (d, &s) in dst.iter_mut().zip(src.iter()) {
-        *d |= s;
-    }
-}
-
+pub use sift_codec::chunk::or_words as bitmap_or_into;
 /// Bitwise AND-NOT `src` out of `dst`.
 pub fn bitmap_andnot_into(dst: &mut [u64], src: &[u64]) {
     for (d, &s) in dst.iter_mut().zip(src.iter()) {

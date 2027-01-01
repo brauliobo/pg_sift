@@ -1,5 +1,7 @@
 //! Pure-Rust scope cube wire flags, varint/zigzag codecs, and extrema top-2 packing helpers (`#![forbid(unsafe_code)]`).
 
+pub use sift_abi::varint::put_varint as put_var;
+
 pub const SIFT_EXT_WIRE_COUNTS: u8 = 1;
 pub const SIFT_EXT_WIRE_TOP2: u8 = 2;
 pub const SIFT_EXT_WIRE_TOP2_FULL: u8 = 4;
@@ -71,15 +73,6 @@ pub const fn varint_len(mut v: u64) -> u32 {
 #[inline]
 pub fn put_u8(out: &mut Vec<u8>, v: u8) {
     out.push(v);
-}
-
-#[inline]
-pub fn put_var(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
 }
 
 #[inline]

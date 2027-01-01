@@ -1,6 +1,7 @@
 //! Format 1 global-order seek/position/group-pack bit-packed encoders.
 
 use sift_abi::varint::zigzag;
+use sift_f2_wire::tstride::gcd64;
 
 pub const SIFT_CGORD_SEEK: u32 = 8;
 pub const SIFT_CGORD_POS: u32 = 16;
@@ -55,16 +56,6 @@ fn bits_put(buf: &mut [u8], bit: u64, v: u64, w: u32) {
     ]);
     cur |= v << (bit & 7);
     buf[o..o + 8].copy_from_slice(&cur.to_le_bytes());
-}
-
-#[inline]
-fn gcd64(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        let t = a % b;
-        a = b;
-        b = t;
-    }
-    a
 }
 
 #[inline]

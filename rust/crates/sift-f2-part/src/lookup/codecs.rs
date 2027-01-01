@@ -6,6 +6,7 @@
 
 use crate::le;
 use crate::lookup::{SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF, SIFT_PGRP_MASK_OFF, SIFT_PREAGG_MAX_DIMS, group_dims};
+pub(crate) use sift_abi::varint::put_varint as put_uvarint;
 
 pub const SIFT_LOOKUP_RAW_MAGIC: u32 = 0x4357_4152;
 pub const SIFT_LOOKUP_RAW_VERSION: u16 = 1;
@@ -175,16 +176,6 @@ pub fn order_copied_dims_cells(
 // ---------------------------------------------------------------------------
 // `SEC_LOOKUP_DEPS` string-pool & slot finalization (`deps_write.c`)
 // ---------------------------------------------------------------------------
-
-/// Encodes an unsigned LEB128 varint into `out`.
-#[inline]
-pub(crate) fn put_uvarint(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
 
 /// Encodes a zigzag-encoded signed varint into `out`.
 #[inline]

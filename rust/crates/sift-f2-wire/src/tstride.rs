@@ -30,7 +30,7 @@ const fn bit_width(v: u64) -> u32 {
 }
 
 #[inline]
-const fn gcd64(mut a: u64, mut b: u64) -> u64 {
+pub const fn gcd64(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         let t = a % b;
         a = b;

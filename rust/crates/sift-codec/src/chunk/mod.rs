@@ -12,6 +12,7 @@ mod encode;
 mod filter;
 mod parse;
 
+pub use filter::or_words;
 use std::sync::Arc;
 
 use sift_host::{Host, SiftError};
