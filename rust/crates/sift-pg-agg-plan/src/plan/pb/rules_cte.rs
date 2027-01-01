@@ -287,8 +287,7 @@ pub(crate) fn const_grouping_ok_rs(p: NodeOpt<'_>, gf: NodeOpt<'_>) -> Result<bo
     }
     let sp = query::node_fields::spec_info(api.spec);
     let nsets = sp.sets_count as usize;
-    let masks_ptr = sp.sets.cast::<u32>();
-    let masks = if nsets > 0 { unsafe { crate::guard::opt_slice(masks_ptr, nsets) } } else { &[] };
+    let masks = if nsets > 0 { unsafe { crate::guard::opt_slice(sp.sets, nsets) } } else { &[] };
     for (sr, gr) in unsafe {
         sift_pg_base::pg::ast::list_iter_int(s_refs.cast()).zip(sift_pg_base::pg::ast::list_iter_int(g_refs.cast()))
     } {
@@ -325,7 +324,7 @@ pub(super) fn const_key_groupings_rs<'a>(p: NodeOpt<'a>, out: &mut PgListRef<'a,
     let nkeys = sp.keys as i32;
     let nsets = sp.sets_count as usize;
     // SAFETY: a spec with sets has one mask for each.
-    let masks = unsafe { crate::guard::opt_slice(sp.sets.cast::<u32>().cast_const(), nsets) };
+    let masks = unsafe { crate::guard::opt_slice(sp.sets, nsets) };
     let key_bit = api.key_bit.cast::<i32>();
     for (i, sgc) in list_ptrs(proc_gc.cast()).enumerate() {
         // SAFETY: the plan has one key bit for each group clause.

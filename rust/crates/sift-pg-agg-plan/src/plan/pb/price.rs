@@ -197,7 +197,7 @@ pub fn sets_groups_rs(
         total = if nkeys == 0 { 1.0 } else { est_one(group_exprs)? };
     } else {
         // SAFETY: a spec with sets has one mask for each.
-        let masks = unsafe { crate::guard::opt_slice(sp.sets.cast::<u32>().cast_const(), nsets) };
+        let masks = unsafe { crate::guard::opt_slice(sp.sets, nsets) };
         for &mask in masks {
             if mask == 0 {
                 total += 1.0;

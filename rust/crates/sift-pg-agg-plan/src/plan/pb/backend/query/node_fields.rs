@@ -157,7 +157,7 @@ pub fn aggplan_info(p0: NodeOpt<'_>) -> AggplanInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SpecInfo {
-    pub sets: *mut PgNode,
+    pub sets: *const u32,
     pub tid_range: u64,
     pub tid_lo: u64,
     pub tid_hi: u64,
@@ -174,7 +174,7 @@ pub fn spec_info(p0: *mut PgNode) -> SpecInfo {
     let na = fd_get(p0, FD_SIFTAGGSPEC_NAGGS);
     let ns = fd_get(p0, FD_SIFTAGGSPEC_NSETS);
     SpecInfo {
-        sets: sm,
+        sets: sm.cast_const().cast(),
         tid_range: tr,
         tid_lo: tl,
         tid_hi: th,
