@@ -146,7 +146,7 @@ pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: NodeOpt<'a>) -> Resu
 pub fn plan_with_fences<'a>(
     pp: PlannerParams<'a>,
     alt_orig: NodeOpt<'a>,
-    fences: &[DeferredFence],
+    fences: &[DeferredFence<crate::pg::NodeOpt<'_>>],
     w: NodeOpt<'a>,
     rewrites: &mut (bool, bool, bool, bool, bool),
     trial: &mut CteTrial<'a>,

@@ -85,41 +85,9 @@ pub(crate) const EC_ALLOW_NON_HASH_OP: u8 = 8;
 /// Copy caps and `sift-abi`.
 pub(crate) const CTE_MAX_COPIES: i32 = 32;
 
-/// Opaque non-owning handle to a PostgreSQL AST node.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-#[repr(transparent)]
-pub struct PgPtr {
-    raw: *mut (),
-}
-
-impl PgPtr {
-    #[inline]
-    pub const fn new<T>(node: *mut T) -> Self {
-        Self { raw: node.cast() }
-    }
-    #[inline]
-    pub const fn cast<T>(self) -> *mut T {
-        self.raw.cast()
-    }
-    #[inline]
-    pub const fn is_null(self) -> bool {
-        self.raw.is_null()
-    }
-
-    #[inline]
-    pub const fn is_none(self) -> bool {
-        self.is_null()
-    }
-
-    #[inline]
-    pub const fn is_some(self) -> bool {
-        !self.is_null()
-    }
-}
-
 /// Snapshot of `Query` flags and child list/tree pointers.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PgQueryInfo<N = PgPtr, L = N> {
+pub struct PgQueryInfo<N, L = N> {
     pub flags: u32,
     pub rtable: L,
     pub jointree: N,
@@ -133,7 +101,7 @@ pub struct PgQueryInfo<N = PgPtr, L = N> {
 
 /// Snapshot of `RangeTblEntry` fields.
 #[derive(Clone, Debug, Default)]
-pub struct PgRteInfo<N = PgPtr, L = N> {
+pub struct PgRteInfo<N, L = N> {
     pub kind: u8,
     pub jtype: u8,
     pub flags: u32,
@@ -146,7 +114,7 @@ pub struct PgRteInfo<N = PgPtr, L = N> {
 
 /// Snapshot of `RangeTblRef` / `FromExpr` / `JoinExpr` / `SetOperationStmt` fields.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PgJoinInfo<N = PgPtr> {
+pub struct PgJoinInfo<N> {
     pub kind: u8,
     pub jtype: u8,
     pub rti: i32,
@@ -157,7 +125,7 @@ pub struct PgJoinInfo<N = PgPtr> {
 
 /// Snapshot of `CommonTableExpr` fields.
 #[derive(Clone, Debug, Default)]
-pub struct PgCteInfo<N = PgPtr> {
+pub struct PgCteInfo<N> {
     pub mat: u8,
     pub recursive: bool,
     pub refcount: i32,
@@ -183,65 +151,69 @@ impl PgVarInfo {
     }
 }
 
+pub type AstResult<H, T> = Result<T, <H as PgAstRead>::Error>;
+pub type Predicate<H> = AstResult<H, bool>;
+pub type Nodes<H> = Vec<Node<H>>;
+pub type Node<H> = Option<<H as PgAstRead>::Node>;
+
 /// Shared read/primitive host trait over PostgreSQL AST nodes.
 pub trait PgAstRead {
+    type Node: Copy + Eq + core::hash::Hash + core::fmt::Debug;
     type Error;
 
-    fn check_stack_and_int(&mut self) -> Result<(), Self::Error>;
-    fn node_kind(&self, n: PgPtr) -> u8;
-    fn list_len(&self, list: PgPtr) -> usize;
-    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr;
-    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32;
-    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32;
+    fn cte_inlined(&mut self, cte: Node<Self>) -> Predicate<Self>;
+    fn pull_vars(&mut self, expr: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn check_stack_and_int(&mut self) -> AstResult<Self, ()>;
+    fn node_kind(&self, n: Node<Self>) -> u8;
+    fn list_len(&self, list: Node<Self>) -> usize;
+    fn list_nth(&self, list: Node<Self>, idx: usize) -> Node<Self>;
+    fn list_nth_int(&self, list: Node<Self>, idx: usize) -> i32;
+    fn list_nth_oid(&self, list: Node<Self>, idx: usize) -> u32;
 
     #[inline]
-    fn list_items(&self, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
+    fn list_items(&self, list: Node<Self>) -> sift_host::StackVec<Node<Self>, 16> {
         (0..self.list_len(list)).map(|i| self.list_nth(list, i)).collect()
     }
 
     #[inline]
-    fn list_ints(&self, list: PgPtr) -> sift_host::StackVec<i32, 16> {
+    fn list_ints(&self, list: Node<Self>) -> sift_host::StackVec<i32, 16> {
         (0..self.list_len(list)).map(|i| self.list_nth_int(list, i)).collect()
     }
 
     #[inline]
-    fn list_oids(&self, list: PgPtr) -> sift_host::StackVec<u32, 16> {
+    fn list_oids(&self, list: Node<Self>) -> sift_host::StackVec<u32, 16> {
         (0..self.list_len(list)).map(|i| self.list_nth_oid(list, i)).collect()
     }
 
     #[inline]
-    fn list_single(&self, list: PgPtr) -> Option<PgPtr> {
+    fn list_single(&self, list: Node<Self>) -> Option<Node<Self>> {
         (self.list_len(list) == 1).then(|| self.list_nth(list, 0))
     }
 
     #[inline]
-    fn list_pair(&self, list: PgPtr) -> Option<(PgPtr, PgPtr)> {
+    fn list_pair(&self, list: Node<Self>) -> Option<(Node<Self>, Node<Self>)> {
         (self.list_len(list) == 2).then(|| (self.list_nth(list, 0), self.list_nth(list, 1)))
     }
-    fn bms_member(&self, bms: PgPtr, x: i32) -> bool;
-    fn bms_empty(&self, bms: PgPtr) -> bool;
-    fn bms_members(&self, bms: PgPtr) -> Vec<u32>;
-    fn query_info(&self, q: PgPtr) -> PgQueryInfo;
-    fn rte_info(&self, rte: PgPtr) -> PgRteInfo;
-    fn join_info(&self, n: PgPtr) -> PgJoinInfo;
-    fn cte_info(&self, cte: PgPtr) -> PgCteInfo;
-    fn var_info(&self, var: PgPtr) -> PgVarInfo;
-    fn sgc_ref(&self, sgc: PgPtr) -> u32;
-    fn wc_partition(&self, wc: PgPtr) -> PgPtr;
-    fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Error>;
-    fn contain_volatile(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn list_append(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, Self::Error>;
-    fn list_append_unique_ptr(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, Self::Error>;
-    fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, Self::Error>;
-    fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
+    fn bms_member(&self, bms: Node<Self>, x: i32) -> bool;
+    fn bms_empty(&self, bms: Node<Self>) -> bool;
+    fn bms_members(&self, bms: Node<Self>) -> Vec<u32>;
+    fn query_info(&self, q: Node<Self>) -> PgQueryInfo<Node<Self>>;
+    fn rte_info(&self, rte: Node<Self>) -> PgRteInfo<Node<Self>>;
+    fn join_info(&self, n: Node<Self>) -> PgJoinInfo<Node<Self>>;
+    fn cte_info(&self, cte: Node<Self>) -> PgCteInfo<Node<Self>>;
+    fn var_info(&self, var: Node<Self>) -> PgVarInfo;
+    fn sgc_ref(&self, sgc: Node<Self>) -> u32;
+    fn wc_partition(&self, wc: Node<Self>) -> Node<Self>;
+    fn equal(&mut self, a: Node<Self>, b: Node<Self>) -> Predicate<Self>;
+    fn contain_volatile(&mut self, n: Node<Self>) -> Predicate<Self>;
+    fn list_append(&mut self, list: Node<Self>, elem: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn list_append_unique_ptr(&mut self, list: Node<Self>, elem: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn bms_add(&mut self, bms: Node<Self>, x: i32) -> AstResult<Self, Node<Self>>;
+    fn collect_sublink_queries(&mut self, q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
 }
 
 /// Returns true when any node in `seen` equals `target` via `PgAstRead::equal`.
-pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(
-    h: &mut H,
-    seen: &[PgPtr],
-    target: PgPtr,
-) -> Result<bool, H::Error> {
+pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(h: &mut H, seen: &[Node<H>], target: Node<H>) -> Predicate<H> {
     for &prev in seen {
         if h.equal(target, prev)? {
             return Ok(true);
@@ -250,45 +222,37 @@ pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(
     Ok(false)
 }
 
-/// Copies all pointer elements of a PG `List` into a stack-backed `StackVec<PgPtr, 16>`.
-#[inline]
-pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
-    h.list_items(list)
-}
-
 /// Fetches 1-based `rti` from `q->rtable` when in range.
-pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option<PgPtr> {
-    if q.is_none() || rti == 0 {
-        return None;
-    }
-    let rt = h.query_info(q).rtable;
-    let idx = (rti - 1) as usize;
+pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: Node<H>, rti: u32) -> Option<Node<H>> {
+    let idx = rti.checked_sub(1)? as usize;
+    let rt = h.query_info(Some(q?)).rtable;
     (idx < h.list_len(rt)).then(|| h.list_nth(rt, idx))
 }
 
 /// Finds a named `CommonTableExpr` in `owner->cteList`.
-pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(h: &H, owner: PgPtr, name: &str) -> Option<(PgPtr, PgCteInfo)> {
-    for cte in h.list_items(h.query_info(owner).ctes) {
-        let info = h.cte_info(cte);
-        if info.name == name {
-            return Some((cte, info));
-        }
-    }
-    None
+pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(
+    h: &H,
+    owner: Node<H>,
+    name: &str,
+) -> Option<(Node<H>, PgCteInfo<Node<H>>)> {
+    h.list_items(h.query_info(owner).ctes)
+        .into_iter()
+        .map(|cte| (cte, h.cte_info(cte)))
+        .find(|(_, info)| info.name == name)
 }
 
 /// Collects direct `RTE_SUBQUERY` child `Query` nodes of `q`, then those of `cteList` when asked.
-fn sub_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, include_ctes: bool) -> Vec<PgPtr> {
+pub(crate) fn sub_queries<H: PgAstRead + ?Sized>(h: &H, q: Node<H>, include_ctes: bool) -> Nodes<H> {
     let qi = h.query_info(q);
     let mut out = Vec::new();
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             out.push(ri.subquery);
         }
     }
     if include_ctes {
-        for cte in list_ptrs(h, qi.ctes) {
+        for cte in h.list_items(qi.ctes) {
             let cq = h.cte_info(cte).ctequery;
             if h.node_kind(cq) == PG_NODE_QUERY {
                 out.push(cq);
@@ -298,17 +262,12 @@ fn sub_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, include_ctes: bool) -> Ve
     out
 }
 
-/// Collects direct `RTE_SUBQUERY` and `cteList` child `Query` nodes of `q`.
-pub(crate) fn direct_sub_and_cte_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr) -> Vec<PgPtr> {
-    sub_queries(h, q, true)
-}
-
 /// Collects direct child `Query` nodes of `q` from `rtable`, optionally `cteList`, and `SubLink`s.
 pub(crate) fn collect_child_queries<H: PgAstRead + ?Sized>(
     h: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     include_ctes: bool,
-) -> Result<Vec<PgPtr>, H::Error> {
+) -> AstResult<H, Nodes<H>> {
     let mut out = sub_queries(h, q, include_ctes);
     out.extend(h.collect_sublink_queries(q)?);
     Ok(out)

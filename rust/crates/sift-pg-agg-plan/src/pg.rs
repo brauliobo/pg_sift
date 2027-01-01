@@ -36,3 +36,9 @@ pub(crate) fn opt_abi<'a, T>(r: Option<borrow::PgRef<'a, T>>) -> NodeOpt<'a> {
     // SAFETY: `r` is null or a live PostgreSQL/planner object; `PgNode` is an opaque node handle.
     r.and_then(|r| unsafe { borrow::PgRef::from_raw(r.as_ptr().cast()) })
 }
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) unsafe fn borrow_node<'pg, T>(ptr: *mut T) -> NodeOpt<'pg> {
+    unsafe { borrow::PgRef::from_raw(ptr.cast()) }
+}

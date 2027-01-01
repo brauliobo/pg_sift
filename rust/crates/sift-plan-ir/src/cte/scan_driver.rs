@@ -4,18 +4,18 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::pg_ast::{
-    CTE_MAX_COPIES, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP,
-    PG_NODE_SUBLINK, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT,
-    PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
-    PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER,
-    PG_RTE_RELATION, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
-    find_cte_by_name, list_ptrs, rte_at,
+    AstResult, CTE_MAX_COPIES, Node, Nodes, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
+    PG_NODE_SETOP, PG_NODE_SUBLINK, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS,
+    PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
+    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL,
+    PG_RTE_OTHER, PG_RTE_RELATION, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead,
+    Predicate, find_cte_by_name, rte_at,
 };
 
 /// State read back from a `CteRead` entry in `ScanMemo`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ScanCteReadSnap {
-    pub ptr: PgPtr,
+pub struct ScanCteReadSnap<N> {
+    pub ptr: N,
     pub scannable: bool,
     pub mat_agg_producer: bool,
     pub inlined: bool,
@@ -23,7 +23,7 @@ pub struct ScanCteReadSnap {
     pub expanded_copies: i32,
     pub raises_below: bool,
     pub raises: bool,
-    pub deps: PgPtr,
+    pub deps: N,
 }
 
 /// One event from scanning a `PlannedStmt` for repeated lateral work.
@@ -44,46 +44,55 @@ pub struct TuplestoreSubplanCostInput {
 
 /// Host callbacks required by `cte_scan_driver`.
 pub trait CteScanHost: PgAstRead {
-    fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, Self::Error>;
-    fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), Self::Error>;
-    fn cte_memo_enter(&mut self, memo: PgPtr, owner: PgPtr, cte: PgPtr) -> Result<(PgPtr, bool), Self::Error>;
-    fn cte_memo_read_snap(&self, read: PgPtr) -> ScanCteReadSnap;
-    fn cte_memo_lookup(&self, memo: PgPtr, owner: PgPtr, name: &str) -> Option<(PgPtr, bool, PgPtr)>;
-    fn add_cte_copies(&mut self, body_read: PgPtr, target_read: PgPtr, copies: i32) -> Result<(), Self::Error>;
-    fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), Self::Error>;
-    fn cte_hoist_quals(&mut self, owner: PgPtr, cte: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
+    fn rel_scannable_memo(&mut self, memo: Node<Self>, relid: u32) -> Predicate<Self>;
+    fn register_ctes(&mut self, memo: Node<Self>, q: Node<Self>) -> AstResult<Self, ()>;
+    fn cte_memo_enter(
+        &mut self,
+        memo: Node<Self>,
+        owner: Node<Self>,
+        cte: Node<Self>,
+    ) -> AstResult<Self, (Node<Self>, bool)>;
+    fn cte_memo_read_snap(&self, read: Node<Self>) -> ScanCteReadSnap<Node<Self>>;
+    fn cte_memo_lookup(
+        &self,
+        memo: Node<Self>,
+        owner: Node<Self>,
+        name: &str,
+    ) -> Option<(Node<Self>, bool, Node<Self>)>;
+    fn add_cte_copies(&mut self, body_read: Node<Self>, target_read: Node<Self>, copies: i32) -> AstResult<Self, ()>;
+    fn add_body_copies(&mut self, body_read: Node<Self>, src_read: Node<Self>) -> AstResult<Self, ()>;
+    fn cte_hoist_quals(&mut self, owner: Node<Self>, cte: Node<Self>) -> AstResult<Self, Nodes<Self>>;
     fn cte_finish_and_mark(
         &mut self,
-        walk: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-        read: PgPtr,
-        outer: &[PgPtr],
+        walk: Node<Self>,
+        owner: Node<Self>,
+        cte: Node<Self>,
+        read: Node<Self>,
+        outer: &[Node<Self>],
         scannable: bool,
         mat_agg_producer: bool,
         copies: i32,
         raises_below: bool,
-        deps: &[PgPtr],
-    ) -> Result<(), Self::Error>;
-    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, Self::Error>;
-    fn sublink_parts(&self, sl: PgPtr) -> (PgPtr, PgPtr);
-    fn query_has_recursive(&self, q: PgPtr) -> bool;
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
-    fn move_reader_inline_cte(&mut self, rte: PgPtr, cte: PgPtr) -> Result<(), Self::Error>;
-    fn set_query_ctes(&mut self, q: PgPtr, kept: &[PgPtr]) -> Result<(), Self::Error>;
-    fn rte_is_tablefunc(&self, rte: PgPtr) -> bool;
-    fn cte_targetlist_may_raise(&mut self, body: PgPtr) -> Result<bool, Self::Error>;
+        deps: &[Node<Self>],
+    ) -> AstResult<Self, ()>;
+    fn collect_sublinks(&mut self, node: Node<Self>, is_query: bool, is_rte: bool) -> AstResult<Self, Nodes<Self>>;
+    fn sublink_parts(&self, sl: Node<Self>) -> (Node<Self>, Node<Self>);
+    fn query_has_recursive(&self, q: Node<Self>) -> bool;
+    fn move_reader_inline_cte(&mut self, rte: Node<Self>, cte: Node<Self>) -> AstResult<Self, ()>;
+    fn set_query_ctes(&mut self, q: Node<Self>, kept: &[Node<Self>]) -> AstResult<Self, ()>;
+    fn rte_is_tablefunc(&self, rte: Node<Self>) -> bool;
+    fn cte_targetlist_may_raise(&mut self, body: Node<Self>) -> Predicate<Self>;
     fn cte_read_max_steps(&self) -> u64;
 }
 
 /// Evaluates `sift_cte_discover_scans` on a query tree.
 pub fn run_discover_scans<H: CteScanHost>(
     h: &mut H,
-    root: PgPtr,
-    memo: PgPtr,
+    root: Node<H>,
+    memo: Node<H>,
     has_cte: &mut bool,
     scannable: &mut bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if root.is_none() || (*has_cte && *scannable) {
         return Ok(*has_cte && *scannable);
     }
@@ -96,7 +105,7 @@ pub fn run_discover_scans<H: CteScanHost>(
     if *has_cte && *scannable {
         return Ok(true);
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_RELATION && !*scannable {
             *scannable = h.rel_scannable_memo(memo, ri.relid)?;
@@ -113,7 +122,7 @@ pub fn run_discover_scans<H: CteScanHost>(
             }
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let cq = h.cte_info(cte).ctequery;
         if run_discover_scans(h, cq, memo, has_cte, scannable)? {
             return Ok(true);
@@ -129,11 +138,11 @@ pub fn run_discover_scans<H: CteScanHost>(
 
 fn discover_sublink<H: CteScanHost>(
     h: &mut H,
-    sl: PgPtr,
-    memo: PgPtr,
+    sl: Node<H>,
+    memo: Node<H>,
     has_cte: &mut bool,
     scannable: &mut bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
         if discover_sublink(h, nested, memo, has_cte, scannable)? {
@@ -143,23 +152,23 @@ fn discover_sublink<H: CteScanHost>(
     run_discover_scans(h, sub, memo, has_cte, scannable)
 }
 
-struct ScanState {
-    memo: PgPtr,
-    walk: PgPtr,
-    outer: Vec<PgPtr>,
+struct ScanState<N> {
+    memo: N,
+    walk: N,
+    outer: Vec<N>,
     scannable: bool,
     mat_agg_producer: bool,
     copies: i32,
-    body: PgPtr,
+    body: N,
     raises: bool,
-    deps: Vec<PgPtr>,
-    deps_seen: HashSet<PgPtr>,
-    hoist_quals: HashSet<PgPtr>,
+    deps: Vec<N>,
+    deps_seen: HashSet<N>,
+    hoist_quals: HashSet<N>,
     skip_copies: bool,
 }
 
-impl ScanState {
-    fn add_dep(&mut self, cte: PgPtr) {
+impl<N: Copy + Eq + core::hash::Hash + Default> ScanState<N> {
+    fn add_dep(&mut self, cte: N) {
         if self.deps_seen.insert(cte) {
             self.deps.push(cte);
         }
@@ -168,10 +177,10 @@ impl ScanState {
 
 fn scan_cte_read<H: CteScanHost>(
     h: &mut H,
-    parent: &ScanState,
-    owner: PgPtr,
-    cte: PgPtr,
-) -> Result<ScanCteReadSnap, H::Error> {
+    parent: &ScanState<Node<H>>,
+    owner: Node<H>,
+    cte: Node<H>,
+) -> AstResult<H, ScanCteReadSnap<Node<H>>> {
     let (read_ptr, existed) = h.cte_memo_enter(parent.memo, owner, cte)?;
     if existed {
         return Ok(h.cte_memo_read_snap(read_ptr));
@@ -219,7 +228,7 @@ fn scan_cte_read<H: CteScanHost>(
     Ok(h.cte_memo_read_snap(read_ptr))
 }
 
-fn scan_cte_reference<H: CteScanHost>(h: &mut H, w: &mut ScanState, rte: PgPtr) -> Result<(), H::Error> {
+fn scan_cte_reference<H: CteScanHost>(h: &mut H, w: &mut ScanState<Node<H>>, rte: Node<H>) -> AstResult<H, ()> {
     let ri = h.rte_info(rte);
     let at = w.outer.len() as isize - 1 - (ri.ctelevelsup as isize);
     if at < 0 || (ri.flags & PG_RTE_SELF_REF) != 0 {
@@ -235,7 +244,7 @@ fn scan_cte_reference<H: CteScanHost>(h: &mut H, w: &mut ScanState, rte: PgPtr) 
     let snap = h.cte_memo_read_snap(read_ptr);
     w.raises |= snap.raises_below || snap.raises;
     w.add_dep(cte_ptr);
-    for d in list_ptrs(h, snap.deps) {
+    for d in h.list_items(snap.deps) {
         w.add_dep(d);
     }
     if w.body.is_some() && snap.inlined {
@@ -258,7 +267,7 @@ fn scan_cte_reference<H: CteScanHost>(h: &mut H, w: &mut ScanState, rte: PgPtr) 
     Ok(())
 }
 
-fn scan_walk_sublink<H: CteScanHost>(h: &mut H, sl: PgPtr, w: &mut ScanState) -> Result<(), H::Error> {
+fn scan_walk_sublink<H: CteScanHost>(h: &mut H, sl: Node<H>, w: &mut ScanState<Node<H>>) -> AstResult<H, ()> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
         scan_walk_sublink(h, nested, w)?;
@@ -272,7 +281,7 @@ fn scan_walk_sublink<H: CteScanHost>(h: &mut H, sl: PgPtr, w: &mut ScanState) ->
     Ok(())
 }
 
-fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Result<(), H::Error> {
+fn scan_walk_node<H: CteScanHost>(h: &mut H, n: Node<H>, w: &mut ScanState<Node<H>>) -> AstResult<H, ()> {
     if n.is_none() {
         return Ok(());
     }
@@ -288,7 +297,7 @@ fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Res
     w.outer.push(n);
     if (qi.flags & PG_Q_HAS_CTES) != 0 {
         h.register_ctes(w.memo, n)?;
-        for cte in list_ptrs(h, qi.ctes) {
+        for cte in h.list_items(qi.ctes) {
             let snap = scan_cte_read(h, w, n, cte)?;
             let ci = h.cte_info(cte);
             if !snap.inlined && ci.refcount > 0 && w.body.is_some() {
@@ -296,7 +305,7 @@ fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Res
             }
         }
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_CTE {
             scan_cte_reference(h, w, rte)?;
@@ -319,10 +328,10 @@ fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Res
 /// Public entry for `sift_cte_reads_scannable_walker`.
 pub fn run_reads_scannable_walk<H: CteScanHost>(
     h: &mut H,
-    root: PgPtr,
-    memo: PgPtr,
-    walk: PgPtr,
-) -> Result<(bool, bool, i32, bool), H::Error> {
+    root: Node<H>,
+    memo: Node<H>,
+    walk: Node<H>,
+) -> AstResult<H, (bool, bool, i32, bool)> {
     let mut state = ScanState {
         memo,
         walk,
@@ -330,7 +339,7 @@ pub fn run_reads_scannable_walk<H: CteScanHost>(
         scannable: false,
         mat_agg_producer: false,
         copies: 0,
-        body: PgPtr::default(),
+        body: None,
         raises: false,
         deps: Vec::new(),
         deps_seen: HashSet::new(),
@@ -343,16 +352,16 @@ pub fn run_reads_scannable_walk<H: CteScanHost>(
 
 fn collect_readers_walk<H: CteScanHost>(
     h: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     depth: u32,
-    readers: &mut HashMap<sift_host::SmallStr, (PgPtr, i32)>,
-) -> Result<(), H::Error> {
+    readers: &mut HashMap<sift_host::SmallStr, (Node<H>, i32)>,
+) -> AstResult<H, ()> {
     if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(());
     }
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_CTE && ri.ctelevelsup == depth {
             if let Some(entry) = readers.get_mut(ri.ctename.as_str()) {
@@ -366,7 +375,7 @@ fn collect_readers_walk<H: CteScanHost>(
             collect_readers_sublink(h, sl, depth, readers)?;
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let cq = h.cte_info(cte).ctequery;
         collect_readers_walk(h, cq, depth + 1, readers)?;
     }
@@ -378,10 +387,10 @@ fn collect_readers_walk<H: CteScanHost>(
 
 fn collect_readers_sublink<H: CteScanHost>(
     h: &mut H,
-    sl: PgPtr,
+    sl: Node<H>,
     depth: u32,
-    readers: &mut HashMap<sift_host::SmallStr, (PgPtr, i32)>,
-) -> Result<(), H::Error> {
+    readers: &mut HashMap<sift_host::SmallStr, (Node<H>, i32)>,
+) -> AstResult<H, ()> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
         collect_readers_sublink(h, nested, depth, readers)?;
@@ -390,7 +399,7 @@ fn collect_readers_sublink<H: CteScanHost>(
 }
 
 /// Public entry for `sift_cte_move_readers`.
-pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Error> {
+pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: Node<H>) -> AstResult<H, ()> {
     let qi = h.query_info(q);
     const BAD: u32 = PG_Q_HAS_MOD_CTE | PG_Q_HAS_ROW_SEC | PG_Q_HAS_ROWMARKS;
     if (qi.flags & PG_Q_HAS_CTES) == 0
@@ -400,12 +409,12 @@ pub fn run_move_readers<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<(), H::Er
     {
         return Ok(());
     }
-    let ctes = list_ptrs(h, qi.ctes);
-    let mut readers: HashMap<sift_host::SmallStr, (PgPtr, i32)> = HashMap::new();
+    let ctes = h.list_items(qi.ctes);
+    let mut readers: HashMap<sift_host::SmallStr, (Node<H>, i32)> = HashMap::new();
     for &cte in &ctes {
         let ci = h.cte_info(cte);
         if ci.refcount == 1 && h.cte_inlined(cte)? {
-            readers.insert(ci.name, (PgPtr::default(), 0));
+            readers.insert(ci.name, (None, 0));
         }
     }
     if readers.is_empty() {
@@ -454,7 +463,7 @@ pub fn eval_repeated_lateral_work(events: &[LateralWorkEvent]) -> bool {
     false
 }
 
-fn expensive_non_agg_body<H: CteScanHost>(h: &H, body: PgPtr) -> bool {
+fn expensive_non_agg_body<H: CteScanHost>(h: &H, body: Node<H>) -> bool {
     let qi = h.query_info(body);
     const BAD: u32 = PG_Q_HAS_ROWMARKS
         | PG_Q_HAS_SETOPS
@@ -470,7 +479,7 @@ fn expensive_non_agg_body<H: CteScanHost>(h: &H, body: PgPtr) -> bool {
         return true;
     }
     let mut nrels = 0usize;
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if (ri.flags & PG_RTE_LATERAL) != 0
             || ri.kind == PG_RTE_FUNCTION
@@ -485,7 +494,7 @@ fn expensive_non_agg_body<H: CteScanHost>(h: &H, body: PgPtr) -> bool {
     nrels > 1
 }
 
-fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
+fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: Node<H>) -> Predicate<H> {
     if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(false);
     }
@@ -495,7 +504,7 @@ fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<bool, H::E
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & BAD) != 0 {
         return Ok(true);
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if (ri.flags & (PG_RTE_SEC_BARRIER | PG_RTE_SEC_QUALS)) != 0 {
             return Ok(true);
@@ -509,7 +518,7 @@ fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<bool, H::E
             }
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         if lateral_body_unsafe(h, h.cte_info(cte).ctequery)? {
             return Ok(true);
         }
@@ -522,7 +531,7 @@ fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<bool, H::E
     Ok(false)
 }
 
-fn lateral_sublink_unsafe<H: CteScanHost>(h: &mut H, sl: PgPtr) -> Result<bool, H::Error> {
+fn lateral_sublink_unsafe<H: CteScanHost>(h: &mut H, sl: Node<H>) -> Predicate<H> {
     let (sub, test) = h.sublink_parts(sl);
     for nested in h.collect_sublinks(test, false, false)? {
         if lateral_sublink_unsafe(h, nested)? {
@@ -534,15 +543,15 @@ fn lateral_sublink_unsafe<H: CteScanHost>(h: &mut H, sl: PgPtr) -> Result<bool, 
 
 fn uncond_whole_setop<H: CteScanHost>(
     h: &mut H,
-    node: PgPtr,
-    q: PgPtr,
-    owner: PgPtr,
+    node: Node<H>,
+    q: Node<H>,
+    owner: Node<H>,
     cte_name: &str,
-    outer: &mut Vec<PgPtr>,
-    visited: &mut HashSet<PgPtr>,
+    outer: &mut Nodes<H>,
+    visited: &mut HashSet<Node<H>>,
     steps: &mut u64,
     max_steps: u64,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if node.is_none() || *steps >= max_steps {
         return Ok(false);
     }
@@ -568,14 +577,14 @@ fn uncond_whole_setop<H: CteScanHost>(
 
 fn uncond_whole_reader<H: CteScanHost>(
     h: &mut H,
-    q: PgPtr,
-    owner: PgPtr,
+    q: Node<H>,
+    owner: Node<H>,
     cte_name: &str,
-    outer: &mut Vec<PgPtr>,
-    visited: &mut HashSet<PgPtr>,
+    outer: &mut Nodes<H>,
+    visited: &mut HashSet<Node<H>>,
     steps: &mut u64,
     max_steps: u64,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     h.check_stack_and_int()?;
     if q.is_none() || *steps >= max_steps {
         return Ok(false);
@@ -587,7 +596,7 @@ fn uncond_whole_reader<H: CteScanHost>(
     *steps += 1;
     outer.push(q);
     let mut found = false;
-    let jt_quals = if qi.jointree.is_none() { PgPtr::default() } else { h.join_info(qi.jointree).quals };
+    let jt_quals = if qi.jointree.is_none() { None } else { h.join_info(qi.jointree).quals };
     if qi.setops.is_some() {
         if jt_quals.is_none() {
             found = uncond_whole_setop(h, qi.setops, q, owner, cte_name, outer, visited, steps, max_steps)?;
@@ -640,12 +649,12 @@ fn uncond_whole_reader<H: CteScanHost>(
 /// Public entry for `sift_cte_lateral_share_eligible`.
 pub fn run_lateral_share_eligible<H: CteScanHost>(
     h: &mut H,
-    cte: PgPtr,
-    owner: PgPtr,
-    top: PgPtr,
+    cte: Node<H>,
+    owner: Node<H>,
+    top: Node<H>,
     raises: bool,
     raises_below: bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let ci = h.cte_info(cte);
     if ci.recursive || ci.mat != PG_CTE_MAT_NEVER || ci.refcount <= 1 || h.node_kind(ci.ctequery) != PG_NODE_QUERY {
         return Ok(false);

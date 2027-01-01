@@ -3,16 +3,18 @@
 
 use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY};
 use crate::cte::props_driver::{SeriesEvalResult, int_series_eval, interval_max_days};
-use crate::pg_ast::{PgAstRead, PgPtr};
+use crate::pg_ast::{AstResult, Node};
+
+use crate::pg_ast::PgAstRead;
 
 /// Folded `pg_catalog.generate_series` call arguments.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct SeriesFnArgs {
+pub struct SeriesFnArgs<N> {
     /// 0=other, 1=ts_ts_interval, 2=tstz_tstz_interval.
     pub fn_kind: u8,
-    pub lo: PgPtr,
-    pub hi: PgPtr,
-    pub step: PgPtr,
+    pub lo: N,
+    pub hi: N,
+    pub step: N,
 }
 
 /// Decoded `Const` argument for `generate_series`.
@@ -31,44 +33,44 @@ pub struct SeriesConstInfo {
 
 /// Decoded `date_trunc(unit, date::timestamp[tz])` argument.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct DateTruncArg {
+pub struct DateTruncArg<N> {
     /// 0=none, 1=timestamp, 2=timestamptz.
     pub fn_kind: u8,
-    pub unit: PgPtr,
+    pub unit: N,
     pub date_adt: i32,
 }
 
 /// Host callbacks required by `eval_series_fn_driver`.
 pub trait CtePropsSeriesHost: PgAstRead {
-    fn fold_gs_fn_args(&mut self, fexpr: PgPtr) -> Result<Option<SeriesFnArgs>, Self::Error>;
-    fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, Self::Error>;
-    fn make_series_const(&mut self, kind: u8, val: i64) -> Result<PgPtr, Self::Error>;
+    fn fold_gs_fn_args(&mut self, fexpr: Node<Self>) -> AstResult<Self, Option<SeriesFnArgs<Node<Self>>>>;
+    fn const_series_info(&mut self, n: Node<Self>) -> AstResult<Self, SeriesConstInfo>;
+    fn make_series_const(&mut self, kind: u8, val: i64) -> AstResult<Self, Node<Self>>;
     fn ts_pl_interval_safe(
         &mut self,
         is_tstz: bool,
-        ts_const: PgPtr,
-        step_const: PgPtr,
-    ) -> Result<Option<i64>, Self::Error>;
-    fn unwrap_date_trunc_arg(&mut self, n: PgPtr) -> Result<DateTruncArg, Self::Error>;
+        ts_const: Node<Self>,
+        step_const: Node<Self>,
+    ) -> AstResult<Self, Option<i64>>;
+    fn unwrap_date_trunc_arg(&mut self, n: Node<Self>) -> AstResult<Self, DateTruncArg<Node<Self>>>;
     fn eval_date_trunc_step(
         &mut self,
         fn_kind: u8,
-        unit: PgPtr,
+        unit: Node<Self>,
         d1_adt: i32,
         d2_adt: i32,
-        step_const: PgPtr,
-    ) -> Result<(i64, i64, i64), Self::Error>;
-    fn calendar_endpoint(&mut self, n: PgPtr) -> Result<Option<(i64, i64)>, Self::Error>;
+        step_const: Node<Self>,
+    ) -> AstResult<Self, (i64, i64, i64)>;
+    fn calendar_endpoint(&mut self, n: Node<Self>) -> AstResult<Self, Option<(i64, i64)>>;
 }
 
 /// Evaluates `generate_series` arguments in safe Rust.
 pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
     h: &mut H,
-    fexpr: PgPtr,
+    fexpr: Node<H>,
     want_c0: bool,
     want_c1: bool,
     want_multi: bool,
-) -> Result<SeriesEvalResult, H::Error> {
+) -> AstResult<H, SeriesEvalResult<Node<H>>> {
     let mut out = SeriesEvalResult::default();
     let Some(args) = h.fold_gs_fn_args(fexpr)? else {
         return Ok(out);

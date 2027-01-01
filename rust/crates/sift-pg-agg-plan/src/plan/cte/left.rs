@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::{
@@ -17,11 +19,11 @@ use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
-use sift_abi::PgNode;
+
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
 use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
-use sift_plan_ir::pg_ast::PgPtr;
+
 use sift_vec::cte_plan::left_engine::{
     run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond, run_lat_subq_after_body,
     run_left_nonempty_walk, run_projection_source, run_quals_ec_safe, run_rte_subquery,
@@ -29,15 +31,15 @@ use sift_vec::cte_plan::left_engine::{
 use sift_vec::cte_plan::pg::PgAstHost;
 
 #[derive(Debug)]
-pub struct LeftLatCx {
-    pub(super) folded_cache: *mut PgNode,
-    pub(super) lat_q: *mut PgNode,
-    pub(super) owner: *mut PgNode,
-    pub(super) body: *mut PgNode,
-    pub(super) uncond_reach_rtis: *mut PgNode,
-    pub(super) stack_list: *mut PgNode,
-    pub(super) parents_top_first: *mut PgNode,
-    pub(super) safe_queries: *mut PgNode,
+pub struct LeftLatCx<'pg> {
+    pub(super) folded_cache: NodeOpt<'pg>,
+    pub(super) lat_q: NodeOpt<'pg>,
+    pub(super) owner: NodeOpt<'pg>,
+    pub(super) body: NodeOpt<'pg>,
+    pub(super) uncond_reach_rtis: NodeOpt<'pg>,
+    pub(super) stack_list: NodeOpt<'pg>,
+    pub(super) parents_top_first: NodeOpt<'pg>,
+    pub(super) safe_queries: NodeOpt<'pg>,
     pub(super) name_str: String,
     pub(super) where_raises: bool,
     pub(super) is_jsonb_srf: RefCell<bool>,
@@ -45,13 +47,13 @@ pub struct LeftLatCx {
 
 #[derive(Debug)]
 pub struct LeftHost<'a> {
-    pub cx: Option<&'a LeftLatCx>,
+    pub cx: Option<&'a LeftLatCx<'a>>,
 }
 
 impl PgAstHost for LeftHost<'_> {
     type Error = SiftError;
     fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
-        &crate::plan::bridge::pg_ast::PgCteHost
+        &crate::plan::bridge::pg_ast::PgCteHost(core::marker::PhantomData)
     }
     fn ext(
         &self,
@@ -73,24 +75,29 @@ impl PgAstHost for LeftHost<'_> {
                 } else {
                     let oq = p_u64s_to_list(in_u64)?;
                     let tr = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
-                    let mut host = PgCteHost;
-                    let ok =
-                        run_series_nonempty_ex(&mut host, PgPtr::new(a_ptr), PgPtr::new(oq), b as u8, PgPtr::new(tr))?;
+                    let mut host = PgCteHost::default();
+                    let ok = run_series_nonempty_ex(
+                        &mut host,
+                        unsafe { borrow_node(a_ptr) },
+                        unsafe { borrow_node(oq) },
+                        b as u8,
+                        unsafe { borrow_node(tr) },
+                    )?;
                     p_bms_free(tr);
                     p_list_free(oq);
                     out[0] = u64::from(ok);
                 }
             }
             103 => {
-                let mut host = PgCteHost;
-                let ok = run_series_nonempty_direct(&mut host, PgPtr::new(a_ptr), in_u64)?
+                let mut host = PgCteHost::default();
+                let ok = run_series_nonempty_direct(&mut host, unsafe { borrow_node(a_ptr) }, in_u64)?
                     || (run_target_series_nonempty_direct(a, in_u64)? && run_values_query_quiet_direct(a, in_u64)?)
                     || (b == 0 && fd_get(a_ptr, FD_Q_HAS_SRFS) != 0);
                 out[0] = u64::from(ok);
             }
             101 => {
                 if let Some(cx) = self.cx {
-                    out[0] = u64_p(folded_query_cached_rs(PgPtr::new(cx.folded_cache), PgPtr::new(a_ptr))?.node());
+                    out[0] = u64_p(folded_query_cached_rs(cx.folded_cache, unsafe { borrow_node(a_ptr) })?.node());
                 }
             }
             102 => {
@@ -99,7 +106,7 @@ impl PgAstHost for LeftHost<'_> {
                 {
                     let mut has_uncond = false;
                     let mut bad = false;
-                    let mut host = PgCteHost;
+                    let mut host = PgCteHost::default();
                     walk_expr(crate::plan::host::client::fd_ptr(a_ptr, fields::FD_FUNCEXPR_ARGS), true, &mut |n| {
                         if bad {
                             return Ok(WalkCtrl::Stop);
@@ -111,23 +118,23 @@ impl PgAstHost for LeftHost<'_> {
                                 return Ok(WalkCtrl::Stop);
                             }
                             let vno = read::var_no(n) as u32;
-                            if p_bms_member(cx.uncond_reach_rtis, vno as i32) {
+                            if p_bms_member(cx.uncond_reach_rtis.node(), vno as i32) {
                                 let params = ColReachParams {
-                                    parents_top_first: PgPtr::new(cx.parents_top_first),
-                                    owner: PgPtr::new(cx.owner),
-                                    body: PgPtr::new(cx.body),
+                                    parents_top_first: cx.parents_top_first,
+                                    owner: cx.owner,
+                                    body: cx.body,
                                     name: cx.name_str.clone(),
-                                    safe_queries: PgPtr::new(cx.safe_queries),
+                                    safe_queries: cx.safe_queries,
                                     reader_varno: vno,
-                                    fn_rte: PgPtr::new(b_ptr),
+                                    fn_rte: unsafe { borrow_node(b_ptr) },
                                     depth: c,
                                     where_raises: cx.where_raises,
                                     require_body: true,
                                 };
                                 if run_col_reaches_rel(
                                     &mut host,
-                                    PgPtr::new(cx.lat_q),
-                                    PgPtr::new(cx.stack_list),
+                                    cx.lat_q,
+                                    cx.stack_list,
                                     vno,
                                     read::var_attno(n) as i16,
                                     &params,
@@ -155,7 +162,7 @@ impl PgAstHost for LeftHost<'_> {
 }
 
 pub fn run_rte_subquery_rs(
-    q: PgPtr,
+    q: NodeOpt<'_>,
     stack: &[u64],
     rti: i32,
     inline_only: bool,
@@ -164,8 +171,8 @@ pub fn run_rte_subquery_rs(
     run_rte_subquery(&mut host, u64_p(q.node()), stack, rti, inline_only)
 }
 
-pub fn run_right_grouped_barrier_rs(q: PgPtr, stack: &[u64], node: PgPtr) -> Result<bool, SiftError> {
-    if node.is_null() || node_tags(node.node()).1 != NK_RTR {
+pub fn run_right_grouped_barrier_rs(q: NodeOpt<'_>, stack: &[u64], node: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if node.is_none() || node_tags(node.node()).1 != NK_RTR {
         return Ok(false);
     }
     let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, fd_get(node.node(), FD_RTR_RTI) as i32, true)? else {
@@ -184,36 +191,40 @@ pub fn run_projection_source_rs(q: u64, stack: &[u64], rti: u32, cross: bool) ->
     run_projection_source(&mut host, q, stack, rti as i32, cross)
 }
 
-pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: PgPtr) -> Result<bool, SiftError> {
+pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: NodeOpt<'_>) -> Result<bool, SiftError> {
     let leaf_rtr = checks::range_ref(read::var_no(var.node()))?;
     let tracked = [read::var_attno(var.node()) as i32];
     let mut host = LeftHost { cx: None };
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)
 }
 
-pub fn run_quals_ec_safe_seen_rs(quals: PgPtr, flags: u8, seen_in: PgPtr) -> Result<(bool, u64), SiftError> {
+pub fn run_quals_ec_safe_seen_rs(
+    quals: NodeOpt<'_>,
+    flags: u8,
+    seen_in: NodeOpt<'_>,
+) -> Result<(bool, u64), SiftError> {
     let mut host = LeftHost { cx: None };
     run_quals_ec_safe(&mut host, u64_p(quals.node()), flags, u64_p(seen_in.node()))
 }
 
-impl LeftLatCx {
-    pub(super) fn function_after_body(self, rte: PgPtr) -> Result<(bool, bool), SiftError> {
+impl LeftLatCx<'_> {
+    pub(super) fn function_after_body(self, rte: NodeOpt<'_>) -> Result<(bool, bool), SiftError> {
         let mut host = LeftHost { cx: Some(&self) };
         let ok = run_lat_fn_after_body(
             &mut host,
-            u64_p(self.lat_q),
+            u64_p(self.lat_q.node()),
             u64_p(rte.node()),
-            !p_bms_empty(self.uncond_reach_rtis),
+            !p_bms_empty(self.uncond_reach_rtis.node()),
         )?;
         Ok((ok, self.is_jsonb_srf.into_inner()))
     }
 
     pub(super) fn subquery_after_body(self, lat_rti: u32) -> Result<(bool, bool), SiftError> {
-        if self.lat_q.is_null() {
+        if self.lat_q.is_none() {
             return Ok((false, false));
         }
         let mut host = LeftHost { cx: None };
-        let jt = u64_p(fd_ptr(self.lat_q, FD_Q_JOINTREE));
+        let jt = u64_p(fd_ptr(self.lat_q.node(), FD_Q_JOINTREE));
         if !sift_vec::cte_plan::left_engine::run_from_contains_rti(&mut host, jt, lat_rti)?
             || !run_lat_join_after_uncond(&mut host, jt, lat_rti, true)?
         {
@@ -222,9 +233,9 @@ impl LeftLatCx {
         host.cx = Some(&self);
         let ok = run_lat_subq_after_body(
             &mut host,
-            u64_p(self.lat_q),
+            u64_p(self.lat_q.node()),
             lat_rti as i32,
-            !p_bms_empty(self.uncond_reach_rtis),
+            !p_bms_empty(self.uncond_reach_rtis.node()),
         )?;
         Ok((ok, self.is_jsonb_srf.into_inner()))
     }

@@ -1,3 +1,4 @@
+use crate::pg::borrow_node;
 use crate::plan::abi::join::CSiftAggJoinDim;
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
@@ -308,8 +309,7 @@ pub(crate) fn handle_dg_ext(
                             && r.functions().len() == 1
                         {
                             let f = r.functions().get(0).map_or(core::ptr::null_mut(), |f| f.as_ptr());
-                            out[0] =
-                                u64::from(join_host::ext::func_series_nonempty(sift_plan_ir::pg_ast::PgPtr::new(f))?);
+                            out[0] = u64::from(join_host::ext::func_series_nonempty(borrow_node(f))?);
                         }
                     }
                 }

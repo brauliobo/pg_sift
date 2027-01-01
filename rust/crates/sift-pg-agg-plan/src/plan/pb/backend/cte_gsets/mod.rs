@@ -1,3 +1,4 @@
+use crate::pg::borrow_node;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
@@ -145,10 +146,9 @@ pub(crate) fn copy_reader<'a>(
 }
 pub(crate) fn move_readers(query: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     let query = query.map_or(ptr::null_mut(), PgRef::as_ptr);
-    sift_plan_ir::cte::scan_driver::run_move_readers(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(query.cast()),
-    )
+    sift_plan_ir::cte::scan_driver::run_move_readers(&mut crate::plan::bridge::pg_ast::PgCteHost::default(), unsafe {
+        PgRef::from_raw(query.cast())
+    })
 }
 pub(crate) fn init_walk<'a>(
     query: Option<PgRef<'a, PgNode>>,
@@ -298,9 +298,9 @@ pub(crate) fn inline_cte(
         let scope_on = (g0.flags & (1 << 2)) != 0;
         let prep_res = if !(scope_on
             && sift_plan_ir::cte::scope_driver::run_cte_dimension_candidate(
-                &mut crate::plan::bridge::pg_ast::PgCteHost,
-                crate::plan::bridge::pg_ast::from_ptr(cte),
-                crate::plan::bridge::pg_ast::from_ptr(w_top),
+                &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+                unsafe { PgRef::from_raw(cte) },
+                unsafe { PgRef::from_raw(w_top) },
             )? != 0)
         {
             sift_cte_prepare_safe_queries(t_r, q_r, b_r, d_r, r_rzb != 0, sq_r)?
@@ -312,8 +312,8 @@ pub(crate) fn inline_cte(
             let ub = w_uc != 0
                 || (!b_so.is_null()
                     && sift_plan_ir::cte::read_eval_driver::run_cte_union_all(
-                        &mut crate::plan::bridge::pg_ast::PgCteHost,
-                        crate::plan::bridge::pg_ast::from_ptr(b_so),
+                        &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+                        unsafe { PgRef::from_raw(b_so) },
                     )?);
             let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
             let fj_ptr = if !w_jo.is_null() { fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) } else { ptr::null_mut() };
@@ -366,10 +366,10 @@ pub(crate) fn inline_cte(
     if w_so == 0 && !sh && !sk && !mat && (w_sl != 0 || w_lse == 0) {
         let _oc = scan::enter_proof_cx_rs(wk)?;
         le = sift_plan_ir::cte::scan_driver::run_lateral_share_eligible(
-            &mut crate::plan::bridge::pg_ast::PgCteHost,
-            sift_plan_ir::pg_ast::PgPtr::new(cte),
-            sift_plan_ir::pg_ast::PgPtr::new(q),
-            sift_plan_ir::pg_ast::PgPtr::new(w_top),
+            &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+            unsafe { borrow_node(cte) },
+            unsafe { borrow_node(q) },
+            unsafe { borrow_node(w_top) },
             r_rz != 0,
             r_rzb != 0,
         )?;
@@ -421,8 +421,8 @@ pub(crate) fn inline_cte(
             && w_so == 0
             && r_sc != 0
             && !sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
-                &mut crate::plan::bridge::pg_ast::PgCteHost,
-                crate::plan::bridge::pg_ast::from_ptr(cte),
+                &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+                unsafe { PgRef::from_raw(cte) },
             )?
             && rcnt_i > 1
             && b_ha == 0
@@ -431,8 +431,8 @@ pub(crate) fn inline_cte(
             && b_hq.is_null();
     }
     let inl = u64::from(sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(cte),
+        &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+        unsafe { PgRef::from_raw(cte) },
     )?);
     fd_set(rd, FD_CTEREAD_INLINED, inl);
     if sh && inl != 0 {

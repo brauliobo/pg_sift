@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP};
 use crate::plan::bridge::ast_helpers::make_simple_agg;
 use crate::plan::bridge::pg::{
@@ -21,7 +23,7 @@ use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::RTEKind;
-use sift_plan_ir::pg_ast::PgPtr;
+
 use sift_planner::plan_tail::{AvgNumCast, copies_cast_func_oid, plan_avg_outer_coercion};
 fn cte_columns(
     entry: PgRef<'_, sift_pg_sys::RangeTblEntry>,
@@ -78,7 +80,7 @@ fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
     let sumfn = catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(t))? as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
-fn update_setop_cols(n: PgPtr, cols: PgPtr) -> Result<(), SiftError> {
+fn update_setop_cols(n: NodeOpt<'_>, cols: NodeOpt<'_>) -> Result<(), SiftError> {
     if tag_of(n.node()) != TAG_SETOP {
         return Ok(());
     }
@@ -92,8 +94,8 @@ fn update_setop_cols(n: PgPtr, cols: PgPtr) -> Result<(), SiftError> {
     set::set_types(n.node(), ct, ctm.cast());
     set::set_collations(n.node(), cc);
     let s0 = nodes::set_operation(n.node());
-    update_setop_cols(PgPtr::new(crate::pg::node_ptr(s0[1])), cols)?;
-    update_setop_cols(PgPtr::new(crate::pg::node_ptr(s0[2])), cols)
+    update_setop_cols(unsafe { borrow_node(crate::pg::node_ptr(s0[1])) }, cols)?;
+    update_setop_cols(unsafe { borrow_node(crate::pg::node_ptr(s0[2])) }, cols)
 }
 pub(crate) fn shared_reduce_build_impl(
     a: u64,
@@ -381,7 +383,7 @@ pub(crate) fn shared_reduce_build_impl(
         }
         7 => {
             let atl = read::query_target_list(bp).cast::<c_void>();
-            update_setop_cols(PgPtr::new(read::query_set_operations(ap)), PgPtr::new(atl))?;
+            update_setop_cols(unsafe { borrow_node(read::query_set_operations(ap)) }, unsafe { borrow_node(atl) })?;
             let mut ntl = ptr::null_mut::<PgNode>();
             for (i, te) in list_ptrs(atl.cast()).enumerate() {
                 let rn = (i + 1) as i16;

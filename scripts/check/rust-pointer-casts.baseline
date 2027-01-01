@@ -29,7 +29,7 @@ rust/crates/sift-pg-agg-plan/src/ile/periodic_text.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	9
-rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	24
+rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pg/mod.rs	23
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/tail.rs	36

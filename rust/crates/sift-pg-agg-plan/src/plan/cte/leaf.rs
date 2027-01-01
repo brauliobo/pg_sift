@@ -2,10 +2,11 @@
 //! Flat PostgreSQL C-API leaf wrapper + Rust-owned planner state (`FoldedCache`,
 //! `JoinOrigins`, `DeferredFence`, `ProbeOnce`, `AdaptiveRouting`) backed by
 //! `sift_pg_pl_cte_leaf` in `src/host_pg/agg_plan_pg_pl_cte.c`.
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 pub use sift_plan_ir::cte_leaf_consts::*;
 
 use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::c_char;
 use core::ptr;
@@ -16,7 +17,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 
 use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::host::client as ap_host;
 
@@ -78,10 +78,10 @@ pub fn with_cstr<T>(s: &str, f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
-fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
+fn own_in_pg_mcxt<'pg, T>(val: T) -> Result<NodeOpt<'pg>, SiftError> {
     // SAFETY: null context registers on CurrentMemoryContext.
     let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(core::ptr::null_mut(), val) }?;
-    Ok(PgPtr::new(raw))
+    Ok(unsafe { borrow_node(raw) })
 }
 
 // =========================================================================
@@ -91,49 +91,49 @@ fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
 pub static ADAPTIVE_ROUTING_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Default)]
-pub struct FoldedEntry {
-    pub folded: PgPtr,
+pub struct FoldedEntry<'pg> {
+    pub folded: NodeOpt<'pg>,
     pub own_known: u8,
     pub own_raises: u8,
     pub own_pre_scan: u8,
 }
 
 #[derive(Debug, Default)]
-pub struct FoldedCache {
-    pub entries: HashMap<PgPtr, FoldedEntry>,
+pub struct FoldedCache<'pg> {
+    pub entries: HashMap<NodeOpt<'pg>, FoldedEntry<'pg>>,
 }
 
-pub fn with_folded_cache_mut<R>(cache_ptr: PgPtr, f: impl FnOnce(&mut FoldedCache) -> R) -> Option<R> {
+pub fn with_folded_cache_mut<'pg, R>(cache_ptr: NodeOpt<'pg>, f: impl FnOnce(&mut FoldedCache<'pg>) -> R) -> Option<R> {
     // SAFETY: `cache_ptr` was created by `folded_cache_new` in the active PG memory context.
-    unsafe { cache_ptr.cast::<FoldedCache>().as_mut() }.map(f)
+    unsafe { cache_ptr.cast::<FoldedCache<'pg>>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
-pub struct ScanOriginRs {
+pub struct ScanOriginRs<'pg> {
     pub cte_id: i32,
-    pub rte: PgPtr,
-    pub cte: PgPtr,
-    pub orig_alias: PgPtr,
+    pub rte: NodeOpt<'pg>,
+    pub cte: NodeOpt<'pg>,
+    pub orig_alias: NodeOpt<'pg>,
 }
 
 #[derive(Debug, Default)]
-pub struct JoinOriginsRs {
-    pub scans: Vec<ScanOriginRs>,
-    pub ctes: Vec<PgPtr>,
-    pub queries: Vec<Vec<sift_plan_ir::cte::join_pin_driver::PinOriginSnap>>,
+pub struct JoinOriginsRs<'pg> {
+    pub scans: Vec<ScanOriginRs<'pg>>,
+    pub ctes: Vec<NodeOpt<'pg>>,
+    pub queries: Vec<Vec<sift_plan_ir::cte::join_pin_driver::PinOriginSnap<NodeOpt<'pg>>>>,
     pub raising_ctes: HashSet<i32>,
     pub nonempty_quiet_ctes: HashSet<i32>,
     pub quiet_lookups: HashSet<i32>,
 }
 
-pub(super) fn with_join_origins<R>(ptr: PgPtr, f: impl FnOnce(&JoinOriginsRs) -> R) -> Option<R> {
+pub(super) fn with_join_origins<'pg, R>(ptr: NodeOpt<'pg>, f: impl FnOnce(&JoinOriginsRs<'pg>) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.cast::<JoinOriginsRs>().as_ref() }.map(f)
+    unsafe { ptr.cast::<JoinOriginsRs<'pg>>().as_ref() }.map(f)
 }
 
-pub fn with_join_origins_mut<R>(ptr: PgPtr, f: impl FnOnce(&mut JoinOriginsRs) -> R) -> Option<R> {
+pub fn with_join_origins_mut<'pg, R>(ptr: NodeOpt<'pg>, f: impl FnOnce(&mut JoinOriginsRs<'pg>) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.cast::<JoinOriginsRs>().as_mut() }.map(f)
+    unsafe { ptr.cast::<JoinOriginsRs<'pg>>().as_mut() }.map(f)
 }
 
 // =========================================================================
@@ -185,23 +185,23 @@ pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
     ap_host::ptr_list_ptrs(l.cast())
 }
 
-pub fn child(node: PgPtr, field: u16) -> PgPtr {
-    PgPtr::new(ap_host::field_pointer(node.node(), field))
+pub fn child<'pg>(node: NodeOpt<'pg>, field: u16) -> NodeOpt<'pg> {
+    unsafe { borrow_node(ap_host::field_pointer(node.node(), field)) }
 }
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
 }
-pub fn folded_cache_new() -> Result<PgPtr, SiftError> {
+pub fn folded_cache_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
     own_in_pg_mcxt(FoldedCache::default())
 }
-pub fn join_origins_new() -> Result<PgPtr, SiftError> {
+pub fn join_origins_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
     own_in_pg_mcxt(JoinOriginsRs::default())
 }
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
+    pg::append(l, v)
 }
-pub fn p_list_of(ptrs: &[PgPtr]) -> Result<*mut PgNode, SiftError> {
-    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem.node()))
+pub fn p_list_of(ptrs: &[NodeOpt<'_>]) -> Result<*mut PgNode, SiftError> {
+    crate::plan::bridge::pg_ast::pg_list_from(ptrs.iter().copied()).map(NodePtr::node)
 }
 pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
     ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
@@ -232,24 +232,19 @@ pub fn p_list_nth_int(l: *const PgNode, i: usize) -> i32 {
 pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
-pub fn p_list_append_unique_ptr(l: PgPtr, v: PgPtr) -> Result<*mut PgNode, SiftError> {
-    expressions::append_unique(l, v).map(|p| p.node())
-}
-pub fn p_list_member_ptr(l: PgPtr, v: PgPtr) -> bool {
+pub fn p_list_member_ptr(l: NodeOpt<'_>, v: NodeOpt<'_>) -> bool {
     ap_host::contains_ptr(l.cast(), v.node()) != 0
 }
 pub fn p_bms_member(b: *const PgNode, x: i32) -> bool {
-    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b.cast_mut()), x)
+    x >= 0 && ap_host::bitmap(b.cast_mut().cast()).member(x)
 }
 pub fn p_bms_empty(b: *const PgNode) -> bool {
     b.is_null()
 }
 pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
-    expressions::bitmap_add(PgPtr::new(b), x as u64).map(|p| p.node())
+    pg::bms_add_member(b, i64::from(x))
 }
-pub fn p_bms_members(b: *const PgNode) -> Vec<u32> {
-    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b.cast_mut()))
-}
-pub fn p_list_vec(l: PgPtr) -> Vec<PgPtr> {
-    p_list_slice(l.node()).iter().copied().map(PgPtr::new).collect()
+pub use crate::plan::bridge::pg_ast::bms_members as p_bms_members;
+pub fn p_list_vec<'pg>(l: NodeOpt<'pg>) -> Vec<NodeOpt<'pg>> {
+    unsafe { sift_pg_base::pg::borrow::PgListRef::<PgNode>::from_raw(l.node().cast()) }.iter().collect()
 }

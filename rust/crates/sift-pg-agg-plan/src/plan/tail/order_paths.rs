@@ -2,7 +2,9 @@
 use crate::guard;
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
+use crate::pg::NodeOpt;
 use crate::pg::PlanRootOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
     RELOPT_BASEREL, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH,
     REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR,
@@ -24,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_plan_ir::pg_ast::PgPtr;
+
 fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftError> {
     let Some(s) = OwnedAggSpec::unpack(list_first(crate::pg::node_ptr(priv_list))?)? else {
         return Ok(None);
@@ -38,19 +40,14 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftErr
     Ok(Some(s))
 }
 fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
-    let ob = core::cell::RefCell::new(OrderBuild {
-        s: None,
-        scan_tlist: PgPtr::default(),
-        paid: false,
-        exprs: PgPtr::default(),
-        any_expr: false,
-    });
+    let ob =
+        core::cell::RefCell::new(OrderBuild { s: None, scan_tlist: None, paid: false, exprs: None, any_expr: false });
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, i| {
         order_ext(
             &mut ob.borrow_mut(),
-            PgPtr::new(crate::pg::node_ptr(a)),
+            unsafe { borrow_node(crate::pg::node_ptr(a)) },
             b,
-            PgPtr::new(crate::pg::node_ptr(c)),
+            unsafe { borrow_node(crate::pg::node_ptr(c)) },
             d,
             u,
             i,
@@ -61,14 +58,14 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     run_plan_tail_entry(entry, &host, args, &mut out)?;
     Ok(out)
 }
-struct OrderBuild {
+struct OrderBuild<'pg> {
     s: Option<OwnedAggSpec>,
-    scan_tlist: PgPtr,
+    scan_tlist: NodeOpt<'pg>,
     paid: bool,
-    exprs: PgPtr,
+    exprs: NodeOpt<'pg>,
     any_expr: bool,
 }
-fn trivial_target(rel: PgPtr, rti: u32) -> Result<bool, SiftError> {
+fn trivial_target(rel: NodeOpt<'_>, rti: u32) -> Result<bool, SiftError> {
     let mut attno = 1i16;
     for n in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::relation_target(rel.node())[1])) {
         if tag_of(n) != TAG_VAR {
@@ -84,7 +81,7 @@ fn trivial_target(rel: PgPtr, rti: u32) -> Result<bool, SiftError> {
     let sub_tl = read::query_target_list(read::planner_parse(subroot)).cast::<c_void>();
     Ok(i32::from(attno) == list_len(sub_tl.cast()) + 1)
 }
-fn parent_group_pathkeys(root: PgPtr) -> Result<PgPtr, SiftError> {
+fn parent_group_pathkeys<'pg>(root: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let pr: *mut PgNode = read::planner_parent(root.node()).cast();
     if !pr.is_null()
         && (nodes::planner_params(pr.cast())[0] != 0 || nodes::planner_keys(pr.cast())[3] != 0)
@@ -92,12 +89,12 @@ fn parent_group_pathkeys(root: PgPtr) -> Result<PgPtr, SiftError> {
     {
         let gc = read::planner_groups(root.node()).cast::<c_void>();
         let tl = read::query_target_list(read::planner_parse(root.node())).cast::<c_void>();
-        Ok(PgPtr::new(catalog::sort_pathkeys(root.node(), gc.cast(), tl.cast())?))
+        Ok(unsafe { borrow_node(catalog::sort_pathkeys(root.node(), gc.cast(), tl.cast())?) })
     } else {
-        Ok(PgPtr::default())
+        Ok(None)
     }
 }
-fn wanted_orders(root: PgPtr, extra: PgPtr) -> Result<PgPtr, SiftError> {
+fn wanted_orders<'pg>(root: NodeOpt<'pg>, extra: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p2 = nodes::planner_keys(root.cast());
     let mut wanted = ptr::null_mut::<PgNode>();
     for pks in [p2[3], p2[2], p2[1], extra.node() as usize as u64] {
@@ -115,15 +112,15 @@ fn wanted_orders(root: PgPtr, extra: PgPtr) -> Result<PgPtr, SiftError> {
             wanted = (lappend(wanted.cast(), wpk as usize as u64)?).cast();
         }
     }
-    Ok(PgPtr::new(wanted))
+    Ok(unsafe { borrow_node(wanted) })
 }
-fn make_ordered_copy(
-    root: PgPtr,
-    cp: PgPtr,
-    pathkeys: PgPtr,
+fn make_ordered_copy<'pg>(
+    root: NodeOpt<'pg>,
+    cp: NodeOpt<'pg>,
+    pathkeys: NodeOpt<'pg>,
     s: &CSiftAggSpec,
     paid: bool,
-) -> Result<PgPtr, SiftError> {
+) -> Result<NodeOpt<'pg>, SiftError> {
     let top = catalog::copy_custom(cp.node())?;
     set::path_keys(top, pathkeys.node(), 0);
     if !paid {
@@ -149,7 +146,7 @@ fn make_ordered_copy(
     let packed = host_spec::spec_pack_impl(ptr::from_ref(s))?;
     crate::plan::host::client::list_replace(priv_l, 0, packed);
     set::custom_private(top, priv_l.cast());
-    Ok(PgPtr::new(top))
+    Ok(unsafe { borrow_node(top) })
 }
 fn allocation<T>(items: &sift_pg_base::abi::counted::CountedArray<T>) -> *mut T {
     if items.is_empty() { ptr::null_mut() } else { items.as_ptr().cast_mut() }
@@ -201,11 +198,11 @@ impl core::ops::DerefMut for OwnedAggSpec {
         unsafe { self.0.as_mut() }
     }
 }
-fn order_ext(
-    b: &mut OrderBuild,
-    a: PgPtr,
+fn order_ext<'pg>(
+    b: &mut OrderBuild<'pg>,
+    a: NodeOpt<'pg>,
     c_arg: u64,
-    c: PgPtr,
+    c: NodeOpt<'pg>,
     d: i32,
     in_u64: &[u64],
     in_i32: &[i32],
@@ -233,9 +230,9 @@ fn order_ext(
             sp.nord = 0;
             sp.ord_expr = ptr::null_mut();
             b.s = Some(sp);
-            b.scan_tlist = PgPtr::new(scan_tlist);
+            b.scan_tlist = unsafe { borrow_node(scan_tlist) };
             b.paid = paid;
-            b.exprs = PgPtr::default();
+            b.exprs = None;
             b.any_expr = false;
             out = [1, scan_tlist as usize as u64, nkeys, 0];
         }
@@ -261,15 +258,15 @@ fn order_ext(
                 nulls_first: (pk[0] >> 32) != 0,
             };
             sp.nord += 1;
-            b.exprs = PgPtr::new(lappend(b.exprs.node(), c.node() as usize as u64)?);
-            b.any_expr |= !c.is_null();
+            b.exprs = unsafe { borrow_node(lappend(b.exprs.node(), c.node() as usize as u64)?) };
+            b.any_expr |= c.is_some();
             out[0] = 1;
         }
         4 => {
             if let Some(sp) = b.s.as_deref_mut() {
                 sp.ord_expr = if b.any_expr { b.exprs.cast() } else { ptr::null_mut() };
-                out[0] =
-                    make_ordered_copy(a, PgPtr::new(crate::pg::node_ptr(c_arg)), c, sp, b.paid)?.node() as usize as u64;
+                out[0] = make_ordered_copy(a, unsafe { borrow_node(crate::pg::node_ptr(c_arg)) }, c, sp, b.paid)?.node()
+                    as usize as u64;
             }
         }
         5 => {
@@ -314,7 +311,7 @@ fn order_ext(
                 a.node(),
                 rel.cast(),
                 c.node(),
-                u64::from(trivial_target(PgPtr::new(rel), rti)?),
+                u64::from(trivial_target(unsafe { borrow_node(rel) }, rti)?),
                 None,
                 req,
             )?) as usize as u64;
@@ -356,7 +353,7 @@ fn order_ext(
         }
         14 => {
             let extra = if c_arg == 1 {
-                PgPtr::new(read::planner_group_keys(a.node()).cast::<PgNode>())
+                unsafe { borrow_node(read::planner_group_keys(a.node()).cast::<PgNode>()) }
             } else {
                 parent_group_pathkeys(a)?
             };
@@ -374,9 +371,9 @@ fn order_ext(
     Ok(out)
 }
 pub fn order_paths_impl(root: *mut PgNode, out_rel: *mut PgNode) -> Result<(), SiftError> {
-    let extra = parent_group_pathkeys(PgPtr::new(root))?;
-    let wanted = wanted_orders(PgPtr::new(root), extra)?;
-    if wanted.is_null() {
+    let extra = parent_group_pathkeys(unsafe { borrow_node(root) })?;
+    let wanted = wanted_orders(unsafe { borrow_node(root) }, extra)?;
+    if wanted.is_none() {
         return Ok(());
     }
     let force = snapshot::planner_settings().flags & 2 != 0;
@@ -453,7 +450,16 @@ pub fn order_paths_impl(root: *mut PgNode, out_rel: *mut PgNode) -> Result<(), S
             sp.ord_expr = ptr::null_mut();
             sp.ord[0] =
                 CSiftAggTopKItem { pos, sortop, collid: pk_info[1] as u32, nulls_first: (pk_info[0] >> 32) != 0 };
-            added.push(make_ordered_copy(PgPtr::new(root), PgPtr::new(path), PgPtr::new(pks), &sp, paid)?.node());
+            added.push(
+                make_ordered_copy(
+                    unsafe { borrow_node(root) },
+                    unsafe { borrow_node(path) },
+                    unsafe { borrow_node(pks) },
+                    &sp,
+                    paid,
+                )?
+                .node(),
+            );
             sp.free()?;
         }
         if handled {
@@ -510,7 +516,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
                     ru.cast(),
                     relu.cast(),
                     crate::pg::node_ptr(out[0]),
-                    u64::from(trivial_target(PgPtr::new(relu), rti)?),
+                    u64::from(trivial_target(borrow_node(relu), rti)?),
                     PgRef::from_raw(crate::pg::node_ptr(qpks)),
                     lat,
                 )?;

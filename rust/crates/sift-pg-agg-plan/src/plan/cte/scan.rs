@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
@@ -24,12 +26,12 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::hoist_driver::run_sublink_hoistable;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+
 use sift_plan_ir::cte::scan_driver::{
     CteScanHost, LateralWorkEvent, ScanCteReadSnap, TuplestoreSubplanCostInput, compute_tuplestore_cost,
     eval_repeated_lateral_work,
 };
-use sift_plan_ir::pg_ast::PgPtr;
+
 pub fn enter_proof_cx_rs(w: *mut PgNode) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let pcx = fd_ptr(w, FD_CW_PROOF_CX);
     if pcx.is_null() {
@@ -66,7 +68,9 @@ pub fn plan_has_repeated_lateral_work_rs(
                 let rte = p_list_nth(rtable, rti - 1).cast::<PgNode>();
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
-                    if PgCteHost.rel_scannable_memo(PgPtr::new(memo.as_ptr().cast::<PgNode>()), relid)? {
+                    if PgCteHost::default()
+                        .rel_scannable_memo(unsafe { borrow_node(memo.as_ptr().cast::<PgNode>()) }, relid)?
+                    {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
                 }
@@ -129,8 +133,8 @@ pub fn tuplestore_cost_rs(
         (cp.block_size & 0xffff_ffff) as f64,
     ))
 }
-impl CteScanHost for PgCteHost {
-    fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), SiftError> {
+impl<'pg> CteScanHost for PgCteHost<'pg> {
+    fn register_ctes(&mut self, memo: NodeOpt<'pg>, q: NodeOpt<'pg>) -> Result<(), SiftError> {
         cte::plan(&[6, u64_p(memo.node()), 0, 0, 0, 0, 0, 0])?;
         let wq = p_lappend(client::fd_ptr(memo.node(), FD_MEMO_WITHQ), q.node())?;
         client::fd_set_ptr(memo.node(), FD_MEMO_WITHQ, wq);
@@ -140,7 +144,12 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-    fn cte_memo_enter(&mut self, memo: PgPtr, owner: PgPtr, cte: PgPtr) -> Result<(PgPtr, bool), SiftError> {
+    fn cte_memo_enter(
+        &mut self,
+        memo: NodeOpt<'pg>,
+        owner: NodeOpt<'pg>,
+        cte: NodeOpt<'pg>,
+    ) -> Result<(NodeOpt<'pg>, bool), SiftError> {
         let o = cte::plan(&[
             6,
             (memo.node()) as usize as u64,
@@ -151,10 +160,10 @@ impl CteScanHost for PgCteHost {
             0,
             0,
         ])?;
-        Ok((PgPtr::new(o[1]), !o[0].is_null()))
+        Ok((unsafe { borrow_node(o[1]) }, !o[0].is_null()))
     }
-    fn cte_memo_read_snap(&self, read: PgPtr) -> ScanCteReadSnap {
-        if read.is_null() {
+    fn cte_memo_read_snap(&self, read: NodeOpt<'pg>) -> ScanCteReadSnap<NodeOpt<'pg>> {
+        if read.is_none() {
             return ScanCteReadSnap::default();
         }
         ScanCteReadSnap {
@@ -169,7 +178,12 @@ impl CteScanHost for PgCteHost {
             deps: super::leaf::child(read, FD_CR_DEPS),
         }
     }
-    fn cte_memo_lookup(&self, memo: PgPtr, owner: PgPtr, name: &str) -> Option<(PgPtr, bool, PgPtr)> {
+    fn cte_memo_lookup(
+        &self,
+        memo: NodeOpt<'pg>,
+        owner: NodeOpt<'pg>,
+        name: &str,
+    ) -> Option<(NodeOpt<'pg>, bool, NodeOpt<'pg>)> {
         let o = with_cstr(name, |s| {
             cte::plan(&[
                 6,
@@ -183,9 +197,14 @@ impl CteScanHost for PgCteHost {
             ])
         })
         .ok()?;
-        (!o[0].is_null()).then_some((PgPtr::new(o[0]), !o[1].is_null(), PgPtr::new(o[2])))
+        (!o[0].is_null()).then_some((unsafe { borrow_node(o[0]) }, !o[1].is_null(), unsafe { borrow_node(o[2]) }))
     }
-    fn add_cte_copies(&mut self, body_read: PgPtr, target_read: PgPtr, copies: i32) -> Result<(), SiftError> {
+    fn add_cte_copies(
+        &mut self,
+        body_read: NodeOpt<'pg>,
+        target_read: NodeOpt<'pg>,
+        copies: i32,
+    ) -> Result<(), SiftError> {
         cte::plan(&[
             7,
             (body_read.node()) as usize as u64,
@@ -198,7 +217,7 @@ impl CteScanHost for PgCteHost {
         ])?;
         Ok(())
     }
-    fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), SiftError> {
+    fn add_body_copies(&mut self, body_read: NodeOpt<'pg>, src_read: NodeOpt<'pg>) -> Result<(), SiftError> {
         for &entry in p_list_slice(client::fd_ptr(src_read.node(), FD_CR_BODY_COPIES)) {
             let tg = fd_get(entry, FD_CC_READ);
             let cp = fd_get(entry, FD_CC_COPIES);
@@ -206,30 +225,32 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-    fn cte_hoist_quals(&mut self, owner: PgPtr, cte: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+    fn cte_hoist_quals(&mut self, owner: NodeOpt<'pg>, cte: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let body = client::fd_ptr(cte.node(), FD_CTE_QUERY);
         let quals = fd_ptr(fd_ptr(body, FD_Q_JOINTREE), FD_FROM_QUALS);
-        let lp = expressions::implicit_ands(PgPtr::new(quals))?.node();
+        let lp = expressions::implicit_ands(unsafe { borrow_node(quals) })?.node();
         let mut out = Vec::new();
         for &q in p_list_slice(lp) {
-            if node_tags(q).1 == NK_SUBLINK && run_sublink_hoistable(self, PgPtr::new(q), false, owner, cte)? {
-                out.push(PgPtr::new(q));
+            if node_tags(q).1 == NK_SUBLINK
+                && run_sublink_hoistable(self, unsafe { borrow_node(q) }, false, owner, cte)?
+            {
+                out.push(unsafe { borrow_node(q) });
             }
         }
         Ok(out)
     }
     fn cte_finish_and_mark(
         &mut self,
-        walk: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-        read: PgPtr,
-        outer: &[PgPtr],
+        walk: NodeOpt<'pg>,
+        owner: NodeOpt<'pg>,
+        cte: NodeOpt<'pg>,
+        read: NodeOpt<'pg>,
+        outer: &[NodeOpt<'pg>],
         scannable: bool,
         mat_agg_producer: bool,
         copies: i32,
         raises_below: bool,
-        deps: &[PgPtr],
+        deps: &[NodeOpt<'pg>],
     ) -> Result<(), SiftError> {
         let deps_list = pg_list_from(deps.iter().copied())?.cast::<PgNode>();
         client::fd_set(read.cast(), FD_CR_SCANNABLE, u64::from(scannable));
@@ -239,12 +260,12 @@ impl CteScanHost for PgCteHost {
         client::fd_set_ptr(read.cast(), FD_CR_DEPS, deps_list);
         let rw = client::fd_ptr(walk.cast(), FD_SW_REWRITE);
         let _proof_mcxt = (!rw.is_null()).then(|| enter_proof_cx_rs(rw)).transpose()?;
-        let cteq = client::fd_ptr(cte.cast(), FD_CTE_QUERY);
-        let raises = if node_tags(cteq).1 == NK_QUERY {
-            let parents = pg_list_from(outer.iter().rev().copied())?.cast::<PgNode>();
-            let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<PgNode>();
-            let r = body_may_raise(PgPtr::new(chk))?;
-            p_list_free(parents);
+        let cteq = super::leaf::child(cte, FD_CTE_QUERY);
+        let raises = if node_tags(cteq.node()).1 == NK_QUERY {
+            let parents = pg_list_from(outer.iter().rev().copied())?;
+            let chk = resolve_values_rtes_rs(cteq, parents)?;
+            let r = body_may_raise(chk)?;
+            p_list_free(parents.node());
             r
         } else {
             checks::query_raises(cteq)? != 0
@@ -262,17 +283,22 @@ impl CteScanHost for PgCteHost {
             0,
         ])?;
         if client::fd_get(read.cast(), FD_CR_INLINED) == 0 {
-            let is_agg = node_tags(cteq).1 == NK_QUERY
-                && (fd_get(cteq, FD_Q_HAS_AGGS) != 0
-                    || !fd_ptr(cteq, FD_Q_GCLAUSE).is_null()
-                    || fd_get(cteq, FD_Q_GSETS) != 0);
+            let is_agg = node_tags(cteq.node()).1 == NK_QUERY
+                && (fd_get(cteq.node(), FD_Q_HAS_AGGS) != 0
+                    || !fd_ptr(cteq.node(), FD_Q_GCLAUSE).is_null()
+                    || fd_get(cteq.node(), FD_Q_GSETS) != 0);
             let sc =
                 client::fd_get(read.cast(), FD_CR_SCANNABLE) != 0 || client::fd_get(read.cast(), FD_CR_MAT_AGG) != 0;
             client::fd_set(read.cast(), FD_CR_MAT_AGG, u64::from(sc && is_agg));
         }
         Ok(())
     }
-    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, SiftError> {
+    fn collect_sublinks(
+        &mut self,
+        node: NodeOpt<'pg>,
+        is_query: bool,
+        is_rte: bool,
+    ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let mode = if is_query {
             1
         } else if is_rte {
@@ -280,16 +306,16 @@ impl CteScanHost for PgCteHost {
         } else {
             0
         };
-        let lp = checks::sublinks(node.node(), mode)?;
-        Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
+        let lp = checks::sublinks(node, mode)?;
+        Ok(p_list_slice(lp).iter().copied().map(|p| unsafe { borrow_node(p) }).collect())
     }
-    fn sublink_parts(&self, sl: PgPtr) -> (PgPtr, PgPtr) {
-        if sl.is_null() {
-            return (PgPtr::default(), PgPtr::default());
+    fn sublink_parts(&self, sl: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>) {
+        if sl.is_none() {
+            return (None, None);
         }
         (super::leaf::child(sl, FD_SL_SUBSELECT), super::leaf::child(sl, FD_SL_TESTEXPR))
     }
-    fn move_reader_inline_cte(&mut self, rte: PgPtr, cte: PgPtr) -> Result<(), SiftError> {
+    fn move_reader_inline_cte(&mut self, rte: NodeOpt<'pg>, cte: NodeOpt<'pg>) -> Result<(), SiftError> {
         let lvl = client::fd_get(rte.cast(), FD_RTE_CTE_LVL);
         let cq = client::fd_ptr(cte.cast(), FD_CTE_QUERY);
         if lvl > 0 {
@@ -305,34 +331,33 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-    fn set_query_ctes(&mut self, q: PgPtr, kept: &[PgPtr]) -> Result<(), SiftError> {
+    fn set_query_ctes(&mut self, q: NodeOpt<'pg>, kept: &[NodeOpt<'pg>]) -> Result<(), SiftError> {
         let nl = pg_list_from(kept.iter().copied())?.cast::<PgNode>();
         p_list_free(client::fd_ptr(q.cast(), FD_Q_CTES));
         client::fd_set_ptr(q.cast(), FD_Q_CTES, nl);
         Ok(())
     }
-    fn cte_targetlist_may_raise(&mut self, body: PgPtr) -> Result<bool, SiftError> {
+    fn cte_targetlist_may_raise(&mut self, body: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((nq).cast(), body.cast(), q_sz)?;
         fd_set_ptr(nq, FD_Q_JOINTREE, core::ptr::null_mut::<c_void>());
-        let r = checks::query_expr_raises(PgPtr::new(nq), PgPtr::new(read::query_target_list(nq)))? != 0;
+        let r =
+            checks::query_expr_raises(unsafe { borrow_node(nq) }, unsafe { borrow_node(read::query_target_list(nq)) })?
+                != 0;
         pg::free(nq.cast::<PgNode>())?;
         Ok(r)
     }
-    fn query_has_recursive(&self, q: PgPtr) -> bool {
+    fn query_has_recursive(&self, q: NodeOpt<'pg>) -> bool {
         client::fd_get(q.cast(), FD_Q_HAS_REC) != 0
     }
-    fn rte_is_tablefunc(&self, rte: PgPtr) -> bool {
+    fn rte_is_tablefunc(&self, rte: NodeOpt<'pg>) -> bool {
         read::rte_kind(rte.node()) == PG_RTE_TABLEFUNC
     }
     fn cte_read_max_steps(&self) -> u64 {
         snapshot::plan_limits().cte_steps
     }
-    fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, SiftError> {
+    fn rel_scannable_memo(&mut self, memo: NodeOpt<'pg>, relid: u32) -> Result<bool, SiftError> {
         Ok(!cte::plan(&[5, (memo.node()) as usize as u64, u64::from(relid), 0, 0, 0, 0, 0])?[0].is_null())
-    }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
     }
 }

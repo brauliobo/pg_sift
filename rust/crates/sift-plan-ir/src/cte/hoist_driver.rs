@@ -11,56 +11,60 @@ use crate::cte::hoist::{
 };
 
 use crate::pg_ast::{
-    PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
-    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
-    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS,
-    PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SELF_REF, PG_RTE_SUBQUERY,
-    PgAstRead, PgPtr, collect_child_queries, list_ptrs,
+    AstResult, Node, Nodes, PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR,
+    PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
+    PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE,
+    PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE,
+    PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, Predicate, collect_child_queries,
 };
 
 /// Host abstraction over PostgreSQL AST nodes for `cte_hoist.c`.
 pub trait CteHoistHost: PgAstRead {
-    fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr);
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
-    fn outer_ref_check(&mut self, sub: PgPtr, owner: PgPtr, target: PgPtr) -> Result<bool, Self::Error>;
-    fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, Self::Error>;
-    fn dep_may_raise_except(&mut self, ctequery: PgPtr, safe_queries: PgPtr) -> Result<bool, Self::Error>;
+    fn collect_sublinks_in_query(&mut self, q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn sublink_info(&self, sl: Node<Self>) -> (bool, Node<Self>, Node<Self>);
+    fn outer_ref_check(&mut self, sub: Node<Self>, owner: Node<Self>, target: Node<Self>) -> Predicate<Self>;
+    fn rel_unnullable_in_from(&mut self, jt: Node<Self>, rti: u32) -> Predicate<Self>;
+    fn dep_may_raise_except(&mut self, ctequery: Node<Self>, safe_queries: Node<Self>) -> Predicate<Self>;
     fn check_inlined_dep_raises(
         &mut self,
-        ancestors: PgPtr,
+        ancestors: Node<Self>,
         dist: i32,
-        dq: PgPtr,
-        safe_queries: PgPtr,
-    ) -> Result<(bool, bool), Self::Error>;
-    fn body_quals_implicit(&mut self, body: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, Self::Error>;
+        dq: Node<Self>,
+        safe_queries: Node<Self>,
+    ) -> AstResult<Self, (bool, bool)>;
+    fn body_quals_implicit(&mut self, body: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn resolve_values_rtes(&mut self, body: Node<Self>, ancestors: Node<Self>) -> AstResult<Self, Node<Self>>;
     fn body_expr_may_raise_stack(
         &mut self,
-        parents_tf: PgPtr,
-        chk_body: PgPtr,
-        expr: PgPtr,
-        safe_queries: PgPtr,
-    ) -> Result<bool, Self::Error>;
+        parents_tf: Node<Self>,
+        chk_body: Node<Self>,
+        expr: Node<Self>,
+        safe_queries: Node<Self>,
+    ) -> Predicate<Self>;
     fn check_body_keep_raises(
         &mut self,
-        parents_tf: PgPtr,
-        body: PgPtr,
-        chk_body: PgPtr,
-        keep: &[PgPtr],
-        safe_queries: PgPtr,
-    ) -> Result<bool, Self::Error>;
-    fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, Self::Error>;
-    fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, Self::Error>;
-    fn insert_ctes_before(&mut self, owner: PgPtr, target: PgPtr, added: &[PgPtr]) -> Result<(), Self::Error>;
-    fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), Self::Error>;
-    fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, Self::Error>;
-    fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32);
-    fn planner_info_rtable(&self, root: PgPtr) -> PgPtr;
+        parents_tf: Node<Self>,
+        body: Node<Self>,
+        chk_body: Node<Self>,
+        keep: &[Node<Self>],
+        safe_queries: Node<Self>,
+    ) -> Predicate<Self>;
+    fn drop_restated_sublink(&mut self, sl: Node<Self>, owner_ctes: Node<Self>) -> Predicate<Self>;
+    fn make_hoisted_cte(&mut self, sl: Node<Self>, id: i32) -> AstResult<Self, Node<Self>>;
+    fn insert_ctes_before(
+        &mut self,
+        owner: Node<Self>,
+        target: Node<Self>,
+        added: &[Node<Self>],
+    ) -> AstResult<Self, ()>;
+    fn wrap_rte_offset_zero(&mut self, rte: Node<Self>) -> AstResult<Self, ()>;
+    fn rtf_jsonb_funcexpr(&mut self, rtf: Node<Self>) -> AstResult<Self, Option<(Node<Self>, i32)>>;
+    fn set_funcexpr_loc(&mut self, fe: Node<Self>, loc: i32);
+    fn planner_info_rtable(&self, root: Node<Self>) -> Node<Self>;
 }
 
 /// Pure depth-6 aggregate/window check (`sift_cte_has_agg_or_window`).
-pub fn run_has_agg_or_window<H: CteHoistHost>(host: &mut H, n: PgPtr, q: PgPtr, depth: i32) -> Result<bool, H::Error> {
+pub fn run_has_agg_or_window<H: CteHoistHost>(host: &mut H, n: Node<H>, q: Node<H>, depth: i32) -> Predicate<H> {
     if n.is_none() || depth <= 0 {
         return Ok(false);
     }
@@ -86,7 +90,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(host: &mut H, n: PgPtr, q: PgPtr, 
         }
         PG_NODE_FROM_EXPR => {
             let ji = host.join_info(n);
-            for item in list_ptrs(host, ji.a) {
+            for item in host.list_items(ji.a) {
                 if run_has_agg_or_window(host, item, q, depth)? {
                     return Ok(true);
                 }
@@ -101,7 +105,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(host: &mut H, n: PgPtr, q: PgPtr, 
     }
 }
 
-fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
+fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: Node<H>) -> Predicate<H> {
     if q.is_none() {
         return Ok(false);
     }
@@ -111,7 +115,7 @@ fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result
         if sub.is_some()
             && host.node_kind(sub) == PG_NODE_QUERY
             && run_has_agg_or_window(host, sub, sub, 6)?
-            && host.outer_ref_check(sub, PgPtr::default(), PgPtr::default())?
+            && host.outer_ref_check(sub, None, None)?
         {
             return Ok(true);
         }
@@ -124,7 +128,7 @@ fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result
     Ok(false)
 }
 
-fn query_mat_flags<H: CteHoistHost>(host: &mut H, q: PgPtr, check_correlated: bool) -> Result<u32, H::Error> {
+fn query_mat_flags<H: CteHoistHost>(host: &mut H, q: Node<H>, check_correlated: bool) -> AstResult<H, u32> {
     if q.is_none() {
         return Ok(0);
     }
@@ -148,10 +152,10 @@ fn query_mat_flags<H: CteHoistHost>(host: &mut H, q: PgPtr, check_correlated: bo
 /// Runs `sift_cte_needs_materialization`.
 pub fn run_needs_materialization<H: CteHoistHost>(
     host: &mut H,
-    body: PgPtr,
-    deps: PgPtr,
+    body: Node<H>,
+    deps: Node<H>,
     shared_multi: bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let bf = query_mat_flags(host, body, shared_multi)?;
     if cte_needs_materialization(bf, &[], shared_multi) {
         return Ok(true);
@@ -175,11 +179,11 @@ pub fn run_needs_materialization<H: CteHoistHost>(
 /// Checks whether a CTE reference inside a candidate hoisted SubLink is hoistable.
 pub fn run_hoistable_cte_ref<H: CteHoistHost>(
     host: &mut H,
-    rte: PgPtr,
-    owner: PgPtr,
-    target: PgPtr,
+    rte: Node<H>,
+    owner: Node<H>,
+    target: Node<H>,
     depth: i32,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let ri = host.rte_info(rte);
     let mut sib_state = 0u8;
     if owner.is_some() {
@@ -206,11 +210,11 @@ pub fn run_hoistable_cte_ref<H: CteHoistHost>(
 /// Runs `sift_cte_hoistable`.
 pub fn run_sublink_hoistable<H: CteHoistHost>(
     host: &mut H,
-    sl: PgPtr,
+    sl: Node<H>,
     restated: bool,
-    owner: PgPtr,
-    target: PgPtr,
-) -> Result<bool, H::Error> {
+    owner: Node<H>,
+    target: Node<H>,
+) -> Predicate<H> {
     let (is_any, sub, _) = host.sublink_info(sl);
     if !is_any || sub.is_none() {
         return Ok(false);
@@ -241,12 +245,7 @@ pub fn run_sublink_hoistable<H: CteHoistHost>(
     Ok(cte_sublink_hoistable(f, restated))
 }
 
-fn find_ancestors_rec<H: CteHoistHost>(
-    host: &mut H,
-    q: PgPtr,
-    target: PgPtr,
-    out: &mut Vec<PgPtr>,
-) -> Result<bool, H::Error> {
+fn find_ancestors_rec<H: CteHoistHost>(host: &mut H, q: Node<H>, target: Node<H>, out: &mut Nodes<H>) -> Predicate<H> {
     if q.is_none() {
         return Ok(false);
     }
@@ -265,13 +264,13 @@ fn find_ancestors_rec<H: CteHoistHost>(
 }
 
 /// Runs `sift_cte_ancestors`, returning a PG `List *` ordered `[target, ..., top]`.
-pub fn run_find_ancestors<H: CteHoistHost>(host: &mut H, top: PgPtr, target: PgPtr) -> Result<PgPtr, H::Error> {
+pub fn run_find_ancestors<H: CteHoistHost>(host: &mut H, top: Node<H>, target: Node<H>) -> AstResult<H, Node<H>> {
     let mut vec = Vec::new();
     if top.is_none() || !find_ancestors_rec(host, top, target, &mut vec)? {
         vec.clear();
         vec.push(target);
     }
-    let mut out = PgPtr::default();
+    let mut out = None;
     for q in vec {
         out = host.list_append(out, q)?;
     }
@@ -279,15 +278,15 @@ pub fn run_find_ancestors<H: CteHoistHost>(host: &mut H, top: PgPtr, target: PgP
 }
 
 /// Runs `sift_cte_parents_top_first`, reversing `ancestors`.
-pub fn run_parents_top_first<H: CteHoistHost>(host: &mut H, ancestors: PgPtr) -> Result<PgPtr, H::Error> {
-    let mut out = PgPtr::default();
+pub fn run_parents_top_first<H: CteHoistHost>(host: &mut H, ancestors: Node<H>) -> AstResult<H, Node<H>> {
+    let mut out = None;
     for anc in host.list_items(ancestors).into_iter().rev() {
         out = host.list_append(out, anc)?;
     }
     Ok(out)
 }
 
-fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: PgPtr, dep: PgPtr) -> Option<(PgPtr, i32)> {
+fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: Node<H>, dep: Node<H>) -> Option<(Node<H>, i32)> {
     for (d, q) in host.list_items(ancestors).into_iter().enumerate() {
         let ctes = host.query_info(q).ctes;
         for item in host.list_items(ctes) {
@@ -299,7 +298,7 @@ fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: PgPtr, dep: PgPtr) -> Op
     None
 }
 
-fn is_plain_select_base<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
+fn is_plain_select_base<H: CteHoistHost>(host: &H, q: Node<H>) -> bool {
     if q.is_none() {
         return false;
     }
@@ -321,7 +320,7 @@ fn is_plain_select_base<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
         && qi.jointree.is_some()
 }
 
-fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
+fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: Node<H>) -> bool {
     if !is_plain_select_base(host, q) {
         return false;
     }
@@ -341,7 +340,7 @@ fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
     host.node_kind(cur) == PG_NODE_RANGE_TBL_REF
 }
 
-fn collect_unnullable_refs<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result<Vec<CteUnnullableRef>, H::Error> {
+fn collect_unnullable_refs<H: CteHoistHost>(host: &mut H, q: Node<H>) -> AstResult<H, Vec<CteUnnullableRef>> {
     let mut out = Vec::new();
     if q.is_none() {
         return Ok(out);
@@ -363,7 +362,7 @@ fn collect_unnullable_refs<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result<Ve
     Ok(out)
 }
 
-fn list_contains_ptr<H: CteHoistHost>(host: &H, list: PgPtr, ptr: PgPtr) -> bool {
+fn list_contains_ptr<H: CteHoistHost>(host: &H, list: Node<H>, ptr: Node<H>) -> bool {
     for item in host.list_items(list) {
         if item == ptr {
             return true;
@@ -375,14 +374,14 @@ fn list_contains_ptr<H: CteHoistHost>(host: &H, list: PgPtr, ptr: PgPtr) -> bool
 /// Runs `sift_cte_prepare_safe_queries`.
 pub fn run_prepare_safe_queries<H: CteHoistHost>(
     host: &mut H,
-    top: PgPtr,
-    owner: PgPtr,
-    body: PgPtr,
-    deps: PgPtr,
+    top: Node<H>,
+    owner: Node<H>,
+    body: Node<H>,
+    deps: Node<H>,
     raises_below: bool,
-    safe_queries: PgPtr,
-) -> Result<Option<(PgPtr, bool)>, H::Error> {
-    let mut extra = PgPtr::default();
+    safe_queries: Node<H>,
+) -> AstResult<H, Option<(Node<H>, bool)>> {
+    let mut extra = None;
     for item in host.list_items(safe_queries) {
         extra = host.list_append(extra, item)?;
     }
@@ -401,11 +400,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
     let mut dep_ptrs = Vec::with_capacity(nd);
     for dep in host.list_items(deps) {
         let ci = host.cte_info(dep);
-        let dq = if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
-            ci.ctequery
-        } else {
-            PgPtr::default()
-        };
+        let dq = if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY { ci.ctequery } else { None };
         let owner_dist = find_cte_owner(host, ancestors, dep).map_or(-1, |(_, d)| d);
         let already_safe = list_contains_ptr(host, safe_queries, ci.ctequery);
         let may_raise = !already_safe && host.dep_may_raise_except(ci.ctequery, safe_queries)?;
@@ -457,11 +452,11 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
 /// Runs `sift_cte_body_only_hoist_where_raises`.
 pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
     host: &mut H,
-    parents_tf: PgPtr,
-    ancestors: PgPtr,
-    target: PgPtr,
-    safe_queries: PgPtr,
-) -> Result<bool, H::Error> {
+    parents_tf: Node<H>,
+    ancestors: Node<H>,
+    target: Node<H>,
+    safe_queries: Node<H>,
+) -> Predicate<H> {
     let body = host.cte_info(target).ctequery;
     if body.is_none() || host.node_kind(body) != PG_NODE_QUERY {
         return Ok(false);
@@ -486,7 +481,7 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
     }
     let chk_body = host.resolve_values_rtes(body, ancestors)?;
     let n_parents = host.list_len(parents_tf);
-    let owner = if n_parents > 0 { host.list_nth(parents_tf, n_parents - 1) } else { PgPtr::default() };
+    let owner = if n_parents > 0 { host.list_nth(parents_tf, n_parents - 1) } else { None };
     let mut keep = Vec::new();
     for qual in host.body_quals_implicit(body)? {
         let (_, _, testexpr) = host.sublink_info(qual);
@@ -501,7 +496,7 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
     Ok(!rem_raises)
 }
 
-fn collect_hoisted_ids<H: CteHoistHost>(host: &mut H, q: PgPtr, used: &mut Vec<i32>) -> Result<(), H::Error> {
+fn collect_hoisted_ids<H: CteHoistHost>(host: &mut H, q: Node<H>, used: &mut Vec<i32>) -> AstResult<H, ()> {
     if q.is_none() {
         return Ok(());
     }
@@ -527,12 +522,12 @@ fn collect_hoisted_ids<H: CteHoistHost>(host: &mut H, q: PgPtr, used: &mut Vec<i
 
 fn hoist_query_sublinks<H: CteHoistHost>(
     host: &mut H,
-    owner: PgPtr,
-    target: PgPtr,
+    owner: Node<H>,
+    target: Node<H>,
     check_restated: bool,
     used: &mut Vec<i32>,
     hoisted: &mut i32,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     let body = host.cte_info(target).ctequery;
     if body.is_none() || host.query_info(body).jointree.is_none() {
         return Ok(());
@@ -561,12 +556,12 @@ fn hoist_query_sublinks<H: CteHoistHost>(
 /// Runs `sift_cte_hoist_in_body_and_deps`.
 pub fn run_hoist_in_body_and_deps<H: CteHoistHost>(
     host: &mut H,
-    top: PgPtr,
-    owner: PgPtr,
-    target: PgPtr,
-    deps: PgPtr,
+    top: Node<H>,
+    owner: Node<H>,
+    target: Node<H>,
+    deps: Node<H>,
     hoisted: &mut i32,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     let ancestors = run_find_ancestors(host, top, owner)?;
     let mut used = Vec::new();
     collect_hoisted_ids(host, top, &mut used)?;
@@ -589,17 +584,17 @@ pub fn run_hoist_in_body_and_deps<H: CteHoistHost>(
 /// Runs `sift_cte_resolve_uncond_reach_ctes` directly over PG `List *`s.
 pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
     host: &mut H,
-    uncond_reach_ctes: PgPtr,
-    mat_edge_ctes: PgPtr,
-    mat_edge_deps: PgPtr,
-    need_uncond_groups: PgPtr,
-    barriers: &mut PgPtr,
-) -> Result<bool, H::Error> {
+    uncond_reach_ctes: Node<H>,
+    mat_edge_ctes: Node<H>,
+    mat_edge_deps: Node<H>,
+    need_uncond_groups: Node<H>,
+    barriers: &mut Node<H>,
+) -> Predicate<H> {
     let n_groups = host.list_len(need_uncond_groups);
     if n_groups == 0 {
         return Ok(true);
     }
-    let ur: Vec<PgPtr> = host.list_items(uncond_reach_ctes).into_iter().collect();
+    let ur: Nodes<H> = host.list_items(uncond_reach_ctes).into_iter().collect();
     let edge_ctes = host.list_items(mat_edge_ctes);
     let edge_deps = host.list_items(mat_edge_deps);
     let mut ec = Vec::with_capacity(edge_ctes.len());

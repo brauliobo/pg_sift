@@ -1,5 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::{keys_src, safety};
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::{
     FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE,
@@ -20,23 +22,22 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
-use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all};
 use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
-use sift_plan_ir::pg_ast::PgPtr;
-fn leader_only_expr_walk(node: PgPtr) -> Result<bool, SiftError> {
+
+fn leader_only_expr_walk(node: NodeOpt<'_>) -> Result<bool, SiftError> {
     walk_expr(node.node(), true, &mut |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_QUERY || k == NK_SUBLINK {
             return Ok(WalkCtrl::Skip);
         }
-        if expressions::leader_only(PgPtr::new(n))? != 0 {
+        if expressions::leader_only(unsafe { borrow_node(n) })? != 0 {
             return Ok(WalkCtrl::Stop);
         }
         Ok(WalkCtrl::Recurse)
     })
 }
-impl CteScopeHost for PgCteHost {
-    fn plain_scope_rel(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
+impl<'pg> CteScopeHost for PgCteHost<'pg> {
+    fn plain_scope_rel(&mut self, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let r = rte.cast::<c_void>();
         if fd_get(r.cast(), FD_RTE_RELKIND) != PG_RELKIND_RELATION
             || !fd_ptr(r.cast(), FD_RTE_TABLESAMPLE).is_null()
@@ -50,8 +51,8 @@ impl CteScopeHost for PgCteHost {
         let has_rls = safety::relid_has_rls_impl(relid as u32)?;
         Ok(!(fd_get(r.cast(), FD_RTE_INH) != 0 && has_sub) && !has_rls)
     }
-    fn sublink_info(&self, sl: PgPtr) -> ScopeSublinkInfo {
-        if sl.is_null() {
+    fn sublink_info(&self, sl: NodeOpt<'pg>) -> ScopeSublinkInfo<NodeOpt<'pg>> {
+        if sl.is_none() {
             return ScopeSublinkInfo::default();
         }
         let t = client::fd_get(sl.cast(), FD_SL_TYPE);
@@ -61,7 +62,12 @@ impl CteScopeHost for PgCteHost {
             testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
         }
     }
-    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, SiftError> {
+    fn collect_sublinks(
+        &mut self,
+        node: NodeOpt<'pg>,
+        is_query: bool,
+        is_rte: bool,
+    ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let mode = if is_query {
             1
         } else if is_rte {
@@ -69,17 +75,17 @@ impl CteScopeHost for PgCteHost {
         } else {
             0
         };
-        let lp = checks::sublinks(node.node(), mode)?;
-        Ok(p_list_vec(PgPtr::new(lp)))
+        let lp = checks::sublinks(node, mode)?;
+        Ok(p_list_vec(unsafe { borrow_node(lp) }))
     }
-    fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, SiftError> {
+    fn has_leader_only_call(&mut self, node: NodeOpt<'pg>, is_query: bool) -> Result<bool, SiftError> {
         if is_query {
             walk_query(node.node(), QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES, true, &mut |n| {
                 let (_, k, _) = node_tags(n);
                 if k == NK_QUERY || k == NK_SUBLINK {
                     return Ok(WalkCtrl::Skip);
                 }
-                if expressions::leader_only(PgPtr::new(n))? != 0 {
+                if expressions::leader_only(unsafe { borrow_node(n) })? != 0 {
                     return Ok(WalkCtrl::Stop);
                 }
                 Ok(WalkCtrl::Recurse)
@@ -88,19 +94,19 @@ impl CteScopeHost for PgCteHost {
             leader_only_expr_walk(node)
         }
     }
-    fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> PgPtr {
+    fn tle_expr_by_resno(&self, tlist: NodeOpt<'pg>, resno: i16) -> NodeOpt<'pg> {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64)
-            .map(|p: PgPtr| p.cast::<c_void>())
+            .map(|p: NodeOpt<'_>| p.cast::<c_void>())
             .unwrap_or(ptr::null_mut());
-        PgPtr::new(if !te.is_null() { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() })
+        unsafe { borrow_node(if !te.is_null() { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() }) }
     }
-    fn dim_input_leaves(&mut self, expr: PgPtr) -> Result<DimInputLeaves, SiftError> {
+    fn dim_input_leaves(&mut self, expr: NodeOpt<'pg>) -> Result<DimInputLeaves<NodeOpt<'pg>>, SiftError> {
         let mut vars = Vec::new();
         let mut opaque = false;
         walk_expr(expr.node(), true, &mut |n| {
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                vars.push(PgPtr::new(n));
+                vars.push(unsafe { borrow_node(n) });
                 return Ok(WalkCtrl::Skip);
             }
             if matches!(k, NK_QUERY | NK_PARAM | NK_CASETEST | NK_PHV) {
@@ -111,13 +117,13 @@ impl CteScopeHost for PgCteHost {
         })?;
         Ok(DimInputLeaves { opaque, vars })
     }
-    fn dim_query_check_items(&mut self, q: PgPtr) -> Result<DimQueryCheckItems, SiftError> {
+    fn dim_query_check_items(&mut self, q: NodeOpt<'pg>) -> Result<DimQueryCheckItems<NodeOpt<'pg>>, SiftError> {
         let p = q.node();
-        let sorts_or_derives_raise = checks::sorts_raise(PgPtr::new(p))? != 0 || checks::derives_raising(p)? != 0;
+        let sorts_or_derives_raise = checks::sorts_raise(q)? != 0 || checks::derives_raising(p)? != 0;
         let lc = fd_ptr(p, FD_Q_LIMIT_CNT);
         let lo = fd_ptr(p, FD_Q_LIMIT_OFF);
-        let limit_count_raises = checks::limit_raises(PgPtr::new(lc))? != 0;
-        let limit_offset_raises = checks::limit_raises(PgPtr::new(lo))? != 0;
+        let limit_count_raises = checks::limit_raises(unsafe { borrow_node(lc) })? != 0;
+        let limit_offset_raises = checks::limit_raises(unsafe { borrow_node(lo) })? != 0;
         let mut rtes = Vec::new();
         let mut subqueries = Vec::new();
         let mut leaf_exprs = Vec::new();
@@ -126,31 +132,31 @@ impl CteScopeHost for PgCteHost {
             match k {
                 NK_FROM | NK_JOIN | NK_LIST | NK_BOOL | NK_TE | NK_CTE | NK_RTF => Ok(WalkCtrl::Recurse),
                 NK_QUERY => {
-                    subqueries.push(PgPtr::new(n));
+                    subqueries.push(unsafe { borrow_node(n) });
                     Ok(WalkCtrl::Skip)
                 }
                 NK_RTE => {
-                    rtes.push(PgPtr::new(n));
+                    rtes.push(unsafe { borrow_node(n) });
                     Ok(WalkCtrl::Skip)
                 }
                 _ => {
-                    leaf_exprs.push(PgPtr::new(n));
+                    leaf_exprs.push(unsafe { borrow_node(n) });
                     Ok(WalkCtrl::Skip)
                 }
             }
         })?;
         Ok(DimQueryCheckItems {
             sorts_or_derives_raise,
-            limit_count: PgPtr::new(lc),
+            limit_count: unsafe { borrow_node(lc) },
             limit_count_raises,
-            limit_offset: PgPtr::new(lo),
+            limit_offset: unsafe { borrow_node(lo) },
             limit_offset_raises,
             rtes,
             subqueries,
             leaf_exprs,
         })
     }
-    fn cte_ancestors(&mut self, top: PgPtr, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+    fn cte_ancestors(&mut self, top: NodeOpt<'pg>, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let lp = run_find_ancestors(self, top, q)?;
         let out = p_list_vec(lp);
         p_list_free(lp.node());
@@ -158,11 +164,11 @@ impl CteScopeHost for PgCteHost {
     }
     fn readers_raise_alike_dim(
         &mut self,
-        top: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-        folded_cache: PgPtr,
-        independent: &[PgPtr],
+        top: NodeOpt<'pg>,
+        owner: NodeOpt<'pg>,
+        cte: NodeOpt<'pg>,
+        folded_cache: NodeOpt<'pg>,
+        independent: &[NodeOpt<'pg>],
     ) -> Result<bool, SiftError> {
         let indep_list = pg_list_from(independent.iter().copied())?;
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
@@ -185,31 +191,25 @@ impl CteScopeHost for PgCteHost {
         p_list_free(crate::pg::node_ptr(out.deferred_fence_rtes));
         Ok(ok)
     }
-    fn setop_is_union(&self, setop: PgPtr) -> bool {
+    fn setop_is_union(&self, setop: NodeOpt<'pg>) -> bool {
         client::fd_get(setop.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         keys_src::rel_scannable_impl(relid)
     }
-    fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+    fn query_has_outer_refs(&mut self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::query_outer_refs(unsafe { PgRef::from_raw(q.cast()) })? != 0)
     }
-    fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
+    fn query_expr_may_raise(&mut self, owner: NodeOpt<'pg>, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::query_expr_raises(owner, node)? != 0)
     }
-    fn cte_query_may_raise(&mut self, node: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_raises(node.cast())? != 0)
+    fn cte_query_may_raise(&mut self, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        Ok(checks::query_raises(node)? != 0)
     }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
-        run_cte_union_all(self, setops)
-    }
-    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
+    fn rte_raises_itself(&mut self, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::rte_raises(rte)? != 0)
     }
-    fn query_qual_may_raise(&mut self, q: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
+    fn query_qual_may_raise(&mut self, q: NodeOpt<'pg>, expr: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::query_qual_raises(q, expr)? != 0)
     }
 }

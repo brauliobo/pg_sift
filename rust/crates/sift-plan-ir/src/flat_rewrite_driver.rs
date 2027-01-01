@@ -6,49 +6,49 @@ use crate::flat_rewrite::{
 };
 
 use crate::pg_ast::{
-    PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS,
-    PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_LIMIT, PG_Q_HAS_ROWMARKS, PG_Q_SELECT, PG_RTE_LATERAL, PG_RTE_RELATION,
-    PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, PgPtr,
+    AstResult, Node, Nodes, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF,
+    PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_LIMIT, PG_Q_HAS_ROWMARKS, PG_Q_SELECT, PG_RTE_LATERAL,
+    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, Predicate,
 };
 
 /// Host abstraction over PostgreSQL AST nodes for `flat_rewrite.c`.
 pub trait FlatRewriteHost: PgAstRead {
-    fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
+    fn node_may_raise(&mut self, n: Node<Self>) -> Predicate<Self>;
+    fn contain_vars_lvl1(&mut self, n: Node<Self>) -> Predicate<Self>;
 
-    fn inspect_key_eq(&mut self, c: PgPtr) -> Result<(KeyEqInput, PgPtr, PgPtr), Self::Error>;
-    fn query_quals_implicit(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn sublink_kind_and_sub(&self, sl: PgPtr) -> (bool, bool, PgPtr);
-    fn topk_limit(&mut self, s: PgPtr) -> Result<i32, Self::Error>;
-    fn count_nonjunk_tlist(&self, tlist: PgPtr) -> usize;
-    fn rel_scannable(&mut self, relid: u32) -> Result<bool, Self::Error>;
-    fn unique_lookup_ok(&mut self, s: PgPtr, eqs: PgPtr) -> Result<bool, Self::Error>;
-    fn tlist_empty_agg_kind(&mut self, s: PgPtr) -> Result<(bool, bool), Self::Error>;
+    fn inspect_key_eq(&mut self, c: Node<Self>) -> AstResult<Self, (KeyEqInput, Node<Self>, Node<Self>)>;
+    fn query_quals_implicit(&mut self, q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn sublink_kind_and_sub(&self, sl: Node<Self>) -> (bool, bool, Node<Self>);
+    fn topk_limit(&mut self, s: Node<Self>) -> AstResult<Self, i32>;
+    fn count_nonjunk_tlist(&self, tlist: Node<Self>) -> usize;
+    fn rel_scannable(&mut self, relid: u32) -> Predicate<Self>;
+    fn unique_lookup_ok(&mut self, s: Node<Self>, eqs: Node<Self>) -> Predicate<Self>;
+    fn tlist_empty_agg_kind(&mut self, s: Node<Self>) -> AstResult<Self, (bool, bool)>;
 
-    fn copy_ungrouped_subquery(&mut self, sub: PgPtr) -> Result<PgPtr, Self::Error>;
-    fn lateral_empty_defaults_ok(&mut self, q: PgPtr, lrti: u32, jrti: u32, s: PgPtr) -> Result<bool, Self::Error>;
-    fn lateral_keys_in_scope(&mut self, left: PgPtr, eqs: PgPtr) -> Result<bool, Self::Error>;
-    fn is_on_true_const(&self, quals: PgPtr) -> bool;
+    fn copy_ungrouped_subquery(&mut self, sub: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn lateral_empty_defaults_ok(&mut self, q: Node<Self>, lrti: u32, jrti: u32, s: Node<Self>) -> Predicate<Self>;
+    fn lateral_keys_in_scope(&mut self, left: Node<Self>, eqs: Node<Self>) -> Predicate<Self>;
+    fn is_on_true_const(&self, quals: Node<Self>) -> bool;
     fn emit_decorrelate_lateral(
         &mut self,
-        q: PgPtr,
+        q: Node<Self>,
         lrti: u32,
-        join_expr: PgPtr,
-        g: PgPtr,
-        eqs: PgPtr,
-        rest: PgPtr,
-    ) -> Result<(), Self::Error>;
-    fn run_decorrelate_level_pass(&mut self, q: PgPtr, is_flat: bool) -> Result<bool, Self::Error>;
+        join_expr: Node<Self>,
+        g: Node<Self>,
+        eqs: Node<Self>,
+        rest: Node<Self>,
+    ) -> AstResult<Self, ()>;
+    fn run_decorrelate_level_pass(&mut self, q: Node<Self>, is_flat: bool) -> Predicate<Self>;
 }
 
 /// Runs `sift_agg_key_equality`, returning `Some((in_var, out_var))`.
-pub fn run_key_equality<H: FlatRewriteHost>(host: &mut H, c: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, H::Error> {
+pub fn run_key_equality<H: FlatRewriteHost>(host: &mut H, c: Node<H>) -> AstResult<H, Option<(Node<H>, Node<H>)>> {
     let (input, lv, rv) = host.inspect_key_eq(c)?;
     Ok(check_key_equality(&input).map(|in_left| if in_left { (lv, rv) } else { (rv, lv) }))
 }
 
 /// Runs `sift_agg_one_table`.
-pub fn run_one_table<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<bool, H::Error> {
+pub fn run_one_table<H: FlatRewriteHost>(host: &mut H, s: Node<H>) -> Predicate<H> {
     let qi = host.query_info(s);
     let n_rtable = host.list_len(qi.rtable);
     let rte1_ok = if n_rtable == 1 {
@@ -64,16 +64,13 @@ pub fn run_one_table<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<bool,
     if !is_one_table_query(qi.flags, n_rtable, rte1_ok, single_rtr, false, false) {
         return Ok(false);
     }
-    if host.contain_volatile(s)? || host.node_may_raise(jt.quals)? {
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(!(host.contain_volatile(s)? || host.node_may_raise(jt.quals)?))
 }
 
 /// Runs `sift_agg_split_ties`, returning `Some((eqs_list, rest_list))`.
-pub fn run_split_ties<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, H::Error> {
-    let mut eqs = PgPtr::default();
-    let mut rest = PgPtr::default();
+pub fn run_split_ties<H: FlatRewriteHost>(host: &mut H, s: Node<H>) -> AstResult<H, Option<(Node<H>, Node<H>)>> {
+    let mut eqs = None;
+    let mut rest = None;
     let mut n_eqs = 0usize;
     for c in host.query_quals_implicit(s)? {
         if run_key_equality(host, c)?.is_some() {
@@ -88,7 +85,7 @@ pub fn run_split_ties<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<Opti
     Ok((n_eqs > 0).then_some((eqs, rest)))
 }
 
-fn check_topk_ties<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, H::Error> {
+fn check_topk_ties<H: FlatRewriteHost>(host: &mut H, s: Node<H>) -> AstResult<H, Option<(Node<H>, Node<H>)>> {
     let Some((eqs, rest)) = run_split_ties(host, s)? else {
         return Ok(None);
     };
@@ -106,8 +103,8 @@ fn check_topk_ties<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<Option<
 /// Classifies a `SubLink` for decorrelation (`decor_subselect`).
 pub fn run_decor_subselect<H: FlatRewriteHost>(
     host: &mut H,
-    sl: PgPtr,
-) -> Result<Option<(SubselectDecorKind, PgPtr, PgPtr)>, H::Error> {
+    sl: Node<H>,
+) -> AstResult<H, Option<(SubselectDecorKind, Node<H>, Node<H>)>> {
     let (is_expr, is_exists, s) = host.sublink_kind_and_sub(sl);
     if s.is_none() {
         return Ok(None);
@@ -163,11 +160,11 @@ pub fn run_decor_subselect<H: FlatRewriteHost>(
 
 fn check_decor_lateral<H: FlatRewriteHost>(
     host: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     lrti: u32,
     jrti: u32,
-    rte_ptr: PgPtr,
-) -> Result<Option<(PgPtr, PgPtr, PgPtr)>, H::Error> {
+    rte_ptr: Node<H>,
+) -> AstResult<H, Option<(Node<H>, Node<H>, Node<H>)>> {
     let rte = host.rte_info(rte_ptr);
     if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_none() {
         return Ok(None);
@@ -188,12 +185,12 @@ fn check_decor_lateral<H: FlatRewriteHost>(
 /// taking `rte1_scannable` from the host.
 pub(crate) fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
     host: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     lrti: u32,
     jrti: u32,
-    rte_ptr: PgPtr,
-    rte1_relid: impl Fn(&H, PgPtr) -> u32,
-) -> Result<Option<(PgPtr, PgPtr, PgPtr)>, H::Error> {
+    rte_ptr: Node<H>,
+    rte1_relid: impl Fn(&H, Node<H>) -> u32,
+) -> AstResult<H, Option<(Node<H>, Node<H>, Node<H>)>> {
     let rte = host.rte_info(rte_ptr);
     if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_none() {
         return Ok(None);
@@ -226,22 +223,22 @@ pub(crate) fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
 
 /// Located decorrelatable LATERAL candidate in a query's join tree.
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct LateralCandidate {
+pub(crate) struct LateralCandidate<N> {
     pub lrti: u32,
-    pub join_expr: PgPtr,
-    pub subquery: PgPtr,
-    pub eqs: PgPtr,
-    pub rest: PgPtr,
+    pub join_expr: N,
+    pub subquery: N,
+    pub eqs: N,
+    pub rest: N,
 }
 
 /// Walks the join tree spine looking for a decorrelatable LATERAL item (`lateral_in_tree`).
 pub(crate) fn find_lateral_candidate<H: FlatRewriteHost>(
     host: &mut H,
-    q: PgPtr,
-    jt: PgPtr,
+    q: Node<H>,
+    jt: Node<H>,
     at_root: bool,
-    rte1_relid: &impl Fn(&H, PgPtr) -> u32,
-) -> Result<Option<LateralCandidate>, H::Error> {
+    rte1_relid: &impl Fn(&H, Node<H>) -> u32,
+) -> AstResult<H, Option<LateralCandidate<Node<H>>>> {
     let qi = host.query_info(q);
     let ji = host.join_info(jt);
     if ji.kind == PG_NODE_RANGE_TBL_REF {
@@ -252,7 +249,7 @@ pub(crate) fn find_lateral_candidate<H: FlatRewriteHost>(
         let lrti = ji.rti as u32;
         let rte_ptr = host.list_nth(qi.rtable, (lrti - 1) as usize);
         if let Some((g, eqs, rest)) = check_decor_lateral_with_rel(host, q, lrti, 0, rte_ptr, rte1_relid)? {
-            return Ok(Some(LateralCandidate { lrti, join_expr: PgPtr::default(), subquery: g, eqs, rest }));
+            return Ok(Some(LateralCandidate { lrti, join_expr: None, subquery: g, eqs, rest }));
         }
         return Ok(None);
     }
@@ -278,9 +275,9 @@ pub(crate) fn find_lateral_candidate<H: FlatRewriteHost>(
 }
 
 /// Finds the `JoinExpr` whose `rarg` is `RangeTblRef(rti)` (`find_join_for_rti`).
-pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> PgPtr {
+pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: Node<H>, rti: u32) -> Node<H> {
     if jt.is_none() {
-        return PgPtr::default();
+        return None;
     }
     let ji = host.join_info(jt);
     if ji.kind == PG_NODE_FROM_EXPR {
@@ -290,10 +287,10 @@ pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> P
                 return found;
             }
         }
-        return PgPtr::default();
+        return None;
     }
     if ji.kind != PG_NODE_JOIN_EXPR {
-        return PgPtr::default();
+        return None;
     }
     if host.node_kind(ji.b) == PG_NODE_RANGE_TBL_REF && host.join_info(ji.b).rti as u32 == rti {
         return jt;
@@ -308,14 +305,14 @@ pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> P
 /// Runs `sift_agg_flat_decorrelate`.
 pub fn run_flat_decorrelate<H: FlatRewriteHost>(
     host: &mut H,
-    q: PgPtr,
-    rte1_relid: impl Fn(&H, PgPtr) -> u32,
-) -> Result<bool, H::Error> {
+    q: Node<H>,
+    rte1_relid: impl Fn(&H, Node<H>) -> u32,
+) -> Predicate<H> {
     let qi = host.query_info(q);
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & PG_Q_HAS_ROWMARKS) != 0 {
         return Ok(false);
     }
-    let from_list = if qi.jointree.is_none() { PgPtr::default() } else { host.join_info(qi.jointree).a };
+    let from_list = if qi.jointree.is_none() { None } else { host.join_info(qi.jointree).a };
     let n_from = host.list_len(from_list);
     let mut from_changed = false;
     if decor_from_eligible(qi.flags, n_from > 0) {

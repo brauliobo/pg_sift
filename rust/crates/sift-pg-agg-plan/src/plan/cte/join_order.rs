@@ -3,7 +3,7 @@ use super::leaf::JoinOriginsRs;
 use crate::ile::safety::rte_raises_itself_impl;
 use crate::plan::bridge::pg_ast::check_stack_and_int;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
-pub(crate) struct JoinPlans<'p>(pub &'p JoinOriginsRs);
+pub(crate) struct JoinPlans<'p>(pub &'p JoinOriginsRs<'p>);
 type Node<'p> = Option<PgRef<'p, PgNode>>;
 
 use crate::plan::cte::join_pin::scan_origin_id_rs;
@@ -355,9 +355,9 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
         };
         JoOriginInfo {
             valid: true,
-            has_cte: !so.cte.is_null(),
+            has_cte: !so.cte.is_none(),
             cte_id: so.cte_id,
-            rte: unsafe { PgRef::from_raw(so.rte.cast()) },
+            rte: so.rte,
             in_raising: o.raising_ctes.contains(&so.cte_id),
             in_nonempty_quiet: o.nonempty_quiet_ctes.contains(&so.cte_id),
             in_quiet_lookups: o.quiet_lookups.contains(&scan_id),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pg::borrow_node;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::fd_ptr;
@@ -7,12 +8,12 @@ use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, fields};
 use crate::plan::join::pg::u64_p;
 use sift_vec::cte_plan::pg;
-impl pg::CteRead for PgCteHost {
+impl<'pg> pg::CteRead for PgCteHost<'pg> {
     type Error = SiftError;
     fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok([
-            pack_qflags_rs(PgPtr::new(qp)),
+            pack_qflags_rs(unsafe { borrow_node(qp) }),
             u64_p(read::query_rtable(qp)),
             u64_p(read::query_jointree(qp)),
             u64_p(read::query_target_list(qp)),
@@ -61,7 +62,7 @@ impl pg::CteRead for PgCteHost {
         ])
     }
     fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
-        let (ok, result) = unsafe { fold_expression(pg_ptr(node), 2, depth)? };
+        let (ok, result) = fold_expression(pg_ptr(node), 2, depth)?;
         Ok([u64::from(ok), u64_p(result.node()), 0, 0])
     }
     fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
@@ -89,13 +90,13 @@ impl pg::CteRead for PgCteHost {
         Ok(expressions::bitmap_overlap(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_rte(PgPtr::new(crate::pg::node_ptr(rte)))
+        rewrite_rte(unsafe { borrow_node(crate::pg::node_ptr(rte)) })
     }
     fn range_ref(&self, a: u64) -> Result<i32, Self::Error> {
         Ok(read::range_index(crate::pg::node_ptr(a)) as i32)
     }
     fn join_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_join(PgPtr::new(crate::pg::node_ptr(a)))
+        rewrite_join(unsafe { borrow_node(crate::pg::node_ptr(a)) })
     }
     fn set_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([
@@ -125,13 +126,13 @@ impl pg::CteRead for PgCteHost {
         ])
     }
     fn const_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_const(PgPtr::new(crate::pg::node_ptr(a)))
+        rewrite_const(unsafe { borrow_node(crate::pg::node_ptr(a)) })
     }
     fn operator_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_operator(PgPtr::new(crate::pg::node_ptr(a)))
+        rewrite_operator(unsafe { borrow_node(crate::pg::node_ptr(a)) })
     }
     fn function_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_function(PgPtr::new(crate::pg::node_ptr(a)))
+        rewrite_function(unsafe { borrow_node(crate::pg::node_ptr(a)) })
     }
     fn join_alias(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([
@@ -184,7 +185,7 @@ impl pg::CteRead for PgCteHost {
         Ok(expressions::vars_at_level(pg_ptr(a), 0)? != 0)
     }
     fn unnullable(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(run_rel_unnullable_in_from(&PgCteHost, pg_ptr(a), b as u32))
+        Ok(run_rel_unnullable_in_from(&PgCteHost::default(), pg_ptr(a), b as u32))
     }
     fn qual_raise(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
         Ok(checks::query_qual_raises(pg_ptr(b), pg_ptr(a))? != 0)
@@ -196,7 +197,7 @@ impl pg::CteRead for PgCteHost {
         Ok(checks::sorts_raise(pg_ptr(a))? != 0)
     }
     fn cte_raise(&self, a: u64) -> Result<bool, Self::Error> {
-        Ok(checks::query_raises(crate::pg::node_ptr(a))? != 0)
+        Ok(checks::query_raises(unsafe { borrow_node(crate::pg::node_ptr(a)) })? != 0)
     }
     fn has_sublink(&self, a: u64) -> Result<bool, Self::Error> {
         Ok(expressions::has_sublink(pg_ptr(a))? != 0)
@@ -208,7 +209,7 @@ impl pg::CteRead for PgCteHost {
         expressions::vars_of_level(pg_ptr(a), b).map(ptr_u)
     }
     fn cte_inlined(&self, a: u64) -> Result<bool, Self::Error> {
-        run_cte_inlined(&mut PgCteHost, pg_ptr(a))
+        run_cte_inlined(&mut PgCteHost::default(), pg_ptr(a))
     }
     fn free_list(&self, list: u64) -> Result<(), Self::Error> {
         {

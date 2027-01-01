@@ -5,7 +5,7 @@ pub(crate) mod key_index;
 pub(crate) mod key_probe;
 pub(crate) mod one_hop;
 pub(crate) mod pair_scan;
-use crate::host::{p_bms_free, p_bms_members, p_list_free};
+use crate::host::{p_bms_free, p_list_free};
 use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
 use crate::scope::store::pg::phase_stats::gate_scope_deltas;
 use crate::scope::store::pg::{access, host_try_copy};
@@ -87,14 +87,13 @@ pub(crate) fn index_oids(rel: &HostRel) -> Result<Vec<u32>, sift_host::SiftError
 /* ---- BMS to Bloom & Delta Chain Overlap ---- */
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
-    {
-        let mut bloom = 0u64;
-        for bit in p_bms_members(attrs.cast()) {
-            bloom |= unsafe { reads::sift_f2s_pg_cd_att_bit(i64::from(bit)) };
-        }
-        p_bms_free(attrs.cast());
-        bloom
-    }
+    let bloom = unsafe {
+        sift_pg_base::pg::borrow::PgSet::from_raw(attrs.cast())
+            .iter()
+            .fold(0, |bits, bit| bits | reads::sift_f2s_pg_cd_att_bit(i64::from(bit)))
+    };
+    p_bms_free(attrs.cast());
+    bloom
 }
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     rel: *mut HostRel,

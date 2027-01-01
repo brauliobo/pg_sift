@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{node_kind, pg_contain_volatile, pg_equal};
 use crate::plan::bridge::query_tree::PlannerTree;
@@ -25,11 +26,11 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
-use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
+use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR};
 fn window_clauses_volatile(q: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     for &wc in p_list_slice(fd_ptr(q.as_ptr(), FD_Q_WCLAUSE)) {
-        if pg_contain_volatile(PgPtr::new(fd_ptr(wc, FD_WC_START)))?
-            || pg_contain_volatile(PgPtr::new(fd_ptr(wc, FD_WC_END)))?
+        if pg_contain_volatile(unsafe { borrow_node(fd_ptr(wc, FD_WC_START)) })?
+            || pg_contain_volatile(unsafe { borrow_node(fd_ptr(wc, FD_WC_END)) })?
         {
             return Ok(true);
         }
@@ -65,9 +66,9 @@ pub fn window_isolates_key_rs(
                 matched = true;
                 break;
             }
-            let ex = expressions::sort_expression(PgPtr::new(sgc), PgPtr::new(tlist))?.node();
+            let ex = expressions::sort_expression(unsafe { borrow_node(sgc) }, unsafe { borrow_node(tlist) })?.node();
             let ug = checks::ungroup_expr(q, ex)?;
-            if pg_equal(PgPtr::new(ug), PgPtr::new(key_ungrouped))? {
+            if pg_equal(unsafe { borrow_node(ug) }, unsafe { borrow_node(key_ungrouped) })? {
                 matched = true;
                 break;
             }
@@ -81,7 +82,7 @@ pub fn window_isolates_key_rs(
 fn grouping_func_walk(node: Option<PgRef<'_, PgNode>>, depth: i32) -> Result<bool, SiftError> {
     let Some(node) = node else { return Ok(false) };
     pg::ast_check_stack()?;
-    if expressions::const_list(PgPtr::new(node.as_ptr()))? != 0 {
+    if expressions::const_list(Some(node))? != 0 {
         return Ok(false);
     }
     let (_, k, _) = node_tags(node.as_ptr());
@@ -107,7 +108,9 @@ fn strip_nulling_field(
     if fd_get(node.as_ptr(), lvl_fd) as i32 == depth {
         let nr = fd_ptr(node.as_ptr(), null_fd);
         if p_bms_member(nr, group_rti) {
-            let del = expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(nr))?, group_rti as u64)?.node();
+            let del =
+                expressions::bitmap_delete(expressions::bitmap_copy(unsafe { borrow_node(nr) })?, group_rti as u64)?
+                    .node();
             fd_set_ptr(node.as_ptr(), null_fd, del);
         }
     }
@@ -115,7 +118,7 @@ fn strip_nulling_field(
 }
 fn strip_group_nulling_walk(node: Option<PgRef<'_, PgNode>>, group_rti: i32, depth: i32) -> Result<(), SiftError> {
     let Some(node) = node else { return Ok(()) };
-    crate::plan::cte::tree::walk_with_depth(PgPtr::new(node.as_ptr()), depth, 0, &mut |n, d| {
+    crate::plan::cte::tree::walk_with_depth(Some(node), depth, 0, &mut |n, d| {
         let Some(current) = (unsafe { PgRef::from_raw(n) }) else { return Ok(WalkCtrl::Skip) };
         let (_, k, _) = node_tags(n.cast());
         if k == NK_VAR {
@@ -153,8 +156,8 @@ impl GsetHost for PlannerTree<'_> {
         if want_quals_pass
             && !rtable_has_lateral(q)
             && (jt.is_null()
-                || (!pg_contain_volatile(PgPtr::new(jt))?
-                    && checks::query_qual_raises(PgPtr::new(p), PgPtr::new(jt))? == 0))
+                || (!pg_contain_volatile(unsafe { borrow_node(jt) })?
+                    && checks::query_qual_raises(unsafe { borrow_node(p) }, unsafe { borrow_node(jt) })? == 0))
         {
             qs = true;
             let tl = read::query_target_list(p).cast::<PgNode>();
@@ -169,12 +172,12 @@ impl GsetHost for PlannerTree<'_> {
                 && fd_ptr(p, FD_Q_HAVING).is_null()
                 && fd_get(p, FD_Q_DCLAUSE) == 0
                 && fd_get(p, FD_Q_HAS_DIST_ON) == 0
-                && !pg_contain_volatile(PgPtr::new(tl))?
+                && !pg_contain_volatile(unsafe { borrow_node(tl) })?
                 && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
-                && checks::sorts_raise(PgPtr::new(p))? == 0
+                && checks::sorts_raise(unsafe { borrow_node(p) })? == 0
             {
-                let stripped = checks::strip_arithmetic(p.cast(), tl.cast())?.cast::<PgNode>();
-                ps = checks::query_expr_raises(PgPtr::new(p), PgPtr::new(stripped))? == 0;
+                let stripped = checks::strip_arithmetic(Some(q), unsafe { borrow_node(tl) })?.cast::<PgNode>();
+                ps = checks::query_expr_raises(unsafe { borrow_node(p) }, unsafe { borrow_node(stripped) })? == 0;
             }
         }
         if want_prune
@@ -187,10 +190,10 @@ impl GsetHost for PlannerTree<'_> {
             && fd_get(p, FD_Q_HAS_SRFS) == 0
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
-            && checks::having_safe(p.cast())? != 0
-            && !pg_contain_volatile(PgPtr::new(read::query_target_list(p)))?
+            && checks::having_safe(Some(q))? != 0
+            && !pg_contain_volatile(unsafe { borrow_node(read::query_target_list(p)) })?
             && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
-            && checks::sorts_raise(PgPtr::new(p))? == 0
+            && checks::sorts_raise(unsafe { borrow_node(p) })? == 0
         {
             let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
             let chk = expressions::alloc_zero(q_sz)?;
@@ -198,21 +201,23 @@ impl GsetHost for PlannerTree<'_> {
             fd_set(
                 chk,
                 FD_Q_TLIST,
-                (checks::strip_arithmetic(p.cast(), read::query_target_list(p).cast())?) as usize as u64,
+                (checks::strip_arithmetic(Some(q), unsafe { borrow_node(read::query_target_list(p)) })?) as usize
+                    as u64,
             );
             fd_set_ptr(
                 chk,
                 FD_Q_HAVING,
-                expressions::copy_node(PgPtr::new(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()))?.cast::<PgNode>(),
+                expressions::copy_node(unsafe { borrow_node(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()) })?
+                    .cast::<PgNode>(),
             );
-            pe = !postagg_raises(PgPtr::new(chk), false, false, true)?;
+            pe = !postagg_raises(unsafe { borrow_node(chk) }, false, false, true)?;
             pg::free(chk)?;
         }
         Ok((qs, ps, pe))
     }
     fn expr_step(&mut self, n: Self::Node) -> Result<GsetHostExpr<Self::Node, Self::List>, SiftError> {
         let p = n.as_ptr();
-        match node_kind(PgPtr::new(p)) {
+        match node_kind(unsafe { borrow_node(p) }) {
             PG_NODE_VAR => {
                 let v = crate::plan::bridge::pg_ast::var_snapshot(n);
                 return Ok(if v.levelsup == 0 && v.varattno > 0 {
@@ -324,13 +329,12 @@ impl GsetHost for PlannerTree<'_> {
             for &sgc in p_list_slice(fd_ptr(p, FD_Q_GCLAUSE)) {
                 let r = fd_get(sgc, FD_SGC_REF) as u32;
                 if (sgref != 0 && r == sgref)
-                    || pg_equal(
-                        PgPtr::new(ku),
-                        PgPtr::new(checks::ungroup_expr(
+                    || pg_equal(unsafe { borrow_node(ku) }, unsafe {
+                        borrow_node(checks::ungroup_expr(
                             p,
-                            expressions::sort_expression(PgPtr::new(sgc), PgPtr::new(tl))?.node(),
-                        )?),
-                    )?
+                            expressions::sort_expression(borrow_node(sgc), borrow_node(tl))?.node(),
+                        )?)
+                    })?
                 {
                     mref = r;
                     break;
@@ -351,9 +355,8 @@ impl GsetHost for PlannerTree<'_> {
         Ok(out)
     }
     fn window_plain_var(&mut self, q: Self::Node, sgc: Self::Node) -> Result<(u32, i16), SiftError> {
-        let ex =
-            expressions::sort_expression(PgPtr::new(sgc.as_ptr()), PgPtr::new(read::query_target_list(q.as_ptr())))?
-                .cast::<PgNode>();
+        let ex = expressions::sort_expression(Some(sgc), unsafe { borrow_node(read::query_target_list(q.as_ptr())) })?
+            .cast::<PgNode>();
         let v = crate::pg::node_ptr(checks::plain_var(ex)?);
         if !v.is_null() {
             let att = read::var_attno(v) as i16;
@@ -373,7 +376,7 @@ impl GsetHost for PlannerTree<'_> {
         Ok(false)
     }
     fn expand_sets(&mut self, q: Self::Node, max_sets: i32) -> Result<Self::List, SiftError> {
-        let sets = expressions::group_sets(PgPtr::new(q.as_ptr()), max_sets as i64 as u64)?;
+        let sets = expressions::group_sets(Some(q), max_sets as i64 as u64)?;
         Ok(unsafe { PgListRef::from_raw(sets.cast()) })
     }
     fn clear_plain_gsets(&mut self, q: Self::Node) -> Result<(), SiftError> {
@@ -397,14 +400,18 @@ impl GsetHost for PlannerTree<'_> {
         for &idx in kept_indices {
             let s = sets_list.get(idx as usize).map_or(core::ptr::null_mut(), PgRef::as_ptr);
             let kind = if s.is_null() { PG_GSET_EMPTY } else { PG_GSET_SIMPLE };
-            let cp = expressions::copy_list(PgPtr::new(s))?.node();
-            let gs = expressions::grouping_set(kind, PgPtr::new(cp))?.node();
+            let cp_node = expressions::copy_list(unsafe { borrow_node(s) })?;
+
+            let gs = expressions::grouping_set(kind, cp_node)?.node();
             out = p_lappend(out, gs)?;
         }
         let final_gs = if p_list_len(out) == 1 {
             out
         } else {
-            p_lappend(core::ptr::null_mut(), expressions::grouping_set(PG_GSET_SETS, PgPtr::new(out))?.node())?
+            p_lappend(
+                core::ptr::null_mut(),
+                expressions::grouping_set(PG_GSET_SETS, unsafe { borrow_node(out) })?.node(),
+            )?
         };
         client::fd_set_ptr(q.as_ptr(), FD_Q_GSETS, final_gs);
         client::fd_set(q.as_ptr(), FD_Q_GDISTINCT, 0);

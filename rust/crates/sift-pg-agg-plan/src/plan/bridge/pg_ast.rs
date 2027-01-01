@@ -1,3 +1,5 @@
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL,
     FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM,
@@ -9,55 +11,18 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
 use crate::plan::host::{client, pg};
-use core::ffi::{c_char, c_void};
-use sift_abi::PgList;
+use core::ffi::c_void;
+
+use crate::plan::cte::leaf::small_cstr_ref;
+use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_plan_ir::pg_ast::{PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo};
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPgQueryPtrs {
-    pub rtable: *mut PgList,
-    pub jointree: *mut sift_abi::PgNode,
-    pub setops: *mut sift_abi::PgNode,
-    pub tlist: *mut PgList,
-    pub ctes: *mut sift_abi::PgNode,
-    pub gclause: *mut sift_abi::PgNode,
-    pub wclause: *mut sift_abi::PgNode,
-    pub having: *mut sift_abi::PgNode,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPgRteInfo {
-    pub kind: u8,
-    pub jtype: u8,
-    pub flags: u32,
-    pub relid: u32,
-    pub ctelevelsup: u32,
-    pub subquery: *mut sift_abi::PgNode,
-    pub aux: *mut sift_abi::PgNode,
-    pub ctename: *const c_char,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPgJoinInfo {
-    pub kind: u8,
-    pub jtype: u8,
-    pub rti: i32,
-    pub a: *mut sift_abi::PgNode,
-    pub b: *mut sift_abi::PgNode,
-    pub quals: *mut PgList,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPgCteInfo {
-    pub mat: u8,
-    pub recursive: bool,
-    pub refcount: i32,
-    pub ctequery: *mut sift_abi::PgNode,
-    pub name: *const c_char,
-}
-#[inline]
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_plan_ir::pg_ast::{PgAstRead, PgCteInfo, PgJoinInfo, PgQueryInfo, PgRteInfo, PgVarInfo};
 pub unsafe fn req_mut<'a, T>(ptr: *mut T, name: &str) -> Result<&'a mut T, SiftError> {
     unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::invalid(format!("null {name}")))
 }
 #[inline]
-pub fn node_kind(node: PgPtr) -> u8 {
+pub fn node_kind(node: NodeOpt<'_>) -> u8 {
     let k = client::node_tags(node.cast(), false).1;
     if k <= 23 { k } else { 24 }
 }
@@ -85,8 +50,8 @@ pub(crate) fn enc_rte_kind_u8(k: u64) -> u8 {
     }
 }
 #[inline]
-pub fn query_flags(q: PgPtr) -> u32 {
-    if q.is_null() {
+pub fn query_flags(q: NodeOpt<'_>) -> u32 {
+    if q.is_none() {
         return 0;
     }
     let p = q.cast::<c_void>();
@@ -113,26 +78,29 @@ pub fn query_flags(q: PgPtr) -> u32 {
         | b(!read::query_limit_offset(p).is_null(), 19)
 }
 #[inline]
-pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
-    if q.is_null() {
-        return SiftPgQueryPtrs::default();
-    }
-    let p = q.cast::<c_void>();
-    SiftPgQueryPtrs {
-        rtable: read::query_rtable(p),
-        jointree: read::query_jointree(p).cast(),
-        setops: read::query_set_operations(p).cast(),
-        tlist: read::query_target_list(p),
-        ctes: read::query_cte_list(p).cast(),
-        gclause: read::query_group_clause(p).cast(),
-        wclause: read::query_window_clause(p).cast(),
-        having: read::query_having_qual(p).cast(),
+pub(super) fn query_fields<'p, L: Default>(
+    q: NodeOpt<'p>,
+    list: impl Fn(PgListRef<'p, PgNode>) -> L,
+) -> PgQueryInfo<NodeOpt<'p>, L> {
+    let Some(query) = q else { return PgQueryInfo::default() };
+    let p = query.as_ptr();
+    unsafe {
+        PgQueryInfo {
+            flags: query_flags(q),
+            rtable: list(PgListRef::from_raw(read::query_rtable(p).cast())),
+            jointree: borrow_node(read::query_jointree(p)),
+            setops: borrow_node(read::query_set_operations(p)),
+            tlist: list(PgListRef::from_raw(read::query_target_list(p).cast())),
+            ctes: list(PgListRef::from_raw(read::query_cte_list(p).cast())),
+            gclause: list(PgListRef::from_raw(read::query_group_clause(p).cast())),
+            wclause: list(PgListRef::from_raw(read::query_window_clause(p).cast())),
+            having: borrow_node(read::query_having_qual(p)),
+        }
     }
 }
-#[inline]
-pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
-    let mut out = SiftPgJoinInfo::default();
-    if node.is_null() {
+pub(super) fn join_fields(node: NodeOpt<'_>) -> PgJoinInfo<NodeOpt<'_>> {
+    let mut out = PgJoinInfo::default();
+    if node.is_none() {
         return out;
     }
     let k = node_kind(node);
@@ -141,31 +109,34 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     match k {
         NK_RTR => out.rti = read::range_index(p) as i32,
         NK_FROM => {
-            out.a = read::from_list(p).cast();
-            out.quals = read::from_quals(p).cast::<PgList>();
+            out.a = unsafe { borrow_node(read::from_list(p)) };
+            out.quals = unsafe { borrow_node(read::from_quals(p)) };
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(read::join_type(p));
             out.rti = read::join_index(p) as i32;
-            out.a = read::join_left(p).cast();
-            out.b = read::join_right(p).cast();
-            out.quals = read::join_quals(p).cast::<PgList>();
+            out.a = unsafe { borrow_node(read::join_left(p)) };
+            out.b = unsafe { borrow_node(read::join_right(p)) };
+            out.quals = unsafe { borrow_node(read::join_quals(p)) };
         }
         NK_SETOP => {
             out.jtype = u8::from(
                 fd_get(p.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
                     && fd_get(p.cast(), FD_SET_COMBINE_ALL) != 0,
             );
-            out.a = fd_ptr(p.cast(), FD_SET_COMBINE_LARG);
-            out.b = fd_ptr(p.cast(), FD_SET_COMBINE_RARG);
+            out.a = unsafe { borrow_node(fd_ptr(p.cast(), FD_SET_COMBINE_LARG)) };
+            out.b = unsafe { borrow_node(fd_ptr(p.cast(), FD_SET_COMBINE_RARG)) };
         }
         _ => {}
     }
     out
 }
-pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
-    if rte.is_null() {
-        return SiftPgRteInfo::default();
+pub(super) fn rte_fields<'p, L: Default>(
+    rte: NodeOpt<'p>,
+    list: impl Fn(PgListRef<'p, PgNode>) -> L,
+) -> PgRteInfo<NodeOpt<'p>, L> {
+    if rte.is_none() {
+        return PgRteInfo::default();
     }
     let p = rte.cast::<c_void>();
     let rk = read::rte_kind(p);
@@ -185,25 +156,29 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     } else {
         core::ptr::null_mut()
     };
-    SiftPgRteInfo {
+    PgRteInfo {
         kind: enc_rte_kind_u8(rk),
         jtype: if rk == PG_RTE_JOIN { enc_jtype_u8(read::rte_jointype(p)) } else { 0 },
         flags,
         relid: if rk == PG_RTE_RELATION { read::rte_relid(p) as u32 } else { 0 },
         ctelevelsup: if rk == PG_RTE_CTE { read::rte_ctelevelsup(p) as u32 } else { 0 },
-        subquery: if rk == PG_RTE_SUBQUERY { read::rte_subquery(p).cast() } else { core::ptr::null_mut() },
-        aux: aux.cast(),
-        ctename: if rk == PG_RTE_CTE { read::rte_ctename(p).cast() } else { core::ptr::null() },
+        subquery: if rk == PG_RTE_SUBQUERY { unsafe { borrow_node(read::rte_subquery(p)) } } else { None },
+        aux: list(unsafe { PgListRef::from_raw(aux.cast()) }),
+        ctename: if rk == PG_RTE_CTE {
+            small_cstr_ref(unsafe { PgRef::from_raw(read::rte_ctename(p).cast()) })
+        } else {
+            Default::default()
+        },
     }
 }
 #[inline]
-pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
-    if cte.is_null() {
-        return SiftPgCteInfo::default();
+pub(super) fn cte_fields(cte: NodeOpt<'_>) -> PgCteInfo<NodeOpt<'_>> {
+    if cte.is_none() {
+        return PgCteInfo::default();
     }
     let p = cte.cast::<c_void>();
     let m = fd_get(p.cast(), FD_CTE_MAT);
-    SiftPgCteInfo {
+    PgCteInfo {
         mat: if m == PG_CTE_MAT_ALWAYS {
             1
         } else if m == PG_CTE_MAT_NEVER {
@@ -213,12 +188,12 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
         },
         recursive: fd_get(p.cast(), FD_CTE_REC) != 0,
         refcount: fd_get(p.cast(), FD_CTE_REFCOUNT) as i32,
-        ctequery: fd_ptr(p.cast(), FD_CTE_QUERY),
-        name: fd_ptr(p.cast(), FD_CTE_NAME).cast(),
+        ctequery: crate::plan::cte::leaf::child(cte, FD_CTE_QUERY),
+        name: small_cstr_ref(unsafe { PgRef::from_raw(fd_ptr(p.cast(), FD_CTE_NAME).cast()) }),
     }
 }
-pub fn var_fields(var: PgPtr) -> PgVarInfo {
-    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(var.cast()) }.map(var_snapshot).unwrap_or_default()
+pub fn var_fields(var: NodeOpt<'_>) -> PgVarInfo {
+    var.map(var_snapshot).unwrap_or_default()
 }
 pub(crate) fn var_snapshot(var: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>) -> PgVarInfo {
     let p = var.as_ptr();
@@ -230,10 +205,10 @@ pub(crate) fn var_snapshot(var: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::Pg
         varattno: read::var_attno(p) as i16,
     }
 }
-pub fn pg_list_from(nodes: impl IntoIterator<Item = PgPtr>) -> Result<PgPtr, SiftError> {
-    nodes.into_iter().try_fold(PgPtr::default(), pg_list_append)
+pub fn pg_list_from<'pg>(nodes: impl IntoIterator<Item = NodeOpt<'pg>>) -> Result<NodeOpt<'pg>, SiftError> {
+    nodes.into_iter().try_fold(None, crate::plan::host::cte::expressions::append)
 }
-pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
     let mut out = Vec::new();
     if read::query_has_sub_links(q.node()) == 0 {
         return Ok(out);
@@ -246,14 +221,14 @@ pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         if kind == NK_SUBLINK {
             let sub = fd_ptr(n, FD_SL_SUBSELECT).cast::<sift_abi::PgNode>();
             if !sub.is_null() && node_tags(sub.cast()).1 == NK_QUERY {
-                out.push(PgPtr::new(sub));
+                out.push(unsafe { borrow_node(sub) });
             }
         }
         Ok(WalkCtrl::Recurse)
     })?;
     Ok(out)
 }
-pub fn bms_members(bms: PgPtr) -> Vec<u32> {
+pub fn bms_members(bms: NodeOpt<'_>) -> Vec<u32> {
     let set = client::bitmap(bms.cast());
     let mut members = Vec::new();
     let mut x = set.next(-1);
@@ -263,163 +238,107 @@ pub fn bms_members(bms: PgPtr) -> Vec<u32> {
     }
     members
 }
-#[derive(Debug)]
-pub struct PgCteHost;
-impl PgAstRead for PgCteHost {
+#[derive(Debug, Default)]
+pub struct PgCteHost<'pg>(pub(crate) core::marker::PhantomData<&'pg sift_abi::PgNode>);
+impl<'pg> PgAstRead for PgCteHost<'pg> {
+    type Node = sift_pg_base::pg::borrow::PgRef<'pg, sift_abi::PgNode>;
     type Error = SiftError;
-    fn query_info(&self, q: PgPtr) -> PgQueryInfo {
-        let p = query_ptrs(q);
-        PgQueryInfo {
-            flags: query_flags(q),
-            rtable: from_ptr(p.rtable.cast()),
-            jointree: from_ptr(p.jointree),
-            setops: from_ptr(p.setops),
-            tlist: from_ptr(p.tlist.cast()),
-            ctes: from_ptr(p.ctes),
-            gclause: from_ptr(p.gclause),
-            wclause: from_ptr(p.wclause),
-            having: from_ptr(p.having),
-        }
+    fn cte_inlined(&mut self, cte: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        sift_plan_ir::cte::read_eval_driver::run_cte_inlined(self, cte)
     }
-    fn rte_info(&self, rte: PgPtr) -> PgRteInfo {
-        let r = rte_fields(rte);
-        // SAFETY: `r.ctename` is null or a live NUL-terminated CTE name string.
-        let ctename = crate::plan::cte::leaf::small_cstr_ref(unsafe {
-            sift_pg_base::pg::borrow::PgRef::from_raw(r.ctename.cast())
-        });
-        PgRteInfo {
-            kind: r.kind,
-            jtype: r.jtype,
-            flags: r.flags,
-            relid: r.relid,
-            ctelevelsup: r.ctelevelsup,
-            subquery: from_ptr(r.subquery),
-            aux: from_ptr(r.aux),
-            ctename,
-        }
+    fn pull_vars(&mut self, expr: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
+        Ok(crate::plan::cte::leaf::p_list_vec(crate::plan::host::cte::expressions::pull_vars(expr)?))
     }
-    fn join_info(&self, n: PgPtr) -> PgJoinInfo {
-        let j = join_fields(n);
-        PgJoinInfo {
-            kind: j.kind,
-            jtype: j.jtype,
-            rti: j.rti,
-            a: from_ptr(j.a),
-            b: from_ptr(j.b),
-            quals: from_ptr(j.quals.cast()),
-        }
+    fn query_info(&self, q: NodeOpt<'pg>) -> PgQueryInfo<NodeOpt<'pg>> {
+        query_fields(q, |list| unsafe { borrow_node(list.as_ptr()) })
     }
-    fn cte_info(&self, cte: PgPtr) -> PgCteInfo {
-        let c = cte_fields(cte);
-        // SAFETY: `c.name` is null or a live NUL-terminated CTE name string.
-        let name =
-            crate::plan::cte::leaf::small_cstr_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c.name.cast()) });
-        PgCteInfo { mat: c.mat, recursive: c.recursive, refcount: c.refcount, ctequery: from_ptr(c.ctequery), name }
+    fn rte_info(&self, rte: NodeOpt<'pg>) -> PgRteInfo<NodeOpt<'pg>> {
+        rte_fields(rte, |list| unsafe { borrow_node(list.as_ptr()) })
     }
-    fn var_info(&self, var: PgPtr) -> PgVarInfo {
+    fn join_info(&self, n: NodeOpt<'pg>) -> PgJoinInfo<NodeOpt<'pg>> {
+        join_fields(n)
+    }
+    fn cte_info(&self, cte: NodeOpt<'pg>) -> PgCteInfo<NodeOpt<'pg>> {
+        cte_fields(cte)
+    }
+    fn var_info(&self, var: NodeOpt<'pg>) -> PgVarInfo {
         var_fields(var)
     }
-    fn node_kind(&self, n: PgPtr) -> u8 {
+    fn node_kind(&self, n: NodeOpt<'pg>) -> u8 {
         node_kind(n)
     }
-    fn list_len(&self, list: PgPtr) -> usize {
-        list_len(list)
+    fn list_len(&self, list: NodeOpt<'pg>) -> usize {
+        client::list_length(list.cast()) as usize
     }
-    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
-        list_nth(list, idx)
+    fn list_nth(&self, list: NodeOpt<'pg>, idx: usize) -> NodeOpt<'pg> {
+        unsafe { PgListRef::from_raw(list.cast()) }.get(idx)
     }
-    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
-        list_nth_int(list, idx)
+    fn list_nth_int(&self, list: NodeOpt<'pg>, idx: usize) -> i32 {
+        client::list_int(list.cast(), idx as i64) as i32
     }
-    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
-        list_nth_oid(list, idx)
+    fn list_nth_oid(&self, list: NodeOpt<'pg>, idx: usize) -> u32 {
+        client::list_oid(list.cast(), idx as i64) as u32
     }
-    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
+    fn bms_member(&self, bms: NodeOpt<'pg>, x: i32) -> bool {
         bms_member(bms, x)
     }
-    fn bms_empty(&self, bms: PgPtr) -> bool {
-        bms.is_null()
+    fn bms_empty(&self, bms: NodeOpt<'pg>) -> bool {
+        bms.is_none()
     }
-    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
+    fn bms_members(&self, bms: NodeOpt<'pg>) -> Vec<u32> {
         bms_members(bms)
     }
-    fn sgc_ref(&self, sgc: PgPtr) -> u32 {
+    fn sgc_ref(&self, sgc: NodeOpt<'pg>) -> u32 {
         client::fd_get(sgc.cast(), FD_SGC_REF) as u32
     }
-    fn wc_partition(&self, wc: PgPtr) -> PgPtr {
-        sift_plan_ir::pg_ast::PgPtr::new(client::field_pointer(wc.node(), FD_WC_PART))
+    fn wc_partition(&self, wc: NodeOpt<'pg>) -> NodeOpt<'pg> {
+        crate::plan::cte::leaf::child(wc, FD_WC_PART)
     }
     fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
         check_stack_and_int()
     }
-    fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+    fn equal(&mut self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<bool, SiftError> {
         pg_equal(a, b)
     }
-    fn contain_volatile(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+    fn contain_volatile(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
         pg_contain_volatile(n)
     }
-    fn list_append(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-        pg_list_append(list, elem)
+    fn list_append(&mut self, list: NodeOpt<'pg>, elem: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        crate::plan::host::cte::expressions::append(list, elem)
     }
-    fn list_append_unique_ptr(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-        pg_list_append_unique_ptr(list, elem)
+    fn list_append_unique_ptr(&mut self, list: NodeOpt<'pg>, elem: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        crate::plan::host::cte::expressions::append_unique(list, elem)
     }
-    fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
-        pg_bms_add(bms, x)
+    fn bms_add(&mut self, bms: NodeOpt<'pg>, x: i32) -> Result<NodeOpt<'pg>, SiftError> {
+        crate::plan::host::cte::expressions::bitmap_add(bms, x as u64)
     }
-    fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+    fn collect_sublink_queries(&mut self, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         collect_sublink_queries(q)
     }
 }
-pub fn to_ptr(p: PgPtr) -> *mut sift_abi::PgNode {
-    p.cast()
-}
-/// The node that the PostgreSQL-free planner holds as an address.
-pub trait NodePtr {
+pub trait NodePtr: Copy {
+    fn cast<T>(self) -> *mut T {
+        self.node().cast()
+    }
     fn node(self) -> *mut sift_abi::PgNode;
 }
 
-impl NodePtr for PgPtr {
+impl NodePtr for NodeOpt<'_> {
     #[inline(always)]
     fn node(self) -> *mut sift_abi::PgNode {
-        self.cast()
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(self)
     }
 }
 
-pub fn from_ptr(p: *const sift_abi::PgNode) -> PgPtr {
-    PgPtr::new(p.cast_mut())
+pub fn pg_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(pg::ast_equal(a.node(), b.node())? != 0)
 }
-pub fn list_len(list: PgPtr) -> usize {
-    client::list_length(list.cast()) as usize
+pub fn pg_contain_volatile(node: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(pg::ast_volatile(node.node())? != 0)
 }
-pub fn list_nth_int(list: PgPtr, idx: usize) -> i32 {
-    client::list_int(list.cast(), idx as i64) as i32
-}
-pub fn list_nth_oid(list: PgPtr, idx: usize) -> u32 {
-    client::list_oid(list.cast(), idx as i64) as u32
-}
-pub fn pg_equal(a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(to_ptr(a), to_ptr(b))? != 0)
-}
-pub fn pg_list_append(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::append(to_ptr(list), to_ptr(elem))?))
-}
-pub fn pg_list_append_unique_ptr(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::unique_ptr(to_ptr(list), to_ptr(elem))?))
-}
-pub fn pg_bms_add(bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::bms_add_member(to_ptr(bms), i64::from(x))?))
-}
-pub fn pg_contain_volatile(node: PgPtr) -> Result<bool, SiftError> {
-    Ok(pg::ast_volatile(to_ptr(node))? != 0)
-}
-pub fn bms_member(bms: PgPtr, x: i32) -> bool {
+pub fn bms_member(bms: NodeOpt<'_>, x: i32) -> bool {
     x >= 0 && client::bitmap(bms.cast()).member(x)
 }
 pub fn check_stack_and_int() -> Result<(), SiftError> {
-    crate::plan::host::pg::ast_check_stack()?;
-    Ok(())
-}
-pub fn list_nth(list: PgPtr, idx: usize) -> PgPtr {
-    from_ptr(unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), idx) }.unwrap_or(core::ptr::null_mut()))
+    pg::ast_check_stack()
 }

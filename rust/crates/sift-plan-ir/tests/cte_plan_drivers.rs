@@ -30,238 +30,272 @@ use sift_plan_ir::cte::scan_driver::compute_tuplestore_cost;
 use sift_plan_ir::cte::scan_driver::eval_repeated_lateral_work;
 use sift_plan_ir::pg_ast::{
     PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR,
-    PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo,
-    PgRteInfo, PgVarInfo, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_WHOLE,
+    PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PgAstRead, PgCteInfo, PgJoinInfo, PgQueryInfo, PgRteInfo,
+    PgVarInfo, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_WHOLE,
 };
 
-fn test_node(id: usize) -> PgPtr {
-    PgPtr::new(core::ptr::without_provenance_mut::<()>(id))
+#[test]
+fn list_pair_preserves_null_cells_and_zero_ids() {
+    let mut ast = MockAst::default();
+    ast.lists.insert(Some(1), vec![None, Some(0)]);
+    assert_eq!(ast.list_pair(Some(1)), Some((None, Some(0))));
+    assert_eq!(ast.list_pair(None), None);
 }
 
 #[derive(Default)]
 struct MockAst {
-    lists: HashMap<PgPtr, Vec<PgPtr>>,
-    joins: HashMap<PgPtr, PgJoinInfo>,
-    bms: HashMap<PgPtr, BTreeSet<i32>>,
-    cal_steps: HashMap<PgPtr, CalEndpointStep>,
+    lists: HashMap<Option<usize>, Vec<Option<usize>>>,
+    joins: HashMap<Option<usize>, PgJoinInfo<Option<usize>>>,
+    bms: HashMap<Option<usize>, BTreeSet<i32>>,
+    cal_steps: HashMap<Option<usize>, CalEndpointStep<Option<usize>>>,
 }
 
 impl PgAstRead for MockAst {
+    type Node = usize;
+    fn cte_inlined(&mut self, _: Option<usize>) -> Result<bool, ()> {
+        Ok(false)
+    }
+
+    fn pull_vars(&mut self, _: Option<usize>) -> Result<Vec<Option<usize>>, ()> {
+        Ok(Vec::new())
+    }
+
     type Error = ();
 
     fn check_stack_and_int(&mut self) -> Result<(), ()> {
         Ok(())
     }
-    fn node_kind(&self, n: PgPtr) -> u8 {
+    fn node_kind(&self, n: Option<usize>) -> u8 {
         self.joins.get(&n).map_or(0, |j| j.kind)
     }
-    fn list_len(&self, list: PgPtr) -> usize {
+    fn list_len(&self, list: Option<usize>) -> usize {
         self.lists.get(&list).map_or(0, Vec::len)
     }
-    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
+    fn list_nth(&self, list: Option<usize>, idx: usize) -> Option<usize> {
         self.lists.get(&list).and_then(|v| v.get(idx)).copied().unwrap_or_default()
     }
-    fn list_nth_int(&self, _list: PgPtr, _idx: usize) -> i32 {
+    fn list_nth_int(&self, _list: Option<usize>, _idx: usize) -> i32 {
         0
     }
-    fn list_nth_oid(&self, _list: PgPtr, _idx: usize) -> u32 {
+    fn list_nth_oid(&self, _list: Option<usize>, _idx: usize) -> u32 {
         0
     }
-    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
+    fn bms_member(&self, bms: Option<usize>, x: i32) -> bool {
         self.bms.get(&bms).is_some_and(|s| s.contains(&x))
     }
-    fn bms_empty(&self, bms: PgPtr) -> bool {
+    fn bms_empty(&self, bms: Option<usize>) -> bool {
         self.bms.get(&bms).is_none_or(BTreeSet::is_empty)
     }
-    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
+    fn bms_members(&self, bms: Option<usize>) -> Vec<u32> {
         self.bms.get(&bms).map(|s| s.iter().map(|&x| x as u32).collect()).unwrap_or_default()
     }
-    fn query_info(&self, _q: PgPtr) -> PgQueryInfo {
+    fn query_info(&self, _q: Option<usize>) -> PgQueryInfo<Option<usize>> {
         PgQueryInfo::default()
     }
-    fn rte_info(&self, _rte: PgPtr) -> PgRteInfo {
+    fn rte_info(&self, _rte: Option<usize>) -> PgRteInfo<Option<usize>> {
         PgRteInfo::default()
     }
-    fn join_info(&self, n: PgPtr) -> PgJoinInfo {
+    fn join_info(&self, n: Option<usize>) -> PgJoinInfo<Option<usize>> {
         self.joins.get(&n).copied().unwrap_or_default()
     }
-    fn cte_info(&self, _cte: PgPtr) -> PgCteInfo {
+    fn cte_info(&self, _cte: Option<usize>) -> PgCteInfo<Option<usize>> {
         PgCteInfo::default()
     }
-    fn var_info(&self, _var: PgPtr) -> PgVarInfo {
+    fn var_info(&self, _var: Option<usize>) -> PgVarInfo {
         PgVarInfo::default()
     }
-    fn sgc_ref(&self, _sgc: PgPtr) -> u32 {
+    fn sgc_ref(&self, _sgc: Option<usize>) -> u32 {
         0
     }
-    fn wc_partition(&self, _wc: PgPtr) -> PgPtr {
-        PgPtr::default()
+    fn wc_partition(&self, _wc: Option<usize>) -> Option<usize> {
+        None
     }
-    fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, ()> {
+    fn equal(&mut self, a: Option<usize>, b: Option<usize>) -> Result<bool, ()> {
         Ok(a == b)
     }
-    fn contain_volatile(&mut self, _n: PgPtr) -> Result<bool, ()> {
+    fn contain_volatile(&mut self, _n: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn list_append(&mut self, list: PgPtr, _elem: PgPtr) -> Result<PgPtr, ()> {
+    fn list_append(&mut self, list: Option<usize>, _elem: Option<usize>) -> Result<Option<usize>, ()> {
         Ok(list)
     }
-    fn list_append_unique_ptr(&mut self, list: PgPtr, _elem: PgPtr) -> Result<PgPtr, ()> {
+    fn list_append_unique_ptr(&mut self, list: Option<usize>, _elem: Option<usize>) -> Result<Option<usize>, ()> {
         Ok(list)
     }
-    fn bms_add(&mut self, bms: PgPtr, _x: i32) -> Result<PgPtr, ()> {
+    fn bms_add(&mut self, bms: Option<usize>, _x: i32) -> Result<Option<usize>, ()> {
         Ok(bms)
     }
-    fn collect_sublink_queries(&mut self, _: PgPtr) -> Result<Vec<PgPtr>, ()> {
+    fn collect_sublink_queries(&mut self, _: Option<usize>) -> Result<Vec<Option<usize>>, ()> {
         Ok(Vec::new())
     }
 }
 
 impl CteBodyHost for MockAst {
-    fn prepare_check_body(&mut self, _: PgPtr, _: PgPtr, _: PgPtr) -> Result<(PgPtr, PgPtr), ()> {
-        Ok((PgPtr::default(), PgPtr::default()))
-    }
-    fn cte_union_all(&mut self, _: PgPtr) -> Result<bool, ()> {
-        Ok(false)
+    fn prepare_check_body(
+        &mut self,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+    ) -> Result<(Option<usize>, Option<usize>), ()> {
+        Ok((None, None))
     }
     fn body_expr_may_raise_stack(
         &mut self,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
         _: bool,
     ) -> Result<bool, ()> {
         Ok(false)
     }
-    fn clear_arm_quals(&mut self, _: PgPtr) -> Result<(), ()> {
+    fn clear_arm_quals(&mut self, _: Option<usize>) -> Result<(), ()> {
         Ok(())
     }
-    fn query_sorts_raise(&mut self, _: PgPtr) -> Result<bool, ()> {
+    fn query_sorts_raise(&mut self, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn projects_after_join(&mut self, _: PgPtr, _: PgPtr, _: PgPtr, _: i16) -> Result<bool, ()> {
+    fn projects_after_join(
+        &mut self,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: i16,
+    ) -> Result<bool, ()> {
         Ok(false)
     }
-    fn folds_safe_inputs(&mut self, _: PgPtr, _: PgPtr) -> Result<bool, ()> {
+    fn folds_safe_inputs(&mut self, _: Option<usize>, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn body_exact_bounded(&mut self, _: PgPtr, _: PgPtr, _: PgPtr) -> Result<bool, ()> {
+    fn body_exact_bounded(&mut self, _: Option<usize>, _: Option<usize>, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn body_only_hoist_where_raises(&mut self, _: PgPtr, _: PgPtr, _: PgPtr, _: PgPtr) -> Result<bool, ()> {
+    fn body_only_hoist_where_raises(
+        &mut self,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+    ) -> Result<bool, ()> {
         Ok(false)
     }
-    fn tle_info(&self, _: PgPtr) -> (i16, bool, u32, PgPtr) {
-        (0, false, 0, PgPtr::default())
+    fn tle_info(&self, _: Option<usize>) -> (i16, bool, u32, Option<usize>) {
+        (0, false, 0, None)
     }
-    fn tle_by_resno(&self, _: PgPtr, _: i16) -> (bool, bool, PgPtr) {
-        (false, false, PgPtr::default())
+    fn tle_by_resno(&self, _: Option<usize>, _: i16) -> (bool, bool, Option<usize>) {
+        (false, false, None)
     }
-    fn contain_var_clause(&mut self, _: PgPtr) -> Result<bool, ()> {
+    fn contain_var_clause(&mut self, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn pull_vars(&mut self, _: PgPtr) -> Result<Vec<PgPtr>, ()> {
-        Ok(Vec::new())
-    }
-    fn pull_varnos(&mut self, _: PgPtr) -> Result<BTreeSet<u32>, ()> {
+    fn pull_varnos(&mut self, _: Option<usize>) -> Result<BTreeSet<u32>, ()> {
         Ok(BTreeSet::new())
     }
-    fn and_clauses(&mut self, _: PgPtr) -> Result<Vec<PgPtr>, ()> {
+    fn and_clauses(&mut self, _: Option<usize>) -> Result<Vec<Option<usize>>, ()> {
         Ok(Vec::new())
     }
     fn exists_same_srf(
         &mut self,
-        _: PgPtr,
-        _: PgPtr,
-        _: PgPtr,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
         _: u32,
-        _: PgPtr,
+        _: Option<usize>,
         _: i32,
         _: &[u32],
-        _: PgPtr,
+        _: Option<usize>,
     ) -> Result<bool, ()> {
         Ok(false)
     }
-    fn cte_inlined(&mut self, _: PgPtr) -> Result<bool, ()> {
-        Ok(false)
-    }
-    fn fold_spine_expr(&mut self, _: PgPtr) -> Result<Option<PgPtr>, ()> {
+    fn fold_spine_expr(&mut self, _: Option<usize>) -> Result<Option<Option<usize>>, ()> {
         Ok(None)
     }
-    fn query_limits(&self, _: PgPtr) -> (PgPtr, PgPtr) {
-        (PgPtr::default(), PgPtr::default())
+    fn query_limits(&self, _: Option<usize>) -> (Option<usize>, Option<usize>) {
+        (None, None)
     }
-    fn limit_raises(&mut self, _: PgPtr) -> Result<bool, ()> {
+    fn limit_raises(&mut self, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn const_int8_info(&self, _: PgPtr) -> (bool, bool, i64) {
+    fn const_int8_info(&self, _: Option<usize>) -> (bool, bool, i64) {
         (false, false, 0)
     }
-    fn reader_conds(&mut self, _: PgPtr) -> Result<PgPtr, ()> {
-        Ok(PgPtr::default())
+    fn reader_conds(&mut self, _: Option<usize>) -> Result<Option<usize>, ()> {
+        Ok(None)
     }
-    fn cols_read(&mut self, _: PgPtr, _: u32, _: bool, _: PgPtr) -> Result<(bool, BTreeSet<i32>), ()> {
+    fn cols_read(&mut self, _: Option<usize>, _: u32, _: bool, _: Option<usize>) -> Result<(bool, BTreeSet<i32>), ()> {
         Ok((false, BTreeSet::new()))
     }
-    fn planner_replaces(&mut self, _: PgPtr) -> Result<bool, ()> {
+    fn planner_replaces(&mut self, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn conds_on_folded(&mut self, _: PgPtr, _: u32, _: PgPtr) -> Result<bool, ()> {
+    fn conds_on_folded(&mut self, _: Option<usize>, _: u32, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn col_evaluated(&mut self, _: PgPtr, _: u32, _: i16, _: bool, _: PgPtr) -> Result<bool, ()> {
+    fn col_evaluated(&mut self, _: Option<usize>, _: u32, _: i16, _: bool, _: Option<usize>) -> Result<bool, ()> {
         Ok(false)
     }
-    fn sgc_expr(&mut self, _: PgPtr, _: PgPtr) -> Result<PgPtr, ()> {
-        Ok(PgPtr::default())
+    fn sgc_expr(&mut self, _: Option<usize>, _: Option<usize>) -> Result<Option<usize>, ()> {
+        Ok(None)
     }
-    fn eval_col_step(&self, _: PgPtr, _: bool, _: u32, _: i16) -> EvalColStep {
+    fn eval_col_step(&self, _: Option<usize>, _: bool, _: u32, _: i16) -> EvalColStep<Option<usize>> {
         EvalColStep::default()
     }
-    fn cal_endpoint_step(&mut self, n: PgPtr) -> Result<CalEndpointStep, ()> {
+    fn cal_endpoint_step(&mut self, n: Option<usize>) -> Result<CalEndpointStep<Option<usize>>, ()> {
         Ok(self.cal_steps.get(&n).copied().unwrap_or_default())
     }
-    fn sub_qual_clause_info(&self, _: PgPtr) -> (bool, bool, PgPtr) {
-        (false, false, PgPtr::default())
+    fn sub_qual_clause_info(&self, _: Option<usize>) -> (bool, bool, Option<usize>) {
+        (false, false, None)
     }
-    fn groups_raise_lists(&mut self, _: PgPtr, _: PgPtr) -> Result<(bool, Vec<PgPtr>), ()> {
+    fn groups_raise_lists(&mut self, _: Option<usize>, _: Option<usize>) -> Result<(bool, Vec<Option<usize>>), ()> {
         Ok((false, Vec::new()))
     }
-    fn group_expr_quiet_after_body(&mut self, _: PgPtr, _: PgPtr, _: PgPtr, _: u32) -> Result<bool, ()> {
+    fn group_expr_quiet_after_body(
+        &mut self,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: Option<usize>,
+        _: u32,
+    ) -> Result<bool, ()> {
         Ok(false)
     }
-    fn strip_pg17_quiet_groups(&mut self, _: PgPtr, _: PgPtr) -> Result<(), ()> {
+    fn strip_pg17_quiet_groups(&mut self, _: Option<usize>, _: Option<usize>) -> Result<(), ()> {
         Ok(())
     }
 }
 
 impl CtePropsSeriesHost for MockAst {
-    fn fold_gs_fn_args(&mut self, _: PgPtr) -> Result<Option<SeriesFnArgs>, ()> {
-        Ok(Some(SeriesFnArgs { fn_kind: 0, lo: test_node(1), hi: test_node(2), step: test_node(3) }))
+    fn fold_gs_fn_args(&mut self, _: Option<usize>) -> Result<Option<SeriesFnArgs<Option<usize>>>, ()> {
+        Ok(Some(SeriesFnArgs { fn_kind: 0, lo: Some(1), hi: Some(2), step: Some(3) }))
     }
-    fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, ()> {
-        let val = match n.cast::<()>().addr() {
+    fn const_series_info(&mut self, n: Option<usize>) -> Result<SeriesConstInfo, ()> {
+        let val = match n.unwrap_or_default() {
             1 => 10,
             2 => 20,
             _ => 5,
         };
         Ok(SeriesConstInfo { kind: 2, val, ..Default::default() })
     }
-    fn make_series_const(&mut self, _kind: u8, val: i64) -> Result<PgPtr, ()> {
-        Ok(test_node(1000 + val as usize))
+    fn make_series_const(&mut self, _kind: u8, val: i64) -> Result<Option<usize>, ()> {
+        Ok(Some(1000 + val as usize))
     }
-    fn ts_pl_interval_safe(&mut self, _: bool, _: PgPtr, _: PgPtr) -> Result<Option<i64>, ()> {
+    fn ts_pl_interval_safe(&mut self, _: bool, _: Option<usize>, _: Option<usize>) -> Result<Option<i64>, ()> {
         Ok(None)
     }
-    fn unwrap_date_trunc_arg(&mut self, _: PgPtr) -> Result<DateTruncArg, ()> {
+    fn unwrap_date_trunc_arg(&mut self, _: Option<usize>) -> Result<DateTruncArg<Option<usize>>, ()> {
         Ok(DateTruncArg::default())
     }
-    fn eval_date_trunc_step(&mut self, _: u8, _: PgPtr, _: i32, _: i32, _: PgPtr) -> Result<(i64, i64, i64), ()> {
+    fn eval_date_trunc_step(
+        &mut self,
+        _: u8,
+        _: Option<usize>,
+        _: i32,
+        _: i32,
+        _: Option<usize>,
+    ) -> Result<(i64, i64, i64), ()> {
         Ok((0, 0, 0))
     }
-    fn calendar_endpoint(&mut self, _: PgPtr) -> Result<Option<(i64, i64)>, ()> {
+    fn calendar_endpoint(&mut self, _: Option<usize>) -> Result<Option<(i64, i64)>, ()> {
         Ok(None)
     }
 }
@@ -333,13 +367,13 @@ fn repeated_lateral_work_and_tuplestore_cost_behavior() {
 #[test]
 fn from_tree_unnullable_lhs_covers_and_setop_props() {
     let mut ast = MockAst::default();
-    let r1 = test_node(1);
-    let r2 = test_node(2);
-    let j_left = test_node(3);
-    let j_inner = test_node(4);
-    let j_full = test_node(5);
-    let from = test_node(6);
-    let flist = test_node(7);
+    let r1 = Some(1);
+    let r2 = Some(2);
+    let j_left = Some(3);
+    let j_inner = Some(4);
+    let j_full = Some(5);
+    let from = Some(6);
+    let flist = Some(7);
     ast.joins.insert(r1, PgJoinInfo { kind: PG_NODE_RANGE_TBL_REF, rti: 1, ..Default::default() });
     ast.joins.insert(r2, PgJoinInfo { kind: PG_NODE_RANGE_TBL_REF, rti: 2, ..Default::default() });
     ast.joins.insert(
@@ -363,16 +397,16 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     assert!(!run_rel_unnullable_in_from(&ast, j_full, 1));
     assert_eq!(run_lhs_rels(&ast, from), Some(1));
 
-    let bms = test_node(10);
+    let bms = Some(10);
     ast.bms.insert(bms, BTreeSet::from([1]));
     assert!(run_from_covers_uncond(&ast, j_left, bms));
     assert!(!run_from_covers_uncond(&ast, j_inner, bms));
     assert!(run_from_covers_uncond(&ast, j_full, bms));
 
     // Check RIGHT/SEMI/ANTI branches.
-    let j_right = test_node(8);
-    let j_semi = test_node(9);
-    let j_anti = test_node(11);
+    let j_right = Some(8);
+    let j_semi = Some(9);
+    let j_anti = Some(11);
     ast.joins.insert(
         j_right,
         PgJoinInfo { kind: PG_NODE_JOIN_EXPR, jtype: PG_JOIN_RIGHT, a: r1, b: r2, ..Default::default() },
@@ -390,22 +424,28 @@ fn from_tree_unnullable_lhs_covers_and_setop_props() {
     assert!(run_from_covers_uncond(&ast, j_anti, bms));
 
     // Setop props clears RT_UNCOND|RT_LOCAL_UNCOND_W for non-UNION setops.
-    let setop = test_node(12);
+    let setop = Some(12);
     ast.joins.insert(setop, PgJoinInfo { kind: PG_NODE_SETOP, a: r1, b: r2, ..Default::default() });
     let mut rt_flags = [0u8; 3];
     let init = RT_WHOLE | RT_UNCOND | RT_LOCAL_UNCOND_W;
     run_setop_props(&ast, setop, init, &mut rt_flags, &|_| false);
     assert_eq!(rt_flags[1], RT_WHOLE);
     assert_eq!(rt_flags[2], RT_WHOLE);
+    use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
+    assert!(!run_cte_union_all(&mut ast, setop).unwrap());
+    ast.joins.get_mut(&setop).unwrap().jtype = 1;
+    assert!(run_cte_union_all(&mut ast, setop).unwrap());
+    ast.joins.get_mut(&setop).unwrap().b = None;
+    assert!(!run_cte_union_all(&mut ast, setop).unwrap());
 }
 
 #[test]
 fn calendar_endpoint_and_series_driver_checks() {
     let mut ast = MockAst::default();
-    let d0 = test_node(100);
-    let ts0 = test_node(101);
-    let trunc = test_node(102);
-    let oob = test_node(103);
+    let d0 = Some(100);
+    let ts0 = Some(101);
+    let trunc = Some(102);
+    let oob = Some(103);
     ast.cal_steps.insert(d0, CalEndpointStep { kind: 1, val: 9000, ..Default::default() });
     ast.cal_steps.insert(ts0, CalEndpointStep { kind: 2, val: -1, ..Default::default() });
     ast.cal_steps.insert(trunc, CalEndpointStep { kind: 4, val: 14, child: d0, ..Default::default() });
@@ -415,8 +455,8 @@ fn calendar_endpoint_and_series_driver_checks() {
     assert_eq!(run_calendar_endpoint(&mut ast, trunc), Ok(Some((9000 - 366 - 14, 9000 + 14))));
     assert_eq!(run_calendar_endpoint(&mut ast, oob), Ok(None));
     const { assert!(CAL_MIN_DAY < 0 && CAL_END_DAY > 0) };
-    let res = eval_series_fn_driver(&mut ast, test_node(99), true, true, true).unwrap();
+    let res = eval_series_fn_driver(&mut ast, Some(99), true, true, true).unwrap();
     assert!(res.ok && res.multi && !res.clean_empty);
-    assert_eq!(res.c0, test_node(1));
-    assert_eq!(res.c1, test_node(1015));
+    assert_eq!(res.c0, Some(1));
+    assert_eq!(res.c1, Some(1015));
 }

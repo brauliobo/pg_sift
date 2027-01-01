@@ -5,19 +5,19 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::cte::projection_driver::{CteProjectionHost, ancestor};
 use crate::pg_ast::{
-    PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_INNER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_DISTINCT,
-    PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF,
-    PG_RTE_SUBQUERY, PgPtr, find_cte_by_name, list_ptrs, rte_at,
+    AstResult, Node, Nodes, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_INNER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
+    PG_Q_HAS_DISTINCT, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS,
+    PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS,
+    PG_RTE_SELF_REF, PG_RTE_SUBQUERY, find_cte_by_name, rte_at,
 };
 
-fn prune_unused_subquery_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> Result<(), H::Error> {
+fn prune_unused_subquery_outputs<H: CteProjectionHost>(h: &mut H, q: Node<H>) -> AstResult<H, ()> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
     if qi.setops.is_some() {
         return Ok(());
     }
-    for (idx, rte) in list_ptrs(h, qi.rtable).into_iter().enumerate() {
+    for (idx, rte) in h.list_items(qi.rtable).into_iter().enumerate() {
         let rti = (idx + 1) as u32;
         let ri = h.rte_info(rte);
         if ri.kind != PG_RTE_SUBQUERY || (ri.flags & PG_RTE_SEC_BARRIER) != 0 {
@@ -30,7 +30,7 @@ fn prune_unused_subquery_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> R
         }
         let (all, read) = h.cols_read(q, rti)?;
         if !all {
-            for te in list_ptrs(h, sqi.tlist) {
+            for te in h.list_items(sqi.tlist) {
                 let ti = h.tle_info(te);
                 let kept = ti.ressortgroupref != 0 || read.contains(&ti.resno);
                 if !ti.resjunk && !kept && !ti.is_const && h.expr_prunable_subq(ti.expr)? {
@@ -45,9 +45,9 @@ fn prune_unused_subquery_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> R
 
 fn materialized_filter<H: CteProjectionHost>(
     h: &mut H,
-    scope: &[PgPtr],
-    rte: PgPtr,
-) -> Result<Option<PgPtr>, H::Error> {
+    scope: &[Node<H>],
+    rte: Node<H>,
+) -> AstResult<H, Option<Node<H>>> {
     let ri = h.rte_info(rte);
     if ri.kind != PG_RTE_CTE || (ri.flags & PG_RTE_SELF_REF) != 0 {
         return Ok(None);
@@ -67,11 +67,11 @@ fn materialized_filter<H: CteProjectionHost>(
 
 fn keep_materialized_filter<H: CteProjectionHost>(
     h: &mut H,
-    cte: PgPtr,
+    cte: Node<H>,
     prune_outputs: bool,
-    seen: &mut HashSet<PgPtr>,
-    out: &mut Vec<PgPtr>,
-) -> Result<(), H::Error> {
+    seen: &mut HashSet<Node<H>>,
+    out: &mut Nodes<H>,
+) -> AstResult<H, ()> {
     if seen.insert(cte) {
         if prune_outputs {
             let cq = h.cte_info(cte).ctequery;
@@ -84,12 +84,12 @@ fn keep_materialized_filter<H: CteProjectionHost>(
 
 fn filter_projection_query<H: CteProjectionHost>(
     h: &mut H,
-    q: PgPtr,
-    scope: &mut Vec<PgPtr>,
+    q: Node<H>,
+    scope: &mut Nodes<H>,
     prune_outputs: bool,
-    seen: &mut HashSet<PgPtr>,
-    out: &mut Vec<PgPtr>,
-) -> Result<(), H::Error> {
+    seen: &mut HashSet<Node<H>>,
+    out: &mut Nodes<H>,
+) -> AstResult<H, ()> {
     if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(());
     }
@@ -139,13 +139,13 @@ fn filter_projection_query<H: CteProjectionHost>(
         }
     }
     let qi = h.query_info(q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY {
             filter_projection_query(h, ri.subquery, scope, prune_outputs, seen, out)?;
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         filter_projection_query(h, h.cte_info(cte).ctequery, scope, prune_outputs, seen, out)?;
     }
     for (_, sub, _) in sublinks {
@@ -156,11 +156,7 @@ fn filter_projection_query<H: CteProjectionHost>(
 }
 
 /// Public entry for `sift_cte_prepare_filters`.
-pub fn run_prepare_filters<H: CteProjectionHost>(
-    h: &mut H,
-    q: PgPtr,
-    prune_outputs: bool,
-) -> Result<Vec<PgPtr>, H::Error> {
+pub fn run_prepare_filters<H: CteProjectionHost>(h: &mut H, q: Node<H>, prune_outputs: bool) -> AstResult<H, Nodes<H>> {
     let mut scope = Vec::new();
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -168,9 +164,9 @@ pub fn run_prepare_filters<H: CteProjectionHost>(
     Ok(out)
 }
 
-struct MatReadersState<'a> {
-    owner: PgPtr,
-    cte: PgPtr,
+struct MatReadersState<'a, N> {
+    owner: N,
+    cte: N,
     cte_name: &'a str,
     read: BTreeSet<i16>,
     readers: i32,
@@ -179,17 +175,17 @@ struct MatReadersState<'a> {
 
 fn mat_cte_readers_walk<H: CteProjectionHost>(
     h: &mut H,
-    q: PgPtr,
-    scope: &mut Vec<PgPtr>,
-    w: &mut MatReadersState<'_>,
-) -> Result<bool, H::Error> {
+    q: Node<H>,
+    scope: &mut Nodes<H>,
+    w: &mut MatReadersState<'_, Node<H>>,
+) -> AstResult<H, bool> {
     if q.is_none() || w.all || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(w.all);
     }
     h.check_stack_and_int()?;
     scope.push(q);
     let qi = h.query_info(q);
-    for (idx, rte) in list_ptrs(h, qi.rtable).into_iter().enumerate() {
+    for (idx, rte) in h.list_items(qi.rtable).into_iter().enumerate() {
         let rti = (idx + 1) as u32;
         let ri = h.rte_info(rte);
         if ri.kind != PG_RTE_CTE || (ri.flags & PG_RTE_SELF_REF) != 0 {
@@ -212,7 +208,7 @@ fn mat_cte_readers_walk<H: CteProjectionHost>(
     }
     let has_sub = (qi.flags & PG_Q_HAS_SUBLINKS) != 0;
     let mut seen_self = has_sub || q != w.owner;
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         if !seen_self {
             seen_self = cte == w.cte;
             continue;
@@ -222,7 +218,7 @@ fn mat_cte_readers_walk<H: CteProjectionHost>(
         }
     }
     if !w.all {
-        for rte in list_ptrs(h, qi.rtable) {
+        for rte in h.list_items(qi.rtable) {
             let ri = h.rte_info(rte);
             if ri.kind == PG_RTE_SUBQUERY && mat_cte_readers_walk(h, ri.subquery, scope, w)? {
                 break;
@@ -240,14 +236,14 @@ fn mat_cte_readers_walk<H: CteProjectionHost>(
     Ok(w.all)
 }
 
-fn mat_cte_body_prunable<H: CteProjectionHost>(h: &H, body: PgPtr) -> bool {
+fn mat_cte_body_prunable<H: CteProjectionHost>(h: &H, body: Node<H>) -> bool {
     let qi = h.query_info(body);
     const BAD: u32 =
         PG_Q_HAS_SETOPS | PG_Q_HAS_DISTINCT | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS | PG_Q_HAS_MOD_CTE | PG_Q_HAS_ROW_SEC;
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & BAD) != 0 {
         return false;
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         if (h.rte_info(rte).flags & (PG_RTE_SEC_BARRIER | PG_RTE_SEC_QUALS)) != 0 {
             return false;
         }
@@ -257,17 +253,17 @@ fn mat_cte_body_prunable<H: CteProjectionHost>(h: &H, body: PgPtr) -> bool {
 
 fn prune_mat_ctes_query<H: CteProjectionHost>(
     h: &mut H,
-    owner: PgPtr,
-    root: PgPtr,
+    owner: Node<H>,
+    root: Node<H>,
     rls_state: &mut i32,
     pruned: &mut bool,
-) -> Result<bool, H::Error> {
+) -> AstResult<H, bool> {
     if owner.is_none() || *rls_state < 0 || h.node_kind(owner) != PG_NODE_QUERY {
         return Ok(*rls_state < 0);
     }
     h.check_stack_and_int()?;
     let qi = h.query_info(owner);
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let ci = h.cte_info(cte);
         if ci.recursive
             || h.node_kind(ci.ctequery) != PG_NODE_QUERY
@@ -280,7 +276,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
         if !mat_cte_body_prunable(h, body) {
             continue;
         }
-        let tlist = list_ptrs(h, h.query_info(body).tlist);
+        let tlist = h.list_items(h.query_info(body).tlist);
         let has_cand = tlist.iter().any(|&te| {
             let ti = h.tle_info(te);
             !ti.resjunk && ti.ressortgroupref == 0 && !ti.is_const
@@ -316,12 +312,12 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
             return Ok(true);
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         if prune_mat_ctes_query(h, h.cte_info(cte).ctequery, root, rls_state, pruned)? {
             return Ok(true);
         }
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY && prune_mat_ctes_query(h, ri.subquery, root, rls_state, pruned)? {
             return Ok(true);
@@ -338,7 +334,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
 }
 
 /// Public entry for `sift_cte_prune_materialized_outputs`.
-pub fn run_prune_materialized_outputs<H: CteProjectionHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
+pub fn run_prune_materialized_outputs<H: CteProjectionHost>(h: &mut H, q: Node<H>) -> AstResult<H, bool> {
     if q.is_none() {
         return Ok(false);
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pg::borrow_node;
 use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
 use crate::plan::cte::leaf::fd_ptr;
@@ -19,7 +20,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         }
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok(QueryHead {
-            flags: pack_qflags_rs(PgPtr::new(qp)),
+            flags: pack_qflags_rs(unsafe { borrow_node(qp) }),
             rtable: u64_p(read::query_rtable(qp)),
             jointree: u64_p(read::query_jointree(qp)),
             tlist: u64_p(read::query_target_list(qp)),
@@ -35,7 +36,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
-        let r = rewrite_rte(PgPtr::new(crate::pg::node_ptr(rte)))?;
+        let r = rewrite_rte(unsafe { borrow_node(crate::pg::node_ptr(rte)) })?;
         Ok(RteHead { kind: (r[0] & 0xF) as u8, flags: r[0] as u16, payload: r[1], ctelevelsup: r[2] as u32 })
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
@@ -43,11 +44,11 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok((u64_p(read::from_list(fp)), u64_p(read::from_quals(fp))))
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
-        let r = rewrite_join(PgPtr::new(crate::pg::node_ptr(node)))?;
+        let r = rewrite_join(unsafe { borrow_node(crate::pg::node_ptr(node)) })?;
         Ok(JoinHead { kind: r[0] as u8, larg: r[1], rarg: r[2], quals: r[3] })
     }
     fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let r = rewrite_const(PgPtr::new(crate::pg::node_ptr(node)))?;
+        let r = rewrite_const(unsafe { borrow_node(crate::pg::node_ptr(node)) })?;
         Ok(ConstHead { is_null: r[0] != 0, typid: r[1] as u32, datum: r[2], is_true: r[3] != 0 })
     }
     fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
@@ -100,10 +101,10 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_operator(PgPtr::new(crate::pg::node_ptr(node)))
+        rewrite_operator(unsafe { borrow_node(crate::pg::node_ptr(node)) })
     }
     fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_function(PgPtr::new(crate::pg::node_ptr(node)))
+        rewrite_function(unsafe { borrow_node(crate::pg::node_ptr(node)) })
     }
     fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
         Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)

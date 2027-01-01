@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
@@ -30,20 +32,19 @@ use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
 use sift_plan_ir::cte::hoist_driver::{CteHoistHost, run_hoistable_cte_ref, run_parents_top_first};
 use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
 use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::pg_ast::PgPtr;
+
 pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
     let want = (cte::procedure_flags(u64::from(fid))? & 16) != 0;
     Ok(is_jsonb_srf_oid(fid, want))
 }
-fn outer_ref_walk(
-    host: &mut PgCteHost,
-    node: PgPtr,
-    owner: PgPtr,
-    target: PgPtr,
+fn outer_ref_walk<'pg>(
+    host: &mut PgCteHost<'pg>,
+    node: NodeOpt<'pg>,
+    owner: NodeOpt<'pg>,
+    target: NodeOpt<'pg>,
     depth: i32,
 ) -> Result<bool, SiftError> {
-    let qf = if !owner.is_null() { QTW_EXAMINE_RTES_BEFORE } else { 0 };
+    let qf = if owner.is_some() { QTW_EXAMINE_RTES_BEFORE } else { 0 };
     crate::plan::cte::tree::walk_with_depth(node, depth, qf, &mut |n, d| {
         let (_, k, _) = node_tags(n.cast());
         if (k == NK_VAR && (read::var_levelsup(n) as i32) > d)
@@ -54,8 +55,8 @@ fn outer_ref_walk(
             return Ok(WalkCtrl::Stop);
         }
         if k == NK_RTE {
-            if !owner.is_null() && read::rte_kind(n) == PG_RTE_CTE {
-                let ok = run_hoistable_cte_ref(host, PgPtr::new(n), owner, target, d)?;
+            if owner.is_some() && read::rte_kind(n) == PG_RTE_CTE {
+                let ok = run_hoistable_cte_ref(host, unsafe { borrow_node(n) }, owner, target, d)?;
                 return Ok(if ok { WalkCtrl::Skip } else { WalkCtrl::Stop });
             }
             return Ok(WalkCtrl::Skip);
@@ -92,7 +93,7 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
     if n != p_list_len(coltypes) || n != p_list_len(coltypmods) || n != p_list_len(colcolls) {
         return Ok(());
     }
-    let inner = expressions::copy_node(PgPtr::new(rte))?.node();
+    let inner = expressions::copy_node(unsafe { borrow_node(rte) })?.node();
     fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1);
     fd_set_ptr(inner, FD_RTE_ALIAS, ptr::null_mut::<PgNode>());
     fd_set(inner, FD_RTE_IN_FROM, 1);
@@ -105,7 +106,9 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
     {
         let sval_ptr = crate::pg::node_ptr(crate::plan::cte::leaf::arr_get(nm_node, 8, 1, false));
         let v = crate::pg::node_ptr(make_var(1, (i + 1) as i16, ty, typmod, coll, 0)?);
-        let te = expressions::target_entry(PgPtr::new(v), (i + 1) as u64, PgPtr::new(sval_ptr), 0)?.node();
+        let te =
+            expressions::target_entry(unsafe { borrow_node(v) }, (i + 1) as u64, unsafe { borrow_node(sval_ptr) }, 0)?
+                .node();
         tlist = p_lappend(tlist, te)?;
     }
     let sub = checks::single_rel_query(inner, ptr::null_mut(), u64_p(tlist))?;
@@ -137,8 +140,8 @@ pub fn hit_deferred_fences_rs(stmt: Option<PgRef<'_, PgNode>>, n_fences: i32) ->
                 if node_tags(fe).1 == NK_FUNC {
                     let loc = fd_get(fe, FD_FE_LOC) as i32;
                     let is_js = is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?;
-                    let has_vp =
-                        expressions::has_vars(PgPtr::new(fns))? != 0 || checks::exec_param(PgPtr::new(fns))? != 0;
+                    let has_vp = expressions::has_vars(unsafe { borrow_node(fns) })? != 0
+                        || checks::exec_param(unsafe { borrow_node(fns) })? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
                         hits = p_bms_add(hits, idx)?;
                     }
@@ -149,15 +152,15 @@ pub fn hit_deferred_fences_rs(stmt: Option<PgRef<'_, PgNode>>, n_fences: i32) ->
     })?;
     Ok(hits)
 }
-impl CteHoistHost for PgCteHost {
-    fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+impl<'pg> CteHoistHost for PgCteHost<'pg> {
+    fn collect_sublinks_in_query(&mut self, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let mut out = Vec::new();
-        fn visit(n: PgPtr, out: &mut Vec<PgPtr>) -> Result<(), SiftError> {
+        fn visit<'pg>(n: NodeOpt<'pg>, out: &mut Vec<NodeOpt<'pg>>) -> Result<(), SiftError> {
             walk_expr(n.node(), true, &mut |x| {
                 let (_, k, _) = node_tags(x);
                 if k == NK_SUBLINK {
-                    out.push(PgPtr::new(x));
-                    visit(PgPtr::new(fd_ptr(x, FD_SL_TESTEXPR)), out)?;
+                    out.push(unsafe { borrow_node(x) });
+                    visit(unsafe { borrow_node(fd_ptr(x, FD_SL_TESTEXPR)) }, out)?;
                     return Ok(WalkCtrl::Skip);
                 }
                 Ok(if k == NK_QUERY { WalkCtrl::Skip } else { WalkCtrl::Recurse })
@@ -169,15 +172,15 @@ impl CteHoistHost for PgCteHost {
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
-                visit(PgPtr::new(x), &mut out)?;
+                visit(unsafe { borrow_node(x) }, &mut out)?;
                 Ok(WalkCtrl::Skip)
             },
         )?;
         Ok(out)
     }
-    fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr) {
-        if sl.is_null() || client::node_tags(sl.cast(), false).1 != NK_SUBLINK {
-            return (false, PgPtr::default(), PgPtr::default());
+    fn sublink_info(&self, sl: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>, NodeOpt<'pg>) {
+        if sl.is_none() || client::node_tags(sl.cast(), false).1 != NK_SUBLINK {
+            return (false, None, None);
         }
         (
             client::fd_get(sl.cast(), FD_SL_TYPE) == PG_SL_ANY,
@@ -187,27 +190,37 @@ impl CteHoistHost for PgCteHost {
     }
     fn check_inlined_dep_raises(
         &mut self,
-        ancestors: PgPtr,
+        ancestors: NodeOpt<'pg>,
         dist: i32,
-        dq: PgPtr,
-        safe_queries: PgPtr,
+        dq: NodeOpt<'pg>,
+        safe_queries: NodeOpt<'pg>,
     ) -> Result<(bool, bool), SiftError> {
-        let da = expressions::copy_tail(ancestors, dist as u64)?.node();
-        let dp = run_parents_top_first(self, PgPtr::new(da))?.node();
-        let cd = resolve_values_rtes_rs(dq.cast(), da.cast())?;
+        let da_node = expressions::copy_tail(ancestors, dist as u64)?;
+        let da = da_node.node();
+        let dp = run_parents_top_first(self, da_node)?.node();
+        let cd = resolve_values_rtes_rs(dq, da_node)?;
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let chk = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((chk).cast(), cd.cast(), q_sz)?;
-        let cd_jt = fd_ptr(cd, FD_Q_JOINTREE);
-        let fr = expressions::from_expr(PgPtr::new(fd_ptr(cd_jt, FD_FROM_LIST).cast::<PgNode>()), Default::default())?
-            .cast::<PgNode>();
+        let cd_jt = fd_ptr(cd.node(), FD_Q_JOINTREE);
+        let fr = expressions::from_expr(
+            unsafe { borrow_node(fd_ptr(cd_jt, FD_FROM_LIST).cast::<PgNode>()) },
+            Default::default(),
+        )?
+        .cast::<PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, fr);
-        let b1 = checks::body_raises(PgPtr::new(dp), PgPtr::new(chk), PgPtr::new(chk), safe_queries, 0)? != 0;
+        let b1 = checks::body_raises(
+            unsafe { borrow_node(dp) },
+            unsafe { borrow_node(chk) },
+            unsafe { borrow_node(chk) },
+            safe_queries,
+            0,
+        )? != 0;
         let b2 = if !b1 {
             checks::body_raises(
-                PgPtr::new(dp),
-                PgPtr::new(cd),
-                PgPtr::new(fd_ptr(cd_jt, FD_FROM_QUALS).cast::<PgNode>()),
+                unsafe { borrow_node(dp) },
+                cd,
+                unsafe { borrow_node(fd_ptr(cd_jt, FD_FROM_QUALS).cast::<PgNode>()) },
                 safe_queries,
                 0,
             )? != 0
@@ -221,39 +234,47 @@ impl CteHoistHost for PgCteHost {
         }
         Ok((b1, b2))
     }
-    fn body_quals_implicit(&mut self, body: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+    fn body_quals_implicit(&mut self, body: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let jt = client::fd_ptr(body.cast(), FD_Q_JOINTREE);
         if jt.is_null() {
             return Ok(Vec::new());
         }
-        let lp = expressions::implicit_ands(PgPtr::new(fd_ptr(jt, FD_FROM_QUALS)))?.node();
-        Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
+        let lp = expressions::implicit_ands(unsafe { borrow_node(fd_ptr(jt, FD_FROM_QUALS)) })?.node();
+        Ok(p_list_slice(lp).iter().copied().map(|p| unsafe { borrow_node(p) }).collect())
     }
     fn check_body_keep_raises(
         &mut self,
-        parents_tf: PgPtr,
-        body: PgPtr,
-        chk_body: PgPtr,
-        keep: &[PgPtr],
-        safe_queries: PgPtr,
+        parents_tf: NodeOpt<'pg>,
+        body: NodeOpt<'pg>,
+        chk_body: NodeOpt<'pg>,
+        keep: &[NodeOpt<'pg>],
+        safe_queries: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let chk = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((chk).cast(), chk_body.cast(), q_sz)?;
         let kl = pg_list_from(keep.iter().copied())?.node();
-        let quals =
-            if kl.is_null() { ptr::null_mut::<PgNode>() } else { expressions::explicit_ands(PgPtr::new(kl))?.node() };
+        let quals = if kl.is_null() {
+            ptr::null_mut::<PgNode>()
+        } else {
+            expressions::explicit_ands(unsafe { borrow_node(kl) })?.node()
+        };
         let b_jt = client::fd_ptr(body.cast(), FD_Q_JOINTREE);
-        let jt = expressions::from_expr(PgPtr::new(fd_ptr(b_jt, FD_FROM_LIST).cast::<PgNode>()), PgPtr::new(quals))?
-            .cast::<PgNode>();
+        let jt = expressions::from_expr(unsafe { borrow_node(fd_ptr(b_jt, FD_FROM_LIST).cast::<PgNode>()) }, unsafe {
+            borrow_node(quals)
+        })?
+        .cast::<PgNode>();
         fd_set_ptr(chk, FD_Q_JOINTREE, jt);
-        let r = checks::body_raises(parents_tf, PgPtr::new(chk), PgPtr::new(chk), safe_queries, 0)? != 0;
+        let r =
+            checks::body_raises(parents_tf, unsafe { borrow_node(chk) }, unsafe { borrow_node(chk) }, safe_queries, 0)?
+                != 0;
         p_list_free(kl.cast());
         pg::free(chk.cast::<PgNode>())?;
         Ok(r)
     }
-    fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, SiftError> {
-        let cte = expressions::new_cte()?.node();
+    fn make_hoisted_cte(&mut self, sl: NodeOpt<'pg>, id: i32) -> Result<NodeOpt<'pg>, SiftError> {
+        let cte_node = expressions::new_cte()?;
+        let cte = cte_node.node();
         let sub = client::fd_ptr(sl.cast(), FD_SL_SUBSELECT);
         let rte = expressions::new_rte()?.cast::<PgNode>();
         pg::ast_increment_levels(sub, -1, 1)?;
@@ -267,7 +288,7 @@ impl CteHoistHost for PgCteHost {
         fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<PgNode>());
         fd_set(rte, FD_RTE_CTE_LVL, 2);
         fd_set(rte, FD_RTE_IN_FROM, 1);
-        let eref = expressions::make_alias(PgPtr::new(name_pg), Default::default())?.cast::<PgNode>();
+        let eref = expressions::make_alias(unsafe { borrow_node(name_pg) }, Default::default())?.cast::<PgNode>();
         fd_set_ptr(rte, FD_RTE_EREF, eref);
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) = (
             ptr::null_mut(),
@@ -283,7 +304,7 @@ impl CteHoistHost for PgCteHost {
             }
             attno += 1;
             let ex = read::tle_expr(tle);
-            let ti = expressions::expression_info(PgPtr::new(ex))?;
+            let ti = expressions::expression_info(unsafe { borrow_node(ex) })?;
             let rname = fd_ptr(tle, FD_TE_RESNAME);
             let cname = if !rname.is_null() {
                 // SAFETY: `rname` is a live NUL-terminated `TargetEntry.resname`.
@@ -291,13 +312,15 @@ impl CteHoistHost for PgCteHost {
             } else {
                 format!("c{}", read::tle_resno(tle) as i16)
             };
-            let s_node = with_cstr(&cname, |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.node()))?;
+            let s_node = with_cstr(&cname, |s| {
+                expressions::make_string(unsafe { borrow_node(s) }).map(|p: NodeOpt<'_>| p.node())
+            })?;
             cnames = p_lappend(cnames, s_node)?;
-            ctypes = expressions::append_oid(PgPtr::new(ctypes), ti[0])?.node();
-            cmods = expressions::append_int(PgPtr::new(cmods), ti[1])?.node();
-            ccolls = expressions::append_oid(PgPtr::new(ccolls), ti[2])?.node();
+            ctypes = expressions::append_oid(unsafe { borrow_node(ctypes) }, ti[0])?.node();
+            cmods = expressions::append_int(unsafe { borrow_node(cmods) }, ti[1])?.node();
+            ccolls = expressions::append_oid(unsafe { borrow_node(ccolls) }, ti[2])?.node();
             let v = crate::pg::node_ptr(make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?);
-            let te = make_tle(PgPtr::new(v), attno, Some(&cname), false)?;
+            let te = make_tle(unsafe { borrow_node(v) }, attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
         }
         fd_set_ptr(cte, FD_CTE_COLNAMES, cnames);
@@ -310,9 +333,14 @@ impl CteHoistHost for PgCteHost {
         fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls);
         let wrap = checks::single_rel_query(rte, ptr::null_mut(), u64_p(tlist))?;
         client::fd_set_ptr(sl.node(), FD_SL_SUBSELECT, wrap);
-        Ok(PgPtr::new(cte))
+        Ok(cte_node)
     }
-    fn insert_ctes_before(&mut self, owner: PgPtr, target: PgPtr, added: &[PgPtr]) -> Result<(), SiftError> {
+    fn insert_ctes_before(
+        &mut self,
+        owner: NodeOpt<'pg>,
+        target: NodeOpt<'pg>,
+        added: &[NodeOpt<'pg>],
+    ) -> Result<(), SiftError> {
         let mut out = ptr::null_mut();
         for &cte in p_list_slice(client::fd_ptr(owner.node(), FD_Q_CTES)) {
             if cte == target.node() {
@@ -325,51 +353,53 @@ impl CteHoistHost for PgCteHost {
         client::fd_set_ptr(owner.node(), FD_Q_CTES, out);
         Ok(())
     }
-    fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, SiftError> {
+    fn rtf_jsonb_funcexpr(&mut self, rtf: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, i32)>, SiftError> {
         let fe = client::fd_ptr(rtf.cast(), FD_RTF_EXPR).cast::<PgNode>();
         if node_tags(fe.cast()).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
-            return Ok(Some((PgPtr::new(fe), fd_get(fe, FD_FE_LOC) as i32)));
+            return Ok(Some((unsafe { borrow_node(fe) }, fd_get(fe, FD_FE_LOC) as i32)));
         }
         Ok(None)
     }
-    fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32) {
+    fn set_funcexpr_loc(&mut self, fe: NodeOpt<'pg>, loc: i32) {
         client::fd_set(fe.cast(), FD_FE_LOC, loc as i64 as u64);
     }
-    fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
+    fn planner_info_rtable(&self, root: NodeOpt<'pg>) -> NodeOpt<'pg> {
         let parse = client::fd_ptr(root.cast(), FD_PINFO_PARSE);
-        PgPtr::new(read::query_rtable(parse))
+        unsafe { borrow_node(read::query_rtable(parse)) }
     }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
-    fn outer_ref_check(&mut self, sub: PgPtr, owner: PgPtr, target: PgPtr) -> Result<bool, SiftError> {
+    fn outer_ref_check(
+        &mut self,
+        sub: NodeOpt<'pg>,
+        owner: NodeOpt<'pg>,
+        target: NodeOpt<'pg>,
+    ) -> Result<bool, SiftError> {
         outer_ref_walk(self, sub, owner, target, -1)
     }
-    fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, SiftError> {
+    fn rel_unnullable_in_from(&mut self, jt: NodeOpt<'pg>, rti: u32) -> Result<bool, SiftError> {
         Ok(run_rel_unnullable_in_from(self, jt, rti))
     }
-    fn dep_may_raise_except(&mut self, ctequery: PgPtr, safe_queries: PgPtr) -> Result<bool, SiftError> {
+    fn dep_may_raise_except(&mut self, ctequery: NodeOpt<'pg>, safe_queries: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(unsafe {
             checks::query_raises_except(PgRef::from_raw(ctequery.cast()), PgRef::from_raw(safe_queries.cast()))
         }? != 0)
     }
-    fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(resolve_values_rtes_rs(body.cast(), ancestors.cast())?))
+    fn resolve_values_rtes(&mut self, body: NodeOpt<'pg>, ancestors: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        resolve_values_rtes_rs(body, ancestors)
     }
     fn body_expr_may_raise_stack(
         &mut self,
-        parents_tf: PgPtr,
-        chk_body: PgPtr,
-        expr: PgPtr,
-        safe_queries: PgPtr,
+        parents_tf: NodeOpt<'pg>,
+        chk_body: NodeOpt<'pg>,
+        expr: NodeOpt<'pg>,
+        safe_queries: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
         Ok(checks::body_raises(parents_tf, chk_body, expr, safe_queries, 0)? != 0)
     }
-    fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, SiftError> {
+    fn drop_restated_sublink(&mut self, sl: NodeOpt<'pg>, owner_ctes: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::drop_restated(sl.cast(), owner_ctes.cast())? != 0)
     }
-    fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
+    fn wrap_rte_offset_zero(&mut self, rte: NodeOpt<'pg>) -> Result<(), SiftError> {
         // SAFETY: `rte` is a live `RangeTblEntry` from the planner query.
-        wrap_rte_offset_zero_rs(unsafe { PgRef::from_raw(rte.node()) })
+        wrap_rte_offset_zero_rs(rte)
     }
 }

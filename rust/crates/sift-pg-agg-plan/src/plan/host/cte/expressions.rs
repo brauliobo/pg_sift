@@ -1,23 +1,25 @@
 use super::*;
-use crate::plan::bridge::pg_ast::from_ptr;
+use crate::pg::NodeOpt;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::{fields, snapshot};
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
-use sift_plan_ir::pg_ast::PgPtr;
-pub(crate) fn refuted(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> {
+use sift_pg_base::pg::borrow::PgRef;
+
+pub(crate) fn refuted(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
     let l1 = pg::list1(node.cast())?;
     pg::ast_refuted(l1, other.cast(), 0)
 }
-pub(crate) fn sort_expression(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> {
+pub(crate) fn sort_expression<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let ap = pg::sort_expression(node.cast(), other.cast())?;
-    Ok(from_ptr(ap))
+    Ok(unsafe { PgRef::from_raw(ap) })
 }
-pub(crate) fn group_sets(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> {
+pub(crate) fn group_sets<'pg>(node: NodeOpt<'pg>, other: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let gs = fd_ptr(node.cast(), fields::FD_QUERY_GROUPINGSETS);
     let gd = fd_get(node.cast(), fields::FD_QUERY_GROUPDISTINCT);
     let ap = pg::group_sets(gs, gd, other as i64)?;
-    Ok(from_ptr(ap))
+    Ok(unsafe { PgRef::from_raw(ap) })
 }
 pub(crate) fn ext_piped(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
@@ -32,24 +34,26 @@ pub(crate) fn current_context() -> Result<*mut sift_abi::PgNode, SiftError> {
     let settings = snapshot::planner_settings();
     Ok(settings.current_context.cast())
 }
-pub(crate) fn expression_info(node: PgPtr) -> Result<[u64; 3], SiftError> {
+pub(crate) fn expression_info(node: NodeOpt<'_>) -> Result<[u64; 3], SiftError> {
     let info = pg::expression_info(node.cast())?;
     Ok([info.ty, info.typmod as u64, info.collation])
 }
-pub(crate) fn pull_vars(node: PgPtr) -> Result<PgPtr, SiftError> {
+pub(crate) fn pull_vars<'pg>(node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-    Ok(from_ptr(ap_host::pull_vars(node.cast(), flags)?))
+    Ok(unsafe { PgRef::from_raw(ap_host::pull_vars(node.cast(), flags)?) })
 }
-pub(crate) fn make_const(node: u64, other: u64, third: u64) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::make_const(
-        node,
-        -1,
-        0,
-        if other == 1 { 4 } else { 8 },
-        if other == 1 { third as u32 as u64 } else { third },
-        0,
-        1,
-    )?))
+pub(crate) fn make_const<'pg>(node: u64, other: u64, third: u64) -> Result<NodeOpt<'pg>, SiftError> {
+    Ok(unsafe {
+        PgRef::from_raw(pg::make_const(
+            node,
+            -1,
+            0,
+            if other == 1 { 4 } else { 8 },
+            if other == 1 { third as u32 as u64 } else { third },
+            0,
+            1,
+        )?)
+    })
 }
 pub(crate) fn index_relation(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
@@ -126,79 +130,91 @@ pub(crate) fn column_scale(node: *mut sift_abi::PgNode, other: u64) -> Result<u6
 
 macro_rules! cte_expr_ops {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {$(
-        pub(crate) fn $name($($arg: $ty),*) -> $ret { $body }
+        pub(crate) fn $name<'pg>($($arg: $ty),*) -> $ret { $body }
     )*};
 }
 cte_expr_ops! {
-    has_subplans(node: PgPtr) -> Result<u64, SiftError> => pg::ast_subplans(node.cast());
-    has_agg(node: PgPtr) -> Result<u64, SiftError> => pg::ast_agg(node.cast());
-    aggs_at_level(node: PgPtr, other: u64) -> Result<u64, SiftError> => pg::ast_aggs_at_level(node.cast(), other as i64);
-    has_window(node: PgPtr) -> Result<u64, SiftError> => pg::ast_window(node.cast());
-    returns_set(node: PgPtr) -> Result<u64, SiftError> => pg::ast_returns_set(node.cast());
-    leader_only(node: PgPtr) -> Result<u64, SiftError> => pg::ast_leader_only(node.cast());
-    const_list(node: PgPtr) -> Result<u64, SiftError> => Ok(pg::ast_const_list(node.cast()));
-    explicit_ands(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_ands_explicit(node.cast())?));
-    jointree_relids(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_jointree_relids( node.cast(), u64::from(other != 0), u64::from(other != 0), )?));
-    add_nulling(node: PgPtr, other: PgPtr, third: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_add_nulling( node.cast(), other.cast(), third.cast(), )?));
+    has_subplans(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_subplans(node.cast());
+    has_agg(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_agg(node.cast());
+    aggs_at_level(node: NodeOpt<'pg>, other: u64) -> Result<u64, SiftError> => pg::ast_aggs_at_level(node.cast(), other as i64);
+    has_window(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_window(node.cast());
+    returns_set(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_returns_set(node.cast());
+    leader_only(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_leader_only(node.cast());
+    const_list(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(pg::ast_const_list(node.cast()));
     arms_noted() -> Result<u64, SiftError> => Ok(u64::from(refuse::arms_noted()));
     scan_flags(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> => Ok(inspect::scan_flags(node) & 3);
     operator_function(node: u64) -> Result<u64, SiftError> => Ok(pg::operator_info(node)?.function);
-    copy_node(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_copy(node.cast())?));
     alloc_zero(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::alloc_zero(node);
     copy_string(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(super::copy_string(node)?);
     proof_context(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(pg::create_context( node, c"sift cte proof".as_ptr().cast(), )?);
-    append(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::append(node.cast(), other.cast())?));
-    append_unique(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::unique_ptr(node.cast(), other.cast())?));
-    copy_list(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::copy_list(node.cast())?));
-    copy_tail(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::copy_tail(node.cast(), other as i64)?));
-    prepend(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::prepend(other.cast(), node.cast())?));
-    append_int(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::append_int(node.cast(), other as i64)?));
-    append_oid(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::append_oid(node.cast(), other)?));
-    insert(node: PgPtr, other: u64, third: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::insert( node.cast(), other as i64, third.cast(), )?));
-    concat(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::concat(node.cast(), other.cast())?));
-    bitmap_next(set: PgPtr, member: i32) -> i32 => ap_host::bitmap(set.cast()).next(member);
-    bitmap_add(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_add_member(node.cast(), other as i64)?));
-    bitmap_overlap(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> => Ok(u64::from( crate::plan::host::client::bitmap(node.cast()) .overlaps(crate::plan::host::client::bitmap(other.cast())), ));
-    bitmap_subset(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> => Ok(u64::from( crate::plan::host::client::bitmap(node.cast()) .subset(crate::plan::host::client::bitmap(other.cast())), ));
-    bitmap_count(node: PgPtr) -> Result<u64, SiftError> => Ok(crate::plan::host::client::bitmap(node.cast()).count());
-    bitmap_copy(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_copy(node.cast())?));
-    bitmap_delete(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_del_member(node.cast(), other as i64)?));
-    bitmap_remove(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_del_members( node.cast(), other.cast(), )?));
-    bitmap_union(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_union(node.cast(), other.cast())?));
-    bitmap_extend(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_add_members( node.cast(), other.cast(), )?));
-    bitmap_singleton(node: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bms_singleton(node as i64)?));
-    equal(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> => pg::ast_equal(node.cast(), other.cast());
-    implicit_ands(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_ands_implicit(node.cast())?));
-    varnos(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_varnos(node.cast(), ptr::null_mut())?));
-    target_by_resno(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_tle_by_resno( node.cast(), other as i64, )));
-    volatile(node: PgPtr) -> Result<u64, SiftError> => pg::ast_volatile(node.cast());
-    has_vars(node: PgPtr) -> Result<u64, SiftError> => pg::ast_has_vars(node.cast());
-    vars_at_level(node: PgPtr, other: u64) -> Result<u64, SiftError> => pg::ast_vars_at_level(node.cast(), other as i64);
-    has_sublink(node: PgPtr) -> Result<u64, SiftError> => pg::ast_sublink(node.cast());
-    vars_of_level(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_vars_of_level( node.cast(), other as i64, )?));
-    is_not(node: PgPtr) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.cast()));
-    not_arg(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_not_arg(node.cast())));
+    bitmap_next(set: NodeOpt<'pg>, member: i32) -> i32 => ap_host::bitmap(set.cast()).next(member);
+    bitmap_overlap(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(u64::from( crate::plan::host::client::bitmap(node.cast()) .overlaps(crate::plan::host::client::bitmap(other.cast())), ));
+    bitmap_subset(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(u64::from( crate::plan::host::client::bitmap(node.cast()) .subset(crate::plan::host::client::bitmap(other.cast())), ));
+    bitmap_count(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(crate::plan::host::client::bitmap(node.cast()).count());
+    equal(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_equal(node.cast(), other.cast());
+    volatile(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_volatile(node.cast());
+    has_vars(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_has_vars(node.cast());
+    vars_at_level(node: NodeOpt<'pg>, other: u64) -> Result<u64, SiftError> => pg::ast_vars_at_level(node.cast(), other as i64);
+    has_sublink(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_sublink(node.cast());
+    is_not(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.cast()));
     strip_below_join(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::pg::node_ptr(rows_out::below_join_strip_mut(node)?));
-    list_slot(node: PgPtr, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::plan::host::client::list_slot( node.cast(), other as i64, ));
-    new_query() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(1, ptr::null_mut())?));
-    new_rte() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(2, ptr::null_mut())?));
-    new_cte() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(6, ptr::null_mut())?));
-    new_sublink() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(19, ptr::null_mut())?));
-    new_set_operation() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(32, ptr::null_mut())?));
-    new_null_test() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(9, ptr::null_mut())?));
-    new_case_test() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(33, ptr::null_mut())?));
-    null_const(node: u64, other: u64, third: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::null_const( node, i64::from(other as i32), third, )?));
-    bool_const(node: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bool_const(u64::from(node != 0), 0)?));
-    target_entry(node: PgPtr, other: u64, third: PgPtr, fourth: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::target_entry( node.cast(), other as i64, third.cast(), u64::from(!third.is_null()), i64::from(fourth != 0), )?));
-    from_expr(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::from_expr(node.cast(), other.cast())?));
-    bool_expr(node: u64, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::bool_expr(node as i64, other.cast(), -1)?));
-    make_alias(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_alias( node.cast(), 1, other.cast(), )?));
-    make_string(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_string(node.cast(), 1)?));
-    make_integer(node: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_integer(node as i64)?));
-    grouping_set(node: u64, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::grouping_set( node as i64, other.cast(), -1, )?));
+    list_slot(node: NodeOpt<'pg>, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::plan::host::client::list_slot( node.cast(), other as i64, ));
     table_open(node: u64, lock: sift_pg_base::pg::LockMode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::table_open(node, lock);
     relation_indexes(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::relation_indexes(node);
     index_open(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::index_open(node, sift_pg_base::pg::LockMode::ACCESS_SHARE);
     attrmap(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::ast_attrmap(node as i64);
     column_default(node: *mut sift_abi::PgNode, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::column_default(node, other as i64);
+}
+
+macro_rules! cte_node_ops {
+    ($($name:ident($($arg:ident: $ty:ty),*) => $body:expr;)*) => {$(
+        pub(crate) fn $name<'pg>($($arg: $ty),*) -> Result<NodeOpt<'pg>, SiftError> {
+            let result = $body;
+            // SAFETY: PostgreSQL returns NIL or an object owned by the active planner context.
+            Ok(unsafe { PgRef::from_raw(result) })
+        }
+    )*};
+}
+cte_node_ops! {
+    explicit_ands(node: NodeOpt<'pg>) => pg::ast_ands_explicit(node.cast())?;
+    jointree_relids(node: NodeOpt<'pg>, other: u64) => pg::ast_jointree_relids( node.cast(), u64::from(other != 0), u64::from(other != 0), )?;
+    add_nulling(node: NodeOpt<'pg>, other: NodeOpt<'pg>, third: NodeOpt<'pg>) => pg::ast_add_nulling( node.cast(), other.cast(), third.cast(), )?;
+    copy_node(node: NodeOpt<'pg>) => pg::ast_copy(node.cast())?;
+    append(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::append(node.cast(), other.cast())?;
+    append_unique(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::unique_ptr(node.cast(), other.cast())?;
+    copy_list(node: NodeOpt<'pg>) => pg::copy_list(node.cast())?;
+    copy_tail(node: NodeOpt<'pg>, other: u64) => pg::copy_tail(node.cast(), other as i64)?;
+    prepend(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::prepend(other.cast(), node.cast())?;
+    append_int(node: NodeOpt<'pg>, other: u64) => pg::append_int(node.cast(), other as i64)?;
+    append_oid(node: NodeOpt<'pg>, other: u64) => pg::append_oid(node.cast(), other)?;
+    insert(node: NodeOpt<'pg>, other: u64, third: NodeOpt<'pg>) => pg::insert( node.cast(), other as i64, third.cast(), )?;
+    concat(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::concat(node.cast(), other.cast())?;
+    bitmap_add(node: NodeOpt<'pg>, other: u64) => pg::bms_add_member(node.cast(), other as i64)?;
+    bitmap_copy(node: NodeOpt<'pg>) => pg::bms_copy(node.cast())?;
+    bitmap_delete(node: NodeOpt<'pg>, other: u64) => pg::bms_del_member(node.cast(), other as i64)?;
+    bitmap_remove(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::bms_del_members( node.cast(), other.cast(), )?;
+    bitmap_union(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::bms_union(node.cast(), other.cast())?;
+    bitmap_extend(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::bms_add_members( node.cast(), other.cast(), )?;
+    bitmap_singleton(node: u64) => pg::bms_singleton(node as i64)?;
+    implicit_ands(node: NodeOpt<'pg>) => pg::ast_ands_implicit(node.cast())?;
+    varnos(node: NodeOpt<'pg>) => pg::ast_varnos(node.cast(), ptr::null_mut())?;
+    target_by_resno(node: NodeOpt<'pg>, other: u64) => pg::ast_tle_by_resno( node.cast(), other as i64, );
+    vars_of_level(node: NodeOpt<'pg>, other: u64) => pg::ast_vars_of_level( node.cast(), other as i64, )?;
+    not_arg(node: NodeOpt<'pg>) => pg::ast_not_arg(node.cast());
+    new_query() => pg::make_or_copy(1, ptr::null_mut())?;
+    new_rte() => pg::make_or_copy(2, ptr::null_mut())?;
+    new_cte() => pg::make_or_copy(6, ptr::null_mut())?;
+    new_sublink() => pg::make_or_copy(19, ptr::null_mut())?;
+    new_set_operation() => pg::make_or_copy(32, ptr::null_mut())?;
+    new_null_test() => pg::make_or_copy(9, ptr::null_mut())?;
+    new_case_test() => pg::make_or_copy(33, ptr::null_mut())?;
+    null_const(node: u64, other: u64, third: u64) => pg::null_const( node, i64::from(other as i32), third, )?;
+    bool_const(node: u64) => pg::bool_const(u64::from(node != 0), 0)?;
+    target_entry(node: NodeOpt<'pg>, other: u64, third: NodeOpt<'pg>, fourth: u64) => pg::target_entry( node.cast(), other as i64, third.cast(), u64::from(third.is_some()), i64::from(fourth != 0), )?;
+    from_expr(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::from_expr(node.cast(), other.cast())?;
+    bool_expr(node: u64, other: NodeOpt<'pg>) => pg::bool_expr(node as i64, other.cast(), -1)?;
+    make_alias(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::make_alias( node.cast(), 1, other.cast(), )?;
+    make_string(node: NodeOpt<'pg>) => pg::make_string(node.cast(), 1)?;
+    make_integer(node: u64) => pg::make_integer(node as i64)?;
+    grouping_set(node: u64, other: NodeOpt<'pg>) => pg::grouping_set( node as i64, other.cast(), -1, )?;
 }

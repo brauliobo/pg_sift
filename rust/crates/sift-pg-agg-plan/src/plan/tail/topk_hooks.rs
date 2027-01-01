@@ -5,6 +5,7 @@ use crate::ile::host_spec;
 use crate::ile::safety::query_aggs_may_raise_impl;
 use crate::ile::unique_key::unique_index_on;
 use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
@@ -34,8 +35,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_plan_ir::pg_ast::PgPtr;
-fn limit_plus_offset(q: PgPtr, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
+
+fn limit_plus_offset(q: NodeOpt<'_>, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
     let q2 = nodes::ordering(q.node());
     let b = |bit: u32| ((f >> bit) & 1) != 0;
@@ -59,8 +60,8 @@ fn limit_plus_offset(q: PgPtr, max_k: i64, with_ties: bool) -> Result<u32, SiftE
     }
     Ok(topk_limit_plus_offset(limit, offset, max_k))
 }
-fn not_given_walk(n: PgPtr) -> Result<bool, SiftError> {
-    if n.is_null() {
+fn not_given_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+    if n.is_none() {
         return Ok(false);
     }
     let t = tag_of(n.node());
@@ -72,38 +73,38 @@ fn not_given_walk(n: PgPtr) -> Result<bool, SiftError> {
     }
     super::any_expr_kid(n, &mut not_given_walk)
 }
-fn given_count(n: PgPtr) -> Result<bool, SiftError> {
-    Ok(n.is_null() || tag_of(n.node()) == TAG_CONST || (!not_given_walk(n)? && throwing::volatile(n.node())? == 0))
+fn given_count(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(n.is_none() || tag_of(n.node()) == TAG_CONST || (!not_given_walk(n)? && throwing::volatile(n.node())? == 0))
 }
-pub(crate) fn rows_count_of_impl(q: PgPtr) -> Result<PgPtr, SiftError> {
+pub(crate) fn rows_count_of_impl<'pg>(q: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let f = nodes::query(q.node())[0];
     let q2 = nodes::ordering(q.node());
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if !b(13) || b(12) || b(4) || !b(18) || q2[2] == 0 {
-        return Ok(PgPtr::default());
+        return Ok(None);
     }
     let pair = list_make2(q2[2], q2[3])?;
     if !crate::ile::safety::node_has_extern_param_impl(pair)?
-        || !given_count(PgPtr::new(crate::pg::node_ptr(q2[2])))?
-        || !given_count(PgPtr::new(crate::pg::node_ptr(q2[3])))?
+        || !given_count(unsafe { borrow_node(crate::pg::node_ptr(q2[2])) })?
+        || !given_count(unsafe { borrow_node(crate::pg::node_ptr(q2[3])) })?
     {
-        return Ok(PgPtr::default());
+        return Ok(None);
     }
-    Ok(PgPtr::new(pair))
+    Ok(unsafe { borrow_node(pair) })
 }
-pub(crate) fn topk_of_impl(q: PgPtr) -> Result<u32, SiftError> {
+pub(crate) fn topk_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
     if ((f >> 13) & 1) == 0 || ((f >> 3) & 1) != 0 {
         return Ok(0);
     }
     let lim = snapshot::expression_limits().topk_k as i64;
     let k = limit_plus_offset(q, lim, false)?;
-    Ok(if k == 0 && !rows_count_of_impl(q)?.is_null() { SIFT_AGG_PARAM_ROWS } else { k })
+    Ok(if k == 0 && !rows_count_of_impl(q)?.is_none() { SIFT_AGG_PARAM_ROWS } else { k })
 }
-pub(crate) fn rows_k_of_impl(q: PgPtr) -> Result<u32, SiftError> {
+pub(crate) fn rows_k_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
     let k = if ((f >> 13) & 1) == 0 { 0 } else { limit_plus_offset(q, i64::from(SIFT_AGG_ROWS_ALL - 1), true)? };
-    Ok(if k == 0 && !rows_count_of_impl(q)?.is_null() { SIFT_AGG_PARAM_ROWS } else { k })
+    Ok(if k == 0 && !rows_count_of_impl(q)?.is_none() { SIFT_AGG_PARAM_ROWS } else { k })
 }
 pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
     let f = nodes::query(q.as_ptr())[0];
@@ -121,12 +122,12 @@ pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
         return Ok(0);
     }
     let lim = snapshot::expression_limits().lock_k as i64;
-    limit_plus_offset(PgPtr::new(q.as_ptr()), lim, false)
+    limit_plus_offset(unsafe { borrow_node(q.as_ptr()) }, lim, false)
 }
 pub(crate) fn order_items_impl(
-    q: PgPtr,
-    clauses: PgPtr,
-    scan_tlist: PgPtr,
+    q: NodeOpt<'_>,
+    clauses: NodeOpt<'_>,
+    scan_tlist: NodeOpt<'_>,
     sp: &mut CSiftAggSpec,
 ) -> Result<bool, SiftError> {
     let max_items = snapshot::expression_limits().topk_items as i32;
@@ -176,7 +177,7 @@ pub fn topk_paths_impl(
     let root = root.as_ptr().cast::<PgNode>();
     let input_rel = input_rel.as_ptr().cast::<PgNode>();
     let parse = read::planner_parse(root).cast::<c_void>();
-    let k = topk_of_impl(PgPtr::new(parse))?;
+    let k = topk_of_impl(unsafe { borrow_node(parse) })?;
     let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
     let kind = ((nodes::relation(input_rel.cast())[0] >> 16) & 0xFF) as u32;
     if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
@@ -229,10 +230,15 @@ pub fn topk_paths_impl(
             && !par_aware
             && pavgs == 0
             && !hnum
-            && order_items_impl(PgPtr::new(parse), PgPtr::new(sort_clause), PgPtr::new(list_nth(cpriv, 1)?), &mut sp)?
+            && order_items_impl(
+                unsafe { borrow_node(parse) },
+                unsafe { borrow_node(sort_clause) },
+                unsafe { borrow_node(list_nth(cpriv, 1)?) },
+                &mut sp,
+            )?
         {
             sp.topk = k;
-            sp.topk_count = rows_count_of_impl(PgPtr::new(parse))?.cast();
+            sp.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.cast();
             sp.having = !list_nth(cpriv, 2)?.is_null();
             top = (catalog::copy_custom(path)?).cast();
             // SAFETY: copy_custom returns a live path for this planner's ordered relation.
@@ -255,7 +261,7 @@ pub fn topk_paths_impl(
     }
     Ok(())
 }
-fn constant_for(rel: PgPtr, pk: PgPtr, rti: u32) -> Result<bool, SiftError> {
+fn constant_for(rel: NodeOpt<'_>, pk: NodeOpt<'_>, rti: u32) -> Result<bool, SiftError> {
     let ec = crate::pg::node_ptr(nodes::pathkey(pk.node())[3]);
     let members = catalog::equivalent_members(unsafe { PgRef::from_raw(ec) }, u64::from(rti))?;
     let subroot = read::relopt_subroot(rel.node());
@@ -437,7 +443,7 @@ fn pg_hooks_ext(
                 out[0] = make_zero_or_one(iz, loc)?;
             }
         }
-        12 => out[0] = u64::from(constant_for(PgPtr::new(ap), PgPtr::new(bp), c as u32)?),
+        12 => out[0] = u64::from(constant_for(unsafe { borrow_node(ap) }, unsafe { borrow_node(bp) }, c as u32)?),
         13 => {
             let np = crate::plan::host::pg::make_or_copy(24, bp)?;
             set::path_keys(np, list_copy_head(cp, in_i32[0])?, 0);
@@ -450,12 +456,12 @@ fn pg_hooks_ext(
 pub unsafe fn sift_agg_rows_count_of(q: *const sift_pg_sys::pg::Query) -> *mut sift_abi::PgList {
     let q: *const PgNode = q.cast();
     unsafe {
-        run_pg(ptr::null_mut::<PgNode>(), || rows_count_of_impl(PgPtr::new(q.cast_mut())).map(|p| p.node())).cast()
+        run_pg(ptr::null_mut::<PgNode>(), || rows_count_of_impl(borrow_node(q.cast_mut())).map(|p| p.node())).cast()
     }
 }
 pub unsafe fn sift_agg_topk_of(q: *const sift_pg_sys::pg::Query) -> u32 {
     let q: *const PgNode = q.cast();
-    unsafe { run_pg(0, || topk_of_impl(PgPtr::new(q.cast_mut()))) }
+    unsafe { run_pg(0, || topk_of_impl(borrow_node(q.cast_mut()))) }
 }
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(PgRef::from_raw(q.cast()))) }
@@ -469,7 +475,7 @@ pub unsafe fn sift_agg_topk_items(
     unsafe {
         run_pg(false, || {
             let sc = read::query_sort_clause(q.cast_mut()).cast::<c_void>();
-            order_items_impl(PgPtr::new(q.cast_mut()), PgPtr::new(sc), PgPtr::new(scan_tlist.cast_mut()), &mut *s)
+            order_items_impl(borrow_node(q.cast_mut()), borrow_node(sc), borrow_node(scan_tlist.cast_mut()), &mut *s)
         })
     }
 }

@@ -1,4 +1,4 @@
-use super::pg_ast::{self, from_ptr};
+use super::pg_ast;
 use crate::pg::NodeOpt;
 use crate::plan::cte::leaf::{FD_SGC_REF, FD_WC_PART, fd_get, fd_ptr};
 use crate::plan::host::client::read;
@@ -30,68 +30,23 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn query_info(&self, q: Self::Node) -> PgQueryInfo<Option<Self::Node>, Self::List> {
-        let q = from_ptr(q.as_ptr());
-        let p = pg_ast::query_ptrs(q);
-        unsafe {
-            PgQueryInfo {
-                flags: pg_ast::query_flags(q),
-                rtable: PgListRef::from_raw(p.rtable.cast()),
-                jointree: PgRef::from_raw(p.jointree),
-                setops: PgRef::from_raw(p.setops),
-                tlist: PgListRef::from_raw(p.tlist.cast()),
-                ctes: PgListRef::from_raw(p.ctes.cast()),
-                gclause: PgListRef::from_raw(p.gclause.cast()),
-                wclause: PgListRef::from_raw(p.wclause.cast()),
-                having: PgRef::from_raw(p.having),
-            }
-        }
+        pg_ast::query_fields(Some(q), core::convert::identity)
     }
 
     fn rte_info(&self, rte: Self::Node) -> PgRteInfo<Option<Self::Node>, Self::List> {
-        let r = pg_ast::rte_fields(from_ptr(rte.as_ptr()));
-        unsafe {
-            PgRteInfo {
-                kind: r.kind,
-                jtype: r.jtype,
-                flags: r.flags,
-                relid: r.relid,
-                ctelevelsup: r.ctelevelsup,
-                subquery: PgRef::from_raw(r.subquery),
-                aux: PgListRef::from_raw(r.aux.cast()),
-                ctename: crate::plan::cte::leaf::small_cstr_ref(PgRef::from_raw(r.ctename)),
-            }
-        }
+        pg_ast::rte_fields(Some(rte), core::convert::identity)
     }
 
     fn cte_info(&self, cte: Self::Node) -> PgCteInfo<Option<Self::Node>> {
-        let c = pg_ast::cte_fields(from_ptr(cte.as_ptr()));
-        unsafe {
-            PgCteInfo {
-                mat: c.mat,
-                recursive: c.recursive,
-                refcount: c.refcount,
-                ctequery: PgRef::from_raw(c.ctequery),
-                name: crate::plan::cte::leaf::small_cstr_ref(PgRef::from_raw(c.name)),
-            }
-        }
+        pg_ast::cte_fields(Some(cte))
     }
 
     fn join_info(&self, n: Self::Node) -> PgJoinInfo<Option<Self::Node>> {
-        let j = pg_ast::join_fields(from_ptr(n.as_ptr()));
-        unsafe {
-            PgJoinInfo {
-                kind: j.kind,
-                jtype: j.jtype,
-                rti: j.rti,
-                a: PgRef::from_raw(j.a),
-                b: PgRef::from_raw(j.b),
-                quals: PgRef::from_raw(j.quals.cast()),
-            }
-        }
+        pg_ast::join_fields(Some(n))
     }
 
     fn node_kind(&self, node: Self::Node) -> u8 {
-        pg_ast::node_kind(from_ptr(node.as_ptr()))
+        pg_ast::node_kind(Some(node))
     }
 
     fn sgc_ref(&self, node: Self::Node) -> u32 {
@@ -116,9 +71,6 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn collect_sublink_queries(&mut self, q: Self::Node) -> Result<Vec<Self::Node>, Self::Error> {
-        Ok(pg_ast::collect_sublink_queries(from_ptr(q.as_ptr()))?
-            .into_iter()
-            .filter_map(|node| unsafe { PgRef::from_raw(node.cast()) })
-            .collect())
+        Ok(pg_ast::collect_sublink_queries(Some(q))?.into_iter().flatten().collect())
     }
 }

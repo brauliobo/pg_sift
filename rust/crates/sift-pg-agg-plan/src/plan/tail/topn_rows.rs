@@ -7,6 +7,7 @@ use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
 use crate::ile::safety::{agg_planned_expr_may_raise, agg_planned_qual_may_raise};
 use crate::ile::util::rel_row_frac_impl;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn, RELOPT_BASEREL,
     RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
@@ -17,6 +18,7 @@ use crate::plan::bridge::pg::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_first, list_len, list_nth,
     list_ptrs, run_pg, tag_of,
 };
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PtRestHost;
 use sift_abi::{HostPlannerInfo, PgNode};
 
@@ -49,7 +51,7 @@ use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_pg_sys::pg as sys;
-use sift_plan_ir::pg_ast::PgPtr;
+
 fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let Some(query) = ap.inputs().planner.and_then(|r| r.parse()) else { return Ok(false) };
@@ -236,7 +238,7 @@ pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     ap.reset_spec()?;
     ap.spec.rows = true;
     ap.spec.topk = k;
-    ap.spec.topk_count = rows_count_of_impl(PgPtr::new(parse))?.cast();
+    ap.spec.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.cast();
     ap.reset_registry()?;
     Ok(!ap.ops.is_null()
         && index_complete_impl(ap)?
@@ -421,7 +423,7 @@ pub fn add_rows_paths_impl(
         )?;
         return Ok(());
     }
-    let k = rows_k_of_impl(PgPtr::new(parse))?;
+    let k = rows_k_of_impl(unsafe { borrow_node(parse) })?;
     if k == 0 || b(1) || b(9) || b(10) || b(4) || b(5) || b(8) || b(17) {
         return Ok(());
     }

@@ -45,13 +45,16 @@ impl CteWindowHost for PlannerTree<'_> {
         Ok(pg::ast_window(n.as_ptr())? != 0)
     }
     fn cte_inlined(&mut self, cte: Self::Node) -> Result<bool, SiftError> {
-        path_properties::inlined(cte.as_ptr())
+        sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
+            &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+            Some(cte),
+        )
     }
     fn folded_query_cached(
         &mut self,
         cache: Option<Self::Node>,
         q: Self::Node,
     ) -> Result<Option<Self::Node>, SiftError> {
-        self.cached_query(super::exports::opt_pg(cache), Some(q))
+        self.cached_query(cache, Some(q))
     }
 }

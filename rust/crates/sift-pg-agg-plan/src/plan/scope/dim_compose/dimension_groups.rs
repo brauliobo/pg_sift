@@ -242,7 +242,7 @@ fn union_all_branches(q: Query<'_>) -> Result<bool, SiftError> {
         if sub.set_operations().is_some() {
             union_all_branches(sub)
         } else {
-            Ok(nodes::query_raises(sub.as_ptr().cast())? == 0)
+            Ok(nodes::query_raises(crate::pg::opt_abi(Some(sub)))? == 0)
         }
     })
 }

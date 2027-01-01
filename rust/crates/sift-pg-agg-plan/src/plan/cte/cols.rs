@@ -4,6 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
 use crate::plan::bridge::pt::PlanRestHost;
@@ -31,7 +33,6 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
-use sift_plan_ir::pg_ast::PgPtr;
 
 use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
 use sift_host::SiftError;
@@ -78,7 +79,7 @@ pub fn host_att(p: *mut PgNode, attno: i16) -> i32 {
     0
 }
 
-fn unmatched_ns(p: PgPtr, e: PgPtr) -> Result<bool, SiftError> {
+fn unmatched_ns(p: NodeOpt<'_>, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     let x = fd_ptr(p.node(), FD_AP_XSEED);
     if x.is_null() || fd_get(p.node(), FD_AP_UNMATCHED_NULL) != 0 {
         return Ok(false);
@@ -90,20 +91,20 @@ fn unmatched_ns(p: PgPtr, e: PgPtr) -> Result<bool, SiftError> {
         let mode = fd_get(dim_base.wrapping_byte_add(d * dim_sz as usize), FD_XDIM_MODE);
         if run::native_kind(mode)? != 0 {
             let above = checks::placeholder_above(u64_p(e.node()))?;
-            return Ok(checks::nonstrict(PgPtr::new(above))? != 0);
+            return Ok(checks::nonstrict(unsafe { borrow_node(above) })? != 0);
         }
     }
     Ok(false)
 }
 
-pub fn col_mut_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<PgPtr, SiftError> {
-    if node.is_null() {
-        return Ok(PgPtr::default());
+pub fn col_mut_rs<'pg>(p: NodeOpt<'pg>, node: NodeOpt<'pg>, mode: i32) -> Result<NodeOpt<'pg>, SiftError> {
+    if node.is_none() {
+        return Ok(None);
     }
     if mode == 3 {
-        return Ok(PgPtr::new(crate::pg::node_ptr(
-            cte::columns(&[6, u64_p(p.node()), u64_p(node.node()), 0, 0, 0, 0, 0])?[0],
-        )));
+        return Ok(unsafe {
+            borrow_node(crate::pg::node_ptr(cte::columns(&[6, u64_p(p.node()), u64_p(node.node()), 0, 0, 0, 0, 0])?[0]))
+        });
     }
     mutate_expr(node.node(), &mut |n| {
         let (_, k, _) = node_tags(n);
@@ -121,9 +122,9 @@ pub fn col_mut_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<PgPtr, SiftError> 
                 if arr_get(keys, 4, i as u64, true) == 0 {
                     let pe = p_list_nth(prs, j);
                     j += 1;
-                    if pg_equal(PgPtr::new(n), PgPtr::new(pe))?
+                    if pg_equal(unsafe { borrow_node(n) }, unsafe { borrow_node(pe) })?
                         && arr_get(json, 1, (i + 1) as u64, false) != 0
-                        && !unmatched_ns(p, PgPtr::new(n))?
+                        && !unmatched_ns(p, unsafe { borrow_node(n) })?
                     {
                         let relid = fd_get(fd_ptr(p.node(), FD_AP_REL), FD_REL_RELID) as u32;
                         let v = make_var(relid, (PL_IXPR_VATT + (i as i32) + 1) as i16, JSONBOID, -1, 0, 0)?;
@@ -136,7 +137,7 @@ pub fn col_mut_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<PgPtr, SiftError> 
                 let mut col = zero_col();
                 if plan_expr_column_rs(p.node(), u64_p(n), &mut col)? {
                     let relid = fd_get(fd_ptr(p.node(), FD_AP_REL), FD_REL_RELID) as u32;
-                    let ti = expressions::expression_info(PgPtr::new(n))?;
+                    let ti = expressions::expression_info(unsafe { borrow_node(n) })?;
                     let v = make_var(
                         relid,
                         (PL_IXPR_VATT + col.attno) as i16,
@@ -152,17 +153,17 @@ pub fn col_mut_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<PgPtr, SiftError> 
             let pr =
                 crate::pg::node_ptr(cte::columns(&[4, u64_p(p.node()), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0]);
             if !pr.is_null() {
-                let nt = expressions::copy_node(PgPtr::new(n))?.node();
+                let nt = expressions::copy_node(unsafe { borrow_node(n) })?.node();
                 fd_set_ptr(nt, FD_NTEST_ARG, pr);
                 return Ok(Some(nt));
             }
         }
         Ok(None)
     })
-    .map(PgPtr::new)
+    .map(|p| unsafe { borrow_node(p) })
 }
 
-fn doc_check_rs(p: PgPtr, node: PgPtr, mode: i32) -> Result<bool, SiftError> {
+fn doc_check_rs(p: NodeOpt<'_>, node: NodeOpt<'_>, mode: i32) -> Result<bool, SiftError> {
     let relid = fd_get(fd_ptr(p.node(), FD_AP_REL), FD_REL_RELID) as u32;
     let is_tab = fd_get(p.node(), FD_AP_IS_TABLE) != 0;
     let jflags = expressions::json_features(p.node())?;
@@ -204,13 +205,13 @@ pub fn plan_unnest_keys_rs(p: *mut PgNode) -> Result<bool, SiftError> {
     Ok(!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && (expressions::json_features(p)? & 1) != 0)
 }
 
-pub fn load_generated_cols_rs(p: PgPtr) -> Result<PgPtr, SiftError> {
+pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if fd_get(p.node(), FD_AP_GEN_LOADED) != 0 {
-        return Ok(PgPtr::new(fd_ptr(p.node(), FD_AP_GEN)));
+        return Ok(crate::plan::cte::leaf::child(p, FD_AP_GEN));
     }
     let relid = fd_get(p.node(), FD_AP_RELID);
     let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    let res = (|| -> Result<PgPtr, SiftError> {
+    let res = (|| -> Result<NodeOpt<'_>, SiftError> {
         let natts = inspect::relation_info(rel.cast_const()).natts as usize;
         let mp = expressions::attrmap(natts as u64)?;
         let attnums = run::attr_numbers(unsafe { PgRef::from_raw(mp) })?;
@@ -243,7 +244,7 @@ pub fn load_generated_cols_rs(p: PgPtr) -> Result<PgPtr, SiftError> {
             let ats = pg::ast_varattnos(ex, 1)?;
             let first_low = consts::FIRST_LOW_INVALID_HEAP_ATT;
             let mut ok = true;
-            for k in p_bms_members(ats) {
+            for k in p_bms_members(unsafe { borrow_node(ats) }) {
                 let att = (k as i32) + first_low;
                 if att <= 0 || arr_get(attnums, 2, (att - 1) as u64, true) == 0 {
                     ok = false;
@@ -257,11 +258,11 @@ pub fn load_generated_cols_rs(p: PgPtr) -> Result<PgPtr, SiftError> {
             pg::ast_change_vars(me, 1, u64::from(rti), 0)?;
             let v =
                 crate::pg::node_ptr(make_var(rti, mapped_att, ai.ty as u32, ai.typmod as i32, ai.collation as u32, 0)?);
-            gen_list = p_lappend(gen_list, p_list_of(&[PgPtr::new(me), PgPtr::new(v)])?)?;
+            gen_list = p_lappend(gen_list, p_list_of(&[unsafe { borrow_node(me) }, unsafe { borrow_node(v) }])?)?;
         }
         fd_set_ptr(p.node(), FD_AP_GEN, gen_list);
         fd_set(p.node(), FD_AP_GEN_LOADED, 1);
-        Ok(PgPtr::new(gen_list))
+        Ok(unsafe { borrow_node(gen_list) })
     })();
     let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
     res
@@ -269,7 +270,7 @@ pub fn load_generated_cols_rs(p: PgPtr) -> Result<PgPtr, SiftError> {
 
 fn commit_derive_col(
     ap: &mut crate::plan::abi::rewrite::CAggPlan,
-    expr: PgPtr,
+    expr: NodeOpt<'_>,
     d: &CSiftAggDerive,
     rt: u32,
     scale: i32,
@@ -282,8 +283,11 @@ fn commit_derive_col(
         return Ok(false);
     }
     let root = ap.root.cast::<PgNode>();
-    let raises =
-        if !root.is_null() { checks::planned_raises(PgPtr::new(root), expr)? } else { checks::may_raise(expr)? };
+    let raises = if !root.is_null() {
+        checks::planned_raises(unsafe { borrow_node(root) }, expr)?
+    } else {
+        checks::may_raise(expr)?
+    };
     if raises != 0 {
         ap.derive_raises = true;
     }
@@ -294,6 +298,7 @@ fn commit_derive_col(
 fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let p = crate::pg::node_ptr(a);
+    let plan = || unsafe { borrow_node(p) };
     let co_u = co.as_deref_mut().map_or(0, |r| crate::plan::join::pg::u64_pm(ptr::from_mut(r)));
 
     match op {
@@ -341,7 +346,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let ex = if fd_ptr(p, FD_AP_COLREL).is_null() {
                     b
                 } else {
-                    u64_p(col_mut_rs(PgPtr::new(p), PgPtr::new(crate::pg::node_ptr(b)), 0)?.node())
+                    u64_p(col_mut_rs(plan(), unsafe { borrow_node(crate::pg::node_ptr(b)) }, 0)?.node())
                 };
                 out[0] = cte::columns(&[4, u64_p(p), co_u, ex, 2, 0, 0, 0])?[0];
             }
@@ -350,12 +355,12 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
             if c == 2 {
                 let rt = fd_ptr(p, FD_AP_ROOT).cast::<PgNode>();
                 out[0] = if !rt.is_null() {
-                    checks::planned_raises(PgPtr::new(rt), pg_ptr(b))?
+                    checks::planned_raises(unsafe { borrow_node(rt) }, pg_ptr(b))?
                 } else {
                     checks::may_raise(pg_ptr(b))?
                 };
             } else if c == 3 {
-                out[0] = u64::from(unmatched_ns(PgPtr::new(p), PgPtr::new(crate::pg::node_ptr(b)))?);
+                out[0] = u64::from(unmatched_ns(plan(), unsafe { borrow_node(crate::pg::node_ptr(b)) })?);
             } else {
                 let mut d = zero_derive();
                 let dp = ptr::from_mut(&mut d).cast::<c_void>();
@@ -367,7 +372,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                     // SAFETY: `p` is the live `CAggPlan` passed by `cols_api`.
                     if commit_derive_col(
                         unsafe { &mut *p.cast() },
-                        PgPtr::new(crate::pg::node_ptr(b)),
+                        unsafe { borrow_node(crate::pg::node_ptr(b)) },
                         &d,
                         r[1] as u32,
                         scale,
@@ -392,12 +397,13 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                     expressions::make_integer(jleaf)?,
                     expressions::make_integer(typid)?,
                 ])?;
-                let mem = expressions::concat(PgPtr::new(head), pg_ptr(b))?.node();
+                let mem_node = expressions::concat(unsafe { borrow_node(head) }, pg_ptr(b))?;
+
                 let spec = fd_addr(p, FD_AP_SPEC);
                 let jmembers = fd_ptr(spec, FD_SPEC_JMEMBERS);
                 let mut found = false;
                 for (idx, &kn) in crate::plan::cte::leaf::p_list_slice(jmembers).iter().enumerate() {
-                    if pg_equal(PgPtr::new(kn), PgPtr::new(mem))? {
+                    if pg_equal(unsafe { borrow_node(kn) }, mem_node)? {
                         dst.jmember = (idx + 1) as i32;
                         out[0] = 1;
                         found = true;
@@ -405,7 +411,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                     }
                 }
                 if !found && p_list_len(jmembers) < PL_MAX_JMEMBERS {
-                    let nj = p_lappend(jmembers, mem)?;
+                    let nj = p_lappend(jmembers, mem_node.node())?;
                     fd_set_ptr(spec, FD_SPEC_JMEMBERS, nj);
                     dst.jmember = p_list_len(nj) as i32;
                     out[0] = 1;
@@ -467,9 +473,9 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let rt = fd_ptr(p, FD_AP_ROOT).cast::<PgNode>();
                 let jr = !je.is_null()
                     && if !rt.is_null() {
-                        checks::virtual_opt(PgPtr::new(rt), PgPtr::new(je))? != 0
+                        checks::virtual_opt(unsafe { borrow_node(rt) }, unsafe { borrow_node(je) })? != 0
                     } else {
-                        checks::may_raise(PgPtr::new(je))? != 0
+                        checks::may_raise(unsafe { borrow_node(je) })? != 0
                     };
                 let ok = (fd_get(x, FD_EXT_SERIES_LO) as i32) <= 0
                     && fd_get(x, FD_EXT_RESID) == 0
@@ -497,35 +503,38 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
         807 => {
             let args = read::agg_args(p).cast::<PgNode>();
             let dargs = fd_ptr(p, FD_AGG_DIRECTARGS);
-            let raises = checks::may_raise(PgPtr::new(args))? != 0
-                || checks::may_raise(PgPtr::new(dargs))? != 0
-                || checks::may_raise(PgPtr::new(fd_ptr(p, FD_AGG_FILTER)))? != 0
-                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_ORDER)), PgPtr::new(args))? != 0
-                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_DISTINCT)), PgPtr::new(args))? != 0
+            let raises = checks::may_raise(unsafe { borrow_node(args) })? != 0
+                || checks::may_raise(unsafe { borrow_node(dargs) })? != 0
+                || checks::may_raise(unsafe { borrow_node(fd_ptr(p, FD_AGG_FILTER)) })? != 0
+                || checks::sort_raises(unsafe { borrow_node(fd_ptr(p, FD_AGG_ORDER)) }, unsafe { borrow_node(args) })?
+                    != 0
+                || checks::sort_raises(unsafe { borrow_node(fd_ptr(p, FD_AGG_DISTINCT)) }, unsafe {
+                    borrow_node(args)
+                })? != 0
                 || (fd_get(p, FD_AGG_KIND) != PG_AGGKIND_NORMAL && !dargs.is_null())
-                || checks::transition_raises(p)? != 0;
+                || checks::transition_raises(unsafe { borrow_node(p) })? != 0;
             out[0] = u64::from(raises);
             out[1] = read::agg_fnoid(p);
         }
         808 => {
-            let mut e = PgPtr::new(crate::pg::node_ptr(b));
+            let mut e = unsafe { borrow_node(crate::pg::node_ptr(b)) };
             let idx = fd_ptr(p, FD_AP_INDEX);
             if !idx.is_null() && !fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
-                e = col_mut_rs(PgPtr::new(p), e, 1)?;
+                e = col_mut_rs(plan(), e, 1)?;
             }
             let x = fd_ptr(p, FD_AP_XSEED);
             if !fd_ptr(p, FD_AP_ELEM_REL).is_null()
                 && !x.is_null()
                 && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
             {
-                e = col_mut_rs(PgPtr::new(p), e, 3)?;
+                e = col_mut_rs(plan(), e, 3)?;
             }
-            if expressions::planner_enabled()? == 0 || !doc_check_rs(PgPtr::new(p), e, 1)? {
-                let sp = checks::tests_split(p, e.node())?;
+            if expressions::planner_enabled()? == 0 || !doc_check_rs(plan(), e, 1)? {
+                let sp = checks::tests_split(plan(), e)?;
                 let jv = crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, u64_p(sp), 7, 1, 0, 0])?[0]);
-                let ev = checks::elem_reads(p, jv)?;
-                e = col_mut_rs(PgPtr::new(p), PgPtr::new(ev), 2)?;
-                out[0] = u64::from(!doc_check_rs(PgPtr::new(p), e, 0)?);
+                let ev = checks::elem_reads(plan(), unsafe { borrow_node(jv) })?;
+                e = col_mut_rs(plan(), unsafe { borrow_node(ev) }, 2)?;
+                out[0] = u64::from(!doc_check_rs(plan(), e, 0)?);
                 out[1] = u64_p(e.node());
             }
         }
@@ -537,7 +546,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 out[0] = u64::from(ok);
             } else {
                 let key = c != 0;
-                let below = !pg_equal(pg_ptr(b), PgPtr::new(checks::placeholder_above(b)?))?;
+                let below = !pg_equal(pg_ptr(b), unsafe { borrow_node(checks::placeholder_above(b)?) })?;
                 let ex = expressions::strip_below_join(crate::pg::node_ptr(b))?.cast::<PgNode>();
                 let mut d = zero_derive();
                 let dp = ptr::from_mut(&mut d).cast::<c_void>();
@@ -554,10 +563,18 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                     if (native || dm || (key && generic && genkey))
                         && let Some(dst) = co.as_deref_mut()
                     {
-                        let coll = expressions::expression_info(PgPtr::new(ex))?[2] as u32;
+                        let coll = expressions::expression_info(unsafe { borrow_node(ex) })?[2] as u32;
                         let sc = if dm { PL_SCALE_DATUM } else { 0 };
                         // SAFETY: `p` is the live `CAggPlan` passed by `cols_api`.
-                        if commit_derive_col(unsafe { &mut *p.cast() }, PgPtr::new(ex), &d, rt, sc, coll, dst)? {
+                        if commit_derive_col(
+                            unsafe { &mut *p.cast() },
+                            unsafe { borrow_node(ex) },
+                            &d,
+                            rt,
+                            sc,
+                            coll,
+                            dst,
+                        )? {
                             out[0] = 1;
                         }
                     }
@@ -581,9 +598,10 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let mut dt = b;
                 let wa = fd_ptr(p, FD_AP_WHY_AT).cast::<PgNode>();
                 if dt == 0 && !wa.is_null() && checks::pgexpr_exec(wa.cast())? == 0 {
-                    let vn = expressions::varnos(PgPtr::new(wa))?.node();
+                    let vn_node = expressions::varnos(unsafe { borrow_node(wa) })?;
+
                     let relids = fd_ptr(fd_ptr(p, FD_AP_REL), FD_REL_RELIDS).cast::<PgNode>();
-                    if expressions::bitmap_subset(PgPtr::new(vn), PgPtr::new(relids))? != 0 {
+                    if expressions::bitmap_subset(vn_node, unsafe { borrow_node(relids) })? != 0 {
                         dt = cte::columns(&[7, u64_p(p), 1, 0, 0, 0, 0, 0])?[0];
                     }
                 }
@@ -591,7 +609,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
             }
         },
         811 => {
-            let mut e = PgPtr::new(crate::pg::node_ptr(b));
+            let mut e = unsafe { borrow_node(crate::pg::node_ptr(b)) };
             let x = fd_ptr(p, FD_AP_XSEED);
             if (c & 2) == 0
                 && (c & 1) != 0
@@ -600,7 +618,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
                 && expressions::expression_info(e)?[0] as u32 == NUMERICOID
             {
-                e = col_mut_rs(PgPtr::new(p), e, 3)?;
+                e = col_mut_rs(plan(), e, 3)?;
             }
             if !x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && !plan_unnest_keys_rs(p)? {
                 out[0] = u64_p(e.node());
@@ -608,7 +626,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                 let ex = if (!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0) || fd_ptr(p, FD_AP_COLREL).is_null() {
                     e
                 } else {
-                    col_mut_rs(PgPtr::new(p), e, 0)?
+                    col_mut_rs(plan(), e, 0)?
                 };
                 out[0] = cte::columns(&[
                     4,
@@ -624,6 +642,7 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
         }
         812 => {
             let b_ptr = crate::pg::node_ptr(b);
+            let input = unsafe { borrow_node(b_ptr) };
             if c == 0 {
                 let idx = fd_ptr(p, FD_AP_INDEX);
                 if !idx.is_null() && !fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
@@ -635,8 +654,8 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                         if arr_get(keys, 4, i as u64, true) == 0 {
                             let pe = p_list_nth(prs, k);
                             k += 1;
-                            if pg_equal(PgPtr::new(b_ptr), PgPtr::new(pe))? {
-                                if !unmatched_ns(PgPtr::new(p), PgPtr::new(b_ptr))? {
+                            if pg_equal(input, unsafe { borrow_node(pe) })? {
+                                if !unmatched_ns(plan(), input)? {
                                     out[0] = 1;
                                     out[1] = (i + 1) as u64;
                                 }
@@ -646,11 +665,9 @@ fn cols_ext(mut co: Option<&mut CSiftAggCol>, op: u32, a: u64, b: u64, c: i32) -
                     }
                 }
             } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b_ptr).1 != NK_VAR {
-                let gens = load_generated_cols_rs(PgPtr::new(p))?;
+                let gens = load_generated_cols_rs(plan())?;
                 for &pair in crate::plan::cte::leaf::p_list_slice(gens.node()) {
-                    if pg_equal(PgPtr::new(b_ptr), PgPtr::new(p_list_nth(pair, 0)))?
-                        && !unmatched_ns(PgPtr::new(p), PgPtr::new(b_ptr))?
-                    {
+                    if pg_equal(input, unsafe { borrow_node(p_list_nth(pair, 0)) })? && !unmatched_ns(plan(), input)? {
                         out[0] = 1;
                         out[1] = u64_p(p_list_nth(pair, 1));
                         break;

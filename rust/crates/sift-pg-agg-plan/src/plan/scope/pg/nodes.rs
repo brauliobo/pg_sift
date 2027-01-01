@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::borrow_node;
 mod plan_fields;
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
@@ -15,7 +16,7 @@ use core::ffi::c_void;
 pub use plan_fields::*;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_plan_ir::pg_ast::PgPtr;
+
 pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
 
@@ -102,7 +103,11 @@ pub fn agg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     if ca != 0 { Ok(1) } else { pg::ast_window(pa) }
 }
 pub fn planned_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    if !a.is_null() { checks::planned_raises(PgPtr::new(a), PgPtr::new(b)) } else { checks::may_raise(PgPtr::new(b)) }
+    if !a.is_null() {
+        checks::planned_raises(unsafe { borrow_node(a) }, unsafe { borrow_node(b) })
+    } else {
+        checks::may_raise(unsafe { borrow_node(b) })
+    }
 }
 pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -578,7 +583,7 @@ pub fn pull_vars(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(ap_host::pull_vars(a.as_ptr(), PVC_RECURSE_PLACEHOLDERS)?)
 }
 pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
-    checks::has_param(PgPtr::new(a))
+    checks::has_param(unsafe { borrow_node(a) })
 }
 pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::ast_jointree_relids(a, 0, 0)

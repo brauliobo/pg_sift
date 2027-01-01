@@ -165,7 +165,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     if !(native || key && type_generic(typid)? && genkey_supported(typid)?) || ast::volatile(e.as_ptr())? != 0 {
         return Ok(None);
     }
-    let Some(resolved) = hoist(root.cast(), placeholder_above_join(e.as_ptr())?)? else {
+    let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?)? else {
         return Ok(None);
     };
     if safety::planned_expr_may_raise_impl(root, resolved)? {
@@ -250,7 +250,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
         p.derive_raises,
         cols_api::gen_raises_rs(p.spec.gen_written.cast())?,
         raises,
-        pgexpr_plan_ok(p.root, placeholder_above_join(e.as_ptr())?)?,
+        pgexpr_plan_ok(p.root, placeholder_above_join(e)?)?,
         pg::ast_has_vars(e.as_ptr())? != 0,
         type_native(restype)?,
         key && type_generic(restype)? && genkey_supported(restype)?,

@@ -1,4 +1,5 @@
 use crate::guard::run_ffi;
+use crate::pg::borrow_node;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
@@ -143,7 +144,7 @@ pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
 pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
-    Ok(crate::plan::bridge::pg_ast::bms_members(sift_plan_ir::pg_ast::PgPtr::new(bms)))
+    Ok(crate::plan::bridge::pg_ast::bms_members(unsafe { borrow_node(bms) }))
 }
 pub fn unpack_cscan_args(
     node_r: PgRef<'_, sift_pg_sys::pg::Node>,

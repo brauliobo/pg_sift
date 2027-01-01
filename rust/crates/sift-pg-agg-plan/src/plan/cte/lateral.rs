@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::join;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
@@ -29,71 +31,89 @@ use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_plan_ir::pg_ast::PgPtr;
+
 use sift_vec::cte_plan::lateral_engine::{
     run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok, run_place_dimension_unnests,
 };
 use sift_vec::cte_plan::pg::PgAstHost;
 
-struct InlineSpec {
+struct InlineSpec<'pg> {
     rti: u32,
     outer_oj: u32,
     elem_rti: u32,
     dim_rti: u32,
-    cols: Vec<PgPtr>,
+    cols: Vec<NodeOpt<'pg>>,
 }
 
-fn split_null_mut_rec(
-    node: PgPtr,
+fn split_null_mut_rec<'pg>(
+    node: NodeOpt<'pg>,
     elem_rti: u32,
     dim_rti: u32,
-    elem_null: PgPtr,
-    dim_null: PgPtr,
+    elem_null: NodeOpt<'pg>,
+    dim_null: NodeOpt<'pg>,
     depth: i32,
-) -> Result<PgPtr, SiftError> {
-    if node.is_null() {
-        return Ok(PgPtr::default());
+) -> Result<NodeOpt<'pg>, SiftError> {
+    if node.is_none() {
+        return Ok(None);
     }
     let (_, k, _) = node_tags(node.node());
     if k == NK_QUERY {
         return mutate_query(node.node(), 0, &mut |c| {
-            Ok(Some(split_null_mut_rec(PgPtr::new(c), elem_rti, dim_rti, elem_null, dim_null, depth + 1)?.node()))
+            Ok(Some(
+                split_null_mut_rec(unsafe { borrow_node(c) }, elem_rti, dim_rti, elem_null, dim_null, depth + 1)?
+                    .node(),
+            ))
         })
-        .map(PgPtr::new);
+        .map(|p| unsafe { borrow_node(p) });
     }
     mutate_expr(node.node(), &mut |n| {
         let (_, nk, _) = node_tags(n);
         if nk == NK_VAR {
-            let v = expressions::copy_node(PgPtr::new(n))?.node();
+            let v = expressions::copy_node(unsafe { borrow_node(n) })?.node();
             if read::var_levelsup(v) as i32 == depth {
                 let vno = read::var_no(v) as u32;
                 let nr = read::var_nulling(v).cast::<PgNode>();
                 if vno == dim_rti {
-                    fd_set_ptr(v, FD_VAR_NULLING, expressions::bitmap_union(PgPtr::new(nr), dim_null)?.node());
+                    fd_set_ptr(
+                        v,
+                        FD_VAR_NULLING,
+                        expressions::bitmap_union(unsafe { borrow_node(nr) }, dim_null)?.node(),
+                    );
                 } else if vno == elem_rti {
-                    fd_set_ptr(v, FD_VAR_NULLING, expressions::bitmap_union(PgPtr::new(nr), elem_null)?.node());
+                    fd_set_ptr(
+                        v,
+                        FD_VAR_NULLING,
+                        expressions::bitmap_union(unsafe { borrow_node(nr) }, elem_null)?.node(),
+                    );
                 }
             }
             return Ok(Some(v));
         }
         if nk == NK_QUERY {
-            return Ok(Some(split_null_mut_rec(PgPtr::new(n), elem_rti, dim_rti, elem_null, dim_null, depth)?.node()));
+            return Ok(Some(
+                split_null_mut_rec(unsafe { borrow_node(n) }, elem_rti, dim_rti, elem_null, dim_null, depth)?.node(),
+            ));
         }
         Ok(None)
     })
-    .map(PgPtr::new)
+    .map(|p| unsafe { borrow_node(p) })
 }
 
-fn inline_mut_rec(node: PgPtr, spec: &InlineSpec, depth: i32, qtw_flags: u64) -> Result<PgPtr, SiftError> {
-    if node.is_null() {
-        return Ok(PgPtr::default());
+fn inline_mut_rec<'pg>(
+    node: NodeOpt<'pg>,
+    spec: &InlineSpec<'pg>,
+    depth: i32,
+    qtw_flags: u64,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    if node.is_none() {
+        return Ok(None);
     }
     let (_, k, _) = node_tags(node.node());
     if k == NK_QUERY {
         return mutate_query(node.node(), qtw_flags, &mut |c| {
-            Ok(Some(inline_mut_rec(PgPtr::new(c), spec, depth + 1, 0)?.node()))
+            Ok(Some(inline_mut_rec(unsafe { borrow_node(c) }, spec, depth + 1, 0)?.node()))
         })
-        .map(PgPtr::new);
+        .map(|p| unsafe { borrow_node(p) });
     }
     mutate_expr(node.node(), &mut |n| {
         let (_, nk, _) = node_tags(n);
@@ -101,44 +121,49 @@ fn inline_mut_rec(node: PgPtr, spec: &InlineSpec, depth: i32, qtw_flags: u64) ->
             let att = read::var_attno(n) as i32;
             if att >= 1
                 && let Some(&col_expr) = spec.cols.get((att - 1) as usize)
-                && !col_expr.is_null()
+                && col_expr.is_some()
             {
                 let col = expressions::copy_node(col_expr)?;
                 let vnull = read::var_nulling(n).cast::<PgNode>();
                 let r = if spec.dim_rti != 0 && spec.outer_oj != 0 {
-                    let e_null =
-                        expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(vnull))?, u64::from(spec.rti))?;
+                    let e_null = expressions::bitmap_delete(
+                        expressions::bitmap_copy(unsafe { borrow_node(vnull) })?,
+                        u64::from(spec.rti),
+                    )?;
                     let d_null = expressions::bitmap_delete(
-                        expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(vnull))?, u64::from(spec.rti))?,
+                        expressions::bitmap_delete(
+                            expressions::bitmap_copy(unsafe { borrow_node(vnull) })?,
+                            u64::from(spec.rti),
+                        )?,
                         u64::from(spec.outer_oj),
                     )?;
                     split_null_mut_rec(col, spec.elem_rti, spec.dim_rti, e_null, d_null, 0)?.node()
                 } else {
                     let sing = expressions::bitmap_singleton(u64::from(spec.rti))?;
-                    expressions::add_nulling(col, sing, PgPtr::new(vnull))?.node()
+                    expressions::add_nulling(col, sing, unsafe { borrow_node(vnull) })?.node()
                 };
                 pg::ast_increment_levels(r, i64::from(depth), 0)?;
                 return Ok(Some(r));
             }
         }
         if nk == NK_QUERY {
-            return Ok(Some(inline_mut_rec(PgPtr::new(n), spec, depth, 0)?.node()));
+            return Ok(Some(inline_mut_rec(unsafe { borrow_node(n) }, spec, depth, 0)?.node()));
         }
         Ok(None)
     })
-    .map(PgPtr::new)
+    .map(|p| unsafe { borrow_node(p) })
 }
 
-fn cols_walk_rec(
-    node: PgPtr,
+fn cols_walk_rec<'pg>(
+    node: NodeOpt<'pg>,
     rti: u32,
     jrti: u32,
-    raising: PgPtr,
+    raising: NodeOpt<'pg>,
     depth: i32,
     whole: &mut bool,
-    read: &mut PgPtr,
+    read: &mut NodeOpt<'pg>,
 ) -> Result<(), SiftError> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(());
     }
     pg::ast_check_stack()?;
@@ -156,25 +181,25 @@ fn cols_walk_rec(
             if att <= 0 {
                 *whole = true;
             } else if p_bms_member(raising.node(), att) {
-                *read = PgPtr::new(p_bms_add(read.node(), att)?);
+                *read = unsafe { borrow_node(p_bms_add(read.node(), att)?) };
             }
             return Ok(());
         }
     }
     if k == NK_QUERY {
         for c in walk_children(node.node(), true, 0)? {
-            cols_walk_rec(PgPtr::new(c), rti, jrti, raising, depth + 1, whole, read)?;
+            cols_walk_rec(unsafe { borrow_node(c) }, rti, jrti, raising, depth + 1, whole, read)?;
         }
         return Ok(());
     }
     for c in walk_children(node.node(), false, 0)? {
-        cols_walk_rec(PgPtr::new(c), rti, jrti, raising, depth, whole, read)?;
+        cols_walk_rec(unsafe { borrow_node(c) }, rti, jrti, raising, depth, whole, read)?;
     }
     Ok(())
 }
 
-fn always_read_rec(n: PgPtr, rti: u32, always: &mut PgPtr) -> Result<(), SiftError> {
-    if n.is_null() {
+fn always_read_rec<'pg>(n: NodeOpt<'pg>, rti: u32, always: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
+    if n.is_none() {
         return Ok(());
     }
     let (_, k, _) = node_tags(n.node());
@@ -182,23 +207,23 @@ fn always_read_rec(n: PgPtr, rti: u32, always: &mut PgPtr) -> Result<(), SiftErr
         if read::var_levelsup(n.node()) == 0 && read::var_no(n.node()) as u32 == rti {
             let att = read::var_attno(n.node()) as i32;
             if att > 0 {
-                *always = PgPtr::new(p_bms_add(always.node(), att)?);
+                *always = unsafe { borrow_node(p_bms_add(always.node(), att)?) };
             }
         }
     } else if k == NK_FUNC || k == NK_OP {
         let args = fd_ptr(n.node(), if k == NK_FUNC { FD_FE_ARGS } else { FD_OPER_ARGS });
         for &a in p_list_slice(args) {
-            always_read_rec(PgPtr::new(a), rti, always)?;
+            always_read_rec(unsafe { borrow_node(a) }, rti, always)?;
         }
     } else if k == NK_RELABEL {
-        always_read_rec(PgPtr::new(fd_ptr(n.node(), FD_RELABEL_ARG)), rti, always)?;
+        always_read_rec(crate::plan::cte::leaf::child(n, FD_RELABEL_ARG), rti, always)?;
     } else if k == NK_CVIO {
-        always_read_rec(PgPtr::new(fd_ptr(n.node(), FD_CVIO_ARG)), rti, always)?;
+        always_read_rec(crate::plan::cte::leaf::child(n, FD_CVIO_ARG), rti, always)?;
     }
     Ok(())
 }
 
-fn agg_args_walk(node: PgPtr, rti: u32, always: &mut PgPtr) -> Result<(), SiftError> {
+fn agg_args_walk<'pg>(node: NodeOpt<'pg>, rti: u32, always: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
     walk_expr(node.node(), true, &mut |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_QUERY {
@@ -207,7 +232,7 @@ fn agg_args_walk(node: PgPtr, rti: u32, always: &mut PgPtr) -> Result<(), SiftEr
         if k == NK_AGGREF && fd_get(n, FD_AGG_LVLSUP) == 0 {
             if fd_ptr(n, FD_AGG_FILTER).is_null() {
                 for &te in p_list_slice(read::agg_args(n).cast()) {
-                    always_read_rec(PgPtr::new(read::tle_expr(te)), rti, always)?;
+                    always_read_rec(unsafe { borrow_node(read::tle_expr(te)) }, rti, always)?;
                 }
             }
             return Ok(WalkCtrl::Skip);
@@ -217,18 +242,18 @@ fn agg_args_walk(node: PgPtr, rti: u32, always: &mut PgPtr) -> Result<(), SiftEr
     Ok(())
 }
 
-fn lifted_expr(e: PgPtr) -> Result<PgPtr, SiftError> {
+fn lifted_expr<'pg>(e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let cp = expressions::copy_node(e)?;
     pg::ast_increment_levels(cp.node(), -1, 1)?;
     Ok(cp)
 }
 
-fn output_of(s: PgPtr, rte: PgPtr, e: PgPtr, name: &str) -> Result<i16, SiftError> {
+fn output_of(s: NodeOpt<'_>, rte: NodeOpt<'_>, e: NodeOpt<'_>, name: &str) -> Result<i16, SiftError> {
     let mut at = 0usize;
     let tlist = read::query_target_list(s.node()).cast::<PgNode>();
     for &o in p_list_slice(tlist) {
         let rj = read::tle_resjunk(o) != 0;
-        if !rj && pg_equal(PgPtr::new(read::tle_expr(o)), e)? {
+        if !rj && pg_equal(unsafe { borrow_node(read::tle_expr(o)) }, e)? {
             return Ok(read::tle_resno(o) as i16);
         }
         if !rj {
@@ -236,10 +261,10 @@ fn output_of(s: PgPtr, rte: PgPtr, e: PgPtr, name: &str) -> Result<i16, SiftErro
         }
     }
     let te = make_tle(expressions::copy_node(e)?, (at + 1) as i16, Some(name), false)?;
-    let new_tl = expressions::insert(PgPtr::new(tlist), at as u64, PgPtr::new(te))?.node();
+    let new_tl = expressions::insert(unsafe { borrow_node(tlist) }, at as u64, unsafe { borrow_node(te) })?.node();
     fd_set_ptr(s.node(), FD_Q_TLIST, new_tl);
     let eref = fd_ptr(rte.node(), FD_RTE_EREF);
-    let sn = with_cstr(name, |sp| expressions::make_string(PgPtr::new(sp)).map(|p: PgPtr| p.node()))?;
+    let sn = with_cstr(name, |sp| expressions::make_string(unsafe { borrow_node(sp) }).map(|p: NodeOpt<'_>| p.node()))?;
     fd_set_ptr(eref, FD_ALIAS_COLNAMES, p_lappend(fd_ptr(eref, FD_ALIAS_COLNAMES), sn)?);
     for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
         fd_set(o, FD_TE_RESNO, (idx + 1) as u64);
@@ -247,32 +272,32 @@ fn output_of(s: PgPtr, rte: PgPtr, e: PgPtr, name: &str) -> Result<i16, SiftErro
     Ok(read::tle_resno(te) as i16)
 }
 
-fn hoist_mut(node: PgPtr, rti: u32, s: PgPtr, rte: PgPtr) -> Result<PgPtr, SiftError> {
+fn hoist_mut<'pg>(node: NodeOpt<'pg>, rti: u32, s: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     mutate_expr(node.node(), &mut |n| {
         if node_tags(n).1 == NK_VAR {
             let lvl = read::var_levelsup(n);
             if lvl == 0 {
-                let att = output_of(s, rte, PgPtr::new(n), "sift_col")?;
+                let att = output_of(s, rte, unsafe { borrow_node(n) }, "sift_col")?;
                 let v = make_var(
                     rti,
                     att,
                     read::var_type(n) as u32,
-                    expressions::expression_info(PgPtr::new(n))?[1] as i32,
+                    expressions::expression_info(unsafe { borrow_node(n) })?[1] as i32,
                     read::var_collid(n) as u32,
                     0,
                 )?;
                 return Ok(Some(crate::pg::node_ptr(v)));
             }
-            let cp = expressions::copy_node(PgPtr::new(n))?.node();
+            let cp = expressions::copy_node(unsafe { borrow_node(n) })?.node();
             fd_set(cp, FD_VAR_LVLSUP, lvl - 1);
             return Ok(Some(cp));
         }
         Ok(None)
     })
-    .map(PgPtr::new)
+    .map(|p| unsafe { borrow_node(p) })
 }
 
-fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: PgPtr) -> Result<PgPtr, SiftError> {
+fn gate_each_expr<'pg>(elem_rti: u32, dim_rti: u32, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let null_without = if node_tags(e.node()).1 == NK_VAR {
         let vno = read::var_no(e.node()) as u32;
         read::var_levelsup(e.node()) == 0 && (vno == elem_rti || vno == dim_rti)
@@ -289,10 +314,10 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: PgPtr) -> Result<PgPtr, SiftEr
     fd_set_ptr(nt, FD_NTEST_ARG, crate::pg::node_ptr(make_var(elem_rti, 1, TEXTOID, -1, PL_DEFAULT_COLLATION_OID, 0)?));
     fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL);
     fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64);
-    checks::case_when(u64_p(nt), e.node()).map(PgPtr::new)
+    checks::case_when(u64_p(nt), e.node()).map(|p| unsafe { borrow_node(p) })
 }
 
-fn reads_walk_rec(node: PgPtr, rti: u32, jrti: u32, around: PgPtr, level: i32) -> Result<bool, SiftError> {
+fn reads_walk_rec(node: NodeOpt<'_>, rti: u32, jrti: u32, around: NodeOpt<'_>, level: i32) -> Result<bool, SiftError> {
     crate::plan::cte::tree::walk_with_depth(node, level, QTW_IGNORE_JOINALIASES, &mut |n, d| {
         if node_tags(n).1 == NK_VAR {
             let vno = read::var_no(n) as u32;
@@ -308,7 +333,7 @@ struct LatHost;
 impl PgAstHost for LatHost {
     type Error = SiftError;
     fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
-        &crate::plan::bridge::pg_ast::PgCteHost
+        &crate::plan::bridge::pg_ast::PgCteHost(core::marker::PhantomData)
     }
     fn ext(
         &self,
@@ -332,7 +357,7 @@ impl PgAstHost for LatHost {
                     out[1] = u64_p(fd_addr(a_ptr, FD_JOIN_RARG));
                 }
                 -1 => arr_set(a_ptr, 8, 0, b)?,
-                k if k >= 2 => out[0] = u64_p(expressions::list_slot(PgPtr::new(a_ptr), (k - 2) as u64)?),
+                k if k >= 2 => out[0] = u64_p(expressions::list_slot(unsafe { borrow_node(a_ptr) }, (k - 2) as u64)?),
                 _ => {}
             },
             401 => {
@@ -344,14 +369,14 @@ impl PgAstHost for LatHost {
             }
             402 | 411 => {
                 let mut whole = false;
-                let mut read_cols = PgPtr::default();
+                let mut read_cols = None;
                 if op == 411 {
                     for ch in walk_children(a_ptr, true, QTW_IGNORE_JOINALIASES)? {
                         cols_walk_rec(
-                            PgPtr::new(ch),
+                            unsafe { borrow_node(ch) },
                             c as u32,
                             b as u32,
-                            PgPtr::default(),
+                            None,
                             0,
                             &mut whole,
                             &mut read_cols,
@@ -363,31 +388,32 @@ impl PgAstHost for LatHost {
                     let tl = read::query_target_list(a_ptr).cast::<PgNode>();
                     let hv = fd_ptr(a_ptr, FD_Q_HAVING);
                     cols_walk_rec(
-                        PgPtr::new(tl),
+                        unsafe { borrow_node(tl) },
                         c as u32,
                         b as u32,
-                        PgPtr::new(raising),
+                        unsafe { borrow_node(raising) },
                         0,
                         &mut whole,
                         &mut read_cols,
                     )?;
                     cols_walk_rec(
-                        PgPtr::new(hv),
+                        unsafe { borrow_node(hv) },
                         c as u32,
                         b as u32,
-                        PgPtr::new(raising),
+                        unsafe { borrow_node(raising) },
                         0,
                         &mut whole,
                         &mut read_cols,
                     )?;
-                    let mut always = PgPtr::default();
+                    let mut always = None;
                     for &sgc in p_list_slice(fd_ptr(a_ptr, FD_Q_GCLAUSE)) {
-                        let e = expressions::sort_expression(PgPtr::new(sgc), PgPtr::new(tl))?.node();
+                        let e = expressions::sort_expression(unsafe { borrow_node(sgc) }, unsafe { borrow_node(tl) })?
+                            .node();
                         let ug = checks::ungroup_expr(a_ptr, e)?;
-                        always_read_rec(PgPtr::new(ug), c as u32, &mut always)?;
+                        always_read_rec(unsafe { borrow_node(ug) }, c as u32, &mut always)?;
                     }
-                    agg_args_walk(PgPtr::new(tl), c as u32, &mut always)?;
-                    agg_args_walk(PgPtr::new(hv), c as u32, &mut always)?;
+                    agg_args_walk(unsafe { borrow_node(tl) }, c as u32, &mut always)?;
+                    agg_args_walk(unsafe { borrow_node(hv) }, c as u32, &mut always)?;
                     out[0] = expressions::bitmap_subset(read_cols, always)?;
                     p_bms_free(raising);
                     p_bms_free(read_cols.node());
@@ -400,27 +426,39 @@ impl PgAstHost for LatHost {
                 let mode = in_u64.get(2).copied().unwrap_or(0);
                 let sub = fd_ptr(rte, FD_RTE_SUBQUERY);
                 let jrti = fd_get(j, FD_JOIN_RTI) as u32;
-                let mut cols: Vec<PgPtr> = Vec::new();
+                let mut cols: Vec<NodeOpt<'_>> = Vec::new();
                 if mode == 0 {
-                    let found_att =
-                        output_of(PgPtr::new(sub), PgPtr::new(rte), PgPtr::new(make_bool_const(true)?), "sift_found")?;
+                    let found_att = output_of(
+                        unsafe { borrow_node(sub) },
+                        unsafe { borrow_node(rte) },
+                        unsafe { borrow_node(make_bool_const(true)?) },
+                        "sift_found",
+                    )?;
                     let found = make_var(c as u32, found_att, BOOLOID, -1, 0, 0)?;
                     let n_tl = p_list_len(read::query_target_list(sub).cast());
-                    cols.resize(n_tl, PgPtr::default());
+                    cols.resize(n_tl, None);
                     for &idx in in_i32 {
                         let te = p_list_nth(read::query_target_list(sub).cast(), (idx - 1) as usize);
                         let orig = read::tle_expr(te);
-                        let hoisted = hoist_mut(PgPtr::new(orig), c as u32, PgPtr::new(sub), PgPtr::new(rte))?;
-                        cols[(idx - 1) as usize] = PgPtr::new(checks::case_when(found, hoisted.node())?);
-                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(PgPtr::new(orig))?);
+                        let hoisted =
+                            hoist_mut(unsafe { borrow_node(orig) }, c as u32, unsafe { borrow_node(sub) }, unsafe {
+                                borrow_node(rte)
+                            })?;
+                        cols[(idx - 1) as usize] = unsafe { borrow_node(checks::case_when(found, hoisted.node())?) };
+                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(unsafe { borrow_node(orig) })?);
                     }
                 } else {
                     let sub_quals = fd_ptr(fd_ptr(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
                     let jtype = fd_get(j, FD_JOIN_TYPE);
                     for &te in p_list_slice(read::query_target_list(sub).cast()) {
-                        let e = lifted_expr(PgPtr::new(read::tle_expr(te)))?;
+                        let e = lifted_expr(unsafe { borrow_node(read::tle_expr(te)) })?;
                         let col = if !sub_quals.is_null() && jtype == PG_JOIN_LEFT {
-                            PgPtr::new(checks::case_when(u64_p(lifted_expr(PgPtr::new(sub_quals))?.node()), e.node())?)
+                            unsafe {
+                                borrow_node(checks::case_when(
+                                    u64_p(lifted_expr(borrow_node(sub_quals))?.node()),
+                                    e.node(),
+                                )?)
+                            }
                         } else {
                             e
                         };
@@ -428,13 +466,14 @@ impl PgAstHost for LatHost {
                     }
                     if jtype == PG_JOIN_INNER {
                         let qjt = fd_ptr(a_ptr, FD_Q_JOINTREE);
-                        let mut conds = expressions::implicit_ands(PgPtr::new(fd_ptr(qjt, FD_FROM_QUALS)))?.node();
+                        let mut conds =
+                            expressions::implicit_ands(unsafe { borrow_node(fd_ptr(qjt, FD_FROM_QUALS)) })?.node();
                         let jq = fd_ptr(j, FD_JOIN_QUALS);
                         if !jq.is_null() {
                             conds = p_lappend(conds, jq)?;
                         }
                         if !sub_quals.is_null() {
-                            conds = p_lappend(conds, lifted_expr(PgPtr::new(sub_quals))?.node())?;
+                            conds = p_lappend(conds, lifted_expr(unsafe { borrow_node(sub_quals) })?.node())?;
                         }
                         fd_set_ptr(
                             qjt,
@@ -442,7 +481,7 @@ impl PgAstHost for LatHost {
                             if conds.is_null() {
                                 ptr::null_mut()
                             } else {
-                                expressions::explicit_ands(PgPtr::new(conds))?.node()
+                                expressions::explicit_ands(unsafe { borrow_node(conds) })?.node()
                             },
                         );
                     }
@@ -453,12 +492,12 @@ impl PgAstHost for LatHost {
                     arr_set(b_ptr, 8, 0, fd_get(j, FD_JOIN_LARG))?;
                 }
                 let spec = InlineSpec { rti: c as u32, outer_oj: 0, elem_rti: 0, dim_rti: 0, cols };
-                let new_q = inline_mut_rec(PgPtr::new(a_ptr), &spec, -1, 0)?.node();
+                let new_q = inline_mut_rec(unsafe { borrow_node(a_ptr) }, &spec, -1, 0)?.node();
                 let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
                 expressions::copy_bytes(a_ptr, new_q, q_sz)?;
             }
             404 => {
-                let rls = checks::rte_has_rls(PgPtr::new(b_ptr), PgPtr::new(arg(0)))? != 0;
+                let rls = checks::rte_has_rls(unsafe { borrow_node(b_ptr) }, unsafe { borrow_node(arg(0)) })? != 0;
                 if !rls {
                     let mut ur = join::CSiftAggElemRte::default();
                     // SAFETY: the lateral pass supplies a live range function and its input.
@@ -470,10 +509,9 @@ impl PgAstHost for LatHost {
                         )?
                     };
                     if valid {
-                        let l2 = p_list_of(&[
-                            PgPtr::new(read::query_target_list(a_ptr)),
-                            PgPtr::new(fd_ptr(a_ptr, FD_Q_HAVING)),
-                        ])?;
+                        let l2 = p_list_of(&[unsafe { borrow_node(read::query_target_list(a_ptr)) }, unsafe {
+                            borrow_node(fd_ptr(a_ptr, FD_Q_HAVING))
+                        }])?;
                         let cast = walk_expr(l2, false, &mut |n| {
                             if node_tags(n).1 == NK_FUNC {
                                 let fid = read::func_id(n) as u32;
@@ -503,7 +541,7 @@ impl PgAstHost for LatHost {
             }
             405 => {
                 let outer = arg(0);
-                let s = expressions::copy_node(PgPtr::new(arg(1)))?.node();
+                let s = expressions::copy_node(unsafe { borrow_node(arg(1)) })?.node();
                 let nrt = p_list_len(read::query_rtable(a_ptr).cast()) as i32;
                 pg::ast_offset_vars(s, i64::from(nrt), 0)?;
                 pg::ast_increment_levels(s, -1, 1)?;
@@ -513,7 +551,7 @@ impl PgAstHost for LatHost {
                 let is_left = fd_get(outer, FD_JOIN_TYPE) == PG_JOIN_LEFT;
                 let mut cols = Vec::new();
                 for &te in p_list_slice(read::query_target_list(s).cast()) {
-                    let e = PgPtr::new(read::tle_expr(te));
+                    let e = unsafe { borrow_node(read::tle_expr(te)) };
                     cols.push(if is_left { gate_each_expr(elem_rti, dim_rti, e)? } else { e });
                 }
                 fd_set_ptr(outer, FD_JOIN_RARG, fd_ptr(map, FD_JOIN_LARG));
@@ -529,7 +567,7 @@ impl PgAstHost for LatHost {
                     dim_rti: if is_left { dim_rti } else { 0 },
                     cols,
                 };
-                let new_q = inline_mut_rec(PgPtr::new(a_ptr), &spec, -1, QTW_IGNORE_CTE_SUBQUERIES)?.node();
+                let new_q = inline_mut_rec(unsafe { borrow_node(a_ptr) }, &spec, -1, QTW_IGNORE_CTE_SUBQUERIES)?.node();
                 let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
                 expressions::copy_bytes(a_ptr, new_q, q_sz)?;
             }
@@ -549,7 +587,10 @@ impl PgAstHost for LatHost {
                 fd_set_ptr(
                     arr,
                     FD_VAR_NULLING,
-                    expressions::bitmap_remove(expressions::bitmap_copy(PgPtr::new(nr))?, PgPtr::new(crossed))?.node(),
+                    expressions::bitmap_remove(expressions::bitmap_copy(unsafe { borrow_node(nr) })?, unsafe {
+                        borrow_node(crossed)
+                    })?
+                    .node(),
                 );
                 arr_set(b_ptr, 8, 0, fd_get(j, FD_JOIN_LARG))?;
                 fd_set_ptr(j, FD_JOIN_LARG, crate::pg::node_ptr(arr_get(member, 8, 0, false)));
@@ -560,8 +601,8 @@ impl PgAstHost for LatHost {
             }
             408 => {
                 let around = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
-                let l2 = p_list_of(&[PgPtr::new(arg(0)), PgPtr::new(arg(1))])?;
-                let mut bad = checks::dropped_raises(a_ptr, l2)? != 0;
+                let l2 = p_list_of(&[unsafe { borrow_node(arg(0)) }, unsafe { borrow_node(arg(1)) }])?;
+                let mut bad = checks::dropped_raises(unsafe { borrow_node(a_ptr) }, unsafe { borrow_node(l2) })? != 0;
                 p_list_free(l2);
                 if !bad {
                     let quals = fd_get(b_ptr, FD_JOIN_QUALS);
@@ -569,7 +610,13 @@ impl PgAstHost for LatHost {
                     let jrti = fd_get(b_ptr, FD_JOIN_RTI) as u32;
                     let found = (|| -> Result<bool, SiftError> {
                         for ch in walk_children(a_ptr, true, QTW_IGNORE_JOINALIASES)? {
-                            if reads_walk_rec(PgPtr::new(ch), c as u32, jrti, PgPtr::new(around), 0)? {
+                            if reads_walk_rec(
+                                unsafe { borrow_node(ch) },
+                                c as u32,
+                                jrti,
+                                unsafe { borrow_node(around) },
+                                0,
+                            )? {
                                 return Ok(true);
                             }
                         }
@@ -586,24 +633,24 @@ impl PgAstHost for LatHost {
                 fd_set(rte, FD_RTE_JTYPE, PG_JOIN_INNER);
             }
             410 => {
-                let mut qs = PgPtr::default();
+                let mut qs = None;
                 let drop_sl = c != 0;
-                fn collect_q(n: PgPtr, drop_sl: bool, qs: &mut PgPtr) -> Result<(), SiftError> {
+                fn collect_q<'pg>(n: NodeOpt<'pg>, drop_sl: bool, qs: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
                     walk_expr(n.node(), true, &mut |x| {
                         let (_, k, _) = node_tags(x);
                         if k == NK_SUBLINK {
                             let sub = fd_ptr(x, FD_SL_SUBSELECT);
                             if !sub.is_null() && node_tags(sub).1 == NK_QUERY {
-                                *qs = PgPtr::new(p_lappend(qs.node(), sub)?);
+                                *qs = unsafe { borrow_node(p_lappend(qs.node(), sub)?) };
                             }
                             if drop_sl {
-                                collect_q(PgPtr::new(fd_ptr(x, FD_SL_TESTEXPR)), drop_sl, qs)?;
+                                collect_q(unsafe { borrow_node(fd_ptr(x, FD_SL_TESTEXPR)) }, drop_sl, qs)?;
                                 return Ok(WalkCtrl::Skip);
                             }
                             return Ok(WalkCtrl::Recurse);
                         }
                         if k == NK_QUERY {
-                            *qs = PgPtr::new(p_lappend(qs.node(), x)?);
+                            *qs = unsafe { borrow_node(p_lappend(qs.node(), x)?) };
                             return Ok(WalkCtrl::Skip);
                         }
                         Ok(WalkCtrl::Recurse)
@@ -611,7 +658,7 @@ impl PgAstHost for LatHost {
                     Ok(())
                 }
                 walk_query(a_ptr, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES, true, &mut |x| {
-                    collect_q(PgPtr::new(x), drop_sl, &mut qs)?;
+                    collect_q(unsafe { borrow_node(x) }, drop_sl, &mut qs)?;
                     Ok(WalkCtrl::Skip)
                 })?;
                 out[0] = u64_p(qs.node());
@@ -633,8 +680,7 @@ pub fn lateral_raising_ok_rs(q: u64, rti: u32, raising_bms: Option<PgRef<'_, PgN
     if q == 0 {
         return Ok(false);
     }
-    let bms_p = raising_bms.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let rs: Vec<i32> = p_bms_members(bms_p).into_iter().map(|x| x as i32).collect();
+    let rs: Vec<i32> = p_bms_members(raising_bms).into_iter().map(|x| x as i32).collect();
     let mut h = LatHost;
     run_lateral_raising_ok(&mut h, q, rti as i32, &rs)
 }

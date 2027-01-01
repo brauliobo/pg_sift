@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
     copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
@@ -16,8 +18,14 @@ use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planner::live;
-use sift_plan_ir::pg_ast::PgPtr;
-fn make_key_subquery(drte: PgPtr, perminfos: PgPtr, d: u32, dv: PgPtr, dconds: PgPtr) -> Result<PgPtr, SiftError> {
+
+fn make_key_subquery<'pg>(
+    drte: NodeOpt<'pg>,
+    perminfos: NodeOpt<'pg>,
+    d: u32,
+    dv: NodeOpt<'pg>,
+    dconds: NodeOpt<'pg>,
+) -> Result<NodeOpt<'pg>, SiftError> {
     let rte = copy_node(drte.node())?;
     let out = copy_node(dv.node())?;
     let quals = copy_node(dconds.node())?;
@@ -27,30 +35,32 @@ fn make_key_subquery(drte: PgPtr, perminfos: PgPtr, d: u32, dv: PgPtr, dconds: P
         set::var_source(u64_p(out), 1, att);
         set::var_syntax(u64_p(out), 1, att);
     }
-    set::permission_index(unsafe { live(rte)? }, u32::from(!perminfos.is_null()));
+    set::permission_index(unsafe { live(rte)? }, u32::from(perminfos.is_some()));
     let kn = pstrdup_bytes(b"k\0")?;
-    Ok(PgPtr::new(single_rel_query_impl(
-        rte,
-        perminfos.node(),
-        make_ands_explicit(quals)?,
-        list_make1(crate::pg::node_ptr(make_tlist_entry(u64_p(out), 1, kn, false)?))?,
-    )?))
+    Ok(unsafe {
+        borrow_node(single_rel_query_impl(
+            rte,
+            perminfos.node(),
+            make_ands_explicit(quals)?,
+            list_make1(crate::pg::node_ptr(make_tlist_entry(u64_p(out), 1, kn, false)?))?,
+        )?)
+    })
 }
 pub(crate) fn key_sublink_impl(
     q: u64,
-    drte: PgPtr,
+    drte: NodeOpt<'_>,
     d: u32,
-    dv: PgPtr,
-    key: PgPtr,
-    eq: PgPtr,
-    dconds: PgPtr,
+    dv: NodeOpt<'_>,
+    key: NodeOpt<'_>,
+    eq: NodeOpt<'_>,
+    dconds: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
     let pinfo = nodes::rte(unsafe { PgRef::from_raw(drte.node().cast()) })[3];
     let perms = if pinfo == 0 {
-        PgPtr::default()
+        None
     } else {
         let qp = read::query_rteperminfos(crate::pg::node_ptr(q)).cast::<c_void>();
-        PgPtr::new(list_make1(copy_node(throwing::permissions(qp.cast(), drte.node())?)?)?)
+        unsafe { borrow_node(list_make1(copy_node(throwing::permissions(qp.cast(), drte.node())?)?)?) }
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
     let sl = crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?;
@@ -76,14 +86,14 @@ pub(crate) fn key_sublink_impl(
     Ok(sl_u)
 }
 fn make_key_array_saop(
-    drte: PgPtr,
-    perminfos: PgPtr,
+    drte: NodeOpt<'_>,
+    perminfos: NodeOpt<'_>,
     d: u32,
-    dv: PgPtr,
-    key: PgPtr,
+    dv: NodeOpt<'_>,
+    key: NodeOpt<'_>,
     opno: u32,
     inputcollid: u32,
-    dconds: PgPtr,
+    dconds: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
     let vt = (nodes::var(dv.node())[2] >> 32) as u32;
     if catalog::type_base(u64::from(vt))?.2 == 0 {
@@ -101,12 +111,12 @@ pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
         if op == 1 {
             out[0] = key_sublink_impl(
                 a,
-                PgPtr::new(crate::pg::node_ptr(b)),
+                unsafe { borrow_node(crate::pg::node_ptr(b)) },
                 c as u32,
-                PgPtr::new(crate::pg::node_ptr(in_u64[0])),
-                PgPtr::new(crate::pg::node_ptr(in_u64[1])),
-                PgPtr::new(crate::pg::node_ptr(in_u64[2])),
-                PgPtr::new(crate::pg::node_ptr(in_u64[3])),
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[0])) },
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[1])) },
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[2])) },
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[3])) },
             )?;
         } else if op == 2 {
             let bp = crate::pg::node_ptr(b);
@@ -119,14 +129,14 @@ pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
                 (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()
             };
             out[0] = make_key_array_saop(
-                PgPtr::new(bp),
-                PgPtr::new(perms),
+                unsafe { borrow_node(bp) },
+                unsafe { borrow_node(perms) },
                 c as u32,
-                PgPtr::new(crate::pg::node_ptr(in_u64[0])),
-                PgPtr::new(crate::pg::node_ptr(in_u64[1])),
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[0])) },
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[1])) },
                 in_u64[2] as u32,
                 in_u64[3] as u32,
-                PgPtr::new(crate::pg::node_ptr(in_u64[4])),
+                unsafe { borrow_node(crate::pg::node_ptr(in_u64[4])) },
             )?;
         }
         Ok(out)

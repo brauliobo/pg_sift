@@ -5,13 +5,13 @@ use std::collections::HashSet;
 
 use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY, CAL_USECS_PER_DAY, CteBodyHost};
 use crate::pg_ast::{
-    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR,
-    PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_NODE_VAR, PG_RTE_CTE, PG_RTE_SELF_REF,
-    PG_RTE_SUBQUERY, PgPtr, RT_LOCAL_UNCOND_W, RT_UNCOND, find_cte_by_name, list_ptrs,
+    AstResult, Node, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI,
+    PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_NODE_VAR, PG_RTE_CTE,
+    PG_RTE_SELF_REF, PG_RTE_SUBQUERY, RT_LOCAL_UNCOND_W, RT_UNCOND, find_cte_by_name,
 };
 
 /// Public entry for `sift_cte_calendar_endpoint`.
-pub fn run_calendar_endpoint<H: CteBodyHost>(h: &mut H, n: PgPtr) -> Result<Option<(i64, i64)>, H::Error> {
+pub fn run_calendar_endpoint<H: CteBodyHost>(h: &mut H, n: Node<H>) -> AstResult<H, Option<(i64, i64)>> {
     h.check_stack_and_int()?;
     let step = h.cal_endpoint_step(n)?;
     let (lo, hi) = match step.kind {
@@ -47,20 +47,20 @@ pub fn run_calendar_endpoint<H: CteBodyHost>(h: &mut H, n: PgPtr) -> Result<Opti
 
 fn cte_ref_search_query<H: CteBodyHost>(
     h: &mut H,
-    root_q: PgPtr,
-    q: PgPtr,
+    root_q: Node<H>,
+    q: Node<H>,
     name: &str,
-    visited: &mut HashSet<PgPtr>,
+    visited: &mut HashSet<Node<H>>,
     depth: i32,
     hop: i32,
-) -> Result<bool, H::Error> {
+) -> AstResult<H, bool> {
     if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(false);
     }
     h.check_stack_and_int()?;
     let cur_depth = depth + 1;
     let qi = h.query_info(q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0 && ri.ctelevelsup as i32 == cur_depth {
             if ri.ctename == name || hop >= 16 {
@@ -78,7 +78,7 @@ fn cte_ref_search_query<H: CteBodyHost>(
             return Ok(true);
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         if cte_ref_search_query(h, root_q, h.cte_info(cte).ctequery, name, visited, cur_depth, hop)? {
             return Ok(true);
         }
@@ -94,14 +94,14 @@ fn cte_ref_search_query<H: CteBodyHost>(
 /// Public entry for `sift_cte_ref_in_reading`.
 pub fn run_ref_in_reading<H: CteBodyHost>(
     h: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     name: &str,
-    read_rtis: PgPtr,
-    read_ctes: PgPtr,
-) -> Result<bool, H::Error> {
+    read_rtis: Node<H>,
+    read_ctes: Node<H>,
+) -> AstResult<H, bool> {
     let qi = h.query_info(q);
     let mut visited = HashSet::new();
-    for (idx, rte) in list_ptrs(h, qi.rtable).into_iter().enumerate() {
+    for (idx, rte) in h.list_items(qi.rtable).into_iter().enumerate() {
         let rti = (idx + 1) as i32;
         let ri = h.rte_info(rte);
         if h.bms_member(read_rtis, rti)
@@ -112,7 +112,7 @@ pub fn run_ref_in_reading<H: CteBodyHost>(
             return Ok(true);
         }
     }
-    for cte in list_ptrs(h, read_ctes) {
+    for cte in h.list_items(read_ctes) {
         if cte_ref_search_query(h, q, h.cte_info(cte).ctequery, name, &mut visited, 0, 0)? {
             return Ok(true);
         }
@@ -126,7 +126,7 @@ pub fn run_ref_in_reading<H: CteBodyHost>(
 }
 
 /// Public entry for `sift_cte_lhs_rels`.
-pub fn run_lhs_rels<H: CteBodyHost>(h: &H, n: PgPtr) -> Option<u32> {
+pub fn run_lhs_rels<H: CteBodyHost>(h: &H, n: Node<H>) -> Option<u32> {
     if n.is_none() {
         return None;
     }
@@ -148,7 +148,7 @@ pub fn run_lhs_rels<H: CteBodyHost>(h: &H, n: PgPtr) -> Option<u32> {
 }
 
 /// Public entry for `sift_cte_sub_quals_ok`.
-pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: PgPtr) -> Result<bool, H::Error> {
+pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: Node<H>) -> AstResult<H, bool> {
     if quals.is_none() {
         return Ok(true);
     }
@@ -169,7 +169,7 @@ pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: PgPtr) -> Result<bool,
 }
 
 /// Public entry for `sift_cte_from_covers_uncond`.
-pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: PgPtr, uncond_rtis: PgPtr) -> bool {
+pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: Node<H>, uncond_rtis: Node<H>) -> bool {
     if n.is_none() {
         return false;
     }
@@ -200,10 +200,10 @@ pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: PgPtr, uncond_rtis: PgPt
 /// Public entry for `sift_cte_setop_props`.
 pub fn run_setop_props<H: CteBodyHost>(
     h: &H,
-    n: PgPtr,
+    n: Node<H>,
     flags: u8,
     rt_flags: &mut [u8],
-    setop_is_union: &impl Fn(PgPtr) -> bool,
+    setop_is_union: &impl Fn(Node<H>) -> bool,
 ) {
     if n.is_none() {
         return;

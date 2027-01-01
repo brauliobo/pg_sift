@@ -287,7 +287,7 @@ pub use sift_pg_agg_exec::unnest::tail::sift_un_emit_derive_ins;
 pub use sift_pg_agg_exec::vexpr::expr_str::sift_vx_strview;
 pub use sift_pg_agg_exec::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge, write_err_buf};
 pub use sift_pg_agg_plan::plan::cte::leaf::{
-    p_bms_add, p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid,
+    p_bms_add, p_bms_free, p_list_free, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid,
 };
 pub use sift_pg_agg_plan::plan::fuse::scope::sift_agg_fuse_detach;
 pub use sift_pg_agg_plan::plan::group::genkeys::{sift_agg_genkeys_bytes, sift_agg_genkeys_datum, sift_agg_genkeys_is};

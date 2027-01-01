@@ -3,6 +3,7 @@ use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
 use crate::ile::keys_src;
 use crate::ile::safety::query_aggs_may_raise_impl;
 use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR,
@@ -12,13 +13,14 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     coll_det, collect_union_arms_impl, has_outer_vars_impl, plain_var_impl, query_is_simple_arm_impl,
 };
-use crate::plan::bridge::ir::{PlIrHost, pg_ptr};
+use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg::{
     bms_equal, bms_free, bms_is_empty, bms_is_member, bms_membership, bms_singleton_member, copy_object, expr_kids,
     expr_type_mod_coll, list_first, list_free, list_len, list_make2, list_member_oid, list_nth, list_nth_int,
     list_nth_oid, list_to_vec, make_const, palloc0, pg_equal, rt_fetch, run_pg, tag_of,
 };
 use crate::plan::bridge::pg_ast::NodePtr;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -32,7 +34,7 @@ use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg as sys;
-use sift_plan_ir::pg_ast::PgPtr;
+
 use sift_plan_ir::union_collapse::{
     BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
     union_scan_is_unsafe,
@@ -99,8 +101,8 @@ fn jt_has_var(n_r: Option<PgRef<'_, sys::Node>>, rti: u32, attno: i16) -> Result
     }
     Ok(false)
 }
-impl UnionCollapseHost for PlIrHost {
-    fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, SiftError> {
+impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
+    fn collect_union_arms(&mut self, q: NodeOpt<'pg>, nrtes: i32) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let qu = q.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
         let mut refs = ptr::null_mut::<PgNode>();
@@ -121,23 +123,27 @@ impl UnionCollapseHost for PlIrHost {
             {
                 return Ok(Vec::new());
             }
-            arms.push(PgPtr::new(sub));
+            arms.push(unsafe { borrow_node(sub) });
         }
         Ok(arms)
     }
-    fn arm_conjuncts(&mut self, arm_q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+    fn arm_conjuncts(&mut self, arm_q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let jt = read::query_jointree(arm_q.node());
         let ql = conjuncts_impl(read::from_quals(jt).cast())?;
         Ok(list_to_vec(ql.cast())?.into_iter().map(pg_ptr).collect())
     }
-    fn first_input_quiet(&mut self, first_arm: PgPtr, parents_with_q: &[PgPtr]) -> Result<bool, SiftError> {
+    fn first_input_quiet(
+        &mut self,
+        first_arm: NodeOpt<'pg>,
+        parents_with_q: &[NodeOpt<'pg>],
+    ) -> Result<bool, SiftError> {
         let first = first_arm.cast::<c_void>();
         let input = crate::plan::host::pg::make_or_copy(1, first.cast())?;
         let sources = crate::plan::host::pg::make_or_copy(4, read::query_jointree(first).cast())?;
         set::target_list(input, ptr::null_mut());
         set::from_quals(sources, 0);
         set::jointree(input, sources);
-        let plist = self.list_from_ptrs(parents_with_q)?;
+        let plist = crate::plan::bridge::pg_ast::pg_list_from(parents_with_q.iter().copied())?;
         let raises = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
             plist.cast(),
             ptr::null_mut(),
@@ -148,25 +154,25 @@ impl UnionCollapseHost for PlIrHost {
         list_free(plist.cast())?;
         Ok(!raises)
     }
-    fn setop_col_is_date(&self, setop: PgPtr, col: usize) -> bool {
+    fn setop_col_is_date(&self, setop: NodeOpt<'pg>, col: usize) -> bool {
         let ct = nodes::set_operation((setop.node()).cast())[3];
         col < list_len(crate::pg::node_ptr(ct)).max(0) as usize && list_nth_oid(ct, col as i32).unwrap_or(0) == DATEOID
     }
     fn inspect_branch_qual(
         &mut self,
-        arm_q: PgPtr,
-        qual: PgPtr,
-        key: &mut UcKeyInfo,
-    ) -> Result<(BranchQualInput, PgPtr), SiftError> {
+        arm_q: NodeOpt<'pg>,
+        qual: NodeOpt<'pg>,
+        key: &mut UcKeyInfo<NodeOpt<'pg>>,
+    ) -> Result<(BranchQualInput, NodeOpt<'pg>), SiftError> {
         let mut out_q = BranchQualInput::default();
         let mut out_rhs = ptr::null_mut::<PgNode>();
         let q = (qual.node()).cast::<c_void>();
         if tag_of(q.cast()) != TAG_OPER_EXPR {
-            return Ok((out_q, PgPtr::default()));
+            return Ok((out_q, None));
         }
         let eo = nodes::operator(q.cast());
         if list_len(crate::pg::node_ptr(eo[3])) != 2 || !coll_det((eo[2] >> 32) as u32)? {
-            return Ok((out_q, PgPtr::default()));
+            return Ok((out_q, None));
         }
         let mut left = list_first(crate::pg::node_ptr(eo[3]))?.cast::<PgNode>();
         let mut right = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<PgNode>();
@@ -175,7 +181,7 @@ impl UnionCollapseHost for PlIrHost {
             mem::swap(&mut left, &mut right);
             opno = catalog::operator_info(u64::from(opno))?[2] as u32;
             if opno == 0 {
-                return Ok((out_q, PgPtr::default()));
+                return Ok((out_q, None));
             }
         }
         out_q.is_valid_op = true;
@@ -183,7 +189,7 @@ impl UnionCollapseHost for PlIrHost {
         if tag_of(left.cast()) == TAG_VAR {
             let v0 = nodes::var(left.cast());
             if (v0[2] as u32) == 0 && (v0[1] as i64 as i16) > 0 {
-                if !key.key_var.is_null() {
+                if key.key_var.is_some() {
                     key_ok = pg_equal((key.key_var.node()).cast(), left.cast())?;
                 } else {
                     let rte = rt_fetch(v0[0] as u32, read::query_rtable(arm_q.node()).cast())?.cast::<c_void>();
@@ -208,7 +214,7 @@ impl UnionCollapseHost for PlIrHost {
                                 0
                             };
                             *key = UcKeyInfo {
-                                key_var: PgPtr::new(left),
+                                key_var: unsafe { borrow_node(left) },
                                 key_varno: v0[0] as u32,
                                 key_type: vt,
                                 key_coll: vcoll,
@@ -251,17 +257,17 @@ impl UnionCollapseHost for PlIrHost {
             };
             out_q.eq_op_match = opno == key.eq_op;
         }
-        Ok((out_q, PgPtr::new(out_rhs)))
+        Ok((out_q, unsafe { borrow_node(out_rhs) }))
     }
     fn build_range_val(
         &mut self,
-        key: &UcKeyInfo,
+        key: &UcKeyInfo<NodeOpt<'pg>>,
         branch: &ParsedArmBranch,
-        rhs0: PgPtr,
-        rhs1: PgPtr,
-    ) -> Result<(PgPtr, bool), SiftError> {
+        rhs0: NodeOpt<'pg>,
+        rhs1: NodeOpt<'pg>,
+    ) -> Result<(NodeOpt<'pg>, bool), SiftError> {
         if branch.has_param {
-            return Ok((PgPtr::default(), true));
+            return Ok((None, true));
         }
         let tc = crate::pg::node_ptr(
             catalog::pg_try_cat_type_cache(u64::from(key.range_type), TYPECACHE_RANGE_INFO as u64)?.1,
@@ -269,23 +275,23 @@ impl UnionCollapseHost for PlIrHost {
         let (rhs0_r, rhs1_r, tc_r) =
             unsafe { (PgRef::from_raw(rhs0.cast()), PgRef::from_raw(rhs1.cast()), PgRef::from_raw(tc.cast())) };
         let Some(tc_r) = tc_r else {
-            return Ok((PgPtr::default(), false));
+            return Ok((None, false));
         };
         let r = crate::pg::node_ptr(build_const_range_node(key, branch, rhs0_r, rhs1_r, tc_r)?);
         let val = read::const_value(r);
         let non_empty = catalog::range_empty(val)? == 0;
-        Ok((PgPtr::default(), non_empty))
+        Ok((None, non_empty))
     }
     fn inspect_common_qual(
         &mut self,
-        parents_with_q: &[PgPtr],
-        first_arm: PgPtr,
-        qual: PgPtr,
+        parents_with_q: &[NodeOpt<'pg>],
+        first_arm: NodeOpt<'pg>,
+        qual: NodeOpt<'pg>,
         fact_rti: u32,
         inner_sources_all: bool,
     ) -> Result<CommonQualFlags, SiftError> {
         let mut cq = CommonQualFlags::default();
-        let plist = self.list_from_ptrs(parents_with_q)?;
+        let plist = crate::plan::bridge::pg_ast::pg_list_from(parents_with_q.iter().copied())?;
         let (arm, q) = (first_arm.cast::<c_void>(), qual.cast::<c_void>());
         cq.may_raise = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
             plist.cast(),
@@ -334,7 +340,7 @@ impl UnionCollapseHost for PlIrHost {
         list_free(plist.cast())?;
         Ok(cq)
     }
-    fn fact_rel_info(&mut self, arm: PgPtr, fact_rti: u32) -> Result<(u32, bool), SiftError> {
+    fn fact_rel_info(&mut self, arm: NodeOpt<'pg>, fact_rti: u32) -> Result<(u32, bool), SiftError> {
         let rte = rt_fetch(fact_rti, read::query_rtable(arm.node()).cast())?.cast::<c_void>();
         let r0 = nodes::rte(unsafe { PgRef::from_raw(rte.cast()) });
         let relid = r0[1] as u32;
@@ -348,8 +354,8 @@ impl UnionCollapseHost for PlIrHost {
         &mut self,
         raising_rel: u32,
         fact_rti: u32,
-        first_arm: PgPtr,
-        top: PgPtr,
+        first_arm: NodeOpt<'pg>,
+        top: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
         let arm = first_arm.cast::<c_void>();
         let jt = read::query_jointree(arm);
@@ -366,7 +372,7 @@ impl UnionCollapseHost for PlIrHost {
         .map(u64::from)?
             != 0)
     }
-    fn jointree_has_var(&mut self, jt: PgPtr, rti: u32, attno: i16) -> Result<bool, SiftError> {
+    fn jointree_has_var(&mut self, jt: NodeOpt<'pg>, rti: u32, attno: i16) -> Result<bool, SiftError> {
         unsafe {
             for k in expr_kids((jt.node()).cast(), false)? {
                 if jt_has_var(PgRef::from_raw(k.cast()), rti, attno)? {
@@ -378,13 +384,13 @@ impl UnionCollapseHost for PlIrHost {
     }
     fn inspect_merge_col(
         &mut self,
-        arms: &[PgPtr],
-        setop: PgPtr,
+        arms: &[NodeOpt<'pg>],
+        setop: NodeOpt<'pg>,
         col: usize,
-        parents_with_q: &[PgPtr],
+        parents_with_q: &[NodeOpt<'pg>],
         is_date: bool,
     ) -> Result<(Vec<MergeArmColFlags>, bool, bool), SiftError> {
-        let plist = self.list_from_ptrs(parents_with_q)?;
+        let plist = crate::plan::bridge::pg_ast::pg_list_from(parents_with_q.iter().copied())?;
         let mut raw = vec![MergeArmColFlags::default(); arms.len()];
         let mut exprs = vec![ptr::null_mut::<PgNode>(); arms.len()];
         let (mut all_eq, mut ok) = (true, true);
@@ -491,22 +497,22 @@ impl UnionCollapseHost for PlIrHost {
     #[allow(clippy::too_many_arguments)]
     fn emit_collapsed_body(
         &mut self,
-        q: PgPtr,
-        setop: PgPtr,
-        arms: &[PgPtr],
-        arm_quals: &[Vec<PgPtr>],
-        arm_rhs: &[(PgPtr, PgPtr)],
+        q: NodeOpt<'pg>,
+        setop: NodeOpt<'pg>,
+        arms: &[NodeOpt<'pg>],
+        arm_quals: &[Vec<NodeOpt<'pg>>],
+        arm_rhs: &[(NodeOpt<'pg>, NodeOpt<'pg>)],
         branches: &[ParsedArmBranch],
         mode: CollapseMode,
-        key: &UcKeyInfo,
-        common_quals: &[PgPtr],
+        key: &UcKeyInfo<NodeOpt<'pg>>,
+        common_quals: &[NodeOpt<'pg>],
         quiet_indices: &[u32],
         guard_indices: &[u32],
         has_raising: bool,
         raising_idx: u32,
         col_strategies: &[(MergeColStrategy, u32)],
         has_sublinks: bool,
-    ) -> Result<PgPtr, SiftError> {
+    ) -> Result<NodeOpt<'pg>, SiftError> {
         emit_collapsed_body_impl(
             q,
             setop,
@@ -525,23 +531,23 @@ impl UnionCollapseHost for PlIrHost {
             has_sublinks,
         )
     }
-    fn set_cte_query(&mut self, cte: PgPtr, body: PgPtr) {
+    fn set_cte_query(&mut self, cte: NodeOpt<'pg>, body: NodeOpt<'pg>) {
         set::cte_query((cte.node()).cast(), (body.node()) as usize as u64);
     }
-    fn add_cte_refcount(&mut self, cte: PgPtr, delta: i32) {
+    fn add_cte_refcount(&mut self, cte: NodeOpt<'pg>, delta: i32) {
         let cur = nodes::cte((cte.node()) as usize as u64)[3] as i64 as i32;
         set::cte_refs((cte.node()).cast(), (cur + delta) as i64 as u64);
     }
-    fn setop_ncols(&self, setop: PgPtr) -> usize {
+    fn setop_ncols(&self, setop: NodeOpt<'pg>) -> usize {
         list_len(crate::pg::node_ptr(nodes::set_operation((setop.node()).cast())[3])).max(0) as usize
     }
-    fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(crate::plan::host::pg::unique_oid(list.cast(), u64::from(oid))?))
+    fn list_append_unique_oid(&mut self, list: NodeOpt<'pg>, oid: u32) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(unsafe { borrow_node(crate::plan::host::pg::unique_oid(list.cast(), u64::from(oid))?) })
     }
-    fn arm_perminfos_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+    fn arm_perminfos_equal(&mut self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<bool, SiftError> {
         pg_equal((read::query_rteperminfos(a.node())).cast(), (read::query_rteperminfos(b.node())).cast())
     }
-    fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+    fn query_own_aggs_may_raise(&mut self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
         query_aggs_may_raise_impl(q.cast())
     }
 }
@@ -606,7 +612,8 @@ fn check_unsafe_union_scan(
 pub fn union_cte_collapse(
     parse: NodeOpt<'_>,
 ) -> Result<(bool, sift_pg_base::pg::borrow::PgOidList<'_>, bool), SiftError> {
-    let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(super::node_ptr(parse)))?;
+    let (changed, rels, exact) =
+        run_union_cte_collapse(&mut PgCteHost::default(), unsafe { borrow_node(super::node_ptr(parse)) })?;
     // The driver collects relation OIDs in the query context.
     Ok((changed, unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(rels.cast()) }, exact))
 }

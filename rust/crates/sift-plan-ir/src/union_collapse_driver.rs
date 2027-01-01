@@ -2,12 +2,12 @@
 //! (`src/agg/plan/union_collapse.c`).
 
 use crate::pg_ast::{
-    PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_CTES,
-    PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE,
-    PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT, PG_Q_HAS_SRFS,
-    PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION,
-    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, PgPtr,
-    collect_child_queries, list_ptrs,
+    AstResult, Node, Nodes, PG_JOIN_INNER, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS,
+    PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT,
+    PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_PERMINFOS, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SORT,
+    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FOREIGN_TABLE, PG_RTE_RELATION,
+    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PgAstRead, Predicate,
+    collect_child_queries,
 };
 use crate::union_collapse::{
     BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
@@ -17,8 +17,8 @@ use crate::union_collapse::{
 
 /// Key metadata resolved on the first matching branch qual of a union collapse.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct UcKeyInfo {
-    pub key_var: PgPtr,
+pub struct UcKeyInfo<N> {
+    pub key_var: N,
     pub key_varno: u32,
     pub key_type: u32,
     pub key_coll: u32,
@@ -33,93 +33,93 @@ pub struct UcKeyInfo {
 
 /// Host abstraction over PostgreSQL AST nodes for `union_collapse.c`.
 pub trait UnionCollapseHost: PgAstRead {
-    fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, Self::Error>;
+    fn list_append_unique_oid(&mut self, list: Node<Self>, oid: u32) -> AstResult<Self, Node<Self>>;
 
-    fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, Self::Error>;
-    fn arm_conjuncts(&mut self, arm_q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn first_input_quiet(&mut self, first_arm: PgPtr, parents_with_q: &[PgPtr]) -> Result<bool, Self::Error>;
-    fn arm_perminfos_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, Self::Error>;
-    fn setop_ncols(&self, setop: PgPtr) -> usize;
-    fn setop_col_is_date(&self, setop: PgPtr, col: usize) -> bool;
+    fn collect_union_arms(&mut self, q: Node<Self>, nrtes: i32) -> AstResult<Self, Nodes<Self>>;
+    fn arm_conjuncts(&mut self, arm_q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn first_input_quiet(&mut self, first_arm: Node<Self>, parents_with_q: &[Node<Self>]) -> Predicate<Self>;
+    fn arm_perminfos_equal(&mut self, a: Node<Self>, b: Node<Self>) -> Predicate<Self>;
+    fn setop_ncols(&self, setop: Node<Self>) -> usize;
+    fn setop_col_is_date(&self, setop: Node<Self>, col: usize) -> bool;
 
     fn inspect_branch_qual(
         &mut self,
-        arm_q: PgPtr,
-        qual: PgPtr,
-        key: &mut UcKeyInfo,
-    ) -> Result<(BranchQualInput, PgPtr), Self::Error>;
+        arm_q: Node<Self>,
+        qual: Node<Self>,
+        key: &mut UcKeyInfo<Node<Self>>,
+    ) -> AstResult<Self, (BranchQualInput, Node<Self>)>;
 
     fn build_range_val(
         &mut self,
-        key: &UcKeyInfo,
+        key: &UcKeyInfo<Node<Self>>,
         branch: &ParsedArmBranch,
-        rhs0: PgPtr,
-        rhs1: PgPtr,
-    ) -> Result<(PgPtr, bool), Self::Error>;
+        rhs0: Node<Self>,
+        rhs1: Node<Self>,
+    ) -> AstResult<Self, (Node<Self>, bool)>;
 
     fn inspect_common_qual(
         &mut self,
-        parents_with_q: &[PgPtr],
-        first_arm: PgPtr,
-        qual: PgPtr,
+        parents_with_q: &[Node<Self>],
+        first_arm: Node<Self>,
+        qual: Node<Self>,
         fact_rti: u32,
         inner_sources_all: bool,
-    ) -> Result<CommonQualFlags, Self::Error>;
+    ) -> AstResult<Self, CommonQualFlags>;
 
-    fn fact_rel_info(&mut self, arm: PgPtr, fact_rti: u32) -> Result<(u32, bool), Self::Error>;
-    fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
+    fn fact_rel_info(&mut self, arm: Node<Self>, fact_rti: u32) -> AstResult<Self, (u32, bool)>;
+    fn query_own_aggs_may_raise(&mut self, q: Node<Self>) -> Predicate<Self>;
     fn rel_exact_bounded(
         &mut self,
         raising_rel: u32,
         fact_rti: u32,
-        first_arm: PgPtr,
-        top: PgPtr,
-    ) -> Result<bool, Self::Error>;
+        first_arm: Node<Self>,
+        top: Node<Self>,
+    ) -> Predicate<Self>;
 
-    fn jointree_has_var(&mut self, jt: PgPtr, rti: u32, attno: i16) -> Result<bool, Self::Error>;
+    fn jointree_has_var(&mut self, jt: Node<Self>, rti: u32, attno: i16) -> Predicate<Self>;
 
     fn inspect_merge_col(
         &mut self,
-        arms: &[PgPtr],
-        setop: PgPtr,
+        arms: &[Node<Self>],
+        setop: Node<Self>,
         col: usize,
-        parents_with_q: &[PgPtr],
+        parents_with_q: &[Node<Self>],
         is_date: bool,
-    ) -> Result<(Vec<MergeArmColFlags>, bool, bool), Self::Error>;
+    ) -> AstResult<Self, (Vec<MergeArmColFlags>, bool, bool)>;
 
     fn emit_collapsed_body(
         &mut self,
-        q: PgPtr,
-        setop: PgPtr,
-        arms: &[PgPtr],
-        arm_quals: &[Vec<PgPtr>],
-        arm_rhs: &[(PgPtr, PgPtr)],
+        q: Node<Self>,
+        setop: Node<Self>,
+        arms: &[Node<Self>],
+        arm_quals: &[Nodes<Self>],
+        arm_rhs: &[(Node<Self>, Node<Self>)],
         branches: &[ParsedArmBranch],
         mode: CollapseMode,
-        key: &UcKeyInfo,
-        common_quals: &[PgPtr],
+        key: &UcKeyInfo<Node<Self>>,
+        common_quals: &[Node<Self>],
         quiet_indices: &[u32],
         guard_indices: &[u32],
         has_raising: bool,
         raising_idx: u32,
         col_strategies: &[(MergeColStrategy, u32)],
         has_sublinks: bool,
-    ) -> Result<PgPtr, Self::Error>;
+    ) -> AstResult<Self, Node<Self>>;
 
-    fn set_cte_query(&mut self, cte: PgPtr, body: PgPtr);
-    fn add_cte_refcount(&mut self, cte: PgPtr, delta: i32);
+    fn set_cte_query(&mut self, cte: Node<Self>, body: Node<Self>);
+    fn add_cte_refcount(&mut self, cte: Node<Self>, delta: i32);
 }
 
-struct WalkState {
-    parents: Vec<PgPtr>,
-    raising_rels: PgPtr,
+struct WalkState<N> {
+    parents: Vec<N>,
+    raising_rels: N,
     changed: bool,
     checked_aggs: bool,
     aggs_raise: bool,
     exact_safe: bool,
 }
 
-fn inner_sources<H: UnionCollapseHost>(host: &mut H, n: PgPtr) -> Result<bool, H::Error> {
+fn inner_sources<H: UnionCollapseHost>(host: &mut H, n: Node<H>) -> Predicate<H> {
     host.check_stack_and_int()?;
     match host.node_kind(n) {
         PG_NODE_RANGE_TBL_REF => Ok(true),
@@ -131,7 +131,7 @@ fn inner_sources<H: UnionCollapseHost>(host: &mut H, n: PgPtr) -> Result<bool, H
     }
 }
 
-fn all_from_inner_sources<H: UnionCollapseHost>(host: &mut H, jointree: PgPtr) -> Result<bool, H::Error> {
+fn all_from_inner_sources<H: UnionCollapseHost>(host: &mut H, jointree: Node<H>) -> Predicate<H> {
     let fromlist = host.join_info(jointree).a;
     for item in host.list_items(fromlist) {
         if !inner_sources(host, item)? {
@@ -141,7 +141,7 @@ fn all_from_inner_sources<H: UnionCollapseHost>(host: &mut H, jointree: PgPtr) -
     Ok(true)
 }
 
-fn tree_aggs_may_raise<H: UnionCollapseHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
+fn tree_aggs_may_raise<H: UnionCollapseHost>(host: &mut H, q: Node<H>) -> Predicate<H> {
     if q.is_none() {
         return Ok(false);
     }
@@ -160,18 +160,18 @@ fn tree_aggs_may_raise<H: UnionCollapseHost>(host: &mut H, q: PgPtr) -> Result<b
 
 fn cte_col_in_outer_quals<H: UnionCollapseHost>(
     host: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     ctename: &str,
     attno: i16,
     depth: i32,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
     let cur_depth = depth + 1;
     let qi = host.query_info(q);
-    for (i, ptr) in list_ptrs(host, qi.rtable).into_iter().enumerate() {
+    for (i, ptr) in host.list_items(qi.rtable).into_iter().enumerate() {
         let rte = host.rte_info(ptr);
         if rte.kind == PG_RTE_CTE
             && (rte.flags & PG_RTE_SELF_REF) == 0
@@ -211,9 +211,9 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
 
 fn check_matching_inputs<H: UnionCollapseHost>(
     host: &mut H,
-    arms: &[PgPtr],
-    parents_with_q: &[PgPtr],
-) -> Result<bool, H::Error> {
+    arms: &[Node<H>],
+    parents_with_q: &[Node<H>],
+) -> Predicate<H> {
     let first = arms[0];
     let fqi = host.query_info(first);
     let ffrom = host.join_info(fqi.jointree).a;
@@ -237,10 +237,10 @@ fn check_matching_inputs<H: UnionCollapseHost>(
 
 fn collapse_union_query<H: UnionCollapseHost>(
     host: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     ctename: &str,
-    w: &mut WalkState,
-) -> Result<Option<(PgPtr, u32)>, H::Error> {
+    w: &mut WalkState<Node<H>>,
+) -> AstResult<H, Option<(Node<H>, u32)>> {
     let qi = host.query_info(q);
     let nrtes = host.list_len(qi.rtable);
     let disqual = PG_Q_HAS_AGGS
@@ -284,7 +284,7 @@ fn collapse_union_query<H: UnionCollapseHost>(
 
     let ncols = host.setop_ncols(qi.setops);
     let mut raw_arm_quals = Vec::with_capacity(arms.len());
-    let mut uniq_quals: Vec<PgPtr> = Vec::new();
+    let mut uniq_quals: Nodes<H> = Vec::new();
     let mut arm_qids: Vec<Vec<u32>> = Vec::with_capacity(arms.len());
     for &aq in &arms {
         let qs = host.arm_conjuncts(aq)?;
@@ -312,8 +312,8 @@ fn collapse_union_query<H: UnionCollapseHost>(
     }
 
     let (common_ids, resid_positions) = partition_common_quals(&arm_qids);
-    let common_quals: Vec<PgPtr> = common_ids.iter().map(|&id| uniq_quals[id as usize]).collect();
-    let mut arm_resids: Vec<Vec<PgPtr>> = Vec::with_capacity(arms.len());
+    let common_quals: Nodes<H> = common_ids.iter().map(|&id| uniq_quals[id as usize]).collect();
+    let mut arm_resids: Vec<Nodes<H>> = Vec::with_capacity(arms.len());
     for (i, pos_list) in resid_positions.iter().enumerate() {
         arm_resids.push(pos_list.iter().map(|&p| raw_arm_quals[i][p as usize]).collect());
     }
@@ -332,7 +332,7 @@ fn collapse_union_query<H: UnionCollapseHost>(
             return Ok(None);
         }
         let mut qinputs = Vec::with_capacity(rqs.len());
-        let mut rhs_pair = (PgPtr::default(), PgPtr::default());
+        let mut rhs_pair = (None, None);
         for (j, &rq) in rqs.iter().enumerate() {
             let (bqi, rhs) = host.inspect_branch_qual(aq, rq, &mut key)?;
             if key.key_type != 0 && key.range_type == 0 {
@@ -465,11 +465,11 @@ fn collapse_union_query<H: UnionCollapseHost>(
 
 fn adjust_cte_refs<H: UnionCollapseHost>(
     host: &mut H,
-    q: PgPtr,
-    parents: &mut Vec<PgPtr>,
+    q: Node<H>,
+    parents: &mut Nodes<H>,
     ref_depth: usize,
     delta: i32,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     if q.is_none() {
         return Ok(());
     }
@@ -507,7 +507,7 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
     Ok(())
 }
 
-fn walk_union_ctes<H: UnionCollapseHost>(host: &mut H, q: PgPtr, w: &mut WalkState) -> Result<(), H::Error> {
+fn walk_union_ctes<H: UnionCollapseHost>(host: &mut H, q: Node<H>, w: &mut WalkState<Node<H>>) -> AstResult<H, ()> {
     if q.is_none() {
         return Ok(());
     }
@@ -541,11 +541,11 @@ fn walk_union_ctes<H: UnionCollapseHost>(host: &mut H, q: PgPtr, w: &mut WalkSta
 /// Runs `sift_agg_union_cte_collapse`, returning `(changed, raising_rels, exact_safe)`.
 pub fn run_union_cte_collapse<H: UnionCollapseHost>(
     host: &mut H,
-    parse: PgPtr,
-) -> Result<(bool, PgPtr, bool), H::Error> {
+    parse: Node<H>,
+) -> AstResult<H, (bool, Node<H>, bool)> {
     let mut w = WalkState {
         parents: Vec::new(),
-        raising_rels: PgPtr::default(),
+        raising_rels: None,
         changed: false,
         checked_aggs: false,
         aggs_raise: false,

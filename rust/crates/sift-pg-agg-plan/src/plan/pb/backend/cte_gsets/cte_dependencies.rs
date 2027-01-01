@@ -51,7 +51,7 @@ pub(crate) fn deferred_hit<'a>(query: NodeOpt<'a>, count: i32) -> Result<(NodeOp
     Ok((unsafe { PgRef::from_raw(h) }, n))
 }
 pub(crate) fn deferred_wrap<'a>(
-    fences: &[DeferredFence],
+    fences: &[DeferredFence<crate::pg::NodeOpt<'_>>],
     walk: NodeOpt<'a>,
     predicates: NodeOpt<'a>,
     partial: bool,
@@ -70,7 +70,7 @@ pub(crate) fn deferred_wrap<'a>(
 pub(crate) fn deferred_fences<'a>(
     query: NodeOpt<'a>,
     walk: NodeOpt<'a>,
-) -> Result<(NodeOpt<'a>, Vec<DeferredFence>), sift_host::SiftError> {
+) -> Result<(NodeOpt<'a>, Vec<DeferredFence<NodeOpt<'a>>>), sift_host::SiftError> {
     let walk_p = walk.as_ptr();
     let df = fd_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES);
     // SAFETY: `df` is null or a live PG node list from `walk`.
@@ -96,7 +96,7 @@ pub(crate) fn join_order(
     swapped: bool,
 ) -> Result<bool, sift_host::SiftError> {
     use crate::plan::cte::{join_order::JoinPlans, leaf::JoinOriginsRs};
-    let origins = fd_ptr(walk.as_ptr(), FD_CTEWALK_JOIN_ORIGINS).cast::<JoinOriginsRs>();
+    let origins = fd_ptr(walk.as_ptr(), FD_CTEWALK_JOIN_ORIGINS).cast::<JoinOriginsRs<'_>>();
     let Some(origins) = (unsafe { origins.as_ref() }) else { return Ok(false) };
     sift_plan_ir::cte::join_order_driver::run_join_orders_match(&mut JoinPlans(origins), plain, trial, swapped)
 }
@@ -239,12 +239,12 @@ pub(crate) fn prepare_proof(
     let sq = fd_ptr(wk_p, FD_CTEWALK_SAFE_QUERIES);
     let fc = fd_ptr(wk_p, FD_CTEWALK_FOLDED_CACHE);
     let kd = u64::from(sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(cte_p.cast()),
-        crate::plan::bridge::pg_ast::from_ptr(top.cast()),
-        crate::plan::bridge::pg_ast::from_ptr(ow_p.cast()),
-        crate::plan::bridge::pg_ast::from_ptr(sq.cast()),
-        crate::plan::bridge::pg_ast::from_ptr(fc.cast()),
+        &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+        unsafe { PgRef::from_raw(cte_p.cast()) },
+        unsafe { PgRef::from_raw(top.cast()) },
+        unsafe { PgRef::from_raw(ow_p.cast()) },
+        unsafe { PgRef::from_raw(sq.cast()) },
+        unsafe { PgRef::from_raw(fc.cast()) },
     )?);
     drop(_oc);
     if kd == 0 {
@@ -315,14 +315,13 @@ pub fn plan_readers<'a>(
     let (query_p, walk_p) = (query.as_ptr(), walk.as_ptr());
     if fd_get(walk_p, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
         sift_plan_ir::cte::join_pin_driver::run_tag_join_inputs(
-            &mut crate::plan::bridge::pg_ast::PgCteHost,
-            crate::plan::bridge::pg_ast::from_ptr(query_p.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(fd_ptr(walk_p, FD_CTEWALK_JOIN_ORIGINS).cast()),
+            &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
+            unsafe { PgRef::from_raw(query_p.cast()) },
+            unsafe { PgRef::from_raw(fd_ptr(walk_p, FD_CTEWALK_JOIN_ORIGINS).cast()) },
         )?;
     }
-    sift_plan_ir::cte::scan_driver::run_move_readers(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(query_p.cast()),
-    )?;
+    sift_plan_ir::cte::scan_driver::run_move_readers(&mut crate::plan::bridge::pg_ast::PgCteHost::default(), unsafe {
+        PgRef::from_raw(query_p.cast())
+    })?;
     params.hybrid_plan(query)
 }

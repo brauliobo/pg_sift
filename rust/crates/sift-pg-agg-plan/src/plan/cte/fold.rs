@@ -2,8 +2,9 @@
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
 use crate::pg::NodeOpt;
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
-use crate::plan::bridge::query_tree::{PlannerTree, with_query};
+use crate::pg::borrow_node;
+use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE,
     FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
@@ -24,7 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::body_driver::run_groups_raise;
 use sift_plan_ir::cte::fold_driver::{CteFoldHost, run_folded_query};
-use sift_plan_ir::pg_ast::{PgPtr, QueryTree};
+use sift_plan_ir::pg_ast::QueryTree;
 pub(crate) struct OwnRaisesCxRs<'p> {
     pub owner: NodeOpt<'p>,
     pub body: NodeOpt<'p>,
@@ -37,38 +38,29 @@ pub(crate) struct RaiseCheck<'p> {
     free_rtable: bool,
     needs_copy: bool,
 }
-pub(crate) unsafe fn fold_expression(n: PgPtr, mode: u8, depth: i32) -> Result<(bool, PgPtr), SiftError> {
-    unsafe {
-        with_query(PgRef::from_raw(n.node()), |tree, node| {
-            let (ok, out) = sift_plan_ir::cte::fold_driver::run_fold_consts(tree, node, mode, depth)?;
-            Ok((ok, PgPtr::new(out.map_or(ptr::null_mut(), PgRef::as_ptr))))
-        })
-    }
+pub(crate) fn fold_expression(n: NodeOpt<'_>, mode: u8, depth: i32) -> Result<(bool, NodeOpt<'_>), SiftError> {
+    sift_plan_ir::cte::fold_driver::run_fold_consts(&mut PlannerTree::default(), n, mode, depth)
 }
-pub fn folded_query_cached_rs(cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
-    unsafe {
-        with_query(PgRef::from_raw(q.node()), |tree, node| tree.cached_query(cache, node).map(super::exports::opt_pg))
-    }
+pub fn folded_query_cached_rs<'pg>(cache: NodeOpt<'pg>, q: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+    PlannerTree::default().cached_query(cache, q)
 }
 impl<'p> PlannerTree<'p> {
-    pub(super) fn cached_query(&mut self, cache: PgPtr, node: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
-        let q = super::exports::opt_pg(node);
+    pub(super) fn cached_query(&mut self, cache: NodeOpt<'p>, q: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
         if let Some(Some(f)) = with_folded_cache_mut(cache, |fc| fc.entries.get(&q).map(|e| e.folded)) {
-            return Ok(unsafe { PgRef::from_raw(f.node()) });
+            return Ok(f);
         }
-        let result = match node {
+        let folded = match q {
             Some(n) => run_folded_query(self, n)?,
             None => None,
         };
-        let folded = super::exports::opt_pg(result);
-        let _ = with_folded_cache_mut(cache, |fc| {
+        with_folded_cache_mut(cache, |fc| {
             fc.entries.insert(q, FoldedEntry { folded, own_known: 0, own_raises: 0, own_pre_scan: 0 });
         });
-        Ok(result)
+        Ok(folded)
     }
 }
 impl<'p> CteFoldHost for PlannerTree<'p> {
-    type Cache = PgRef<'p, FoldedCache>;
+    type Cache = PgRef<'p, FoldedCache<'p>>;
     type Context = OwnRaisesCxRs<'p>;
     type Check = RaiseCheck<'p>;
     fn spine_fold_blocked(&mut self, n: Self::Node, depth: i32) -> Result<bool, SiftError> {
@@ -76,7 +68,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         Ok(planner_replaces(p.cast())?
             || safety::outer_refs_node_impl(p, depth)?
             || self.contain_volatile(n)?
-            || !no_sql_func(PgPtr::new(p))?)
+            || !no_sql_func(unsafe { borrow_node(p) })?)
     }
     fn has_user_func(&mut self, n: Self::Node, stop_at_query: bool) -> Result<bool, SiftError> {
         let jbo = pg::lookup_procedure(0)?.json_builder as u32;
@@ -188,8 +180,8 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         flags: u8,
     ) -> Result<Option<(bool, bool)>, SiftError> {
         let bit = 1u8 << flags;
-        Ok(with_folded_cache_mut(PgPtr::new(cache.as_ptr()), |fc| {
-            let en = fc.entries.get(&PgPtr::new(orig_q.as_ptr()))?;
+        Ok(with_folded_cache_mut(crate::pg::opt_abi(Some(cache)), |fc| {
+            let en = fc.entries.get(&Some(orig_q))?;
             if (en.own_known & bit) == 0 {
                 return None;
             }
@@ -205,8 +197,8 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         raises: bool,
         pre_scan: bool,
     ) -> Result<(), SiftError> {
-        let _ = with_folded_cache_mut(PgPtr::new(cache.as_ptr()), |fc| {
-            if let Some(en) = fc.entries.get_mut(&PgPtr::new(orig_q.as_ptr())) {
+        let _ = with_folded_cache_mut(crate::pg::opt_abi(Some(cache)), |fc| {
+            if let Some(en) = fc.entries.get_mut(&Some(orig_q)) {
                 let bit = 1u8 << flags;
                 en.own_known |= bit;
                 if raises {
@@ -248,14 +240,14 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 ctx.name.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
             )?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
-            strip_sublinks(PgPtr::new(c), true)?;
+            strip_sublinks(unsafe { borrow_node(c) }, true)?;
             c
         } else {
             let c = expressions::alloc_zero(q_sz)?;
             expressions::copy_bytes(c, f.as_ptr(), q_sz)?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
             if has_dummy_rte {
-                let dummy = dummy_cte_rte(PgPtr::default())?;
+                let dummy = dummy_cte_rte(None)?;
                 let mut rt = ptr::null_mut();
                 for r in self.cells(self.query_info(f).rtable).flatten() {
                     let rk = read::rte_kind(r.as_ptr());
@@ -297,11 +289,11 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     ) -> Result<bool, SiftError> {
         let chk = check.query.as_ptr();
         if run_groups_raise(
-            &mut PgCteHost,
-            PgPtr::new(f.as_ptr()),
-            PgPtr::new(chk),
-            PgPtr::new(check.no_quals.as_ptr()),
-            PgPtr::new(ctx.body.map_or(ptr::null_mut(), PgRef::as_ptr)),
+            &mut PgCteHost::default(),
+            Some(f),
+            Some(check.query),
+            Some(check.no_quals),
+            ctx.body,
             direct,
             can_prove_quiet,
         )? {
@@ -313,11 +305,11 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             return Ok(true);
         }
         let l5 = p_list_of(&[
-            PgPtr::new(read::query_rtable(chk)),
-            PgPtr::new(client::fd_ptr(chk, FD_Q_JOINTREE)),
-            PgPtr::new(client::fd_ptr(chk, FD_Q_SETOPS)),
-            PgPtr::new(lo),
-            PgPtr::new(lc),
+            unsafe { borrow_node(read::query_rtable(chk)) },
+            super::leaf::child(Some(check.query), FD_Q_JOINTREE),
+            super::leaf::child(Some(check.query), FD_Q_SETOPS),
+            unsafe { borrow_node(lo) },
+            unsafe { borrow_node(lc) },
         ])?;
         let qr = safety::query_qual_may_raise_impl(chk, l5)?;
         p_list_free(l5);
@@ -334,7 +326,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         if !skip_tlist && safety::query_sorts_raise_impl(chk)? {
             return Ok(true);
         }
-        postagg_raises(PgPtr::new(chk), skip_tlist, rest_only, float_fold)
+        postagg_raises(Some(check.query), skip_tlist, rest_only, float_fold)
     }
     fn cleanup_own_raises_chk(&mut self, check: Self::Check) -> Result<(), SiftError> {
         if check.free_rtable {

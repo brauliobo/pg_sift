@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
@@ -33,10 +34,10 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::RTEKind;
-use sift_plan_ir::pg_ast::PgPtr;
+
 use sift_planner::plan_rewrites::dispatch_entry;
-fn mask_uncond_mut(n: PgPtr, uncond: PgPtr) -> Result<u64, SiftError> {
-    if n.is_null() {
+fn mask_uncond_mut(n: NodeOpt<'_>, uncond: NodeOpt<'_>) -> Result<u64, SiftError> {
+    if n.is_none() {
         return Ok(0);
     }
     if list_member(uncond.node(), n.node())? {
@@ -44,8 +45,8 @@ fn mask_uncond_mut(n: PgPtr, uncond: PgPtr) -> Result<u64, SiftError> {
     }
     super::replace_expr_kids(n, &mut |k| mask_uncond_mut(k, uncond))
 }
-fn lu_tag_info(a: PgPtr) -> Result<[u64; 4], SiftError> {
-    if a.is_null() {
+fn lu_tag_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
+    if a.is_none() {
         return Ok([0; 4]);
     }
     Ok(match tag_of(a.node()) {
@@ -87,7 +88,7 @@ fn lu_tag_info(a: PgPtr) -> Result<[u64; 4], SiftError> {
         _ => [0; 4],
     })
 }
-fn lu_rebuild_node(c: i32, a: PgPtr, b: u64, in_u64: &[u64]) -> Result<PgPtr, SiftError> {
+fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Result<NodeOpt<'pg>, SiftError> {
     let copy = |kind| crate::plan::host::pg::make_or_copy(kind, a.node());
     match c {
         2 => {
@@ -103,22 +104,22 @@ fn lu_rebuild_node(c: i32, a: PgPtr, b: u64, in_u64: &[u64]) -> Result<PgPtr, Si
                 args = (lappend(args.cast(), nw as usize as u64)?).cast();
             }
             set::case_args(cx, args.cast());
-            Ok(PgPtr::new(cx))
+            Ok(unsafe { borrow_node(cx) })
         }
         3 => {
             let nd = copy(13)?;
             set::coalesce_args(nd, crate::pg::node_ptr(b));
-            Ok(PgPtr::new(nd))
+            Ok(unsafe { borrow_node(nd) })
         }
         5 => {
             let nd = copy(14)?;
             set::boolean_args(nd, b);
-            Ok(PgPtr::new(nd))
+            Ok(unsafe { borrow_node(nd) })
         }
         6 => {
             let nd = copy(15)?;
             set::row_args(nd, in_u64[0], in_u64[1]);
-            Ok(PgPtr::new(nd))
+            Ok(unsafe { borrow_node(nd) })
         }
         7 => {
             let je = {
@@ -140,14 +141,14 @@ fn lu_rebuild_node(c: i32, a: PgPtr, b: u64, in_u64: &[u64]) -> Result<PgPtr, Si
                 set::behavior_expr(n, in_u64[4]);
                 set::json_error(je, n);
             }
-            Ok(PgPtr::new(je))
+            Ok(unsafe { borrow_node(je) })
         }
-        _ => Ok(PgPtr::default()),
+        _ => Ok(None),
     }
 }
 fn lu_ext_dispatch(
-    short_fn: PgPtr,
-    short_ctx: PgPtr,
+    short_fn: NodeOpt<'_>,
+    short_ctx: NodeOpt<'_>,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
     a_opt: NodeOpt<'_>,
@@ -370,7 +371,7 @@ fn lu_ext_dispatch(
                 }
             }
         }
-        214 => out = lu_tag_info(PgPtr::new(a))?,
+        214 => out = lu_tag_info(unsafe { borrow_node(a) })?,
         215 => {
             let e = nodes::operator(a);
             let opno = e[0] as u32;
@@ -418,7 +419,9 @@ fn lu_ext_dispatch(
         }
         217 => {
             let uc = vec_to_list(in_u64)?;
-            let masked = crate::pg::node_ptr(mask_uncond_mut(PgPtr::new(copy_node(a)?), PgPtr::new(uc))?);
+            let masked = crate::pg::node_ptr(mask_uncond_mut(unsafe { borrow_node(copy_node(a)?) }, unsafe {
+                borrow_node(uc)
+            })?);
             out[0] = u64::from(crate::ile::safety::node_may_raise_impl(masked)?);
             list_free(uc)?;
         }
@@ -440,7 +443,7 @@ fn lu_ext_dispatch(
             }
             out[0] = r?;
         }
-        219 => out[0] = u64_p(lu_rebuild_node(c, PgPtr::new(a), b, in_u64)?.node()),
+        219 => out[0] = u64_p(lu_rebuild_node(c, unsafe { borrow_node(a) }, b, in_u64)?.node()),
         _ => {}
     }
     Ok(out)
@@ -449,7 +452,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
         // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
         let a_r = unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) };
-        lu_ext_dispatch(PgPtr::default(), PgPtr::default(), None, op, a_r, b, c, u, i)
+        lu_ext_dispatch(None, None, None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, &handles, &mut out)?;
@@ -483,7 +486,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 let a_r = PgRef::from_raw(crate::pg::node_ptr(a));
-                lu_ext_dispatch(PgPtr::new(fn_ptr), PgPtr::new(ctx), in_short_cell, op, a_r, b, c, u, i)
+                lu_ext_dispatch(borrow_node(fn_ptr), borrow_node(ctx), in_short_cell, op, a_r, b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];

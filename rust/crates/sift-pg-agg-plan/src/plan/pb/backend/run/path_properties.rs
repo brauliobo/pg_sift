@@ -350,12 +350,6 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
 pub(crate) fn window_vars(node: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(pull_vars(node.as_ptr(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
 }
-pub(crate) fn inlined(cte: *mut PgNode) -> Result<bool, SiftError> {
-    sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(cte),
-    )
-}
 pub(crate) fn window_target<'p>(
     list: PgListRef<'p, PgNode>,
     resno: i16,

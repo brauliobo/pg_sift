@@ -3,12 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::pg_ast::{
-    CTE_MAX_COPIES, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_DEFAULT, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP,
-    PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING,
-    PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
-    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_JOIN,
-    PG_RTE_LATERAL, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, find_cte_by_name, list_ptrs,
-    rte_at,
+    AstResult, CTE_MAX_COPIES, Node, Nodes, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_DEFAULT, PG_NODE_QUERY,
+    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_CTES, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_GROUP_CLAUSE,
+    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROW_SEC,
+    PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE,
+    PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead,
+    Predicate, find_cte_by_name, rte_at,
 };
 
 /// Dimension classification matching `CteDimension`.
@@ -18,66 +18,64 @@ pub(crate) const CTE_DIMENSION_UNION: u8 = 2;
 
 /// SubLink metadata extracted by the host.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ScopeSublinkInfo {
+pub struct ScopeSublinkInfo<N> {
     pub is_any_or_exists: bool,
-    pub subselect: PgPtr,
-    pub testexpr: PgPtr,
+    pub subselect: N,
+    pub testexpr: N,
 }
 
 /// Items extracted from a single `Query` level for `reader_query_dimension_raises`.
 #[derive(Clone, Debug, Default)]
-pub struct DimQueryCheckItems {
+pub struct DimQueryCheckItems<N> {
     pub sorts_or_derives_raise: bool,
-    pub limit_count: PgPtr,
+    pub limit_count: N,
     pub limit_count_raises: bool,
-    pub limit_offset: PgPtr,
+    pub limit_offset: N,
     pub limit_offset_raises: bool,
-    pub rtes: Vec<PgPtr>,
-    pub subqueries: Vec<PgPtr>,
-    pub leaf_exprs: Vec<PgPtr>,
+    pub rtes: Vec<N>,
+    pub subqueries: Vec<N>,
+    pub leaf_exprs: Vec<N>,
 }
 
 /// Vars and opacity flag extracted from an expression for `reader_dimension_input`.
 #[derive(Clone, Debug, Default)]
-pub struct DimInputLeaves {
+pub struct DimInputLeaves<N> {
     pub opaque: bool,
-    pub vars: Vec<PgPtr>,
+    pub vars: Vec<N>,
 }
 
 /// Host callbacks required by `cte_scope_driver`.
 pub trait CteScopeHost: PgAstRead {
-    fn plain_scope_rel(&mut self, rte: PgPtr) -> Result<bool, Self::Error>;
-    fn rel_scannable(&mut self, relid: u32) -> Result<bool, Self::Error>;
-    fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
-    fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, Self::Error>;
-    fn cte_query_may_raise(&mut self, node: PgPtr) -> Result<bool, Self::Error>;
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, Self::Error>;
-    fn setop_is_union(&self, setop: PgPtr) -> bool;
-    fn sublink_info(&self, sl: PgPtr) -> ScopeSublinkInfo;
+    fn plain_scope_rel(&mut self, rte: Node<Self>) -> Predicate<Self>;
+    fn rel_scannable(&mut self, relid: u32) -> Predicate<Self>;
+    fn query_has_outer_refs(&mut self, q: Node<Self>) -> Predicate<Self>;
+    fn query_expr_may_raise(&mut self, owner: Node<Self>, node: Node<Self>) -> Predicate<Self>;
+    fn cte_query_may_raise(&mut self, node: Node<Self>) -> Predicate<Self>;
+    fn setop_is_union(&self, setop: Node<Self>) -> bool;
+    fn sublink_info(&self, sl: Node<Self>) -> ScopeSublinkInfo<Node<Self>>;
     /// Collects direct `SubLink`s inside `node` without entering nested `Query` nodes
     /// (for a `Query`, ignores `rtable` and `cteList`; for an `RTE`, ignores `subquery`).
-    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool, is_rte: bool) -> Result<Vec<PgPtr>, Self::Error>;
+    fn collect_sublinks(&mut self, node: Node<Self>, is_query: bool, is_rte: bool) -> AstResult<Self, Nodes<Self>>;
     /// Checks `check_functions_in_node(..., leader_only_call)` on non-Query/non-SubLink
     /// parts of `node` (`is_query` ignores `rtable` subqueries and `cteList`).
-    fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, Self::Error>;
-    fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> PgPtr;
-    fn dim_input_leaves(&mut self, expr: PgPtr) -> Result<DimInputLeaves, Self::Error>;
-    fn dim_query_check_items(&mut self, q: PgPtr) -> Result<DimQueryCheckItems, Self::Error>;
-    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, Self::Error>;
-    fn query_qual_may_raise(&mut self, q: PgPtr, expr: PgPtr) -> Result<bool, Self::Error>;
-    fn cte_ancestors(&mut self, top: PgPtr, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
+    fn has_leader_only_call(&mut self, node: Node<Self>, is_query: bool) -> Predicate<Self>;
+    fn tle_expr_by_resno(&self, tlist: Node<Self>, resno: i16) -> Node<Self>;
+    fn dim_input_leaves(&mut self, expr: Node<Self>) -> AstResult<Self, DimInputLeaves<Node<Self>>>;
+    fn dim_query_check_items(&mut self, q: Node<Self>) -> AstResult<Self, DimQueryCheckItems<Node<Self>>>;
+    fn rte_raises_itself(&mut self, rte: Node<Self>) -> Predicate<Self>;
+    fn query_qual_may_raise(&mut self, q: Node<Self>, expr: Node<Self>) -> Predicate<Self>;
+    fn cte_ancestors(&mut self, top: Node<Self>, q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
     fn readers_raise_alike_dim(
         &mut self,
-        top: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-        folded_cache: PgPtr,
-        independent: &[PgPtr],
-    ) -> Result<bool, Self::Error>;
+        top: Node<Self>,
+        owner: Node<Self>,
+        cte: Node<Self>,
+        folded_cache: Node<Self>,
+        independent: &[Node<Self>],
+    ) -> Predicate<Self>;
 }
 
-fn scope_body_shape<H: CteScopeHost>(h: &H, body: PgPtr) -> bool {
+fn scope_body_shape<H: CteScopeHost>(h: &H, body: Node<H>) -> bool {
     let qi = h.query_info(body);
     const BAD: u32 = PG_Q_HAS_MOD_CTE
         | PG_Q_HAS_ROWMARKS
@@ -95,23 +93,27 @@ fn scope_body_shape<H: CteScopeHost>(h: &H, body: PgPtr) -> bool {
     (qi.flags & PG_Q_SELECT) != 0 && (qi.flags & BAD) == 0 && qi.jointree.is_some() && h.list_len(qi.rtable) > 0
 }
 
-struct ScopeCteWalk<'a> {
-    owner: PgPtr,
+struct ScopeCteWalk<'a, N> {
+    owner: N,
     name: &'a str,
-    stack: Vec<PgPtr>,
+    stack: Vec<N>,
     cur_refs: i32,
     twice: bool,
 }
 
-fn scope_cte_refs_sublink<H: CteScopeHost>(h: &mut H, sl: PgPtr, w: &mut ScopeCteWalk<'_>) -> Result<(), H::Error> {
+fn scope_cte_refs_sublink<H: CteScopeHost>(
+    h: &mut H,
+    sl: Node<H>,
+    w: &mut ScopeCteWalk<'_, Node<H>>,
+) -> AstResult<H, ()> {
     if w.twice {
         return Ok(());
     }
     let info = h.sublink_info(sl);
-    let sub = if h.node_kind(info.subselect) == PG_NODE_QUERY { info.subselect } else { PgPtr::default() };
+    let sub = if h.node_kind(info.subselect) == PG_NODE_QUERY { info.subselect } else { None };
     let mut own_scan = false;
     if sub.is_some() {
-        for rte in list_ptrs(h, h.query_info(sub).rtable) {
+        for rte in h.list_items(h.query_info(sub).rtable) {
             let ri = h.rte_info(rte);
             if ri.kind == PG_RTE_RELATION && h.rel_scannable(ri.relid)? {
                 own_scan = true;
@@ -120,7 +122,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(h: &mut H, sl: PgPtr, w: &mut ScopeCt
     }
     if sub.is_some() && !own_scan && info.is_any_or_exists {
         w.stack.insert(0, sl);
-        for rte in list_ptrs(h, h.query_info(sub).rtable) {
+        for rte in h.list_items(h.query_info(sub).rtable) {
             let ri = h.rte_info(rte);
             if ri.kind == PG_RTE_CTE
                 && (ri.flags & PG_RTE_SELF_REF) == 0
@@ -149,7 +151,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(h: &mut H, sl: PgPtr, w: &mut ScopeCt
     Ok(())
 }
 
-fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeCteWalk<'_>) -> Result<(), H::Error> {
+fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: Node<H>, w: &mut ScopeCteWalk<'_, Node<H>>) -> AstResult<H, ()> {
     if q.is_none() || w.twice {
         return Ok(());
     }
@@ -158,7 +160,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeCteWa
     let saved_refs = w.cur_refs;
     w.cur_refs = 0;
     w.stack.insert(0, q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_CTE
             && (ri.flags & PG_RTE_SELF_REF) == 0
@@ -178,7 +180,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeCteWa
         w.twice = true;
     }
     if !w.twice {
-        for cte in list_ptrs(h, qi.ctes) {
+        for cte in h.list_items(qi.ctes) {
             let cq = h.cte_info(cte).ctequery;
             if h.node_kind(cq) == PG_NODE_QUERY {
                 scope_cte_refs_query(h, cq, w)?;
@@ -204,7 +206,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeCteWa
     Ok(())
 }
 
-fn unsafe_scope_setop<H: CteScopeHost>(h: &mut H, n: PgPtr, has_union: &mut bool) -> Result<bool, H::Error> {
+fn unsafe_scope_setop<H: CteScopeHost>(h: &mut H, n: Node<H>, has_union: &mut bool) -> Predicate<H> {
     if n.is_none() {
         return Ok(false);
     }
@@ -222,10 +224,10 @@ fn unsafe_scope_setop<H: CteScopeHost>(h: &mut H, n: PgPtr, has_union: &mut bool
 
 fn unsafe_scope_sublink<H: CteScopeHost>(
     h: &mut H,
-    sl: PgPtr,
+    sl: Node<H>,
     relids: &mut HashSet<u32>,
     has_union: &mut bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let info = h.sublink_info(sl);
     if !info.is_any_or_exists {
         return Ok(true);
@@ -246,11 +248,11 @@ fn unsafe_scope_sublink<H: CteScopeHost>(
 
 fn unsafe_scope_query<H: CteScopeHost>(
     h: &mut H,
-    q: PgPtr,
+    q: Node<H>,
     scope_filter: bool,
     relids: &mut HashSet<u32>,
     has_union: &mut bool,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     h.check_stack_and_int()?;
     if q.is_none() || !scope_body_shape(h, q) || h.query_has_outer_refs(q)? {
         return Ok(true);
@@ -262,7 +264,7 @@ fn unsafe_scope_query<H: CteScopeHost>(
     if qi.setops.is_some() && unsafe_scope_setop(h, qi.setops, has_union)? {
         return Ok(true);
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_RELATION {
             relids.insert(ri.relid);
@@ -315,14 +317,18 @@ impl ScopeUse {
     }
 }
 
-struct ScopeReaders<'a> {
-    target: PgPtr,
-    stack: Vec<PgPtr>,
+struct ScopeReaders<'a, N> {
+    target: N,
+    stack: Vec<N>,
     dimension_relids: &'a HashSet<u32>,
-    memo: HashMap<PgPtr, ScopeUse>,
+    memo: HashMap<N, ScopeUse>,
 }
 
-fn scope_rte_use<H: CteScopeHost>(h: &mut H, rte: PgPtr, w: &mut ScopeReaders<'_>) -> Result<ScopeUse, H::Error> {
+fn scope_rte_use<H: CteScopeHost>(
+    h: &mut H,
+    rte: Node<H>,
+    w: &mut ScopeReaders<'_, Node<H>>,
+) -> AstResult<H, ScopeUse> {
     let ri = h.rte_info(rte);
     if ri.kind == PG_RTE_RELATION {
         let fact = !w.dimension_relids.contains(&ri.relid) && h.rel_scannable(ri.relid)?;
@@ -365,10 +371,10 @@ fn scope_rte_use<H: CteScopeHost>(h: &mut H, rte: PgPtr, w: &mut ScopeReaders<'_
 
 fn scope_sublink_use<H: CteScopeHost>(
     h: &mut H,
-    sl: PgPtr,
-    w: &mut ScopeReaders<'_>,
+    sl: Node<H>,
+    w: &mut ScopeReaders<'_, Node<H>>,
     out: &mut ScopeUse,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     let info = h.sublink_info(sl);
     let mut sub_use = scope_query_use(h, info.subselect, w)?;
     sub_use.dimension &= info.is_any_or_exists;
@@ -380,7 +386,11 @@ fn scope_sublink_use<H: CteScopeHost>(
     Ok(())
 }
 
-fn scope_query_use<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeReaders<'_>) -> Result<ScopeUse, H::Error> {
+fn scope_query_use<H: CteScopeHost>(
+    h: &mut H,
+    q: Node<H>,
+    w: &mut ScopeReaders<'_, Node<H>>,
+) -> AstResult<H, ScopeUse> {
     h.check_stack_and_int()?;
     let mut u = ScopeUse::default();
     if q.is_none() {
@@ -388,7 +398,7 @@ fn scope_query_use<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeReaders<'_
     }
     let qi = h.query_info(q);
     w.stack.insert(0, q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ru = scope_rte_use(h, rte, w)?;
         u.add(ru);
         for sl in h.collect_sublinks(rte, false, true)? {
@@ -400,7 +410,7 @@ fn scope_query_use<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeReaders<'_
     }
     w.stack.remove(0);
     if qi.setops.is_some() {
-        u.dimension &= !u.has_fact && h.cte_union_all(qi.setops)?;
+        u.dimension &= !u.has_fact && crate::cte::read_eval_driver::run_cte_union_all(h, qi.setops)?;
         u.fact = false;
     }
     u.paired |= u.dimension && u.fact;
@@ -409,10 +419,10 @@ fn scope_query_use<H: CteScopeHost>(h: &mut H, q: PgPtr, w: &mut ScopeReaders<'_
 
 fn reader_dimension_var<H: CteScopeHost>(
     h: &mut H,
-    vp: PgPtr,
-    queries: &[PgPtr],
-    dimension: PgPtr,
-) -> Result<bool, H::Error> {
+    vp: Node<H>,
+    queries: &[Node<H>],
+    dimension: Node<H>,
+) -> Predicate<H> {
     let v = h.var_info(vp);
     let mut level = v.levelsup as usize;
     // IS_SPECIAL_VARNO in PG is >= 65000 (INNER_VAR=65000, OUTER_VAR=65001, INDEX_VAR=65002, ROWID_VAR=65003).
@@ -429,8 +439,8 @@ fn reader_dimension_var<H: CteScopeHost>(
     if v.varattno <= 0 {
         return Ok(true);
     }
-    let mut sub = PgPtr::default();
-    let mut input = PgPtr::default();
+    let mut sub = None;
+    let mut input = None;
     if ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0 {
         level += ri.ctelevelsup as usize;
         if level >= queries.len() {
@@ -471,10 +481,10 @@ fn reader_dimension_var<H: CteScopeHost>(
 
 fn reader_dimension_input<H: CteScopeHost>(
     h: &mut H,
-    expr: PgPtr,
-    queries: &[PgPtr],
-    dimension: PgPtr,
-) -> Result<bool, H::Error> {
+    expr: Node<H>,
+    queries: &[Node<H>],
+    dimension: Node<H>,
+) -> Predicate<H> {
     if expr.is_none() {
         return Ok(false);
     }
@@ -493,11 +503,11 @@ fn reader_dimension_input<H: CteScopeHost>(
 
 fn reader_query_dimension_raises<H: CteScopeHost>(
     h: &mut H,
-    q: PgPtr,
-    queries: &mut Vec<PgPtr>,
-    dimension: PgPtr,
-    independent: &mut Vec<PgPtr>,
-) -> Result<bool, H::Error> {
+    q: Node<H>,
+    queries: &mut Nodes<H>,
+    dimension: Node<H>,
+    independent: &mut Nodes<H>,
+) -> Predicate<H> {
     h.check_stack_and_int()?;
     let items = h.dim_query_check_items(q)?;
     let mut raises = items.sorts_or_derives_raise
@@ -538,15 +548,15 @@ fn reader_query_dimension_raises<H: CteScopeHost>(
 
 fn quiet_dimension_readers<H: CteScopeHost>(
     h: &mut H,
-    top: PgPtr,
-    owner: PgPtr,
-    cte: PgPtr,
-    safe_queries: PgPtr,
-    folded_cache: PgPtr,
-) -> Result<bool, H::Error> {
+    top: Node<H>,
+    owner: Node<H>,
+    cte: Node<H>,
+    safe_queries: Node<H>,
+    folded_cache: Node<H>,
+) -> Predicate<H> {
     let mut independent = Vec::new();
     let mut seen = HashSet::new();
-    for q in list_ptrs(h, safe_queries) {
+    for q in h.list_items(safe_queries) {
         let mut queries = h.cte_ancestors(top, q)?;
         let mut local_indep = Vec::new();
         if !reader_query_dimension_raises(h, q, &mut queries, cte, &mut local_indep)? {
@@ -563,12 +573,12 @@ fn quiet_dimension_readers<H: CteScopeHost>(
 /// Public entry for `sift_cte_scope_key`.
 pub fn run_cte_scope_key<H: CteScopeHost>(
     h: &mut H,
-    cte: PgPtr,
-    owner: PgPtr,
-    top: PgPtr,
-    safe_queries: PgPtr,
-    folded_cache: PgPtr,
-) -> Result<bool, H::Error> {
+    cte: Node<H>,
+    owner: Node<H>,
+    top: Node<H>,
+    safe_queries: Node<H>,
+    folded_cache: Node<H>,
+) -> Predicate<H> {
     let ci = h.cte_info(cte);
     if ci.recursive || ci.mat != PG_CTE_MAT_DEFAULT || ci.refcount <= 1 || ci.refcount > CTE_MAX_COPIES {
         return Ok(false);
@@ -581,7 +591,7 @@ pub fn run_cte_scope_key<H: CteScopeHost>(
     if h.query_has_outer_refs(body)? || h.contain_volatile(body)? || h.query_expr_may_raise(owner, body)? {
         return Ok(false);
     }
-    for rte in list_ptrs(h, bqi.rtable) {
+    for rte in h.list_items(bqi.rtable) {
         if h.rte_info(rte).kind != PG_RTE_RELATION || !h.plain_scope_rel(rte)? {
             return Ok(false);
         }
@@ -595,7 +605,7 @@ pub fn run_cte_scope_key<H: CteScopeHost>(
 }
 
 /// Public entry for `sift_cte_dimension_candidate`.
-pub fn run_cte_dimension_candidate<H: CteScopeHost>(h: &mut H, cte: PgPtr, top: PgPtr) -> Result<u8, H::Error> {
+pub fn run_cte_dimension_candidate<H: CteScopeHost>(h: &mut H, cte: Node<H>, top: Node<H>) -> AstResult<H, u8> {
     let ci = h.cte_info(cte);
     let body = ci.ctequery;
     let bqi = h.query_info(body);
@@ -623,12 +633,12 @@ pub fn run_cte_dimension_candidate<H: CteScopeHost>(h: &mut H, cte: PgPtr, top: 
 /// Public entry for `sift_cte_quiet_dimension`.
 pub fn run_cte_quiet_dimension<H: CteScopeHost>(
     h: &mut H,
-    cte: PgPtr,
-    top: PgPtr,
-    owner: PgPtr,
-    safe_queries: PgPtr,
-    folded_cache: PgPtr,
-) -> Result<u8, H::Error> {
+    cte: Node<H>,
+    top: Node<H>,
+    owner: Node<H>,
+    safe_queries: Node<H>,
+    folded_cache: Node<H>,
+) -> AstResult<H, u8> {
     let kind = run_cte_dimension_candidate(h, cte, top)?;
     if kind != CTE_DIMENSION_NONE && quiet_dimension_readers(h, top, owner, cte, safe_queries, folded_cache)? {
         Ok(kind)

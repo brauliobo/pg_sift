@@ -1,4 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
@@ -20,16 +22,16 @@ use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use sift_host::SiftError;
 use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
+
+use sift_plan_ir::pg_ast::PgAstRead;
 use std::collections::BTreeSet;
-impl CteBarrierHost for PgCteHost {
-    fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+impl<'pg> CteBarrierHost for PgCteHost<'pg> {
+    fn and_clauses(&mut self, quals: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let mut out = Vec::new();
         collect_and_clauses(quals, &mut out)?;
         Ok(out)
     }
-    fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
+    fn op_info(&mut self, expr: NodeOpt<'pg>) -> Result<BarrierOpInfo<NodeOpt<'pg>>, SiftError> {
         let p = expr.node();
         let is_sa = node_tags(p).1 == NK_SAOP;
         let opno = fd_get(p, if is_sa { FD_SCALAR_ARR_OPNO } else { FD_OPER_NO }) as u32;
@@ -41,8 +43,8 @@ impl CteBarrierHost for PgCteHost {
         let a1 = p_list_nth(args, 1);
         let u0 = unwrap_relabel(a0.cast());
         let u1 = unwrap_relabel(a1.cast());
-        let t0 = expressions::expression_info(PgPtr::new(a0))?[0] as u32;
-        let t1 = expressions::expression_info(PgPtr::new(a1))?[0] as u32;
+        let t0 = expressions::expression_info(unsafe { borrow_node(a0) })?[0] as u32;
+        let t1 = expressions::expression_info(unsafe { borrow_node(a1) })?[0] as u32;
         let op_fl = cte::operator_flags(u64::from(opno), u64::from(t0))?;
         let u0_const = node_tags(u0.cast()).1 == NK_CONST;
         let u1_const = node_tags(u1.cast()).1 == NK_CONST;
@@ -74,13 +76,13 @@ impl CteBarrierHost for PgCteHost {
             u1_is_const: u1_const,
             u0_const_isnull: u0_null,
             u1_const_isnull: u1_null,
-            u0: PgPtr::new(u0),
-            u1: PgPtr::new(u1),
-            raw0: PgPtr::new(a0),
-            raw1: PgPtr::new(a1),
+            u0: unsafe { borrow_node(u0) },
+            u1: unsafe { borrow_node(u1) },
+            raw0: unsafe { borrow_node(a0) },
+            raw1: unsafe { borrow_node(a1) },
         })
     }
-    fn expr_flags(&mut self, expr: PgPtr) -> Result<u32, SiftError> {
+    fn expr_flags(&mut self, expr: NodeOpt<'pg>) -> Result<u32, SiftError> {
         let p = expr.node();
         let has_const = walk_expr(p, false, &mut |n| {
             Ok(if node_tags(n).1 == NK_CONST { WalkCtrl::Stop } else { WalkCtrl::Recurse })
@@ -89,74 +91,79 @@ impl CteBarrierHost for PgCteHost {
         if pg_contain_volatile(expr)? {
             f |= 1 << 0;
         }
-        if expressions::has_subplans(PgPtr::new(p))? != 0 {
+        if expressions::has_subplans(expr)? != 0 {
             f |= 1 << 1;
         }
-        if checks::outer_refs(PgPtr::new(p), 0)? != 0 {
+        if checks::outer_refs(expr, 0)? != 0 {
             f |= 1 << 2;
         }
-        if checks::has_param(PgPtr::new(p))? != 0 {
+        if checks::has_param(expr)? != 0 {
             f |= 1 << 3;
         }
         if planner_replaces(p.cast())? {
             f |= 1 << 4;
         }
-        if checks::may_raise(PgPtr::new(p))? != 0 {
+        if checks::may_raise(expr)? != 0 {
             f |= 1 << 5;
         }
         if has_const {
             f |= 1 << 6;
         }
-        if expressions::aggs_at_level(PgPtr::new(p), 0)? != 0 {
+        if expressions::aggs_at_level(expr, 0)? != 0 {
             f |= 1 << 7;
         }
         Ok(f)
     }
-    fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?;
-        Ok(p_list_vec(lp))
-    }
-    fn quals_ec_safe_seen(&mut self, clause: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
+    fn quals_ec_safe_seen(
+        &mut self,
+        clause: NodeOpt<'pg>,
+        flags: u8,
+        seen: &mut Vec<NodeOpt<'pg>>,
+    ) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.node();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause, flags, PgPtr::new(in_l))?;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause, flags, unsafe { borrow_node(in_l) })?;
         let new_ptr = crate::pg::node_ptr(new_l);
-        *seen = p_list_vec(PgPtr::new(new_ptr));
+        *seen = p_list_vec(unsafe { borrow_node(new_ptr) });
         p_list_free(new_ptr);
         Ok(ok)
     }
-    fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals, flags, PgPtr::default())?;
+    fn quals_ec_safe(&mut self, quals: NodeOpt<'pg>, flags: u8) -> Result<bool, SiftError> {
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals, flags, None)?;
         p_list_free(crate::pg::node_ptr(new_l));
         Ok(ok)
     }
-    fn fold_consts(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let (ok, res) = unsafe { fold_expression(n, 0, 0)? };
+    fn fold_consts(&mut self, n: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+        let (ok, res) = fold_expression(n, 0, 0)?;
         Ok(ok.then_some(res))
     }
-    fn relids_in_jointree(&mut self, n: PgPtr, include_joins: bool) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = expressions::jointree_relids(n, u64::from(include_joins))?.node();
-        Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
+    fn relids_in_jointree(&mut self, n: NodeOpt<'pg>, include_joins: bool) -> Result<BTreeSet<u32>, SiftError> {
+        let bms_node = expressions::jointree_relids(n, u64::from(include_joins))?;
+
+        Ok(self.bms_members(bms_node).into_iter().collect())
     }
-    fn predicate_refuted(&mut self, mapped: PgPtr, filters: &[PgPtr]) -> Result<bool, SiftError> {
+    fn predicate_refuted(&mut self, mapped: NodeOpt<'pg>, filters: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
         let fl = pg_list_from(filters.iter().copied())?.node();
-        let res = expressions::refuted(mapped, PgPtr::new(fl))? != 0;
+        let res = expressions::refuted(mapped, unsafe { borrow_node(fl) })? != 0;
         p_list_free(fl.cast());
         Ok(res)
     }
-    fn pull_varnos(&mut self, quals: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = expressions::varnos(quals)?.node();
-        Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
+    fn pull_varnos(&mut self, quals: NodeOpt<'pg>) -> Result<BTreeSet<u32>, SiftError> {
+        let bms_node = expressions::varnos(quals)?;
+
+        Ok(self.bms_members(bms_node).into_iter().collect())
     }
-    fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
+    fn nulltest_info(&self, nt: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
         (client::fd_get(nt.cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
     }
-    fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {
-        PgPtr::new(unwrap_relabel(n.cast()))
+    fn unwrap_relabel(&self, n: NodeOpt<'pg>) -> NodeOpt<'pg> {
+        unsafe { borrow_node(unwrap_relabel(n.cast())) }
     }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
-    fn remap_reader_expr(&mut self, clause: PgPtr, q: PgPtr, rti: u32) -> Result<Option<PgPtr>, SiftError> {
+    fn remap_reader_expr(
+        &mut self,
+        clause: NodeOpt<'pg>,
+        q: NodeOpt<'pg>,
+        rti: u32,
+    ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         remap_reader_expr(clause, q, rti, 0, false)
     }
 }

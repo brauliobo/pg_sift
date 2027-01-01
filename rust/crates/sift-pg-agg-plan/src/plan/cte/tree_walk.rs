@@ -2,6 +2,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::pg::NodeOpt;
+use crate::pg::borrow_node;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
@@ -10,7 +12,6 @@ use sift_abi::PgNode;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
 
 /// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_ast.c`).
 #[repr(u32)]
@@ -76,7 +77,7 @@ unsafe extern "C-unwind" fn visit_dyn(node: *mut PgNode, cx: *mut PgNode) -> u32
 #[cold]
 #[inline(never)]
 fn deep_expr_fallback(
-    node: PgPtr,
+    node: NodeOpt<'_>,
     skip_const_list: bool,
     target: u64,
     f: WalkFn<'_>,
@@ -106,8 +107,8 @@ fn deep_expr_fallback(
 /// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
 /// using `host::client::try_visit_expr_children` with no `catch_unwind`
 /// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
-fn deep_walk_rs<V: WalkVisitor>(node: PgPtr, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
-    if node.is_null() {
+fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
+    if node.is_none() {
         return false;
     }
     let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node.node(), false);
@@ -139,7 +140,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: PgPtr, depth: u32, cx: &mut DeepWalkState<
         if let Ok(Some(hit)) = crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
             node.node(),
             false,
-            |child| Ok(deep_walk_rs(PgPtr::new(child), next, cx)),
+            |child| Ok(deep_walk_rs(unsafe { borrow_node(child) }, next, cx)),
         ) {
             return hit;
         }
@@ -150,7 +151,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: PgPtr, depth: u32, cx: &mut DeepWalkState<
 
 /// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
 /// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
-fn walk_query_rs<V: WalkVisitor>(q: PgPtr, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
+fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
     let q = q.node();
     use crate::plan::consts::{
         QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
@@ -170,7 +171,7 @@ fn walk_query_rs<V: WalkVisitor>(q: PgPtr, flags: i32, cx: &mut DeepWalkState<V>
     macro_rules! walk {
         ($n:expr) => {{
             let child: *mut PgNode = ($n).cast();
-            if !child.is_null() && deep_walk_rs(PgPtr::new(child), 1, cx) {
+            if !child.is_null() && deep_walk_rs(unsafe { borrow_node(child) }, 1, cx) {
                 return Some(true);
             }
         }};
@@ -248,7 +249,7 @@ fn walk_query_rs<V: WalkVisitor>(q: PgPtr, flags: i32, cx: &mut DeepWalkState<V>
 #[cold]
 #[inline(never)]
 fn deep_query_fallback(
-    node: PgPtr,
+    node: NodeOpt<'_>,
     flags: i32,
     target: u64,
     skip_const_list: bool,
@@ -279,7 +280,7 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
     if node.is_null() {
         return Ok(false);
     }
-    let node_p = PgPtr::new(node);
+    let node_p = unsafe { borrow_node(node) };
     let target_ast = match target {
         1 => 1,   // Query
         10 => 6,  // Var

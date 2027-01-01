@@ -1,9 +1,9 @@
 //! Safe Rust driver for FULL JOIN input origin pinning (`src/agg/plan/cte_join_pin.c`).
 
 use crate::pg_ast::{
-    PG_JOIN_FULL, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_RTE_CTE, PG_RTE_LATERAL, PG_RTE_RELATION,
-    PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
-    direct_sub_and_cte_queries, find_cte_by_name, list_ptrs,
+    AstResult, Node, Nodes, PG_JOIN_FULL, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_RTE_CTE,
+    PG_RTE_LATERAL, PG_RTE_RELATION, PG_RTE_SEC_BARRIER, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead,
+    Predicate, find_cte_by_name, sub_queries,
 };
 
 /// Prefix stored in planner-only `Alias.aliasname` tags (`ORIGIN_PREFIX` in `cte_join_pin.c`).
@@ -40,61 +40,66 @@ pub fn format_scan_origin_tag(id: i32) -> String {
 
 /// `SubLink` fields extracted for origin discovery.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PinSublinkInfo {
+pub struct PinSublinkInfo<N> {
     pub is_any: bool,
-    pub subselect: PgPtr,
-    pub testexpr: PgPtr,
+    pub subselect: N,
+    pub testexpr: N,
 }
 
 /// Fields extracted from an existing `ScanOrigin` for `same_rte`.
 #[derive(Clone, Debug, Default)]
-pub struct PinOriginSnap {
+pub struct PinOriginSnap<N> {
     pub id: i32,
-    pub rte: PgPtr,
-    pub cte_owner: PgPtr,
+    pub rte: N,
+    pub cte_owner: N,
     pub ancestors_len: usize,
 }
 
 /// Alias fields extracted from a `RangeTblEntry`.
 #[derive(Clone, Debug, Default)]
-pub struct PinRteAliasInfo {
+pub struct PinRteAliasInfo<N> {
     pub eref_aliasname: String,
-    pub alias_ptr: PgPtr,
+    pub alias_ptr: N,
     pub alias_name: String,
 }
 
 /// Host callbacks required by `cte_join_pin_driver`.
 pub trait CteJoinPinHost: PgAstRead {
-    fn alloc_origins(&mut self) -> Result<PgPtr, Self::Error>;
-    fn query_id(&self, q: PgPtr) -> i64;
-    fn set_query_id(&mut self, q: PgPtr, qid: i64) -> Result<(), Self::Error>;
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, Self::Error>;
-    fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, Self::Error>;
-    fn union_shell_raises(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
-    fn body_exact_bounded(&mut self, top: PgPtr, parents_top: &[PgPtr], cte: PgPtr) -> Result<bool, Self::Error>;
-    fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, Self::Error>;
-    fn origins_find_or_add_cte(&mut self, origins: PgPtr, cte: PgPtr) -> Result<(i32, bool), Self::Error>;
-    fn origins_mark_cte_flag(&mut self, origins: PgPtr, id: i32, raising: bool) -> Result<(), Self::Error>;
-    fn origins_add_scan(&mut self, origins: PgPtr, rte: PgPtr, cte: PgPtr, cte_id: i32) -> Result<i32, Self::Error>;
-    fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, Self::Error>;
+    fn alloc_origins(&mut self) -> AstResult<Self, Node<Self>>;
+    fn query_id(&self, q: Node<Self>) -> i64;
+    fn set_query_id(&mut self, q: Node<Self>, qid: i64) -> AstResult<Self, ()>;
+    fn body_raises_non_union(&mut self, q: Node<Self>, ancestors: &[Node<Self>]) -> Predicate<Self>;
+    fn union_shell_raises(&mut self, q: Node<Self>) -> Predicate<Self>;
+    fn body_exact_bounded(&mut self, top: Node<Self>, parents_top: &[Node<Self>], cte: Node<Self>) -> Predicate<Self>;
+    fn series_nonempty(&mut self, body: Node<Self>, outer: &[Node<Self>]) -> Predicate<Self>;
+    fn origins_find_or_add_cte(&mut self, origins: Node<Self>, cte: Node<Self>) -> AstResult<Self, (i32, bool)>;
+    fn origins_mark_cte_flag(&mut self, origins: Node<Self>, id: i32, raising: bool) -> AstResult<Self, ()>;
+    fn origins_add_scan(
+        &mut self,
+        origins: Node<Self>,
+        rte: Node<Self>,
+        cte: Node<Self>,
+        cte_id: i32,
+    ) -> AstResult<Self, i32>;
+    fn origins_reserve_query(&mut self, origins: Node<Self>) -> AstResult<Self, i32>;
     fn origins_set_query_scans(
         &mut self,
-        origins: PgPtr,
+        origins: Node<Self>,
         id: i32,
-        scans: Vec<PinOriginSnap>,
-    ) -> Result<(), Self::Error>;
-    fn origins_query_scans(&self, origins: PgPtr, id: i32) -> Vec<PinOriginSnap>;
-    fn origins_mark_quiet_lookup(&mut self, origins: PgPtr, scan_id: i32) -> Result<(), Self::Error>;
-    fn sublink_info(&self, sl: PgPtr) -> PinSublinkInfo;
-    fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, Self::Error>;
-    fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, Self::Error>;
-    fn rte_alias_info(&self, rte: PgPtr) -> PinRteAliasInfo;
-    fn set_rte_origin_tag(&mut self, rte: PgPtr, tag: &str) -> Result<(), Self::Error>;
-    fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr;
-    fn restore_rte_from_origin(&mut self, rte: PgPtr, origins: PgPtr, id: i32) -> Result<(), Self::Error>;
+        scans: Vec<PinOriginSnap<Node<Self>>>,
+    ) -> AstResult<Self, ()>;
+    fn origins_query_scans(&self, origins: Node<Self>, id: i32) -> Vec<PinOriginSnap<Node<Self>>>;
+    fn origins_mark_quiet_lookup(&mut self, origins: Node<Self>, scan_id: i32) -> AstResult<Self, ()>;
+    fn sublink_info(&self, sl: Node<Self>) -> PinSublinkInfo<Node<Self>>;
+    fn collect_sublinks(&mut self, node: Node<Self>, is_query: bool) -> AstResult<Self, Nodes<Self>>;
+    fn sublink_is_quiet_lookup(&mut self, sl: Node<Self>, stack: &[Node<Self>]) -> Predicate<Self>;
+    fn rte_alias_info(&self, rte: Node<Self>) -> PinRteAliasInfo<Node<Self>>;
+    fn set_rte_origin_tag(&mut self, rte: Node<Self>, tag: &str) -> AstResult<Self, ()>;
+    fn stmt_rtable(&self, stmt: Node<Self>) -> Node<Self>;
+    fn restore_rte_from_origin(&mut self, rte: Node<Self>, origins: Node<Self>, id: i32) -> AstResult<Self, ()>;
 }
 
-fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool, H::Error> {
+fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: Node<H>) -> Predicate<H> {
     if node.is_none() {
         return Ok(false);
     }
@@ -107,7 +112,7 @@ fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool,
         return Ok(from_has_full_join(h, ji.a)? || from_has_full_join(h, ji.b)?);
     }
     if ji.kind == PG_NODE_FROM_EXPR {
-        for item in list_ptrs(h, ji.a) {
+        for item in h.list_items(ji.a) {
             if from_has_full_join(h, item)? {
                 return Ok(true);
             }
@@ -116,7 +121,7 @@ fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool,
     Ok(false)
 }
 
-fn query_has_full_join<H: CteJoinPinHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
+fn query_has_full_join<H: CteJoinPinHost>(h: &mut H, q: Node<H>) -> Predicate<H> {
     if q.is_none() {
         return Ok(false);
     }
@@ -125,13 +130,13 @@ fn query_has_full_join<H: CteJoinPinHost>(h: &mut H, q: PgPtr) -> Result<bool, H
     if from_has_full_join(h, qi.jointree)? {
         return Ok(true);
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY && query_has_full_join(h, ri.subquery)? {
             return Ok(true);
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let cq = h.cte_info(cte).ctequery;
         if h.node_kind(cq) == PG_NODE_QUERY && query_has_full_join(h, cq)? {
             return Ok(true);
@@ -145,7 +150,7 @@ fn query_has_full_join<H: CteJoinPinHost>(h: &mut H, q: PgPtr) -> Result<bool, H
     Ok(false)
 }
 
-fn sublink_has_full_join<H: CteJoinPinHost>(h: &mut H, sl: PgPtr) -> Result<bool, H::Error> {
+fn sublink_has_full_join<H: CteJoinPinHost>(h: &mut H, sl: Node<H>) -> Predicate<H> {
     let info = h.sublink_info(sl);
     if h.node_kind(info.subselect) == PG_NODE_QUERY && query_has_full_join(h, info.subselect)? {
         return Ok(true);
@@ -158,10 +163,10 @@ fn sublink_has_full_join<H: CteJoinPinHost>(h: &mut H, sl: PgPtr) -> Result<bool
     Ok(false)
 }
 
-fn cte_body_raises<H: CteJoinPinHost>(h: &mut H, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, H::Error> {
+fn cte_body_raises<H: CteJoinPinHost>(h: &mut H, q: Node<H>, ancestors: &[Node<H>]) -> Predicate<H> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
-    if qi.setops.is_none() || !h.cte_union_all(qi.setops)? {
+    if qi.setops.is_none() || !crate::cte::read_eval_driver::run_cte_union_all(h, qi.setops)? {
         return h.body_raises_non_union(q, ancestors);
     }
     if h.union_shell_raises(q)? {
@@ -170,7 +175,7 @@ fn cte_body_raises<H: CteJoinPinHost>(h: &mut H, q: PgPtr, ancestors: &[PgPtr]) 
     let mut outer = Vec::with_capacity(ancestors.len() + 1);
     outer.push(q);
     outer.extend_from_slice(ancestors);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind != PG_RTE_SUBQUERY
             || (ri.flags & (PG_RTE_SEC_BARRIER | PG_RTE_SEC_QUALS)) != 0
@@ -184,17 +189,17 @@ fn cte_body_raises<H: CteJoinPinHost>(h: &mut H, q: PgPtr, ancestors: &[PgPtr]) 
 
 fn cte_origin<H: CteJoinPinHost>(
     h: &mut H,
-    origins: PgPtr,
-    cte: PgPtr,
+    origins: Node<H>,
+    cte: Node<H>,
     owner_index: usize,
-    stack: &[PgPtr],
-) -> Result<i32, H::Error> {
+    stack: &[Node<H>],
+) -> AstResult<H, i32> {
     let (id, existed) = h.origins_find_or_add_cte(origins, cte)?;
     if existed {
         return Ok(id);
     }
     let body = h.cte_info(cte).ctequery;
-    let outer: Vec<PgPtr> = stack[..=owner_index].iter().rev().copied().collect();
+    let outer: Nodes<H> = stack[..=owner_index].iter().rev().copied().collect();
     if cte_body_raises(h, body, &outer)? {
         let top = stack.first().copied().unwrap_or_default();
         let parents_top = &stack[..owner_index];
@@ -209,13 +214,13 @@ fn cte_origin<H: CteJoinPinHost>(
 
 fn scan_description<H: CteJoinPinHost>(
     h: &mut H,
-    rte: PgPtr,
-    origins: PgPtr,
-    stack: &[PgPtr],
-) -> Result<PinOriginSnap, H::Error> {
+    rte: Node<H>,
+    origins: Node<H>,
+    stack: &[Node<H>],
+) -> AstResult<H, PinOriginSnap<Node<H>>> {
     let ri = h.rte_info(rte);
-    let mut cte_ptr = PgPtr::default();
-    let mut cte_owner = PgPtr::default();
+    let mut cte_ptr = None;
+    let mut cte_owner = None;
     let mut ancestors_len = 0;
     let mut cte_id = 0i32;
 
@@ -238,11 +243,11 @@ fn scan_description<H: CteJoinPinHost>(
 
 fn describe_sublink<H: CteJoinPinHost>(
     h: &mut H,
-    sl: PgPtr,
-    origins: PgPtr,
-    stack: &mut Vec<PgPtr>,
+    sl: Node<H>,
+    origins: Node<H>,
+    stack: &mut Nodes<H>,
     next_qid: &mut i32,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     let info = h.sublink_info(sl);
     for nested in h.collect_sublinks(info.testexpr, false)? {
         describe_sublink(h, nested, origins, stack, next_qid)?;
@@ -261,11 +266,11 @@ fn describe_sublink<H: CteJoinPinHost>(
 
 fn describe_query<H: CteJoinPinHost>(
     h: &mut H,
-    q: PgPtr,
-    origins: PgPtr,
-    stack: &mut Vec<PgPtr>,
+    q: Node<H>,
+    origins: Node<H>,
+    stack: &mut Nodes<H>,
     next_qid: &mut i32,
-) -> Result<(), H::Error> {
+) -> AstResult<H, ()> {
     if q.is_none() {
         return Ok(());
     }
@@ -277,13 +282,13 @@ fn describe_query<H: CteJoinPinHost>(
     }
     stack.push(q);
     let qi = h.query_info(q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             describe_query(h, ri.subquery, origins, stack, next_qid)?;
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let cq = h.cte_info(cte).ctequery;
         if h.node_kind(cq) == PG_NODE_QUERY {
             describe_query(h, cq, origins, stack, next_qid)?;
@@ -293,7 +298,7 @@ fn describe_query<H: CteJoinPinHost>(
         describe_sublink(h, sl, origins, stack, next_qid)?;
     }
     let mut scans = Vec::new();
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if (ri.flags & PG_RTE_LATERAL) == 0 && matches!(ri.kind, PG_RTE_CTE | PG_RTE_SUBQUERY | PG_RTE_RELATION) {
             scans.push(scan_description(h, rte, origins, stack)?);
@@ -304,9 +309,9 @@ fn describe_query<H: CteJoinPinHost>(
 }
 
 /// Public entry for `sift_cte_mark_join_origins`.
-pub fn run_mark_join_origins<H: CteJoinPinHost>(h: &mut H, query: PgPtr) -> Result<PgPtr, H::Error> {
+pub fn run_mark_join_origins<H: CteJoinPinHost>(h: &mut H, query: Node<H>) -> AstResult<H, Node<H>> {
     if !query_has_full_join(h, query)? {
-        return Ok(PgPtr::default());
+        return Ok(None);
     }
     let origins = h.alloc_origins()?;
     let mut stack = Vec::new();
@@ -315,7 +320,12 @@ pub fn run_mark_join_origins<H: CteJoinPinHost>(h: &mut H, query: PgPtr) -> Resu
     Ok(origins)
 }
 
-fn same_rte<H: CteJoinPinHost>(h: &mut H, a: PgPtr, origin: &PinOriginSnap, stack: &[PgPtr]) -> Result<bool, H::Error> {
+fn same_rte<H: CteJoinPinHost>(
+    h: &mut H,
+    a: Node<H>,
+    origin: &PinOriginSnap<Node<H>>,
+    stack: &[Node<H>],
+) -> Predicate<H> {
     let ai = h.rte_info(a);
     let bi = h.rte_info(origin.rte);
     if ai.kind != bi.kind || ai.relid != bi.relid || (ai.flags & PG_RTE_LATERAL) != (bi.flags & PG_RTE_LATERAL) {
@@ -343,12 +353,7 @@ fn same_rte<H: CteJoinPinHost>(h: &mut H, a: PgPtr, origin: &PinOriginSnap, stac
     Ok(true)
 }
 
-fn tag_sublink<H: CteJoinPinHost>(
-    h: &mut H,
-    sl: PgPtr,
-    origins: PgPtr,
-    stack: &mut Vec<PgPtr>,
-) -> Result<(), H::Error> {
+fn tag_sublink<H: CteJoinPinHost>(h: &mut H, sl: Node<H>, origins: Node<H>, stack: &mut Nodes<H>) -> AstResult<H, ()> {
     let info = h.sublink_info(sl);
     for nested in h.collect_sublinks(info.testexpr, false)? {
         tag_sublink(h, nested, origins, stack)?;
@@ -359,7 +364,7 @@ fn tag_sublink<H: CteJoinPinHost>(
     Ok(())
 }
 
-fn tag_query<H: CteJoinPinHost>(h: &mut H, q: PgPtr, origins: PgPtr, stack: &mut Vec<PgPtr>) -> Result<(), H::Error> {
+fn tag_query<H: CteJoinPinHost>(h: &mut H, q: Node<H>, origins: Node<H>, stack: &mut Nodes<H>) -> AstResult<H, ()> {
     if q.is_none() {
         return Ok(());
     }
@@ -375,7 +380,7 @@ fn tag_query<H: CteJoinPinHost>(h: &mut H, q: PgPtr, origins: PgPtr, stack: &mut
     let scans = if id >= 0 { h.origins_query_scans(origins, id as i32) } else { Vec::new() };
     stack.push(q);
     let qi = h.query_info(q);
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let mut matched: Option<i32> = None;
         for snap in &scans {
             if same_rte(h, rte, snap, stack)? {
@@ -391,7 +396,7 @@ fn tag_query<H: CteJoinPinHost>(h: &mut H, q: PgPtr, origins: PgPtr, stack: &mut
             h.set_rte_origin_tag(rte, &tag)?;
         }
     }
-    for child in direct_sub_and_cte_queries(h, q) {
+    for child in sub_queries(h, q, true) {
         tag_query(h, child, origins, stack)?;
     }
     for sl in h.collect_sublinks(q, true)? {
@@ -402,14 +407,14 @@ fn tag_query<H: CteJoinPinHost>(h: &mut H, q: PgPtr, origins: PgPtr, stack: &mut
 }
 
 /// Public entry for `sift_cte_tag_join_inputs`.
-pub fn run_tag_join_inputs<H: CteJoinPinHost>(h: &mut H, query: PgPtr, origins: PgPtr) -> Result<(), H::Error> {
+pub fn run_tag_join_inputs<H: CteJoinPinHost>(h: &mut H, query: Node<H>, origins: Node<H>) -> AstResult<H, ()> {
     let mut stack = Vec::new();
     tag_query(h, query, origins, &mut stack)
 }
 
 /// Public entry for `sift_cte_restore_join_origins`.
-pub fn run_restore_join_origins<H: CteJoinPinHost>(h: &mut H, stmt: PgPtr, origins: PgPtr) -> Result<(), H::Error> {
-    for rte in list_ptrs(h, h.stmt_rtable(stmt)) {
+pub fn run_restore_join_origins<H: CteJoinPinHost>(h: &mut H, stmt: Node<H>, origins: Node<H>) -> AstResult<H, ()> {
+    for rte in h.list_items(h.stmt_rtable(stmt)) {
         let info = h.rte_alias_info(rte);
         let id = parse_scan_origin_id(&info.alias_name);
         if id >= 0 {

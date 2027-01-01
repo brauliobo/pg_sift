@@ -7,79 +7,83 @@ pub use crate::cte::projection_prune::run_prepare_filters;
 pub use crate::cte::projection_prune::run_prune_materialized_outputs;
 
 use crate::pg_ast::{
-    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
-    PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS,
-    PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS,
-    PG_Q_HAS_WINDOW, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_OTHER,
-    PG_RTE_RELATION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead,
-    PgPtr, find_cte_by_name, list_ptrs, rte_at,
+    AstResult, Node, Nodes, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR,
+    PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SETOP, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE,
+    PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
+    PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_LATERAL,
+    PG_RTE_OTHER, PG_RTE_RELATION, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE,
+    PG_RTE_VALUES, PgAstRead, Predicate, find_cte_by_name, rte_at,
 };
 
 /// `TargetEntry` metadata for pruning and projection checks.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ProjTleInfo {
+pub struct ProjTleInfo<N> {
     pub resno: i16,
     pub resjunk: bool,
     pub ressortgroupref: u32,
     pub is_const: bool,
-    pub expr: PgPtr,
+    pub expr: N,
 }
 
 /// Join-equality clause metadata extracted by the host.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ProjJoinEqInfo {
+pub struct ProjJoinEqInfo<N> {
     pub is_eq_op: bool,
     pub hashjoinable_builtin_vars: bool,
-    pub arg0: PgPtr,
-    pub arg1: PgPtr,
+    pub arg0: N,
+    pub arg1: N,
 }
 
 /// Items extracted from a PG expression node for `projection_walk`.
 #[derive(Clone, Debug, Default)]
-pub struct ProjExprWalkItems {
-    pub vars: Vec<PgPtr>,
-    pub coalesce_pairs: Vec<(PgPtr, PgPtr)>,
-    pub subqueries: Vec<PgPtr>,
+pub struct ProjExprWalkItems<N> {
+    pub vars: Vec<N>,
+    pub coalesce_pairs: Vec<(N, N)>,
+    pub subqueries: Vec<N>,
 }
 
 /// Direct `SubLink`s and `JoinExpr`s collected from one `Query` level.
 #[derive(Clone, Debug, Default)]
-pub struct QueryFilterItems {
-    pub sublinks: Vec<(bool, PgPtr, PgPtr)>,
-    pub joins: Vec<PgPtr>,
+pub struct QueryFilterItems<N> {
+    pub sublinks: Vec<(bool, N, N)>,
+    pub joins: Vec<N>,
 }
 
 /// Host callbacks required by `cte_projection_driver`.
 pub trait CteProjectionHost: PgAstRead {
-    fn tle_info(&self, te: PgPtr) -> ProjTleInfo;
-    fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, PgPtr);
-    fn rte_extra_exprs(&self, rte: PgPtr) -> (PgPtr, PgPtr, PgPtr, PgPtr, bool);
-    fn setop_is_union(&self, setop: PgPtr) -> bool;
-    fn expr_has_sublink(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn var_nulling_has(&self, var: PgPtr, rti: u32) -> bool;
-    fn relids_in_jointree(&mut self, n: PgPtr) -> Result<BTreeSet<u32>, Self::Error>;
-    fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, Self::Error>;
-    fn left_column_nonconstant(&mut self, q: PgPtr, stack: &[PgPtr], var: PgPtr) -> Result<bool, Self::Error>;
-    fn projection_source(&mut self, q: PgPtr, stack: &[PgPtr], rti: u32, cross: bool) -> Result<bool, Self::Error>;
-    fn right_grouped_barrier(&mut self, q: PgPtr, stack: &[PgPtr], node: PgPtr) -> Result<bool, Self::Error>;
-    fn collect_proj_expr_items(&mut self, expr: PgPtr, want_coalesce: bool) -> Result<ProjExprWalkItems, Self::Error>;
-    fn collect_query_proj_exprs(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn cols_read(&mut self, q: PgPtr, rti: u32) -> Result<(bool, BTreeSet<i16>), Self::Error>;
-    fn expr_prunable_subq(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
-    fn expr_prunable_mat_cte(&mut self, expr: PgPtr) -> Result<bool, Self::Error>;
-    fn replace_te_with_null(&mut self, te: PgPtr) -> Result<(), Self::Error>;
-    fn has_agg_or_window(&mut self, q: PgPtr) -> Result<bool, Self::Error>;
-    fn collect_query_sublinks_and_joins(&mut self, q: PgPtr) -> Result<QueryFilterItems, Self::Error>;
-    fn query_reads_rls(&mut self, root: PgPtr) -> Result<bool, Self::Error>;
+    fn tle_info(&self, te: Node<Self>) -> ProjTleInfo<Node<Self>>;
+    fn tle_expr_by_resno(&self, tlist: Node<Self>, resno: i16) -> (bool, Node<Self>);
+    fn rte_extra_exprs(&self, rte: Node<Self>) -> (Node<Self>, Node<Self>, Node<Self>, Node<Self>, bool);
+    fn setop_is_union(&self, setop: Node<Self>) -> bool;
+    fn expr_has_sublink(&mut self, n: Node<Self>) -> Predicate<Self>;
+    fn var_nulling_has(&self, var: Node<Self>, rti: u32) -> bool;
+    fn relids_in_jointree(&mut self, n: Node<Self>) -> AstResult<Self, BTreeSet<u32>>;
+    fn and_clauses(&mut self, quals: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn join_eq_info(&mut self, clause: Node<Self>) -> AstResult<Self, ProjJoinEqInfo<Node<Self>>>;
+    fn left_column_nonconstant(&mut self, q: Node<Self>, stack: &[Node<Self>], var: Node<Self>) -> Predicate<Self>;
+    fn projection_source(&mut self, q: Node<Self>, stack: &[Node<Self>], rti: u32, cross: bool) -> Predicate<Self>;
+    fn right_grouped_barrier(&mut self, q: Node<Self>, stack: &[Node<Self>], node: Node<Self>) -> Predicate<Self>;
+    fn collect_proj_expr_items(
+        &mut self,
+        expr: Node<Self>,
+        want_coalesce: bool,
+    ) -> AstResult<Self, ProjExprWalkItems<Node<Self>>>;
+    fn collect_query_proj_exprs(&mut self, q: Node<Self>) -> AstResult<Self, Nodes<Self>>;
+    fn cols_read(&mut self, q: Node<Self>, rti: u32) -> AstResult<Self, (bool, BTreeSet<i16>)>;
+    fn expr_prunable_subq(&mut self, expr: Node<Self>) -> Predicate<Self>;
+    fn expr_prunable_mat_cte(&mut self, expr: Node<Self>) -> Predicate<Self>;
+    fn replace_te_with_null(&mut self, te: Node<Self>) -> AstResult<Self, ()>;
+    fn has_agg_or_window(&mut self, q: Node<Self>) -> Predicate<Self>;
+    fn collect_query_sublinks_and_joins(&mut self, q: Node<Self>) -> AstResult<Self, QueryFilterItems<Node<Self>>>;
+    fn query_reads_rls(&mut self, root: Node<Self>) -> Predicate<Self>;
 }
 
-struct ProjWalk {
-    top: PgPtr,
-    owner: PgPtr,
-    cte: PgPtr,
+struct ProjWalk<N> {
+    top: N,
+    owner: N,
+    cte: N,
     cte_name: String,
-    cte_query: PgPtr,
+    cte_query: N,
     leaf_rti: u32,
     column: i16,
     predicate: bool,
@@ -88,27 +92,27 @@ struct ProjWalk {
     rrels: BTreeSet<u32>,
 }
 
-pub(crate) fn ancestor(scope: &[PgPtr], levels: u32) -> Option<usize> {
+pub(crate) fn ancestor<N: Copy>(scope: &[N], levels: u32) -> Option<usize> {
     let lv = levels as usize;
     (lv < scope.len()).then(|| scope.len() - 1 - lv)
 }
 
-fn rev_stack(scope: &[PgPtr]) -> Vec<PgPtr> {
+fn rev_stack<N: Copy>(scope: &[N]) -> Vec<N> {
     scope.iter().rev().copied().collect()
 }
 
 fn setop_column<H: CteProjectionHost>(
     h: &mut H,
-    n: PgPtr,
+    n: Node<H>,
     col: i16,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     h.check_stack_and_int()?;
     let ji = h.join_info(n);
     if ji.kind == PG_NODE_RANGE_TBL_REF {
-        let cur_q = *scope.last().unwrap_or(&PgPtr::default());
+        let cur_q = *scope.last().unwrap_or(&None);
         let Some(rte) = rte_at(h, cur_q, ji.rti as u32) else {
             return Ok(false);
         };
@@ -119,15 +123,15 @@ fn setop_column<H: CteProjectionHost>(
 
 fn projection_column<H: CteProjectionHost>(
     h: &mut H,
-    rte: PgPtr,
+    rte: Node<H>,
     col: i16,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let ri = h.rte_info(rte);
-    let mut sub = PgPtr::default();
-    let mut aliases = PgPtr::default();
+    let mut sub = None;
+    let mut aliases = None;
     let mut target_scope_len = scope.len();
 
     match ri.kind {
@@ -167,7 +171,7 @@ fn projection_column<H: CteProjectionHost>(
             return Ok(w.leaf_rti != 0);
         }
         if col == 0 {
-            for item in list_ptrs(h, aliases) {
+            for item in h.list_items(aliases) {
                 if projection_expr(h, item, scope, w, spine)? {
                     return Ok(true);
                 }
@@ -186,7 +190,7 @@ fn projection_column<H: CteProjectionHost>(
         return setop_column(h, sqi.setops, col, &child_scope, w, None);
     }
     if col == 0 {
-        for te in list_ptrs(h, sqi.tlist) {
+        for te in h.list_items(sqi.tlist) {
             let ti = h.tle_info(te);
             if !ti.resjunk && projection_expr(h, ti.expr, &child_scope, w, None)? {
                 return Ok(true);
@@ -201,18 +205,18 @@ fn projection_column<H: CteProjectionHost>(
     projection_expr(h, expr, &child_scope, w, None)
 }
 
-fn var_nulled_by_join<H: CteProjectionHost>(h: &H, vp: PgPtr, scope: &[PgPtr], w: &ProjWalk) -> bool {
+fn var_nulled_by_join<H: CteProjectionHost>(h: &H, vp: Node<H>, scope: &[Node<H>], w: &ProjWalk<Node<H>>) -> bool {
     let v = h.var_info(vp);
     ancestor(scope, v.levelsup).is_some_and(|idx| scope[idx] == w.owner && h.var_nulling_has(vp, w.leaf_rti))
 }
 
 fn projection_var<H: CteProjectionHost>(
     h: &mut H,
-    vp: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    vp: Node<H>,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if !w.predicate {
         return Ok(false);
     }
@@ -237,11 +241,11 @@ fn projection_var<H: CteProjectionHost>(
 
 fn projection_expr<H: CteProjectionHost>(
     h: &mut H,
-    expr: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    expr: Node<H>,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if expr.is_none() {
         return Ok(false);
     }
@@ -277,11 +281,11 @@ fn projection_expr<H: CteProjectionHost>(
 
 fn predicate_expr<H: CteProjectionHost>(
     h: &mut H,
-    expr: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    expr: Node<H>,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let pw = ProjWalk {
         predicate: true,
         cte_name: w.cte_name.clone(),
@@ -294,21 +298,21 @@ fn predicate_expr<H: CteProjectionHost>(
 
 fn full_join_may_reduce<H: CteProjectionHost>(
     h: &mut H,
-    ji_a: PgPtr,
-    ji_b: PgPtr,
+    ji_a: Node<H>,
+    ji_b: Node<H>,
     j_rti: u32,
-    scope: &[PgPtr],
-    w: &ProjWalk,
-) -> Result<bool, H::Error> {
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
+) -> Predicate<H> {
     let lrels = h.relids_in_jointree(ji_a)?;
     let rrels = h.relids_in_jointree(ji_b)?;
-    let cur_q = *scope.last().unwrap_or(&PgPtr::default());
+    let cur_q = *scope.last().unwrap_or(&None);
     let filter = ProjWalk {
         top: w.top,
         owner: cur_q,
-        cte: PgPtr::default(),
+        cte: None,
         cte_name: String::new(),
-        cte_query: PgPtr::default(),
+        cte_query: None,
         leaf_rti: j_rti,
         column: 0,
         predicate: false,
@@ -321,18 +325,18 @@ fn full_join_may_reduce<H: CteProjectionHost>(
 
 fn spine_column_filtered<H: CteProjectionHost>(
     h: &mut H,
-    scope: &[PgPtr],
-    w: &ProjWalk,
-    left_var: PgPtr,
-) -> Result<bool, H::Error> {
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
+    left_var: Node<H>,
+) -> Predicate<H> {
     let v = h.var_info(left_var);
-    let cur_q = *scope.last().unwrap_or(&PgPtr::default());
+    let cur_q = *scope.last().unwrap_or(&None);
     let filter = ProjWalk {
         top: w.top,
         owner: cur_q,
-        cte: PgPtr::default(),
+        cte: None,
         cte_name: String::new(),
-        cte_query: PgPtr::default(),
+        cte_query: None,
         leaf_rti: v.varno,
         column: v.varattno,
         predicate: false,
@@ -345,13 +349,13 @@ fn spine_column_filtered<H: CteProjectionHost>(
 
 fn join_quals_read_column<H: CteProjectionHost>(
     h: &mut H,
-    jnode: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    jnode: Node<H>,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let ji = h.join_info(jnode);
-    let cur_q = *scope.last().unwrap_or(&PgPtr::default());
+    let cur_q = *scope.last().unwrap_or(&None);
     if w.leaf_rti != 0 {
         if cur_q == w.owner && (!w.nulling_join || ji.rti == w.leaf_rti as i32) {
             return Ok(false);
@@ -388,11 +392,11 @@ fn join_quals_read_column<H: CteProjectionHost>(
 
 fn projection_jointree<H: CteProjectionHost>(
     h: &mut H,
-    node: PgPtr,
-    scope: &[PgPtr],
-    w: &ProjWalk,
+    node: Node<H>,
+    scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
     spine: Option<&BTreeSet<u32>>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     if node.is_none() {
         return Ok(false);
     }
@@ -402,7 +406,7 @@ fn projection_jointree<H: CteProjectionHost>(
         if predicate_expr(h, ji.quals, scope, w, spine)? {
             return Ok(true);
         }
-        for item in list_ptrs(h, ji.a) {
+        for item in h.list_items(ji.a) {
             if projection_jointree(h, item, scope, w, spine)? {
                 return Ok(true);
             }
@@ -419,12 +423,12 @@ fn projection_jointree<H: CteProjectionHost>(
 
 fn projection_sources<H: CteProjectionHost>(
     h: &mut H,
-    q: PgPtr,
-    stack: &[PgPtr],
-    n: PgPtr,
+    q: Node<H>,
+    stack: &[Node<H>],
+    n: Node<H>,
     cross: bool,
     sources: &mut BTreeSet<u32>,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     h.check_stack_and_int()?;
     let ji = h.join_info(n);
     if ji.kind == PG_NODE_RANGE_TBL_REF && ji.rti > 0 {
@@ -476,8 +480,8 @@ fn projection_sources<H: CteProjectionHost>(
     Ok(true)
 }
 
-fn projection_spine<H: CteProjectionHost>(h: &mut H, scope: &[PgPtr]) -> Result<Option<BTreeSet<u32>>, H::Error> {
-    let q = *scope.last().unwrap_or(&PgPtr::default());
+fn projection_spine<H: CteProjectionHost>(h: &mut H, scope: &[Node<H>]) -> AstResult<H, Option<BTreeSet<u32>>> {
+    let q = *scope.last().unwrap_or(&None);
     let qi = h.query_info(q);
     if qi.jointree.is_none() || qi.having.is_some() {
         return Ok(None);
@@ -497,10 +501,10 @@ fn projection_spine<H: CteProjectionHost>(h: &mut H, scope: &[PgPtr]) -> Result<
 
 fn projection_query<H: CteProjectionHost>(
     h: &mut H,
-    q: PgPtr,
-    parent_scope: &[PgPtr],
-    w: &ProjWalk,
-) -> Result<bool, H::Error> {
+    q: Node<H>,
+    parent_scope: &[Node<H>],
+    w: &ProjWalk<Node<H>>,
+) -> Predicate<H> {
     if q.is_none() || (w.cte.is_some() && q == w.cte_query) {
         return Ok(false);
     }
@@ -512,7 +516,7 @@ fn projection_query<H: CteProjectionHost>(
     if predicate_expr(h, qi.having, &scope, w, spine.as_ref())? {
         return Ok(true);
     }
-    for rte in list_ptrs(h, qi.rtable) {
+    for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
         if (ri.flags & (PG_RTE_SEC_QUALS | PG_RTE_TABLESAMPLE)) != 0 {
             return Ok(true);
@@ -567,7 +571,7 @@ fn projection_query<H: CteProjectionHost>(
             return Ok(true);
         }
     }
-    for cte in list_ptrs(h, qi.ctes) {
+    for cte in h.list_items(qi.ctes) {
         let cq = h.cte_info(cte).ctequery;
         if h.node_kind(cq) == PG_NODE_QUERY && projection_query(h, cq, &scope, w)? {
             return Ok(true);
@@ -581,7 +585,7 @@ fn projection_query<H: CteProjectionHost>(
     Ok(false)
 }
 
-fn inner_join_tree<H: CteProjectionHost>(h: &mut H, n: PgPtr) -> Result<bool, H::Error> {
+fn inner_join_tree<H: CteProjectionHost>(h: &mut H, n: Node<H>) -> Predicate<H> {
     h.check_stack_and_int()?;
     let ji = h.join_info(n);
     if ji.kind == PG_NODE_RANGE_TBL_REF {
@@ -596,11 +600,11 @@ fn inner_join_tree<H: CteProjectionHost>(h: &mut H, n: PgPtr) -> Result<bool, H:
 /// Public entry for `sift_cte_projects_after_join`.
 pub fn run_projects_after_join<H: CteProjectionHost>(
     h: &mut H,
-    top: PgPtr,
-    owner: PgPtr,
-    cte: PgPtr,
+    top: Node<H>,
+    owner: Node<H>,
+    cte: Node<H>,
     column: i16,
-) -> Result<bool, H::Error> {
+) -> Predicate<H> {
     let ci = h.cte_info(cte);
     let body = ci.ctequery;
     let bqi = h.query_info(body);
