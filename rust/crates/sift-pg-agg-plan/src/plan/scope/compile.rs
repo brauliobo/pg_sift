@@ -86,12 +86,12 @@ unsafe fn distinct_member_phv(
     }
     let base = unwrap_phv(crate::pg::tagged(single_arg)).as_ptr().cast::<PgNode>();
     if base.is_null()
-        || crate::plan::pb::node_tag(crate::pg::planner_node(&base)) != crate::plan::consts::TAG_VAR
-        || crate::plan::scope::plan_path::index_col(plan, crate::pg::planner_node(&base))? != plan.layout.member_col
+        || crate::plan::pb::node_tag(planner_node(&base)) != crate::plan::consts::TAG_VAR
+        || crate::plan::scope::plan_path::index_col(plan, planner_node(&base))? != plan.layout.member_col
     {
         return Ok(false);
     }
-    let vt = crate::pg::required_node::<sift_pg_sys::pg::Var>(&base)?.vartype();
+    let vt = required_node::<sift_pg_sys::pg::Var>(&base)?.vartype();
     *g = sift_pg_base::zero::FromZeros::new_zeroed();
     g.kind = SAGG_COUNT_DISTINCT;
     g.arg = plain_agg_col(0, vt, 0);
@@ -118,7 +118,7 @@ fn compile_agg_arg(
     if measure < 0 {
         return Ok(false);
     }
-    let typid = expr_type_mod_coll(crate::pg::opt_abi(Some(arg)))?.0;
+    let typid = expr_type_mod_coll(opt_abi(Some(arg)))?.0;
     let float_class = nodes::type_class(u64::from(typid))?[0] == 3;
     g.arg = plain_agg_col(measure, typid, i32::from(plan.layout.meas_scale[measure as usize]));
     if g.kind != SAGG_COUNT && stored_float {
@@ -129,7 +129,7 @@ fn compile_agg_arg(
 }
 pub fn compile_agg(plan: &mut ScopePlan<'_>, aggregate: PgRef<'_, Aggref>) -> Result<bool, SiftError> {
     unsafe {
-        let written = crate::pg::opt_abi(Some(aggregate));
+        let written = opt_abi(Some(aggregate));
         let restype = aggregate.aggtype();
         let has_distinct = !aggregate.aggdistinct().is_empty();
         let aggfilter = aggregate.aggfilter();
@@ -139,12 +139,12 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, aggregate: PgRef<'_, Aggref>) -> Re
         } else {
             None
         };
-        let is_star_folded = rows_counted(plan, written, crate::pg::opt_abi(single_arg))?;
+        let is_star_folded = rows_counted(plan, written, opt_abi(single_arg))?;
         if is_star_folded {
             single_arg = None;
         }
         let call = (!is_star_folded).then_some(aggregate);
-        let a = crate::pg::opt_abi(call);
+        let a = opt_abi(call);
         plan.has_distinct_agg |= has_distinct;
         if call.map_or(Ok(false), |call| is_key_count(plan, call))? {
             sift_rs_scope_plan_add_col(plan, written, SCOPE_COL_KEYS)?;
@@ -162,9 +162,8 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, aggregate: PgRef<'_, Aggref>) -> Re
             } else if is_star_folded {
                 g.kind = SAGG_COUNT_STAR;
                 if let Some(filter) = aggfilter {
-                    let is_arr_or_dim =
-                        sift_agg_scope_compile_arr_filter(plan, crate::pg::opt_abi(aggfilter), &mut g.fclause)
-                            || sift_agg_scope_compile_dim_filter(plan, crate::pg::opt_abi(aggfilter), &mut g.fclause);
+                    let is_arr_or_dim = sift_agg_scope_compile_arr_filter(plan, opt_abi(aggfilter), &mut g.fclause)
+                        || sift_agg_scope_compile_dim_filter(plan, opt_abi(aggfilter), &mut g.fclause);
                     if !is_arr_or_dim {
                         let Some(BinFilter { measure: m, bins: bmask }) = bin_filter(plan, Binned::Measure, filter)?
                         else {
@@ -192,8 +191,8 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, aggregate: PgRef<'_, Aggref>) -> Re
                 } else if distinct_member_phv(
                     plan,
                     a,
-                    crate::pg::opt_abi(single_arg),
-                    crate::pg::opt_abi(aggfilter),
+                    opt_abi(single_arg),
+                    opt_abi(aggfilter),
                     has_distinct,
                     restype,
                     &mut g,
@@ -207,9 +206,8 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, aggregate: PgRef<'_, Aggref>) -> Re
                     if is_distinct_kind(g.kind) {
                         return Ok(false);
                     }
-                    let is_arr_or_dim =
-                        sift_agg_scope_compile_arr_filter(plan, crate::pg::opt_abi(aggfilter), &mut g.fclause)
-                            || sift_agg_scope_compile_dim_filter(plan, crate::pg::opt_abi(aggfilter), &mut g.fclause);
+                    let is_arr_or_dim = sift_agg_scope_compile_arr_filter(plan, opt_abi(aggfilter), &mut g.fclause)
+                        || sift_agg_scope_compile_dim_filter(plan, opt_abi(aggfilter), &mut g.fclause);
                     if is_arr_or_dim {
                         if g.kind != SAGG_COUNT_STAR && !compile_agg_arg(plan, single_arg, &mut g)? {
                             return Ok(false);
@@ -401,7 +399,7 @@ fn compile_band_period_gsets(
     let mut period_refs = sift_host::StackVec::<i32, 32>::new();
     for sgc in crate::plan::host::client::list_ptrs(proc_gc.as_ptr().cast()) {
         let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr.as_ptr())?;
-        let sref = crate::plan::pb::backend::query::tail::sgc_info(crate::pg::required_node(&sgc)?).sort_ref as i32;
+        let sref = crate::plan::pb::backend::query::tail::sgc_info(required_node(&sgc)?).sort_ref as i32;
         let g_base = unwrap_phv(unsafe { PgRef::from_raw(g.cast()) });
         let g_clean = strip_nulling_ptr(g_base)?;
         if let Some(band) = plan.bin_band_expr
@@ -555,10 +553,7 @@ pub fn compile_target(plan: &mut ScopePlan<'_>, extra: GroupExtra<'_>, out: Node
 pub fn compile_scan(plan: &mut ScopePlan<'_>, extra: GroupExtra<'_>, out: NodeOpt<'_>) -> Result<bool, SiftError> {
     let q2 = scope_pg::query_features(plan.root.parse());
     let pre_ok = q2.2 == 0 && key_filter(plan)? && key_bound(plan);
-    let having = crate::plan::host::client::fd_ptr(
-        extra.as_ptr().cast(),
-        crate::plan::host::fields::FD_GROUPPATHEXTRADATA_HAVINGQUAL,
-    );
+    let having = crate::pg::node_ptr(nodes::grouppathextradata_havingqual(extra)?);
     let upper = scope_pg::upper_target(plan.root, sift_pg_sys::pg::UpperRelationKind::UPPERREL_GROUP_AGG);
     // SAFETY: the relation, the condition and the target of the hook are live.
     let (out_rel, having) = unsafe { (PgRef::from_raw(out.as_ptr().cast()), PgRef::from_raw(having.cast::<Node>())) };
@@ -593,3 +588,6 @@ pub fn compile_scan(plan: &mut ScopePlan<'_>, extra: GroupExtra<'_>, out: NodeOp
     }
     Ok(false)
 }
+use crate::pg::opt_abi;
+use crate::pg::planner_node;
+use crate::pg::required_node;

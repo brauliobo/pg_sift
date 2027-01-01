@@ -442,7 +442,7 @@ fn extra_plans(plan: PgRef<'_, Plan>) -> PgListRef<'_, Node> {
     if let Some(ma) = node.cast::<MergeAppend>() {
         return ma.mergeplans();
     }
-    nodes::bitmap_plans(plan)
+    unsafe { PgListRef::from_raw(crate::plan::fields::bitmap_plans(plan).as_ptr().cast()) }
 }
 
 fn walk_plans<'a, T>(

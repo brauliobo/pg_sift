@@ -729,8 +729,7 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
         let raw_inner_base =
             ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>());
         let inner_base = strip_oj_relids(inner, raw_inner_base)?;
-        let (inner_folded, inner_folded_att) =
-            folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), inner_base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, PgRef::from_raw(subroot), inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
         if !(3..=6).contains(&nrels) {

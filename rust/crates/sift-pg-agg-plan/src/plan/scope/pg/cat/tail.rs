@@ -2,7 +2,7 @@ use super::super::Root;
 use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::cost::model::sift_card_scope_rows;
-use crate::plan::host::client::{fd_set, read};
+use crate::plan::host::client::read;
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::summary;
 use crate::plan::host::{inspect, operations, pg};
@@ -40,10 +40,6 @@ pub fn type_operators(a: u64, value0: u64) -> Result<(u64, u64, u64, u64), SiftE
 pub fn foreign_keys(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     let out = cat_ops::foreign_keys(a)?;
     Ok(out[0])
-}
-pub fn foreign_key_info(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
-    let out = cat_ops::foreign_key_info(a)?;
-    Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn foreign_key_enforced(a: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -444,7 +440,9 @@ pub fn set_grouppathextradata_havingqual(
     value1: crate::plan::scope::pg_leaf::GroupExtra<'_>,
     value2: u64,
 ) -> Result<(), SiftError> {
-    fd_set(value1.as_ptr().cast(), FD_GROUPPATHEXTRADATA_HAVINGQUAL, value2);
+    if let Some(extra) = value1 {
+        unsafe { sift_pg_sys::pg_set_group_extra_having(extra.as_ptr().cast(), crate::pg::node_ptr(value2).cast()) };
+    }
     Ok(())
 }
 pub fn distinct_key_of_row(a: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {

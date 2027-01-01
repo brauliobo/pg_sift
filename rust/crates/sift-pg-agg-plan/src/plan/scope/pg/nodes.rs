@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::host::client::fd_ptr;
+
 mod plan_fields;
 use super::*;
 use crate::ile::safety;

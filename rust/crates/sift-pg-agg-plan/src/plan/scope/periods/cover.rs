@@ -2,9 +2,8 @@ use super::is_int_type;
 use crate::pg::opt_abi;
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
-use crate::plan::host::client::fd_get;
-use crate::plan::host::fields::FD_SIFTSCOPEOPS_EXEC;
 use crate::plan::host::scope::summary;
 use crate::plan::pb::sys_ref;
 use crate::plan::pb::typed;
@@ -351,9 +350,9 @@ impl<'p> Joins<'p> {
     }
 }
 /// The relation among `base` that only filters the members, and its member column when the join repeats it.
-pub fn folded_rel(scope: NodeOpt<'_>, root: PlanRootOpt<'_>, base: u64) -> Result<(u32, i16), SiftError> {
+pub fn folded_rel(scope: &CSiftScopeOpsPrefix, root: PlanRootOpt<'_>, base: u64) -> Result<(u32, i16), SiftError> {
     let folded = folded_semi(root, unsafe { PgRef::from_raw(u2p(base)) })?;
-    if folded != 0 || fd_get(scope.as_ptr(), FD_SIFTSCOPEOPS_EXEC) == 0 {
+    if folded != 0 || scope.exec.is_null() {
         return Ok((folded, 0));
     }
     let joins = Joins::new(root, base)?;
@@ -383,7 +382,7 @@ pub fn key_state(
     Ok(state.is_some())
 }
 pub fn resolve_semi(
-    scope: NodeOpt<'_>,
+    scope: &CSiftScopeOpsPrefix,
     root: PlanRootOpt<'_>,
     input_rel: PlanRelOpt<'_>,
 ) -> Result<CSiftScopeSemi, SiftError> {

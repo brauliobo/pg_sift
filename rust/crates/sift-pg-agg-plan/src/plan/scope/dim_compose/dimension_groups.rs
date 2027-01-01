@@ -395,14 +395,19 @@ fn has_enforced_fk(
     let fks = tail::foreign_keys(unsafe { PgRef::from_raw(f_rel) })?;
     let mut found = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(fks) {
-        let fk = tail::foreign_key_info(unsafe { PgRef::from_raw(crate::pg::node_ptr(item)) })?;
-        let nkeys = (fk.2 & 0xFFFF) as i32;
-        let ck0 = ((fk.2 >> 16) & 0xFFFF) as u16 as i16;
-        let fk0 = ((fk.2 >> 32) & 0xFFFF) as u16 as i16;
-        if fk.0 as u32 != f_oid || fk.1 as u32 != d_oid || nkeys != 1 || ck0 != fk_att || fk0 != pk_att {
-            continue;
-        }
-        if tail::foreign_key_enforced(fk.3)? != 0 {
+        let fk = crate::pg::node_ptr(item).cast::<sift_pg_sys::ForeignKeyCacheInfo>();
+        let oid = unsafe {
+            if sift_pg_sys::pg_fkey_relation(fk) != f_oid
+                || sift_pg_sys::pg_fkey_target(fk) != d_oid
+                || sift_pg_sys::pg_fkey_count(fk) != 1
+                || sift_pg_sys::pg_fkey_column(fk) != fk_att
+                || sift_pg_sys::pg_fkey_target_column(fk) != pk_att
+            {
+                continue;
+            }
+            sift_pg_sys::pg_fkey_oid(fk)
+        };
+        if tail::foreign_key_enforced(oid.into())? != 0 {
             found = true;
             break;
         }

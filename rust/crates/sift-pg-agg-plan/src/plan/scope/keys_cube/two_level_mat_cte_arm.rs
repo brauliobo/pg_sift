@@ -5,8 +5,7 @@ use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_sub
 use super::two_level_union::MappedArm;
 use crate::pg::opt_abi;
 use crate::pg::planner_node;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
+
 use crate::plan::host::pg as host_pg;
 use crate::plan::scope::lookup_map::document::document_rel;
 use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
@@ -160,7 +159,7 @@ fn resolve_member_join_rel<'p>(
             let sj = nodes::specialjoininfo_jointype_fields(item)?;
             if sj.0 == JOIN_LEFT && bms_count(sj.1)? == 1 && bms_is_member(r, sj.1)? {
                 sj_ptr = addr_ptr(item);
-                let oj = fd_get(sj_ptr.cast(), FD_SPECIALJOININFO_OJRELID) as i64;
+                let oj = field!(&sj_ptr.cast(), SpecialJoinInfo, ojrelid) as i64;
                 if oj > 0 {
                     jids = host_pg::bms_add_member(jids, oj)?;
                 }
@@ -195,8 +194,7 @@ pub(super) fn compile_member_arm<'p>(
         let base_raw =
             ptr_addr(scope_pg::planner_query(planner_node(&subroot.cast())).1.as_ptr().cast::<sift_abi::PgNode>());
         let base = strip_oj_relids(arm.root, base_raw)?;
-        let (inner_folded, inner_folded_att) =
-            folded_rel(PgRef::from_raw(ptr::from_ref(tc.scope).cast()), PgRef::from_raw(subroot), base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, PgRef::from_raw(subroot), base)?;
         let inner_rels = bms_del(bms_copy(base)?, inner_folded as i32)?;
         let rel_cnt = bms_count(inner_rels)?;
         if !(3..=8).contains(&rel_cnt) {
@@ -389,3 +387,4 @@ pub(super) fn build_member_subquery_path<'p>(
     )?;
     unsafe { planner::live(crate::pg::node_ptr(subq_path)) }
 }
+use crate::plan::fields::field;

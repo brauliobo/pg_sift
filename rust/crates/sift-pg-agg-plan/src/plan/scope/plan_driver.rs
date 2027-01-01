@@ -29,7 +29,7 @@ use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck};
 use core::ffi::c_int;
-use core::{iter, mem, ptr, slice};
+use core::{iter, mem, slice};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra};
 use sift_host::SiftError;
@@ -361,9 +361,9 @@ fn add_upper_paths(
     out: NodeOpt<'_>,
     extra: GroupExtra<'_>,
 ) -> Result<(), SiftError> {
-    let (scope, root) = (ptr::from_ref(ops).cast(), query.root().as_ptr().cast::<HostPlannerInfo>());
+    let root = query.root().as_ptr().cast::<HostPlannerInfo>();
     let input_rel = input.as_ptr().cast::<HostRelOptInfo>();
-    let semi = unsafe { resolve_semi(PgRef::from_raw(scope), PgRef::from_raw(root), PgRef::from_raw(input_rel)) }?;
+    let semi = unsafe { resolve_semi(ops, PgRef::from_raw(root), PgRef::from_raw(input_rel)) }?;
     let tc = TryAuxCtx { scope: ops, query, input_rel: input, out, extra, semi: &semi };
     let joins = scope_pg::join_summary(planner_node(&root.cast()))[0] as c_int;
     let rels: Vec<c_int> = tc.relations().iter().map(|r| r as i32).collect();

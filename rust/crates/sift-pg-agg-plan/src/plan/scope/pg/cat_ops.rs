@@ -2,9 +2,8 @@
 use super::u2p;
 use crate::hooks::sift_col_plan_cache_memo;
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get};
+
 use crate::plan::host::externs::CreateStandaloneExprContext;
-use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, pg};
 use core::ptr;
 use sift_abi::PgNode;
@@ -31,15 +30,6 @@ pub fn eval_const(p0: NodeOpt<'_>, p1: u64) -> Result<u64, SiftError> {
     }
     unsafe { pg_try_call(|| FreeExprContext(ec.cast(), true)) }?;
     Ok((pg::make_const(ty, tm, col, tl, res, u64::from(nl), u64::from(bv))?) as usize as u64)
-}
-pub fn foreign_key_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let cr = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONRELID);
-    let cfr = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONFRELID);
-    let nk = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_NKEYS);
-    let oid = fd_get(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONOID);
-    let k0 = arr_rw(fd_addr(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
-    let f0 = arr_rw(fd_addr(a.as_ptr(), FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
-    Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
 }
 pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) -> Result<[u64; 4], SiftError> {
     use crate::plan::pb::core::CardStatsExt;
@@ -76,7 +66,8 @@ pub fn aggspec_route_fields(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     let Some(spec) = (unsafe { a.as_ptr().cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>().as_ref() }) else {
         return Ok([0; 4]);
     };
-    let marker = fd_get(spec.marker.cast(), FD_SIFTAGGMARKER_ROUTER);
+    let marker =
+        if spec.marker.is_null() { 0 } else { unsafe { sift_pg_sys::pg_marker_router(spec.marker.cast()) as u64 } };
     Ok([spec.route as u64, marker, u64::from(spec.relid) | (u64::from(spec.is_table) << 32), 0])
 }
 pub fn foreign_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
