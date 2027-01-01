@@ -40,7 +40,7 @@ unsafe fn memory_context_alloc_aligned(context: McxtRef<'_>, size: usize, alignt
     unsafe { crate::pg::server::MemoryContextAllocAligned(context.as_ptr(), size, alignto, flags) }
 }
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
-const MCXT_ALLOC_NO_OOM: c_int = 0x02;
+use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 #[inline]
 unsafe fn pg_cache_free(ptr: *mut c_void) {
     unsafe { crate::bm25::sift_cache_free(ptr) };

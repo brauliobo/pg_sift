@@ -6,6 +6,7 @@ pub use crate::freshness::SIFT_DERIVED_BATCH_CD;
 use crate::ops_abi_types::PreaggRange;
 use core::cmp::{Ordering, Reverse};
 use sift_abi::ffi::CSiftGranuleState;
+use sift_f2_wire::abi_consts::preagg_scope::SIFT_PREAGG_DEAD_PCT;
 use sift_f2_wire::abi_consts::shared::SIFT_GSTATE_HAS_DV;
 use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageGran;
 use std::collections::BinaryHeap;
@@ -22,6 +23,10 @@ pub const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
 
 pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
+/// The most payloads one source part may be spread over before they are written again as one.
+pub const SIFT_DERIVED_MAX_PAYLOAD_LEVELS: usize = 64;
+/// A part with more records than this is written again as a whole.
+const REPACK_MAX_RECORDS: u64 = 4;
 pub const SIFT_PREAGG_GRANULE: u8 = 1;
 pub use sift_abi::format::SIFT_F2_FMT_2_4;
 
@@ -30,8 +35,7 @@ pub const SEC_PREAGG_ROLLUP: u16 = 0x0203;
 pub const SEC_DERIVED_LIST: u16 = 0x0210;
 pub(crate) const SEC_LOOKUP_DEPS: u16 = 0x021B;
 
-/// Returns true iff a granule in a relink candidate has a clean DV state
-/// (`sift_merge_gran_dv_clean` in `merge_runs.c`).
+/// Whether a summary made without deletes is still true of a granule that a merge wrote.
 #[inline]
 pub const fn is_gran_dv_clean(
     rec_src_dv_gen: u64,
@@ -449,6 +453,87 @@ pub const fn carried_run_est_bytes(part_nbytes: u64, part_ngranules: u32, span: 
 pub const fn is_small_payload_fragmented(payload_count: usize, total_bytes: u64) -> bool {
     payload_count >= SMALL_PAYLOAD_REPACK_MIN_COUNT
         && total_bytes < (payload_count as u64).saturating_mul(SMALL_PAYLOAD_REPACK_AVG_BYTES)
+}
+
+/// One record of a source part: which payload it links, and how much of that payload it uses.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct LinkedPayload {
+    pub derived_gen: u64,
+    pub granules: u64,
+    pub live_granules: u64,
+    pub bytes: u64,
+}
+
+/// The payloads of a source part, each once with all granules that its records use, and the number of the records.
+/// Returns `None` if there are more payloads than a part may have.
+fn linked_payloads(records: impl IntoIterator<Item = LinkedPayload>) -> Option<(Vec<LinkedPayload>, u64)> {
+    let (mut payloads, mut count) = (Vec::<LinkedPayload>::new(), 0);
+    for record in records.into_iter().filter(|r| r.derived_gen != 0 && r.granules != 0) {
+        count += 1;
+        match payloads.iter().rposition(|known| known.derived_gen == record.derived_gen) {
+            Some(known) => payloads[known].live_granules += record.live_granules,
+            None if payloads.len() == SIFT_DERIVED_MAX_PAYLOAD_LEVELS => return None,
+            None => payloads.push(record),
+        }
+    }
+    Some((payloads, count))
+}
+
+fn has_tiny_payloads(payloads: &[LinkedPayload]) -> bool {
+    let tiny = payloads.iter().filter(|p| p.granules == 1);
+    let (count, bytes) = tiny.fold((0, 0u64), |(n, bytes), p| (n + 1, bytes.saturating_add(p.bytes)));
+    is_small_payload_fragmented(count, bytes)
+}
+
+/// Whether the payloads of one source part should be written again as fewer ones: there are too many, too small, or
+/// too much of one is dead.
+pub fn payloads_need_repack(records: impl IntoIterator<Item = LinkedPayload>) -> bool {
+    let Some((payloads, _)) = linked_payloads(records) else {
+        return true;
+    };
+    let dead = |p: &LinkedPayload| p.granules.saturating_sub(p.live_granules);
+    payloads.iter().any(|p| dead(p) > 0 && dead(p) * 100 >= p.granules * SIFT_PREAGG_DEAD_PCT)
+        || has_tiny_payloads(&payloads)
+}
+
+/// Which payloads of a source part a refresh writes again instead of linking them once more.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Repack {
+    All,
+    /// The payloads of these generations.
+    Some(Vec<u64>),
+}
+
+impl Repack {
+    pub fn contains(&self, derived_gen: u64) -> bool {
+        match self {
+            Self::All => true,
+            Self::Some(payloads) => payloads.contains(&derived_gen),
+        }
+    }
+}
+
+/// The payloads of a source part that are written again once some of its granules changed, or `None` if the dead
+/// granules do not pay for it.
+pub fn payloads_to_repack(records: impl IntoIterator<Item = LinkedPayload>) -> Option<Repack> {
+    let Some((payloads, records)) = linked_payloads(records) else {
+        return Some(Repack::All);
+    };
+    let live: u64 = payloads.iter().map(|p| p.live_granules.min(p.granules)).sum();
+    let dead = payloads.iter().map(|p| p.granules).sum::<u64>() - live;
+    if live == 0 {
+        return None;
+    }
+    if has_tiny_payloads(&payloads) {
+        return Some(Repack::All);
+    }
+    if dead * 100 < live * SIFT_PREAGG_DEAD_PCT {
+        return None;
+    }
+    if records > payloads.len() as u64 || records > REPACK_MAX_RECORDS || records * 2 >= live {
+        return Some(Repack::All);
+    }
+    Some(Repack::Some(payloads.iter().filter(|p| p.live_granules < p.granules).map(|p| p.derived_gen).collect()))
 }
 
 /// Plans contiguous groups of small carried runs to coalesce during `relink_granules`

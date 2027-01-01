@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CDictEnc, CGranuleDesc, CPartBuf, SIFT_CELL_STR, pg_free, sift_f2d_part_buf_append_try,
-    sift_f2d_part_read_tids_try, sift_f2d_xid_horizon_status,
+    CDictEnc, CGranuleDesc, CPartBuf, SIFT_CELL_STR, pg_free, sift_f2d_part_buf_append_try, sift_f2d_part_read_tids_try,
 };
 use crate::f2::storage::abi::consts::{
     SIFT_CENC_DICT_CODE, SIFT_CHUNK_COMPRESSED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT, SIFT_GDESC_ALL_FROZEN,
@@ -22,7 +21,7 @@ use crate::f2::storage::part::tid::{
 };
 use crate::guard::opt_slice;
 use crate::storage::compact::runner::pg_try::pg_try;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_compact::dict::CodeMap;
@@ -34,10 +33,10 @@ use sift_pg_base::zero::FromZeros;
 use std::borrow::Cow;
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 /// The granules of the source parts in key order, each marked as copied or rewritten.
-pub(crate) unsafe fn classify_granules(hx: &CSiftHybridCtx) -> Result<Vec<HybClassItem>, sift_host::SiftError> {
+pub(crate) unsafe fn classify_granules(hx: &mut CSiftHybridCtx<'_>) -> Result<Vec<HybClassItem>, sift_host::SiftError> {
     unsafe {
-        let (rel, sp, hc, kb) = (&*hx.rel, &*hx.spec, hx.hc, usize::from(hx.km.key_bytes));
-        let cins = opt_slice(hx.in_parts, hx.ngens.max(0) as usize);
+        let (rel, sp, kb) = (hx.rel, hx.spec, usize::from(hx.km.key_bytes));
+        let cins = hx.in_parts.as_slice();
         let kinds = opt_slice(sp.kinds, sp.ncols.max(0) as usize);
         let dom = hx.dp.dominant as usize;
         let dom_level = cins[dom].d.level;
@@ -64,12 +63,12 @@ pub(crate) unsafe fn classify_granules(hx: &CSiftHybridCtx) -> Result<Vec<HybCla
                 let row_dead = !hin.dead.all.is_null() && !(*hin.dead.all.add(g_idx)).is_null();
                 let xid_valid = gd.min_xid != 0;
                 let one_open_xact = (gd.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;
-                let xst = if one_open_xact && !hc.is_null() && xid_valid {
-                    sift_f2d_xid_horizon_status(hc, gd.min_xid as u32)
+                let xst = if one_open_xact && xid_valid {
+                    crate::host::sift_xid_horizon_status(hx.hc, gd.min_xid as u32)
                 } else {
                     0
                 };
-                let xpass = hybrid_granule_xid_passable(u32::from(gd.flags), dom_level, !hc.is_null(), xid_valid, xst);
+                let xpass = hybrid_granule_xid_passable(u32::from(gd.flags), dom_level, true, xid_valid, xst);
                 let folds = !hx.fold.is_null() && folds_granule(hx, p, g)?;
                 let (epoch_id, epoch_ok) = granule_epoch(hx, p, g)?;
                 let mut rewrite = part_rewrites || !xpass || row_dead || folds || !epoch_ok;
@@ -119,8 +118,8 @@ pub(crate) fn mark_copied(
 }
 
 pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
-    hx_opaque: *const c_void,
-    in_part: *const CSiftHybridIn,
+    hx: &crate::storage::abi::structs::CSiftHybridCtx<'_>,
+    hin: &CSiftHybridIn,
     dicts: &HybridDicts,
     p: c_int,
     g: u32,
@@ -132,13 +131,11 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     remapped_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if in_part.is_null() || remapped_out.is_null() {
+        if remapped_out.is_null() {
             return Err(invalid_err("null remap_pass_full arg"));
         }
         *remapped_out = false;
         let nc = ncols.max(0) as usize;
-        let hin = &*in_part;
-        let hx = &*hx_opaque.cast::<CSiftHybridCtx>();
         let changed = |map: &Option<CodeMap>| map.as_ref().is_some_and(|m| !m.identity);
         let col_needs: Vec<bool> = dicts.source(p as usize).iter().map(changed).collect();
         if !col_needs.contains(&true) {
@@ -150,16 +147,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         let mut nrows = 0u32;
         let mut c_refs = vec![CSiftChunkRef::default(); nchunks];
         let want_ptr = if rec_out.is_null() { col_needs.as_ptr() } else { ptr::null() };
-        hyb_remap_chunk_try(
-            hx_opaque.cast(),
-            p,
-            g,
-            want_ptr,
-            &mut raw_rec,
-            &mut got_nchunks,
-            &mut nrows,
-            c_refs.as_mut_ptr(),
-        )?;
+        hyb_remap_chunk_try(hx, p, g, want_ptr, &mut raw_rec, &mut got_nchunks, &mut nrows, c_refs.as_mut_ptr())?;
         let needs_chunk = (0..nc).any(|c| {
             let cr = &c_refs[c + 1];
             col_needs[c]
@@ -188,9 +176,9 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
                 if is_remap_col {
                     let mut head = Vec::new();
                     let codes = pg_try(|| {
-                        let v = sift_granule_open_part(&*hx.rel, hin.part, raw_rec, orig_gd.data_len, &orig_gd);
-                        remap_dict_chunk(&v, k as i32, (*hx.spec).compress_alg, &mut head, |codes| {
-                            pg_result(hx.rel, || {
+                        let v = sift_granule_open_part(hx.rel, hin.part, raw_rec, orig_gd.data_len, &orig_gd);
+                        remap_dict_chunk(&v, k as i32, hx.spec.compress_alg, &mut head, |codes| {
+                            pg_result(hx.rel.as_ptr(), || {
                                 for code in codes {
                                     *code = i64::from(dicts.union_code(p as usize, k - 1, *code as u64)?);
                                 }
@@ -254,21 +242,17 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     }
 }
 pub unsafe fn sift_hybrid_tid_hash_single_pass(
-    h: &crate::f2::storage::abi::structs::CSiftHybridCtx,
-    grans: *const CSiftHybridOutGran,
+    h: &crate::f2::storage::abi::structs::CSiftHybridCtx<'_>,
+    grans: &[CSiftHybridOutGran],
     dir: *const CGranuleDesc,
-    ng: u32,
     nrows: u64,
     len: &mut u64,
 ) -> *mut c_char {
     unsafe {
         let build = |out: &mut *mut c_char, err: &mut sift_abi::SiftErrBuf| {
             crate::guard::run_ffi(err, || {
-                let (cins, cgrs, cdir) = (
-                    opt_slice(h.in_parts, h.ngens.max(0) as usize),
-                    opt_slice(grans, ng as usize),
-                    opt_slice(dir, ng as usize),
-                );
+                let ng = grans.len() as u32;
+                let (cins, cgrs, cdir) = (h.in_parts.as_slice(), grans, opt_slice(dir, ng as usize));
                 let mut b = CTidHashBuild::default();
                 sift_tid_hash_build_begin(&mut b, nrows, ng, len);
                 for (g, og) in cgrs.iter().enumerate() {
@@ -278,7 +262,11 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                         let hin = &cins[usize::from(og.src_part)];
                         let mut tp = ptr::null_mut();
                         sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
-                            h.rel, hin.part, hin.dir, og.src_g, &mut tp
+                            h.rel.as_ptr(),
+                            hin.part,
+                            hin.dir,
+                            og.src_g,
+                            &mut tp
                         ))?;
                         (tp, true)
                     };
@@ -291,7 +279,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                 Ok(())
             })
         };
-        crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), build)
+        crate::storage::common::pg_rs_call_out(h.rel.as_ptr(), ptr::null_mut(), build)
     }
 }
 pub unsafe fn sift_dicts_section(dicts: *const *const CDictEnc, nc: c_int, compress_alg: c_int) -> CPartBuf {
@@ -362,6 +350,6 @@ unsafe fn dicts_section(ds: &[*const CDictEnc], compress_alg: c_int, plan: &Hybr
         pg_global::call_out(FromZeros::new_zeroed(), encode)
     }
 }
-pub unsafe fn sift_hybrid_build_dicts_section(h: &crate::f2::storage::abi::structs::CSiftHybridCtx) -> CPartBuf {
-    unsafe { dicts_section(h.dp.encoders(), (*h.spec).compress_alg, &h.dp) }
+pub unsafe fn sift_hybrid_build_dicts_section(h: &crate::f2::storage::abi::structs::CSiftHybridCtx<'_>) -> CPartBuf {
+    unsafe { dicts_section(h.dp.encoders(), h.spec.compress_alg, &h.dp) }
 }

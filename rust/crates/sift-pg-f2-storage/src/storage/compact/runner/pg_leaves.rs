@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         pg_try(move || {
-            let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+            let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             let cnt = at.len();
@@ -188,7 +188,7 @@ pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
     part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
 pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u16 {
-    unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*rel, e.cast()).flags }
+    unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*rel, &*e.cast()).flags }
 }
 pub(crate) unsafe fn sift_f2c_edit_init_online(
     edit: *mut CSiftManifestEdit,
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             ptr::null(),
             (&raw const rows).cast(),
         );
-        crate::f2::storage::lookup::build_read::sift_derived_list_use_cubes(build, derived_cubes.cast());
+        crate::f2::storage::lookup::build_read::sift_derived_list_use_cubes(build.as_mut(), &*derived_cubes.cast());
         let _ = crate::f2::storage::lookup::build_read::finish::sift_derived_list_add(
             build,
             0,
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
 }
 pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) -> Result<(), SiftError> {
     unsafe {
-        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
         (*out).cache_pin = register_cleanup(cur, TransformRootPin { pin_id }, root_pin_cb)?.cast();
         Ok(())
     }

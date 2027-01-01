@@ -1,7 +1,14 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::compact::xform::ops::{pg_dup_array, pg_dup_slice};
+use crate::f2::storage::granule::part::write_abi::{
+    CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
+    SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
+    SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
+    SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
+};
 use crate::f2::storage::part::base::api;
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
@@ -11,7 +18,7 @@ use crate::f2::storage::part::base::{
     CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_INLINE,
     SIFT_SEC_FLAG_NO_CRC,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::{PartAt, PartHeader, read_extlist};
@@ -21,25 +28,6 @@ use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CSiftPart;
-pub(crate) unsafe fn bulk_finish_with_point(
-    bw: *mut c_void,
-    run: *mut c_void,
-    point_name: &CStr,
-) -> Result<(), SiftError> {
-    unsafe {
-        if sift_r3_pf_bulk_n(bw) > 0 {
-            sift_r3_pf_point_hit_try(point_name.as_ptr())?;
-        }
-        sift_r3_pf_bulk_finish_try(bw, run)
-    }
-}
-use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc};
-use crate::f2::storage::granule::part::write_abi::{
-    CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
-    SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
-    SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
-    SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
-};
 fn fits_header_page(secs: &[CSecInput]) -> bool {
     let mut bytes = core::mem::size_of::<CPartHeaderData>() as u64
         + (secs.len() as u64) * core::mem::size_of::<CSecDirEntry>() as u64;
@@ -151,10 +139,7 @@ unsafe fn write_stream_impl(
         let nsec = secs.len();
         let npages = payload_pages(stream_bytes);
         let mut crc = vec![Crc32cHasher::new(); nsec];
-        let holdoff = sift_r3_pf_holdoff_count();
-        let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext.as_ptr(), ext.len() as i32, pre_extended, pin.bulk_tail)?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let res = (|| -> Result<(), SiftError> {
+        PartWriter::write(rel, ext, pre_extended, pin.bulk_tail, c"sift-part-stream-buffered", |writer| {
             let mut g = 0u64;
             for &ex in ext {
                 for b in 0..ex.nblocks {
@@ -162,48 +147,39 @@ unsafe fn write_stream_impl(
                         break;
                     }
                     let blk = ex.start + b;
-                    let (fresh, pg) = sift_r3_pf_bulk_page_try(bw, run, blk)?;
-                    let from = payload_bytes(g);
-                    let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
-                    let mut page = PageWriter::init(&mut *pg.cast(), SiftPageType::Data, pin.part_gen, pin.part_id);
-                    let data = &mut page.payload_area_mut()[..n as usize];
-                    for i in 0..nsec {
-                        let lo = from.max(dir[i].off);
-                        let hi = (from + n).min(dir[i].off + secs[i].len);
-                        if secs[i].inline_in_header || lo >= hi {
-                            continue;
+                    writer.page(blk, |pg| {
+                        let from = payload_bytes(g);
+                        let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
+                        let mut page = PageWriter::init(pg, SiftPageType::Data, pin.part_gen, pin.part_id);
+                        let data = &mut page.payload_area_mut()[..n as usize];
+                        for i in 0..nsec {
+                            let lo = from.max(dir[i].off);
+                            let hi = (from + n).min(dir[i].off + secs[i].len);
+                            if secs[i].inline_in_header || lo >= hi {
+                                continue;
+                            }
+                            let dst = &mut data[(lo - from) as usize..(hi - from) as usize];
+                            let offset = lo - dir[i].off;
+                            if secs[i].fill.is_some() {
+                                sift_r3_pf_call_fill_try(&secs[i], offset, dst)?;
+                                crc[i].update(dst);
+                            } else {
+                                dst.copy_from_slice(sift_pg_base::guard::opt_slice(
+                                    secs[i].data.add(offset as usize),
+                                    dst.len(),
+                                ));
+                            }
                         }
-                        let dst = &mut data[(lo - from) as usize..(hi - from) as usize];
-                        let offset = lo - dir[i].off;
-                        if let Some(fill) = secs[i].fill {
-                            sift_r3_pf_call_fill_try(fill, secs[i].fill_arg, offset, hi - lo, dst.as_mut_ptr().cast())?;
-                            crc[i].update(dst);
-                        } else {
-                            dst.copy_from_slice(sift_pg_base::guard::opt_slice(
-                                secs[i].data.add(offset as usize),
-                                dst.len(),
-                            ));
-                        }
-                    }
-                    page.set_used(n as usize)?;
-                    if fresh {
-                        sift_r3_pf_bulk_run_write_try(run, blk, pg)?;
-                    }
+                        page.set_used(n as usize)
+                    })?;
                     g += 1;
                 }
                 if g >= npages {
                     break;
                 }
             }
-            bulk_finish_with_point(bw, run, c"sift-part-stream-buffered")?;
             Ok(())
-        })();
-        drop(_mcxt);
-        if let Err(e) = res {
-            sift_r3_pf_bulk_abort(bw, run, holdoff);
-            return Err(e);
-        }
-        crate::c::sift_host_free(bw);
+        })?;
         for i in 0..nsec {
             if secs[i].fill.is_some() {
                 let fin = crc[i].finalize();
@@ -264,8 +240,8 @@ unsafe fn part_write_header_page_impl(
             let d = &mut dir[i];
             d.off += h.inline_meta_off as u64;
             let dst = pdata.add(d.off as usize);
-            if let Some(fill) = s.fill {
-                sift_r3_pf_call_fill_try(fill, s.fill_arg, 0, s.len, dst)?;
+            if s.fill.is_some() {
+                sift_r3_pf_call_fill_try(s, 0, sift_pg_base::guard::opt_slice_mut(dst.cast(), s.len as usize))?;
                 if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                     d.crc32c = sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(dst.cast(), s.len as usize));
                 }
@@ -280,12 +256,12 @@ unsafe fn part_write_header_page_impl(
         );
         writer.set_used(fixed as usize + core::mem::size_of_val(ext) + inline_bytes as usize)?;
         writer.seal()?;
-        sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
+        sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, &*page.cast())?;
     }
     Ok(())
 }
-pub(crate) fn part_write_version_impl(rel: *mut HostRel, fmt21_flags: u32) -> Result<u16, SiftError> {
-    if !rel.is_null() {
+pub(crate) fn part_write_version_impl(rel: Option<&HostRel>, fmt21_flags: u32) -> Result<u16, SiftError> {
+    if let Some(rel) = rel {
         let minor = unsafe { sift_r3_pf_meta_minor_try(rel)? };
         if minor >= SIFT_F2_FMT_2_4 {
             return Ok(SIFT_PARTHDR_VERSION_2_4);
@@ -310,9 +286,7 @@ pub(super) unsafe fn part_admit_impl(
             return Ok(true);
         }
         let cost = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
-        let mut ok = false;
-        sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
-        if !ok {
+        if !sift_r3_pf_admission_accept_try(rel, &*pin.admission, cost)? {
             return Ok(false);
         }
         pin.part_gen = sift_r3_pf_manifest_new_gen_try(rel)?;

@@ -13,8 +13,8 @@ pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
 pub(crate) unsafe fn bm25a_doc_slot_values_try(
     heap: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
-    slot: *mut HostSlot,
-    estate: *mut PgExecutorState,
+    slot: &HostSlot,
+    estate: &PgExecutorState,
     values: &mut [u64],
     isnull: &mut [bool],
 ) -> Result<(), SiftError> {
@@ -22,8 +22,8 @@ pub(crate) unsafe fn bm25a_doc_slot_values_try(
         requests::FormKeys {
             slot: heap.as_ptr().cast(),
             info: info.cast(),
-            heap: slot.cast(),
-            estate: estate.cast(),
+            heap: slot.as_ptr().cast(),
+            estate: estate.as_ptr().cast(),
             values: values.as_mut_ptr().cast(),
             nulls: isnull.as_mut_ptr().cast(),
         }
@@ -55,16 +55,16 @@ pub(crate) fn bm25a_unique_fetch_begin_try(heap: &HostRel) -> Result<*mut c_void
     let a = unsafe { request.invoke() }?;
     Ok(a.fetch)
 }
-pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut HostSlot, fetch: *mut c_void) {
-    let a = requests::ProbeClear { slot: slot.cast(), fetch: fetch.cast() };
+pub(crate) unsafe fn bm25a_unique_fetch_end(slot: &HostSlot, fetch: *mut c_void) {
+    let a = requests::ProbeClear { slot: slot.as_ptr().cast(), fetch: fetch.cast() };
     unsafe { a.invoke_infallible() };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_probe_row_try(
     index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
-    estate: *mut PgExecutorState,
-    slot: *mut HostSlot,
+    estate: &PgExecutorState,
+    slot: &HostSlot,
     fetch: *mut c_void,
     pred: *mut c_void,
     blk: u32,
@@ -76,8 +76,8 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
         requests::ProbeRow::run_ok(|a| {
             a.heap = index.as_ptr().cast();
             a.index = info.cast();
-            a.info = estate.cast();
-            a.estate = slot.cast();
+            a.info = estate.as_ptr().cast();
+            a.estate = slot.as_ptr().cast();
             a.slot = fetch.cast();
             a.fetch = pred.cast();
             a.keys = crate::host::ffi_input(values.as_ptr());
@@ -143,8 +143,8 @@ pub(crate) unsafe fn bm25a_unique_seg_close(seg: *mut c_void) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     info: *mut sift_abi::PgIndexInfo,
-    estate: *mut PgExecutorState,
-    slot: *mut HostSlot,
+    estate: &PgExecutorState,
+    slot: &HostSlot,
     fetch: *mut c_void,
     blk: u32,
     off: u16,
@@ -154,8 +154,8 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     let a = unsafe {
         requests::ProbeRow::run_ok(|a| {
             a.heap = info.cast();
-            a.index = estate.cast();
-            a.info = slot.cast();
+            a.index = estate.as_ptr().cast();
+            a.info = slot.as_ptr().cast();
             a.estate = fetch.cast();
             a.slot = values.as_mut_ptr().cast();
             a.fetch = isnull.as_mut_ptr().cast();

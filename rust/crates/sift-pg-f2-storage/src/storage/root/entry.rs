@@ -1,16 +1,14 @@
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::f2::storage::abi::PartViewRef;
-use crate::f2::storage::abi::base::{
-    CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
-};
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::common::{corrupt_err, oom_err};
+use crate::f2::storage::abi::base::{CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_xid_cache_init};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::part::sec_comp::check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 use sift_host::SiftError;
@@ -49,9 +47,8 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_pend_del_read_live_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
+    sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
 };
-use crate::f2::storage::root::stor::sift_f2d_mf_write_image_try;
 /* ---- 1. dv_join.c ---- */
 pub(crate) unsafe fn sift_dv_concat_shifted(
     in_: &[CDvJoinIn],
@@ -76,8 +73,8 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         if ndirty == 0 {
             return ptr::null_mut();
         }
-        let out = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDv>(), true).cast::<CDv>();
-        let gran = pg_alloc(ptr::null_mut(), ndirty * core::mem::size_of::<CDvGran>(), false).cast::<CDvGran>();
+        let out = pg_alloc(None, core::mem::size_of::<CDv>(), true).cast::<CDv>();
+        let gran = pg_alloc(None, ndirty * core::mem::size_of::<CDvGran>(), false).cast::<CDvGran>();
         if out.is_null() || gran.is_null() {
             return ptr::null_mut();
         }
@@ -109,30 +106,13 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         if out_ref.ndirty > 0 { out } else { ptr::null_mut() }
     }
 }
-pub(crate) unsafe fn sift_dv_join_sparse(nrows: &[u64], ndead: *const u64, dead_pct: c_int) -> bool {
-    unsafe {
-        let pct = dead_pct as u64;
-        let (mut rows, mut dead) = (0u64, 0u64);
-        for (i, &r) in (nrows).iter().enumerate() {
-            let d = *ndead.add(i);
-            if d * 100 >= r * pct {
-                return false;
-            }
-            rows += r;
-            dead += d;
-        }
-        dead * 100 < rows * pct
-    }
+pub(crate) fn sift_dv_join_sparse(parts: &[CSiftPartDesc], dead_pct: c_int) -> bool {
+    !parts.is_empty() && parts.iter().all(|p| u128::from(p.ndead) * 100 < u128::from(p.nrows) * dead_pct as u64 as u128)
 }
-pub(crate) unsafe fn sift_dv_join_keeps_sketch(nrows: *const u64, ndead: *const u64, n: c_int) -> bool {
-    unsafe {
-        let (mut rows, mut dead) = (0u64, 0u64);
-        for i in 0..(n.max(0) as usize) {
-            rows += *nrows.add(i);
-            dead += *ndead.add(i);
-        }
-        dead * 100 <= rows
-    }
+pub(crate) fn sift_dv_join_keeps_sketch(parts: &[CSiftPartDesc]) -> bool {
+    let rows = parts.iter().map(|p| u128::from(p.nrows)).sum::<u128>();
+    let dead = parts.iter().map(|p| u128::from(p.ndead)).sum::<u128>();
+    dead * 100 <= rows
 }
 /* ---- 2. batch.c ---- */
 pub fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int {
@@ -162,24 +142,30 @@ pub fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
     let blocks = nrows.div_ceil(SIFT_BATCH_VBLOCK_ROWS);
     blocks.div_ceil(unit) * unit
 }
-pub unsafe fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
-    unsafe {
-        *a = CStrArena { cx, chunks: ptr::null_mut(), at: ptr::null_mut(), left: 0, nchunks: 0, bytes: 0 };
+impl CStrArena {
+    pub(crate) fn new(cx: Option<&HostMemCtx>) -> Self {
+        Self {
+            cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
+            chunks: ptr::null_mut(),
+            at: ptr::null_mut(),
+            left: 0,
+            nchunks: 0,
+            bytes: 0,
+        }
     }
 }
 fn arena_chunk_alloc(a: &mut CStrArena, payload: usize) -> *mut u8 {
     unsafe {
-        let c = pg_alloc(a.cx, 8 + payload, false).cast::<*mut c_void>();
+        let c = pg_alloc(a.cx.as_ref(), 8 + payload, false).cast::<*mut c_void>();
         *c = a.chunks.cast();
         a.chunks = c;
         a.nchunks += 1;
         c.cast::<u8>().add(8)
     }
 }
-pub unsafe fn sift_str_arena_copy(a: *mut CStrArena, s: *const c_char, len: u32) -> *mut c_char {
+pub(crate) unsafe fn sift_str_arena_copy(ar: &mut CStrArena, bytes: &[u8]) -> *mut c_char {
     unsafe {
-        let ar = &mut *a;
-        let need = (len as usize) + 1;
+        let need = bytes.len() + 1;
         let p = if need > SIFT_BATCH_STR_CHUNK / 4 {
             arena_chunk_alloc(ar, need)
         } else {
@@ -192,25 +178,10 @@ pub unsafe fn sift_str_arena_copy(a: *mut CStrArena, s: *const c_char, len: u32)
             ar.left -= need;
             cur
         };
-        if len > 0 && !s.is_null() {
-            sift_pg_base::guard::copy_opt(s.cast::<u8>(), p, len as usize);
-        }
-        *p.add(len as usize) = 0;
+        bytes.as_ptr().copy_to_nonoverlapping(p, bytes.len());
+        *p.add(bytes.len()) = 0;
         ar.bytes += need;
         p.cast::<c_char>()
-    }
-}
-pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
-    unsafe {
-        let ar = &mut *a;
-        let mut c = ar.chunks;
-        while !c.is_null() {
-            let next = (*c).cast::<*mut c_void>();
-            pg_free(c.cast::<u8>());
-            c = next;
-        }
-        let cx = ar.cx;
-        *ar = CStrArena { cx, chunks: ptr::null_mut(), at: ptr::null_mut(), left: 0, nchunks: 0, bytes: 0 };
     }
 }
 fn key_column(attnum: i16, flags: u8) -> [u8; 4] {
@@ -243,71 +214,33 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CS
         compute_key_sig(&cols[..nsort.min(SIFT_KEY_ORDER_MAX)])
     }
 }
-pub unsafe fn sift_f2_part_key_sig(p_0: &HostRel, p_1: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+pub(crate) fn sift_rs_f2_part_key_sig(rel: &HostRel, part: PartViewRef<'_>) -> Result<u32, SiftError> {
+    let Some(section) = part.section(SEC_SCHEMA) else {
+        return Ok(0);
+    };
+    let raw = section.read(rel)?;
+    let _free = crate::f2::storage::common::PgFreePtr(raw.cast());
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), 0, |out, eb| {
-            sift_rs_f2_part_key_sig(p_0, p_1, out, eb)
-        })
-    }
-}
-pub unsafe fn sift_rs_f2_part_key_sig(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sig_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        {
-            let _f = || {
-                *sig_out = 0;
-                let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                    rel.as_ptr(),
-                    part,
-                    SEC_SCHEMA,
-                    &mut len,
-                    &mut raw
-                ))?;
-                if raw.is_null() {
-                    return Ok(());
-                }
-                let res = (|| -> Result<u32, sift_host::SiftError> {
-                    let schema = raw.cast::<u8>();
-                    let Some(ids) = crate::host::sift_rs_tbl_f2_schema_identities(sift_pg_base::guard::opt_slice(
-                        schema,
-                        len as usize,
-                    ))?
-                    else {
-                        return Ok(0);
-                    };
-                    let (h0, h1) =
-                        (ptr::read_unaligned(schema.cast::<u16>()), ptr::read_unaligned(schema.add(2).cast::<u16>()));
-                    let nsort = usize::from(h1 & 0x00FF);
-                    if nsort > SIFT_KEY_ORDER_MAX {
-                        return Err(corrupt_err(format!("The schema section of a part sorts by {nsort} columns.")));
-                    }
-                    let sort_off = (4 + usize::from(h0) + 1) & !1usize;
-                    let sort = schema.add(sort_off);
-                    let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
-                    for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
-                        let c = ptr::read_unaligned(sort.add(k * 2).cast::<u16>()) as usize;
-                        if c >= ids.len() {
-                            return Err(corrupt_err(
-                                "The schema section of a part sorts by a column it does not have.",
-                            ));
-                        }
-                        let (attnum, flags) = (ids[c].attnum, *sort.add(nsort * 2 + k));
-                        *slot = key_column(attnum, flags);
-                    }
-                    Ok(compute_key_sig(&cols[..nsort]))
-                })();
-                pg_free(raw);
-                let sig = res?;
-                *sig_out = sig;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
+        let schema = &*raw;
+        let Some(ids) = crate::host::sift_rs_tbl_f2_schema_identities(schema)? else { return Ok(0) };
+        let h0 = u16::from_ne_bytes([schema[0], schema[1]]);
+        let h1 = u16::from_ne_bytes([schema[2], schema[3]]);
+        let nsort = usize::from(h1 & 0x00FF);
+        if nsort > SIFT_KEY_ORDER_MAX {
+            return Err(corrupt_err(format!("The schema section of a part sorts by {nsort} columns.")));
         }
+        let sort_off = (4 + usize::from(h0) + 1) & !1usize;
+        let sort = &schema[sort_off..];
+        let mut cols = [[0; 4]; SIFT_KEY_ORDER_MAX];
+        for (k, slot) in cols.iter_mut().enumerate().take(nsort) {
+            let c = usize::from(u16::from_ne_bytes([sort[k * 2], sort[k * 2 + 1]]));
+            if c >= ids.len() {
+                return Err(corrupt_err("The schema section of a part sorts by a column it does not have."));
+            }
+            let (attnum, flags) = (ids[c].attnum, sort[nsort * 2 + k]);
+            *slot = key_column(attnum, flags);
+        }
+        Ok(compute_key_sig(&cols[..nsort]))
     }
 }
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
@@ -340,7 +273,7 @@ unsafe fn collect_unsorted_pending_dead(
     rel: &HostRel,
     part_id: u64,
     pd_head: u32,
-    snap: *const sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<Option<Vec<u64>>, sift_host::SiftError> {
     unsafe {
         if pd_head == INVALID_BLOCK_NUMBER {
@@ -352,7 +285,7 @@ unsafe fn collect_unsorted_pending_dead(
         })?;
         let mut xc = [0u64; 67];
         let xc_ptr = xc.as_mut_ptr().cast();
-        sift_f2d_xid_cache_init(xc_ptr, snap);
+        sift_f2d_xid_cache_init(xc_ptr, snap.map_or(ptr::null(), ptr::from_ref));
         let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
         if nrecs > 0 && !recs.is_null() {
             let rslice = sift_pg_base::guard::opt_slice(recs, nrecs.max(0) as usize);
@@ -366,69 +299,53 @@ unsafe fn collect_unsorted_pending_dead(
         Ok(Some(dead))
     }
 }
-pub unsafe fn sift_f2_pending_dead_head(
-    p_0: &HostRel,
-    p_1: u64,
-    p_2: u32,
-    p_3: *const sift_abi::HostSnap,
-    p_4: &mut c_int,
-) -> *mut u64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out)
-        })
-    }
-}
-pub unsafe fn sift_rs_f2_pending_dead_head(
+pub unsafe fn sift_f2_pending_dead_head<'a>(
     rel: &HostRel,
     part_id: u64,
-    pd_head: u32,
-    snap: *const sift_abi::HostSnap,
-    n_out: &mut c_int,
-    out_ptr: *mut *mut u64,
-) -> Result<(), sift_host::SiftError> {
+    head: u32,
+    snap: Option<&sift_abi::HostSnap>,
+    cx: sift_pg_base::pg::McxtRef<'a>,
+) -> Option<sift_pg_base::pg::PgSlice<'a, u64>> {
+    use sift_pg_base::pg::McxtOps;
     unsafe {
-        *n_out = 0;
-        *out_ptr = ptr::null_mut();
-        let Some(mut dead) = collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? else {
-            return Ok(());
-        };
-        dead.sort_unstable();
-        let buf = pg_alloc(ptr::null_mut(), dead.len().max(1) * 8, false).cast::<u64>();
-        if buf.is_null() {
-            return Err(oom_err());
-        }
-        sift_pg_base::guard::write_slice(buf, dead.as_ref());
-        *n_out = dead.len() as i32;
-        *out_ptr = buf;
-        Ok(())
+        pg_result_out(rel.as_ptr(), None, |out| {
+            if let Some(mut dead) = collect_unsorted_pending_dead(rel, part_id, head, snap)? {
+                dead.sort_unstable();
+                *out = Some(cx.copy_slice(&dead)?);
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_f2_pending_dead(
     rel: &HostRel,
-    entry: *const CSiftPartitionEntry,
-    snap: *const sift_abi::HostSnap,
-    n_out: &mut c_int,
-    out_ptr: &mut *mut u64,
-) -> Result<(), sift_host::SiftError> {
+    entry: &CSiftPartitionEntry,
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<Vec<u64>, sift_host::SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f2d_part_pd_head_try(rel.as_ptr(), entry.cast(), output, eb)
+            sift_f2d_part_pd_head_try(rel.as_ptr(), core::ptr::from_ref(entry).cast(), output, eb)
         })?;
-        let part_id = (*entry.cast::<CSiftPartitionEntry>()).part_id;
-        sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr)?;
-        Ok(())
+        let mut dead = collect_unsorted_pending_dead(rel, entry.part_id, head, snap)?.unwrap_or_default();
+        dead.sort_unstable();
+        Ok(dead)
     }
 }
-pub unsafe fn sift_f2_staged_index(mut staged: *const u64, mut nstaged: c_int) -> *mut sift_abi::HostPendingIndex {
+pub fn staged_tids(words: &[u64]) -> Result<&[u64], SiftError> {
+    match words {
+        [SIFT_PAR_VIEW_MAGIC, count, rest @ ..] => rest
+            .get(..*count as usize)
+            .ok_or_else(|| corrupt_err("The staged delete count exceeds the parallel scan view.")),
+        _ => Ok(words),
+    }
+}
+pub unsafe fn sift_f2_staged_index(words: &[u64]) -> *mut sift_abi::HostPendingIndex {
     unsafe {
-        if nstaged >= 2 && !staged.is_null() {
-            if *staged == SIFT_PAR_VIEW_MAGIC {
-                nstaged = (*staged.add(1)) as i32;
-                staged = staged.add(2);
-            }
-        }
-        sift_f2d_pdel_idx_chain(staged, nstaged, ptr::null())
+        sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
+            let tids = staged_tids(words)?;
+            *out = sift_f2d_pdel_idx_chain(tids.as_ptr(), tids.len() as c_int, ptr::null());
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_pending_index_head(
@@ -439,25 +356,14 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_4: *const sift_abi::HostPendingIndex,
 ) -> *mut sift_abi::HostPendingIndex {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_f2_pending_index_head(&*p_0, p_1, p_2, p_3, p_4, out))
-    }
-}
-pub unsafe fn sift_rs_f2_pending_index_head(
-    rel: &HostRel,
-    part_id: u64,
-    pd_head: u32,
-    snap: *const sift_abi::HostSnap,
-    staged_px: *const sift_abi::HostPendingIndex,
-    out_px: *mut *mut sift_abi::HostPendingIndex,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let dead = collect_unsorted_pending_dead(rel, part_id, pd_head, snap)?;
-        let px = match dead {
-            Some(ref v) => sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as i32, staged_px),
-            None => sift_f2d_pdel_idx_chain(ptr::null(), 0, staged_px),
-        };
-        *out_px = px;
-        Ok(())
+        pg_result_out(p_0, ptr::null_mut(), |out| {
+            let dead = collect_unsorted_pending_dead(&*p_0, p_1, p_2, p_3.as_ref())?;
+            *out = match dead {
+                Some(v) => sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as i32, p_4),
+                None => sift_f2d_pdel_idx_chain(ptr::null(), 0, p_4),
+            };
+            Ok(())
+        })
     }
 }
 /* ---- 5. check_objects.c ---- */
@@ -485,16 +391,6 @@ pub fn sift_rs_f2_check_section_sums(rel: &HostRel, part: PartViewRef<'_>) -> Re
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2_check_l0(
-    rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    entry: *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_check_l0_try(rel.as_ptr(), spec, entry.cast()) }
-}
 pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_check_objects_try(rel.as_ptr()) }
-}
-pub unsafe fn sift_mf_write_image(rel: &HostRel, blk: u32, image: *const c_char) {
-    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_f2d_mf_write_image_try(rel, blk, image)) };
 }

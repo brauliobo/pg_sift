@@ -17,7 +17,7 @@ use crate::f2::storage::abi::granule_gp::{
     chunk_zeroed, exc_mask_bytes, sift_cc_close, sift_cc_rs_handle, sift_r3_mcxt_current, vec_cell_size, vstr_make,
 };
 use crate::f2::storage::codec::core::{sift_rs_cc_decode, sift_rs_cc_decode_range};
-use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc, scope_alloc_t, scope_free, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc_t, scope_free, unsupported_err};
 use crate::f2::storage::granule::codes::sift_rs_cc_blob_u32;
 use crate::f2::storage::granule::dec::{
     chunk_cc_open_impl, chunk_close_impl, chunk_dict_impl, chunk_exc_mask_impl, chunk_f8_impl, chunk_ints_impl,
@@ -117,7 +117,21 @@ fn is_str_enc(enc: u16) -> bool {
 fn load_be64(p: &[u8]) -> u64 {
     u64::from_be_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]])
 }
-fn vec_cursor_open_impl(v: &CGranuleView, col: c_int, vtype: c_int, cur: &mut CGranVecCursor) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_vec_cursor_open(
+    v: *const CGranuleView,
+    col: c_int,
+    vtype: c_int,
+    cur: *mut CGranVecCursor,
+    err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    unsafe { sift_pg_base::guard::run_ffi(err, || vec_cursor_open_impl(&*v, col, vtype, &mut *cur)) }
+}
+pub fn vec_cursor_open_impl(
+    v: &CGranuleView,
+    col: c_int,
+    vtype: c_int,
+    cur: &mut CGranVecCursor,
+) -> Result<(), SiftError> {
     unsafe {
         *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
         cur.vtype = vtype;
@@ -156,15 +170,15 @@ pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
         *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, SiftError> {
+fn cursor_exc(cur: &mut CGranVecCursor) -> Result<Option<&CVariantExcStream>, SiftError> {
     unsafe {
         let c = &cur.chunk;
         if !cur.exc.is_null() || c.exc.is_null() {
-            return Ok(cur.exc.cast_const());
+            return Ok(cur.exc.as_ref());
         }
         let flags = (&*c.ref_).flags;
         if (flags & SIFT_CHUNK_HAS_OVERFLOW) == 0 {
-            return Ok(cur.exc.cast_const());
+            return Ok(cur.exc.as_ref());
         }
         let h = &*c.exc;
         let x = scope_alloc_t::<CVariantExcStream>(1, true)?;
@@ -187,18 +201,20 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, Sift
         stream.entries = entries;
         stream.payload_buf = entries.add(h.n_entries as usize + 1).cast::<u8>();
         cur.exc = x;
-        Ok(x.cast_const())
+        Ok(x.as_ref())
     }
 }
-fn cursor_num(cur: &mut CGranVecCursor) -> Result<*mut u8, SiftError> {
+fn cursor_num(cur: &mut CGranVecCursor) -> Result<&mut [u64], SiftError> {
+    let words = SIFT_VEC_LEN + COLUMN_PADDING_BYTES / 8 + 8;
     if cur.num.is_null() {
-        cur.num = scope_alloc((SIFT_VEC_LEN + COLUMN_PADDING_BYTES / 8 + 8) * 8, false)?;
+        cur.num = scope_alloc_t::<u64>(words, true)?.cast();
     }
-    Ok(cur.num.cast())
+    let ptr: *mut u64 = cur.num.cast();
+    Ok(unsafe { opt_slice_mut(ptr, words) })
 }
 fn cursor_ints(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[i64], SiftError> {
     unsafe {
-        let out = cursor_num(cur)?.cast::<i64>();
+        let out = cursor_num(cur)?.as_mut_ptr().cast::<i64>();
         if !cur.prepared {
             cur.cc = chunk_cc_open_impl(&cur.chunk)?.cast();
             cur.prepared = true;
@@ -217,7 +233,7 @@ fn cursor_ints(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[i64],
         Ok(opt_slice(out, n as usize))
     }
 }
-fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int) -> Result<*const u32, SiftError> {
+fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int, n: usize) -> Result<&[u32], SiftError> {
     unsafe {
         if !cur.prepared {
             want_enc(&cur.chunk, cur.chunk.enc == SIFT_CENC_DICT_CODE)?;
@@ -227,52 +243,38 @@ fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int) -> Result<*const u32, 
             if cur.chunk.nnonnull > 0 {
                 let cap = cc_cap32(cur.chunk.nnonnull as u32);
                 cur.dict_codes = scope_alloc_t::<u32>(cap, false)?;
-                (sift_rs_cc_blob_u32(codes, codes_len, cur.chunk.nnonnull as u32, cur.dict.n, cur.dict_codes))?;
+                sift_rs_cc_blob_u32(
+                    opt_slice(codes.cast::<u8>(), codes_len as usize),
+                    cur.chunk.nnonnull as u32,
+                    cur.dict.n,
+                    opt_slice_mut(cur.dict_codes, cap),
+                )?;
             }
             cur.prepared = true;
         }
-        Ok(if !cur.dict_codes.is_null() { cur.dict_codes.add(k0 as usize) } else { ptr::null() })
+        Ok(if !cur.dict_codes.is_null() { opt_slice(cur.dict_codes.add(k0 as usize), n) } else { &[] })
     }
 }
-fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<*const f64, SiftError> {
-    let vals = cursor_num(cur)?.cast::<f64>();
+fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[f64], SiftError> {
+    let vals = cursor_num(cur)?.as_mut_ptr().cast::<f64>();
+    let n = (k1 - k0).max(0) as usize;
     want_enc(&cur.chunk, is_f8_enc(cur.chunk.enc))?;
-    if cur.chunk.enc != SIFT_CENC_ALP {
-        chunk_f8_impl(&cur.chunk, k0, k1, vals)?;
-        return Ok(vals.cast_const());
-    }
-    if cur.alp_all.is_null() {
-        let cap = cur.chunk.nnonnull as usize + COLUMN_PADDING_BYTES / 8 + 8;
-        cur.alp_all = scope_alloc_t::<f64>(cap, false)?;
-        chunk_f8_impl(&cur.chunk, 0, cur.chunk.nnonnull, cur.alp_all)?;
-    }
-    Ok(unsafe { cur.alp_all.add(k0 as usize).cast_const() })
-}
-fn cursor_strs(
-    cur: &mut CGranVecCursor,
-    k0: c_int,
-    k1: c_int,
-) -> Result<(*const *const c_char, *const u32), SiftError> {
     unsafe {
-        let (enc, nn) = (cur.chunk.enc, cur.chunk.nnonnull);
-        want_enc(&cur.chunk, is_str_enc(enc))?;
-        if !cur.windowed
-            && matches!(enc, SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_FSST | SIFT_CENC_FIXED16 | SIFT_CENC_DICT_CODE)
-        {
-            if cur.str_p.is_null() {
-                let cap = nn.max(1) as usize;
-                cur.str_p = scope_alloc_t::<*const c_char>(cap, false)?;
-                cur.str_len = scope_alloc_t::<u32>(cap, false)?;
-                chunk_strs_own_impl(&cur.chunk, 0, nn, cur.str_p, cur.str_len, &mut cur.str_own)?;
-            }
-            return Ok((cur.str_p.add(k0 as usize).cast_const(), cur.str_len.add(k0 as usize).cast_const()));
+        if cur.chunk.enc != SIFT_CENC_ALP {
+            chunk_f8_impl(&cur.chunk, k0, k1, opt_slice_mut(vals, n))?;
+            return Ok(opt_slice(vals.cast_const(), n));
         }
-        if cur.batch_p.is_null() {
-            cur.batch_p = scope_alloc_t::<*const c_char>(SIFT_VEC_LEN, false)?;
-            cur.batch_len = scope_alloc_t::<u32>(SIFT_VEC_LEN, false)?;
+        if cur.alp_all.is_null() {
+            let cap = cur.chunk.nnonnull as usize + COLUMN_PADDING_BYTES / 8 + 8;
+            cur.alp_all = scope_alloc_t::<f64>(cap, false)?;
+            chunk_f8_impl(
+                &cur.chunk,
+                0,
+                cur.chunk.nnonnull,
+                opt_slice_mut(cur.alp_all, cur.chunk.nnonnull.max(0) as usize),
+            )?;
         }
-        chunk_strs_own_impl(&cur.chunk, k0, k1, cur.batch_p, cur.batch_len, ptr::null_mut())?;
-        Ok((cur.batch_p.cast_const(), cur.batch_len.cast_const()))
+        Ok(opt_slice(cur.alp_all.add(k0 as usize).cast_const(), n))
     }
 }
 use core::mem::MaybeUninit;
@@ -325,8 +327,39 @@ fn cursor_fill_strs(
     valid: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let (p, len) = cursor_strs(cur, k0, k1)?;
-        let n = (k1 - k0) as usize;
+        let (enc, nn) = (cur.chunk.enc, cur.chunk.nnonnull);
+        want_enc(&cur.chunk, is_str_enc(enc))?;
+        let n = (k1 - k0).max(0) as usize;
+        let (p, len) = if !cur.windowed
+            && matches!(enc, SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_FSST | SIFT_CENC_FIXED16 | SIFT_CENC_DICT_CODE)
+        {
+            if cur.str_p.is_null() {
+                let cap = nn.max(1) as usize;
+                cur.str_p = scope_alloc_t::<*const c_char>(cap, false)?;
+                cur.str_len = scope_alloc_t::<u32>(cap, false)?;
+                let ptrs = cur.str_p.cast::<MaybeUninit<*const c_char>>();
+                let lens = cur.str_len.cast::<MaybeUninit<u32>>();
+                let nall = nn.max(0) as usize;
+                chunk_strs_own_impl(
+                    &cur.chunk,
+                    0,
+                    nn,
+                    opt_slice_mut(ptrs, nall),
+                    opt_slice_mut(lens, nall),
+                    Some(&mut cur.str_own),
+                )?;
+            }
+            (cur.str_p.add(k0 as usize).cast_const(), cur.str_len.add(k0 as usize).cast_const())
+        } else {
+            if cur.batch_p.is_null() {
+                cur.batch_p = scope_alloc_t::<*const c_char>(SIFT_VEC_LEN, false)?;
+                cur.batch_len = scope_alloc_t::<u32>(SIFT_VEC_LEN, false)?;
+            }
+            let ptrs = cur.batch_p.cast::<MaybeUninit<*const c_char>>();
+            let lens = cur.batch_len.cast::<MaybeUninit<u32>>();
+            chunk_strs_own_impl(&cur.chunk, k0, k1, opt_slice_mut(ptrs, n), opt_slice_mut(lens, n), None)?;
+            (cur.batch_p.cast_const(), cur.batch_len.cast_const())
+        };
         let pointers = opt_slice(p, n);
         let lengths = opt_slice(len, n);
         if dst.vtype == (SVEC_STRVIEW as i32) {
@@ -360,13 +393,13 @@ fn cursor_fill_strs(
         Ok(())
     }
 }
-fn cursor_decode_inner(
-    cur: &mut CGranVecCursor,
+fn cursor_decode_inner<'a>(
+    cur: &'a mut CGranVecCursor,
     row_off: u32,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: Option<&mut *const CVariantExcStream>,
-) -> Result<(), SiftError> {
+    want_exc: bool,
+) -> Result<Option<&'a CVariantExcStream>, SiftError> {
     unsafe {
         if (nrows as usize) > SIFT_VEC_LEN || (row_off + nrows as u32) > cur.chunk.nrows as u32 {
             return Err(invalid_err(format!(
@@ -397,22 +430,18 @@ fn cursor_decode_inner(
         } else {
             &[]
         };
-        if let Some(slot) = exc_out {
-            *slot = cursor_exc(cur)?;
-        }
+        let exc_ptr = if want_exc { cursor_exc(cur)?.map_or(ptr::null(), ptr::from_ref) } else { ptr::null() };
         let count = (k1 - k0) as usize;
         match dst.vtype as u32 {
             SVEC_BOOL | SVEC_I32 | SVEC_I64 | SVEC_NUM64 => {
                 cursor_fill_ints(cur, k0, k1, nrows as usize, dst, valid)?;
             }
             SVEC_F64 => {
-                let vals = cursor_f8(cur, k0, k1)?;
-                let values = opt_slice(vals, count);
+                let values = cursor_f8(cur, k0, k1)?;
                 scatter_values(vector_slots::<f64>(dst, nrows as usize), valid, |k| values[k]);
             }
             SVEC_DICT32 => {
-                let code = cursor_dict_codes(cur, k0)?;
-                let values = opt_slice(code, count);
+                let values = cursor_dict_codes(cur, k0, count)?;
                 scatter_values(vector_slots::<u32>(dst, nrows as usize), valid, |k| values[k]);
                 dst.dict = (&raw const cur.dict).cast();
             }
@@ -425,41 +454,61 @@ fn cursor_decode_inner(
             SIFT_VEC_PAD,
         )
         .fill(0);
-        Ok(())
+        Ok(exc_ptr.as_ref())
     }
 }
-fn vec_cursor_decode_impl(
-    cur: &mut CGranVecCursor,
+pub unsafe fn sift_r3_vec_cursor_decode(
+    cur: *mut CGranVecCursor,
+    row_off: u32,
+    nrows: u16,
+    dst: *mut CSiftVec,
+    exc_out: *mut *const CVariantExcStream,
+    err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            let exc = vec_cursor_decode_impl(&mut *cur, row_off, nrows, &mut *dst, !exc_out.is_null())?;
+            if let Some(slot) = exc_out.as_mut() {
+                *slot = exc.map_or(core::ptr::null(), core::ptr::from_ref);
+            }
+            Ok(())
+        })
+    }
+}
+pub fn vec_cursor_decode_impl<'a>(
+    cur: &'a mut CGranVecCursor,
     row_off: u32,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: Option<&mut *const CVariantExcStream>,
-) -> Result<(), SiftError> {
+    want_exc: bool,
+) -> Result<Option<&'a CVariantExcStream>, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cur.cx.cast());
-        let r = cursor_decode_inner(cur, row_off, nrows, dst, exc_out);
+        let r = cursor_decode_inner(cur, row_off, nrows, dst, want_exc);
         drop(_mcxt);
         r
     }
 }
-fn granule_decode_vec_impl(
+fn granule_decode_vec_impl<'a>(
     v: &CGranuleView,
     col: c_int,
     row_off: u16,
     nrows: u16,
     dst: &mut CSiftVec,
-    exc_out: Option<&mut *const CVariantExcStream>,
-) -> Result<(), SiftError> {
+    want_exc: bool,
+) -> Result<Option<&'a CVariantExcStream>, SiftError> {
     unsafe {
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();
         let views = matches!(dst.vtype as u32, SVEC_STRVIEW | SVEC_UUID | SVEC_NUM128 | SVEC_INTERVAL);
         vec_cursor_open_impl(v, col, dst.vtype, &mut cur)?;
         cur.windowed = true;
-        let r = vec_cursor_decode_impl(&mut cur, row_off as u32, nrows, dst, exc_out);
-        if let Err(e) = r {
-            vec_cursor_close_impl(&mut cur);
-            return Err(e);
-        }
+        let exc = match vec_cursor_decode_impl(&mut cur, row_off as u32, nrows, dst, want_exc) {
+            Ok(exc) => exc.map_or(ptr::null(), ptr::from_ref),
+            Err(e) => {
+                vec_cursor_close_impl(&mut cur);
+                return Err(e);
+            }
+        };
         if cur.dict_ready {
             let d = match scope_alloc_t::<CGranuleDict>(1, false) {
                 Ok(p) => p,
@@ -493,6 +542,6 @@ fn granule_decode_vec_impl(
             cur.str_own = CStrOwn::default();
         }
         vec_cursor_close_impl(&mut cur);
-        Ok(())
+        Ok(exc.as_ref())
     }
 }

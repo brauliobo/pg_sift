@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: 
     });
 }
 pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
-    let ids = unsafe { relops_cur_ids(index) };
+    let ids = unsafe { relops_cur_ids(&*index) };
     PENDING_HASHES.with(|c| {
         for p in c.borrow_mut().iter_mut() {
             if p.index == ids.relid && p.superseded_by == 0 {
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
     });
 }
 unsafe fn defer_schema_hash(index: &HostRel, hash: u32) -> Result<(), SiftError> {
-    let h = unsafe { relops_hook(index.as_ptr()) }?;
+    let h = unsafe { relops_hook(index) }?;
     PENDING_HASHES.with(|c| {
         c.borrow_mut().push(PendingHash { index: h.relid, hash, subid: h.subid, superseded_by: 0 });
     });
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_f2_stored_layout(index: *mut HostRel, hash: *mut u
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let Some((relid, meta_hash, state_flags)) = relops_stored_meta(index)? else {
+                let Some((relid, meta_hash, state_flags)) = relops_stored_meta(&*index)? else {
                     *out = false;
                     return Ok(());
                 };
@@ -148,7 +148,12 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let h = relops_rekey_hash(schema.cast(), attno, from, to)?;
+                let h = relops_rekey_hash(
+                    &*schema.cast(),
+                    attno,
+                    crate::storage::root::required_cstr(from)?,
+                    crate::storage::root::required_cstr(to)?,
+                )?;
                 if h.renamed != hash {
                     *out = false;
                     return Ok(());
@@ -164,13 +169,14 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
+                let index = &*index;
                 let sh = relops_take_leaves(index)?;
                 if sh.holds_rows {
                     *out = false;
                     return Ok(());
                 }
-                defer_schema_hash(&*index, sh.hash)?;
-                sift_pg_base::host_result!(sift_f2s3_relops_inval_try(index))?;
+                defer_schema_hash(index, sh.hash)?;
+                sift_pg_base::host_result!(sift_f2s3_relops_inval_try(index.as_ptr()))?;
                 *out = true;
                 Ok(())
             })

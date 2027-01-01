@@ -1,43 +1,32 @@
-use crate::abi::sift_types::CSiftPartSpec;
 pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod externs;
 pub mod pg;
 pub(crate) use self::externs::{
-    bs_allocset_create, bs_rowbuf_new, sift_r3_bs_alloc_grow_try, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try,
-    sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try, sift_r3_bs_count_stream_part,
-    sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try, sift_r3_bs_dsa_alloc_try,
-    sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_emit_page_io_try,
-    sift_r3_bs_fsm_alloc_bulk_extent_try, sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try,
-    sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
-    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try,
-    sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds, sift_r3_bs_key_marks_aux_bytes,
-    sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try, sift_r3_bs_part_inline_sec_bytes,
+    bs_allocset_create, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try,
+    sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try, sift_r3_bs_granule_rows,
+    sift_r3_bs_granule_xid_bounds, sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_part_inline_sec_bytes,
     sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_add_granule_try, sift_r3_bs_preagg_begin_try,
-    sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_release_one_part_quiet, sift_r3_bs_rowbuf_free,
-    sift_r3_bs_shred_reset_keys_try,
+    sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_release_one_part_quiet, sift_r3_bs_shred_reset_keys_try,
 };
 pub mod build;
 pub mod commit;
 pub mod par;
-pub mod stage;
-pub mod stage_abi;
-pub mod stage_cursor;
-pub mod stage_merge;
-pub mod stream_api;
+pub mod staging;
 pub mod stream_finish;
 pub mod stream_write;
 pub mod validate;
 pub use crate::abi::consts::INVALID_DSA_POINTER;
 pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
-use crate::f2::storage::abi::base::{CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
-use crate::f2::storage::granule::part::write_abi::{CColPromo, CTidIndexEntry, CZone};
-use crate::f2::storage::l0::rowbuf::{CClusterGate, CRowBuf, SIFT_BOUND_BYTES};
+use crate::f2::storage::granule::part::write_abi::{CTidIndexEntry, CZone};
+use crate::f2::storage::l0::rowbuf::SIFT_BOUND_BYTES;
 use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
+use sift_f2_l0::rows::{ClusterGate, Rows};
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
 pub const STREAM_KEEP_BUF_BYTES: u64 = 8 << 20;
@@ -90,250 +79,133 @@ pub struct CManifestEdit {
     pub _rest: [u8; 340],
 }
 sift_pg_base::from_zeros!(CManifestEdit);
-/// C-ABI mirror of `StageColView` (80 bytes).
-pub use crate::f2::storage::abi::structs::CStageColView;
-pub use crate::f2::storage::abi::structs::CStageSliceCursor;
 const _: () = assert!(core::mem::size_of::<CBuildRange>() == 48);
 const _: () = assert!(core::mem::size_of::<CBuildRangeOut>() == 360);
 const _: () = assert!(core::mem::size_of::<CManifestEdit>() == 384);
-const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
-const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug)]
-pub struct CBuildPtr(pub *mut u8);
-impl CBuildPtr {
-    #[inline]
-    pub unsafe fn field<T>(self, off: usize) -> *mut T {
-        unsafe { self.0.add(off).cast::<T>() }
-    }
-    #[inline]
-    pub unsafe fn heap(self) -> *mut c_void {
-        unsafe { *self.field(0) }
-    }
-    #[inline]
-    pub unsafe fn index(self) -> *mut c_void {
-        unsafe { *self.field(8) }
-    }
-    #[inline]
-    pub unsafe fn f(self) -> *const CF2Rel {
-        unsafe { *self.field(16) }
-    }
-    #[inline]
-    pub unsafe fn derived_ptr(self) -> *const c_void {
-        unsafe { self.field::<c_void>(24) }
-    }
-    #[inline]
-    pub unsafe fn cx(self) -> *mut sift_abi::HostMemCtx {
-        unsafe { *self.field(328) }
-    }
-    #[inline]
-    pub unsafe fn budget(self) -> *mut u64 {
-        unsafe { self.field(8176) }
-    }
-    #[inline]
-    pub unsafe fn nparticipants(self) -> *mut c_int {
-        unsafe { self.field(8196) }
-    }
-    #[inline]
-    pub unsafe fn ranges(self) -> *mut c_int {
-        unsafe { self.field(8240) }
-    }
-    #[inline]
-    pub unsafe fn splits(self) -> *mut *const CBuildRange {
-        unsafe { self.field(8248) }
-    }
-    #[inline]
-    pub unsafe fn range_out(self) -> *mut *mut CBuildRangeOut {
-        unsafe { self.field(8264) }
-    }
-    #[inline]
-    pub unsafe fn ranged_committed(self) -> *mut bool {
-        unsafe { self.field(8272) }
-    }
-    #[inline]
-    pub unsafe fn stage(self) -> *mut *mut c_void {
-        unsafe { self.field(8280) }
-    }
-    #[inline]
-    pub unsafe fn fuse(self) -> *mut *mut c_void {
-        unsafe { self.field(8296) }
-    }
-    #[inline]
-    pub unsafe fn scopes_fused(self) -> *mut u32 {
-        unsafe { self.field(8304) }
-    }
-    #[inline]
-    pub unsafe fn parts_written(self) -> *mut c_int {
-        unsafe { self.field(8308) }
-    }
+#[repr(C)]
+#[derive(Debug)]
+pub(crate) struct StreamWriter<'a> {
+    pub(super) _reserved: u64,
+    pub(super) rel: *mut HostRel,
+    pub(crate) rel_info: *const CF2Rel,
+    pub(super) part_id: u32,
+    pub(super) part_gen: u64,
+    pub(super) level: u16,
+    pub(super) tier: c_int,
+    pub(super) budget: usize,
+    pub(super) shared: Option<&'a CBuildSharedCodecs>,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) granule_cx: *mut sift_abi::HostMemCtx,
+    pub(super) gbuf: *mut Rows,
+    pub(super) gbuf_str_bytes: u64,
+    pub(super) granule_enc: CPartBuf,
+    pub(super) chunk_bodies: *mut CPartBuf,
+    pub(super) chunk_refs: *mut CChunkRef,
+    pub(super) _reserved_chunk: u64,
+    pub(super) dcodes: *mut CPartBuf,
+    pub(super) dict_seen: *mut *mut u64,
+    pub(super) cluster_gate: ClusterGate,
+    pub(super) stream_buf: CPartBuf,
+    pub(super) streaming_started: bool,
+    pub(super) split_epochs: bool,
+    pub(super) extents: *mut CExtent,
+    pub(super) nextents: c_int,
+    pub(super) ext_cap: c_int,
+    pub(super) cur_ext: CExtent,
+    pub(super) cur_ext_blk: u32,
+    pub(super) bulk_run: Option<core::ptr::NonNull<crate::manifest::rt::bulk::CSiftBulkRun>>,
+    pub(super) fallback_w: crate::manifest::rt::bulk::CSiftPartBulkWriter,
+    pub(super) fallback_open: bool,
+    pub(super) stream_off: u64,
+    pub(super) gdata_bytes: u64,
+    pub(super) gdata_comp_bytes: u64,
+    pub(super) pages_written: u64,
+    pub(super) est_rows: u64,
+    pub(super) est_pages: u64,
+    pub(super) extra_part_flags: u32,
+    pub(super) extlist_blk: u32,
+    pub(super) extlist_n: c_int,
+    pub(super) hdr_blk: u32,
+    pub(super) ngranules: u32,
+    pub(super) gcap: u32,
+    pub(super) total_rows: u64,
+    pub(super) dir: *mut CGranuleDesc,
+    pub(super) tix: *mut CTidIndexEntry,
+    pub(super) tid_end: *mut u32,
+    pub(super) zones: *mut CZone,
+    pub(super) range_zones: CPartBuf,
+    pub(super) range_types: *const u32,
+    pub(super) tstride: CPartBuf,
+    pub(super) tstride_off: *mut u32,
+    pub(super) excs: CPartBuf,
+    pub(super) vers: CPartBuf,
+    pub(super) unfrozen: bool,
+    pub(super) pmin: u64,
+    pub(super) pmax: u64,
+    pub(super) tid_min: u64,
+    pub(super) tid_max: u64,
+    pub(super) want_preagg: bool,
+    pub(super) pa: *mut c_void,
+    pub(super) derived: *mut c_void,
+    pub(super) pa_cap: u32,
+    pub(super) col_stats: *mut c_void,
+    pub(super) mstats: *mut c_void,
+    pub(super) daymask: *mut c_void,
+    pub(super) agg_totals: *mut c_void,
+    pub(super) km_spec: crate::storage::part::marks::CKeySpec,
+    pub(super) has_km_spec: bool,
+    pub(super) km_builder: *mut c_void,
+    pub(super) km_broken: bool,
+    pub(super) has_prev_km: bool,
+    pub(super) prev_km: [crate::storage::part::marks::CKeyVal; 8],
+    pub(super) prev_km_buf: CPartBuf,
+    pub(super) want_skip: bool,
+    pub(super) has_explicit_skip: bool,
+    pub(super) skip_tab: *mut u64,
+    pub(super) skip_tab_gen: *mut u32,
+    pub(super) skip_gen: u32,
+    pub(super) skip_tri_tab: *mut u32,
+    pub(super) skip_tris: *mut u32,
+    pub(super) skip_streams: *mut super::stream::CSkipStreamCol,
+    pub(super) nskip_streams: c_int,
+    pub(super) skip_cap: c_int,
+    pub(super) skip_sidx: *mut c_int,
+    pub(super) skip_filter_bytes: u64,
+    pub(super) skip_explicit_bytes: u64,
+    pub(super) want_point: bool,
+    pub(super) point_inited: bool,
+    pub(super) pt_cols: [super::stream::CPointStreamCol; super::stream::SIFT_POINT_MAX_COLS],
+    pub(super) npt_cols: c_int,
+    pub(super) pt_mem_used: usize,
+    pub(super) pt_mem_cap: usize,
+    pub(super) kll: *mut c_void,
+    pub(super) kll_cols: [u32; SIFT_KLL_COLS_SIZE / 4],
+    pub(super) has_kll: bool,
+    pub(super) uniq_filter: *mut c_void,
+    pub(super) kmin: [u8; SIFT_BOUND_BYTES],
+    pub(super) kmax: [u8; SIFT_BOUND_BYTES],
+    pub(super) has_kmin: bool,
+    pub(super) tmin: [i64; SIFT_MANIFEST_TIME_COLS],
+    pub(super) tmax: [i64; SIFT_MANIFEST_TIME_COLS],
+    pub(super) time_flags: u32,
+    pub(super) ended: *mut CPendDelRec,
+    pub(super) nended: c_int,
+    pub(super) ended_cap: c_int,
 }
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStreamPtr(pub *mut u8);
-macro_rules! cstream_fields {
-    ($( $name:ident : $ty:ty => $off:expr ),* $(,)?) => {
-        $(
-            #[inline]
-            pub(crate) unsafe fn $name(self) -> $ty {
-                unsafe { self.f($off) }
-            }
-        )*
-    };
-}
-impl CStreamPtr {
-    #[inline]
-    pub unsafe fn f<T>(self, off: usize) -> *mut T {
-        unsafe { self.0.add(off).cast::<T>() }
-    }
-    cstream_fields!(
-        bs: *mut *mut u8 => 0,
-        rel: *mut *mut HostRel => 8,
-        rel_info: *mut *const CF2Rel => 16,
-        part_id: *mut u32 => 24,
-        part_gen: *mut u64 => 32,
-        level: *mut u16 => 40,
-        tier: *mut c_int => 44,
-        budget: *mut usize => 48,
-        shared: *mut *const CBuildSharedCodecs => 56,
-        cx: *mut *mut sift_abi::HostMemCtx => 64,
-        granule_cx: *mut *mut sift_abi::HostMemCtx => 72,
-        gbuf: *mut *mut CRowBuf => 80,
-        gbuf_str_bytes: *mut u64 => 88,
-        granule_enc: *mut CPartBuf => 96,
-        chunk_bodies: *mut *mut CPartBuf => 120,
-        chunk_refs: *mut *mut CChunkRef => 128,
-        gcols: *mut *mut CColIn => 136,
-        dcodes: *mut *mut CPartBuf => 144,
-        dict_seen: *mut *mut *mut u64 => 152,
-        cluster_gate: *mut CClusterGate => 160,
-        stream_buf: *mut CPartBuf => 176,
-        streaming_started: *mut bool => 200,
-        split_epochs: *mut bool => 201,
-        extents: *mut *mut CExtent => 208,
-        nextents: *mut c_int => 216,
-        ext_cap: *mut c_int => 220,
-        cur_ext: *mut CExtent => 224,
-        cur_ext_blk: *mut u32 => 232,
-        bulk_run: *mut *mut c_void => 240,
-        fallback_w: *mut c_void => 248,
-        fallback_open: *mut bool => 400,
-        stream_off: *mut u64 => 408,
-        gdata_bytes: *mut u64 => 416,
-        gdata_comp_bytes: *mut u64 => 424,
-        pages_written: *mut u64 => 432,
-        est_rows: *mut u64 => 440,
-        est_pages: *mut u64 => 448,
-        extra_part_flags: *mut u32 => 456,
-        extlist_blk: *mut u32 => 460,
-        extlist_n: *mut c_int => 464,
-        hdr_blk: *mut u32 => 468,
-        ngranules: *mut u32 => 472,
-        gcap: *mut u32 => 476,
-        total_rows: *mut u64 => 480,
-        dir: *mut *mut CGranuleDesc => 488,
-        tix: *mut *mut CTidIndexEntry => 496,
-        tid_end: *mut *mut u32 => 504,
-        zones: *mut *mut CZone => 512,
-        range_zones: *mut CPartBuf => 520,
-        range_types: *mut *const u32 => 544,
-        tstride: *mut CPartBuf => 552,
-        tstride_off: *mut *mut u32 => 576,
-        excs: *mut CPartBuf => 584,
-        vers: *mut CPartBuf => 608,
-        unfrozen: *mut bool => 632,
-        pmin: *mut u64 => 640,
-        pmax: *mut u64 => 648,
-        tid_min: *mut u64 => 656,
-        tid_max: *mut u64 => 664,
-        want_preagg: *mut bool => 672,
-        pa: *mut *mut c_void => 680,
-        derived: *mut *mut c_void => 688,
-        pa_cap: *mut u32 => 696,
-        col_stats: *mut *mut c_void => 704,
-        mstats: *mut *mut c_void => 712,
-        daymask: *mut *mut c_void => 720,
-        agg_totals: *mut *mut c_void => 728,
-        km_spec: *mut c_void => 736,
-        has_km_spec: *mut bool => 754,
-        km_builder: *mut *mut c_void => 760,
-        km_broken: *mut bool => 768,
-        want_skip: *mut bool => 1120,
-        has_explicit_skip: *mut bool => 1121,
-        skip_tab: *mut *mut u64 => 1128,
-        skip_tab_gen: *mut *mut u32 => 1136,
-        skip_tri_tab: *mut *mut u32 => 1152,
-        skip_tris: *mut *mut u32 => 1160,
-        skip_sidx: *mut *mut c_int => 1184,
-        want_point: *mut bool => 1208,
-        pt_mem_cap: *mut usize => 1488,
-        kll: *mut *mut c_void => 1496,
-        kll_cols: *mut u8 => 1504,
-        has_kll: *mut bool => 3556,
-        uniq_filter: *mut *mut c_void => 3560,
-        kmin: *mut [u8; SIFT_BOUND_BYTES] => 3568,
-        kmax: *mut [u8; SIFT_BOUND_BYTES] => 3608,
-        has_kmin: *mut bool => 3648,
-        tmin: *mut [i64; SIFT_MANIFEST_TIME_COLS] => 3656,
-        tmax: *mut [i64; SIFT_MANIFEST_TIME_COLS] => 3672,
-        time_flags: *mut u32 => 3688,
-        ended: *mut *mut CPendDelRec => 3696,
-        nended: *mut c_int => 3704,
-        ended_cap: *mut c_int => 3708,
-    );
-}
-#[inline]
-pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CSiftPartSpec {
-    unsafe { &raw const (*f).spec }
-}
-#[inline]
-pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
-    unsafe { (*f.cast::<sift_pg_table::types::CSiftF2Rel>()).time_unit[0] as i32 }
-}
-#[inline]
-pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {
-    crate::f2::storage::granule::part::write_abi::col_set_promo(col, promo);
-}
-#[inline]
-pub unsafe fn shared_dict_count(shared: *const CBuildSharedCodecs, c: usize) -> u32 {
-    unsafe {
-        let d = *(*shared).dicts.add(c);
-        (*d).n
-    }
-}
-#[inline]
-pub unsafe fn shared_dicts(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    unsafe { (*shared).dicts.cast() }
-}
-#[inline]
-pub unsafe fn shared_promos(shared: *const CBuildSharedCodecs) -> *const CColPromo {
-    unsafe { (*shared).promos.cast_const() }
-}
-#[inline]
-pub unsafe fn shared_npromo(shared: *const CBuildSharedCodecs) -> c_int {
-    unsafe { (*shared).npromo }
-}
-#[inline]
-pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    unsafe { (*(*shared).codecs).fsst.cast() }
-}
-#[inline]
-pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *const sift_abi::handles::ZstdCDict {
-    unsafe { (*(*shared).codecs).cdict.cast() }
-}
-#[inline]
-pub unsafe fn shared_int_card(shared: *const CBuildSharedCodecs) -> *const c_void {
-    unsafe { (*shared).int_card.cast() }
-}
-#[inline]
-pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool {
-    unsafe { (*shared).has_preagg_plan }
-}
-#[inline]
-pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_void {
-    unsafe { (*shared).preagg_plan.as_ptr().cast() }
-}
-#[inline]
-pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {
-    unsafe { ((*shared).has_dictsec, (*shared).dictsec) }
-}
+sift_pg_base::from_zeros!(StreamWriter<'_>);
+const _: () = {
+    assert!(size_of::<StreamWriter<'_>>() == 3712);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, shared) == 56);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, cluster_gate) == 160);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, fallback_w) == 248);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, gdata_bytes) == 416);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, ngranules) == 472);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, km_spec) == 736);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, prev_km) == 776);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, want_skip) == 1120);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, skip_streams) == 1168);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, pt_cols) == 1216);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, kll_cols) == 1504);
+    assert!(core::mem::offset_of!(StreamWriter<'_>, ended) == 3696);
+};
 sift_pg_base::from_zeros!(CBuildRangeOut);

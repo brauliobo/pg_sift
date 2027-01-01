@@ -170,53 +170,42 @@ pub unsafe extern "C" fn sift_pin_win_items(w: *const c_void) -> u32 {
 pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
     unsafe { (*w.cast::<PinWin<'_>>()).refused }
 }
-pub unsafe fn sift_pin_win_rows(w: *const c_void) -> u64 {
-    unsafe { (*w.cast::<PinWin<'_>>()).rows }
+pub unsafe fn sift_pin_win_rows(w: &sift_abi::handles::SiftPinWin) -> u64 {
+    let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
+    w.rows
 }
 pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *const c_void {
     let wr = unsafe { &*w.cast::<PinWin<'_>>() };
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
 }
-pub unsafe fn sift_pin_slot_nrows(sl: *const c_void) -> u32 {
-    unsafe { u32::from((*sl.cast::<CPinSlot>()).nrows) }
+pub unsafe fn sift_pin_slot_nrows(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
+    let sl = unsafe { &*sl.as_ptr().cast::<CPinSlot>() };
+    u32::from(sl.nrows)
 }
-pub unsafe fn sift_pin_slot_job(sl: *const c_void) -> u32 {
-    unsafe { (*sl.cast::<CPinSlot>()).job }
+pub unsafe fn sift_pin_slot_job(sl: &sift_abi::handles::SiftPinSlot) -> u32 {
+    let sl = unsafe { &*sl.as_ptr().cast::<CPinSlot>() };
+    sl.job
 }
 pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     unsafe { crate::storage::root::scan::pin_prims::sift_f2s3_pin_win_memo_new(a.cast()).cast() }
 }
-pub unsafe fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
-    unsafe { (*w.cast::<PinWin<'_>>()).head = n };
+pub unsafe fn sift_pin_win_serial_head(w: &mut sift_abi::handles::SiftPinWin, n: u32) {
+    let w = unsafe { &mut *core::ptr::from_mut(w).cast::<PinWin<'_>>() };
+    w.head = n;
 }
-pub unsafe fn sift_pin_win_track_zone(w: *mut c_void, leaf: c_int) {
-    unsafe { (*w.cast::<PinWin<'_>>()).zone_leaf = leaf };
+pub unsafe fn sift_pin_win_track_zone(w: &mut sift_abi::handles::SiftPinWin, leaf: c_int) {
+    let w = unsafe { &mut *core::ptr::from_mut(w).cast::<PinWin<'_>>() };
+    w.zone_leaf = leaf;
 }
-pub unsafe fn sift_pin_win_job_zone(
-    w: *const c_void,
-    job: u32,
-    min: *mut i64,
-    max: *mut i64,
-    has_null: *mut bool,
-) -> bool {
-    unsafe {
-        let wr = &*w.cast::<PinWin<'_>>();
-        let j = &wr.jobs[job as usize];
-        *min = j.zmin;
-        *max = j.zmax;
-        *has_null = j.znull > 0;
-        j.zone_ok
-    }
+pub unsafe fn sift_pin_win_job_zone(w: &sift_abi::handles::SiftPinWin, job: u32) -> Option<(i64, i64, bool)> {
+    let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
+    let j = &w.jobs[job as usize];
+    j.zone_ok.then_some((j.zmin, j.zmax, j.znull > 0))
 }
-pub unsafe fn sift_pin_win_zone_range(w: *const c_void, min: *mut i64, max: *mut i64) -> bool {
-    unsafe {
-        let wr = &*w.cast::<PinWin<'_>>();
-        *min = wr.zmin;
-        *max = wr.zmax;
-        wr.zones_ok && !wr.jobs.is_empty()
-    }
+pub unsafe fn sift_pin_win_zone_range(w: &sift_abi::handles::SiftPinWin) -> Option<(i64, i64)> {
+    let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
+    (w.zones_ok && !w.jobs.is_empty()).then_some((w.zmin, w.zmax))
 }
-
 struct GranulePredicates<'a> {
     part: &'a sift_abi::handles::PartPreds,
     preds: *const sift_abi::handles::SiftColPred,
@@ -438,7 +427,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                     McxtRef::from_raw(wr.cx),
                     &*rel,
                     &*schema.cast(),
-                    &*pin,
+                    &mut *pin,
                     g,
                     wr,
                     reuse,

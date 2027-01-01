@@ -1,10 +1,8 @@
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
 };
-use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_pg_base::backend_cell::StateCell;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 struct PreferredState {
     extents: Vec<CExtent>,
@@ -42,17 +40,12 @@ pub fn sift_part_preferred_of(rel: &HostRel) -> bool {
     let loc = rel.locator();
     PREFERRED.with_data(|s| matches(loc, s))
 }
-pub unsafe fn sift_rs_part_prefer_extents(
-    rel: &HostRel,
-    ext: *const CExtent,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
-    if PREFERRED.with_data(|s| !s.registered) {
+pub fn sift_rs_part_prefer_extents(rel: &HostRel, ext: &[CExtent]) -> Result<(), sift_host::SiftError> {
+    if PREFERRED.with_data(|st| !st.registered) {
         unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)? };
         PREFERRED.with_data(|s| s.registered = true);
     }
-    let count = n.max(0) as usize;
-    let copy = if count > 0 && !ext.is_null() { unsafe { opt_slice(ext, count) }.to_vec() } else { Vec::new() };
+    let copy = ext.to_vec();
     let loc = rel.locator();
     PREFERRED.with_data(|st| {
         st.extents = copy;
@@ -61,12 +54,9 @@ pub unsafe fn sift_rs_part_prefer_extents(
     });
     Ok(())
 }
-pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
-    let Some(&target) = (unsafe { locator.as_ref() }) else {
-        return;
-    };
+pub fn sift_part_discard_preferred(target: &CRelFileLocator) {
     PREFERRED.with_data(|st| {
-        if st.has_any() && st.locator == target {
+        if st.has_any() && st.locator == *target {
             st.clear();
         }
     });
@@ -84,23 +74,19 @@ pub fn sift_rs_part_release_preferred(rel: &HostRel) -> Result<(), sift_host::Si
     });
     if let Some((extents, pos)) = held {
         let rem = &extents[pos..];
-        unsafe { sift_f2d_fsm_release_try(rel.as_ptr(), rem, rem.len() as c_int) }?;
+        sift_f2d_fsm_release_try(rel, rem)?;
     }
     Ok(())
 }
-pub unsafe fn sift_part_take_preferred(rel: &HostRel, want: &mut u64, chunk: u64, out: *mut CExtent) -> c_int {
-    if out.is_null() {
-        return 0;
-    }
+pub fn sift_part_take_preferred(rel: &HostRel, want: &mut u64, chunk: u64) -> Vec<CExtent> {
     let loc = rel.locator();
     PREFERRED.with_data(|st| {
-        let (mut taken, mut rem) = (0usize, *want);
+        let (mut taken, mut rem) = (Vec::new(), *want);
         while rem > 0 && matches(loc, st) {
             let pos = st.pos;
             let head = &mut st.extents[pos];
             let take = u64::from(head.nblocks).min(rem).min(chunk);
-            unsafe { out.add(taken).write(CExtent { start: head.start, nblocks: take as u32 }) };
-            taken += 1;
+            taken.push(CExtent { start: head.start, nblocks: take as u32 });
             rem -= take;
             head.start += take as u32;
             head.nblocks -= take as u32;
@@ -112,17 +98,13 @@ pub unsafe fn sift_part_take_preferred(rel: &HostRel, want: &mut u64, chunk: u64
             }
         }
         *want = rem;
-        taken as i32
+        taken
     })
 }
-pub unsafe fn sift_part_take_preferred_page(rel: &HostRel, blk: *mut u32) -> bool {
-    let Some(dst) = (unsafe { blk.as_mut() }) else {
-        return false;
-    };
-    let (mut want, mut one) = (1u64, CExtent::default());
-    if !sift_part_preferred_of(rel) || unsafe { sift_part_take_preferred(rel, &mut want, 1, &mut one) } == 0 {
-        return false;
+pub fn sift_part_take_preferred_page(rel: &HostRel) -> Option<u32> {
+    let mut want = 1u64;
+    if !sift_part_preferred_of(rel) {
+        return None;
     }
-    *dst = one.start;
-    true
+    sift_part_take_preferred(rel, &mut want, 1).first().map(|e| e.start)
 }

@@ -3,16 +3,16 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::l0::delvec::{
-    CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvHeaderData, CDvMark, INVALID_BLOCK_NUMBER,
-    MAX_GENERIC_XLOG_PAGES, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32, SIFT_DV_DELTA_MAX_MARKS,
-    SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_MAGIC,
-    SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD, dv_hdr_is_v2, dv_hdr_ver_ok, payload_bytes, payload_page,
-    sift_r3_dv_image_header, sift_r3_dv_phase_visit, sift_r3_dv_read_page_try, sift_r3_dv_stream_untailed_try,
+    CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvHeaderData, CDvImage, CDvMark,
+    INVALID_BLOCK_NUMBER, MAX_GENERIC_XLOG_PAGES, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32,
+    SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_FLAG_DELTA_TAIL,
+    SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_MAGIC, SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD, dv_hdr_is_v2, dv_hdr_ver_ok,
+    payload_bytes, payload_page, read_dv_page, sift_r3_dv_phase_visit, sift_r3_dv_stream_untailed_try,
     sift_r3_dv_write_delta_try, sift_r3_dv_xid_fxid_at,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::ops::pg::calls::next_fxid;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::xid::fxid_older;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -24,7 +24,7 @@ fn read_cov_pages(rel: &HostRel, first_blk: u32, dv_gen: u64, dst: &mut [u8]) ->
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         for (page_no, chunk) in dst.chunks_mut(SIFT_PAGE_PAYLOAD).enumerate() {
             let blk = (first_blk as u64 + page_no as u64) as u32;
-            let used = sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr())?;
+            let used = read_dv_page(rel, blk, dv_gen, &mut page_buf)?.0;
             let take = chunk.len();
             if (used as usize) < take {
                 return Err(corrupt_err(format!("Block {blk}: truncated v2 deletion vector coverage page.")));
@@ -46,7 +46,7 @@ fn dv_read_coverage_impl<T>(
             return Ok(None);
         }
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut used = sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr())?;
+        let mut used = read_dv_page(rel, dv_blk, dv_gen, &mut page_buf)?.0;
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
         let hcopy = ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>());
@@ -66,7 +66,7 @@ fn dv_read_coverage_impl<T>(
             }
             let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
             data_blk = first_ext.start;
-            used = sift_r3_dv_read_page_try(rel, data_blk, dv_gen, page_buf.as_mut_ptr())?;
+            used = read_dv_page(rel, data_blk, dv_gen, &mut page_buf)?.0;
         }
         let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
         let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
@@ -212,9 +212,8 @@ fn encode_chunks(out: &mut Vec<u8>, h: &mut CDvHeaderData, marks: &mut [CDvMark]
 }
 pub unsafe fn sift_r3_dv_prepare_delta(
     d: &CSiftPartDesc,
-    img: *const c_void,
-    marks: *const CDvMark,
-    n: c_int,
+    img: &CDvImage,
+    marks: &[CDvMark],
     cx: *mut HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
     unsafe {
@@ -223,19 +222,19 @@ pub unsafe fn sift_r3_dv_prepare_delta(
         if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
             return Ok(ptr::null_mut());
         }
-        let base = sift_r3_dv_image_header(img);
-        let mut h = *base;
+        let base = img.bytes();
+        let mut h = *img.header();
         let oldlen = h.stream_len;
         let first = 1u64.max(payload_page(oldlen as u64));
         let limit =
             (u32::MAX as u64).min(payload_bytes((dv_nblocks as u64).min(first + (MAX_GENERIC_XLOG_PAGES as u64) - 1)));
         let pad = (((oldlen as u64 + 3) & !3) - oldlen as u64) as usize;
-        let is_v2 = dv_hdr_is_v2(&*base);
+        let is_v2 = dv_hdr_is_v2(&h);
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
         let (mut cov, mut cov_bytes) = (CDvCoverage::default(), 0usize);
         if is_v2 {
-            sift_pg_base::guard::copy_opt(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
+            sift_pg_base::guard::copy_opt(base[hsz..hsz + csz].as_ptr(), (&raw mut cov).cast::<u8>(), csz);
             cov_bytes = (cov.nwords as usize) * 8;
             if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
                 return Ok(ptr::null_mut());
@@ -244,21 +243,18 @@ pub unsafe fn sift_r3_dv_prepare_delta(
         if (dv_blk as u64) + (dv_nblocks as u64) > INVALID_BLOCK_NUMBER as u64 {
             return Err(corrupt_err(format!("The deletion vector extent at block {dv_blk} is outside the relation.")));
         }
-        if (oldlen as u64) + (pad as u64) + (n as u64) * 2 > limit {
+        if (oldlen as u64) + (pad as u64) + (marks.len() as u64) * 2 > limit {
             return Ok(ptr::null_mut());
         }
         let mut tail = vec![0u8; pad];
-        let mut sorted = vec![CDvMark::default(); n.max(0) as usize];
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(marks, sorted.as_mut_ptr(), n.max(0) as usize);
-        }
+        let mut sorted = marks.to_vec();
         if !encode_chunks(&mut tail, &mut h, &mut sorted, (limit - oldlen as u64) as usize) {
             return Ok(ptr::null_mut());
         }
         let mut dirty_words = vec![0u64; cov_bytes.div_ceil(8)];
         let dirty_ptr = dirty_words.as_mut_ptr().cast::<u8>();
         if is_v2 && cov_bytes > 0 {
-            sift_pg_base::guard::copy_opt(base.cast::<u8>().add(hsz + csz), dirty_ptr, cov_bytes);
+            sift_pg_base::guard::copy_opt(base[hsz + csz..hsz + csz + cov_bytes].as_ptr(), dirty_ptr, cov_bytes);
             for m in &sorted {
                 if m.granule < h.ngranules {
                     let wi = (m.granule >> 6) as usize;
@@ -269,18 +265,18 @@ pub unsafe fn sift_r3_dv_prepare_delta(
             }
             cov.bitmap_crc = sift_f2d_gran_part_desc_crc(dirty_ptr, cov_bytes);
         }
-        h.ndead_total += n as u64;
+        h.ndead_total += marks.len() as u64;
         h.stream_len += tail.len() as u32;
         if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0 {
             let base_pad = oldlen as usize + pad;
             let mut bytes = vec![0u8; base_pad];
             h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
             h.pad = base_pad as u32;
-            sift_pg_base::guard::copy_opt(base.cast::<u8>(), bytes.as_mut_ptr(), oldlen as usize);
+            bytes[..oldlen as usize].copy_from_slice(&base[..oldlen as usize]);
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let app = sift_f2d_alloc_huge(cx, hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
+        let app = sift_f2d_alloc_huge(cx.as_ref(), hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
         let app_hdr = CDvAppend { header: h, cov, oldlen, has_cov: is_v2, _pad: [0; 3], cov_bytes: cov_bytes as u32 };
         {
             sift_pg_base::guard::copy_opt((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
@@ -296,8 +292,8 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     }
 }
 pub unsafe fn sift_r3_dv_read_coverage(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
+    rel: &HostRel,
+    d: &CSiftPartDesc,
     bits_out: &mut *mut u64,
     nwords_out: &mut u32,
     stream_len_out: &mut u32,
@@ -309,7 +305,7 @@ pub unsafe fn sift_r3_dv_read_coverage(
             *bits_out = ptr::null_mut();
             *nwords_out = 0;
             *stream_len_out = 0;
-            *ok_out = dv_read_coverage_impl(&*rel, &*d.cast::<CSiftPartDesc>(), |bits, len| {
+            *ok_out = dv_read_coverage_impl(rel, d, |bits, len| {
                 if !bits.is_empty() {
                     let dst = scope_alloc(bits.len(), false)?.cast::<u8>();
                     sift_pg_base::guard::write_slice(dst, bits);
@@ -335,16 +331,10 @@ pub unsafe fn sift_r3_dv_write_delta(
 pub unsafe fn sift_dv_stream_untailed(p_0: *mut HostRel, p_1: u32, p_2: *mut u32) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_dv_stream_untailed(p_0, p_1, p_2, out, eb)
+            crate::guard::run_ffi(eb, || {
+                (*p_2, *out) = sift_r3_dv_stream_untailed_try(&*p_0, p_1)?;
+                Ok(())
+            })
         })
     }
-}
-pub unsafe fn sift_r3_dv_stream_untailed(
-    rel: *mut HostRel,
-    dv_blk: u32,
-    len_out: *mut u32,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_stream_untailed_try(&*rel, dv_blk, len_out, ok_out)) }
 }

@@ -13,7 +13,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         let hdr = if let Some(header) = cached.as_ref().filter(|h| !se.is_null() && h.magic == SIFT_TID_HASH_MAGIC) {
             *header
         } else {
-            read_hdr_impl(rel, part, se, nrows)?
+            read_hdr_impl(rel, &*part, se.as_ref(), nrows)?
         };
         sift_pg_base::guard::write_opt(cached, hdr);
         let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
@@ -38,8 +38,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         }
         let cnt = (span[1] - span[0]) as usize;
         let mut raw = vec![0u8; cnt.max(1) * (slot_bytes as usize)];
-        let hits =
-            pg_alloc(ptr::null_mut(), cnt.max(1) * core::mem::size_of::<CTidHashHit>(), false).cast::<CTidHashHit>();
+        let hits = pg_alloc(None, cnt.max(1) * core::mem::size_of::<CTidHashHit>(), false).cast::<CTidHashHit>();
         if hits.is_null() {
             return Err(oom_err());
         }
@@ -77,7 +76,7 @@ pub unsafe fn sift_rs_tid_hash_find(
                 }
             }
         }
-        let ngranules = crate::f2::storage::granule::part::part_ngranules(part);
+        let ngranules = crate::f2::storage::granule::part::part_ngranules(&*part);
         for h in &slots[..k] {
             if h.granule_id >= ngranules || u64::from(h.row_idx) >= nrows {
                 pg_free(hits.cast::<u8>());
@@ -155,16 +154,16 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                 sift_pg_base::guard::opt_slice(gdir, ng as usize).iter().map(|gd| u64::from(gd.nrows)).sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {
                 let dcx = crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
-                let dir_ptr = pg_alloc(dcx, core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
-                let entries = match sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false) {
+                let dir_ptr = pg_alloc(dcx.as_ref(), core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
+                let entries = match sift_f2d_alloc_huge(dcx.as_ref(), (rows.max(1) as usize) * 8, false) {
                     Ok(p) if !dir_ptr.is_null() => p.cast::<u64>(),
                     _ => {
                         sift_f2d_mcxt_delete(dcx);
                         return Err(oom_err());
                     }
                 };
-                let scratch = match sift_f2d_mcxt_create(ptr::null_mut(), c"sift f2 tid directory scratch".as_ptr()) {
-                    Ok(cx) => cx,
+                let scratch = match sift_f2d_mcxt_create(None, c"sift f2 tid directory scratch") {
+                    Ok(cx) => cx.into_raw(),
                     Err(e) => {
                         sift_f2d_mcxt_delete(dcx);
                         return Err(e);
@@ -218,7 +217,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         let entries = sift_pg_base::guard::opt_slice(dr.entry, dr.n as usize);
         let lo = entries.partition_point(|&e| (e >> GRANULE_BITS) < tid);
         let cnt = entries[lo..].iter().take_while(|&&e| (e >> GRANULE_BITS) == tid).count();
-        let out = pg_alloc(ptr::null_mut(), cnt.max(1) * 4, false).cast::<u32>();
+        let out = pg_alloc(None, cnt.max(1) * 4, false).cast::<u32>();
         if out.is_null() {
             return Err(oom_err());
         }

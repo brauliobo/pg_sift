@@ -1,7 +1,6 @@
 use super::{CCdScanInfo, CF2KeyRange};
-use crate::f2::storage::abi::sift_f2st_phase_visit;
+pub(super) use crate::f2::storage::abi::sift_f2st_phase_visit as cd_phase;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::host::{sift_cache_create_context, sift_horizon};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -9,7 +8,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
-use sift_pg_sys::pg::GetMemoryChunkSpace;
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
     pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
@@ -19,19 +17,10 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_diff_env_info(env: *const sift_abi::handles::SiftF2DiffEnv, index_out: *mut *mut sift_abi::HostRel, range_out: *mut *const CF2KeyRange) -> *const CSiftF2Rel;
     pub(crate) fn sift_cd_pg_locate_gate();
     pub(crate) fn sift_cd_pg_moved_gate();
-    fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
-    fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
+    pub(super) fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
+    pub(super) fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
 }
-#[inline]
-pub unsafe fn sift_cd_pg_mcxt_op(op: c_int, _cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    unsafe {
-        match op {
-            0 => sift_pg_base::pg::externs::CurrentMemoryContext,
-            _ => sift_pg_base::pg::externs::TopTransactionContext,
-        }
-    }
-}
-pub(crate) use sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny as sift_cd_pg_top_xid;
+use sift_pg_sys::pg::GetTopFullTransactionIdIfAny;
 sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
     pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::handles::SiftTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
@@ -46,28 +35,16 @@ sift_pg_base::pg_status! {
 }
 pub use crate::host::sift_col_track_on;
 use crate::pg::externs::sift_f2_invalidator_register;
-pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut u8) -> usize {
-    if ptr.is_null() { 0 } else { unsafe { GetMemoryChunkSpace(ptr.cast()) } }
+pub(super) unsafe fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(move || gate()) }
 }
-pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c_char) {
-    unsafe {
-        if kind == 0 {
-            if (1..=5).contains(&tag) {
-                sift_f2st_phase_visit(90 + tag - 1);
-            }
-        } else if kind == 1 {
-            let mut eb = SiftErrBuf::default();
-            pg_try_into_err(&mut eb, move || match tag {
-                1 => sift_cd_pg_locate_gate(),
-                2 => sift_cd_pg_moved_gate(),
-                _ => {}
-            });
-        } else if kind == 2 && !msg.is_null() {
-            let s = CStr::from_ptr(msg).to_string_lossy();
-            let _ =
-                crate::f2::storage::tier::policy::pg_ereport(crate::f2::storage::tier::policy::PG_DEBUG1, 0, &s, None);
-        }
-    }
+pub(super) fn cd_debug(msg: &CStr) {
+    let _ = crate::f2::storage::tier::policy::pg_ereport(
+        crate::f2::storage::tier::policy::PG_DEBUG1,
+        0,
+        &msg.to_string_lossy(),
+        None,
+    );
 }
 use sift_pg_table::common::SyncCacheKind;
 static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {
@@ -89,41 +66,21 @@ unsafe extern "C" fn cd_subxact_cb_rs(event: c_int, _my_subid: u32, _parent_subi
         super::remap::sift_rs_cd_remap_sub_abort_cb();
     }
 }
-pub(crate) unsafe fn sift_cd_pg_remap_init_try(
-    cx_out: *mut *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_cd_pg_remap_init_try() -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
-            *cx_out = sift_cache_create_context(c"sift cache f2 col delta remaps".as_ptr());
+            let cx = sift_cache_create_context(c"sift cache f2 col delta remaps".as_ptr());
             crate::host::sift_cache_register(&CD_REMAP_KIND.0);
             sift_f2_invalidator_register(super::remap::sift_rs_cd_remap_inval_cb);
             let _ = crate::host::sift_xact_callback(Some(cd_xact_cb_rs), ptr::null_mut());
             crate::host::sift_subxact_callback(Some(cd_subxact_cb_rs), ptr::null_mut());
-        })
-    }
-}
-pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
-    rel: &HostRel,
-    cx: *mut sift_abi::HostMemCtx,
-    r_out: *mut *const c_void,
-    f_out: *mut *const CSiftF2Rel,
-    skip_out: *mut *const c_char,
-    tslice_out: *mut *const c_char,
-    track_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(move || {
-            *r_out = crate::host::sift_col_rel_private(rel.as_ptr(), cx).cast();
-            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel.as_ptr());
-            *skip_out = sift_col_options_skip_index(rel.as_ptr());
-            *tslice_out = sift_col_options_time_slice(rel.as_ptr());
-            *track_out = sift_col_track_on(rel.as_ptr());
+            cx
         })
     }
 }
 pub(crate) fn horizon_pinned(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let xid = sift_cd_pg_top_xid();
+        let xid = GetTopFullTransactionIdIfAny().value;
         let target = if xid != 0 { xid } else { xact::next_full_xid() };
         sift_pg_base::pg::pg_try_call(move || sift_horizon(rel.as_ptr()).value < target)
     }

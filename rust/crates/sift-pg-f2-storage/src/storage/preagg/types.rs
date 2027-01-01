@@ -70,6 +70,24 @@ pub struct SiftPreaggReadSpec {
     pub budget_all_blocks: *mut bool,
 }
 const _: () = assert!(core::mem::size_of::<SiftPreaggReadSpec>() == 840);
+sift_pg_base::from_zeros!(SiftPreaggReadSpec);
+impl SiftPreaggReadSpec {
+    /// Reports the work that exceeds the budget, and whether it is the work of all blocks.
+    ///
+    /// # Safety
+    /// The output pointers are null or writable.
+    pub(crate) unsafe fn report_budget(&self, work: f64, all_blocks: bool) {
+        // SAFETY: as required of the caller.
+        unsafe {
+            if let Some(out) = self.budget_work.as_mut() {
+                *out = work;
+            }
+            if let Some(out) = self.budget_all_blocks.as_mut() {
+                *out = all_blocks;
+            }
+        }
+    }
+}
 /// C-ABI mirror of `SiftPreaggSoaBlockMeta` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

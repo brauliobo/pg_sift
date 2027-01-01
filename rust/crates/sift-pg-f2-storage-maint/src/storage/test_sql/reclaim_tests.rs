@@ -97,7 +97,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(&*rel.raw(), lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
             pg_free(mr.entries);
@@ -153,7 +153,7 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(&*rel.raw(), lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
             pg_free(mr.entries);
@@ -197,7 +197,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         if !unaborted {
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
             let cx = pg_xact_ctx(0)?.cur_cx;
-            append = sift_r3_dv_prepare_delta(&d, image.cast(), &mark, 1, cx)?;
+            append = sift_r3_dv_prepare_delta(&d, &*image, &[mark], cx)?;
             if !append.is_null() {
                 crate::guard::call_host(|eb| {
                     sift_r3_dv_write_delta(rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
@@ -252,17 +252,15 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         (ptr::null_mut(), 0)
     };
     let snap = pg_xact_ctx(8)?.snap;
-    let (mut st_vis, mut count) = (CVisStats::default(), 0u64);
-    unsafe {
+    let mut st_vis = CVisStats::default();
+    let count = unsafe {
         sift_rs_part_count_visible(
             &*rel.raw(),
-            (&raw const d).cast::<CPartDesc>(),
+            &*(&raw const d).cast::<CPartDesc>(),
             entry.part_id as u32,
-            pend,
-            npend,
-            snap,
+            sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize),
+            snap.as_ref(),
             &mut st_vis,
-            &mut count,
         )
     }?;
     let summary = format!(

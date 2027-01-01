@@ -189,10 +189,7 @@ fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::
     }
     Ok(())
 }
-unsafe fn open_fsst_chunk<'a>(
-    c: *const CChunk,
-    f: &'a mut CFsstChunk,
-) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
+unsafe fn open_fsst_chunk<'a>(c: &CChunk, f: &'a mut CFsstChunk) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
     unsafe {
         let ok = sift_pg_base::guard::host_out(false, |output, eb| sift_rs_fsst_chunk_open(c, f, output, eb))?;
         if !ok {
@@ -202,24 +199,24 @@ unsafe fn open_fsst_chunk<'a>(
     }
 }
 pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
-    f: *mut CFsstChunk,
+    fr: &mut CFsstChunk,
     nn: u32,
-    probe: *const u64,
+    probe: Option<&[u64]>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fr = &mut *f;
         if fr.all_offsets || nn == 0 {
             return Ok(());
         }
-        if fr.checkpoint.is_null() || probe.is_null() {
-            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
-            return Ok(());
+        let Some(probe) = probe else {
+            return sift_rs_fsst_chunk_offsets(fr, nn);
+        };
+        if fr.checkpoint.is_null() {
+            return sift_rs_fsst_chunk_offsets(fr, nn);
         }
         let nframes = nn.div_ceil(SIFT_FSST_CHECKPOINT_ROWS);
         let words = nn.div_ceil(64);
         if nframes > 64 {
-            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
-            return Ok(());
+            return sift_rs_fsst_chunk_offsets(fr, nn);
         }
         let (mut need, mut touched) = (0u64, 0u32);
         for fr_idx in 0..nframes {
@@ -227,7 +224,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             let w1 = (w0 + (SIFT_FSST_CHECKPOINT_ROWS / 64)).min(words);
             let mut any = 0u64;
             for w in w0..w1 {
-                any |= *probe.add(w as usize);
+                any |= probe[w as usize];
             }
             if any != 0 && ((fr.frame_ready >> fr_idx) & 1) == 0 {
                 need |= 1u64 << fr_idx;
@@ -238,8 +235,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             return Ok(());
         }
         if touched * 2 >= nframes {
-            sift_rs_fsst_chunk_offsets(&mut *f, nn)?;
-            return Ok(());
+            return sift_rs_fsst_chunk_offsets(fr, nn);
         }
         let n = nn as usize;
         ensure_fsst_clen_off(fr, n)?;
@@ -340,7 +336,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
         let cnt = n.max(0) as usize;
         let cr = &*c;
         let mut f = <CFsstChunk as FromZeros>::new_zeroed();
-        let fr = open_fsst_chunk(c, &mut f)?;
+        let fr = open_fsst_chunk(cr, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let idx_slice = if cnt == 0 { &[] } else { sift_pg_base::guard::opt_slice(idx, cnt) };
             let len_slice = if cnt == 0 { &mut [] } else { sift_pg_base::guard::opt_slice_mut(len, cnt) };
@@ -401,7 +397,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
             )));
         }
         let mut f = <CFsstChunk as FromZeros>::new_zeroed();
-        let fr = open_fsst_chunk(c, &mut f)?;
+        let fr = open_fsst_chunk(cr, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let cnt = n as usize;
             let idx: Vec<u32> = ((k0 as u32)..(k1 as u32)).collect();

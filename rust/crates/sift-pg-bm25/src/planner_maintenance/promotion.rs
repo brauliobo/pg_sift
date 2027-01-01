@@ -35,7 +35,7 @@ use sift_pg_sys::pg;
 
 pub(super) fn now() -> i64 {
     // SAFETY: reads the clock.
-    unsafe { pg::GetCurrentTimestamp() }
+    pg::GetCurrentTimestamp()
 }
 
 /// The parameters of the score that `index` stores bounds for.

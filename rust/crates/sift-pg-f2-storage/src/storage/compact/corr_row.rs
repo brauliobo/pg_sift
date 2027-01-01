@@ -87,7 +87,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             let next = if !buf.corrs.is_null() {
                 sift_host_realloc(buf.corrs.cast(), ptr::null_mut(), bytes, &mut eb).cast::<CTransformCorrection>()
             } else {
-                pg_alloc(buf.cx, bytes, false).cast::<CTransformCorrection>()
+                pg_alloc(buf.cx.as_ref(), bytes, false).cast::<CTransformCorrection>()
             };
             if next.is_null() {
                 buf.overflow = true;
@@ -103,7 +103,7 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             let next = if !buf.payload.is_null() {
                 sift_host_realloc(buf.payload.cast(), ptr::null_mut(), ncap as usize, &mut eb).cast::<u8>()
             } else {
-                pg_alloc(buf.cx, ncap as usize, false)
+                pg_alloc(buf.cx.as_ref(), ncap as usize, false)
             };
             if next.is_null() {
                 buf.overflow = true;
@@ -406,7 +406,8 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         if !br.enabled || br.overflow || n == 0 {
             return ptr::null_mut();
         }
-        if !fold.is_null() && !sift_f2d_fold_folds_granule(fold, src_gen, granule) {
+        let fold = super::CompactFold::new(fold);
+        if !fold.is_none() && !sift_f2d_fold_folds_granule(fold, src_gen, granule) {
             return ptr::null_mut();
         }
         let RowBufPtrs { ncols, kinds: kinds_p, iv, fv, sv, slv, nl, parent: par_p, estart: est_p } =
@@ -634,12 +635,12 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         let new_corrs = if !old_corrs.is_null() {
             sift_host_realloc(old_corrs.cast(), ptr::null_mut(), corrs_bytes, &mut eb).cast::<CTransformCorrection>()
         } else {
-            pg_alloc(ptr::null_mut(), corrs_bytes, false).cast::<CTransformCorrection>()
+            pg_alloc(None, corrs_bytes, false).cast::<CTransformCorrection>()
         };
         let new_pay = if !old_pay.is_null() {
             sift_host_realloc(old_pay.cast(), ptr::null_mut(), new_pb.max(1) as usize, &mut eb).cast::<u8>()
         } else {
-            pg_alloc(ptr::null_mut(), new_pb.max(1) as usize, false)
+            pg_alloc(None, new_pb.max(1) as usize, false)
         };
         ptr::write_unaligned(d.add(120).cast::<*mut CTransformCorrection>(), new_corrs);
         ptr::write_unaligned(d.add(128).cast::<*mut u8>(), new_pay);

@@ -7,7 +7,7 @@ use crate::f2::storage::build::scan::op_dispatch::{
 };
 use crate::f2::storage::build::scan::sparse_gran::scan_run_granule_impl;
 use crate::f2::storage::build::scan::types::{
-    CConjunctInit, CGranuleWindow, COL_CMP_EQ, COL_CMP_KEY_EXISTS, COL_CMP_NOTNULL, CPartCx, CPartPreds, CScanPgInfo,
+    CGranuleWindow, COL_CMP_EQ, COL_CMP_KEY_EXISTS, COL_CMP_NOTNULL, CPartCx, CPartPreds, CScanPgInfo,
     CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY, FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_ROW_MASK, FLG_SURVEY,
     FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY, GSTAT_PRUNED_ROUTER, GSTAT_PRUNED_SKIP, GSTAT_PRUNED_TID,
     GSTAT_PRUNED_ZONE, GSTAT_SCANNED, GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV, SIFT_PF_FIRST_GRANULES,
@@ -19,7 +19,7 @@ use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bo
 use crate::f2::storage::col_delta::srv_scan::{
     CSiftCdiMapSlot, sift_cdi_map_granule, sift_cdi_part_patches, sift_cdi_pin_exceptions,
 };
-use crate::f2::storage::col_delta::{McxtRestoreGuard, check_interrupts, run_pg, run_pg_out};
+use crate::f2::storage::col_delta::{check_interrupts, run_pg, run_pg_out};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
 use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
@@ -28,10 +28,11 @@ use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::point_dir::candidates::{sift_point_cands_next, sift_point_cands_rows};
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::f2::storage::store::types_scan::CSiftDictPredCache;
+use crate::host::SiftConjunctInit;
 use crate::host::sift_f2_pending_granule;
 use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss};
 use core::ffi::c_int;
-use core::ptr::{self, from_mut, from_ref};
+use core::ptr::{self, from_ref};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
@@ -189,7 +190,12 @@ unsafe fn granule_ruled_out(
             let dm_col = scan_daymask_col(pp);
             if !sift_f2_exc_has(pp.patch, pp.npatch, g, dm_col)
                 && !sift_f2_exc_has(pp.exc, pp.nexc, g, dm_col)
-                && !sift_daymask_overlaps(pp.daymask.cast(), g, pp.dm_lo, pp.dm_hi)
+                && !sift_daymask_overlaps(
+                    pp.daymask.cast::<crate::storage::meta::daymask::SiftDaymaskC>().as_ref(),
+                    g,
+                    pp.dm_lo,
+                    pp.dm_hi,
+                )
             {
                 zone_skip = true;
             }
@@ -292,7 +298,7 @@ unsafe fn scan_granules(
             let mask = row_mask_for_granule(s, has_rm, g, nr);
             if g == win.end && info.preloaded.is_null() {
                 {
-                    let _mg = McxtRestoreGuard::switch_to(gcx.as_ptr());
+                    let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
                     let wn =
                         (if g == g0 { SIFT_PF_FIRST_GRANULES } else { SIFT_PF_WINDOW_GRANULES as u32 }).min(g1 - g);
                     win.base = g;
@@ -372,7 +378,7 @@ unsafe fn scan_granules(
             }
             let outer_cx = McxtRef::from_raw(cur_mcxt());
             {
-                let _mg = McxtRestoreGuard::switch_to(gcx.as_ptr());
+                let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
                 if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
                     dec_buf.copy_from_slice(sift_pg_base::guard::opt_slice((*info.preloaded).decided, np));
@@ -401,7 +407,7 @@ unsafe fn scan_granules(
                 let ncand = if !info.preloaded.is_null() {
                     -1
                 } else if !info.cands.is_null() {
-                    sift_point_cands_rows(info.cands.cast(), g, cand.as_mut_ptr(), cand.len() as i32)
+                    sift_point_cands_rows(&*info.cands.cast(), g, &mut cand)
                 } else {
                     scan_sparse_rows_impl(rel, s, schema, part, gd_opt, exc_sl, &mut dec_buf, &mut cand)?
                 };
@@ -466,7 +472,7 @@ pub(crate) unsafe fn scan_span_impl(
         if info.cands.is_null() {
             return scan_granules(rel, s, schema, pin, pp, lo, hi, px, snap);
         }
-        let spans = expand_point_cand_spans(lo, hi, |at| sift_point_cands_next(info.cands.cast(), at));
+        let spans = expand_point_cand_spans(lo, hi, |at| sift_point_cands_next(&*info.cands.cast(), at));
         for (a, b) in spans {
             scan_granules(rel, s, schema, pin, pp, a, b, px, snap)?;
         }
@@ -501,8 +507,8 @@ unsafe fn price_filter(
             return Ok(());
         }
         let np = info.npreds as usize;
-        let mut init = vec![CConjunctInit::default(); np];
-        super::op_dispatch_ops::scan_afilt_init(s, &mut init, false)?;
+        let order = &mut *info.order;
+        let mut init: Vec<SiftConjunctInit> = order.states().iter().map(SiftConjunctInit::from).collect();
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         let ng = crate::f2::storage::abi::PartViewRef::from_ptr(pin.part).map_or(0, |pv| pv.ngranules() as usize);
         for (k, slot) in init.iter_mut().enumerate().take(np) {
@@ -537,7 +543,8 @@ unsafe fn price_filter(
             slot.pass_prior = pass;
             slot.cpu_ns_row = cpu;
         }
-        super::op_dispatch_ops::scan_afilt_init(s, &mut init, true)
+        order.reset(&init, order.io_cold());
+        Ok(())
     }
 }
 
@@ -559,23 +566,11 @@ pub(crate) unsafe fn part_open_slot_impl(
         let patched = tv.is_some_and(|t| t.has_col_delta);
         cx.pin = pin;
         {
-            let mut cd_map = ptr::null();
-            cx.pp.exc = sift_cdi_pin_exceptions(
-                s,
-                slot.map_or(ptr::null_mut(), from_mut),
-                rel,
-                schema,
-                e,
-                tv.map_or(ptr::null(), from_ref),
-                ver,
-                pin,
-                snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
-                only_g,
-                &raw mut cx.pp.nexc,
-                &mut cd_map,
-            );
+            let (exc, cd_map) =
+                sift_cdi_pin_exceptions(s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &mut cx.pp.nexc);
+            cx.pp.exc = exc;
             cx.pp.cd_map = cd_map.cast();
-            cx.pp.patch = sift_cdi_part_patches(s, cd_map, schema, &raw mut cx.pp.npatch);
+            cx.pp.patch = sift_cdi_part_patches(s, cd_map.as_ref(), schema, &mut cx.pp.npatch);
         }
         let exc_sl = sift_pg_base::guard::opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
         let part_ref = &*pin.part;

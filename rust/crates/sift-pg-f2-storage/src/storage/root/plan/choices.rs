@@ -88,9 +88,7 @@ const SECTIONS: &[SecRow] = &[
         tags: &[SiftSectionTag::SecDicts as u16],
     },
 ];
-use super::prims::{
-    choices_l0_has, choices_read_gran, choices_rel_info, sift_f2s3_choices_col_label_try, sift_f2s3_choices_put_row_try,
-};
+use super::prims::{choices_l0_has, choices_rel_info, sift_f2s3_choices_col_label_try, sift_f2s3_choices_put_row_try};
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 fn cstr_bytes(s: &str) -> Vec<u8> {
     let mut v = Vec::with_capacity(s.len() + 1);
@@ -99,8 +97,8 @@ fn cstr_bytes(s: &str) -> Vec<u8> {
     v
 }
 unsafe fn emit_choice(
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    qname: *const c_char,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
+    qname: &CStr,
     choice: &str,
     value: &str,
     cost: Option<&str>,
@@ -115,7 +113,7 @@ unsafe fn emit_choice(
     unsafe {
         sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
             rsi,
-            qname,
+            qname.as_ptr(),
             c0.as_ptr().cast(),
             c1.as_ptr().cast(),
             c2.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
@@ -134,6 +132,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
+                let rsi = &mut *rsi;
+                let qname = crate::storage::root::required_cstr(qname)?;
                 let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
                 let mut t = Tally::default();
                 if is_index {
@@ -142,11 +142,11 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 let mut gcx = ptr::null_mut();
                 sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
                 let tally_res = (|| -> Result<(), SiftError> {
-                    let mr = mf_read_range(&*rel, ptr::null(), ptr::null())?;
+                    let mr = mf_read_range(&*rel, None, None)?;
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
                     let entries = opt_slice(mr.entries, nmr);
                     for ent in entries {
-                        let has_l0 = match choices_l0_has(&*rel, ptr::from_ref(ent).cast()) {
+                        let has_l0 = match choices_l0_has(&*rel, &*ptr::from_ref(ent).cast()) {
                             Ok(v) => v,
                             Err(err) => {
                                 pg_free(mr.entries);
@@ -175,8 +175,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 t.remote_bytes += d.nbytes;
                                 continue;
                             }
-                            let part_ptr = sift_f2s3_chk_part_open_try(rel, d, ent.part_id as u32)?;
-                            let part = &*part_ptr;
+                            let part_ptr = sift_f2s3_chk_part_open_try(&*rel, d, ent.part_id as u32)?;
+                            let part = crate::f2::storage::part::base::api::open_part(part_ptr)?;
                             t.granules += u64::from(part.hdr().ngranules);
                             for (si, row) in SECTIONS.iter().enumerate() {
                                 let mut found = false;
@@ -197,7 +197,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                                     let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                                    let gr = choices_read_gran(&*rel, part, g, &mut gd, &mut v);
+                                    let gr = super::super::check::prims::read_open_granule_inner(
+                                        &*rel, part, g, None, &mut gd, &mut v,
+                                    );
                                     if gr.is_ok() {
                                         let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);
                                         let limit = nch.min(t.cols.len());

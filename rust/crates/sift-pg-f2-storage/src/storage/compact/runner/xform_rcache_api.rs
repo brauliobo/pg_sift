@@ -123,7 +123,7 @@ where
 {
     unsafe {
         let caller = sift_f2d_current_mcxt();
-        let cx = sift_f2d_mcxt_create(caller, name.as_ptr())?;
+        let cx = sift_f2d_mcxt_create(caller.as_ref(), name)?.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(&*caller);
         drop(_mcxt);

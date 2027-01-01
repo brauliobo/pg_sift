@@ -1,33 +1,19 @@
 use super::*;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
-    sum: &mut CP1WorkerSummary,
-    rb: &CRowBuf,
-) -> Result<(), SiftError> {
+/// Notes what the values of `rows` look like, for the choice of the codecs.
+pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows) -> Result<(), SiftError> {
     unsafe {
-        if rb.n == 0 {
+        if rows.is_empty() {
             return Ok(());
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sum.cx);
         let res: Result<(), SiftError> = (|| {
-            sum.total_rows += rb.n as u64;
+            sum.total_rows += rows.len() as u64;
             let f = &*sum.f;
-            for c in 0..rb.ncols as usize {
-                let (cs, nv, isnull_opt, tag_opt, is_key_leaf) = {
-                    let cs = &mut *sum.cols.add(c);
-                    let nv = rowbuf_values(rb, c);
-                    let nu_p = *rb.isnull.add(c);
-                    let tg_p = if rb.tag.is_null() { ptr::null() } else { *rb.tag.add(c) };
-                    let kl = !f.key_leaf.is_null() && *f.key_leaf.add(c);
-                    (
-                        cs,
-                        nv,
-                        if nu_p.is_null() { None } else { Some(raw_slice(nu_p, nv as usize)) },
-                        if tg_p.is_null() { None } else { Some(raw_slice(tg_p, nv as usize)) },
-                        kl,
-                    )
-                };
+            for c in 0..rows.layout().ncols() {
+                let (cs, column) = (&mut *sum.cols.add(c), rows.column(c));
+                let (nv, isnull_opt, tag_opt) = (column.len() as u32, Some(column.nulls()), Some(column.tags()));
+                let is_key_leaf = !f.key_leaf.is_null() && *f.key_leaf.add(c);
                 if !cs.has_exc && tag_opt.is_some_and(tags_have_exc) {
                     cs.has_exc = true;
                 }
@@ -40,8 +26,11 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
                         &mut cs.any_key_absent,
                     );
                 }
-                if cs.kind == (SIFT_CELL_INT as u8) {
-                    let iv = raw_slice(*rb.i.add(c), nv as usize);
+                let spans = match column.values() {
+                    Values::Text(spans) => &spans[..],
+                    _ => &[][..],
+                };
+                if let Values::Int(iv) = column.values() {
                     let mut non_null = cs.non_null_count;
                     let mut has_range = cs.has_int_range;
                     let mut imin = cs.int_min;
@@ -67,9 +56,8 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
                     cs.int_min = imin;
                     cs.int_max = imax;
                     cs.distinct_est_hll = hll;
-                } else if cs.kind == (SIFT_CELL_F8 as u8) {
-                    let (fv, samp) =
-                        (raw_slice(*rb.f.add(c), nv as usize), raw_slice_mut(cs.f8_samp, cs.sample_cap as usize));
+                } else if let Values::Float(fv) = column.values() {
+                    let samp = raw_slice_mut(cs.f8_samp, cs.sample_cap as usize);
                     observe_f8_reservoir(
                         fv,
                         isnull_opt,
@@ -82,7 +70,6 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
                         &mut sum.prng_state,
                     );
                 } else {
-                    let (sv, slen) = (raw_slice(*rb.s.add(c), nv as usize), raw_slice(*rb.slen.add(c), nv as usize));
                     let mut track_dict = !cs.dict_overflow && cs.hint == SIFT_CHINT_AUTO;
                     let samp_step = (nv / 64).max(1);
                     let mut next_samp = 0u32;
@@ -99,9 +86,8 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
                         if isnull_opt.is_some_and(|nu| nu[iu]) {
                             continue;
                         }
-                        let s = sv[iu];
-                        let len = slen[iu];
-                        let s_sl = opt_slice(s.cast::<u8>(), len as usize);
+                        let s_sl = rows.bytes(spans[iu]);
+                        let len = s_sl.len() as u32;
                         cs.non_null_count += 1;
                         cs.total_str_bytes += len as u64;
                         if track_dict {
@@ -167,16 +153,13 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
                     }
                 }
             }
-            if !sum.preagg_rb.is_null() {
-                let prb = &mut *sum.preagg_rb;
-                if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap {
-                    let step = (rb.n / 64).max(1) as usize;
-                    for r in (0..rb.n).step_by(step) {
-                        if (prb.n as u32) >= sum.preagg_cap || (prb.mem_bytes as usize) >= sum.preagg_mem_cap {
-                            break;
-                        }
-                        prb.copy_row(rb, r as usize, [FROZEN_TRANSACTION_ID, 0, 0])?;
+            if let Some(sample) = sum.preagg.as_mut() {
+                let (most_rows, most_bytes) = (sum.preagg_cap as usize, sum.preagg_mem_cap);
+                for row in (0..rows.len()).step_by((rows.len() / 64).max(1)) {
+                    if sample.len() >= most_rows || sample.mem_bytes() >= most_bytes {
+                        break;
                     }
+                    sample.copy_row(rows, row, FROZEN_TRANSACTION_ID, 0)?;
                 }
             }
             Ok(())
@@ -185,7 +168,8 @@ pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
         res
     }
 }
-pub(crate) unsafe fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
+/// The bytes of the summary for another worker, allocated in the current memory context.
+pub(crate) fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
     let mut buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut buf)?;
     let res: Result<(), SiftError> = (|| {
@@ -266,19 +250,18 @@ pub(crate) fn rd_u64(cur: &mut &[u8]) -> Result<u64, SiftError> {
     rd_bytes(cur, &mut b)?;
     Ok(u64::from_ne_bytes(b))
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
+/// Frees the summary, if there is one.
+///
+/// # Safety
+/// `sum` must be null or live, and not be used again.
+pub(crate) unsafe fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
     unsafe {
         if sum.is_null() {
             return;
         }
         let sum = &mut *sum;
-        let mut freed = sift_r3_p1_ctx_mem_allocated(sum.cx);
-        if !sum.preagg_rb.is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((&*sum.preagg_rb).cx.cast());
-            sift_rowbuf_free(sum.preagg_rb);
-            sum.preagg_rb = ptr::null_mut();
-        }
+        let held = sum.preagg.as_ref().map_or(0, Rows::mem_bytes);
+        let freed = sift_r3_p1_ctx_mem_allocated(&*sum.cx) + held;
         pg_mcxt_delete(sum.cx);
         sift_r3_p1_mem_release_os(freed);
     }

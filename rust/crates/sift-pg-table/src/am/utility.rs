@@ -3,7 +3,7 @@ use crate::am::util::{
     wake_built_index_leaf,
 };
 use crate::common::{XACT_EVENT_PRE_COMMIT, tbl_pg_val, tbl_pg_void};
-use crate::f2::leaf::{GetTopTransactionIdIfAny, sift_db_has_extension, sift_maint_here_available};
+use crate::f2::leaf::{sift_db_has_extension, sift_maint_here_available};
 #[cfg(feature = "testing")]
 use crate::f2::tuple::BuildSnapshotRs;
 use core::cell::RefCell;
@@ -14,6 +14,8 @@ use sift_col_api::HostRelId;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::{TableScanDescData, ValidateIndexState};
+use sift_pg_sys::pg::GetHeapamTableAmRoutine;
+use sift_pg_sys::pg::GetTopTransactionIdIfAny;
 use sift_shm::RelFileLocator;
 use sift_table_am::utility::DeferredDerivedQueue;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -206,7 +208,6 @@ fn validation_key(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, require_h
     use sift_pg_base::sys::pg_layout;
     unsafe extern "C" {
         static ActivePortal: *mut c_void;
-        fn GetHeapamTableAmRoutine() -> *const c_void;
     }
     unsafe {
         let l = pg_layout();
@@ -218,7 +219,7 @@ fn validation_key(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, require_h
         let heap = heap.as_ptr();
         let index = index.as_ptr();
         let portal = NonNull::new(ActivePortal)?;
-        if require_heap && rd_at::<*const c_void>(heap, l.relation_am) != GetHeapamTableAmRoutine() {
+        if require_heap && rd_at::<*const c_void>(heap, l.relation_am) != GetHeapamTableAmRoutine().cast() {
             return None;
         }
         Some(ValidationKey {

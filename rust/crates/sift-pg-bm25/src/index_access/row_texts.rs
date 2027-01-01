@@ -93,7 +93,7 @@ fn row_analyzer(index: &TextIndex) -> Result<Option<(SiftAnalyzerConfig, u32)>, 
 
 fn has_transaction_id() -> bool {
     // SAFETY: a read of the state of this backend.
-    unsafe { pg::GetTopTransactionIdIfAny() != 0 }
+    pg::GetTopTransactionIdIfAny() != 0
 }
 
 /// Tells if another transaction writes the table of `index` whose rows this one could not read yet.

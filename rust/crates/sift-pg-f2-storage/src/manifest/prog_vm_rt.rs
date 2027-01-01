@@ -11,9 +11,7 @@ use crate::host::{
     sift_progress_phase_total, sift_progress_step,
 };
 use crate::manifest::core_f2::{Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport};
-use crate::manifest::core_f2::{
-    GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, is_parallel_worker, sift_build_heap_total,
-};
+use crate::manifest::core_f2::{MemoryContextDelete, cf2_env_flags, is_parallel_worker, sift_build_heap_total};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
@@ -28,6 +26,7 @@ use sift_pg_core::sys::root::format_ux::{
     sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build, sift_ux_should_emit_timing,
     sift_ux_vacuum_line,
 };
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::{
     pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
 };
@@ -285,8 +284,8 @@ pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut H
 pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *const c_char) {
     unsafe { sift_progress_phase((*t).index, phase) };
 }
-pub unsafe fn sift_f2_trace_phase_total(t: *const CSiftF2Trace, phase: *const c_char, total: u64) {
-    unsafe { sift_progress_phase_total((*t).index.cast(), phase, total) };
+pub unsafe fn sift_f2_trace_phase_total(t: &CSiftF2Trace, phase: &core::ffi::CStr, total: u64) {
+    unsafe { sift_progress_phase_total(t.index.cast(), phase.as_ptr(), total) };
 }
 pub extern "C" fn sift_f2_trace_step(done: i64, bytes: u64) {
     sift_progress_step(done, bytes);
@@ -317,12 +316,11 @@ fn index_facts(t: &CSiftF2Trace, dead_rows: u64, shrink_deferred: bool) -> Resul
         })
     }
 }
-pub unsafe fn sift_f2_say_vacuum(t: *const CSiftF2Trace, elevel: c_int, tuples_removed: f64, shrink_deferred: bool) {
+pub unsafe fn sift_f2_say_vacuum(tr: &CSiftF2Trace, elevel: c_int, tuples_removed: f64, shrink_deferred: bool) {
     unsafe {
         if elevel != 17 {
             return;
         }
-        let tr = &*t;
         pg_call_res(tr.index, || {
             let v = index_facts(tr, tuples_removed as u64, shrink_deferred)?;
             let mut line = [0; SIFT_UX_LINE];

@@ -1,3 +1,4 @@
+use crate::storage::root::stor::sift_r3_wide_read_block_try;
 mod read;
 pub(crate) use self::read::wide_read_ranges;
 pub use self::read::{sift_r3_wide_check, sift_r3_wide_open, sift_wide_disk_bytes, wide_prefetch_pages};
@@ -12,10 +13,10 @@ use crate::f2::storage::part::base::{
     CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD, SIFT_WIDE_BLOCK_SIZE,
     SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR,
     SIFT_WIDE_STREAM_MAGIC, sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
-    sift_r3_wide_read_block_try,
 };
 use core::cell::OnceCell;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr::NonNull;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_wire::page::{Crc32cHasher, crc32c};
 use sift_host::SiftError;
@@ -25,12 +26,12 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[derive(Debug)]
 struct WideStreamDir {
     hdr: CWideStreamHdr,
-    blocks: *const CWideBlockDesc,
+    blocks: NonNull<CWideBlockDesc>,
 }
 impl WideStreamDir {
     fn blocks(&self) -> &[CWideBlockDesc] {
         // SAFETY: `stream_dir` read `hdr.nblocks` descriptors into the context of the part.
-        unsafe { opt_slice(self.blocks, self.hdr.nblocks as usize) }
+        unsafe { opt_slice(self.blocks.as_ptr(), self.hdr.nblocks as usize) }
     }
 }
 /// The index of a wide part. `sift_r3_wide_open` alone makes one: every array has the length next to it, lives in the
@@ -38,31 +39,31 @@ impl WideStreamDir {
 #[derive(Debug)]
 pub struct CWidePart {
     meta: CWideMeta,
-    streams: *const CWideStreamLoc,
-    dirs: *const OnceCell<WideStreamDir>,
-    nongran: *const CWideNonGranSeg,
+    streams: NonNull<CWideStreamLoc>,
+    dirs: NonNull<OnceCell<WideStreamDir>>,
+    nongran: NonNull<CWideNonGranSeg>,
     n_nongran: u32,
-    granules: *const CWideGranIdx,
+    granules: NonNull<CWideGranIdx>,
     ngranules: u32,
-    chunks: *const CWideChunkLoc,
+    chunks: NonNull<CWideChunkLoc>,
     n_chunks: u32,
 }
 impl CWidePart {
     // SAFETY of the slices below: see the type.
     fn streams(&self) -> &[CWideStreamLoc] {
-        unsafe { opt_slice(self.streams, self.meta.nstreams as usize + 1) }
+        unsafe { opt_slice(self.streams.as_ptr(), self.meta.nstreams as usize + 1) }
     }
     fn dirs(&self) -> &[OnceCell<WideStreamDir>] {
-        unsafe { opt_slice(self.dirs, self.meta.nstreams as usize + 1) }
+        unsafe { opt_slice(self.dirs.as_ptr(), self.meta.nstreams as usize + 1) }
     }
     fn nongran(&self) -> &[CWideNonGranSeg] {
-        unsafe { opt_slice(self.nongran, self.n_nongran as usize) }
+        unsafe { opt_slice(self.nongran.as_ptr(), self.n_nongran as usize) }
     }
     fn granules(&self) -> &[CWideGranIdx] {
-        unsafe { opt_slice(self.granules, self.ngranules as usize) }
+        unsafe { opt_slice(self.granules.as_ptr(), self.ngranules as usize) }
     }
     fn chunks(&self) -> &[CWideChunkLoc] {
-        unsafe { opt_slice(self.chunks, self.n_chunks as usize) }
+        unsafe { opt_slice(self.chunks.as_ptr(), self.n_chunks as usize) }
     }
     fn granule_chunks(&self, g: &CWideGranIdx) -> Result<&[CWideChunkLoc], SiftError> {
         let from = g.chunk_base as usize;
@@ -124,9 +125,9 @@ fn stream_dir<'a>(
         return Err(corrupt_err(format!("Wide stream {stream_id} header checksum mismatch.")));
     }
     sift_r3_wide_note_stream();
-    Ok(cell.get_or_init(|| WideStreamDir { hdr, blocks: blocks.cast_const().cast() }))
+    Ok(cell.get_or_init(|| WideStreamDir { hdr, blocks: NonNull::new(blocks.cast()).unwrap_or(NonNull::dangling()) }))
 }
-struct WideBlockLoadCtx<'a> {
+pub(crate) struct WideBlockLoadCtx<'a> {
     rel: &'a HostRel,
     part: PartViewRef<'a>,
     loc: CWideStreamLoc,
@@ -178,7 +179,7 @@ fn load_wide_block(c: &WideBlockLoadCtx<'_>, out: &mut [u8]) -> Result<u32, Sift
     }
     Ok(bd.raw_len)
 }
-unsafe extern "C" fn wide_block_loader_cb(arg: *mut c_void, out_buf: *mut c_char, out_cap: u32) -> u32 {
+pub(crate) unsafe extern "C" fn wide_block_loader_cb(arg: *mut c_void, out_buf: *mut c_char, out_cap: u32) -> u32 {
     // SAFETY: `read_stream_span` passes this context and the block cache its own buffer of `out_cap` bytes.
     let (c, out) =
         unsafe { (&mut *arg.cast::<WideBlockLoadCtx<'_>>(), opt_slice_mut(out_buf.cast::<u8>(), out_cap as usize)) };
@@ -218,17 +219,7 @@ fn read_stream_span(
         let mut ctx = WideBlockLoadCtx { rel, part, loc, dir, block_idx, err: None };
         // SAFETY: the callback gets the context it expects, which outlives the call.
         let read = unsafe {
-            sift_r3_wide_read_block_try(
-                rel,
-                part,
-                stream_id,
-                block_idx,
-                in_block as u32,
-                out,
-                cache_put,
-                wide_block_loader_cb,
-                (&raw mut ctx).cast(),
-            )
+            sift_r3_wide_read_block_try(rel, part, stream_id, block_idx, in_block as u32, out, cache_put, &mut ctx)
         };
         ctx.err.take().map_or(read, Err)?;
         raw_off += take;

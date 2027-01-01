@@ -6,7 +6,7 @@ use crate::f2::storage::root::dml::track::{CTrackReadinessInfo, CTrackWitness};
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner, read_meta_now_inner};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
 use sift_f2_manifest::meta::edit::MetaEdit;
@@ -23,18 +23,18 @@ pub(super) fn trk_reg_xact_cbs(xact_cb: unsafe extern "C" fn(), subxact_cb: unsa
     unsafe { sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_register_track(xact_cb, subxact_cb, eb)) };
 }
 
-pub(super) unsafe fn trk_note_info(index: &HostRel, new_tid: *const c_void) -> leaf::RootNoteTid {
+pub(super) unsafe fn trk_note_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootNoteTid {
     let mut c = leaf::RootNoteTid::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(index.as_ptr(), |eb| {
-            leaf::f2r_note_tid(index.as_ptr(), new_tid, &mut c, eb)
+            leaf::f2r_note_tid(index.as_ptr(), core::ptr::from_ref(new_tid).cast(), &mut c, eb)
         });
     }
     c
 }
-pub(super) unsafe fn trk_take_info(index: &HostRel, new_tid: *const c_void) -> leaf::RootTakeTid {
+pub(super) unsafe fn trk_take_info(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) -> leaf::RootTakeTid {
     let mut c = leaf::RootTakeTid::default();
-    unsafe { leaf::f2r_take_tid(index.as_ptr(), new_tid, &mut c) };
+    unsafe { leaf::f2r_take_tid(index.as_ptr(), core::ptr::from_ref(new_tid).cast(), &mut c) };
     c
 }
 pub(super) use super::track_host::trk_trigger_rust as sift_f2s3_trk_trigger_try;
@@ -229,10 +229,11 @@ pub(super) use leaf::f2r_memo_valid;
 pub(super) unsafe fn trk_readiness_info(
     index: &HostRel,
     heap: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<CTrackReadinessInfo, SiftError> {
     unsafe {
         let mut c = leaf::RootSnapshotInfo::default();
+        let snap = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
         leaf::f2r_snapshot_info(snap, &mut c);
         let mut info = CTrackReadinessInfo {
             serializable: c.serializable,
@@ -290,15 +291,17 @@ pub(super) unsafe fn trk_seal_eligibility(
 pub(super) unsafe fn trk_enqueue_seal(index: &HostRel) -> Result<(), SiftError> {
     unsafe { host_result!(leaf::f2r_enqueue_seal(index.as_ptr())) }
 }
-pub(super) unsafe fn trk_state(index: &HostRel) -> Result<(*mut HostRel, bool, u32, u32), SiftError> {
+pub(super) unsafe fn trk_state<T>(
+    index: &HostRel,
+    inspect: impl FnOnce(&HostRel) -> Result<T, SiftError>,
+) -> Result<(T, bool, u32, u32), SiftError> {
     unsafe {
         let m = read_meta_inner(index)?;
         let c = host_out(leaf::RootOpenHeap::default(), |output, eb| leaf::f2r_open_heap(index.as_ptr(), output, eb))?;
-        Ok((c.heap, c.valid, m.state_flags, m.track_witness))
+        let state = inspect(&*c.heap);
+        leaf::f2r_close_heap(c.heap);
+        Ok((state?, c.valid, m.state_flags, m.track_witness))
     }
-}
-pub(super) unsafe fn trk_close_heap(heap: &HostRel) {
-    unsafe { leaf::f2r_close_heap(heap.as_ptr()) };
 }
 unsafe fn clear_heard_if_set(index: &HostRel, state_flags: u32) -> Result<(), SiftError> {
     if (state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED)) != 0 {

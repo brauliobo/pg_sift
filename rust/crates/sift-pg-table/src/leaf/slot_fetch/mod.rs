@@ -31,8 +31,8 @@ use crate::leaf::mvcc::{RowDeletes, locate_visible_res, pend_dead_res, row_vis_r
 pub use crate::leaf::slot_fetch::fetch::*;
 pub use crate::leaf::slot_fetch::ops::*;
 use crate::leaf::{
-    CSiftF2PackedTry, CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF,
-    active_snap_state, c_op, cur_xid_sub_trigs, datum_copy_for_slot, datum_from_bytes, datum_from_f8, datum_from_int,
+    CSiftF2PackedTry, FIRST_NORMAL_XID, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF,
+    active_snap_state, cur_xid_sub_trigs, datum_copy_for_slot, datum_from_bytes, datum_from_f8, datum_from_int,
     global_vis_test_for, granule_exc_payload, hold_location, lazy_granule_load, numeric_exception, sift_f2_pg_point,
     sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees, slot_getattr, slot_inspect,
     slot_mark_nonempty, slot_set_nvalid, slot_set_tid, slot_store_virtual_tuple, slot_virtual_clear,
@@ -130,7 +130,7 @@ impl SlotStateRs {
     }
     fn drop_loc(&mut self) {
         if !self.gb.is_null() {
-            unsafe { sift_f2_gbuf_unhold(self.gb.cast()) };
+            unsafe { sift_f2_gbuf_unhold(&*self.gb.cast()) };
             self.gb = ptr::null_mut();
         }
         if !self.pin.is_null() {

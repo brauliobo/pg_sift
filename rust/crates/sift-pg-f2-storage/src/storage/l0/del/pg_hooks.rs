@@ -1,36 +1,26 @@
-use crate::c::sift_host_free;
+use super::pend::pd_hdr;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_free;
-use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
-};
 use crate::f2::manifest::mf::io::{CSiftManifestEdit, CSiftStructRead};
 use crate::f2::manifest::mf::rt_parts::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf::rt_read::{find_key_ver_inner, struct_read_end_inner, struct_read_push_inner};
 use crate::f2::manifest::mf::rt_tail::part_tail_read_chain_at_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::build::du::{
     DeleteMetadata, WriteDeletes, mf_find_entry_inner, mf_part_tail_read_res, unit_to_status,
 };
 use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
-use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
-use crate::f2::storage::l0::del::pg::{
-    SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner, write_chain_pages_inner,
-};
+use crate::f2::storage::l0::del::pg::{WALK_MAX, write_chain_pages_inner};
 use crate::f2::storage::l0::del::{CPartTailViewBuf, CPartitionEntryBuf, SIFT_PEND_DEL_SETTLED};
-use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::wal::WalRecord;
 use sift_pg_sys::pg::XLogReaderState;
 pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
@@ -97,35 +87,40 @@ pub unsafe fn sift_r3_del_part_tail_read_try(
 ) -> Result<(), SiftError> {
     unsafe { mf_part_tail_read_res(rel, (*e).0.as_ptr(), (*tv).0.as_mut_ptr()) }
 }
-pub unsafe fn sift_r3_del_pd_read_page_try(
+pub fn sift_r3_del_pd_read_page_try(
     rel: &HostRel,
     blk: u32,
     part_id: u32,
-    out_page: *mut u8,
+    out_page: &mut sift_pg_core::sys::common::AlignedPage,
 ) -> Result<(), SiftError> {
-    let mut r =
-        WriteDeletes { snapshot: out_page.cast(), oid: blk, block: part_id, ..WriteDeletes::new(1, 0, rel.as_ptr()) };
+    let mut r = WriteDeletes {
+        snapshot: out_page.0.as_mut_ptr().cast(),
+        oid: blk,
+        block: part_id,
+        ..WriteDeletes::new(1, 0, rel.as_ptr())
+    };
     unsafe { r.pending_result() }
 }
 pub use crate::host::sift_maint_here_available as sift_r3_del_maint_here_available;
-pub unsafe fn sift_r3_del_maint_request_fold_try(
+pub fn sift_r3_del_maint_request_fold_try(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&sift_f2_manifest::bounds::BoundBytes>,
     wake: bool,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     let mut r = WriteDeletes {
         result_code: i32::from(wake),
-        snapshot: crate::host::input_ptr(key_lo),
+        snapshot: crate::host::input_ptr(key_lo.map_or(ptr::null(), |k| k.as_ptr())),
         ..WriteDeletes::new(10, 0, rel.as_ptr())
     };
     r.value = part_id;
     unsafe { r.pending_result() }?;
-    *out = r.mode != 0;
-    Ok(())
+    Ok(r.mode != 0)
 }
-pub unsafe fn sift_r3_del_maint_note_parts_try(rel: &HostRel, e: *const CPartitionEntryBuf) -> Result<(), SiftError> {
+pub fn sift_r3_del_maint_note_parts_try(
+    rel: &HostRel,
+    e: &sift_f2_manifest::SiftPartitionEntry,
+) -> Result<(), SiftError> {
     let mut r = WriteDeletes { snapshot: crate::host::input_ptr(e), ..WriteDeletes::new(11, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
@@ -140,15 +135,6 @@ pub unsafe fn sift_r3_del_grace_visit() {
     unsafe { DeleteMetadata::run_op(2, 4) };
 }
 
-pub unsafe fn sift_r3_del_pd_append_try(
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    recs: &[CPendDelRec],
-    waiting: u16,
-) -> Result<c_int, SiftError> {
-    unsafe { pend_del_append_inner(rel.as_ptr(), part_id, key_lo, recs, waiting) }
-}
 pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = WriteDeletes::op(16, 2);
     unsafe { r.delete_result() }
@@ -180,11 +166,11 @@ pub fn sift_r3_pend_release_until_quiet(rel: &HostRel, part_id: u64, head: u32, 
                 orphan = true;
                 break;
             }
-            if sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page.0.as_mut_ptr()).is_err() {
+            if sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, &mut page).is_err() {
                 orphan = true;
                 break;
             }
-            let next = pd_hdr(page.0.as_ptr()).next_or_prev_blk;
+            let next = pd_hdr(&page.0).next_or_prev_blk;
             blks.push(blk);
             blk = next;
         }
@@ -202,53 +188,13 @@ pub fn sift_r3_pend_release_until_quiet(rel: &HostRel, part_id: u64, head: u32, 
         }
     }
 }
-/* ---- bulk_orch/ffi.rs replacements ---- */
-pub(crate) unsafe fn sift_r3_del_mem_begin_try(
-    name: *const c_char,
-) -> Result<(*mut c_void, *mut sift_abi::HostMemCtx), SiftError> {
-    unsafe {
-        let m = scope_alloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
-        let st = host_result!(sift_rs_r3_mem_init(m, name, sift_r3_mcxt_current(), true, SIFT_BUDGET_MAINT_MEM, 1, 1));
-        if let Err(e) = st {
-            sift_host_free(m);
-            return Err(e);
-        }
-        Ok((m.cast(), (*m).root_cx))
-    }
-}
-pub(crate) unsafe fn sift_r3_del_mem_used(mem: *mut u8) {
-    unsafe {
-        let _ = sift_mem_used(mem.cast());
-    }
-}
-pub(crate) unsafe fn sift_r3_del_mem_end(mem: *mut u8) {
-    unsafe {
-        sift_mem_end(mem.cast());
-        sift_host_free(mem);
-    }
-}
 pub(crate) use crate::host::sift_maint_step_active as sift_r3_del_maint_step_active;
-pub(crate) unsafe fn sift_r3_del_guard_new_try(rel: &HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let g = scope_alloc(size_of::<CSiftUncommittedGuard>(), true)?.cast::<CSiftUncommittedGuard>();
-        sift_uncommitted_guard_init(g, rel.as_ptr());
-        Ok(g.cast())
-    }
-}
-pub(crate) unsafe fn sift_r3_del_guard_finish(guard: *mut c_void, committed: bool) {
-    if guard.is_null() {
-        return;
-    }
-    unsafe {
-        sift_uncommitted_guard_finish(guard.cast(), committed);
-        sift_host_free(guard);
-    }
-}
+
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    entry_out: *mut CSiftPartitionEntry,
+    key_lo: &sift_f2_manifest::BoundBytes,
+    entry_out: &mut CSiftPartitionEntry,
     tv_out: &mut CPartTailViewBuf,
     ver_out: &mut u64,
     cd_appends_out: &mut u64,
@@ -266,15 +212,15 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
         let (mut is_idx, mut appends) = (false, 0u64);
         sift_r3_del_rel_is_index_appends(rel, part_id, &mut is_idx, &mut appends);
         *cd_appends_out = appends;
-        let (found, ver, mut ent) = mf_find_entry_inner(rel, part_id, key_lo)?;
+        let (found, ver, mut ent) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
         *ver_out = ver;
-        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
+        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), ptr::from_mut(entry_out).cast::<u8>(), 192);
         if !found {
             return Ok(false);
         }
         let tv_ref = &mut *(*tv_out).0.as_mut_ptr().cast::<crate::f2::manifest::common::CSiftPartTailView>();
         let ok = part_tail_read_chain_at_inner(&read, &mut ent, ver, u64::MAX, tv_ref)?;
-        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
+        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), ptr::from_mut(entry_out).cast::<u8>(), 192);
         Ok(ok)
     }
 }
@@ -284,7 +230,7 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
     tv: *const CPartTailViewBuf,
     ver: u64,
 ) -> Result<*mut CSiftCdRemapMap, SiftError> {
-    unsafe { cdi_remap_load_inner(rel, e, tv.cast::<CSiftPartTailView>(), ver) }
+    unsafe { cdi_remap_load_inner(rel, e, tv.cast::<CSiftPartTailView>().as_ref(), ver) }
 }
 pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
     unsafe { sift_cd_remap_free(rm) };
@@ -317,76 +263,46 @@ pub(crate) unsafe fn sift_r3_del_derived_req_try(
     let mut r = WriteDeletes { result_code: marks, ..WriteDeletes::new(15, i32::from(is_compressed), rel.as_ptr()) };
     unsafe { r.delete_result() }
 }
-pub(crate) unsafe fn sift_r3_del_pend_settle_try(
+pub(crate) fn sift_r3_del_pend_settle_try(
     rel: &HostRel,
     part_id: u64,
     settled: u32,
     recs: &[CPendDelRec],
 ) -> Result<u32, SiftError> {
-    unsafe {
-        write_chain_pages_inner(
-            rel.as_ptr(),
-            part_id,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            settled,
-            ptr::null_mut(),
-            false,
-            SIFT_PEND_DEL_SETTLED,
-            recs,
-            false,
-        )
-    }
+    write_chain_pages_inner(rel, part_id, settled, None, SIFT_PEND_DEL_SETTLED, recs, None)
 }
 
-pub(crate) unsafe fn sift_r3_del_pend_chain_try(
+pub(crate) fn sift_r3_del_pend_chain_try(
     rel: &HostRel,
     part_id: u64,
     below: u32,
     recs: &[CPendDelRec],
     waiting: u16,
 ) -> Result<u32, SiftError> {
-    let mut pages: c_int = 0;
-    unsafe {
-        write_chain_pages_inner(
-            rel.as_ptr(),
-            part_id,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            below,
-            &mut pages,
-            true,
-            waiting,
-            recs,
-            false,
-        )
-    }
+    write_chain_pages_inner(rel, part_id, below, Some(&mut 0), waiting, recs, None)
 }
 
-pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
+pub(crate) fn sift_r3_del_pend_release_trimmed_try(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key: Option<&sift_f2_manifest::bounds::BoundBytes>,
     settled: u32,
-    pages: *const u32,
-    n: c_int,
+    pages: &[u32],
     quiet: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if settled == INVALID_BLOCK_NUMBER || n <= 0 {
-            return Ok(());
-        }
-        let mut exts = Vec::with_capacity(n as usize);
-        for i in 0..n as usize {
-            exts.push(crate::f2::manifest::common::CSiftExtent { start: *pages.add(i), nblocks: 1 });
-        }
-        let edit =
-            CSiftManifestEdit { part_id, key_lo, release: exts.as_ptr(), nrelease: n, ..CSiftManifestEdit::default() };
-        let res = manifest_commit_inner(rel, &edit).map(|_| ());
-        if quiet { Ok(()) } else { res }
+    if settled == INVALID_BLOCK_NUMBER || pages.is_empty() {
+        return Ok(());
     }
+    let exts = crate::manifest::fsm::rt_release::single_blocks(pages);
+    let edit = CSiftManifestEdit {
+        part_id,
+        key_lo: key.map_or(ptr::null(), |k| k.as_ptr()),
+        release: exts.as_ptr(),
+        nrelease: exts.len() as c_int,
+        ..CSiftManifestEdit::default()
+    };
+    let res = manifest_commit_inner(rel, &edit).map(|_| ());
+    if quiet { Ok(()) } else { res }
 }
 pub(crate) unsafe fn sift_r3_del_commit_edit_try(
     rel: &HostRel,

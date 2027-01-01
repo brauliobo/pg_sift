@@ -25,10 +25,9 @@ use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER, is_synthetic_gen};
 use crate::v4::Lz4Codec;
 use crate::v4::V4LeafReadMode;
 use crate::v4::decode_v4_leaf;
-use crate::v4::decode_v4_leaf_one;
 
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
-use super::{DerivedPageHost, corrupt_blk, open_derived_page, rec_key_fields};
+use super::{DerivedPageHost, corrupt_blk, open_derived_page};
 
 pub(crate) const KEYED_LINK_MODE: u8 = 0x80;
 const BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER) / 4;
@@ -329,16 +328,16 @@ pub(super) fn check_non_root_magic(
     Ok(())
 }
 
-/// Sink for receiving decoded 384-byte `SiftDerivedRecord`s during `read_dir_io`.
+/// Sink for receiving decoded `DerivedRecord`s during `read_dir_io`.
 pub trait DerivedRecSink {
-    fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError>;
+    fn put_record(&mut self, rec: &DerivedRecord) -> Result<(), SiftError>;
 }
 
 /// Result of reading a Format 2.1–2.5 derived directory (`sift_derived_dir_read`).
 #[derive(Clone, Debug)]
 pub struct DirReadOut {
     pub root: DecodedDirRoot,
-    pub first_record: Option<[u8; 384]>,
+    pub first_record: Option<DerivedRecord>,
     pub blocks: Vec<u32>,
     pub leaf_ends: Vec<i32>,
     pub leaf_hashes: Option<Vec<u64>>,
@@ -364,7 +363,7 @@ struct DirWalker<'a, H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> {
     expect_v3: bool,
     expect_v4: bool,
     root: DecodedDirRoot,
-    first_record: Option<[u8; 384]>,
+    first_record: Option<DerivedRecord>,
     blocks: Vec<u32>,
     leaf_ends: Vec<i32>,
     leaf_hashes: Vec<u64>,
@@ -421,24 +420,22 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         } else {
             4
         };
+        let mut v4_first_rec = None;
         let bytes = if self.root.v4 && level == 0 {
             if payload.len() < DIR_HEADER + extra + stamps || payload.len() > SIFT_PAGE_PAYLOAD {
                 return Err(corrupt_blk(blk, "Format 2.5 derived directory page"));
             }
             let leaf_avail = &payload[DIR_HEADER + extra..payload.len() - stamps];
-            if self.header_only {
-                let res = decode_v4_leaf(self.lz4, blk, leaf_avail, n, V4LeafReadMode::VerifyOnly)?;
-                if self.want_first && n > 0 {
-                    let rec0 = decode_v4_leaf_one(self.lz4, blk, leaf_avail, n, 0)?;
-                    let mut raw0 = [0u8; 384];
-                    rec0.encode(&mut raw0)?;
-                    self.first_record = Some(raw0);
-                }
-                res.used_bytes
+            let res = if self.header_only {
+                decode_v4_leaf(self.lz4, blk, leaf_avail, n, V4LeafReadMode::VerifyOnly)?
             } else {
-                let res = decode_v4_leaf(self.lz4, blk, leaf_avail, n, V4LeafReadMode::DecodeAll(&mut self.v4_recs))?;
-                res.used_bytes
+                decode_v4_leaf(self.lz4, blk, leaf_avail, n, V4LeafReadMode::DecodeAll(&mut self.v4_recs))?
+            };
+            v4_first_rec = res.first_record;
+            if self.header_only && self.want_first {
+                self.first_record = res.first_record;
             }
+            res.used_bytes
         } else {
             let esz = if level == 0 { 384 } else { branch_stride };
             n * esz
@@ -473,15 +470,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         }
         if level == 0 && self.root.keyed && !is_root {
             let first_gen = if self.root.v4 {
-                if let Some(r0) = self.v4_recs.first() {
-                    r0.link.src_gen as u32
-                } else if let Some(ref raw0) = self.first_record {
-                    rec_key_fields(raw0).0 as u32
-                } else {
-                    let leaf_avail = &payload[DIR_HEADER + extra..payload.len() - stamps];
-                    let r0 = decode_v4_leaf_one(self.lz4, blk, leaf_avail, n, 0)?;
-                    r0.link.src_gen as u32
-                }
+                v4_first_rec.map_or(0, |r0| r0.link.src_gen as u32)
             } else {
                 u64::from_le_bytes(entries[0..8].try_into().unwrap_or([0; 8])) as u32
             };
@@ -507,9 +496,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         if level == 0 {
             if self.header_only {
                 if !self.root.v4 && n > 0 {
-                    let mut raw0 = [0u8; 384];
-                    raw0.copy_from_slice(&entries[0..384]);
-                    self.first_record = Some(raw0);
+                    self.first_record = Some(DerivedRecord::decode(&entries[0..384])?);
                 }
                 return Ok(());
             }
@@ -520,10 +507,8 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
                 }
             } else {
                 for i in 0..n {
-                    let mut rb = [0u8; 384];
-                    rb.copy_from_slice(&entries[i * 384..(i + 1) * 384]);
-                    let r = DerivedRecord::decode(&rb)?;
-                    self.consume_record_raw(&r, &rb)?;
+                    let r = DerivedRecord::decode(&entries[i * 384..(i + 1) * 384])?;
+                    self.consume_record(&r)?;
                 }
             }
             self.leaf_ends[at] = self.nread as i32;
@@ -549,12 +534,6 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
     }
 
     fn consume_record(&mut self, r: &DerivedRecord) -> Result<(), SiftError> {
-        let mut raw = [0u8; 384];
-        r.encode(&mut raw)?;
-        self.consume_record_raw(r, &raw)
-    }
-
-    fn consume_record_raw(&mut self, r: &DerivedRecord, raw: &[u8; 384]) -> Result<(), SiftError> {
         if !check_dir_record(self.root.link_mode, r, self.prev_rec.as_ref(), self.packed, self.slices, false) {
             return Err(SiftError::corrupt_index("An invalid record is in the derived directory."));
         }
@@ -564,7 +543,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         }
         self.has_batch_cd |= (r.link.flags & SIFT_DERIVED_BATCH_CD) != 0;
         self.prev_rec = Some(*r);
-        self.sink.put_raw(raw)?;
+        self.sink.put_record(r)?;
         self.nread += 1;
         Ok(())
     }
@@ -613,9 +592,8 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
     w.visit(root_blk, root_gen, None, 0)?;
 
     if header_only {
-        if let Some(ref raw0) = w.first_record {
-            let r0 = DerivedRecord::decode(raw0)?;
-            if !check_dir_record(w.root.link_mode, &r0, None, packed, slices, false) {
+        if let Some(ref r0) = w.first_record {
+            if !check_dir_record(w.root.link_mode, r0, None, packed, slices, false) {
                 return Err(SiftError::corrupt_index("An invalid record is in the derived directory."));
             }
         }

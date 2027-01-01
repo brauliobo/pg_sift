@@ -7,7 +7,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, format_extlist_page};
-use sift_f2_wire::page::BLCKSZ;
+
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
 #[repr(C)]
@@ -32,46 +32,36 @@ struct DirtyBlocks {
     n: c_int,
     i: c_int,
 }
+use super::fsm::release_guard::{UncommittedGuard, allocate_meta};
 use crate::manifest::fm::{
-    sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try, sift_r3_vis_f2_desc_try,
-    sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try, sift_r3_vis_part_unchanged_try,
+    sift_r3_vis_dv_stream_len_try, sift_r3_vis_f2_desc_try, sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try,
+    sift_r3_vis_part_unchanged_try,
 };
-/* ---- extent.c ---- */
-pub(crate) unsafe fn sift_rs_extlist_fill_page(
-    img: *mut u8,
+pub fn sift_rs_extlist_write_guarded(
+    rel: &HostRel,
     part_gen: u64,
     part_id: u32,
-    ext: *const CSiftExtent,
-    from: c_int,
-    cnt: c_int,
-    next: u32,
-) {
-    unsafe {
-        let buf = &mut *img.cast::<[u8; BLCKSZ]>();
-        let pairs: Vec<(u32, u32)> = if cnt > 0 && !ext.is_null() {
-            let slice = sift_pg_base::guard::opt_slice(ext.add(from as usize), cnt.max(0) as usize);
-            slice.iter().map(|e| (e.start, e.nblocks)).collect()
-        } else {
-            Vec::new()
-        };
-        let _ = format_extlist_page(buf, part_gen, part_id, &pairs, next);
-    }
-}
-
-pub unsafe fn sift_rs_extlist_write_guarded(
-    rel: *mut HostRel,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CSiftExtent,
-    n: c_int,
-    guard: *mut sift_abi::HostBuildGuard,
+    ext: &[CSiftExtent],
+    mut guard: Option<&mut UncommittedGuard>,
     out_head: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        *out_head =
-            sift_r3_extlist_chain_write_try(&*rel, n, SIFT_EXTLIST_CAP as c_int, guard, part_gen, part_id, ext)?;
-        Ok(())
-    }
+    let blocks = ext
+        .chunks(SIFT_EXTLIST_CAP)
+        .map(|_| allocate_meta(rel, guard.as_deref_mut()))
+        .collect::<Result<Vec<_>, _>>()?;
+    super::rt::bulk::pages_write_inner(rel, &blocks, |i, image| {
+        let chunk = &ext[i * SIFT_EXTLIST_CAP..];
+        let pairs: Vec<_> = chunk.iter().take(SIFT_EXTLIST_CAP).map(|e| (e.start, e.nblocks)).collect();
+        format_extlist_page(
+            image,
+            part_gen,
+            part_id,
+            &pairs,
+            blocks.get(i + 1).copied().unwrap_or(INVALID_BLOCK_NUMBER),
+        )
+    })?;
+    *out_head = blocks.first().copied().unwrap_or(INVALID_BLOCK_NUMBER);
+    Ok(())
 }
 
 /* ---- vis.c ---- */
@@ -92,45 +82,31 @@ pub unsafe extern "C" fn sift_vis_f2_begin(g: *mut CSiftVisF2Guard, index: *mut 
         };
     }
 }
+use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 pub unsafe fn sift_rs_vis_f2_part(
-    g: *mut CSiftVisF2Guard,
-    e: *const c_void,
-    d: *const c_void,
+    guard: &mut CSiftVisF2Guard,
+    e: &SiftPartitionEntry,
+    d: &SiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let guard = &mut *g;
-        sift_r3_vis_f2_part_try(
-            &*guard.index,
-            e.cast(),
-            d.cast(),
-            &mut guard.part_id,
-            guard.key_lo.as_mut_ptr(),
-            &mut guard.part_gen,
-            &mut guard.dv_gen,
-            &mut guard.dv_blk,
-            &mut guard.dv_len,
-            &mut guard.moved,
-        )?;
+        sift_r3_vis_f2_part_try(&*guard.index, e, d, guard)?;
         guard.checked_ver = guard.scan_ver;
         guard.remapped = false;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
-        Ok(())
-    }
+pub unsafe fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
+    *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
+    Ok(())
 }
-pub unsafe fn sift_rs_vis_f2_desc(g: *mut CSiftVisF2Guard, d: *const c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_vis_f2_desc(guard: &mut CSiftVisF2Guard, d: Option<&SiftPartDesc>) -> Result<(), SiftError> {
     unsafe {
-        let guard = &mut *g;
-        if d.is_null() {
+        let Some(d) = d else {
             guard.part_gen = 0;
             guard.moved = true;
             return Ok(());
-        }
-        { sift_r3_vis_f2_desc_try(&*guard.index, guard.scan_ver, d.cast(), g) }?;
+        };
+        sift_r3_vis_f2_desc_try(&*guard.index, guard.scan_ver, d, guard)?;
         Ok(())
     }
 }
@@ -147,7 +123,7 @@ fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
         fence(Ordering::Acquire);
         let now = sift_r3_vis_f2_manifest_now_try(&*g.index)?;
         if !g.moved && now != g.checked_ver {
-            let same = sift_r3_vis_part_unchanged_try(&*g.index, g.part_id, g.key_lo.as_ptr(), g.part_gen, g.dv_gen)?;
+            let same = sift_r3_vis_part_unchanged_try(&*g.index, g.part_id, &g.key_lo, g.part_gen, g.dv_gen)?;
             g.moved = !same;
             g.checked_ver = now;
         }
@@ -171,12 +147,12 @@ unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
         }
     }
 }
-unsafe fn filter_run(v: *mut CSiftVis, tids: *const u64, cand: &[(u32, u16)], sel: *mut u64) -> Result<(), SiftError> {
+unsafe fn filter_run(v: &mut CSiftVis, tids: &[u64], cand: &[(u32, u16)], sel: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
         let blk = cand[0].0;
         for &(_, row) in cand {
-            let off = ((*tids.add(usize::from(row))) & 0xFFFF) as usize;
+            let off = (tids[usize::from(row)] & 0xFFFF) as usize;
             if off == 0 || off > SIFT_OFFMASK_WORDS * 64 {
                 return Err(corrupt_err(format!("A row of block {blk} names the heap offset {off}.")));
             }
@@ -184,10 +160,10 @@ unsafe fn filter_run(v: *mut CSiftVis, tids: *const u64, cand: &[(u32, u16)], se
         }
         vis_filter_page(v, blk, &mut offmask)?;
         for &(_, row) in cand {
-            let off = ((*tids.add(usize::from(row))) & 0xFFFF) as usize;
+            let off = (tids[usize::from(row)] & 0xFFFF) as usize;
             if ((offmask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
                 let r = usize::from(row);
-                *sel.add(r >> 6) &= !(1u64 << (r & 63));
+                sel[r >> 6] &= !(1u64 << (r & 63));
             }
         }
         Ok(())
@@ -195,30 +171,28 @@ unsafe fn filter_run(v: *mut CSiftVis, tids: *const u64, cand: &[(u32, u16)], se
 }
 
 pub unsafe fn sift_rs_vis_f2_granule_filter(
-    v: *mut CSiftVis,
-    g: *mut CSiftVisF2Guard,
+    v: &mut CSiftVis,
+    guard: &mut CSiftVisF2Guard,
     tid_min: u64,
     tid_max: u64,
-    tids: *const u64,
-    nrows: u16,
-    sel: *mut u64,
+    tids: &[u64],
+    sel: &mut [u64],
     out_left: &mut u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vis_ptr = v.cast::<CSiftVis>();
-        let guard = &mut *g;
+        let vis_ptr = core::ptr::from_mut(v);
         let range_av = vis_range_visible(vis_ptr, (tid_min >> 16) as u32, (tid_max >> 16) as u32)?;
         let fast_ok = if range_av { vis_f2_current_inner(guard)? } else { false };
-        let nwords = usize::from(nrows).div_ceil(64);
+        let nwords = sel.len();
         if !fast_ok {
             let mut cand: Vec<(u32, u16)> = Vec::new();
             for w in 0..nwords {
-                let mut m = *sel.add(w);
+                let mut m = sel[w];
                 while m != 0 {
                     let tz = m.trailing_zeros() as usize;
                     m &= m - 1;
                     let r = w * 64 + tz;
-                    let blk = ((*tids.add(r)) >> 16) as u32;
+                    let blk = (tids[r] >> 16) as u32;
                     cand.push((blk, r as u16));
                 }
             }
@@ -246,7 +220,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             let mut i = 0usize;
             for grp in cand.chunk_by(|a, b| a.0 == b.0) {
                 if ((bits[i / 64] >> (i % 64)) & 1) == 0
-                    && let Err(e) = filter_run(v.cast(), tids, grp, sel)
+                    && let Err(e) = filter_run(v, tids, grp, sel)
                 {
                     run_res = Err(e);
                     break;
@@ -258,11 +232,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             }
             run_res?;
         }
-        let mut left = 0u16;
-        for w in 0..nwords {
-            left += (*sel.add(w)).count_ones() as u16;
-        }
-        *out_left = left;
+        *out_left = sel.iter().map(|word| word.count_ones() as u16).sum();
         Ok(())
     }
 }

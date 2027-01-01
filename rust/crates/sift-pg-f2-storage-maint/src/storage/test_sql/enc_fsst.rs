@@ -8,9 +8,8 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::granule_gp::CSiftVec;
 use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tags};
-use crate::f2::storage::granule::dec::exports::{
-    sift_r3_chunk_open, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
-};
+use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open;
+use crate::f2::storage::granule::dec::{chunk_validity_len_impl, granule_nonnull_rows_impl};
 use crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_key_present;
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs, plan_cache_get_rs,
@@ -93,16 +92,14 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr())?;
         let ints_ok = (0..nu).all(|r| on[r] == isnull[r] && (on[r] || o[r] == vals[r]));
         let mut rows = vec![0u16; nu + 1];
-        let mut cnt = 0u16;
-        sift_r3_granule_nonnull_rows(&v, 0, rows.as_mut_ptr(), n as u16, &mut cnt)?;
+        let cnt = granule_nonnull_rows_impl(&v, 0, &mut rows[..nu])?;
         let mut rows_ok = usize::from(cnt) == nv;
         for i in 0..usize::from(cnt) {
             rows_ok &= !isnull[rows[i] as usize] && (i == 0 || rows[i] > rows[i - 1]);
         }
         let mut cap_ok = true;
         if nv > 0 {
-            let mut cnt2 = 0u16;
-            sift_r3_granule_nonnull_rows(&v, 0, rows.as_mut_ptr(), (nv - 1) as u16, &mut cnt2)?;
+            let cnt2 = granule_nonnull_rows_impl(&v, 0, &mut rows[..nv - 1])?;
             cap_ok = usize::from(cnt2) == nv;
         }
         let mut dbuf = vec![0i64; F2T_VEC_LEN + F2T_VEC_PAD];
@@ -120,8 +117,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 vec_ok &= valid == !isnull[from + r] && (isnull[from + r] || dbuf[r] == vals[from + r]);
             }
         }
-        let mut vlen = 0u32;
-        sift_r3_chunk_validity_len(&cref, n, &mut vlen)?;
+        let vlen = chunk_validity_len_impl(&cref, n)?;
         SqlRet::text(&format!(
             "validity={} validity_bytes={vlen} chunk_bytes={} nonnull={} ints={} rows={} cap={} vec={}",
             validity_label(&cref),
@@ -221,8 +217,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         for from in (0..nu).step_by(2000) {
             let cnt = 2000usize.min(nu - from);
             let mut mask = [0u64; F2T_VEC_WORDS];
-            let mut st_out: c_int = 0;
-            sift_r3_granule_decode_key_present(&v, 0, from as u16, cnt as u16, mask.as_mut_ptr(), &mut st_out)?;
+            let st_out = sift_r3_granule_decode_key_present(&v, 0, from as u16, cnt as u16, &mut mask)?;
             let exp = present[from..from + cnt].iter().filter(|&&b| b).count();
             states[st_out as usize] += 1;
             decode_ok &= (st_out == 0) == (exp == 0) && (st_out == 1) == (exp == cnt);

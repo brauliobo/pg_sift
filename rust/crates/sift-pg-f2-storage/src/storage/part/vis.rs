@@ -14,7 +14,7 @@ use crate::f2::storage::abi::consts::{
     SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC, SIFT_VIS_PART_CLEAN, SNAPSHOT_ANY,
 };
 use crate::f2::storage::common::corrupt_err;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::handles::SiftXidCache;
 use sift_abi::{HostRel, HostSnap};
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     }
     let mut snap_type: c_int = -1;
     let mut xmin: u32 = 0;
-    unsafe { sift_f2d_snap_info(snap, &mut snap_type, &mut xmin) };
+    unsafe { sift_f2d_snap_info(&*snap, &mut snap_type, &mut xmin) };
     if snap_type != SNAPSHOT_MVCC {
         return 0;
     }
@@ -76,11 +76,8 @@ pub unsafe extern "C" fn sift_vis_part_class(d: *const CPartDesc, has_pend_del: 
         SIFT_VIS_PER_ROW
     }
 }
-pub unsafe fn sift_vis_granule_inserts_settled(d: *const CPartDesc, g: *const CGranuleDesc, snap_xmin: u64) -> bool {
-    if d.is_null() || g.is_null() {
-        return false;
-    }
-    granule_inserts_settled(unsafe { &*d }, unsafe { &*g }, snap_xmin)
+pub fn sift_vis_granule_inserts_settled(d: &CPartDesc, g: &CGranuleDesc, snap_xmin: u64) -> bool {
+    granule_inserts_settled(d, g, snap_xmin)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_granule_class(
@@ -101,44 +98,41 @@ pub unsafe extern "C" fn sift_vis_granule_class(
     }
 }
 pub unsafe extern "C" fn sift_vis_inserted(xmin: u32, cmin: u32, snap: *const HostSnap) -> bool {
-    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmin, cmin, true) }
+    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_snapshot_sees(&*snap, xmin, cmin, true) }
 }
 pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool {
     let mut snap_type: c_int = -1;
     let mut xmin: u32 = 0;
-    unsafe { sift_f2d_snap_info(snap, &mut snap_type, &mut xmin) };
+    unsafe { sift_f2d_snap_info(&*snap, &mut snap_type, &mut xmin) };
     if snap_type == SNAPSHOT_ANY {
         return false;
     }
-    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmax, cmax, false) }
+    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_snapshot_sees(&*snap, xmax, cmax, false) }
 }
 pub unsafe extern "C" fn sift_vis_inserted_cached(c: *mut SiftXidCache, xmin: u32, cmin: u32) -> bool {
-    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_visible_cached(c.cast(), xmin, cmin, true) }
+    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_visible_cached(&mut *c, xmin, cmin, true) }
 }
 pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut SiftXidCache, xmax: u32, cmax: u32) -> bool {
     if unsafe { sift_f2d_xid_cache_snap_type(c.cast()) } == SNAPSHOT_ANY {
         return false;
     }
-    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_visible_cached(c.cast(), xmax, cmax, false) }
+    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_visible_cached(&mut *c, xmax, cmax, false) }
 }
-pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    let dr = unsafe { &*d };
-    (dr.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) != 0
-        && (dr.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) == 0
-        && older(dr.max_xid, horizon)
+pub fn sift_part_seal_due(d: &CPartDesc, horizon: u64) -> bool {
+    (d.flags & (SIFT_PART_FLAG_UNFROZEN as u16)) != 0
+        && (d.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) == 0
+        && older(d.max_xid, horizon)
 }
 pub unsafe fn sift_rs_part_inserts_visible(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    snap: *const HostSnap,
-    out_vis: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    part: &sift_pg_col::host::types::CSiftPart,
+    snap: Option<&HostSnap>,
+) -> Result<bool, sift_host::SiftError> {
+    let part = ptr::from_ref(part);
+    let snap = snap.map_or(ptr::null(), |s| s.as_ptr().cast_const());
     unsafe {
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part)?;
-        let ng = crate::f2::storage::granule::part::part_ngranules(part);
+        let ng = crate::f2::storage::granule::part::part_ngranules(&*part);
         let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
         sift_f2d_xid_cache_init(xc.as_mut_ptr().cast(), snap);
         for g in 0..ng {
@@ -149,8 +143,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
             if (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
                 let xmin = gd.min_xid as u32;
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), xmin, gd.single_cmin) {
-                    *out_vis = false;
-                    return Ok(());
+                    return Ok(false);
                 }
                 continue;
             }
@@ -171,28 +164,25 @@ pub unsafe fn sift_rs_part_inserts_visible(
             }
             pg_free(vers.cast::<u8>());
             if !vis {
-                *out_vis = false;
-                return Ok(());
+                return Ok(false);
             }
         }
-        *out_vis = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub unsafe fn sift_rs_part_try_seal(
     rel: &HostRel,
     part_id: u32,
-    d: *mut CPartDesc,
-    hc: *mut c_void,
-    out_sealed: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    d: &mut CPartDesc,
+    hc: Option<&mut sift_abi::handles::SiftXidHorizonCache>,
+) -> Result<bool, sift_host::SiftError> {
+    let hc = hc.map_or(ptr::null_mut(), |h| h.as_ptr().cast());
     unsafe {
-        *out_sealed = false;
         let horizon = sift_f2d_xid_horizon_value(hc);
-        if !{ sift_part_seal_due(d, horizon) } {
-            return Ok(());
+        if !sift_part_seal_due(d, horizon) {
+            return Ok(false);
         }
-        let cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr())?;
+        let cx = sift_f2d_mcxt_create(None, c"sift part seal")?.into_raw();
         let sealed = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<bool, sift_host::SiftError> {
@@ -228,16 +218,14 @@ pub unsafe fn sift_rs_part_try_seal(
             res?
         };
         if sealed {
-            let desc = &mut *d;
-            desc.flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
+            d.flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
         }
-        *out_sealed = sealed;
-        Ok(())
+        Ok(sealed)
     }
 }
 unsafe fn open_part_and_gdir(
     rel: &HostRel,
-    d: *const CPartDesc,
+    d: &CPartDesc,
     part_id: u32,
 ) -> Result<(*mut sift_pg_col::host::types::CSiftPart, *mut CGranuleDesc, u32), sift_host::SiftError> {
     unsafe {
@@ -245,37 +233,35 @@ unsafe fn open_part_and_gdir(
             sift_f2d_part_open_desc_try(rel.as_ptr(), d, part_id, output, eb)
         })?;
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part_ptr)?;
-        let ng = crate::f2::storage::granule::part::part_ngranules(part_ptr);
+        let ng = crate::f2::storage::granule::part::part_ngranules(&*part_ptr);
         Ok((part_ptr, dir_ptr, ng))
     }
 }
 
 pub unsafe fn sift_rs_part_count_visible(
     rel: &HostRel,
-    d_in: *const CPartDesc,
+    d_in: &CPartDesc,
     part_id: u32,
-    pend: *const CPendDelRec,
-    npend: c_int,
-    snap: *const HostSnap,
+    pend: &[CPendDelRec],
+    snap: Option<&HostSnap>,
     st: &mut CVisStats,
-    out_count: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
+    let snap = snap.map_or(ptr::null(), |s| s.as_ptr().cast_const());
     unsafe {
         let sx = sift_vis_snap_xmin(snap);
         let mut d = *d_in;
-        let mut pc = sift_vis_part_class(&d, npend > 0, sx);
+        let has_pend = !pend.is_empty();
+        let mut pc = sift_vis_part_class(&d, has_pend, sx);
         if pc == SIFT_VIS_PART_CLEAN {
             st.parts_clean += 1;
-            *out_count = d.nrows;
-            return Ok(());
+            return Ok(d.nrows);
         }
         let mut xc = [0u64; 67];
         let xc_ptr = xc.as_mut_ptr().cast();
         sift_f2d_xid_cache_init(xc_ptr, snap);
-        let px = if npend > 0 && !pend.is_null() {
-            let pslice = sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize);
-            let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
-            for rec in pslice {
+        let px = if has_pend {
+            let mut seen: Vec<u64> = Vec::with_capacity(pend.len());
+            for rec in pend {
                 if (rec.tid & SIFT_PD_TID_SUCC) == 0 && { sift_vis_deleted_cached(xc_ptr.cast(), rec.xmax, rec.cmax) } {
                     seen.push(rec.tid & SIFT_PD_TID_MASK);
                 }
@@ -308,7 +294,7 @@ pub unsafe fn sift_rs_part_count_visible(
             d.dv_max_xid = dvr.stream_xid_max;
             d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
                 | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
-            pc = sift_vis_part_class(&d, npend > 0, sx);
+            pc = sift_vis_part_class(&d, has_pend, sx);
         }
         if pc == SIFT_VIS_PART_SETTLED_DV {
             st.parts_settled_dv += 1;
@@ -393,7 +379,6 @@ pub unsafe fn sift_rs_part_count_visible(
                 pg_free(tids.cast::<u8>());
             }
         }
-        *out_count = count;
-        Ok(())
+        Ok(count)
     }
 }

@@ -3,17 +3,11 @@
 //! Safe column-delta stamp validation, legacy upgrade, DV subset checks,
 //! and dictionary equality helpers backing `src/col/f2/preagg/cd_stamp.c`.
 
-use crate::contrib_cd_abi_types::SiftGranuleStateC;
+use sift_abi::ffi::CSiftGranuleState;
+use sift_f2_wire::abi_consts::derived_cube::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_NO_DV_SLICE};
+use sift_f2_wire::abi_consts::shared::{SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DV};
 
 pub const SIFT_PREAGG_CD_MAGIC: u32 = 0x5043_4431;
-pub const SIFT_GRANULE_STATE_MAGIC: u32 = 0x4753_5431;
-pub const SIFT_GRANULE_STATE_VERSION: u16 = 2;
-pub const SIFT_GSTATE_HDR_APPLIED: u16 = 1 << 1;
-pub const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
-pub const SIFT_GSTATE_HAS_DELTA: u16 = 1 << 1;
-pub(crate) const SIFT_GSTATE_DV_SETTLED: u16 = 1 << 2;
-pub const SIFT_GSTATE_EXACT_DIGEST: u16 = 1 << 3;
-pub const SIFT_GSTATE_NO_DV_SLICE: u32 = u32::MAX;
 
 /// Column-delta digest (`SiftPreaggCdDigest`).
 #[repr(C)]
@@ -34,7 +28,7 @@ impl CdDigest {
 }
 
 /// Granule states of a `SEC_PREAGG_CD_STAMPS` section, which stores a slot and an exact digest per entry.
-pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = SiftGranuleStateC>> {
+pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = CSiftGranuleState>> {
     const ENTRY: usize = 24;
     let (header, entries) = raw.split_at_checked(8)?;
     let magic = u32::from_le_bytes(header[0..4].try_into().ok()?);
@@ -43,13 +37,13 @@ pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = Sift
         return None;
     }
     let word = |e: &[u8], at: usize| u64::from_le_bytes(core::array::from_fn(|i| e[at + i]));
-    Some(entries.chunks_exact(ENTRY).map(move |e| SiftGranuleStateC {
+    Some(entries.chunks_exact(ENTRY).map(move |e| CSiftGranuleState {
         slot: word(e, 0) as u32,
-        flags: u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST),
+        flags: SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST,
         hash_lo: word(e, 8),
         hash_hi: word(e, 16),
         dv_slice: SIFT_GSTATE_NO_DV_SLICE,
-        ..SiftGranuleStateC::default()
+        ..CSiftGranuleState::default()
     }))
 }
 
@@ -57,24 +51,23 @@ pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = Sift
 pub fn cd_states<'a>(
     ng: u32,
     digests: Option<&'a [CdDigest]>,
-    dv_ndead: Option<&'a [u32]>,
+    dead_rows: impl Fn(u32) -> u32 + 'a,
     dv_gen: u64,
     dv_settled: bool,
-) -> impl Iterator<Item = SiftGranuleStateC> + 'a {
+) -> impl Iterator<Item = CSiftGranuleState> + 'a {
     (0..ng).filter_map(move |slot| {
-        let g = slot as usize;
-        let ndead = dv_ndead.and_then(|d| d.get(g).copied()).unwrap_or(0);
-        let digest = digests.and_then(|d| d.get(g).copied()).filter(|d| !d.is_zero());
+        let ndead = dead_rows(slot);
+        let digest = digests.and_then(|d| d.get(slot as usize).copied()).filter(|d| !d.is_zero());
         if ndead == 0 && digest.is_none() {
             return None;
         }
-        let mut state = SiftGranuleStateC { slot, dv_slice: SIFT_GSTATE_NO_DV_SLICE, ..Default::default() };
+        let mut state = CSiftGranuleState { slot, dv_slice: SIFT_GSTATE_NO_DV_SLICE, ..Default::default() };
         if ndead > 0 {
-            state.flags |= u32::from(SIFT_GSTATE_HAS_DV | if dv_settled { SIFT_GSTATE_DV_SETTLED } else { 0 });
+            state.flags |= SIFT_GSTATE_HAS_DV | if dv_settled { SIFT_GSTATE_DV_SETTLED } else { 0 };
             (state.dv_gen, state.ndead, state.dv_slice) = (dv_gen, ndead, slot);
         }
         if let Some(digest) = digest {
-            state.flags |= u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST);
+            state.flags |= SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST;
             (state.delta_cut, state.hash_lo, state.hash_hi) = (digest.delta_cut, digest.h0, digest.h1);
         }
         Some(state)
@@ -111,9 +104,8 @@ pub struct CdFoldedHeaderCheckArgs {
     pub src_ndead: u32,
     pub relevant_fold: bool,
     pub dv_aligned: bool,
-    pub has_folded_gs: bool,
 }
-/// Evaluates the header preconditions for `sift_preagg_cd_folded_matches`.
+/// Says what the headers alone tell of a summary that a merge may carry.
 /// Returns `Some(true)` if matched immediately (no granule scan needed),
 /// `Some(false)` if rejected, or `None` if caller should proceed to per-granule comparison.
 pub const fn cd_folded_header_check(
@@ -131,7 +123,6 @@ pub const fn cd_folded_header_check(
         src_ndead,
         relevant_fold,
         dv_aligned,
-        has_folded_gs,
     }: CdFoldedHeaderCheckArgs,
 ) -> Option<bool> {
     const SRC_PATCHED: u32 = 1 << 5;
@@ -155,9 +146,6 @@ pub const fn cd_folded_header_check(
     if !relevant_fold {
         return Some((rec_flags & BATCH_CD) == 0);
     }
-    if !has_folded_gs {
-        return Some(false);
-    }
     None
 }
 
@@ -170,7 +158,7 @@ pub struct CdGranuleDelta {
 
 impl CdGranuleDelta {
     const fn is_exact(&self) -> bool {
-        (self.flags & SIFT_GSTATE_EXACT_DIGEST as u32) != 0 && self.digest.delta_cut != 0
+        (self.flags & SIFT_GSTATE_EXACT_DIGEST) != 0 && self.digest.delta_cut != 0
     }
 }
 

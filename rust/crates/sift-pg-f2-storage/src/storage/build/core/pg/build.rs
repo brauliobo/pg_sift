@@ -1,45 +1,33 @@
 use crate::abi::sift_types::CSiftCell;
-use crate::f2::consts::{SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES};
-use crate::f2::manifest::fsm::rt_release::{reclaim_rel, sift_fsm_cache_discard_rel};
-use crate::f2::manifest::fsm::rt_sweep::sift_fsm_mark_clean_init;
-use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::manifest::mf::rt_edit::split_empty_inner;
-use crate::f2::manifest::mf::rt_parts::{new_gen_inner, sift_manifest_anchor_forget};
+use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::manifest::prog_vm_rt::{sift_f2_progress_phase, sift_f2_progress_rows_flush};
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
-use crate::f2::storage::abi::consts::{
-    SIFT_BUILD_MAX_PARTS, SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES,
-    SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
-};
+use crate::f2::storage::build::bl::sift_hot_chain_ends_try;
 use crate::f2::storage::build::bl::{
-    BuildIndex, sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set,
-    sift_f2_progress_row,
+    sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set, sift_f2_progress_row,
 };
-use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_begin;
-use crate::f2::storage::build::core::build::{CBuildSample, CColSample, CIndexBuildResult};
-use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
-use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
+use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
-use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
-use crate::f2::storage::l0::ops::pg::calls::{BaseChange, request_derived};
-use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_discard;
 use crate::f2::storage::l0::rowbuf::CRows;
-use crate::f2::storage::l0::uniq::cache::sift_uniq_filters_forget;
-use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
-use crate::f2::storage::root::maint::pack::sift_compact_pack_tails;
-use crate::f2::storage::root::rel::rel::sift_f2_rel;
-use crate::f2::storage::root::stor::stor_mcxt_create;
-use crate::host::sift_derived_list_prepare;
+use crate::f2::storage::root::dml::heap_probe::sift_heap_probe_ended;
+use crate::f2::storage::root::rel::rel::{sift_f2_key_of, sift_f2_rel, sift_f2_row};
+use crate::guard::call_host;
+pub use crate::storage::build::core::pg::ambuild::*;
+pub use crate::storage::build::core::pg::sample::*;
 pub use crate::storage::build::core::pg::stream::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::externs::sift_tbl_is_table;
+use sift_pg_base::pg::guard;
+use sift_pg_col::am::index_api::sift_col_rel;
+use sift_pg_sys::pg;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
 pub unsafe fn sift_r3_bld_f2_rel_try(index: *mut HostRel) -> *const CF2Rel {
     unsafe { sift_f2_rel(index).cast() }
@@ -58,7 +46,7 @@ pub unsafe fn sift_r3_bld_manifest_split_empty_try(
     bounds: *const [u8; SIFT_BOUND_BYTES],
     nbounds: c_int,
 ) -> Result<u64, SiftError> {
-    split_empty_inner(unsafe { &*index }, bounds, nbounds)
+    unsafe { split_empty_inner(&*index, sift_pg_base::guard::opt_slice(bounds, nbounds.max(0) as usize)) }
 }
 pub unsafe fn sift_r3_bld_part_write_rows_try(
     index: *mut HostRel,
@@ -99,12 +87,49 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     del: *mut CPendDelRec,
     held_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(tid), info: del.cast(), ..BuildIndex::new(0, 0, heap) };
-    unsafe { r.build_result() }?;
-    *xmin = r.oid;
-    *cmin = r.block;
-    *held_out = r.result_code != 0;
+    let at = unsafe { *tid.cast::<CItemPointerData>() };
+    *held_out = if guard(|| unsafe { sift_tbl_is_table(heap) })? {
+        guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, del.cast()) })?
+    } else {
+        unsafe { read_ended_heap(heap, at, xmin, cmin, del) }?
+    };
     Ok(())
+}
+
+/// Whether the dead version of a row of a heap at `at` was ended by a transaction that did not abort, and by whom.
+unsafe fn read_ended_heap(
+    heap: *mut HostRel,
+    at: CItemPointerData,
+    xmin: &mut u32,
+    cmin: &mut u32,
+    del: *mut CPendDelRec,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let buffer = guard(|| {
+            let buffer = pg::ReadBuffer(heap.cast(), at.block());
+            pg::LockBuffer(buffer, pg::BufferLockMode::BUFFER_LOCK_SHARE);
+            buffer
+        })?;
+        let (mut first, mut last) = (ptr::null_mut(), ptr::null_mut());
+        call_host(|err| sift_hot_chain_ends_try(pg::BufferGetPage(buffer), at.ip_posid, &mut first, &mut last, err))?;
+        Ok(guard(|| {
+            let mut held = !first.is_null()
+                && u32::from((*last).t_infomask) & pg::HEAP_XMAX_INVALID as u32 == 0
+                && !pg::HEAP_XMAX_IS_LOCKED_ONLY((*last).t_infomask);
+            if held {
+                *xmin = pg::HeapTupleHeaderGetXmin(first);
+                let own = pg::TransactionIdIsCurrentTransactionId(*xmin);
+                *cmin = if own { pg::HeapTupleHeaderGetCmin(first) } else { 0 };
+                let xmax = pg::HeapTupleHeaderGetUpdateXid(last);
+                held = xmax != 0 && !pg::TransactionIdDidAbort(xmax);
+                let own = pg::TransactionIdIsCurrentTransactionId(xmax);
+                let cmax = if own { pg::HeapTupleHeaderGetCmax(last) } else { 0 };
+                del.write(CPendDelRec { tid: at.to_u64(), xmax, cmax });
+            }
+            pg::UnlockReleaseBuffer(buffer);
+            held
+        })?)
+    }
 }
 
 pub unsafe fn sift_r3_bld_f2_row_try(
@@ -119,20 +144,9 @@ pub unsafe fn sift_r3_bld_f2_row_try(
     key: *mut u8,
     tid64_out: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        index: crate::host::input_ptr(f),
-        info: rowcxt.cast(),
-        state: crate::host::input_ptr(tid),
-        slot: crate::host::input_ptr(values),
-        fetch: crate::host::input_ptr(isnull),
-        context: cells.cast(),
-        snapshot: elem.cast(),
-        worker: key.cast(),
-        ..BuildIndex::new(1, 0, index)
-    };
-    unsafe { r.build_result() }?;
-    *tid64_out = r.value;
-    Ok(())
+    *tid64_out = unsafe { (*tid.cast::<CItemPointerData>()).to_u64() };
+    let f = f.cast_mut().cast();
+    Ok(guard(|| unsafe { sift_f2_row(index, f, rowcxt, tid.cast(), values.cast(), isnull, cells, elem, key) })?)
 }
 pub unsafe fn sift_r3_bld_f2_key_of_try(
     index: *mut HostRel,
@@ -143,76 +157,14 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
     isnull: *const bool,
     key: *mut u8,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(f), ..BuildIndex::new(1, 1, index) };
-    r.info = cells.cast();
-    r.state = tid.cast_mut();
-    r.slot = crate::host::input_ptr(values);
-    r.fetch = crate::host::input_ptr(isnull);
-    r.context = key.cast();
-    unsafe { r.build_result() }
+    Ok(guard(|| unsafe {
+        let columns = sift_col_rel(index).cast_const().cast();
+        sift_f2_key_of(columns, f.cast(), cells, tid.cast(), values.cast(), isnull, key)
+    })?)
 }
 
-pub unsafe fn sift_r3_bld_table_index_scan_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    progress: bool,
-    bs: *mut sift_abi::HostF2Build,
-    scan: *mut sift_abi::HostIndexScan,
-) -> Result<f64, SiftError> {
-    let mut r = BuildIndex {
-        index: index.cast(),
-        result_code: i32::from(progress),
-        info,
-        state: bs.cast(),
-        slot: scan.cast(),
-        ..BuildIndex::new(2, 0, heap)
-    };
-    unsafe { r.build_result()? };
-    Ok(r.rows_estimate)
-}
-pub unsafe fn sift_r3_bld_sample_plan_try(
-    heap: *mut HostRel,
-    pages_out: &mut u32,
-    tuples_out: &mut f64,
-    toast_pages_out: &mut u32,
-) -> Result<(), SiftError> {
-    let mut r = BuildIndex::new(2, 1, heap);
-    unsafe { r.build_result() }?;
-    (*pages_out, *tuples_out, *toast_pages_out) = (r.oid, r.rows_estimate, r.block);
-    Ok(())
-}
-pub unsafe fn sift_r3_bld_sample_visit_try(
-    heap: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    plan: *const CColSample,
-    sample: *mut CBuildSample,
-    sample_cx: *mut sift_abi::HostMemCtx,
-) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        index: info.cast(),
-        info: crate::host::input_ptr(plan),
-        state: sample.cast(),
-        slot: sample_cx.cast(),
-        ..BuildIndex::new(2, 2, heap)
-    };
-    unsafe { r.build_result() }
-}
 pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
     unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
-}
-pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let loc = (*rel).locator();
-        { sift_r3_stage_discard(rel) }?;
-
-        sift_f2_gbuf_forget(&*rel);
-        sift_fsm_cache_discard_rel(&*rel);
-        sift_manifest_anchor_forget();
-        sift_uniq_filters_forget(&loc);
-        sift_uniq_shm_release(&loc);
-        BuildIndex::new(2, 4, rel).build_result()
-    }
 }
 pub unsafe fn sift_r3_bld_stats_monotonic() {
     unsafe { sift_bl_stats_monotonic() };
@@ -233,194 +185,17 @@ pub unsafe fn sift_r3_bld_set_col_building(oid: u32) {
         let _ = sift_bl_set_col_building(oid);
     }
 }
-pub unsafe fn sift_r3_bld_info_flags(
-    info: *const sift_abi::PgIndexInfo,
-    unique_out: &mut bool,
-    concurrent_out: &mut bool,
-    workers_out: &mut c_int,
-) {
+/// What `CREATE INDEX` asks for.
+#[derive(Copy, Clone, Debug)]
+pub struct BuildInfo {
+    pub is_unique: bool,
+    pub is_concurrent: bool,
+    pub workers: c_int,
+}
+pub unsafe fn sift_r3_bld_info_flags(info: *const sift_abi::PgIndexInfo) -> BuildInfo {
     let info = unsafe { &*info.cast::<sift_pg_sys::pg::IndexInfo>() };
-    *unique_out = info.ii_Unique;
-    *concurrent_out = info.ii_Concurrent;
-    *workers_out = info.ii_ParallelWorkers;
+    BuildInfo { is_unique: info.ii_Unique, is_concurrent: info.ii_Concurrent, workers: info.ii_ParallelWorkers }
 }
-pub unsafe fn sift_r3_bld_ambuild_prelude_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    outer_out: &mut u32,
-    start_out: &mut i64,
-    choices_out: *mut [u8; 3],
-) -> Result<(), SiftError> {
-    unsafe {
-        let relid = (*index).oid();
-        *start_out = sift_pg_sys::pg::GetCurrentTimestamp();
-        let outer_b = sift_bl_set_col_building(relid);
-        let outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(0);
-        *outer_out = outer_b;
-        let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
-        let _ = sift_bl_set_col_building(outer_b);
-        let nw = sift_r3_f2_build_workers(&*heap, info)?;
-        sift_r3_bld_forget_file_try(index)?;
-        let mut r = BuildIndex {
-            result_code: nw,
-            index: index.cast(),
-            info: info.cast(),
-            state: choices_out.cast(),
-            ..BuildIndex::new(3, 0, heap)
-        };
-        r.build_result()?;
-        sift_r3_bld_set_col_building(relid);
-        Ok(())
-    }
-}
-
-pub unsafe fn sift_r3_bld_ambuild_setup_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    choices: &[u8; 3],
-    cx: *mut sift_abi::HostMemCtx,
-    budget: usize,
-    plan: *mut CColSample,
-    bs_out: &mut *mut sift_abi::HostF2Build,
-    sample_cx_out: &mut *mut sift_abi::HostMemCtx,
-) -> Result<(), SiftError> {
-    unsafe {
-        let sample_cx = stor_mcxt_create(cx, c"sift f2 auto sample".as_ptr(), 0)?;
-        *sample_cx_out = sample_cx;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
-        let mut pending: u32 = 0;
-        let sample_res = (|| -> Result<(), SiftError> {
-            let mut mr = BuildIndex::new(3, 2, index);
-            mr.build_result()?;
-            let auto_pend = mr.result_code != 0;
-            let ch_paths = (*choices)[1] != 0;
-            let do_sample = auto_pend || ch_paths;
-            if do_sample {
-                sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-                let mut pages: u32 = 0;
-                let mut tuples: f64 = 0.0;
-                let mut toast_pages: u32 = 0;
-                { sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages) }?;
-                let pl = &mut *plan;
-                pl.pages = pages;
-                pl.tuples = tuples;
-                let bg = budget as f64;
-                let pt = SIFT_BUILD_TARGET_PART_BYTES.min(SIFT_BUILD_PART_FLOOR_BYTES.max(bg / 2.0));
-                let mc = 64u64.max((budget as u64) / (4 * (SIFT_BOUND_BYTES as u64)));
-                let maxc = SIFT_BUILD_MAX_PARTS * 2;
-                let mut want = SIFT_BUILD_SAMPLE_ROWS;
-                let ep = (((f64::from(pages) + f64::from(toast_pages)) * (BLCKSZ as f64)) / pt).ceil();
-                if ep > (SIFT_BUILD_SAMPLE_ROWS / 2) as f64 {
-                    let cand = if ep >= SIFT_BUILD_MAX_PARTS as f64 { maxc } else { (ep as u64).saturating_mul(2) };
-                    want = want.max(cand);
-                }
-                pl.capacity = want.min(maxc).min(mc) as c_int;
-                let mut uniq = false;
-                let mut conc = false;
-                let mut nw: c_int = 0;
-                sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw);
-                pl.page_budget = if conc { 1u32.max(((u64::from(pages) * 7) / 100) as u32) } else { pages };
-                pl.nranges = pl.page_budget.min(SIFT_BUILD_SAMPLE_RANGES) as c_int;
-            }
-            let mut sr = BuildIndex {
-                result_code: i32::from(do_sample),
-                value: (budget / 4) as u64,
-                index: index.cast(),
-                state: plan.cast(),
-                ..BuildIndex::new(3, 1, heap)
-            };
-            sr.build_result()?;
-            pending = sr.oid;
-            Ok(())
-        })();
-        drop(_mcxt);
-        sample_res?;
-        let mut uniq = false;
-        let mut conc = false;
-        let mut nw: c_int = 0;
-        sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw);
-        let bs = sift_r3_f2_build_begin(heap, index, nw + 1)?;
-        let derived = sift_derived_list_prepare(index);
-        let bp = CBuildPtr(bs.cast());
-        *bp.field(24) = derived;
-        let mut mr = BuildIndex::new(3, 2, index);
-        mr.build_result()?;
-        let compat = if mr.count != 0 { SIFT_COMPAT_TRACK_DELETES } else { 0 };
-        let nkey = (*bp.f().cast::<crate::f2::storage::abi::structs::CSiftF2Rel>()).nkey;
-        let flags = (if nkey == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
-        let mut ir = BuildIndex { oid: compat, block: mr.oid, part_id: flags, ..BuildIndex::new(3, 6, index) };
-        ir.build_result()?;
-        *bs_out = bs;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
-    index: *mut HostRel,
-    sample_cx: *mut sift_abi::HostMemCtx,
-    heap: *mut HostRel,
-) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: sample_cx.cast(), info: heap.cast(), ..BuildIndex::new(3, 3, index) };
-    unsafe { r.build_result() }
-}
-
-pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    res_in: *mut CIndexBuildResult,
-    start: i64,
-    choices: *const [u8; 3],
-    tiny: bool,
-    fused: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut r = BuildIndex { oid: fused, index: index.cast(), info: info.cast(), ..BuildIndex::new(3, 4, heap) };
-        r.build_result()?;
-        let scoped = r.count != 0;
-        let standby_blocks = r.detail != 0;
-        sift_fsm_mark_clean_init(&*index);
-        if tiny || scoped {
-            let _ = sift_compact_pack_tails(index);
-        }
-        if standby_blocks {
-            reclaim_rel(&*index, false, false)?;
-        }
-        tail_shrink(&*index, false)?;
-        let mut r2 = BuildIndex {
-            position: start,
-            index: index.cast(),
-            info: info.cast(),
-            state: res_in.cast(),
-            slot: crate::host::input_ptr(choices),
-            ..BuildIndex::new(3, 5, heap)
-        };
-        r2.build_result()?;
-        let mut uniq = false;
-        let mut conc = false;
-        let mut nw: c_int = 0;
-        sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw);
-        if !conc {
-            request_derived(&*index, BaseChange::REBUILT)?;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_bld_ambuildempty_try(index: *mut HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let f = sift_f2_rel(index);
-        let mut mr = BuildIndex::new(3, 2, index);
-        mr.build_result()?;
-        let pending = if mr.detail != 0 || mr.result_code != 0 { SIFT_META_FLAG_AUTO_PENDING } else { 0 };
-        let compat = if mr.count != 0 { SIFT_COMPAT_TRACK_DELETES } else { 0 };
-        let flags = (if { (*f).nkey } == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
-        let mut ir =
-            BuildIndex { result_code: 1, oid: compat, block: mr.oid, part_id: flags, ..BuildIndex::new(3, 6, index) };
-        ir.build_result()
-    }
-}
-pub use crate::f2::storage::tier::build_anchor::sift_rs_f2_stage_check_unique as sift_r3_bld_stage_check_unique_try;
 pub unsafe fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {
     test_gate(SIFT_F2_GATE_BUILD_SCAN)
 }
@@ -431,11 +206,11 @@ pub unsafe fn sift_r3_bld_gate_write_try() -> Result<(), SiftError> {
 const SIFT_F2_GATE_BUILD_SCAN: c_int = 2;
 const SIFT_F2_GATE_BUILD_WRITE: c_int = 3;
 #[cfg(feature = "testing")]
-fn test_gate(at: c_int) -> Result<(), SiftError> {
+pub(crate) fn test_gate(at: c_int) -> Result<(), SiftError> {
     // SAFETY: waits on the backend thread until the test lets it go on.
     Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(at) })?)
 }
 #[cfg(not(feature = "testing"))]
-const fn test_gate(_: c_int) -> Result<(), SiftError> {
+pub(crate) const fn test_gate(_: c_int) -> Result<(), SiftError> {
     Ok(())
 }

@@ -9,7 +9,7 @@ use crate::f2::storage::codec::p1::fmix64;
 use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::l0::del::pend::tid_block_bit;
 use crate::f2::storage::l0::delvec::{
-    CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING, sift_dv_image_dead,
+    CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
     sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
 use core::ffi::{c_int, c_void};
@@ -56,10 +56,11 @@ struct DeletePart<'a> {
 
 impl DeletePart<'_> {
     fn dead(&self, g: u32, row: u16) -> bool {
-        self.dead.is_some_and(|img| sift_dv_image_dead(img, g, row))
+        self.dead.is_some_and(|img| img.dead(g, row))
     }
     fn superseded(&self, g: u32, row: u16, tid: u64) -> bool {
-        self.remap.is_some_and(|rm| unsafe { sift_cd_remap_supersedes(rm, self.part.hdr().part_gen, g, row, tid) })
+        self.remap
+            .is_some_and(|rm| unsafe { sift_cd_remap_supersedes(Some(rm), self.part.hdr().part_gen, g, row, tid) })
     }
 }
 pub(crate) struct DelOrder<'a> {
@@ -147,11 +148,9 @@ fn locate_remapped(
             if *marked {
                 continue;
             }
-            let m = sift_cd_remap_by_new(rm, rec.tid);
-            if m.is_null() {
+            let Some(mr) = sift_cd_remap_by_new(Some(rm), rec.tid) else {
                 continue;
-            }
-            let mr = &*m;
+            };
             if mr.part_gen != pgen || target.dead(mr.granule_id, mr.row) {
                 continue;
             }
@@ -432,7 +431,7 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
         } else {
             let cx = sift_r3_mcxt_current();
             let bytes = mk.len() * core::mem::size_of::<CDvMark>();
-            let dst = sift_f2d_alloc_huge(cx, bytes, false)?;
+            let dst = sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?;
             sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
             Ok((dst.cast(), mk.len() as i32))
         }
@@ -498,7 +497,15 @@ pub unsafe fn sift_r3_del_bulk_range(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let recs = sift_pg_base::guard::opt_slice(recs_in, n_in.max(0) as usize);
-        *out_resolved = super::bulk_orch::del_bulk_range_orch(&*rel, part_id, key_lo, key_hi, recs, fold, spec)?;
+        *out_resolved = super::bulk_orch::del_bulk_range_orch(
+            &*rel,
+            part_id,
+            &*key_lo.cast(),
+            key_hi.cast::<sift_f2_manifest::BoundBytes>().as_ref(),
+            recs,
+            fold,
+            spec.as_ref(),
+        )?;
         Ok(())
     }
 }

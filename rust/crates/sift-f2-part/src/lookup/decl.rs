@@ -4,12 +4,9 @@
 
 use crate::le;
 use crate::lookup::codecs::lookup_dict_decode_validate;
-use crate::lookup::{
-    SIFT_DERIVED_LEAF_BASE, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_HDR_BYTES, SIFT_DERIVED_LIST_REFS,
-    validate_derived_list_hdr,
-};
+use crate::lookup::{SIFT_DERIVED_LEAF_BASE, SIFT_DERIVED_LIST_HDR_BYTES, validate_derived_list_hdr};
 use crate::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use crate::{range_within, rup8_u64};
+use crate::range_within;
 
 /// Parsed fields of a `list_lookup` option string (`SiftListLookupDecl`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -383,74 +380,6 @@ pub fn decode_derived_list_prefix(
         end = u64::from(doff) + u64::from(dlen);
     }
     Ok((n_out, dicts))
-}
-
-/// Validated offsets into the legacy granule-dependency tail of `SEC_DERIVED_LIST` (`read_dependencies`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LegacyDepsLayout {
-    pub has_dependent: bool,
-    pub dependent_off: usize,
-    pub has_refs: bool,
-    pub refs_off: usize,
-    pub ref_data_off: usize,
-}
-
-pub fn validate_legacy_dependencies(
-    data: &[u8],
-    flags: u16,
-    preagg_off: u32,
-    start_off: u64,
-    ng: u32,
-) -> Option<LegacyDepsLayout> {
-    let poff = u64::from(preagg_off);
-    if poff == start_off {
-        return ((flags & SIFT_DERIVED_LIST_REFS) == 0).then_some(LegacyDepsLayout::default());
-    }
-    let dep_bytes = u64::from(ng).div_ceil(8);
-    let bitmap = rup8_u64(dep_bytes);
-    let dir_bytes = u64::from(ng) * 8;
-    if bitmap == 0 || (flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0 || start_off + bitmap > poff {
-        return None;
-    }
-    let mut off = start_off;
-    let dependent_off = off as usize;
-    off += bitmap;
-    if (flags & SIFT_DERIVED_LIST_REFS) == 0 {
-        return (off == poff).then_some(LegacyDepsLayout {
-            has_dependent: true,
-            dependent_off,
-            ..LegacyDepsLayout::default()
-        });
-    }
-    if off + dir_bytes > poff {
-        return None;
-    }
-    let refs_off = off as usize;
-    off += dir_bytes;
-    let ref_data_off = off as usize;
-    let avail = poff - off;
-    let mut used = 0u64;
-    for g in 0..(ng as usize) {
-        let ro = refs_off + g * 8;
-        if ro + 8 > data.len() {
-            return None;
-        }
-        let span_off = u64::from(le::u32_at(data, ro));
-        let span_len = u64::from(le::u32_at(data, ro + 4));
-        if span_len != 0 {
-            if span_off != used || !range_within(used, span_len, avail) {
-                return None;
-            }
-            used += span_len;
-        }
-    }
-    (rup8_u64(used) == avail).then_some(LegacyDepsLayout {
-        has_dependent: true,
-        dependent_off,
-        has_refs: true,
-        refs_off,
-        ref_data_off,
-    })
 }
 
 /// Checks if a sorted `i64` slice overlaps `[lo, hi]` (`range_overlaps_sorted_pg`).

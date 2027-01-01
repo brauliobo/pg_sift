@@ -3,13 +3,16 @@ use crate::f2::ops_vtable::{FetchOrder, SiftTableFormatOps};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::SiftCheck;
-use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, sift_tbl_is_table, try_table_open};
-use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
-use sift_pg_sys::pg::{AlterTableStmt, DefElem, RangeVar};
-use sift_pg_sys::pg::{LockRelationOid, get_index_am_oid, get_relname_relid, get_table_am_oid, object_ownercheck};
+use sift_pg_base::pg::externs::sift_tbl_is_table;
+use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, try_table_open};
+use sift_pg_base::pg::server as pg_server;
+use sift_pg_sys::pg::{
+    AclMaskHow, AlterTableStmt, DefElem, LockRelationOid, RangeVar, get_index_am_oid, get_relname_relid,
+    get_table_am_oid, object_ownercheck, pg_class_aclmask,
+};
 
+use sift_pg_sys::pg::{defGetBoolean, defGetInt32, has_subclass as pg_has_subclass};
 unsafe extern "C" {
-    fn pg_class_aclmask(table_oid: u32, roleid: u32, mask: u32, how: c_int) -> u32;
     fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
     fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
@@ -21,10 +24,6 @@ unsafe extern "C" {
     fn RangeVarCallbackOwnsRelation(relation: *const RangeVar, relid: u32, oldrelid: u32, arg: *mut u8);
     fn makeRangeVarFromNameList(names: *mut sift_abi::PgList) -> *mut RangeVar;
     fn stringToQualifiedNameList(string: *const c_char, escontext: *mut sift_abi::PgNode) -> *mut sift_abi::PgList;
-    fn defGetBoolean(def: *mut DefElem) -> bool;
-    fn defGetInt32(def: *mut DefElem) -> i32;
-    #[link_name = "has_subclass"]
-    fn pg_has_subclass(relationId: u32) -> bool;
 }
 
 /// Tells if a table holds rows back until its transaction ends, and what tells the order it reads rows in best.
@@ -44,7 +43,7 @@ pub unsafe fn sift_tbl_read_rules(rel: &sift_abi::HostRel) -> (bool, Option<Fetc
 
 pg_try! {
     rel_namespace(in_oid: u32) -> u32 => sift_pg_sys::pg::get_rel_namespace(in_oid);
-    rel_kind(in_oid: u32) -> u8 => pg_externs::get_rel_relkind(in_oid) as u8;
+    rel_kind(in_oid: u32) -> u8 => sift_pg_sys::pg::get_rel_relkind(in_oid) as u8;
     rel_am(in_oid: u32) -> u32 => sift_pg_sys::pg::get_rel_relam(in_oid);
     try_index_relation(in_oid: u32) -> u32 => sift_pg_sys::pg::IndexGetRelation(in_oid, true);
     index_relation(in_oid: u32) -> u32 => sift_pg_sys::pg::IndexGetRelation(in_oid, false);
@@ -58,7 +57,7 @@ pg_try! {
     index_am_oid(in_str: *const core::ffi::c_char) -> u32 => get_index_am_oid(in_str, true);
     owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => object_ownercheck(in_oid2, in_oid, if in_oid2b != 0 { in_oid2b } else { sift_pg_sys::pg::GetUserId() });
     index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => RelationGetIndexList(in_relation);
-    acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, sift_pg_sys::pg::GetUserId(), in_mask as u32, 1) as u64;
+    acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, sift_pg_sys::pg::GetUserId(), in_mask, AclMaskHow::ACLMASK_ANY);
     format_ops(in_relation: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps => sift_tbl_ops(in_relation);
     lock_relation(in_oid: u32, in_mode: i32) => LockRelationOid(in_oid, in_mode);
     children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => find_inheritance_children(in_oid, in_mode);

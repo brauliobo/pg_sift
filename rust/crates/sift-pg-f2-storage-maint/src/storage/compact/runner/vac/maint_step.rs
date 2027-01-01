@@ -20,6 +20,7 @@ use sift_f2_compact::vac::maint_exec::MaintStepCtx;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
         if !sift_maint_here_available() {
@@ -106,7 +107,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 (c1, c2)
             })?;
             let ring = MaintRing::open();
-            let start = sift_f2v_now_us();
+            let start = GetCurrentTimestamp();
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
             let cut_raw = sift_f2_store_cut(store.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());

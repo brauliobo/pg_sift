@@ -11,10 +11,10 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
-use sift_pg_base::pg::externs::{CacheMemoryContext, GetCurrentSubTransactionId, IsInParallelMode, bms_is_member};
-pub use sift_pg_base::pg::server::ActiveSnapshotSet;
+use sift_pg_base::pg::externs::{CacheMemoryContext, bms_is_member};
 use sift_pg_base::sys::{self, pg_layout};
-use sift_pg_sys::pg::{GetOuterUserId, SetCurrentStatementStartTimestamp};
+use sift_pg_sys::pg::ActiveSnapshotSet;
+use sift_pg_sys::pg::IsInParallelMode;
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 = ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
@@ -25,10 +25,8 @@ use sift_pg_base::pg::RelFields;
 static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TBL_COALESCE: AtomicBool = AtomicBool::new(false);
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
+use sift_pg_sys::pg::{IsBinaryUpgrade, IsUnderPostmaster, max_parallel_maintenance_workers};
 unsafe extern "C" {
-    static IsBinaryUpgrade: bool;
-    static IsUnderPostmaster: bool;
-    static max_parallel_maintenance_workers: c_int;
     static sift_async_maintenance: bool;
     static mut sift_vacuum_parallel_workers: c_int;
     static sift_tbl_max_segments: c_int;
@@ -55,7 +53,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_vacuum_batch_bytes: c_int;
 }
-use sift_pg_base::pg::externs::{GetCurrentTimestamp, RecoveryInProgress};
+use sift_pg_base::pg::externs::RecoveryInProgress;
 #[inline]
 pub(crate) fn f1_default_bool(idx: usize) -> bool {
     unsafe {
@@ -378,19 +376,7 @@ pub fn page_space(page: &[u8; BLCKSZ]) -> Result<u64, SiftError> {
         Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
     }
 }
-pub fn statement_start() -> Result<(), SiftError> {
-    unsafe {
-        SetCurrentStatementStartTimestamp();
-        Ok(())
-    }
-}
 pub use sift_pg_base::pg::check_interrupts;
-pub fn timestamp() -> Result<u64, SiftError> {
-    Ok(GetCurrentTimestamp() as u64)
-}
-pub fn subtransaction() -> Result<u64, SiftError> {
-    Ok(u64::from(GetCurrentSubTransactionId()))
-}
 pub fn register_callbacks(
     register: bool,
     xact: unsafe extern "C" fn(c_int, *mut c_void),
@@ -454,9 +440,6 @@ pub fn natts(desc: &sift_abi::PgTupleDesc) -> usize {
 }
 pub fn attr_member(number: usize, attrs: &sift_pg_sys::pg::Bitmapset) -> bool {
     unsafe { bms_is_member(number as i32 + 7, ptr::from_ref(attrs).cast()) }
-}
-pub fn outer_user() -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(GetOuterUserId())) }
 }
 #[derive(Debug, Default)]
 pub struct DdlEvent {

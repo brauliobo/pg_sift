@@ -26,32 +26,27 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
     let ratio = (sample / rows).min(1.0);
     ndv * (1.0 - (-ratio * (rows / ndv.max(1.0))).exp())
 }
+use sift_pg_base::pg::{PgSlice, borrow::PgRef};
+use sift_pg_sys::pg::{IndexPath, RestrictInfo};
+
 unsafe fn read_filter_clause(
-    root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *mut *mut sift_pg_sys::pg::RestrictInfo,
-    j: usize,
+    root: PgRef<'_, sift_abi::HostPlannerInfo>,
+    ri: PgRef<'_, RestrictInfo>,
     fam: u32,
 ) -> Result<leaf::RootFilterClause, SiftError> {
-    let mut rc = leaf::RootFilterClause::default();
-    if let Err(e) = unsafe { host_result!(leaf::f2r_filter_clause(root.cast(), (*rinfos.add(j)).cast(), fam, &mut rc)) }
-    {
-        if !rinfos.is_null() {
-            unsafe { pg_free(rinfos) };
-        }
-        return Err(e);
-    }
-    Ok(rc)
+    sift_pg_base::guard::host_out(leaf::RootFilterClause::default(), |out, err| unsafe {
+        leaf::f2r_filter_clause(root.as_ptr(), ri.as_ptr().cast(), fam, out, err)
+    })
 }
 unsafe fn enough_groups(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
-    exprs: &[*mut c_void],
+    root: PgRef<'_, sift_abi::HostPlannerInfo>,
+    path: PgRef<'_, IndexPath>,
+    exprs: &[PgRef<'_, sift_abi::PgNode>],
     rows: f64,
 ) -> Result<bool, SiftError> {
-    let mut estimate = 0.0;
-    unsafe {
-        host_result!(leaf::f2r_num_groups(root.cast(), path, exprs.as_ptr(), exprs.len() as i32, &mut estimate,))?;
-    }
+    let estimate = sift_pg_base::guard::host_out(0.0, |out, err| unsafe {
+        leaf::f2r_num_groups(root.as_ptr(), path.as_ptr().cast(), exprs.as_ptr().cast(), exprs.len() as i32, out, err)
+    })?;
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
@@ -151,21 +146,32 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut sift_abi::HostPlan
         });
     }
 }
+pub(super) struct CostIndex(leaf::RootCostInputs);
+impl CostIndex {
+    pub(super) fn relation(&self) -> &HostRel {
+        unsafe { &*self.0.irel }
+    }
+}
+impl Drop for CostIndex {
+    fn drop(&mut self) {
+        crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
+        unsafe { leaf::f2r_index_close(self.0.irel, false) };
+    }
+}
 pub(super) unsafe fn cost_gather_rust(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_abi::PgNode,
-    inp: *mut CAmCostPgInput,
-    sin: *mut CScatteredInArg,
-    rel_out: &mut *mut HostRel,
-) -> Result<(), SiftError> {
+    root: PgRef<'_, sift_abi::HostPlannerInfo>,
+    path: PgRef<'_, IndexPath>,
+    inp: &mut CAmCostPgInput,
+    sin: &mut CScatteredInArg,
+) -> Result<CostIndex, SiftError> {
     unsafe {
-        *rel_out = ptr::null_mut();
         let mut c0 = leaf::RootCostInputs::default();
-        host_result!(leaf::f2r_cost_inputs(root, path, &mut c0))?;
-        let irel = c0.irel;
-        *rel_out = irel.cast();
+        host_result!(leaf::f2r_cost_inputs(root.as_ptr(), path.as_ptr().cast(), &mut c0))?;
+        let guard = CostIndex(c0);
+        let c0 = &guard.0;
+        let irel = guard.relation();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
-        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(&*irel.cast::<sift_abi::HostRel>());
+        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel);
         let (index_ncols, nkey, lead_col) = (c0.ncols, c0.nkeys, c0.lead_col);
         let (n_clauses, n_rest, index_only) = (c0.nclauses, c0.nrest, c0.index_only);
         let (has_pathkeys, has_sortopfamily) = (c0.has_pathkeys, c0.has_sortopfamily);
@@ -177,10 +183,10 @@ pub(super) unsafe fn cost_gather_rust(
         let (cpu_index_tuple_cost, seq_page_cost) = (c0.cpu_index_tuple_cost, c0.seq_page_cost);
         let (index_pages, f_time, sel, f_mark) = (c0.index_pages, c0.f_time, c0.sel, c0.f_mark);
         let rel_tuples = c0.rel_tuples.max(1.0);
-        let loc = sift_pg_base::pg::RelFields::locator(&*irel.cast::<sift_abi::HostRel>());
+        let loc = sift_pg_base::pg::RelFields::locator(irel);
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
-            host_result!(leaf::f2r_correlation(root.cast(), path, &mut cc))?;
+            host_result!(leaf::f2r_correlation(root.as_ptr(), path.as_ptr().cast(), &mut cc))?;
             cc
         } else {
             0.0
@@ -191,21 +197,21 @@ pub(super) unsafe fn cost_gather_rust(
         let mut all_in_lists: Vec<*mut c_void> = Vec::new();
         for k in 0..index_ncols {
             let mut kc = leaf::RootColumnClauses::default();
-            host_result!(leaf::f2r_column_clauses(root.cast(), path, k, &mut kc))?;
+            host_result!(leaf::f2r_column_clauses(root.as_ptr(), path.as_ptr().cast(), k, &mut kc))?;
             let nr = kc.count as usize;
             if nr == 0 {
                 continue;
             }
             n_filt += 1;
-            let rinfos = kc.clauses;
+            let rinfos = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(kc.clauses, nr));
             let integer = ord_key_type(kc.expr_type);
             let (fam, col_sel) = (kc.family, kc.selectivity);
             let mut ops: f64 = 0.0;
             let mut single = false;
             let mut in_l: Vec<*mut c_void> = Vec::new();
-            for j in 0..nr {
-                let ri = *rinfos.add(j);
-                let rc = read_filter_clause(root, rinfos, j, fam)?;
+            for &raw in rinfos.as_deref().unwrap_or_default() {
+                let ri = PgRef::from_raw(raw).ok_or_else(|| SiftError::invariant("missing column restriction"))?;
+                let rc = read_filter_clause(root, ri, fam)?;
                 let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
                 let use_or = rc.use_or;
                 if kind == 1 {
@@ -216,13 +222,12 @@ pub(super) unsafe fn cost_gather_rust(
                     if rc.estimate <= 1 {
                         single = true;
                     } else {
-                        in_l.push(ri.cast());
+                        in_l.push(ri.as_ptr().cast());
                     }
                 } else {
                     ops = 2.0;
                 }
             }
-            pg_free(rinfos);
             if single {
                 ops = ops.max(1.0);
             } else {
@@ -234,7 +239,7 @@ pub(super) unsafe fn cost_gather_rust(
         let in_lists_cost = if !all_in_lists.is_empty() {
             let mut estimate = 0.0;
             host_result!(leaf::f2r_in_lists_cost(
-                path,
+                path.as_ptr().cast(),
                 all_in_lists.as_ptr(),
                 all_in_lists.len() as i32,
                 &mut estimate,
@@ -246,25 +251,25 @@ pub(super) unsafe fn cost_gather_rust(
         let rows = ((total_rows as f64) - (total_dead as f64)).max(1.0);
         let mut lookups: c_int = 0;
         if rows >= 1000.0 && n_clauses > 0 {
-            let mut exprs: Vec<*mut c_void> = Vec::new();
+            let mut exprs = Vec::new();
             let mut prod: f64 = 1.0;
             let mut fewest: c_int = 0;
             for ci in 0..n_clauses {
                 let mut cc = leaf::RootPointClause::default();
-                host_result!(leaf::f2r_point_clause(path, ci, &mut cc))?;
+                host_result!(leaf::f2r_point_clause(path.as_ptr().cast(), ci, &mut cc))?;
                 let (icol, et, det, nv) = (cc.col, cc.expr_type, cc.deterministic, cc.values);
-                let expr = cc.expr;
                 let ok_ty = ord_key_type(et) || et == UUIDOID || ((et == TEXTOID || et == VARCHAROID) && det);
                 if icol == lead_col || !ok_ty || nv == 0 || nv > point_max_vals {
                     continue;
                 }
+                let expr = PgRef::from_raw(cc.expr).ok_or_else(|| SiftError::invariant("missing point expression"))?;
                 if fewest == 0 || (nv as c_int) < fewest {
-                    let one = [expr.cast()];
+                    let one = [expr];
                     if enough_groups(root, path, &one, rel_tuples)? {
                         fewest = nv as c_int;
                     }
                 }
-                exprs.push(expr.cast());
+                exprs.push(expr);
                 prod *= f64::from(nv);
             }
             if fewest == 0
@@ -309,39 +314,40 @@ pub(super) unsafe fn cost_gather_rust(
         };
         if nkey > 0 && lead_col >= 0 {
             let mut kc = leaf::RootColumnClauses::default();
-            host_result!(leaf::f2r_column_clauses(root.cast(), path, lead_col, &mut kc))?;
-            let (nr, rinfos, fam) = (kc.count as usize, kc.clauses, kc.family);
+            host_result!(leaf::f2r_column_clauses(root.as_ptr(), path.as_ptr().cast(), lead_col, &mut kc))?;
+            let fam = kc.family;
+            let rinfos = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(kc.clauses, kc.count as usize));
             let (mut cs_loaded, mut cs_has_range, mut cs_min) = (false, false, 0i64);
             let mut cs_max = 0i64;
             let mut mnc: f64 = 0.0;
             let mut arrs: Vec<*mut c_void> = Vec::new();
-            for j in 0..nr {
-                let rc = read_filter_clause(root, rinfos, j, fam)?;
+            for &raw in rinfos.as_deref().unwrap_or_default() {
+                let ri = PgRef::from_raw(raw).ok_or_else(|| SiftError::invariant("missing column restriction"))?;
+                let rc = read_filter_clause(root, ri, fam)?;
                 let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
                 let (use_or, const_nonnull) = (rc.use_or, rc.nonnull);
                 if kind == 2 && eq_strat {
-                    (*sin).has_eq = true;
+                    sin.has_eq = true;
                 } else if kind == 3 && use_or && eq_strat {
                     let nv = if is_const { rc.length as f64 } else { rc.estimate as f64 };
                     if nv >= 2.0 {
-                        (*sin).has_in = true;
+                        sin.has_in = true;
                         if is_const && const_nonnull && nv <= 256.0 && arrs.len() < 8 {
                             if !cs_loaded {
                                 let mut vc = leaf::RootCardRange::default();
-                                if let Err(e) = host_result!(leaf::f2r_card_range(path, irel.cast(), &mut vc)) {
-                                    if !rinfos.is_null() {
-                                        pg_free(rinfos);
-                                    }
-                                    return Err(e);
-                                }
+                                host_result!(leaf::f2r_card_range(
+                                    path.as_ptr().cast(),
+                                    irel.as_ptr().cast(),
+                                    &mut vc
+                                ))?;
                                 cs_loaded = true;
                                 cs_has_range = vc.has_range;
                                 cs_min = vc.min_value;
                                 cs_max = vc.max_value;
                                 if cs_has_range {
-                                    (*sin).has_range = true;
-                                    (*sin).min_i64 = cs_min;
-                                    (*sin).max_i64 = cs_max;
+                                    sin.has_range = true;
+                                    sin.min_i64 = cs_min;
+                                    sin.max_i64 = cs_max;
                                 }
                             }
                             if cs_has_range && cs_max > cs_min {
@@ -355,33 +361,30 @@ pub(super) unsafe fn cost_gather_rust(
                     }
                 }
             }
-            if !rinfos.is_null() {
-                pg_free(rinfos);
-            }
-            (*sin).max_nonconst_runs = mnc;
+            sin.max_nonconst_runs = mnc;
             let mut val_off: c_int = 0;
             for arr in arrs {
                 let mut ac = leaf::RootArrayValues::default();
                 host_result!(leaf::f2r_array_values(
                     arr.cast(),
-                    &raw mut (*sin).list_vals[val_off as usize],
+                    &raw mut sin.list_vals[val_off as usize],
                     256 - val_off,
                     &mut ac,
                 ))?;
                 if ac.fits {
-                    let nl = (*sin).nlists as usize;
-                    (*sin).list_offs[nl] = val_off;
-                    (*sin).list_lens[nl] = ac.count;
-                    (*sin).nlists += 1;
+                    let nl = sin.nlists as usize;
+                    sin.list_offs[nl] = val_off;
+                    sin.list_lens[nl] = ac.count;
+                    sin.nlists += 1;
                     val_off += ac.count;
                 } else {
                     let nv = ac.length;
-                    if nv > (*sin).max_nonconst_runs {
-                        (*sin).max_nonconst_runs = nv;
+                    if nv > sin.max_nonconst_runs {
+                        sin.max_nonconst_runs = nv;
                     }
                 }
             }
         }
-        Ok(())
+        Ok(guard)
     }
 }

@@ -3,16 +3,14 @@ use crate::index_access::guarded_call;
 #[cfg(feature = "testing")]
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub(crate) use crate::pg::externs::{
-    BufferGetBlockNumber, ConditionalLockPage, FreeExecutorState, GetCurrentSubTransactionId, MemoryContextDelete,
-    bms_is_member, bms_is_subset, clamp_row_est, construct_array, get_element_type, get_op_opfamily_strategy,
-    get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree, table_close,
+    BufferGetBlockNumber, ConditionalLockPage, FreeExecutorState, MemoryContextDelete, bms_is_member, bms_is_subset,
+    construct_array, get_op_opfamily_strategy, index_close, pfree, table_close,
 };
 pub(crate) use crate::pg::server::{
-    ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
-    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext,
-    MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
-    contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
-    get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int,
+    ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FileSetDeleteAll,
+    FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member,
+    contain_subplans, contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType,
+    fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend, lappend_int,
     list_concat, list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, shm_mq_attach,
     shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
@@ -21,6 +19,10 @@ pub(crate) use sift_abi::pg::BYTEAOID;
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, TIDOID};
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
+pub(crate) use sift_pg_sys::pg::{
+    GetCurrentSubTransactionId, clamp_row_est, get_element_type, get_negator, get_opclass_family, get_opfamily_member,
+    get_rel_name, get_rel_relkind, get_typlenbyval, make_opclause, makeVar, set_opfuncid,
+};
 pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
 pub(crate) const BYTEA_LESS_OP: u32 = 1957;
@@ -51,8 +53,6 @@ unsafe extern "C" {
         targetlist: *mut sift_abi::PgList,
     ) -> *mut sift_pg_base::sys::pg::TargetEntry;
     pub(crate) fn strip_implicit_coercions(node: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
-    pub(crate) fn get_negator(opno: u32) -> u32;
-    pub(crate) fn get_opfamily_member(opfamily: u32, lefttype: u32, righttype: u32, strategy: i16) -> u32;
     pub(crate) fn contain_var_clause(node: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn contain_leaked_vars(clause: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn restriction_is_securely_promotable(
@@ -75,24 +75,6 @@ unsafe extern "C" {
         pseudoconstant: bool,
     ) -> *mut sift_abi::PgList;
     pub(crate) fn add_partial_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_pg_sys::pg::Path);
-    pub(crate) fn makeVar(
-        varno: c_int,
-        varattno: i16,
-        vartype: u32,
-        vartypmod: i32,
-        varcollid: u32,
-        varlevelsup: u32,
-    ) -> *mut sift_pg_base::sys::pg::Var;
-    pub(crate) fn make_opclause(
-        opno: u32,
-        opresulttype: u32,
-        opretset: bool,
-        leftop: *mut sift_pg_base::sys::pg::Expr,
-        rightop: *mut sift_pg_base::sys::pg::Expr,
-        opcollid: u32,
-        inputcollid: u32,
-    ) -> *mut sift_pg_base::sys::pg::Expr;
-    pub(crate) fn set_opfuncid(opexpr: *mut sift_pg_base::sys::pg::OpExpr);
     pub(crate) fn clause_selectivity(
         root: *mut sift_abi::HostPlannerInfo,
         clause: *mut sift_abi::PgNode,

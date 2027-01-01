@@ -1,6 +1,7 @@
 //! Behavioral unit tests for the safe Rust Format 2 aggregate, map-preagg,
 //! two-preagg, scan-fill, live-overlay, and core preagg binding engines.
 
+use sift_f2_agg::bound_agg::{BoundAgg, DistSource, dist_score, group_aggs};
 use sift_f2_agg::map_preagg::contract_emit::{
     PlanCubeInfo, PlanMapAgg, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT,
     SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SRC_ELEM, SIFT_PCUBE_ELEM_ENUM,
@@ -11,9 +12,9 @@ use sift_f2_agg::map_preagg::contract_emit::{
     preopen_mem_zone_eval, select_best_plan_cube, validate_bin_aggs,
 };
 use sift_f2_agg::map_preagg::fold_cover::{
-    MapSpecRingCache, MapSpecRingEntry, classify_map_date_zone, dim_add_req_leaf, ldim_hash_probe,
-    map_bin_direct_counts, map_bin_mask_sum, map_can_try_fast_stored, map_group_dist_aggs, map_rows_count_tag,
-    map_should_skip_stored_cand, select_best_int_in_pred, select_combine_date_spans, star_mix64,
+    MapSpecRingCache, MapSpecRingEntry, classify_map_date_zone, dim_add_req_leaf, map_bin_direct_counts,
+    map_bin_mask_sum, map_can_try_fast_stored, map_rows_count_tag, map_should_skip_stored_cand,
+    select_best_int_in_pred, select_combine_date_spans, star_mix64, star_probe,
 };
 use sift_f2_agg::preagg::core_bind::{
     ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, ASRC_NONE, ASRC_ROWS, BOOLOID, ColDefInfo, FLOAT8OID,
@@ -120,12 +121,9 @@ fn two_lookup_cartesian_and_dist_helpers() {
     let mut out_bin = [0u8; 8];
     let mut out_cap = [0u32; 8];
     let nsets = two_init_dist_slots(
-        2,
         1,
         false,
-        &[3, 3],
-        &[0, 0],
-        &[0, 0],
+        &[BoundAgg { dist: DistSource::List(0), ..BoundAgg::default() }; 2],
         &[64, 64],
         &mut set_slot,
         &mut out_dim,
@@ -133,7 +131,7 @@ fn two_lookup_cartesian_and_dist_helpers() {
         &mut out_cap,
     );
     assert_eq!(nsets, 1);
-    assert!(!two_need_nn_elems(&[0], &[false], &[0], &[-1], &[0], -1, 0, false, false));
+    assert!(!two_need_nn_elems(&[0], &[false], &[0], &[BoundAgg::default()], -1, 0, false, false));
 }
 
 #[test]
@@ -276,7 +274,7 @@ impl TwoFoldHost for MockFoldHost {
     fn dist_prepare_list(&mut self, _j: usize) -> u32 {
         0
     }
-    fn dist_prep_scalar_cell(&mut self, _c: u32, _mode: u8, _d: i32, _hb: bool, _bm: u8, _zval: i64) -> bool {
+    fn dist_prep_scalar_cell(&mut self, _c: u32, _agg: &BoundAgg, _has_bin: bool, _zval: i64) -> bool {
         false
     }
     fn dist_prep_list_cell(&mut self, _c: u32, _d: i32, _b: i32, _is_str: bool, _cap: u32) -> u32 {
@@ -377,11 +375,10 @@ fn map_contract_emit_and_fold_cover() {
     assert_eq!(bin_pred_mask(SPO_NE, SPK_F64, 0, 8.0, true, cuts), Some(0b01_0111));
     assert_eq!(bin_pred_mask(SPO_NE, SPK_F64, 0, 7.0, true, cuts), None);
 
-    let mut meas = [-1i32, 0];
-    assert!(validate_bin_aggs(&[SAGG_COUNT_STAR, SAGG_COUNT], &[1, 0], 0, 16, 0b10, &mut meas));
-    let mut bmasks = [0u8; 2];
-    compute_bin_direct_masks(&[1, 0], &[0b00_1100], 0b01_1111, &meas, 16, false, &mut bmasks);
-    assert_eq!(bmasks[0], 0b00_1100);
+    let mut aggs = [-1, 0].map(|meas| BoundAgg { meas, ..BoundAgg::default() });
+    assert!(validate_bin_aggs(&[SAGG_COUNT_STAR, SAGG_COUNT], &[1, 0], 0, 16, 0b10, &mut aggs));
+    compute_bin_direct_masks(&[1, 0], &[0b00_1100], 0b01_1111, 16, false, &mut aggs);
+    assert_eq!(aggs.map(|agg| (agg.meas, agg.bin_mask)), [(-1, 0b00_1100), (16, 0b01_1111)]);
 
     assert!(budget_dominated_eval(&[cube], &[cube], &[1]));
     let mz = preopen_mem_zone_eval(10, 20, 0, 10, 20, 5, None, None);
@@ -400,7 +397,9 @@ fn map_contract_emit_and_fold_cover() {
     let kh = star_mix64(42u64);
     let h = star_mix64(kh);
     head[(h as usize) & 7] = 1;
-    assert_eq!(ldim_hash_probe(1, 8, &head, 42, |r0, _, k| r0 == 0 && k == 42), 1);
+    assert_eq!(star_probe(&head, [kh].into_iter(), |row| row == 0), 1);
+    assert_eq!(star_probe(&head, [kh].into_iter(), |_| false), 0);
+    assert_eq!(star_probe(&[], [kh].into_iter(), |_| true), 0);
 
     let mut ring = MapSpecRingCache::new(2);
     ring.insert(MapSpecRingEntry {
@@ -437,7 +436,11 @@ fn map_contract_emit_and_fold_cover() {
 
     let mut seen = [false; 3];
     let mut grp = [0i32; 3];
-    assert_eq!(map_group_dist_aggs(0, &[1, 2, 1], &[0, 0, 0], &[false; 3], &[-1; 3], &[2; 3], &mut seen, &mut grp), 2);
+    let aggs = [DistSource::Dim(0), DistSource::ZoneConst(0), DistSource::Dim(0)]
+        .map(|dist| BoundAgg { dist, ..BoundAgg::default() });
+    assert_eq!(group_aggs(0, &mut seen, &mut grp, |j| aggs[j].same_values(&aggs[0])), 2);
+    assert_eq!((seen, grp), ([true, false, true], [0, 2, 0]));
+    assert_eq!(dist_score(&aggs), 20);
     let (bcnt, wcnt) = map_bin_direct_counts(&[1, 2, 3, 4, 5], 20, 0b00_0011).unwrap();
     assert_eq!((wcnt, map_bin_mask_sum(&bcnt, 0b10_0001)), (3, 6));
     let (t0, t1) = map_rows_count_tag(1234, 1);
@@ -604,10 +607,10 @@ fn scan_fill_live_and_core_bind_engines() {
     ));
     assert_eq!(preagg_dict_gen(12, 0), 0);
     assert_eq!(preagg_dict_gen(12, 5), (12u64 << 32) ^ 5);
-    assert_eq!(preagg_finish_slug(true, 0, true), b"tid_range\0");
-    assert_eq!(preagg_finish_slug(false, 1, true), b"filter_clause\0");
-    assert_eq!(preagg_finish_slug(false, 0, false), b"query_not_in_cube\0");
-    assert_eq!(preagg_finish_slug(false, 0, true), b"qual_not_in_cube\0");
+    assert_eq!(preagg_finish_slug(true, 0, true), c"tid_range");
+    assert_eq!(preagg_finish_slug(false, 1, true), c"filter_clause");
+    assert_eq!(preagg_finish_slug(false, 0, false), c"query_not_in_cube");
+    assert_eq!(preagg_finish_slug(false, 0, true), c"qual_not_in_cube");
     assert!(preagg_part_cube_better(true, true, 10.0, false, 99.0));
     assert!(!preagg_part_cube_better(true, false, 10.0, true, 1.0));
     assert!(preagg_excl_subtractable(0, true, true, true, 1, true));

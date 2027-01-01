@@ -19,9 +19,9 @@ use crate::leaf::{
     sift_f2_pg_slot_tid, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
-use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
+use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartitionEntry, CSiftTblVis};
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftTidIndexEntry;

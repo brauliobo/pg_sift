@@ -1,5 +1,6 @@
 //! What a transaction holds back per relation: new rows by partition, deletes by key, and queued updates.
 
+use sift_f2_manifest::part_tail::l0_bounds_widen;
 pub mod api;
 pub mod del;
 pub mod flush;
@@ -25,11 +26,8 @@ use sift_pg_table::rows::{HostRow, new_rows};
 use sift_pg_table::types::CTxnStage;
 
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::f2::manifest::aux::sift_l0_bounds_widen;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::col_delta::srv_stage::{
-    sift_cdi_cache_free, sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted,
-};
+use crate::f2::storage::col_delta::srv_stage::{sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted};
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete, scope_alloc};
 use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
@@ -76,7 +74,7 @@ sift_pg_base::pg_backend_local! {
 }
 
 pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
-    Ok(unsafe { sift_f2d_alloc_huge(cx, count * size_of::<T>(), zero)? }.cast::<T>())
+    Ok(unsafe { sift_f2d_alloc_huge(cx.as_ref(), count * size_of::<T>(), zero)? }.cast::<T>())
 }
 
 /// The bytes all stages of this process hold back.
@@ -208,7 +206,6 @@ unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
             sift_r3_stg_host_event_try(None, &mut *st, SIFT_STAGE_FREE, 0, 0)?;
         }
         host_mem_set(&mut *st, 0);
-        sift_cdi_cache_free(st);
         free_parts((*st).rows.take());
         STAGES.with_data(|s| s.retain(|&other| other != st));
         pg_mcxt_delete((*st).cx);
@@ -259,8 +256,9 @@ unsafe fn stage_row_impl(
         let (is_ref, has_rows, no_columns) =
             (st.row_source == SIFT_STAGE_HEAP_REFS, !part.rows.is_empty(), CSiftPartSpec::new_zeroed());
         let of_cells = (!is_ref).then(|| sift_l0_bounds_from_cells(&st.spec, key.as_ptr(), cells.cast()));
-        let added = of_cells.as_ref().map_or(ref_bounds, ptr::from_ref);
-        part.bounds = sift_l0_bounds_widen(has_rows, &part.bounds, added);
+        let added =
+            of_cells.as_ref().or_else(|| ref_bounds.as_ref()).unwrap_or(&sift_f2_manifest::wire::SiftL0Bounds::ZERO);
+        part.bounds = l0_bounds_widen(has_rows, &part.bounds, added);
         let row = HostRow::new(if is_ref { &no_columns } else { &st.spec }, cells, elems);
         st.rows.push(at, head, *key, &row)?;
         st.sub_max = st.sub_max.max(head.subxid);

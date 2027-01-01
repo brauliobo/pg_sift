@@ -1,8 +1,5 @@
 pub mod finish;
 pub(crate) use self::finish::{add_nonnull_sec, part_rows_writer_finish_impl};
-pub use self::finish::{
-    sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
-};
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::CGranuleIn;
@@ -149,7 +146,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         }
         let mut wver = SIFT_PARTHDR_VERSION_2_3;
         if !w.rel.is_null() {
-            crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(w.rel, 0, &mut wver)?;
+            wver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(w.rel.as_ref(), 0)?;
         }
         if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
             sift_pg_base::host_result!(sift_r3_gpw_agg_totals_begin_try(w.nc, rows.cols, &mut w.sum.agg_totals))?;
@@ -167,10 +164,11 @@ pub(crate) fn part_rows_writer_open_impl(
 ) -> Result<*mut CPartRowsWriter, SiftError> {
     unsafe {
         let create_ctx = |parent: *mut HostMemCtx, name: &core::ffi::CStr| -> Result<*mut HostMemCtx, SiftError> {
-            crate::f2::storage::root::stor::hooks::sift_f2d_mcxt_create_exact(parent, name.as_ptr())
+            crate::f2::storage::root::stor::stor_mcxt_create(parent.as_ref(), name, 1)
+                .map(sift_pg_base::pg::PgMemCtx::into_raw)
         };
         let cx = create_ctx(crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(), c"sift part stream write")?;
-        let w_raw = match sift_f2d_alloc_huge(cx, core::mem::size_of::<CPartRowsWriter>(), true) {
+        let w_raw = match sift_f2d_alloc_huge(cx.as_ref(), core::mem::size_of::<CPartRowsWriter>(), true) {
             Ok(p) => p,
             Err(e) => {
                 crate::f2::storage::common::pg_mcxt_delete(cx);
@@ -275,11 +273,8 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
             {
                 let _gmcxt = PgMcxtGuard::switch(w.granule_cx);
                 sift_r3_gpw_buf_reset(&mut w.granule);
-                sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_granule_encode_buf(
-                    &mut w.granule,
-                    &gi,
-                    w.dir.add(g as usize),
-                ))?;
+                *w.dir.add(g as usize) =
+                    crate::f2::storage::granule::put::sift_rs_granule_encode_buf(&mut w.granule, &gi)?;
             }
             let gran_len = w.granule.len;
             let desc = &mut *w.dir.add(g as usize);

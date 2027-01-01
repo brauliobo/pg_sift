@@ -5,15 +5,12 @@
 //! distinct-value folding, granule cube evaluation, and worker batch flushing
 //! through the safe [`TwoFoldHost`] trait.
 
-pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
-use crate::two_preagg::par_reduce::{filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts};
+use crate::bound_agg::{BoundAgg, DistSource, group_aggs};
+use crate::two_preagg::par_reduce::{scale_f64_acc, scale_i128_parts};
 
 pub(crate) const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
 
 pub use sift_abi::agg::{SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM};
-
-pub(crate) const DIST_SRC_NONE: u8 = 0;
-pub const DIST_SRC_ZONE_CONST: u8 = 2;
 
 pub const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 
@@ -79,7 +76,7 @@ pub trait TwoFoldHost {
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64>;
     fn dist_prepare_list(&mut self, agg_j: usize) -> u32;
     /// Prepares single dim/zone value for cell `c`; returns `false` if cell is skipped.
-    fn dist_prep_scalar_cell(&mut self, c: u32, mode: u8, d: i32, has_bin: bool, bin_mask: u8, zval: i64) -> bool;
+    fn dist_prep_scalar_cell(&mut self, c: u32, agg: &BoundAgg, has_bin: bool, zval: i64) -> bool;
     /// Prepares list values for `(cell c, dim d, bin b, cap)`; returns count of decoded values (0 = skip).
     fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> u32;
 }
@@ -248,29 +245,25 @@ pub fn run_fold_dist<H: TwoFoldHost>(
     nbins: usize,
     bin_meas: u8,
     has_period: bool,
-    dist_mode: &[u8],
-    dist_idx: &[i32],
-    dist_str: &[bool],
-    vtypes: &[u32],
+    aggs: &[BoundAgg],
     has_bins: &[bool],
-    bin_mask: &[u8],
 ) {
-    let naggs = dist_mode.len();
+    let naggs = aggs.len();
     let has_spine = host.has_spine();
     let spine_depends_expand = has_spine && host.spine_depends_expand();
     let mut seen = vec![false; naggs];
     let mut grp_aggs = vec![0i32; naggs];
-    let mut bin_aggs = vec![0i32; naggs];
+    let mut bin_aggs = Vec::with_capacity(naggs);
 
     for j in 0..naggs {
         if host.has_err() {
             return;
         }
-        let mode = dist_mode[j];
-        if mode == DIST_SRC_NONE || seen[j] {
+        let agg = &aggs[j];
+        if agg.dist == DistSource::None || seen[j] {
             continue;
         }
-        let zval = if mode == DIST_SRC_ZONE_CONST {
+        let zval = if matches!(agg.dist, DistSource::ZoneConst(_)) {
             match host.dist_zone_const(j) {
                 Some(v) => v,
                 None => continue,
@@ -278,22 +271,12 @@ pub fn run_fold_dist<H: TwoFoldHost>(
         } else {
             0
         };
-        let d = dist_idx[j];
-        let is_str = dist_str[j];
-        host.dist_set_vtype(vtypes[j]);
-        let ngrp = group_dist_aggs(
-            j,
-            dist_mode,
-            dist_idx,
-            dist_str,
-            vtypes,
-            has_bins,
-            bin_mask,
-            DIST_SRC_LIST,
-            &mut seen,
-            &mut grp_aggs,
-        );
-        if mode != DIST_SRC_LIST {
+        host.dist_set_vtype(agg.vtype);
+        let same_bins = |k: usize| has_bins[k] == has_bins[j] && (!has_bins[j] || aggs[k].bin_mask == agg.bin_mask);
+        let ngrp = group_aggs(j, &mut seen, &mut grp_aggs, |k| {
+            aggs[k].same_values(agg) && (!agg.dist.is_scalar() || same_bins(k))
+        });
+        let DistSource::List(d) = agg.dist else {
             host.batch_reset();
             let mut n = 0u32;
             for &c in sel {
@@ -303,7 +286,7 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 let Some(cmatch) = host.match_cell(c) else {
                     continue;
                 };
-                if !host.dist_prep_scalar_cell(c, mode, d, has_bins[j], bin_mask[j], zval) {
+                if !host.dist_prep_scalar_cell(c, agg, has_bins[j], zval) {
                     continue;
                 }
                 n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
@@ -314,14 +297,15 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 host.emit_dist_batch(&grp_aggs[..ngrp], n);
             }
             continue;
-        }
+        };
         let cap = host.dist_prepare_list(j);
         if host.has_err() {
             return;
         }
         for b in 0..nbins {
-            let nbin = filter_bin_aggs(&grp_aggs[..ngrp], bin_mask, bin_meas, b, &mut bin_aggs);
-            if nbin == 0 {
+            bin_aggs.clear();
+            bin_aggs.extend(grp_aggs[..ngrp].iter().filter(|&&k| bin_meas == 0 || aggs[k as usize].reads_bin(b)));
+            if bin_aggs.is_empty() {
                 continue;
             }
             host.batch_reset();
@@ -333,16 +317,16 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 let Some(cmatch) = host.match_cell(c) else {
                     continue;
                 };
-                let nv = host.dist_prep_list_cell(c, d, b as i32, is_str, cap);
+                let nv = host.dist_prep_list_cell(c, d, b as i32, agg.is_text(), cap);
                 if host.has_err() || nv == 0 {
                     continue;
                 }
                 n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
-                    push_dist_values(h, c, sp_idx, &bin_aggs[..nbin], nv, cur_n)
+                    push_dist_values(h, c, sp_idx, &bin_aggs, nv, cur_n)
                 });
             }
             if n > 0 && !host.has_err() {
-                host.emit_dist_batch(&bin_aggs[..nbin], n);
+                host.emit_dist_batch(&bin_aggs, n);
             }
         }
     }

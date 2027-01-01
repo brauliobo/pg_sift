@@ -281,7 +281,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             44 => {
-                io.b0 = sift_f2_def_map_key(io.cp0);
+                io.b0 = sift_f2_def_map_key(&*io.cp0.cast());
                 Ok(())
             }
             45 => {

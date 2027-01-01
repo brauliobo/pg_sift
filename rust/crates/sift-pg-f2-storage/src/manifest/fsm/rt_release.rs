@@ -29,7 +29,7 @@ use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::xact::hold_interrupts;
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn sift_fsm_check(rel: &HostRel) -> CSiftFsmStats {
 pub fn sift_fsm_cache_discard_rel(rel: &HostRel) {
     let file = rel.locator();
     // SAFETY: the locator is a value of this function.
-    unsafe { sift_part_discard_preferred(&file) };
+    sift_part_discard_preferred(&file);
     chain_memo_forget(locator(rel));
     swept_clean_forget(rel);
     meta_pool_forget(locator(rel));
@@ -86,7 +86,7 @@ pub(crate) fn single_blocks(blocks: &[u32]) -> Vec<CSiftExtent> {
 }
 
 /// Frees runs that no reader ever saw. After an error `runs` holds what is still to free.
-pub(crate) fn release_unpublished(rel: &HostRel, runs: &mut Vec<CSiftExtent>) -> Result<(), SiftError> {
+pub fn release_unpublished(rel: &HostRel, runs: &mut Vec<CSiftExtent>) -> Result<(), SiftError> {
     if runs.is_empty() {
         return Ok(());
     }
@@ -149,18 +149,6 @@ pub(crate) fn release_unpublished_quiet(rel: &HostRel, runs: &mut Vec<CSiftExten
     if release_unpublished(rel, runs).is_err() {
         note_orphans(rel);
     }
-}
-
-pub unsafe extern "C" fn sift_fsm_release_unpublished(rel: &HostRel, ext: *mut CSiftExtent, n: *mut c_int) {
-    // SAFETY: C passes a count and as many runs.
-    let (n, ext) = unsafe { (&mut *n, opt_slice_mut(ext, (*n).max(0) as usize)) };
-    pg_call_res(rel.as_ptr(), || {
-        let mut runs = ext.to_vec();
-        let released = release_unpublished(rel, &mut runs);
-        ext[..runs.len()].copy_from_slice(&runs);
-        *n = runs.len() as c_int;
-        released
-    });
 }
 
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(rel: &HostRel, blocks: *const u32, n: *mut c_int) {

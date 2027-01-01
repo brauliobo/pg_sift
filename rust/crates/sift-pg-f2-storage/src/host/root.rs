@@ -4,7 +4,7 @@ fn host() -> &'static RootHost {
 }
 sift_pg_base::host_table! {
 RootHost;
-c_unsafe fn sift_cache_lru_enter(c: *mut SiftCacheLru, key: *const c_void) -> *mut c_void;
+rs_unsafe fn sift_cache_lru_enter(c: *mut SiftCacheLru, key: *const c_void) -> Result<*mut c_void, sift_host::SiftError>;
 c_unsafe fn sift_cache_lru_evict(ctx: *mut c_void) -> bool;
 c_unsafe fn sift_cache_lru_find(c: *mut SiftCacheLru, key: *const c_void) -> *mut c_void;
 c_unsafe fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut c_void);

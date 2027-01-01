@@ -8,7 +8,7 @@ use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::f2::storage::l0::uniq::shm::uniq_shm_reserve;
 #[cfg(feature = "testing")]
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey};
-use crate::f2::storage::root::stor::{ColumnProjection, StorageAccess, StoreLayout, stor_mcxt_alloc_zero};
+use crate::f2::storage::root::stor::{ColumnProjection, StoreLayout, stor_mcxt_alloc_zero};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::HostRel;
@@ -63,11 +63,6 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32
     reserve_test_key(stripe, id, xid)
 }
 /* ---- Xform / L0 group-commit / Uniq filter PG hooks (f2_storage_pg_xform.c) ---- */
-pub unsafe fn sift_f2d_make_strinfo_bytes_try(data: *const u8, len: c_int) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess::new(8, len, data);
-    unsafe { r.open_result()? };
-    Ok(r.result)
-}
 pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, mode: 1, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
@@ -87,13 +82,13 @@ pub(crate) struct UniqFilterPgCtx {
 }
 #[repr(C)]
 pub(crate) struct UniqFilterPgInfo {
-    nkey_cols: c_int,
-    nulls_not_distinct: bool,
-    need_scratch: bool,
-    leaf: [c_int; INDEX_MAX_KEYS],
-    lanes: [c_int; INDEX_MAX_KEYS],
-    is_numeric: [bool; INDEX_MAX_KEYS],
-    pg_ctx: *mut c_void,
+    pub(crate) nkey_cols: c_int,
+    pub(crate) nulls_not_distinct: bool,
+    pub(crate) need_scratch: bool,
+    pub(crate) leaf: [c_int; INDEX_MAX_KEYS],
+    pub(crate) lanes: [c_int; INDEX_MAX_KEYS],
+    pub(crate) is_numeric: [bool; INDEX_MAX_KEYS],
+    pub(crate) pg_ctx: *mut UniqFilterPgCtx,
 }
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
     for (c, d) in schema.cols().iter().enumerate() {
@@ -110,12 +105,12 @@ fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
     -1
 }
 pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
-    rel: *mut HostRel,
-    cx: *mut sift_abi::HostMemCtx,
-    out_info: *mut UniqFilterPgInfo,
+    rel: &HostRel,
+    cx: Option<&sift_abi::HostMemCtx>,
+    info: &mut UniqFilterPgInfo,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let index = &*rel;
+        let index = rel;
         let Some(info_pg) = index.index().filter(|i| i.unique && i32::from(index.kind()) == RELKIND_INDEX) else {
             return Ok(false);
         };
@@ -123,11 +118,10 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
         if nkeys <= 0 || info_pg.keys > INDEX_MAX_KEYS {
             return Ok(false);
         }
-        let schema = crate::f2::storage::root::stor::compact_prune::schema_of(&*rel)?;
+        let schema = crate::f2::storage::root::stor::compact_prune::schema_of(rel)?;
         let pgc = stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())?.cast::<UniqFilterPgCtx>();
         let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
         (*pgc).fmgr_buf = fm;
-        let info = &mut *out_info;
         *info = sift_pg_base::zero::FromZeros::new_zeroed();
         info.nkey_cols = nkeys;
         info.nulls_not_distinct = info_pg.nulls_not_distinct;
@@ -149,8 +143,12 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 ok = false;
                 break;
             }
-            let mut fr =
-                ColumnProjection { count: k as i32, oid: typid, index: cx.cast(), ..ColumnProjection::new(6, 6, fm) };
+            let mut fr = ColumnProjection {
+                count: k as i32,
+                oid: typid,
+                index: cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr).cast(),
+                ..ColumnProjection::new(6, 6, fm)
+            };
             fr.project_result()?;
             if fr.result_code == 0 {
                 ok = false;
@@ -177,13 +175,12 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
     }
 }
 pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
-    pg_ctx: *const UniqFilterPgCtx,
+    pgc: &UniqFilterPgCtx,
     k: c_int,
-    vals: *const c_void,
-    scratch: *mut sift_abi::HostMemCtx,
+    vals: &[crate::storage::build::granule_hooks::CColValueFull; 2],
+    scratch: Option<&sift_abi::HostMemCtx>,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let pgc = &*pg_ctx;
         let idx = k as usize;
         let mut r = ColumnProjection {
             result_code: i32::from(pgc.typlen[idx]),
@@ -192,8 +189,8 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
             oid: pgc.typid[idx],
             block: pgc.collation[idx],
             index: crate::host::input_ptr(pgc.def[idx]),
-            predicate: crate::host::input_ptr(vals),
-            context: scratch.cast(),
+            predicate: crate::host::input_ptr(vals.as_ptr()),
+            context: scratch.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr).cast(),
             ..ColumnProjection::new(6, 7, pgc.fmgr_buf)
         };
         r.project_result()?;

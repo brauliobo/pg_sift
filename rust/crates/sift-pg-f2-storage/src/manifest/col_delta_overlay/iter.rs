@@ -1,7 +1,4 @@
-use super::super::{
-    err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent,
-    sift_r3_pfree, try_alloc,
-};
+use super::super::{internal_err, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc};
 use super::map::{first_not_before, iter_init, part_map_ref, patch_next};
 use super::*;
 use crate::f2::manifest::col_delta_types::{
@@ -12,6 +9,7 @@ use core::ptr;
 use core::sync::atomic::Ordering as AtomicOrdering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
     m: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
@@ -39,46 +37,31 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_delta_part_map_context(
-    cx: *mut HostMemCtx,
-    out: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let res =
-        unsafe { sift_r3_cache_create_context_in_try(cx, c"sift cache f2 column delta part map".as_ptr(), &mut eb) };
-    if res.is_null() {
-        return Err(err_from_buf_u32(eb.status, &eb));
+pub fn sift_rs_col_delta_part_map_context(cx: McxtRef<'_>) -> Result<sift_pg_base::pg::PgMemCtx<'_>, SiftError> {
+    unsafe {
+        let p = sift_pg_base::pg::pg_try_call(|| {
+            crate::host::sift_cache_create_context_in(cx.as_ptr(), c"sift cache f2 column delta part map".as_ptr())
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(p).ok_or_else(crate::manifest::oom_err)
     }
-    *out = res;
-    Ok(())
 }
 pub unsafe fn sift_rs_col_delta_part_map_share(
-    map_cx: *mut HostMemCtx,
-    map: *mut CSiftColDeltaPartMap,
-    out: &mut *mut CSiftColDeltaPartMap,
+    cx: sift_pg_base::pg::PgMemCtx<'_>,
+    m: &mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     unsafe {
-        if map.is_null() {
-            sift_r3_mcxt_delete(map_cx);
-            *out = ptr::null_mut();
-            return Ok(());
-        }
         let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
         if root.is_null() {
-            let mut eb = SiftErrBuf::default();
-            root = sift_r3_cache_create_context_try(c"sift cache f2 column delta part maps".as_ptr(), &mut eb);
-            if root.is_null() {
-                return Err(err_from_buf_u32(eb.status, &eb));
-            }
+            root = sift_pg_base::pg::pg_try_call(|| {
+                crate::host::sift_cache_create_context(c"sift cache f2 column delta part maps".as_ptr())
+            })?;
             PM_ROOT.store(root, AtomicOrdering::Relaxed);
         }
-        sift_r3_mcxt_set_parent(map_cx, root);
-        let m = &mut *map;
-        m.cx = map_cx;
+        sift_r3_mcxt_set_parent(cx.mcxt(), &*root);
         m.refcnt = 1;
-        let under_bytes = if m.under.is_null() { 0 } else { (*m.under).bytes };
-        m.bytes = sift_r3_mcxt_mem_allocated(map_cx, true) + under_bytes;
-        *out = map;
+        let under_bytes = m.under.as_ref().map_or(0, |u| u.bytes);
+        m.bytes = sift_r3_mcxt_mem_allocated(cx.mcxt(), true) + under_bytes;
+        m.cx = cx.into_raw();
         Ok(())
     }
 }
@@ -101,7 +84,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
                 if m.refcnt == 1 {
                     for owner in m.owners {
                         if !owner.is_null() {
-                            sift_r3_lru_release(owner);
+                            crate::manifest::core_f2::sift_lru_hold(&*owner.cast(), false);
                         }
                     }
                     return Ok(());
@@ -123,12 +106,14 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     }
 }
 pub unsafe fn sift_rs_col_delta_part_map_hold_in(
-    cx: *mut HostMemCtx,
-    map: *mut CSiftColDeltaPartMap,
+    cx: &HostMemCtx,
+    map: Option<&mut CSiftColDeltaPartMap>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let held = part_map_ref(map);
-        if let Err(e) = sift_r3_register_pm_hold_try(cx, held) {
+        let held = part_map_ref(map).map_or(ptr::null_mut(), ptr::from_mut);
+        if let Err(e) = sift_pg_base::guard::call_host(|eb| {
+            sift_pg_base::pg::server::sift_host_mcxt_register_cb(cx.as_ptr(), pm_unref_cb, held.cast(), eb)
+        }) {
             if !held.is_null() {
                 let mut eb2 = SiftErrBuf::default();
                 let _ = sift_rs_col_delta_part_map_unref(held, &mut eb2);
@@ -158,10 +143,10 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_patches_all(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap) {
-    unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
+    unsafe { iter_init(&mut *it, gm.as_ref(), SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
 pub unsafe fn sift_col_delta_patches_of(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap, attnum: i16) {
-    unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
+    unsafe { iter_init(&mut *it, gm.as_ref(), SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
 }
 pub unsafe fn sift_col_delta_find_row(
     mut gm: *const CSiftColDeltaGranMap,
@@ -197,7 +182,7 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
         }
         *cells.isnull.add(r) = isnull;
         if p.tag != 0 && (*cells.tagp).is_null() {
-            let tags = try_alloc(cells.cx, cells.nrows as usize, true, false)?;
+            let tags = try_alloc(McxtRef::from_raw(cells.cx), cells.nrows as usize, true, false)?;
             *cells.tagp = tags;
         }
         let tag_arr = *cells.tagp;
@@ -213,7 +198,7 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
                 ptr::null()
             } else {
                 let len = p.vlen as usize;
-                let dst = try_alloc(cells.cx, len + 1, false, false)?;
+                let dst = try_alloc(McxtRef::from_raw(cells.cx), len + 1, false, false)?;
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(p.val_bits as usize as *const u8, dst, len);
                 }
@@ -227,7 +212,7 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
 }
 pub unsafe fn sift_rs_col_delta_apply_cells(
     c: &mut COverlayCells,
-    gm: *const CSiftColDeltaGranMap,
+    gm: Option<&CSiftColDeltaGranMap>,
     attnum: i16,
 ) -> Result<(), SiftError> {
     unsafe {

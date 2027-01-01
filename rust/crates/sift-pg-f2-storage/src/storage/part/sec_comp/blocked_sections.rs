@@ -30,7 +30,7 @@ pub(crate) fn blocked_dir_open(
     let descs_bytes = (hdr.nblocks as usize) * size_of::<SiftSecBlockDesc>();
     // SAFETY: the allocation holds the directory and `nblocks` descriptors behind it, and nothing else names it yet.
     let (dir, descs) = unsafe {
-        let mem = pg_alloc(cx.as_ptr(), size_of::<CSecBlockDir>() + descs_bytes, true);
+        let mem = pg_alloc(Some(cx), size_of::<CSecBlockDir>() + descs_bytes, true);
         if mem.is_null() {
             return Err(oom_err());
         }
@@ -49,11 +49,11 @@ pub(crate) fn blocked_dir_open(
     let opened = CSecBlockDir {
         cx: cx.as_ptr(),
         hdr,
-        descs: descs.as_ptr().cast(),
+        descs: NonNull::new(descs.as_mut_ptr().cast()).unwrap_or(NonNull::dangling()),
         cache: core::array::from_fn(|_| CachedBlock {
             blk: Cell::new(u32::MAX),
             age: Cell::new(0),
-            data: Cell::new(ptr::null_mut()),
+            data: Cell::new(None),
         }),
         cache_tick: Cell::new(0),
     };
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_part_publish_caps(
             SIFT_F2_FMT_2_0
         };
         if (compat_flags & add_bits) != add_bits || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor) {
-            sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits)?;
+            sift_f2d_meta_upgrade_minor_try(&*rel, target_minor, add_bits)?;
         }
         Ok(())
     }

@@ -67,7 +67,7 @@ pub(crate) fn scope_alloc_pair<H, A>(a_len: usize) -> Result<(*mut H, *mut A), S
     };
     Ok((h, a))
 }
-unsafe fn dict_pred_prepare_impl(
+pub unsafe fn dict_pred_prepare_impl(
     p: &CColPred,
     n: u32,
     off: *const u32,
@@ -244,7 +244,36 @@ unsafe fn dict_pred_prepare_impl(
         Ok(r_ptr)
     }
 }
-pub(crate) unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {
+pub unsafe fn sift_r3_dict_pred_prepare(
+    p: *const CColPred,
+    n: u32,
+    off: *const u32,
+    bytes: *const c_char,
+    out: *mut *mut CR3DictPredCache,
+    err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *out = dict_pred_prepare_impl(&*p, n, off, bytes)?;
+            Ok(())
+        })
+    }
+}
+pub unsafe fn sift_r3_cfilt_compile(
+    cp: *mut CCfiltPred,
+    def: *const CR3ColDef,
+    p: *const CColPred,
+    ok_out: *mut bool,
+    err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *ok_out = cfilt_compile_impl(&mut *cp, &*def, &*p)?;
+            Ok(())
+        })
+    }
+}
+pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut((cp as *mut CCfiltPred).cast::<u8>(), core::mem::size_of::<CCfiltPred>())
             .fill(0);
@@ -420,7 +449,7 @@ unsafe fn float_dense(
             if alp_rd {
                 sift_rs_alp_rd_f8((&raw const rd).cast(), base as i32, (base + n) as i32, f.as_mut_ptr())?;
             } else {
-                chunk_f8_impl(c, base as i32, (base + n) as i32, f.as_mut_ptr())?;
+                chunk_f8_impl(c, base as i32, (base + n) as i32, &mut f[..n as usize])?;
             }
             for (i, &fv) in f.iter().enumerate().take(n as usize) {
                 let key = col_f8_key(fv);

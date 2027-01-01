@@ -40,7 +40,7 @@ const _: () = assert!(core::mem::size_of::<CWideChunkLoc>() == 24);
 pub use crate::f2::storage::granule::part::part_flags;
 pub(crate) use crate::f2::storage::granule::part::part_ncols;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
+    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
 };
 sift_pg_base::ptr_field_accessors! { val;
     pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void = @176;

@@ -185,7 +185,7 @@ impl PreaggSpec<'_> {
         unsafe {
             let sp_ptr = ptr::from_ref(self.spec);
             if let Some(ext) = self.spec.ext.as_ref() {
-                let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+                let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
                 return pg_try(move || {
                     let mut dims = 0;
                     let ee = if !ext.elem_where.is_null() {
@@ -212,7 +212,7 @@ impl PreaggSpec<'_> {
             if vqual.is_null() {
                 return Ok((ok, 0, 0));
             }
-            let quals = pg_list_ptrs(vqual.cast())?;
+            let quals = super::pg::pg_list_ptrs::<c_void>(vqual.cast::<sift_abi::PgList>().as_ref())?;
             if quals.is_empty() {
                 return Ok((ok, 0, 0));
             }
@@ -233,7 +233,4 @@ impl PreaggSpec<'_> {
     pub(super) fn range_prune(&self) -> Result<f64, SiftError> {
         unsafe { pg_try(|| sift_f2_agg_range_prune(self.spec.relid, self.spec.vqual.cast_const().cast())) }
     }
-}
-pub(super) unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
-    unsafe { crate::storage::store::pg::pg_list_ptrs::<c_void>(list) }
 }

@@ -1,8 +1,5 @@
 use super::cells::{UnpackPlannedSoaArgs, borrow_cell_span, span_unref, unpack_cells_into, unpack_planned_soa_into};
-use super::{
-    PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, ensure_granule_dir_impl, sift_f2c_current_mem_ctx,
-    sift_r3_chunk_ctx,
-};
+use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, granule_dir, sift_f2c_current_mem_ctx};
 use crate::c::sift_host_free;
 use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
@@ -15,7 +12,7 @@ use crate::f2::storage::preagg::types::{
 };
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range, is_byte_dir,
-    layout_wire_cell_size, preagg_read_bytes, sec_within,
+    layout_wire_cell_size, preagg_read_bytes,
 };
 use crate::host::f2c_phase_visit;
 #[cfg(feature = "testing")]
@@ -114,12 +111,7 @@ struct ReadPlannedSoaArgs<'a> {
 fn finish_plan_verdict(s: &SiftPreaggReadSpec, plan: &SoaSkipPlan, borrow: bool, out: &mut CPreaggGran) -> bool {
     unsafe {
         if plan.verdict.budget_exceeded {
-            if !s.budget_work.is_null() {
-                *s.budget_work = plan.verdict.budget_work;
-            }
-            if !s.budget_all_blocks.is_null() {
-                *s.budget_all_blocks = plan.verdict.budget_all_blocks;
-            }
+            s.report_budget(plan.verdict.budget_work, plan.verdict.budget_all_blocks);
         }
         if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
             out.pruned_all = plan.verdict.pruned_all;
@@ -292,12 +284,12 @@ pub(super) fn gran_read_stored(
         if g >= pp.hdr.ngranules {
             return Err(corrupt("a granule number"));
         }
-        let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        *out = empty_preagg_gran(Some(rel), pp as *const _, cur_cx.cast(), g);
-        ensure_granule_dir_impl(rel, pp, cd, r)?;
-        let (from, to) = gran_wire_range(cd, layout, r.dir, g);
+        let cur_cx = &*sift_f2c_current_mem_ctx();
+        *out = empty_preagg_gran(Some(rel), pp as *const _, Some(cur_cx), g);
+        let dir = granule_dir(rel, pp, cd, r)?;
+        let (from, to) = gran_wire_range(cd, layout, dir, g);
         let wlen = to.saturating_sub(from);
-        out.ncells = if !byte_dir { *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize) } else { 0 };
+        out.ncells = if !byte_dir { dir[g as usize + 1] - dir[g as usize] } else { 0 };
         let mlen = u64::from(out.ncells) * (csize as u64);
         if wlen as usize > PG_MAX_ALLOC_SIZE || (!byte_dir && mlen as usize > PG_MAX_ALLOC_SIZE) {
             return Err(corrupt("the cells of a granule"));
@@ -440,15 +432,16 @@ pub(super) fn gran_read_stored(
                 r.span = ptr::null_mut();
                 r.from = 0;
                 r.to = 0;
-                let read_cx = sift_r3_chunk_ctx(pp.read.cast());
-                let raw = pg_alloc_in(read_cx.cast(), size_of::<CPreaggSpan>() + (PREAGG_SPAN_BYTES as usize), false)?
-                    .cast::<CPreaggSpan>();
+                let read_cx = pp.read_context();
+                let raw =
+                    pg_alloc_in(read_cx.as_ptr(), size_of::<CPreaggSpan>() + (PREAGG_SPAN_BYTES as usize), false)?
+                        .cast::<CPreaggSpan>();
                 raw.write(CPreaggSpan { refs: 1, _pad: 0, cap: PREAGG_SPAN_BYTES, owned: ptr::null_mut() });
                 r.span = raw;
             }
             if r.to > 0 && from == r.to {
                 for j in (g + 2)..=pp.hdr.ngranules {
-                    let dir_j = *r.dir.add(j as usize);
+                    let dir_j = dir[j as usize];
                     let next = cd.cells_off + if !byte_dir { u64::from(dir_j) * wsize } else { u64::from(dir_j) };
                     if next < end || pp.sec_base + next > span_cap || next > pp.sec_len {
                         break;
@@ -597,13 +590,11 @@ pub(super) fn gran_read_filled(
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             let (mut wl1, mut wl0) = (0u64, 0u64);
             if g < pp.hdr.ngranules {
-                let r1 = &mut *pp.read.add(cube as usize);
-                ensure_granule_dir_impl(rel, pp, &pp.cube[cube as usize], r1)?;
-                let (a1, b1) = gran_wire_range(&pp.cube[cube as usize], pp.wire_layout, r1.dir, g);
+                let dir1 = granule_dir(rel, pp, &pp.cube[cube as usize], &mut *pp.read.add(cube as usize))?;
+                let (a1, b1) = gran_wire_range(&pp.cube[cube as usize], pp.wire_layout, dir1, g);
                 wl1 = b1.saturating_sub(a1);
-                let r0 = &mut *pp.read;
-                ensure_granule_dir_impl(rel, pp, &pp.cube[0], r0)?;
-                let (a0, b0) = gran_wire_range(&pp.cube[0], pp.wire_layout, r0.dir, g);
+                let dir0 = granule_dir(rel, pp, &pp.cube[0], &mut *pp.read)?;
+                let (a0, b0) = gran_wire_range(&pp.cube[0], pp.wire_layout, dir0, g);
                 wl0 = b0.saturating_sub(a0);
             }
             sw.write(wl1 + wl0);
@@ -639,8 +630,8 @@ pub(super) fn gran_read_filled(
         }
         let total_bytes = ((full.ncells + stored.ncells) as usize) * csize;
         let cells = if borrow {
-            let (read_cx, rcube) = (sift_r3_chunk_ctx(pp.read.cast()), &mut *pp.read.add(cube as usize));
-            borrow_cell_span(rcube, read_cx.cast(), total_bytes, &mut out.span)?
+            let (read_cx, rcube) = (pp.read_context(), &mut *pp.read.add(cube as usize));
+            borrow_cell_span(rcube, read_cx, total_bytes, &mut out.span)?
         } else {
             pg_alloc_cur(total_bytes, false)?
         };
@@ -665,21 +656,4 @@ pub(super) fn gran_read_filled(
         out.pruned_all = false;
         Ok(())
     }
-}
-pub(super) fn dist_span_read_impl(
-    rel: &sift_abi::HostRel,
-    pp: &CPreaggPart,
-    off: u64,
-    len: u64,
-) -> Result<*mut u8, SiftError> {
-    if len == 0 {
-        return Ok(ptr::null_mut());
-    }
-    if pp.hdr.dist_off == 0 || !sec_within(pp.hdr.dist_off, off, len, pp.sec_len) || (len as usize) > PG_MAX_ALLOC_SIZE
-    {
-        return Err(corrupt("a set of distinct values"));
-    }
-    let out = pg_alloc_cur(len as usize, false)?;
-    preagg_read_bytes(rel, pp, pp.hdr.dist_off + off, len, out)?;
-    Ok(out)
 }

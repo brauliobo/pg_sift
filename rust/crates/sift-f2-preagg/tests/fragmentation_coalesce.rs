@@ -1,7 +1,8 @@
 use sift_f2_preagg::merge_plan::{
-    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, CoalesceGroup,
-    SMALL_PAYLOAD_REPACK_AVG_BYTES, SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_coalesce_allowed,
-    carried_run_est_bytes, is_small_payload_fragmented, plan_carried_run_coalesce,
+    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, CoalesceGroup, LinkedPayload, Repack,
+    SIFT_DERIVED_MAX_PAYLOAD_LEVELS, SMALL_PAYLOAD_REPACK_AVG_BYTES, SMALL_PAYLOAD_REPACK_MIN_COUNT,
+    carried_run_coalesce_allowed, carried_run_est_bytes, is_small_payload_fragmented, payloads_need_repack,
+    payloads_to_repack, plan_carried_run_coalesce,
 };
 use std::time::Instant;
 
@@ -181,4 +182,48 @@ fn relink_coalesce_has_lookup_candidates() {
     assert_eq!((after[0].span, after[0].base_dict_ref), (64, true));
     assert_eq!((after[1].span, after[1].nbytes), (32, 128 * 1024));
     assert_eq!((after[2].span, after[2].base_dict_ref), (16, false));
+}
+
+fn full_payload(derived_gen: u64) -> LinkedPayload {
+    LinkedPayload { derived_gen, granules: 100, live_granules: 100, bytes: 1 << 20 }
+}
+
+#[test]
+fn a_part_is_repacked_when_it_links_more_payloads_than_the_limit() {
+    let at_limit = || (1..=SIFT_DERIVED_MAX_PAYLOAD_LEVELS as u64).map(full_payload);
+    let half = |derived_gen| LinkedPayload { live_granules: 50, ..full_payload(derived_gen) };
+    let cases = [
+        ("no records", vec![], false),
+        ("no payload", vec![full_payload(0)], false),
+        ("as many as the limit", at_limit().collect(), false),
+        ("one more than the limit", at_limit().chain([full_payload(1000)]).collect(), true),
+        ("two halves of one payload", vec![half(7), half(7)], false),
+        ("half of a payload is dead", vec![half(7)], true),
+        ("the limit reached by halves", at_limit().flat_map(|p| [half(p.derived_gen); 2]).collect(), false),
+    ];
+    for (name, records, expected) in cases {
+        assert_eq!(payloads_need_repack(records), expected, "{name}");
+    }
+}
+
+#[test]
+fn a_refresh_repacks_the_payloads_that_dead_granules_pay_for() {
+    let payload =
+        |derived_gen, live_granules| LinkedPayload { derived_gen, granules: 100, live_granules, bytes: 1 << 20 };
+    let tiny = |derived_gen| LinkedPayload { derived_gen, granules: 1, live_granules: 1, bytes: 64 };
+    let over_limit = (1..=SIFT_DERIVED_MAX_PAYLOAD_LEVELS as u64 + 1).map(|at| payload(at, 100));
+    let cases = [
+        ("no records", vec![], None),
+        ("nothing is dead", vec![payload(1, 100), payload(2, 100)], None),
+        ("nothing is live", vec![payload(1, 0)], None),
+        ("little is dead", vec![payload(1, 99), payload(2, 100)], None),
+        ("one of two is mostly dead", vec![payload(1, 10), payload(2, 100)], Some(Repack::Some(vec![1]))),
+        ("a payload in two pieces", vec![payload(1, 10), payload(1, 10)], Some(Repack::All)),
+        ("many records", (1..=5).map(|at| payload(at, 10)).collect(), Some(Repack::All)),
+        ("many tiny payloads", (1..=SMALL_PAYLOAD_REPACK_MIN_COUNT as u64).map(tiny).collect(), Some(Repack::All)),
+        ("more payloads than the limit", over_limit.collect(), Some(Repack::All)),
+    ];
+    for (name, records, expected) in cases {
+        assert_eq!(payloads_to_repack(records), expected, "{name}");
+    }
 }

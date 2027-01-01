@@ -377,17 +377,8 @@ c_unsafe fn sift_errctx_pop(ctx: *mut CErrCtx);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32);
 #[cfg(feature = "host-pg")]
-rs_safe fn sift_explain_end(es: &sift_abi::PgExplainState, ln: ExplainLine);
 #[cfg(feature = "host-pg")]
-rs_safe fn sift_explain_int(
-    es: &sift_abi::PgExplainState,
-    ln: &mut ExplainLine,
-    prop: &core::ffi::CStr,
-    unit: Option<&core::ffi::CStr>,
-    words: Option<&core::ffi::CStr>,
-    v: i64,
-    flags: i32,
-);
+#[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_adopt(cx: *mut sift_abi::HostMemCtx);
 #[cfg(feature = "host-pg")]

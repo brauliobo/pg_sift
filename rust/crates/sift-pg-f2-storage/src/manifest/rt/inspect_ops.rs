@@ -1,22 +1,20 @@
 use crate::f2::manifest::edit::{Lock, PgBuf, PgXlog};
 use crate::f2::manifest::fsm_quarantine::shrink_block;
-use crate::guard::opt_slice;
 use crate::manifest::CSiftPartTailView;
-use crate::manifest::mf::io::{free_opt, rel_name_str};
+use crate::manifest::mf::io::rel_name_str;
 use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::pg_io::{pg_call_res, rel_nblocks};
 use crate::manifest::rt::inspect::*;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::handles::StatusRow;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_manifest::inspect::{
-    compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids, part_section_sizes,
-    stamp_quarantine_meta_page, tally_part_levels,
+    compute_maintain_result, compute_status_bytes, due_name, stamp_quarantine_meta_page, tally_part_levels,
 };
-use sift_f2_manifest::wire::{SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
+use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 #[derive(Default)]
 struct F2Tally {
@@ -47,18 +45,18 @@ impl F2Tally {
         }
     }
 }
-fn due_cstr(d: u32) -> *const c_char {
+fn due_cstr(d: u32) -> Option<&'static CStr> {
     match due_name(d) {
-        Some("slab_flush") => c"slab_flush".as_ptr(),
-        Some("pend_del") => c"pend_del".as_ptr(),
-        Some("col_delta_fold") => c"col_delta_fold".as_ptr(),
-        Some("l0_compact") => c"l0_compact".as_ptr(),
-        Some("dead_rewrite") => c"dead_rewrite".as_ptr(),
-        Some("scope_refresh") => c"scope_refresh".as_ptr(),
-        Some("split") => c"split".as_ptr(),
-        Some("merge") => c"merge".as_ptr(),
-        Some("tail_shrink") => c"tail_shrink".as_ptr(),
-        _ => ptr::null(),
+        Some("slab_flush") => Some(c"slab_flush"),
+        Some("pend_del") => Some(c"pend_del"),
+        Some("col_delta_fold") => Some(c"col_delta_fold"),
+        Some("l0_compact") => Some(c"l0_compact"),
+        Some("dead_rewrite") => Some(c"dead_rewrite"),
+        Some("scope_refresh") => Some(c"scope_refresh"),
+        Some("split") => Some(c"split"),
+        Some("merge") => Some(c"merge"),
+        Some("tail_shrink") => Some(c"tail_shrink"),
+        _ => None,
     }
 }
 fn tally_one_partition(
@@ -70,30 +68,7 @@ fn tally_one_partition(
 ) -> Result<(), SiftError> {
     let slab_rows =
         if tail.l0_head != INVALID_BLOCK_NUMBER { sift_f2i_pg_slab_rows_try(rel, e.part_id, tail.l0_head)? } else { 0 };
-    let mut dirty_del = 0i64;
-    let mut pend_px = ptr::null_mut();
-    if tail.pd_head != INVALID_BLOCK_NUMBER {
-        let (raw_ptr, raw_n) = unsafe { sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head)? };
-        let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
-            &[]
-        } else {
-            unsafe { sift_pg_base::guard::opt_slice(raw_ptr, raw_n.max(0) as usize) }
-        };
-        let tids = extract_live_pend_tids(raw_slice);
-        dirty_del = tids.len() as i64;
-        if !tids.is_empty() {
-            pend_px = unsafe { sift_f2i_pg_pdel_idx_build_try(tids.as_ptr(), tids.len() as c_int)? };
-        }
-    }
-    struct PdelGuard(*mut c_void);
-    impl Drop for PdelGuard {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe { sift_f2i_pg_pdel_idx_free(self.0) };
-            }
-        }
-    }
-    let _pg = PdelGuard(pend_px);
+    let (dirty_del, pending) = pending_deletes(rel, e.part_id, tail.pd_head)?;
     t.dirty_rows += i64::from(slab_rows) + dirty_del;
     if slab_rows > 0 {
         let gr = SIFT_GRANULE_ROWS as u64;
@@ -107,17 +82,15 @@ fn tally_one_partition(
     t.cold_parts += cold;
     for p in parts {
         if (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-            let (secs, nsec, stream_bytes, ngranules, dirty) =
-                unsafe { sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pend_px.cast())? };
-            let sec_slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
-            let (d, s, sl) = part_section_sizes(sec_slice, stream_bytes);
+            let ((d, s, sl), ngranules, dirty) =
+                unsafe { sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pending.as_ref())? };
             t.data_bytes += d;
             t.skip_bytes += s;
             t.slack_bytes += sl;
             t.granules += i64::from(ngranules);
             t.dirty_granules += i64::from(dirty);
         } else {
-            let dirty = unsafe { sift_f2i_pg_part_dirty_remote_try(rel, p, pend_px.cast())? };
+            let dirty = unsafe { sift_f2i_pg_part_dirty_remote_try(rel, p, pending.as_ref())? };
             t.dirty_granules += i64::from(dirty);
         }
     }
@@ -140,17 +113,8 @@ fn tally_one_partition(
         let want_chain = !t.due_ranked(chain_due_code);
         let want_dead = !t.due_ranked(DUE_DEAD_REWRITE);
         if want_chain || want_dead {
-            let (chain_due, dead_due) = unsafe {
-                sift_f2i_pg_compact_due_try(
-                    rel,
-                    e.part_id,
-                    parts.as_ptr(),
-                    parts.len() as c_int,
-                    t.l0_crowded,
-                    want_chain,
-                    want_dead,
-                )?
-            };
+            let (chain_due, dead_due) =
+                unsafe { sift_f2i_pg_compact_due_try(rel, e.part_id, parts, t.l0_crowded, want_chain, want_dead)? };
             if chain_due {
                 t.due_note(chain_due_code);
             }
@@ -171,17 +135,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspect
             tally_one_partition(&mut t, unsafe { &*rel }, e, tail, parts)?;
             Ok(true)
         })?;
-        let mut scope_refs = ptr::null_mut();
-        let mut nscopes: c_int = 0;
-        read_scopes_inner(unsafe { &*rel }, &meta, &mut scope_refs, &mut nscopes)?;
-        struct ScopeDrop(*mut SiftManifestScopeRef);
-        impl Drop for ScopeDrop {
-            fn drop(&mut self) {
-                unsafe { free_opt(self.0) };
-            }
-        }
-        let _sd = ScopeDrop(scope_refs);
-        let scopes = unsafe { opt_slice(scope_refs, nscopes.max(0) as usize) };
+        let scopes = read_scopes_inner(unsafe { &*rel }, &meta)?;
         for sr in scopes {
             if (sr.flags & SIFT_SCOPEREF_ACTIVE) == 0 || sr.header_blk == INVALID_BLOCK_NUMBER {
                 continue;
@@ -228,14 +182,14 @@ pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspect
             granules: t.granules,
             dirty_rows: t.dirty_rows,
             scopes: t.scopes as i16,
-            due_name: if t.due != DUE_NONE { due_cstr(t.due) } else { ptr::null() },
+            due_name: due_cstr(t.due).map_or(ptr::null(), CStr::as_ptr),
             maint_failures: meta.failures_consec as i32,
             last_maint_at: meta.maint_ok_at,
             dirty_granules: t.dirty_granules,
             stale_scopes: t.stale_scopes as i16,
             struct_pending_blocks: space.struct_pending_blocks,
         };
-        unsafe { sift_f2i_pg_fill_status_row_try(row.cast(), &fill) }
+        unsafe { sift_f2i_pg_fill_status_row_try(&mut *row, &fill) }
     });
 }
 fn read_shape(rel: &sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), SiftError> {

@@ -7,6 +7,7 @@ pub mod exec;
 mod fold_rows;
 pub mod hybrid;
 mod job;
+pub(crate) use job::{CompactFold, Released};
 pub mod lineage;
 pub mod plan;
 pub mod runner;

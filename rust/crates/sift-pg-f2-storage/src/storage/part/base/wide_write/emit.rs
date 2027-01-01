@@ -30,12 +30,10 @@ pub(crate) unsafe fn wide_write_impl(
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
         let budget = crate::c::sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM as u8, 1, 8);
-        let mut spool = WideSpool::new(stream_bytes, SIFT_WIDE_MEM_SPOOL_BYTES.min(budget))?;
+        let is_in_file = stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0;
+        let mut spool = WideSpool::new(SIFT_WIDE_MEM_SPOOL_BYTES.min(budget), is_in_file)?;
         let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024).max(colz::bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE));
         let mut comp_buf = vec![0u8; comp_cap];
-        let holdoff = sift_r3_pf_holdoff_count();
-        let mut bw = core::ptr::null_mut();
-        let mut run = core::ptr::null_mut();
         let res = (|| -> Result<bool, SiftError> {
             let mut hdr_w = WideStreamWriter::new(SIFT_WIDE_STREAM_HDR);
             let mut col_w: Vec<WideStreamWriter> = (0..nstreams).map(WideStreamWriter::new).collect();
@@ -51,14 +49,14 @@ pub(crate) unsafe fn wide_write_impl(
                 }
                 let d = &mut dir[i];
                 nongran.push(CWideNonGranSeg { virt_off: d.off, len: s.len, hdr_raw_off: hdr_w.raw_bytes });
-                if let Some(fill) = s.fill {
+                if s.fill.is_some() {
                     if fbuf.is_empty() {
                         fbuf.resize(SIFT_WIDE_BLOCK_SIZE, 0);
                     }
                     let mut scrc = sift_f2_wire::page::Crc32cHasher::new();
                     for off in (0..s.len).step_by(SIFT_WIDE_BLOCK_SIZE as usize) {
                         let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
-                        sift_r3_pf_call_fill_try(fill, s.fill_arg, off, take as u64, fbuf.as_mut_ptr().cast())?;
+                        sift_r3_pf_call_fill_try(&s, off, &mut fbuf[..take])?;
                         scrc.update(&fbuf[..take]);
                         hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
                     }
@@ -82,11 +80,11 @@ pub(crate) unsafe fn wide_write_impl(
                 let gd = &gdir[g as usize];
                 let doff = gd.data_off;
                 let dlen = gd.data_len;
-                let rec: &[u8] = if let Some(fill) = gran_sec.fill {
+                let rec: &[u8] = if gran_sec.fill.is_some() {
                     if gbuf.len() < dlen as usize {
                         gbuf.resize(dlen as usize, 0);
                     }
-                    sift_r3_pf_call_fill_try(fill, gran_sec.fill_arg, doff, dlen as u64, gbuf.as_mut_ptr().cast())?;
+                    sift_r3_pf_call_fill_try(&gran_sec, doff, &mut gbuf[..dlen as usize])?;
                     if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                         gran_crc.update(&gbuf[..dlen as usize]);
                     }
@@ -234,7 +232,7 @@ pub(crate) unsafe fn wide_write_impl(
             if !admitted {
                 return Ok(false);
             }
-            *ext_out = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), false)?.cast();
+            *ext_out = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), true)?.cast();
             *next_out = 0;
             let mut pre_extended = false;
             sift_r3_pf_part_alloc_try(
@@ -242,7 +240,7 @@ pub(crate) unsafe fn wide_write_impl(
                 pin.bulk_tail,
                 npages,
                 chunk,
-                *ext_out,
+                sift_pg_base::guard::opt_slice_mut(*ext_out, npages as usize + 1),
                 next_out,
                 taken_out,
                 &mut pre_extended,
@@ -251,62 +249,53 @@ pub(crate) unsafe fn wide_write_impl(
             *ninline_out = ninline;
             if (ninline as i32) < *next_out {
                 sift_r3_pf_extlist_write_try(
-                    rel.as_ptr(),
+                    rel,
                     pin.part_gen,
                     pin.part_id,
-                    (*ext_out).add(ninline as usize),
-                    *next_out - ninline as i32,
-                    ptr::null_mut(),
+                    sift_pg_base::guard::opt_slice(
+                        (*ext_out).add(ninline as usize),
+                        (*next_out - ninline as i32) as usize,
+                    ),
+                    None,
                     extlist_out,
                 )?;
             }
-            (bw, run) = sift_r3_pf_bulk_open_try(rel, *ext_out, *next_out, pre_extended, pin.bulk_tail)?;
             let ext_slice = sift_pg_base::guard::opt_slice(*ext_out, (*next_out).max(0) as usize);
-            let mut wpe = WidePageEmitter {
-                part_gen: pin.part_gen,
-                part_id: pin.part_id,
-                ext: ext_slice,
-                ext_i: 0,
-                blk_i: 0,
-                bw,
-                run,
-                buf: [0u8; SIFT_PAGE_PAYLOAD],
-                used: 0,
-            };
-            wpe.emit_stream(&spool, &hdr_w, &shdrs[0], &mut comp_buf)?;
-            for c in 0..nstreams as usize {
-                wpe.emit_stream(&spool, &col_w[c], &shdrs[c + 1], &mut comp_buf)?;
-            }
-            fn write_pod_slice<T>(wpe: &mut WidePageEmitter<'_>, items: &[T]) -> Result<(), SiftError> {
-                if !items.is_empty() {
-                    let b =
-                        unsafe { sift_pg_base::guard::opt_slice(items.as_ptr().cast(), core::mem::size_of_val(items)) };
-                    wpe.write(b)?;
+            PartWriter::write(rel, ext_slice, pre_extended, pin.bulk_tail, c"sift-part-wide-buffered", |writer| {
+                let mut wpe = WidePageEmitter {
+                    part_gen: pin.part_gen,
+                    part_id: pin.part_id,
+                    ext: ext_slice,
+                    ext_i: 0,
+                    blk_i: 0,
+                    writer,
+                    buf: [0u8; SIFT_PAGE_PAYLOAD],
+                    used: 0,
+                };
+                wpe.emit_stream(&mut spool, &hdr_w, &shdrs[0], &mut comp_buf)?;
+                for c in 0..nstreams as usize {
+                    wpe.emit_stream(&mut spool, &col_w[c], &shdrs[c + 1], &mut comp_buf)?;
                 }
-                Ok(())
-            }
-            write_pod_slice(&mut wpe, core::slice::from_ref(&ih))?;
-            write_pod_slice(&mut wpe, &slocs)?;
-            write_pod_slice(&mut wpe, &nongran)?;
-            write_pod_slice(&mut wpe, &gidx)?;
-            write_pod_slice(&mut wpe, &chunks)?;
-            write_pod_slice(&mut wpe, &marks)?;
-            wpe.flush_page()?;
-            crate::f2::storage::part::base::format::bulk_finish_with_point(bw, run, c"sift-part-wide-buffered")?;
-            crate::c::sift_host_free(bw);
-            bw = ptr::null_mut();
-            run = ptr::null_mut();
+                fn write_pod_slice<T>(wpe: &mut WidePageEmitter<'_>, items: &[T]) -> Result<(), SiftError> {
+                    if !items.is_empty() {
+                        let b = unsafe {
+                            sift_pg_base::guard::opt_slice(items.as_ptr().cast(), core::mem::size_of_val(items))
+                        };
+                        wpe.write(b)?;
+                    }
+                    Ok(())
+                }
+                write_pod_slice(&mut wpe, core::slice::from_ref(&ih))?;
+                write_pod_slice(&mut wpe, &slocs)?;
+                write_pod_slice(&mut wpe, &nongran)?;
+                write_pod_slice(&mut wpe, &gidx)?;
+                write_pod_slice(&mut wpe, &chunks)?;
+                write_pod_slice(&mut wpe, &marks)?;
+                wpe.flush_page()
+            })?;
             Ok(true)
-        })();
-        if let Err(e) = res {
-            if !bw.is_null() {
-                sift_r3_pf_bulk_abort(bw, run, holdoff);
-            }
-            spool.close(true)?;
-            return Err(e);
-        }
-        spool.close(false)?;
-        let _ = sift_r3_mcxt_current();
-        res
+        })()?;
+        spool.close()?;
+        Ok(res)
     }
 }

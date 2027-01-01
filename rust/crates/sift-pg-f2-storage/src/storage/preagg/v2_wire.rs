@@ -248,8 +248,8 @@ pub(crate) fn unpack_cube_desc(layout: u32, raw: &[u8]) -> SiftPreaggCubeDesc {
         out
     }
 }
-pub(crate) fn gran_wire_range(cd: &SiftPreaggCubeDesc, layout: u32, pf: *const u32, g: u32) -> (u64, u64) {
-    let (a, b) = unsafe { (*pf.add(g as usize), *pf.add((g + 1) as usize)) };
+pub(crate) fn gran_wire_range(cd: &SiftPreaggCubeDesc, layout: u32, dir: &[u32], g: u32) -> (u64, u64) {
+    let (a, b) = (dir[g as usize], dir[g as usize + 1]);
     if !is_byte_dir(layout) {
         let wsize = u64::from(layout_wire_cell_size(cd, layout));
         (cd.cells_off + u64::from(a) * wsize, cd.cells_off + u64::from(b) * wsize)
@@ -410,16 +410,18 @@ pub(crate) fn check_granule_dir_impl(
     }
     Ok(())
 }
-/* ---- Validator SIFT_RS_CALL Entrypoints ---- */
-pub unsafe fn sift_rs_preagg_part_open_embedded(
+/// Opens the pre-aggregates in `off..off + len` of the section `tag` and checks where everything in them lies.
+///
+/// # Safety
+/// `part` is an open part of the open relation `rel` and has the section. The result lives in the current memory context.
+pub unsafe fn open_embedded(
     rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
     len: u64,
     nvirtual: c_int,
-    out_pp: *mut *mut CPreaggPart,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut CPreaggPart, SiftError> {
     unsafe {
         let sec = sift_f2d_part_section(part, tag);
         let sec_total = pg_try_call(|| sift_part_section_length(rel.as_ptr(), part, sec.cast()))?;
@@ -533,7 +535,6 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
             check_sketches_impl(part, &cd, &pp.sketches[k])?;
         }
         pp.read = pg_alloc_cur(nc * size_of::<CPreaggRead>(), true)?.cast::<CPreaggRead>();
-        out_pp.write(raw_pp);
-        Ok(())
+        Ok(raw_pp)
     }
 }

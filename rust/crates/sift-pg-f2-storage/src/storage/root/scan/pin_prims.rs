@@ -41,11 +41,9 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         *ok_out = eligible_out;
         *has_zone_out = false;
         if eligible_out && zone_leaf >= 0 {
-            let zptr =
-                crate::f2::storage::part::pin_scan::pin_zones(rel.as_ptr(), ptr::from_mut(pin).cast(), zone_leaf)?;
-            if !zptr.is_null() {
+            if let Some(zones) = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(rel, pin, zone_leaf)? {
                 *has_zone_out = true;
-                *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
+                *z_out = *zones.as_ptr().cast::<CSiftZone>().add(g as usize);
             }
         }
         Ok(())
@@ -56,21 +54,15 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     cx: McxtRef<'_>,
     rel: &HostRel,
     schema: &SiftColSchema,
-    pin: &CSiftF2PartPin,
+    pin: &mut CSiftF2PartPin,
     g: u32,
     window: &super::pin_win::PinWin<'_>,
     reuse: Option<&super::pin_win::PinPartEntry>,
     pp_out: &mut [u8],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut exc = core::ptr::null();
-        let mut nexc: c_int = 0;
-        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-            rel.as_ptr(),
-            crate::host::input_ptr(ptr::from_ref(pin)),
-            &mut nexc,
-            &mut exc,
-        )?;
+        let ex = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(rel, pin)?;
+        let (exc, nexc) = (if ex.is_empty() { ptr::null() } else { ex.as_ptr() }, ex.len() as c_int);
         let ntp = usize::try_from(window.ntpreds).unwrap_or(0);
         if !window.tpreds.is_null() {
             for k in 0..ntp {

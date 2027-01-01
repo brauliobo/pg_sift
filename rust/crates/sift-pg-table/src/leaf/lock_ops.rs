@@ -126,7 +126,7 @@ pub fn lock_2pc_probe_host(
     relid: u32,
     tid: u64,
     lm: c_int,
-    tmfd: &mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::TM_FailureData,
 ) -> Result<bool, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 2,

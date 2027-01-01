@@ -3,7 +3,7 @@ use sift_pg_base::pg;
 use sift_pg_base::{abi, c};
 use sift_pg_core::codec_policy;
 #[cfg(feature = "host-pg")]
-use sift_pg_core::{codec, kll, kll_wire, shred, sketches};
+use sift_pg_core::{codec, kll, shred, sketches};
 pub mod consts;
 pub mod guard;
 pub mod host;

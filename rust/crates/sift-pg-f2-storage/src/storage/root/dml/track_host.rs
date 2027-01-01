@@ -100,19 +100,20 @@ unsafe extern "C" fn trk_ctx_release_cb(state: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(state.cast::<TrackCtxRs>()) };
 }
 unsafe fn setup_target(
-    cx: *mut sift_abi::HostMemCtx,
-    idx: *mut HostRel,
-    heap: *mut HostRel,
+    cx: Option<&sift_abi::HostMemCtx>,
+    idx: &HostRel,
+    heap: &HostRel,
     t: &mut TrackTargetRs,
 ) -> Result<(), sift_host::SiftError> {
+    let cx = cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
     unsafe {
         let mut c = leaf::RootTrackTarget::default();
         {
             crate::guard::call_host(|eb| {
                 leaf::f2r_track_target(
                     cx,
-                    idx.cast(),
-                    heap,
+                    idx.as_ptr().cast(),
+                    heap.as_ptr(),
                     t.index_att.as_mut_ptr(),
                     t.heap_att.as_mut_ptr(),
                     &mut c,
@@ -123,7 +124,7 @@ unsafe fn setup_target(
         t.index = c.index_oid;
         let spec = c.spec;
         let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec.cast(), output, eb)
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx.as_ptr(), spec.cast(), output, eb)
         })?;
         t.stage = st;
         t.cells = c.cells;
@@ -132,7 +133,11 @@ unsafe fn setup_target(
         t.journal_att = c.journal_att;
         if !t.plain {
             let mut e = leaf::RootPrepareTrack::default();
-            { crate::guard::call_host(|eb| leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e, eb)) }?;
+            {
+                crate::guard::call_host(|eb| {
+                    leaf::f2r_prepare_track(cx, idx.as_ptr().cast(), heap.as_ptr(), &mut e, eb)
+                })
+            }?;
             t.info = e.info;
             t.estate = e.estate;
             t.slot = e.slot;
@@ -143,29 +148,29 @@ unsafe fn setup_target(
 }
 unsafe fn extract_leaf_call(
     t: &TrackTargetRs,
-    td: *mut sift_abi::PgTupleDesc,
-    ip: *const c_void,
-    idx: *mut HostRel,
-    key: *mut u8,
-    rb: *mut CL0Bounds,
+    trigger: &leaf::RootTrigger,
+    ip: &sift_abi::ffi::CItemPointerData,
+    idx: &HostRel,
+    key: &mut sift_f2_manifest::bounds::BoundBytes,
+    rb: Option<&mut CL0Bounds>,
     is_new: bool,
 ) -> Result<(bool, bool), sift_host::SiftError> {
     let mut c = leaf::RootExtractKey::default();
     unsafe {
         crate::guard::call_host(|eb| {
             leaf::f2r_extract_key(
-                td,
-                ip,
-                idx.cast(),
+                trigger.td.cast(),
+                ptr::from_ref(ip).cast(),
+                idx.as_ptr().cast(),
                 t.cells,
-                key,
+                key.as_mut_ptr(),
                 t.info,
                 t.estate,
                 t.slot,
                 t.pred,
                 t.index_att.as_ptr(),
                 t.heap_att.as_ptr(),
-                rb,
+                rb.map_or(ptr::null_mut(), ptr::from_mut),
                 t.direct,
                 is_new,
                 &mut c,
@@ -177,18 +182,25 @@ unsafe fn extract_leaf_call(
 }
 unsafe fn stage_for_target(
     t: &TrackTargetRs,
-    diff_cx: *mut sift_abi::HostMemCtx,
-    td: *mut sift_abi::PgTupleDesc,
-    tid_ptr: *const c_void,
-    is_update: bool,
+    diff_cx: Option<&sift_abi::HostMemCtx>,
+    trigger: &leaf::RootTrigger,
+    tid: &sift_abi::ffi::CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
+    let diff_cx = diff_cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
     use crate::f2::storage::l0::ops::stage::updates::take_update;
     use crate::f2::storage::l0::ops::{CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
     unsafe {
         crate::guard::call_host(|eb| {
-            leaf::f2r_stage_open(td, errctx.as_mut_ptr().cast(), tid_ptr, t.index, &mut oc, eb)
+            leaf::f2r_stage_open(
+                trigger.td.cast(),
+                errctx.as_mut_ptr().cast(),
+                ptr::from_ref(tid).cast(),
+                t.index,
+                &mut oc,
+                eb,
+            )
         })
     }?;
     let idx = oc.idx;
@@ -208,12 +220,12 @@ unsafe fn stage_for_target(
     }
     let _cg = CloseGuard { idx: idx.cast(), errctx: errctx.as_mut_ptr().cast() };
     let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-    let (held, _) = unsafe { extract_leaf_call(t, td, tid_ptr, idx.cast(), key.as_mut_ptr(), ptr::null_mut(), false)? };
+    let (held, _) = unsafe { extract_leaf_call(t, trigger, tid, &*idx.cast(), &mut key, None, false)? };
     let mut staged = false;
-    if is_update {
+    if trigger.is_update {
         let queued = unsafe { take_update(&mut *t.stage, Some(next_tid_u64))? };
         let kept = queued.map_or_else(
-            || unsafe { sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), next_ip) },
+            || unsafe { sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), &*next_ip.cast()) },
             |(_, by)| by.unchanged,
         );
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
@@ -232,7 +244,7 @@ unsafe fn stage_for_target(
         unsafe {
             crate::guard::call_host(|eb| {
                 leaf::f2r_stage_update(
-                    td,
+                    trigger.td.cast(),
                     idx.cast(),
                     t.stage.cast(),
                     if has_range { (&raw mut range).cast() } else { ptr::null_mut() },
@@ -254,8 +266,9 @@ unsafe fn stage_for_target(
         if let Some((_, mut by)) = queued.filter(|_| !staged) {
             let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
             let mut rb = CL0Bounds::ZERO;
-            let (ok, has_rb) =
-                unsafe { extract_leaf_call(t, td, next_ip, idx.cast(), nkey.as_mut_ptr(), &mut rb, true)? };
+            let (ok, has_rb) = unsafe {
+                extract_leaf_call(t, trigger, &*next_ip.cast(), &*idx.cast(), &mut nkey, Some(&mut rb), true)?
+            };
             if !ok {
                 return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"XX000",
@@ -309,26 +322,16 @@ impl Drop for BusyGuard {
         }
     }
 }
-pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+pub(super) unsafe fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
-            leaf::f2r_trigger(fcinfo, output, eb)
+            leaf::f2r_trigger(fcinfo.as_ptr(), output, eb)
         })?;
         if !h.is_row {
             return Ok(());
         }
         let leaf::RootTrigger {
-            td,
-            entry,
-            tg_rel,
-            trig_tup,
-            new_tup,
-            entry_cx,
-            old_state,
-            is_update,
-            test_no_track,
-            muted,
-            ..
+            td, entry, tg_rel, trig_tup, new_tup, entry_cx, old_state, test_no_track, muted, ..
         } = h;
         let entry_index = h.index_oid;
         let entry_gen = h.generation;
@@ -407,7 +410,7 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
             if live {
                 let idx = lc.idx;
                 if lc.ready {
-                    setup_target(ctx.cx, idx.cast(), tg_rel.cast(), &mut ctx.own)?;
+                    setup_target(ctx.cx.as_ref(), &*idx.cast(), &*tg_rel.cast(), &mut ctx.own)?;
                 }
                 use crate::f2::storage::root::journal::host::sift_jrnl_index_oids;
                 let mut oids = core::ptr::null_mut();
@@ -428,7 +431,7 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                     let copy = cc.copy && meta_copies_trigger_inner(&*cr.cast::<sift_abi::HostRel>(), tgoid)?;
                     if copy && !cc.skip {
                         let mut ct = TrackTargetRs::default();
-                        setup_target(ctx.cx, cr.cast(), tg_rel.cast(), &mut ct)?;
+                        setup_target(ctx.cx.as_ref(), &*cr.cast(), &*tg_rel.cast(), &mut ct)?;
                         ctx.copies.push(ct);
                     }
                     leaf::f2r_close_copy(cr.cast(), copy);
@@ -452,8 +455,8 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                     ctx.own.index,
                     ctx.own.journal_att,
                     &*tg_rel.cast::<sift_abi::HostRel>(),
-                    trig_tup.cast(),
-                    new_tup.cast(),
+                    &*trig_tup,
+                    new_tup.as_ref(),
                 )?;
             }
             for cp in &ctx.copies {
@@ -462,8 +465,8 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                         cp.index,
                         cp.journal_att,
                         &*tg_rel.cast::<sift_abi::HostRel>(),
-                        trig_tup.cast(),
-                        new_tup.cast(),
+                        &*trig_tup,
+                        new_tup.as_ref(),
                     )?;
                 }
             }
@@ -471,12 +474,12 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                 leaf::f2r_chain_tid(td.cast(), ctx.hot, output, eb)
             })?;
             if !tc.heap_only {
-                let tid_buf = [tc.hi, tc.lo, tc.offset];
+                let tid = sift_abi::ffi::CItemPointerData { bi_hi: tc.hi, bi_lo: tc.lo, ip_posid: tc.offset };
                 if ctx.own.index != 0 {
-                    stage_for_target(&ctx.own, ctx.diff_cx, td.cast(), tid_buf.as_ptr().cast(), is_update)?;
+                    stage_for_target(&ctx.own, ctx.diff_cx.as_ref(), &h, &tid)?;
                 }
                 for cp in &ctx.copies {
-                    stage_for_target(cp, ctx.diff_cx, td.cast(), tid_buf.as_ptr().cast(), is_update)?;
+                    stage_for_target(cp, ctx.diff_cx.as_ref(), &h, &tid)?;
                 }
             }
         }
@@ -515,7 +518,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     sift_f2s3_write_cells_take_rs(c, &mut d, &mut l);
                     use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::i64(d as i64), F2eField::i64(l as i64)];
-                    *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
+                    *out = emit_fields(&*fcinfo, false, &fs)?;
                 }
                 #[cfg(feature = "testing")]
                 4 | 5 => {
@@ -556,22 +559,15 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let snap = c.snap;
                     let m = read_meta_inner(&*idx.cast::<sift_abi::HostRel>());
                     let heard = m.as_ref().ok().and_then(|_| {
-                        super::track::track_readiness_ver(
-                            &*idx.cast::<sift_abi::HostRel>(),
-                            &*heap,
-                            snap,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                        )
-                        .ok()
+                        super::track::track_readiness(&*idx.cast::<sift_abi::HostRel>(), &*heap, snap.as_ref()).ok()
                     });
                     leaf::f2r_index_close(idx.cast(), true);
                     leaf::f2r_close_heap(heap);
                     let m = m?;
-                    let h = heard == Some(0);
+                    let h = matches!(heard, Some((0, _)));
                     use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::xid(m.track_xid), F2eField::bool(h)];
-                    *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
+                    *out = emit_fields(&*fcinfo, false, &fs)?;
                 }
                 _ => {}
             }

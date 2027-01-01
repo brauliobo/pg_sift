@@ -58,7 +58,7 @@ impl<'a> PinnedKeyPart<'a> {
 
     fn granules(&self) -> &[CGranuleDesc] {
         // SAFETY: a pinned part has an entry for each granule.
-        unsafe { opt_slice(self.pin.as_ref().gdir, part_ngranules(self.part().cast()) as usize) }
+        unsafe { opt_slice(self.pin.as_ref().gdir, part_ngranules(&*self.part().cast()) as usize) }
     }
 
     /// The rows of a granule, in memory of the current context.

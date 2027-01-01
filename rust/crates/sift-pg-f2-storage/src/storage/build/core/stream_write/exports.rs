@@ -1,318 +1,215 @@
 use super::*;
+use sift_f2_l0::stage::Cursor;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_r3_part_stream_push_cursor_row(
-    w_raw: *mut c_void,
-    cur_raw: *mut CStageSliceCursor,
-) -> Result<(), SiftError> {
+
+/// Keeps that the heap has deleted row `tid`, but a snapshot may still see it.
+unsafe fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(), SiftError> {
     unsafe {
-        let w = CStreamPtr(w_raw.cast());
-        let cur = &mut *cur_raw;
-        let rb = &mut **w.gbuf();
-        let r = cur.row as usize;
-        let row_str = cursor_row_str_bytes(cur, r);
-        let mut need_flush = false;
-        let grows = sift_r3_bs_granule_rows();
-        for gi in 0..rb.ngroups as usize {
-            let g = *rb.groups.add(gi) as usize;
-            let e0 = *(*cur.cols.add(g)).estart.add(r) as u64;
-            let e1 = *(*cur.cols.add(g)).estart.add(r + 1) as u64;
-            let add_e = e1 - e0;
-            crate::f2::storage::granule::part::write::sift_r3_row_elems_fit(add_e)?;
-            need_flush |= rb.n > 0 && (*rb.nelem.add(g) as u64) + add_e > (grows as u64);
+        if w.nended == w.ended_cap {
+            let cap = (w.ended_cap * 2).max(256);
+            let bytes = cap as usize * size_of::<CPendDelRec>();
+            let _in = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
+            w.ended = if w.ended.is_null() {
+                scope_alloc(bytes, false)?.cast()
+            } else {
+                crate::f2::storage::common::host_realloc(w.ended.cast(), bytes)?.cast()
+            };
+            w.ended_cap = cap;
         }
-        if rb.n > 0
-            && (need_flush
-                || rb.n >= grows
-                || *w.gbuf_str_bytes() + row_str
-                    > crate::c::limit_of(c"granule_bytes_max", (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64)
-                        as u64)
-        {
-            stream_flush_granule_impl(w)?;
-        }
-        if cur.del_at < cur.ndels {
-            let del = *cur.dels.add(cur.del_at as usize);
-            if del.row_idx == cur.row {
-                if *w.nended() == *w.ended_cap() {
-                    let new_cap = (*w.ended_cap() * 2).max(256);
-                    let bytes = (new_cap as usize) * core::mem::size_of::<CPendDelRec>();
-                    *w.ended() = {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
-                        if !(*w.ended()).is_null() {
-                            crate::f2::storage::common::host_realloc((*w.ended()).cast(), bytes)?.cast::<CPendDelRec>()
-                        } else {
-                            scope_alloc(bytes, false)?.cast::<CPendDelRec>()
-                        }
-                    };
-                    *w.ended_cap() = new_cap;
-                }
-                let idx = *w.nended() as usize;
-                *(*w.ended()).add(idx) = CPendDelRec { tid: *cur.tid.add(r), xmax: del.xmax, cmax: del.cmax };
-                *w.nended() += 1;
-                cur.del_at += 1;
-            }
-        }
-        if rb.n >= rb.max {
-            crate::f2::storage::build::core::stage_cursor::exports::sift_f2_stage_cursor_emit(
-                cur_raw,
-                rb,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            *w.gbuf_str_bytes() += row_str;
-            return Ok(());
-        }
-        let dst = rb.n as usize;
-        *rb.tid.add(dst) = *cur.tid.add(r);
-        *rb.xmin.add(dst) = if cur.all_frozen { FROZEN_TRANSACTION_ID } else { *cur.xmin.add(r) };
-        *rb.cmin.add(dst) = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
-        *rb.subxid.add(dst) = 0;
-        sift_pg_base::guard::copy_opt(cur.keys.add(r).cast::<u8>(), rb.keys.add(dst).cast::<u8>(), SIFT_BOUND_BYTES);
-        unsafe fn copy_cursor_cell_to_rowbuf(
-            rb: &mut CRowBuf,
-            cv: &crate::f2::storage::build::core::CStageColView,
-            c: usize,
-            src_idx: usize,
-            dst_idx: usize,
-            xpay_cap: usize,
-        ) -> Result<(), SiftError> {
-            unsafe {
-                let nu = cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(src_idx));
-                *(*rb.isnull.add(c)).add(dst_idx) = nu;
-                *(*rb.tag.add(c)).add(dst_idx) = if !cv.tag.is_null() { *cv.tag.add(src_idx) } else { 0 };
-                let kind = *rb.kinds.add(c);
-                if kind == SIFT_CELL_INT as i32 {
-                    *(*rb.i.add(c)).add(dst_idx) = if nu { 0 } else { *cv.i.add(src_idx) };
-                } else if kind == SIFT_CELL_F8 as i32 {
-                    *(*rb.f.add(c)).add(dst_idx) = if nu { 0.0 } else { *cv.f.add(src_idx) };
-                } else if nu {
-                    *(*rb.s.add(c)).add(dst_idx) = ptr::null();
-                    *(*rb.slen.add(c)).add(dst_idx) = 0;
-                } else {
-                    let slen = *cv.slen.add(src_idx);
-                    *(*rb.s.add(c)).add(dst_idx) = crate::f2::storage::root::entry::sift_str_arena_copy(
-                        rb.arrays_mut().strs.as_mut_ptr().cast(),
-                        *cv.s.add(src_idx),
-                        slen,
-                    );
-                    *(*rb.slen.add(c)).add(dst_idx) = slen;
-                }
-                if !cv.xpay.is_null() && *cv.xplen.add(src_idx) > 0 {
-                    let xlen = *cv.xplen.add(src_idx);
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast());
-                    if (*rb.xpay.add(c)).is_null() {
-                        *rb.xpay.add(c) = scope_alloc(xpay_cap * 8, true)?.cast();
-                        *rb.xplen.add(c) = scope_alloc(xpay_cap * 4, true)?.cast();
-                    }
-                    let dst_xp = scope_alloc(xlen as usize, false)?.cast::<c_char>();
-                    sift_pg_base::guard::copy_opt(*cv.xpay.add(src_idx), dst_xp, xlen as usize);
-                    *(*rb.xpay.add(c)).add(dst_idx) = dst_xp;
-                    *(*rb.xplen.add(c)).add(dst_idx) = xlen;
-                } else if !(*rb.xpay.add(c)).is_null() {
-                    *(*rb.xpay.add(c)).add(dst_idx) = ptr::null();
-                    *(*rb.xplen.add(c)).add(dst_idx) = 0;
-                }
-                Ok(())
-            }
-        }
-        for c in 0..rb.ncols as usize {
-            if rb.group_of(c).is_some() {
-                continue;
-            }
-            let cv = &*cur.cols.add(c);
-            copy_cursor_cell_to_rowbuf(rb, cv, c, r, dst, rb.max as usize)?;
-        }
-        for gi in 0..rb.ngroups as usize {
-            let g = *rb.groups.add(gi) as usize;
-            let e0 = *(*cur.cols.add(g)).estart.add(r) as usize;
-            let cnt = (*(*cur.cols.add(g)).estart.add(r + 1) as usize) - e0;
-            let edst = *rb.nelem.add(g) as usize;
-            *(*rb.estart.add(g)).add(dst) = edst as u32;
-            let k0 = *rb.child_off.add(gi) as usize;
-            let k1 = *rb.child_off.add(gi + 1) as usize;
-            for k in k0..k1 {
-                let c = *rb.children.add(k) as usize;
-                let cv = &*cur.cols.add(c);
-                rb.reserve_elems(c, rb.len_of(c) as u64 + cnt as u64)?;
-                let ecap = *rb.ecap.add(c) as usize;
-                for j in 0..cnt {
-                    copy_cursor_cell_to_rowbuf(rb, cv, c, e0 + j, edst + j, ecap)?;
-                }
-            }
-            *rb.nelem.add(g) = (edst + cnt) as u32;
-            *(*rb.estart.add(g)).add(dst + 1) = *rb.nelem.add(g);
-        }
-        rb.arrays_mut().n += 1;
-        *w.gbuf_str_bytes() += row_str;
+        *w.ended.add(w.nended as usize) = ended;
+        w.nended += 1;
         Ok(())
     }
 }
-pub unsafe fn sift_r3_part_stream_begin(
-    bs: *mut sift_abi::HostF2Build,
-    part_idx: c_int,
-    shared: *const CBuildSharedCodecs,
-    est_rows: u64,
-    est_bytes: u64,
-) -> Result<*mut c_void, SiftError> {
+
+/// Adds `row` to the part, behind the rows before it.
+///
+/// # Safety
+/// `writer` must be open.
+pub(crate) unsafe fn sift_r3_part_stream_push_cursor_row<At: Copy>(
+    w: &mut StreamWriter<'_>,
+    row: &Cursor<At>,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (granule, bytes) = (sift_r3_bs_granule_rows() as usize, row.text_bytes() as u64);
+        let most = (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64;
+        let most = crate::c::sift_host_limit_get(c"granule_bytes_max".as_ptr(), most) as u64;
+        let rows = &*w.gbuf;
+        let mut is_full = rows.len() >= granule || w.gbuf_str_bytes + bytes > most;
+        for group in 0..rows.layout().groups().len() {
+            let elems = row.elem_count(group);
+            crate::f2::storage::granule::part::write::sift_r3_row_elems_fit(elems as u64)?;
+            is_full |= rows.elem_count(group) + elems > granule;
+        }
+        if is_full && !rows.is_empty() {
+            stream_flush_granule_impl(w)?;
+        }
+        if let Some((xmax, cmax)) = row.deleted() {
+            note_ended(w, CPendDelRec { tid: row.tid(), xmax, cmax })?;
+        }
+        (*w.gbuf).push(row.head(), *row.key(), row)?;
+        w.gbuf_str_bytes += bytes;
+        Ok(())
+    }
+}
+
+/// Begins a part of `range`.
+///
+/// # Safety
+/// `shared` must be null or live for as long as the writer, and the build must outlive it.
+pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
+    build: &mut Build,
+    range: usize,
+    shared: Option<&'a CBuildSharedCodecs>,
+    estimate: Estimate,
+) -> Result<sift_pg_base::pg::PgBox<'a, StreamWriter<'a>>, SiftError> {
     unsafe {
         let cur_cx = sift_r3_mcxt_current();
         let cx = bs_allocset_create(cur_cx, c"sift f2 stream writer".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let w_raw = scope_alloc(3712, true)?.cast::<u8>();
-        let w = CStreamPtr(w_raw);
-        let b = CBuildPtr(bs.cast());
-        let f = b.f();
-        let spec = f2rel_spec(f);
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let mut writer = McxtRef::from_raw(cx).boxed(StreamWriter::new_zeroed())?;
+        let w = &mut *writer;
+        let (f, est_rows) = (build.f(), estimate.rows as u64);
+        let spec = &(*f).spec;
         let nc = (*f).ncols.max(1);
-        *w.bs() = bs.cast();
-        *w.rel() = b.index().cast();
-        *w.rel_info() = f;
-        *w.part_id() = (*(*b.splits()).add(part_idx as usize)).id as u32;
-        *w.part_gen() = crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen(bs, part_idx)?;
-        *w.level() = SIFT_MAX_PART_LEVEL;
-        *w.tier() = SIFT_TIER_COLD_L2;
-        *w.budget() = *b.budget() as usize;
-        *w.shared() = shared;
-        *w.cx() = cx;
-        *w.granule_cx() = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
-        *w.gbuf() = bs_rowbuf_new(spec)?;
-        *w.chunk_bodies() = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
-        *w.chunk_refs() = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.cast();
-        *w.gcols() = scope_alloc((nc as usize) * core::mem::size_of::<CColIn>(), true)?.cast();
-        *w.dcodes() = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
-        *w.dict_seen() = scope_alloc((nc as usize) * 8, true)?.cast();
+        w.rel = build.index;
+        w.rel_info = f;
+        w.part_id = build.ranges[range].id as u32;
+        w.part_gen = build.part_gen(range)?;
+        w.level = SIFT_MAX_PART_LEVEL;
+        w.tier = SIFT_TIER_COLD_L2;
+        w.budget = build.budget;
+        w.shared = shared;
+        w.cx = cx;
+        w.granule_cx = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
+        (w.gbuf, _) = pg_own_box(cx, new_rows(spec)?)?;
+        w.chunk_bodies = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
+        w.chunk_refs = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.cast();
+        w.dcodes = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
+        w.dict_seen = scope_alloc((nc as usize) * 8, true)?.cast();
         for c in 0..=(nc as usize) {
-            buf_recycle((*w.chunk_bodies()).add(c))?;
+            buf_recycle(w.chunk_bodies.add(c))?;
         }
-        buf_recycle(w.granule_enc())?;
-        *w.est_rows() = est_rows;
-        *w.est_pages() = payload_pages(est_bytes).max(64);
-        *w.extlist_blk() = INVALID_BLOCK_NUMBER;
-        *w.hdr_blk() = INVALID_BLOCK_NUMBER;
+        buf_recycle(&mut w.granule_enc)?;
+        w.est_rows = est_rows;
+        w.est_pages = payload_pages(estimate.bytes as u64).max(64);
+        w.extlist_blk = INVALID_BLOCK_NUMBER;
+        w.hdr_blk = INVALID_BLOCK_NUMBER;
         let mut dummy: CRows = FromZeros::new_zeroed();
         dummy.ncols = (*f).ncols;
-        dummy.ncol_ids = (*spec).ncol_ids;
-        dummy.col_ids = (*spec).col_ids;
-        *w.range_types() =
-            crate::f2::storage::granule::put::sift_range_zone_types(*w.rel(), (&dummy as *const CRows).cast());
-        *w.col_stats() = crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
-        if !(*w.rel()).is_null() {
-            let minor = sift_r3_saux_meta_minor(*w.rel())?;
+        dummy.ncol_ids = spec.ncol_ids;
+        dummy.col_ids = spec.col_ids;
+        w.range_types = crate::f2::storage::granule::put::sift_range_zone_types(w.rel, (&dummy as *const CRows).cast());
+        w.col_stats = crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
+        if !w.rel.is_null() {
+            let minor = sift_r3_saux_meta_minor(w.rel)?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                *w.mstats() = crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16).cast();
-                if (*spec).time_cols[0] > 0 {
-                    *w.daymask() = crate::f2::storage::meta::daymask::sift_daymask_begin(
-                        ((*spec).time_cols[0] - 1) as u16,
-                        f2rel_time_unit0(f) == 1,
+                w.mstats = crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16).cast();
+                if spec.time_cols[0] > 0 {
+                    w.daymask = crate::f2::storage::meta::daymask::sift_daymask_begin(
+                        (spec.time_cols[0] - 1) as u16,
+                        build.rel.time_unit[0] as i32 == 1,
                     )
                     .cast();
                 }
             }
         }
-        let has_km = crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), w.km_spec().cast());
-        *w.has_km_spec() = has_km;
+        let has_km =
+            crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), ptr::from_mut(&mut w.km_spec).cast());
+        w.has_km_spec = has_km;
         if has_km {
-            let km = crate::f2::storage::meta::key_marks::sift_key_marks_begin(w.km_spec().cast(), true);
-            *w.km_builder() = km.cast();
-            if !(*w.rel()).is_null() {
-                let minor = sift_r3_saux_meta_minor(*w.rel())?;
+            let km =
+                crate::f2::storage::meta::key_marks::sift_key_marks_begin(ptr::from_mut(&mut w.km_spec).cast(), true);
+            w.km_builder = km.cast();
+            if !w.rel.is_null() {
+                let minor = sift_r3_saux_meta_minor(w.rel)?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                    crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(km, (*spec).time_cols[0] as u16);
+                    crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
+                        km.as_mut(),
+                        spec.time_cols[0] as u16,
+                    );
                 }
             }
         }
-        let int_card = if !shared.is_null() { shared_int_card(shared) } else { ptr::null() };
+        let int_card = shared.map_or(ptr::null(), |s| s.int_card.cast_const().cast());
         let mut drv = ptr::null_mut();
-        sift_r3_bs_derived_begin_try(
-            &*(*w.rel()),
-            (*f).ncols,
-            (*spec).preagg_decl,
-            b.derived_ptr(),
-            int_card,
-            &mut drv,
-        )?;
-        *w.derived() = drv;
-        *w.want_preagg() = (*spec).preagg;
-        if *w.want_preagg() {
+        sift_r3_bs_derived_begin_try(&*w.rel, (*f).ncols, spec.preagg_decl, build.derived.cast(), int_card, &mut drv)?;
+        w.derived = drv;
+        w.want_preagg = spec.preagg;
+        if w.want_preagg {
             let grows = sift_r3_bs_granule_rows().max(1) as u64;
-            *w.pa_cap() = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
-            if (*spec).preagg_decl.is_null() {
+            w.pa_cap = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
+            if spec.preagg_decl.is_null() {
                 let mut plan = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
                 crate::host::sift_preagg_basic_plan(nc, plan.as_mut_ptr().cast());
                 begin_preagg_with_plan(w, plan.as_ptr().cast())?;
-            } else if !shared.is_null() && shared_has_preagg_plan(shared) {
-                begin_preagg_with_plan(w, shared_preagg_plan(shared).cast())?;
+            } else if let Some(shared) = shared.filter(|s| s.has_preagg_plan) {
+                begin_preagg_with_plan(w, shared.preagg_plan.as_ptr().cast())?;
             }
         }
         let mut exp_trigram = false;
-        if !(*spec).skip_decl.is_null() {
+        if !spec.skip_decl.is_null() {
             for c in 0..(*f).ncols as usize {
-                let d = *(*spec).skip_decl.add(c);
-                *w.has_explicit_skip() |= d != 0;
+                let d = *spec.skip_decl.add(c);
+                w.has_explicit_skip |= d != 0;
                 exp_trigram |= (d & SIFT_SKIP_DECL_TRIGRAM) != 0;
             }
         }
-        *w.want_skip() = *w.has_explicit_skip() || est_rows >= SIFT_AUX_SKIP_MIN_ROWS as u64;
-        if *w.want_skip() {
-            *w.skip_tab() = scope_alloc(SKIP_TAB_N * 8, true)?.cast();
-            *w.skip_tab_gen() = scope_alloc(SKIP_TAB_N * 4, true)?.cast();
+        w.want_skip = w.has_explicit_skip || est_rows >= SIFT_AUX_SKIP_MIN_ROWS as u64;
+        if w.want_skip {
+            w.skip_tab = scope_alloc(SKIP_TAB_N * 8, true)?.cast();
+            w.skip_tab_gen = scope_alloc(SKIP_TAB_N * 4, true)?.cast();
             let sidx_bytes = (nc as usize) * (SIFT_SKIP_NKINDS + 1) * 4;
             let sidx = scope_alloc(sidx_bytes, false)?.cast::<u8>();
             sift_pg_base::guard::opt_slice_mut(sidx, sidx_bytes).fill(0xFF);
-            *w.skip_sidx() = sidx.cast();
+            w.skip_sidx = sidx.cast();
             if exp_trigram {
-                *w.skip_tri_tab() = scope_alloc(32768 * 4, true)?.cast();
-                *w.skip_tris() = scope_alloc((SIFT_TRIGRAM_SATURATE + 1) * 4, false)?.cast();
+                w.skip_tri_tab = scope_alloc(32768 * 4, true)?.cast();
+                w.skip_tris = scope_alloc((SIFT_TRIGRAM_SATURATE + 1) * 4, false)?.cast();
             }
         }
-        *w.want_point() = (*spec).ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
-        *w.pt_mem_cap() = (*w.budget() / 4).clamp(128 << 10, 64 << 20);
-        if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
-            sift_pg_base::guard::copy_opt((*spec).kll.cast::<u8>(), w.kll_cols(), SIFT_KLL_COLS_SIZE);
-            let kn = *w.kll_cols().cast::<c_int>();
-            let kk = w.kll_cols().add(516).cast::<u16>();
+        w.want_point = spec.ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
+        w.pt_mem_cap = (w.budget / 4).clamp(128 << 10, 64 << 20);
+        if !spec.kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
+            sift_pg_base::guard::copy_opt(
+                spec.kll.cast::<u8>(),
+                w.kll_cols.as_mut_ptr().cast::<u8>(),
+                SIFT_KLL_COLS_SIZE,
+            );
+            let kn = w.kll_cols[0] as c_int;
+            let kk = w.kll_cols.as_mut_ptr().cast::<u8>().add(516).cast::<u16>();
             let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 { SIFT_AUX_KLL_SMALL_K as u16 } else { u16::MAX };
             for s in 0..kn as usize {
                 *kk.add(s) = (*kk.add(s)).min(cap_k);
             }
-            let kll = crate::host::sift_rs_f2_kll_begin(&*cx, &*w.kll_cols().cast(), *w.part_gen())?;
-            *w.kll() = kll.into_raw().cast();
-            *w.has_kll() = true;
+            let kll = crate::host::sift_rs_f2_kll_begin(&*cx, &*w.kll_cols.as_ptr().cast(), w.part_gen)?;
+            w.kll = kll.into_raw().cast();
+            w.has_kll = true;
         }
         let mut uf = ptr::null_mut();
-        { crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin((*w.rel()).as_ref(), est_rows, cx, &mut uf) }?;
-        *w.uniq_filter() = uf;
-        Ok(w_raw.cast())
+        {
+            crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin(w.rel.as_ref(), est_rows, cx.as_ref(), &mut uf)
+        }?;
+        w.uniq_filter = uf;
+        Ok(writer)
     }
 }
-pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
+pub(crate) unsafe fn sift_r3_part_stream_free(
+    mut writer: sift_pg_base::pg::PgBox<'_, StreamWriter<'_>>,
+) -> Result<(), SiftError> {
     unsafe {
-        let w = CStreamPtr(w_raw.cast());
-        *w.split_epochs() = true;
-        *w.extra_part_flags() = flags;
-    }
-}
-pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        if w_raw.is_null() {
-            return Ok(());
-        }
-        let w = CStreamPtr(w_raw.cast());
-        if !(*w.bulk_run()).is_null() {
-            crate::f2::manifest::rt::bulk::sift_bulk_run_abort((*w.bulk_run()).cast());
-            *w.bulk_run() = ptr::null_mut();
-        }
-        if *w.fallback_open() {
-            sift_r3_bs_bulk_end_try(w.fallback_w())?;
-            *w.fallback_open() = false;
-        }
-        crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort((*w.derived()).cast());
-        let mut freed = sift_r3_p1_ctx_mem_allocated(*w.cx());
-        if !(*w.gbuf()).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((&**w.gbuf()).cx.cast());
-            sift_r3_bs_rowbuf_free(*w.gbuf());
-            *w.gbuf() = ptr::null_mut();
-        }
-        pg_mcxt_delete(*w.cx());
+        let w = &mut *writer;
+        w.abort_run();
+        w.end_fallback()?;
+        crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort(
+            w.derived.cast::<crate::storage::lookup::build_read::SiftDerivedListBuild>().as_mut(),
+        );
+        let held = w.gbuf.as_ref().map_or(0, |rows| rows.mem_bytes());
+        let freed = sift_r3_p1_ctx_mem_allocated(&*w.cx) + held;
+        let cx = w.cx;
+        drop(writer);
+        pg_mcxt_delete(cx);
         sift_r3_p1_mem_release_os(freed);
         Ok(())
     }

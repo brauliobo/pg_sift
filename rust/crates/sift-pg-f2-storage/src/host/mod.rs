@@ -17,6 +17,10 @@ pub use agg_types::*;
 mod f2_types;
 #[cfg(feature = "host-pg")]
 pub use f2_types::*;
+#[cfg(feature = "host-pg")]
+mod offer;
+#[cfg(feature = "host-pg")]
+pub use offer::GranuleOffer;
 mod f1_types;
 pub use f1_types::*;
 #[cfg(feature = "host-pg")]
@@ -30,6 +34,18 @@ mod cube_types;
 #[cfg(feature = "host-pg")]
 pub use cube_types::*;
 #[cfg(feature = "host-pg")]
+mod derived_list;
+#[cfg(feature = "host-pg")]
+pub use derived_list::*;
+#[cfg(feature = "host-pg")]
+mod build;
+#[cfg(feature = "host-pg")]
+pub use build::*;
+#[cfg(feature = "host-pg")]
+mod ledger;
+#[cfg(feature = "host-pg")]
+pub use ledger::*;
+#[cfg(feature = "host-pg")]
 mod preagg_types;
 #[cfg(feature = "host-pg")]
 pub use preagg_types::*;
@@ -41,6 +57,8 @@ unsafe extern "C" {
     pub static mut sift_preagg_read_stats: SiftPreaggReadStats;
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_refresh_stats: SiftPreaggRefreshStats;
+    #[cfg(feature = "testing")]
+    pub static mut sift_link_streamed: u64;
 }
 #[cfg(feature = "host-pg")]
 mod scope_types;
@@ -50,9 +68,13 @@ mod crt_types;
 pub use crt_types::*;
 mod csys_types;
 pub use csys_types::*;
+#[cfg(feature = "host-pg")]
 mod maint_types;
+#[cfg(feature = "host-pg")]
 pub use maint_types::*;
+#[cfg(feature = "host-pg")]
 mod root_types;
+#[cfg(feature = "host-pg")]
 pub use root_types::*;
 mod shm_types;
 pub use shm_types::*;
@@ -161,9 +183,8 @@ pub use sift_pg_col::{
         sift_r3_gpw_xid_to_fxid,
     },
     gran::tramps::{
-        sift_cfilt_compile, sift_dict_pred_prepare, sift_granule_exc_payload, sift_granule_filter_compressed_live_ex,
-        sift_granule_tids_head, sift_lazy_granule_load, sift_lazy_granule_open_desc, sift_part_read_gdesc,
-        sift_put_cc_ints,
+        sift_cfilt_compile, sift_dict_pred_prepare, sift_granule_exc_payload, sift_granule_tids_head,
+        sift_lazy_granule_load, sift_lazy_granule_open_desc, sift_part_read_gdesc, sift_put_cc_ints,
     },
     gran::tramps_b::{
         sift_cfstr_memo_strs_in, sift_chunk_open, sift_chunk_validity_len, sift_granule_chunk_len,
@@ -176,8 +197,6 @@ pub use sift_pg_col::{
         sift_vec_cursor_key_present, sift_vec_cursor_open_key_present,
     },
 };
-#[cfg(feature = "host-pg")]
-pub use sift_pg_table::am::col_opts::sift_rs_col_sketch_validate;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::am::vm_clear_orphan::sift_tbl_vm_clear_ranges;
 #[cfg(feature = "host-pg")]

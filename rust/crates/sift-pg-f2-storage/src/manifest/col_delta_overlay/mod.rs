@@ -19,6 +19,7 @@ use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, visit_records};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::pg::xact;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 pub(crate) use sift_pg_table::types::SIFT_COL_DELTA_MAP_LAYERS;
 const COLLECT_STR_CHUNK: usize = 65_536;
 pub use crate::abi::sift_types::CSiftStrCell;
@@ -39,9 +40,8 @@ pub struct COverlayCells {
 }
 pub(super) static PM_ROOT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 pub(super) use crate::manifest::fm::{
-    sift_r3_cache_create_context_in_try, sift_r3_cache_create_context_try, sift_r3_cache_delete_context,
-    sift_r3_cd_for_gen_try, sift_r3_cd_keep_try, sift_r3_cd_ops_visible_try, sift_r3_lru_hold, sift_r3_lru_release,
-    sift_r3_mem_release_os, sift_r3_phase_visit_pm_ref, sift_r3_phase_visit_pm_unref, sift_r3_register_pm_hold_try,
+    pm_unref_cb, sift_r3_cache_delete_context, sift_r3_cd_ops_visible_try, sift_r3_mem_release_os,
+    sift_r3_phase_visit_pm_ref, sift_r3_phase_visit_pm_unref,
 };
 #[inline]
 pub(super) fn cell_cmp(ga: u32, a: &CSiftColDeltaPatch, gb: u32, b: &CSiftColDeltaPatch) -> Ordering {
@@ -67,21 +67,21 @@ pub(super) fn page_part_gen_bloom(page: &[u8; BLCKSZ]) -> u64 {
     b.copy_from_slice(&page[off..off + 8]);
     u64::from_ne_bytes(b)
 }
-fn alloc_collector_in_current_cx() -> Result<*mut CSiftColDeltaCollector, SiftError> {
-    unsafe {
-        let cx = xact::current_context();
-        Ok(try_alloc(cx, size_of::<CSiftColDeltaCollector>(), true, false)?.cast())
-    }
+pub fn sift_rs_col_delta_collector_new(
+    cx: McxtRef<'_>,
+) -> Result<sift_pg_base::pg::PgBox<'_, CSiftColDeltaCollector>, SiftError> {
+    cx.boxed(CSiftColDeltaCollector {
+        v: ptr::null_mut(),
+        n: 0,
+        cap: 0,
+        seq: 0,
+        cur_cut: 0,
+        tid_bloom: 0,
+        strs: ptr::null_mut(),
+    })
 }
-pub unsafe fn sift_rs_col_delta_collector_new(
-    out: *mut *mut CSiftColDeltaCollector,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = alloc_collector_in_current_cx()? };
-    Ok(())
-}
-pub unsafe fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector) {
+pub unsafe fn sift_col_delta_collector_free(mut col: sift_pg_base::pg::PgBox<'_, CSiftColDeltaCollector>) {
     unsafe {
-        let col = &mut *c;
         while !col.strs.is_null() {
             let next = (*col.strs).next;
             sift_r3_pfree(col.strs);
@@ -90,35 +90,29 @@ pub unsafe fn sift_col_delta_collector_free(c: *mut CSiftColDeltaCollector) {
         if !col.v.is_null() {
             sift_r3_pfree(col.v);
         }
-        sift_r3_pfree(c);
     }
 }
-pub unsafe fn sift_col_delta_collected(c: *const CSiftColDeltaCollector) -> u64 {
-    unsafe { (*c).n }
-}
-pub unsafe fn sift_col_delta_collector_page(c: *mut CSiftColDeltaCollector, depth: u16) {
-    unsafe { (*c).seq = u32::from(depth) << 16 };
-}
-pub unsafe fn sift_col_delta_collector_set_cut(c: *mut CSiftColDeltaCollector, cut: u64) {
-    unsafe { (*c).cur_cut = cut };
-}
-unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, s: *const u8, len: usize) -> Result<*const u8, SiftError> {
+unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDeltaPatch) -> Result<(), SiftError> {
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize) };
+    let len = bytes.len();
     unsafe {
         if c.strs.is_null() || (*c.strs).left < len {
             let cap = COLLECT_STR_CHUNK.max(len);
             let k: *mut StrChunk =
-                try_alloc(xact::current_context(), size_of::<StrChunk>() + cap, false, false)?.cast();
+                try_alloc(McxtRef::from_raw(xact::current_context()), size_of::<StrChunk>() + cap, false, false)?
+                    .cast();
             *k = StrChunk { next: c.strs, left: cap, at: k.add(1).cast() };
             c.strs = k;
         }
         let chunk = &mut *c.strs;
         let dst = chunk.at;
         if len > 0 {
-            sift_pg_base::guard::copy_opt(s, dst, len);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, len);
         }
         chunk.at = chunk.at.add(len);
         chunk.left -= len;
-        Ok(dst)
+        patch.val_bits = dst as usize as u64;
+        Ok(())
     }
 }
 unsafe fn collect_patch(
@@ -128,14 +122,13 @@ unsafe fn collect_patch(
 ) -> Result<(), SiftError> {
     unsafe {
         if is_string(&p) {
-            let kept = collector_keep(c, p.val_bits as usize as *const u8, p.vlen as usize)?;
-            p.val_bits = kept as usize as u64;
+            collector_keep(c, &mut p)?;
         }
         if c.n == c.cap {
             let cap = (c.cap * 2).max(64);
             let bytes = (cap as usize) * size_of::<Collected>();
             c.v = if c.v.is_null() {
-                try_alloc(xact::current_context(), bytes, false, true)?.cast()
+                try_alloc(McxtRef::from_raw(xact::current_context()), bytes, false, true)?.cast()
             } else {
                 try_realloc(c.v.cast(), bytes, true)?.cast()
             };
@@ -151,7 +144,7 @@ fn collect_done(c: &mut CSiftColDeltaCollector, h: &SiftColDeltaEntryHdr) {
     c.seq = c.seq.wrapping_add(1);
     c.tid_bloom |= tid_block_bit(hdr_tid(h));
 }
-unsafe fn collect_record_inner(
+pub unsafe fn collect_record_inner(
     c: &mut CSiftColDeltaCollector,
     record: &[u8],
     h: &SiftColDeltaEntryHdr,
@@ -165,13 +158,6 @@ unsafe fn collect_record_inner(
     }
     collect_done(c, h);
     Ok(())
-}
-pub unsafe fn sift_rs_col_delta_collect_record(
-    c: &mut CSiftColDeltaCollector,
-    rec: *const u8,
-    h: &SiftColDeltaEntryHdr,
-) -> Result<(), SiftError> {
-    unsafe { collect_record_inner(c, sift_pg_base::guard::opt_slice(rec, usize::from(h.rec_bytes)), h) }
 }
 unsafe fn collect_entry(
     c: &mut CSiftColDeltaCollector,
@@ -189,7 +175,7 @@ unsafe fn collect_entry(
         let (mut row, mut rec) = (SiftColDeltaEntryHdr::default(), ptr::null());
         while sift_col_delta_recs_next(recs_ref, &mut rec, &mut row) {
             if !rec.is_null() {
-                sift_rs_col_delta_collect_record(c, rec, &row)?;
+                collect_record_inner(c, sift_pg_base::guard::opt_slice(rec, usize::from(row.rec_bytes)), &row)?;
             } else {
                 for k in 0..usize::from(row.ncols) {
                     collect_patch(c, &row, sift_col_delta_recs_patch(recs_ref, k))?;
@@ -200,36 +186,25 @@ unsafe fn collect_entry(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_page_cut(
-    page: *const u8,
+pub fn sift_rs_col_delta_page_cut(
+    buf: &[u8; BLCKSZ],
     from_used: u32,
     part_gen: u64,
-    keep: *const c_void,
-    ctx: *mut c_void,
-    out_cut: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let buf = &*page.cast::<[u8; BLCKSZ]>();
-        let used = page_used(buf) as u32;
-        if part_gen != 0 && (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
-            *out_cut = used;
-            return Ok(());
-        }
-        let mut cut = used;
-        visit_records(&buf[SIFT_PAGE_DATA_OFFSET..], from_used, used, |at, _, h| {
-            if part_gen == 0 || h.part_gen == part_gen {
-                let mut ok = false;
-                { sift_r3_cd_keep_try(keep, ctx, h.xmin, &mut ok) }?;
-                if !ok {
-                    cut = at as u32;
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })?;
-        *out_cut = cut;
-        Ok(())
+    mut keep: impl FnMut(u32) -> Result<bool, SiftError>,
+) -> Result<u32, SiftError> {
+    let used = page_used(buf) as u32;
+    if part_gen != 0 && page_part_gen_bloom(buf) & cd_part_bit(part_gen) == 0 {
+        return Ok(used);
     }
+    let mut cut = used;
+    visit_records(&buf[SIFT_PAGE_DATA_OFFSET..], from_used, used, |at, _, h| {
+        if (part_gen == 0 || h.part_gen == part_gen) && !keep(h.xmin)? {
+            cut = at as u32;
+            return Ok(false);
+        }
+        Ok(true)
+    })?;
+    Ok(cut)
 }
 
 pub(super) unsafe fn collect_page_inner(
@@ -304,7 +279,7 @@ pub unsafe fn sift_rs_col_delta_collect_page(
             ngranules,
             granule,
             u64::MAX,
-            |xmin, cid| sift_r3_cd_ops_visible_try(ops, xmin, cid),
+            |xmin, cid| sift_r3_cd_ops_visible_try(&*ops.cast(), xmin, cid),
         )?;
         if let Some(reason) = reason
             && !why.is_null()
@@ -316,24 +291,23 @@ pub unsafe fn sift_rs_col_delta_collect_page(
     }
 }
 pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
-    page: *const u8,
+    buf: &[u8; BLCKSZ],
     from_used: u32,
     to_used: u32,
-    ops: *const c_void,
-    for_gen: *const c_void,
-    ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    ops: &sift_pg_table::leaf::cd_exec::CSiftColDeltaOps,
+    mut with_collector: impl FnMut(
+        u64,
+        u32,
+        &mut dyn FnMut(&mut CSiftColDeltaCollector) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     unsafe {
-        let buf = &*page.cast::<[u8; BLCKSZ]>();
         visit_records(&buf[SIFT_PAGE_DATA_OFFSET..], from_used, to_used, |at, record, h| {
             if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
-                let mut col = ptr::null_mut();
-                sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col)?;
-                if !col.is_null() {
-                    let rec_end = at + record.len();
-                    (*col).cur_cut = record_cut(buf, rec_end);
-                    collect_entry(&mut *col, record, h)?;
-                }
+                with_collector(h.part_gen, h.granule_id, &mut |col| {
+                    col.cur_cut = record_cut(buf, at + record.len());
+                    collect_entry(col, record, h)
+                })?;
             }
             Ok(true)
         })

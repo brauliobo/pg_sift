@@ -55,10 +55,10 @@ unsafe extern "C" {
     );
     static work_mem: c_int;
 }
-use crate::pg::externs::get_rel_name;
 use crate::pg::server::cstring_to_text_with_len;
 pub use crate::pg::server::sift_vis_nblocks;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
+use sift_pg_sys::pg::get_rel_name;
 /* ---- Direct reuses of existing pg_* / ffi_pg primitives ---- */
 pub(crate) use crate::host::pg_alloc as bm25a_palloc_try;
 pub(crate) use crate::host::pg_check_interrupts as bm25a_check_interrupts_try;
@@ -106,9 +106,9 @@ pub(crate) fn check_budget(
     let message = format!("{what} needs {needed} kB, more than {setting} ({limit_kb} kB)");
     Err(PgError::new(PROGRAM_LIMIT_EXCEEDED, message).hint(format!("Raise {setting}, or {hint}.")))
 }
-pub(crate) use crate::pg::externs::GetCurrentTimestamp as bm25a_now_us;
+pub(crate) use sift_pg_sys::pg::GetCurrentTimestamp as bm25a_now_us;
 pub(crate) fn bm25a_is_utf8() -> bool {
-    unsafe { GetDatabaseEncoding() == 6 }
+    GetDatabaseEncoding() == 6
 }
 pub(crate) fn bm25a_max_alloc_size() -> usize {
     0x3fff_ffff

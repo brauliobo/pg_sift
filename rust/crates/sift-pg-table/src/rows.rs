@@ -57,12 +57,17 @@ pub fn rows_budget() -> Result<Budget, Full> {
 
 /// An empty row buffer for the parts of `spec`.
 pub fn new_rows(spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
+    rows_of(Rc::new(layout_of(spec)))
+}
+
+/// An empty row buffer for rows of `layout`, with the limits of the server.
+pub fn rows_of(layout: Rc<Layout>) -> Result<Rows, SiftError> {
     let most = Limits::default();
     // SAFETY: the limits are read on the backend thread.
     let limit =
         |name: &core::ffi::CStr, most: usize| unsafe { sift_host_limit_get(name.as_ptr(), most as i64) as usize };
     let limits = Limits { rows: limit(c"rowbuf_rows", most.rows), elems: limit(c"rowbuf_elems", most.elems) };
-    Rows::new(Rc::new(layout_of(spec)), limits, rows_budget()?)
+    Rows::new(layout, limits, rows_budget()?)
 }
 
 /// The rows that column deltas are folded into.

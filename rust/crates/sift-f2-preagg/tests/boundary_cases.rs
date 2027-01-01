@@ -1,5 +1,7 @@
+use sift_abi::ffi::CSiftGranuleState;
 use sift_f2_preagg::cd_stamp::*;
-use sift_f2_preagg::contrib_cd_abi_types::SiftGranuleStateC;
+use sift_f2_wire::abi_consts::derived_cube::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_NO_DV_SLICE};
+use sift_f2_wire::abi_consts::shared::SIFT_GSTATE_EXACT_DIGEST;
 
 #[test]
 fn legacy_stamp_count_matches_exact_payload() {
@@ -14,13 +16,13 @@ fn legacy_stamp_count_matches_exact_payload() {
     for end in 0..bytes.len() {
         assert_eq!(states(&bytes[..end]), None);
     }
-    let state = SiftGranuleStateC {
+    let state = CSiftGranuleState {
         slot: 7,
-        flags: u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST),
+        flags: SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST,
         hash_lo: u64::MAX,
         hash_hi: 1,
         dv_slice: SIFT_GSTATE_NO_DV_SLICE,
-        ..SiftGranuleStateC::default()
+        ..CSiftGranuleState::default()
     };
     assert_eq!(states(&bytes), Some(vec![state]));
     for count in [0u32, 2, u32::MAX] {

@@ -43,7 +43,7 @@ pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
     unsafe {
         let gbr = &*gb.cast::<crate::f2::storage::store::types_scan::CSiftF2GranuleBuf>();
         let nwords = usize::from(gbr.nrows).div_ceil(64).max(1);
-        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
         if let Ok(p) = crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false) {
             sift_pg_base::guard::opt_slice_mut(p, nwords * size_of::<u64>()).fill(0xFF);
             if let Some(f) = (*(*store).host).reclaim_dead_blobs {
@@ -53,13 +53,6 @@ pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
         }
     }
 }
-pub unsafe fn sift_f2v_drop_read_anchor(rel: &HostRel, e: *const CSiftPartitionEntry, out: *mut u8) {
-    unsafe {
-        let a = crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast());
-        sift_pg_base::guard::copy_opt((&raw const a).cast::<u8>(), out, size_of_val(&a));
-    }
-}
-
 pub unsafe fn sift_f2v_drop_commit_manifest(
     rel: &HostRel,
     part_id: u64,
@@ -100,13 +93,13 @@ pub unsafe fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
 }
 pub unsafe fn sift_f2v_read_col_delta_anchor(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     npages_out: &mut u32,
     flags_out: &mut u16,
     head_out: &mut u32,
 ) {
     unsafe {
-        let a = crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast());
+        let a = crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, &*core::ptr::from_ref(e).cast());
         *npages_out = u32::from(a.npages);
         *flags_out = a.flags;
         *head_out = a.delta_head_blkno;

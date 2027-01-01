@@ -124,16 +124,17 @@ pub(crate) fn gc_g_key(rel: &HostRel, pin: &CSiftF2PartPin, granule_id: u32, sch
     let (locator, hash) = cache_relation(rel);
     (GKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.header_blk, granule_id, schema_hash }, hash)
 }
-use sift_pg_base::abi::sift_types::CDlistNode;
+use sift_pg_base::pg::dlist;
+use sift_pg_sys::pg::{dlist_head, dlist_node};
 #[repr(C)]
 struct CSiftPinLru {
-    eligible: CDlistNode,
-    held: CDlistNode,
+    eligible: dlist_head,
+    held: dlist_head,
 }
 #[repr(C)]
 struct CSiftLruHold {
     queue: *mut CSiftPinLru,
-    node: CDlistNode,
+    node: dlist_node,
     tick: u64,
     refs: u32,
     _pad: u32,
@@ -143,34 +144,12 @@ pub(crate) struct CF2GcEntry {
     key: GKey,
     hold: CSiftLruHold,
 }
-static F2_GC_EVICTION: PgBackendRaw<CSiftPinLru> = PgBackendRaw::new(CSiftPinLru {
-    eligible: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
-    held: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
-});
-unsafe fn dlist_push_tail(head: &mut CDlistNode, node: &mut CDlistNode) {
-    let tail = head.prev;
-    node.next = ptr::from_mut(head);
-    node.prev = if tail.is_null() { node.next } else { tail };
-    if tail.is_null() || tail == node.next {
-        head.next = ptr::from_mut(node);
-    } else {
-        unsafe { (*tail).next = ptr::from_mut(node) };
-    }
-    head.prev = ptr::from_mut(node);
-}
-fn dlist_delete(node: &mut CDlistNode) {
-    unsafe {
-        let prev = node.prev;
-        let next = node.next;
-        (&mut *prev).next = next;
-        (&mut *next).prev = prev;
-    }
-}
+static F2_GC_EVICTION: PgBackendRaw<CSiftPinLru> =
+    PgBackendRaw::new(CSiftPinLru { eligible: dlist::EMPTY, held: dlist::EMPTY });
 fn lru_first_entry() -> Option<(GKey, u64)> {
     unsafe {
-        let head = &raw mut (*F2_GC_EVICTION.as_ptr()).eligible;
-        let first = (&*head).next;
-        if first.is_null() || first == head {
+        let first = dlist::first(&raw const (*F2_GC_EVICTION.as_ptr()).eligible);
+        if first.is_null() {
             return None;
         }
         let entry = &*first.byte_sub(core::mem::offset_of!(CF2GcEntry, hold.node)).cast::<CF2GcEntry>();
@@ -192,7 +171,7 @@ pub fn gc_g_oldest_tick() -> u64 {
 pub(crate) unsafe fn gc_g_drop_entry(HostGSlot { c_entry: e_raw, gb, .. }: HostGSlot) {
     unsafe {
         let e = &mut *e_raw;
-        dlist_delete(&mut e.hold.node);
+        dlist::unlink(&raw mut e.hold.node);
         let g = &mut *gb;
         g.cache_hold = ptr::null_mut();
         g.on_idle = None;
@@ -249,7 +228,7 @@ pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) {
     let gb = buffer.as_ptr();
     unsafe {
         sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx().as_ptr().cast());
-        sift_f2_gbuf_track_xact(gb.cast());
+        sift_f2_gbuf_track_xact(&*gb.cast());
     }
 }
 pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
@@ -267,18 +246,12 @@ pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
         let e = &mut *raw.cast::<CF2GcEntry>();
         e.key = k;
         sift_cache_adopt_in_raw((*gb).cx.cast(), gcx);
-        sift_f2_gbuf_untrack_xact(gb.cast());
+        sift_f2_gbuf_untrack_xact(&*gb.cast());
         (*gb).cached = true;
         sift_f2_gbuf_ref(gb.cast());
-        e.hold = CSiftLruHold {
-            queue: F2_GC_EVICTION.as_ptr(),
-            node: CDlistNode { prev: ptr::null_mut(), next: ptr::null_mut() },
-            tick: 0,
-            refs: 1,
-            _pad: 0,
-        };
+        e.hold = CSiftLruHold { queue: F2_GC_EVICTION.as_ptr(), node: dlist::UNLINKED, tick: 0, refs: 1, _pad: 0 };
         (*gb).cache_hold = (&raw mut e.hold).cast();
-        dlist_push_tail(&mut (*F2_GC_EVICTION.as_ptr()).held, &mut e.hold.node);
+        dlist::push_last(&raw mut (*F2_GC_EVICTION.as_ptr()).held, &raw mut e.hold.node);
         PgRef::from_raw(raw.cast()).ok_or_else(|| SiftError::invariant("missing granule cache entry"))
     }
 }
@@ -292,9 +265,9 @@ pub(crate) unsafe fn gc_g_release_hold(entry: &mut CF2GcEntry) {
         h.refs -= 1;
         if h.refs == 0 {
             h.tick = sift_cache_tick();
-            dlist_delete(&mut h.node);
+            dlist::unlink(&raw mut h.node);
             let q = &mut *h.queue;
-            dlist_push_tail(&mut q.eligible, &mut h.node);
+            dlist::push_last(&raw mut q.eligible, &raw mut h.node);
         }
     }
 }
@@ -465,17 +438,6 @@ pub(crate) unsafe fn locate_cached(
     tid: u64,
 ) -> Result<Option<CSiftF2Loc>, SiftError> {
     let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
-    let found = unsafe {
-        locate_checked_packed_res(
-            rel,
-            store.as_ptr(),
-            tid,
-            ptr::null(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut loc,
-            ptr::null_mut(),
-        )?
-    };
+    let found = unsafe { locate_checked_packed_res(rel, &*store.as_ptr(), tid, None, None, &mut loc, None)? };
     Ok(found.then_some(loc))
 }

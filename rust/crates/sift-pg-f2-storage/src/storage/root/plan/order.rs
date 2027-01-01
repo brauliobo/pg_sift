@@ -27,8 +27,8 @@ impl Default for CAutoCandInfo {
 }
 pub type SampleVisitFn = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool;
 use super::prims::{
-    order_auto_prelude, order_cands, order_scan_close, order_scan_open, order_visit_range, sift_f2s3_order_collect_try,
-    sift_f2s3_order_sample_vals_try, sift_f2s3_order_visit_stored_try,
+    order_auto_prelude, order_cands, order_scan_open, sift_f2s3_order_collect_try, sift_f2s3_order_sample_vals_try,
+    sift_f2s3_order_visit_stored_try,
 };
 pub unsafe extern "C" fn sift_col_sample_visit(
     heap: *mut HostRel,
@@ -64,22 +64,15 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                             &mut len,
                         );
                         let limit = s.capacity.min(seen + quota);
-                        seen = order_visit_range(
-                            &*heap,
-                            scan.snap.cast(),
-                            &*scan.slot.cast::<sift_abi::HostSlot>(),
-                            start,
-                            len,
-                            i,
-                            limit,
-                            seen,
-                            visit,
-                            arg,
-                        )?;
+                        seen = sift_pg_base::guard::host_out(0, |out, err| {
+                            super::super::leaf::f2r_scan_range(
+                                heap, scan.snap, scan.slot, start, len, i, limit, seen, visit, arg, out, err,
+                            )
+                        })?;
                     }
                     Ok(())
                 })();
-                order_scan_close(scan);
+                super::super::leaf::f2r_scan_close(scan.snap, scan.slot);
                 rres
             })
         });
@@ -98,12 +91,12 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
     unsafe {
         pg_rs_call_out(index, 0u32, |out, eb| {
             run_ffi(eb, || {
-                let prelude = order_auto_prelude(&*heap, &*index, sample)?;
+                let prelude = order_auto_prelude(&*heap, &*index, &*sample)?;
                 let paths_pending = prelude.paths_pending;
                 let mut deferred = false;
                 if prelude.pending {
                     let mut cands = [CAutoCandInfo::default(); 32];
-                    let nc = order_cands(&*heap, &*index, cands.as_mut_ptr(), cands.len() as c_int)?;
+                    let nc = order_cands(&*heap, &*index, &mut cands)?;
                     let ncu = usize::try_from(nc).unwrap_or(0);
                     let rows = u32::try_from((*sample).nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
                     let mut sum = Vec::with_capacity(ncu);

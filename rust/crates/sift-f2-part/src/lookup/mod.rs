@@ -6,6 +6,7 @@ pub mod codecs;
 pub mod decl;
 pub mod deps_writer;
 pub mod dict;
+pub mod list_deps;
 pub mod raw_cube;
 pub mod route_engine;
 use sift_f2_wire::page::Crc32cHasher;

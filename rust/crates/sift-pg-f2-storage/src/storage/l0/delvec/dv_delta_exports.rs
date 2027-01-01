@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_dvd_deserialize(
         let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let gcap = h.ndirty_granules.max(1) as usize;
         let cx = sift_r3_mcxt_current();
-        let gran = match sift_f2d_alloc_huge(cx, gcap * core::mem::size_of::<CDvGran>(), true) {
+        let gran = match sift_f2d_alloc_huge(cx.as_ref(), gcap * core::mem::size_of::<CDvGran>(), true) {
             Ok(p) => p,
             Err(e) => {
                 scope_free(dv);
@@ -159,23 +159,13 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_stamp(rel: &HostRel, dv_blk: u32, out: *mut CChainStamp) -> Result<(), sift_host::SiftError> {
-    let st = dv_stamp_impl(rel, dv_blk)?;
-    unsafe { *out = st };
+pub fn sift_r3_dv_stamp(rel: &HostRel, dv_blk: u32, out: &mut CChainStamp) -> Result<(), sift_host::SiftError> {
+    *out = dv_stamp_impl(rel, dv_blk)?;
     Ok(())
 }
-pub unsafe fn sift_r3_dv_part_ndead(
-    rel: &HostRel,
-    d: *const CPartDesc,
-    out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = &*d.cast::<CSiftPartDesc>();
-        let dv_blk = d.dv_blk;
-        let res = if dv_blk != INVALID_BLOCK_NUMBER { dv_stamp_impl(rel, dv_blk)?.count } else { d.ndead };
-        *out = res;
-        Ok(())
-    }
+pub fn sift_r3_dv_part_ndead(rel: &HostRel, d: &CSiftPartDesc, out: &mut u64) -> Result<(), sift_host::SiftError> {
+    *out = if d.dv_blk != INVALID_BLOCK_NUMBER { dv_stamp_impl(rel, d.dv_blk)?.count } else { d.ndead };
+    Ok(())
 }
 pub unsafe fn sift_r3_dv_refresh_desc(
     rel: *mut HostRel,

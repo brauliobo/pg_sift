@@ -87,13 +87,13 @@ pub unsafe fn sift_rdep_encode_composite(
         encoded.len() as u32
     }
 }
-pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: *mut HostMemCtx, max_bytes: u64) {
+pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: Option<&HostMemCtx>, max_bytes: u64) {
     if b.is_null() {
         return;
     }
     unsafe {
-        *b = SiftRdepBuilder {
-            cx,
+        b.write(SiftRdepBuilder {
+            cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
             recs: ptr::null_mut(),
             nrecs: 0,
             rcap: 0,
@@ -102,7 +102,7 @@ pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: *mut HostMemCt
             keys_cap: 0,
             max_bytes,
             overflow: false,
-        };
+        });
     }
 }
 pub unsafe fn sift_rdep_builder_free(b: *mut SiftRdepBuilder) {
@@ -142,7 +142,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     }
     let old_bytes = (b.nrecs as usize) * core::mem::size_of::<SiftRdepRec>();
     let new_bytes = (next as usize) * core::mem::size_of::<SiftRdepRec>();
-    let new_ptr = unsafe { host_grow_copy(b.cx, b.recs.cast(), old_bytes, new_bytes, 8) };
+    let new_ptr = unsafe { host_grow_copy(b.cx.as_ref(), b.recs.cast(), old_bytes, new_bytes, 8) };
     if new_ptr.is_null() {
         b.overflow = true;
         return false;
@@ -215,7 +215,8 @@ pub unsafe fn sift_rdep_add_composite(
         if builder.keys_len + need > builder.keys_cap {
             let next = if builder.keys_cap == 0 { 256u64 } else { builder.keys_cap * 2 };
             let next = (builder.keys_len + need).max(next).next_power_of_two();
-            let new_keys = host_grow_copy(builder.cx, builder.keys.cast(), builder.keys_len as usize, next as usize, 8);
+            let new_keys =
+                host_grow_copy(builder.cx.as_ref(), builder.keys.cast(), builder.keys_len as usize, next as usize, 8);
             if new_keys.is_null() {
                 builder.overflow = true;
                 return;
@@ -389,7 +390,7 @@ pub unsafe fn sift_rdep_builder_finish(b: *mut SiftRdepBuilder, max_slice: u32, 
         if total > u64::from(u32::MAX) {
             return ptr::null_mut();
         }
-        let out_ptr = host_alloc_raw(ptr::null_mut(), total as usize, 8, true);
+        let out_ptr = host_alloc_raw(None, total as usize, 8, true);
         if out_ptr.is_null() {
             return ptr::null_mut();
         }

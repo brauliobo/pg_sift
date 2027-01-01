@@ -80,8 +80,18 @@ const _: () = assert!(core::mem::size_of::<CDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CDictPredCache>() == 48);
 #[inline]
-pub unsafe fn pg_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }.cast::<u8>()
+pub unsafe fn pg_alloc(cx: Option<&HostMemCtx>, bytes: usize, zero: bool) -> *mut u8 {
+    unsafe {
+        sift_host_alloc(
+            cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
+            ptr::null_mut(),
+            bytes.max(1),
+            8,
+            zero,
+            ptr::null_mut(),
+        )
+    }
+    .cast::<u8>()
 }
 #[inline]
 pub unsafe fn pg_free<T>(p: *mut T) {
@@ -106,10 +116,10 @@ pub use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_xid_horizon_value,
 };
 pub use crate::f2::storage::root::stor::{
-    sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try, sift_f2d_format_version,
-    sift_f2d_fsm_release_try, sift_f2d_mcxt_create, sift_f2d_meta_upgrade_minor_try, sift_f2d_pred_i64_set_try,
-    sift_f2d_range_zone_read_try, sift_f2d_register_preferred_cbs, sift_f2d_rel_nblocks, sift_f2d_repalloc_huge,
-    sift_f2d_snap_info, sift_f2d_top_xact_mcxt, sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
+    sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_format_version, sift_f2d_fsm_release_try,
+    sift_f2d_mcxt_create, sift_f2d_meta_upgrade_minor_try, sift_f2d_pred_i64_set_try, sift_f2d_range_zone_read_try,
+    sift_f2d_register_preferred_cbs, sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info,
+    sift_f2d_top_xact_mcxt, sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
 };
 #[inline]
 pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {

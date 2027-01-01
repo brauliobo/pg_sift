@@ -1,3 +1,5 @@
+#[cfg(feature = "host-pg")]
+pub mod adaptive;
 pub mod aux_budget;
 pub mod daymask;
 #[cfg(feature = "host-pg")]
@@ -6,11 +8,13 @@ pub mod key_enc;
 pub mod key_marks;
 pub mod key_plan;
 pub mod key_plan_probe;
+#[cfg(feature = "host-pg")]
 pub mod lazy;
 pub mod mstats;
 pub mod mstats_build;
 #[cfg(feature = "host-pg")]
 pub mod plan;
+#[cfg(feature = "host-pg")]
 pub mod plan_cache;
 pub mod planner_math;
 pub mod rel_view;

@@ -19,7 +19,7 @@ use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_inlin
 use crate::f2::storage::compact::runner::xform_log_api::{
     sift_transform_commit, sift_transform_dep_hint_begin, sift_transform_dep_hint_end, sift_transform_needed,
 };
-use crate::f2::storage::compact::runner::{sift_compact_any_packed_slot, sift_compact_read_inputs};
+use crate::f2::storage::compact::runner::{InputSource, sift_compact_read_inputs};
 use crate::f2::storage::compact::sink::*;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::log::CSiftTransformPrepared;
@@ -271,10 +271,11 @@ impl OnlineHost for PgCompact<'_> {
                 || bounds_hold(job.cut, sift_f2c_col_delta_anchor_flags(rel.as_ptr(), &run.entry));
             let mut nparts: c_int = 0;
             let parts = sift_manifest_read_parts(rel.as_ptr(), &run.entry, &mut nparts);
-            let cache = ptr::from_mut(job.horizon).cast();
-            let inputs =
-                sift_compact_read_inputs(rel, part_id, parts.cast(), nparts, gens.as_ptr(), n, cache, ptr::null_mut());
-            job.inputs = Inputs::new(inputs.cast(), n);
+            let manifest = sift_pg_base::guard::opt_slice(parts.cast(), nparts.max(0) as usize);
+            let inputs = super::pg_try::run_pg_call_out(rel.as_ptr(), ptr::null_mut(), || {
+                sift_compact_read_inputs(rel, part_id, InputSource::Manifest(manifest, gens), job.horizon)
+            });
+            job.inputs = Inputs::new(inputs, n);
             let inputs = &job.inputs;
             if let Some(draft) = draft.as_deref_mut() {
                 let first = inputs.as_ptr().cast();
@@ -282,7 +283,7 @@ impl OnlineHost for PgCompact<'_> {
                     && !inputs.any_unsettled()
                     && sift_transform_inline_ok(rel, run.bridged, first, size_of::<CSiftCompactIn>(), n);
             }
-            let packed = sift_compact_any_packed_slot(inputs.as_ptr().cast(), n);
+            let packed = inputs.descs().any(|d| d.flags & sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT as u16 != 0);
             if packed {
                 sift_manifest_require_owners(rel.as_ptr());
             }
@@ -295,7 +296,7 @@ impl OnlineHost for PgCompact<'_> {
                 n,
                 horizon,
             ));
-            job.asked.slack = sift_compact_preagg_slack(parts.cast(), nparts, gens, n);
+            job.asked.slack = sift_compact_preagg_slack(manifest, gens);
             pg_free(parts);
             if let Some(view) = job.derived.as_deref_mut() {
                 *view = sift_derived_list_prepare(rel.as_ptr());

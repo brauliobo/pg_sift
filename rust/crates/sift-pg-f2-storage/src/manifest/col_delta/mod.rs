@@ -77,12 +77,7 @@ pub struct CSiftCdPartBytes {
     pub used: bool,
 }
 const _: () = assert!(size_of::<CSiftCdPartBytes>() == 24);
-pub(super) use crate::manifest::fm::{
-    sift_r3_cd_ops_judge_try, sift_r3_cd_reader_read_try, sift_r3_cd_writer_append_head_try,
-    sift_r3_cd_writer_commit_anchor_try, sift_r3_cd_writer_dir_add_try, sift_r3_cd_writer_dir_data_head_try,
-    sift_r3_cd_writer_dir_promote_try, sift_r3_cd_writer_new_page_try, sift_r3_cd_writer_reserve_gens_try,
-    sift_r3_cddir_chain_read_try, sift_r3_col_delta_enabled,
-};
+pub(super) use crate::manifest::fm::sift_r3_col_delta_enabled;
 pub use sift_f2_manifest::col_delta_helpers::cd_att_bit;
 pub(super) use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
 pub(crate) use sift_f2_manifest::col_delta_helpers::{
@@ -112,7 +107,7 @@ fn value_bytes(c: &CSiftColDeltaCol) -> u32 {
     varint_len(u64::from(c.cell.slen)) + c.cell.slen
 }
 #[inline]
-fn payload_bytes_slice(cols: &[CSiftColDeltaCol]) -> u32 {
+pub fn sift_col_delta_payload_bytes(cols: &[CSiftColDeltaCol]) -> u32 {
     let mut n = 0u32;
     for c in cols {
         n = n.wrapping_add(size_of::<CSiftColDeltaColHdr>() as u32 + value_bytes(c));
@@ -121,7 +116,7 @@ fn payload_bytes_slice(cols: &[CSiftColDeltaCol]) -> u32 {
 }
 #[inline]
 fn rec_fits(cap: u32, flags: u8, cols: &[CSiftColDeltaCol]) -> u32 {
-    let payload = payload_bytes_slice(cols);
+    let payload = sift_col_delta_payload_bytes(cols);
     let rec_bytes = align8(size_of::<SiftColDeltaEntryHdr>() + payload as usize) as u32;
     let max_cols = if (flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 {
         SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR
@@ -137,11 +132,11 @@ fn rec_fits(cap: u32, flags: u8, cols: &[CSiftColDeltaCol]) -> u32 {
     }
     rec_bytes
 }
-pub unsafe fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int {
+pub fn sift_col_delta_admit(p: &CSiftColDeltaPolicyIn) -> c_int {
     if !sift_r3_col_delta_enabled() {
         return SIFT_CD_DISABLED;
     }
-    let p = unsafe { &*in_ };
+
     if p.live_attrs < SIFT_COL_DELTA_MIN_LIVE_ATTRS {
         return SIFT_CD_NARROW_TABLE;
     }
@@ -167,13 +162,6 @@ pub unsafe fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn) -> c_int {
         return DELTA_CHAIN_FULL;
     }
     SIFT_CD_OK
-}
-pub unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols: c_int) -> u32 {
-    if ncols <= 0 || cols.is_null() {
-        return 0;
-    }
-    let s = unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) };
-    payload_bytes_slice(s)
 }
 pub unsafe extern "C" fn sift_col_delta_encode(
     dst: *mut u8,
@@ -328,126 +316,114 @@ fn bloom_of_col(b: &mut CSiftColDeltaBatch, col: &CSiftColDeltaPatch) {
         b.page_flags |= SIFT_CDPG_LEAVES;
     }
 }
-unsafe fn check_batch(
-    rec: *const u8,
-    avail: u32,
+fn check_batch(
+    rec: &[u8],
     h: &SiftColDeltaEntryHdr,
-    summary: *mut CSiftColDeltaBatch,
-) -> *const c_char {
-    unsafe {
-        let why = sift_col_delta_batch_check(rec, avail, summary);
-        if why.is_null() && !summary.is_null() {
-            let s = &mut *summary;
-            bloom_of_hdr(s, h);
-            s.dir_flags |= SIFT_CDD_FLAG_HAS_BATCH;
-        }
-        why
+    mut summary: Option<&mut CSiftColDeltaBatch>,
+) -> Result<(), &'static core::ffi::CStr> {
+    let why = unsafe {
+        sift_col_delta_batch_check(
+            rec.as_ptr(),
+            rec.len() as u32,
+            summary.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
+        )
+    };
+    if !why.is_null() {
+        return Err(unsafe { core::ffi::CStr::from_ptr(why) });
     }
+    if let Some(s) = summary {
+        bloom_of_hdr(s, h);
+        s.dir_flags |= SIFT_CDD_FLAG_HAS_BATCH;
+    }
+    Ok(())
 }
-pub(super) unsafe fn record_check(rec: *const u8, avail: u32, summary: *mut CSiftColDeltaBatch) -> *const c_char {
-    unsafe {
-        if (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
-            return c"a record is shorter than its header".as_ptr();
-        }
-        let mut h = SiftColDeltaEntryHdr::default();
-        sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
-        if (h.rec_bytes as usize) < size_of::<SiftColDeltaEntryHdr>()
-            || (h.rec_bytes as usize) > SIFT_COL_DELTA_MAX_REC_BYTES
-            || !h.rec_bytes.is_multiple_of(8)
-        {
-            return c"a record has a size the format does not allow".as_ptr();
-        }
-        if u32::from(h.rec_bytes) > avail {
-            return c"a record runs past the bytes of its page".as_ptr();
-        }
-        if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
-            return check_batch(rec, avail, &h, summary);
-        }
-        let max_cols = if (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 {
-            SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR
-        } else {
-            SIFT_COL_DELTA_MAX_COLS_PER_REC
-        };
-        if (h.flags & !SIFT_CDENT_KNOWN) != 0
-            || (h.ncols as usize) > max_cols
-            || ((h.flags & SIFT_CDENT_FLAG_NOOP) != 0) != (h.ncols == 0)
-        {
-            return c"a record has flags or a column count the format does not allow".as_ptr();
-        }
-        if i64::from(h.row_ordinal) >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || h.tid_off == 0 {
-            return c"a record names a row the format does not have".as_ptr();
-        }
-        if !summary.is_null() {
-            bloom_of_hdr(&mut *summary, &h);
-        }
-        let leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
-        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
-        let end = rec.add(h.rec_bytes as usize);
-        let mut prev = -1i16;
-        for _ in 0..h.ncols {
-            let mut col = CSiftColDeltaPatch::default();
-            p = sift_col_delta_decode_col(p, end, &mut col);
-            if p.is_null() {
-                return c"a column of a record is not one of the format".as_ptr();
-            }
-            let kind = col_kind(col.flags);
-            if (col.attnum == SIFT_CD_ATT_TID_REMAP
-                && (!leaf_addr || kind != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
-                || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
-                || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0) && !leaf_addr)
-                || ((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
-                    && (kind != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
-            {
-                return c"a column of a record is of a kind its flags do not allow".as_ptr();
-            }
-            if col.attnum <= prev {
-                return c"the columns of a record are not in ascending order of attribute".as_ptr();
-            }
-            if !summary.is_null() {
-                bloom_of_col(&mut *summary, &col);
-            }
-            prev = col.attnum;
-        }
-        if end.offset_from(p) >= 8 {
-            return c"a record has bytes past its columns".as_ptr();
-        }
-        let pad_len = end.offset_from(p).max(0) as usize;
-        if sift_pg_base::guard::opt_slice(p, pad_len).iter().any(|&b| b != 0) {
-            return c"the padding of a record is not zero".as_ptr();
-        }
-        ptr::null()
+pub(super) fn record_check(
+    rec: &[u8],
+    mut summary: Option<&mut CSiftColDeltaBatch>,
+) -> Result<(), &'static core::ffi::CStr> {
+    let h = SiftColDeltaEntryHdr::decode(rec).map_err(|_| c"a record is shorter than its header")?;
+    if (h.rec_bytes as usize) < size_of::<SiftColDeltaEntryHdr>()
+        || (h.rec_bytes as usize) > SIFT_COL_DELTA_MAX_REC_BYTES
+        || !h.rec_bytes.is_multiple_of(8)
+    {
+        return Err(c"a record has a size the format does not allow");
     }
+    if usize::from(h.rec_bytes) > rec.len() {
+        return Err(c"a record runs past the bytes of its page");
+    }
+    if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
+        return check_batch(rec, &h, summary);
+    }
+    let max_cols = if (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 {
+        SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR
+    } else {
+        SIFT_COL_DELTA_MAX_COLS_PER_REC
+    };
+    if (h.flags & !SIFT_CDENT_KNOWN) != 0
+        || (h.ncols as usize) > max_cols
+        || ((h.flags & SIFT_CDENT_FLAG_NOOP) != 0) != (h.ncols == 0)
+    {
+        return Err(c"a record has flags or a column count the format does not allow");
+    }
+    if i64::from(h.row_ordinal) >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || h.tid_off == 0 {
+        return Err(c"a record names a row the format does not have");
+    }
+    if let Some(s) = summary.as_deref_mut() {
+        bloom_of_hdr(s, &h);
+    }
+    let leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
+    let mut bytes = &rec[size_of::<SiftColDeltaEntryHdr>()..usize::from(h.rec_bytes)];
+    let mut prev = -1i16;
+    for _ in 0..h.ncols {
+        let (col, _) = decode_col(&mut bytes).ok_or(c"a column of a record is not one of the format")?;
+        let kind = col_kind(col.flags);
+        if (col.attnum == SIFT_CD_ATT_TID_REMAP
+            && (!leaf_addr || kind != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
+            || ((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0)
+            || (((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0) && !leaf_addr)
+            || ((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
+                && (kind != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0))
+        {
+            return Err(c"a column of a record is of a kind its flags do not allow");
+        }
+        if col.attnum <= prev {
+            return Err(c"the columns of a record are not in ascending order of attribute");
+        }
+        if let Some(s) = summary.as_deref_mut() {
+            bloom_of_col(s, &col);
+        }
+        prev = col.attnum;
+    }
+    if bytes.len() >= 8 {
+        return Err(c"a record has bytes past its columns");
+    }
+    if bytes.iter().any(|&b| b != 0) {
+        return Err(c"the padding of a record is not zero");
+    }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
-    unsafe { record_check(rec, avail, ptr::null_mut()) }
+    record_check(unsafe { sift_pg_base::guard::opt_slice(rec, avail as usize) }, None)
+        .err()
+        .map_or(ptr::null(), core::ffi::CStr::as_ptr)
 }
-pub(super) unsafe fn bloom_of_record(
+pub(super) fn bloom_of_record(
     b: &mut CSiftColDeltaBatch,
     h: &SiftColDeltaEntryHdr,
-    rec: *const u8,
+    rec: &[u8],
 ) -> Result<(), SiftError> {
-    unsafe {
-        if (h.flags & SIFT_CDENT_FLAG_BATCH) != 0 {
-            let why = check_batch(rec, u32::from(h.rec_bytes), h, b);
-            if !why.is_null() {
-                let msg = core::ffi::CStr::from_ptr(why).to_string_lossy();
-                return Err(internal_err(format!("invalid column delta batch: {msg}")));
-            }
-            return Ok(());
-        }
-        bloom_of_hdr(b, h);
-        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
-        let end = rec.add(h.rec_bytes as usize);
-        for _ in 0..h.ncols {
-            let mut col = CSiftColDeltaPatch::default();
-            p = sift_col_delta_decode_col(p, end, &mut col);
-            if p.is_null() {
-                return Err(internal_err("a column delta record was added to a batch before it was checked"));
-            }
-            bloom_of_col(b, &col);
-        }
-        Ok(())
+    if h.flags & SIFT_CDENT_FLAG_BATCH != 0 {
+        return check_batch(rec, h, Some(b))
+            .map_err(|why| internal_err(format!("invalid column delta batch: {}", why.to_string_lossy())));
     }
+    bloom_of_hdr(b, h);
+    let mut bytes = &rec[size_of::<SiftColDeltaEntryHdr>()..usize::from(h.rec_bytes)];
+    for _ in 0..h.ncols {
+        let (col, _) = decode_col(&mut bytes)
+            .ok_or_else(|| internal_err("a column delta record was added to a batch before it was checked"))?;
+        bloom_of_col(b, &col);
+    }
+    Ok(())
 }
 #[inline]
 pub(super) fn widen_xids(lo: &mut u64, hi: &mut u64, fx: u64) {
@@ -457,12 +433,12 @@ pub(super) fn widen_xids(lo: &mut u64, hi: &mut u64, fx: u64) {
 pub(super) unsafe fn batch_note_record(
     b: &mut CSiftColDeltaBatch,
     next: u64,
-    rec: *const u8,
+    rec: &[u8],
     h: &SiftColDeltaEntryHdr,
 ) -> Result<(), SiftError> {
     unsafe {
         b.nbytes = b.nbytes.wrapping_add(u32::from(h.rec_bytes));
-        b.nentries = b.nentries.wrapping_add(sift_col_delta_rec_rows(rec) as u16);
+        b.nentries = b.nentries.wrapping_add(sift_col_delta_rec_rows(rec.as_ptr()) as u16);
         bloom_of_record(b, h, rec)?;
         widen_xids(&mut b.min_xid, &mut b.max_xid, xid_fxid_at(next, h.xmin));
         Ok(())
@@ -508,7 +484,7 @@ pub(super) fn batch_slice(
             if part.nbytes + u32::from(h.rec_bytes) > room {
                 break;
             }
-            batch_note_record(&mut part, next, rec, &h)?;
+            batch_note_record(&mut part, next, &rem[..h.rec_bytes as usize], &h)?;
             rem = &rem[h.rec_bytes as usize..];
         }
         Ok(part)

@@ -1,6 +1,7 @@
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
 use crate::rows::row_key;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::zero::FromZeros;
 mod ops;
 use crate::am::vm_clear_orphan::{sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note};
@@ -26,7 +27,7 @@ pub use crate::leaf::dml::ops::*;
 use crate::leaf::{
     CSiftTblTidPool, RowChange, SIFT_TBL_ROWS_PER_VBLOCK, att_datum_equal, cell_of_datum, cur_xid_sub_trigs,
     hold_location, make_single_slot, pgstat_count_delete, pgstat_count_insert, pgstat_count_update, sift_f2_pg_gate,
-    sift_f2_pg_slot_tid, slot_get_all_attrs, slot_set_tid, snap_is_mvcc, tbl_extra, tbl_log_key, vblock_lease_take,
+    slot_get_all_attrs, slot_set_tid, snap_is_mvcc, tbl_extra, tbl_log_key, vblock_lease_take,
 };
 use crate::lock::api::{sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written};
 use crate::lock::row::{
@@ -493,7 +494,7 @@ pub unsafe fn dml_multi_insert_try(
             if unsafe { sift_stage_rows(rel.as_ptr()) } == 0 {
                 unsafe { sift_tbl_rowlock_staged_written(rel.as_ptr()) };
             } else {
-                let ts: Vec<_> = slots.iter().copied().map(sift_f2_pg_slot_tid).collect();
+                let ts: Vec<_> = slots.iter().map(|slot| slot.address().to_u64()).collect();
                 let mut lo = vec![0u64; slots.len()];
                 let mut hi = vec![0u64; slots.len()];
                 let nr = sift_rs_f2_dml_coalesce_tids(&ts, n, &mut lo, &mut hi);

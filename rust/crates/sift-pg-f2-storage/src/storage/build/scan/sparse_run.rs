@@ -19,7 +19,7 @@ use crate::f2::storage::build::scan::types::{
 };
 use crate::f2::storage::build::scan::{load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows};
 use crate::f2::storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
-use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
+use crate::f2::storage::col_delta::{run_pg, run_pg_out};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabRefs};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             if nleaves <= 0 {
                 return Ok(());
             }
-            let _mg = McxtRestoreGuard::switch_to(d.gcx);
+            let _mg = sift_pg_base::pg::PgMcxtGuard::switch(d.gcx);
             let (rel_ref, s_ref, schema_ref, lg_ref, gv_ref) = (&*d.rel, &*d.s, &*d.schema, &mut *d.lg, &*d.v);
             let nc_sch = schema_ref.ncols();
             let views_sl = opt_slice_mut(d.views, nc_sch.max(1));
@@ -157,16 +157,12 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 let has_children =
                     crate::f2::storage::abi::ColSchemaRef::from_ref(schema_ref).cols().iter().any(|c| c.parent >= 0);
                 if has_children {
-                    let mut parent = ptr::null_mut();
-                    sift_rs_cdi_schema_parent(schema_ref, d.gcx, &mut parent)?;
+                    let parent = sift_rs_cdi_schema_parent(
+                        schema_ref,
+                        <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(d.gcx),
+                    )?;
                     let mut extra = vec![0i32; nc_sch];
-                    let nextra = sift_cdi_gran_group_leaves(
-                        gm,
-                        parent,
-                        nc_sch as i32,
-                        opt_slice_mut(extra.as_mut_ptr(), (nc_sch as i32).max(0) as usize),
-                        nc_sch as i32,
-                    );
+                    let nextra = sift_cdi_gran_group_leaves(gm, parent, &mut extra);
                     if nextra > 0 {
                         leaf_vec.extend_from_slice(&extra[..nextra as usize]);
                         full_decode = true;
@@ -240,7 +236,14 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 }
             }
             if any_decoded && !gm.is_null() && (full_decode || ((*gm).attnum_bloom & decoded_bloom) != 0) {
-                let _ = sift_cdi_map_patch((*d.pp).cd_map.cast(), d.schema, d.g, d.views, ptr::null_mut(), d.n, d.gcx);
+                let _ = sift_cdi_map_patch(
+                    (*d.pp).cd_map.cast::<sift_pg_table::types::CSiftColDeltaPartMap>().as_ref(),
+                    schema_ref,
+                    d.g,
+                    views_sl,
+                    d.n,
+                    &*d.gcx,
+                );
             }
             Ok(())
         });

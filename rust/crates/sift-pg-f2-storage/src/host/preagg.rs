@@ -1,11 +1,34 @@
 use super::*;
-use sift_abi::handles::{SiftF2Store, SiftProjPartSpec};
+use core::ptr::NonNull;
+use sift_abi::handles::{SiftBlockSort, SiftF2Store, SiftProjPartSpec};
+use sift_host::SiftError;
 fn host() -> &'static PreaggHost {
     &super::host().preagg
 }
+/// What a derived index keeps outside its meta page.
+#[derive(Debug)]
+pub enum DerivedEntry<'a> {
+    DirectoryPage(u32),
+    /// A payload part. Each one comes once, however many records link to it.
+    Payload {
+        part_id: u32,
+        part: &'a crate::f2::storage::abi::SiftPartDesc,
+    },
+}
 sift_pg_base::host_table! {
 PreaggHost;
-rs_safe fn record_payload_range(rec: &SiftDerivedRecord) -> DerivedPayloadRange;
+rs_safe fn visit_derived(
+    index: &sift_abi::HostRel,
+    meta: &sift_f2_manifest::wire::SiftColMetaPageData,
+    visit: &mut dyn FnMut(DerivedEntry<'_>) -> Result<(), SiftError>,
+) -> Result<(), SiftError>;
+rs_safe fn count_derived_payloads(index: &sift_abi::HostRel) -> Result<c_int, SiftError>;
+rs_unsafe fn read_ready_ledger(
+    index: &sift_abi::HostRel,
+    base: *const CDerivedBase,
+    ledger: &mut SiftDerivedLedger,
+    header_only: bool,
+) -> Result<bool, SiftError>;
 c_unsafe fn sift_preagg_gran_read(
     rel: *mut sift_abi::HostRel,
     pp: *const crate::f2::storage::preagg::v2_wire::CPreaggPart,
@@ -65,7 +88,7 @@ c_unsafe fn sift_preagg_cube_declared(
 ) -> bool;
 rs_unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool;
 c_unsafe fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, leaf: c_int) -> bool;
-rs_unsafe fn sift_derived_progress_carried(build: *mut SiftDerivedBuildPrefix, rows: u64);
+rs_safe fn sift_progress_build_reused(copied: u64, carried: u64);
 rs_unsafe fn sift_drop_add_tally(
     total: *mut crate::f2::storage::compact::core::SiftDropResult,
     part: *const crate::f2::storage::compact::core::SiftDropResult,
@@ -92,34 +115,7 @@ rs_unsafe fn sift_drop_vm_ranges(
     ngens: c_int,
     out: *mut SiftVmClearRange,
 ) -> c_int;
-rs_unsafe fn sift_derived_range_has_dirty(bits: *const u64, start: u32, span: u32) -> bool;
-rs_safe fn record_range_slice(r: &mut SiftDerivedRecord, sub_start: u32, sub_len: u32, prorate_rows: bool) -> bool;
-rs_unsafe fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord);
-rs_unsafe fn sift_derived_append_carried(build: *mut c_void, record: *const SiftDerivedRecord);
-rs_unsafe fn sift_derived_carry_records(
-    previous: *const SiftDerivedLedger,
-    s: *const SiftDerivedSourcePart,
-    pos: *mut c_int,
-    build: *mut c_void,
-);
-c_unsafe fn sift_derived_get(
-    ledger: *const SiftDerivedLedger,
-    i: c_int,
-    r: *mut SiftDerivedRecord,
-) -> *mut SiftDerivedRecord;
-rs_unsafe fn sift_derived_granule_record(
-    ledger: *const SiftDerivedLedger,
-    src_gen: u64,
-    g: u32,
-) -> *const SiftDerivedRecord;
-c_unsafe fn sift_derived_lower(ledger: *const SiftDerivedLedger, target_gen: u64) -> c_int;
-c_unsafe fn sift_derived_next_record(
-    ledger: *const SiftDerivedLedger,
-    target_gen: u64,
-    pos: *mut c_int,
-    record: *mut SiftDerivedRecord,
-) -> bool;
-c_unsafe fn sift_derived_record(ledger: *const SiftDerivedLedger, src_gen: u64) -> *const SiftDerivedRecord;
+rs_unsafe fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError>;
 c_unsafe fn sift_preagg_distinct_unpack(
     ref_ptr: *const crate::f2::storage::preagg::types::SiftPreaggDistRef,
     bytes: *const u8,
@@ -167,12 +163,6 @@ rs_unsafe fn sift_map_key_hash(
     p2: *const c_char,
     len2: u32,
 ) -> u64;
-rs_unsafe fn sift_deps_sec_validate_header(
-    sec: *const c_void,
-    len: u64,
-    ngranules: u32,
-    expected_spec: u64,
-) -> *const c_char;
 rs_unsafe fn sift_derived_list_dirty_view(
     cache: *mut sift_abi::HostLookupCache,
     h: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr,
@@ -209,14 +199,13 @@ rs_unsafe fn sift_host_lookup_spec_dirty_view(spec: *const sift_abi::handles::Si
 rs_unsafe fn sift_lookup_deps_note_written(index: *mut sift_abi::HostRel, has_rdep: bool);
 c_unsafe fn sift_lookup_granule_current_rdep(src: *const SiftDerivedListPart, g: u32, cache: *mut sift_abi::HostLookupCache) -> bool;
 rs_unsafe fn sift_lookup_rdep_dirty_granules(
-    dlp: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     ng: u32,
     dirty: *const SiftLookupDirtyView,
-    dirty_bm_out: *mut *mut u8,
-    nchanged_out: *mut u32,
-) -> bool;
+    bits: &mut [u8],
+) -> Option<u32>;
 c_unsafe fn sift_derived_list_close(dlp: *mut SiftDerivedListPart);
-rs_unsafe fn sift_derived_list_granule_dependent(dlp: *const SiftDerivedListPart, g: u32) -> bool;
+rs_unsafe fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool;
 c_unsafe fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart);
 c_unsafe fn sift_derived_list_matches_view(
     part: *const SiftDerivedListPart,
@@ -234,13 +223,12 @@ rs_unsafe fn sift_derived_list_raw_cube(
     dlp: *const SiftDerivedListPart,
 ) -> *mut crate::f2::storage::lookup::codecs::CLookupRawCubePart;
 rs_unsafe fn sift_derived_list_refs_match(
-    dlp: *const SiftDerivedListPart,
+    list: &SiftDerivedListPart,
     g: u32,
     cache: *mut sift_abi::HostLookupCache,
-    route_changed: *mut bool,
+    route_changed: Option<&mut bool>,
 ) -> bool;
 rs_unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> *const c_char;
-rs_unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool;
 rs_unsafe fn sift_derived_base_has_derived(base: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_derived_request_for_base(base: *mut sift_abi::HostRel);
 c_unsafe fn sift_derived_request_for_base_part(base: *mut sift_abi::HostRel, change: c_int, dirty: u64);

@@ -1,15 +1,17 @@
+use super::pg::val_rows::{Candidate, Inserter, ValidationScan};
+use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::c::{limit_of, sift_host_mem_budget_bytes};
 use crate::f2::consts::{VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB};
 use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-use crate::f2::storage::build::core::build::{SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count};
 use crate::f2::storage::build::core::par::{
-    CParLeader, CParWorker, sift_r3_par_common_init, sift_r3_par_cv_cancel_sleep, sift_r3_par_end,
-    sift_r3_par_enter_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init, sift_r3_par_spin_release,
-    sift_r3_par_wait_try, sift_r3_par_worker_begin_try, sift_r3_par_worker_end, sift_r3_par_worker_number,
+    CParLeader, CParWorker, cancel_wait, sift_r3_par_common_init, sift_r3_par_enter_try, sift_r3_par_spin_acquire,
+    sift_r3_par_spin_init, sift_r3_par_spin_release, sift_r3_par_wait_try, sift_r3_par_worker_begin_try,
+    sift_r3_par_worker_number,
 };
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
+use crate::host::{sift_par_end, sift_par_worker_end, sift_progress_build_count};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -54,15 +56,13 @@ unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
 }
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
-    sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast, sift_r3_val_cv_init,
-    sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len, sift_r3_val_est_snap_space, sift_r3_val_file_close,
-    sift_r3_val_file_read_try, sift_r3_val_file_write_try, sift_r3_val_fill_vm_window_try, sift_r3_val_heap_blocks,
-    sift_r3_val_ins_begin_try, sift_r3_val_ins_end, sift_r3_val_launch_workers_try, sift_r3_val_log_done,
-    sift_r3_val_mq_create_receivers_try, sift_r3_val_mq_detach, sift_r3_val_open_temp_try,
+    sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_debug_query_len, sift_r3_val_est_snap_space,
+    sift_r3_val_file_close, sift_r3_val_file_read_try, sift_r3_val_file_write_try, sift_r3_val_fill_vm_window_try,
+    sift_r3_val_heap_blocks, sift_r3_val_ins_begin_try, sift_r3_val_ins_end, sift_r3_val_launch_workers_try,
+    sift_r3_val_log_done, sift_r3_val_mq_create_receivers_try, sift_r3_val_open_temp_try,
     sift_r3_val_progress_finish_try, sift_r3_val_progress_incr_blocks, sift_r3_val_progress_start_try,
-    sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try, sift_r3_val_scan_ctx_begin_try, sift_r3_val_scan_ctx_end,
-    sift_r3_val_scan_tidrange_try, sift_r3_val_setup_par_try, sift_r3_val_snapshot_usage,
-    sift_r3_val_worker_mq_attach_try, sift_r3_val_workers_try,
+    sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try, sift_r3_val_scan_tidrange_try, sift_r3_val_setup_par_try,
+    sift_r3_val_snapshot_usage, sift_r3_val_worker_mq_attach_try, sift_r3_val_workers_try,
 };
 unsafe fn plan_validation(heap: *mut HostRel, spill: &mut c_int) -> Result<*mut CValidationPlan, SiftError> {
     unsafe {
@@ -74,7 +74,7 @@ unsafe fn plan_validation(heap: *mut HostRel, spill: &mut c_int) -> Result<*mut 
         plan.nwords = nwords;
         plan.capacity = capacity;
         sift_r3_par_spin_init(&mut plan.lock);
-        sift_r3_val_cv_init(plan.ready.as_mut_ptr());
+        sift_pg_sys::pg::ConditionVariableInit(plan.ready.as_mut_ptr().cast());
         if nwords > capacity {
             *spill = sift_r3_val_open_temp_try()?;
         }
@@ -82,12 +82,11 @@ unsafe fn plan_validation(heap: *mut HostRel, spill: &mut c_int) -> Result<*mut 
         let loop_res = (|| -> Result<(), SiftError> {
             for start in (0..nwords).step_by(capacity as usize) {
                 let count = window_size(plan, start);
-                let bytes = (count as usize) * 8;
+                let words = crate::guard::opt_slice_mut(plan_words(plan_ptr), count as usize);
                 sift_pg_base::pg::check_interrupts()?;
-                plan.selected +=
-                    sift_r3_val_fill_vm_window_try(&*heap, &mut vm_buf, nblocks, start, count, plan_words(plan_ptr))?;
+                plan.selected += sift_r3_val_fill_vm_window_try(&*heap, &mut vm_buf, nblocks, start, words)?;
                 if *spill >= 0 {
-                    sift_r3_val_file_write_try(*spill, plan_words(plan_ptr).cast(), bytes, (start as i64) * 8)?;
+                    sift_r3_val_file_write_try(*spill, words, (start as i64) * 8)?;
                 }
             }
             Ok(())
@@ -106,46 +105,46 @@ unsafe fn claim_word(
     word_out: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let plan = &mut *plan_ptr;
+        use sift_pg_sys::pg;
+        let cv = (&raw mut (*plan_ptr).ready).cast();
         let mut waiting = false;
         loop {
-            sift_r3_par_spin_acquire(&mut plan.lock);
-            let pos = plan.next;
-            if pos < plan.end {
-                *word_out = *plan_words(plan_ptr).add((pos % plan.capacity) as usize);
+            sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
+            let pos = (*plan_ptr).next;
+            if pos < (*plan_ptr).end {
+                *word_out = *plan_words(plan_ptr).add((pos % (*plan_ptr).capacity) as usize);
                 *base_out = pos * VALIDATE_BLOCKS_PER_WORD;
-                plan.next += 1;
-                sift_r3_par_spin_release(&mut plan.lock);
+                (*plan_ptr).next += 1;
+                sift_r3_par_spin_release(&mut (*plan_ptr).lock);
                 if waiting {
-                    sift_r3_par_cv_cancel_sleep();
+                    cancel_wait();
                 }
                 return Ok(true);
-            } else if pos < plan.nwords {
-                sift_r3_par_spin_release(&mut plan.lock);
+            } else if pos < (*plan_ptr).nwords {
+                sift_r3_par_spin_release(&mut (*plan_ptr).lock);
                 if spill < 0 {
-                    sift_r3_val_cv_sleep_try(plan.ready.as_mut_ptr())?;
+                    sift_pg_base::pg::guard(|| pg::ConditionVariableSleep(cv, pg::PG_WAIT_EXTENSION))?;
                     waiting = true;
                 } else {
-                    let count = window_size(plan, pos);
-                    let bytes = (count as usize) * 8;
-                    sift_r3_val_file_read_try(spill, plan_words(plan_ptr).cast(), bytes, (pos as i64) * 8)?;
-                    sift_r3_par_spin_acquire(&mut plan.lock);
-                    plan.end += count;
-                    plan.windows += 1;
-                    sift_r3_par_spin_release(&mut plan.lock);
-                    sift_r3_val_cv_broadcast(plan.ready.as_mut_ptr());
+                    let count = (*plan_ptr).capacity.min((*plan_ptr).nwords - pos);
+                    let words = crate::guard::opt_slice_mut(plan_words(plan_ptr), count as usize);
+                    sift_r3_val_file_read_try(spill, words, (pos as i64) * 8)?;
+                    sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
+                    (*plan_ptr).end += count;
+                    (*plan_ptr).windows += 1;
+                    sift_r3_par_spin_release(&mut (*plan_ptr).lock);
+                    pg::ConditionVariableBroadcast(cv);
                 }
                 continue;
             }
-            sift_r3_par_spin_release(&mut plan.lock);
+            sift_r3_par_spin_release(&mut (*plan_ptr).lock);
             if waiting {
-                sift_r3_par_cv_cancel_sleep();
+                cancel_wait();
             }
             return Ok(false);
         }
     }
 }
-/* mode: 0 = insert_missing, 1 = send_candidate, 2 = keep_candidate */
 
 unsafe fn scan_candidates(
     heap: *mut HostRel,
@@ -153,14 +152,13 @@ unsafe fn scan_candidates(
     snapshot: *mut HostSnap,
     plan_ptr: *mut CValidationPlan,
     build_snap: *mut c_void,
-    mode: c_int,
-    arg: *mut c_void,
+    mut candidate: Candidate<'_>,
     spill: c_int,
     total: &AtomicU64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (slot, moves) = sift_r3_val_scan_ctx_begin_try(&*heap, snapshot)?;
-        let (mut scan, mut scanned, mut completed) = (ptr::null_mut(), 0u64, 0u32);
+        let mut scan = ValidationScan::begin(&*heap, snapshot)?;
+        let mut completed = 0u32;
         let res = (|| -> Result<(), SiftError> {
             let (mut base, mut bits) = (0u32, 0u64);
             while claim_word(plan_ptr, spill, &mut base, &mut bits)? {
@@ -175,22 +173,18 @@ unsafe fn scan_candidates(
                         &*heap,
                         &*index,
                         snapshot,
-                        moves,
                         &mut scan,
-                        &*slot,
                         build_snap,
                         base + first,
                         base + end - 1,
-                        mode,
-                        arg,
-                        &mut scanned,
+                        &mut candidate,
                     )? {
                         return Ok(());
                     }
                     bits = if end < VALIDATE_BLOCKS_PER_WORD { bits & (u64::MAX << end) } else { 0 };
                 }
                 completed += progress;
-                sift_r3_bld_progress_build_count(completed as c_int, (*plan_ptr).selected as c_int);
+                sift_progress_build_count(completed.into(), (*plan_ptr).selected.into());
                 if progress != 0 {
                     sift_r3_val_progress_incr_blocks(progress);
                 }
@@ -200,7 +194,7 @@ unsafe fn scan_candidates(
         sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
         (*plan_ptr).completed += completed;
         sift_r3_par_spin_release(&mut (*plan_ptr).lock);
-        sift_r3_val_scan_ctx_end(&*slot, moves, scan.cast::<sift_abi::HostIndexScan>().as_ref())?;
+        let scanned = scan.end()?;
         total.fetch_add(scanned, Ordering::SeqCst);
         res
     }
@@ -227,7 +221,7 @@ fn validation_bytes(plan: &CValidationPlan, build: usize, reference: usize, work
 unsafe fn validate_parallel(
     heap: *mut HostRel,
     index: *mut HostRel,
-    ins: *mut c_void,
+    ins: &mut Inserter,
     state: &mut CValidateIndexState,
     snapshot: *mut HostSnap,
     build: *const CBuildSnapshot,
@@ -265,9 +259,9 @@ unsafe fn validate_parallel(
             plan_size((*plan_ptr).end),
         );
         sift_r3_val_mq_create_receivers_try((*ldr).parts, workers)?;
-        let launched = sift_r3_val_launch_workers_try(ldr)?;
+        let launched = sift_r3_val_launch_workers_try(&mut *ldr)?;
         if launched == 0 {
-            sift_r3_par_end(ldr);
+            sift_par_end(ldr.cast());
             return Ok(0);
         }
         let mut c = CCandidateRows { cx: ptr::null_mut(), peak: 0, rows: ptr::null_mut(), desc: ptr::null_mut() };
@@ -275,8 +269,8 @@ unsafe fn validate_parallel(
             let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
             c.cx = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift validation candidates")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
-            let cres = sift_r3_val_cands_begin_try(c.cx, VALIDATE_STORE_PAYLOAD_KB);
-            c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);
+            let cres = sift_r3_val_cands_begin_try(VALIDATE_STORE_PAYLOAD_KB);
+            c.peak = sift_r3_p1_ctx_mem_allocated(&*c.cx);
             drop(_mcxt);
             let (desc, rows) = cres?;
             c.desc = desc.cast();
@@ -288,12 +282,11 @@ unsafe fn validate_parallel(
                 snapshot,
                 claims,
                 build_snap,
-                2,
-                (&raw mut c).cast(),
+                Candidate::Collect(&mut c),
                 spill,
                 &(*sh_ptr).scanned,
             )?;
-            sift_r3_val_cands_collect_try(ldr, &mut c)?;
+            sift_r3_val_cands_collect_try(&*ldr, &mut c)?;
             sift_r3_par_wait_try(ldr)?;
             (*plan_ptr).windows = (*claims).windows;
             (*plan_ptr).next = (*claims).next;
@@ -302,9 +295,9 @@ unsafe fn validate_parallel(
             *worker_blocks = (*sh_ptr).blocks.load(Ordering::Relaxed);
             Ok(())
         })();
-        sift_r3_par_end(ldr);
+        sift_par_end(ldr.cast());
         par_res?;
-        sift_r3_val_cands_insert_end_try(ins, snapshot, &mut c)?;
+        sift_r3_val_cands_insert_end_try(ins, snapshot, &c)?;
         pg_mcxt_delete(c.cx);
         Ok(launched)
     }
@@ -352,11 +345,20 @@ pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> 
         let plan = sh_ptr.byte_add((*sh_ptr).plan_offset).cast::<CValidationPlan>();
         let build_raw = sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>());
         let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
-        let sres = scan_candidates(w.heap, w.index, w.snapshot, plan, build_snap, 1, handle, -1, &(*sh_ptr).scanned);
+        let sres = scan_candidates(
+            w.heap,
+            w.index,
+            w.snapshot,
+            plan,
+            build_snap,
+            Candidate::Send(handle.cast()),
+            -1,
+            &(*sh_ptr).scanned,
+        );
         let after = sift_r3_val_heap_blocks(w.heap)?;
         (*sh_ptr).blocks.fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
-        sift_r3_val_mq_detach(handle);
-        sift_r3_par_worker_end(&mut w);
+        sift_pg_sys::pg::shm_mq_detach(handle.cast());
+        sift_par_worker_end((&raw mut w).cast());
         sres
     }
 }
@@ -385,16 +387,14 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut buf_before = [0u8; BUFFER_USAGE_SIZE];
-            let mut wal_before = [0u8; WAL_USAGE_SIZE];
-            sift_r3_val_snapshot_usage(buf_before.as_mut_ptr(), wal_before.as_mut_ptr());
+            let before = sift_r3_val_snapshot_usage();
             let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
             let reference = sift_r3_val_est_snap_space(snapshot);
             let mut spill: c_int = -1;
             let plan_ptr = plan_validation(heap, &mut spill)?;
             let blocks_before = sift_r3_val_heap_blocks(heap)?;
             sift_r3_val_progress_start_try(&*index, (*plan_ptr).selected)?;
-            let ins = sift_r3_val_ins_begin_try(&*heap, &*index, info.cast(), state)?;
+            let mut ins = sift_r3_val_ins_begin_try(&*heap, &*index, info.cast(), state)?;
             let mut workers =
                 if (*plan_ptr).selected == 0 { 0 } else { sift_r3_val_workers_try(&*heap, (*plan_ptr).selected)? };
             let mut reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
@@ -407,7 +407,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                     sift_r3_val_file_close(spill)?;
                 }
                 scope_free(plan_ptr);
-                sift_r3_val_ins_end(ins, info.cast())?;
+                sift_r3_val_ins_end(ins)?;
                 return Err(SiftError::limit(
                     "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
                     "Increase maintenance_work_mem for this build.",
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 workers = validate_parallel(
                     heap,
                     index,
-                    ins,
+                    &mut ins,
                     &mut *(state),
                     snapshot,
                     build,
@@ -436,7 +436,16 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 let scanned = AtomicU64::new(0);
                 let build_raw = build.cast::<u8>().add(core::mem::size_of::<CBuildSnapshot>());
                 let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
-                scan_candidates(heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned)?;
+                scan_candidates(
+                    heap,
+                    index,
+                    snapshot,
+                    plan_ptr,
+                    build_snap,
+                    Candidate::Insert(&mut ins),
+                    spill,
+                    &scanned,
+                )?;
                 (*state).htups = scanned.load(Ordering::Relaxed) as f64;
             }
             sift_r3_val_progress_finish_try((*plan_ptr).completed)?;
@@ -448,8 +457,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 workers,
                 reserved,
                 budget,
-                buf_before.as_ptr(),
-                wal_before.as_ptr(),
+                before,
                 spill,
                 &*state,
             )?;
@@ -457,7 +465,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 sift_r3_val_file_close(spill)?;
             }
             scope_free(plan_ptr);
-            sift_r3_val_ins_end(ins, info.cast())?;
+            sift_r3_val_ins_end(ins)?;
             *out_blocks = worker_blocks;
             Ok(())
         })

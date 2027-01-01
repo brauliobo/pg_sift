@@ -122,8 +122,11 @@ pub unsafe fn sift_plan_scope_map_put(
         if sr.scope_maps.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
-                    let mut p = ptr::null_mut();
-                    sift_f2s3_tail_mcxt_alloc_in_try(sr.cx.cast(), (n as usize) * elem_sz, true, &mut p)?;
+                    let p = sift_f2s3_tail_mcxt_alloc_in_try(
+                        sr.cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                        (n as usize) * elem_sz,
+                        true,
+                    )?;
                     sr.scope_maps = p;
                     sr.nscope_maps = n;
                     Ok(())

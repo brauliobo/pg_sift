@@ -10,8 +10,8 @@ use crate::manifest::pg_io::sift_f2_pg_page_expect_try;
 use core::cell::Cell;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::batch::ManifestBatchState;
 use sift_f2_manifest::owners_ops::OwnerEditSet;
 use sift_f2_manifest::partlist_stream::ListPages;
@@ -23,6 +23,7 @@ use sift_host::{BlockNo, SiftError};
 use sift_pg_base::pg::OnRelation as _;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
 #[derive(Default, Debug)]
 pub(crate) struct MfCreated {
@@ -309,18 +310,23 @@ impl ListPages for RelListPages<'_> {
     }
 }
 pub fn write_image_inner(rel: &HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
-    unsafe { sift_mf_pg_write_image_try(rel, blk, img.as_ptr()) }
+    unsafe { crate::storage::root::stor::sift_f2d_mf_write_image_try(rel, blk, img) }
 }
 pub fn write_pages_inner(rel: &HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
-    if blks.is_empty() {
-        return Ok(());
+    let (pages, tail) = imgs.as_chunks::<BLCKSZ>();
+    if !tail.is_empty() || pages.len() != blks.len() {
+        return Err(SiftError::invariant("manifest page count does not match block count"));
     }
-    unsafe { sift_mf_pg_write_pages_try(rel, blks.as_ptr(), imgs.as_ptr(), blks.len() as i32) }
+    match blks {
+        [] => Ok(()),
+        [blk] => write_image_inner(rel, *blk, &pages[0]),
+        _ => crate::manifest::rt::bulk::write_page_images(rel, blks, pages),
+    }
 }
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
     unsafe {
         let bytes = items.len().max(1) * size_of::<T>();
-        let p: *mut T = try_alloc(xact::current_context(), bytes, false, huge)?.cast();
+        let p: *mut T = try_alloc(McxtRef::from_raw(xact::current_context()), bytes, false, huge)?.cast();
         sift_pg_base::guard::write_slice(p, items.as_ref());
         Ok(p)
     }
@@ -351,28 +357,27 @@ impl Drop for PublishGuard {
     }
 }
 #[derive(Debug)]
-pub(crate) struct ScratchMcxtGuard {
+pub(crate) struct ScratchMcxtGuard<'a> {
     _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
-    pub cx: *mut HostMemCtx,
+    pub cx: sift_pg_base::pg::PgMemCtx<'a>,
 }
-impl ScratchMcxtGuard {
+impl ScratchMcxtGuard<'_> {
     pub fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
-        let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
-        let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        Ok(Self { _guard: Some(guard), cx })
+        let mut scratch = Self::aside(name)?;
+        scratch._guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cx.mcxt().as_ptr()) });
+        Ok(scratch)
     }
     pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
-        let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
+        let cx = unsafe {
+            let raw = sift_pg_base::pg::pg_try_call(|| {
+                crate::host::sift_mem_allocset_create(sift_pg_base::pg::externs::CurrentMemoryContext, name.as_ptr())
+            })?;
+            sift_pg_base::pg::PgMemCtx::from_owned(raw).ok_or_else(crate::manifest::oom_err)?
+        };
         Ok(Self { _guard: None, cx })
     }
     pub fn reset(&self) {
-        unsafe { sift_mf_pg_mcxt_reset(self.cx) };
-    }
-}
-impl Drop for ScratchMcxtGuard {
-    fn drop(&mut self) {
-        self._guard.take();
-        unsafe { sift_mf_pg_mcxt_delete(self.cx) };
+        unsafe { crate::manifest::core_f2::MemoryContextReset(self.cx.mcxt().as_ptr()) };
     }
 }
 pub unsafe fn free_opt<T>(p: *mut T) {

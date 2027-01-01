@@ -272,7 +272,7 @@ pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     // SAFETY: Runs `check_stack_depth()` inside a single PG_TRY frame.
     unsafe {
-        crate::index_access::guarded_status(err, || sift_pg_base::pg::externs::check_stack_depth())
+        crate::index_access::guarded_status(err, || sift_pg_sys::pg::check_stack_depth())
     }
     #[cfg(not(feature = "host-pg"))]
     unsafe {

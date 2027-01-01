@@ -1,3 +1,4 @@
+pub mod budget;
 pub mod build_read;
 pub mod codecs;
 pub mod decl_cache;

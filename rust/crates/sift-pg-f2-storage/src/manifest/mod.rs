@@ -26,13 +26,13 @@ pub mod fsm;
 pub mod fsm_quarantine;
 pub mod journal_pack;
 pub mod mf;
-pub mod ops;
-pub mod owners_batch;
+
 pub mod page;
 pub mod pg_io;
 pub mod prog_vm_rt;
 pub mod rt;
 pub mod slab_reclaim_api;
+pub mod table;
 pub mod tail_xlog;
 pub mod tierdir;
 pub mod vm_xlog_rt;
@@ -49,7 +49,7 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<77> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<75> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
@@ -69,7 +69,6 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<77> = sift_pg_ba
     fsm::entry::sift_fsm_tail_blocks_fast as *const (),
     fsm::entry::sift_fsm_tail_coarse as *const (),
     fsm::entry::sift_fsm_tail_pending_meta_blocks as *const (),
-    fsm::entry::sift_uncommitted_guard_alloc_meta as *const (),
     fsm::entry::sift_uncommitted_guard_track_blocks as *const (),
     fsm::entry::sift_uncommitted_guard_track_extents as *const (),
     fsm::release_guard::sift_fsm_release_blocks_quiet as *const (),
@@ -78,7 +77,6 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<77> = sift_pg_ba
     fsm::release_guard::sift_uncommitted_guard_finish as *const (),
     fsm::release_guard::sift_uncommitted_guard_init as *const (),
     fsm::rt_release::sift_fsm_check as *const (),
-    fsm::rt_release::sift_fsm_release_unpublished as *const (),
     fsm::rt_release::sift_fsm_release_unpublished_blocks as *const (),
     fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet as *const (),
     fsm::rt_sweep::sift_fsm_mark_clean_init as *const (),

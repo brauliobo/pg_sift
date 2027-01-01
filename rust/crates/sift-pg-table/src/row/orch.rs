@@ -1,7 +1,6 @@
 use crate::common::{tbl_pg_val, tbl_pg_void};
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use crate::f2::leaf::xid_status_flags;
-use crate::lock::row::CItemPointer;
 use crate::row::leaf::row_op_impl;
 use crate::row::pack::{SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackColC, SiftRowPackHdrC};
 use crate::row::pack_read::{sift_rs_row_pack_decode_block, sift_rs_row_pack_row, sift_rs_row_pack_validate_head};
@@ -260,7 +259,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(scan: *mut sift_abi::P
 pub fn sift_row_state_result(
     rs: &SiftRowStateC,
     cid: u32,
-    tmfd: &mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::TM_FailureData,
     tid: u64,
 ) -> c_int {
     let s = *rs;
@@ -294,7 +293,7 @@ pub fn sift_row_state_result(
             (tmfd.xmax, tmfd.cmax) = (out_xmax, out_cmax);
         }
         if res == PG_TM_UPDATED || (res == PG_TM_DELETED && s.found) {
-            tmfd.ctid = CItemPointer::unpack(out_ctid);
+            tmfd.ctid = CItemPointerData::from_u64(out_ctid).into();
         }
     }
     res

@@ -137,7 +137,7 @@ fn append_arena_dedup(buf: &mut Vec<u8>, src: &[u8], dedup: Option<&mut Vec<Dedu
     off
 }
 
-/// Builder accumulating rows before promoting top-K dynamic subcolumns (`SiftDynBuilder`).
+/// Builder accumulating rows before promoting top-K dynamic subcolumns.
 #[derive(Clone, Debug)]
 pub struct DynBuilder {
     cfg: DynConfig,
@@ -279,6 +279,13 @@ impl DynBuilder {
                 self.put_raw_json(key, tag, c.as_bytes());
             }
         }
+    }
+
+    /// Puts a stored JSON value of any type under `key`.
+    pub fn put_jsonb(&mut self, key: &[u8], value: &JsonbContainer<'_>) -> Result<(), SiftError> {
+        let value = value.extract_scalar()?.unwrap_or(JsonbValueRef::Container(*value));
+        self.put_jbv(key, &value);
+        Ok(())
     }
 
     pub fn add_jsonb(&mut self, jb: Option<&JsonbContainer<'_>>) -> Result<(), SiftError> {
@@ -575,7 +582,7 @@ fn pick_dominant_tag(ks: &DynKeyStat) -> DynTypeTag {
     best
 }
 
-/// Finalized or deserialized `SEC_DYN_JSONB` dynamic-key part (`SiftDynPart`).
+/// Finalized or deserialized `SEC_DYN_JSONB` dynamic-key part.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DynPart {
     pub(crate) stats: DynStats,

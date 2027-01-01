@@ -1,14 +1,13 @@
 //! Safe Rust cost, fraction, budget-domination, and read-spec mask algorithms for
 //! `src/col/f2/agg/map_preagg_emit.c`.
 
+use crate::bound_agg::{BoundAgg, DistSource};
 pub use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
 pub(crate) const SIFT_PAG_NBINS: usize = 5;
 pub(crate) const SIFT_PREAGG_MAX_MEAS: i32 = 16;
 pub(crate) const MAP_ROWS_ONLY: i32 = -1;
 pub(crate) const MAP_DIST_ONLY: i32 = -100;
 pub(crate) const MAP_DIM_COUNT_BASE: i32 = -2;
-pub(crate) const DIST_SRC_DIM: u8 = 1;
-pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 /// Evaluates fraction of a granule's time span covered by `[slo[s], shi[s]]`
 /// (`map_preagg_emit.c:map_time_frac`).
@@ -243,10 +242,7 @@ pub fn preopen_estimate_cells(inp: PreopenCubeEstInput) -> PreopenCubeEstOut {
 
 /// Computes `(dim_mask, meas_mask, dist_mask, need_bins, need_fact)` for `sift_agg_map_build_read_spec`.
 pub fn map_read_spec_agg_masks(
-    meas: &[i32],
-    dist_mode: &[u8],
-    dist: &[i32],
-    bin_mask: &[u8],
+    aggs: &[BoundAgg],
     bin_direct: bool,
     enum_direct: bool,
     cd_bin_meas: u8,
@@ -262,7 +258,8 @@ pub fn map_read_spec_agg_masks(
     let mut meas_mask = 0u16;
     let mut dist_mask = 0u64;
     let nb = if cd_bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
-    for (j, &m) in meas.iter().enumerate() {
+    for agg in aggs {
+        let m = agg.meas;
         if (0..SIFT_PREAGG_MAX_MEAS).contains(&m) {
             meas_mask |= 1u16 << (m as u32);
         } else if m < MAP_ROWS_ONLY && m > MAP_DIST_ONLY {
@@ -271,20 +268,15 @@ pub fn map_read_spec_agg_masks(
                 dim_mask |= 1u16 << (d as u32);
             }
         }
-        let dm = dist_mode.get(j).copied().unwrap_or(0);
-        let dv = dist.get(j).copied().unwrap_or(-1);
-        if dm == DIST_SRC_DIM && dv >= 0 {
-            dim_mask |= 1u16 << (dv as u32);
-        } else if dm == DIST_SRC_LIST && dv >= 0 {
-            let bm = bin_mask.get(j).copied().unwrap_or(0);
-            for b in 0..nb {
-                if !bin_direct || cd_bin_meas == 0 || ((bm >> b) & 1) != 0 {
-                    let slot = if cd_bin_meas != 0 { (dv as usize) * (SIFT_PAG_NBINS + 1) + b } else { dv as usize };
-                    if slot < 64 {
-                        dist_mask |= 1u64 << slot;
-                    }
+        match agg.dist {
+            DistSource::Dim(d) => dim_mask |= 1u16 << (d as u32),
+            DistSource::List(d) => {
+                let slots = (0..nb).filter(|&b| !bin_direct || cd_bin_meas == 0 || agg.reads_bin(b));
+                for slot in slots.map(|b| d as usize * nb + b).filter(|&slot| slot < 64) {
+                    dist_mask |= 1u64 << slot;
                 }
             }
+            DistSource::None | DistSource::ZoneConst(_) => {}
         }
     }
     if (0..SIFT_PREAGG_MAX_MEAS).contains(&nn_meas) {

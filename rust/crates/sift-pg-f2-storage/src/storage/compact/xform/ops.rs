@@ -1,7 +1,6 @@
 use crate::f2::storage::common::compact_visit;
 use crate::storage::abi::PartViewRef;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::{align_of, offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -84,9 +83,7 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_f2_pg_xform_read_root_try(rel: *mut HostRel, rv_out: *mut CSiftTransformRootView, ok_out: *mut bool);
-    pub(crate) fn sift_f2_pg_ledger_has_src_try(prev: *const c_void, src_gen: u64, has_out: *mut bool);
 }
-use crate::f2::storage::compact::runner::xform_lineage_api::sift_f2_pg_u64set_add_try;
 pub(crate) fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     if src.is_empty() {
         return Ok(ptr::null_mut());
@@ -95,7 +92,7 @@ pub(crate) fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
 }
 pub(crate) fn pg_dup_array<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     unsafe {
-        let dst = pg_alloc(ptr::null_mut(), core::mem::size_of_val(src), false).cast::<T>();
+        let dst = pg_alloc(None, core::mem::size_of_val(src), false).cast::<T>();
         if dst.is_null() {
             return Err(oom_err());
         }
@@ -219,7 +216,7 @@ fn resolved_lineage_key(
             ptr::from_ref(p).addr(),
             p.root_blk,
             p.n,
-            p.gens,
+            p.gens.get(),
             p.header.spec_hash,
             p.header.synced_base_manifest_version,
             p.header.total_linked_rows,
@@ -411,12 +408,7 @@ impl ResolveHost for PgResolveHost<'_> {
         Self::take_event(crate::storage::compact::xform::batch::sift_rs_xform_read_part_ev(self.rel, part)?)
     }
     fn ledger_has_src(&mut self, src_gen: u64) -> Result<bool, SiftError> {
-        let Some(prev) = self.prev else { return Ok(true) };
-        let mut has = false;
-        unsafe {
-            sift_pg_base::host_result!(sift_f2_pg_ledger_has_src_try(ptr::from_ref(prev).cast(), src_gen, &mut has))
-        }?;
-        Ok(has)
+        self.prev.map_or(Ok(true), |ledger| Ok(ledger.find(src_gen)?.is_some()))
     }
 }
 
@@ -482,27 +474,23 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_xform_source_gens(
-    base_rel: &sift_abi::HostRel,
-    part: PartViewRef<'_>,
-    gens_set: *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if ok_out.is_null() {
-            return Err(invalid_err("null source_gens ok_out"));
-        }
-        *ok_out = false;
-        let mut host = PgResolveHost { rel: base_rel, part: Some(part), prev: None };
-        let Some(gens) = collect_source_gens_bfs(&mut host, part.part_gen())? else {
-            return Ok(());
-        };
-        for g in gens {
-            sift_pg_base::host_result!(sift_f2_pg_u64set_add_try(gens_set.cast(), g))?;
-        }
-        *ok_out = true;
-        Ok(())
-    }
+/// The generations that the events of the log say `part` was made from, or `None` when the log does not know it.
+///
+/// # Safety
+/// `rel` is open, and `part` is an open part of it.
+pub(crate) unsafe fn sift_rs_xform_source_gens(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<Option<Vec<u64>>, SiftError> {
+    // SAFETY: the caller upholds the same contract.
+    let part_gen = unsafe {
+        sift_f2_pg_xform_visit(2);
+        (*part).hdr().part_gen
+    };
+    collect_source_gens_bfs(
+        &mut PgResolveHost { rel: unsafe { &*rel }, part: unsafe { PartViewRef::from_ptr(part) }, prev: None },
+        part_gen,
+    )
 }
 pub unsafe fn sift_rs_xform_to_scope_log(
     rel: &HostRel,
@@ -523,7 +511,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         let raw_ptr = pg_dup_slice(&built.raw)?;
         let evs_ptr = if ndir > 0 {
             let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
-            let p = pg_alloc(ptr::null_mut(), bytes, false).cast::<CSiftLineageEvent>();
+            let p = pg_alloc(None, bytes, false).cast::<CSiftLineageEvent>();
             if p.is_null() {
                 return Err(oom_err());
             }

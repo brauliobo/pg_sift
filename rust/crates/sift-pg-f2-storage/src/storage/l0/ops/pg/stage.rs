@@ -120,7 +120,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
     spec: *const CSiftPartSpec,
 ) -> Result<*mut CTxnStage, SiftError> {
     unsafe {
-        let cx = stor_mcxt_create(xact::top_context(), c"sift stage".as_ptr(), 0)?;
+        let cx = stor_mcxt_create(xact::top_context().as_ref(), c"sift stage", 0)?.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let row_source = stage_row_source(rel)?;
         let mut copy = guard(|| sift_part_spec_clone_options(spec, cx))?;

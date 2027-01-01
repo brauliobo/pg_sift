@@ -5,6 +5,7 @@ pub use crate::storage::compact::runner::vac::run_types::{
 };
 use sift_abi::handles::SiftF2Trace;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::IndexVacuumInfo;
 #[inline]
 pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const core::ffi::c_char {
@@ -69,9 +70,9 @@ pub(crate) use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
 pub(crate) const SIFT_PARTENTRY_HOT_ACTIVE: u16 = 1 << 4;
 pub(crate) const SIFT_PARTENTRY_HAS_HOT_PART: u16 = 1 << 10;
-pub use crate::host::CIndexBulkDeleteResult;
 pub use crate::host::CSiftColDeltaAnchor;
 pub(crate) use crate::host::CSiftColDeltaGc;
+pub use crate::host::IndexBulkDeleteResult;
 pub(crate) use crate::storage::compact::runner::rust_deps::CSiftFsmStats;
 const _: () = assert!(size_of::<CSiftTailShrinkResult>() == 16);
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);
@@ -79,7 +80,6 @@ const _: () = assert!(size_of::<CSiftColDeltaGc>() == 16);
 const _: () = assert!(size_of::<CSiftSlabDue>() == 16);
 const _: () = assert!(size_of::<CSiftFsmStats>() == 192);
 const _: () = assert!(size_of::<CSiftColMeta>() == 432);
-const _: () = assert!(size_of::<CIndexBulkDeleteResult>() == 40);
 pub(crate) struct RunHostCtx<'r> {
     pub rel: &'r HostRel,
     pub spec: *const CSiftPartSpec,
@@ -95,7 +95,7 @@ pub(crate) struct RunHostCtx<'r> {
     pub scoped: bool,
     pub l0_only: bool,
     pub info: *mut IndexVacuumInfo,
-    pub stats: *mut CIndexBulkDeleteResult,
+    pub stats: *mut IndexBulkDeleteResult,
     pub vmode: c_int,
     pub tr: *mut c_void,
     pub errctx: *mut c_void,
@@ -155,7 +155,8 @@ pub use crate::host::sift_f2_scope_refresh_merged;
 pub use crate::pg::externs::sift_xid_unassignable;
 #[inline]
 pub(crate) unsafe fn sift_col_open_meta(rel: *mut HostRel, out: *mut CSiftColMeta) -> *mut c_void {
-    (unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_open_meta(&*rel, out.cast()) }).cast_mut().cast()
+    unsafe { core::ptr::write(out.cast(), crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)) };
+    out.cast()
 }
 pub use crate::f2::storage::compact::runner::vac::maint_api::sift_col_meta_note_ok;
 #[inline]
@@ -167,8 +168,8 @@ pub(crate) unsafe fn sift_f2_trace_phase(tr: *mut SiftF2Trace, phase: *const c_c
     unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_trace_phase(tr.cast_const().cast(), phase) };
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_trace_phase_total(tr: *mut c_void, phase: *const c_char, total: u64) {
-    unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_trace_phase_total(tr.cast_const().cast(), phase, total) };
+pub(crate) unsafe fn sift_f2_trace_phase_total(tr: *mut c_void, phase: &core::ffi::CStr, total: u64) {
+    unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_trace_phase_total(&*tr.cast(), phase, total) };
 }
 pub(crate) use crate::f2::manifest::prog_vm_rt::sift_f2_trace_step;
 #[inline]
@@ -177,13 +178,11 @@ pub(crate) unsafe fn sift_f2_trace_end(tr: *mut SiftF2Trace) {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_say_vacuum(tr: *mut c_void, level: c_int, removed: f64, lock_skipped: bool) {
-    unsafe {
-        crate::f2::manifest::prog_vm_rt::sift_f2_say_vacuum(tr.cast_const().cast(), level, removed, lock_skipped)
-    };
+    unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_say_vacuum(&*tr.cast(), level, removed, lock_skipped) };
 }
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
-    MaintRing, sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
-    sift_f2v_now_us, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env, sift_f2v_vac_update_costs,
+    MaintRing, sift_f2c_gate_vacuum, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
+    sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env, sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{sift_col_delta_fold_gens, sift_col_delta_gc};
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_compact_pack_tails;
@@ -354,9 +353,8 @@ pub unsafe fn sift_f2_vac_compact_partition(
             sift_f2_vac_plan_partition(
                 &*rel,
                 spec,
-                e,
-                parts,
-                np,
+                er,
+                sift_pg_base::guard::opt_slice(parts, np.max(0) as usize),
                 horizon,
                 cut,
                 keep_dead,
@@ -374,7 +372,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
             && sift_f2_vac_planned_groups(
                 &*rel,
                 spec,
-                e,
+                er,
                 horizon,
                 cut,
                 keep_dead,
@@ -434,10 +432,10 @@ pub unsafe fn sift_f2_vac_compact_partition(
 }
 pub unsafe extern "C" fn sift_f2_vacuum_run_step(
     info: *mut IndexVacuumInfo,
-    mut stats: *mut CIndexBulkDeleteResult,
+    mut stats: *mut IndexBulkDeleteResult,
     mode: c_int,
     step_out: *mut c_int,
-) -> *mut CIndexBulkDeleteResult {
+) -> *mut IndexBulkDeleteResult {
     unsafe {
         let info_ref = &*info;
         let rel: *mut HostRel = info_ref.index.cast();
@@ -450,7 +448,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             pg_try_void(move || sift_f2v_meta_read(&*rel, mb_ptr))?;
             let capture_cutoff = stats.is_null();
             if stats.is_null() {
-                stats = pg_alloc(ptr::null_mut(), size_of::<CIndexBulkDeleteResult>(), true).cast();
+                stats = pg_alloc(None, size_of::<IndexBulkDeleteResult>(), true).cast();
             }
             let changed = (&*stats).tuples_removed > 0.0 || meta_before.failures_consec > 0;
             if info_ref.analyze_only {
@@ -525,7 +523,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             hctx.meta_before = meta_before;
             hctx.pass_gen_floor = pass_gen_floor;
             hctx.budget = budget;
-            hctx.start = sift_f2v_now_us();
+            hctx.start = GetCurrentTimestamp();
             hctx.vac_read = &raw mut vac_read;
             let tr_ptr = hctx.tr;
             let ec_ptr = hctx.errctx;
@@ -553,9 +551,9 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
 }
 pub unsafe extern "C" fn sift_f2_vacuum_run(
     info: *mut IndexVacuumInfo,
-    stats: *mut CIndexBulkDeleteResult,
+    stats: *mut IndexBulkDeleteResult,
     mode: c_int,
-) -> *mut CIndexBulkDeleteResult {
+) -> *mut IndexBulkDeleteResult {
     unsafe { sift_f2_vacuum_run_step(info, stats, mode, ptr::null_mut()) }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

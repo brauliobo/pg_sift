@@ -10,7 +10,7 @@ use crate::f2::storage::compact::job::{
 use crate::f2::storage::compact::runner::hybrid::api::sift_compact_hybrid_write;
 use crate::f2::storage::compact::runner::par_api::sift_compact_par_run;
 use crate::f2::storage::compact::runner::part_io::sift_compact_output_row_cap;
-use crate::f2::storage::compact::runner::pg_try::{CSiftCompactDead, pg_try, pg_try_void, sift_f2c_compact_visit};
+use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::sink::*;
 use crate::host::sift_mem_delete_release;
 use core::ffi::c_int;
@@ -120,25 +120,17 @@ impl WriteHost for PgCompact<'_> {
             plan,
             ..
         } = &mut self.job;
-        let dead: Vec<CSiftCompactDead> = (0..inputs.len()).map(|i| *inputs.dead(i)).collect();
-        let (descs, parts, remaps) = (inputs.desc_ptrs(), inputs.parts(), inputs.remaps());
-        let (dead, descs, parts, remaps) = (dead.as_ptr(), descs.as_ptr(), parts.as_ptr(), remaps.as_ptr());
-        let n = inputs.len() as c_int;
         let ((ext, next), (out, nout)) = (released.variables(), outputs.variables());
-        // SAFETY: the arrays have an entry for each input, and the lists are those of the compaction.
+        // SAFETY: the job holds the inputs and output lists through the write.
         pg_try(|| unsafe {
             sift_compact_hybrid_write(
-                rel.as_ptr(),
+                rel,
                 *part_id,
-                descs,
-                parts,
-                remaps,
-                dead,
-                n,
-                *spec,
-                *cut,
+                inputs,
+                spec,
+                cut,
                 asked.bounds_hold,
-                ptr::from_mut(*horizon).cast(),
+                horizon,
                 asked.slack,
                 *mem,
                 if plan.folding { fold.as_ptr() } else { ptr::null_mut() },
@@ -168,7 +160,7 @@ impl WriteHost for PgCompact<'_> {
         let granules: Vec<u32> = order.iter().map(|&i| inputs.ngranules(i)).collect();
         let (descs, granules, n) = (descs.as_ptr(), granules.as_ptr(), inputs.len() as c_int);
         let ((ext, next), (out, nout)) = (released.variables(), outputs.variables());
-        // SAFETY: the arrays have an entry for each input, and the lists are those of the compaction.
+        // SAFETY: the job holds the inputs and output lists through the write.
         let outcome = pg_try(|| unsafe {
             sift_compact_par_run(
                 rel,

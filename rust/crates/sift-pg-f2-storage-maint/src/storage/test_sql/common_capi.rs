@@ -69,7 +69,7 @@ pub unsafe extern "C" fn f2t_arg_gens(fcinfo: *mut sift_abi::HostCallInfo, argno
                     return Err(err_null("sift: generations array must not contain nulls"));
                 }
                 let n = vals.len();
-                let mem = pg_alloc(ptr::null_mut(), n.max(1) * core::mem::size_of::<u64>(), false).cast::<u64>();
+                let mem = pg_alloc(None, n.max(1) * core::mem::size_of::<u64>(), false).cast::<u64>();
                 if n > 0 {
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), mem, n);
                 }
@@ -98,8 +98,8 @@ pub unsafe extern "C" fn f2t_find_parts(
                 if cnt == 0 {
                     *out = ptr::null_mut();
                 } else {
-                    let mem = pg_alloc(ptr::null_mut(), cnt * core::mem::size_of::<CSiftPartDesc>(), false)
-                        .cast::<CSiftPartDesc>();
+                    let mem =
+                        pg_alloc(None, cnt * core::mem::size_of::<CSiftPartDesc>(), false).cast::<CSiftPartDesc>();
                     sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, cnt);
                     *out = mem;
                 }
@@ -131,8 +131,7 @@ pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> 
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let rows = dir_rows_vec(rel, p)?;
-                let mem =
-                    pg_alloc(ptr::null_mut(), rows.len().max(1) * core::mem::size_of::<u16>(), false).cast::<u16>();
+                let mem = pg_alloc(None, rows.len().max(1) * core::mem::size_of::<u16>(), false).cast::<u16>();
                 sift_pg_base::guard::write_slice(mem, rows.as_ref());
                 *out = mem;
                 Ok(())

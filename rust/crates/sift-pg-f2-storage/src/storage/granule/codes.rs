@@ -49,27 +49,6 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         ptr::null()
     }
 }
-pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
-    v: *const CGranuleView,
-    col: c_int,
-    c: *mut CChunk,
-    d: *mut CGranuleDict,
-    codes: &mut *const c_char,
-    codes_len: &mut u32,
-    opened_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *opened_out = false;
-        sift_f2d_gran_chunk_open_try(v, col + 1, c)?;
-        if (*c).enc != SIFT_CENC_DICT_CODE {
-            sift_chunk_close(c);
-            return Ok(());
-        }
-        sift_f2d_gran_chunk_dict_try(c, d, codes, codes_len)?;
-        *opened_out = true;
-        Ok(())
-    }
-}
 pub unsafe fn sift_rs_granule_dict_code(
     v: i64,
     d: *const CGranuleDict,
@@ -88,14 +67,13 @@ pub unsafe fn sift_rs_granule_dict_code(
     }
 }
 pub(crate) unsafe fn sift_rs_cc_blob_u32(
-    p: *const c_char,
-    avail: u32,
+    raw: &[u8],
     nvals: u32,
     max_val: u32,
-    out: *mut u32,
+    out: &mut [u32],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cc = cc_blob_open_impl(opt_slice(p.cast::<u8>(), avail as usize), nvals, None)?;
+        let cc = cc_blob_open_impl(raw, nvals, None)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nvals > 0 {
                 let mut mn = 0i64;
@@ -105,9 +83,8 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
                     return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
                 sift_f2d_gran_dict_stat_code_u32();
-                sift_pg_base::host_result!(sift_f2d_gran_cc_decode_u32_try(cc, out))?;
-                let decoded = opt_slice(out, nvals as usize);
-                if decoded.iter().copied().max().unwrap_or(0) >= max_val {
+                sift_pg_base::host_result!(sift_f2d_gran_cc_decode_u32_try(cc, out.as_mut_ptr()))?;
+                if out[..nvals as usize].iter().copied().max().unwrap_or(0) >= max_val {
                     return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
                 }
             }
@@ -118,18 +95,20 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     }
 }
 unsafe fn open_dict_codes_chunk<'a>(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     c: &'a mut CChunk,
-    dict: *mut CGranuleDict,
-) -> Result<Option<(&'a mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
+    dict: &mut CGranuleDict,
+) -> Result<Option<(&'a mut CChunk, &'a [u8])>, sift_host::SiftError> {
     unsafe {
-        let (mut blob, mut blob_len, mut opened) = (ptr::null(), 0u32, false);
-        sift_rs_chunk_open_dict_codes(v, col, c, dict, &mut blob, &mut blob_len, &mut opened)?;
-        if !opened {
+        sift_f2d_gran_chunk_open_try(v, col + 1, c)?;
+        if c.enc != SIFT_CENC_DICT_CODE {
+            sift_chunk_close(c);
             return Ok(None);
         }
-        Ok(Some((c, blob, blob_len)))
+        let (mut blob, mut blob_len) = (ptr::null(), 0u32);
+        sift_f2d_gran_chunk_dict_try(c, dict, &mut blob, &mut blob_len)?;
+        Ok(Some((c, opt_slice(blob.cast::<u8>(), blob_len as usize))))
     }
 }
 pub unsafe fn sift_rs_granule_str_codes_cap(
@@ -144,7 +123,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
     unsafe {
         *coded_out = false;
         let mut c = <CChunk as FromZeros>::new_zeroed();
-        let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+        let Some((cr, blob)) = open_dict_codes_chunk(&*v, col, &mut c, &mut *dict)? else {
             return Ok(());
         };
         let (nrows, nn) = (cr.nrows as usize, cr.nnonnull as usize);
@@ -160,7 +139,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
             let need0 = cc_cap32(0) as u32;
             let need_nn = cc_cap32(nn) as u32;
             if cap >= need_nn && cap >= need0 {
-                sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, codes)?;
+                sift_rs_cc_blob_u32(blob, nn as u32, dn, sift_pg_base::guard::opt_slice_mut(codes, cap as usize))?;
                 if nn == nrows {
                     sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 } else {
@@ -180,7 +159,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                 }
             } else {
                 let mut vals = vec![0u32; cc_cap32(nn)];
-                sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, vals.as_mut_ptr())?;
+                sift_rs_cc_blob_u32(blob, nn as u32, dn, &mut vals)?;
                 if nn == nrows {
                     sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), codes, nrows);
@@ -237,7 +216,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
         sift_pg_base::guard::run_ffi(err, || {
             *coded_out = false;
             let mut c = <CChunk as FromZeros>::new_zeroed();
-            let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+            let Some((cr, blob)) = open_dict_codes_chunk(&*v, col, &mut c, &mut *dict)? else {
                 return Ok(());
             };
             if cr.nnonnull == 0 || nruns <= 0 {
@@ -245,8 +224,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 *coded_out = true;
                 return Ok(());
             }
-            let cc = match cc_blob_open_impl(opt_slice(blob.cast::<u8>(), blob_len as usize), cr.nnonnull as u32, None)
-            {
+            let cc = match cc_blob_open_impl(blob, cr.nnonnull as u32, None) {
                 Ok(cc) => cc,
                 Err(e) => {
                     sift_chunk_close(cr);
@@ -459,7 +437,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
     unsafe {
         *coded_out = false;
         let mut c = <CChunk as FromZeros>::new_zeroed();
-        let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
+        let Some((cr, blob)) = open_dict_codes_chunk(&*v, col, &mut c, &mut *dict)? else {
             return Ok(());
         };
         let nr = usize::from(nrows);
@@ -481,7 +459,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
             }
             let mut vals = vec![0i64; k.len().max(1)];
             if !k.is_empty() {
-                let cc = cc_blob_open_impl(opt_slice(blob.cast::<u8>(), blob_len as usize), cr.nnonnull as u32, None)?;
+                let cc = cc_blob_open_impl(blob, cr.nnonnull as u32, None)?;
                 let res = sift_pg_base::host_result!(sift_f2d_gran_cc_decode_sel_try(
                     cc.cast(),
                     k.as_ptr(),

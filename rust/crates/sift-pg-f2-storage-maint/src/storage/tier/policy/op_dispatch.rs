@@ -111,11 +111,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 12 => {
                     let e_ref = &*a.e;
                     let anc = if (e_ref.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*a.rel, a.e.cast())
+                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*a.rel, &*a.e.cast())
                     } else {
                         sift_pg_base::zero::FromZeros::new_zeroed()
                     };
-                    a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty((&raw const anc).cast(), a.n0);
+                    a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty(anc.flags, a.n0);
                 }
                 13 => {
                     let part_id = (&*a.e).part_id;
@@ -203,7 +203,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(a.rel, a.d.cast(), part_id).cast();
                 }
                 18 => {
-                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(&*a.rel, a.part);
+                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(&*a.rel, &*a.part.cast());
                 }
                 19 => {
                     a.b0 = part_has_col_delta(a.rel, a.e);

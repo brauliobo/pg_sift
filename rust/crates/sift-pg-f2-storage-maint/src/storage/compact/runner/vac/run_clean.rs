@@ -136,8 +136,8 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
         }
         let _ = sift_fsm_tail_shrink(rel, false);
         let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
-            rel,
-            store: sift_f2_store_open(rel),
+            rel: &*rel,
+            store: &*sift_f2_store_open(rel),
             horizon: sift_standby_safe_horizon(rel, false),
             _hot_cut: sift_f2_hot_cut(sift_f2_rel(rel).cast()),
             skip_scope,
@@ -185,7 +185,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
             total_dead: meta.total_dead,
             jrnl_blk: meta.jrnl_blk,
             failures_consec: meta.failures_consec,
-            nblocks: sift_f2d_rel_nblocks(rel),
+            nblocks: sift_f2d_rel_nblocks(&*rel),
             meta_free: fs.meta_free as u32,
             quarantine_blocks: fs.quarantine_blocks,
             struct_pending_blocks: fs.struct_pending_blocks,
@@ -237,7 +237,7 @@ pub(crate) unsafe fn clean_maint_record(
             || m.total_dead != 0
             || m.jrnl_blk != INVALID_BLOCK_NUMBER
             || m.failures_consec != 0
-            || sift_f2d_rel_nblocks(rel) > m.high_water
+            || sift_f2d_rel_nblocks(&*rel) > m.high_water
             || sift_fsm_sweep_due(&*rel)
             || sift_f2v_has_tier_or_ttl(&*rel)
         {
@@ -278,7 +278,7 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx<'_>, meta: &CSiftColMeta, lock_s
     unsafe {
         let vr = &mut *v;
         let stats = &mut *vr.stats;
-        stats.num_pages = sift_f2d_rel_nblocks(vr.rel.as_ptr());
+        stats.num_pages = sift_f2d_rel_nblocks(vr.rel);
         stats.num_index_tuples = (meta.total_rows - meta.total_dead) as f64;
         sift_f2_say_vacuum(vr.tr, (&*vr.info).message_level, stats.tuples_removed, lock_skipped);
         sift_f2_trace_end(vr.tr.cast());
@@ -323,7 +323,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         sift_f2v_limits_cd_fold(&mut _mp, &mut budget, &mut _l0);
         let mut np: c_int = 0;
         let parts = sift_manifest_read_parts(rel, e, &mut np);
-        let gens = pg_alloc(ptr::null_mut(), (np.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
+        let gens = pg_alloc(None, (np.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let n = sift_col_delta_fold_gens(rel, e, parts, np, horizon, false, gens, 0);
         let mut hctx = RunHostCtx::base(&*rel, spec, horizon, cut);
         hctx.e = e;
@@ -441,8 +441,8 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
         sift_maint_stage(SIFT_PHASE_RELOCATE as u32, 0, 0);
         let mut reloc_busy = false;
         (&mut *cursor).active = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
-            rel,
-            store: sift_f2_store_open(rel),
+            rel: &*rel,
+            store: &*sift_f2_store_open(rel),
             horizon,
             _hot_cut: hot_cut,
             skip_scope: false,

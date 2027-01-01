@@ -1,8 +1,8 @@
 use crate::host::pg_hash::PgHash;
 use crate::host::{sift_dsm_find, sift_dsm_try_warm};
-use crate::manifest::core_f2::{Cf2Combine, GetCurrentTimestamp};
+use crate::manifest::core_f2::Cf2Combine;
 #[cfg(feature = "testing")]
-use crate::manifest::core_f2::{IsInParallelMode, sift_cf2_rt_proc_info};
+use crate::manifest::core_f2::sift_cf2_rt_proc_info;
 use crate::manifest::core_f2::{
     RecoveryInProgress, sift_cache_commit, sift_cache_room, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
     sift_cf2_rt_spin_release, sift_cf2_rt_swept_cache_register, sift_comb_queue_init, sift_mc_init,
@@ -23,6 +23,9 @@ use sift_pg_base::pg::externs::{sift_pg_tranche_new, sift_pg_tranche_register};
 use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::GetCurrentTimestamp;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::IsInParallelMode;
 const PG_CACHE_LINE: usize = 128;
 const MC_NAME: &core::ffi::CStr = c"sift_shm_mc_2";
 const MC_TABLE_SIZE: usize = 1_126_784;
@@ -209,7 +212,7 @@ pub(crate) fn combine_available() -> Result<bool, SiftError> {
     Ok(!mc_get()?.is_null())
 }
 pub(crate) unsafe fn combine_submit_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
     ctx: *mut c_void,
@@ -222,7 +225,7 @@ pub(crate) unsafe fn combine_submit_try(
             Ok(base) => base,
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
-        let loc = (*rel).locator();
+        let loc = rel.locator();
         let mut qpin = None;
         {
             let q = MC_QDIR_LOC.as_ptr();
@@ -421,7 +424,7 @@ pub(crate) fn swept_clean_remember(key: &CRelFileLocator, life: u32) -> bool {
         if !table.initialized() {
             sift_cf2_rt_swept_cache_register();
             let cx = crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
-            table = PgHash::create::<CRelFileLocator, SweptClean>(cx, c"sift clean orphan sweeps");
+            table = PgHash::create::<CRelFileLocator, SweptClean>(&*cx, c"sift clean orphan sweeps");
             SWEPT_CLEAN.set((table, cx));
         }
         table.enter(key).cast::<SweptClean>().write(SweptClean { file: *key, life });

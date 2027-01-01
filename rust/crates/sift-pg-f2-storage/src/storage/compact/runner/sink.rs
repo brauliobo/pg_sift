@@ -15,7 +15,6 @@ use crate::f2::storage::compact::runner::pg_try::{
     McxtOwnedGuard, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void, rowbuf_at_cap, rowbuf_elem_cap,
     sift_f2c_compact_visit,
 };
-use crate::f2::storage::compact::runner::sift_compact_drop_cols_wide;
 use crate::f2::storage::compact::runner::xform_lineage_api::{
     sift_compact_granule_state_build, sift_compact_lineage_build_full, sift_transform_capture_inline_full,
     sift_transform_draft_capture_full,
@@ -31,6 +30,7 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_rows}
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
+use crate::f2::storage::root::stor::sift_f2d_compact_drop_cols_wide_try;
 use crate::guard::opt_slice_mut;
 use crate::host::{sift_mem_release_os, sift_mem_used};
 use core::ffi::{c_char, c_int};
@@ -65,7 +65,7 @@ impl CompactJob<'_> {
         let (kinds, rb) = (self.spec.kinds, rows.as_ptr());
         // SAFETY: the rows were made for the spec, whose arrays have an entry for each column.
         let (cols, part_gen, moved, mut r) = pg_try(|| unsafe {
-            let cols = pg_alloc(ptr::null_mut(), ncols * size_of::<CSiftColIn>(), false).cast::<CSiftColIn>();
+            let cols = pg_alloc(None, ncols * size_of::<CSiftColIn>(), false).cast::<CSiftColIn>();
             let part_gen = sift_manifest_new_gen(rel.as_ptr(), 1);
             let mut moved = sift_rowbuf_sort(rb.cast(), ptr::from_ref(spec).cast());
             moved |= sift_rowbuf_cluster_compact(&mut *rb, spec, tier, kinds, ptr::null_mut());
@@ -274,7 +274,7 @@ impl SinkHost for PgCompact<'_> {
             // SAFETY: the dictionaries are those of the part just written, kept until `end_sink`.
             merging.adopted = pg_try(|| unsafe {
                 let mut own = ptr::null_mut();
-                let dicts = sift_compact_adopt_part_dicts(rel, (&raw const pending).cast(), part_id, cx, &mut own);
+                let dicts = sift_compact_adopt_part_dicts(rel, &pending, part_id, cx, &mut own);
                 AdoptedDicts::new(dicts, own)
             })?;
         }
@@ -324,7 +324,7 @@ impl GranuleHost for PgCompact<'_> {
         let (part, dir) = (inputs.part(input).0, inputs.dir(input));
         let desc = &dir[g as usize];
         // SAFETY: the current context is that of the granule, which holds its bytes until the next one is read.
-        let bytes = unsafe { sift_f2d_alloc_huge(ptr::null_mut(), desc.data_len as usize, false)? }.cast::<c_char>();
+        let bytes = unsafe { sift_f2d_alloc_huge(None, desc.data_len as usize, false)? }.cast::<c_char>();
         // SAFETY: the input is open, and `desc` describes its granule `g`.
         let read = pg_try(|| unsafe {
             sift_part_read_granule_into(rel.as_ptr(), part, g, ptr::null(), desc, bytes);
@@ -380,8 +380,10 @@ impl GranuleHost for PgCompact<'_> {
         let before = pg_try(|| unsafe {
             let (view, versions) = (granule.view(), granule.versions().cast());
             sift_rowbuf_add_granule_mapped(&mut *rb, view, versions, spec, maps, remap, r0, r1);
-            if !remap.is_null() {
-                sift_compact_drop_cols_wide(rel, ptr::from_ref(view).cast(), remap.cast(), r0, r1, ext, next);
+            if let Some(remap) = remap.as_ref() {
+                sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+                    sift_f2d_compact_drop_cols_wide_try(rel, view, remap, r0, r1, released)
+                });
             }
             if !asked.keep_dead {
                 sift_corr_row_capture_dead(corr_buf, rb, part_gen, g, row0, dead);

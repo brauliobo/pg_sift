@@ -87,13 +87,7 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let rel = open_idx_share_nolock(fcinfo)?;
         let lo = arg_opt_i64(fcinfo, 1)?.map(encode_key);
         let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
-        let mr = {
-            mf_read_range(
-                &*rel.raw(),
-                lo.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
-                hi.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
-            )
-        }?;
+        let mr = { mf_read_range(&*rel.raw(), lo.as_ref(), hi.as_ref()) }?;
         let first_id = if mr.n > 0 && !mr.entries.is_null() { (*mr.entries).part_id as i64 } else { 0 };
         if !mr.entries.is_null() {
             pg_free(mr.entries);

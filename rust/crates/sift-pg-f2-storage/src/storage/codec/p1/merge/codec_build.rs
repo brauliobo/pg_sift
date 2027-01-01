@@ -67,7 +67,7 @@ pub(super) fn build_str_codec(
             let zlen =
                 sift_r3_p1_zstd_train_dict(sift_pg_base::guard::opt_slice_mut(dict.cast(), dict_cap), &sbuf, &sizes);
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
-                let (cb, cdict) = match sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen) {
+                let (cb, cdict) = match sift_r3_p1_cdict_in(&*sc.cx, dict.cast(), zlen) {
                     Ok(v) => v,
                     Err(e) => {
                         scope_free(dict);
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
     unsafe {
         let old = sift_r3_mcxt_current();
         let (tmp, sc_cx) = crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
-            old,
+            &*old,
             c"sift f2 p1 merge",
             c"sift f2 shared codecs",
             false,
@@ -181,15 +181,13 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                 })
                 .collect();
             let mut total_rows = 0u64;
-            let mut preagg_rb: *mut CRowBuf = ptr::null_mut();
+            let mut sample: Option<&Rows> = None;
             for worker in workers {
                 match worker {
                     WorkerSummary::Local(ls) => {
                         total_rows += ls.total_rows;
                         merge_from_local(&mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
-                        if preagg_rb.is_null() && !ls.preagg_rb.is_null() && (&*ls.preagg_rb).n > 0 {
-                            preagg_rb = ls.preagg_rb;
-                        }
+                        sample = sample.or_else(|| ls.preagg.as_ref().filter(|rows| !rows.is_empty()));
                     }
                     WorkerSummary::Serialized(blob) => {
                         merge_from_blob(
@@ -222,6 +220,7 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
             sc.total_rows = total_rows;
             sc.non_null = scope_alloc(nc * 8, true)?.cast();
             sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.cast();
+            let point_pct = limit_of(c"point_distinct_pct", 25) as u64;
             for (c, m) in mc.iter().enumerate().take(f.ncols as usize) {
                 let scol = &mut *sc.scope_cols.add(c);
                 let ndv = sift_f2_l0::p1_observe::hll_estimate(&m.hll);
@@ -307,7 +306,7 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                         || (m.kind == (SIFT_CELL_STR as u8)
                             && (m.hint == SIFT_CHINT_AUTO || m.hint == SIFT_CHINT_UUID)))
                 {
-                    if m.non_null_count >= total_rows / 2 && ndv >= m.non_null_count / 4 {
+                    if m.non_null_count >= total_rows / 2 && ndv >= m.non_null_count * point_pct / 100 {
                         sc.point_dir_colmask |= 1u64 << c;
                     }
                     if ndv >= 65 {
@@ -315,35 +314,28 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                     }
                 }
             }
-            if !preagg_rb.is_null() && (&*preagg_rb).n >= 64 {
-                let prb = &mut *preagg_rb;
-                let mut cols: Vec<CColIn> = vec![FromZeros::new_zeroed(); nc];
-                let srows = sift_rowbuf_rows(prb, cols.as_mut_ptr(), &f.spec);
-                let gstart = [0i32, prb.n];
+            if let Some(sample) = sample.filter(|rows| rows.len() >= 64) {
+                let srows = lend(sample, &f.spec)?;
+                let gstart = [0i32, srows.nrows];
                 let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> = (0..nc).map(|_| None).collect();
                 let mut sdicts_ptrs: Vec<*const CR3DictEnc> = vec![ptr::null(); nc];
                 for (c, &dptr) in sift_pg_base::guard::opt_slice(sc.dicts, f.ncols.max(0) as usize).iter().enumerate() {
-                    if !dptr.is_null() {
-                        let nv = rowbuf_values(prb, c) as usize;
-                        let mut rcodes = vec![0u32; nv.max(1)];
-                        let (isnull, sv, sl) = (*prb.isnull.add(c), *prb.s.add(c), *prb.slen.add(c));
-                        for (i, rc_slot) in rcodes.iter_mut().enumerate().take(nv) {
-                            *rc_slot = if !isnull.is_null() && *isnull.add(i) {
-                                0
-                            } else {
-                                shared_dict_code_impl(sc, c, opt_slice((*sv.add(i)).cast(), *sl.add(i) as usize))?
-                            };
-                        }
+                    if let (Values::Text(spans), false) = (sample.column(c).values(), dptr.is_null()) {
+                        let code_of = |(span, &is_null): (_, &bool)| {
+                            if is_null { Ok(0) } else { shared_dict_code_impl(sc, c, sample.bytes(span)) }
+                        };
+                        let cells = spans.iter().copied().zip(sample.column(c).nulls());
+                        let mut rcodes = cells.map(code_of).collect::<Result<Vec<u32>, SiftError>>()?;
                         let mut dc = Box::new(*dptr);
                         dc.row_codes = rcodes.as_mut_ptr();
-                        dc.nrows = nv as i32;
+                        dc.nrows = rcodes.len() as i32;
                         sdicts_ptrs[c] = &*dc;
                         sdicts_owned[c] = Some((dc, rcodes));
                     }
                 }
                 let mut has_plan = false;
                 let st = sift_pg_base::host_result!(sift_r3_p1_preagg_v2_plan_try(
-                    &srows,
+                    &*srows,
                     sdicts_ptrs.as_ptr(),
                     gstart.as_ptr(),
                     1,

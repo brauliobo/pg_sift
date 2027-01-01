@@ -74,12 +74,11 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     };
     unsafe {
         sift_f2_scan_morsel_begin(
-            probe_scan.cast(),
+            &*probe_scan.cast(),
             (sift_rs_test_plan_count_batch as *const u8).cast(),
             p_ptr,
-            &leaf,
-            1,
-            ptr::from_ref(&pdel).cast(),
+            &[leaf],
+            Some(&*ptr::from_ref(&pdel).cast()),
         );
         let pk = sift_f2_par_plan_stream(scan.cast(), bytes, (sift_rs_test_plan_probe_page as *const u8).cast(), p_ptr);
         LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
@@ -316,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut CTestPlanProbe, 
         p.refs += 1;
         p.granules += ng;
         if !p.index.is_null() {
-            unsafe { sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng) };
+            unsafe { sift_f2_scan_morsel(&*p.index.cast(), rp.cast(), 0, ng) };
         } else {
             unsafe {
                 sift_f2_store_scan_morsel(
@@ -343,17 +342,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let store = store_open_impl(rel.as_ptr())?;
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
-                let f = sift_f2_locate_published_if(
-                    &*rel,
-                    store,
-                    tid,
-                    false,
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null_mut(),
-                    ptr::from_mut(&mut loc),
-                );
+                let f = sift_f2_locate_published_if(&*rel, &*store, tid, &mut loc);
                 if f {
                     sift_f2_gbuf_unref(loc.gb);
                 }

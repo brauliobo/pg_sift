@@ -6,7 +6,6 @@ pub use sift_f2_wire::abi_consts::derived_cube::{
 };
 
 pub const DERIVED_LOOKUP_HEAP_PAGES: u32 = 1024;
-pub const GUARD_ARMED_OFF: usize = 1392;
 pub const SIFT_CLNG_GRANULE_MAP: u32 = 1u32 << 1;
 pub const SIFT_DDEFER_BUDGET: u16 = 1u16 << 0;
 pub const SIFT_DDEFER_LOCK_WAITER: u16 = 2;
@@ -30,4 +29,3 @@ pub const SIFT_PCOND_ISNULL: u8 = 7;
 pub const SIFT_PCOND_NOTNULL: u8 = 8;
 pub const SIFT_PCOND_VAL_I64: u8 = 1;
 pub const STR_POOL_BYTES: usize = 16 << 20;
-pub const UNCOMMITTED_GUARD_BYTES: usize = 1400;

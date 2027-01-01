@@ -164,8 +164,7 @@ pub unsafe fn pth_add_leaves_try(
         d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
         unsafe {
             *store.leaf_attno.add(idx) = a as i16;
-            *store.kinds.add(idx) = sift_f2_def_kind(ptr::from_ref(d).cast());
-            *store.hints.add(idx) = sift_f2_def_hint(ptr::from_ref(d).cast());
+            (*store.kinds.add(idx), *store.hints.add(idx)) = column_encoding(&*ptr::from_ref(d).cast());
             *store.scales.add(idx) = d.scale;
             *store.parent.add(idx) = d.parent;
         }

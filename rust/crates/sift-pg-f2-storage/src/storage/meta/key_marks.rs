@@ -8,8 +8,7 @@ use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::key_marks::builder::concat_key_marks;
 use sift_f2_wire::key_marks::builder::{
-    SiftKeyMarksHdr, SiftKeySubMarksHdr, key_marks_aux_bytes, key_marks_base_size, key_marks_sub_off_bytes,
-    key_marks_sub_stride,
+    SiftKeyMarksHdr, SiftKeySubMarksHdr, key_marks_base_size, key_marks_sub_off_bytes, key_marks_sub_stride,
 };
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::key_marks::enc::{SIFT_KEY_COLS_MAX, SiftKeyCol, SiftKeyKind};
@@ -20,7 +19,7 @@ use sift_f2_wire::key_marks::enc::{
 pub use sift_f2_wire::key_marks::reader::KeyMarks;
 use sift_f2_wire::key_marks::reader::KeyMarksShape;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /// The key marks that something keeps beside the memory they are in. Zeros are none.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,50 +60,42 @@ pub struct SiftKeyMarksBuilder {
     sub_off: *mut u32,
     sub_bytes: *mut u8,
 }
-fn key_marks_err_cstr(msg: &str) -> *const c_char {
+fn key_marks_err_cstr(msg: &str) -> &'static core::ffi::CStr {
     match msg {
-        "the key marks are shorter than their header" => c"the key marks are shorter than their header".as_ptr(),
-        "the key marks have another magic or version" => c"the key marks have another magic or version".as_ptr(),
-        "the key marks have flags this build does not know" => {
-            c"the key marks have flags this build does not know".as_ptr()
-        }
-        "the key marks are of another key than the index's" => {
-            c"the key marks are of another key than the index's".as_ptr()
-        }
+        "the key marks are shorter than their header" => c"the key marks are shorter than their header",
+        "the key marks have another magic or version" => c"the key marks have another magic or version",
+        "the key marks have flags this build does not know" => c"the key marks have flags this build does not know",
+        "the key marks are of another key than the index's" => c"the key marks are of another key than the index's",
         "the key marks are for another number of granules than the part has" => {
-            c"the key marks are for another number of granules than the part has".as_ptr()
+            c"the key marks are for another number of granules than the part has"
         }
-        "the key marks are not the size their header says" => {
-            c"the key marks are not the size their header says".as_ptr()
-        }
-        "sub-granule key marks require high bounds" => c"sub-granule key marks require high bounds".as_ptr(),
+        "the key marks are not the size their header says" => c"the key marks are not the size their header says",
+        "sub-granule key marks require high bounds" => c"sub-granule key marks require high bounds",
         "the sub-granule key marks are shorter than their header" => {
-            c"the sub-granule key marks are shorter than their header".as_ptr()
+            c"the sub-granule key marks are shorter than their header"
         }
         "the sub-granule key marks have an unsupported frame size" => {
-            c"the sub-granule key marks have an unsupported frame size".as_ptr()
+            c"the sub-granule key marks have an unsupported frame size"
         }
         "the sub-granule key marks are not the size their header says" => {
-            c"the sub-granule key marks are not the size their header says".as_ptr()
+            c"the sub-granule key marks are not the size their header says"
         }
         "the sub-granule mark offsets do not ascend from 0 to total" => {
-            c"the sub-granule mark offsets do not ascend from 0 to total".as_ptr()
+            c"the sub-granule mark offsets do not ascend from 0 to total"
         }
-        "a granule's first key is above its last" => c"a granule's first key is above its last".as_ptr(),
-        "a granule's last key is above the next one's first" => {
-            c"a granule's last key is above the next one's first".as_ptr()
-        }
-        "a sub-granule's first key is above its last" => c"a sub-granule's first key is above its last".as_ptr(),
+        "a granule's first key is above its last" => c"a granule's first key is above its last",
+        "a granule's last key is above the next one's first" => c"a granule's last key is above the next one's first",
+        "a sub-granule's first key is above its last" => c"a sub-granule's first key is above its last",
         "a granule's first sub-granule key does not match its first key" => {
-            c"a granule's first sub-granule key does not match its first key".as_ptr()
+            c"a granule's first sub-granule key does not match its first key"
         }
         "a granule's last sub-granule key does not match its last key" => {
-            c"a granule's last sub-granule key does not match its last key".as_ptr()
+            c"a granule's last sub-granule key does not match its last key"
         }
         "a sub-granule's last key is above the next sub-granule's first" => {
-            c"a sub-granule's last key is above the next sub-granule's first".as_ptr()
+            c"a sub-granule's last key is above the next sub-granule's first"
         }
-        _ => c"the key marks are invalid".as_ptr(),
+        _ => c"the key marks are invalid",
     }
 }
 pub unsafe fn sift_key_marks_begin(spec: *const SiftKeySpec, has_hi: bool) -> *mut SiftKeyMarksBuilder {
@@ -123,11 +114,8 @@ pub unsafe fn sift_key_marks_begin(spec: *const SiftKeySpec, has_hi: bool) -> *m
         b
     }
 }
-pub unsafe fn sift_key_marks_enable_subgran(b: *mut SiftKeyMarksBuilder, time_col: u16) {
-    if b.is_null() {
-        return;
-    }
-    let br = unsafe { &mut *b };
+pub fn sift_key_marks_enable_subgran(b: Option<&mut SiftKeyMarksBuilder>, time_col: u16) {
+    let Some(br) = b else { return };
     if !br.has_hi {
         return;
     }
@@ -135,11 +123,8 @@ pub unsafe fn sift_key_marks_enable_subgran(b: *mut SiftKeyMarksBuilder, time_co
     br.sub_time_col = time_col;
     br.sub_stride = key_marks_sub_stride(br.spec.key_bytes, time_col);
 }
-pub unsafe fn sift_key_marks_cap_subgran(b: *mut SiftKeyMarksBuilder, max_sub_bytes: u64) {
-    if b.is_null() {
-        return;
-    }
-    let br = unsafe { &mut *b };
+pub fn sift_key_marks_cap_subgran(b: Option<&mut SiftKeyMarksBuilder>, max_sub_bytes: u64) {
+    let Some(br) = b else { return };
     if !br.has_sub {
         return;
     }
@@ -151,17 +136,14 @@ pub unsafe fn sift_key_marks_cap_subgran(b: *mut SiftKeyMarksBuilder, max_sub_by
     }
 }
 pub unsafe fn sift_key_marks_add_sub(
-    b: *mut SiftKeyMarksBuilder,
-    first: *const SiftKeyValC,
-    last: *const SiftKeyValC,
+    b: Option<&mut SiftKeyMarksBuilder>,
+    first: &[SiftKeyValC],
+    last: &[SiftKeyValC],
     time_min: i64,
     time_max: i64,
 ) {
     unsafe {
-        if b.is_null() {
-            return;
-        }
-        let br = &mut *b;
+        let Some(br) = b else { return };
         if !br.has_sub {
             return;
         }
@@ -181,23 +163,23 @@ pub unsafe fn sift_key_marks_add_sub(
             br.sub_cap = ncap;
         }
         let mut cut = false;
-        let dst = br.sub_bytes.add((br.nsub as usize) * (br.sub_stride as usize));
-        sift_key_enc_tuple(&br.spec, first, i32::from(br.spec.ncols), dst, &mut cut);
-        sift_key_enc_tuple(&br.spec, last, i32::from(br.spec.ncols), dst.add(kb), &mut cut);
+        let stride = br.sub_stride as usize;
+        let dst = opt_slice_mut(br.sub_bytes.add(br.nsub as usize * stride).cast(), stride);
+        let (low, rest) = dst.split_at_mut(kb);
+        let (high, times) = rest.split_at_mut(kb);
+        sift_key_enc_tuple(&br.spec, first, low, &mut cut);
+        sift_key_enc_tuple(&br.spec, last, high, &mut cut);
         if br.sub_time_col > 0 {
-            sift_pg_base::guard::copy_opt(time_min.to_le_bytes().as_ptr(), dst.add(kb * 2), 8);
-            sift_pg_base::guard::copy_opt(time_max.to_le_bytes().as_ptr(), dst.add(kb * 2 + 8), 8);
+            times[..8].write_copy_of_slice(&time_min.to_le_bytes());
+            times[8..].write_copy_of_slice(&time_max.to_le_bytes());
         }
         br.exact &= !cut;
         br.nsub += 1;
     }
 }
-pub unsafe fn sift_key_marks_add(b: *mut SiftKeyMarksBuilder, first: *const SiftKeyValC, last: *const SiftKeyValC) {
+pub unsafe fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[SiftKeyValC], last: &[SiftKeyValC]) {
     unsafe {
-        if b.is_null() {
-            return;
-        }
-        let br = &mut *b;
+        let Some(br) = b else { return };
         let kb = usize::from(br.spec.key_bytes);
         let stride = kb * if br.has_hi { 2 } else { 1 };
         if br.n == br.cap {
@@ -228,10 +210,11 @@ pub unsafe fn sift_key_marks_add(b: *mut SiftKeyMarksBuilder, first: *const Sift
             br.cap = ncap;
         }
         let mut cut = false;
-        let dst = br.bytes.add((br.n as usize) * stride);
-        sift_key_enc_tuple(&br.spec, first, i32::from(br.spec.ncols), dst, &mut cut);
+        let dst = opt_slice_mut(br.bytes.add(br.n as usize * stride).cast(), stride);
+        let (low, high) = dst.split_at_mut(kb);
+        sift_key_enc_tuple(&br.spec, first, low, &mut cut);
         if br.has_hi {
-            sift_key_enc_tuple(&br.spec, last, i32::from(br.spec.ncols), dst.add(kb), &mut cut);
+            sift_key_enc_tuple(&br.spec, last, high, &mut cut);
         }
         br.exact &= !cut;
         br.n += 1;
@@ -240,13 +223,7 @@ pub unsafe fn sift_key_marks_add(b: *mut SiftKeyMarksBuilder, first: *const Sift
         }
     }
 }
-pub unsafe fn sift_key_marks_aux_bytes(buf: *const u8, len: u64) -> u64 {
-    if buf.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
-        return len;
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize) };
-    key_marks_aux_bytes(bytes)
-}
+pub use sift_f2_wire::key_marks::builder::key_marks_aux_bytes as sift_key_marks_aux_bytes;
 pub unsafe fn sift_key_marks_finish(b: *mut SiftKeyMarksBuilder, len: *mut u64) -> *mut c_void {
     unsafe {
         if b.is_null() {
@@ -324,7 +301,7 @@ pub unsafe fn sift_key_marks_verify(
 ) -> *const c_char {
     // SAFETY: the caller passes a section of this length and the key of its index.
     let verified = unsafe { KeyMarks::verify(opt_slice(blob.cast(), len as usize), &*spec, ngranules) };
-    verified.map_or_else(|error| key_marks_err_cstr(&error.damage_text()), |_| ptr::null())
+    verified.map_or_else(|error| key_marks_err_cstr(&error.damage_text()).as_ptr(), |_| ptr::null())
 }
 pub unsafe fn sift_key_marks_sound(
     blob: *mut c_void,

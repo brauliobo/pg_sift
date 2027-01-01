@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
                 snap.as_ref(),
                 cross.as_ref(),
                 (wait, moving),
-                (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(Default::default()),
+                (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(crate::leaf::lock::empty_failure()),
             )
         })
     }
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
                 (snap.as_ref(), cross.as_ref()),
                 wait,
                 (
-                    (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(Default::default()),
+                    (*tmfd.cast::<core::mem::MaybeUninit<_>>()).write(crate::leaf::lock::empty_failure()),
                     &mut *lockmode.cast(),
                     &mut *upd_idx.cast(),
                 ),

@@ -1,4 +1,5 @@
 use crate::leaf::scan::*;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sc_begin_try<'a>(
     rel: &'a sift_abi::HostRel,
@@ -138,7 +139,7 @@ pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host
 pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     let step = if dir < 0 { -1 } else { 1 };
-    c_op(28, &mut CSiftF2PgIo { p1: sl.as_ptr().cast(), ..Default::default() })?;
+    sl.clear()?;
     unsafe { pg_mcxt_reset(s.rowcx) };
     if !s.started {
         s.started = true;
@@ -261,7 +262,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
         if reloc {
             unsafe { sift_f2_gbuf_unref(gb.cast()) };
         }
-        let tid = sift_f2_pg_slot_tid(sl);
+        let tid = sl.address().to_u64();
         unsafe { sift_epq_ack_on_mvcc_fetch(&*s.rel, s.snap, tid) };
         return Ok(true);
     }

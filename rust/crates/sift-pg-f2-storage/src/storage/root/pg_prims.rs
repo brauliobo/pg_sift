@@ -6,6 +6,7 @@ use crate::host::sift_horizon_vacuum_read_end;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::bounds::BoundBytes;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
@@ -17,12 +18,9 @@ sift_pg_base::pg_status! {
     pub fn sift_f2_pg_mf_commit_update_try(rel: *mut HostRel, part_id: u64, key_lo: *const u8, update: *const CPartDesc, expect: *const CPartDesc, nupdate: c_int, release: *const CExtent, nrelease: c_int);
     pub fn sift_f2_pg_meta_manifest_version_try(rel: *mut HostRel, ver_out: *mut u64);
 }
+pub use crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
-#[inline]
-pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    (unsafe { crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try(err) }) as SiftStatus
-}
 #[derive(Debug)]
 pub struct VacReadGuard<'a> {
     rel: &'a HostRel,
@@ -38,27 +36,34 @@ impl Drop for VacReadGuard<'_> {
         unsafe { sift_horizon_vacuum_read_end(self.rel.as_ptr()) };
     }
 }
-pub unsafe fn mf_read_parts(
-    rel: &HostRel,
-    e: *const CSiftPartitionEntry,
-) -> Result<(*mut CPartDesc, c_int), SiftError> {
+pub unsafe fn mf_read_parts(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(*mut CPartDesc, c_int), SiftError> {
     let (mut out, mut np) = (ptr::null_mut(), 0);
     unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel.as_ptr(), e, &mut out, &mut np)) }?;
     Ok((out, np))
 }
-pub unsafe fn mf_read_range(rel: &HostRel, lo: *const u8, hi: *const u8) -> Result<CSiftManifestRead, SiftError> {
+pub fn mf_read_range(
+    rel: &HostRel,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+) -> Result<CSiftManifestRead, SiftError> {
     sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |out, eb| unsafe {
-        sift_f2_pg_mf_read_range_try(rel.as_ptr(), lo, hi, out, eb)
+        sift_f2_pg_mf_read_range_try(
+            rel.as_ptr(),
+            lo.map_or(ptr::null(), |b| b.as_ptr()),
+            hi.map_or(ptr::null(), |b| b.as_ptr()),
+            out,
+            eb,
+        )
     })
 }
-pub unsafe fn mf_find_entry(
+pub fn mf_find_entry(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &BoundBytes,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let found = del_manifest_find_entry(rel, part_id, key_lo, (&raw mut entry).cast())?;
+        let found = del_manifest_find_entry(rel, part_id, key_lo.as_ptr(), (&raw mut entry).cast())?;
         Ok(found.then_some(entry))
     }
 }

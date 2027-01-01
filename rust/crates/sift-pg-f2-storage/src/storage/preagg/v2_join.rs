@@ -2,15 +2,13 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG};
 use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
-use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE, SIFT_PAG_BUDGET_SLACK};
+use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2::storage::preagg::v2_add::{
-    budget_add_granule, budget_exempt_fits, budget_fits, budget_use, dist_ref_ptr,
-};
+use crate::f2::storage::preagg::v2_add::dist_ref_ptr;
 use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, build_seal_impl, sift_preagg_build_fits};
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, check_cubes_impl, check_granule_dir_impl, check_places_impl, check_sketches_impl, corrupt,
@@ -21,6 +19,7 @@ use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assembl
 use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
+use core::ops::Range;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PDIM_DICT32;
@@ -29,7 +28,8 @@ use sift_f2_preagg::wire::{
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub type CopyKeyFn = unsafe fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
+/// Gives a key that is a code in a dictionary of the source its code in the copy, or `None` if it cannot have one.
+pub type MapKey<'a> = dyn FnMut(c_int, i64) -> Result<Option<i64>, SiftError> + 'a;
 use self::part_read_section as sift_part_read_section;
 use sift_pg_base::pg::pg_try_call;
 fn copy_cells_impl(
@@ -82,93 +82,78 @@ fn copy_cells_impl(
         Ok(cells.len + dist.len - before)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggV2CopyGranuleArgs {
-    pub b: *mut CPreaggBuild,
-    pub _rel: *mut c_void,
-    pub src: *const CPreaggPart,
-    pub sec: *const c_char,
-    pub from: u32,
-    pub to: u32,
-    pub gd: *const CGranuleDesc,
-    pub map_key: Option<CopyKeyFn>,
-    pub arg: *mut c_void,
-    pub out_complete: *mut bool,
-}
-pub unsafe fn sift_rs_preagg_v2_copy_granule(
-    SiftRsPreaggV2CopyGranuleArgs {
-        b,
-        _rel,
-        src,
-        sec,
-        from,
-        to,
-        gd,
-        map_key,
-        arg,
-        out_complete,
-    }: SiftRsPreaggV2CopyGranuleArgs,
-) -> Result<(), SiftError> {
+/// Copies the cells of granule `from` of a summary to granule `to` of a build. Returns `false` if a cube was left out.
+///
+/// # Safety
+/// The build is live, and `section` is the one that `source` was opened from.
+pub unsafe fn sift_preagg_v2_copy_granule(
+    build: *mut CPreaggBuild,
+    source: &CPreaggPart,
+    section: *const c_char,
+    from: u32,
+    to: u32,
+    granule: &CGranuleDesc,
+    mut map_key: Option<&mut MapKey<'_>>,
+) -> Result<bool, SiftError> {
+    // SAFETY: the caller upholds the same contract. The directory of a build has an entry behind each of its granules.
     unsafe {
-        let (bld, sp, gdesc) = (&mut *b, &*src, &*gd);
+        let bld = &mut *build;
         build_seal_impl(bld, to)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
-        let res = (|| -> Result<bool, SiftError> {
-            budget_add_granule(&mut *bld.budget, u64::from(gdesc.data_len), u32::from(gdesc.nrows), bld.plan.ncols);
-            let nc = bld.plan.ncubes.max(0) as usize;
-            let sec_s = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), sp.sec_len as usize);
-            let mut complete = true;
-            for k in 0..nc {
-                let cd = &sp.cube[k];
-                let at = bld.cells[k].len;
-                let dat = bld.dist.len;
-                let csize = cd.cell_size() as u64;
-                let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
-                let exempt = ((bld.plan.exempt >> k) & 1) != 0;
-                bld.first[k].add(to as usize).write(bld.ncells[k]);
-                let bytes =
-                    copy_cells_impl(sec_s, sp.wire_layout, &sp.cube[..nc], k, from, &mut bld.cells[k], &mut bld.dist)?;
-                let ncells = u64::from(bld.ncells[k]) + (bld.cells[k].len - at) / csize;
-                let b_ref = &*bld.budget;
-                let mut fits =
-                    sift_preagg_build_fits(&*bld, bld.ng, &bld.dist, k as i32, bld.cells[k].len - at, ncells)
-                        && if exempt { budget_exempt_fits(b_ref, bytes) } else { budget_fits(b_ref, elements, bytes) };
-                if fits && let Some(mk) = map_key {
-                    let mut i = at;
-                    while fits && i < bld.cells[k].len {
-                        let grp = &mut *bld.cells[k].data.add(i as usize).cast::<SiftPreaggGroupHdr>();
-                        for d in 0..usize::from(cd.ndims) {
-                            if (grp.dim_null_mask & (1u16 << d)) == 0
-                                && (cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd.dim_kind[d] == SIFT_PDIM_DICT32)
-                            {
-                                let key = &raw mut grp.keys[d];
-                                fits = pg_try_call(|| mk(arg, c_int::from(cd.dim_leaf[d]), key))?;
-                                if !fits {
-                                    break;
-                                }
-                            }
-                        }
-                        i += csize;
-                    }
-                }
-                if fits {
-                    budget_use(&mut *bld.budget, exempt, elements, bytes);
-                    bld.ncells[k] = ncells as u32;
-                    bld.cube_flags[k] |= cd.flags & SIFT_PCUBE_NULL_GROUPS;
-                } else {
-                    bld.cells[k].len = at;
-                    bld.dist.len = dat;
-                }
-                bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
-                complete &= fits;
+        (*bld.budget).add_granule(u64::from(granule.data_len), u32::from(granule.nrows), bld.plan.ncols);
+        let cubes = &source.cube[..bld.plan.ncubes.max(0) as usize];
+        let section = sift_pg_base::guard::opt_slice(section.cast::<u8>(), source.sec_len as usize);
+        let mut complete = true;
+        for (k, cd) in cubes.iter().enumerate() {
+            let (at, dat, csize) = (bld.cells[k].len, bld.dist.len, cd.cell_size() as u64);
+            let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
+            let exempt = ((bld.plan.exempt >> k) & 1) != 0;
+            bld.first[k].add(to as usize).write(bld.ncells[k]);
+            let bytes = copy_cells_impl(section, source.wire_layout, cubes, k, from, &mut bld.cells[k], &mut bld.dist)?;
+            let ncells = u64::from(bld.ncells[k]) + (bld.cells[k].len - at) / csize;
+            let grown = bld.cells[k].len - at;
+            let mut fits = sift_preagg_build_fits(&*bld, bld.ng, &bld.dist, k as i32, grown, ncells)
+                && (*bld.budget).fits(exempt, elements, bytes);
+            if let Some(map_key) = map_key.as_deref_mut().filter(|_| fits) {
+                fits = map_keys(cd, bld.cells[k].data, at..bld.cells[k].len, map_key)?;
             }
-            Ok(complete)
-        })();
-        drop(_mcxt);
-        let complete = res?;
-        out_complete.write(complete);
-        Ok(())
+            if fits {
+                (*bld.budget).spend(exempt, elements, bytes);
+                bld.ncells[k] = ncells as u32;
+                bld.cube_flags[k] |= cd.flags & SIFT_PCUBE_NULL_GROUPS;
+            } else {
+                bld.cells[k].len = at;
+                bld.dist.len = dat;
+            }
+            bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
+            complete &= fits;
+        }
+        Ok(complete)
     }
+}
+
+/// Maps the keys in a span of cells that are codes. Returns `false` if one cannot be.
+unsafe fn map_keys(
+    cd: &SiftPreaggCubeDesc,
+    cells: *mut u8,
+    span: Range<u64>,
+    map_key: &mut MapKey<'_>,
+) -> Result<bool, SiftError> {
+    let is_code = |d: usize| cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd.dim_kind[d] == SIFT_PDIM_DICT32;
+    for at in span.step_by(cd.cell_size()) {
+        // SAFETY: a whole cell is at each step of the span.
+        let group = unsafe { &mut *cells.add(at as usize).cast::<SiftPreaggGroupHdr>() };
+        for d in (0..usize::from(cd.ndims)).filter(|&d| is_code(d)) {
+            if group.dim_null_mask & (1 << d) != 0 {
+                continue;
+            }
+            let Some(key) = map_key(c_int::from(cd.dim_leaf[d]), group.keys[d])? else {
+                return Ok(false);
+            };
+            group.keys[d] = key;
+        }
+    }
+    Ok(true)
 }
 
 pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
@@ -196,19 +181,18 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         if cube == 0
             && let Some(gdesc) = gd_opt
         {
-            budget_add_granule(&mut *bld.budget, u64::from(gdesc.data_len), u32::from(gdesc.nrows), bld.plan.ncols);
+            (*bld.budget).add_granule(u64::from(gdesc.data_len), u32::from(gdesc.nrows), bld.plan.ncols);
         }
         bld.first[k].add(to as usize).write(bld.ncells[k]);
         if bytes > 0 {
             let _ =
                 part_buf_append(&mut bld.cells[k], sift_pg_base::guard::opt_slice(cells.cast::<u8>(), bytes as usize));
         }
-        let b_ref = &*bld.budget;
         let fits =
             sift_preagg_build_fits(bld, bld.ng, &bld.dist, cube, bytes, u64::from(bld.ncells[k]) + u64::from(ncells))
-                && if exempt { budget_exempt_fits(b_ref, bytes) } else { budget_fits(b_ref, elements, bytes) };
+                && (*bld.budget).fits(exempt, elements, bytes);
         if fits {
-            budget_use(&mut *bld.budget, exempt, elements, bytes);
+            (*bld.budget).spend(exempt, elements, bytes);
             bld.ncells[k] += ncells;
             bld.cube_flags[k] |= extra_flags & SIFT_PCUBE_NULL_GROUPS;
         } else {
@@ -251,7 +235,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
         let mut dist = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut first: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
         let (mut goff, mut flags) = (0u32, 0u32);
-        let mut budget = CPreaggBudget { slack: SIFT_PAG_BUDGET_SLACK, ..CPreaggBudget::default() };
+        let mut budget = CPreaggBudget::capped(0);
         let mut out_ptr: *mut c_void = ptr::null_mut();
         let res: Result<(), SiftError> = (|| {
             for (i, &p) in parts.iter().enumerate() {
@@ -349,18 +333,13 @@ pub unsafe fn sift_rs_preagg_v2_join(
                                 cells.as_ptr(),
                                 &dist,
                                 cells[k].len / csize,
-                            ) && (i == 0
-                                || if exempt {
-                                    budget_exempt_fits(&budget, bytes)
-                                } else {
-                                    budget_fits(&budget, elements, bytes)
-                                });
+                            ) && (i == 0 || budget.fits(exempt, elements, bytes));
                             if !fits {
                                 cells[k].len = at;
                                 dist.len = dat;
                                 gd_ref.flags |= SIFT_GDESC_PREAGG_SKIP;
                             } else {
-                                budget_use(&mut budget, exempt, elements, bytes);
+                                budget.spend(exempt, elements, bytes);
                             }
                         }
                     }

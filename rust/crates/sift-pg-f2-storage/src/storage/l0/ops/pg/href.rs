@@ -1,24 +1,23 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SNAPSHOT_MVCC, XACT_ABORTED};
-use crate::f2::storage::build::bl::BuildIndex;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal};
 use crate::f2::storage::l0::del::pend::CPendDelIndex;
 use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, blocks_of, sift_href_sort_dedup};
 use crate::f2::storage::l0::ops::pg::calls::{has_snapshot, needs_snapshot, pop_snapshot, push_transaction_snapshot};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
-use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::rel::rel::{sift_f2_rel, sift_f2_row, sift_f2_write_row};
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
 use crate::guard::call_host;
 use crate::host::{
-    CXidCache, CXidHorizonCache, input_ptr, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
+    CXidCache, CXidHorizonCache, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
     sift_xid_horizon_status,
 };
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
-use sift_pg_base::pg::{RelFields as _, check_interrupts};
+use sift_pg_base::pg::{RelFields as _, check_interrupts, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_sys::pg;
@@ -72,8 +71,8 @@ struct HeapRow {
 }
 
 /// Rows of the heap on their way to a buffer: the one projected last, and what it takes to project them.
-struct HeapRowProjector {
-    index: *mut HostRel,
+struct HeapRowProjector<'a> {
+    index: &'a HostRel,
     cur: *mut HeapCursor,
     /// The blocks the cursor reads, which it points into.
     _blocks: Vec<u32>,
@@ -86,14 +85,14 @@ struct HeapRowProjector {
     key: RowKey,
 }
 
-impl Drop for HeapRowProjector {
+impl Drop for HeapRowProjector<'_> {
     fn drop(&mut self) {
         // SAFETY: the cursor is open until here.
         let _ = call_host(|err| unsafe { sift_href_close(self.cur, err) });
     }
 }
 
-impl HeapRowProjector {
+impl HeapRowProjector<'_> {
     /// Goes to the row at `tid`, or returns `None` when it is not to be seen.
     fn fetch(&mut self, tid: &CItemPointerData) -> Result<Option<HeapRow>, SiftError> {
         let mut row = HeapRow { is_frozen: false, cmin: 0 };
@@ -123,21 +122,17 @@ impl HeapRowProjector {
             self.cells.fill(CSiftCell::default());
             self.elem.fill(ptr::null_mut());
             self.key = [0; size_of::<RowKey>()];
-            let mut build = BuildIndex {
-                kind: 1,
-                mode: if staged { 2 } else { 0 },
-                heap: self.index.cast(),
-                index: input_ptr(self.f),
-                info: self.rowcxt.cast(),
-                state: input_ptr(ptr::from_ref(tid)),
-                slot: self.values.cast(),
-                fetch: self.isnull.cast(),
-                context: self.cells.as_mut_ptr().cast(),
-                snapshot: self.elem.as_mut_ptr().cast(),
-                worker: self.key.as_mut_ptr().cast(),
-                ..Default::default()
-            };
-            build.build_result()?;
+            let (index, f, cx) = (self.index.as_ptr(), self.f.cast_mut(), self.rowcxt);
+            let (values, isnull, key) = (self.values.cast(), self.isnull, self.key.as_mut_ptr());
+            let (cells, elem) = (self.cells.as_mut_ptr(), self.elem.as_mut_ptr());
+            let tid = ptr::from_ref(tid).cast();
+            guard(|| {
+                if staged {
+                    sift_f2_write_row(index, f, cx, tid, values, isnull, cells, elem, ptr::null_mut());
+                } else {
+                    sift_f2_row(index, f, cx, tid, values, isnull, cells, elem, key);
+                }
+            })?;
             let taken = take(self);
             crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
             call_host(|err| sift_href_reset(self.cur, err))?;
@@ -161,19 +156,19 @@ fn wanted_columns(index: &HostRel, cols: &[bool]) -> Result<Option<[bool; pg::IN
 }
 
 /// Opens a cursor for `blocks`, or without any for rows anywhere.
-unsafe fn open_cursor(
-    index: *mut HostRel,
+unsafe fn open_cursor<'a>(
+    index: &'a HostRel,
     visible: Visible,
     cols: Option<&[bool]>,
     mut blocks: Vec<u32>,
-) -> Result<HeapRowProjector, SiftError> {
+) -> Result<HeapRowProjector<'a>, SiftError> {
     unsafe {
-        let f = sift_f2_rel(index);
-        let mut rc = StorageAccess::new(11, 0, index);
+        let f = sift_f2_rel(index.as_ptr());
+        let mut rc = StorageAccess::new(11, 0, index.as_ptr());
         rc.open_result()?;
         let rowcxt = rc.result;
         let ncols = (*f).ncols as usize;
-        let want = cols.map(|cols| wanted_columns(&*index, &cols[..ncols.min(cols.len())])).transpose()?.flatten();
+        let want = cols.map(|cols| wanted_columns(index, &cols[..ncols.min(cols.len())])).transpose()?.flatten();
         let want = want.as_ref().map_or(ptr::null(), |want| want.as_ptr());
         let (snap, any) = match visible {
             Visible::Own => (ptr::null_mut(), true),
@@ -183,7 +178,9 @@ unsafe fn open_cursor(
         let blks = if blocks.is_empty() { ptr::null_mut() } else { blocks.as_mut_ptr() };
         let (mut values, mut isnull) = (ptr::null_mut(), ptr::null_mut());
         let mut cur = ptr::null_mut();
-        call_host(|err| sift_href_open(index, snap, any, want, blks, nblks, &mut values, &mut isnull, &mut cur, err))?;
+        call_host(|err| {
+            sift_href_open(index.as_ptr(), snap, any, want, blks, nblks, &mut values, &mut isnull, &mut cur, err)
+        })?;
         Ok(HeapRowProjector {
             index,
             cur,
@@ -213,7 +210,7 @@ fn with_snapshot<T>(push: bool, read: impl FnOnce() -> Result<T, SiftError>) -> 
 /// Appends the rows that references stand for, until `rows` takes `budget` bytes, and returns the
 /// first reference left. Rows that are gone from the heap are passed over.
 pub unsafe fn stage_values(
-    index: *mut HostRel,
+    index: &HostRel,
     spec: &CSiftPartSpec,
     refs: &Rows,
     budget: usize,
@@ -258,7 +255,6 @@ pub unsafe fn href_rows(
     cols: Option<&[bool]>,
     mut rows: Option<&mut Rows>,
 ) -> Result<(bool, u64), SiftError> {
-    let index = ptr::from_ref(index).cast_mut();
     // SAFETY: the caller promises it; the cursor stays open until the last row is projected.
     unsafe {
         let refs = visible_refs(snap, deleted, refs)?;

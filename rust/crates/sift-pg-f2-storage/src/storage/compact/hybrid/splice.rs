@@ -41,15 +41,6 @@ use sift_f2_compact::hybrid_splice::{
 use sift_f2_preagg::wire::cube::detect_wire_layout;
 use sift_f2_preagg::wire::{SIFT_PCUBE_ELEMENTS, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, WireLayout};
 use sift_host::SiftError;
-#[repr(C)]
-struct CDerivedListPartPrefix {
-    _cx: *mut sift_abi::HostMemCtx,
-    _source: *mut c_void,
-    _part: *const sift_pg_col::host::types::CSiftPart,
-    hdr: [u8; 168],
-    dict: [CPartDict; 2],
-    preagg: *mut CPreaggPart,
-}
 #[inline]
 fn fx_hash_slice(bytes: &[u8]) -> usize {
     use core::hash::Hasher;
@@ -105,7 +96,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
             return Err(invalid_err("null encode_col_dcodes arg"));
         }
         let n = nv.max(0) as usize;
-        let out_buf = pg_alloc(ptr::null_mut(), n.max(1) * core::mem::size_of::<u32>(), false).cast::<u32>();
+        let out_buf = pg_alloc(None, n.max(1) * core::mem::size_of::<u32>(), false).cast::<u32>();
         if out_buf.is_null() {
             return Err(oom_err());
         }
@@ -138,7 +129,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
                 {
                     return Some(cc);
                 }
-                let code = sift_dict_find(dict.cast(), p, l);
+                let code = sift_dict_find(&*dict.cast(), sift_pg_base::guard::opt_slice(p.cast(), l as usize));
                 if code == u32::MAX {
                     return None;
                 }
@@ -318,21 +309,19 @@ unsafe fn assemble_preagg_bufs(
     (out, plen)
 }
 pub unsafe fn sift_hybrid_splice_preagg(
-    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    h: &crate::f2::storage::abi::structs::CSiftHybridCtx<'_>,
+    grans: &[CSiftHybridOutGran],
     dir: *mut CGranuleDesc,
     len: &mut u64,
 ) -> *mut c_void {
     unsafe {
-        let h = &*hx;
         let plan = &h.pa_plan;
         let splice = |out: &mut *mut c_void, err: &mut sift_abi::SiftErrBuf| {
             crate::guard::run_ffi(err, || {
                 let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-                let ng_u = ng as usize;
-                let (cins, cgrs, dirs) =
-                    (opt_slice(h.in_parts, h.ngens.max(0) as usize), opt_slice(grans, ng_u), opt_slice_mut(dir, ng_u));
+                let ng_u = grans.len();
+                let ng = ng_u as u32;
+                let (cins, cgrs, dirs) = (h.in_parts.as_slice(), grans, opt_slice_mut(dir, ng_u));
                 let mut cubes = plan.cube[..nc].to_vec();
                 let mut flags = 0u32;
                 for c in &cubes {
@@ -440,13 +429,12 @@ pub unsafe fn sift_hybrid_splice_preagg(
                 Ok(())
             })
         };
-        crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), splice)
+        crate::storage::common::pg_rs_call_out(h.rel.as_ptr(), ptr::null_mut(), splice)
     }
 }
 
 pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
+    in_parts: &[CSiftHybridIn],
     dicts: &HybridDicts,
     derived_hdr: *const [u8; 168],
     n_out: u16,
@@ -454,8 +442,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
     derived_cubes: *const SiftPreaggCubeDesc,
     derived_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
     ncubes: c_int,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
     dict_budget: u64,
     out_ptr: *mut *mut c_void,
     len_out: &mut u64,
@@ -468,10 +455,11 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
             }
             *out_ptr = ptr::null_mut();
             *len_out = 0;
-            let np = ngens.max(0) as usize;
-            let ng_u = ng as usize;
+            let np = in_parts.len();
+            let ng_u = grans.len();
+            let ng = ng_u as u32;
             let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-            let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ng_u));
+            let (cins, cgrs) = (in_parts, grans);
             let ncols = dicts.ncols();
             struct SrcEntry {
                 sec: *const u8,
@@ -496,17 +484,12 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                 let sidx = if og.is_pass { usize::from(og.src_part) } else { np + g };
                 if og.is_pass && sources[sidx].cube.is_null() {
                     let hin = &cins[usize::from(og.src_part)];
-                    let dlp = hin.derived.cast::<CDerivedListPartPrefix>();
-                    if !dlp.is_null() {
-                        {
-                            let dlpr = &*dlp;
-                            let pa_len = u32::from_le_bytes(dlpr.hdr[160..164].try_into().unwrap_or([0; 4]));
-                            sources[sidx].sec = hin.derived_pa.cast::<u8>();
-                            sources[sidx].len = u64::from(pa_len);
-                            sources[sidx].part = i32::from(og.src_part);
-                            sources[sidx].cube = (*dlpr.preagg).cube.as_ptr();
-                            sources[sidx].dicts = dlpr.dict;
-                        }
+                    if let Some(list) = hin.derived.as_ref() {
+                        sources[sidx].sec = hin.derived_pa.cast::<u8>();
+                        sources[sidx].len = u64::from(list.hdr.preagg_len);
+                        sources[sidx].part = i32::from(og.src_part);
+                        sources[sidx].cube = (*list.preagg).cube.as_ptr();
+                        sources[sidx].dicts = list.dict;
                     }
                 } else if !og.is_pass && !og.derived_sec.is_null() {
                     let mut dhdr = [0u8; 168];

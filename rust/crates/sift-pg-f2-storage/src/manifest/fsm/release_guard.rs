@@ -6,60 +6,21 @@ use crate::f2::manifest::fsm::tree::{check_unheld, release_quiet};
 use crate::f2::manifest::page::Page;
 use crate::manifest::fm::{release_part_quiet, sift_r3_fsm_testing_assert_enabled};
 use crate::manifest::{INVALID_BLOCK_NUMBER, sift_r3_pfree, try_alloc, try_realloc};
+use crate::storage::abi::SiftPartDesc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_fsm::coalesce::ReleaseCheck;
 use sift_host::SiftError;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::xact::hold_interrupts;
-const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
-const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
-const SIFT_PART_DESC_SIZE: usize = 312;
-const SIFT_PART_DESC_HEADER_BLK_OFF: usize = 12;
-const SIFT_PART_DESC_PART_GEN_OFF: usize = 0;
-const SIFT_PART_DESC_EXT_FLAGS_OFF: usize = 9;
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUncommittedPart {
-    pub desc: [u8; SIFT_PART_DESC_SIZE],
-    pub part_id: u32,
-    pub _pad: u32,
-}
-const _: () = assert!(size_of::<CSiftUncommittedPart>() == 320);
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftUncommittedGuard {
-    rel: *mut HostRel,
-    cx: *mut HostMemCtx,
-    ext: *mut CSiftExtent,
-    next: c_int,
-    cap_ext: c_int,
-    ext_inline: [CSiftExtent; SIFT_UNCOMMITTED_EXT_INLINE],
-    parts: *mut CSiftUncommittedPart,
-    nparts: c_int,
-    cap_parts: c_int,
-    part_inline: [CSiftUncommittedPart; SIFT_UNCOMMITTED_PART_INLINE],
-    armed: bool,
-    may_orphan: bool,
-}
-sift_pg_base::from_zeros!(CSiftUncommittedGuard);
-
-impl CSiftUncommittedGuard {
-    /// The extents currently tracked by this guard.
-    pub fn extents(&self) -> &[CSiftExtent] {
-        // SAFETY: `self.ext` and `self.next` come only from `sift_uncommitted_guard_init` and `reserve_extents`.
-        unsafe { opt_slice(self.ext, self.next.max(0) as usize) }
-    }
-    /// Number of parts currently tracked by this guard.
-    pub const fn part_count(&self) -> c_int {
-        self.nparts
-    }
-}
-
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
+use sift_pg_base::zero::FromZeros;
 /// Refuses extents that overlap each other. With assertions on, also those that the space map already holds.
 pub(crate) fn release_guard(rel: &HostRel, root: &Page, extents: &[CSiftExtent]) -> Result<(), SiftError> {
     let releasing = release_guard_check_batch(extents)?;
@@ -87,212 +48,216 @@ pub fn sift_fsm_release_part_quiet(rel: Option<&HostRel>, header_blk: u32, part_
         release_part_quiet(rel, header_blk, part_gen, part_id);
     }
 }
-pub unsafe extern "C" fn sift_uncommitted_guard_init(g: *mut CSiftUncommittedGuard, rel: *mut HostRel) {
-    let guard = unsafe { &mut *g };
-    *guard = sift_pg_base::zero::FromZeros::new_zeroed();
-    guard.rel = rel;
-    guard.cx = xact::current_context();
-    guard.ext = guard.ext_inline.as_mut_ptr();
-    guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as i32;
-    guard.parts = guard.part_inline.as_mut_ptr();
-    guard.cap_parts = SIFT_UNCOMMITTED_PART_INLINE as i32;
-    guard.armed = true;
+/// Up to `N` values in place, more of them in the memory context of the guard. A null `heap` means in place, so a
+/// guard can move.
+#[repr(C)]
+#[derive(Debug)]
+struct GuardEntries<T, const N: usize> {
+    heap: *mut T,
+    len: c_int,
+    cap: c_int,
+    inline: [T; N],
 }
-unsafe fn reserve_inline_or_heap<T>(
-    cx: *mut HostMemCtx,
-    slot: &mut *mut T,
-    inline_ptr: *const T,
-    cur: c_int,
-    cap: &mut c_int,
-    add: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        if cur + add <= *cap {
+impl<T: Copy, const N: usize> GuardEntries<T, N> {
+    fn as_mut_ptr(&mut self) -> *mut T {
+        if self.heap.is_null() { self.inline.as_mut_ptr() } else { self.heap }
+    }
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        let len = self.len as usize;
+        // SAFETY: `extend` keeps `len` values at the start of the storage in use.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.as_mut_ptr(), len) }
+    }
+    /// # Safety
+    /// `cx` lives until `clear`.
+    unsafe fn reserve(&mut self, cx: *mut HostMemCtx, more: usize) -> Result<(), SiftError> {
+        let used = self.len as usize;
+        let cap = if self.heap.is_null() { N } else { self.cap as usize };
+        if used + more <= cap {
             return Ok(());
         }
-        if cx.is_null() || (*slot).is_null() {
-            return Err(SiftError::invariant("uninitialized uncommitted guard"));
+        let grown = (cap * 2).max(used + more);
+        let bytes = grown * size_of::<T>();
+        // SAFETY: the storage in use holds `used` values, and the new one is larger.
+        unsafe {
+            self.heap = if self.heap.is_null() {
+                let heap = try_alloc(McxtRef::from_raw(cx), bytes, false, false)?.cast();
+                copy_opt(self.inline.as_ptr(), heap, used);
+                heap
+            } else {
+                try_realloc(self.heap.cast(), bytes, false)?.cast()
+            };
         }
-        let ncap = (*cap * 2).max(cur + add);
-        let bytes = (ncap as usize) * size_of::<T>();
-        let nv: *mut T = if ptr::eq(*slot, inline_ptr) {
-            let p: *mut T = try_alloc(cx, bytes, false, false)?.cast();
-            if cur > 0 {
-                sift_pg_base::guard::copy_opt(*slot, p, cur.max(0) as usize);
-            }
-            p
-        } else {
-            try_realloc((*slot).cast(), bytes, false)?.cast()
-        };
-        *slot = nv;
-        *cap = ncap;
+        self.cap = grown as c_int;
         Ok(())
     }
-}
-fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
-    unsafe { reserve_inline_or_heap(g.cx, &mut g.ext, g.ext_inline.as_ptr(), g.next, &mut g.cap_ext, n) }
-}
-fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
-    unsafe { reserve_inline_or_heap(g.cx, &mut g.parts, g.part_inline.as_ptr(), g.nparts, &mut g.cap_parts, n) }
-}
-pub fn sift_rs_uncommitted_guard_alloc_meta(
-    g: Option<&mut CSiftUncommittedGuard>,
-    rel: &HostRel,
-) -> Result<u32, sift_host::SiftError> {
-    if let Some(guard) = g {
-        reserve_extents(guard, 1)?;
-        let blk = alloc_meta_page_top(rel)?;
-        // SAFETY: `reserve_extents` ensured capacity for at least `guard.next + 1` extents.
-        unsafe { *guard.ext.add(guard.next as usize) = CSiftExtent { start: blk, nblocks: 1 } };
-        guard.next += 1;
-        return Ok(blk);
-    }
-    alloc_meta_page_top(rel)
-}
-pub fn sift_rs_uncommitted_guard_track_extents(
-    g: Option<&mut CSiftUncommittedGuard>,
-    ext: &[CSiftExtent],
-) -> Result<(), SiftError> {
-    let Some(guard) = g.filter(|guard| guard.armed && !ext.is_empty()) else {
-        return Ok(());
-    };
-    let n = ext.len() as c_int;
-    guard.may_orphan = true;
-    reserve_extents(guard, n)?;
-    guard.may_orphan = false;
-    // SAFETY: `reserve_extents` ensured capacity for `n` additional extents.
-    unsafe { sift_pg_base::guard::copy_opt(ext.as_ptr(), guard.ext.add(guard.next as usize), ext.len()) };
-    guard.next += n;
-    Ok(())
-}
-#[inline]
-fn desc_u32(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u32 {
-    u32::from_ne_bytes(desc[off..off + 4].try_into().unwrap_or([0; 4]))
-}
-#[inline]
-fn desc_u64(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u64 {
-    u64::from_ne_bytes(desc[off..off + 8].try_into().unwrap_or([0; 8]))
-}
-pub fn sift_rs_uncommitted_guard_track_blocks(
-    g: Option<&mut CSiftUncommittedGuard>,
-    blks: &[u32],
-) -> Result<(), sift_host::SiftError> {
-    let Some(guard) = g.filter(|guard| guard.armed && !blks.is_empty()) else {
-        return Ok(());
-    };
-    for &blk in blks {
-        if blk != INVALID_BLOCK_NUMBER {
-            sift_rs_uncommitted_guard_track_extents(Some(guard), &[CSiftExtent { start: blk, nblocks: 1 }])?;
+    /// # Safety
+    /// As for `reserve`.
+    unsafe fn extend(&mut self, cx: *mut HostMemCtx, values: &[T]) -> Result<(), SiftError> {
+        // SAFETY: `reserve` makes room for the values.
+        unsafe {
+            self.reserve(cx, values.len())?;
+            copy_opt(values.as_ptr(), self.as_mut_ptr().add(self.len as usize), values.len());
         }
+        self.len += values.len() as c_int;
+        Ok(())
     }
-    Ok(())
+    fn clear(&mut self) {
+        if !self.heap.is_null() {
+            // SAFETY: `reserve` allocated it, and nothing keeps it after this.
+            unsafe { sift_r3_pfree(self.heap) };
+        }
+        (self.heap, self.len) = (ptr::null_mut(), 0);
+    }
 }
-pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
-    g: *mut CSiftUncommittedGuard,
-    d: *const u8,
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct UncommittedPart {
+    header_blk: u32,
     part_id: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            if g.is_null() || d.is_null() {
-                return Ok(());
-            }
-            let (guard, desc) = (&mut *g, &*d.cast::<[u8; SIFT_PART_DESC_SIZE]>());
-            if !guard.armed {
-                return Ok(());
-            }
-            let header_blk = desc_u32(desc, SIFT_PART_DESC_HEADER_BLK_OFF);
-            let ext_flags = desc[SIFT_PART_DESC_EXT_FLAGS_OFF];
-            if header_blk == INVALID_BLOCK_NUMBER || (ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-                return Ok(());
-            }
-            guard.may_orphan = true;
-            reserve_parts(guard, 1)?;
-            guard.may_orphan = false;
-            let slot = &mut *guard.parts.add(guard.nparts as usize);
-            slot.desc = *desc;
-            slot.part_id = part_id;
-            slot._pad = 0;
-            guard.nparts += 1;
-            Ok(())
-        })
+    part_gen: u64,
+}
+sift_pg_base::from_zeros!(UncommittedPart);
+/// The blocks and parts a write made before a manifest names them. They go back to the allocator when it fails.
+///
+/// A guard of zeros tracks nothing.
+#[repr(C)]
+#[derive(Debug)]
+pub struct UncommittedGuard {
+    rel: *mut HostRel,
+    cx: *mut HostMemCtx,
+    ext: GuardEntries<CSiftExtent, 8>,
+    parts: GuardEntries<UncommittedPart, 4>,
+    armed: bool,
+    may_orphan: bool,
+}
+const _: () = assert!(size_of::<UncommittedGuard>() == 184);
+sift_pg_base::from_zeros!(UncommittedGuard);
+pub(crate) fn allocate_meta(rel: &HostRel, guard: Option<&mut UncommittedGuard>) -> Result<u32, SiftError> {
+    match guard {
+        Some(g) => g.alloc_meta(rel),
+        None => alloc_meta_page_top(rel),
     }
 }
-pub fn sift_rs_uncommitted_guard_transfer(
-    dst: Option<&mut CSiftUncommittedGuard>,
-    src: Option<&mut CSiftUncommittedGuard>,
-) -> Result<(), SiftError> {
-    let Some(s) = src.filter(|s| s.armed) else {
-        return Ok(());
-    };
-    let Some(d) = dst.filter(|d| d.armed) else {
-        unsafe { sift_uncommitted_guard_disarm(s) };
-        return Ok(());
-    };
-    if s.next > 0 {
-        reserve_extents(d, s.next)?;
+impl UncommittedGuard {
+    /// # Safety
+    /// `rel` stays open, and the current memory context lives, until `disarm`, `abort` or `finish`.
+    pub unsafe fn new(rel: *mut HostRel) -> Self {
+        Self { rel, armed: true, ..Self::unarmed() }
     }
-    if s.nparts > 0 {
-        reserve_parts(d, s.nparts)?;
+    /// A guard for a write whose blocks another guard tracks. It knows the current memory context.
+    pub fn unarmed() -> Self {
+        // SAFETY: a backend always has a current memory context.
+        Self { cx: xact::current_context(), ..FromZeros::new_zeroed() }
     }
-    // SAFETY: `reserve_extents` and `reserve_parts` ensured capacity on `d`.
-    unsafe {
-        if s.next > 0 {
-            sift_pg_base::guard::copy_opt(s.ext, d.ext.add(d.next as usize), s.next.max(0) as usize);
-            d.next += s.next;
+    pub const fn is_armed(&self) -> bool {
+        self.armed
+    }
+    pub const fn context(&self) -> *mut HostMemCtx {
+        self.cx
+    }
+    pub const fn relation(&self) -> *mut HostRel {
+        self.rel
+    }
+    pub const fn part_count(&self) -> c_int {
+        self.parts.len
+    }
+    pub fn alloc_meta(&mut self, rel: &HostRel) -> Result<u32, SiftError> {
+        if !self.armed {
+            return alloc_meta_page_top(rel);
         }
-        if s.nparts > 0 {
-            sift_pg_base::guard::copy_opt(s.parts, d.parts.add(d.nparts as usize), s.nparts.max(0) as usize);
-            d.nparts += s.nparts;
-        }
-        d.may_orphan |= s.may_orphan;
-        sift_uncommitted_guard_disarm(s);
+        // SAFETY: `new` requires a context that outlives the guard.
+        unsafe { self.ext.reserve(self.cx, 1) }?;
+        let start = alloc_meta_page_top(rel)?;
+        self.keep_extents(&[CSiftExtent { start, nblocks: 1 }])?;
+        Ok(start)
     }
-    Ok(())
-}
-pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedGuard) {
-    unsafe {
-        let Some(guard) = g.as_mut() else {
+    fn keep_extents(&mut self, extents: &[CSiftExtent]) -> Result<(), SiftError> {
+        // SAFETY: as in `alloc_meta`.
+        unsafe { self.ext.extend(self.cx, extents) }
+    }
+    pub fn track_extents(&mut self, extents: &[CSiftExtent]) -> Result<(), SiftError> {
+        if self.armed && !extents.is_empty() {
+            self.may_orphan = true;
+            self.keep_extents(extents)?;
+            self.may_orphan = false;
+        }
+        Ok(())
+    }
+    pub fn track_blocks(&mut self, blocks: &[u32]) -> Result<(), SiftError> {
+        let mut used = blocks.iter().filter(|&&blk| blk != INVALID_BLOCK_NUMBER);
+        used.try_for_each(|&start| self.track_extents(&[CSiftExtent { start, nblocks: 1 }]))
+    }
+    pub fn track_part(&mut self, part: &SiftPartDesc, part_id: u32) -> Result<(), SiftError> {
+        if self.armed && part.header_blk != INVALID_BLOCK_NUMBER && part.ext_flags & SIFT_PART_EXT_REMOTE == 0 {
+            self.may_orphan = true;
+            let part = UncommittedPart { header_blk: part.header_blk, part_id, part_gen: part.part_gen };
+            // SAFETY: as in `alloc_meta`.
+            unsafe { self.parts.extend(self.cx, &[part]) }?;
+            self.may_orphan = false;
+        }
+        Ok(())
+    }
+    /// Takes over what `from` tracks.
+    pub fn absorb(&mut self, from: &mut Self) -> Result<(), SiftError> {
+        if from.armed && self.armed {
+            // SAFETY: as in `alloc_meta`. Both lists have room before one of them grows.
+            unsafe {
+                self.ext.reserve(self.cx, from.ext.len as usize)?;
+                self.parts.reserve(self.cx, from.parts.len as usize)?;
+                self.ext.extend(self.cx, from.ext.as_mut_slice())?;
+                self.parts.extend(self.cx, from.parts.as_mut_slice())?;
+            }
+            self.may_orphan |= from.may_orphan;
+        }
+        from.disarm();
+        Ok(())
+    }
+    /// The manifest names everything the guard tracks.
+    pub fn disarm(&mut self) {
+        (self.armed, self.may_orphan) = (false, false);
+        self.ext.clear();
+        self.parts.clear();
+    }
+    /// Gives back what the guard tracks. What cannot be released is left to the sweep of orphans.
+    pub fn abort(&mut self) {
+        if !self.armed {
             return;
-        };
-        guard.armed = false;
-        guard.may_orphan = false;
-        if !guard.ext.is_null() && !ptr::eq(guard.ext, guard.ext_inline.as_ptr()) {
-            sift_r3_pfree(guard.ext);
         }
-        if !guard.parts.is_null() && !ptr::eq(guard.parts, guard.part_inline.as_ptr()) {
-            sift_r3_pfree(guard.parts);
-        }
-        (guard.ext, guard.parts, guard.next, guard.nparts) = (ptr::null_mut(), ptr::null_mut(), 0, 0);
-    }
-}
-pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommittedGuard) {
-    unsafe {
-        let Some(guard) = g.as_mut().filter(|guard| guard.armed) else {
-            return;
-        };
-        guard.armed = false;
-        if let Some(rel) = guard.rel.as_ref() {
-            if guard.may_orphan {
-                note_orphans(rel);
-            }
-            release_unpublished_quiet(rel, &mut guard.extents().to_vec());
-            for p in opt_slice(guard.parts, guard.nparts.max(0) as usize) {
-                let blk = desc_u32(&p.desc, SIFT_PART_DESC_HEADER_BLK_OFF);
-                sift_fsm_release_part_quiet(Some(rel), blk, desc_u64(&p.desc, SIFT_PART_DESC_PART_GEN_OFF), p.part_id);
+        self.armed = false;
+        // SAFETY: `new` requires an open relation and a live context.
+        unsafe {
+            let _cx = PgMcxtGuard::switch(self.cx);
+            if let Some(rel) = self.rel.as_ref() {
+                if self.may_orphan {
+                    note_orphans(rel);
+                }
+                release_unpublished_quiet(rel, &mut self.ext.as_mut_slice().to_vec());
+                for part in self.parts.as_mut_slice() {
+                    sift_fsm_release_part_quiet(Some(rel), part.header_blk, part.part_gen, part.part_id);
+                }
             }
         }
-        sift_uncommitted_guard_disarm(g);
+        self.disarm();
     }
-}
-pub unsafe extern "C" fn sift_uncommitted_guard_finish(g: *mut CSiftUncommittedGuard, committed: bool) {
-    let _held = hold_interrupts();
-    unsafe {
+    pub fn finish(&mut self, committed: bool) {
+        let _held = hold_interrupts();
         if committed {
-            sift_uncommitted_guard_disarm(g)
+            self.disarm();
         } else {
-            sift_uncommitted_guard_abort_quiet(g)
-        };
+            self.abort();
+        }
     }
+}
+pub unsafe extern "C" fn sift_uncommitted_guard_init(g: *mut UncommittedGuard, rel: *mut HostRel) {
+    // SAFETY: C passes room for a guard, and keeps to `new`.
+    unsafe { g.write(UncommittedGuard::new(rel)) };
+}
+pub extern "C" fn sift_uncommitted_guard_disarm(g: &mut UncommittedGuard) {
+    g.disarm();
+}
+pub extern "C" fn sift_uncommitted_guard_abort_quiet(g: &mut UncommittedGuard) {
+    g.abort();
+}
+pub extern "C" fn sift_uncommitted_guard_finish(g: &mut UncommittedGuard, committed: bool) {
+    g.finish(committed);
 }

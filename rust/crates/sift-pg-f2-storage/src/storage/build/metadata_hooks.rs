@@ -81,7 +81,7 @@ pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host:
     unsafe {
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel.as_ptr())?;
         if meta.common.format_minor < SIFT_F2_FMT_2_3 || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0 {
-            sift_f2d_meta_upgrade_minor_try(rel.as_ptr(), SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
+            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
         }
         Ok(())
     }
@@ -118,7 +118,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         let ncols = usize::from(p.hdr().ncols).max(1);
         let mut want = vec![false; ncols];
         want[col as usize] = true;
-        let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false)?;
+        let rec = sift_f2d_alloc_huge(None, (*gd).data_len as usize, false)?;
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -228,8 +228,9 @@ pub unsafe fn sift_f2d_daymask_open_into(
         let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = sift_pg_base::zero::FromZeros::new_zeroed();
         let err_msg = crate::f2::storage::meta::daymask::sift_daymask_open(kept.cast(), len, ngranules, &mut dm);
         if err_msg.is_null() {
-            let copy = pg_alloc(cx, core::mem::size_of::<crate::f2::storage::meta::daymask::SiftDaymaskC>(), false)
-                .cast::<crate::f2::storage::meta::daymask::SiftDaymaskC>();
+            let copy =
+                pg_alloc(cx.as_ref(), core::mem::size_of::<crate::f2::storage::meta::daymask::SiftDaymaskC>(), false)
+                    .cast::<crate::f2::storage::meta::daymask::SiftDaymaskC>();
             if !copy.is_null() {
                 *copy = dm;
                 *out_ptr = copy.cast();
@@ -242,7 +243,7 @@ pub unsafe fn sift_f2d_xid_cache_snap_type(cache: *const c_void) -> c_int {
     unsafe {
         let snap = *cache.cast::<*const sift_abi::HostSnap>();
         let (mut snap_type, mut xmin) = (0, 0u32);
-        sift_f2d_snap_info(snap, &mut snap_type, &mut xmin);
+        sift_f2d_snap_info(&*snap, &mut snap_type, &mut xmin);
         snap_type
     }
 }
@@ -408,7 +409,6 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         Ok(())
     }
 }
-pub(crate) use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
 pub unsafe fn sift_f2d_key_bound_image(
     image: *const u8,
     bound_flags: *const u8,
@@ -435,8 +435,12 @@ pub unsafe fn sift_f2d_key_bound_image(
                 if (flags & SIFT_KEYCOL_DESC) != 0 {
                     v.i = !v.i;
                 }
-                len +=
-                    sift_key_enc_val(&c, &v, out.add(len), (SIFT_KEY_BYTES_MAX - len) as u32, ptr::null_mut()) as usize;
+                len += sift_key_enc_val(
+                    &c,
+                    &v,
+                    sift_pg_base::guard::opt_slice_mut(out.add(len), SIFT_KEY_BYTES_MAX - len),
+                    &mut false,
+                ) as usize;
             }
         }
         let fill = if upper { 0xFFu8 } else { 0u8 };
@@ -451,12 +455,8 @@ pub unsafe fn sift_f2d_cfilt_compile(
     col_def: *const c_void,
     pred: *const crate::f2::storage::abi::base::CColPred,
 ) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::f2::storage::granule::filter::sift_r3_cfilt_compile(cf.cast(), col_def.cast(), pred, &mut ok, &mut eb)
-    };
-    st == SiftStatus::Ok && ok
+    unsafe { crate::f2::storage::granule::filter::cfilt_compile_impl(&mut *cf.cast(), &*col_def.cast(), &*pred) }
+        .unwrap_or(false)
 }
 pub(crate) use crate::f2::manifest::col_delta_idx::patch::exports::sift_rs_cdi_exceptions;
 pub unsafe fn sift_f2d_elem_dict_none_try(
@@ -484,9 +484,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
             return Ok(());
         }
         let dr = &*d;
-        let dc = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
-            crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(pred, dr.n, dr.off, dr.bytes, out, err)
-        })?;
+        let dc = crate::f2::storage::granule::filter::dict_pred_prepare_impl(&*pred, dr.n, dr.off, dr.bytes)?;
         if !dc.is_null() {
             let dcr = &*dc;
             *none_out = dcr.n_matches + dcr.n_maybe == 0;

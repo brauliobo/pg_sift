@@ -29,13 +29,13 @@ use sift_host::SiftError;
 fn chunk_is_slab(enc: u16) -> bool {
     matches!(enc, SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW)
 }
-unsafe fn memo_keep(m: *mut CStrMemo, c: &CChunk, offs: *mut u32, bytes: *mut c_char, live: *const u64) {
+unsafe fn memo_keep(m: Option<&mut CStrMemo>, c: &CChunk, offs: *mut u32, bytes: *mut c_char, live: *const u64) {
     unsafe {
-        if !m.is_null() {
-            let mr = &mut *m;
+        if let Some(mr) = m {
+            let m_ptr = ptr::from_mut(mr);
             if (mr.n as usize) < SIFT_STR_MEMO_MAX
-                && sift_r3_memo_owns(m, offs.cast())
-                && sift_r3_memo_owns(m, bytes.cast())
+                && sift_r3_memo_owns(m_ptr, offs.cast())
+                && sift_r3_memo_owns(m_ptr, bytes.cast())
             {
                 let rec = (&*c.view).rec;
                 mr.e[mr.n as usize] = CStrMemoEnt {
@@ -240,7 +240,7 @@ unsafe fn src_bits(
     }
 }
 unsafe fn fsst_live(
-    m: *mut CStrMemo,
+    m: Option<&mut CStrMemo>,
     o: &mut StrOp<'_>,
     c: &CChunk,
     f: &CFsstChunk,
@@ -321,7 +321,7 @@ unsafe fn fsst_live(
     }
 }
 unsafe fn fsst_bits(
-    m: *mut CStrMemo,
+    m: Option<&mut CStrMemo>,
     o: &mut StrOp<'_>,
     c: &CChunk,
     dense_live: Option<&[u64]>,
@@ -337,7 +337,7 @@ unsafe fn fsst_bits(
         }
         let res: Result<(), SiftError> = (|| {
             if let Some(live) = dense_live {
-                sift_rs_fsst_chunk_offsets_for(&mut f, nn, live.as_ptr())?;
+                sift_rs_fsst_chunk_offsets_for(&mut f, nn, Some(live))?;
                 fsst_live(m, o, c, &f, live, dense)
             } else {
                 sift_rs_fsst_chunk_offsets(&mut f, nn)?;
@@ -395,12 +395,12 @@ unsafe fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense
     }
 }
 pub(crate) unsafe fn cfstr_bits_live_in_impl(
-    m: *mut CStrMemo,
+    m: Option<&mut CStrMemo>,
     cp: &CCfiltPred,
     c: &CChunk,
-    dense_live: *const u64,
+    dense_live: Option<&[u64]>,
     live_nn: u32,
-    dense: *mut u64,
+    dense: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let pr = &*cp.pred;
@@ -430,21 +430,18 @@ pub(crate) unsafe fn cfstr_bits_live_in_impl(
             o.nd = SiftLikeNeedle::from_raw(lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
         }
         let words = (nn as usize).div_ceil(64);
-        let live = (!dense_live.is_null() && (live_nn as u64) * 8 < nn as u64).then(|| raw_slice(dense_live, words));
-        raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words).fill(MaybeUninit::new(0));
-        let dense = raw_slice_mut(dense, words);
+        let live = dense_live.filter(|_| (live_nn as u64) * 8 < nn as u64).map(|s| &s[..words]);
+        let dense = &mut dense[..words];
+        dense.fill(0);
         match c.enc {
             SIFT_CENC_STR_INLINE => {
                 let (offs, bytes) = chunk_open_str_inline_impl(c)?;
-                let src = StrSrc::offsets(offs, bytes.cast(), nn as usize);
+                let src = StrSrc::Offsets(offs, bytes);
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_VIEW => {
                 let (views, heap) = chunk_open_str_view_impl(c)?;
-                let src = StrSrc::Views(
-                    raw_slice(views.cast(), nn as usize),
-                    raw_slice(heap.cast(), c.body_len as usize - nn as usize * 16),
-                );
+                let src = StrSrc::Views(views, heap);
                 src_bits(&mut o, &src, nn, live, dense)?;
             }
             SIFT_CENC_STR_BLOCK => {
@@ -513,7 +510,11 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let handled = cfstr_bits_live_in_impl(m, &*cp, &*c, dense_live, live_nn, dense)?;
+            let cr = &*c;
+            let words = (cr.nnonnull as usize).div_ceil(64);
+            let live_s = (!dense_live.is_null()).then(|| raw_slice(dense_live, words));
+            raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words).fill(MaybeUninit::new(0));
+            let handled = cfstr_bits_live_in_impl(m.as_mut(), &*cp, cr, live_s, live_nn, raw_slice_mut(dense, words))?;
             *handled_out = handled;
             Ok(())
         })

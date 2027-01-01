@@ -78,7 +78,7 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
             br.xforms_cap = (br.xforms_cap * 2).max(8);
             let bytes = (br.xforms_cap as usize) * size_of::<CSiftTransformDraft>();
             br.xforms = if br.xforms.is_null() {
-                pg_alloc(ptr::null_mut(), bytes, true).cast()
+                pg_alloc(None, bytes, true).cast()
             } else {
                 sift_f2d_repalloc_huge(br.xforms.cast(), bytes).unwrap_or(ptr::null_mut()).cast()
             };
@@ -203,7 +203,7 @@ pub unsafe fn sift_compact_batch_stage_try(
         let (run_cx, run) = pg_try(move || {
             let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
             sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), cx, true, sift_maint_worker_budget_bytes(2, 1));
-            let r = pg_alloc(cx, size_of::<CSiftCompactChunk>(), true).cast::<CSiftCompactChunk>();
+            let r = pg_alloc(cx.as_ref(), size_of::<CSiftCompactChunk>(), true).cast::<CSiftCompactChunk>();
             (cx, r)
         })?;
         let done = {
@@ -277,7 +277,7 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
                     sift_manifest_batch_set_scope_ref(br2.list, &br2.xform_prep.sref);
                 }
             }
-            sift_manifest_batch_publish(br2.list.cast())
+            sift_manifest_batch_publish(&mut *br2.list.cast())
         })?;
         drop(_commit_lock);
         drop(_dep_hint);

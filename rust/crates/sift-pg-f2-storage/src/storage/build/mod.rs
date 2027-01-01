@@ -10,6 +10,5 @@ pub mod proj;
 pub mod proj_scan;
 pub mod pruning_hooks;
 pub mod scan;
-pub mod stage_slice;
 pub mod stream;
 pub use metadata_hooks as hooks_c;

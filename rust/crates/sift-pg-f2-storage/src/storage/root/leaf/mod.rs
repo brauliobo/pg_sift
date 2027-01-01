@@ -74,7 +74,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_rel_sizes(out: *mut RootRelSizes);
     pub(super) fn f2r_unhold(pin: *mut CSiftF2PartPin);
     pub(super) fn f2r_close_parent(rel: *mut HostRel, idx: *mut sift_abi::HostRel, unlock: bool);
-    pub(super) fn f2r_def_fields(d: *const c_void, out: *mut RootDefFields);
     pub(super) fn f2r_scan_close(snap: *mut HostSnap, slot: *mut HostSlot);
     pub(super) fn f2r_compare_shape(ip: *mut sift_pg_sys::pg::IndexPath, ri: *mut sift_pg_sys::pg::RestrictInfo, out: *mut RootCompareShape);
     pub(super) fn f2r_pages_fetched(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_pg_sys::pg::IndexPath, pages: f64, index_pages: f64) -> f64;
@@ -225,7 +224,7 @@ sift_pg_base::pg_try_status_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(super) f2r_rel_ids(rel: *mut HostRel, out: *mut RootRelIds) -> () => {
         (*out).relid = sift_pg_base::sys::pg_relation_id(rel.cast());
-        (*out).subid = sift_pg_base::pg::externs::GetCurrentSubTransactionId();
+        (*out).subid = sift_pg_sys::pg::GetCurrentSubTransactionId();
     };
     pub(super) f2r_delete_recursive(cx: *mut HostMemCtx) -> () => {
         sift_pg_base::pg::externs::MemoryContextDelete(cx);

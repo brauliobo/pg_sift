@@ -33,7 +33,7 @@ pub(crate) unsafe fn slab_write_part(
         let part = if rows.is_empty() {
             let mut accepted = true;
             if let Some(admission) = admission {
-                sift_r3_part_admission_accept(host_rel, admission, 0, &mut accepted)?;
+                accepted = sift_r3_part_admission_accept(&*host_rel, &*admission, 0)?;
             }
             accepted.then(|| CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..CPartDesc::new_zeroed() })
         } else {

@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
-    sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+    UncommittedGuard, sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm::rt::{alloc, alloc_stream};
 use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top;
@@ -23,9 +22,7 @@ use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
 use crate::f2::storage::l0::delvec::dv_exports::{
     sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_extents_push, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
-use crate::f2::storage::l0::delvec::write::{
-    CDvBuilder, dvb_raw_impl, sift_dvb_new, sift_r3_dvb_finish, sift_r3_dvb_gran,
-};
+use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl};
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream, CDvWalk, CDvWriteFn,
     SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_MAGIC, SIFT_PART_FLAG_DV_SETTLED,
@@ -41,7 +38,9 @@ use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::SiftPartDesc;
 use sift_host::SiftError;
+use sift_pg_base::abi::CSiftPartDesc;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, PartLock};
@@ -58,17 +57,15 @@ fn payload_bytes(nblocks: u32) -> u64 {
 fn payload_pages(bytes: u64) -> u64 {
     bytes.div_ceil(SIFT_PAGE_PAYLOAD as u64)
 }
-pub unsafe fn sift_r3_dv_ops_fxid(ops: *const CDvOps, xmax: u32, out: &mut u64) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_dv_ops_fxid(ops: &CDvOps, xmax: u32) -> Result<u64, SiftError> {
     let mut r = WriteDeletes { oid: xmax, ..WriteDeletes::new(0, 0, ops) };
     unsafe { r.delete_result() }?;
-    *out = r.value;
-    Ok(())
+    Ok(r.value)
 }
-pub unsafe fn sift_r3_dv_ops_committed(ops: *const CDvOps, xmax: u32, out: &mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_dv_ops_committed(ops: &CDvOps, xmax: u32) -> Result<bool, SiftError> {
     let mut r = WriteDeletes { oid: xmax, ..WriteDeletes::new(1, 0, ops) };
     unsafe { r.delete_result() }?;
-    *out = r.value != 0;
-    Ok(())
+    Ok(r.value != 0)
 }
 pub fn sift_r3_dv_meta_upgrade_v2(rel: &HostRel) -> Result<(), SiftError> {
     let mut r = WriteDeletes::new(2, 0, rel.as_ptr());
@@ -88,33 +85,20 @@ pub fn sift_r3_dv_fsm_alloc(rel: &HostRel, npages: u32) -> Result<CExtent, SiftE
     let ext = alloc(rel, npages)?;
     Ok(CExtent { start: ext.start, nblocks: ext.nblocks })
 }
-pub unsafe fn sift_r3_dv_fsm_alloc_stream(
+pub fn sift_r3_dv_fsm_alloc_stream<'a>(
     rel: &HostRel,
     npages: u32,
-    exts: *mut CExtent,
-    cap: c_int,
-) -> Result<c_int, SiftError> {
-    let mut n: c_int = 0;
-    let exts = unsafe { sift_pg_base::guard::opt_slice_mut(exts, cap.max(0) as usize) };
+    exts: &'a mut [CExtent],
+) -> Result<&'a [CExtent], SiftError> {
+    let mut n = 0;
     alloc_stream(rel, u64::from(npages), SIFT_FSM_MAX_EXTENT as u32, exts, &mut n)?;
-    Ok(n)
+    Ok(&exts[..n as usize])
 }
-pub unsafe fn sift_r3_dv_guard_track_extents(g: *mut c_void, exts: *const CExtent, n: c_int) -> Result<(), SiftError> {
-    let (guard, sl) = unsafe {
-        (g.cast::<CSiftUncommittedGuard>().as_mut(), sift_pg_base::guard::opt_slice(exts, n.max(0) as usize))
-    };
-    sift_rs_uncommitted_guard_track_extents(guard, sl)
-}
-pub unsafe fn sift_r3_dv_write_fn_try(
-    write_fn: CDvWriteFn,
-    rel: &HostRel,
-    q: *const CDvQPage,
-    nq: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_dv_write_fn_try(write_fn: CDvWriteFn, rel: &HostRel, q: &[CDvQPage]) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
         snapshot: crate::host::input_ptr(write_fn as *const ()),
-        page: crate::host::input_ptr(q),
-        ..WriteDeletes::new(3, nq, rel.as_ptr())
+        page: crate::host::input_ptr(q.as_ptr()),
+        ..WriteDeletes::new(3, q.len() as c_int, rel.as_ptr())
     };
     unsafe { r.delete_result() }
 }
@@ -184,23 +168,23 @@ pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
 pub unsafe fn sift_r3_dv_write_streams_try(
     rel: &HostRel,
     part_id: u32,
-    streams: *const CDvStream,
-    descs: *mut *mut CPartDesc,
-    n: c_int,
-    guard: *mut c_void,
+    streams: &[CDvStream],
+    descs: &mut [&mut CSiftPartDesc],
+    guard: Option<&mut UncommittedGuard>,
 ) -> Result<(), SiftError> {
+    assert_eq!(streams.len(), descs.len());
     let mut r = WriteDeletes {
         oid: part_id,
-        snapshot: crate::host::input_ptr(streams),
-        page: descs.cast(),
-        records: guard.cast(),
-        ..WriteDeletes::new(4, n, rel.as_ptr())
+        snapshot: crate::host::input_ptr(streams.as_ptr()),
+        page: descs.as_mut_ptr().cast(),
+        records: guard.map_or(ptr::null_mut(), |g| ptr::from_mut(g).cast()),
+        ..WriteDeletes::new(4, streams.len() as c_int, rel.as_ptr())
     };
     unsafe { r.delete_result() }
 }
 /* ---- Pure-Rust DV consolidation orchestration (replaces f2_del_pg.c) ---- */
-struct DvFold {
-    part: CPartDesc,
+struct DvFold<'a> {
+    part: &'a SiftPartDesc,
     stream: CDvStream,
     stamp: CChainStamp,
 }
@@ -225,21 +209,19 @@ impl Drop for GenIdxGuard {
     }
 }
 struct DvUncommittedGuard {
-    g: CSiftUncommittedGuard,
+    g: UncommittedGuard,
     committed: bool,
     armed: bool,
 }
 impl Drop for DvUncommittedGuard {
     fn drop(&mut self) {
         if self.armed {
-            unsafe { sift_uncommitted_guard_finish(&mut self.g, self.committed) };
+            sift_uncommitted_guard_finish(&mut self.g, self.committed);
         }
     }
 }
-unsafe fn dv_tail_stamp(rel: &HostRel, d: &CPartDesc, stamp: &mut CChainStamp) -> Result<bool, SiftError> {
-    let sf = unsafe {
-        (*(d as *const CPartDesc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).section_flags as u16
-    };
+unsafe fn dv_tail_stamp(rel: &HostRel, d: &SiftPartDesc, stamp: &mut CChainStamp) -> Result<bool, SiftError> {
+    let sf = d.section_flags as u16;
     if d.dv_blk == INVALID_BLOCK_NUMBER
         || (d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
         || (sf & (SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL)) == SIFT_PART_DESC_DV_TAIL_KNOWN
@@ -272,29 +254,23 @@ unsafe fn dv_tail_stamp(rel: &HostRel, d: &CPartDesc, stamp: &mut CChainStamp) -
     *stamp = CChainStamp { lsn, count: h.ndead_total, pages: h.stream_len, _pad: 0, max_xid: h.xid_max };
     Ok(tail)
 }
-unsafe fn dv_fold_current(rel: &HostRel, fold: &DvFold, now: *const CPartDesc) -> Result<bool, SiftError> {
-    unsafe {
-        if now.is_null() {
-            return Ok(false);
-        }
-        let n = &*now;
-        if n.header_blk != fold.part.header_blk
-            || n.dv_gen != fold.part.dv_gen
-            || n.dv_blk != fold.part.dv_blk
-            || n.dv_nblocks != fold.part.dv_nblocks
-        {
-            return Ok(false);
-        }
-        let mut st = CChainStamp::default();
-        (sift_r3_dv_stamp(rel, n.dv_blk, &mut st))?;
-        Ok(st.lsn == fold.stamp.lsn && st.pages == fold.stamp.pages && st.count == fold.stamp.count)
+fn dv_fold_current(rel: &HostRel, fold: &DvFold<'_>, n: &CSiftPartDesc) -> Result<bool, SiftError> {
+    if n.header_blk != fold.part.header_blk
+        || n.dv_gen != fold.part.dv_gen
+        || n.dv_blk != fold.part.dv_blk
+        || n.dv_nblocks != fold.part.dv_nblocks
+    {
+        return Ok(false);
     }
+    let mut st = CChainStamp::default();
+    sift_r3_dv_stamp(rel, n.dv_blk, &mut st)?;
+    Ok(st.lsn == fold.stamp.lsn && st.pages == fold.stamp.pages && st.count == fold.stamp.count)
 }
 unsafe fn dv_folds_flush(
     rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
-    folds: &mut Vec<DvFold>,
+    folds: &mut Vec<DvFold<'_>>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         if folds.is_empty() {
@@ -316,14 +292,14 @@ unsafe fn dv_folds_flush(
 
             r.delete_result()?;
             let gen_idx = GenIdxGuard(r.relation.cast());
-            let mut updated: Vec<CPartDesc> = Vec::with_capacity(folds.len());
+            let mut updated: Vec<CSiftPartDesc> = Vec::with_capacity(folds.len());
             let mut streams: Vec<CDvStream> = Vec::with_capacity(folds.len());
             let mut release = ptr::null_mut();
             let mut nrel: c_int = 0;
             for f in folds.iter() {
                 let mut fr = WriteDeletes { value: f.part.part_gen, ..WriteDeletes::new(11, 0, gen_idx.0) };
                 fr.delete_result()?;
-                let now = fr.snapshot.cast::<CPartDesc>();
+                let Some(now) = fr.snapshot.cast::<CSiftPartDesc>().as_ref() else { continue };
                 if !{ dv_fold_current(rel, f, now)? } {
                     continue;
                 }
@@ -335,7 +311,7 @@ unsafe fn dv_folds_flush(
             }
             let cnt = updated.len() as c_int;
             if cnt > 0 {
-                let mut descs: Vec<*mut CPartDesc> = updated.iter_mut().map(|u| u as *mut CPartDesc).collect();
+                let mut descs: Vec<_> = updated.iter_mut().collect();
                 let mut ug = DvUncommittedGuard {
                     g: sift_pg_base::zero::FromZeros::new_zeroed(),
                     committed: false,
@@ -344,14 +320,7 @@ unsafe fn dv_folds_flush(
 
                 sift_uncommitted_guard_init(&mut ug.g, rel.as_ptr());
                 let mut committed_flag = false;
-                sift_r3_dv_write_streams_try(
-                    rel,
-                    part_id as u32,
-                    streams.as_ptr(),
-                    descs.as_mut_ptr(),
-                    cnt,
-                    (&raw mut ug.g).cast(),
-                )?;
+                sift_r3_dv_write_streams_try(rel, part_id as u32, &streams, &mut descs, Some(&mut ug.g))?;
                 let edit = CSiftManifestEdit {
                     part_id,
                     key_lo,
@@ -385,31 +354,31 @@ unsafe fn dv_folds_flush(
         res
     }
 }
-unsafe fn dv_fold_prepare(
+unsafe fn dv_fold_prepare<'a>(
     rel: &HostRel,
     part_id: u64,
-    d: &CPartDesc,
+    d: &'a SiftPartDesc,
     held: *mut sift_abi::HostMemCtx,
     scratch: *mut sift_abi::HostMemCtx,
     stamp: CChainStamp,
-) -> Result<DvFold, SiftError> {
+) -> Result<DvFold<'a>, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        let res = (|| -> Result<DvFold, SiftError> {
+        let res = (|| -> Result<DvFold<'a>, SiftError> {
             let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_open_desc(rel.as_ptr(), d, part_id as u32, output, eb)
+                sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id as u32, output, eb)
             })?;
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
-            let ngranules = part_ngranules(part);
+            let ngranules = part_ngranules(&*part);
             let grows = scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
             for i in 0..ngranules as usize {
                 *grows.add(i) = (*dir.add(i)).nrows;
             }
             let mut w = <CDvWalk as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_r3_dv_walk_begin(&mut w, rel, &*ptr::from_ref(d).cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
+            sift_r3_dv_walk_begin(&mut w, rel, &*ptr::from_ref(d).cast(), grows)?;
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
-            let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
+            let mut builder = CDvBuilder::new(&hz.ops, ngranules, d.part_gen, dv_gen);
             let mut g = <CDvGran as sift_pg_base::zero::FromZeros>::new_zeroed();
             let walk_res: Result<(), SiftError> = (|| {
                 loop {
@@ -419,10 +388,10 @@ unsafe fn dv_fold_prepare(
                         break;
                     }
                     let step = if w.patched {
-                        sift_r3_dvb_gran(&mut *builder, &g)
+                        dvb_gran_impl(&mut builder, &g)
                     } else {
                         dvb_raw_impl(
-                            &mut *builder,
+                            &mut builder,
                             &*w.ent,
                             sift_pg_base::guard::opt_slice(w.bytes.cast(), w.base_len as usize),
                         )
@@ -435,19 +404,10 @@ unsafe fn dv_fold_prepare(
             })();
 
             sift_dv_walk_end(&mut w);
-            if let Err(e) = walk_res {
-                sift_pg_base::guard::drop_raw_box(builder);
-                return Err(e);
-            }
-
+            walk_res?;
             let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held);
-            let mut len: u32 = 0;
-            let mut bytes = ptr::null_mut();
-            let fin_res = sift_r3_dvb_finish(builder, &mut len, &mut bytes);
-            builder = ptr::null_mut();
-            let _ = builder;
-            fin_res?;
-            Ok(DvFold { part: *d, stream: CDvStream { bytes, len, _pad: 0, dv_gen }, stamp })
+            let (bytes, len) = dvb_finish_impl(&mut builder, &[])?;
+            Ok(DvFold { part: d, stream: CDvStream { bytes, len, _pad: 0, dv_gen }, stamp })
         })();
 
         drop(_mcxt);
@@ -491,13 +451,12 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             )?;
             let mut mem = DvMemGuard(mem_t);
             let scratch = alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;
-            let mut folds: Vec<DvFold> = Vec::new();
+            let mut folds: Vec<DvFold<'_>> = Vec::new();
             let mut bytes: u64 = 0;
-            for p in &parts {
+            for d in &parts {
                 if sift_maint_step_spent(budget) {
                     break;
                 }
-                let d = &*(p as *const _ as *const CPartDesc);
                 let mut stamp = CChainStamp::default();
                 if !{ dv_tail_stamp(rel, d, &mut stamp)? } {
                     continue;

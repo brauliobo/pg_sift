@@ -1,21 +1,25 @@
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
-use core::ffi::{c_char, c_int, c_void};
+use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
+use crate::manifest::fsm::release_guard::UncommittedGuard;
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_manifest::bounds::BoundBytes;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CMemTracker;
 pub(crate) struct CDelCommitEdit {
     pub part_id: u64,
     pub key_lo: *const u8,
-    pub update_parts: *const CPartDesc,
+    pub update_parts: *const CSiftPartDesc,
     pub nupdate: c_int,
     pub release: *const CExtent,
     pub nrelease: c_int,
@@ -26,10 +30,9 @@ pub(crate) struct CDelCommitEdit {
 }
 pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
-    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish, sift_r3_del_guard_new_try,
-    sift_r3_del_lf_snapshot_try, sift_r3_del_maint_step_active, sift_r3_del_mem_begin_try, sift_r3_del_mem_end,
-    sift_r3_del_mem_used, sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try,
-    sift_r3_del_pend_settle_try, sift_r3_del_rel_is_index_appends,
+    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_lf_snapshot_try, sift_r3_del_maint_step_active,
+    sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
+    sift_r3_del_rel_is_index_appends,
 };
 #[inline]
 pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
@@ -39,23 +42,8 @@ pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
 pub(super) fn tv_tail_seq(tv: &CPartTailViewBuf) -> u64 {
     u64::from_ne_bytes(tv.0[16..24].try_into().unwrap_or([0; 8]))
 }
-#[inline]
-pub(super) unsafe fn pd_full(d: *const CPartDesc) -> &'static CSiftPartDesc {
-    unsafe { &*d.cast::<CSiftPartDesc>() }
-}
-#[inline]
-pub(super) unsafe fn pd_ndead(d: *const CPartDesc) -> u64 {
-    unsafe { pd_full(d).ndead }
-}
-#[inline]
-pub(super) unsafe fn pd_level(d: *const CPartDesc) -> u8 {
-    unsafe { pd_full(d).level }
-}
-#[inline]
-pub(super) unsafe fn dvd_part_takes(d: *const CPartDesc) -> bool {
-    unsafe {
-        (*d).dv_blk != INVALID_BLOCK_NUMBER && ((*d).flags & SIFT_PART_FLAG_DV_SETTLED as u16) == 0 && pd_ndead(d) > 0
-    }
+pub(super) fn dvd_part_takes(d: &CSiftPartDesc) -> bool {
+    d.dv_blk != INVALID_BLOCK_NUMBER && d.flags & SIFT_PART_FLAG_DV_SETTLED as u16 == 0 && d.ndead > 0
 }
 pub(super) struct CxScopeGuard {
     guard: core::cell::Cell<Option<sift_pg_base::pg::PgMcxtGuard>>,
@@ -70,7 +58,7 @@ impl CxScopeGuard {
     }
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
-        let cx = unsafe { sift_f2d_mcxt_create(old, name)? };
+        let cx = unsafe { sift_f2d_mcxt_create(old.as_ref(), crate::storage::root::required_cstr(name)?)?.into_raw() };
         Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
     pub(super) unsafe fn switch(&self) {
@@ -88,41 +76,52 @@ impl Drop for CxScopeGuard {
         }
     }
 }
-pub(super) struct MemGuard {
-    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
-    pub mem: *mut c_void,
+pub(super) struct MemGuard<'a> {
+    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
+    mem: &'a mut CMemTracker,
 }
-impl MemGuard {
-    pub(super) unsafe fn enter(root_cx: *mut sift_abi::HostMemCtx, mem: *mut c_void) -> Self {
-        Self { _guard: Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(root_cx) }), mem }
-    }
-}
-impl Drop for MemGuard {
-    fn drop(&mut self) {
-        self._guard.take();
+impl<'a> MemGuard<'a> {
+    pub(super) fn enter(mem: &'a mut CMemTracker) -> Result<Self, SiftError> {
         unsafe {
-            sift_r3_del_mem_end(self.mem.cast());
+            sift_pg_base::host_result!(sift_rs_r3_mem_init(
+                mem,
+                c"f2_bulkdelete".as_ptr(),
+                sift_r3_mcxt_current(),
+                true,
+                crate::abi::SIFT_BUDGET_MAINT_MEM,
+                1,
+                1
+            ))?;
+            Ok(Self { guard: Some(sift_pg_base::pg::PgMcxtGuard::switch(mem.root_cx)), mem })
+        }
+    }
+    pub(super) fn note_usage(&mut self) {
+        unsafe {
+            let _ = sift_mem_used(self.mem);
         }
     }
 }
-pub(crate) struct UncommittedGuard {
-    pub ptr: *mut c_void,
-    pub committed: bool,
+impl Drop for MemGuard<'_> {
+    fn drop(&mut self) {
+        self.guard.take();
+        unsafe { sift_mem_end(self.mem) };
+    }
 }
-impl UncommittedGuard {
-    pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
-        Ok(Self { ptr: unsafe { sift_r3_del_guard_new_try(&*rel)? }, committed: false })
+pub(super) struct BulkDeleteGuard {
+    pub(super) state: UncommittedGuard,
+    committed: bool,
+}
+impl BulkDeleteGuard {
+    pub(super) fn new(state: UncommittedGuard) -> Self {
+        Self { state, committed: false }
     }
     pub(super) fn disarm(&mut self) {
         self.committed = true;
     }
 }
-impl Drop for UncommittedGuard {
+impl Drop for BulkDeleteGuard {
     fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe { sift_r3_del_guard_finish(self.ptr, self.committed) };
-            self.ptr = ptr::null_mut();
-        }
+        self.state.finish(self.committed);
     }
 }
 pub(super) struct RemapGuard(pub *mut CSiftCdRemapMap);
@@ -134,32 +133,28 @@ impl Drop for RemapGuard {
         }
     }
 }
-pub(crate) struct PendRollbackGuard {
-    pub rel: *mut HostRel,
+pub(super) struct PendRollbackGuard<'a> {
+    pub rel: &'a HostRel,
     pub part_id: u64,
-    pub key_lo: *const u8,
+    pub key_lo: Option<&'a BoundBytes>,
     pub pend_head: u32,
     pub pend_base: u32,
     pub settled: u32,
-    pub settled_pages: *const u32,
-    pub nsettled_pages: c_int,
+    pub settled_pages: &'a [u32],
     pub active: bool,
 }
-impl Drop for PendRollbackGuard {
+impl Drop for PendRollbackGuard<'_> {
     fn drop(&mut self) {
         if self.active {
-            unsafe {
-                sift_r3_pend_release_until_quiet(&*self.rel, self.part_id, self.pend_head, self.pend_base);
-                let _ = sift_r3_del_pend_release_trimmed_try(
-                    &*self.rel,
-                    self.part_id,
-                    self.key_lo,
-                    self.settled,
-                    self.settled_pages,
-                    self.nsettled_pages,
-                    true,
-                );
-            }
+            sift_r3_pend_release_until_quiet(self.rel, self.part_id, self.pend_head, self.pend_base);
+            let _ = sift_r3_del_pend_release_trimmed_try(
+                self.rel,
+                self.part_id,
+                self.key_lo,
+                self.settled,
+                self.settled_pages,
+                true,
+            );
         }
     }
 }

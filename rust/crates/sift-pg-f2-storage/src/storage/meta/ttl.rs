@@ -60,24 +60,9 @@ pub unsafe fn sift_ttl_classify(d: *const SiftPartDescC, slot: i32, cutoff: i64)
     verdict_to_c(classify_ttl(&meta, cutoff))
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_ttl_cut_gens(
-    parts: &[SiftPartDescC],
-    n: i32,
-    slot: i32,
-    cutoff: i64,
-    horizon: u64,
-    gens: *mut u64,
-) -> i32 {
-    unsafe {
-        if n <= 0 || parts.is_empty() || gens.is_null() {
-            return 0;
-        }
-        let slice_p = parts;
-        let metas: Vec<PartMeta> = slice_p.iter().map(|d| desc_to_part_meta(d, slot)).collect();
-        let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
-        sift_pg_base::guard::write_slice(gens, out_gens.as_ref());
-        out_gens.len() as i32
-    }
+pub fn sift_ttl_cut_gens(parts: &[SiftPartDescC], slot: i32, cutoff: i64, horizon: u64) -> Vec<u64> {
+    let metas: Vec<_> = parts.iter().map(|d| desc_to_part_meta(d, slot)).collect();
+    ttl_cut_gens(&metas, cutoff, horizon)
 }
 fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
     let dst = host_palloc(cap * 8, false).cast::<u64>();
@@ -134,15 +119,7 @@ pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_ttl_due_deletes(refs: &[SiftTierPartRefC], n: i32, now: i64, gens: *mut u64) -> i32 {
-    unsafe {
-        if n <= 0 || refs.is_empty() || gens.is_null() {
-            return 0;
-        }
-        let slice_r = refs;
-        let wire_refs: Vec<TierPartRef> = slice_r.iter().copied().map(SiftTierPartRefC::to_wire).collect();
-        let due = ttl_due_deletes(&wire_refs, now);
-        sift_pg_base::guard::write_slice(gens, due.as_ref());
-        due.len() as i32
-    }
+pub fn sift_ttl_due_deletes(refs: &[SiftTierPartRefC], now: i64) -> Vec<u64> {
+    let wire_refs: Vec<TierPartRef> = refs.iter().copied().map(SiftTierPartRefC::to_wire).collect();
+    ttl_due_deletes(&wire_refs, now)
 }

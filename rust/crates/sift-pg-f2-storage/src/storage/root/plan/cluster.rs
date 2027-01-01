@@ -3,7 +3,7 @@ use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_ZONE_NONE;
@@ -20,42 +20,8 @@ struct ClustPart {
     part_id: u32,
     ngranules: u32,
 }
-use super::prims::{cluster_collect, cluster_pin_unhold, cluster_pin_zones};
+use super::prims::cluster_pin_zones;
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
-struct CollectState {
-    items: Vec<ClustPart>,
-    units: i64,
-    err: Option<sift_host::SiftError>,
-}
-unsafe extern "C" fn collect_part_cb(
-    rel: *mut HostRel,
-    part_id: u64,
-    pd: *const CSiftPartDesc,
-    np: c_int,
-    arg: *mut c_void,
-) -> bool {
-    unsafe {
-        let st = &mut *arg.cast::<CollectState>();
-        let n = usize::try_from(np).unwrap_or(0);
-        let descs = opt_slice(pd, n);
-        for d in descs {
-            if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-                continue;
-            }
-            let part_ptr = match sift_f2s3_chk_part_open_try(rel, d, part_id as u32) {
-                Ok(p) => p,
-                Err(e) => {
-                    st.err = Some(e);
-                    return false;
-                }
-            };
-            let ng = (*part_ptr).hdr().ngranules;
-            st.items.push(ClustPart { desc: *d, part_id: part_id as u32, ngranules: ng });
-            st.units += i64::from(ng);
-        }
-        true
-    }
-}
 #[inline]
 fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
     let key = (g, col as u16);
@@ -63,25 +29,39 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
 }
 unsafe fn col_clustering_inner(
     index: &HostRel,
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut state = CollectState { items: Vec::new(), units: 0, err: None };
-        let ncols = cluster_collect(index, collect_part_cb, (&raw mut state).cast())?;
-        if let Some(e) = state.err.take() {
-            return Err(e);
-        }
-        let mut za: Vec<CClusterZone> = Vec::with_capacity(state.units.max(0) as usize);
-        for c in 0..ncols {
+        let size = sift_pg_base::guard::host_out(leaf::RootIndexSize::default(), |output, eb| {
+            leaf::f2r_index_size(index.as_ptr(), true, output, eb)
+        })?;
+        let mut items = Vec::new();
+        let mut units = 0i64;
+        crate::f2::manifest::rt::inspect::inspect_partitions_with(index, true, |e, _, parts| {
+            for part in parts {
+                let d = &*ptr::from_ref(part).cast::<CSiftPartDesc>();
+                if d.ext_flags & SIFT_PART_EXT_REMOTE != 0 {
+                    continue;
+                }
+                let part_id = e.part_id as u32;
+                let part = sift_f2s3_chk_part_open_try(index, d, part_id)?;
+                let ngranules = (*part).hdr().ngranules;
+                items.push(ClustPart { desc: *d, part_id, ngranules });
+                units += i64::from(ngranules);
+            }
+            Ok(true)
+        })?;
+        let mut za: Vec<CClusterZone> = Vec::with_capacity(units.max(0) as usize);
+        for c in 0..size.ncols {
             let mut scored = false;
-            if state.units > 0 {
+            if units > 0 {
                 sift_pg_base::host_result!(leaf::f2r_scalar_int(index.as_ptr(), c, &mut scored))?;
             }
             za.clear();
             let mut nbad = 0i64;
             if scored {
-                for item in &state.items {
+                for item in &items {
                     let (pin, zones_ptr, exc_ptr, nexc, gdir_ptr) =
                         cluster_pin_zones(index, &item.desc, item.part_id, c)?;
                     if zones_ptr.is_null() {
@@ -105,7 +85,7 @@ unsafe fn col_clustering_inner(
                             }
                         }
                     }
-                    cluster_pin_unhold(pin);
+                    leaf::f2r_unhold(pin);
                 }
             }
             let za_ptr = if za.is_empty() { ptr::null_mut() } else { za.as_mut_ptr() };
@@ -113,7 +93,7 @@ unsafe fn col_clustering_inner(
                 rsi,
                 index.as_ptr().cast(),
                 c,
-                state.units,
+                units,
                 za_ptr.cast(),
                 za.len() as i64,
                 nbad,
@@ -151,7 +131,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                 let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
                     crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
                 })?;
-                col_clustering_inner(&*idx.cast::<sift_abi::HostRel>(), result.cast(), width)?;
+                col_clustering_inner(&*idx.cast::<sift_abi::HostRel>(), &mut *result.cast(), width)?;
                 *out = 0;
                 Ok(())
             })

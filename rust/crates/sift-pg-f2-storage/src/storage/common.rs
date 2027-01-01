@@ -2,8 +2,6 @@ use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::abi::SiftPartBuf;
 #[cfg(feature = "host-pg")]
-use crate::host::sift_host_derived_seg_corrupt;
-#[cfg(feature = "host-pg")]
 use core::cmp::Ordering;
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
@@ -14,16 +12,19 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
-pub(crate) unsafe fn host_alloc_raw(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
+pub(crate) unsafe fn host_alloc_raw(cx: Option<&HostMemCtx>, bytes: usize, align: usize, zero: bool) -> *mut u8 {
     let sz = bytes.max(1);
-    alloc_ptr(|eb| unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, eb) }).unwrap_or(ptr::null_mut())
+    alloc_ptr(|eb| unsafe {
+        sift_host_alloc(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ptr::null_mut(), sz, align, zero, eb)
+    })
+    .unwrap_or(ptr::null_mut())
 }
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 8, zero) }
+    unsafe { host_alloc_raw(None, bytes, 8, zero) }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn host_alloc_bytes(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(ptr::null_mut(), bytes, 0, zero) }
+    unsafe { host_alloc_raw(None, bytes, 0, zero) }
 }
 pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
     unsafe {
@@ -73,7 +74,7 @@ pub(crate) fn host_palloc_slice<T: Copy>(items: &[T]) -> *mut T {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn host_grow_copy(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     old_ptr: *mut c_void,
     old_len: usize,
     new_len: usize,
@@ -170,37 +171,9 @@ pub unsafe fn part_buf_free(buf: &mut SiftPartBuf) {
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
-#[cfg(feature = "host-pg")]
-pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    f: F,
-) {
-    unsafe {
-        let corrupt = |st, eb: &SiftErrBuf| {
-            if st == SiftStatus::ErrCorruptIndex
-                && !eb.has_report()
-                && !part.is_null()
-                && let Some(rel) = rel
-            {
-                let pgen = (*part.cast::<crate::host::CPart>()).hdr().part_gen;
-                sift_host_derived_seg_corrupt(
-                    rel.as_ptr(),
-                    pgen,
-                    sift_pg_base::guard::damage_of(eb).message_buffer().as_ptr().cast(),
-                );
-            }
-        };
-        sift_pg_base::pg::frame::pg_rs_call_or(
-            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
-            f,
-            corrupt,
-        );
-    }
-}
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in};
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
@@ -255,16 +228,6 @@ pub(crate) unsafe fn part_write(
 ) -> crate::f2::storage::abi::SiftPartDesc {
     let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel.as_ptr(), input.cast()) };
     unsafe { ptr::read((&raw const d).cast()) }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn dv_read(
-    rel: &sift_abi::HostRel,
-    desc: *const crate::f2::storage::abi::SiftPartDesc,
-    pid: u32,
-    grows: *const u16,
-) -> *mut c_void {
-    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_read(rel.as_ptr(), desc.cast(), pid, grows).cast() }
 }
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::MAX_ALLOC_SIZE;

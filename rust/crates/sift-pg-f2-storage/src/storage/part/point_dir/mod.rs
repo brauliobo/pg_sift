@@ -206,11 +206,11 @@ pub fn sift_rs_point_col_put(
     let (start, out_ref, _b_h, unique) = sift_f2_part::point_dir::scatter_point_buckets(hashes, refs, log2_buckets);
     pad8_strinfo(out)?;
     let off_buckets = unsafe { sift_f2d_strinfo_len(ptr::from_mut(out).cast()) } as u32;
-    let sbytes = unsafe { sift_pg_base::guard::opt_slice(start.as_ptr().cast::<u8>(), start.len() * 4) };
+    let sbytes = crate::host::record_bytes(&start);
     append_bytes_strinfo(out, sbytes)?;
     pad8_strinfo(out)?;
     let off_entries = unsafe { sift_f2d_strinfo_len(ptr::from_mut(out).cast()) } as u32;
-    let rbytes = unsafe { sift_pg_base::guard::opt_slice(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4) };
+    let rbytes = crate::host::record_bytes(&out_ref);
     append_bytes_strinfo(out, rbytes)?;
     col.off_buckets = off_buckets;
     col.off_entries = off_entries;

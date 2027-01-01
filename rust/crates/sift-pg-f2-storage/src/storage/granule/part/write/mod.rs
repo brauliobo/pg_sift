@@ -1,7 +1,7 @@
 pub mod schema;
 pub use self::schema::{
     SiftR3PartWriteRowsArgs, sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
-    sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows, sift_r3_rows_granule_len,
+    sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
 };
 pub(crate) use self::schema::{
     part_add_tstride_section_impl, part_encode_schema_impl, sift_r3_granule_summarize, sift_r3_part_encode_schema,
@@ -167,7 +167,7 @@ pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftError> {
+pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let mut to = from;
         let mut cap = rows.nrows;
@@ -243,16 +243,14 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
         Ok(to - from)
     }
 }
-fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const CGranulePartDict {
-    unsafe {
-        let Some(adopt) = adopt.as_ref() else {
-            return ptr::null();
-        };
-        opt_slice(adopt.d, adopt.n as usize)
-            .iter()
-            .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
-            .map_or(ptr::null(), |pd| ptr::from_ref(pd).cast())
-    }
+fn adopted_str_dict(adopt: Option<&CPartDicts>, col: c_int) -> *const CGranulePartDict {
+    let Some(adopt) = adopt else {
+        return ptr::null();
+    };
+    unsafe { opt_slice(adopt.d, adopt.n as usize) }
+        .iter()
+        .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
+        .map_or(ptr::null(), |pd| ptr::from_ref(pd).cast())
 }
 fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
     unsafe {
@@ -269,8 +267,8 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
                     rows.nrows
                 };
                 if rows.adopt_str_dicts {
-                    let adopted = adopted_str_dict(rows.adopt_dicts.cast(), c as i32);
-                    crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_adopt(col, count, adopted, &mut d)?;
+                    let adopted = adopted_str_dict(rows.adopt_dicts.cast::<CPartDicts>().as_ref(), c as i32);
+                    d = crate::f2::storage::granule::enc_str::dict::dict_enc_adopt_impl(col, count, adopted.as_ref())?;
                 }
                 if d.is_null() {
                     crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(col, count, &mut d)?;
@@ -309,13 +307,12 @@ pub(crate) unsafe fn part_put_str_dict_impl(
 fn put_dicts(
     rows: &CRows,
     tier: c_int,
-    dicts: *mut *mut CR3DictEnc,
+    dicts: &[*mut CR3DictEnc],
     pc: &CPartCodecs,
     sec: &mut CPartBuf,
 ) -> Result<(), SiftError> {
     unsafe {
         let nc = rows.ncols as usize;
-        let dicts = opt_slice(dicts, nc);
         let nd = pc.nentries as usize + dicts.iter().filter(|d| !d.is_null()).count();
         let mut pol = CCcPolicy::default();
         sift_cc_policy_tier((&raw mut pol).cast(), tier, rows.compress_alg);
@@ -441,14 +438,13 @@ pub(crate) fn granule_summarize_impl(
             sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(st_ref.agg_totals, g, cnt, nc, gcols))?;
         }
         if !range_types.is_null() {
-            sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_range_zone_build(
-                st_ref.range_zones,
+            crate::f2::storage::granule::put::sift_rs_range_zone_build(
+                &mut *st_ref.range_zones,
                 g,
                 cnt,
-                gcols,
-                nc,
-                range_types
-            ))?;
+                opt_slice(gcols, nc.max(0) as usize),
+                opt_slice(range_types, nc.max(0) as usize),
+            )?;
         }
         *tstride_off = ((&*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
         if time_col > 0 {

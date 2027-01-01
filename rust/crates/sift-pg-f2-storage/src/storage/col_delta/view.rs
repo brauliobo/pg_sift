@@ -15,9 +15,9 @@ const PHASE_PATCH_CHANGES: i32 = 55;
 pub struct PartDeltas<'a>(&'a CSiftColDeltaPartMap);
 impl<'a> PartDeltas<'a> {
     /// # Safety
-    /// `map` is null or a finished map that stays allocated and unchanged for `'a`.
-    pub unsafe fn from_ptr(map: *const CSiftColDeltaPartMap) -> Option<Self> {
-        unsafe { map.as_ref() }.map(Self)
+    /// All patches of the finished map stay allocated and unchanged for `'a`.
+    pub unsafe fn new(map: &'a CSiftColDeltaPartMap) -> Self {
+        Self(map)
     }
     pub fn npatches(self) -> u64 {
         self.0.npatches
@@ -30,14 +30,18 @@ impl<'a> PartDeltas<'a> {
         })
     }
     pub fn granule(self, g: u32) -> Option<GranuleDeltas<'a>> {
-        f2c_phase_visit(PHASE_PATCH_CHANGES);
-        // SAFETY: the map is finished, so the granule it answers lives as long as the map.
-        unsafe { sift_col_delta_gran_map(self.0, g).as_ref() }.map(GranuleDeltas)
+        unsafe { granule_changes(Some(self.0), g) }.map(GranuleDeltas)
     }
+}
+/// # Safety
+/// The map and its granules stay allocated and unchanged through the borrow.
+pub unsafe fn granule_changes(map: Option<&CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap> {
+    f2c_phase_visit(PHASE_PATCH_CHANGES);
+    unsafe { sift_col_delta_gran_map(map?, g).as_ref() }
 }
 /// The changed cells of one granule, by column and row.
 #[derive(Copy, Clone, Debug)]
-pub struct GranuleDeltas<'a>(&'a CSiftColDeltaGranMap);
+pub struct GranuleDeltas<'a>(pub(super) &'a CSiftColDeltaGranMap);
 impl<'a> GranuleDeltas<'a> {
     pub fn id(self) -> u32 {
         self.0.granule_id

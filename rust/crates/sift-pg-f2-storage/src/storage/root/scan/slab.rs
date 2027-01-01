@@ -1,6 +1,6 @@
-use super::HostCallback;
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_table::types::CF2KeySet;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
@@ -128,17 +128,20 @@ pub(super) unsafe fn slab_locate_rs(
         read_slab(rel, e.part_id, l0_head, spec, snap, &pick, Some(&mut rows))?;
         let row = rows.tids().iter().position(|&at| at == tid);
         if let Some(row) = row {
-            let gb = sift_r3_gbuf_single_row(rel, ptr::from_ref(e).cast(), l0_head, &rows, row)?;
+            let gb = sift_r3_gbuf_single_row(rel, e.part_id as u32, l0_head, &rows, row)?;
             *loc_out = CSiftF2Loc { entry: *e, gb, ..CSiftF2Loc::new_zeroed() };
             return Ok(true);
         }
         Ok(false)
     }
 }
+unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
+    unsafe { crate::f2::storage::part::prune::sift_f2_entry_overlaps(&*e.cast(), &*arg.cast()) }
+}
 pub(super) unsafe fn slab_hydrated_rs(
     rel: &HostRel,
     mcxt: McxtRef<'_>,
-    matcher: HostCallback,
+    keys: Option<&CF2KeySet>,
     flush_stage: bool,
 ) -> Result<*const CSiftPlanSnapshot, sift_host::SiftError> {
     unsafe {
@@ -146,7 +149,10 @@ pub(super) unsafe fn slab_hydrated_rs(
             sift_r3_stage_flush(rel.as_ptr())?;
         }
         let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            f2e_slab_plan(rel.as_ptr(), mcxt.as_ptr(), matcher.function.cast_mut(), matcher.argument, output, eb)
+            let (callback, arg) = keys.map_or((ptr::null_mut(), ptr::null_mut()), |keys| {
+                ((scan_part_match_cb as *const ()).cast_mut().cast(), ptr::from_ref(keys).cast_mut().cast())
+            });
+            f2e_slab_plan(rel.as_ptr(), mcxt.as_ptr(), callback, arg, output, eb)
         })?;
         Ok(plan_out.cast())
     }

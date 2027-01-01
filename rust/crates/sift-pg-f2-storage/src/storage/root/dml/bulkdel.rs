@@ -6,7 +6,7 @@ use crate::f2::storage::root::journal::prims::{
     CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
 };
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
-use crate::storage::root::dml::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
+use crate::storage::root::dml::write_host::{IndexBulkDeleteResult, wr_probe_index_parts_rs};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -49,12 +49,10 @@ impl Drop for BulkDelGuard {
     }
 }
 pub(super) unsafe fn wr_ambulkdelete_rs(
-    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
-    stats_in: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
-    callback: *const c_void,
-    callback_state: *mut c_void,
-    res_out: *mut *mut sift_pg_sys::pg::IndexBulkDeleteResult,
-) -> Result<(), sift_host::SiftError> {
+    info: &mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats_in: Option<&mut sift_pg_sys::pg::IndexBulkDeleteResult>,
+    callback: crate::storage::root::HostCallback,
+) -> Result<*mut sift_pg_sys::pg::IndexBulkDeleteResult, sift_host::SiftError> {
     unsafe {
         let mut irel = ptr::null_mut();
         let mut heaprel = ptr::null_mut();
@@ -77,10 +75,10 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 eb,
             )
         })?;
-        let stats = if !stats_in.is_null() {
-            stats_in
+        let stats = if let Some(stats) = stats_in {
+            ptr::from_mut(stats)
         } else {
-            crate::f2::storage::common::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?.cast()
+            crate::f2::storage::common::pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast()
         };
         let mut guard = BulkDelGuard {
             irel: irel.cast(),
@@ -127,21 +125,20 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 seal = cs;
             }
         }
+        let counts = stats;
         wr_probe_index_parts_rs(
-            irel.cast(),
-            heaprel.cast(),
-            stats.cast(),
-            if custom { ptr::null() } else { callback },
-            callback_state,
+            &*irel.cast(),
+            &*heaprel.cast(),
+            super::write_host::VacCounts::new(&mut (*counts).num_index_tuples, &mut (*counts).tuples_removed),
+            if custom { crate::storage::root::HostCallback { function: ptr::null(), ..callback } } else { callback },
             report_progress,
             false,
         )?;
         if report_progress {
             let mut replaced = false;
-            let mut def = false;
-            sift_f2s3_write_set_cic_scope_rs(true, ptr::null_mut());
+            sift_f2s3_write_set_cic_scope_rs(true);
             let vr = sift_pg_base::host_result!(f2e_bulk_validate(irel.cast(), &mut replaced));
-            sift_f2s3_write_set_cic_scope_rs(false, &mut def);
+            let def = sift_f2s3_write_set_cic_scope_rs(false);
             vr?;
             guard.scope_replaced = replaced;
             if def {
@@ -198,8 +195,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             report_progress,
             true
         ))?;
-        *res_out = stats;
-        Ok(())
+        Ok(stats)
     }
 }
 sift_pg_base::pg_status! {

@@ -8,28 +8,22 @@ pub mod srv_scan;
 pub mod srv_stage;
 pub mod validate;
 pub mod view;
-pub use self::pg_leaves::sift_cd_pg_delta_changes;
+
 pub(crate) use self::pg_leaves::{
-    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,
-    sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try, sift_cd_pg_part_tail_read_captured_try,
-    sift_cd_pg_point_row_read_try, sift_cd_pg_stage_action_try, sift_cd_pg_stage_upd_prep_try,
-    sift_cd_pg_store_spec_try, sift_cd_pg_validate_locate_try, sift_cd_pg_vis_filter, sift_cd_pg_vis_inserted,
-    sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
+    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_move_deleted_try,
+    sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_point_row_read_try, sift_cd_pg_store_spec_try,
+    sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
 };
-pub(crate) use self::pg_op::{
-    horizon_pinned, sift_cd_pg_chunk_space, sift_cd_pg_col_info, sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info,
-    sift_cd_pg_host_load_info_try,
-};
+pub(crate) use self::pg_op::{horizon_pinned, sift_cd_pg_col_info, sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info};
 use crate::f2::storage::abi::base::CColPred;
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView};
 use crate::f2::storage::common::err_from_buf;
-use core::ffi::{c_char, c_int, c_void};
-pub use pg_op::sift_cd_pg_mcxt_op;
+use core::ffi::{CStr, c_char, c_int, c_void};
+
 use pg_op::{
-    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try,
-    sift_cd_pg_restore_step_try, sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try,
-    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
-    sift_cd_pg_xid_status,
+    sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
+    sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open,
+    sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
 };
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
@@ -125,14 +119,21 @@ pub struct CSiftF2GranuleBufPrefix {
 pub use crate::host::CXidCache;
 pub use sift_pg_table::leaf::CMetaCommon;
 pub use sift_pg_table::types::CF2KeyRange;
-pub(crate) type RowAcceptFn = unsafe fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
-pub(crate) type LocateRemapFn = unsafe fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
-pub(crate) unsafe fn sift_col_delta_ops_make(
-    ops: *mut CCdOps,
-    ctx: *mut c_void,
-    visible: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
-) {
-    unsafe { crate::host::sift_col_delta_ops_make(ops.cast(), ctx, visible) };
+impl CCdOps {
+    pub(super) unsafe fn visibility<T>(
+        ctx: Option<&mut T>,
+        visible: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
+    ) -> Self {
+        let mut ops = <Self as sift_pg_base::zero::FromZeros>::new_zeroed();
+        unsafe {
+            crate::host::sift_col_delta_ops_make(
+                core::ptr::from_mut(&mut ops).cast(),
+                ctx.map_or(core::ptr::null_mut(), core::ptr::from_mut).cast(),
+                visible,
+            );
+        }
+        ops
+    }
 }
 pub use crate::f2::storage::common::check_interrupts;
 pub use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
@@ -150,15 +151,6 @@ pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: *mut HostRel, ini
         })
     }
 }
-#[derive(Debug)]
-pub struct McxtRestoreGuard {
-    _guard: sift_pg_base::pg::PgMcxtGuard,
-}
-impl McxtRestoreGuard {
-    pub unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
-        Self { _guard: unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) } }
-    }
-}
 #[inline]
 pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     let mut a = CCdAnchor::default();
@@ -171,9 +163,9 @@ pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     }
     a
 }
-pub(crate) fn cd_corrupt(rel: &HostRel, msg: *const c_char, part_id: u64, has_part: bool) -> SiftError {
+pub(crate) fn cd_corrupt(rel: &HostRel, msg: &CStr, part_id: u64, has_part: bool) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_corrupt_try(rel.as_ptr(), msg, part_id, has_part, &mut eb) };
+    let st = unsafe { sift_cd_pg_corrupt_try(rel.as_ptr(), msg.as_ptr(), part_id, has_part, &mut eb) };
     err_from_buf(st, &eb)
 }
 pub(crate) fn cd_serial_err(rel: &HostRel, recycled: bool, part_id: u64) -> SiftError {

@@ -697,6 +697,7 @@ dependencies = [
  "sift-granule",
  "sift-host",
  "sift-maint",
+ "sift-page",
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",

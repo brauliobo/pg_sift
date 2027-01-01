@@ -1,6 +1,7 @@
 use crate::common::CSiftF2Spans;
 use crate::host::{sift_f2_gbuf_unhold, sift_f2_pin_unhold};
 use sift_abi::handles::SiftTblF2Prune;
+use sift_pg_base::pg::McxtOps as _;
 mod ops;
 mod window;
 use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
@@ -30,8 +31,7 @@ use crate::leaf::scan_prune::{pr_granule_try, pr_part, pr_rows_try, pr_slab, sp_
 use crate::leaf::{
     CSiftF2PgIo, Hold, SIFT_TBL_ROWS_PER_VBLOCK, alloc_exact_mcxt, c_op, fill_slot_missing_attrs,
     gbuf_load_or_open_sliced, hold, host_now_us, pacer_fg_record, pacer_fg_sample, read_stream_next_block,
-    scan_shell_alloc, scan_shell_end, scan_shell_end_bitmap, scan_shell_set_snap, sift_f2_pg_slot_tid,
-    struct_epoch_hold,
+    scan_shell_alloc, scan_shell_end, scan_shell_end_bitmap, scan_shell_set_snap, struct_epoch_hold,
 };
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
@@ -52,9 +52,9 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_table_am::ddl_vac_engine::scan_next_selected;
 use sift_table_am::vac_runs_engine::F2ParImageQueue;
 use std::rc::Rc;
-const SO_TYPE_SEQSCAN: u32 = 1 << 0;
-const SO_TYPE_ANALYZE: u32 = 1 << 5;
-const SO_TYPE_TIDRANGESCAN: u32 = 1 << 4;
+const SO_TYPE_SEQSCAN: u32 = sift_pg_sys::pg::ScanOptions::SO_TYPE_SEQSCAN.0;
+const SO_TYPE_ANALYZE: u32 = sift_pg_sys::pg::ScanOptions::SO_TYPE_ANALYZE.0;
+const SO_TYPE_TIDRANGESCAN: u32 = sift_pg_sys::pg::ScanOptions::SO_TYPE_TIDRANGESCAN.0;
 const SIFT_TBL_SCAN_UNIT_GRANULES: u32 = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -264,8 +264,9 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
         let store = store_open_impl(rel.as_ptr())?;
         let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
         let mut view = ptr::null();
-        if unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }? {
-            view = unsafe { sift_f2_parallel_view(rel, store, cx.as_ptr().cast()) };
+        let fr = unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }?;
+        if fr {
+            view = unsafe { sift_f2_parallel_view(rel, &*store, cx) };
             let v = unsafe { &*view };
             for i in 0..v.npartitions() {
                 let np = v.partition_nparts(i);
@@ -343,7 +344,7 @@ pub unsafe fn sc_validate_window_try(
         let s = scan_rs_mut(sc);
         if s.validate_parts.is_none() {
             if s.view.is_null() {
-                s.view = view_matching_res(&*s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)?;
+                s.view = view_matching_res(&*s.rel, &*s.store, None, sift_pg_base::pg::McxtRef::from_raw(s.cx))?;
             }
             let (v, mut parts) = (&*s.view, Vec::new());
             for p in 0..v.npartitions() {
@@ -395,9 +396,11 @@ pub(crate) unsafe fn sc_page_try(
             sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut raw))?;
             let owner = sift_pg_base::pg::PgMemCtx::from_owned(raw)
                 .ok_or_else(|| SiftError::invariant("missing TID scan context"))?;
-            let tid_scan = crate::host::tid_scan_open_res(&*s.rel, s.store, raw)?;
+            let cx = sift_pg_base::pg::McxtRef::from_raw(raw);
+            let tid_scan =
+                crate::host::tid_scan_open_res(crate::types::TidScanContext { store: &*s.store, rel: &*s.rel, cx })?;
             let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?.as_ptr();
-            sift_col_delta_scan_set_view(s.delta.cast(), crate::host::sift_f2_tid_scan_view(tid_scan.cast()).cast());
+            sift_col_delta_scan_set_view(s.delta.cast(), (*tid_scan).view.cast());
             crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW);
             empty.insert(Box::new(SiftTblF2PageRs {
                 rows: sift_table_am::page_sample::PageRowBuffer::new(),

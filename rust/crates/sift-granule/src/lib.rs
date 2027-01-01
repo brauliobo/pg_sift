@@ -105,16 +105,6 @@ pub(crate) fn read_u32_le(buf: &[u8], off: usize) -> Result<u32, SiftError> {
 }
 
 #[inline]
-pub(crate) fn read_u64_le(buf: &[u8], off: usize) -> Result<u64, SiftError> {
-    sift_abi::bytes::try_u64_at(buf, off).ok_or_else(|| corrupt("truncated u64"))
-}
-
-#[inline]
-pub(crate) fn read_i64_le(buf: &[u8], off: usize) -> Result<i64, SiftError> {
-    Ok(read_u64_le(buf, off)? as i64)
-}
-
-#[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(format!("sift granule: {}", msg.into()))
 }

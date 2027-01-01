@@ -1,13 +1,11 @@
 use crate::abi::SIFT_PAGE_DATA_OFFSET;
 use crate::f2::consts::SIFT_AM_COL;
-use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::manifest::fsm::core::sift_fsm_build_root;
 use crate::f2::manifest::page::Page;
 use crate::f2::manifest::pg_io::pg_call_res;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::root::cache::CShmIndexMeta;
 use crate::f2::storage::root::leaf;
 use core::ffi::{c_int, c_void};
@@ -16,7 +14,9 @@ use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::partdir::build_initial_partdir_root;
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_manifest::wire::{
     SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SIFT_META_INLINE_MAGIC,
     SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT,
@@ -31,6 +31,7 @@ use sift_f2_wire::caps::{
 };
 use sift_f2_wire::page::{PageWriter, SIFT_FSM_BLKNO, SiftPageType};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_sys::pg::SMgrRelationData;
 const SIFT_AM_TABLE: i32 = 3;
 use super::meta_ops::meta_edit_inner;
@@ -47,18 +48,6 @@ const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
 #[inline]
 const fn col_meta_base_size(m: &SiftColMetaPageData) -> usize {
     col_meta_size(m) + (m.inline_len as usize)
-}
-#[inline]
-unsafe fn page_meta<'a>(page: *mut u8) -> &'a mut SiftColMetaPageData {
-    unsafe { &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>() }
-}
-#[inline]
-unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
-    unsafe {
-        let data = page.add(SIFT_PAGE_DATA_OFFSET);
-        let m = &*data.cast::<SiftColMetaPageData>();
-        data.add(m.inline_off as usize).cast()
-    }
 }
 pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColMetaPageData) -> CShmIndexMeta {
     unsafe {
@@ -95,125 +84,123 @@ pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColM
         }
     }
 }
-pub unsafe fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_col_meta_recheck_version(rel: &sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
+    let st = unsafe { leaf::f2r_manifest_version(rel.as_ptr(), &mut c, &mut eb) };
     check_pg(st, &eb);
     c
 }
-pub unsafe fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
-    pg_call_res(rel, || unsafe { meta_edit_inner(&*rel, MetaEdit::Probed { witness, xid }) });
+pub unsafe fn sift_col_meta_set_probed(rel: &HostRel, witness: u32, xid: u32) {
+    pg_call_res(rel.as_ptr(), || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
 }
-pub unsafe fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const sift_abi::PgErrorData) {
+pub unsafe fn sift_col_meta_note_failure(rel: &HostRel, err: &sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {
-        leaf::f2r_error_note(err.cast(), msg.as_mut_ptr(), msg.len(), &mut c);
-        pg_call_res(rel, || meta_edit_inner(&*rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg }));
+        leaf::f2r_error_note(err, msg.as_mut_ptr(), msg.len(), &mut c);
+        pg_call_res(rel.as_ptr(), || {
+            meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg })
+        });
     }
 }
-pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
-    unsafe {
-        let h = inline_hdr(page);
-        h.byte_add((*h).parts_off as usize).cast()
+pub(crate) fn copy_inline_inner<'a>(
+    page: &Page,
+    cx: McxtRef<'a>,
+) -> Result<Option<PgSlice<'a, CSiftPartitionEntry>>, SiftError> {
+    let meta = page.index_meta();
+    if meta.inline_len == 0 {
+        return Ok(None);
     }
-}
-pub(crate) unsafe fn copy_inline_inner(
-    page: *const u8,
-    inline_entries: *mut *mut CSiftPartitionEntry,
-    n: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        *inline_entries = ptr::null_mut();
-        *n = 0;
-        let m = &*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
-        if m.inline_len != 0 {
-            let cnt = c_int::from((*inline_hdr(page)).n_inline_parts);
-            *n = cnt;
-            let bytes = (cnt.max(1) as usize) * size_of::<CSiftPartitionEntry>();
-            let dst = pg_alloc_cur(bytes, false)?.cast::<CSiftPartitionEntry>();
-            sift_pg_base::guard::copy_opt(sift_col_meta_inline(page), dst, cnt.max(0) as usize);
-            *inline_entries = dst;
-        }
-        Ok(())
-    }
+    let start = SIFT_PAGE_DATA_OFFSET + usize::from(meta.inline_off);
+    let inline = page
+        .get(start..start + usize::from(meta.inline_len))
+        .filter(|bytes| bytes.len() >= size_of::<SiftMetaInlineHeader>())
+        .ok_or_else(|| SiftError::invariant("invalid inline partition header"))?;
+    let header = SiftMetaInlineHeader::decode(&inline[..SiftMetaInlineHeader::WIRE_SIZE])?;
+    let count = usize::from(header.n_inline_parts);
+    let at = header.parts_off as usize;
+    let bytes = inline
+        .get(at..)
+        .and_then(|rest| rest.get(..count * size_of::<CSiftPartitionEntry>()))
+        .ok_or_else(|| SiftError::invariant("inline partitions exceed the metadata page"))?;
+    let mut entries = cx.zeroed_slice::<CSiftPartitionEntry>(count)?;
+    unsafe { sift_pg_base::guard::write_slice(entries.as_mut_ptr().cast::<u8>(), bytes) };
+    Ok(Some(entries))
 }
 pub unsafe extern "C" fn sift_col_meta_copy_inline(
     page: *const u8,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) {
-    pg_call_res(ptr::null_mut(), || unsafe { copy_inline_inner(page, inline_entries, n) });
+    pg_call_res(ptr::null_mut(), || unsafe {
+        let entries = copy_inline_inner(&*page.cast(), &*sift_pg_base::pg::mcxt_current())?;
+        *n = entries.as_ref().map_or(0, |v| v.len() as c_int);
+        *inline_entries = entries.map_or(ptr::null_mut(), |v| v.into_raw().cast());
+        Ok(())
+    });
 }
-pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionEntry, n: c_int) {
-    unsafe {
-        let m = page_meta(p0);
-        let msz = col_meta_size(m);
-        let h = p0.add(SIFT_PAGE_DATA_OFFSET + msz).cast::<SiftMetaInlineHeader>();
-        let mut saved_tail = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut saved_len = 0usize;
-        let old_base_end = col_meta_base_size(m);
-        let keep_col_syn = (m.common.compat_flags & SIFT_F25_COL_SYNOPSIS) != 0
-            && (m.common.struct_size as usize) > old_base_end
-            && (m.common.struct_size as usize) - old_base_end <= SIFT_PAGE_PAYLOAD;
-        if keep_col_syn {
-            saved_len = (m.common.struct_size as usize) - old_base_end;
-            sift_pg_base::guard::copy_opt(
-                p0.add(SIFT_PAGE_DATA_OFFSET + old_base_end),
-                saved_tail.as_mut_ptr(),
-                saved_len,
-            );
-        }
-        m.common.compat_flags &= !SIFT_META_TAIL_SYNOPSIS_MASK;
-        let new_base_end = if n < 0 {
-            m.inline_off = 0;
-            m.inline_len = 0;
-            sift_pg_base::guard::opt_slice_mut(
-                h.cast::<u8>(),
-                size_of::<SiftMetaInlineHeader>() + SIFT_META_INLINE_MAX_PARTS * size_of::<CSiftPartitionEntry>(),
-            )
-            .fill(0);
-            msz
-        } else {
-            let nu = n as usize;
-            *h = SiftMetaInlineHeader {
-                magic: SIFT_META_INLINE_MAGIC,
-                version: SIFT_META_INLINE_VERSION,
-                flags: SIFT_META_INLINE_PARTDIR,
-                time_leaf: [-1, -1],
-                n_inline_scopes: 0,
-                n_inline_cols: 0,
-                n_inline_parts: n as u16,
-                pad: 0,
-                scopes_off: 0,
-                colstats_off: 0,
-                parts_off: size_of::<SiftMetaInlineHeader>() as u32,
-            };
-            let dst_ents = h.cast::<u8>().add(size_of::<SiftMetaInlineHeader>());
-            if nu > 0 {
-                sift_pg_base::guard::copy_opt(ents.cast::<u8>(), dst_ents, nu * size_of::<CSiftPartitionEntry>());
-            }
-            if nu < SIFT_META_INLINE_MAX_PARTS {
-                sift_pg_base::guard::opt_slice_mut(
-                    dst_ents.add(nu * size_of::<CSiftPartitionEntry>()),
-                    (SIFT_META_INLINE_MAX_PARTS - nu) * size_of::<CSiftPartitionEntry>(),
-                )
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            }
-            m.inline_off = msz as u16;
-            m.inline_len = (size_of::<SiftMetaInlineHeader>() + nu * size_of::<CSiftPartitionEntry>()) as u16;
-            m.common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
-            (m.inline_off as usize) + (m.inline_len as usize)
-        };
-        if keep_col_syn && new_base_end + saved_len <= SIFT_PAGE_PAYLOAD {
-            sift_pg_base::guard::copy_opt(saved_tail.as_ptr(), p0.add(SIFT_PAGE_DATA_OFFSET + new_base_end), saved_len);
-            m.common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
-            sift_rs_f2_meta_seal(p0, new_base_end + saved_len);
-        } else {
-            sift_rs_f2_meta_seal(p0, new_base_end);
-        }
+pub(crate) fn sift_col_meta_set_inline(
+    page: &mut Page,
+    entries: Option<&[SiftPartitionEntry]>,
+) -> Result<(), SiftError> {
+    const INLINE_HEADER_BYTES: usize = SiftMetaInlineHeader::WIRE_SIZE;
+    const ENTRY: usize = SiftPartitionEntry::WIRE_SIZE;
+    const CAPACITY: usize = INLINE_HEADER_BYTES + SIFT_META_INLINE_MAX_PARTS * ENTRY;
+    let m = page.index_meta();
+    let base = col_meta_size(m);
+    let old_end = col_meta_base_size(m);
+    let payload = &page[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD];
+    let mut saved = [0u8; SIFT_PAGE_PAYLOAD];
+    let mut len = 0;
+    if m.common.compat_flags & SIFT_F25_COL_SYNOPSIS != 0 && m.common.struct_size as usize > old_end {
+        let tail = payload
+            .get(old_end..m.common.struct_size as usize)
+            .ok_or_else(|| SiftError::corrupt_index("Column synopsis exceeds the metadata page."))?;
+        len = tail.len();
+        saved[..len].copy_from_slice(tail);
     }
+    let start = SIFT_PAGE_DATA_OFFSET + base;
+    let dst = &mut page[start..start + CAPACITY];
+    let used = if let Some(entries) = entries.filter(|e| e.len() <= SIFT_META_INLINE_MAX_PARTS) {
+        SiftMetaInlineHeader {
+            magic: SIFT_META_INLINE_MAGIC,
+            version: SIFT_META_INLINE_VERSION,
+            flags: SIFT_META_INLINE_PARTDIR,
+            time_leaf: [-1, -1],
+            n_inline_scopes: 0,
+            n_inline_cols: 0,
+            n_inline_parts: entries.len() as u16,
+            pad: 0,
+            scopes_off: 0,
+            colstats_off: 0,
+            parts_off: INLINE_HEADER_BYTES as u32,
+        }
+        .encode(&mut dst[..INLINE_HEADER_BYTES])?;
+        for (entry, bytes) in entries.iter().zip(dst[INLINE_HEADER_BYTES..].chunks_exact_mut(ENTRY)) {
+            entry.encode(bytes)?;
+        }
+        INLINE_HEADER_BYTES + entries.len() * ENTRY
+    } else {
+        0
+    };
+    dst[used..].fill(0);
+    let end = base + used;
+    let m = page.index_meta_mut();
+    m.common.compat_flags &= !SIFT_META_TAIL_SYNOPSIS_MASK;
+    m.inline_off = if used == 0 { 0 } else { base as u16 };
+    m.inline_len = used as u16;
+    if used > 0 {
+        m.common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
+    }
+    if len > 0 && end + len <= SIFT_PAGE_PAYLOAD {
+        m.common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
+        page[start + used..start + used + len].copy_from_slice(&saved[..len]);
+        meta_seal_buf(page, end + len);
+    } else {
+        meta_seal_buf(page, end);
+    }
+    Ok(())
 }
 pub(crate) struct BuildPagesArg {
     am: i32,
@@ -226,7 +213,7 @@ pub(crate) struct BuildPagesArg {
 /// The metapage, the root of the partition directory and the root of the space map of a new index.
 pub(super) fn build_pages([p0, p1, p2]: [&mut Page; 3], a: &BuildPagesArg) -> Result<(), SiftError> {
     let _ = PageWriter::init(p0, SiftPageType::Meta, 0, 0);
-    build_initial_partdir_root(p1, a.tail_backed)?;
+    let entry = build_initial_partdir_root(p1, a.tail_backed)?;
     sift_fsm_build_root(p2, SIFT_FIRST_SLAB_BLKNO)?;
     let hw = SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS;
     let mut compat = a.compat_flags
@@ -286,12 +273,7 @@ pub(super) fn build_pages([p0, p1, p2]: [&mut Page; 3], a: &BuildPagesArg) -> Re
     m.derived_link_blk = INVALID_BLOCK_NUMBER;
     m.tier_dir_blk = INVALID_BLOCK_NUMBER;
     m.jrnl_blk = INVALID_BLOCK_NUMBER;
-    // SAFETY: the root of the partition directory holds its one entry behind the header, and the pages are apart.
-    unsafe {
-        let entry = p1.as_ptr().add(SIFT_PAGE_DATA_OFFSET + 24).cast::<CSiftPartitionEntry>();
-        sift_col_meta_set_inline(p0.as_mut_ptr(), entry, 1);
-    }
-    Ok(())
+    sift_col_meta_set_inline(p0, Some(core::slice::from_ref(&entry)))
 }
 unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
     // SAFETY: PostgreSQL passes three pages of a new index and the argument of `f2r_write_pages`.

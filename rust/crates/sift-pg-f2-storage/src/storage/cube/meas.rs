@@ -40,7 +40,7 @@ pub struct CBaseBins {
     pub bin_cut: [[f64; 2]; MEAS_CAP],
 }
 fn c_str_bytes(arr: &[c_char]) -> &[u8] {
-    let raw: &[u8] = unsafe { sift_pg_base::guard::opt_slice(arr.as_ptr().cast::<u8>(), arr.len()) };
+    let raw = crate::host::record_bytes(arr);
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..len]
 }

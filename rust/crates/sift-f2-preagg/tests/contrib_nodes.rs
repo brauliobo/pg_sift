@@ -1,9 +1,10 @@
 //! Contribution tree nodes: section codec, change plans, level layout and column-delta states.
 
+use sift_abi::ffi::CSiftGranuleState;
 use sift_f2_preagg::cd_stamp::*;
-use sift_f2_preagg::contrib_cd_abi_types::SiftGranuleStateC;
 use sift_f2_preagg::contrib_tree::*;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
+use sift_f2_wire::abi_consts::shared::SIFT_GSTATE_EXACT_DIGEST;
 
 fn child(id: u64, generation: u64) -> ContribChild {
     let key = |k| ContribKeyBound { dim_null_mask: 1, ndims: 2, keys: [k; SIFT_PREAGG_MAX_DIMS] };
@@ -156,9 +157,11 @@ fn rebuild_needs_memory_for_the_largest_child_of_each() {
 #[test]
 fn states_describe_only_changed_granules() {
     let digests = [CdDigest::default(), CdDigest { delta_cut: 5, h0: 1, h1: 2 }, CdDigest::default()];
-    let states = |digests, ndead, settled| cd_states(3, digests, ndead, 9, settled).collect::<Vec<_>>();
-    let deleted = SiftGranuleStateC { slot: 0, flags: 1 | 4, dv_gen: 9, ndead: 4, dv_slice: 0, ..Default::default() };
-    let delta = SiftGranuleStateC {
+    let states = |digests, dead: [u32; 3], settled| {
+        cd_states(3, digests, move |slot| dead[slot as usize], 9, settled).collect::<Vec<_>>()
+    };
+    let deleted = CSiftGranuleState { slot: 0, flags: 1 | 4, dv_gen: 9, ndead: 4, dv_slice: 0, ..Default::default() };
+    let delta = CSiftGranuleState {
         slot: 1,
         flags: 2 | 8,
         delta_cut: 5,
@@ -167,17 +170,15 @@ fn states_describe_only_changed_granules() {
         dv_slice: u32::MAX,
         ..Default::default()
     };
-    assert_eq!(states(Some(&digests), Some(&[4, 0, 0]), true), [deleted, delta]);
-    let unsettled = SiftGranuleStateC { slot: 2, flags: 1, dv_gen: 9, ndead: 3, dv_slice: 2, ..Default::default() };
-    assert_eq!(states(None, Some(&[0, 0, 3]), false), [unsettled]);
-    assert_eq!(states(None, None, false), []);
+    assert_eq!(states(Some(&digests), [4, 0, 0], true), [deleted, delta]);
+    let unsettled = CSiftGranuleState { slot: 2, flags: 1, dv_gen: 9, ndead: 3, dv_slice: 2, ..Default::default() };
+    assert_eq!(states(None, [0, 0, 3], false), [unsettled]);
+    assert_eq!(states(None, [0; 3], false), []);
 }
 
 #[test]
 fn folded_delta_matches_only_an_exact_equal_one() {
-    let delta = |flags: u16, delta_cut, h0| {
-        Some(CdGranuleDelta { flags: u32::from(flags), digest: CdDigest { delta_cut, h0, h1: 3 } })
-    };
+    let delta = |flags, delta_cut, h0| Some(CdGranuleDelta { flags, digest: CdDigest { delta_cut, h0, h1: 3 } });
     let applied = delta(SIFT_GSTATE_EXACT_DIGEST, 5, 1);
     assert!(cd_folded_gran_matches(None, None));
     assert!(cd_folded_gran_matches(applied, applied));

@@ -4,13 +4,9 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
 use crate::f2::storage::common::pg_rs_call_out;
-use crate::f2::storage::part::base::api::section_of;
-use crate::f2::storage::part::granule_state::{
-    sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read, sift_rs_granule_state_serialize_cols,
-};
 use crate::f2::storage::part::pin_scan::{
-    sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob, sift_rs_f2_pin_daymask, sift_rs_f2_pin_dyn,
-    sift_rs_f2_pin_exc, sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
+    sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob, sift_rs_f2_pin_daymask, sift_rs_f2_pin_exc,
+    sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
 };
 use crate::f2::storage::part::preferred::{sift_rs_part_prefer_extents, sift_rs_part_release_preferred};
 use crate::f2::storage::part::sec_comp::section_decoded_size;
@@ -22,62 +18,36 @@ use crate::f2::storage::part::tid::{
     CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_find, sift_rs_tid_hash_probe,
 };
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
+use crate::storage::part::base::api::section_of;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::*;
-use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-pub unsafe fn sift_granule_state_serialize_cols(
-    entries: *const GranuleState,
-    count: u32,
-    cols: *const GranuleColDigest,
-    col_count: u32,
-    hdr_flags: u16,
-    len_out: *mut u64,
-) -> *mut c_void {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_granule_state_serialize_cols(entries, count, cols, col_count, hdr_flags, len_out, out)
-        })
-    }
-}
-pub unsafe fn sift_granule_state_serialize(
-    entries: *const GranuleState,
-    count: u32,
-    hdr_flags: u16,
-    len_out: *mut u64,
-) -> *mut c_void {
-    unsafe { sift_granule_state_serialize_cols(entries, count, ptr::null(), 0, hdr_flags, len_out) }
-}
-pub unsafe fn sift_granule_state_read(rel: &HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    unsafe { pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| sift_rs_granule_state_read(rel, part, out)) }
-}
-pub unsafe fn sift_granule_state_ensure_compat(rel: &HostRel) {
-    unsafe { pg_result(rel.as_ptr(), || sift_rs_granule_state_ensure_compat(rel)) };
-}
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const CExtent, n: c_int) {
-    unsafe { pg_result(rel, || sift_rs_part_prefer_extents(&*rel, ext, n)) };
+    unsafe { pg_result(rel, || sift_rs_part_prefer_extents(&*rel, opt_slice(ext, n.max(0) as usize))) };
 }
 pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
     unsafe { pg_result(rel, || sift_rs_part_release_preferred(&*rel)) };
 }
-pub unsafe fn sift_part_inserts_visible(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    snap: *const sift_abi::HostSnap,
-) -> bool {
+pub unsafe fn sift_part_inserts_visible(rel: &HostRel, part: &SiftPart, snap: Option<&sift_abi::HostSnap>) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
-            sift_rs_part_inserts_visible(rel, part, snap, out)
+            *out = sift_rs_part_inserts_visible(rel, &*part.as_ptr().cast(), snap)?;
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: *mut CPartDesc, hc: *mut SiftXidHorizonCache) -> bool {
-    unsafe { pg_result_out(rel.as_ptr(), false, |out| sift_rs_part_try_seal(rel, part_id, d, hc.cast(), out)) }
+pub unsafe fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: &mut CPartDesc, hc: &mut SiftXidHorizonCache) -> bool {
+    unsafe {
+        pg_result_out(rel.as_ptr(), false, |out| {
+            *out = sift_rs_part_try_seal(rel, part_id, d, Some(hc))?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
     unsafe {
@@ -88,40 +58,55 @@ pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc
 }
 pub unsafe fn sift_f2_exc_blocks_part_pred(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    def: *const CColDef,
-    pred: *const CColPred,
-    ex: *const CVariantExcSummary,
-    nex: c_int,
+    part: &sift_pg_col::host::types::CSiftPart,
+    def: Option<&CColDef>,
+    pred: &CColPred,
+    ex: &[CVariantExcSummary],
     col: c_int,
 ) -> bool {
     unsafe {
         pg_result_out(rel.as_ptr(), false, |out| {
-            sift_rs_f2_exc_blocks_part_pred(rel, part, def, pred, opt_slice(ex, nex.max(0) as usize), nex, col, out)
+            *out = sift_rs_f2_exc_blocks_part_pred(rel, Some(part), def, Some(pred), ex, col)?;
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_f2_exc_has_wide_blob(rel: &HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> bool {
-    unsafe { pg_result_out(rel.as_ptr(), false, |out| sift_rs_f2_exc_has_wide_blob(rel, part, out)) }
+pub unsafe fn sift_f2_exc_has_wide_blob(rel: &HostRel, part: &SiftPart) -> bool {
+    unsafe {
+        pg_result_out(rel.as_ptr(), false, |out| {
+            *out = sift_rs_f2_exc_has_wide_blob(rel, &*part.as_ptr().cast())?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_pin_exc(
     rel: *mut HostRel,
     pin: *mut SiftF2PartPin,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary {
-    unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_exc(rel, pin.cast(), nexc, out)) }
-}
-pub unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            sift_rs_f2_pin_zones(rel, pin.cast(), leaf, core::ptr::from_mut(out).cast())
+        pg_result_out(rel, ptr::null(), |out| {
+            let ex = sift_rs_f2_pin_exc(&*rel, &mut *pin.cast())?;
+            *nexc = ex.len() as c_int;
+            *out = if ex.is_empty() { ptr::null() } else { ex.as_ptr() };
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_f2_pin_point(rel: &HostRel, pin: *mut SiftF2PartPin) -> *const SiftPointDir {
+pub unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: &SiftF2PartPin, leaf: c_int) -> *const SiftZone {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null(), |out| {
+            *out =
+                sift_rs_f2_pin_zones(rel, &mut *pin.as_ptr().cast(), leaf)?.map_or(ptr::null(), |z| z.as_ptr().cast());
+            Ok(())
+        })
+    }
+}
+pub unsafe fn sift_f2_pin_point(rel: &HostRel, pin: &SiftF2PartPin) -> *const SiftPointDir {
     unsafe {
         pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            sift_rs_f2_pin_point(rel, pin.cast(), core::ptr::from_mut(out).cast())
+            *out = sift_rs_f2_pin_point(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
+            Ok(())
         })
     }
 }
@@ -133,43 +118,43 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
     type_oid: u32,
 ) -> *const CRangeZone {
     unsafe {
-        pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_range_zone(&*rel, pin.cast(), g, col, type_oid, out))
-    }
-}
-pub unsafe fn sift_f2_pin_dyn(rel: &HostRel, pin: *mut c_void) -> *const c_void {
-    unsafe { pg_result_out(rel.as_ptr(), ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin.cast(), out)) }
-}
-pub unsafe fn sift_f2_pin_daymask(rel: &HostRel, pin: *mut SiftF2PartPin) -> *const SiftDaymask {
-    unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            sift_rs_f2_pin_daymask(rel.as_ptr(), pin.cast(), core::ptr::from_mut(out).cast())
+        pg_result_out(rel, ptr::null(), |out| {
+            *out = sift_rs_f2_pin_range_zone(&*rel, &mut *pin.cast(), g, col, type_oid)?
+                .map_or(ptr::null(), ptr::from_ref);
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_part_decoded_size(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-) -> u64 {
+pub unsafe fn sift_f2_pin_daymask(rel: &HostRel, pin: &SiftF2PartPin) -> *const SiftDaymask {
+    unsafe {
+        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
+            *out = sift_rs_f2_pin_daymask(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
+            Ok(())
+        })
+    }
+}
+pub unsafe fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecDirEntry) -> u64 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0u64, |out| {
-            *out = section_decoded_size(rel, section_of(part, sec)?)?;
+            *out = section_decoded_size(rel, section_of(part.as_ptr().cast(), sec)?)?;
             Ok(())
         })
     }
 }
 pub unsafe fn sift_tid_hash_find(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &SiftPart,
     nrows: u64,
     tid: u64,
-    cached: *mut TidHashHdr,
-    hits: *mut *mut CTidHashHit,
-) -> c_int {
+    cached: &mut TidHashHdr,
+) -> Result<Vec<CTidHashHit>, sift_host::SiftError> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0, |out| {
-            sift_rs_tid_hash_find(rel, part, nrows, tid, cached, hits, out)
-        })
+        let mut hits = ptr::null_mut();
+        let mut n = 0;
+        sift_rs_tid_hash_find(rel, part.as_ptr().cast(), nrows, tid, cached, &mut hits, &mut n)?;
+        let result = opt_slice(hits, n as usize).to_vec();
+        sift_pg_base::guard::free_opt(hits);
+        Ok(result)
     }
 }
 #[derive(Debug)]
@@ -240,16 +225,25 @@ pub unsafe extern "C" fn sift_skip_query(
 }
 pub unsafe fn sift_skip_probe_kind(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    r: *mut CSkipReader,
-    q: *const CSkipQuery,
+    part: &SiftPart,
+    r: &mut CSkipReader,
+    q: &CSkipQuery,
     g: u32,
     no_nulls: bool,
-    kind_out: *mut c_int,
+    kind_out: Option<&mut c_int>,
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), SIFT_SKIP_MAY_MATCH, |out| {
-            sift_rs_skip_probe_kind(rel, part, r, q, g, no_nulls, kind_out, out)
+            sift_rs_skip_probe_kind(
+                rel,
+                part.as_ptr().cast(),
+                r,
+                q,
+                g,
+                no_nulls,
+                kind_out.map_or(ptr::null_mut(), ptr::from_mut),
+                out,
+            )
         })
     }
 }
@@ -261,5 +255,5 @@ pub unsafe extern "C" fn sift_skip_probe(
     g: u32,
     no_nulls: bool,
 ) -> c_int {
-    unsafe { sift_skip_probe_kind(&*rel, part, r, q, g, no_nulls, ptr::null_mut()) }
+    unsafe { sift_skip_probe_kind(&*rel, &*part.cast(), &mut *r, &*q, g, no_nulls, None) }
 }

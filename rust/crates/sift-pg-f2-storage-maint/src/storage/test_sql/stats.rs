@@ -38,7 +38,6 @@ struct CRehomeStats {
 }
 unsafe extern "C" {
     static mut sift_l0_events: [i64; L0_NEVENTS];
-    static mut sift_f2_stage_in_validation: bool;
     static mut sift_f2_stage_stats_cur: *mut c_void;
     static mut sift_test_derived_entity_batches: c_int;
     static sift_rehome_stats: CRehomeStats;
@@ -107,7 +106,6 @@ fn set_unique_stats_locked(bs: &mut BuildStats, stage: *const c_void, failed: bo
 pub unsafe extern "C" fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
     unsafe {
-        sift_f2_stage_in_validation = false;
         sift_f2_stage_stats_cur = ptr::null_mut();
         sift_test_derived_entity_batches = 0;
     }
@@ -379,15 +377,9 @@ pub fn sql_hold_track_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
 fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
-    let ready = unsafe {
-        crate::f2::storage::root::dml::track::track_readiness_ver(
-            &*index,
-            &*heap,
-            snap,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?
-    } == crate::f2::consts::SIFT_SCOPE_READY;
+    let (readiness, _) =
+        unsafe { crate::f2::storage::root::dml::track::track_readiness(&*index, &*heap, snap.as_ref())? };
+    let ready = readiness == crate::f2::consts::SIFT_SCOPE_READY;
     let us = start.elapsed().as_micros() as i64;
     Ok(if ready { 1 } else { -1 } * (1 + us))
 }

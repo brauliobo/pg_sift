@@ -3,8 +3,8 @@ use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
 use crate::f2::storage::abi::structs::CSiftRowBuf;
 use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
-use crate::f2::storage::compact::runner::sift_compact_drop_row_wide;
 use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
+use crate::f2::storage::root::stor::sift_f2d_compact_drop_row_wide_try;
 use crate::host::sift_xid_horizon_status;
 use core::ffi::c_int;
 
@@ -17,12 +17,11 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub(crate) unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut CSiftCompactRowFilter) -> bool {
+pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut CSiftCompactRowFilter) -> bool {
     unsafe {
-        let f = &mut *arg;
         let ru = r as usize;
         let row = f.row0.wrapping_add(r as u32);
-        let xmin = (&*one).xmins()[ru];
+        let xmin = one.xmins()[ru];
         let is_dead = if !f.dead.is_null() {
             let word_ptr = *f.dead.add(f.granule as usize);
             !word_ptr.is_null() && ((*word_ptr.add((row >> 6) as usize) >> (row & 63)) & 1) != 0
@@ -38,7 +37,7 @@ pub(crate) unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, ar
         let res = &mut *f.res;
         res.rows_in += 1;
         if (cls & 3) == 0 {
-            let [_, _, subxid] = (&mut *one).version_mut(ru);
+            let [_, _, subxid] = one.version_mut(ru);
             *subxid = 0;
             return false;
         }
@@ -53,7 +52,7 @@ pub(crate) unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, ar
                 }
             }
             res.frozen += 1;
-            let [vxmin, vcmin, vsubxid] = (&mut *one).version_mut(ru);
+            let [vxmin, vcmin, vsubxid] = one.version_mut(ru);
             *vxmin = FROZEN_TRANSACTION_ID;
             *vcmin = 0;
             *vsubxid = 0;
@@ -68,13 +67,13 @@ pub(crate) unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, ar
             crate::host::sift_f2s_lineage_fold_add(
                 f.fold_buf.cast(),
                 f.part_gen,
-                (&*one).tids()[ru],
+                one.tids()[ru],
                 f.granule,
                 row as u16,
                 SIFT_LINEAGE_ROW_DEL,
             );
         }
-        sift_compact_drop_row_wide(&*f.rel, one.cast(), r, f.wide.cast());
+        sift_pg_base::pg::frame::pg_result(f.rel, || sift_f2d_compact_drop_row_wide_try(&*f.rel, one, r, &mut *f.wide));
         true
     }
 }

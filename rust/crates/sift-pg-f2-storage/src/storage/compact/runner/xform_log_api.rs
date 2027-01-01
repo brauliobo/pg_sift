@@ -6,7 +6,7 @@ use crate::f2::storage::compact::xform::gc::{
     sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
 };
 use crate::f2::storage::compact::xform::log::{
-    CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full, sift_rs_xform_finish_prepared,
+    CSiftTransformPrepared, sift_rs_xform_encode_inline_full, sift_rs_xform_finish_prepared,
     sift_rs_xform_prepare_batch_full,
 };
 use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
@@ -21,6 +21,7 @@ pub use crate::storage::compact::runner::xform_rcache_api::{sift_transform_read_
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -133,16 +134,19 @@ pub unsafe fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_man
         max_seq
     }
 }
+/// Drops the events that no summary in `named` and no reader before the two versions needs.
+///
+/// # Safety
+/// `rel` is open and locked for writing.
 pub unsafe fn sift_transform_prune(
-    rel: &sift_abi::HostRel,
-    named: *mut CSiftU64SetPrefix,
+    rel: *mut sift_abi::HostRel,
+    named: &[u64],
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
-) {
-    unsafe {
-        sift_xform_pg_visit(21);
-        pg_result(rel.as_ptr(), || sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq));
-    }
+) -> Result<(), SiftError> {
+    sift_xform_pg_visit(21);
+    // SAFETY: the caller upholds the same contract.
+    unsafe { sift_rs_xform_prune_full(&*rel, named, min_preagg_version, min_corr_ack_seq) }
 }
 pub unsafe extern "C" fn sift_transform_move_event(
     rel: *mut sift_abi::HostRel,

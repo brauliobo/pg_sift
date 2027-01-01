@@ -38,7 +38,7 @@ pub struct CScopeRefreshes {
 /// C ABI mirror of `SiftDerivedLinkEntry` (32 bytes).
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
-pub struct CDerivedLinkEntry {
+pub struct SiftDerivedLinkEntry {
     pub src_gen: u64,
     pub derived_gen: u64,
     pub src_dv_gen: u64,

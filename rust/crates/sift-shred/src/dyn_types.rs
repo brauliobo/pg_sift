@@ -118,6 +118,31 @@ pub struct DynZone {
 }
 
 impl DynZone {
+    /// Whether an integer of `lo..=hi` can be in the granule.
+    #[inline]
+    pub const fn may_hold_range(&self, lo: i64, hi: i64) -> bool {
+        (self.flags & SIFT_DYN_Z_HAS_INT) != 0 && self.imax >= lo && self.imin <= hi
+    }
+
+    #[inline]
+    pub const fn may_hold_i64(&self, value: i64) -> bool {
+        let bits = dyn_bloom_i64(value);
+        self.may_hold_range(value, value) && self.bloom & bits == bits
+    }
+
+    #[inline]
+    pub fn may_hold_str(&self, value: &[u8]) -> bool {
+        let bits = dyn_bloom_str(value);
+        (self.flags & SIFT_DYN_Z_HAS_STR) != 0
+            && (self.str_min_len as usize..=self.str_max_len as usize).contains(&value.len())
+            && self.bloom & bits == bits
+    }
+
+    #[inline]
+    pub const fn has_float(&self) -> bool {
+        (self.flags & SIFT_DYN_Z_HAS_FLOAT) != 0
+    }
+
     pub fn empty() -> Self {
         Self {
             imin: i64::MAX,

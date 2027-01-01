@@ -6,6 +6,7 @@ use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 use sift_pg_sys::pg::ConditionVariable;
 use sift_pg_sys::pg::{PreventCommandDuringRecovery, PreventCommandIfReadOnly, StartTransactionCommand};
 
+use sift_pg_sys::pg::ConditionVariableSleep;
 unsafe extern "C" {
     fn RelationTruncate(rel: *mut sift_abi::HostRel, nblocks: u32);
     fn CheckForSerializableConflictIn(
@@ -17,7 +18,6 @@ unsafe extern "C" {
     fn pgstat_count_heap_insert(rel: *mut sift_abi::HostRel, n: i64);
     fn pgstat_count_heap_delete(rel: *mut sift_abi::HostRel);
     fn pgstat_count_heap_update(rel: *mut sift_abi::HostRel, hot_update: bool, newpage_update: bool);
-    fn ConditionVariableSleep(cv: *mut ConditionVariable, wait_event_info: u32);
 }
 
 sift_pg_base::pg_extern! {

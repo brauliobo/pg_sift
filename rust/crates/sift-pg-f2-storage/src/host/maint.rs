@@ -12,6 +12,7 @@ c_unsafe fn sift_f2_maint_note_flushes(rel: *mut sift_abi::HostRel, entries: *co
 rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
 c_safe fn sift_maint_standby_blocks_tail() -> bool;
+c_safe fn sift_maint_record_build(rel: u32);
 c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
 rs_safe fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize;
 rs_safe fn sift_pacer_defer(tier: u32, rel: u32) -> bool;
@@ -42,7 +43,7 @@ rs_safe fn sift_maint_clean_get(db: u32, spc: u32, relnum: u32) -> Option<sift_m
 rs_safe fn sift_maint_clean_set(stamp: &sift_maint::sched_abi_types::CMaintCleanStamp);
 rs_safe fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int;
 c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
-rs_unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void);
+rs_safe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: &[u64]);
 c_unsafe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
 c_unsafe fn sift_vacuum_owes(
     info: *mut sift_pg_sys::pg::IndexVacuumInfo,

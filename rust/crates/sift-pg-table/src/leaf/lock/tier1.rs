@@ -32,8 +32,8 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
     lock_modes_conflict(want.row, hr) || lock_modes_conflict(want.key, hk)
 }
 /* ---- Lock-row helpers ---- */
-pub fn lrow_ctid_moved_parts(ctid: CItemPointer) -> bool {
-    ctid.blkid_hi == 0xFFFF && ctid.blkid_lo == 0xFFFF && ctid.posid == 0xFFFD
+pub fn lrow_ctid_moved_parts(ctid: CItemPointerData) -> bool {
+    ctid.bi_hi == 0xFFFF && ctid.bi_lo == 0xFFFF && ctid.ip_posid == 0xFFFD
 }
 pub fn lrow_isolation_xact_snap() -> bool {
     crate::leaf::lock_in_recovery()
@@ -50,7 +50,7 @@ pub unsafe fn lrow_state_and_res_try(
     tid: u64,
     initial: Option<&crate::types::CSiftF2Loc>,
     cid: u32,
-    tmfd: &mut CTmFailureData,
+    tmfd: &mut TM_FailureData,
 ) -> Result<(u64, c_int), sift_host::SiftError> {
     let rs = unsafe { row_state_at_inner(rel, tid, initial) }?;
     let result = sift_row_state_result(&rs, cid, tmfd, tid);
@@ -68,7 +68,7 @@ pub fn lrow_2pc_probe_try(
     relid: u32,
     tid: u64,
     mode: c_int,
-    tmfd: &mut CTmFailureData,
+    tmfd: &mut TM_FailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     if sift_esc_prepared_locks_possible(rel)? { lock_2pc_probe(dbid, relid, tid, mode, tmfd) } else { Ok(TM_OK) }
 }
@@ -110,20 +110,20 @@ pub unsafe fn lrow_drop_overflow_try(
 pub unsafe fn lrow_xact_wait_try(
     xmax: u32,
     rel: &sift_abi::HostRel,
-    wf: CItemPointer,
+    wf: CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
-    crate::leaf::lock_xact_wait_tuple(rel, xmax, citem_to_tid(wf))
+    crate::leaf::lock_xact_wait_tuple(rel, xmax, wf.to_u64())
 }
 pub unsafe fn lrow_fetch_and_ack_try(
     rel: &sift_abi::HostRel,
-    cur: CItemPointer,
+    cur: CItemPointerData,
     snap: &sift_abi::HostSnap,
     slot: &sift_abi::HostSlot,
     cid: u32,
     at_latest: bool,
     flags: u8,
 ) -> Result<(), sift_host::SiftError> {
-    let pk = citem_to_tid(cur);
+    let pk = cur.to_u64();
     let snap_any = snapshot_any()?;
     let found = unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any, slot) }?;
     if !found {

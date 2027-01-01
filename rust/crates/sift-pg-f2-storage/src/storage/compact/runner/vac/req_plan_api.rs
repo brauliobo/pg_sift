@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
+use crate::f2::storage::compact::core::{CompactGroupRef, sift_compact_l0_pressure};
 use crate::f2::storage::compact::runner::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
     sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain, sift_rs_vac_req_push,
@@ -31,6 +31,7 @@ use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
 const BUILD_REQUEST_KIND: c_int = 14;
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
 use crate::f2::consts::DERIVED_REFRESH_KIND;
@@ -91,7 +92,7 @@ sift_pg_base::pg_backend_local! {
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_my_db_rel, sift_f2v_naptime_ms,
-    sift_f2v_now_us, sift_f2v_rel_is_index, sift_f2v_req_check, sift_f2v_stat_add, sift_f2v_top_xid,
+    sift_f2v_rel_is_index, sift_f2v_req_check, sift_f2v_stat_add,
 };
 use crate::f2::storage::compact::runner::vac::maint_api::sift_manifest_read_parts;
 use crate::storage::compact::runner::rust_deps::sift_plan_cache_directory;
@@ -109,7 +110,7 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
                 sift_maint_note_tail_deferred(db);
             } else {
                 if is_prepare {
-                    (*req).prepared_xid = sift_f2v_top_xid();
+                    (*req).prepared_xid = GetTopTransactionIdIfAny();
                 }
                 let res = sift_maint_enqueue_here(req.cast()) as i32;
                 if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
@@ -178,7 +179,7 @@ unsafe fn maint_request_opts(rel: &HostRel, req: CVacuumMaintRequest) -> bool {
             )
         });
         if inserted {
-            let dst = pg_alloc(cx, size_of::<CVacuumMaintRequest>(), false);
+            let dst = pg_alloc(cx.as_ref(), size_of::<CVacuumMaintRequest>(), false);
             sift_pg_base::guard::copy_opt((&raw const req).cast::<u8>(), dst, size_of::<CVacuumMaintRequest>());
         }
         true
@@ -254,7 +255,7 @@ pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u
 pub unsafe extern "C" fn sift_f2_maint_request_settle(rel: *mut HostRel, part_id: u64, key_lo: *const u8) {
     unsafe {
         let mut req = init_maint_req(&*rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, key_lo);
-        req.not_before = sift_f2v_now_us() + i64::from(sift_f2v_naptime_ms()) * 1000;
+        req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
         let _ = maint_request_opts(&*rel, req);
     }
 }
@@ -307,7 +308,7 @@ unsafe fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool
         });
         if need_refresh {
             let mr = sift_plan_cache_directory(rel);
-            let target = sift_compact_pressure_target(mr.entries.cast(), mr.n);
+            let target = sift_compact_l0_pressure(opt_slice(mr.entries.cast(), mr.n.max(0) as usize)).target_part_id;
             pg_free(mr.entries);
             PRESSURE_CACHE.with(|c| {
                 let mut w = c.borrow_mut();
@@ -338,20 +339,19 @@ unsafe fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> boo
 unsafe fn plan_with_ranges(
     rel: &HostRel,
     part_id: u64,
-    spec: *const CSiftPartSpec,
-    parts: *const CSiftPartDesc,
-    np: c_int,
+    spec: &CSiftPartSpec,
+    parts: &[CSiftPartDesc],
     budget: u64,
     cut: &CSiftCompactCut,
     chain: &mut CSiftCompactChain,
-    ngroups: *mut c_int,
+    ngroups: &mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        (*chain).rel = rel.as_ptr();
-        (*chain).part_id = part_id;
-        (*chain).ranges = sift_compact_ranges_begin(rel, part_id as u32, spec, parts.cast(), np);
-        let groups = sift_compact_plan_chained_cut(parts, np, budget, cut, chain, ngroups);
-        sift_compact_ranges_end((*chain).ranges);
+        chain.rel = rel.as_ptr();
+        chain.part_id = part_id;
+        chain.ranges = sift_compact_ranges_begin(rel, part_id as u32, spec, parts);
+        let groups = sift_compact_plan_chained_cut(parts.as_ptr(), parts.len() as c_int, budget, cut, chain, ngroups);
+        sift_compact_ranges_end(chain.ranges);
         groups
     }
 }
@@ -359,9 +359,8 @@ unsafe fn plan_with_ranges(
 pub unsafe fn sift_f2_vac_plan_partition(
     rel: &HostRel,
     spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    parts: *const CSiftPartDesc,
-    np: c_int,
+    e: &CSiftPartitionEntry,
+    parts: &[CSiftPartDesc],
     horizon: u64,
     cut: CSiftCompactCut,
     keep_dead: bool,
@@ -373,14 +372,15 @@ pub unsafe fn sift_f2_vac_plan_partition(
     selected: bool,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        let np_u = np.max(1) as usize;
-        let folds = pg_alloc(ptr::null_mut(), np_u * size_of::<u64>(), false).cast::<u64>();
-        let settled = pg_alloc(ptr::null_mut(), np_u, true).cast::<bool>();
+        let np = parts.len() as c_int;
+        let np_u = parts.len().max(1);
+        let folds = pg_alloc(None, np_u * size_of::<u64>(), false).cast::<u64>();
+        let settled = pg_alloc(None, np_u, true).cast::<bool>();
         let fold = sift_f2v_index_delta_fold(mode);
         let mut chain: CSiftCompactChain = FromZeros::new_zeroed();
         chain.policy = sift_f2_compact_policy(rel.as_ptr());
         chain.fold_gens = folds;
-        chain.l0_crowded = pressure_target(rel, &*(e), selected);
+        chain.l0_crowded = pressure_target(rel, e, selected);
         chain.keep_dead = keep_dead;
         chain.rewrite_dead = (compact & SIFT_COMPACT_REWRITE_DEAD) != 0;
         chain.mode = mode;
@@ -392,14 +392,14 @@ pub unsafe fn sift_f2_vac_plan_partition(
         if sift_worker_paced() || sift_f2v_is_autovac() {
             let (mut db, mut relid) = (0u32, 0u32);
             sift_f2v_my_db_rel(rel, &mut db, &mut relid);
-            let now = sift_f2v_now_us();
+            let now = GetCurrentTimestamp();
             let built = sift_maint_last_run(relid, BUILD_REQUEST_KIND as u32);
             let defer = pg_result_out(rel.as_ptr(), false, |d_out| {
-                sift_rs_vac_defer_l2_tiered((*e).total_bytes, (*e).total_rows, (*e).total_dead, now, built, d_out)
+                sift_rs_vac_defer_l2_tiered(e.total_bytes, e.total_rows, e.total_dead, now, built, d_out)
             });
             chain.defer_l2_tiered = defer;
         }
-        if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+        if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
             let (mut npages, mut aflags, mut head) = (0u32, 0u16, 0u32);
             sift_f2v_read_col_delta_anchor(rel, e, &mut npages, &mut aflags, &mut head);
             let sp = &*spec;
@@ -407,12 +407,12 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 && sift_f2v_rel_is_index(rel)
                 && sp.preagg_decl.is_null()
                 && sp.kll.is_null()
-                && !sift_f2_fold_due_raw(rel, npages, aflags, (*e).total_bytes);
+                && !sift_f2_fold_due_raw(rel, npages, aflags, e.total_bytes);
             if !*settle_deltas {
                 chain.nfold = crate::storage::compact::runner::pg_try::sift_col_delta_fold_gens(
                     rel.as_ptr(),
                     e,
-                    parts,
+                    parts.as_ptr(),
                     np,
                     horizon,
                     fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
@@ -422,9 +422,9 @@ pub unsafe fn sift_f2_vac_plan_partition(
             }
             chain.dirty_time = aflags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
         }
-        for i in 0..np.max(0) as usize {
-            if (*parts.add(i)).level == 0 {
-                *settled.add(i) = part_settled(rel, &*(parts.add(i)), horizon);
+        for (i, part) in parts.iter().enumerate() {
+            if part.level == 0 {
+                *settled.add(i) = part_settled(rel, part, horizon);
             }
         }
         let mut filtered = ptr::null_mut();
@@ -434,7 +434,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let l0_max = sift_f2c_l0_max() as u32;
         pg_result(rel.as_ptr(), || {
             sift_rs_vac_filter_settled_l0(
-                parts,
+                parts.as_ptr(),
                 settled,
                 np,
                 l0_max,
@@ -446,22 +446,31 @@ pub unsafe fn sift_f2_vac_plan_partition(
         });
         let groups = if applied {
             chain.l0_crowded |= settled_crowded;
-            let g1 = plan_with_ranges(rel, (*e).part_id, spec, filtered, nfiltered, budget, &cut, &mut chain, ngroups);
+            let g1 = plan_with_ranges(
+                rel,
+                e.part_id,
+                &*spec,
+                opt_slice(filtered, nfiltered.max(0) as usize),
+                budget,
+                &cut,
+                &mut chain,
+                ngroups,
+            );
             pg_free(filtered);
             if *ngroups == 0 {
                 pg_free(g1);
                 chain.l0_crowded = orig_crowded;
-                plan_with_ranges(rel, (*e).part_id, spec, parts, np, budget, &cut, &mut chain, ngroups)
+                plan_with_ranges(rel, e.part_id, &*spec, parts, budget, &cut, &mut chain, ngroups)
             } else {
                 g1
             }
         } else {
-            plan_with_ranges(rel, (*e).part_id, spec, parts, np, budget, &cut, &mut chain, ngroups)
+            plan_with_ranges(rel, e.part_id, &*spec, parts, budget, &cut, &mut chain, ngroups)
         };
         if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0 {
-            for i in 0..np.max(0) as usize {
-                if (*parts.add(i)).level != 0 {
-                    *settled.add(i) = part_settled(rel, &*(parts.add(i)), horizon);
+            for (i, part) in parts.iter().enumerate() {
+                if part.level != 0 {
+                    *settled.add(i) = part_settled(rel, part, horizon);
                 }
             }
             pg_result(rel.as_ptr(), || {
@@ -470,7 +479,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
                     compact,
                     groups,
                     ngroups,
-                    opt_slice(parts, np.max(0) as usize),
+                    parts,
                     opt_slice(settled, np.max(0) as usize),
                 )
             });
@@ -481,23 +490,10 @@ pub unsafe fn sift_f2_vac_plan_partition(
         groups
     }
 }
-pub unsafe fn sift_f2_vac_mode_runs_group(
-    mode: c_int,
-    parts: *const CSiftPartDesc,
-    np: c_int,
-    group: *const CSiftCompactGroup,
-) -> bool {
-    unsafe {
-        mode != SIFT_COMPACT_LIGHT
-            || (*group).drain_l1
-            || sift_compact_group_l0(parts.cast(), np, group.cast(), false, 0.0)
-    }
-}
-
 pub unsafe fn sift_f2_vac_planned_groups(
     rel: &HostRel,
     spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     horizon: u64,
     cut: CSiftCompactCut,
     keep_dead: bool,
@@ -515,8 +511,7 @@ pub unsafe fn sift_f2_vac_planned_groups(
             rel,
             spec,
             e,
-            parts,
-            np,
+            opt_slice(parts, np.max(0) as usize),
             horizon,
             cut,
             keep_dead,
@@ -528,12 +523,13 @@ pub unsafe fn sift_f2_vac_planned_groups(
             false,
         );
         let mut runs: c_int = 0;
-        for k in 0..ngroups.max(0) as usize {
-            let g = groups.add(k);
-            if sift_f2_vac_mode_runs_group(mode, parts, np, g) {
+        let descriptors = opt_slice(parts.cast(), np.max(0) as usize);
+        for g in opt_slice(groups, ngroups.max(0) as usize) {
+            let group = CompactGroupRef { gens: opt_slice(g.gens, g.n.max(0) as usize), join: g.join };
+            if mode != SIFT_COMPACT_LIGHT || g.drain_l1 || group.is_l0(descriptors, false, 0.0) {
                 runs += 1;
             }
-            pg_free((*g).gens);
+            pg_free(g.gens);
         }
         pg_free(groups);
         pg_free(parts);

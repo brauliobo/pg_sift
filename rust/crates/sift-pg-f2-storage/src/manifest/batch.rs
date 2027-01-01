@@ -16,12 +16,12 @@ use sift_f2_manifest::wire::{
 use sift_host::{BlockNo, SiftError};
 
 use super::CSiftExtent;
-use crate::guard::opt_slice;
+
 use crate::manifest::fsm::rt_release::{release_unpublished_quiet, single_blocks};
 use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_PARTENTRY_HAS_COL_DELTA, is_tail_backed,
-    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_phase_visit, sift_mf_pg_rs_own_try,
-    sift_mf_pg_rs_owned_drop, sift_owner_stats, take_meta_page, write_image_inner,
+    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_phase_visit, sift_owner_stats, take_meta_page,
+    write_image_inner,
 };
 use crate::manifest::mf::rt_parts::{new_gen_inner, read_col_delta_inner};
 use crate::manifest::mf::rt_write::{build_scopes_inner, find_leaf, read_leaves, run_change_inner};
@@ -165,13 +165,6 @@ unsafe extern "C" fn drop_handle(handle: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<ManifestBatchHandle>()) };
 }
 
-/// # Safety
-/// `batch` comes from [`sift_manifest_batch_begin`], has not ended, and nothing else uses it meanwhile.
-unsafe fn batch_of<'a>(batch: *mut SiftManifestBatch) -> &'a mut ManifestBatch<'static> {
-    // SAFETY: the caller promises it.
-    unsafe { &mut (*batch.cast::<ManifestBatchHandle>()).batch }
-}
-
 pub fn batch_committed(handle: Option<&ManifestBatchHandle>) -> bool {
     handle.is_some_and(|handle| handle.batch.committed.get())
 }
@@ -190,60 +183,44 @@ pub unsafe extern "C" fn sift_manifest_batch_begin(
         let handle: *mut c_void = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() })).cast();
         // SAFETY: the box is ours until the context has it, and stays where it is after that.
         unsafe {
-            sift_mf_pg_rs_own_try(handle, drop_handle, &mut (*handle.cast::<ManifestBatchHandle>()).owned)
-                .inspect_err(|_| drop_handle(handle))?;
+            (*handle.cast::<ManifestBatchHandle>()).owned = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::server::sift_rs_own(
+                    sift_pg_base::pg::externs::CurrentMemoryContext,
+                    handle,
+                    drop_handle,
+                )
+            })
+            .inspect_err(|_| drop_handle(handle))?;
         }
         Ok(handle)
     })
 }
 
-/// # Safety
-/// As for [`batch_of`]; `input` points to a part.
-pub unsafe fn sift_manifest_batch_expect(batch: *mut SiftManifestBatch, input: *const SiftPartDesc, dv_len: u32) {
-    // SAFETY: the caller promises it.
-    unsafe { batch_of(batch).state.expect_input(&*input, dv_len) };
+pub fn sift_manifest_batch_expect(handle: &mut ManifestBatchHandle, input: &SiftPartDesc, dv_len: u32) {
+    handle.batch.state.expect_input(input, dv_len);
+}
+pub fn sift_manifest_batch_retire(handle: &mut ManifestBatchHandle, ext: &[CSiftExtent]) {
+    handle.batch.retire(ext.iter().copied());
+}
+pub(crate) fn sift_manifest_batch_set_scope_ref(handle: &mut ManifestBatchHandle, scope: &SiftManifestScopeRef) {
+    handle.batch.state.scope_ref = Some(*scope);
+}
+pub fn sift_manifest_batch_put(handle: &mut ManifestBatchHandle, part: &SiftPartDesc) {
+    let batch = &mut handle.batch;
+    pg_call_res(batch.rel.as_ptr(), || batch.put(part));
+}
+pub fn sift_manifest_batch_publish(handle: &mut ManifestBatchHandle) -> bool {
+    let batch = &mut handle.batch;
+    pg_call_res(batch.rel.as_ptr(), || batch.publish())
 }
 
 /// # Safety
-/// As for [`batch_of`]; `ext` points to `n` runs.
-pub unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
-    // SAFETY: the caller promises it.
-    unsafe { batch_of(batch).retire(opt_slice(ext, n.max(0) as usize).iter().copied()) };
-}
-
-/// # Safety
-/// As for [`batch_of`]; `scope` points to a reference.
-pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
-    batch: *mut SiftManifestBatch,
-    scope: *const SiftManifestScopeRef,
-) {
-    // SAFETY: the caller promises it.
-    unsafe { batch_of(batch).state.scope_ref = Some(*scope) };
-}
-
-/// # Safety
-/// As for [`batch_of`]; `part` points to a part.
-pub unsafe fn sift_manifest_batch_put(batch: *mut SiftManifestBatch, part: *const SiftPartDesc) {
-    // SAFETY: the caller promises it.
-    let (batch, part) = unsafe { (batch_of(batch), &*part) };
-    pg_call_res(ptr::from_ref(batch.rel).cast_mut(), || batch.put(part));
-}
-
-/// # Safety
-/// As for [`batch_of`].
-pub unsafe fn sift_manifest_batch_publish(batch: *mut SiftManifestBatch) -> bool {
-    // SAFETY: the caller promises it.
-    let batch = unsafe { batch_of(batch) };
-    pg_call_res(ptr::from_ref(batch.rel).cast_mut(), || batch.publish())
-}
-
-/// # Safety
-/// As for [`batch_of`]; the batch is gone after this.
+/// The handle belongs to a live batch and will never be used again.
 pub unsafe extern "C" fn sift_manifest_batch_end(batch: *mut SiftManifestBatch) {
     // SAFETY: the caller promises it.
     unsafe {
         let handle = &*batch.cast::<ManifestBatchHandle>();
         handle.batch.give_back();
-        sift_mf_pg_rs_owned_drop(handle.owned);
+        crate::manifest::core_f2::sift_rs_owned_drop(handle.owned.cast());
     }
 }

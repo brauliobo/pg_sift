@@ -62,9 +62,9 @@ pub struct CMetaNew {
 const _: () = assert!(core::mem::size_of::<CPendDelIndex>() == 64);
 const _: () = assert!(core::mem::size_of::<CPendDelSnap>() == 32);
 const _: () = assert!(core::mem::size_of::<CMetaNew>() == 16);
-#[inline]
-pub(crate) unsafe fn sift_r3_pend_page_lsn(page: *const u8) -> u64 {
-    sift_f2_l0::l0_wire::slab_page_lsn(unsafe { &*page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() })
+use sift_f2_l0::l0_wire::slab_page_lsn;
+pub(super) fn pd_hdr(page: &[u8; BLCKSZ]) -> CPendDelPageData {
+    unsafe { page.as_ptr().add(24).cast::<CPendDelPageData>().read_unaligned() }
 }
 pub use crate::f2::storage::l0::del::pg::{
     sift_r3_pend_clear_prev_try, sift_r3_pend_count_read, sift_r3_pend_global_vis_removable_xid,
@@ -120,7 +120,7 @@ pub fn pd_decode(page: &[u8], out: &mut [CPendDelRec]) -> Option<usize> {
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
         let cx = sift_r3_mcxt_current();
-        sift_f2d_alloc_huge(cx, bytes.max(1), zero)
+        sift_f2d_alloc_huge(cx.as_ref(), bytes.max(1), zero)
     }
 }
 #[inline]
@@ -161,21 +161,24 @@ pub(crate) fn pdel_idx_build_impl(tids: &[u64]) -> Result<*mut CPendDelIndex, Si
     }
 }
 
-pub(crate) fn read_chain_impl(
-    rel: *mut HostRel,
+fn read_chain_impl(
+    rel: &HostRel,
     part_id: u64,
     head: u32,
-    settled: *mut u32,
-    n_out: *mut c_int,
-    pages_out: *mut *mut u32,
-    npages_out: *mut c_int,
-    snap: *mut CPendDelSnap,
+    settled: Option<&mut u32>,
+    n_out: &mut c_int,
+    pages_out: Option<&mut *mut u32>,
+    npages_out: Option<&mut c_int>,
+    mut snap: Option<&mut CPendDelSnap>,
     single_page: bool,
 ) -> Result<*mut CPendDelRec, SiftError> {
     unsafe {
         sift_r3_pend_count_read();
-        sift_pg_base::guard::write_opt(settled, INVALID_BLOCK_NUMBER);
-        if !snap.is_null() {
+        let mut settled = settled;
+        if let Some(slot) = settled.as_deref_mut() {
+            *slot = INVALID_BLOCK_NUMBER;
+        }
+        if let Some(snap) = snap.as_deref_mut() {
             *snap = CPendDelSnap {
                 head_blk: head,
                 tail_blk: INVALID_BLOCK_NUMBER,
@@ -191,21 +194,21 @@ pub(crate) fn read_chain_impl(
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
-            if !settled.is_null() && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
+            if let Some(settled) = settled.as_deref_mut().filter(|_| pd.flags & SIFT_PEND_DEL_SETTLED != 0) {
                 *settled = blk;
                 break;
             }
             if blks.is_empty() {
                 rev = (pd.flags & SIFT_PEND_DEL_REV) != 0;
             }
-            if !snap.is_null() && (blks.is_empty() || !rev) {
-                (*snap).tail_blk = blk;
-                (*snap).tail_next_blk = pd.next_or_prev_blk;
-                (*snap).tail_lsn = sift_r3_pend_page_lsn(page_buf.0.as_ptr());
-                (*snap).tail_nrecs = pd.nrecs;
-                (*snap).tail_held = pd_held(&page_buf.0) as u16;
-                (*snap).tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
-                (*snap).rev = rev;
+            if let Some(snap) = snap.as_deref_mut().filter(|_| blks.is_empty() || !rev) {
+                snap.tail_blk = blk;
+                snap.tail_next_blk = pd.next_or_prev_blk;
+                snap.tail_lsn = slab_page_lsn(&page_buf.0);
+                snap.tail_nrecs = pd.nrecs;
+                snap.tail_held = pd_held(&page_buf.0) as u16;
+                snap.tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
+                snap.rev = rev;
             }
             let nr = pd.nrecs as usize;
             let mut decoded = vec![CPendDelRec { tid: 0, xmax: 0, cmax: 0 }; nr];
@@ -242,38 +245,38 @@ pub(crate) fn read_chain_impl(
         if rev {
             blks.reverse();
         }
-        if !pages_out.is_null() {
+        if let Some(pages_out) = pages_out {
             let pbuf = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
             sift_pg_base::guard::write_slice(pbuf, blks.as_ref());
             *pages_out = pbuf;
         }
-        sift_pg_base::guard::write_opt(npages_out, np as i32);
+        if let Some(npages_out) = npages_out {
+            *npages_out = np as i32;
+        }
         Ok(out)
     }
 }
 pub(crate) fn read_pd_chain_page(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     part_id: u32,
     steps: &mut u32,
     page_buf: &mut AlignedPage,
 ) -> Result<CPendDelPageData, SiftError> {
-    unsafe {
-        *steps += 1;
-        if *steps > WALK_MAX {
-            return Err(corrupt_err("the pending deletes chain loops".to_string()));
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        sift_r3_del_pd_read_page_try(&*rel, blk, part_id, page_buf.0.as_mut_ptr())?;
-        Ok(*page_buf.0.as_ptr().add(24).cast::<CPendDelPageData>())
+    *steps += 1;
+    if *steps > WALK_MAX {
+        return Err(corrupt_err("the pending deletes chain loops".to_string()));
     }
+    sift_pg_base::pg::check_interrupts()?;
+    sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf)?;
+    Ok(pd_hdr(&page_buf.0))
 }
 pub(crate) fn trim_settled_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     head: u32,
-    released: *mut *mut u32,
-    nreleased: *mut c_int,
+    released: &mut *mut u32,
+    nreleased: &mut c_int,
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut blocks: Vec<u32> = Vec::with_capacity(8);
@@ -301,11 +304,11 @@ pub(crate) fn trim_settled_impl(
         sift_pg_base::guard::copy_opt(blocks.as_ptr().add(keep), rel_buf, nrel);
         *released = rel_buf;
         *nreleased = nrel as i32;
-        sift_r3_pend_wal_conflict_try(&*rel, removed)?;
+        sift_r3_pend_wal_conflict_try(rel, removed)?;
         if keep == 0 {
             return Ok(INVALID_BLOCK_NUMBER);
         }
-        sift_r3_pend_clear_prev_try(&*rel, part_id, blocks[keep - 1])?;
+        sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1])?;
         Ok(head)
     }
 }

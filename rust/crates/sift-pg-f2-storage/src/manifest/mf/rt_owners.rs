@@ -2,17 +2,15 @@ use crate::c::CAbiHost;
 use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded;
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::fsm::rehome_coalesce::move_meta_below;
-use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
-};
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::manifest::page::Page;
 use crate::manifest::CSiftExtent;
+use crate::manifest::fsm::release_guard::UncommittedGuard;
 use crate::manifest::mf::io::{
     CSiftManifestEntryDelta, CSiftManifestExtent, MfChange, MfCreated, MfTree, OWNER_LEAVES, OWNER_RUN,
     SIFT_COMPAT_PACK_OWNERS, SIFT_MC_MAX_RELEASE, SIFT_OWNER_HEIGHT, ZERO_BOUND, rel_name_str,
     sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try, sift_mf_pg_limit, sift_mf_pg_owner_spill_op_try,
-    sift_mf_pg_owner_visit_cb_try, sift_mf_pg_phase_visit, sift_mf_pg_usage, sift_owner_stats, write_image_inner,
+    sift_mf_pg_phase_visit, sift_mf_pg_usage, sift_owner_stats, write_image_inner,
 };
 use crate::manifest::mf::rt_parts::new_gen_inner;
 use crate::manifest::mf::rt_read::{StructReadGuard, read_tree_paths_inner};
@@ -207,8 +205,7 @@ fn walk_owners_root(
     seek: u64,
     cut: u32,
     visit_all: bool,
-    visit_cb: Option<crate::manifest::core_f2::OwnerVisit>,
-    arg: *mut c_void,
+    mut visit_cb: impl FnMut(u32),
 ) -> Result<(bool, u32, i32), SiftError> {
     sift_mf_pg_phase_visit(13);
     let mbuf = unsafe { crate::manifest::mf::rt_read::sift_struct_read_meta(rel.as_ptr()) };
@@ -228,55 +225,46 @@ fn walk_owners_root(
         pg_check_interrupts,
         |blk| visited_blks.push(blk),
     )?;
-    if let Some(visit_cb) = visit_cb {
-        for blk in visited_blks {
-            unsafe { sift_mf_pg_owner_visit_cb_try(visit_cb, arg, blk) }?;
-        }
+    for blk in visited_blks {
+        visit_cb(blk);
     }
     for _ in 0..target.nodes_visited {
         sift_mf_pg_phase_visit(14);
     }
     Ok((target.found, target.leaf_prefix, target.moved_nodes))
 }
-pub(crate) fn walk_owners_inner(
-    rel: &HostRel,
-    visit_cb: Option<crate::manifest::core_f2::OwnerVisit>,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    let _ = walk_owners_root(rel, 0, 0, true, visit_cb, arg)?;
-    Ok(())
+pub(crate) fn walk_owners_inner(rel: &HostRel, visit: impl FnMut(u32)) -> Result<(), SiftError> {
+    walk_owners_root(rel, 0, 0, true, visit).map(|_| ())
 }
 pub(crate) fn rehome_owners_inner(
     rel: &HostRel,
     cut: u32,
-    cursor: *mut u64,
-    moved: *mut c_int,
+    cursor: &mut u64,
+    moved: &mut c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let seek = *cursor;
-        let (found, leaf_prefix, moved_nodes) = {
-            let _guard = StructReadGuard::lock(rel)?;
-            walk_owners_root(rel, seek, cut, false, None, ptr::null_mut())?
-        };
-        *moved = moved_nodes;
-        if found {
-            if moved_nodes > 0 {
-                let pages = SIFT_OWNER_HEIGHT + 1 - (moved_nodes as u32);
-                let _ = move_meta_below(rel, cut, pages)?;
-                let _ = run_change_inner(rel, &[], Some(&ZERO_BOUND), false, |_rel, t, ch, _cr| {
-                    read_leaves(t, 0, 1, ch)?;
-                    let o = ch.ensure_owners();
-                    o.push(leaf_prefix, 0, false, 0);
-                    o.rehome = true;
-                    Ok(())
-                })?;
-            }
-            *cursor = u64::from(leaf_prefix) + u64::from(OWNER_LEAVES);
+    let seek = *cursor;
+    let (found, leaf_prefix, moved_nodes) = {
+        let _guard = StructReadGuard::lock(rel)?;
+        walk_owners_root(rel, seek, cut, false, |_| {})?
+    };
+    *moved = moved_nodes;
+    if found {
+        if moved_nodes > 0 {
+            let pages = SIFT_OWNER_HEIGHT + 1 - (moved_nodes as u32);
+            let _ = move_meta_below(rel, cut, pages)?;
+            let _ = run_change_inner(rel, &[], Some(&ZERO_BOUND), false, |_rel, t, ch, _cr| {
+                read_leaves(t, 0, 1, ch)?;
+                let o = ch.ensure_owners();
+                o.push(leaf_prefix, 0, false, 0);
+                o.rehome = true;
+                Ok(())
+            })?;
         }
-        Ok(!found)
+        *cursor = u64::from(leaf_prefix) + u64::from(OWNER_LEAVES);
     }
+    Ok(!found)
 }
-pub unsafe fn sift_manifest_rehome_owners(rel: &HostRel, cut: u32, cursor: *mut u64, moved: *mut c_int) -> bool {
+pub fn sift_manifest_rehome_owners(rel: &HostRel, cut: u32, cursor: &mut u64, moved: &mut c_int) -> bool {
     pg_call_res(rel.as_ptr(), || rehome_owners_inner(rel, cut, cursor, moved))
 }
 /* ---- Commit Combiner (`combine.c`) ---- */
@@ -435,15 +423,13 @@ pub(crate) fn commit_combined_inner(
                 d.release[ch.old.len() + i] = CSiftManifestExtent { start: e.start, nblocks: e.nblocks };
             }
         }
-        let mut guard = Box::new(<CSiftUncommittedGuard as sift_pg_base::zero::FromZeros>::new_zeroed());
-        sift_uncommitted_guard_init(&mut *guard, rel.as_ptr());
-        struct GuardAbort(*mut CSiftUncommittedGuard);
+        struct GuardAbort(UncommittedGuard);
         impl Drop for GuardAbort {
             fn drop(&mut self) {
-                unsafe { sift_uncommitted_guard_abort_quiet(self.0) };
+                self.0.abort();
             }
         }
-        let _ga = GuardAbort(&raw mut *guard);
+        let mut guard = GuardAbort(UncommittedGuard::new(rel.as_ptr()));
         if (d.nrelease as usize) > SIFT_MC_MAX_RELEASE {
             let mut ext = Vec::with_capacity(d.nrelease as usize);
             for &b in &ch.old {
@@ -451,27 +437,13 @@ pub(crate) fn commit_combined_inner(
             }
             ext.extend_from_slice(&ch.release);
             let mut rel_blk = INVALID_BLOCK_NUMBER;
-            (sift_rs_extlist_write_guarded(
-                rel.as_ptr(),
-                0,
-                part_id as u32,
-                ext.as_ptr(),
-                ext.len() as c_int,
-                (&raw mut *guard).cast(),
-                &mut rel_blk,
-            ))?;
+            sift_rs_extlist_write_guarded(rel, 0, part_id as u32, &ext, Some(&mut guard.0), &mut rel_blk)?;
             d.release_blk = rel_blk;
         }
         let mut cctx = CombineCtx { tries, rel, committed: ch.committed, caller_created: created, combined_committed };
-        (host_result!(sift_mf_pg_combine_submit_try(
-            rel.as_ptr(),
-            &d,
-            publish_batch_cb,
-            (&raw mut cctx).cast(),
-            version
-        )))?;
+        (host_result!(sift_mf_pg_combine_submit_try(rel, &d, publish_batch_cb, (&raw mut cctx).cast(), version)))?;
         *cctx.combined_committed = true;
-        drop(_ga);
+        drop(guard);
         ch.note_committed();
         created.blks.clear();
         Ok(true)

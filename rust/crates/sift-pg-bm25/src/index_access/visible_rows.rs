@@ -49,7 +49,7 @@ impl<'a> VisibleRows<'a> {
             return Err(SiftError::invariant("sift: rows are read through an index of another table").into());
         }
         // SAFETY: reads the state of this backend.
-        if !unsafe { pg::ActiveSnapshotSet() } {
+        if !pg::ActiveSnapshotSet() {
             return Err(SiftError::invariant("sift: rows are read without a snapshot").into());
         }
         let visibility: *mut CSiftVis = cx.zeroed::<CSiftVis>()?.leak();

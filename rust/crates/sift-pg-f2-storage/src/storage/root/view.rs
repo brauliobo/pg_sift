@@ -7,7 +7,7 @@ use crate::f2::storage::abi::granule_gp::{CGranVecCursor, SIFT_CELL_F8, SIFT_CEL
 use crate::f2::storage::abi::structs::{CColView, CSiftRowBuf};
 use crate::f2::storage::granule::core::sift_exc_reader_close;
 use crate::f2::storage::granule::vec::layout::sift_vec_cursor_close;
-use crate::f2::storage::meta::rel_view::{scatter, sift_f2rs_collect_exc_rows, sift_f2rs_expand_keyp_mask};
+use crate::f2::storage::meta::rel_view::{expand_keyp_mask, scatter, sift_f2rs_collect_exc_rows};
 use crate::host::sift_col_numeric_exception;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -58,65 +58,17 @@ unsafe extern "C" {
     ) -> bool;
     fn sift_f2d_view_fail_numeric_exc();
 }
+use crate::host::sift_cfstr_memo_strs_in;
 use crate::host::sift_granule_chunk_len;
 use crate::host::sift_granule_exc_payload_in;
-
-#[inline]
-unsafe fn sift_granule_strs(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, sc: *mut CStrCell) {
-    unsafe { crate::host::sift_granule_strs(v, c, sc.cast()) };
-}
-use crate::host::sift_granule_point_str_codes;
-#[inline]
-unsafe extern "C" fn sift_granule_point_ints(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    rows: *const u16,
-    nrows: u16,
-    sv: *mut i64,
-    sn: *mut bool,
-) {
-    unsafe { crate::host::sift_granule_point_ints(v, c, rows, nrows, sv, sn) };
-}
-#[inline]
-unsafe extern "C" fn sift_granule_point_f8(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    rows: *const u16,
-    nrows: u16,
-    sv: *mut f64,
-    sn: *mut bool,
-) {
-    unsafe { crate::host::sift_granule_point_f8(v, c, rows, nrows, sv, sn) };
-}
-#[inline]
-unsafe fn sift_granule_point_strs(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    rows: *const u16,
-    nrows: u16,
-    sv: *mut CStrCell,
-) {
-    unsafe { crate::host::sift_granule_point_strs(v, c, rows, nrows, sv.cast()) };
-}
-#[inline]
-unsafe fn sift_granule_ints(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, iv: *mut i64, nl: *mut bool) {
-    unsafe { crate::host::sift_granule_ints(v, c, iv, nl) };
-}
-#[inline]
-unsafe fn sift_granule_f8(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, fv: *mut f64, nl: *mut bool) {
-    unsafe { crate::host::sift_granule_f8(v, c, fv, nl) };
-}
-use crate::host::sift_cfstr_memo_strs_in;
 use crate::host::sift_granule_tags;
-#[inline]
-unsafe fn sift_vec_cursor_open_key_present(
-    v: *const sift_abi::handles::SiftGranuleView,
-    c: c_int,
-    cur: *mut CGranVecCursor,
-) {
-    unsafe { crate::host::sift_vec_cursor_open_key_present(v.cast(), c, cur.cast()) };
-}
 use crate::host::sift_vec_cursor_key_present;
+use crate::host::{
+    sift_granule_f8, sift_granule_ints, sift_granule_point_f8, sift_granule_point_ints, sift_granule_point_str_codes,
+    sift_granule_point_strs, sift_granule_strs,
+};
+use sift_abi::handles::SiftStrMemo;
+use sift_pg_col::host::types::CGranuleView;
 use sift_pg_core::sys::runtime::arena::{sift_alloc, sift_alloc0, sift_free};
 #[inline]
 fn cc_cap32(n: c_int) -> usize {
@@ -137,12 +89,17 @@ fn cell_kind_of(store: u8) -> u32 {
         SIFT_CELL_F8
     }
 }
-pub unsafe fn sift_f2_decode_payloads(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, cv: *mut CColView) {
+pub unsafe fn sift_f2_decode_payloads(v: &CGranuleView, c: c_int, cv: &mut CColView) {
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         let rows = if n > 0 { sift_alloc((n as usize) * size_of::<u32>()).cast::<u32>() } else { ptr::null_mut() };
-        let cv = &mut *cv;
-        let nexc = if n > 0 { sift_f2rs_collect_exc_rows(cv.isnull, cv.tag, n, rows) } else { 0 };
+
+        let len = n.max(0) as usize;
+        let nexc = sift_f2rs_collect_exc_rows(
+            opt_slice(cv.isnull, len),
+            opt_slice(cv.tag, len),
+            opt_slice_mut(rows.cast(), len),
+        );
         let mut xp: *mut *const c_char = ptr::null_mut();
         let mut xl: *mut u32 = ptr::null_mut();
         if nexc > 0 {
@@ -173,11 +130,11 @@ fn note_str_view_alloc() {
     n.fetch_add(1, Ordering::Relaxed);
 }
 unsafe fn strs_view(
-    memo: *const c_void,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    memo: Option<&SiftStrMemo>,
+    v: &CGranuleView,
     c: c_int,
     n: c_int,
-    nl: *mut bool,
+    nl: &mut [bool],
     codes: bool,
     cv: &mut CColView,
 ) {
@@ -189,7 +146,15 @@ unsafe fn strs_view(
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_pg_col::gran::tramps::gran_result_out(None, false, |out| {
-                crate::storage::granule::codes::sift_rs_granule_str_codes_cap(v, c, dc, cap as u32, nl, d.cast(), out)
+                crate::storage::granule::codes::sift_rs_granule_str_codes_cap(
+                    v,
+                    c,
+                    dc,
+                    cap as u32,
+                    nl.as_mut_ptr(),
+                    d.cast(),
+                    out,
+                )
             }) {
                 opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();
@@ -205,13 +170,13 @@ unsafe fn strs_view(
             let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
             let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
-            if memo.is_null() || !sift_cfstr_memo_strs_in(memo.cast(), v, c, ptr::null(), n as u16, sc) {
-                sift_granule_strs(v, c, sc);
+            if !memo.is_some_and(|m| sift_cfstr_memo_strs_in(m, v, c, ptr::null(), n as u16, sc)) {
+                sift_granule_strs(v, c, sc.cast());
             }
             for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
                 *sp.add(r) = cell.p;
                 *sl.add(r) = cell.len;
-                *nl.add(r) = cell.isnull;
+                nl[r] = cell.isnull;
             }
             cv.s = sp.cast_const();
             cv.slen = sl.cast_const();
@@ -219,24 +184,23 @@ unsafe fn strs_view(
     }
 }
 unsafe fn sparse_codes(
-    v: *const sift_pg_col::host::types::CGranuleView,
+    v: &CGranuleView,
     c: c_int,
     n: c_int,
-    rows: *const u16,
-    nrows: c_int,
-    sn: *mut bool,
+    rows: &[u16],
+    sn: &mut [MaybeUninit<bool>],
     cv: &mut CColView,
 ) -> bool {
     let nu = n.max(0) as usize;
-    let nru = nrows.max(0) as usize;
+    let nru = rows.len();
     unsafe {
         let sc = sift_alloc(nru * size_of::<u32>()).cast::<u32>();
         let dc = sift_alloc0(nu * size_of::<u32>() + SIFT_VEC_PAD).cast::<u32>();
         let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
-        if !sift_granule_point_str_codes(v, c, rows, nrows as u16, sc, sn, d) {
+        if !sift_granule_point_str_codes(v, c, rows.as_ptr(), nru as u16, sc, sn.as_mut_ptr().cast(), d) {
             return false;
         }
-        scatter(rows, sc, nrows, dc, n);
+        scatter(rows, opt_slice(sc.cast::<MaybeUninit<u32>>(), nru), opt_slice_mut(dc.cast(), nu));
         cv.dcode = dc.cast_const();
         cv.dict = d;
         true
@@ -244,23 +208,15 @@ unsafe fn sparse_codes(
 }
 #[inline]
 unsafe fn sparse_scalar_view<T: Copy>(
-    v: *const sift_pg_col::host::types::CGranuleView,
+    v: &CGranuleView,
     c: c_int,
     n: c_int,
-    rows: *const u16,
-    nrows: c_int,
-    sn: *mut bool,
-    point_fn: unsafe extern "C" fn(
-        *const sift_pg_col::host::types::CGranuleView,
-        c_int,
-        *const u16,
-        u16,
-        *mut T,
-        *mut bool,
-    ),
+    rows: &[u16],
+    sn: &mut [MaybeUninit<bool>],
+    point_fn: unsafe extern "C" fn(*const CGranuleView, c_int, *const u16, u16, *mut T, *mut bool),
 ) -> *const T {
     let nu = n.max(0) as usize;
-    let nru = nrows.max(0) as usize;
+    let nru = rows.len();
     let mut sv_stack = [MaybeUninit::<T>::uninit(); SIFT_VEC_LEN];
     unsafe {
         let sv = if nru <= SIFT_VEC_LEN {
@@ -270,8 +226,8 @@ unsafe fn sparse_scalar_view<T: Copy>(
         };
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
         opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
-        point_fn(v, c, rows, nrows as u16, sv, sn);
-        scatter(rows, sv, nrows, dst, n);
+        point_fn(v, c, rows.as_ptr(), nru as u16, sv, sn.as_mut_ptr().cast());
+        scatter(rows, opt_slice(sv.cast::<MaybeUninit<T>>(), nru), opt_slice_mut(dst.cast(), nu));
         dst.cast_const()
     }
 }
@@ -292,18 +248,17 @@ fn scatter_strings(
 }
 
 unsafe fn sparse_view(
-    memo: *const c_void,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    memo: Option<&SiftStrMemo>,
+    v: &CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
-    rows: *const u16,
-    nrows: c_int,
-    nl: *mut bool,
+    rows: &[u16],
+    nl: Option<&mut [bool]>,
     cv: &mut CColView,
 ) {
     let nu = n.max(0) as usize;
-    let nru = nrows.max(0) as usize;
+    let nru = rows.len();
     let mut sn_stack = [MaybeUninit::<bool>::uninit(); SIFT_VEC_LEN];
     unsafe {
         let sn = if nru <= SIFT_VEC_LEN {
@@ -311,58 +266,52 @@ unsafe fn sparse_view(
         } else {
             sift_alloc(nru * size_of::<bool>()).cast::<bool>()
         };
+        let sn = opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), nru);
         let kind = cv.kind;
         if kind == SIFT_CELL_INT {
-            cv.i = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_ints);
+            cv.i = sparse_scalar_view(v, c, n, rows, sn, sift_granule_point_ints);
         } else if kind == SIFT_CELL_F8 {
-            cv.f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
-        } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, cv) {
+            cv.f = sparse_scalar_view(v, c, n, rows, sn, sift_granule_point_f8);
+        } else if !codes || !sparse_codes(v, c, n, rows, sn, cv) {
             #[cfg(feature = "testing")]
             note_str_view_alloc();
             let sv = sift_alloc(nru * size_of::<CStrCell>()).cast::<CStrCell>();
             let sp = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
             let sl = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();
-            if memo.is_null() || !sift_cfstr_memo_strs_in(memo.cast(), v, c, rows, nrows as u16, sv) {
-                sift_granule_point_strs(v, c, rows, nrows as u16, sv);
+            if !memo.is_some_and(|m| sift_cfstr_memo_strs_in(m, v, c, rows.as_ptr(), nru as u16, sv)) {
+                sift_granule_point_strs(v, c, rows.as_ptr(), nru as u16, sv.cast());
             }
-            scatter_strings(
-                opt_slice(rows, nru),
-                opt_slice(sv, nru),
-                opt_slice_mut(sp, nu),
-                opt_slice_mut(sl, nu),
-                opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), nru),
-            );
+            scatter_strings(rows, opt_slice(sv, nru), opt_slice_mut(sp, nu), opt_slice_mut(sl, nu), sn);
             cv.s = sp.cast_const();
             cv.slen = sl.cast_const();
         }
-        if !nl.is_null() {
-            scatter(rows, sn, nrows, nl, n);
+        if let Some(nl) = nl {
+            scatter(rows, sn, opt_slice_mut(nl.as_mut_ptr().cast(), nu));
         }
     }
 }
 
 unsafe fn decode_view(
-    memo: *const c_void,
-    d: *const CSiftColDefView,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    memo: Option<&SiftStrMemo>,
+    def: &CSiftColDefView,
+    v: &CGranuleView,
     c: c_int,
     mut n: c_int,
     codes: bool,
-    mut rows: *const u16,
-    nrows: c_int,
+    mut rows: Option<&[u16]>,
 ) -> CColView {
     unsafe {
         let mut cv: CColView = FromZeros::new_zeroed();
-        let def = &*d;
+
         if def.parent >= 0 || def.kind == SIFT_COLK_GROUP {
             n = sift_granule_chunk_len(v, c);
-            rows = ptr::null();
+            rows = None;
         }
         let nu = n.max(0) as usize;
-        let hdr = (*v).hdr;
+        let hdr = v.hdr;
         let has_chunk = !hdr.is_null() && c >= 0 && (c + 1) < c_int::from((*hdr).nchunks);
         let chunk_flags = if has_chunk { (*hdr.add(1).cast::<CChunkRef>().add((c + 1) as usize)).flags } else { 0 };
-        let all_valid = !rows.is_null()
+        let all_valid = rows.is_some()
             && def.store != SIFT_COLS_STR
             && def.store != SIFT_COLS_VAR
             && has_chunk
@@ -377,8 +326,8 @@ unsafe fn decode_view(
             || !has_chunk
             || (chunk_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0;
         cv.kind = cell_kind_of(def.store);
-        if !rows.is_null() {
-            sparse_view(memo, v, c, n, codes, rows, nrows, nl, &mut cv);
+        if let Some(rows) = rows {
+            sparse_view(memo, v, c, n, codes, rows, (!all_valid).then(|| opt_slice_mut(nl, nu)), &mut cv);
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
             opt_slice_mut(iv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
@@ -390,7 +339,7 @@ unsafe fn decode_view(
             sift_granule_f8(v, c, fv, nl);
             cv.f = fv.cast_const();
         } else {
-            strs_view(memo, v, c, n, nl, codes, &mut cv);
+            strs_view(memo, v, c, n, opt_slice_mut(nl, nu), codes, &mut cv);
         }
         cv.tag = if has_tags {
             let tg = sift_alloc(nu).cast::<u8>();
@@ -422,31 +371,39 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
 }
 pub unsafe extern "C" fn sift_f2_decode_view(
     d: *const CSiftColDefView,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    v: *const CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
     rows: *const u16,
     nrows: c_int,
 ) -> CColView {
-    unsafe { decode_view(sift_cfstr_memo_active(), d, v, c, n, codes, rows, nrows) }
+    unsafe {
+        decode_view(
+            sift_cfstr_memo_active().cast::<SiftStrMemo>().as_ref(),
+            &*d,
+            &*v,
+            c,
+            n,
+            codes,
+            (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize)),
+        )
+    }
 }
 pub unsafe fn sift_f2_decode_elem_view(
-    d: *const CSiftColDefView,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    def: &CSiftColDefView,
+    v: &CGranuleView,
     c: c_int,
-    elems: *const u16,
-    nelems: c_int,
-    cv: *mut CColView,
+    elems: &[u16],
+    cv: &mut CColView,
 ) {
     unsafe {
         let n = sift_granule_chunk_len(v, c);
-        if n <= 0 || nelems <= 0 {
+        if n <= 0 || elems.is_empty() {
             return;
         }
-        let (nu, neu) = (n as usize, nelems as usize);
-        let def = &*d;
-        let cv = &mut *cv;
+        let (nu, neu) = (n as usize, elems.len());
+
         let nl = if cv.isnull.is_null() {
             let tg = sift_alloc(nu).cast::<u8>();
             let nl_p = sift_alloc(nu).cast::<bool>();
@@ -470,33 +427,33 @@ pub unsafe fn sift_f2_decode_elem_view(
         let sn = sift_alloc(neu * size_of::<bool>()).cast::<bool>();
         if cv.kind == SIFT_CELL_INT {
             let sv = sift_alloc(neu * size_of::<i64>()).cast::<i64>();
-            sift_granule_point_ints(v, c, elems, nelems as u16, sv, sn);
-            scatter(elems, sv, nelems, cv.i.cast_mut(), n);
+            sift_granule_point_ints(v, c, elems.as_ptr(), neu as u16, sv, sn);
+            scatter(elems, opt_slice(sv.cast::<MaybeUninit<i64>>(), neu), opt_slice_mut(cv.i.cast_mut().cast(), nu));
         } else if cv.kind == SIFT_CELL_F8 {
             let sv = sift_alloc(neu * size_of::<f64>()).cast::<f64>();
-            sift_granule_point_f8(v, c, elems, nelems as u16, sv, sn);
-            scatter(elems, sv, nelems, cv.f.cast_mut(), n);
+            sift_granule_point_f8(v, c, elems.as_ptr(), neu as u16, sv, sn);
+            scatter(elems, opt_slice(sv.cast::<MaybeUninit<f64>>(), neu), opt_slice_mut(cv.f.cast_mut().cast(), nu));
         } else {
             let sv = sift_alloc(neu * size_of::<CStrCell>()).cast::<CStrCell>();
             let sp = cv.s.cast_mut();
             let sl = cv.slen.cast_mut();
-            sift_granule_point_strs(v, c, elems, nelems as u16, sv);
+            sift_granule_point_strs(v, c, elems.as_ptr(), neu as u16, sv.cast());
             scatter_strings(
-                opt_slice(elems, neu),
+                elems,
                 opt_slice(sv, neu),
                 opt_slice_mut(sp, nu),
                 opt_slice_mut(sl, nu),
                 opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), neu),
             );
         }
-        scatter(elems, sn, nelems, nl, n);
+        scatter(elems, opt_slice(sn.cast::<MaybeUninit<bool>>(), neu), opt_slice_mut(nl.cast(), nu));
         if col_def_has_path(def) {
             let mut er = CExcReader::default();
             let mut xp = cv.xpay.cast_mut();
             let mut xl = cv.xplen.cast_mut();
             let tags = opt_slice(cv.tag, nu);
             let nulls = opt_slice(nl, nu);
-            for &elem in opt_slice(elems, neu) {
+            for &elem in elems {
                 let r = usize::from(elem);
                 let tag = tags[r];
                 if !nulls[r] || !(SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag) {
@@ -520,21 +477,20 @@ pub unsafe fn sift_f2_decode_elem_view(
         }
     }
 }
-struct DecodeViewArgs {
-    memo: *const c_void,
-    d: *const CSiftColDefView,
-    v: *const sift_pg_col::host::types::CGranuleView,
+struct DecodeViewArgs<'a> {
+    memo: Option<&'a SiftStrMemo>,
+    d: &'a CSiftColDefView,
+    v: &'a CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
-    rows: *const u16,
-    nrows: c_int,
-    out: *mut CColView,
+    rows: Option<&'a [u16]>,
+    out: &'a mut MaybeUninit<CColView>,
 }
 unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
     unsafe {
-        let a = &*arg.cast::<DecodeViewArgs>();
-        *a.out = decode_view(a.memo, a.d, a.v, a.c, a.n, a.codes, a.rows, a.nrows);
+        let a = &mut *arg.cast::<DecodeViewArgs<'_>>();
+        a.out.write(decode_view(a.memo, a.d, a.v, a.c, a.n, a.codes, a.rows));
     }
 }
 pub unsafe extern "C" fn sift_f2_decode_view_a(
@@ -542,7 +498,7 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     err: *mut sift_abi::handles::SiftErr,
     memo: *const sift_abi::handles::SiftStrMemo,
     d: *const CSiftColDefView,
-    v: *const sift_pg_col::host::types::CGranuleView,
+    v: *const CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
@@ -550,27 +506,37 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     nrows: c_int,
     out: *mut CColView,
 ) -> bool {
-    let mut args = DecodeViewArgs { memo: memo.cast(), d, v, c, n, codes, rows, nrows, out };
+    let mut args = unsafe {
+        DecodeViewArgs {
+            memo: memo.as_ref(),
+            d: &*d,
+            v: &*v,
+            c,
+            n,
+            codes,
+            rows: (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize)),
+            out: &mut *out.cast(),
+        }
+    };
     unsafe { sift_f2d_arena_try_call(a.cast(), err.cast(), decode_view_a_cb, (&raw mut args).cast()) }
 }
-pub unsafe fn sift_f2_decode_keyp(v: *const sift_abi::handles::SiftGranuleView, c: c_int, n: c_int) -> *mut bool {
+pub unsafe fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> *mut bool {
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();
-        sift_vec_cursor_open_key_present(v, c, &mut cur);
+        crate::host::sift_vec_cursor_open_key_present(ptr::from_ref(v).cast(), c, (&raw mut cur).cast());
         for off in (0..n).step_by(SIFT_VEC_LEN) {
             let mut mask = [0u64; SIFT_VEC_WORDS];
             let cnt = (SIFT_VEC_LEN as i32).min(n - off) as u16;
             let st = sift_vec_cursor_key_present((&raw mut cur).cast(), off as u16, cnt, mask.as_mut_ptr());
-            sift_f2rs_expand_keyp_mask(st, mask.as_ptr(), cnt, kp.add(off as usize));
+            expand_keyp_mask(st, &mask, cnt as usize, opt_slice_mut(kp.add(off as usize), cnt as usize));
         }
         sift_vec_cursor_close(&mut cur);
         kp
     }
 }
-pub unsafe fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
+pub unsafe fn sift_f2_rowbuf_view(rb: &CSiftRowBuf, col: c_int) -> CColView {
     unsafe {
-        let rb = &*rb;
         let ncols = rb.ncols as usize;
         let cu = col as usize;
         CColView {

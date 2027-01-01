@@ -218,8 +218,7 @@ fn preagg_cubes_need_col(
 
 pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     rel: &HostRel,
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
+    in_parts: &[CSiftHybridIn],
     spec: *const CSiftPartSpec,
     dicts: &mut HybridDicts,
     epochs: &HybridEpochs,
@@ -236,8 +235,8 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     unsafe {
         let sp = &*spec;
         let nc = sp.ncols.max(0) as usize;
-        let np = ngens.max(0) as usize;
-        let (kinds, cins) = (opt_slice(sp.kinds, nc), opt_slice(in_parts, np));
+        let np = in_parts.len();
+        let (kinds, cins) = (opt_slice(sp.kinds, nc), in_parts);
         dicts.union = (0..nc).map(|_| None).collect();
         dicts.adopted = (0..nc).map(|_| None).collect();
         dicts.maps = SourceCodeMaps::new(np, nc);
@@ -285,13 +284,9 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
 }
 
 pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
-    hx_opaque: *const c_void,
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    spec: *const CSiftPartSpec,
+    hx: &crate::storage::abi::structs::CSiftHybridCtx<'_>,
     pd: *const CPointDir,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
     nrows: u64,
     part_bytes: u64,
     rew_dicts: *mut c_void,
@@ -303,7 +298,8 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
+        let ng = grans.len() as u32;
+        if pd.is_null() || out_buf.is_null() || ok_out.is_null() {
             return Err(invalid_err("null rebuild_point_dir_full arg"));
         }
         *ok_out = false;
@@ -314,10 +310,9 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         {
             return Ok(());
         }
-        let sp = &*spec;
+        let sp = hx.spec;
         let nc = sp.ncols.max(0) as usize;
-        let (kinds, pdr, cins, cgrs) =
-            (opt_slice(sp.kinds, nc), &*pd, opt_slice(in_parts, ngens.max(0) as usize), opt_slice(grans, ng as usize));
+        let (kinds, pdr, cins, cgrs) = (opt_slice(sp.kinds, nc), &*pd, hx.in_parts.as_slice(), grans);
         let in_excs: Vec<&[ExcRaw]> = cins.iter().map(|h| opt_slice(h.excs, h.nexcs.max(0) as usize)).collect();
         let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
             .iter()
@@ -360,9 +355,8 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
             }
             let mut nseen = 0u32;
             hyb_point_col_collect_try(
-                hx_opaque.cast(),
+                hx,
                 grans,
-                ng,
                 rew_dicts,
                 pcx,
                 src,

@@ -3,7 +3,7 @@ pub use crate::storage as f2d_storage_ffi;
 pub mod storage {
     pub use crate::storage::cube::{core as cube, fit as cube_fit};
     pub use crate::storage::meta::{
-        aux_budget, daymask, key_enc, key_marks, key_plan, key_plan_probe, lazy, mstats, mstats_build, stats, ttl, ux,
+        aux_budget, daymask, key_enc, key_marks, key_plan, key_plan_probe, mstats, mstats_build, stats, ttl, ux,
     };
     pub use crate::storage::tier::{core as tier, obj as tier_obj, obj_parse as tier_obj_parse};
 }

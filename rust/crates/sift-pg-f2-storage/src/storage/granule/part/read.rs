@@ -42,11 +42,11 @@ pub(super) fn chunk_ref(rec: &[u8], i: usize) -> CChunkRef {
 
 /// The dictionaries of an open part. The part fills in each one when a read first needs it.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Dicts<'a> {
+pub struct Dicts<'a> {
     raw: &'a CPartDicts,
 }
 impl<'a> Dicts<'a> {
-    pub(crate) const fn as_ptr(&self) -> *const CPartDicts {
+    pub const fn as_ptr(&self) -> *const CPartDicts {
         self.raw
     }
     pub(crate) fn entries(&self) -> &'a [CDictsEntry] {
@@ -257,7 +257,7 @@ fn check_dicts(part: PartViewRef<'_>, size: u64, entries: &[CDictsEntry]) -> Res
     Ok(())
 }
 /// The dictionaries of the part, read on the first use; `None` when it has none.
-pub(crate) fn part_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Option<Dicts<'a>>, SiftError> {
+pub fn part_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Option<Dicts<'a>>, SiftError> {
     if let Some(raw) = part.dicts() {
         return Ok(Some(Dicts { raw }));
     }
@@ -384,7 +384,7 @@ pub fn part_tid_ends<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<&'a [u3
     let ends = keep_records(part.context(), &sec.read_records::<u32>(rel, 0, ng)?)?;
     Ok(kept.get_or_init(|| ends))
 }
-pub(super) fn part_read_gdesc(rel: &HostRel, part: PartViewRef<'_>, g: u32) -> Result<CGranuleDesc, SiftError> {
+pub fn part_read_gdesc(rel: &HostRel, part: PartViewRef<'_>, g: u32) -> Result<CGranuleDesc, SiftError> {
     let ng = part.ngranules();
     let Some(sec) = part.section(SEC_GRANULE_DIR).filter(|s| g < ng && s.entry().len == u64::from(ng) * 64) else {
         return Err(corrupt_err(format!("The granule directory of the part does not hold granule {g}.")));

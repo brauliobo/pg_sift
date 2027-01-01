@@ -33,7 +33,7 @@ use crate::planner_maintenance::plan::path::{
 };
 
 use sift_pg_base::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION};
-const UPPERREL_ORDERED: i64 = 6;
+const UPPERREL_ORDERED: i64 = sift_pg_sys::pg::UpperRelationKind::UPPERREL_ORDERED.0 as i64;
 
 fn split_quals<'a>(
     root: PlanRoot<'a>,

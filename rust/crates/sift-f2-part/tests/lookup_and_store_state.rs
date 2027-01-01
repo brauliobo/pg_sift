@@ -8,7 +8,7 @@ use sift_f2_part::lookup::{
 };
 use sift_f2_part::store::state::JPATH_CACHE_SLOTS;
 use sift_f2_part::store::state::JpathLocalCache;
-use sift_f2_part::store::state::PredChunkCand;
+use sift_f2_part::store::state::PredChunk;
 use sift_f2_part::store::state::STORE_XACT_MAX;
 use sift_f2_part::store::state::StoreAttField;
 use sift_f2_part::store::state::StoreXactLookup;
@@ -226,10 +226,7 @@ fn store_xact_jpath_cache_and_whole_chunk_planner() {
     assert_eq!(jc.lookup(&((JPATH_CACHE_SLOTS + 2) as u64).to_le_bytes()), Some(true));
 
     // Whole-granule chunk planner.
-    let cands = [
-        PredChunkCand { chunk_idx: 1, off: 100, len: 500, eligible: true },
-        PredChunkCand { chunk_idx: 2, off: 20_000, len: 500, eligible: true },
-    ];
+    let cands = [PredChunk { chunk_idx: 1, off: 100, len: 500 }, PredChunk { chunk_idx: 2, off: 20_000, len: 500 }];
     assert_eq!(plan_whole_granule_chunks(&cands, 0, 64, false), None);
     assert_eq!(plan_whole_granule_chunks(&cands, 0, 64, true), Some(vec![1, 2]));
 }

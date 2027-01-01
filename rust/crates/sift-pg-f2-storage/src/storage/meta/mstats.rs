@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_mstats_open(
         let joints = cols.add(usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>());
         let local = SiftMStatsC { base, len, hdr, cols, joints };
         for c in 0..usize::from(hdr.ncols) {
-            let mc = sift_mstats_col_get(&local, c as i32);
+            let mc = sift_mstats_col_get(Some(&local), c as i32);
             if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
                 || (mc.n_hist != 0 && usize::from(mc.n_hist) != SIFT_MSTATS_HIST_BINS)
             {
@@ -189,87 +189,63 @@ pub unsafe extern "C" fn sift_mstats_open(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> SiftMStatsCol {
-    if ms.is_null() || c < 0 {
+pub unsafe extern "C" fn sift_mstats_col_get(ms: Option<&SiftMStatsC>, c: i32) -> SiftMStatsCol {
+    let Some(ms) = ms.filter(|ms| (0..i32::from(ms.hdr.ncols)).contains(&c)) else {
         return SiftMStatsCol::default();
-    }
-    unsafe {
-        ptr::read_unaligned(
-            (*ms).cols.add((c as usize) * core::mem::size_of::<SiftMStatsCol>()).cast::<SiftMStatsCol>(),
-        )
-    }
+    };
+    unsafe { ms.cols.cast::<SiftMStatsCol>().add(c as usize).read_unaligned() }
 }
-pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
-    unsafe {
-        if ms.is_null() {
-            return false;
-        }
-        let mc = sift_mstats_col_get(ms, c);
-        if (mc.flags & SIFT_MCOL_HAS_NDV) == 0 || mc.ndv_off == 0 {
-            return false;
-        }
-        sift_pg_base::guard::copy_opt((*ms).base.add(mc.ndv_off as usize), out.reg.as_mut_ptr(), SIFT_MSTATS_NDV_REGS);
-        true
+unsafe fn read_ndv(ms: &SiftMStatsC, offset: u32, out: &mut SiftMStatsNdv) -> bool {
+    if offset == 0 {
+        return false;
     }
+    out.reg = unsafe { ms.base.add(offset as usize).cast::<[u8; SIFT_MSTATS_NDV_REGS]>().read() };
+    true
+}
+pub unsafe fn sift_mstats_col_ndv(ms: &SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
+    let mc = unsafe { sift_mstats_col_get(Some(ms), c) };
+    mc.flags & SIFT_MCOL_HAS_NDV != 0 && unsafe { read_ndv(ms, mc.ndv_off, out) }
 }
 pub unsafe extern "C" fn sift_mstats_col_mcvs(
-    ms: *const SiftMStatsC,
+    ms: Option<&SiftMStatsC>,
     c: i32,
     out: *mut SiftMStatsMcv,
     max_out: i32,
 ) -> i32 {
     unsafe {
-        if ms.is_null() || out.is_null() || max_out <= 0 {
+        let Some(ms) = ms else { return 0 };
+        let mc = sift_mstats_col_get(Some(ms), c);
+        if mc.flags & SIFT_MCOL_HAS_MCV == 0 {
             return 0;
         }
-        let mc = sift_mstats_col_get(ms, c);
-        if (mc.flags & SIFT_MCOL_HAS_MCV) == 0 || mc.n_mcv == 0 {
-            return 0;
+        let n = i32::from(mc.n_mcv).min(max_out.max(0));
+        let slots = sift_pg_base::guard::opt_slice_mut(out.cast::<core::mem::MaybeUninit<SiftMStatsMcv>>(), n as usize);
+        for (i, slot) in slots.iter_mut().enumerate() {
+            slot.write(ms.base.add(mc.mcv_off as usize).cast::<SiftMStatsMcv>().add(i).read_unaligned());
         }
-        let n = i32::from(mc.n_mcv).min(max_out);
-        for i in 0..(n as usize) {
-            let src = (*ms).base.add((mc.mcv_off as usize) + i * core::mem::size_of::<SiftMStatsMcv>());
-            ptr::write(out.add(i), ptr::read_unaligned(src.cast::<SiftMStatsMcv>()));
-        }
-        n
+        slots.len() as i32
     }
 }
-pub unsafe extern "C" fn sift_mstats_col_hist(ms: *const SiftMStatsC, c: i32, fences_out: *mut i64) -> i32 {
+pub unsafe extern "C" fn sift_mstats_col_hist(ms: Option<&SiftMStatsC>, c: i32, fences_out: *mut i64) -> i32 {
     unsafe {
-        if ms.is_null() || fences_out.is_null() {
-            return 0;
-        }
-        let mc = sift_mstats_col_get(ms, c);
-        if (mc.flags & SIFT_MCOL_HAS_HIST) == 0 || mc.n_hist == 0 {
+        let Some(ms) = ms else { return 0 };
+        let mc = sift_mstats_col_get(Some(ms), c);
+        if fences_out.is_null() || mc.flags & SIFT_MCOL_HAS_HIST == 0 || mc.n_hist == 0 {
             return 0;
         }
         let nf = usize::from(mc.n_hist) + 1;
-        sift_pg_base::guard::copy_opt((*ms).base.add(mc.hist_off as usize), fences_out.cast::<u8>(), nf * 8);
+        sift_pg_base::guard::copy_opt(ms.base.add(mc.hist_off as usize), fences_out.cast::<u8>(), nf * 8);
         i32::from(mc.n_hist)
     }
 }
-pub unsafe fn sift_mstats_joint_get(ms: *const SiftMStatsC, j: i32) -> SiftMStatsJoint {
-    if ms.is_null() || j < 0 {
+pub unsafe fn sift_mstats_joint_get(ms: &SiftMStatsC, j: i32) -> SiftMStatsJoint {
+    if !(0..i32::from(ms.hdr.njoints)).contains(&j) {
         return SiftMStatsJoint::default();
     }
-    unsafe {
-        ptr::read_unaligned(
-            (*ms).joints.add((j as usize) * core::mem::size_of::<SiftMStatsJoint>()).cast::<SiftMStatsJoint>(),
-        )
-    }
+    unsafe { ms.joints.cast::<SiftMStatsJoint>().add(j as usize).read_unaligned() }
 }
-pub unsafe fn sift_mstats_joint_ndv(ms: *const SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
-    unsafe {
-        if ms.is_null() {
-            return false;
-        }
-        let mj = sift_mstats_joint_get(ms, j);
-        if mj.ndv_off == 0 {
-            return false;
-        }
-        sift_pg_base::guard::copy_opt((*ms).base.add(mj.ndv_off as usize), out.reg.as_mut_ptr(), SIFT_MSTATS_NDV_REGS);
-        true
-    }
+pub unsafe fn sift_mstats_joint_ndv(ms: &SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
+    unsafe { read_ndv(ms, sift_mstats_joint_get(ms, j).ndv_off, out) }
 }
 pub unsafe fn sift_mstats_hist_src(
     m: &SiftMStatsCol,

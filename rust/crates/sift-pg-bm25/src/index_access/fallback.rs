@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     status_from_err(err, || {
         // SAFETY: the caller supplies live PostgreSQL pointers and a writable `rs_slot`.
         unsafe {
-            let (nclause, need_max, pg_handles) = fb_begin_rs(node.cast(), estate, eflags)?;
+            let (nclause, need_max, pg_handles) = fb_begin_rs(node.cast(), &*estate, eflags)?;
             let fb = Box::new(FbScanState {
                 pg_handles,
                 nclause,

@@ -179,8 +179,8 @@ impl Prober {
             bm25a_unique_probe_row_try(
                 self.index(),
                 self.info,
-                self.estate,
-                self.slot,
+                &*self.estate,
+                &*self.slot,
                 self.fetch,
                 self.predicate,
                 blk,
@@ -195,7 +195,7 @@ impl Drop for Prober {
     fn drop(&mut self) {
         if !self.estate.is_null() {
             // SAFETY: `self` owns these executor handles until closed once here.
-            unsafe { unique_end_rs(self.fetch, self.slot, self.estate) };
+            unsafe { unique_end_rs(self.fetch, &*self.slot, &*self.estate) };
             (self.fetch, self.slot, self.estate) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         }
     }
@@ -395,7 +395,7 @@ fn unique_check_impl(
         probe_locked(&mut host)
     });
     // SAFETY: `p.fetch` was opened above.
-    unsafe { bm25a_unique_fetch_end(p.slot, p.fetch) };
+    unsafe { bm25a_unique_fetch_end(&*p.slot, p.fetch) };
     p.fetch = ptr::null_mut();
     let duplicated = probe_res?;
     if check == UNIQUE_CHECK_EXISTING {
@@ -483,8 +483,8 @@ impl<'a> UniqueBuilder<'a> {
                 let fetched = unsafe {
                     bm25a_unique_fetch_row_values_try(
                         row.info,
-                        row.estate,
-                        row.slot,
+                        &*row.estate,
+                        &*row.slot,
                         row.fetch,
                         blk,
                         off,

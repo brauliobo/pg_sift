@@ -1,20 +1,16 @@
 use super::*;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 pub unsafe fn sift_rs_f2_pull_prune_open(
-    pr: *mut CSiftF2PullPrune,
+    prr: &mut CSiftF2PullPrune,
     index: &sift_abi::HostRel,
-    pin: *mut CSiftF2PartPin,
-    cd: *const c_void,
-    st_ptr: *mut CSiftF2PullStats,
+    pin: &mut CSiftF2PartPin,
+    cd: Option<&sift_abi::handles::SiftColDeltaPartMap>,
+    stats: &mut CSiftF2PullStats,
 ) -> Result<(), sift_host::SiftError> {
+    let cd = cd.map_or(ptr::null(), |c| c.as_ptr().cast_const());
     unsafe {
-        let (pinr, prr, stats) = (
-            &*pin.cast::<CSiftF2PartPin>(),
-            &mut *pr.cast::<CSiftF2PullPrune>(),
-            &mut *st_ptr.cast::<CSiftF2PullStats>(),
-        );
-        let part = pinr.part.cast_const();
-        let gdir = pinr.gdir.cast_const();
+        let part = pin.part.cast_const();
+        let gdir = pin.gdir.cast_const();
         let phdr = (&*part).hdr();
         let part_ncols = u32::from(phdr.ncols);
         let ng = phdr.ngranules;
@@ -38,9 +34,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.daymask = ptr::null();
         prr.dm_use = false;
         if npred > 0 || nzt > 0 {
-            let mut dm = ptr::null();
-            sift_f2d_pin_daymask_try(index.as_ptr(), pin, &mut dm)?;
-            let dm_p = dm.cast::<CSiftDaymask>();
+            let dm = sift_f2d_pin_daymask_try(index, pin)?;
+            let dm_p = dm.map_or(ptr::null(), ptr::from_ref).cast::<CSiftDaymask>();
             prr.daymask = dm_p;
             if !dm_p.is_null() && npred > 0 {
                 let dm_col = c_int::from((&*dm_p).col);
@@ -57,25 +52,26 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let marks = if npred > 0 || nzt > 0 {
             let f = sift_f2d_f2_rel(index);
-            crate::f2::storage::part::marks::sift_rs_part_key_marks(index, part, f.cast())?.and_then(HeldKeyMarks::get)
+            crate::f2::storage::part::marks::sift_rs_part_key_marks(index, &*part, &*f.cast())?
+                .and_then(HeldKeyMarks::get)
         } else {
             None
         };
-        let zones = pg_alloc(ptr::null_mut(), (nleaf.max(1) as usize) * core::mem::size_of::<*mut CZone>(), true)
-            .cast::<*mut CZone>();
+        let zones =
+            pg_alloc(None, (nleaf.max(1) as usize) * core::mem::size_of::<*mut CZone>(), true).cast::<*mut CZone>();
         let zbl = if nzt > 0 {
-            pg_alloc(ptr::null_mut(), (part_ncols as usize) * core::mem::size_of::<*mut CZone>(), true)
-                .cast::<*mut CZone>()
+            pg_alloc(None, (part_ncols as usize) * core::mem::size_of::<*mut CZone>(), true).cast::<*mut CZone>()
         } else {
             ptr::null_mut()
         };
         prr.zones = zones;
         prr.zone_by_leaf = zbl;
-        let mut nexc: c_int = 0;
-        let mut exc = ptr::null();
-        if nleaf + nzt > 0 {
-            sift_f2d_pin_exc_try(index.as_ptr(), pin, &mut nexc, &mut exc)?;
-        }
+        let (mut exc, mut nexc) = if nleaf + nzt > 0 {
+            let ex = sift_f2d_pin_exc_try(index, pin)?;
+            (if ex.is_empty() { ptr::null() } else { ex.as_ptr() }, ex.len() as c_int)
+        } else {
+            (ptr::null(), 0)
+        };
         let sch = schema_of(index)?;
         let sc_ncols = sch.ncols_raw();
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
@@ -132,7 +128,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
             let mut zp = ptr::null_mut();
-            sift_f2d_pin_zones_try(index.as_ptr(), pin.cast(), leaf, &mut zp)?;
+            sift_f2d_pin_zones_try(index.as_ptr(), ptr::from_mut(pin).cast(), leaf, &mut zp)?;
             *slot = zp;
             if !zbl.is_null() && leaf >= 0 && (leaf as u32) < part_ncols && by_leaf[leaf as usize].is_null() {
                 by_leaf[leaf as usize] = zp;
@@ -144,12 +140,12 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && by_leaf[leaf].is_null() {
                     let mut zp = ptr::null_mut();
-                    sift_f2d_pin_zones_try(index.as_ptr(), pin.cast(), leaf as c_int, &mut zp)?;
+                    sift_f2d_pin_zones_try(index.as_ptr(), ptr::from_mut(pin).cast(), leaf as c_int, &mut zp)?;
                     by_leaf[leaf] = zp;
                 }
             }
         }
-        let edn = pg_alloc(ptr::null_mut(), nelem.max(1) as usize, true).cast::<bool>();
+        let edn = pg_alloc(None, nelem.max(1) as usize, true).cast::<bool>();
         prr.elem_dict_none = edn;
         for (element, slot) in elements.iter().zip(sift_pg_base::guard::opt_slice_mut(edn, elements.len())) {
             sift_f2d_elem_dict_none_try(index, part, element, slot)?;
@@ -201,11 +197,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let cf = prr.cf.cast_const();
             let cf_ok = prr.cf_ok.cast_const();
             let cf_bytes = (npred as usize) * core::mem::size_of::<CSiftCfiltPred>();
-            let pcf = pg_alloc(ptr::null_mut(), cf_bytes, false).cast::<CSiftCfiltPred>();
+            let pcf = pg_alloc(None, cf_bytes, false).cast::<CSiftCfiltPred>();
             sift_pg_base::guard::copy_opt(cf, pcf, npred.max(0) as usize);
             prr.part_cf = pcf;
-            let mut cfilt_ok = false;
-            sift_f2d_part_cfilt_try(
+            let cfilt_ok = crate::storage::build::scan::part_cfilt_impl(
                 index,
                 part,
                 ptr::from_ref(sch).cast(),
@@ -215,7 +210,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 npred,
                 cf_ok,
                 pcf.cast(),
-                &mut cfilt_ok,
             )?;
             if !cfilt_ok {
                 stats.granules_dict_skipped += i64::from(kept);
@@ -226,8 +220,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             sift_f2d_skip_open_try(index.as_ptr(), part, &mut skip)?;
             prr.skip = skip;
             if !skip.is_null() {
-                let sq = pg_alloc(ptr::null_mut(), (npred as usize) * core::mem::size_of::<usize>(), true)
-                    .cast::<*mut c_void>();
+                let sq = pg_alloc(None, (npred as usize) * core::mem::size_of::<usize>(), true).cast::<*mut c_void>();
                 prr.sq = sq;
                 let cols = sch.cols_ptr();
                 let psets = prr.psets.cast::<u8>();
@@ -356,30 +349,40 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 let dm_col = c_int::from((&*dm).col);
                 if !pr_has_exc(prr, at, dm_col, true)
                     && !pr_has_exc(prr, at, dm_col, false)
-                    && !crate::f2::storage::meta::daymask::sift_daymask_overlaps(dm.cast(), at, dm_lo, dm_hi)
+                    && !crate::f2::storage::meta::daymask::sift_daymask_overlaps(
+                        dm.cast::<crate::storage::meta::daymask::SiftDaymaskC>().as_ref(),
+                        at,
+                        dm_lo,
+                        dm_hi,
+                    )
                 {
                     zskip = true;
                 }
             }
-            if !zskip && nzt > 0 && !dm.is_null() && subgran::daymask_zone_tests_skip(prr, dm, at) {
+            if !zskip
+                && nzt > 0
+                && let Some(dmr) = dm.as_ref()
+                && subgran::daymask_zone_tests_skip(prr, dmr, at)
+            {
                 zskip = true;
             }
             if !zskip && nzt > 0 {
                 let schema = schema_of(&*index)?;
-                sift_f2d_prune_exclude_part_try(
-                    &*index,
-                    zt.cast(),
-                    nzt,
-                    schema,
-                    part,
-                    zs,
-                    zbl,
-                    at,
-                    nrows,
-                    exc,
-                    nexc,
-                    &mut zskip,
-                )?;
+                zskip = sift_pg_base::pg::pg_try_call(|| {
+                    crate::host::sift_f2_prune_exclude_part(
+                        index,
+                        zt.cast(),
+                        nzt,
+                        ptr::from_ref(schema).cast(),
+                        part.cast(),
+                        zs.cast(),
+                        zbl.cast(),
+                        at,
+                        nrows,
+                        exc.cast(),
+                        nexc,
+                    )
+                })??;
             }
             if zskip {
                 stats.granules_zone_skipped += 1;

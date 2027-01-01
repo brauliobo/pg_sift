@@ -4,12 +4,14 @@ use crate::f2::storage::root::journal::prims::{sift_f2s3_jrnl_test_add, sift_f2s
 use crate::guard::run_ffi;
 use crate::host::{sift_lookup_spec_sig, sift_map_key_hash};
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering, fence};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::key_journal::dirty::JournalMapSpec;
+use sift_f2_wire::key_journal::dirty::{JournalMapSpec, MAP_SPECS_MAX, MapSpecSet};
 use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
+use sift_pg_sys::pg::HeapTupleData;
 const SIFT_KJ_SHM_SLOTS: usize = 256;
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use sift_pg_base::abi::consts::DEPENDENCY_NORMAL;
@@ -74,13 +76,7 @@ pub extern "C" fn sift_f2s3_jrnl_test_read_rs(which: c_int, reset: bool) -> i64 
 }
 static JRNL_SHM: AtomicPtr<SiftJrnlShmTable> = AtomicPtr::new(ptr::null_mut());
 static JRNL_SHM_TRIED: AtomicBool = AtomicBool::new(false);
-#[inline]
-fn align_up_64(p: *mut c_void) -> *mut SiftJrnlShmTable {
-    let a = p as usize;
-    let aligned = (a + (PG_CACHE_LINE_SIZE - 1)) & !(PG_CACHE_LINE_SIZE - 1);
-    aligned as *mut SiftJrnlShmTable
-}
-#[inline]
+const _: () = assert!(PG_CACHE_LINE_SIZE == align_of::<SiftJrnlShmTable>());
 fn hash_locator(loc: &CRelFileLocator) -> usize {
     let mut h = u64::from(loc.spc_oid).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ u64::from(loc.db_oid).wrapping_mul(0xBF58_476D_1CE4_E5B9)
@@ -93,7 +89,7 @@ fn hash_locator(loc: &CRelFileLocator) -> usize {
 pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
     unsafe {
         sift_f2s3_jrnl_visit(24, 1);
-        let t = align_up_64(ptr);
+        let t = ptr.map_addr(|addr| addr.next_multiple_of(PG_CACHE_LINE_SIZE));
         sift_pg_base::guard::opt_slice_mut(t.cast::<u8>(), size_of::<SiftJrnlShmTable>()).fill(0);
     }
 }
@@ -105,7 +101,10 @@ fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
             if sift_jrnl_shm(bytes, &mut raw) {
                 JRNL_SHM_TRIED.store(true, Ordering::Release);
                 if !raw.is_null() {
-                    JRNL_SHM.store(align_up_64(raw), Ordering::Release);
+                    JRNL_SHM.store(
+                        raw.map_addr(|addr| addr.next_multiple_of(PG_CACHE_LINE_SIZE)).cast(),
+                        Ordering::Release,
+                    );
                 }
             }
         }
@@ -117,14 +116,14 @@ fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
         (&raw mut (*tbl).slots[idx])
     }
 }
-unsafe fn rel_locator(index: *mut HostRel, in_rec_out: &mut bool) -> CRelFileLocator {
+unsafe fn rel_locator(index: &HostRel, in_rec_out: &mut bool) -> CRelFileLocator {
     unsafe {
         *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress();
-        sift_pg_base::pg::RelFields::locator(&*index)
+        sift_pg_base::pg::RelFields::locator(index)
     }
 }
 pub unsafe fn sift_f2s3_jrnl_shm_lookup(
-    index: *mut HostRel,
+    index: &HostRel,
     lineage: u64,
     out: &mut JrnlShmCache,
     seq_out: &mut u64,
@@ -172,7 +171,7 @@ pub unsafe fn sift_f2s3_jrnl_shm_lookup(
         false
     }
 }
-pub unsafe fn sift_f2s3_jrnl_shm_publish(index: *mut HostRel, lineage: u64, seq0: u64, val: &JrnlShmCache) {
+pub unsafe fn sift_f2s3_jrnl_shm_publish(index: &HostRel, lineage: u64, seq0: u64, val: &JrnlShmCache) {
     unsafe {
         let mut in_rec = false;
         let loc_rel = rel_locator(index, &mut in_rec);
@@ -196,10 +195,10 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(index: *mut HostRel, lineage: u64, seq0
         (*slot).seq.store(seq0 + 2, Ordering::Release);
     }
 }
-pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: *const CRelFileLocator) {
+pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: &CRelFileLocator) {
     unsafe {
         sift_f2s3_jrnl_visit(25, 1);
-        let slot = jrnl_shm_slot(&*loc);
+        let slot = jrnl_shm_slot(loc);
         if slot.is_null() {
             return;
         }
@@ -349,7 +348,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let mut heap = ptr::null_mut();
@@ -404,16 +403,11 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: *mu
 pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     heap: &HostRel,
     index_oid: u32,
-    lk_out: *mut i16,
-    k0_out: *mut i16,
-    k1_out: *mut i16,
-    sig_out: *mut u32,
-    max_out: c_int,
-) -> Result<(c_int, bool), sift_host::SiftError> {
+) -> Result<MapSpecSet, sift_host::SiftError> {
     unsafe {
-        let mut ovf = false;
+        let mut set = MapSpecSet { specs: [JournalMapSpec::default(); MAP_SPECS_MAX], n: 0, overflow: false };
         let (edges, ne) = collect_depend_edges(index_oid, true, 0)?;
-        let mut n: c_int = 0;
+        let mut n = 0;
         for i in 0..ne {
             let e = *edges.add(i);
             if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
@@ -427,7 +421,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                 &mut k0,
                 &mut k1,
                 &mut valid,
-                &mut ovf
+                &mut set.overflow
             )) {
                 if !edges.is_null() {
                     pg_free(edges);
@@ -435,55 +429,59 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                 return Err(err);
             }
             if valid {
-                if n < max_out {
-                    *lk_out.add(n as usize) = lk;
-                    *k0_out.add(n as usize) = k0;
-                    *k1_out.add(n as usize) = k1;
-                    *sig_out.add(n as usize) = sift_lookup_spec_sig(lk, k0, k1);
+                if n < 64 {
+                    sift_f2s3_jrnl_visit(15, 1);
+                    set.add(lk, k0, k1, sift_lookup_spec_sig(lk, k0, k1));
                     n += 1;
                 } else {
-                    ovf = true;
+                    set.overflow = true;
                 }
             }
         }
-        if !edges.is_null() {
-            pg_free(edges);
-        }
-        Ok((n, ovf))
+        sift_pg_base::guard::free_opt(edges);
+        Ok(set)
     }
 }
 
-unsafe fn tuple_map_hash_one(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    tup: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
+#[derive(Clone, Copy)]
+pub(super) enum JournalRow<'a> {
+    Heap(&'a HeapTupleData),
+    Index(&'a HostRel, &'a [MaybeUninit<u64>], &'a [bool]),
+}
+
+pub(super) unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
+    heap: &HostRel,
+    row: JournalRow<'_>,
     spec: &JournalMapSpec,
-    covered_out: *mut bool,
-) -> Result<Option<i64>, sift_host::SiftError> {
+) -> Result<(Option<i64>, bool), sift_host::SiftError> {
     unsafe {
+        let (index, tup, values, isnull) = match row {
+            JournalRow::Heap(tup) => (ptr::null_mut(), ptr::from_ref(tup).cast_mut(), ptr::null(), ptr::null()),
+            JournalRow::Index(index, values, nulls) => {
+                (index.as_ptr(), ptr::null_mut(), values.as_ptr().cast(), nulls.as_ptr())
+            }
+        };
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
         let mut ptrs = [ptr::null::<c_char>(); 3];
         let mut lens = [0u32; 3];
         let mut detoast = [ptr::null_mut(); 3];
         let mut ok = true;
-        sift_pg_base::guard::write_opt(covered_out, true);
+        let mut covered = true;
         for i in 0..3 {
             if atts[i] == 0 {
                 continue;
             }
             if let Err(err) = sift_pg_base::host_result!(sift_jrnl_tuple_text(
-                heap,
+                heap.as_ptr(),
                 index,
-                tup.cast(),
+                tup,
                 values,
                 isnull,
                 atts[i],
                 &mut ptrs[i],
                 &mut lens[i],
                 &mut detoast[i],
-                covered_out,
+                &mut covered,
             )) {
                 for p in detoast {
                     if !p.is_null() {
@@ -508,75 +506,49 @@ unsafe fn tuple_map_hash_one(
                 pg_free(p);
             }
         }
-        Ok(hash)
+        Ok((hash, covered))
     }
 }
 
-pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    tup: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    spec: &JournalMapSpec,
-    covered_out: *mut bool,
-) -> Result<(i64, bool), sift_host::SiftError> {
-    unsafe {
-        Ok(match tuple_map_hash_one(heap, index, tup, values, isnull, spec, covered_out)? {
-            Some(h) => (h, true),
-            None => (0, false),
-        })
-    }
-}
-
-pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
+pub(super) unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
     heap: &HostRel,
-    heap_tid: *const c_void,
-    specs: *const JournalMapSpec,
-    nspecs: c_int,
-    start_i: c_int,
-    has_map_out: *mut bool,
-    hashes_out: *mut i64,
+    heap_tid: &sift_abi::ffi::CItemPointerData,
+    specs: &[JournalMapSpec],
+    hashes: &mut [Option<i64>],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2s3_jrnl_test_add(1, 1);
-        let mut tup_buf = [0u64; 8];
+        let mut tup_buf = HeapTupleData {
+            t_len: 0,
+            t_self: sift_pg_sys::pg::ItemPointerData {
+                ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: 0, bi_lo: 0 },
+                ip_posid: 0,
+            },
+            t_tableOid: 0,
+            t_data: ptr::null_mut(),
+        };
         let mut buf = 0;
         let mut fetch_ok = false;
         sift_pg_base::host_result!(sift_jrnl_fetch(
             heap.as_ptr(),
-            heap_tid,
-            tup_buf.as_mut_ptr().cast(),
+            ptr::from_ref(heap_tid).cast(),
+            &mut tup_buf,
             &mut buf,
             &mut fetch_ok,
         ))?;
-        let mut out_res = Ok(fetch_ok);
-        if fetch_ok {
-            for i in start_i..nspecs {
-                match tuple_map_hash_one(
-                    heap.as_ptr(),
-                    ptr::null_mut(),
-                    tup_buf.as_mut_ptr().cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    &*specs.add(i as usize),
-                    ptr::null_mut(),
-                ) {
-                    Ok(Some(h)) => {
-                        *has_map_out.add(i as usize) = true;
-                        *hashes_out.add(i as usize) = h;
-                    }
-                    Ok(None) => {
-                        *has_map_out.add(i as usize) = false;
-                        *hashes_out.add(i as usize) = 0;
-                    }
-                    Err(e) => {
-                        out_res = Err(e);
-                        break;
-                    }
-                }
-            }
-        }
+        let out_res = if fetch_ok {
+            let row = JournalRow::Heap(&tup_buf);
+            specs
+                .iter()
+                .zip(hashes)
+                .try_for_each(|(spec, hash)| {
+                    *hash = sift_f2s3_jrnl_tuple_map_hash_try(heap, row, spec)?.0;
+                    Ok(())
+                })
+                .map(|()| true)
+        } else {
+            Ok(false)
+        };
         if buf != 0 {
             sift_jrnl_release(buf);
         }

@@ -31,7 +31,7 @@ pub struct CursorNodeOut {
     pub level: usize,
     pub v3_branches: Vec<DerivedBranchEntry>,
     pub v2_branches: Vec<u32>,
-    pub leaf_records: Vec<[u8; 384]>,
+    pub leaf_records: Vec<DerivedRecord>,
     pub fence_first_gen: u64,
     pub fence_first_gran: u32,
     pub fence_last_gen: u64,
@@ -190,23 +190,15 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         });
     }
 
-    let mut leaf_raw: Vec<[u8; 384]> = Vec::with_capacity(n);
-    let mut parsed: Vec<DerivedRecord> = Vec::with_capacity(n);
-    if eff_v4 {
-        for r in &v4_recs {
-            let mut rb = [0u8; 384];
-            r.encode(&mut rb)?;
-            leaf_raw.push(rb);
-            parsed.push(*r);
-        }
+    let parsed = if eff_v4 {
+        v4_recs
     } else {
+        let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            let mut rb = [0u8; 384];
-            rb.copy_from_slice(&entries[i * 384..(i + 1) * 384]);
-            parsed.push(DerivedRecord::decode(&rb)?);
-            leaf_raw.push(rb);
+            out.push(DerivedRecord::decode(&entries[i * 384..(i + 1) * 384])?);
         }
-    }
+        out
+    };
     if eff_keyed && !is_root && n > 0 && ordinal != parsed[0].link.src_gen as u32 {
         return Err(corrupt_blk(blk, "derived directory generation"));
     }
@@ -243,7 +235,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         level: 0,
         v3_branches: Vec::new(),
         v2_branches: Vec::new(),
-        leaf_records: if store_leaf { leaf_raw } else { Vec::new() },
+        leaf_records: if store_leaf { parsed } else { Vec::new() },
         fence_first_gen: f_first_gen,
         fence_first_gran: f_first_gran,
         fence_last_gen: f_last_gen,

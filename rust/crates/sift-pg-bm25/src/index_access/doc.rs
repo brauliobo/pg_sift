@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     pg_call(index, || unsafe {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
-        bm25a_doc_slot_values_try(&*heap, info, slot, estate, &mut values, &mut isnull)?;
+        bm25a_doc_slot_values_try(&*heap, info, &*slot, &*estate, &mut values, &mut isnull)?;
         text_of(&*index, &values, &isnull, McxtRef::from_raw(ptr::null_mut()))
     })
 }

@@ -1,4 +1,5 @@
 use crate::c::sift_host_free;
+use crate::f2::consts::{SIFT_PAG_AGG_CAP, SIFT_PAG_BUDGET_SLACK};
 use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
@@ -34,6 +35,46 @@ pub struct CPreaggBudget {
 }
 sift_pg_base::from_zeros!(CPreaggBudget);
 const _: () = assert!(size_of::<CPreaggBudget>() == 64);
+const BUDGET_PERCENT: u64 = 4;
+const EXEMPT_PERCENT: u64 = 50;
+const EXEMPT_SLACK: u64 = 16 << 20;
+impl CPreaggBudget {
+    /// A budget that also keeps cubes that are exempt from the share within `cap`, or not if that is zero.
+    #[must_use]
+    pub fn capped(cap: u64) -> Self {
+        Self { slack: SIFT_PAG_BUDGET_SLACK, cap, ..Self::default() }
+    }
+
+    #[inline]
+    pub fn add_granule(&mut self, bytes: u64, nrows: u32, ncols: c_int) {
+        self.data += bytes.max(u64::from(nrows) * 8);
+        self.elem_data += bytes.max(u64::from(nrows) * u64::from(ncols.max(1).unsigned_abs()) * 4);
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn used_bytes(&self) -> u64 {
+        self.used_exempt + self.used.iter().sum::<u64>()
+    }
+
+    /// Whether a cube may take `bytes` more. An exempt one was asked for, and may take a larger share of the data.
+    #[inline]
+    #[must_use]
+    pub fn fits(&self, exempt: bool, elements: bool, bytes: u64) -> bool {
+        if exempt {
+            let share = EXEMPT_SLACK.max(self.data / 100 * EXEMPT_PERCENT).min(SIFT_PAG_AGG_CAP);
+            return self.used_exempt + bytes <= if self.cap == 0 { share } else { share.min(self.cap) };
+        }
+        let data = if elements { self.data.max(self.elem_data) } else { self.data };
+        self.used[usize::from(elements)] + bytes <= data / 100 * BUDGET_PERCENT + self.slack
+            && self.used_bytes() + bytes <= SIFT_PAG_AGG_CAP
+    }
+
+    #[inline]
+    pub fn spend(&mut self, exempt: bool, elements: bool, bytes: u64) {
+        *if exempt { &mut self.used_exempt } else { &mut self.used[usize::from(elements)] } += bytes;
+    }
+}
 /// C-ABI mirror of `SiftPreaggBuild` (18104 bytes).
 #[repr(C)]
 #[derive(Debug)]

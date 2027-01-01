@@ -16,7 +16,8 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg_leaf;
-use sift_pg_sys::pg::UnlockReleaseBuffer;
+use sift_pg_sys::pg::{GetCurrentSubTransactionId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny};
+use sift_pg_sys::pg::{IsTransactionState, UnlockReleaseBuffer};
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
 use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;
@@ -202,7 +203,7 @@ pub(crate) fn sift_f2_pg_now_us() -> i64 {
 }
 #[inline]
 pub(crate) fn sift_f2_pg_top_fxid() -> u64 {
-    unsafe { GetTopFullTransactionIdIfAny() }
+    GetTopFullTransactionIdIfAny().value
 }
 #[inline]
 pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
@@ -237,7 +238,7 @@ pub(crate) fn sift_f2_pg_note_block0_x(which: c_int) {
     unsafe { a.read() };
 }
 /// Runs the test action that is set for this point.
-pub(crate) fn sift_f2_pg_point(name: &CStr) -> Result<(), SiftError> {
+pub fn sift_f2_pg_point(name: &CStr) -> Result<(), SiftError> {
     let mut a = Cf2Point { p0: name.as_ptr().cast_mut().cast() };
     // SAFETY: the name outlives the call.
     unsafe { a.try_call() }
@@ -333,11 +334,11 @@ pub(crate) fn sift_f2_pg_register_alloc_cbs(
 }
 #[inline]
 pub(crate) fn sift_f2_pg_in_xact() -> bool {
-    unsafe { IsTransactionState() }
+    IsTransactionState()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
-    unsafe { if IsTransactionState() { GetCurrentSubTransactionId() } else { 0 } }
+    if IsTransactionState() { GetCurrentSubTransactionId() } else { 0 }
 }
 /// The locks of a sweep: the relation, and the page that a load locks.
 #[derive(Debug)]

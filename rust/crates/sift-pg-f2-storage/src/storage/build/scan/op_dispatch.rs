@@ -38,17 +38,6 @@ pub(super) fn slice_ptr<T, U>(s: &[T]) -> *const U {
 }
 unsafe extern "C" {
     pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> bool;
-    pub(super) fn sift_f2_filter_chunks(
-        rel: *mut HostRel,
-        s: *mut HostF2Scan,
-        g: u32,
-        lg: *mut c_void,
-        v: *const c_void,
-        pp: *const c_void,
-        exceptions: *const bool,
-        decided: *mut bool,
-        active: *mut u64,
-    ) -> u32;
     pub(super) fn sift_f2_sink_verdict(
         s: *const HostF2Scan,
         v: c_int,
@@ -150,10 +139,8 @@ pub(crate) fn scan_pg_gran_stat(s: &HostF2Scan, field: c_int, add: u64) {
 pub(crate) fn scan_pg_stat(field: c_int, add: u64) {
     #[cfg(feature = "testing")]
     {
-        const IDX: [usize; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14];
-        if field >= 0 && (field as usize) < IDX.len() {
-            unsafe { sift_f2_scan_stats[IDX[field as usize]] += add as i64 };
-        }
+        // SAFETY: only this backend counts, and `field` is a `STAT_` number of the struct of counters.
+        unsafe { sift_f2_scan_stats[field as usize] += add as i64 };
     }
     #[cfg(not(feature = "testing"))]
     let _ = (field, add);
@@ -167,7 +154,7 @@ pub(super) unsafe extern "C" fn scan_part_match_cb(
 }
 #[inline]
 pub(crate) fn scan_pdel_has(px: &HostPendingIndex, tid: u64) -> bool {
-    unsafe { pdel_has(px.as_ptr(), tid) }
+    unsafe { pdel_has(px.as_ptr().cast::<crate::storage::store::op_dispatch::CSiftPendDelIndex>().as_ref(), tid) }
 }
 pub(super) struct CollectGuard<'a> {
     s: &'a HostF2Scan,
@@ -240,7 +227,7 @@ pub(super) fn scan_col_flags(schema: &CSiftColSchema, col: c_int, pred: Option<&
     let Some(d) = usize::try_from(col).ok().and_then(|c| sv.col(c)) else {
         return (0, false, false);
     };
-    let nleaves = pred.map_or(0, |p| unsafe { pred_nleaves(sv.cols().as_ptr().cast(), from_ref(p).cast()) });
+    let nleaves = pred.map_or(0, |p| pred_nleaves(sv.cols(), p));
     (nleaves, d.lanes > 1, !d.path.is_null() && unsafe { *d.path != 0 })
 }
 #[inline]
@@ -479,7 +466,7 @@ pub(super) fn scan_read_part_dv(
             let ng = crate::f2::storage::abi::PartViewRef::from_ptr(part).map_or(0, |pv| pv.ngranules() as usize);
             let mut dv = ptr::null_mut();
             if let Ok(rows_p) = crate::f2::storage::common::pg_alloc_in(
-                crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()),
+                sift_pg_base::pg::externs::CurrentMemoryContext,
                 ng.max(1) * size_of::<u16>(),
                 false,
             ) {
@@ -526,15 +513,15 @@ pub(super) fn scan_cdi_patch_granule(
     );
     unsafe {
         pg_try(move || {
-            let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx.as_ptr());
+            let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx);
             crate::f2::manifest::fm_entry::sift_cdi_patch_granule(
                 from_ref(gm).cast(),
                 schema.ncols_raw(),
-                parent,
+                Some(parent),
                 views_ptr.cast(),
                 tids_ptr,
                 n,
-                cx.as_ptr(),
+                cx,
                 cb,
                 gl_ptr,
             );

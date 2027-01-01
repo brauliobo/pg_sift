@@ -4,7 +4,7 @@ use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::types::{CSiftCfiltPred, CSiftF2Spans, CSiftPointCands};
-use crate::f2::storage::meta::lazy::SiftLazyFilter;
+use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::part::prune::CF2TimeWin;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -17,9 +17,9 @@ const _: () = assert!(offset_of!(CSiftF2ColMap, missing_cell) == 64);
 /// Mirror of `SiftStrCell` (16 bytes).
 pub use crate::abi::sift_types::CSiftStrCell;
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
+pub use crate::f2::storage::abi::CSiftChunkRef;
 /// Mirror of `SiftGranuleView` (64 bytes).
 pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
-pub use crate::f2::storage::abi::{CSiftChunkRef, CSiftDynStats, CSiftDynZone};
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
 const _: () = assert!(offset_of!(CSiftGranuleView, hdr) == 16);
 /// Mirror of `SiftColDeltaGranMap` (40 bytes).
@@ -40,10 +40,7 @@ const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 pub use sift_pg_base::abi::shared_types::CSiftTidBridge;
 pub use sift_pg_table::types::{CSiftDictPredCache, CSiftDynPred};
 const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
-/// Mirror of `dlist_node` / `dlist_head` (16 bytes).
-pub use crate::abi::sift_types::CDlistNode;
 pub use sift_pg_table::types::CSiftTblVis;
-const _: () = assert!(size_of::<CDlistNode>() == 16);
 /// Mirror of `MemoryContextCallback` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,8 +54,8 @@ const _: () = assert!(size_of::<CMemCtxCallback>() == 24);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRowVis {
-    pub granule: Option<unsafe extern "C" fn(*mut CSiftStorePart)>,
-    pub row: Option<unsafe extern "C" fn(*mut CSiftStorePart, u16) -> bool>,
+    pub granule: Option<unsafe fn(&CSiftStorePart)>,
+    pub row: Option<unsafe fn(&CSiftStorePart, u16) -> bool>,
 }
 pub use sift_pg_table::types::CSiftStoreScanOpts;
 #[repr(C)]
@@ -68,7 +65,7 @@ pub struct CSiftStoreScan {
     pub store: *mut CSiftF2Store,
     pub vis: *const CRowVis,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub live: CDlistNode,
+    pub live: sift_pg_sys::pg::dlist_head,
     pub cb: CMemCtxCallback,
     pub f: CSiftF2Rel,
     pub ks: [u8; 1816],
@@ -84,7 +81,7 @@ pub struct CSiftStoreScan {
     pub psets: *mut c_void,
     pub cf: *mut CSiftCfiltPred,
     pub cf_ok: *mut bool,
-    pub lf: SiftLazyFilter,
+    pub order: SiftAdaptiveFilter,
     pub check_cols: *mut c_int,
     pub ncheck: c_int,
     pub possible: bool,
@@ -104,9 +101,9 @@ pub struct CSiftStoreScan {
     pub source: sift_pg_table::types::CSiftSourceCursor,
     pub pending: *mut sift_abi::HostPendingIndex,
 }
-const _: () = assert!(offset_of!(CSiftStoreScan, lf) == 4264);
-const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4496);
-const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4520);
+const _: () = assert!(offset_of!(CSiftStoreScan, order) == 4264);
+const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4400);
+const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4424);
 /// Mirror of `SiftPartRead` (3632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -168,7 +165,7 @@ const _: () = assert!(offset_of!(CSiftPartRead, order) == 3616);
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStorePart {
     pub s: *mut CSiftStoreScan,
-    pub node: CDlistNode,
+    pub node: sift_pg_sys::pg::dlist_node,
     pub e: *const CSiftPartitionEntry,
     pub d: *const CSiftPartDesc,
     pub px: *const sift_abi::HostPendingIndex,
@@ -205,3 +202,174 @@ pub struct CMorselPart {
     pub have_px: bool,
 }
 sift_pg_base::from_zeros!(CMorselPart);
+
+/// Borrowed view of an open store scan's immutable metadata and predicate tables.
+pub(crate) struct ScanView<'a> {
+    pub rel: &'a sift_abi::HostRel,
+    pub opts: &'a CSiftStoreScanOpts,
+    pub store: &'a CSiftF2Store,
+    pub schema: Option<crate::f2::storage::abi::ColSchemaRef<'a>>,
+    pub preds: &'a [CColPred],
+    pub cf: &'a [CSiftCfiltPred],
+    pub cf_ok: &'a [bool],
+    pub kinds: &'a [c_int],
+    pub parent: &'a [i16],
+    pub leaf_attno: &'a [i16],
+    pub dict_leaves: Option<&'a [bool]>,
+    pub dyn_preds: &'a [CSiftDynPred],
+    pub delta: Option<&'a sift_abi::handles::SiftColDeltaScan>,
+    pub staged_px: Option<&'a super::op_dispatch::CSiftPendDelIndex>,
+    pub snap: &'a sift_abi::HostSnap,
+}
+
+impl CSiftStoreScan {
+    #[inline]
+    pub(crate) unsafe fn view(&self) -> ScanView<'_> {
+        unsafe {
+            let opts = &*self.o;
+            let store = &*self.store;
+            let np = opts.npreds.max(0) as usize;
+            let nc = store.ncols.max(0) as usize;
+            ScanView {
+                rel: &*opts.rel,
+                opts,
+                store,
+                schema: crate::f2::storage::abi::ColSchemaRef::from_ptr(store.schema),
+                preds: crate::guard::opt_slice(opts.preds, np),
+                cf: crate::guard::opt_slice(self.cf, np),
+                cf_ok: crate::guard::opt_slice(self.cf_ok, np),
+                kinds: crate::guard::opt_slice(store.kinds, nc),
+                parent: crate::guard::opt_slice(store.parent, nc),
+                leaf_attno: crate::guard::opt_slice(store.leaf_attno, nc),
+                dict_leaves: (!opts.dict_leaves.is_null()).then(|| crate::guard::opt_slice(opts.dict_leaves, nc)),
+                dyn_preds: crate::guard::opt_slice(opts.dyn_preds, opts.ndyn_preds.max(0) as usize),
+                delta: self.delta.cast::<sift_abi::handles::SiftColDeltaScan>().as_ref(),
+                staged_px: self.staged_px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref(),
+                snap: &*opts.snap,
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn pset(&self, pred: usize) -> &[u8] {
+        let bytes = super::types::SIFT_PRED_SET_BYTES;
+        unsafe { crate::guard::opt_slice(self.psets.cast::<u8>().add(pred * bytes), bytes) }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn pset_mut(&self, pred: usize) -> &mut [u8] {
+        let bytes = super::types::SIFT_PRED_SET_BYTES;
+        unsafe { crate::guard::opt_slice_mut(self.psets.cast::<u8>().add(pred * bytes), bytes) }
+    }
+}
+
+/// Borrowed view of an active store part and its parent scan.
+pub(crate) struct StorePartView<'a> {
+    pub scan: &'a CSiftStoreScan,
+    pub sv: ScanView<'a>,
+    pub entry: &'a CSiftPartitionEntry,
+    pub desc: &'a CSiftPartDesc,
+    pub px: Option<&'a super::op_dispatch::CSiftPendDelIndex>,
+    pub pin: &'a CSiftF2PartPin,
+    pub part: &'a crate::f2::storage::abi::structs::CSiftPart,
+    pub col_map: Option<&'a CSiftF2ColMap>,
+    pub read: &'a CSiftPartRead,
+    pub cx: &'a sift_abi::HostMemCtx,
+}
+
+impl CSiftStorePart {
+    #[inline]
+    pub(crate) unsafe fn view(&self) -> StorePartView<'_> {
+        unsafe {
+            let scan = &*self.s;
+            let pin = &*self.pin;
+            StorePartView {
+                scan,
+                sv: scan.view(),
+                entry: &*self.e,
+                desc: &*self.d,
+                px: self.px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref(),
+                pin,
+                part: &*pin.part,
+                col_map: pin.col_map.cast::<CSiftF2ColMap>().as_ref(),
+                read: &*self.r,
+                cx: &*self.cx,
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn scan_mut(&self) -> &mut CSiftStoreScan {
+        unsafe { &mut *self.s }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn read_mut(&self) -> &mut CSiftPartRead {
+        unsafe { &mut *self.r }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn pin_mut(&self) -> &mut CSiftF2PartPin {
+        unsafe { &mut *self.pin }
+    }
+}
+
+/// Borrowed immutable slices of `CSiftPartRead` for the current part/granule.
+pub(crate) struct PartReadView<'a> {
+    pub gb: Option<&'a CSiftF2GranuleBuf>,
+    pub phys_preds: &'a [CColPred],
+    pub cf: &'a [CSiftCfiltPred],
+    pub decided: &'a [bool],
+    pub leaves: &'a [sift_f2_part::store::filter::SiftPruneLeaf],
+    pub phys: Option<&'a [i16]>,
+    pub views: &'a [CColView],
+    pub tids: &'a [u64],
+}
+
+/// Borrowed mutable slices of `CSiftPartRead` for the current part/granule.
+pub(crate) struct PartReadMut<'a> {
+    pub gb: Option<&'a mut CSiftF2GranuleBuf>,
+    pub phys_preds: &'a mut [CColPred],
+    pub cf: &'a mut [CSiftCfiltPred],
+    pub cf_ok: &'a mut [bool],
+    pub exceptions: &'a mut [bool],
+    pub decided: &'a mut [bool],
+    pub views: &'a mut [CColView],
+}
+
+impl CSiftPartRead {
+    pub(crate) unsafe fn buffer(&self) -> Result<&CSiftF2GranuleBuf, sift_host::SiftError> {
+        unsafe { self.gb.as_ref() }.ok_or_else(|| sift_host::SiftError::invariant("missing granule buffer"))
+    }
+
+    #[inline]
+    pub(crate) unsafe fn view(&self, np: usize, nc: usize, nrows: usize) -> PartReadView<'_> {
+        unsafe {
+            PartReadView {
+                gb: self.gb.as_ref(),
+                phys_preds: crate::guard::opt_slice(self.phys_preds, np),
+                cf: crate::guard::opt_slice(self.cf, np),
+                decided: crate::guard::opt_slice(self.decided, np),
+                leaves: crate::guard::opt_slice(self.leaves, np),
+                phys: (!self.phys.is_null()).then(|| crate::guard::opt_slice(self.phys, nc)),
+                views: crate::guard::opt_slice(self.views, nc),
+                tids: crate::guard::opt_slice(self.tids, nrows),
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) unsafe fn view_mut(&mut self, np: usize, nc: usize) -> PartReadMut<'_> {
+        unsafe {
+            PartReadMut {
+                gb: self.gb.as_mut(),
+                phys_preds: crate::guard::opt_slice_mut(self.phys_preds, np),
+                cf: crate::guard::opt_slice_mut(self.cf, np),
+                cf_ok: crate::guard::opt_slice_mut(self.cf_ok, np),
+                exceptions: crate::guard::opt_slice_mut(self.exceptions, np),
+                decided: crate::guard::opt_slice_mut(self.decided, np),
+                views: crate::guard::opt_slice_mut(self.views, nc),
+            }
+        }
+    }
+}

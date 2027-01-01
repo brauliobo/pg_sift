@@ -2,11 +2,10 @@ use super::prims::{
     sift_f2s3_chk_blocks_fsm_prep_try, sift_f2s3_chk_blocks_lock_try, sift_f2s3_chk_blocks_notice,
     sift_f2s3_chk_blocks_unlock, sift_f2s3_chk_test_bump,
 };
-use crate::f2::manifest::core_io::sift_f2_block_label;
 use crate::f2::storage::common::{corrupt_err, pg_rs_call};
 use crate::guard::run_ffi;
 use crate::host::sift_mem_trim_os;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 struct BlocksLockGuard<'a> {
@@ -25,27 +24,23 @@ struct WalkCollect {
     oob: Option<(i32, u32, u32)>,
 }
 fn block_label(kind: i32) -> &'static str {
-    let ptr = sift_f2_block_label(kind as u32);
-    if ptr.is_null() {
-        return "block";
-    }
-    unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or("block")
+    sift_f2_manifest::block_walk::c_block_kind_label(kind as u32)
 }
-unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
+unsafe fn check_blocks_impl(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let mut held = false;
         let mut skip: c_int = 0;
-        sift_pg_base::host_result!(sift_f2s3_chk_blocks_lock_try(rel, &mut held, &mut skip))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_blocks_lock_try(rel.as_ptr(), &mut held, &mut skip))?;
         if skip != 0 {
             let why = match skip {
                 1 => c"the server is a standby, whose replay writes the relation",
                 2 => c"another session is writing the relation",
                 _ => c"maintenance is running on the relation",
             };
-            sift_f2s3_chk_blocks_notice(rel, c"the owners of its blocks".as_ptr(), why.as_ptr());
+            sift_f2s3_chk_blocks_notice(rel.as_ptr(), c"the owners of its blocks".as_ptr(), why.as_ptr());
             return Ok(());
         }
-        let _lock = BlocksLockGuard { rel: &*rel, held };
+        let _lock = BlocksLockGuard { rel: rel, held };
         let mut readonly = false;
         let mut leaks = false;
         let mut complete = false;
@@ -53,19 +48,19 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         sift_f2s3_chk_blocks_fsm_prep_try(rel, &mut readonly, &mut leaks, &mut complete, &mut high_water)?;
         if readonly {
             sift_f2s3_chk_blocks_notice(
-                rel,
+                rel.as_ptr(),
                 c"the blocks that nothing names".as_ptr(),
                 c"the transaction is read-only".as_ptr(),
             );
         } else if !leaks {
             sift_f2s3_chk_blocks_notice(
-                rel,
+                rel.as_ptr(),
                 c"the blocks that nothing names".as_ptr(),
                 c"the orphan sweep is still pending".as_ptr(),
             );
         }
         let mut wc = WalkCollect { high_water, seq: 0, claims: Vec::new(), oob: None };
-        let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?;
+        let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut on_extent = |kind: u32, _gen: u64, start: u32, nblocks: u32| {
             let kind = kind as i32;
             if u64::from(start) + u64::from(nblocks) > u64::from(wc.high_water) {
@@ -76,7 +71,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
             wc.seq += 1;
             wc.claims.push((i64::from(start), seq, i64::from(start) + i64::from(nblocks), kind));
         };
-        let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(&*rel, meta, &mut on_extent);
+        let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(rel, meta, &mut on_extent);
         walk.strict = true;
         walk.walk_free = true;
         walk.emit_pool = true;
@@ -125,5 +120,5 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
     }
 }
 pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel))) };
+    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(&*rel))) };
 }

@@ -159,7 +159,7 @@ fn gbuf_decode_impl(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<
     unsafe {
         decode_column(gb, phys, kind)?;
         if let Some(patch) = gb.patch {
-            sift_r3_gb_patch_try(patch, ptr::from_ref(gb).cast_mut().cast(), phys)?;
+            sift_r3_gb_patch_try(patch, gb, phys)?;
         }
         Ok(())
     }
@@ -191,7 +191,7 @@ pub unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         let hold = gb.cache_hold;
         if !hold.is_null() && gb.refcnt.get() == 1 {
-            sift_r3_gb_lru_hold(hold);
+            sift_r3_gb_lru_hold(&*hold.cast());
         }
         gb.refcnt.set(gb.refcnt.get() + 1);
     }
@@ -200,7 +200,7 @@ pub unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
 pub unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
     unsafe {
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
-        sift_r3_p1_ctx_mem_allocated(gb.cx.cast())
+        sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast())
     }
 }
 pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
@@ -214,7 +214,7 @@ pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
             on_idle(gb.cache_entry, true);
         }
         if rc == 0 {
-            let freed = sift_r3_p1_ctx_mem_allocated(gb.cx.cast());
+            let freed = sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast());
             sift_cache_delete_cx_raw(gb.cx.cast());
             sift_r3_p1_mem_release_os(freed);
         }

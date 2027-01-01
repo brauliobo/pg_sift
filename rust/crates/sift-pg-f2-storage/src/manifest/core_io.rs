@@ -1,89 +1,9 @@
-use crate::manifest::{CSiftExtent, page_mut, page_ref, write_out_slice};
-use core::ffi::c_char;
-use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
-use sift_f2_manifest::block_walk::{
-    c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks, mark_pool_seen,
-};
-use sift_f2_manifest::io::{SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek};
-use sift_f2_manifest::meta::meta_seal_buf;
+use crate::manifest::CSiftExtent;
+use core::ffi::CStr;
+use sift_f2_fsm::coalesce::sort_extents_and_max_end;
+use sift_f2_manifest::block_walk::c_block_kind_extent_name;
 use sift_f2_wire::page::{crc32c, page_seal, page_sum_ok};
 use sift_host::SiftError;
-pub fn sift_rs_ios_seek_range(pagestart: &[u64], nextents: u32, first_lpage: u64) -> u32 {
-    if pagestart.is_empty() || nextents == 0 {
-        return 0;
-    }
-    let ps = pagestart;
-    extent_stream_seek(ps, first_lpage) as u32
-}
-pub unsafe fn sift_rs_ios_next_req(
-    reqs: *const SiftBlockReq,
-    nreqs: u32,
-    req_cursor: *mut u32,
-    out_req_idx: *mut u32,
-    out_blkno: *mut u32,
-) -> bool {
-    unsafe {
-        if reqs.is_null() || nreqs == 0 {
-            return false;
-        }
-        let (Some(cur), Some(idx_out), Some(blk_out)) = (req_cursor.as_mut(), out_req_idx.as_mut(), out_blkno.as_mut())
-        else {
-            return false;
-        };
-        let slice = sift_pg_base::guard::opt_slice(reqs, nreqs as usize);
-        let mut c = *cur as usize;
-        let Some(meta) = extent_stream_next_req(slice, &mut c) else {
-            return false;
-        };
-        *cur = c as u32;
-        *idx_out = meta.req_idx;
-        *blk_out = meta.blkno.as_u32();
-        true
-    }
-}
-
-pub unsafe fn sift_rs_ios_next_range(
-    extents: *const CSiftExtent,
-    pagestart: *const u64,
-    nextents: u32,
-    ext_cursor: *mut u32,
-    cur_lpage: *mut u64,
-    end_lpage: u64,
-    out_req_idx: *mut u32,
-    out_blkno: *mut u32,
-) -> bool {
-    unsafe {
-        if extents.is_null() || pagestart.is_null() || nextents == 0 {
-            return false;
-        }
-        let (Some(ec), Some(cl), Some(idx_out), Some(blk_out)) =
-            (ext_cursor.as_mut(), cur_lpage.as_mut(), out_req_idx.as_mut(), out_blkno.as_mut())
-        else {
-            return false;
-        };
-        let (exts, ps) = (
-            sift_pg_base::guard::opt_slice(extents, nextents as usize),
-            sift_pg_base::guard::opt_slice(pagestart, nextents as usize),
-        );
-        let mut cur = *ec as usize;
-        if *cl >= end_lpage || cur >= exts.len() {
-            return false;
-        }
-        while cur + 1 < exts.len() && ps[cur + 1] <= *cl {
-            cur += 1;
-        }
-        let starts_slice = [exts[cur].start];
-        let ps_slice = [ps[cur]];
-        let mut local_cursor = 0usize;
-        let Some(meta) = extent_stream_next_range(&starts_slice, &ps_slice, &mut local_cursor, cl, end_lpage) else {
-            return false;
-        };
-        *ec = cur as u32;
-        *idx_out = meta.req_idx;
-        *blk_out = meta.blkno.as_u32();
-        true
-    }
-}
 pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
     if data.is_null() || len == 0 {
         return crc32c(&[]);
@@ -93,132 +13,47 @@ pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_seal(page: *mut u8) {
-    if let Ok(buf) = unsafe { page_mut(page, "sift_page_seal") } {
+    if let Some(buf) = unsafe { page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_mut() } {
         page_seal(buf);
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_sum_ok(page: *const u8) -> bool {
-    unsafe { page_ref(page, "sift_page_sum_ok") }.is_ok_and(page_sum_ok)
+    unsafe { page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_ref() }.is_some_and(page_sum_ok)
 }
-pub unsafe fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
-    if let Ok(buf) = unsafe { page_mut(page, "sift_rs_f2_meta_seal") } {
-        meta_seal_buf(buf, struct_size);
+pub fn sift_rs_bulk_run_sort_extents(slice: &mut [CSiftExtent], max_block_number: u32) -> Result<u32, SiftError> {
+    let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
+    let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
+    for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
+        dst.start = start;
+        dst.nblocks = nblocks;
     }
+    Ok(max_end)
 }
-pub unsafe fn sift_rs_bulk_run_sort_extents(
-    extents: *mut CSiftExtent,
-    n: i32,
-    max_block_number: u32,
-    out_max_end: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let Some(max_dst) = out_max_end.as_mut() else {
-            return Err(SiftError::invalid("sift_rs_bulk_run_sort_extents: out_max_end must not be null"));
-        };
-        if n <= 0 || extents.is_null() {
-            *max_dst = 0;
-            return Ok(());
-        }
-        let slice = sift_pg_base::guard::opt_slice_mut(extents, n.max(0) as usize);
-        let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
-        let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
-        for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
-            dst.start = start;
-            dst.nblocks = nblocks;
-        }
-        *max_dst = max_end;
-        Ok(())
-    }
-}
-pub fn sift_rs_bulk_run_fresh(extents: &[CSiftExtent], n: i32, blk: u32) -> bool {
-    if extents.is_empty() || n <= 0 {
-        return false;
-    }
-    let slice = extents;
-    let pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
-    extents_contain_block(&pairs, blk)
-}
-pub unsafe fn sift_rs_block_walk_dedup(blks: *mut u32, n: usize) -> usize {
-    if blks.is_null() || n == 0 {
-        return 0;
-    }
-    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(blks, n) };
-    dedup_sorted_blocks(slice)
-}
-pub unsafe fn sift_rs_block_walk_mark_pool(
-    pool_lo: u32,
-    pool_span: u32,
-    start: u32,
-    nblocks: u32,
-    pool_seen: *mut u32,
-) {
-    if let Some(seen) = unsafe { pool_seen.as_mut() } {
-        mark_pool_seen(pool_lo, pool_span, start, nblocks, seen);
-    }
-}
-pub(crate) fn sift_f2_block_label(kind: u32) -> *const c_char {
-    match c_block_kind_label(kind) {
-        "metapage" => c"metapage".as_ptr(),
-        "directory page" => c"directory page".as_ptr(),
-        "list page" => c"list page".as_ptr(),
-        "partition tail page" => c"partition tail page".as_ptr(),
-        "part" => c"part".as_ptr(),
-        "packed part page" => c"packed part page".as_ptr(),
-        "deletion vector" => c"deletion vector".as_ptr(),
-        "micro-slab page" => c"micro-slab page".as_ptr(),
-        "pending delete page" => c"pending delete page".as_ptr(),
-        "column delta page" => c"column delta page".as_ptr(),
-        "scope" => c"scope".as_ptr(),
-        "projection" => c"projection".as_ptr(),
-        "key journal page" => c"key journal page".as_ptr(),
-        "wide value" => c"wide value".as_ptr(),
-        "tier directory" => c"tier directory".as_ptr(),
-        "free slab" => c"free slab".as_ptr(),
-        "free block" => c"free block".as_ptr(),
-        "metadata page of a lost pool" => c"metadata page of a lost pool".as_ptr(),
-        "retired structural page" => c"retired structural page".as_ptr(),
-        _ => c"unknown".as_ptr(),
-    }
-}
-pub(crate) fn sift_f2_block_extent_name(kind: u32) -> *const c_char {
+pub(crate) fn sift_f2_block_extent_name(kind: u32) -> &'static CStr {
     match c_block_kind_extent_name(kind) {
-        "meta" => c"meta".as_ptr(),
-        "partdir" => c"partdir".as_ptr(),
-        "partlist" => c"partlist".as_ptr(),
-        "part_tail" => c"part_tail".as_ptr(),
-        "part" => c"part".as_ptr(),
-        "packed" => c"packed".as_ptr(),
-        "delvec" => c"delvec".as_ptr(),
-        "slab" => c"slab".as_ptr(),
-        "pend_del" => c"pend_del".as_ptr(),
-        "col_delta" => c"col_delta".as_ptr(),
-        "scope_dir" => c"scope_dir".as_ptr(),
-        "scope" => c"scope".as_ptr(),
-        "proj_dir" => c"proj_dir".as_ptr(),
-        "proj_part" => c"proj_part".as_ptr(),
-        "journal" => c"journal".as_ptr(),
-        "wide" => c"wide".as_ptr(),
-        "tier_dir" => c"tier_dir".as_ptr(),
-        "fsm_list" => c"fsm_list".as_ptr(),
-        "free_slab" => c"free_slab".as_ptr(),
-        "free_extent" => c"free_extent".as_ptr(),
-        "meta_pool" => c"meta_pool".as_ptr(),
-        "struct_pending" => c"struct_pending".as_ptr(),
-        _ => c"unknown".as_ptr(),
+        "meta" => c"meta",
+        "partdir" => c"partdir",
+        "partlist" => c"partlist",
+        "part_tail" => c"part_tail",
+        "part" => c"part",
+        "packed" => c"packed",
+        "delvec" => c"delvec",
+        "slab" => c"slab",
+        "pend_del" => c"pend_del",
+        "col_delta" => c"col_delta",
+        "scope_dir" => c"scope_dir",
+        "scope" => c"scope",
+        "proj_dir" => c"proj_dir",
+        "proj_part" => c"proj_part",
+        "journal" => c"journal",
+        "wide" => c"wide",
+        "tier_dir" => c"tier_dir",
+        "fsm_list" => c"fsm_list",
+        "free_slab" => c"free_slab",
+        "free_extent" => c"free_extent",
+        "meta_pool" => c"meta_pool",
+        "struct_pending" => c"struct_pending",
+        _ => c"unknown",
     }
-}
-
-pub unsafe fn sift_rs_block_walk_lost_pool(
-    pool_lo: u32,
-    pool_mask: u32,
-    pool_seen: u32,
-    pool_span: u32,
-    high_water: u32,
-    out: *mut u32,
-    out_cap: u32,
-    out_n: &mut u32,
-) -> Result<(), SiftError> {
-    let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
-    unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "sift_rs_block_walk_lost_pool") }
 }

@@ -1,12 +1,14 @@
 use core::ffi::c_char;
+use core::ops::Range;
 use sift_abi::SIFT_RS_BLCKSZ;
+pub use sift_f2_l0::delvec::DvHeader;
 use sift_f2_l0::delvec::{
-    DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_HDR_SIZE,
-    SIFT_DV_MAGIC,
+    DvCoverage, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC,
 };
 use sift_f2_l0::delvec_codec::{check_v2_coverage, dv_base_crc};
 use sift_f2_l0::l0_wire::l0_slab_sum_ok;
 use sift_f2_wire::page::crc32c;
+use sift_host::pg_consts_shared::SIFT_DV_FLAG_ALL_SETTLED;
 pub unsafe fn sift_dv_cov_check_stream(
     bytes: *const c_char,
     base_len: u32,
@@ -91,6 +93,31 @@ pub unsafe fn sift_dvd_check_stream(
         }
         core::ptr::null()
     }
+}
+/// How many rows of `granules` a list of deletes names, if it is a settled one of `part_gen` and not after `dv_gen`.
+pub fn settled_dead_rows(list: &[u8], part_gen: u64, dv_gen: u64, granules: Range<u32>) -> Option<u64> {
+    let header = DvHeader::decode(list).ok()?;
+    let settled = header.flags & (SIFT_DV_FLAG_ALL_SETTLED | SIFT_DV_FLAG_DELTA_TAIL) == SIFT_DV_FLAG_ALL_SETTLED;
+    let known = header.part_gen == part_gen && (1..=dv_gen).contains(&header.dv_gen);
+    if !settled || !known || granules.end > header.ngranules {
+        return None;
+    }
+    if granules == (0..header.ngranules) {
+        return Some(header.ndead_total);
+    }
+    let (bytes, len) = (list.as_ptr().cast(), u32::try_from(list.len()).ok()?);
+    let (mut base_len, mut entries_off) = (0, 0);
+    // SAFETY: the list has `len` bytes, and the first check sets how many of them the second may read.
+    let valid = unsafe {
+        sift_dvd_check_stream(bytes, len, part_gen, header.dv_gen, &mut base_len).is_null()
+            && sift_dv_cov_check_stream(bytes, base_len, &mut entries_off).is_null()
+    };
+    let (entries, _) = list[entries_off as usize..].as_chunks::<SIFT_DV_ENTRY_SIZE>();
+    let dead = |entry: &[u8; SIFT_DV_ENTRY_SIZE]| {
+        let granule = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]);
+        if granules.contains(&granule) { u64::from(u16::from_le_bytes([entry[6], entry[7]])) } else { 0 }
+    };
+    valid.then(|| entries[..header.ndirty_granules as usize].iter().map(dead).sum())
 }
 pub unsafe fn sift_l0_slab_sum_ok(page: *const u8, allow_dir: bool) -> bool {
     if page.is_null() {

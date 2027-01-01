@@ -3,19 +3,17 @@ use crate::f2::storage::abi::base::{
     SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps,
     sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
 };
-use crate::f2::storage::abi::granule::maxalign64;
 use crate::f2::storage::abi::structs::CSiftRows;
 use core::ffi::{c_char, c_int};
 use sift_f2_part::skip_streams::{
     IntGranuleSkip, SKIP_HASH_TAB_N as TAB_N, SKIP_TRI_CANCEL_BYTES as TRI_CANCEL_BYTES, SKIP_TRI_TAB_N as TRI_TAB_N,
-    SkipBuilderCore as Builder, SkipCandidate as Candidate, SkipStream as Stream, build_int_granule_skip,
-    encode_dict_bitset_payload, encode_exact_hash_payload,
+    SectionCaps, SkipBuilderCore as Builder, SkipCandidate as Candidate, SkipStream as Stream, build_int_granule_skip,
+    encode_dict_bitset_payload, encode_exact_hash_payload, encode_section, stream_meta_bytes,
 };
 use sift_granule::skip::{
-    SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES, SKIP_EXACT_MAX,
-    SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS, SKIP_TRIGRAM_MAX_BLOCKS,
-    SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64,
-    skip_hash_trigram, skip_trigram,
+    SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DICT_MAX, SKIP_EXACT_HASHES, SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS,
+    SKIP_GRAN_EMPTY, SKIP_NKINDS, SKIP_TRIGRAM_MAX_BLOCKS, SKIP_TRIGRAM_SATURATE, SkipColDesc, SkipIndexHeader,
+    SkipKind, skip_hash_bytes, skip_hash_i64, skip_hash_trigram, skip_trigram,
 };
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
@@ -323,7 +321,7 @@ fn filter_stream(
     cd: &Candidate,
     budget: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let overhead = (core::mem::size_of::<SkipColDesc>() as u64) + maxalign64(((b.ng as u64) + 1) * 4 + (b.ng as u64));
+    let overhead = (core::mem::size_of::<SkipColDesc>() as u64) + stream_meta_bytes(b.ng);
     let payload_budget = budget.saturating_sub(overhead);
     if payload_budget == 0 {
         return Ok(());
@@ -421,7 +419,7 @@ pub unsafe fn sift_rs_skip_build(
         let cols = if ncols == 0 { &[] } else { sift_pg_base::guard::opt_slice(cols_ptr, ncols) };
         let gs = sift_pg_base::guard::opt_slice(gstart, ng + 1);
         let lead = if nsort > 0 && !sort_cols.is_null() { usize::from(*sort_cols) } else { usize::MAX };
-        let meta = maxalign64(((ng as u64) + 1) * 4 + (ng as u64));
+        let meta = stream_meta_bytes(ng);
         let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
         let mut b = Builder {
             ng,
@@ -570,95 +568,18 @@ pub unsafe fn sift_rs_skip_build(
                 }
             }
         }
-        if b.streams.is_empty() {
-            return Ok(());
-        }
-        sift_host::sort::sort_by_key(&mut b.streams[..], |s| (s.col, s.kind));
-        let nslots = b.streams.len();
-        let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
-        let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
-        let (at, mut auto_used) = (hdr_sz + (nslots as u64) * desc_sz, 0u64);
-        let mut descs: Vec<SkipColDesc> = Vec::with_capacity(nslots);
-        let mut body: Vec<u8> = Vec::new();
-        for s in &mut b.streams {
-            let stream_bytes = meta + (s.data.len() as u64);
-            let body_len = body.len() as u64;
-            if s.is_explicit {
-                if at + body_len + stream_bytes > exp_cap {
-                    continue;
-                }
-            } else if at + auto_used + stream_bytes > auto_cap
-                || at + body_len + stream_bytes > off_max
-                || at + body_len + stream_bytes > exp_cap
+        for stream in &mut b.streams {
+            for (flag, _) in
+                stream.flags.iter_mut().zip(empty[usize::from(stream.col)].iter().flatten()).filter(|(_, e)| **e)
             {
-                continue;
-            } else {
-                auto_used += stream_bytes;
+                *flag = SKIP_GRAN_EMPTY;
             }
-            if let Some(ref emp) = empty[usize::from(s.col)] {
-                for (g, &is_empty) in emp.iter().enumerate().take(ng) {
-                    if is_empty {
-                        s.flags[g] = SKIP_GRAN_EMPTY;
-                    }
-                }
-            }
-            descs.push(SkipColDesc {
-                col: s.col,
-                kind: s.kind,
-                flags: if s.is_explicit { SKIP_DESC_EXPLICIT } else { 0 },
-                param: s.param,
-                pad: 0,
-                meta_off: (at + body_len) as u32,
-                data_off: (at + body_len + meta) as u32,
-            });
-            let mut off = 0u32;
-            for g in 0..=ng {
-                body.extend_from_slice(&off.to_le_bytes());
-                if g < ng && s.flags[g] == SKIP_GRAN_PRESENT {
-                    off += s.plen[g];
-                }
-            }
-            body.extend_from_slice(&s.flags);
-            let pad = ((body.len() + 7) & !7) - body.len();
-            body.resize(body.len() + pad, 0);
-            body.extend_from_slice(&s.data);
         }
-        if descs.is_empty() {
+        let caps = SectionCaps { auto: auto_cap, explicit: exp_cap, offset: off_max };
+        let Some(section) = encode_section(&mut b.streams, ng, caps) else {
             return Ok(());
-        }
-        let kept = descs.len();
-        let shift = ((nslots - kept) as u32) * (desc_sz as u32);
-        for d in &mut descs {
-            d.meta_off -= shift;
-            d.data_off -= shift;
-        }
-        let h = SkipIndexHeader {
-            magic: SKIP_MAGIC,
-            version: SKIP_VERSION,
-            flags: 0,
-            nentries: kept as u32,
-            ngranules: ng as u32,
-            reserved: [0; 4],
         };
-        let mut hbytes = [0u8; 32];
-        hbytes[0..4].copy_from_slice(&h.magic.to_le_bytes());
-        hbytes[4..6].copy_from_slice(&h.version.to_le_bytes());
-        hbytes[6..8].copy_from_slice(&h.flags.to_le_bytes());
-        hbytes[8..12].copy_from_slice(&h.nentries.to_le_bytes());
-        hbytes[12..16].copy_from_slice(&h.ngranules.to_le_bytes());
-        let mut out_bytes = Vec::with_capacity(32 + kept * (desc_sz as usize) + body.len());
-        out_bytes.extend_from_slice(&hbytes);
-        for d in &descs {
-            out_bytes.extend_from_slice(&d.col.to_le_bytes());
-            out_bytes.push(d.kind);
-            out_bytes.push(d.flags);
-            out_bytes.extend_from_slice(&d.param.to_le_bytes());
-            out_bytes.extend_from_slice(&d.pad.to_le_bytes());
-            out_bytes.extend_from_slice(&d.meta_off.to_le_bytes());
-            out_bytes.extend_from_slice(&d.data_off.to_le_bytes());
-        }
-        out_bytes.extend_from_slice(&body);
-        sift_f2d_part_buf_append_try(out, out_bytes.as_ptr(), out_bytes.len() as u64)?;
+        sift_f2d_part_buf_append_try(out, section.as_ptr(), section.len() as u64)?;
         *built_out = true;
         Ok(())
     }

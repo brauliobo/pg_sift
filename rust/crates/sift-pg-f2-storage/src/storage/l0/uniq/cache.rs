@@ -7,7 +7,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::abi::shared_types::{SiftCacheLru, SiftCacheLruNode};
-use sift_pg_base::pg::{McxtOps as _, McxtRef, guard};
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 
 #[repr(C)]
 struct UniqueFilterKey {
@@ -27,8 +27,17 @@ struct FilterEntry {
 /// C deletes the memory of a filter through the first field.
 #[repr(C)]
 struct Stored<T> {
-    memory: *mut HostMemCtx,
+    memory: FilterMemory,
     filter: T,
+}
+
+#[repr(transparent)]
+struct FilterMemory(*mut HostMemCtx);
+
+impl Drop for FilterMemory {
+    fn drop(&mut self) {
+        unsafe { crate::host::sift_cache_delete_context(self.0) };
+    }
 }
 
 unsafe extern "C" {
@@ -76,16 +85,12 @@ fn make<K: FilterKind>() -> Result<*mut c_void, SiftError> {
         crate::host::sift_rs_r3_cache_create_context(K::name().as_ptr(), out, err)
     })?;
     // SAFETY: the context is new, and the filter in it is reached only through its entry.
-    let made = unsafe {
-        let inside = McxtRef::from_raw(memory);
-        K::new(inside).and_then(|filter| inside.boxed(Stored { memory, filter })).map(|stored| stored.into_raw().cast())
-    };
-    made.inspect_err(|_| delete(memory))
-}
-
-fn delete(memory: *mut HostMemCtx) {
-    // SAFETY: the callers give up the only filter of this context.
-    unsafe { crate::host::sift_cache_delete_context(memory) };
+    unsafe {
+        let memory = FilterMemory(memory);
+        let inside = McxtRef::from_raw(memory.0);
+        let filter = K::new(inside)?;
+        Ok(inside.boxed(Stored { memory, filter })?.into_raw().cast())
+    }
 }
 
 impl<K: FilterKind> CachedFilter<K> {
@@ -112,8 +117,8 @@ impl<K: FilterKind> CachedFilter<K> {
         let (list, by) = (list::<K>(), (&raw const key).cast());
         // SAFETY: as in `find`. A new entry gets its filter before anyone sees it.
         unsafe {
-            let entered = guard(|| {
-                let entry = crate::host::sift_cache_lru_enter(list, by).cast::<FilterEntry>();
+            let entered = crate::host::sift_cache_lru_enter(list, by).map(|raw| {
+                let entry = raw.cast::<FilterEntry>();
                 if let Some(entry) = entry.as_mut() {
                     (entry.filter, entry.in_use) = (filter, false);
                 }
@@ -122,7 +127,7 @@ impl<K: FilterKind> CachedFilter<K> {
             match entered.map(NonNull::new) {
                 Ok(Some(entry)) => Self::take(entry).map(Some),
                 failed => {
-                    delete(filter.cast::<Stored<()>>().read().memory);
+                    drop(filter.cast::<FilterMemory>().read());
                     failed?;
                     Err(SiftError::invariant("the cache made no entry"))
                 }
@@ -152,7 +157,7 @@ impl<K: FilterKind> CachedFilter<K> {
         // SAFETY: as above, and nothing borrows the old filter.
         unsafe {
             let old = core::mem::replace(&mut self.0.as_mut().filter, fresh);
-            delete(old.cast::<Stored<()>>().read().memory);
+            drop(old.cast::<FilterMemory>().read());
         }
         Ok(())
     }
@@ -162,7 +167,7 @@ impl<K: FilterKind> CachedFilter<K> {
         // the only borrow.
         unsafe {
             let stored = &mut *self.0.as_ref().filter.cast::<Stored<K::In<'_>>>();
-            change(McxtRef::from_raw(stored.memory), &mut stored.filter)
+            change(McxtRef::from_raw(stored.memory.0), &mut stored.filter)
         }
     }
 }

@@ -217,7 +217,7 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: &sift_abi::handles::ZstdCDict) -> (
     }
 }
 fn zstd_for(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     col: &CColIn,
     n: usize,
     sm: &StrSample,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_r3_part_codecs_train(
 ) -> Result<*mut CPartCodecs, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        let cx = super::wire::rb_ctx_create_named(old, c"sift part codecs")?;
+        let cx = super::wire::rb_ctx_create_named(&*old, c"sift part codecs")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CPartCodecs, SiftError> = (|| {
             let nc = (rows.ncols as usize).max(1);
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_r3_part_codecs_train(
                     && sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES
                 {
                     let (cdict, raw, rawlen) =
-                        zstd_for(cx, col, n, &sm, fsst_est, adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32))?;
+                        zstd_for(&*cx, col, n, &sm, fsst_est, adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32))?;
                     if !cdict.is_null() {
                         *pc.fsst.add(c) = ptr::null_mut();
                         *pc.cdict.add(c) = cdict;

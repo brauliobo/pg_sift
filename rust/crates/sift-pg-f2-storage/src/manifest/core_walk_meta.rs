@@ -1,69 +1,41 @@
-use super::{CSiftPartTailView, check_c_interrupts, page_ref};
+use super::{CSiftPartTailView, check_c_interrupts};
 use crate::c::CAbiHost;
 use crate::f2::manifest::edit::Lock;
 use crate::f2::manifest::page::Page;
 use crate::manifest::fsm::rt::read_list_page;
-use crate::manifest::rt::walk::bw_emit_blk_inner;
-use core::ffi::{CStr, c_char, c_void};
+use crate::manifest::rt::walk::{CSiftF2BlockWalk, emit_one};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_manifest::block_walk_ops::{
-    WalkChainSpec, check_page_expect, default_known_compat, validate_store_open_meta, walk_allocator_blocks,
-    walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain, walk_partdir_all, walk_partlist_chain_blks,
+    WalkChainSpec, walk_allocator_blocks, walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain,
+    walk_partdir_all, walk_partlist_chain_blks,
 };
 use sift_f2_manifest::inspect::{f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::Host as _;
 use sift_host::SiftError;
-fn cstr_of_walk_why(why: &'static str) -> *const c_char {
-    match why {
-        "a chain page is not what its link says, or the chain loops" => {
-            c"a chain page is not what its link says, or the chain loops".as_ptr()
-        }
-        "a page reference lies past the end of the file" => c"a page reference lies past the end of the file".as_ptr(),
-        "a chain is a shard directory" => c"a chain is a shard directory".as_ptr(),
-        "the directory of the partitions has more levels than the format" => {
-            c"the directory of the partitions has more levels than the format".as_ptr()
-        }
-        "a part list chain loops" => c"a part list chain loops".as_ptr(),
-        "a part list page is not the partition's" => c"a part list page is not the partition's".as_ptr(),
-        "a partition lists other parts than its entry counts" => {
-            c"a partition lists other parts than its entry counts".as_ptr()
-        }
-        "a partition tail page is damaged" => c"a partition tail page is damaged".as_ptr(),
-        "the key journal header is not what the metapage says" => {
-            c"the key journal header is not what the metapage says".as_ptr()
-        }
-        "a directory page does not match its level or its entry count" => {
-            c"a directory page does not match its level or its entry count".as_ptr()
-        }
-        _ => c"a page is not what its reference says".as_ptr(),
-    }
-}
 fn read_raw_page(rel: &HostRel, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
     let mut buf = [0u8; BLCKSZ];
     CAbiHost.read_page(sift_host::RelHandle::from_raw(rel.as_ptr()), blk, &mut buf)?;
     Ok(buf)
 }
 fn finish_walk_blks(
-    emit_ctx: *mut c_void,
+    walk: &mut CSiftF2BlockWalk<'_>,
     kind: u32,
     blks: Vec<u32>,
     res: Result<(), &'static str>,
-) -> (bool, *const c_char) {
+) -> Option<&'static str> {
     for b in blks {
-        unsafe { bw_emit_blk_inner(emit_ctx, kind, 0, b, 1) };
+        emit_one(walk, kind, 0, b, 1);
     }
-    match res {
-        Ok(()) => (true, ptr::null()),
-        Err(why) => (false, cstr_of_walk_why(why)),
-    }
+    res.err()
 }
 
-pub unsafe fn sift_rs_bw_walk_chain(
+pub fn sift_rs_bw_walk_chain(
     rel: &HostRel,
-    emit_ctx: *mut c_void,
+    walk: &mut CSiftF2BlockWalk<'_>,
     kind: u32,
     head: u32,
     nblocks: u32,
@@ -73,7 +45,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
     link_off: u32,
     flags_off: i32,
     unsupported: u16,
-) -> Result<(bool, *const c_char), sift_host::SiftError> {
+) -> Result<Option<&'static str>, SiftError> {
     let spec = WalkChainSpec {
         page_type,
         magic,
@@ -84,39 +56,33 @@ pub unsafe fn sift_rs_bw_walk_chain(
     };
     let mut blks = Vec::new();
     let res = walk_linked_chain(head, nblocks, spec, |blk| read_raw_page(rel, blk), check_c_interrupts, &mut blks)?;
-    Ok(finish_walk_blks(emit_ctx, kind, blks, res))
+    Ok(finish_walk_blks(walk, kind, blks, res))
 }
 
-pub unsafe fn sift_rs_bw_walk_partdir(
+pub fn sift_rs_bw_walk_partdir(
     rel: &HostRel,
-    emit_ctx: *mut c_void,
+    walk: &mut CSiftF2BlockWalk<'_>,
     dir_kind: u32,
     root_blk: u32,
     root_level: u32,
     nblocks: u32,
-) -> Result<(Vec<SiftPartitionEntry>, bool, *const c_char), sift_host::SiftError> {
-    unsafe {
-        match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
-            Ok(walked) => {
-                for b in walked.dir_blks {
-                    bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1);
-                }
-                Ok((walked.entries, true, ptr::null()))
-            }
-            Err(why) => Ok((Vec::new(), false, cstr_of_walk_why(why))),
+) -> Result<Result<Vec<SiftPartitionEntry>, &'static str>, SiftError> {
+    Ok(walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))?.map(|walked| {
+        for b in walked.dir_blks {
+            emit_one(walk, dir_kind, 0, b, 1);
         }
-    }
+        walked.entries
+    }))
 }
-
-pub unsafe fn sift_rs_bw_walk_partlist(
+pub fn sift_rs_bw_walk_partlist(
     rel: &HostRel,
-    emit_ctx: *mut c_void,
+    walk: &mut CSiftF2BlockWalk<'_>,
     list_kind: u32,
     manifest_blk: u32,
     part_id: u64,
     entry_nparts: u32,
     nblocks: u32,
-) -> Result<(bool, *const c_char), sift_host::SiftError> {
+) -> Result<Option<&'static str>, SiftError> {
     let mut blks = Vec::new();
     let res = walk_partlist_chain_blks(
         manifest_blk,
@@ -127,76 +93,41 @@ pub unsafe fn sift_rs_bw_walk_partlist(
         check_c_interrupts,
         &mut blks,
     )?;
-    Ok(finish_walk_blks(emit_ctx, list_kind, blks, res))
+    Ok(finish_walk_blks(walk, list_kind, blks, res))
 }
 pub fn sift_rs_bw_read_tail(
     rel: &HostRel,
     blk: u32,
     part_id: u32,
     nblocks: u32,
-) -> Result<(Option<CSiftPartTailView>, *const c_char), sift_host::SiftError> {
+) -> Result<Result<CSiftPartTailView, &'static str>, SiftError> {
     if blk >= nblocks {
-        return Ok((None, cstr_of_walk_why("a page reference lies past the end of the file")));
+        return Ok(Err("a page reference lies past the end of the file"));
     }
     let page = read_raw_page(rel, blk)?;
-    match walk_check_and_decode_tail(&page, blk, part_id) {
-        Ok(v) => Ok((Some(CSiftPartTailView::from(v)), ptr::null())),
-        Err(why) => Ok((None, cstr_of_walk_why(why))),
-    }
+    Ok(walk_check_and_decode_tail(&page, blk, part_id).map(CSiftPartTailView::from))
 }
-pub unsafe fn sift_rs_bw_walk_journal(
+pub fn sift_rs_bw_walk_journal(
     rel: &HostRel,
-    emit_ctx: *mut c_void,
+    walk: &mut CSiftF2BlockWalk<'_>,
     jrnl_kind: u32,
     jrnl_blk: u32,
     nblocks: u32,
-) -> Result<(bool, *const c_char), sift_host::SiftError> {
+) -> Result<Option<&'static str>, SiftError> {
     if jrnl_blk == sift_host::BlockNo::INVALID.as_u32() {
-        return Ok((true, ptr::null()));
+        return Ok(None);
     }
     if jrnl_blk >= nblocks {
-        return Ok((false, cstr_of_walk_why("a page reference lies past the end of the file")));
+        return Ok(Some("a page reference lies past the end of the file"));
     }
     let page = read_raw_page(rel, jrnl_blk)?;
     let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
         Ok(blks) => (blks, Ok(())),
         Err(why) => (Vec::new(), Err(why)),
     };
-    Ok(finish_walk_blks(emit_ctx, jrnl_kind, blks, res))
+    Ok(finish_walk_blks(walk, jrnl_kind, blks, res))
 }
 /* ---- Metapage & Page Expect FFI (`meta.c`) ---- */
-pub unsafe fn sift_rs_f2_check_page_expect(
-    page: *const u8,
-    expect_type: u16,
-    expect_gen: u64,
-    expect_part_id: u32,
-    part_id_any: u32,
-) -> i32 {
-    let Ok(buf) = (unsafe { page_ref(page, "sift_rs_f2_check_page_expect") }) else {
-        return 1;
-    };
-    match check_page_expect(buf, expect_type, expect_gen, expect_part_id, part_id_any) {
-        Ok(()) => 0,
-        Err(true) => 1,
-        Err(false) => 2,
-    }
-}
-pub unsafe fn sift_rs_f2_validate_store_meta(
-    page: *const u8,
-    am_kind: u16,
-    min_size: usize,
-    for_write: bool,
-    rel_name: impl Fn() -> String,
-    is_table: bool,
-    index_ident: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let (buf, ident) = unsafe {
-        let buf = page_ref(page, "sift_rs_f2_validate_store_meta")?;
-        let ident = if index_ident.is_null() { "" } else { CStr::from_ptr(index_ident).to_str().unwrap_or("") };
-        (buf, ident)
-    };
-    validate_store_open_meta(buf, am_kind, min_size, default_known_compat(), for_write, rel_name, is_table, ident)
-}
 /* ---- Progress and VM Xlog FFI (`progress.c`, `vm_xlog.c`) ---- */
 pub extern "C" fn sift_f2_ambuildphasename(phase: i64) -> *const c_char {
     match f2_build_phase_name(phase) {

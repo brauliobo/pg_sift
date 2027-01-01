@@ -39,11 +39,15 @@ impl PgMaintHost<'_, '_> {
         self.last_raw.iter().find(|r| r.part_id == e.part_id && r.key_lo == e.key_lo).copied().unwrap_or(self.fresh_raw)
     }
 
-    fn read_entries(&mut self, whole: bool, key_lo: *const u8) -> Result<Vec<VacPartInfo>, SiftError> {
+    fn read_entries(&mut self, key_lo: Option<&[u8; 40]>) -> Result<Vec<VacPartInfo>, SiftError> {
         let (rel, claim) = (self.ctx.rel, self.ctx.claim);
         let rd = unsafe {
             pg_try(move || {
-                if whole { sift_manifest_read_leaf_from(rel, key_lo) } else { sift_f2v_maint_read_claim(rel, claim) }
+                if let Some(key_lo) = key_lo {
+                    sift_manifest_read_leaf_from(rel, key_lo)
+                } else {
+                    sift_f2v_maint_read_claim(rel, claim)
+                }
             })?
         };
         let slice = unsafe { opt_slice(rd.entries, rd.n.max(0) as usize) };
@@ -63,7 +67,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     }
 
     fn read_batch(&mut self, whole: bool, key_lo: &[u8; 40]) -> Result<Vec<VacPartInfo>, SiftError> {
-        self.read_entries(whole, key_lo.as_ptr())
+        self.read_entries(whole.then_some(key_lo))
     }
 
     fn find_fresh(&mut self, part_id: u64, key_lo: &[u8; 40]) -> Result<Option<VacPartInfo>, SiftError> {
@@ -100,13 +104,13 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     fn partition_dead_due(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || partition_dead_due(rel.as_ptr(), &raw)) }
+        unsafe { pg_try(move || partition_dead_due(rel, &raw)) }
     }
 
     fn single_dead_l0(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || single_dead_l0(rel.as_ptr(), &raw)) }
+        unsafe { pg_try(move || single_dead_l0(rel, &raw)) }
     }
 
     fn l0_crowded(&mut self) -> Result<bool, SiftError> {
@@ -217,7 +221,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
 
 impl MaintStepHost for PgMaintHost<'_, '_> {
     fn read_claim_entries(&mut self) -> Result<Vec<VacPartInfo>, SiftError> {
-        self.read_entries(false, ptr::null())
+        self.read_entries(None)
     }
 
     fn slab_due(&mut self, e: &VacPartInfo) -> Result<(i32, u32, u64), SiftError> {
@@ -407,7 +411,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
                 sift_f2_vac_seal_parts(rel, horizon, &raw, ptr::null_mut());
                 let due = !backpressure
                     && sift_manifest_find_entry(rel, raw.part_id, raw.key_lo.as_ptr(), (&raw mut fresh).cast())
-                    && sift_compact_merge_due(rel, (&raw const fresh).cast());
+                    && sift_compact_merge_due(rel, &fresh);
                 sift_f2s_bridge_prune(rel.as_ptr());
                 due
             })
@@ -489,7 +493,7 @@ pub(crate) unsafe fn run_note_flushes_host(
         |i| {
             let fe = entries[i];
             unsafe {
-                pg_try(move || sift_compact_light_maybe((&raw const fe).cast(), (&raw const cut).cast(), keep_dead))
+                pg_try(move || sift_compact_light_maybe(&*(&raw const fe).cast(), &*(&raw const cut).cast(), keep_dead))
             }
         },
         |i| {
@@ -501,7 +505,7 @@ pub(crate) unsafe fn run_note_flushes_host(
                     if h == 0 {
                         h = sift_standby_safe_horizon(rel.as_ptr(), false);
                     }
-                    let due = partition_compact_due(rel, store, &fe, h, cut, keep_dead, &mut k);
+                    let due = partition_compact_due(rel, &*store, &fe, h, cut, keep_dead, &mut k);
                     (due, k, h)
                 })?
             };

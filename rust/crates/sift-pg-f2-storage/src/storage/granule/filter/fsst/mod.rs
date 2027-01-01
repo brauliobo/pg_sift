@@ -1,8 +1,5 @@
 pub mod eval;
-pub use self::eval::{
-    sift_granule_filter_compressed_live_a, sift_r3_cfilt_compile, sift_r3_dict_pred_prepare,
-    sift_r3_granule_filter_compressed_live,
-};
+pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filter_compressed_live};
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -34,10 +31,7 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-pub(crate) unsafe fn fsst_pred_prepare_impl(
-    fsst: *const c_void,
-    p: &CColPred,
-) -> Result<*mut CFsstPredCache, SiftError> {
+pub unsafe fn fsst_pred_prepare_impl(fsst: *const c_void, p: &CColPred) -> Result<*mut CFsstPredCache, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
@@ -219,7 +213,7 @@ unsafe fn fsst_each_dense(
             }
             dense_and(&mut probe[..nw], dense_live);
             if dense_result_live(&mut probe, None, nn, nn) != SIFT_CFILT_ALL_FALSE {
-                let st2 = sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr());
+                let st2 = sift_rs_fsst_chunk_offsets_for(f, nn, Some(&probe));
                 if let Err(error) = st2 {
                     if owned {
                         scope_free(nd.enc);
@@ -260,7 +254,7 @@ unsafe fn fsst_set_dense(
             dense_and(&mut probe[..nw], dense_live);
             let mut any = false;
             if dense_result_live(&mut probe, None, nn, nn) != SIFT_CFILT_ALL_FALSE {
-                sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr())?;
+                sift_rs_fsst_chunk_offsets_for(f, nn, Some(&probe))?;
                 for (w, &pw) in probe.iter().enumerate().take(nw) {
                     let mut bits = pw;
                     while bits != 0 {

@@ -3,8 +3,8 @@
 //! (`#![forbid(unsafe_code)]`).
 
 use sift_granule::skip::{
-    SKIP_DICT_MAX, SKIP_EXACT_MAX, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_NKINDS, SKIP_SATURATED_PCT, SKIP_SPAN,
-    SkipIntBitset64, SkipKind,
+    SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_MAX, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC, SKIP_NKINDS,
+    SKIP_SATURATED_PCT, SKIP_SPAN, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipIntBitset64, SkipKind,
 };
 
 pub const SKIP_HASH_TAB_N: usize = 16384;
@@ -41,6 +41,18 @@ impl SkipStream {
         self.data.extend_from_slice(payload);
     }
 
+    pub fn as_ref(&self) -> SkipStreamRef<'_> {
+        SkipStreamRef {
+            col: self.col,
+            kind: self.kind,
+            is_explicit: self.is_explicit,
+            param: self.param,
+            data: &self.data,
+            plen: &self.plen,
+            flags: &self.flags,
+        }
+    }
+
     pub fn put_unsaturated(&mut self, g: usize, blocks: &[u8]) {
         let mut set = 0u64;
         for chunk in blocks.chunks_exact(8) {
@@ -52,6 +64,105 @@ impl SkipStream {
             self.put(g, blocks);
         }
     }
+}
+
+/// Borrowed view of a skip stream for section encoding without copying payloads.
+#[derive(Clone, Copy, Debug)]
+pub struct SkipStreamRef<'a> {
+    pub col: u16,
+    pub kind: u8,
+    pub is_explicit: bool,
+    pub param: u16,
+    pub data: &'a [u8],
+    pub plen: &'a [u32],
+    pub flags: &'a [u8],
+}
+
+impl SkipStreamRef<'_> {
+    fn encode(&self, ng: usize, section: &mut Vec<u8>) {
+        let mut end = 0u32;
+        section.extend_from_slice(&end.to_le_bytes());
+        for g in 0..ng {
+            if self.flags.get(g).copied().unwrap_or(SKIP_GRAN_NONE) == SKIP_GRAN_PRESENT {
+                end += self.plen.get(g).copied().unwrap_or_default();
+            }
+            section.extend_from_slice(&end.to_le_bytes());
+        }
+        section.extend((0..ng).map(|g| self.flags.get(g).copied().unwrap_or(SKIP_GRAN_NONE)));
+        section.resize(section.len().next_multiple_of(8), 0);
+        section.extend_from_slice(self.data);
+    }
+}
+
+/// The most bytes that a section may hold.
+#[derive(Clone, Copy, Debug)]
+pub struct SectionCaps {
+    /// For the streams that nobody asked for.
+    pub auto: u64,
+    /// For all streams.
+    pub explicit: u64,
+    /// The greatest offset that a descriptor can name.
+    pub offset: u64,
+}
+
+/// The bytes that the offsets and the flags of one stream over `ng` granules take.
+pub const fn stream_meta_bytes(ng: usize) -> u64 {
+    (((ng + 1) * size_of::<u32>() + ng) as u64).next_multiple_of(8)
+}
+
+/// The section of the `streams` over `ng` granules that fit within `caps`, or `None` when it would be empty.
+/// A granule that a stream does not reach has no entry in it.
+pub fn encode_section_refs(streams: &mut [SkipStreamRef<'_>], ng: usize, caps: SectionCaps) -> Option<Vec<u8>> {
+    sift_host::sort::sort_by_key(streams, |s| (s.col, s.kind));
+    let (meta, all) = (stream_meta_bytes(ng), (SkipIndexHeader::SIZE + streams.len() * SkipColDesc::SIZE) as u64);
+    let (mut at, mut auto_at) = (all, all);
+    let mut kept: Vec<SkipStreamRef<'_>> = Vec::with_capacity(streams.len());
+    for &stream in streams.iter().filter(|s| !s.data.is_empty()) {
+        let bytes = meta + stream.data.len() as u64;
+        let is_auto_kept = auto_at + bytes <= caps.auto && at + bytes <= caps.offset;
+        if at + bytes > caps.explicit || !(stream.is_explicit || is_auto_kept) {
+            continue;
+        }
+        at += bytes;
+        auto_at += if stream.is_explicit { 0 } else { bytes };
+        kept.push(stream);
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    let header = SkipIndexHeader {
+        magic: SKIP_MAGIC,
+        version: SKIP_VERSION,
+        nentries: kept.len() as u32,
+        ngranules: ng as u32,
+        ..SkipIndexHeader::default()
+    };
+    let mut section = Vec::with_capacity(at as usize);
+    section.extend_from_slice(&header.to_bytes());
+    let mut start = (SkipIndexHeader::SIZE + kept.len() * SkipColDesc::SIZE) as u64;
+    for stream in &kept {
+        let desc = SkipColDesc {
+            col: stream.col,
+            kind: stream.kind,
+            flags: if stream.is_explicit { SKIP_DESC_EXPLICIT } else { 0 },
+            param: stream.param,
+            pad: 0,
+            meta_off: start as u32,
+            data_off: (start + meta) as u32,
+        };
+        section.extend_from_slice(&desc.to_bytes());
+        start += meta + stream.data.len() as u64;
+    }
+    for stream in kept {
+        stream.encode(ng, &mut section);
+    }
+    Some(section)
+}
+
+/// The section of the owned `streams` over `ng` granules that fit within `caps`, or `None` when it would be empty.
+pub fn encode_section(streams: &mut [SkipStream], ng: usize, caps: SectionCaps) -> Option<Vec<u8>> {
+    let mut refs: Vec<SkipStreamRef<'_>> = streams.iter().map(SkipStream::as_ref).collect();
+    encode_section_refs(&mut refs, ng, caps)
 }
 
 #[derive(Debug)]

@@ -41,7 +41,11 @@ impl ScratchCx {
     pub(crate) unsafe fn enter(name: *const core::ffi::c_char) -> Result<Self, sift_host::SiftError> {
         unsafe {
             let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-            let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old, name)?;
+            let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(
+                old.as_ref(),
+                crate::storage::root::required_cstr(name)?,
+            )?
+            .into_raw();
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             Ok(Self { _guard: Some(_guard), cx })
         }
@@ -60,7 +64,7 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
     unsafe {
         if bits as *const u64 == all {
             let bytes = (usize::from(rows).div_ceil(64)) * 8;
-            let cp = pg_alloc(ptr::null_mut(), bytes, false).cast::<u64>();
+            let cp = pg_alloc(None, bytes, false).cast::<u64>();
             if cp.is_null() {
                 return bits;
             }
@@ -176,11 +180,12 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
     unsafe {
         *out_ptr = ptr::null_mut();
         let mut keys = CKeySpec::default();
-        if n < 2 || !(sift_f2_part_key_spec(spec, &mut keys)) {
+        if n < 2 || !sift_f2_part_key_spec(&*spec, &mut keys) {
             return Ok(());
         }
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old, c"sift compact key ranges".as_ptr())?;
+        let cx =
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(old.as_ref(), c"sift compact key ranges")?.into_raw();
         let mut range = Vec::with_capacity(n as usize);
         for _ in 0..n as usize {
             range.push(PartRangeEntry { marks: FromZeros::new_zeroed(), loaded: false });
@@ -211,8 +216,7 @@ unsafe fn load_part_marks(r: &mut CompactRanges, idx: usize) -> Result<(), sift_
             let mut part_cx = ptr::null_mut();
             let part = sift_f2d_compact_open_input_raw_try(r.rel, r.parts.add(idx).cast(), r.part_id, &mut part_cx)?;
             let res: Result<(), sift_host::SiftError> = (|| {
-                let mut sig = 0u32;
-                sift_pg_base::host_result!(sift_rs_f2_part_key_sig(&*r.rel, part, &mut sig))?;
+                let sig = sift_rs_f2_part_key_sig(&*r.rel, crate::storage::part::base::api::open_part(part.cast())?)?;
                 if sig == r.key_sig {
                     let (mut blob, mut len) = (ptr::null_mut(), 0u64);
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
@@ -344,7 +348,10 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
         let part = sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx_out)?;
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts(rel, part, out_ds.cast())
+        let p = crate::f2::storage::part::base::api::open_part(part)?;
+        *out_ds = crate::f2::storage::granule::part::read_exports::part_codec_dicts(&*rel, p)?
+            .map_or(ptr::null(), |d| d.as_ptr().cast());
+        Ok(())
     }
 }
 pub unsafe fn sift_f2d_compact_release_outputs_try(
@@ -366,8 +373,8 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             let part = open_maint_part(rel, &d, part_id as u32)?;
             let (mut nb, mut blocks) = (0, ptr::null_mut());
             crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut blocks)?;
-            sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb.max(0) as usize), nb)?;
-            sift_r3_dv_release(&*rel, (&raw const d).cast())?;
+            sift_f2d_fsm_release_try(&*rel, opt_slice(blocks, nb.max(0) as usize))?;
+            sift_r3_dv_release(&*rel, &d)?;
         }
         Ok(())
     }

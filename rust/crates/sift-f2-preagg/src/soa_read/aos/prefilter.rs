@@ -57,16 +57,8 @@ fn filter_indices(n: usize, sel_active: &mut bool, sel: &mut Vec<u32>, mut keep:
         }
         w
     } else {
-        let mut w = 0usize;
-        for r in 0..sel.len() {
-            let idx = sel[r];
-            if keep(idx as usize) {
-                sel[w] = idx;
-                w += 1;
-            }
-        }
-        sel.truncate(w);
-        w
+        sel.retain(|&idx| keep(idx as usize));
+        sel.len()
     }
 }
 
@@ -119,16 +111,8 @@ fn filter_vals_dense_branching(
 
 #[inline(always)]
 fn filter_vals_active(vals: &[u64], sel: &mut Vec<u32>, mut pred: impl FnMut(u64) -> bool) -> usize {
-    let mut w = 0usize;
-    for r in 0..sel.len() {
-        let idx = sel[r];
-        if pred(vals[idx as usize]) {
-            sel[w] = idx;
-            w += 1;
-        }
-    }
-    sel.truncate(w);
-    w
+    sel.retain(|&idx| pred(vals[idx as usize]));
+    sel.len()
 }
 
 /// Compiles/reuses per-dimension [`SpanMatcher`]s once per granule and orders

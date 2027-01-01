@@ -1,7 +1,7 @@
 use super::*;
 use core::ops::Deref;
-use sift_pg_base::pg::externs::IsTransactionState;
 use sift_pg_base::pg::server::{dsa_free, dsa_get_address};
+use sift_pg_sys::pg::IsTransactionState;
 use sift_table_f2::lock::{PageKind, Pages, RowLockChunk, StripeMut, StripeRef};
 sift_pg_base::pg_backend_local! {
     static ROWS: Cell<Option<&'static CSiftRowLockTable>> = const { Cell::new(None) };
@@ -99,7 +99,7 @@ pub fn rowlock_table_attach(create: bool) -> Result<Option<&'static CSiftRowLock
 impl CSiftRowLockTable {
     /// Maps the pages when there are any.
     pub fn map_area(&self) {
-        if AREA.get().is_none() && self.area_handle.load(Ordering::SeqCst) != 0 && unsafe { IsTransactionState() } {
+        if AREA.get().is_none() && self.area_handle.load(Ordering::SeqCst) != 0 && IsTransactionState() {
             self.ensure_area(true);
         }
     }
@@ -165,7 +165,7 @@ impl CSiftRowLockTable {
     pub fn acquire<G: StripeGuard>(&'static self, stripe: usize) -> LockedStripe<G> {
         let wait = || LockedStripe::taken(self, stripe, G::wait(&self.hdr[stripe].state));
         let held = wait();
-        if held.pages.is_mapped() || held.state.overflow == 0 || !unsafe { IsTransactionState() } {
+        if held.pages.is_mapped() || held.state.overflow == 0 || !IsTransactionState() {
             return held;
         }
         drop(held);

@@ -1,58 +1,29 @@
+use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
 use crate::c::sift_host_free;
+use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::mcxt_reset_raw;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_stage::{
-    CPreaggBudget, CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl, sift_preagg_build_fits,
-    stage_run_impl,
+    CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl, sift_preagg_build_fits, stage_run_impl,
 };
 use crate::f2::storage::preagg::v2_wire::align8;
 use crate::host::sift_f2c_limit_preagg_off_max;
 use crate::host::sift_preagg_v2_cube_granule;
+use crate::host::sift_preagg_v2_finish_ng;
 use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggSketchRef, sift_preagg_distinct_remap};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
-use sift_f2_preagg::wire::{SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW};
+use sift_f2_preagg::wire::{
+    SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PREAGG_MAX_CUBES,
+};
 use sift_host::SiftError;
-const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
-const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
-const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
-use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
-use crate::f2::consts::SIFT_PAG_AGG_CAP;
-use crate::host::sift_preagg_v2_finish_ng;
 use sift_pg_base::pg::pg_try_call;
 
-#[inline]
-pub(crate) fn budget_add_granule(b: &mut CPreaggBudget, bytes: u64, nrows: u32, ncols: c_int) {
-    b.data += bytes.max(u64::from(nrows) * 8);
-    b.elem_data += bytes.max(u64::from(nrows) * (ncols.max(1) as u64) * 4);
-}
-#[inline]
-pub(crate) fn budget_fits(b: &CPreaggBudget, elements: bool, bytes: u64) -> bool {
-    let data = if elements { b.data.max(b.elem_data) } else { b.data };
-    b.used[usize::from(elements)] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b.slack
-        && b.used[0] + b.used[1] + b.used_exempt + bytes <= SIFT_PAG_AGG_CAP
-}
-#[inline]
-pub(crate) fn budget_exempt_fits(b: &CPreaggBudget, add_bytes: u64) -> bool {
-    let mut cap = SIFT_PAG_EXPLICIT_SLACK.max(b.data / 100 * SIFT_PAG_EXPLICIT_PCT).min(SIFT_PAG_AGG_CAP);
-    if b.cap != 0 {
-        cap = cap.min(b.cap);
-    }
-    b.used_exempt + add_bytes <= cap
-}
-#[inline]
-pub(crate) fn budget_use(b: &mut CPreaggBudget, exempt: bool, elements: bool, bytes: u64) {
-    if exempt {
-        b.used_exempt += bytes;
-    } else {
-        b.used[usize::from(elements)] += bytes;
-    }
-}
 #[inline]
 pub(crate) fn sketch_ref_ptr(cd: &SiftPreaggCubeDesc, grp: *mut u8, j: usize) -> *mut SiftPreaggSketchRef {
     let sk_off = cd.refs_offset();
@@ -97,8 +68,8 @@ fn sort_cells_by_key(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
 /* ---- Direct Non-Throwing Exports ---- */
-pub unsafe fn sift_preagg_v2_cube_elems(b: *const CPreaggBuild) -> *const u64 {
-    unsafe { b.as_ref() }.map_or(ptr::null(), |bld| bld.cube_elems.as_ptr())
+pub unsafe fn sift_preagg_v2_cube_elems<'a>(b: *const CPreaggBuild) -> Option<&'a [u64; SIFT_PREAGG_MAX_CUBES]> {
+    unsafe { b.as_ref() }.map(|build| &build.cube_elems)
 }
 pub unsafe fn sift_preagg_v2_member_rows(b: *const CPreaggBuild) -> u64 {
     unsafe { b.as_ref() }.map_or(0, |bld| bld.member_rows)
@@ -153,7 +124,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
         build_seal_impl(bld, g)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.gcx);
         let res = (|| -> Result<(), SiftError> {
-            budget_add_granule(&mut *bld.budget, granule_bytes, nrows.max(0) as u32, bld.plan.ncols);
+            (*bld.budget).add_granule(granule_bytes, nrows.max(0) as u32, bld.plan.ncols);
             if selected.is_null() {
                 bld.member_rows += nrows.max(0) as u64;
             } else {
@@ -219,9 +190,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                 let exempt = ((bld.plan.exempt >> k) & 1) != 0;
                 let min_bytes = if nrows > 0 { bld.plan.cube[k].cell_size() as u64 } else { 0 };
-                let b_ref = &*bld.budget;
-                let mut ok =
-                    if exempt { budget_exempt_fits(b_ref, min_bytes) } else { budget_fits(b_ref, elements, min_bytes) };
+                let mut ok = (*bld.budget).fits(exempt, elements, min_bytes);
                 if ok {
                     let gran_ok = pg_try_call(|| {
                         sift_preagg_v2_cube_granule(
@@ -240,16 +209,11 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                             &mut cflags,
                         )
                     })?;
-                    let b_ref2 = &*bld.budget;
                     ok = gran_ok
                         && u64::from(bld.ncells[k]) + u64::from(ncells) <= u64::from(u32::MAX)
                         && bld.dist.len + dist.len <= off_max
                         && used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP
-                        && if exempt {
-                            budget_exempt_fits(b_ref2, cells.len + dist.len)
-                        } else {
-                            budget_fits(b_ref2, elements, cells.len + dist.len)
-                        };
+                        && (*bld.budget).fits(exempt, elements, cells.len + dist.len);
                 }
                 if ok {
                     let mut dir_off = 32u64 + (nc as u64) * 152;
@@ -306,7 +270,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                         }
                     }
                     bld.ncells[k] += ncells;
-                    budget_use(&mut *bld.budget, exempt, elements, cells.len + dist.len);
+                    (*bld.budget).spend(exempt, elements, cells.len + dist.len);
                     used_all += cells.len + dist.len;
                     bld.cube_flags[k] |= cflags;
                 }
@@ -441,7 +405,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
         budget.used_exempt = 0;
         fits = fits
             && sift_preagg_build_fits(bld, ng, &dist, -1, 0, 0)
-            && budget_exempt_fits(&budget, cells_bytes + dist.len);
+            && budget.fits(true, false, cells_bytes + dist.len);
         part_buf_free(&mut bld.dist);
         bld.dist = dist;
         out_fits.write(fits);

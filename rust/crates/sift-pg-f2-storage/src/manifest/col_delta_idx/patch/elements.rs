@@ -81,7 +81,7 @@ pub(super) unsafe fn splice<T: Copy>(
     changes: &[SpanChange],
     n: usize,
     gap: T,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<*mut T, SiftError> {
     let new_n = changes.iter().fold(n, |total, c| total - c.old + c.new);
     let (copy, mut from, mut to) = unsafe {
@@ -107,11 +107,11 @@ pub(super) unsafe fn splice_view(
     v: &mut CColView,
     changes: &[SpanChange],
     n: usize,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe fn field<T: Copy>(
         slot: &mut *const T,
-        (changes, n, cx): (&[SpanChange], usize, *mut HostMemCtx),
+        (changes, n, cx): (&[SpanChange], usize, &HostMemCtx),
         gap: T,
     ) -> Result<(), SiftError> {
         if !slot.is_null() {

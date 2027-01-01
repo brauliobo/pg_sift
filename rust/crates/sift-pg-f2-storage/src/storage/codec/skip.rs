@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 sift_pg_base::guard::opt_slice(ngranules, n_parts),
             );
             let (mut total_ng, mut any) = (0u64, false);
-            let mut readers: Vec<Option<(&[u8], SkipIndexReader<'_>)>> = Vec::with_capacity(n_parts);
+            let mut readers: Vec<Option<SkipIndexReader<'_>>> = Vec::with_capacity(n_parts);
             let mut keys: Vec<JoinKey> = Vec::new();
             for i in 0..n_parts {
                 total_ng += u64::from(ngs[i]);
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     let seq = keys.len() as u32;
                     keys.push(JoinKey { col: d.col, kind: d.kind, flags: d.flags, param: d.param, seq });
                 }
-                readers.push(Some((bytes, r)));
+                readers.push(Some(r));
             }
             if !any || total_ng == 0 {
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -111,36 +111,17 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 off[0] = 0;
                 for (i, r_opt) in readers.iter().enumerate() {
                     let ng = ngs[i] as usize;
-                    let matched_entry = r_opt.as_ref().and_then(|(bytes, r)| {
+                    let matched_entry = r_opt.as_ref().and_then(|r| {
                         r.descriptors()
                             .iter()
-                            .find(|d| d.col == k.col && d.kind == k.kind && skip_param_joins(k.kind, k.param, d.param))
-                            .map(|d| (*bytes, *d))
+                            .position(|d| {
+                                d.col == k.col && d.kind == k.kind && skip_param_joins(k.kind, k.param, d.param)
+                            })
+                            .map(|e| (r, e))
                     });
-                    if let Some((bytes, desc)) = matched_entry {
-                        let meta_off = desc.meta_off as usize;
-                        let data_off = desc.data_off as usize;
-                        let flags_off = meta_off + (ng + 1) * 4;
+                    if let Some((r, e)) = matched_entry {
                         for g in 0..ng {
-                            let o0_at = meta_off + g * 4;
-                            let o1_at = o0_at + 4;
-                            let o0 = u32::from_le_bytes([
-                                bytes[o0_at],
-                                bytes[o0_at + 1],
-                                bytes[o0_at + 2],
-                                bytes[o0_at + 3],
-                            ]) as usize;
-                            let o1 = u32::from_le_bytes([
-                                bytes[o1_at],
-                                bytes[o1_at + 1],
-                                bytes[o1_at + 2],
-                                bytes[o1_at + 3],
-                            ]) as usize;
-                            let gflag = bytes[flags_off + g];
-                            if o1 < o0 || data_off + o1 > bytes.len() {
-                                return Err(corrupt_data("skip index payload out of bounds"));
-                            }
-                            let payload = &bytes[data_off + o0..data_off + o1];
+                            let (gflag, payload) = r.granule(e, g)?;
                             if data.len() as u64 + payload.len() as u64 > limit {
                                 fit = false;
                                 break;

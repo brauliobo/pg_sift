@@ -8,10 +8,8 @@
 //! section loader, and `ZoneVerdict` / `PullPrune` pruning engine.
 
 pub mod agg_totals;
-pub mod build_core_stage_abi_types;
 pub mod build_core_validate_abi_types;
 pub mod build_scan_consts;
-pub mod build_scan_wire_types;
 pub mod container;
 pub mod extlist;
 pub mod f2_check;
@@ -20,7 +18,6 @@ pub mod granule_state;
 pub mod lookup;
 pub mod meta_aux_budget_wire_types;
 pub mod meta_defaults_records;
-pub mod meta_lazy_wire_types;
 pub mod meta_mstats_abi_types;
 pub mod meta_stats_abi_types;
 pub mod meta_ttl_abi_types;
@@ -48,7 +45,7 @@ pub use crate::lookup::codecs::RawCubeDecodeErr;
 pub use crate::lookup::codecs::lookup_raw_decode_validate;
 pub use crate::lookup::codecs::order_copied_dims_cells;
 pub use crate::store::state::JpathLocalCache;
-pub use crate::store::state::PredChunkCand;
+pub use crate::store::state::PredChunk;
 pub use crate::store::state::StoreAttField;
 pub use crate::store::state::StoreXactLookup;
 pub use crate::store::state::StoreXactSlot;

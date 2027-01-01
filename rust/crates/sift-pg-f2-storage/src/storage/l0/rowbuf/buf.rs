@@ -6,7 +6,7 @@ use crate::f2::storage::l0::rowbuf::{
     CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_rb_ctx_create_exact,
     sift_r3_rb_elem_cap, sift_r3_rb_row_cap, spec_int_keys,
 };
-use crate::f2::storage::root::entry::{sift_str_arena_copy, sift_str_arena_init};
+use crate::f2::storage::root::entry::{CStrArena, sift_str_arena_copy};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
@@ -43,7 +43,7 @@ unsafe fn grow<T>(
     // SAFETY: the caller promises it.
     unsafe {
         *array = if array.is_null() {
-            sift_f2d_alloc_huge(cx, bytes, false)?
+            sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?
         } else {
             sift_f2d_repalloc_huge((*array).cast(), bytes)?
         }
@@ -86,36 +86,37 @@ impl CRowBuf {
         unsafe {
             let cx = sift_r3_rb_ctx_create_exact(name.as_ptr())?;
             let made: Result<NonNull<Self>, SiftError> = (|| {
-                let mut made = NonNull::new_unchecked(sift_f2d_alloc_huge(cx, size_of::<Self>(), true)?.cast::<Self>());
+                let mut made =
+                    NonNull::new_unchecked(sift_f2d_alloc_huge(cx.as_ref(), size_of::<Self>(), true)?.cast::<Self>());
                 let rb = made.as_mut();
                 rb.0.cx = cx;
-                sift_str_arena_init(rb.0.strs.as_mut_ptr().cast(), cx);
+                rb.0.strs.as_mut_ptr().cast::<CStrArena>().write(CStrArena::new(cx.as_ref()));
                 rb.0.row_slot_bytes = (size_of::<u64>() + 3 * size_of::<u32>() + SIFT_BOUND_BYTES) as u32;
                 let nc = spec.ncols.max(0) as usize;
                 if nc == 0 {
                     return Ok(made);
                 }
-                rb.0.kinds = sift_f2d_alloc_huge(cx, nc * size_of::<c_int>(), true)?.cast();
-                rb.0.i = sift_f2d_alloc_huge(cx, nc * size_of::<*mut i64>(), true)?.cast();
-                rb.0.f = sift_f2d_alloc_huge(cx, nc * size_of::<*mut f64>(), true)?.cast();
-                rb.0.s = sift_f2d_alloc_huge(cx, nc * size_of::<*mut *const c_char>(), true)?.cast();
-                rb.0.slen = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
-                rb.0.isnull = sift_f2d_alloc_huge(cx, nc * size_of::<*mut bool>(), true)?.cast();
-                rb.0.tag = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u8>(), true)?.cast();
-                rb.0.xpay = sift_f2d_alloc_huge(cx, nc * size_of::<*mut *const c_char>(), true)?.cast();
-                rb.0.xplen = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
+                rb.0.kinds = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<c_int>(), true)?.cast();
+                rb.0.i = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut i64>(), true)?.cast();
+                rb.0.f = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut f64>(), true)?.cast();
+                rb.0.s = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut *const c_char>(), true)?.cast();
+                rb.0.slen = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
+                rb.0.isnull = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut bool>(), true)?.cast();
+                rb.0.tag = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u8>(), true)?.cast();
+                rb.0.xpay = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut *const c_char>(), true)?.cast();
+                rb.0.xplen = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
                 copy_opt(spec.kinds, rb.0.kinds, nc);
                 rb.0.ncols = spec.ncols;
                 if !spec.parent.is_null() {
-                    rb.0.parent = sift_f2d_alloc_huge(cx, nc * size_of::<i16>(), true)?.cast();
-                    rb.0.estart = sift_f2d_alloc_huge(cx, nc * size_of::<*mut u32>(), true)?.cast();
-                    rb.0.nelem = sift_f2d_alloc_huge(cx, nc * size_of::<u32>(), true)?.cast();
-                    rb.0.ecap = sift_f2d_alloc_huge(cx, nc * size_of::<u32>(), true)?.cast();
+                    rb.0.parent = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<i16>(), true)?.cast();
+                    rb.0.estart = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
+                    rb.0.nelem = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<u32>(), true)?.cast();
+                    rb.0.ecap = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<u32>(), true)?.cast();
                     copy_opt(spec.parent, rb.0.parent, nc);
                     for c in 0..nc {
                         if let Some(group) = rb.group_of(c).filter(|&group| !rb.is_group(group)) {
                             opt_slice_mut(rb.0.estart, nc)[group] =
-                                sift_f2d_alloc_huge(cx, size_of::<u32>(), true)?.cast();
+                                sift_f2d_alloc_huge(cx.as_ref(), size_of::<u32>(), true)?.cast();
                         }
                     }
                     rb.list_groups()?;
@@ -142,7 +143,7 @@ impl CRowBuf {
         let list = |list: &[i16]| {
             // SAFETY: the memory is new and has room for the list.
             unsafe {
-                let to = sift_f2d_alloc_huge(self.0.cx, size_of_val(list), false)?.cast::<i16>();
+                let to = sift_f2d_alloc_huge(self.0.cx.as_ref(), size_of_val(list), false)?.cast::<i16>();
                 copy_opt(list.as_ptr(), to, list.len());
                 Ok::<_, SiftError>(to)
             }
@@ -248,7 +249,10 @@ impl CRowBuf {
             } else {
                 let (mut text, mut len) = (ptr::null(), 0);
                 if !cell.isnull {
-                    text = sift_str_arena_copy(self.0.strs.as_mut_ptr().cast(), cell.s, cell.slen);
+                    text = sift_str_arena_copy(
+                        &mut *self.0.strs.as_mut_ptr().cast(),
+                        sift_pg_base::guard::opt_slice(cell.s.cast(), cell.slen as usize),
+                    );
                     len = cell.slen;
                     self.0.mem_bytes += u64::from(len) + 1;
                 }
@@ -261,7 +265,7 @@ impl CRowBuf {
                 let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
                 let mut copy = ptr::null_mut::<u8>();
                 if cell.xplen > 0 {
-                    copy = sift_f2d_alloc_huge(cx, cell.xplen as usize, false)?.cast();
+                    copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.cast();
                     copy_opt(cell.xp.cast(), copy, cell.xplen as usize);
                     if payloads.is_null() {
                         grow(cx, lens, 0, room, true)?;

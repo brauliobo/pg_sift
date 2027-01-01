@@ -1,4 +1,5 @@
 use crate::f2::storage::abi::base::{CColDef, CColPred, CColValue};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 use crate::f2::storage::test_sql::host::{
@@ -41,7 +42,7 @@ struct PullTest {
     spec: CSiftF2PullSpec,
     col_buf: [CSiftF2PullCol; 16],
     grp_buf: [CSiftF2PullGroup; 1],
-    rpred: [CColPred; TP_MAX],
+    rpred: [SiftColPred; TP_MAX],
     epred: [CColPred; TP_MAX],
     vals: [CColValue; 2 * TP_MAX],
     rt: [TestPred; TP_MAX],
@@ -176,9 +177,9 @@ impl PullTest {
             self.rt[self.nrt] = TestPred { slot, op, val };
             self.vals[nv].v_bits = val as u64;
             self.rpred[self.nrt].col = leaf;
-            self.rpred[self.nrt].op = op;
+            self.rpred[self.nrt].op = op as u32;
             self.rpred[self.nrt].nvals = 1;
-            self.rpred[self.nrt].vals = (&raw const self.vals[nv]);
+            self.rpred[self.nrt].vals = (&raw const self.vals[nv]).cast();
             nv += 1;
             self.nrt += 1;
         }

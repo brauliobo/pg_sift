@@ -18,17 +18,14 @@ unsafe extern "C" {
         values: *mut u64,
         isnull: *mut bool,
     );
-    fn RelationGetIndexAttrBitmap(relation: *mut sift_abi::HostRel, attr_kind: i32) -> *mut sift_abi::PgBitmapset;
 }
-
-const INDEX_ATTR_BITMAP_IDENTITY_KEY: i32 = 2;
 
 pg_try! {
     end_scan(sysscandesc: *mut SysScanDescData) => sift_pg_base::pg::externs::systable_endscan(sysscandesc);
     detoast_external(in_datum: usize) -> usize => detoast_external_attr(in_datum as *mut sift_abi::handles::Varlena) as usize;
     form_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> *mut HeapTupleData => heap_form_tuple(in_descriptor, in_values, in_nulls);
     deform_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_tuple: *mut HeapTupleData, in_values: *mut u64, in_nulls: *mut bool) => heap_deform_tuple(in_tuple, in_descriptor, in_values, in_nulls);
-    identity_attrs(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgBitmapset => RelationGetIndexAttrBitmap(in_relation, INDEX_ATTR_BITMAP_IDENTITY_KEY);
+    identity_attrs(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgBitmapset => sift_pg_sys::pg::RelationGetIndexAttrBitmap(in_relation.cast(), sift_pg_sys::pg::IndexAttrBitmapKind::INDEX_ATTR_BITMAP_IDENTITY_KEY).cast();
     names_array(in_values: *mut u64, in_number: i32) -> usize => sift_pg_base::pg::externs::construct_array_builtin(in_values.cast(), in_number, sift_abi::pg::TEXTOID) as usize;
 }
 sift_pg_base::pg_extern! {

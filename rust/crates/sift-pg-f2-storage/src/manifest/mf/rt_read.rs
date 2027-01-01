@@ -9,20 +9,19 @@ use crate::manifest::mf::io::{
     CSiftManifestRead, CSiftManifestRoute, CSiftManifestWalk, CSiftStructRead, MfTree, SIFT_PARTDIR_MAGIC,
     SIFT_PT_PARTDIR, ZERO_BOUND, entry_pack_count, free_opt, palloc_copy, read_image_inner, sift_mf_pg_bump_meta_locks,
     sift_mf_pg_col_meta_copy_inline_try, sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try,
-    sift_mf_pg_holdoff, sift_mf_pg_match_cb_try, sift_mf_pg_phase_visit, sift_mf_pg_struct_epoch_enter,
-    sift_mf_pg_struct_epoch_leave, sift_mf_pg_visit_part_cb_try, sift_mf_pg_xlog_catch_release_buf, sift_route_stats,
-    split_lock,
+    sift_mf_pg_holdoff, sift_mf_pg_phase_visit, sift_mf_pg_struct_epoch_enter, sift_mf_pg_struct_epoch_leave,
+    sift_mf_pg_xlog_catch_release_buf, sift_route_stats, split_lock,
 };
 use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::manifest::mf::state::RelListPages;
-use crate::manifest::ops::{sift_rs_mf_leaf_search, sift_rs_mf_validate_dir_page};
 use crate::manifest::pg_io::{pg_call_res, pg_check_interrupts, sift_f2_pg_buf_page, sift_f2_pg_col_meta_read_try};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_manifest::bounds::{BoundBytes, bound_contains};
+use sift_f2_manifest::partdir::{leaf_search, validate_partdir_page_buf};
 use sift_f2_manifest::partlist_stream::{
     EntryVisitor, find_key_at_with, pack_due_with, read_leaf_from_with, visit_range_with,
 };
@@ -126,26 +125,25 @@ pub(crate) fn recheck_version_inner(r: &CSiftStructRead) -> Result<u64, SiftErro
         Ok(unsafe { (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).manifest_version })
     }
 }
-pub unsafe fn sift_mf_recheck_version(read: *const CSiftStructRead) -> u64 {
-    let r = unsafe { &*read };
+pub fn sift_mf_recheck_version(r: &CSiftStructRead) -> u64 {
     pg_call_res(r.rel, || recheck_version_inner(r))
 }
-pub fn read_dir_buf(rel: *mut sift_abi::HostRel, blk: u32, level: u16) -> Result<[u8; BLCKSZ], SiftError> {
+pub fn read_dir_buf(rel: &sift_abi::HostRel, blk: u32, level: u16) -> Result<[u8; BLCKSZ], SiftError> {
     sift_mf_pg_phase_visit(2);
     let mut img = [0u8; BLCKSZ];
-    read_image_inner(unsafe { &*rel }, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, 0, 0, &mut img)?;
+    read_image_inner(rel, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, 0, 0, &mut img)?;
     #[cfg(feature = "testing")]
     unsafe {
         sift_test_manifest_dir_visits += 1;
     }
-    unsafe { sift_rs_mf_validate_dir_page(img.as_ptr(), blk, level) }?;
+    validate_partdir_page_buf(&img, sift_host::BlockNo::new(blk), level)?;
     Ok(img)
 }
 pub(crate) fn read_tree_paths_inner(rel: &sift_abi::HostRel, keys: &[BoundBytes]) -> Result<MfTree, SiftError> {
     let guard = StructReadGuard::begin(rel)?;
     let meta = mf_read_meta_inner(guard.as_ref(), None)?;
     let state = PartDirTreeState::load(meta.partdir_root_blk, meta.partdir_level as u16, keys, |blk, lvl| {
-        read_dir_buf(rel.as_ptr(), blk, lvl)
+        read_dir_buf(rel, blk, lvl)
     })?;
     Ok(MfTree { meta, state })
 }
@@ -256,11 +254,10 @@ pub(crate) fn read_range_guarded(
         unsafe { *page = meta.clone() };
     }
     if !scopes.is_null() {
-        let (mut sc, mut nsc) = (ptr::null_mut(), 0i32);
-        read_scopes_inner(rel, &meta, &mut sc, &mut nsc)?;
+        let refs = read_scopes_inner(rel, &meta)?;
         unsafe {
-            *scopes = sc;
-            sift_pg_base::guard::write_opt(nscopes, nsc);
+            *scopes = crate::manifest::aux::host_alloc_copy(&refs)?;
+            sift_pg_base::guard::write_opt(nscopes, refs.len() as c_int);
         }
     }
     Ok(out)
@@ -293,10 +290,9 @@ pub(crate) fn manifest_pack_due_inner(rel: &sift_abi::HostRel) -> Result<bool, S
 pub fn sift_manifest_pack_due(rel: &sift_abi::HostRel) -> bool {
     pg_call_res(rel.as_ptr(), || manifest_pack_due_inner(rel))
 }
-pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo: *const u8) -> Result<CSiftManifestRead, SiftError> {
+pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo_b: &BoundBytes) -> Result<CSiftManifestRead, SiftError> {
     let guard = StructReadGuard::begin(rel)?;
     let meta = mf_read_meta_inner(guard.as_ref(), None)?;
-    let lo_b = unsafe { &*lo.cast::<BoundBytes>() };
     let (entries, pages, path_hi) = read_leaf_from_with(
         BlockNo::new(meta.partdir_root_blk),
         meta.partdir_level as u16,
@@ -316,7 +312,7 @@ pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo: *const u8) -> Re
         _pad0: 0,
     })
 }
-pub(crate) fn sift_manifest_read_leaf_from(rel: &sift_abi::HostRel, lo: *const u8) -> CSiftManifestRead {
+pub(crate) fn sift_manifest_read_leaf_from(rel: &sift_abi::HostRel, lo: &BoundBytes) -> CSiftManifestRead {
     pg_call_res(rel.as_ptr(), || read_leaf_from_inner(rel, lo))
 }
 pub fn find_key_ver_inner(
@@ -336,7 +332,7 @@ pub fn find_key_ver_inner(
                 sift_mf_pg_col_meta_copy_inline_try(pin.as_ref().meta, &mut inl, &mut ninl)?;
                 let idx = match key {
                     None => 0usize,
-                    Some(k) => sift_rs_mf_leaf_search(inl, ninl, k.as_ptr()) as usize,
+                    Some(k) => leaf_search(sift_pg_base::guard::opt_slice(inl, ninl.max(0) as usize), k),
                 };
                 ent = *inl.add(idx);
                 free_opt(inl);
@@ -357,19 +353,8 @@ pub fn find_key_ver_inner(
         Ok((meta.manifest_version, out))
     }
 }
-pub(crate) unsafe fn sift_manifest_find_key_ver(
-    rel: &sift_abi::HostRel,
-    key: *const u8,
-    out: *mut SiftPartitionEntry,
-) -> u64 {
-    pg_call_res(rel.as_ptr(), || {
-        let (ver, ent) = find_key_ver_inner(rel, unsafe { key.cast::<BoundBytes>().as_ref() }, false)?;
-        unsafe { *out = ent };
-        Ok(ver)
-    })
-}
-pub unsafe fn sift_manifest_find_key(rel: &sift_abi::HostRel, key: *const u8, out: *mut SiftPartitionEntry) {
-    let _ = unsafe { sift_manifest_find_key_ver(rel, key, out) };
+pub fn sift_manifest_find_key(rel: &sift_abi::HostRel, key: Option<&BoundBytes>) -> (u64, SiftPartitionEntry) {
+    pg_call_res(rel.as_ptr(), || find_key_ver_inner(rel, key, false))
 }
 /// The partition of `key`, which is often the one that `route` has from the key before.
 pub(crate) fn route_inner<'r>(
@@ -411,7 +396,8 @@ pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     ver_out: *mut u64,
 ) -> bool {
     unsafe {
-        let ver = sift_manifest_find_key_ver(&*rel, key_lo, out);
+        let (ver, entry) = sift_manifest_find_key(&*rel, key_lo.cast::<BoundBytes>().as_ref());
+        out.write(entry);
         sift_pg_base::guard::write_opt(ver_out, ver);
         (*out).part_id == part_id
     }
@@ -426,20 +412,22 @@ pub unsafe fn sift_manifest_find_entry(
 }
 pub fn entry_current_inner(
     rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
+    entry: Option<&SiftPartitionEntry>,
     version: u64,
-    ver_out: *mut u64,
+    ver_out: Option<&mut u64>,
 ) -> Result<bool, SiftError> {
     if version != 0 {
         let m = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
             sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
         })?;
         if m.manifest_version == version {
-            unsafe { sift_pg_base::guard::write_opt(ver_out, version) };
+            if let Some(out) = ver_out {
+                *out = version;
+            }
             return Ok(true);
         }
     }
-    let Some(e) = (unsafe { entry.as_ref() }) else {
+    let Some(e) = entry else {
         return Ok(false);
     };
     let (cur, now) = find_key_ver_inner(rel, Some(&e.key_lo), false)?;
@@ -452,7 +440,9 @@ pub fn entry_current_inner(
     if !same {
         return Ok(false);
     }
-    unsafe { sift_pg_base::guard::write_opt(ver_out, cur) };
+    if let Some(out) = ver_out {
+        *out = cur;
+    }
     Ok(true)
 }
 pub fn lock_part_inner(
@@ -517,7 +507,7 @@ pub(crate) fn walk_entries_inner(
             None,
             None,
             false,
-            &mut |blk, lvl| read_dir_buf(walk.rel, blk, lvl),
+            &mut |blk, lvl| read_dir_buf(unsafe { &*walk.rel }, blk, lvl),
             &mut |ent| on_entry(ent),
         )?;
         return Ok(found);
@@ -542,9 +532,11 @@ pub unsafe extern "C" fn sift_manifest_walk_partitions(
             pg_check_interrupts()?;
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(unsafe { &*w.rel }, ent, w.version, &mut tv)?;
-            let mut stop = false;
-            unsafe { sift_mf_pg_visit_part_cb_try(&*w.rel, ent, &tv, w.version, visit_cb, arg, &mut stop) }?;
-            Ok(stop)
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    visit_cb(w.rel, ptr::from_ref(ent).cast(), ptr::from_ref(&tv).cast(), w.version, arg)
+                })
+            }
         })
     })
 }
@@ -582,11 +574,9 @@ pub unsafe extern "C" fn sift_manifest_any_partition(
     pg_call_res(rel, || {
         let guard = StructReadGuard::begin(unsafe { &*rel })?;
         let walk = open_walk_from_read(unsafe { &*rel }, guard.as_ref())?;
-        let res = walk_entries_inner(&walk, |ent| {
-            let mut matched = false;
-            unsafe { sift_mf_pg_match_cb_try(&*rel, ent, match_cb, arg, &mut matched) }?;
-            Ok(matched)
-        });
+        type MatchFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *const SiftPartitionEntry, *mut c_void) -> bool;
+        let matches: MatchFn = unsafe { *(&raw const match_cb).cast() };
+        let res = walk_entries_inner(&walk, |ent| unsafe { sift_pg_base::pg::pg_try_call(|| matches(rel, ent, arg)) });
         unsafe { free_opt(walk.inl) };
         res
     })

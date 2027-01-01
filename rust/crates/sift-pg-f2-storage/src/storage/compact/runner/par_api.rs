@@ -120,7 +120,7 @@ unsafe fn share_directories(rel: &sift_abi::HostRel, sh: *mut CompactParShared) 
             let d = ins.add(i);
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw = ptr::null_mut();
-                let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast::<CSiftPart>();
+                let part = sift_compact_open_input(rel, &*d, part_id, &mut cx_raw).cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel.as_ptr(), part);
                 (dir, cx_raw, (*part).hdr().ngranules)
             })?;
@@ -148,8 +148,7 @@ unsafe fn run_share(rel: &sift_abi::HostRel, sh: *mut CompactParShared, slots: *
         let slot = slot_at(slots, shared.slot_cap, s);
         let nin = shared.nin.max(0) as usize;
         sift_f2c_compact_visit(41);
-        let sub =
-            pg_alloc(ptr::null_mut(), nin.max(1) * size_of::<CSiftCompactSlice>(), false).cast::<CSiftCompactSlice>();
+        let sub = pg_alloc(None, nin.max(1) * size_of::<CSiftCompactSlice>(), false).cast::<CSiftCompactSlice>();
         let dir = directories_of(sh);
         let rows = dir.add(shared.total as usize).cast::<u16>();
         let ins = inputs_of(sh);
@@ -412,7 +411,7 @@ pub unsafe fn sift_compact_par_write(
                 let _ = sift_rs_par_res_add(res, &(*slot).res);
                 if stopped == 0 && (*slot).nwide > 0 {
                     let nw = (*slot).nwide;
-                    let buf = pg_alloc(ptr::null_mut(), (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
+                    let buf = pg_alloc(None, (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
                     let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
                     sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
                     let mut v = SiftExtVec { ext: buf.cast(), n: nw as i32, cap: nw as i32 };
@@ -477,7 +476,7 @@ pub unsafe fn sift_compact_par_run(
         if par == SIFT_COMPACT_PAR_DONE {
             for i in 0..ngens.max(0) as usize {
                 let mut icx = ptr::null_mut();
-                let part = sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
+                let part = sift_compact_open_input(rel, &*descs.add(i), part_id as u32, &mut icx);
                 sift_compact_release_part(part, rel_ext, nrel);
                 sift_f2d_mcxt_delete(icx);
             }

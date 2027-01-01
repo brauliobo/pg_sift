@@ -2,6 +2,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 use sift_f2_manifest::plan_cache::{CtxAction, CtxId, PlanCardLifecycle, SnapId, SnapViewState};
+use sift_pg_base::pg::McxtRef;
 pub const SIFT_PLAN_ACT_ADOPT_IN: u8 = 1;
 pub const SIFT_PLAN_ACT_DELETE_CX: u8 = 2;
 /// C-ABI host allocator action mirroring `SiftPlanCtxAction` (`src/col/f2/ffi.h`).
@@ -49,167 +50,127 @@ sift_pg_base::pg_backend_local! {
     static PLAN_LIFECYCLE: RefCell<PlanCardLifecycle> = RefCell::new(PlanCardLifecycle::new());
     static OVERFLOW_ACTIONS: RefCell<Vec<CtxAction>> = const { RefCell::new(Vec::new()) };
 }
-fn ptr_to_ctx(p: *mut c_void) -> Option<CtxId> {
-    if p.is_null() { None } else { Some(CtxId(p as usize)) }
+fn ctx_id(cx: McxtRef<'_>) -> CtxId {
+    CtxId(cx.as_ptr() as usize)
 }
-fn write_bool(out: &mut bool, val: bool) {
-    *out = val;
-}
-unsafe fn write_state(out: *mut CPlanViewState, st: SnapViewState) {
-    if !out.is_null() {
-        unsafe { *out = CPlanViewState::from(st) };
+fn write_actions(actions: Vec<CtxAction>, out: &mut [CPlanCtxAction], more_out: &mut bool) -> usize {
+    let take = actions.len().min(out.len());
+    let mut actions = actions.into_iter();
+    for (dst, action) in out.iter_mut().zip(&mut actions) {
+        *dst = action.into();
     }
-}
-unsafe fn write_actions(actions: Vec<CtxAction>, out: *mut CPlanCtxAction, cap: usize, more_out: &mut bool) -> usize {
-    unsafe {
-        let take = if out.is_null() { 0 } else { actions.len().min(cap) };
-        for (i, act) in actions.iter().take(take).enumerate() {
-            out.add(i).write(CPlanCtxAction::from(*act));
-        }
-        let has_more = actions.len() > take;
-        if has_more {
-            OVERFLOW_ACTIONS.with(|cell| {
-                let mut stack = cell.borrow_mut();
-                for act in actions.into_iter().skip(take).rev() {
-                    stack.push(act);
-                }
-            });
-        }
-        write_bool(more_out, has_more);
-        take
+    *more_out = !actions.as_slice().is_empty();
+    if *more_out {
+        OVERFLOW_ACTIONS.with(|cell| cell.borrow_mut().extend(actions.rev()));
     }
+    take
 }
-unsafe fn apply_state_op(
-    state_out: *mut CPlanViewState,
+fn apply_state_op(
+    state_out: &mut CPlanViewState,
     op: impl FnOnce(&mut PlanCardLifecycle) -> Option<SnapViewState>,
 ) -> bool {
-    let res = PLAN_LIFECYCLE.with(|cell| op(&mut cell.borrow_mut()));
-    if let Some(st) = res {
-        unsafe { write_state(state_out, st) };
-        true
-    } else {
-        false
-    }
+    let Some(state) = PLAN_LIFECYCLE.with(|cell| op(&mut cell.borrow_mut())) else { return false };
+    *state_out = state.into();
+    true
 }
 pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut sift_abi::HostMemCtx) -> u64 {
-    let Some(cx_id) = ptr_to_ctx(snap_cx.cast()) else {
+    if snap_cx.is_null() {
         return 0;
-    };
-    PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().register_snapshot(cx_id).0)
+    }
+    PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().register_snapshot(CtxId(snap_cx as usize)).0)
 }
-pub unsafe fn sift_rs_plan_cache_pin(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
-    unsafe { apply_state_op(state_out, |lc| lc.pin(SnapId(snap_id))) }
+pub(crate) fn sift_rs_plan_cache_pin(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
+    apply_state_op(state_out, |lc| lc.pin(SnapId(snap_id)))
 }
-pub unsafe fn sift_rs_plan_cache_unpin(
+pub(crate) fn sift_rs_plan_cache_unpin(
     snap_id: u64,
     deleted_out: &mut bool,
     became_unpinned_live_out: &mut bool,
     state_out: &mut CPlanViewState,
-    acts: *mut CPlanCtxAction,
-    cap: usize,
+    acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
     let res = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().unpin(SnapId(snap_id)));
-    unsafe {
-        write_bool(deleted_out, res.deleted);
-        write_bool(became_unpinned_live_out, res.became_unpinned_live);
-        write_state(state_out, res.state);
-        write_actions(res.actions, acts, cap, more_out)
-    }
+    *deleted_out = res.deleted;
+    *became_unpinned_live_out = res.became_unpinned_live;
+    *state_out = res.state.into();
+    write_actions(res.actions, acts, more_out)
 }
-pub unsafe fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
-    unsafe { apply_state_op(state_out, |lc| lc.mark_live(SnapId(snap_id))) }
+pub(crate) fn sift_rs_plan_cache_mark_live(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
+    apply_state_op(state_out, |lc| lc.mark_live(SnapId(snap_id)))
 }
-pub unsafe fn sift_rs_plan_cache_unlink_for_refresh(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
-    unsafe { apply_state_op(state_out, |lc| lc.unlink_for_refresh(SnapId(snap_id))) }
+pub(crate) fn sift_rs_plan_cache_unlink_for_refresh(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
+    apply_state_op(state_out, |lc| lc.unlink_for_refresh(SnapId(snap_id)))
 }
-pub unsafe fn sift_rs_plan_cache_mark_private(
+pub(crate) fn sift_rs_plan_cache_mark_private(
     snap_id: u64,
     drop_temp_pin: bool,
     state_out: &mut CPlanViewState,
 ) -> bool {
-    unsafe { apply_state_op(state_out, |lc| lc.mark_private(SnapId(snap_id), drop_temp_pin)) }
+    apply_state_op(state_out, |lc| lc.mark_private(SnapId(snap_id), drop_temp_pin))
 }
-pub unsafe fn sift_rs_plan_cache_retire(
+pub(crate) fn sift_rs_plan_cache_retire(
     snap_id: u64,
     deleted_out: &mut bool,
     still_pinned_out: &mut bool,
     state_out: &mut CPlanViewState,
-    acts: *mut CPlanCtxAction,
-    cap: usize,
+    acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
     let res = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().retire(SnapId(snap_id)));
-    unsafe {
-        write_bool(deleted_out, res.deleted);
-        write_bool(still_pinned_out, res.still_pinned);
-        write_state(state_out, res.state);
-        write_actions(res.actions, acts, cap, more_out)
-    }
+    *deleted_out = res.deleted;
+    *still_pinned_out = res.still_pinned;
+    *state_out = res.state.into();
+    write_actions(res.actions, acts, more_out)
 }
-pub unsafe fn sift_rs_plan_cache_replace_card(
+pub(crate) unsafe fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
-    new_card_cx: *mut sift_abi::HostMemCtx,
+    new_card_cx: Option<McxtRef<'_>>,
     state_out: &mut CPlanViewState,
-    acts: *mut CPlanCtxAction,
-    cap: usize,
+    acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
     let (st, actions) =
-        PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().replace_card(SnapId(snap_id), ptr_to_ctx(new_card_cx.cast())));
-    unsafe {
-        write_state(state_out, st);
-        write_actions(actions, acts, cap, more_out)
-    }
+        PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().replace_card(SnapId(snap_id), new_card_cx.map(ctx_id)));
+    *state_out = st.into();
+    write_actions(actions, acts, more_out)
 }
-pub unsafe fn sift_rs_plan_cache_share_card(
+pub(crate) unsafe fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
-    shared_parent: *mut sift_abi::HostMemCtx,
+    shared_parent: Option<McxtRef<'_>>,
     to_state_out: &mut CPlanViewState,
-    acts: *mut CPlanCtxAction,
-    cap: usize,
+    acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
-    unsafe {
-        let Some(parent_id) = ptr_to_ctx(shared_parent.cast()) else {
-            write_bool(more_out, false);
-            return 0;
-        };
-        let (st, actions) = PLAN_LIFECYCLE
-            .with(|cell| cell.borrow_mut().share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id));
-        write_state(to_state_out, st);
-        write_actions(actions, acts, cap, more_out)
-    }
+    let Some(parent_id) = shared_parent.map(ctx_id) else {
+        *more_out = false;
+        return 0;
+    };
+    let (st, actions) =
+        PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().share_card(SnapId(from_snap_id), SnapId(to_snap_id), parent_id));
+    *to_state_out = st.into();
+    write_actions(actions, acts, more_out)
 }
-pub unsafe fn sift_rs_plan_cache_on_context_deleted(
+pub(crate) fn sift_rs_plan_cache_on_context_deleted(
     snap_id: u64,
-    acts: *mut CPlanCtxAction,
-    cap: usize,
+    acts: &mut [CPlanCtxAction],
     more_out: &mut bool,
 ) -> usize {
     let actions = PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().on_context_deleted(SnapId(snap_id)));
-    unsafe { write_actions(actions, acts, cap, more_out) }
+    write_actions(actions, acts, more_out)
 }
-pub unsafe fn sift_rs_plan_cache_drain_actions(acts: *mut CPlanCtxAction, cap: usize, more_out: &mut bool) -> usize {
-    unsafe {
-        let (mut batch, mut has_more) = (Vec::new(), false);
-        OVERFLOW_ACTIONS.with(|cell| {
-            let mut stack = cell.borrow_mut();
-            let n = if acts.is_null() { 0 } else { stack.len().min(cap) };
-            for _ in 0..n {
-                if let Some(act) = stack.pop() {
-                    batch.push(act);
-                }
-            }
-            has_more = !stack.is_empty();
-        });
-        for (i, act) in batch.iter().enumerate() {
-            acts.add(i).write(CPlanCtxAction::from(*act));
+pub(crate) fn sift_rs_plan_cache_drain_actions(acts: &mut [CPlanCtxAction], more_out: &mut bool) -> usize {
+    OVERFLOW_ACTIONS.with(|cell| {
+        let mut stack = cell.borrow_mut();
+        let take = acts.len().min(stack.len());
+        let start = stack.len() - take;
+        for (dst, action) in acts.iter_mut().zip(stack.drain(start..).rev()) {
+            *dst = action.into();
         }
-        write_bool(more_out, has_more);
-        batch.len()
-    }
+        *more_out = !stack.is_empty();
+        take
+    })
 }
 pub fn sift_rs_plan_cache_is_pinned(snap_id: u64) -> bool {
     PLAN_LIFECYCLE.with(|cell| cell.borrow().is_pinned(SnapId(snap_id)))

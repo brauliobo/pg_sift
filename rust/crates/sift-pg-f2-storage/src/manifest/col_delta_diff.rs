@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
     oe: &[*mut CSiftCell],
     nc: &[CSiftCell],
     ne: &[*mut CSiftCell],
-    out_cx: *mut HostMemCtx,
+    out_cx: &HostMemCtx,
     out: &mut CSiftF2DiffResult,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -317,6 +317,7 @@ pub(crate) unsafe fn sift_f2_diff_update(
 ) {
     let index = unsafe { *env.cast::<*mut c_void>() };
     super::pg_io::pg_call_res(index.cast(), || unsafe {
-        sift_r3_diff_update_try(env.cast(), oldt.cast(), newt.cast(), res)
+        res.write(sift_r3_diff_update_try(&*env.cast(), &*oldt, &*newt)?);
+        Ok(())
     });
 }

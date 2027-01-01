@@ -29,8 +29,12 @@ fn column(chunks: &[CChunkRef], col: c_int) -> Result<&CChunkRef, sift_host::Sif
         .ok_or_else(|| corrupt_err(format!("sift: column {col} is past the {} columns of the granule", columns.len())))
 }
 #[inline]
-fn exc_mask_of(h: *const CExcHeader, flags: u16) -> *const u64 {
-    if flags & SIFT_EXC_MASKED != 0 { h.wrapping_add(1).cast() } else { ptr::null() }
+fn exc_mask_of(h: &CExcHeader, flags: u16) -> &[u64] {
+    if flags & SIFT_EXC_MASKED != 0 {
+        unsafe { opt_slice(ptr::from_ref(h).add(1).cast(), SIFT_GRANULE_ROWS.div_ceil(64)) }
+    } else {
+        &[]
+    }
 }
 #[inline]
 fn exc_row_maybe(mask: &[u64], row: u32) -> bool {
@@ -66,9 +70,8 @@ fn exc_seek<'a>(
     *cursor += 1;
     Some(&entries[pos..=pos + 1])
 }
-pub unsafe fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
+pub unsafe fn sift_exc_reader_tag(er: &mut CExcReader, row: u32) -> u8 {
     unsafe {
-        let Some(er) = er.as_mut() else { return 0 };
         let mask = opt_slice(er.mask, SIFT_GRANULE_ROWS.div_ceil(64));
         let entries = opt_slice(er.entries, er.n_entries as usize + 1);
         exc_seek(entries, &mut er.cursor, mask, row).map_or(0, |pair| pair[0].reserved)
@@ -239,10 +242,10 @@ pub unsafe fn sift_rs_granule_tids_head(
     }
 }
 unsafe fn decode_column<T: FromZeros + Copy + Default>(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
-    out: *mut T,
-    isnull: *mut bool,
+    out: &mut [T],
+    isnull: &mut [bool],
     decode: impl FnOnce(&CChunk, &mut [T]) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller supplies one output and null flag per chunk row.
@@ -251,12 +254,13 @@ unsafe fn decode_column<T: FromZeros + Copy + Default>(
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
         let n = c.nrows as usize;
         let count = c.nnonnull as usize;
-        zero_slice(out, n);
-        zero_slice(isnull, n);
-        let out = opt_slice_mut(out, n);
+        let out = &mut out[..n];
+        let isnull = &mut isnull[..n];
+        out.fill(T::new_zeroed());
+        isnull.fill(false);
         let result = decode(&c, &mut out[..count]);
         if result.is_ok() {
-            validity(&c).expand_column(count, out, opt_slice_mut(isnull, n));
+            validity(&c).expand_column(count, out, isnull);
         }
         sift_chunk_close(&mut c);
         result
@@ -269,7 +273,9 @@ pub unsafe fn sift_rs_granule_ints(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        decode_column(v, col, out, isnull, |c, values| {
+        let vr = &*v;
+        let n = usize::from((*vr.hdr).nrows);
+        decode_column(vr, col, opt_slice_mut(out, n), opt_slice_mut(isnull, n), |c, values| {
             sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values.as_mut_ptr())
         })
     }
@@ -281,33 +287,28 @@ pub unsafe fn sift_rs_granule_f8(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        decode_column(v, col, out, isnull, |c, values| {
+        let vr = &*v;
+        let n = usize::from((*vr.hdr).nrows);
+        decode_column(vr, col, opt_slice_mut(out, n), opt_slice_mut(isnull, n), |c, values| {
             sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values.as_mut_ptr())
         })
     }
 }
 unsafe fn point_decode_scalar<T: FromZeros + Copy + Default>(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
-    rows: *const u16,
-    nrows: u16,
-    out: *mut T,
-    isnull: *mut bool,
+    rows: &[u16],
+    out: &mut [T],
+    isnull: &mut [bool],
     decode: impl FnOnce(&CChunk, &[u32], &mut [T]) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the selection and both disjoint outputs span nrows entries.
+    // SAFETY: the selection and both disjoint outputs span rows.len() entries.
     unsafe {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &mut c)?;
-        let n = usize::from(nrows);
-        zero_slice(out, n);
-        zero_slice(isnull, n);
-        let result = validity(&c).decode_points(
-            opt_slice(rows, n),
-            opt_slice_mut(out, n),
-            opt_slice_mut(isnull, n),
-            |indices, values| decode(&c, indices, values),
-        );
+        out.fill(T::new_zeroed());
+        isnull.fill(false);
+        let result = validity(&c).decode_points(rows, out, isnull, |indices, values| decode(&c, indices, values));
         sift_chunk_close(&mut c);
         result
     }
@@ -320,7 +321,17 @@ pub unsafe fn sift_rs_granule_point_ints(
     out: *mut i64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { point_decode_scalar(v, col, rows, nrows, out, isnull, chunk_ints_sel_impl) }
+    let n = usize::from(nrows);
+    unsafe {
+        point_decode_scalar(
+            &*v,
+            col,
+            opt_slice(rows, n),
+            opt_slice_mut(out, n),
+            opt_slice_mut(isnull, n),
+            chunk_ints_sel_impl,
+        )
+    }
 }
 pub unsafe fn sift_rs_granule_point_f8(
     v: *const CGranuleView,
@@ -330,7 +341,17 @@ pub unsafe fn sift_rs_granule_point_f8(
     out: *mut f64,
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { point_decode_scalar(v, col, rows, nrows, out, isnull, chunk_f8_sel_impl) }
+    let n = usize::from(nrows);
+    unsafe {
+        point_decode_scalar(
+            &*v,
+            col,
+            opt_slice(rows, n),
+            opt_slice_mut(out, n),
+            opt_slice_mut(isnull, n),
+            chunk_f8_sel_impl,
+        )
+    }
 }
 pub mod chunk_read;
 pub use chunk_read as ext;

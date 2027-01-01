@@ -5,7 +5,7 @@
 //!   `select_best_in_pred`
 //! - `src/col/f2/agg/map_preagg_contract.c` & `two_preagg_comp.c`: `pag_enum_hash`,
 //!   `enum_hash_collision_free`, `enum_dict_all_collision_free`, `enum_hash_count`,
-//!   `enum_aggs_count_only`, `cube_has_dist_leaf`.
+//!   `cube_has_dist_leaf`.
 
 use crate::f2_root::check_aux_preagg::PAG_ENUM_SLOTS;
 use std::collections::{HashMap, HashSet};
@@ -86,12 +86,6 @@ pub fn enum_hash_count(
         }
     }
     0
-}
-
-/// Checks whether every aggregate kind is count-only (`COUNT_STAR`, `COUNT_ROWS`, `GROUPING`).
-#[inline]
-pub fn enum_aggs_count_only(kinds: &[u32], count_star: u32, count_rows: u32, grouping: u32) -> bool {
-    kinds.iter().all(|&k| k == count_star || k == count_rows || k == grouping)
 }
 
 /// Checks whether `leaf` appears in `dim_leaves` or `dist_leaves` (`map_preagg_contract.c:cube_has_dist_leaf`).

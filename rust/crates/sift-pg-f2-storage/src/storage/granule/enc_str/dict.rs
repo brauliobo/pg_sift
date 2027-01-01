@@ -28,7 +28,8 @@ pub(crate) unsafe fn chunk_put_inline_impl(
     Ok(())
 }
 #[inline]
-unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, p: *const c_char, len: u32) {
+unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, bytes: Option<&[u8]>, pad_len: u32) {
+    let (p, len) = bytes.map_or((ptr::null(), pad_len), |b| (b.as_ptr().cast(), b.len() as u32));
     unsafe {
         let idx = sp.n as usize;
         *sp.v.add(idx) = CChunkSplice { at: s.len as u32, len, p };
@@ -42,7 +43,7 @@ pub(crate) unsafe fn chunk_bytes_impl(
     value: &[u8],
 ) -> Result<(), SiftError> {
     if let Some(sp) = sp {
-        unsafe { splice_add(s, sp, value.as_ptr().cast(), value.len() as u32) };
+        unsafe { splice_add(s, sp, Some(value), 0) };
         Ok(())
     } else {
         sb_append(s, value)
@@ -52,21 +53,20 @@ pub(crate) unsafe fn chunk_pad8_impl(s: &mut CStringInfoData, sp: Option<&mut CC
     let Some(sp) = sp else { return sb_pad8(s) };
     let pad = ((s.len as u64).wrapping_add(sp.bytes).wrapping_neg() & 7) as u32;
     if pad > 0 {
-        unsafe { splice_add(s, sp, ptr::null(), pad) };
+        unsafe { splice_add(s, sp, None, pad) };
     }
     Ok(())
 }
-unsafe fn dict_enc_adopt_impl(
+pub(crate) unsafe fn dict_enc_adopt_impl(
     col: &CColIn,
     n: c_int,
-    ad: *const CGranulePartDict,
+    ad: Option<&CGranulePartDict>,
 ) -> Result<*mut CR3DictEnc, SiftError> {
     unsafe {
-        if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO || col.s.is_null() || ad.is_null() {
+        let Some(ad) = ad else {
             return Ok(ptr::null_mut());
-        }
-        let ad = &*ad;
-        if ad.n == 0 {
+        };
+        if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO || col.s.is_null() || ad.n == 0 {
             return Ok(ptr::null_mut());
         }
         let nu = n.max(0) as usize;
@@ -227,8 +227,8 @@ fn chunk_put_spliced_impl(
 pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
     if nn < 64 { 0 } else { (nn * 35 / 100).min(SIFT_DICT_PART_MAX as u64) as u32 }
 }
-pub unsafe fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
-    unsafe { dict_find_impl(&*d, slice_of(s, len)) }
+pub fn sift_dict_find(d: &CR3DictEnc, s: &[u8]) -> u32 {
+    unsafe { dict_find_impl(d, s) }
 }
 pub fn sift_chunk_payload(c: &CColIn, n: c_int) -> u64 {
     let mut total = str_total(c, n);
@@ -236,18 +236,6 @@ pub fn sift_chunk_payload(c: &CColIn, n: c_int) -> u64 {
         total += xp_len(c, i) as u64;
     }
     total
-}
-pub(crate) unsafe fn sift_r3_dict_enc_adopt(
-    col: &CColIn,
-    n: c_int,
-    ad: *const CGranulePartDict,
-    out: *mut *mut CR3DictEnc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = dict_enc_adopt_impl(col, n, ad)?;
-        *out = d;
-        Ok(())
-    }
 }
 pub unsafe fn sift_r3_dict_enc_build(
     col: *const CColIn,

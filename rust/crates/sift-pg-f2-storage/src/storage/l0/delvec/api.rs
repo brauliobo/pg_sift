@@ -37,10 +37,10 @@ pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: &mut u64) -
     }
 }
 pub unsafe fn sift_dv_extents(rel: &sift_abi::HostRel, d: *const CPartDesc, out_ext: *mut *mut CExtent) -> c_int {
-    unsafe { pg_result_out(rel.as_ptr(), 0, |n| sift_r3_dv_extents(rel, d, out_ext, n)) }
+    unsafe { pg_result_out(rel.as_ptr(), 0, |n| sift_r3_dv_extents(rel, &*d.cast(), out_ext, n)) }
 }
 pub unsafe fn sift_dv_extents_push(rel: &sift_abi::HostRel, d: *const CPartDesc, v: *mut *mut CExtent, n: *mut c_int) {
-    unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_extents_push(rel, d, v, n)) };
+    unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_extents_push(rel, &*d.cast(), v, n)) };
 }
 pub unsafe fn sift_dv_settle_part(
     rel: *mut sift_abi::HostRel,
@@ -178,7 +178,7 @@ pub unsafe fn sift_dv_stream_len(rel: &sift_abi::HostRel, dv_blk: u32) -> u32 {
     unsafe { sift_dv_stamp(rel, dv_blk) }.pages
 }
 pub unsafe extern "C" fn sift_dv_part_ndead(rel: *mut sift_abi::HostRel, d: *const CPartDesc) -> u64 {
-    unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(&*rel, d, n)) }
+    unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(&*rel, &*d.cast(), n)) }
 }
 pub unsafe fn sift_dv_refresh_desc(rel: &sift_abi::HostRel, d: *mut CPartDesc) -> u32 {
     unsafe {

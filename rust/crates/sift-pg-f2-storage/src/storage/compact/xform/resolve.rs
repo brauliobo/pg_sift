@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::compact::xform::ops::{
     CSiftCompactLineageView, CSiftLineageLog, CSiftTransformPreaggCorrs, sift_f2_pg_xform_visit,
-    sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg, sift_rs_xform_source_gens,
+    sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg,
     sift_rs_xform_to_scope_log,
 };
 use crate::host::SiftDerivedLedger;
@@ -53,18 +53,6 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
                 out,
                 ok,
             )
-        })
-    }
-}
-pub unsafe fn sift_transform_source_gens(
-    base_rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
-    gens: *mut c_void,
-) -> bool {
-    unsafe {
-        sift_f2_pg_xform_visit(2);
-        pg_result_out(base_rel.as_ptr(), false, |ok| {
-            sift_rs_xform_source_gens(base_rel, crate::storage::part::base::api::open_part(part)?, gens, ok)
         })
     }
 }

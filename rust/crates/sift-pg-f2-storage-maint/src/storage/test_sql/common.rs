@@ -10,7 +10,7 @@ use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranulePartDi
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::granule::core::sift_rs_granule_open_part;
 use crate::f2::storage::granule::part::read_exports::{
-    sift_r3_part_dict_load, sift_r3_part_dicts, sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
+    part_dicts, sift_r3_part_dict_load, sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
 };
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
@@ -212,7 +212,7 @@ pub fn find_parts_rs(
     unsafe {
         let part_id = arg_i64(fcinfo, idarg)?;
         let lo = arg_bound_rs(fcinfo, loarg)?;
-        let mr = { mf_read_range(&*rel, lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel, Some(&lo), None) }?;
         if mr.n == 0 || mr.entries.is_null() {
             if !mr.entries.is_null() {
                 pg_free(mr.entries);
@@ -250,7 +250,7 @@ pub fn read_parts_vec(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<
 }
 pub fn read_all_partitions(rel: *mut HostRel) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
     unsafe {
-        let mr = { mf_read_range(&*rel, ptr::null(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel, None, None) }?;
         let entries = if mr.n > 0 && !mr.entries.is_null() {
             { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) }.to_vec()
         } else {
@@ -394,7 +394,10 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
 }
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>()) }?;
+    unsafe {
+        let written = sift_r3_part_write(&*rel, &*input)?;
+        (&raw mut out).cast::<CPartDesc>().write(written);
+    }
     Ok(out)
 }
 pub fn part_write_rows_rs(
@@ -421,8 +424,11 @@ pub fn part_write_rows_rs(
     Ok(out)
 }
 pub fn part_dicts_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*const CPartDicts, SiftError> {
-    let mut out = ptr::null();
-    unsafe { sift_r3_part_dicts(rel, part, &mut out) }?;
+    let out = unsafe {
+        let p = crate::f2::storage::abi::PartViewRef::from_ptr(part)
+            .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
+        part_dicts(&*rel, p)?.map_or(ptr::null(), |dicts| dicts.as_ptr())
+    };
     Ok(out)
 }
 pub fn part_dict_load_rs(
@@ -602,14 +608,7 @@ pub fn pending_dead_vec_rs(
     e: &CSiftPartitionEntry,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<Vec<u64>, SiftError> {
-    let mut pend_ptr = ptr::null_mut();
-    let mut npend: c_int = 0;
-    unsafe { sift_rs_f2_pending_dead(&*rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr) }?;
-    if npend > 0 && !pend_ptr.is_null() {
-        Ok(unsafe { sift_pg_base::guard::opt_slice(pend_ptr, npend.max(0) as usize) }.to_vec())
-    } else {
-        Ok(Vec::new())
-    }
+    unsafe { sift_rs_f2_pending_dead(&*rel, &*(&raw const *e).cast(), snap.as_ref()) }
 }
 pub fn plan_cache_get_rs(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
     let cx = pg_xact_ctx(0)?.cur_cx;

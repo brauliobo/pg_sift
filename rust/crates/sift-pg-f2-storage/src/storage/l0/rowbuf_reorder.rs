@@ -11,7 +11,7 @@ unsafe fn gather_array_in<T: Copy>(rb: &RowBufArrays, slot: *mut *mut T, src_sta
     let bytes = total.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
     unsafe {
-        let dst_ptr = host_alloc_raw(rb.cx, bytes, align, true).cast::<T>();
+        let dst_ptr = host_alloc_raw(rb.cx.as_ref(), bytes, align, true).cast::<T>();
         let old = *slot;
         gather_elem_spans(raw_slice(old, total), src_start, cnt, raw_slice_mut(dst_ptr, total));
         if !old.is_null() {
@@ -121,7 +121,7 @@ unsafe fn permute_slice<T: Copy>(
     let bytes = cap.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
     unsafe {
-        let to = host_alloc_raw(cx, bytes, align, false).cast::<T>();
+        let to = host_alloc_raw(cx.as_ref(), bytes, align, false).cast::<T>();
         let old = *slot;
         apply_perm_copy(raw_slice(old, n), &perm[..n], raw_slice_mut(to, n));
         if !old.is_null() {

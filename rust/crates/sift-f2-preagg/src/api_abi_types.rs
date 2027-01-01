@@ -15,19 +15,6 @@ pub struct CPreaggStreamCaps {
 
 const _: () = assert!(size_of::<CPreaggStreamCaps>() == 80);
 
-/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/journal.h`, 16-byte header + flexible array).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleStateSec {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub count: u32,
-    pub pad: u32,
-}
-
-const _: () = assert!(size_of::<CGranuleStateSec>() == 16);
-
 /// C-ABI mirror of `SiftColDeltaGranMap` (`src/col/granule/filter.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

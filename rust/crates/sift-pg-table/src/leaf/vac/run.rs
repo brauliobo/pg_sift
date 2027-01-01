@@ -188,8 +188,7 @@ impl<'a> Vacuum<'a> {
         let meta = table.meta()?;
         let file = file_locator(rel.handle());
         let file = RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number };
-        // SAFETY: reads the clock.
-        let started = unsafe { pg::GetCurrentTimestamp() };
+        let started = sift_pg_sys::pg::GetCurrentTimestamp();
         let leased = sift_lease_gen_cursor(&file)?;
 
         set_failsafe(goal.failsafe, sift_worker_paced())?;
@@ -533,7 +532,7 @@ impl<'a> VacuumRun<'a> {
     }
 
     fn shrink(&self) -> Result<(), PgError> {
-        let (rel, horizon) = (self.table.rel.as_raw(), self.limits.horizon);
+        let (rel, horizon) = (self.table.rel.handle(), self.limits.horizon);
         let keep_dead = self.dead.rule_for_all().keeps();
         let skip_from = if self.explicit || sift_maint_step_active() { self.next_part } else { 0 };
         sift_colz_thread_fini();
@@ -541,7 +540,7 @@ impl<'a> VacuumRun<'a> {
         let store = VacuumTable::open(self.table.rel)?.store;
         // SAFETY: the table is open.
         guard(|| unsafe {
-            sift_f2_tail_relocate_ex(rel, store, horizon, i64::MIN, false, keep_dead, skip_from, ptr::null_mut());
+            sift_f2_tail_relocate_ex(rel, &*store, horizon, i64::MIN, false, keep_dead, skip_from, ptr::null_mut());
             sift_fsm_tail_shrink(self.table.rel.handle(), false);
         })
     }

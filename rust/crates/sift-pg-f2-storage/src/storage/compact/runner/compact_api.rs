@@ -7,7 +7,7 @@ use crate::f2::storage::compact::runner::online::{
     CompactLocks, DerivedView, LineagePrepared, OnlineLocks, OnlineRun, Target,
 };
 use crate::f2::storage::compact::runner::part_io::{sift_compact_release_outputs, sift_compact_release_outputs_quiet};
-use crate::f2::storage::compact::runner::{sift_compact_read_inputs, sift_rs_compact_bits_of};
+use crate::f2::storage::compact::runner::{InputSource, sift_compact_bits_of, sift_compact_read_inputs};
 use crate::f2::storage::compact::sink::{PgCompact, sift_f2c_fold_finish};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
@@ -101,9 +101,9 @@ pub unsafe fn sift_compact_write_slice(
                 );
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
-                let re = pg_alloc(cx, size_of::<CExtent>(), false).cast::<CExtent>();
-                let ci =
-                    pg_alloc(cx, (nin.max(1) as usize) * size_of::<CSiftCompactIn>(), true).cast::<CSiftCompactIn>();
+                let re = pg_alloc(cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
+                let ci = pg_alloc(cx.as_ref(), (nin.max(1) as usize) * size_of::<CSiftCompactIn>(), true)
+                    .cast::<CSiftCompactIn>();
                 (cx, re, ci)
             })?;
             let mut _guard = MemTrackerGuard { mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cx)), mem: mem_ptr };
@@ -115,13 +115,11 @@ pub unsafe fn sift_compact_write_slice(
                 dst.g_lo = sl.lo;
                 dst.g_hi = sl.hi;
                 dst.share = true;
-                sift_rs_compact_bits_of(
-                    rel,
-                    sl.part.cast(),
-                    sl.count,
-                    sl.rows,
-                    hc_ptr.cast(),
-                    (&raw mut dst.dead).cast(),
+                dst.dead = sift_compact_bits_of(
+                    &*rel,
+                    &dst.d,
+                    sift_pg_base::guard::opt_slice(sl.rows, sl.count as usize),
+                    &mut *hc_ptr,
                 )?;
             }
             let mut rel_ext = rel_ext_init;
@@ -199,8 +197,9 @@ pub unsafe fn sift_compact_batch_write(
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
                 let nb = sift_f2s_bridge_needed(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
-                let ins = sift_compact_read_inputs(&*rel, id, ptr::null(), 0, ptr::null(), n, hc_ptr.cast(), source)
-                    .cast::<CSiftCompactIn>();
+                let ins = run_pg_call_out(rel, ptr::null_mut(), || {
+                    sift_compact_read_inputs(&*rel, id, InputSource::Spool(source, n), &mut *hc_ptr)
+                });
                 let iok = nx
                     && sift_transform_inline_ok(
                         &*rel,
@@ -217,7 +216,7 @@ pub unsafe fn sift_compact_batch_write(
                 (*run).derived = sift_derived_list_prepare(rel);
                 (ins, nb, nx, iok, r_sum)
             })?;
-            let mut ext: *mut CExtent = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast();
+            let mut ext: *mut CExtent = pg_alloc(None, size_of::<CExtent>(), false).cast();
             draft.inline_ok = inline_ok;
             let slack = if total > 0 { SIFT_PAG_BUDGET_SLACK * rows / total } else { SIFT_PAG_BUDGET_SLACK };
             let asked = Asked { action: SIFT_COMPACT_TRY_JOIN, bounds_hold: true, slack, ..Asked::default() };
@@ -304,7 +303,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 let rcx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
                 sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), rcx, true, sift_maint_worker_budget_bytes(2, 1));
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
-                (rcx, pg_alloc(rcx, size_of::<CExtent>(), false).cast::<CExtent>())
+                (rcx, pg_alloc(rcx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>())
             })?;
             let mut _outer_mem = MemTrackerGuard { mcxt: Some(PgMcxtGuard::switch(root)), mem: mem_ptr };
             let (mut released, mut nreleased) = (ext, 0);

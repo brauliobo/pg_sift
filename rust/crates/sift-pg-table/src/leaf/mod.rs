@@ -445,7 +445,7 @@ pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
 #[inline]
 pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
     unsafe {
-        u8::from(sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid))
+        u8::from(sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid))
             | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)
             | (u8::from(sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) << 2)
     }

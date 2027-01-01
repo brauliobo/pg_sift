@@ -120,10 +120,10 @@ unsafe fn get_morsel(scan: &sift_abi::HostIndexScan) -> *mut MorselCxRs {
     unsafe { f2e_morsel_get(scan.as_ptr().cast(), &mut morsel) };
     morsel.cast()
 }
-pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: *const u64) {
+pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: &[u64]) {
     unsafe {
         if let Some(m) = get_morsel(scan).as_mut() {
-            m.view = view.cast();
+            m.view = view.as_ptr().cast();
         }
     }
 }

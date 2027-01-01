@@ -1,16 +1,15 @@
 use super::*;
 use crate::f2::storage::abi::granule_gp::{CCfiltPred, FILTER_RANGE};
-use sift_pg_base::guard::opt_slice_mut;
 use sift_simd::bits::mask_and;
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
     lg: &mut CSiftLazyGranule,
-    v: *const CGranuleView,
+    v: &CGranuleView,
     g: u32,
-    rows: *mut u64,
+    rows: &mut [u64],
     nrows: u32,
-    chunk_refs: *const CChunkRef,
+    chunk_refs: &[CChunkRef],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let index = pr.index;
@@ -22,8 +21,7 @@ unsafe fn prune_rows_zone(
         if z_npreds == 1 && !z_preds.is_null() {
             let p0 = &*z_preds;
             if p0.op == (SIFT_COL_CMP_IN as i32) && p0.nvals == 0 {
-                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                rows.fill(0);
                 return Ok(false);
             }
         }
@@ -62,8 +60,7 @@ unsafe fn prune_rows_zone(
             }
         }
         if compiled_kids.is_empty() {
-            sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+            rows.fill(0);
             return Ok(false);
         }
         let nw = (nrows as usize).div_ceil(64);
@@ -81,23 +78,13 @@ unsafe fn prune_rows_zone(
                 if subgran::load_chunk_for_cfilt(&*index, lg, ch, rows, nrows, chunk_refs)? {
                     let store = i32::from((&*c0.def).store);
                     if let Some(has_any) = subgran::eval_two_range_cfilt(
-                        v.cast(),
-                        col,
-                        store,
-                        c0.ct.lo,
-                        c0.ct.hi,
-                        c1.ct.lo,
-                        c1.ct.hi,
-                        rows,
-                        nrows,
-                        zmask.as_mut_ptr(),
+                        v, col, store, c0.ct.lo, c0.ct.hi, c1.ct.lo, c1.ct.hi, rows, nrows, &mut zmask,
                     )? {
                         if !has_any {
-                            sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                            rows.fill(0);
                             return Ok(false);
                         }
-                        return Ok(mask_and(opt_slice_mut(rows, nw), &zmask, nrows as usize) > 0);
+                        return Ok(mask_and(&mut rows[..nw], &zmask, nrows as usize) > 0);
                     }
                 }
             }
@@ -111,11 +98,11 @@ unsafe fn prune_rows_zone(
         let mut kmask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut tmp = [0u64; SIFT_CFILT_WORDS + 2];
         for kid_preds in &compiled_kids {
-            sift_pg_base::guard::copy_opt(rows, kmask.as_mut_ptr(), nw);
+            kmask[..nw].copy_from_slice(&rows[..nw]);
             for cp in kid_preds {
                 let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_r3_granule_filter_compressed_live(
-                        v.cast(),
+                        ptr::from_ref(v).cast(),
                         ptr::from_ref(cp).cast(),
                         kmask.as_ptr(),
                         tmp.as_mut_ptr(),
@@ -135,27 +122,26 @@ unsafe fn prune_rows_zone(
                 zmask[w] |= kmask[w];
             }
         }
-        Ok(mask_and(opt_slice_mut(rows, nw), &zmask, nrows as usize) > 0)
+        Ok(mask_and(&mut rows[..nw], &zmask, nrows as usize) > 0)
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_rows(
-    pr: *const CSiftF2PullPrune,
-    lg: *mut CSiftLazyGranule,
-    v: *const CGranuleView,
+    prr: &CSiftF2PullPrune,
+    lgr: &mut CSiftLazyGranule,
+    v: &CGranuleView,
     g: u32,
-    rows: *mut u64,
+    rows_s: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(v) else {
+        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(ptr::from_ref(v)) else {
             return Ok(());
         };
         let nrows = u32::from(gv.nrows());
         let nw = (nrows as usize).div_ceil(64);
-        if sift_pg_base::guard::opt_slice(rows, nw).iter().all(|&w| w == 0) {
+        if rows_s[..nw].iter().all(|&w| w == 0) {
             return Ok(());
         }
-        let (prr, lgr) = (&*pr.cast::<CSiftF2PullPrune>(), &mut *lg.cast::<CSiftLazyGranule>());
-        if !subgran::subgran_prune_rows(prr, g, rows, nrows)? {
+        if !subgran::subgran_prune_rows(prr, g, rows_s, nrows)? {
             return Ok(());
         }
         let cf = if !prr.part_cf.is_null() { prr.part_cf.cast_const() } else { prr.cf.cast_const() };
@@ -165,20 +151,18 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let index = prr.index;
         let lg_nchunks = lgr.nchunks;
         let lg_loaded = lgr.loaded;
-        let chunk_refs = gv.chunk_refs().as_ptr();
+        let chunk_refs = gv.chunk_refs();
         let mut fused_preds: Vec<CCfiltPred> = Vec::with_capacity(npred.max(0) as usize);
         for (k, pk) in sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize).iter().enumerate() {
             let ch = pk.col + 1;
             let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
-            let mut pred_all = false;
-            sift_pg_base::host_result!(sift_rs_f2_pull_prune_pred_all(pr, g, k as i32, &mut pred_all))?;
+            let pred_all = sift_rs_f2_pull_prune_pred_all(prr, g, k as i32)?;
             if !*cf_ok.add(k) || exc || (ch as u32) >= lg_nchunks || pred_all {
                 continue;
             }
             let cp = *cf.add(k).cast::<CCfiltPred>();
             if !subgran::push_fused_cfilt(&mut fused_preds, cp) {
-                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                rows_s.fill(0);
                 return Ok(());
             }
         }
@@ -194,28 +178,25 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         for (idx, _) in ord {
             let cp = &fused_preds[idx];
             let ch = (&*cp.pred).col + 1;
-            if !subgran::load_chunk_for_cfilt(&*index, lgr, ch, rows, nrows, chunk_refs)? {
+            if !subgran::load_chunk_for_cfilt(&*index, lgr, ch, rows_s, nrows, chunk_refs)? {
                 continue;
             }
             let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 sift_r3_granule_filter_compressed_live(
-                    v.cast(),
+                    ptr::from_ref(v).cast(),
                     ptr::from_ref(cp).cast(),
-                    rows,
+                    rows_s.as_ptr(),
                     mask.as_mut_ptr(),
                     output,
                     eb,
                 )
             })?;
             if res == SIFT_CFILT_ALL_FALSE {
-                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                rows_s.fill(0);
                 alive = false;
                 break;
             }
-            if res == SIFT_CFILT_BITS
-                && mask_and(opt_slice_mut(rows, (nrows as usize).div_ceil(64)), &mask, nrows as usize) == 0
-            {
+            if res == SIFT_CFILT_BITS && mask_and(&mut rows_s[..nw], &mask, nrows as usize) == 0 {
                 alive = false;
                 break;
             }
@@ -224,7 +205,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let nzt = prr.nzone_tests;
             let zt = prr.zone_tests;
             for z in 0..(nzt.max(0) as usize) {
-                if !prune_rows_zone(prr, &*zt.add(z), lgr, v, g, rows, nrows, chunk_refs)? {
+                if !prune_rows_zone(prr, &*zt.add(z), lgr, v, g, rows_s, nrows, chunk_refs)? {
                     break;
                 }
             }
@@ -232,116 +213,62 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_pull_elem_runs(
-    lay: *const CSiftArrayLayout,
-    rows: *const u64,
-    n: u32,
-    runs: &mut *mut [u32; 2],
-    nruns: &mut c_int,
-) -> bool {
-    unsafe {
-        let lr = &*lay.cast::<CSiftArrayLayout>();
-        let (n_elems, offsets) = (lr.n_elems, lr.offsets);
-        let out = pg_alloc(ptr::null_mut(), ((n as usize) / 2 + 1) * 8, false).cast::<[u32; 2]>();
-        let mut k = 0usize;
-        for r in 0..(n as usize) {
-            let bit = ((*rows.add(r >> 6)) >> (r & 63)) & 1;
-            let (o0, o1) = (*offsets.add(r), *offsets.add(r + 1));
-            if bit == 0 || o0 == o1 {
-                continue;
-            }
-            if k > 0 && (*out.add(k - 1))[1] == o0 {
-                (*out.add(k - 1))[1] = o1;
-            } else {
-                *out.add(k) = [o0, o1];
-                k += 1;
-            }
-        }
-        *runs = out;
-        *nruns = k as i32;
-        k == 1 && (*out)[0] == 0 && (*out)[1] == n_elems
-    }
-}
 pub unsafe fn sift_rs_f2_pull_prune_pred_all(
-    pr: *const CSiftF2PullPrune,
+    prr: &CSiftF2PullPrune,
     g: u32,
     k: c_int,
-    all_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let prr = &*pr.cast::<CSiftF2PullPrune>();
-            let zk = *prr.zones.add(k as usize);
-            if zk.is_null() {
-                *all_out = false;
-                return Ok(());
-            }
-            let p = prr.pred.add(k as usize);
-            let (pr_ref, cols) = (&*p, schema_of(&*prr.index)?.cols_ptr());
-            let nrows = u32::from((*prr.dir.add(g as usize)).nrows);
-            let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE)).cast();
-            let exc = pr_has_exc(prr, g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
-            let mut verdict: c_int = 0;
-            sift_f2d_zone_verdict_try(
-                cols.add(pr_ref.col as usize).cast(),
-                p,
-                zk.add(g as usize),
-                nrows,
-                exc,
-                pset,
-                &mut verdict,
-            )?;
-            *all_out = verdict == Z_ALL;
-            Ok(())
-        })
+        let zk = *prr.zones.add(k as usize);
+        if zk.is_null() {
+            return Ok(false);
+        }
+        let p = prr.pred.add(k as usize);
+        let (pr_ref, cols) = (&*p, schema_of(&*prr.index)?.cols_ptr());
+        let nrows = u32::from((*prr.dir.add(g as usize)).nrows);
+        let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE)).cast();
+        let exc = pr_has_exc(prr, g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
+        let mut verdict: c_int = 0;
+        sift_f2d_zone_verdict_try(
+            cols.add(pr_ref.col as usize).cast(),
+            p,
+            zk.add(g as usize),
+            nrows,
+            exc,
+            pset,
+            &mut verdict,
+        )?;
+        Ok(verdict == Z_ALL)
     }
 }
-pub unsafe fn sift_rs_f2_pull_prune_all(
-    pr: *const CSiftF2PullPrune,
-    g: u32,
-    all_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2_pull_prune_all(prr: &CSiftF2PullPrune, g: u32) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let prr = &*pr.cast::<CSiftF2PullPrune>();
         if prr.nzone_tests > 0 {
-            *all_out = false;
-            return Ok(());
+            return Ok(false);
         }
         for k in 0..prr.npred {
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb)
-            })?;
-            if !ok {
-                *all_out = false;
-                return Ok(());
+            if !sift_rs_f2_pull_prune_pred_all(prr, g, k)? {
+                return Ok(false);
             }
         }
-        *all_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_elems(
-    pr: *const CSiftF2PullPrune,
-    v: *const CGranuleView,
+    prr: &CSiftF2PullPrune,
+    v: &CGranuleView,
     g: u32,
     n_elems: u32,
-    verdict_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let prr = &*pr.cast::<CSiftF2PullPrune>();
         if super::open::zones_rule_out(prr, prr.npred, prr.nelem, g, n_elems)? {
-            *verdict_out = SIFT_F2_ELEMS_NONE_ZONE;
-            return Ok(());
+            return Ok(SIFT_F2_ELEMS_NONE_ZONE);
         }
-        let (elem, edn) = (prr.elem, prr.elem_dict_none);
-        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(v) else {
-            *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
-            return Ok(());
+        let pv = prr.view();
+        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(ptr::from_ref(v)) else {
+            return Ok(SIFT_F2_ELEMS_MAYBE as i32);
         };
-        let elems = sift_pg_base::guard::opt_slice(elem, prr.nelem.max(0) as usize);
-        let edns = sift_pg_base::guard::opt_slice(edn, elems.len());
-        for (el, &is_none) in elems.iter().zip(edns.iter()) {
+        for (el, &is_none) in pv.elems.iter().zip(pv.elem_dict_none.iter()) {
             let leaf = el.col;
             let Some(cref) = gv.chunk_ref((leaf + 1) as usize) else {
                 continue;
@@ -351,11 +278,9 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
                 && (cref.flags & SIFT_CHUNK_HAS_OVERFLOW) == 0
                 && !pr_has_exc(prr, g, leaf, true)
             {
-                *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32;
-                return Ok(());
+                return Ok(SIFT_F2_ELEMS_NONE_DICT as i32);
             }
         }
-        *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
-        Ok(())
+        Ok(SIFT_F2_ELEMS_MAYBE as i32)
     }
 }

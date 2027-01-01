@@ -106,7 +106,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
 pub(crate) unsafe fn jpath_make_key(
     rel: &sift_abi::HostRel,
     is_table: bool,
-    store: *const CSiftF2Store,
+    store: Option<&CSiftF2Store>,
     plan: &CPlanSnapshot,
     leaves: &[i32],
     overflow: bool,
@@ -168,8 +168,8 @@ pub(crate) unsafe fn jpath_make_key(
             out.snap_curcid = sn_cid as u32;
         }
         let loc = sift_pg_base::pg::RelFields::locator(rel);
-        let schema_hash = if !store.is_null() {
-            (*(*store).schema).hash
+        let schema_hash = if let Some(st) = store {
+            (*st.schema).hash
         } else {
             let sc_schema = super::op_dispatch::schema(rel)?;
             (*sc_schema.cast::<CSiftColSchema>()).hash

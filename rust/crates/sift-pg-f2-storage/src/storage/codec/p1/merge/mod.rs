@@ -19,16 +19,18 @@ use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary, CPartCodecs, P1_HLL_REGS,
     P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
     SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, SIFT_PAG_DIST_BM_BITS, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_L2_LEVEL,
-    rowbuf_values, sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release,
-    sift_r3_p1_mem_trim_if_free, sift_r3_p1_preagg_v2_plan_try, sift_r3_p1_promo_infer_try,
-    sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
+    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release, sift_r3_p1_mem_trim_if_free,
+    sift_r3_p1_preagg_v2_plan_try, sift_r3_p1_promo_infer_try, sift_r3_p1_zstd_compress_zdict,
+    sift_r3_p1_zstd_train_dict,
 };
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::granule::enc_str::sift_part_dict_max;
-use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::SIFT_CHINT_ASTEXT;
+use crate::f2::storage::l0::rows::lend;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_f2_l0::rows::{Rows, Values};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;

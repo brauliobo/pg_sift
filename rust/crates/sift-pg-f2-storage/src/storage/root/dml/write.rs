@@ -11,10 +11,9 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_part::probe_write::{
-    GranuleScanRunC, PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, plan_granule_scan_runs, should_probe_part,
-    sort_and_group_probe_hits,
+    PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, should_probe_part, sort_and_group_probe_hits,
 };
-pub use sift_f2_wire::root_dml_write_records::CVacStatsOut;
+
 use sift_f2_wire::root_dml_write_records::{VacStatsAccum, WriteGlobals};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -26,24 +25,23 @@ sift_pg_base::pg_backend_local! {
     });
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2s3_vac_stats_rs(reset: bool, out: *mut CVacStatsOut) {
+pub(crate) fn sift_f2s3_vac_stats_rs(reset: bool) -> [i64; 7] {
     WRITE_ST.with(|c| {
         let mut st = c.borrow_mut();
-        unsafe {
-            *out = CVacStatsOut {
-                parts_clean_skipped: st.vac.parts_clean_skipped as i64,
-                parts_sparse_probed: st.vac.parts_sparse_probed as i64,
-                parts_tid_scanned: st.vac.parts_tid_scanned as i64,
-                granules_clean_skipped: st.vac.granules_clean_skipped as i64,
-                granules_tid_scanned: st.vac.granules_tid_scanned as i64,
-                sparse_hash_probes: st.vac.sparse_hash_probes as i64,
-                slab_rows_offered: st.vac.slab_rows_offered as i64,
-            };
-        }
+        let fields = [
+            st.vac.parts_clean_skipped as i64,
+            st.vac.parts_sparse_probed as i64,
+            st.vac.parts_tid_scanned as i64,
+            st.vac.granules_clean_skipped as i64,
+            st.vac.granules_tid_scanned as i64,
+            st.vac.sparse_hash_probes as i64,
+            st.vac.slab_rows_offered as i64,
+        ];
         if reset {
             st.vac = VacStatsAccum::default();
         }
-    });
+        fields
+    })
 }
 pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
     WRITE_ST.with(|c| {
@@ -63,38 +61,20 @@ pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
 pub(crate) fn sift_f2s3_write_should_probe_part_rs(has_probe: bool, probe_all: bool, level: u8, flags: u16) -> bool {
     should_probe_part(has_probe, probe_all, level, flags, SIFT_PART_FLAG_BUILT as u16, SIFT_MAX_PART_LEVEL as u8)
 }
-pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
-    skip: &[bool],
-    ng: u32,
-    batch_granules: u32,
-    runs_out: *mut GranuleScanRunC,
-    skipped_out: &mut u32,
-) -> c_int {
-    let sl = skip;
-    let (runs, skipped) = plan_granule_scan_runs(sl, batch_granules);
-    let cnt = runs.len().min(ng as usize);
-    for (i, r) in runs.iter().take(cnt).enumerate() {
-        unsafe { *runs_out.add(i) = *r };
-    }
-    *skipped_out = skipped;
-    cnt as c_int
-}
-
-pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
+pub(super) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
     rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    stats: *mut super::write_host::CIndexBulkDeleteResult,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
+    stats: super::write_host::VacCounts<'_>,
     slots: &[CSiftPartitionEntry],
-    hits_in: &[ProbeDeadHitC],
+    hits: &mut [ProbeDeadHitC],
 ) -> Result<(), SiftError> {
     unsafe {
-        let len = hits_in.len();
+        let len = hits.len();
         if len == 0 {
             return Ok(());
         }
-        let mut hits = hits_in.to_vec();
         let mut recs = vec![PendDelRecC { tid: 0, xmax: 0, cmax: 0 }; len];
-        let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
+        let runs = sort_and_group_probe_hits(hits, &mut recs);
         let nsl = slots.len();
         for run in runs {
             let pslot = usize::from(run.part_slot);
@@ -103,25 +83,22 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             }
             let e = &slots[pslot];
             let start = usize::try_from(run.start).unwrap_or(0);
-            sift_f2s3_wr_apply_del_bulk_try(rel, spec, stats, e, recs.as_ptr().add(start), run.count as c_int)?;
+            sift_f2s3_wr_apply_del_bulk_try(rel, spec, stats, e, &recs[start..start + run.count as usize])?;
         }
         Ok(())
     }
 }
-pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *mut bool) {
+pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool) -> bool {
     WRITE_ST.with(|c| {
         let mut st = c.borrow_mut();
-        if !validating && !deferred_out.is_null() {
-            unsafe { *deferred_out = st.cic_scope_deferred_slabs };
-        }
         st.cic_scope_validating = validating;
-        st.cic_scope_deferred_slabs = false;
-    });
+        core::mem::take(&mut st.cic_scope_deferred_slabs)
+    })
 }
 use crate::storage::root::dml::prims::{
     sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try, sift_f2s3_wr_amvacuumcleanup_try,
     sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows, sift_f2s3_wr_part_heads_try,
-    sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
+    sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
 };
 pub unsafe extern "C" fn sift_f2_aminsert(
     index: *mut HostRel,
@@ -152,10 +129,9 @@ pub unsafe extern "C" fn sift_f2_aminsert(
 }
 unsafe fn try_settled_manifest_impl(
     rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
-    out: &mut CSiftManifestRead,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CSiftManifestRead>, SiftError> {
     unsafe {
         let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
@@ -225,51 +201,41 @@ unsafe fn try_settled_manifest_impl(
         }
         if sift_f2s3_wr_step_spent(budget) {
             sift_host_free(mr.entries);
-            return Ok(false);
+            return Ok(None);
         }
         if changed {
             sift_host_free(mr.entries);
             sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
         }
-        *out = mr;
-        Ok(true)
+        Ok(Some(mr))
     }
 }
 pub unsafe fn sift_f2_try_settled_manifest(
     rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
-    out: *mut CSiftManifestRead,
-) -> bool {
+) -> Option<CSiftManifestRead> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |res| {
-            *res = try_settled_manifest_impl(rel, spec, budget, &mut *out)?;
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |res| {
+            *res = try_settled_manifest_impl(rel, spec, budget)?;
             Ok(())
         })
     }
 }
-pub unsafe fn sift_f2_settled_manifest(
-    rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-) -> CSiftManifestRead {
+pub unsafe fn sift_f2_settled_manifest(rel: &HostRel, spec: &sift_pg_base::abi::CSiftPartSpec) -> CSiftManifestRead {
     unsafe {
-        let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        {
-            let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
-        }
-        mr
+        sift_f2_try_settled_manifest(rel, spec, u64::MAX).unwrap_or_else(sift_pg_base::zero::FromZeros::new_zeroed)
     }
 }
 pub(crate) fn track_probe_heap_try(rel: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr()))?;
-        let mut stats = [0u8; 128];
-        let res = sift_f2s3_wr_probe_index_parts_try(
+        let (mut live, mut removed) = (0.0, 0.0);
+        let res = super::write_host::wr_probe_index_parts_rs(
             rel,
             heap,
-            stats.as_mut_ptr().cast(),
-            ptr::null(),
-            ptr::null_mut(),
+            super::write_host::VacCounts::new(&mut live, &mut removed),
+            crate::storage::root::HostCallback::default(),
             false,
             true,
         );
@@ -285,7 +251,12 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out)
+            *out = sift_f2s3_wr_ambulkdelete_try(
+                &mut *info,
+                stats.as_mut(),
+                crate::storage::root::HostCallback::from_raw(callback, callback_state),
+            )?;
+            Ok(())
         })
     }
 }

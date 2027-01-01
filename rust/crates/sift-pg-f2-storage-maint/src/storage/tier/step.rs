@@ -4,9 +4,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartHeaderData, SEC_VARIANT_EXC, S
 use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::col_delta::{
-    McxtRestoreGuard, check_interrupts, sift_cd_pg_mcxt_op, sift_r3_host_alloc_exact_cx,
-};
+use crate::f2::storage::col_delta::{check_interrupts, sift_r3_host_alloc_exact_cx};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
 use crate::f2::storage::part::base::api::sift_part_section;
@@ -98,8 +96,8 @@ pub(crate) struct TierManifestWalk {
 }
 impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
-        let all = unsafe { mf_read_range(&*rel, ptr::null(), ptr::null())? };
-        let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+        let all = unsafe { mf_read_range(&*rel, None, None)? };
+        let old = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext };
         let cx = match sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
             sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), cx, eb)
         }) {
@@ -146,7 +144,7 @@ fn entry_locked(
     e: &CSiftPartitionEntry,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
-        let mr = mf_read_range(&*rel, e.key_lo.as_ptr(), ptr::null())?;
+        let mr = mf_read_range(&*rel, Some(&e.key_lo), None)?;
         let found = if mr.n > 0 {
             let e0 = *mr.entries;
             (e0.part_id == e.part_id).then_some(e0)
@@ -282,16 +280,7 @@ pub(crate) fn ttl_cut(s: &Step, slot: c_int, cutoff: i64, listed: &CSiftPartitio
                 && !time_dirty(s.rel, e, slot)?
             {
                 let (parts_raw, np) = mf_read_parts(&*s.rel, e)?;
-                gens.resize(np.max(1) as usize, 0u64);
-                let ncut = sift_ttl_cut_gens(
-                    opt_slice(parts_raw.cast(), np.max(0) as usize),
-                    np,
-                    slot,
-                    cutoff,
-                    s.horizon,
-                    gens.as_mut_ptr(),
-                );
-                gens.truncate(ncut.max(0) as usize);
+                gens = sift_ttl_cut_gens(opt_slice(parts_raw.cast(), np.max(0) as usize), slot, cutoff, s.horizon);
             }
             eopt
         };
@@ -370,7 +359,7 @@ fn commit_tiered(
             return Ok(());
         };
         let _change = PartLock::Change.of(&*s.rel, listed.part_id).hold(LockMode::EXCLUSIVE)?;
-        let Some(e) = mf_find_entry(&*s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+        let Some(e) = mf_find_entry(&*s.rel, listed.part_id, &listed.key_lo)? else {
             return Ok(());
         };
         let mut cdop = CTierPgOp { rel: s.rel, e: &e, ..Default::default() };
@@ -551,7 +540,7 @@ impl TierPartitions for TierOutRunner<'_> {
             self.uploaded.clear();
             self.refs.clear();
             self.parts.clear();
-            let Some(e) = mf_find_entry(&*self.s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+            let Some(e) = mf_find_entry(&*self.s.rel, listed.part_id, &listed.key_lo)? else {
                 return Ok(None);
             };
             let mut cdop = CTierPgOp { rel: self.s.rel, e: &e, ..Default::default() };
@@ -577,14 +566,14 @@ impl TierPartitions for TierOutRunner<'_> {
         Ok(unsafe { sift_tier_part_eligible((&raw const self.parts[part]).cast(), self.t.slot, self.t.cutoff) })
     }
     fn upload(&mut self, part: usize) -> Result<TierMove, SiftError> {
-        let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+        let cur = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext };
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
             sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), cx, eb)
         })?;
         let _cg = crate::f2::storage::store::types::StoreMcxtGuard { cx, prev: None };
         let mut rref: SiftTierPartRefC = FromZeros::new_zeroed();
         let mv = {
-            let _mg = unsafe { McxtRestoreGuard::switch_to(cx) };
+            let _mg = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             move_part(&self.s, self.t, &self.e, &self.parts[part], &mut rref)?
         };
         if mv == TierMove::Uploaded {

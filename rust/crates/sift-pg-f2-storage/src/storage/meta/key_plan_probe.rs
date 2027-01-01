@@ -4,6 +4,7 @@ use crate::f2::storage::meta::key_plan::{
     SIFT_KEY_PRED_LT, SiftKeyLeadPlan, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image, bound_succ,
 };
 use core::cmp::Ordering;
+use core::mem::MaybeUninit;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec, SiftKeyVal as WireKeyVal,
     encode_key_val,
@@ -30,36 +31,42 @@ fn first_not_below(km: &KeyMarks<'_>, r: &SiftMarkRangeC) -> u32 {
 fn first_above(km: &KeyMarks<'_>, r: &SiftMarkRangeC) -> u32 {
     sift_host::sort::partition_point_usize(0, km.ngranules() as usize, |mid| !above_range(km, mid as u32, r)) as u32
 }
-pub unsafe fn sift_key_marks_spans(k: &KeyMarks<'_>, plan: *const SiftKeyPlanC, spans: *mut [u32; 2]) -> i32 {
-    unsafe {
-        if plan.is_null() || spans.is_null() {
-            return 0;
+fn write_spans(out: &mut [MaybeUninit<[u32; 2]>], mut ranges: impl Iterator<Item = [u32; 2]>) -> i32 {
+    let Some(mut current) = ranges.next() else { return 0 };
+    let mut n = 0;
+    for [lo, hi] in ranges {
+        if lo <= current[1] {
+            current[1] = current[1].max(hi);
+        } else {
+            out[n].write(current);
+            n += 1;
+            current = [lo, hi];
         }
-        let pl = &*plan;
-        if pl.state == SIFT_KEY_PLAN_EMPTY || k.ngranules() == 0 {
-            return 0;
-        }
-        if pl.state == SIFT_KEY_PLAN_FULL {
-            *spans = [0, k.ngranules()];
-            return 1;
-        }
-        let mut n = 0usize;
-        for r in pl.ranges() {
-            let g0 = first_not_below(k, r);
-            let g1 = first_above(k, r);
-            if g0 >= g1 {
-                continue;
-            }
-            if n > 0 && g0 <= (*spans.add(n - 1))[1] {
-                let prev = &mut *spans.add(n - 1);
-                prev[1] = prev[1].max(g1);
-            } else {
-                *spans.add(n) = [g0, g1];
-                n += 1;
-            }
-        }
-        n as i32
     }
+    out[n].write(current);
+    (n + 1) as i32
+}
+pub unsafe fn sift_key_marks_spans(
+    k: &KeyMarks<'_>,
+    plan: Option<&SiftKeyPlanC>,
+    spans: &mut [MaybeUninit<[u32; 2]>],
+) -> i32 {
+    let Some(pl) = plan else { return 0 };
+    if pl.state == SIFT_KEY_PLAN_EMPTY || k.ngranules() == 0 {
+        return 0;
+    }
+    if pl.state == SIFT_KEY_PLAN_FULL {
+        spans[0].write([0, k.ngranules()]);
+        return 1;
+    }
+    write_spans(
+        spans,
+        pl.ranges().iter().filter_map(|r| {
+            let lo = first_not_below(k, r);
+            let hi = first_above(k, r);
+            (lo < hi).then_some([lo, hi])
+        }),
+    )
 }
 fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u8) -> SiftMarkRangeC {
     let ranges = plan.ranges();
@@ -92,51 +99,30 @@ fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_marks_list_spans(
     k: &KeyMarks<'_>,
-    plan: *const SiftKeyPlanC,
-    spans: *mut [u32; 2],
+    plan: Option<&SiftKeyPlanC>,
+    spans: &mut [MaybeUninit<[u32; 2]>],
 ) -> i32 {
-    unsafe {
-        if plan.is_null() || spans.is_null() {
-            return 0;
-        }
-        let pl = &*plan;
-        let Some(lead) = pl.lead() else {
-            return 0;
-        };
-        let end_g = first_above(k, &lead.row);
-        let total = u64::from(lead.nvals) * (pl.n as u64);
-        let (mut at, mut n) = (0u64, 0usize);
-        let start_g = first_not_below(k, &lead.row);
-        for g in start_g..end_g {
-            at = sift_host::sort::partition_point_u64(at, total, |m| {
-                let r = lead_range(pl, lead, m, k.key_bytes());
-                above_range(k, g, &r)
-            });
-            if at == total {
-                break;
-            }
-            let r = lead_range(pl, lead, at, k.key_bytes());
-            if below_range(k, g, &r) {
-                continue;
-            }
-            if n == 0 || (*spans.add(n - 1))[1] != g {
-                *spans.add(n) = [g, g + 1];
-                n += 1;
-            } else {
-                (*spans.add(n - 1))[1] = g + 1;
-            }
-        }
-        n as i32
-    }
+    let Some(pl) = plan else { return 0 };
+    let Some(lead) = pl.lead() else { return 0 };
+    let total = u64::from(lead.nvals) * pl.n as u64;
+    let mut at = 0;
+    let granules = first_not_below(k, &lead.row)..first_above(k, &lead.row);
+    write_spans(
+        spans,
+        granules
+            .map_while(|g| {
+                at = sift_host::sort::partition_point_u64(at, total, |m| {
+                    above_range(k, g, &lead_range(pl, lead, m, k.key_bytes()))
+                });
+                (at < total).then(|| (g, lead_range(pl, lead, at, k.key_bytes())))
+            })
+            .filter_map(|(g, r)| (!below_range(k, g, &r)).then_some([g, g + 1])),
+    )
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_key_span_capacity(plan: *const SiftKeyPlanC, ngranules: u32) -> u32 {
-    let cap = ngranules / 2 + ngranules % 2;
-    if plan.is_null() {
-        return cap;
-    }
-    let pl = unsafe { &*plan };
-    if pl.lead().is_some() { cap } else { cap.min(pl.n.max(1) as u32) }
+pub(crate) fn sift_key_span_capacity(plan: Option<&SiftKeyPlanC>, ngranules: u32) -> u32 {
+    let cap = ngranules.div_ceil(2);
+    plan.filter(|p| p.lead().is_none()).map_or(cap, |p| cap.min(p.n.max(1) as u32))
 }
 fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
     if !r.has_hi {
@@ -148,32 +134,26 @@ fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
         Ordering::Greater => false,
     }
 }
-pub unsafe fn sift_key_plan_overlaps(plan: *const SiftKeyPlanC, lo: &[u8], hi: &[u8]) -> bool {
-    unsafe {
-        if plan.is_null() {
-            return true;
+pub unsafe fn sift_key_plan_overlaps(pl: &SiftKeyPlanC, lo: &[u8], hi: &[u8]) -> bool {
+    if pl.state != SIFT_KEY_PLAN_RANGES {
+        return pl.state == SIFT_KEY_PLAN_FULL;
+    }
+    let (kb, key_bytes) = (hi.len(), hi.len() as u8);
+    if let Some(lead) = pl.lead() {
+        let count = u64::from(lead.nvals) * (pl.n as u64);
+        let a = sift_host::sort::partition_point_u64(0, count, |m| {
+            let r = lead_range(pl, lead, m, key_bytes);
+            range_ends_before(&r, lo)
+        });
+        if a == count {
+            return false;
         }
-        let pl = &*plan;
-        if pl.state != SIFT_KEY_PLAN_RANGES {
-            return pl.state == SIFT_KEY_PLAN_FULL;
-        }
-        let (kb, key_bytes) = (hi.len(), hi.len() as u8);
-        if let Some(lead) = pl.lead() {
-            let count = u64::from(lead.nvals) * (pl.n as u64);
-            let a = sift_host::sort::partition_point_u64(0, count, |m| {
-                let r = lead_range(pl, lead, m, key_bytes);
-                range_ends_before(&r, lo)
-            });
-            if a == count {
-                return false;
-            }
-            let r = lead_range(pl, lead, a, key_bytes);
-            !r.has_lo || r.lo[..kb] <= *hi
-        } else {
-            let ranges = pl.ranges();
-            let a = sift_host::sort::partition_point_usize(0, ranges.len(), |m| range_ends_before(&ranges[m], lo));
-            a < ranges.len() && (!ranges[a].has_lo || ranges[a].lo[..kb] <= *hi)
-        }
+        let r = lead_range(pl, lead, a, key_bytes);
+        !r.has_lo || r.lo[..kb] <= *hi
+    } else {
+        let ranges = pl.ranges();
+        let a = sift_host::sort::partition_point_usize(0, ranges.len(), |m| range_ends_before(&ranges[m], lo));
+        a < ranges.len() && (!ranges[a].has_lo || ranges[a].lo[..kb] <= *hi)
     }
 }
 fn range_tighten(s: &SiftKeySpec, r: &mut SiftMarkRangeC, lo: Option<&Bound>, hi: Option<&Bound>) {

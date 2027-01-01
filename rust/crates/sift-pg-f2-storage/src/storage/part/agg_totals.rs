@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let hdr_bytes =
             (core::mem::size_of::<AggTotalsHdr>() as u64) + nc * (core::mem::size_of::<AggTotalsCol>() as u64);
         let total_bytes = hdr_bytes + nc * col_bytes;
-        let Ok(buf) = sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false) else {
+        let Ok(buf) = sift_f2d_alloc_huge(None, total_bytes as usize, false) else {
             return ptr::null_mut();
         };
         let buf = buf.cast::<u8>();
@@ -228,72 +228,47 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         buf.cast()
     }
 }
-pub unsafe fn sift_agg_totals_validate(
-    sec: *const AggTotalsHdr,
-    len: u64,
-    ngranules: u32,
-    hdr_out: &mut *const AggTotalsHdr,
-    cols_out: &mut *const AggTotalsCol,
-) -> bool {
-    unsafe {
-        f2d_phase_visit(7);
-        let hdr_sz = core::mem::size_of::<AggTotalsHdr>() as u64;
-        if sec.is_null() || len < hdr_sz {
-            return false;
-        }
-        let hdr = &*sec.cast::<AggTotalsHdr>();
-        if hdr.magic != SIFT_AGG_TOTALS_MAGIC
-            || hdr.version != SIFT_AGG_TOTALS_VERSION
-            || hdr.ngranules != ngranules
-            || hdr.flags != 0
-        {
-            return false;
-        }
-        let hdr_bytes = hdr_sz + u64::from(hdr.ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
-        if hdr_bytes > len {
-            return false;
-        }
-        let col_bytes = u64::from(ngranules) * (core::mem::size_of::<GranSum>() as u64);
-        let cols_ptr = sec.byte_add(hdr_sz as usize).cast::<AggTotalsCol>();
-        let cols = sift_pg_base::guard::opt_slice(cols_ptr, usize::from(hdr.ncols));
-        for (k, c) in cols.iter().enumerate() {
-            if k > 0 && c.leaf <= cols[k - 1].leaf {
-                return false;
-            }
-            if c.kind != 1 && c.kind != 2 {
-                return false;
-            }
-            if c.sums_off < hdr_bytes || c.sums_off > len || len - c.sums_off < col_bytes || (c.sums_off & 7) != 0 {
-                return false;
-            }
-        }
-        *hdr_out = hdr;
-        *cols_out = cols_ptr;
-        true
+use crate::f2::storage::abi::plain::{Plain, records};
+// SAFETY: the three repr(C) wire records contain only integers and have no padding.
+unsafe impl Plain for AggTotalsHdr {}
+unsafe impl Plain for AggTotalsCol {}
+unsafe impl Plain for GranSum {}
+pub fn sift_agg_totals_validate<'a>(sec: &'a [u8], ngranules: u32) -> Option<(&'a AggTotalsHdr, &'a [AggTotalsCol])> {
+    f2d_phase_visit(7);
+    let hdr_sz = core::mem::size_of::<AggTotalsHdr>();
+    let len = sec.len() as u64;
+    let hdr = records::<AggTotalsHdr>(sec.get(..hdr_sz)?).ok()?.first()?;
+    if hdr.magic != SIFT_AGG_TOTALS_MAGIC
+        || hdr.version != SIFT_AGG_TOTALS_VERSION
+        || hdr.ngranules != ngranules
+        || hdr.flags != 0
+    {
+        return None;
     }
+    let hdr_bytes = (hdr_sz as u64) + u64::from(hdr.ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
+    let cols = records::<AggTotalsCol>(sec.get(hdr_sz..hdr_bytes as usize)?).ok()?;
+    let col_bytes = u64::from(ngranules) * (core::mem::size_of::<GranSum>() as u64);
+    for (k, c) in cols.iter().enumerate() {
+        if k > 0 && c.leaf <= cols[k - 1].leaf {
+            return None;
+        }
+        if c.kind != 1 && c.kind != 2 {
+            return None;
+        }
+        if c.sums_off < hdr_bytes || c.sums_off > len || len - c.sums_off < col_bytes || (c.sums_off & 7) != 0 {
+            return None;
+        }
+    }
+    Some((hdr, cols))
 }
-pub unsafe fn sift_agg_totals_col_sums(
-    sec: *const c_void,
-    len: u64,
-    hdr: *const AggTotalsHdr,
-    col: *const AggTotalsCol,
-) -> *const GranSum {
-    unsafe {
-        if sec.is_null() || hdr.is_null() || col.is_null() {
-            return ptr::null();
-        }
-        let (h, c) = (&*hdr, &*col);
-        let col_bytes = u64::from(h.ngranules) * (core::mem::size_of::<GranSum>() as u64);
-        if c.sums_off > len || len - c.sums_off < col_bytes {
-            return ptr::null();
-        }
-        let p = sec.cast::<u8>().add(c.sums_off as usize);
-        let bytes = sift_pg_base::guard::opt_slice(p, col_bytes as usize);
-        if crc32c(bytes) != c.sums_crc {
-            return ptr::null();
-        }
-        p.cast::<GranSum>()
+pub fn sift_agg_totals_col_sums<'a>(sec: &'a [u8], hdr: &AggTotalsHdr, col: &AggTotalsCol) -> Option<&'a [GranSum]> {
+    let col_bytes = (hdr.ngranules as usize).checked_mul(core::mem::size_of::<GranSum>())?;
+    let off = col.sums_off as usize;
+    let bytes = sec.get(off..off.checked_add(col_bytes)?)?;
+    if crc32c(bytes) != col.sums_crc {
+        return None;
     }
+    records::<GranSum>(bytes).ok()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_totals_check(
@@ -304,25 +279,20 @@ pub unsafe extern "C" fn sift_agg_totals_check(
 ) -> *const c_char {
     unsafe {
         f2d_phase_visit(8);
-        let mut hdr = ptr::null();
-        let mut cols = ptr::null();
-        if !sift_agg_totals_validate(sec.cast(), len, ngranules, &mut hdr, &mut cols) {
+        let bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), len as usize);
+        let Some((h, cslice)) = sift_agg_totals_validate(bytes, ngranules) else {
             return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
-        }
-        let h = &*hdr;
-        let cslice = sift_pg_base::guard::opt_slice(cols, usize::from(h.ncols));
+        };
         for c in cslice {
             if c.leaf >= part_ncols {
                 return ERR_LEAF.as_ptr().cast::<c_char>();
             }
-            let sums_ptr = sift_agg_totals_col_sums(sec, len, hdr, c);
-            if sums_ptr.is_null() {
+            let Some(sums) = sift_agg_totals_col_sums(bytes, h, c) else {
                 return ERR_CRC.as_ptr().cast::<c_char>();
-            }
+            };
             if (c.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW)) != 0 {
                 continue;
             }
-            let sums = sift_pg_base::guard::opt_slice(sums_ptr, ngranules as usize);
             let mut lo = 0u64;
             let mut hi = 0i64;
             let mut over = false;
@@ -338,23 +308,9 @@ pub unsafe extern "C" fn sift_agg_totals_check(
         ptr::null()
     }
 }
-pub unsafe fn sift_agg_totals_find(
-    hdr: *const AggTotalsHdr,
-    cols: *const AggTotalsCol,
-    leaf: u16,
-) -> *const AggTotalsCol {
-    unsafe {
-        f2d_phase_visit(9);
-        if hdr.is_null() || cols.is_null() {
-            return ptr::null();
-        }
-        let n = usize::from((&*hdr).ncols);
-        let slice = sift_pg_base::guard::opt_slice(cols, n);
-        match slice.binary_search_by_key(&leaf, |c| c.leaf) {
-            Ok(idx) => cols.add(idx),
-            Err(_) => ptr::null(),
-        }
-    }
+pub fn sift_agg_totals_find<'a>(cols: &'a [AggTotalsCol], leaf: u16) -> Option<&'a AggTotalsCol> {
+    f2d_phase_visit(9);
+    cols.binary_search_by_key(&leaf, |c| c.leaf).ok().map(|idx| &cols[idx])
 }
 pub unsafe fn sift_rs_part_agg_totals_join(
     rel: &HostRel,
@@ -373,40 +329,34 @@ pub unsafe fn sift_rs_part_agg_totals_join(
         }
         let np = n as usize;
         let parts = sift_pg_base::guard::opt_slice(src, np);
-        let mut secs: Vec<*const c_void> = Vec::with_capacity(np);
-        let mut lens: Vec<u64> = Vec::with_capacity(np);
-        let mut hdrs: Vec<*const AggTotalsHdr> = Vec::with_capacity(np);
-        let mut cols_arr: Vec<*const AggTotalsCol> = Vec::with_capacity(np);
+        let mut secs: Vec<&[u8]> = Vec::with_capacity(np);
+        let mut hdrs: Vec<&AggTotalsHdr> = Vec::with_capacity(np);
+        let mut cols_arr: Vec<&[AggTotalsCol]> = Vec::with_capacity(np);
         for (i, &p) in parts.iter().enumerate() {
             let mut sec_ptr = ptr::null_mut();
             let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
                 sift_f2d_part_read_sec_try(rel.as_ptr(), p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
             })?;
-            let ng = crate::f2::storage::granule::part::part_ngranules(p);
-            let mut h = ptr::null();
-            let mut c = ptr::null();
-            if sec_ptr.is_null() || !sift_agg_totals_validate(sec_ptr.cast(), sec_len, ng, &mut h, &mut c) {
+            let ng = crate::f2::storage::granule::part::part_ngranules(&*p);
+            let bytes = sift_pg_base::guard::opt_slice(sec_ptr.cast::<u8>(), sec_len as usize);
+            let Some((h, c)) = (!sec_ptr.is_null()).then(|| sift_agg_totals_validate(bytes, ng)).flatten() else {
                 return Ok(());
-            }
+            };
             if i > 0 {
-                let (h0, hi) = (&*hdrs[0], &*h);
-                if hi.ncols != h0.ncols {
+                if h.ncols != hdrs[0].ncols {
                     return Ok(());
                 }
-                let nc = usize::from(h0.ncols);
-                let (c0, ci) = (sift_pg_base::guard::opt_slice(cols_arr[0], nc), sift_pg_base::guard::opt_slice(c, nc));
-                for k in 0..nc {
-                    if ci[k].leaf != c0[k].leaf || ci[k].kind != c0[k].kind || ci[k].scale != c0[k].scale {
+                for (ci, c0) in c.iter().zip(cols_arr[0].iter()) {
+                    if ci.leaf != c0.leaf || ci.kind != c0.kind || ci.scale != c0.scale {
                         return Ok(());
                     }
                 }
             }
-            secs.push(sec_ptr);
-            lens.push(sec_len);
+            secs.push(bytes);
             hdrs.push(h);
             cols_arr.push(c);
         }
-        let ncols = (*hdrs[0]).ncols;
+        let ncols = hdrs[0].ncols;
         if ncols == 0 {
             return Ok(());
         }
@@ -414,7 +364,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
         let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
         let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
-        let out = sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false)?.cast::<u8>();
+        let out = sift_f2d_alloc_huge(None, total_bytes as usize, false)?.cast::<u8>();
         let ohdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,
@@ -425,7 +375,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
         ptr::write_unaligned(out.cast::<AggTotalsHdr>(), ohdr);
         let ocols = out.add(core::mem::size_of::<AggTotalsHdr>()).cast::<AggTotalsCol>();
         for k in 0..usize::from(ncols) {
-            let c0k = &*cols_arr[0].add(k);
+            let c0k = &cols_arr[0][k];
             let off = hdr_bytes + (k as u64) * col_bytes;
             let dst = out.add(off as usize).cast::<GranSum>();
             let mut acc = AggTotalsCol {
@@ -444,14 +394,12 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             };
             let mut goff = 0usize;
             for i in 0..np {
-                let sc = &*cols_arr[i].add(k);
-                let ss = sift_agg_totals_col_sums(secs[i], lens[i], hdrs[i], sc);
-                if ss.is_null() {
+                let sc = &cols_arr[i][k];
+                let Some(ss) = sift_agg_totals_col_sums(secs[i], hdrs[i], sc) else {
                     return Ok(());
-                }
-                let png = (*hdrs[i]).ngranules as usize;
-                sift_pg_base::guard::copy_opt(ss, dst.add(goff), png);
-                goff += png;
+                };
+                sift_pg_base::guard::write_slice(dst.add(goff), ss);
+                goff += ss.len();
                 acc.flags |= sc.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW);
                 acc.nn += sc.nn;
                 if !i128_add_checked(&mut acc.sum_lo, &mut acc.sum_hi, sc.sum_lo, sc.sum_hi) {

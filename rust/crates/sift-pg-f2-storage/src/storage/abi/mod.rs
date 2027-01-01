@@ -25,7 +25,7 @@ pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 #[cfg(feature = "host-pg")]
-pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartSection, PartViewRef};
+pub use views::{ColSchemaRef, Deletes, GranuleViewRef, PartDescRef, PartSection, PartViewRef};
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -105,15 +105,10 @@ pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_col::host::types::{CSiftDynStats, CSiftDynZone, CSiftFfiFrame};
+pub use sift_pg_col::host::types::CSiftFfiFrame;
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<CSiftDynStats>() == 56);
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<CSiftDynZone>() == 80);
-/// C-ABI mirror of `SiftDerivedPayloadRange` in `src/col/f2/derived/ledger.h` (32 bytes).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -159,19 +154,7 @@ pub const OFF_PART_HDR_NGRANULES: usize = 48;
 #[cfg(feature = "host-pg")]
 pub use crate::f2::consts::{DERIVED_DICT_BYTES, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 #[cfg(feature = "host-pg")]
-pub(crate) const OFF_DLPART_PREAGG: usize = 272;
-#[cfg(feature = "host-pg")]
 pub use crate::f2::consts::{SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV};
-#[cfg(feature = "host-pg")]
-pub(crate) const OFF_LEDGER_N: usize = 264;
-#[cfg(feature = "host-pg")]
-pub(crate) const OFF_REC_SRC_DV_GEN: usize = 16;
-#[cfg(feature = "host-pg")]
-pub(crate) const OFF_REC_SRC_NDEAD: usize = 24;
-#[cfg(feature = "host-pg")]
-pub(crate) const OFF_REC_FLAGS: usize = 28;
-#[cfg(feature = "host-pg")]
-pub(crate) const SIZEOF_DERIVED_REC: usize = 384;
 #[cfg(feature = "host-pg")]
 pub const LOCK_EX: c_int = 2;
 #[cfg(feature = "host-pg")]
@@ -202,12 +185,11 @@ pub(crate) unsafe fn mcxt_delete_raw(cx: *mut sift_abi::HostMemCtx) {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_register_cb(cx: *mut sift_abi::HostMemCtx, cb: *mut PgMcxtCallback) {
-    unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast()) };
+pub(crate) unsafe fn mcxt_register_cb(cx: &sift_abi::HostMemCtx, cb: *mut PgMcxtCallback) {
+    unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx.as_ptr(), cb.cast()) };
 }
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub fn AcquireExternalFD() -> bool;
     pub fn flock(fd: c_int, op: c_int) -> c_int;
     pub fn sift_f2st_phase_visit(which: c_int);
     pub fn sift_tier_phase_visit(which: c_int);

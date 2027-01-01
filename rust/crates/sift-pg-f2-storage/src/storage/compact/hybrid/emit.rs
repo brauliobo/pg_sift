@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::hybrid::dict::HybridDicts;
-use crate::f2::storage::compact::runner::CCompactDead;
+use crate::f2::storage::compact::runner::pg_try::CSiftCompactDead;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
     sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_aux_skip_budget,
@@ -56,13 +56,13 @@ pub struct CSiftHybridIn {
     pub ngranules: u32,
     pub _pad0: u32,
     pub grows: *mut u16,
-    pub dead: CCompactDead,
+    pub dead: CSiftCompactDead,
     pub marks: HeldKeyMarks,
     pub zones: *const ZoneRaw,
     pub tix: *const c_void,
     pub tid_end: *const u32,
     pub pp: *mut c_void,
-    pub derived: *mut c_void,
+    pub derived: *mut crate::host::SiftDerivedListPart,
     pub derived_pa: *const c_char,
     pub pa_blob: *mut c_void,
     pub pa_len: u64,
@@ -84,11 +84,10 @@ pub struct CSiftHybridIn {
     pub _pad4: [u8; 7],
 }
 
+sift_pg_base::from_zeros!(CSiftHybridIn);
 pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    in_parts: &[CSiftHybridIn],
+    grans: &[CSiftHybridOutGran],
     ncols: c_int,
     has_tstride: bool,
     zones_out: &mut *mut c_void,
@@ -103,8 +102,8 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
         if null_out {
             return Err(invalid_err("null emit_assemble_meta out"));
         }
-        let (np, nc, ngr) = (ngens.max(0) as usize, ncols.max(0) as usize, ng as usize);
-        let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ngr));
+        let (np, nc, ngr) = (in_parts.len(), ncols.max(0) as usize, grans.len());
+        let (cins, cgrs) = (in_parts, grans);
         let mut ins_meta = Vec::with_capacity(np);
         for hin in cins {
             let zlen = nc.saturating_mul(hin.ngranules as usize);
@@ -167,7 +166,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
         }
         let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
         let zbytes = asm.zones.len().max(1) * 24;
-        let zptr = crate::f2::storage::abi::base::sift_f2d_alloc_huge(ptr::null_mut(), zbytes, false)?;
+        let zptr = crate::f2::storage::abi::base::sift_f2d_alloc_huge(None, zbytes, false)?;
         if !asm.zones.is_empty() {
             sift_pg_base::guard::copy_opt(asm.zones.as_ptr(), zptr.cast::<ZoneRaw>(), asm.zones.len());
         }
@@ -395,7 +394,7 @@ unsafe fn splice_col_stats(
             }
         }
         let wire = b.finish(&dicts.lens());
-        let ptr = pg_alloc(ptr::null_mut(), wire.len().max(1), false);
+        let ptr = pg_alloc(None, wire.len().max(1), false);
         if ptr.is_null() {
             return Err(oom_err());
         }
@@ -405,10 +404,8 @@ unsafe fn splice_col_stats(
 }
 
 pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    in_parts: &[CSiftHybridIn],
+    grans: &[CSiftHybridOutGran],
     nrows: u64,
     ncols: u16,
     km_spec: *const c_void,
@@ -434,15 +431,17 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         *skip_status_out = 0;
 
         let nr32 = nrows.min(u64::from(u32::MAX)) as u32;
+        let ng = grans.len() as u32;
         let mut aux = sift_aux_begin(gtotal_plus_dict, gtotal_plus_dict, fixed_inline, nr32, ng, 2);
-        let np = ngens.max(0) as usize;
-        let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ng as usize));
+        let np = in_parts.len();
+        let (cins, cgrs) = (in_parts, grans);
         if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs) {
             let marks_ptr = pg_dup_slice(&wire)?;
             let marks_len = wire.len() as u64;
             let checked = sift_key_marks_sound(marks_ptr.cast(), marks_len, km_spec.cast(), ng);
             if !checked.is_null() {
-                let aux_b = sift_key_marks_aux_bytes(checked.cast(), marks_len);
+                let aux_b =
+                    sift_key_marks_aux_bytes(sift_pg_base::guard::opt_slice(checked.cast(), marks_len as usize));
                 if sift_aux_marks(&mut aux, aux_b) {
                     push_sec(secs, &mut *(nsec_inout), SiftSectionTag::SecKeyMarks as u16, checked.cast(), marks_len);
                     *ext_flags_inout |= 1 << 1;
@@ -472,8 +471,8 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
         let (mut swire, mut swlen) = (ptr::null_mut(), 0u64);
         sift_rs_hyb_splice_skip_full(
-            opt_slice(in_parts, ngens.max(0) as usize),
-            opt_slice(grans, ng as usize),
+            in_parts,
+            grans,
             c_int::from(ncols),
             dicts,
             skip_decl,

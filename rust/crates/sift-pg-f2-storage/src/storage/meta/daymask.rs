@@ -33,35 +33,29 @@ pub struct SiftDaymaskC {
 }
 sift_pg_base::from_zeros!(SiftDaymaskC);
 pub use sift_pg_col::host::types::{SiftDaymaskBuilder, SiftSecInputC};
-fn daymask_err_cstr(msg: &str) -> *const c_char {
+fn daymask_err_cstr(msg: &str) -> &'static core::ffi::CStr {
     match msg {
-        "the time daymask section is shorter than its header" => {
-            c"the time daymask section is shorter than its header".as_ptr()
-        }
+        "the time daymask section is shorter than its header" => c"the time daymask section is shorter than its header",
         "the time daymask section has an unknown magic, version, or flags" => {
-            c"the time daymask section has an unknown magic, version, or flags".as_ptr()
+            c"the time daymask section has an unknown magic, version, or flags"
         }
         "the time daymask section header does not match its length or granules" => {
-            c"the time daymask section header does not match its length or granules".as_ptr()
+            c"the time daymask section header does not match its length or granules"
         }
-        "an inline time daymask granule has span >= 64" => c"an inline time daymask granule has span >= 64".as_ptr(),
+        "an inline time daymask granule has span >= 64" => c"an inline time daymask granule has span >= 64",
         "a sparse time daymask granule has invalid count or span" => {
-            c"a sparse time daymask granule has invalid count or span".as_ptr()
+            c"a sparse time daymask granule has invalid count or span"
         }
-        "a sparse time daymask granule extends past payload" => {
-            c"a sparse time daymask granule extends past payload".as_ptr()
-        }
+        "a sparse time daymask granule extends past payload" => c"a sparse time daymask granule extends past payload",
         "a sparse time daymask granule offsets are out of order" => {
-            c"a sparse time daymask granule offsets are out of order".as_ptr()
+            c"a sparse time daymask granule offsets are out of order"
         }
         "a bitset time daymask granule has invalid word count" => {
-            c"a bitset time daymask granule has invalid word count".as_ptr()
+            c"a bitset time daymask granule has invalid word count"
         }
-        "a bitset time daymask granule extends past payload" => {
-            c"a bitset time daymask granule extends past payload".as_ptr()
-        }
-        "a time daymask granule has an unknown mode" => c"a time daymask granule has an unknown mode".as_ptr(),
-        _ => c"the time daymask section is invalid".as_ptr(),
+        "a bitset time daymask granule extends past payload" => c"a bitset time daymask granule extends past payload",
+        "a time daymask granule has an unknown mode" => c"a time daymask granule has an unknown mode",
+        _ => c"the time daymask section is invalid",
     }
 }
 fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
@@ -280,7 +274,7 @@ pub unsafe fn sift_daymask_open(blob: *const u8, len: u64, ngranules: u32, dm: *
             Err(e) => {
                 let mut eb = sift_abi::SiftErrBuf::default();
                 e.write_text_to_buf(&mut eb);
-                daymask_err_cstr(eb.msg_str())
+                daymask_err_cstr(eb.msg_str()).as_ptr()
             }
         }
     }
@@ -295,7 +289,7 @@ pub unsafe fn sift_daymask_verify(blob: *const u8, len: u64, ngranules: u32) -> 
         Err(e) => {
             let mut eb = sift_abi::SiftErrBuf::default();
             e.write_text_to_buf(&mut eb);
-            daymask_err_cstr(eb.msg_str())
+            daymask_err_cstr(eb.msg_str()).as_ptr()
         }
     }
 }
@@ -317,12 +311,9 @@ pub unsafe fn sift_daymask_concat(blobs: *const *const c_void, lens: *const u64,
         out.cast()
     }
 }
-pub unsafe fn sift_daymask_overlaps(dm: *const SiftDaymaskC, g: u32, lo_val: i64, hi_val: i64) -> bool {
+pub unsafe fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_val: i64) -> bool {
     unsafe {
-        if dm.is_null() {
-            return true;
-        }
-        let d = &*dm;
+        let Some(d) = dm else { return true };
         if g >= d.ngranules || d.grans.is_null() {
             return true;
         }

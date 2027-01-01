@@ -80,7 +80,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     arr.binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> *mut CSchemaDefaults {
-    unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CSchemaDefaults>(), true) }.cast::<CSchemaDefaults>()
+    unsafe { pg_alloc(None, core::mem::size_of::<CSchemaDefaults>(), true) }.cast::<CSchemaDefaults>()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
@@ -137,7 +137,7 @@ pub unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) 
         let mut entry = *vr;
         entry.s = ptr::null();
         if vr.kind == SIFT_DEFAULT_STR && !vr.isnull {
-            let copy = pg_alloc(ptr::null_mut(), (vr.slen as usize).max(1), false);
+            let copy = pg_alloc(None, (vr.slen as usize).max(1), false);
             if vr.slen > 0 && !vr.s.is_null() {
                 sift_pg_base::guard::copy_opt(vr.s, copy, vr.slen as usize);
             }
@@ -154,7 +154,7 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
         *cap = if *cap == 0 { 8 } else { *cap * 2 };
         let bytes = (*cap as usize) * core::mem::size_of::<T>();
         *arr = if arr.is_null() {
-            pg_alloc(ptr::null_mut(), bytes, false).cast::<T>()
+            pg_alloc(None, bytes, false).cast::<T>()
         } else {
             let mut eb = SiftErrBuf::default();
             sift_host_realloc(arr.cast(), ptr::null_mut(), bytes, &mut eb).cast::<T>()
@@ -204,7 +204,7 @@ pub unsafe fn sift_defaults_encode(d: *mut CSchemaDefaults, out: *mut *mut u8, l
             return SIFT_DEFAULTS_TOO_BIG;
         }
         let total = at + values;
-        let buf = pg_alloc(ptr::null_mut(), total as usize, true);
+        let buf = pg_alloc(None, total as usize, true);
         let (ent_ptr, vals_ptr) = (buf.add(hdr_sz as usize).cast::<CDefaultsEnt>(), buf.add(at as usize));
         let mut off = 0u64;
         for (i, v) in sift_pg_base::guard::opt_slice(dr.e, n).iter().enumerate() {

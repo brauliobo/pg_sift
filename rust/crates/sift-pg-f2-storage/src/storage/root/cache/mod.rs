@@ -3,7 +3,6 @@ use sift_pg_base::zero::FromZeros;
 mod load;
 mod prims;
 pub mod views;
-use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_alloc_cur, pg_rs_call_out};
@@ -158,7 +157,7 @@ fn apply_plan_actions(acts: &[CPlanCtxAction], mut more: bool) {
     run_plan_actions(acts);
     let mut extra = [CPlanCtxAction { kind: 0, child: ptr::null_mut(), parent: ptr::null_mut() }; SIFT_PLAN_ACT_BATCH];
     while more {
-        let m = unsafe { sift_rs_plan_cache_drain_actions(extra.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more) };
+        let m = sift_rs_plan_cache_drain_actions(&mut extra, &mut more);
         run_plan_actions(&extra[..m]);
     }
 }
@@ -167,41 +166,23 @@ fn empty_actions() -> [CPlanCtxAction; SIFT_PLAN_ACT_BATCH] {
     [CPlanCtxAction { kind: 0, child: ptr::null_mut(), parent: ptr::null_mut() }; SIFT_PLAN_ACT_BATCH]
 }
 unsafe fn lifecycle_step(sr: &mut CSiftPlanSnapshot, id: u64, retire: bool) -> bool {
-    unsafe {
-        let mut acts = empty_actions();
-        let mut st = CPlanViewState::default();
-        let mut deleted = false;
-        let mut flag = false;
-        let mut more = false;
-        let n = if retire {
-            sift_rs_plan_cache_retire(
-                id,
-                &mut deleted,
-                &mut flag,
-                &mut st,
-                acts.as_mut_ptr(),
-                SIFT_PLAN_ACT_BATCH,
-                &mut more,
-            )
-        } else {
-            sift_rs_plan_cache_unpin(
-                id,
-                &mut deleted,
-                &mut flag,
-                &mut st,
-                acts.as_mut_ptr(),
-                SIFT_PLAN_ACT_BATCH,
-                &mut more,
-            )
-        };
-        if deleted {
-            sr.lifecycle_id = 0;
-        } else {
-            sync_lifecycle(sr, &st);
-        }
-        apply_plan_actions(&acts[..n], more);
-        flag
+    let mut acts = empty_actions();
+    let mut st = CPlanViewState::default();
+    let mut deleted = false;
+    let mut flag = false;
+    let mut more = false;
+    let n = if retire {
+        sift_rs_plan_cache_retire(id, &mut deleted, &mut flag, &mut st, &mut acts, &mut more)
+    } else {
+        sift_rs_plan_cache_unpin(id, &mut deleted, &mut flag, &mut st, &mut acts, &mut more)
+    };
+    if deleted {
+        sr.lifecycle_id = 0;
+    } else {
+        sync_lifecycle(sr, &st);
     }
+    apply_plan_actions(&acts[..n], more);
+    flag
 }
 unsafe fn unpin_step(sr: &mut CSiftPlanSnapshot) -> bool {
     unsafe {
@@ -223,7 +204,7 @@ unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
             (*s).lifecycle_id = 0;
             let mut acts = empty_actions();
             let mut more = false;
-            let n = sift_rs_plan_cache_on_context_deleted(id, acts.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more);
+            let n = sift_rs_plan_cache_on_context_deleted(id, &mut acts, &mut more);
             apply_plan_actions(&acts[..n], more);
         }
     })
@@ -292,7 +273,7 @@ pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
     let cx = CACHE.with_data(|s| s.cache_cx);
     unsafe { sift_cache_cx_bytes(cx) }
 }
-pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+pub(crate) fn ensure_cache_init() -> Result<(), SiftError> {
     let (mut cx, dir_cx) = CACHE.with_data(|st| (st.cache_cx, st.dir_cx));
     if cx.is_null() {
         unsafe { sift_pg_base::host_result!(sift_f2s3_cache_init_cx_try(&mut cx)) }?;
@@ -307,7 +288,7 @@ pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError
         sift_pg_base::pg::error::check_status(st, &eb)?;
         CACHE.with_data(|s| s.dir_cx = dcx);
     }
-    Ok(cx)
+    Ok(())
 }
 pub(crate) unsafe fn pin_snap(
     sr: &mut CSiftPlanSnapshot,
@@ -327,9 +308,7 @@ pub(crate) unsafe fn pin_snap(
     }
 }
 pub(crate) unsafe fn alloc_in(cx: McxtRef<'_>, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx.as_ptr(), bytes.max(1), zero, &mut out) }?;
-    Ok(out)
+    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(Some(cx), bytes, zero) }
 }
 use self::load::build_snap;
 pub unsafe fn sift_plan_card_replace(sr: &mut CSiftPlanSnapshot, card_cx: Option<McxtRef<'_>>) {
@@ -338,8 +317,7 @@ pub unsafe fn sift_plan_card_replace(sr: &mut CSiftPlanSnapshot, card_cx: Option
         let mut acts = empty_actions();
         let mut st = CPlanViewState::default();
         let mut more = false;
-        let cx_ptr = card_cx.map_or(ptr::null_mut(), |c| c.as_ptr());
-        let n = sift_rs_plan_cache_replace_card(id, cx_ptr, &mut st, acts.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more);
+        let n = sift_rs_plan_cache_replace_card(id, card_cx, &mut st, &mut acts, &mut more);
         sync_lifecycle(sr, &st);
         apply_plan_actions(&acts[..n], more);
     }
@@ -513,7 +491,10 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
         let idx = if key_bytes.is_null() {
             0
         } else {
-            sift_rs_mf_leaf_search(sr.partitions.cast(), sr.npartitions, key_bytes)
+            sift_f2_manifest::partdir::leaf_search(
+                sift_pg_base::guard::opt_slice(sr.partitions.cast(), sr.npartitions as usize),
+                &*key_bytes.cast::<[u8; 40]>(),
+            ) as i32
         };
         {
             (*route).entry = *sr.partitions.add(idx as usize);
@@ -565,7 +546,7 @@ pub unsafe fn sift_plan_cache_get_meta(
     unsafe {
         pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
             run_ffi(eb, || {
-                let _ = ensure_cache_init()?;
+                ensure_cache_init()?;
                 let env = cache_env(rel);
                 let key = LocKey::of(env.locator);
                 let mut s = CACHE.with_data(|s| s.by_loc.get(&key).copied());

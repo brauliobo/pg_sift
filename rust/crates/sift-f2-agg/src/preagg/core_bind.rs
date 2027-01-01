@@ -335,15 +335,15 @@ pub const fn preagg_dict_gen(relid: u32, part_gen: u64) -> u64 {
 
 /// Chooses the miss slug for `sift_agg_preagg_finish` (`preagg.c`).
 #[inline]
-pub const fn preagg_finish_slug(tid_range: bool, nfilters: i32, cubeable: bool) -> &'static [u8] {
+pub const fn preagg_finish_slug(tid_range: bool, nfilters: i32, cubeable: bool) -> &'static core::ffi::CStr {
     if tid_range {
-        b"tid_range\0"
+        c"tid_range"
     } else if nfilters != 0 {
-        b"filter_clause\0"
+        c"filter_clause"
     } else if !cubeable {
-        b"query_not_in_cube\0"
+        c"query_not_in_cube"
     } else {
-        b"qual_not_in_cube\0"
+        c"qual_not_in_cube"
     }
 }
 

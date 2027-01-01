@@ -27,6 +27,9 @@ rs_unsafe fn sift_rs_r3_cache_resync_context(cx: *mut sift_abi::HostMemCtx, err:
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32;
 c_safe fn sift_xact_touch();
+c_unsafe fn sift_progress_build(rel: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, phase: *const c_char);
+c_safe fn sift_progress_build_end();
+c_safe fn sift_par_divisor(nworkers: i32) -> f64;
 c_unsafe fn sift_errctx_pop(ctx: *mut sift_pg_base::abi::engine::CErrCtx);
 c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
 c_unsafe fn sift_extension_release(rel: *mut sift_abi::HostRel);

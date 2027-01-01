@@ -258,19 +258,18 @@ impl JpathLocalCache {
 // Whole-granule compressed-chunk load planner (`src/col/f2/store/scan_filter.c`)
 // ---------------------------------------------------------------------------
 
-/// One candidate predicate chunk considered by `store_gf_load_whole`.
+/// The chunk of a predicate that is not in memory.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PredChunkCand {
+pub struct PredChunk {
     pub chunk_idx: i32,
     pub off: u32,
     pub len: u32,
-    pub eligible: bool,
 }
 
 /// Selects chunks to load together when `> 1` predicate chunks are needed and either
 /// `dense` is true or they span at most 2 adjacent payload pages.
 pub fn plan_whole_granule_chunks(
-    cands: &[PredChunkCand],
+    cands: &[PredChunk],
     gran_base: u64,
     prefix_len: u32,
     dense: bool,
@@ -279,9 +278,6 @@ pub fn plan_whole_granule_chunks(
     let mut last = 0u64;
     let mut want = Vec::with_capacity(cands.len());
     for c in cands {
-        if !c.eligible {
-            continue;
-        }
         want.push(c.chunk_idx);
         let end = u64::from(c.off) + u64::from(c.len);
         let from = u64::from(c.off.max(prefix_len));

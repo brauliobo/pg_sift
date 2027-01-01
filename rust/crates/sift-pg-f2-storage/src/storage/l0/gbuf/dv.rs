@@ -219,15 +219,7 @@ fn pin_dv_cov_clean(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx.cast());
                 let (mut bits, mut nwords, mut slen, mut ok) = (ptr::null_mut(), 0u32, 0u32, false);
                 let mut eb = SiftErrBuf::default();
-                let st = sift_r3_dv_read_coverage(
-                    rel.as_ptr(),
-                    ptr::from_ref(d).cast(),
-                    &mut bits,
-                    &mut nwords,
-                    &mut slen,
-                    &mut ok,
-                    &mut eb,
-                );
+                let st = sift_r3_dv_read_coverage(rel, d, &mut bits, &mut nwords, &mut slen, &mut ok, &mut eb);
                 drop(_mcxt);
                 if st == SiftStatus::Ok {
                     if !pin.dv_cov_bits.get().is_null() {

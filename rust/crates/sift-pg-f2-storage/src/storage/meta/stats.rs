@@ -137,25 +137,19 @@ pub unsafe fn sift_col_stats_nulls(cs: &SiftColStatsC, c: i32) -> u64 {
         if nulls.is_null() { 0 } else { ptr::read_unaligned(nulls.add((c as usize) * 8).cast::<u64>()) }
     }
 }
-pub unsafe fn sift_ndv_add_i64(s: *mut SiftNdvSketch, v: i64) {
-    if s.is_null() {
-        return;
+pub fn sift_ndv_add_i64(s: Option<&mut SiftNdvSketch>, v: i64) {
+    if let Some(s) = s {
+        ndv_add_hash(s, mix64(v as u64));
     }
-    ndv_add_hash(unsafe { &mut *s }, mix64(v as u64));
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const u8, len: u32) {
-    unsafe {
-        if s.is_null() || (len > 0 && p.is_null()) {
-            return;
-        }
-        let bytes = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p, len as usize) };
-        let mut h = 0xCBF2_9CE4_8422_2325u64;
-        for &b in bytes {
-            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-        }
-        ndv_add_hash(&mut *s, mix64(h ^ u64::from(len)));
+pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
+    let Some(s) = s else { return };
+    let mut h = 0xCBF2_9CE4_8422_2325u64;
+    for &b in bytes {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
     }
+    ndv_add_hash(s, mix64(h ^ bytes.len() as u64));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
@@ -175,19 +169,16 @@ pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBu
         b
     }
 }
-pub unsafe fn sift_col_stats_ndv(b: *mut SiftColStatsBuilder, c: i32) -> *mut SiftNdvSketch {
-    if b.is_null() || c < 0 {
-        return ptr::null_mut();
-    }
-    unsafe { ptr::addr_of_mut!((*(*b).col.add(c as usize)).ndv) }
+fn accumulator(b: Option<&mut SiftColStatsBuilder>, c: i32) -> Option<&mut ColAcc> {
+    let b = b?;
+    unsafe { sift_pg_base::guard::opt_slice_mut(b.col, usize::from(b.ncols)) }.get_mut(c as usize)
+}
+pub fn sift_col_stats_ndv(b: Option<&mut SiftColStatsBuilder>, c: i32) -> Option<&mut SiftNdvSketch> {
+    Some(&mut accumulator(b, c)?.ndv)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_col_stats_set_ndv_exact(b: *mut SiftColStatsBuilder, c: i32, ndv: u32) {
-    if b.is_null() || c < 0 {
-        return;
-    }
-    unsafe {
-        let a = &mut *(*b).col.add(c as usize);
+pub(crate) fn sift_col_stats_set_ndv_exact(b: Option<&mut SiftColStatsBuilder>, c: i32, ndv: u32) {
+    if let Some(a) = accumulator(b, c) {
         a.exact = true;
         a.exact_ndv = ndv;
     }
@@ -210,8 +201,8 @@ fn enc_add(a: &mut ColAcc, enc: u16, bytes: u32) {
         a.enc[light] = EncBytes { enc, bytes: a.enc[light].bytes + u64::from(bytes) };
     }
 }
-pub unsafe fn sift_col_stats_granule(
-    b: *mut SiftColStatsBuilder,
+pub fn sift_col_stats_granule(
+    b: Option<&mut SiftColStatsBuilder>,
     c: i32,
     nrows: u32,
     nnull: u32,
@@ -219,10 +210,7 @@ pub unsafe fn sift_col_stats_granule(
     enc: u16,
     codec_class: u8,
 ) {
-    if b.is_null() || c < 0 {
-        return;
-    }
-    let a = unsafe { &mut *(*b).col.add(c as usize) };
+    let Some(a) = accumulator(b, c) else { return };
     a.rows += u64::from(nrows);
     a.nulls += u64::from(nnull);
     a.bytes += u64::from(chunk_bytes);

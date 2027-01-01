@@ -1,60 +1,50 @@
-use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2::storage::l0::uniq::build::KeySort;
-use sift_pg_base::zero::FromZeros;
-pub mod exports;
+//! A build of an index: the rows of a scan, sorted in memory and written as parts.
+
+mod am;
+mod outs;
 mod run;
-pub(crate) use self::run::build_sample_plan;
-use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
-pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
-use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::build::core::commit::{
-    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop, sift_r3_f2_build_fuse_begin,
-    sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end, sift_r3_f2_build_refresh_budget,
-    sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_end, sift_r3_f2_build_stage_merge,
-    sift_r3_f2_build_stage_p1_summary, sift_r3_f2_build_stage_set_shared_codecs,
-};
-use crate::f2::storage::build::core::stage::{
-    sift_r3_f2_stage_flush_work, sift_r3_f2_stage_scan_done, sift_r3_f2_stage_work_full, stage_direct_spill_impl,
-    stage_pool_cap_impl,
-};
-use crate::f2::storage::build::core::stage_abi::{
-    BLCKSZ, SIFT_EPOCH_NONE, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_part_flag, sift_r3_st_mem_maint_kb,
-    sift_r3_st_rel_cut, sift_r3_st_row_epochs, sift_r3_st_rowbuf_add_try, sift_r3_st_rowbuf_at_cap,
-    sift_r3_st_temp_file_limit, spec_int_keys,
-};
-use crate::f2::storage::build::core::stream_write::build_rowbuf_reset_impl;
-use crate::f2::storage::build::core::{
-    CBuildPtr, CBuildRange, CManifestEdit, SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_TIER_COLD_L2,
-    bs_allocset_create, bs_rowbuf_new, f2rel_spec, sift_r3_bs_granule_rows, sift_r3_bs_rowbuf_free,
-    sift_r3_bs_shred_reset_keys_try,
-};
-use crate::f2::storage::build::stage_slice::exports::sift_r3_stage_measure_slice;
-use crate::f2::storage::codec::p1::{
-    CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
-};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, host_realloc, scope_alloc, scope_free};
-use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
-use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
-pub use crate::storage::build::core::build::exports::*;
-use core::ffi::{c_int, c_void};
+mod sample;
+
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use std::borrow::Cow;
+
+use sift_abi::{HostMemCtx, HostRel};
+use sift_alloc::{Budget, BudgetVec};
+use sift_f2_l0::rows::Rows;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::lwlock::LwLock;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_table::rows::{new_rows, rows_budget};
+use sift_pg_table::types::CSiftF2Rel;
+
+pub use self::am::{CIndexBuildResult, sift_f2_ambuild, sift_f2_ambuildempty, sift_f2_forget_file};
+pub use self::outs::Outs;
+pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
+pub use self::sample::{CColSample, sample_plan};
+use super::pg::build::{
+    sift_r3_bld_derived_view_end, sift_r3_bld_f2_rel_try, sift_r3_bld_manifest_commit_try,
+    sift_r3_bld_manifest_new_gen_try,
+};
+use super::pg::par::sift_r3_st_stats_set_cur;
+use super::staging::{BuildStage, SharedStage, StagePlan};
+use super::{CBuildRange, CManifestEdit, bs_allocset_create};
+use crate::abi::SIFT_BUDGET_MAINT_MEM;
+use crate::abi::sift_types::CSiftCell;
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::codec::p1::{CF2Rel, sift_r3_p1_ctx_mem_allocated};
+use crate::f2::storage::common::{corrupt_err, pg_mcxt_delete};
+use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::rowbuf::SIFT_BOUND_BYTES;
+use crate::f2::storage::l0::uniq::build::{KeySort, order_is_unique};
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::host::sift_mem_release_os;
+
 pub const SIFT_PARTLIST_CAP: usize = 25;
-pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
-pub use crate::f2::consts::{
-    SIFT_AM_COL, SIFT_BUILD_MAX_PARTS, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES, SIFT_F2_PHASE_SCAN,
-    SIFT_F2_PHASE_WRITE,
-};
-pub use crate::f2::storage::abi::consts::{
-    SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE,
-    SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
-};
+
 /// C-ABI mirror of `SiftF2BuildGens` (24 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -63,7 +53,8 @@ pub struct CBuildGens {
     pub end: u64,
     pub first: u64,
 }
-/// C-ABI mirror of `SiftF2BuildHand` (7808 bytes).
+
+/// The parts that a participant of a parallel build leaves for the commit of the leader.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBuildHand {
@@ -72,285 +63,282 @@ pub struct CBuildHand {
     pub _pad: [u8; 3],
     pub parts: [CPartDesc; SIFT_PARTLIST_CAP],
 }
-/// C-ABI mirror of `SiftColSample` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColSample {
-    pub pages: u32,
-    pub page_budget: u32,
-    pub tuples: f64,
-    pub capacity: c_int,
-    pub nranges: c_int,
-    pub _pad: u64,
-    pub rows: *mut c_void,
+
+/// What the participants of a parallel build that is not staged share.
+#[derive(Copy, Clone, Debug)]
+pub struct Hand {
+    pub at: *mut CBuildHand,
+    pub commit_lock: *mut c_void,
 }
-/// C-ABI mirror of `IndexBuildResult` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CIndexBuildResult {
-    pub heap_tuples: f64,
-    pub index_tuples: f64,
+
+/// The memory of a participant that sorts `sorts` sets of rows at once.
+pub fn build_budget(participants: c_int, sorts: c_int) -> usize {
+    // SAFETY: the settings are read on the backend thread.
+    let bytes = unsafe { crate::c::sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, participants, sorts) };
+    (bytes as u64 * 3 / 4) as usize
 }
-const _: () = assert!(core::mem::size_of::<CBuildGens>() == 24);
-const _: () = assert!(core::mem::size_of::<CBuildHand>() == 7808);
-const _: () = assert!(core::mem::size_of::<CColSample>() == 40);
-const _: () = assert!(core::mem::size_of::<CIndexBuildResult>() == 16);
-#[repr(C)]
+
+/// A build in one participant.
 #[derive(Debug)]
-pub struct CBuildSample {
-    pub bs: *mut u8,
-    pub split_keys: *mut [u8; SIFT_BOUND_BYTES],
-    pub rb: *mut CRowBuf,
-    pub rb_cap: usize,
-    pub n: c_int,
-    pub cur_range: c_int,
-    pub nranges: c_int,
-    pub last_range: c_int,
-    pub inversions: c_int,
-    pub boundary_inversion: bool,
-    pub last: [u8; SIFT_BOUND_BYTES],
+pub struct Build {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub rel: &'static CSiftF2Rel,
+    /// What the lists derived from the parts are made of.
+    pub derived: *mut CDerivedListBuildView,
+    rows: Rows,
+    cells: Vec<CSiftCell>,
+    elems: Vec<*mut CSiftCell>,
+    pub cx: *mut HostMemCtx,
+    /// What writing a run or merging a part allocates.
+    pub run_cx: *mut HostMemCtx,
+    row_cx: *mut HostMemCtx,
+    /// The rows of the run that the heap has deleted but a snapshot may still see.
+    ended: BudgetVec<CPendDelRec>,
+    /// The parts that are not committed yet, at most `SIFT_PARTLIST_CAP`.
+    written: Vec<CPartDesc>,
+    pub budget: usize,
+    pub count: u64,
+    tick: u32,
+    pub participants: c_int,
+    unique: Option<KeySort<'static>>,
+    pub hand: Option<Hand>,
+    pub gens: Option<&'static CBuildGens>,
+    /// The ranges whose first part took the generation reserved for it.
+    gens_taken: Vec<bool>,
+    pub ranges: Cow<'static, [CBuildRange]>,
+    /// The parts of each range, once the build is staged and until it is committed.
+    pub outs: Option<Outs>,
+    pub est_bytes: f64,
+    pub stage: Option<BuildStage>,
+    /// Whether a part is small enough to be packed with others.
+    pub tiny: bool,
+    pub fuse: *mut c_void,
+    pub scopes_fused: u32,
+    pub parts_written: c_int,
+    pub stats: Box<[AtomicU64; 15]>,
+    _rows_budget: Budget,
 }
-/* Additional field accessors on CBuildPtr (offsets verified in probe_w11) */
-#[inline]
-fn b_rb(b: CBuildPtr) -> *mut *mut CRowBuf {
-    unsafe { b.field(304) }
-}
-#[inline]
-fn b_cells(b: CBuildPtr) -> *mut *mut CSiftCell {
-    unsafe { b.field(312) }
-}
-#[inline]
-fn b_elem(b: CBuildPtr) -> *mut *mut *mut CSiftCell {
-    unsafe { b.field(320) }
-}
-#[inline]
-fn b_runcx(b: CBuildPtr) -> *mut *mut c_void {
-    unsafe { b.field(336) }
-}
-#[inline]
-fn b_rowcxt(b: CBuildPtr) -> *mut *mut c_void {
-    unsafe { b.field(344) }
-}
-#[inline]
-fn b_ended(b: CBuildPtr) -> *mut *mut CPendDelRec {
-    unsafe { b.field(352) }
-}
-#[inline]
-fn b_nended(b: CBuildPtr) -> *mut c_int {
-    unsafe { b.field(360) }
-}
-#[inline]
-fn b_capended(b: CBuildPtr) -> *mut c_int {
-    unsafe { b.field(364) }
-}
-#[inline]
-fn b_written(b: CBuildPtr) -> *mut CPartDesc {
-    unsafe { b.field(368) }
-}
-#[inline]
-fn b_nwritten(b: CBuildPtr) -> *mut c_int {
-    unsafe { b.field(8168) }
-}
-#[inline]
-fn b_rows(b: CBuildPtr) -> *mut u64 {
-    unsafe { b.field(8184) }
-}
-#[inline]
-fn b_tick(b: CBuildPtr) -> *mut c_void {
-    unsafe { b.field(8192) }
-}
-#[inline]
-fn b_unique<'a>(b: CBuildPtr) -> *mut *mut KeySort<'a> {
-    unsafe { b.field(8200) }
-}
-#[inline]
-fn b_hand(b: CBuildPtr) -> *mut *mut CBuildHand {
-    unsafe { b.field(8208) }
-}
-#[inline]
-fn b_gens(b: CBuildPtr) -> *mut *mut CBuildGens {
-    unsafe { b.field(8216) }
-}
-#[inline]
-fn b_commit_lock(b: CBuildPtr) -> *mut *mut c_void {
-    unsafe { b.field(8224) }
-}
-#[inline]
-fn b_range_gen_taken(b: CBuildPtr) -> *mut *mut bool {
-    unsafe { b.field(8232) }
-}
-#[inline]
-fn b_range(b: CBuildPtr) -> *mut c_int {
-    unsafe { b.field(8244) }
-}
-#[inline]
-fn b_est_comp_bytes(b: CBuildPtr) -> *mut f64 {
-    unsafe { b.field(8256) }
-}
-#[inline]
-fn b_presorted(b: CBuildPtr) -> *mut bool {
-    unsafe { b.field(8288) }
-}
-#[inline]
-fn b_keys_cover_order(b: CBuildPtr) -> *mut bool {
-    unsafe { b.field(8289) }
-}
-#[inline]
-fn b_tiny(b: CBuildPtr) -> *mut bool {
-    unsafe { b.field(8290) }
-}
-#[inline]
-fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
-    unsafe { b.field(8312) }
-}
-#[inline]
-pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
-    rb: *mut CRowBuf,
-    spec: *const CSiftPartSpec,
-    tier: c_int,
-) -> Result<(), sift_host::SiftError> {
-    let mut moved = false;
-    unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-            &mut *rb,
-            spec,
-            tier,
-            ptr::null_mut(),
-            ptr::null(),
-            false,
-            ptr::null_mut(),
-            &mut moved,
-        )
+
+impl Build {
+    /// # Safety
+    /// The relations must be open for as long as the build, in whose current memory context it allocates.
+    pub unsafe fn begin(heap: *mut HostRel, index: *mut HostRel, participants: c_int) -> Result<Self, SiftError> {
+        // SAFETY: the caller promises it.
+        let (cx, rel): (_, &'static CSiftF2Rel) =
+            unsafe { (sift_r3_mcxt_current(), &*sift_r3_bld_f2_rel_try(index).cast()) };
+        let rows_budget = rows_budget()?;
+        let row_cx;
+        // SAFETY: the context is live.
+        let (derived, run_cx) = unsafe {
+            row_cx = sift_pg_base::pg::mcxt::mcxt_create_small(cx, c"sift f2 build row")?;
+            let derived = crate::f2::storage::common::scope_alloc(size_of::<CDerivedListBuildView>(), true)?;
+            (derived.cast(), bs_allocset_create(cx, c"sift f2 build run".as_ptr())?)
+        };
+        let first = CBuildRange { lo: [0; SIFT_BOUND_BYTES], id: 1 };
+        let mut build = Self {
+            heap,
+            index,
+            rel,
+            derived,
+            rows: new_rows(&rel.spec)?,
+            cells: vec![CSiftCell::default(); rel.spec.ncols as usize],
+            elems: vec![ptr::null_mut(); rel.spec.ncols as usize],
+            cx,
+            run_cx,
+            row_cx,
+            ended: BudgetVec::new(&rows_budget)?,
+            written: Vec::with_capacity(SIFT_PARTLIST_CAP),
+            budget: 0,
+            count: 0,
+            tick: 0,
+            participants,
+            unique: None,
+            hand: None,
+            gens: None,
+            gens_taken: Vec::new(),
+            ranges: Cow::Owned(vec![first]),
+            outs: None,
+            est_bytes: 0.0,
+            stage: None,
+            tiny: false,
+            fuse: ptr::null_mut(),
+            scopes_fused: 0,
+            parts_written: 0,
+            stats: Box::default(),
+            _rows_budget: rows_budget,
+        };
+        build.refresh_budget(participants)?;
+        Ok(build)
     }
-}
-#[inline]
-pub unsafe fn sift_r3_bld_rowbuf_sort_try(rb: *mut CRowBuf, spec: *const CSiftPartSpec) -> Result<(), SiftError> {
-    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_r3_bld_progress_build_phase(name: *const core::ffi::c_char, total: c_int) {
-    unsafe { crate::host::sift_progress_build_phase(name, total as u64) };
-}
-#[inline]
-pub fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
-    crate::host::sift_progress_build_count(done as u64, total as u64);
-}
-#[inline]
-pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CSiftPartSpec, cells: *const CSiftCell, out: *mut u8) {
-    unsafe {
-        sift_pg_base::pg::frame::global::call(|eb| {
-            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(spec, cells, 0, false, out, eb)
-        });
+
+    pub const fn f(&self) -> *const CF2Rel {
+        ptr::from_ref(self.rel).cast()
     }
-}
-pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
-pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try, sift_r3_bld_ambuild_prelude_try,
-    sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try, sift_r3_bld_derived_view_end,
-    sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
-    sift_r3_bld_f2_progress_rows_flush, sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try,
-    sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try,
-    sift_r3_bld_manifest_new_gen_try, sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
-    sift_r3_bld_read_ended_try, sift_r3_bld_sample_plan_try, sift_r3_bld_sample_visit_try,
-    sift_r3_bld_set_col_building, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_monotonic,
-    sift_r3_bld_stats_on_error, sift_r3_bld_stats_set, sift_r3_bld_table_index_scan_try,
-};
-pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan as sift_r3_bld_concurrent_scan_try;
-fn run_full(b: CBuildPtr) -> bool {
-    unsafe {
-        let rb = &**b_rb(b);
-        let grows = sift_r3_bs_granule_rows();
-        sift_r3_st_rowbuf_at_cap(rb, 0)
-            || rb.mem_bytes >= *b.budget()
-            || (rb.n > 0
-                && rb.n % grows == 0
-                && (rb.mem_bytes as f64) * ((rb.n + grows) as f64) / (rb.n as f64) > (*b.budget() as f64))
+
+    /// Whether a sort has to find the rows with equal keys, because the order of the parts does not.
+    pub fn needs_unique_sort(&self) -> Result<bool, SiftError> {
+        // SAFETY: the index is open.
+        let index = unsafe { &*self.index };
+        Ok(index.index().is_some_and(|shape| shape.unique) && !order_is_unique(index, self.rel)?)
     }
-}
-fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
-    unsafe {
-        if *b_nended(b) > 0 {
-            let sp = &*(*b.splits()).add(*b_range(b) as usize);
-            let mut blk = 0u32;
-            crate::f2::storage::l0::del::route_slab::sift_r3_del_route(
-                b.index().cast(),
-                sp.id,
-                sp.lo.as_ptr(),
-                *b_ended(b),
-                *b_nended(b),
-                f2rel_spec(b.f()).cast(),
-                &mut blk,
-            )?;
-        }
-        *b_nended(b) = 0;
+
+    pub fn refresh_budget(&mut self, participants: c_int) -> Result<(), SiftError> {
+        self.participants = participants;
+        self.budget = build_budget(participants, if self.needs_unique_sort()? { 2 } else { 1 });
         Ok(())
     }
-}
-unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Result<(), SiftError> {
-    unsafe {
-        if n <= 0 {
-            return Ok(());
+
+    /// Stages the rows of the scan instead of writing them run by run.
+    ///
+    /// # Safety
+    /// What is `shared` and `stats` must outlive the build.
+    pub unsafe fn begin_stage(
+        &mut self,
+        (spills_at_once, est_bytes): (bool, usize),
+        shared: Option<SharedStage>,
+        stats: *mut u8,
+    ) -> Result<(), SiftError> {
+        let plan = StagePlan {
+            budget: self.budget,
+            parts: self.ranges.len(),
+            participants: if shared.is_some() { self.participants as usize } else { 1 },
+            spills_at_once,
+            est_bytes,
+        };
+        if self.outs.is_none() {
+            self.outs = Some(Outs::own(self.ranges.len())?);
         }
-        let sp = &*(*b.splits()).add(*b_range(b) as usize);
-        let mut e: CManifestEdit = FromZeros::new_zeroed();
-        e.part_id = sp.id;
-        e.key_lo = sp.lo.as_ptr();
-        e.add_parts = parts;
-        e.nadd = n;
-        sift_r3_bld_manifest_commit_try(b.index().cast(), &e)
-    }
-}
-fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
-    unsafe {
-        let _held = LwLock::from_ptr(*b_commit_lock(b)).map(LwLock::lock);
-        let nw = *b_nwritten(b);
-        commit_parts(b, b_written(b), nw)?;
-        *b_nwritten(b) = 0;
-        if ended {
-            write_ended(b)?;
-        }
+        // SAFETY: the relation is open for as long as the build, which owns the context; the caller promises the rest.
+        self.stage = Some(unsafe { BuildStage::new((self.index, self.f()), plan, shared, stats, self.cx)? });
+        // SAFETY: `close` takes them back.
+        unsafe { sift_r3_st_stats_set_cur(stats.cast()) };
         Ok(())
     }
-}
-fn hand_over(b: CBuildPtr) {
-    unsafe {
-        let nw = *b_nwritten(b) as usize;
-        let h = &mut **b_hand(b);
-        if nw > 0 {
-            sift_pg_base::guard::copy_opt(b_written(b), h.parts.as_mut_ptr(), nw);
-        }
-        h.n = nw as u32;
-        h.tiny = *b_tiny(b);
-        *b_nwritten(b) = 0;
+
+    /// Runs `work` with the stage, which itself works on the build. Returns `None` when there is no stage.
+    pub fn with_stage<T>(
+        &mut self,
+        work: impl FnOnce(&mut BuildStage, &mut Self) -> Result<T, SiftError>,
+    ) -> Result<Option<T>, SiftError> {
+        let Some(mut stage) = self.stage.take() else {
+            return Ok(None);
+        };
+        let done = work(&mut stage, self);
+        self.stage = Some(stage);
+        done.map(Some)
     }
-}
-fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
-    unsafe {
-        let gens = *b_gens(b);
-        if !gens.is_null() {
-            let g = (*gens).next.fetch_add(1, Ordering::SeqCst);
-            if g < (*gens).end {
-                return Ok(g);
+
+    pub fn is_staged(&self) -> bool {
+        self.outs.is_some()
+    }
+
+    fn next_gen(&self) -> Result<u64, SiftError> {
+        if let Some(gens) = self.gens {
+            let next = gens.next.fetch_add(1, Ordering::SeqCst);
+            if next < gens.end {
+                return Ok(next);
             }
         }
-        sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1)
+        // SAFETY: the index is open.
+        unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) }
     }
-}
-fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
-    unsafe {
-        let freed = (&**b_rb(b)).mem_bytes as usize;
-        sift_r3_bs_rowbuf_free(*b_rb(b));
-        *b_rb(b) = ptr::null_mut();
-        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
-        sift_r3_p1_mem_release_os(freed);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
-        if crate::f2::storage::l0::ops::pg::calls::test_fails(c"build_rows_renew") {
-            return Err(SiftError::invariant("sift test: build_rows_renew"));
+
+    /// The generation for the next part of `range`.
+    pub fn part_gen(&mut self, range: usize) -> Result<u64, SiftError> {
+        let Some(gens) = self.gens.filter(|_| self.is_staged()) else {
+            return self.next_gen();
+        };
+        self.gens_taken.resize(self.ranges.len(), false);
+        if core::mem::replace(&mut self.gens_taken[range], true) {
+            // SAFETY: the index is open.
+            return unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) };
         }
-        let res = bs_rowbuf_new(f2rel_spec(b.f()));
-        drop(_mcxt);
-        *b_rb(b) = res?;
+        Ok(gens.first + range as u64)
+    }
+
+    fn commit_parts(&self, parts: &[CPartDesc]) -> Result<(), SiftError> {
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let range = &self.ranges[0];
+        let edit = CManifestEdit {
+            part_id: range.id,
+            key_lo: range.lo.as_ptr(),
+            add_parts: parts.as_ptr(),
+            nadd: parts.len() as c_int,
+            ..CManifestEdit::new_zeroed()
+        };
+        // SAFETY: the index is open, and the edit points to live parts.
+        unsafe { sift_r3_bld_manifest_commit_try(self.index, &edit) }
+    }
+
+    /// Marks rows of the parts of `range` as deleted.
+    pub(super) fn route_ended(&self, range: &CBuildRange, ended: &[CPendDelRec]) -> Result<(), SiftError> {
+        if ended.is_empty() {
+            return Ok(());
+        }
+        let (count, spec) = (ended.len() as c_int, &self.rel.spec);
+        let mut blk = 0;
+        // SAFETY: the index is open.
+        unsafe { sift_r3_del_route(self.index, range.id, range.lo.as_ptr(), ended.as_ptr(), count, spec, &mut blk) }
+    }
+
+    /// Commits the parts written so far, and what the heap has deleted from them when the run is complete.
+    fn commit_written(&mut self, is_complete: bool) -> Result<(), SiftError> {
+        // SAFETY: the lock is in the shared memory of the build.
+        let lock = self.hand.and_then(|hand| unsafe { LwLock::from_ptr(hand.commit_lock.cast()) });
+        let _held = lock.map(LwLock::lock);
+        self.commit_parts(&self.written)?;
+        self.written.clear();
+        if is_complete {
+            self.route_ended(&self.ranges[0], &self.ended)?;
+            self.ended.clear();
+        }
         Ok(())
     }
+
+    /// Leaves the parts to the leader.
+    fn hand_over(&mut self, hand: Hand) {
+        // SAFETY: each participant has a place of its own, which the leader reads after it has waited for all.
+        let to = unsafe { &mut *hand.at };
+        to.parts[..self.written.len()].copy_from_slice(&self.written);
+        (to.n, to.tiny) = (self.written.len() as u32, self.tiny);
+        self.written.clear();
+    }
+
+    /// Commits what the participants left.
+    pub fn commit_hands(&mut self, hands: &[CBuildHand]) -> Result<(), SiftError> {
+        let mut parts = Vec::with_capacity(hands.len() * SIFT_PARTLIST_CAP);
+        for (who, hand) in hands.iter().enumerate() {
+            let left = hand.parts.get(..hand.n as usize).ok_or_else(|| {
+                corrupt_err(format!("parallel build participant {who} left {} parts, more than a list holds", hand.n))
+            })?;
+            parts.extend_from_slice(left);
+            self.tiny |= hand.tiny;
+        }
+        self.commit_parts(&parts)
+    }
+
+    /// Frees what PostgreSQL would keep until the end of the statement.
+    pub fn end(self) {
+        // SAFETY: nobody uses the contexts of the build any more.
+        unsafe {
+            sift_r3_bld_derived_view_end(self.derived.cast());
+            let held = self.budget + self.rows.mem_bytes() + sift_r3_p1_ctx_mem_allocated(&*self.run_cx);
+            pg_mcxt_delete(self.run_cx);
+            pg_mcxt_delete(self.row_cx);
+            drop(self);
+            sift_mem_release_os(held);
+        }
+    }
 }
+
+/// Says which phase the build is in, with `total` units to come.
+pub fn show_phase(name: &CStr, total: usize) {
+    // SAFETY: the name ends with a zero byte.
+    unsafe { crate::host::sift_progress_build_phase(name.as_ptr(), total as u64) };
+}
+
+const _: () = assert!(size_of::<CBuildGens>() == 24);
+const _: () = assert!(size_of::<CBuildHand>() == 7808);

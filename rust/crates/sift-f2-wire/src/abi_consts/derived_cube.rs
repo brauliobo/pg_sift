@@ -76,6 +76,7 @@ pub const SIFT_F2_HOST_TABLE: i32 = 1;
 pub const SIFT_F2_PHASE_SAMPLE: i32 = 10;
 pub const SIFT_F2_PHASE_SCAN: i32 = 11;
 pub const SIFT_F2_PHASE_SCOPE: i32 = 13;
+pub const SIFT_F2_PHASE_TRACK: i32 = 14;
 pub const SIFT_F2_PHASE_WRITE: i32 = 12;
 pub const SIFT_F2_PULL_MAX_CHILD: usize = 16;
 pub const GRANULE_FRAME_ROWS: u32 = 0x100;

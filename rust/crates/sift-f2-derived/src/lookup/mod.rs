@@ -6,6 +6,8 @@
 //!   and zero-base-decode remap engine
 //! - Dependency graph impact propagation (`impact`, `probe`, `route`, `read_rdep`, `cache`)
 
+pub mod section;
+
 use std::collections::HashMap;
 
 use sift_host::SiftError;
@@ -214,75 +216,7 @@ pub(crate) fn encode_packed_fks(fks: &[i64]) -> Vec<u8> {
 // `LDEP` ver 1/2 Wire Headers, Writer & Dirty View
 // ---------------------------------------------------------------------------
 
-/// 32-byte `SiftLookupDepsHdr`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LookupDepsHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub ngranules: u32,
-    pub directory_off: u32,
-    pub spec: u64,
-    pub data_bytes: u64,
-}
-
-const _: () = assert!(core::mem::size_of::<LookupDepsHdr>() == 32);
-
-impl LookupDepsHdr {
-    pub const WIRE_SIZE: usize = 32;
-}
-
-sift_f2_wire::impl_seq_wire_codec!(LookupDepsHdr, LookupDepsHdr::WIRE_SIZE, {
-    magic,
-    version,
-    flags,
-    ngranules,
-    directory_off,
-    spec,
-    data_bytes,
-});
-
-/// 64-byte `SiftLookupDepsSlot`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LookupDepsSlot {
-    pub fk_min: i64,
-    pub fk_max: i64,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub nfks: u32,
-    pub nmaps: u32,
-    pub fk_off: u32,
-    pub map_off: u32,
-    pub refs_off: u32,
-    pub refs_len: u32,
-    pub fk_codec: u16,
-    pub map_codec: u16,
-    pub flags: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<LookupDepsSlot>() == 64);
-
-impl LookupDepsSlot {
-    pub const WIRE_SIZE: usize = 64;
-}
-
-sift_f2_wire::impl_seq_wire_codec!(LookupDepsSlot, LookupDepsSlot::WIRE_SIZE, {
-    fk_min,
-    fk_max,
-    fk_bloom,
-    map_bloom,
-    nfks,
-    nmaps,
-    fk_off,
-    map_off,
-    refs_off,
-    refs_len,
-    fk_codec,
-    map_codec,
-    flags,
-});
+pub use sift_f2_wire::lookup_deps::{LookupDepsHdr, LookupDepsSlot};
 
 /// Exact lookup probe reference record (`SiftDepsRefRec`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

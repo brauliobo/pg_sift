@@ -7,9 +7,9 @@ pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_t
 pub use crate::f2::storage::root::tail::stream::{sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try};
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
-use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftManifestScopeRef;
 pub use sift_f2_wire::root_tail_prims_abi_types::{
     CScopeChunkExtent, CTailIoSnap, CTailOwnerCounters, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
     SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK,
@@ -169,26 +169,26 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     }
     blocks
 }
-pub unsafe fn sift_f2s3_tail_meta_hw(meta: *const sift_f2_manifest::wire::SiftColMetaPageData) -> u32 {
-    unsafe { (*(meta)).high_water }
-}
 pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: Option<&sift_abi::HostMemCtx>,
     bytes: usize,
     zero: bool,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        let p = crate::f2::manifest::common::try_alloc(cx, bytes, zero, false)?;
-        *out = p.cast();
-        Ok(())
+        crate::f2::manifest::common::try_alloc(
+            cx.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
+            bytes,
+            zero,
+            false,
+        )
+        .map(|p| p.cast())
     }
 }
 pub use crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt as sift_f2s3_tail_mcxt_current;
 pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated as sift_f2s3_tail_mcxt_bytes;
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
     rel: &HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     need_fsm_stats: bool,
 ) -> Result<CTailRelSnap, sift_host::SiftError> {
     unsafe {
@@ -209,7 +209,12 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             meta_free: fsm_shrink.meta_free,
             ..CTailRelSnap::default()
         };
-        sift_pg_base::host_result!(sift_tail_rel_info(rel.as_ptr(), store, am_derived, &mut out))?;
+        sift_pg_base::host_result!(sift_tail_rel_info(
+            rel.as_ptr(),
+            store.map_or(core::ptr::null(), core::ptr::from_ref),
+            am_derived,
+            &mut out
+        ))?;
         Ok(out)
     }
 }
@@ -224,62 +229,46 @@ pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
         };
     }
 }
-pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
+pub fn sift_f2s3_tail_mf_leaf_from_try(
     rel: &HostRel,
-    key: *const u8,
-    out: &mut CSiftManifestRead,
-    path_hi_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let r = crate::f2::manifest::mf::rt_read::read_leaf_from_inner(rel, key)?;
-        sift_pg_base::guard::copy_opt((&raw const r), out, 1);
-        *path_hi_out = r.path_hi;
-        Ok(())
-    }
+    key: &sift_f2_manifest::bounds::BoundBytes,
+) -> Result<CSiftManifestRead, sift_host::SiftError> {
+    crate::f2::manifest::mf::rt_read::read_leaf_from_inner(rel, key)
 }
-pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
+pub fn sift_f2s3_tail_mf_parts_bounded_try(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
-    np_out: &mut c_int,
-    left_inout: &mut c_int,
-    highest_out: *mut u32,
-    parts_out: &mut *mut CSiftPartDesc,
+    e: &CSiftPartitionEntry,
+    left: &mut c_int,
+    list: &mut CTailList,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        let p = crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner(
-            rel,
-            e.cast(),
-            np_out,
-            left_inout,
-            highest_out,
-        )?;
-        *parts_out = p.cast();
-        Ok(())
-    }
-}
-pub unsafe fn sift_f2s3_tail_mf_scopes_try(
-    rel: &HostRel,
-    _high_water: u32,
-    nscopes_out: &mut c_int,
-    refs_out: &mut *mut CSiftManifestScopeRef,
-) -> Result<(), sift_host::SiftError> {
-    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-    let mut refs = core::ptr::null_mut();
-    let mut n = 0i32;
-    crate::f2::manifest::mf::rt_parts::read_scopes_inner(rel, &m, &mut refs, &mut n)?;
-    *nscopes_out = n;
-    *refs_out = refs.cast();
+    list.parts = crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner(
+        rel,
+        core::ptr::from_ref(e).cast(),
+        &mut list.nparts,
+        left,
+        &mut list.highest,
+    )?
+    .cast();
     Ok(())
 }
-pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
+pub fn sift_f2s3_tail_mf_scopes_try(rel: &HostRel) -> Result<Vec<SiftManifestScopeRef>, sift_host::SiftError> {
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+    crate::f2::manifest::mf::rt_parts::read_scopes_inner(rel, &m)
+}
+pub fn sift_f2s3_tail_mf_commit_flag_try(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &sift_f2_manifest::bounds::BoundBytes,
     relist: bool,
     relist_scopes: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let edit =
-        crate::f2::manifest::mf::io::CSiftManifestEdit { part_id, key_lo, relist, relist_scopes, ..Default::default() };
+    let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
+        part_id,
+        key_lo: key_lo.as_ptr(),
+        relist,
+        relist_scopes,
+        ..Default::default()
+    };
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
 pub fn sift_f2s3_tail_mf_rehome_owners_try(
@@ -296,22 +285,13 @@ pub fn sift_f2s3_tail_mf_rehome_owners_try(
 pub use crate::f2::manifest::aux::sift_rs_scopedir_from as sift_f2s3_tail_mf_scopedir_from_try;
 pub unsafe fn sift_f2s3_tail_part_move_try(
     rel: &HostRel,
-    part: *const CSiftPart,
+    part: &CSiftPart,
     cut: u32,
-    to: *const CExtent,
-    nto: c_int,
+    to: &[CExtent],
 ) -> Result<CPartMove, sift_host::SiftError> {
     unsafe {
-        let mut mv: CPartMove = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
-            rel,
-            part,
-            cut,
-            to,
-            nto,
-            core::ptr::null_mut(),
-            &mut mv,
-        )?;
+        let mv =
+            crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(rel, &*part, cut, to, None)?;
         #[cfg(feature = "testing")]
         sift_pg_base::host_result!(sift_tail_test_move())?;
         Ok(mv)

@@ -14,26 +14,27 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
-use sift_pg_base::pg::xact;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
+use sift_pg_base::pg::{pg_try_call, xact};
+use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPageReader;
+use sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter;
 pub unsafe fn sift_rs_col_delta_batch_add(
-    b: *mut CSiftColDeltaBatch,
+    batch: &mut CSiftColDeltaBatch,
     next: u64,
-    rec: *const u8,
+    rec: &[u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let batch = &mut *b;
-        let mut h = SiftColDeltaEntryHdr::default();
-        sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
+        let h = SiftColDeltaEntryHdr::decode(rec).map_err(|_| internal_err("a record is shorter than its header"))?;
         if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
             let cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
             batch.bytes = if batch.bytes.is_null() {
-                try_alloc(xact::current_context(), cap as usize, false, false)?
+                try_alloc(McxtRef::from_raw(xact::current_context()), cap as usize, false, false)?
             } else {
                 try_realloc(batch.bytes.cast(), cap as usize, false)?
             };
             batch.cap = cap;
         }
-        sift_pg_base::guard::copy_opt(rec, batch.bytes.add(batch.nbytes as usize), h.rec_bytes as usize);
+        sift_pg_base::guard::copy_opt(rec.as_ptr(), batch.bytes.add(batch.nbytes as usize), h.rec_bytes as usize);
         batch_note_record(batch, next, rec, &h)?;
         Ok(())
     }
@@ -50,7 +51,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         if prefix.nbytes == 0 {
             return Ok(());
         }
-        let copy = try_alloc(xact::current_context(), prefix.nbytes as usize, false, false)?;
+        let copy = try_alloc(McxtRef::from_raw(xact::current_context()), prefix.nbytes as usize, false, false)?;
         sift_pg_base::guard::copy_opt(prefix.bytes, copy, prefix.nbytes as usize);
         prefix.bytes = copy;
         prefix.cap = prefix.nbytes;
@@ -74,8 +75,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
         *batch = empty_batch();
     }
 }
-pub unsafe fn sift_col_delta_page_init(page: *mut u8, pgen: u64, part_id: u32, prev_blk: u32, chain_pages: u16) {
-    let buf = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
+pub fn sift_col_delta_page_init(buf: &mut [u8; BLCKSZ], pgen: u64, part_id: u32, prev_blk: u32, chain_pages: u16) {
     let hdr = sift_f2_manifest::col_delta::SiftColDeltaPageData {
         magic: SIFT_COL_DELTA_MAGIC,
         flags: 0,
@@ -142,14 +142,8 @@ fn encode_cd_page_hdr(page: &mut [u8; BLCKSZ], h: &CSiftColDeltaPageData) {
     };
     let _ = d.encode(&mut page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()]);
 }
-pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaBatch) -> bool {
-    let (buf, batch, payload) = unsafe {
-        let buf = &mut *page.cast::<[u8; BLCKSZ]>();
-        let batch = &*b;
-        let payload =
-            if batch.nbytes == 0 { &[] } else { sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize) };
-        (buf, batch, payload)
-    };
+pub unsafe fn sift_col_delta_page_append(buf: &mut [u8; BLCKSZ], batch: &CSiftColDeltaBatch) -> bool {
+    let payload = unsafe { sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize) };
     let used = page_used(buf);
     let mut h = decode_cd_page_hdr(buf);
     if (h.flags & SIFT_CDPG_SEALED) != 0 || used + payload.len() > SIFT_PAGE_PAYLOAD {
@@ -173,41 +167,38 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
     page_seal(buf);
     true
 }
-fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_char {
+fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> Result<(), &'static core::ffi::CStr> {
     let mut seen = empty_batch();
     let used = page_used(page);
     let mut rem = &page[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
     let mut n: c_int = 0;
     while !rem.is_empty() {
-        let why = unsafe { record_check(rem.as_ptr(), rem.len() as u32, &mut seen) };
-        if !why.is_null() {
-            return why;
-        }
+        record_check(rem, Some(&mut seen))?;
         let Ok(rh) = SiftColDeltaEntryHdr::decode(rem) else {
-            return c"a record of a page is truncated".as_ptr();
+            return Err(c"a record of a page is truncated");
         };
         n += unsafe { sift_col_delta_rec_rows(rem.as_ptr()) } as i32;
         rem = &rem[rh.rec_bytes as usize..];
     }
     if n != c_int::from(h.nentries) {
-        return c"the records of a page are not as many as its header says".as_ptr();
+        return Err(c"the records of a page are not as many as its header says");
     }
     if (seen.part_gen_bloom & !h.part_gen_bloom) != 0
         || (seen.attnum_bloom & !h.attnum_bloom) != 0
         || (seen.tid_bloom & !h.tid_bloom) != 0
     {
-        return c"a bloom filter of a page misses a record it holds".as_ptr();
+        return Err(c"a bloom filter of a page misses a record it holds");
     }
     if (cd_chain_mask(seen.attnum_bloom) & !cd_prefix(h)) != 0 {
-        return c"the column delta chain mask misses a record".as_ptr();
+        return Err(c"the column delta chain mask misses a record");
     }
     if (seen.page_flags & !h.flags) != 0 {
-        return c"a record patches a time column that its page does not say".as_ptr();
+        return Err(c"a record patches a time column that its page does not say");
     }
     if n > 0 && (h.min_xid == 0 || h.max_xid == 0 || h.min_xid > h.max_xid) {
-        return c"the writers of a page are not a range".as_ptr();
+        return Err(c"the writers of a page are not a range");
     }
-    ptr::null()
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     page: *const u8,
@@ -222,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
         while !rem.is_empty() {
             let rh = SiftColDeltaEntryHdr::decode(rem)?;
             unsafe {
-                bloom_of_record(out, &rh, rem.as_ptr())?;
+                bloom_of_record(out, &rh, &rem[..rh.rec_bytes as usize])?;
                 out.nentries = out.nentries.wrapping_add(sift_col_delta_rec_rows(rem.as_ptr()) as u16);
             }
             rem = &rem[rh.rec_bytes as usize..];
@@ -251,7 +242,7 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     {
         return c"a page of the chain has a header this format does not have".as_ptr();
     }
-    check_records(buf, &h)
+    check_records(buf, &h).err().map_or(ptr::null(), core::ffi::CStr::as_ptr)
 }
 pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u32 {
     let bytes = unsafe {
@@ -275,15 +266,14 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u
     pages
 }
 pub unsafe fn sift_rs_col_delta_chain_append(
-    w: *const c_void,
-    a: *mut SiftColDeltaAnchor,
-    b: *mut CSiftColDeltaBatch,
+    w: &CSiftColDeltaWriter,
+    anchor: &mut SiftColDeltaAnchor,
+    batch: &mut CSiftColDeltaBatch,
     next: u64,
     max_pages: u32,
     out_remaining: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (anchor, batch) = (&mut *a, &mut *b);
         let fresh = !anchor_has_chain(anchor);
         let leaves = (batch.page_flags & SIFT_CDPG_LEAVES) != 0;
         let mut indexed = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
@@ -297,7 +287,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut data_head = if fresh || !indexed {
             anchor.delta_head_blkno
         } else {
-            sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno)?
+            pg_try_call(|| (w.dir_data_head)(w.ctx, anchor.delta_head_blkno))?
         };
         if fresh || leaves {
             flags = if leaves { flags & !SIFT_CDLA_TID_ONLY } else { flags | SIFT_CDLA_TID_ONLY };
@@ -305,13 +295,21 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         if flags != anchor.flags {
             anchor.flags = flags;
             if !fresh {
-                sift_r3_cd_writer_commit_anchor_try(w, anchor)?;
+                pg_try_call(|| (w.commit_anchor)(w.ctx, ptr::from_ref(anchor).cast()))?;
             }
         }
         if !fresh {
             let dir_head = if indexed { anchor.delta_head_blkno } else { INVALID_BLOCK_NUMBER };
             let waiting = batch.nentries;
-            if sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next)? {
+            if pg_try_call(|| {
+                (w.append_head)(
+                    w.ctx,
+                    data_head,
+                    dir_head,
+                    ptr::from_mut(batch).cast(),
+                    sift_pg_core::sys::common::CFullTransactionId { value: next },
+                )
+            })? {
                 anchor.max_xid = fxid_max(anchor.max_xid, bmax);
             } else if batch.nentries != waiting {
                 return Err(internal_err(format!(
@@ -321,7 +319,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             }
         }
         let mut remaining = u32::from(batch.nentries);
-        let mut npages = sift_col_delta_batch_pages(&*batch);
+        let mut npages = sift_col_delta_batch_pages(batch);
         npages = npages.min(max_pages - u32::from(anchor.npages));
         if u32::from(anchor.npages) + npages > u32::from(u16::MAX) {
             return Err(internal_err(format!(
@@ -333,7 +331,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut blks: Vec<u32> = Vec::new();
         let mut added: Vec<CSiftColDeltaBatch> = Vec::new();
         if npages > 0 {
-            pgen = sift_r3_cd_writer_reserve_gens_try(w, npages)?;
+            pgen = pg_try_call(|| (w.reserve_gens)(w.ctx, npages))?;
             blks.reserve(npages as usize);
             added.reserve(npages as usize);
         }
@@ -343,11 +341,13 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             off += part.nbytes;
             remaining -= u32::from(part.nentries);
             if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
-                anchor.delta_head_blkno = sift_r3_cd_writer_dir_promote_try(w, data_head, c_int::from(anchor.npages))?;
+                anchor.delta_head_blkno =
+                    pg_try_call(|| (w.dir_promote)(w.ctx, data_head, c_int::from(anchor.npages)))?;
                 anchor.flags |= SIFT_CDLA_INDEXED_DIR;
                 indexed = true;
             }
-            data_head = sift_r3_cd_writer_new_page_try(w, &part, data_head, anchor.npages + 1, pgen)?;
+            data_head =
+                pg_try_call(|| (w.new_page)(w.ctx, ptr::from_ref(&part).cast(), data_head, anchor.npages + 1, pgen))?;
             pgen += 1;
             if indexed {
                 blks.push(data_head);
@@ -361,32 +361,27 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             anchor.max_xid = fxid_max(anchor.max_xid, bmax);
         }
         if !added.is_empty() {
-            anchor.delta_head_blkno = sift_r3_cd_writer_dir_add_try(
-                w,
-                anchor.delta_head_blkno,
-                blks.as_ptr(),
-                added.as_ptr(),
-                added.len() as i32,
-            )?;
+            anchor.delta_head_blkno = pg_try_call(|| {
+                (w.dir_add)(w.ctx, anchor.delta_head_blkno, blks.as_ptr(), added.as_ptr().cast(), added.len() as i32)
+            })?;
         }
         if npages > 0 {
-            sift_r3_cd_writer_commit_anchor_try(w, anchor)?;
+            pg_try_call(|| (w.commit_anchor)(w.ctx, ptr::from_ref(anchor).cast()))?;
         }
         sift_col_delta_batch_free(batch);
         *out_remaining = remaining;
         Ok(())
     }
 }
-pub unsafe fn sift_col_delta_check_link(page: *const u8, depth: c_int, prev: u32) -> *const c_char {
-    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+pub fn sift_col_delta_check_link(buf: &[u8; BLCKSZ], depth: c_int, prev: u32) -> Result<(), &'static core::ffi::CStr> {
     let h = decode_cd_page_hdr(buf);
     if c_int::from(h.chain_pages) != depth {
-        return c"a page of the chain is not as deep as the chain says".as_ptr();
+        return Err(c"a page of the chain is not as deep as the chain says");
     }
     if h.prev_blk != prev {
-        return c"the chain is not as long as its anchor says".as_ptr();
+        return Err(c"the chain is not as long as its anchor says");
     }
-    ptr::null()
+    Ok(())
 }
 pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     anchor: *const SiftColDeltaAnchor,
@@ -415,14 +410,18 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         }
         let mut eb = SiftErrBuf::default();
         let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let mut w = ptr::null();
-            sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w)?;
-            w
+            sift_pg_table::cd::maint::sift_rs_cddir_chain_read_full(
+                &*ptr::from_ref(anc).cast(),
+                &*reader.cast(),
+                prune.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
+                &mut *ptr::from_mut(chain).cast(),
+            )?
         } else {
+            let reader = &*reader.cast::<CSiftColDeltaPageReader>();
             let n = usize::from(anc.npages);
             let cx = xact::current_context();
-            chain.arena = try_alloc(cx, n * BLCKSZ, false, false)?;
-            chain.blks = try_alloc(cx, n * size_of::<u32>(), false, false)?.cast();
+            chain.arena = try_alloc(McxtRef::from_raw(cx), n * BLCKSZ, false, false)?;
+            chain.blks = try_alloc(McxtRef::from_raw(cx), n * size_of::<u32>(), false, false)?.cast();
             let mut blk = anc.delta_head_blkno;
             let mut w: *const c_char = ptr::null();
             let mut i = n;
@@ -435,7 +434,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
                 }
                 *chain.blks.add(i) = blk;
                 let dst = chain.arena.add(i * BLCKSZ);
-                w = match sift_r3_cd_reader_read_try(reader, blk, dst) {
+                w = match pg_try_call(|| (reader.read)(reader.ctx, blk, dst.cast())) {
                     Ok(why) => why,
                     Err(e) => {
                         sift_col_delta_chain_free(chain);
@@ -448,7 +447,9 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
                 let prev = decode_cd_page_hdr(&*dst.cast::<[u8; BLCKSZ]>()).prev_blk;
                 if w.is_null() {
                     let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev };
-                    w = sift_col_delta_check_link(dst, (i + 1) as i32, expect_prev);
+                    w = sift_col_delta_check_link(&*dst.cast(), (i + 1) as i32, expect_prev)
+                        .err()
+                        .map_or(ptr::null(), core::ffi::CStr::as_ptr);
                 }
                 blk = prev;
             }
@@ -482,53 +483,35 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
     }
 }
 pub unsafe fn sift_rs_col_delta_judge(
-    loc: *const c_void,
+    loc: &sift_shm::RelFileLocator,
     tid: u64,
     cid: u32,
-    last: *const CSiftColDeltaLast,
-    ops: *const c_void,
-    out: &mut CSiftColDeltaVerdict,
-) -> Result<(), sift_host::SiftError> {
+    l: &CSiftColDeltaLast,
+    ops: &sift_pg_table::leaf::cd_exec::CSiftColDeltaOps,
+) -> Result<CSiftColDeltaVerdict, sift_host::SiftError> {
+    let mut v = CSiftColDeltaVerdict { result: TM_OK, xmax: 0, cmax: 0, acked: false };
+    if !l.found {
+        return Ok(v);
+    }
     unsafe {
-        let l = &*last;
-        let mut v = CSiftColDeltaVerdict { result: TM_OK, xmax: 0, cmax: 0, acked: false };
-        if !l.found {
-            *out = v;
-            return Ok(());
-        }
-        let mut is_current = false;
-        let mut in_progress = false;
-        let mut visible = false;
-        let mut acked = false;
-        sift_r3_cd_ops_judge_try(
-            loc,
-            tid,
-            cid,
-            last,
-            ops,
-            &mut is_current,
-            &mut in_progress,
-            &mut visible,
-            &mut acked,
-        )?;
-        if is_current {
-            if l.cid >= cid {
-                v.result = TM_SELF_MODIFIED;
+        pg_try_call(|| {
+            if (ops.is_current)(ops.ctx, l.xid) {
+                if l.cid >= cid {
+                    v.result = TM_SELF_MODIFIED;
+                }
+            } else if (ops.in_progress)(ops.ctx, l.xid) {
+                v.result = TM_BEING_MODIFIED;
+            } else if !(ops.visible)(ops.ctx, l.xid, l.cid) {
+                v.acked = sift_pg_table::cd::epq::sift_epq_ack_matches(loc, tid, cid, &*ptr::from_ref(l).cast());
+                if !v.acked {
+                    v.result = TM_UPDATED;
+                }
             }
-        } else if in_progress {
-            v.result = TM_BEING_MODIFIED;
-        } else if !visible {
-            if acked {
-                v.acked = true;
-            } else {
-                v.result = TM_UPDATED;
-            }
-        }
+        })?;
         if v.result != TM_OK {
             v.xmax = l.xid;
             v.cmax = l.cid;
         }
-        *out = v;
-        Ok(())
+        Ok(v)
     }
 }

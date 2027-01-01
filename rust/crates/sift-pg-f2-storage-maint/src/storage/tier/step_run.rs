@@ -44,10 +44,9 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
         if n <= 0 {
             return Ok(());
         }
-        let mut due = vec![0u64; n as usize];
-        let nd = sift_ttl_due_deletes(opt_slice(refs, n.max(0) as usize), n, s.now, due.as_mut_ptr());
-        if nd > 0 && !tier_readers_active(s.rel)? {
-            let all = mf_read_range(&*s.rel, ptr::null(), ptr::null())?;
+        let due = sift_ttl_due_deletes(opt_slice(refs, n as usize), s.now);
+        if !due.is_empty() && !tier_readers_active(s.rel)? {
+            let all = mf_read_range(&*s.rel, None, None)?;
             if all.n > 0 {
                 let e0 = *all.entries;
                 let _lock = PartLock::Change.of(&*s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
@@ -57,7 +56,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
                     p0: e0.key_lo.as_ptr() as *mut _,
                     b1: true,
                     p3: due.as_ptr() as *mut _,
-                    n2: nd,
+                    n2: due.len() as i32,
                     ..Default::default()
                 };
                 tier_op(15, &mut cop)?;

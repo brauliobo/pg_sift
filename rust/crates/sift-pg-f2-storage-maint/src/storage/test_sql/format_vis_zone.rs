@@ -360,7 +360,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
                         seen.dv_gen = d.dv_gen.wrapping_sub(1);
                     }
-                    sift_rs_vis_f2_part(guard_ptr.cast(), (&raw const *e).cast(), (&raw const seen).cast())?;
+                    sift_rs_vis_f2_part(&mut *guard_ptr.cast(), &*(&raw const *e).cast(), &*(&raw const seen).cast())?;
                     let ng = (*part).hdr().ngranules;
                     for g in 0..ng {
                         let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
@@ -388,13 +388,12 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         };
                         let mut out_vis = 0u16;
                         sift_rs_vis_f2_granule_filter(
-                            vis_ptr.cast(),
-                            guard_ptr.cast(),
+                            &mut *vis_ptr.cast(),
+                            &mut *guard_ptr.cast(),
                             tid_min,
                             tid_max,
-                            tids,
-                            nrows,
-                            sel.as_mut_ptr(),
+                            sift_pg_base::guard::opt_slice(tids, usize::from(nrows)),
+                            &mut sel[..usize::from(nrows).div_ceil(64)],
                             &mut out_vis,
                         )?;
                         visible += u64::from(out_vis);

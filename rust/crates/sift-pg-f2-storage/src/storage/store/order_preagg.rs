@@ -5,8 +5,8 @@ use crate::f2::storage::build::scan::types::CSiftF2GranOffer;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::host::{
-    sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind, sift_agg_preagg_find_dist,
-    sift_agg_preagg_find_meas, sift_agg_preagg_fn_map, sift_agg_preagg_row_dim,
+    GranuleOffer, sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind,
+    sift_agg_preagg_find_dist, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map, sift_agg_preagg_row_dim,
 };
 use crate::storage::store::pg::pg_part_open_desc;
 use crate::storage::store::scan::store_part_phys_impl;
@@ -20,7 +20,6 @@ use crate::storage::store::types::{
     SOURCE_ATTRIBUTE, SOURCE_ELEMENT, run_store,
 };
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use sift_cost::model::{SIFT_OPEN_F2_PART_OPS, SIFT_SCOPE_PAGE_OPS};
 use sift_f2_part::store::cover::CubeCoverage;
@@ -41,11 +40,11 @@ fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     false
 }
 struct CubeMatch<'a> {
-    rel: *mut sift_abi::HostRel,
+    rel: &'a sift_abi::HostRel,
     store: &'a CSiftF2Store,
     att_first: &'a [c_int],
     physical: &'a [i16],
-    quals: *mut sift_abi::PgList,
+    quals: Option<&'a sift_abi::PgList>,
 }
 impl CubeMatch<'_> {
     fn phys_leaf(&self, leaf: c_int) -> c_int {
@@ -64,7 +63,7 @@ impl CubeMatch<'_> {
         if att <= 0 {
             return -1;
         }
-        let index = unsafe { super::types::sift_store_index_att(self.rel, c_int::from(att)) };
+        let index = unsafe { super::types::sift_store_index_att(self.rel.as_ptr(), c_int::from(att)) };
         self.att_leaf(index)
     }
     fn spec_col_leaf(&self, c: &CSpecColInfo) -> c_int {
@@ -72,14 +71,11 @@ impl CubeMatch<'_> {
     }
     fn quals_match_cube(&self, cd: &SiftPreaggCubeDesc, is_unnest: bool) -> Result<bool, SiftError> {
         let st = self.store;
-        let quals = self.quals;
-        if quals.is_null() {
+        let Some(quals) = self.quals else {
             return Ok(true);
-        }
-        let mut qbuf = [CQualInfo::default(); 64];
-        let (op_valid, op_count) = unsafe {
-            crate::storage::store::op_dispatch_meta::quals(quals, qbuf.as_mut_ptr().cast(), qbuf.len() as c_int)?
         };
+        let mut qbuf = [CQualInfo::default(); 64];
+        let (op_valid, op_count) = unsafe { crate::storage::store::op_dispatch_meta::quals(quals, &mut qbuf)? };
         if !op_valid {
             return Ok(false);
         }
@@ -183,11 +179,10 @@ impl CubeMatch<'_> {
                 if kc.has_bin {
                     let raw_leaf = self.spec_col_leaf(kc);
                     let leaf = self.phys_leaf(raw_leaf);
-                    let mut offer = CSiftF2GranOffer::default();
-                    offer.schema = st.schema.cast();
+                    let offer = GranuleOffer::new(CSiftF2GranOffer { schema: st.schema.cast(), ..Default::default() });
                     let cal = if leaf >= 0 {
                         sift_agg_preagg_find_cal_dim(
-                            (&raw const offer),
+                            &offer,
                             cd_ptr,
                             raw_leaf,
                             leaf,
@@ -318,7 +313,7 @@ impl CubeMatch<'_> {
 }
 unsafe fn cube_granule_coverage(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    part: &CSiftPart,
     pp: &CSiftPreaggPart,
     cd: &SiftPreaggCubeDesc,
 ) -> Result<f64, SiftError> {
@@ -327,13 +322,7 @@ unsafe fn cube_granule_coverage(
     }
     let mut dir = vec![0u32; pp.ngranules as usize + 1];
     let op_exists = unsafe {
-        crate::storage::store::op_dispatch_meta::read_preagg(
-            rel,
-            part.cast_mut(),
-            dir.as_mut_ptr().cast(),
-            u64::from(cd.gran_dir_off),
-            (u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64,
-        )?
+        crate::storage::store::op_dispatch_meta::read_preagg(rel, part, &mut dir, u64::from(cd.gran_dir_off))?
     };
     if !op_exists {
         return Ok(0.0);
@@ -422,22 +411,22 @@ impl PreaggPlan<'_> {
                            mut header: Option<&CSiftPreaggPart>,
                            hit: bool| {
                 let query = CubeMatch {
-                    rel,
+                    rel: &*rel,
                     store: st,
                     att_first: crate::guard::opt_slice(st.att_first, st.natts.max(0) as usize + 1),
                     physical: data.physical,
-                    quals: self.quals,
+                    quals: self.quals.as_ref(),
                 };
                 data.coverage.best_match(
                     data.cubes,
                     |cd| query.matches(cd, self.sp, self.elem_dims, self.fonly),
                     |i, cd| {
                         if header.is_none() {
-                            part = pg_part_open_desc(&*rel, d, part_id as u32)?;
-                            header = preagg_part_open(&*rel, part)?.as_ref();
+                            part = pg_part_open_desc(&*rel, &*d, part_id as u32)?;
+                            header = preagg_part_open(&*rel, part.as_ref())?.as_ref();
                         }
                         let value = match header {
-                            Some(pp) => cube_granule_coverage(&*rel, part, pp, cd)?,
+                            Some(pp) => cube_granule_coverage(&*rel, &*part, pp, cd)?,
                             None => 0.0,
                         };
                         if hit {
@@ -450,11 +439,11 @@ impl PreaggPlan<'_> {
             if let Some(mut cached) = self.cached(d)? {
                 return measure(&mut cached, ptr::null_mut(), None, true);
             }
-            let part = pg_part_open_desc(&*rel, d, part_id as u32)?;
-            let header = preagg_part_open(&*rel, part)?.as_ref();
+            let part = pg_part_open_desc(&*rel, &*d, part_id as u32)?;
+            let header = preagg_part_open(&*rel, part.as_ref())?.as_ref();
             let physical = if !part.is_null() && self.is_table {
-                let map = crate::storage::store::op_dispatch::build_map(ptr::from_ref(st).cast_mut(), rel, part, cx)?;
-                let phys = store_part_phys_impl(st, map.cast(), cx)?;
+                let map = crate::storage::store::op_dispatch::build_map(st, &*rel, &*part, cx.as_ref())?;
+                let phys = store_part_phys_impl(st, map.cast::<super::types::CSiftF2ColMap>().as_ref(), cx.as_ref())?;
                 crate::guard::opt_slice(phys, st.ncols.max(0) as usize)
             } else {
                 &[]
@@ -474,24 +463,23 @@ impl PreaggPlan<'_> {
 }
 unsafe fn preagg_part_open(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    part: Option<&CSiftPart>,
 ) -> Result<*const CSiftPreaggPart, SiftError> {
-    if part.is_null() {
+    let Some(part) = part else {
         return Ok(ptr::null());
-    }
-    let po_preagg = unsafe { crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())? };
+    };
+    let po_preagg = unsafe { crate::storage::store::op_dispatch_meta::open_preagg(rel, part)? };
     Ok(po_preagg.cast())
 }
-unsafe fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
-    let (op_found, op_has_info) =
-        unsafe { crate::storage::store::op_dispatch_meta::has_preagg(rel.as_ptr(), plan.cast_mut().cast())? };
+unsafe fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: Option<&CPlanSnapshot>) -> Result<bool, SiftError> {
+    let (op_found, op_has_info) = unsafe { crate::storage::store::op_dispatch_meta::has_preagg(rel, plan)? };
     Ok(op_found || !op_has_info)
 }
 unsafe fn preagg_answered_impl(
     relid: u32,
     is_table: bool,
     spec: &PreaggSpec<'_>,
-    quals: *mut sift_abi::PgList,
+    quals: Option<&sift_abi::PgList>,
 ) -> Result<f64, SiftError> {
     unsafe {
         let sp = &spec.info;
@@ -508,13 +496,13 @@ unsafe fn preagg_answered_impl(
         }
         let (elem_dims, fonly) = (el_dims, el_filters);
         let rel = OpenRel::<sift_abi::HostRel>::open(relid, LockMode::ACCESS_SHARE)?;
-        if !synopsis_has_preagg(&rel, ptr::null())? {
+        if !synopsis_has_preagg(&rel, None)? {
             return Ok(0.0);
         }
         let po_plan = crate::storage::store::op_dispatch::cached_plan(&rel, false)?;
         let plan = po_plan.cast::<CPlanSnapshot>();
         let pl = &*plan;
-        if pl.total_rows <= pl.total_dead || !synopsis_has_preagg(&rel, plan)? {
+        if pl.total_rows <= pl.total_dead || !synopsis_has_preagg(&rel, Some(pl))? {
             return Ok(0.0);
         }
         let vis = if is_table { 1.0 } else { crate::storage::store::types::sift_store_visible(&rel)? };
@@ -522,7 +510,7 @@ unsafe fn preagg_answered_impl(
             return Ok(0.0);
         }
         let co_op_only = spec.count_only()?;
-        let count_only = sp.count_only_base && quals.is_null() && co_op_only;
+        let count_only = sp.count_only_base && quals.is_none() && co_op_only;
         let gran_rows = u64::from(crate::storage::store::op_dispatch::sift_pg_map_granule_rows());
         let mut cands: Vec<(CSiftPartDesc, u64)> = Vec::new();
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
@@ -543,7 +531,7 @@ unsafe fn preagg_answered_impl(
             store: st,
             rel: rel.as_ptr(),
             cx: cx.mcxt().as_ptr(),
-            quals,
+            quals: quals.map_or(ptr::null_mut(), |q| ptr::from_ref(q).cast_mut()),
             is_table,
             sp,
             elem_dims,
@@ -583,7 +571,7 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
     quals: *mut sift_abi::PgList,
 ) -> f64 {
     run_store(ptr::null_mut(), 0.0, || unsafe {
-        preagg_answered_impl(relid, is_table, &PreaggSpec::from_raw(spec), quals)
+        preagg_answered_impl(relid, is_table, &PreaggSpec::from_raw(spec), quals.as_ref())
     })
 }
 #[unsafe(no_mangle)]
@@ -600,7 +588,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         }
         let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {
-            return unsafe { preagg_answered_impl(sp.relid, sp.is_table, &spec, ptr::null_mut()) };
+            return unsafe { preagg_answered_impl(sp.relid, sp.is_table, &spec, None) };
         }
         let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
         let opened_heap = if sp.is_table {
@@ -661,10 +649,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             // SAFETY: caller passed a valid out-pointer when non-null.
             unsafe { summary_oid_out.write(summary_oid) };
         }
-        unsafe extern "C" {
-            static cpu_operator_cost: f64;
-            static seq_page_cost: f64;
-        }
+        use sift_pg_sys::pg::{cpu_operator_cost, seq_page_cost};
         // SAFETY: Reading PostgreSQL planner cost GUC globals on the backend thread.
         let (cpu_op, seq_pg) = unsafe { (cpu_operator_cost, seq_page_cost) };
         Ok(preagg_stored_read_cost(

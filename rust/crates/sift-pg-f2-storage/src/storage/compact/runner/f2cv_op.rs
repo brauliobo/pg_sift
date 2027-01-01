@@ -4,9 +4,7 @@ pub use crate::storage::compact::runner::f2cv_vac_op::*;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{
-    MaintQueue, SiftDerivedListBuildView, SiftDerivedListPart, SiftPreaggCubeDesc, SiftPreaggPart,
-};
+use sift_abi::handles::{MaintQueue, SiftDerivedListBuildView, SiftPreaggCubeDesc, SiftPreaggPart};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_sys::pg::{LWLock, ParallelContext};
@@ -20,11 +18,7 @@ unsafe extern "C" {
     pub fn sift_f2c_l0_fanout() -> i64;
     pub fn sift_f2c_l0_max() -> i64;
     pub fn sift_f2c_l1_max() -> i64;
-    #[link_name = "GetCurrentTimestamp"]
-    pub fn sift_f2v_now_us() -> i64;
     pub fn sift_f2v_naptime_ms() -> c_int;
-    #[link_name = "GetTopTransactionIdIfAny"]
-    pub fn sift_f2v_top_xid() -> u32;
     pub fn sift_f2v_is_autovac() -> bool;
     pub fn sift_f2c_rowbuf_caps(rows_out: *mut c_int, elems_out: *mut u32);
     pub fn sift_f2c_gate_compact();
@@ -89,7 +83,6 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
-    pub fn sift_f2c_derived_part_preagg_off(part: *const SiftDerivedListPart) -> u64;
     pub fn sift_f2c_derived_view_nout(view: *const SiftDerivedListBuildView) -> u16;
     pub fn sift_f2c_derived_cubes_fields(
         cubes: *const SiftPreaggPart,
@@ -97,7 +90,6 @@ unsafe extern "C" {
         sk: *mut *const c_void,
         nc: *mut c_int,
     );
-    pub fn sift_f2c_hyb_derived_preagg(part: *const SiftDerivedListPart) -> *mut c_void;
     pub fn sift_f2c_preagg_am() -> u32;
     pub fn sift_f2c_preagg_heap(
         rel: *mut HostRel,

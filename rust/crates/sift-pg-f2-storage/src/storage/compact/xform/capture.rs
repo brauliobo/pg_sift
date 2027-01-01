@@ -6,6 +6,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
 use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::dict::DictMerge;
@@ -21,7 +22,9 @@ use crate::f2::storage::compact::xform::draft::{
 };
 use crate::f2::storage::compact::xform::ops::{c_out_to_rust, pg_dup_slice};
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformOutEntry;
+use crate::f2::storage::part::granule_state::write_granule_states;
 use crate::guard::opt_slice;
+use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
 use crate::storage::compact::runner::xform_log_api::with_open_part;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -33,25 +36,9 @@ use sift_f2_compact::xform_draft::{
     DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput, build_draft_core,
 };
 use sift_f2_compact::xform_wire::OutIdxEntry;
+use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_wire::transform_log::SiftTransformColDigest;
 use sift_host::SiftError;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct CGranuleStateRec {
-    slot: u32,
-    flags: u32,
-    dv_gen: u64,
-    delta_cut: u64,
-    hash_lo: u64,
-    hash_hi: u64,
-    ndead: u32,
-    dv_slice: u32,
-    col_off: u32,
-    col_count: u32,
-}
-const _: () = assert!(core::mem::size_of::<CGranuleStateRec>() == 56);
-use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
-use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
 fn fold_query(
     rel: &HostRel,
     fold: *mut c_void,
@@ -153,8 +140,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     fold: *mut c_void,
     all_settled_ok: bool,
     concat: bool,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
     out_nrows: u64,
     out_ptr: *mut *mut u8,
     len_out: &mut u64,
@@ -197,7 +183,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         } else {
             (0, 0)
         };
-        let cgrs = if grans.is_null() { &[][..] } else { opt_slice(grans, ng as usize) };
+        let cgrs = grans;
         let has_grans = !cgrs.is_empty() && cgrs.iter().all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
         let lgrans: Vec<LineageGranInput> = if has_grans {
             cgrs.iter()
@@ -239,8 +225,8 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         if n == 0 || fold.is_null() {
             return Ok(());
         }
-        let mut entries: Vec<CGranuleStateRec> = Vec::new();
-        let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
+        let mut entries: Vec<GranuleState> = Vec::new();
+        let mut cols_buf: Vec<GranuleColDigest> = Vec::new();
         let mut slot_base = 0u32;
         for i in 0..n {
             compact_visit(CompactVisit::AppendSource);
@@ -256,10 +242,10 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
                     }
                     let col_off = cols_buf.len() as u32;
                     if cn > 0 && !cptr.is_null() {
-                        cols_buf.extend_from_slice(opt_slice(cptr, cn as usize));
+                        cols_buf.extend_from_slice(opt_slice(cptr.cast(), cn as usize));
                         pg_free(cptr);
                     }
-                    entries.push(CGranuleStateRec {
+                    entries.push(GranuleState {
                         slot: slot_base + g,
                         flags: SIFT_GSTATE_HAS_DELTA
                             | SIFT_GSTATE_EXACT_DIGEST
@@ -281,20 +267,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
             return Ok(());
         }
         sift_f2d_ensure_gstate_compat_try(rel)?;
-        let mut sec = ptr::null_mut();
-        let mut len = 0u64;
-        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
-            entries.as_ptr().cast(),
-            entries.len() as u32,
-            cols_buf.as_ptr().cast(),
-            cols_buf.len() as u32,
-            SIFT_GSTATE_HDR_FOLDED,
-            &mut len,
-            &mut sec,
-        )?;
-        let sec_len = 16u64 + (entries.len() as u64) * 56 + (cols_buf.len() as u64) * 24;
-        *out_ptr = sec;
-        *len_out = sec_len;
+        (*op, *lo) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
         Ok(())
     }
 }
@@ -311,8 +284,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     all_settled_ok: bool,
     aborted_removed: bool,
     concat: bool,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
     od: &CSiftPartDesc,
     out_nrows: u64,
 ) -> Result<(), SiftError> {
@@ -397,7 +369,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         } else {
             None
         };
-        let cgrs = if grans.is_null() { &[][..] } else { opt_slice(grans, ng as usize) };
+        let cgrs = grans;
         let mut col_lins: Vec<DraftColLineageInput<'_>> = Vec::new();
         let nc = kinds.len();
         if allow_v2 && !cgrs.is_empty() && nc > 0 {
@@ -437,11 +409,11 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
             od.part_gen,
             out_nrows,
             od.ndead,
-            if matches!(sources, Sources::Hybrid(..)) { ng } else { od.ngranules },
+            if matches!(sources, Sources::Hybrid(..)) { grans.len() as u32 } else { od.ngranules },
             all_settled_ok,
             aborted_removed,
             concat,
-            (!grans.is_null()).then_some(hgrans.as_slice()),
+            matches!(sources, Sources::Hybrid(..)).then_some(hgrans.as_slice()),
             all_mapped,
             &mut compact_visit,
         );

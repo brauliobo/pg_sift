@@ -40,7 +40,7 @@ pub struct CSiftCompactChain {
 sift_pg_base::from_zeros!(CSiftCompactChain);
 /// C-ABI mirror of `SiftCompactDead` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactDead {
     pub all: *mut *mut u64,
     pub settled: *mut *mut u64,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn compact_filter_row_tramp(
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(rb.cast(), r, arg.cast()) }
+    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(&mut *rb.cast(), r, &mut *arg.cast()) }
 }
 #[inline]
 pub(crate) fn rowbuf_row_cap() -> c_int {

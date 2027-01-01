@@ -5,7 +5,7 @@ use crate::f2::consts::{
 };
 use crate::f2::storage::abi::base::{CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::epoch::epoch_of_granule;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
@@ -17,33 +17,29 @@ pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read_section_bytes};
 use crate::f2::storage::part::marks::sift_f2_key_spec;
-use crate::f2::storage::root::entry::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
+use crate::f2::storage::preagg::v2_read::section::open_preagg;
+use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use crate::host::sift_part_dicts;
 pub(crate) use crate::host::sift_part_read_vers;
 use crate::storage::compact::runner::hybrid::dict_api::{
     CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
 };
 use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_granule_key_bounds;
-use crate::storage::compact::runner::pg_try::{CSiftCompactDead, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void};
+use crate::storage::compact::runner::pg_try::{SIFT_MAX_PART_LEVEL, pg_try, pg_try_void};
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_open;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
-use sift_abi::handles::{SiftPreaggPart, SiftRangeZone};
+use sift_abi::handles::SiftRangeZone;
 use sift_host::SiftError;
-#[inline]
-unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut SiftPreaggPart {
-    (unsafe { crate::host::sift_preagg_part_open(rel, part) }).cast()
-}
-#[inline]
+use sift_pg_base::zero::FromZeros;
 unsafe fn sift_range_zone_read(rel: *mut HostRel, part: *const CSiftPart, n_out: *mut c_int) -> *mut SiftRangeZone {
     (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) }).cast_mut()
 }
+use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_hyb_copy_preagg_plan;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
-use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_hyb_copy_preagg_plan, sift_f2c_hyb_derived_preagg};
-
 use crate::storage::compact::runner::pg_leaves::{sift_f2c_hyb_fold_granule, sift_f2c_hyb_set_io_seq};
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
 unsafe fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64, u64)> {
@@ -75,8 +71,8 @@ unsafe fn part_codec_entry_matches(
             return false;
         }
         let len = len_a as usize;
-        let ba = pg_alloc(ptr::null_mut(), len.max(1), false);
-        let bb = pg_alloc(ptr::null_mut(), len.max(1), false);
+        let ba = pg_alloc(None, len.max(1), false);
+        let bb = pg_alloc(None, len.max(1), false);
         sift_part_read_section_bytes(rel.as_ptr(), a, sift_f2d_part_section(a, SEC_DICTS), off_a, len_a, ba.cast());
         sift_part_read_section_bytes(rel.as_ptr(), b, sift_f2d_part_section(b, SEC_DICTS), off_b, len_b, bb.cast());
         let eq = sift_pg_base::guard::opt_slice(ba, len) == sift_pg_base::guard::opt_slice(bb, len);
@@ -86,13 +82,13 @@ unsafe fn part_codec_entry_matches(
     }
 }
 /// The epoch of a granule, and whether all its rows are known to fall in it.
-pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx, p: usize, g: u32) -> Result<(i64, bool), SiftError> {
+pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<(i64, bool), SiftError> {
     unsafe {
         if !h.split {
             return Ok((0, true));
         }
-        let (cut, inp) = (&*h.cut, &*h.in_parts.add(p));
-        let tc = (*h.spec).time_cols[cut.slot as usize] - 1;
+        let (cut, inp) = (h.cut, &h.in_parts[p]);
+        let tc = h.spec.time_cols[cut.slot as usize] - 1;
         if !h.bounds_hold || tc < 0 || inp.zones.is_null() {
             return Ok((0, false));
         }
@@ -103,14 +99,13 @@ pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx, p: usize, g: u32) -> Resu
 }
 
 /// How the codecs of string column `c` differ from those of the dominant part, as `check_granule_codec_bad` reads it.
-pub(crate) unsafe fn codec_differences(hx: *const CSiftHybridCtx, p: usize, c: c_int) -> Result<u8, SiftError> {
+pub(crate) unsafe fn codec_differences(h: &CSiftHybridCtx<'_>, p: usize, c: c_int) -> Result<u8, SiftError> {
     unsafe {
         pg_try(move || {
-            let h = &*hx;
-            let (dom, part) = ((*h.in_parts.add(h.dp.dominant as usize)).part, (*h.in_parts.add(p)).part);
-            let same = |kind| part_codec_entry_matches(&*h.rel, dom, part, c, kind);
+            let (dom, part) = (h.in_parts[h.dp.dominant as usize].part, h.in_parts[p].part);
+            let same = |kind| part_codec_entry_matches(h.rel, dom, part, c, kind);
             let has_strings = |part: *const CSiftPart| {
-                dict_range(sift_part_dicts(&*h.rel, &*part), c, SIFT_DICT_KIND_STR as u8).is_some()
+                dict_range(sift_part_dicts(h.rel, &*part), c, SIFT_DICT_KIND_STR as u8).is_some()
             };
             let tables = u8::from(!same(SIFT_DICT_KIND_ZSTD as u8) || !same(SIFT_DICT_KIND_FSST as u8));
             tables
@@ -124,13 +119,12 @@ pub(crate) unsafe fn codec_differences(hx: *const CSiftHybridCtx, p: usize, c: c
 }
 
 /// Whether part `p` stores the summaries that the output stores.
-pub(crate) unsafe fn same_cubes(hx: *const CSiftHybridCtx, p: usize) -> Result<bool, SiftError> {
+pub(crate) unsafe fn same_cubes(h: &CSiftHybridCtx<'_>, p: usize) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let h = &*hx;
-            let (dom, inp) = (&*h.in_parts.add(h.dp.dominant as usize), &*h.in_parts.add(p));
+            let (dom, inp) = (&h.in_parts[h.dp.dominant as usize], &h.in_parts[p]);
             let derived = || {
-                let own = sift_f2c_hyb_derived_preagg(inp.derived.cast());
+                let own = (*inp.derived).preagg;
                 sift_hybrid_same_cubes(h.derived_cubes.cast(), own.cast())
             };
             (!h.has_preagg || sift_hybrid_same_cubes(dom.pp.cast(), inp.pp.cast()))
@@ -140,17 +134,17 @@ pub(crate) unsafe fn same_cubes(hx: *const CSiftHybridCtx, p: usize) -> Result<b
 }
 
 /// Whether the rows of a granule have column updates to fold in.
-pub(crate) unsafe fn folds_granule(hx: *const CSiftHybridCtx, p: usize, g: u32) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || sift_f2c_hyb_fold_granule((*hx).fold, (*(*hx).in_parts.add(p)).d.part_gen, g)) }
+pub(crate) unsafe fn folds_granule(hx: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || sift_f2c_hyb_fold_granule(hx.fold, hx.in_parts[p].d.part_gen, g)) }
 }
 
 /// The lowest and highest key of a granule, read from its rows.
 pub(crate) unsafe fn granule_key_bounds(
-    hx: *const CSiftHybridCtx,
+    hx: &CSiftHybridCtx<'_>,
     p: usize,
     g: u32,
 ) -> Result<([u8; SIFT_KEY_BYTES_MAX], [u8; SIFT_KEY_BYTES_MAX]), SiftError> {
-    unsafe { pg_try(move || sift_hybrid_granule_key_bounds(hx, (*hx).in_parts.add(p), g)) }
+    unsafe { pg_try(move || sift_hybrid_granule_key_bounds(hx, &hx.in_parts[p], g)) }
 }
 
 fn check_tstride_bytes(sec: &[u8], ngranules: u32) -> Option<&'static str> {
@@ -207,15 +201,12 @@ unsafe fn input_section_try(rel: &HostRel, p: *const CSiftPart, tag: u16, need: 
     Ok(sec)
 }
 pub(crate) unsafe fn init_inputs(
-    hx: *mut CSiftHybridCtx,
-    at: *const *const CSiftPartDesc,
-    parts_in: *const *mut CSiftPart,
-    deads: *const CSiftCompactDead,
+    h: &mut CSiftHybridCtx<'_>,
+    inputs: &crate::storage::compact::job::Inputs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let h = &mut *hx;
-        let sp = &*h.spec;
-        let rel = h.rel;
+        let sp = h.spec;
+        let rel = h.rel.as_ptr();
         let nc = sp.ncols;
         let nsort_k = (sp.nsort as usize).min(SIFT_KEY_COLS_MAX);
         let mut kinds = [0i32; SIFT_KEY_COLS_MAX];
@@ -230,35 +221,31 @@ pub(crate) unsafe fn init_inputs(
             }
         }
         if !sift_f2_key_spec(
-            kinds.as_ptr(),
-            hints.as_ptr(),
-            sp.sort_flags.as_ptr(),
-            nsort_k as c_int,
-            (&raw mut h.km).cast(),
+            &kinds[..nsort_k],
+            &hints[..nsort_k],
+            Some(&sp.sort_flags[..nsort_k]),
+            &mut *(&raw mut h.km).cast(),
         ) {
             return Ok(false);
         }
-        h.in_parts = pg_alloc(ptr::null_mut(), (h.ngens.max(1) as usize) * size_of::<CSiftHybridIn>(), true).cast();
         let spec_ksig = sift_f2_spec_key_sig(h.spec);
         let mut dom: c_int = -1;
         let (mut best_l2, mut best_any) = (0u64, 0u64);
-        for (i, &ati) in sift_pg_base::guard::opt_slice(at, h.ngens.max(0) as usize).iter().enumerate() {
-            let desc = *ati;
+        for (i, &desc) in inputs.descs().enumerate() {
             if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                 return Ok(false);
             }
-            let h = &*hx;
-            let input = h.in_parts.add(i);
-            let inp = &mut *input;
+            let mut input = CSiftHybridIn::new_zeroed();
+            let inp = &mut input;
             inp.d = desc;
-            let pi = sift_pg_base::guard::opt_slice(parts_in, h.ngens as usize)[i];
+            let pi = inputs.part(i).0;
             let pid = h.part_id as u32;
             let part = if !pi.is_null() {
                 pi
             } else {
                 let (p_out, cx_out) = pg_try(move || {
                     let mut cx_raw = ptr::null_mut();
-                    let p = sift_compact_open_input(&*rel, ati.cast(), pid, &mut cx_raw).cast::<CSiftPart>();
+                    let p = sift_compact_open_input(&*rel, &desc, pid, &mut cx_raw).cast::<CSiftPart>();
                     (p, cx_raw)
                 })?;
                 inp.cx = cx_out.cast();
@@ -266,7 +253,8 @@ pub(crate) unsafe fn init_inputs(
             };
             inp.part = part;
             sift_f2c_hyb_set_io_seq(&mut *part);
-            let ksig_ok = pg_try(move || sift_f2_part_key_sig(&*rel, part) == spec_ksig)?;
+            let ksig_ok =
+                sift_rs_f2_part_key_sig(&*rel, crate::storage::part::base::api::open_part(part.cast())?)? == spec_ksig;
             let hdr = &(&*part).hdr();
             if (hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0 || c_int::from(hdr.ncols) != nc || !ksig_ok {
                 return Ok(false);
@@ -278,16 +266,12 @@ pub(crate) unsafe fn init_inputs(
             inp.dir = dir;
             let ng = (&*part).hdr().ngranules;
             inp.ngranules = ng;
-            let grows = pg_alloc(ptr::null_mut(), (ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
+            let grows = pg_alloc(None, (ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             for (g, granule) in sift_pg_base::guard::opt_slice(dir, ng as usize).iter().enumerate() {
                 grows.add(g).write(granule.nrows);
             }
             inp.grows = grows;
-            sift_pg_base::guard::copy_opt(
-                deads.add(i).cast::<u8>(),
-                (&raw mut inp.dead).cast::<u8>(),
-                size_of::<CSiftCompactDead>(),
-            );
+            inp.dead = *inputs.dead(i);
             let (km_blob, km_len) = pg_try(move || {
                 let mut l = 0u64;
                 let b = sift_part_read_section(rel, part, SEC_KEY_MARKS, &mut l);
@@ -303,10 +287,9 @@ pub(crate) unsafe fn init_inputs(
             inp.tix = input_section_try(&*rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
             inp.zones = input_section_try(&*rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
             inp.tid_end = input_section_try(&*rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
-            pg_try_void(move || {
-                sift_hybrid_lookup_open(hx, input);
-                let inp = &mut *input;
-                inp.pp = sift_preagg_part_open(rel, part).cast();
+            pg_try_void(|| sift_hybrid_lookup_open(h, inp))?;
+            inp.pp = open_preagg(rel, part)?.cast();
+            pg_try_void(|| {
                 if !inp.pp.is_null() {
                     inp.pa_blob = sift_part_read_section(rel, part, SEC_PREAGG, &mut inp.pa_len);
                 }
@@ -323,7 +306,6 @@ pub(crate) unsafe fn init_inputs(
             if !excs.is_null() && !ex_len.is_multiple_of(size_of::<CVariantExcSummary>() as u64) {
                 return Err(corrupt_err("The variant exceptions of the part are not whole entries."));
             }
-            let inp = &mut *input;
             inp.excs = excs.cast();
             inp.nexcs = if !excs.is_null() { (ex_len as usize / size_of::<CVariantExcSummary>()) as c_int } else { 0 };
             let (ts_sec, ts_len) = pg_try(move || {
@@ -341,7 +323,6 @@ pub(crate) unsafe fn init_inputs(
             }
             inp.tstride_sec = ts_sec.cast();
             inp.tstride_len = ts_len;
-            let h = &mut *hx;
             h.has_tstride |= !ts_sec.is_null();
             h.any_tid_hash |= !sift_f2d_part_section(part, SEC_TID_HASH).is_null();
             if !inp.force_rewrite
@@ -357,15 +338,15 @@ pub(crate) unsafe fn init_inputs(
                     dom = i as c_int;
                 }
             }
+            h.in_parts.push(input);
         }
-        let h = &mut *hx;
         if !h.derived.is_null() && dom < 0 {
             return Ok(false);
         }
         let dom_u = dom.max(0) as usize;
-        let inputs = sift_pg_base::guard::opt_slice_mut(h.in_parts, h.ngens.max(1) as usize);
+        let inputs = &mut h.in_parts;
         if !h.derived.is_null() {
-            h.derived_cubes = sift_f2c_hyb_derived_preagg(inputs[dom_u].derived.cast());
+            h.derived_cubes = (*inputs[dom_u].derived).preagg.cast();
         }
         h.dp.dominant = dom_u as c_int;
         if inputs[dom_u].force_rewrite {

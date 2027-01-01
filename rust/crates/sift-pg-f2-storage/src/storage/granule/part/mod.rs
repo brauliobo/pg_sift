@@ -11,9 +11,7 @@ pub use crate::f2::storage::abi::consts::{
     SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
     SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
-use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
 use core::cell::OnceCell;
-use core::ffi::{c_char, c_void};
 pub use join::*;
 pub use read::*;
 pub(crate) use read_exports::*;
@@ -88,41 +86,16 @@ pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     unsafe { &*p }.hdr().flags
 }
 #[inline]
-pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    unsafe { &*p }.hdr().ncols
+pub(crate) fn part_ncols(p: &sift_pg_col::host::types::CSiftPart) -> u16 {
+    p.hdr().ncols
 }
 #[inline]
-pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr().ngranules
-}
-#[inline]
-pub fn sec_len(s: *const c_void) -> u64 {
-    unsafe { (*s.cast::<sift_pg_col::host::types::CSecDirEntry>()).len }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(
-    buf: *const c_char,
-    sec_len: u64,
-    total_rows: u64,
-    out: *mut CVersV2Hdr,
-) -> *const c_char {
-    unsafe { sift_vers_v2_validate_hdr(buf.cast(), sec_len, total_rows, out.cast()) }
+pub(crate) fn part_ngranules(p: &sift_pg_col::host::types::CSiftPart) -> u32 {
+    p.hdr().ngranules
 }
 #[inline]
 pub(crate) fn sift_r3_gp_vers_v2_indices_off(palette_n: u32) -> u64 {
     16 + u64::from(palette_n) * 8
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
-    pal: *const CRowVer,
-    pal_n: u32,
-    bw: u8,
-    packed: *const u8,
-    bit_off: u32,
-    nrows: u16,
-    out: *mut CRowVer,
-) -> bool {
-    unsafe { sift_vers_v2_decode_slice(pal.cast(), pal_n, bw, packed, bit_off, u32::from(nrows), out.cast()) }
 }
 pub use crate::host::{
     sift_r3_gp_cache_stats_dict, sift_r3_gp_count_gdir_load, sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit,

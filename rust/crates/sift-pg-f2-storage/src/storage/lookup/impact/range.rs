@@ -1,19 +1,16 @@
 use super::{
-    CDerivedPayloadRange, CLookupPartImpact, hdr_of_part, hdr_stamp_bytes, mark_bit, mark_range,
-    sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch,
+    LookupDamage, charge, hdr_stamp_bytes, sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch,
 };
-use crate::guard::opt_slice;
+use crate::f2::storage::lookup::budget::PlanBudget;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftDerivedListPart, sift_lookup_rdep_dirty_granules};
-use crate::host::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::host::{sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_refs_match};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_MAPPING,
-    SIFT_LOOKUP_IMPACT_ROUTE_ONLY,
+    SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_MAPPING, SIFT_LOOKUP_IMPACT_ROUTE_ONLY,
 };
 use sift_f2_part::lookup::cache::{PlanPayloadCache, rdep_range_has_hit};
 fn check_rdep_state(
@@ -40,42 +37,41 @@ fn check_rdep_state(
         _ => (0, false, ptr::null()),
     }
 }
+/// Charges the read of the dependencies: the section, or a page of the list.
+fn charge_deps(budget: Option<&PlanBudget>, list: &SiftDerivedListPart) {
+    let bytes = list.section().map_or(BLCKSZ as usize, |section| section.len());
+    charge(budget, bytes as u64);
+}
 
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_payload_range(
     pcache: &mut PlanPayloadCache,
-    payload_id: u64,
     phys_ng: u32,
-    dlp: &mut SiftDerivedListPart,
-    range: &CDerivedPayloadRange,
+    dlp: *mut SiftDerivedListPart,
+    range: &crate::host::DerivedPayloadRange,
     span: u32,
-    cache: &mut sift_abi::HostLookupCache,
-    budget: Option<&mut SiftPlanBudget>,
-    stop_on_first_dirty: bool,
+    cache: *mut sift_abi::HostLookupCache,
+    budget: Option<&PlanBudget>,
     note_stats: bool,
-    mut dirty_bits: Option<&mut [u64]>,
-    impact: &mut CLookupPartImpact,
-) -> bool {
+    damage: &mut LookupDamage<'_>,
+) {
     unsafe {
-        let budget_ptr = budget.map_or(ptr::null_mut(), core::ptr::from_mut);
+        let payload_id = range.payload_id;
         let check_len = if range.len > 0 { range.len } else { phys_ng };
         if u64::from(range.physical_start) + u64::from(check_len) > u64::from(phys_ng) {
-            impact.dirty_granules += span;
-            impact.kinds |= SIFT_LOOKUP_IMPACT_FULL;
-            mark_range(dirty_bits, range.logical_start, span);
-            return stop_on_first_dirty;
+            damage.mark(range.logical_start..range.logical_start + span, SIFT_LOOKUP_IMPACT_FULL);
+            return;
         }
         {
-            let dh = hdr_of_part(dlp);
+            let list = &*dlp;
+            let dh = &list.hdr;
             let (es, ls) = hdr_stamp_bytes(dh);
-            let dirty = sift_derived_list_dirty_view(cache.as_ptr(), dh);
+            let dirty = sift_derived_list_dirty_view(cache, dh);
             let (mut rstate, mut rdep_ok, mut rdep_bm) =
                 check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             if rstate == 0 {
                 sift_derived_list_load_deps(dlp);
-                let charge = if dlp.deps_v2_len > 0 { dlp.deps_v2_len } else { BLCKSZ as u64 };
-                let _ = sift_plan_budget_charge(budget_ptr, charge);
-                if !dlp.deps_v2_hdr.is_null() && ((*dlp.deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
+                charge_deps(budget, list);
+                if list.is_bypass_only() {
                     let (e, _) = (*pcache).get_or_insert(payload_id);
                     e.bypass_only = true;
                     e.rdep_ready = true;
@@ -89,25 +85,23 @@ pub(super) unsafe fn plan_payload_range(
                         sift_preagg_refresh_stats.lookup_exact_matches += i64::from(check_len);
                     }
                     let _ = note_stats;
-                    return false;
+                    return;
                 }
-                let (mut tmp_bm, mut nchanged) = (ptr::null_mut(), 0u32);
-                let ok = sift_lookup_rdep_dirty_granules(dlp, phys_ng, dirty, &mut tmp_bm, &mut nchanged);
-                let bm_slice = if !tmp_bm.is_null() { opt_slice(tmp_bm, (phys_ng as usize) / 8 + 1) } else { &[] };
+                let mut bits = vec![0; phys_ng.div_ceil(8) as usize];
+                let found = sift_lookup_rdep_dirty_granules(list, phys_ng, dirty, &mut bits);
+                let nchanged = found.unwrap_or(0);
                 let (e, _) = (*pcache).get_or_insert(payload_id);
                 e.bypass_only = false;
                 e.rdep_ready = true;
-                e.rdep_ok = ok;
+                e.rdep_ok = found.is_some();
                 e.rdep_nchanged = nchanged;
-                e.rdep_dirty_bm.clear();
-                e.rdep_dirty_bm.extend_from_slice(bm_slice);
+                e.rdep_dirty_bm = if found.is_some() { bits } else { Vec::new() };
                 e.rdep_entity_stamp = es;
                 e.rdep_lookup_stamp = ls;
-                sift_pg_base::guard::free_opt(tmp_bm);
                 if !dirty.is_null() {
                     let b_cost =
                         u64::from((*dirty).entity_ids.n + (*dirty).map_hashes.n) * 64 + u64::from(nchanged) * 4;
-                    let _ = sift_plan_budget_charge(budget_ptr, b_cost);
+                    charge(budget, b_cost);
                 }
                 (rstate, rdep_ok, rdep_bm) =
                     check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
@@ -117,12 +111,11 @@ pub(super) unsafe fn plan_payload_range(
                 if note_stats {
                     sift_preagg_refresh_stats.lookup_exact_matches += i64::from(check_len);
                 }
-                return false;
+                return;
             }
-            if !dlp.deps_loaded {
+            if !list.deps_loaded() {
                 sift_derived_list_load_deps(dlp);
-                let charge = if dlp.deps_v2_len > 0 { dlp.deps_v2_len } else { BLCKSZ as u64 };
-                let _ = sift_plan_budget_charge(budget_ptr, charge);
+                charge_deps(budget, list);
             }
             for k in 0..check_len {
                 let (pslot, lgran) = (range.physical_start + k, range.logical_start + k);
@@ -134,16 +127,12 @@ pub(super) unsafe fn plan_payload_range(
                     continue;
                 }
                 let mut route_changed = false;
-                let dep = sift_derived_list_granule_dependent(dlp, pslot);
-                let unchanged = !dep || sift_derived_list_refs_match(dlp, pslot, cache.as_ptr(), &mut route_changed);
-                if !dlp.deps_v2_slots.is_null() {
-                    let rlen = (*dlp.deps_v2_slots.add(pslot as usize)).refs_len;
-                    let _ = sift_plan_budget_charge(budget_ptr, u64::from(rlen) + 64);
-                } else if !dlp.refs.is_null() {
-                    let rlen = (*dlp.refs.add(pslot as usize)).len;
-                    let _ = sift_plan_budget_charge(budget_ptr, u64::from(rlen) + 64);
+                let dep = sift_derived_list_granule_dependent(list, pslot);
+                let unchanged = !dep || sift_derived_list_refs_match(list, pslot, cache, Some(&mut route_changed));
+                if list.stores_refs() {
+                    charge(budget, list.refs_len(pslot) as u64 + 64);
                 }
-                sift_host_lookup_cache_reset_scratch(cache.as_ptr());
+                sift_host_lookup_cache_reset_scratch(cache);
                 if unchanged && !route_changed {
                     #[cfg(feature = "testing")]
                     if note_stats {
@@ -151,29 +140,19 @@ pub(super) unsafe fn plan_payload_range(
                     }
                     continue;
                 }
-                impact.dirty_granules += 1;
-                mark_bit(dirty_bits.as_deref_mut(), lgran);
-                if unchanged && route_changed {
-                    impact.route_only_granules += 1;
-                    impact.kinds |= SIFT_LOOKUP_IMPACT_ROUTE_ONLY;
-                } else if dirty.is_null() {
-                    impact.kinds |= SIFT_LOOKUP_IMPACT_FULL;
+                let kinds = if unchanged {
+                    damage.impact.route_only_granules += 1;
+                    SIFT_LOOKUP_IMPACT_ROUTE_ONLY
                 } else {
-                    if !(*dirty).entity_unchanged {
-                        impact.kinds |= SIFT_LOOKUP_IMPACT_ENTITY;
+                    match dirty.as_ref().map(|dirty| (dirty.entity_unchanged, dirty.lookup_unchanged)) {
+                        None | Some((true, true)) => SIFT_LOOKUP_IMPACT_FULL,
+                        Some((false, true)) => SIFT_LOOKUP_IMPACT_ENTITY,
+                        Some((true, false)) => SIFT_LOOKUP_IMPACT_MAPPING,
+                        Some((false, false)) => SIFT_LOOKUP_IMPACT_ENTITY | SIFT_LOOKUP_IMPACT_MAPPING,
                     }
-                    if !(*dirty).lookup_unchanged {
-                        impact.kinds |= SIFT_LOOKUP_IMPACT_MAPPING;
-                    }
-                    if (*dirty).entity_unchanged && (*dirty).lookup_unchanged {
-                        impact.kinds |= SIFT_LOOKUP_IMPACT_FULL;
-                    }
-                }
-                if stop_on_first_dirty {
-                    return true;
-                }
+                };
+                damage.mark(lgran..lgran + 1, kinds);
             }
         }
-        false
     }
 }

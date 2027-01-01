@@ -3,7 +3,7 @@ use core::ffi::c_int;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::lock::RowLockEntry;
 use sift_table_f2::lock::mxid::{self, HoldAddOutcome, PgMxMember};
-pub type IsCurXidFn = unsafe extern "C" fn(xid: u32) -> bool;
+pub type IsCurXidFn = unsafe extern "C-unwind" fn(xid: u32) -> bool;
 #[inline]
 fn members_to_vec(members: &[CMultiXactMember]) -> Vec<PgMxMember> {
     members.iter().map(|m| PgMxMember { xid: m.xid, status: m.status }).collect()

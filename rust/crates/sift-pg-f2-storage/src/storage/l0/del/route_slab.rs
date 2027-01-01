@@ -1,28 +1,28 @@
+use super::bulk_orch::del_bulk_range_orch;
+use super::pend::stamp::pend_del_stamp_impl;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::l0::del::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CSlabDue, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES,
-    SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES, SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP,
+    CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_BULK_DEL_MIN,
+    SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP,
     SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX,
-    SIFT_PEND_DEL_WAIT_MASK, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry,
-    sift_r3_del_bulk_try, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
+    SIFT_PEND_DEL_WAIT_MASK, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, sift_r3_del_gate_finish_try,
+    sift_r3_del_global_vis_removable_fxid, sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
+    sift_r3_del_maint_request_fold_try, sift_r3_del_pd_append_try, sift_r3_del_rel_index_invalid,
 };
-use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
+use crate::f2::storage::l0::delvec::xid_is_normal;
 use crate::f2::storage::l0::ops::slab_flush::{flush_slab, slab_is_free};
 use crate::f2::storage::l0::ops::slab_flush_rows;
+use crate::manifest::common::CSiftPartTailView;
+use crate::manifest::mf::rt_read::lock_part_inner;
+use crate::manifest::mf::{rt_read::find_key_ver_inner, rt_tail::part_tail_read_inner};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::pg::BLCKSZ;
+use sift_f2_manifest::{SiftPartitionEntry, bounds::BoundBytes};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::common::AlignedPage;
@@ -50,43 +50,44 @@ fn xid_resolved(page: &[u8]) -> bool {
     pd_has_resolved_xid(page, |xmax| unsafe { sift_pg_sys::pg::TransactionIdIsInProgress(xmax) })
 }
 
-fn chain_ready_impl(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    tv_in: *const CPartTailViewBuf,
-    head_page: *const u8,
+pub(super) fn chain_ready_impl(
+    rel: &HostRel,
+    e: &SiftPartitionEntry,
+    tv_in: Option<&CSiftPartTailView>,
+    head_page: Option<&[u8; BLCKSZ]>,
     min_normal: c_int,
     growing: c_int,
     may_flush_slab: bool,
     urgent: bool,
-    blocked_slab: *mut u32,
+    blocked_slab: Option<&mut u32>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut local_tv = CPartTailViewBuf([0; 264]);
-        let tv = if tv_in.is_null() {
-            sift_r3_del_part_tail_read_try(&*rel, e, &mut local_tv)?;
-            &local_tv
-        } else {
-            &*tv_in
+        let mut local_tv = CSiftPartTailView::none(false);
+        let tv = match tv_in {
+            Some(tv) => tv,
+            None => {
+                part_tail_read_inner(rel, e, &mut local_tv)?;
+                &local_tv
+            }
         };
-        let index_ready = (sift_pend_del_wait_reason(rel, false) & SIFT_PEND_DEL_WAIT_INDEX) == 0;
-        let mut check_slab = tv.l0_head() != INVALID_BLOCK_NUMBER;
+        let index_ready = !sift_r3_del_rel_index_invalid(rel);
+        let mut check_slab = tv.l0_head != INVALID_BLOCK_NUMBER;
         let mut due = false;
         let mut ready = false;
         let mut normal = growing;
-        let mut blk = tv.pd_head();
-        let part_id = (*e).part_id() as u32;
+        let mut blk = tv.pd_head;
+        let part_id = e.part_id as u32;
         let mut page_buf = AlignedPage::zero();
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
-            let first = blk == tv.pd_head();
-            let (pd, page) = if first && !head_page.is_null() {
+            let first = blk == tv.pd_head;
+            let (pd, page) = if let Some(head_page) = head_page.filter(|_| first) {
                 steps += 1;
                 if steps > WALK_MAX {
                     return Err(corrupt_err("the pending deletes chain loops".to_string()));
                 }
                 sift_pg_base::pg::check_interrupts()?;
-                (*head_page.add(24).cast::<CPendDelPageData>(), opt_slice(head_page, BLCKSZ))
+                (super::pend::pd_hdr(head_page), &head_page[..])
             } else {
                 let pd =
                     crate::storage::l0::del::pend::read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
@@ -101,9 +102,9 @@ fn chain_ready_impl(
                 return Ok(ready || (first && min_normal == 0));
             }
             if check_slab && (flags & SIFT_PEND_DEL_WAIT_SLAB) != 0 {
-                if !may_flush_slab || !slab_is_free(&*rel, &*e.cast())? {
-                    if !blocked_slab.is_null() {
-                        *blocked_slab = tv.l0_head();
+                if !may_flush_slab || !slab_is_free(rel, e)? {
+                    if let Some(blocked_slab) = blocked_slab {
+                        *blocked_slab = tv.l0_head;
                     }
                     return Ok(false);
                 }
@@ -125,137 +126,93 @@ fn chain_ready_impl(
         Ok(ready)
     }
 }
-fn find_entry(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    out: &mut CPartitionEntryBuf,
-) -> Result<bool, SiftError> {
-    unsafe { del_manifest_find_entry(&*rel, part_id, key_lo, out) }
+fn find_entry(rel: &HostRel, part_id: u64, key: Option<&BoundBytes>) -> Result<Option<SiftPartitionEntry>, SiftError> {
+    let (_, entry) = find_key_ver_inner(rel, key, false)?;
+    Ok((entry.part_id == part_id).then_some(entry))
 }
-fn note_dead(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
-    let mut e = CPartitionEntryBuf([0; 192]);
-    if find_entry(rel, part_id, key_lo, &mut e)? {
-        unsafe { sift_r3_del_maint_note_parts_try(&*rel, &e) }?;
+fn note_dead(rel: &HostRel, part_id: u64, key: Option<&BoundBytes>) -> Result<(), SiftError> {
+    if let Some(e) = find_entry(rel, part_id, key)? {
+        sift_r3_del_maint_note_parts_try(rel, &e)?;
     }
     Ok(())
 }
-fn forced_fold_at(
-    rel: *mut HostRel,
-    part_id: u64,
-    e: &CPartitionEntryBuf,
-    blocked_slab: &mut u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        *blocked_slab = INVALID_BLOCK_NUMBER;
-        let mut tv = CPartTailViewBuf([0; 264]);
-        sift_r3_del_part_tail_read_try(&*rel, e, &mut tv)?;
-        let mut foldable = false;
-        if tv.pd_head() != INVALID_BLOCK_NUMBER {
-            let mut stamp = CChainStamp::default();
-            (sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp))?;
-            if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-                foldable = pend_del_foldable_impl(rel, part_id, e.key_lo(), 0, false, blocked_slab)?;
-            }
-        }
-        Ok(*blocked_slab != INVALID_BLOCK_NUMBER || foldable)
-    }
-}
-fn blocked_forced_slab(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<u32, SiftError> {
-    let mut e = CPartitionEntryBuf([0; 192]);
+fn blocked_forced_slab(rel: &HostRel, part_id: u64, key: Option<&BoundBytes>) -> Result<u32, SiftError> {
     let mut blocked = INVALID_BLOCK_NUMBER;
-    if find_entry(rel, part_id, key_lo, &mut e)? {
-        let _ = forced_fold_at(rel, part_id, &e, &mut blocked)?;
+    if let Some(e) = find_entry(rel, part_id, key)? {
+        forced_fold(rel, &e, &mut blocked)?;
     }
     Ok(blocked)
 }
-fn fills_last_page(rel: *mut HostRel, part_id: u64, key_lo: *const u8, n: c_int) -> Result<bool, SiftError> {
-    unsafe {
-        let mut e = CPartitionEntryBuf([0; 192]);
-        if !find_entry(rel, part_id, key_lo, &mut e)? {
-            return Ok(false);
-        }
-        let mut tv = CPartTailViewBuf([0; 264]);
-        sift_r3_del_part_tail_read_try(&*rel, &e, &mut tv)?;
-        if tv.pd_head() == INVALID_BLOCK_NUMBER {
-            return Ok(false);
-        }
-        let mut stamp = CChainStamp::default();
-        (sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp))?;
-        Ok((stamp.pages + 1) >= SIFT_PEND_DEL_FOLD_PAGES as u32
-            && stamp.count + (n as u64) > (stamp.pages as u64) * (SIFT_PEND_DEL_CAP as u64))
-    }
-}
-fn pend_del_foldable_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    growing: c_int,
-    may_flush_slab: bool,
-    blocked_slab: *mut u32,
-) -> Result<bool, SiftError> {
-    let mut e = CPartitionEntryBuf([0; 192]);
-    if !find_entry(rel, part_id, key_lo, &mut e)? {
+fn forced_fold(rel: &HostRel, e: &SiftPartitionEntry, blocked: &mut u32) -> Result<bool, SiftError> {
+    let mut tv = CSiftPartTailView::none(false);
+    part_tail_read_inner(rel, e, &mut tv)?;
+    if tv.pd_head == INVALID_BLOCK_NUMBER {
         return Ok(false);
     }
-    chain_ready_impl(
-        rel,
-        &e,
-        ptr::null(),
-        ptr::null(),
-        SIFT_PEND_DEL_FOLD_PAGES,
-        growing,
-        may_flush_slab,
-        false,
-        blocked_slab,
-    )
+    let stamp = pend_del_stamp_impl(rel, e.part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED)?;
+    if stamp.pages < (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
+        return Ok(false);
+    }
+    pend_del_foldable_impl(rel, e.part_id, Some(&e.key_lo), 0, false, Some(blocked))
 }
-fn route_finish_impl(
-    rel: *mut HostRel,
+fn fills_last_page(rel: &HostRel, part_id: u64, key: Option<&BoundBytes>, n: c_int) -> Result<bool, SiftError> {
+    let Some(e) = find_entry(rel, part_id, key)? else { return Ok(false) };
+    let mut tv = CSiftPartTailView::none(false);
+    part_tail_read_inner(rel, &e, &mut tv)?;
+    if tv.pd_head == INVALID_BLOCK_NUMBER {
+        return Ok(false);
+    }
+    let stamp = pend_del_stamp_impl(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED)?;
+    Ok(stamp.pages + 1 >= SIFT_PEND_DEL_FOLD_PAGES as u32
+        && stamp.count + n as u64 > u64::from(stamp.pages) * SIFT_PEND_DEL_CAP as u64)
+}
+fn pend_del_foldable_impl(
+    rel: &HostRel,
+    part_id: u64,
+    key: Option<&BoundBytes>,
+    growing: c_int,
+    may_flush_slab: bool,
+    blocked_slab: Option<&mut u32>,
+) -> Result<bool, SiftError> {
+    let Some(e) = find_entry(rel, part_id, key)? else { return Ok(false) };
+    chain_ready_impl(rel, &e, None, None, SIFT_PEND_DEL_FOLD_PAGES, growing, may_flush_slab, false, blocked_slab)
+}
+pub(crate) fn route_finish_impl(
+    rel: &HostRel,
     mut part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    key: Option<&BoundBytes>,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
     mut blocked_slab: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut more = blocked_slab != INVALID_BLOCK_NUMBER;
-        if !more {
+        if blocked_slab == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
-        let mut cur_key = [0u8; SIFT_BOUND_BYTES];
-        sift_pg_base::guard::copy_opt(key_lo, cur_key.as_mut_ptr(), SIFT_BOUND_BYTES);
+        let mut cur_key = key.copied().unwrap_or([0; super::SIFT_BOUND_BYTES]);
         for _ in 0..SIFT_DEL_FINISH_TRIES {
-            if !more {
-                break;
-            }
             sift_pg_base::pg::check_interrupts()?;
             if blocked_slab != INVALID_BLOCK_NUMBER {
-                flush_slab(&*rel, part_id, &cur_key, &*spec, blocked_slab)?;
+                flush_slab(rel, part_id, &cur_key, spec, blocked_slab)?;
             }
-            let mut resolved = 0;
-            sift_r3_del_bulk_try(
-                rel,
-                part_id,
-                cur_key.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-                0,
-                true,
-                spec,
-                &mut resolved,
-            )?;
+            del_bulk_range_orch(rel, part_id, &cur_key, None, &[], true, Some(spec))?;
             sift_r3_del_gate_finish_try()?;
-            more = sift_r3_del_next_forced_blocker_try(rel, &mut part_id, cur_key.as_mut_ptr(), &mut blocked_slab)?;
+            let (entry, _lock) = lock_part_inner(rel, &mut part_id, &cur_key)?;
+            cur_key = entry.key_lo;
+            blocked_slab = INVALID_BLOCK_NUMBER;
+            if !forced_fold(rel, &entry, &mut blocked_slab)? && blocked_slab == INVALID_BLOCK_NUMBER {
+                break;
+            }
         }
-        let mut e = CPartitionEntryBuf([0; 192]);
-        sift_r3_del_manifest_find_key_try(&*rel, cur_key.as_ptr(), &mut e)?;
-        sift_r3_del_maint_note_parts_try(&*rel, &e)?;
-        Ok(())
+        let (_, e) = find_key_ver_inner(rel, Some(&cur_key), false)?;
+        sift_r3_del_maint_note_parts_try(rel, &e)
     }
 }
 pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy: bool) -> u16 {
+    wait_reason(unsafe { &*rel }, slab_busy)
+}
+pub(crate) fn wait_reason(rel: &HostRel, slab_busy: bool) -> u16 {
     let mut flags = SIFT_PEND_DEL_WAITING;
-    if sift_r3_del_rel_index_invalid(unsafe { &*rel }) {
+    if sift_r3_del_rel_index_invalid(rel) {
         flags |= SIFT_PEND_DEL_WAIT_INDEX;
     }
     if slab_busy {
@@ -268,21 +225,13 @@ pub(crate) fn sift_l0_grace_due(rows: u32, pages: u32, inserters_settled: bool) 
     rows >= lim / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled
 }
 
-pub unsafe fn sift_r3_pend_del_chain_ready_at(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    tv: *const CPartTailViewBuf,
-    head_page: *const u8,
-    min_normal: c_int,
-    growing: c_int,
-    may_flush_slab: bool,
-    urgent: bool,
-    blocked_slab: *mut u32,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    let r = chain_ready_impl(rel, e, tv, head_page, min_normal, growing, may_flush_slab, urgent, blocked_slab)?;
-    unsafe { *out = r };
-    Ok(())
+pub(super) fn sift_r3_pend_del_chain_ready_at(
+    rel: &HostRel,
+    entry: &crate::storage::abi::structs::CSiftPartitionEntry,
+    allow_flush: bool,
+) -> Result<bool, SiftError> {
+    let entry = unsafe { &*core::ptr::from_ref(entry).cast::<SiftPartitionEntry>() };
+    chain_ready_impl(rel, entry, None, None, 0, 0, allow_flush, false, None)
 }
 pub unsafe fn sift_pend_del_foldable(
     p_0: *mut HostRel,
@@ -294,49 +243,28 @@ pub unsafe fn sift_pend_del_foldable(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, false, |out| {
-            sift_r3_pend_del_foldable(p_0, p_1, p_2, p_3, p_4, p_5, out)
+            *out = pend_del_foldable_impl(&*p_0, p_1, p_2.cast::<BoundBytes>().as_ref(), p_3, p_4, p_5.as_mut())?;
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_r3_pend_del_foldable(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    growing: c_int,
-    may_flush_slab: bool,
-    blocked_slab: *mut u32,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    let r = pend_del_foldable_impl(rel, part_id, key_lo, growing, may_flush_slab, blocked_slab)?;
-    unsafe { *out = r };
-    Ok(())
-}
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut HostRel, p_1: u64, p_2: *const u8) {
-    unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
+    unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(&*p_0, p_1, p_2.cast::<BoundBytes>().as_ref())) };
 }
-pub fn sift_r3_pend_del_request_ready(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
+pub fn sift_r3_pend_del_request_ready(
+    rel: &HostRel,
+    part_id: u64,
+    key_lo: Option<&BoundBytes>,
+) -> Result<(), SiftError> {
     if !sift_r3_del_maint_here_available() {
         return Ok(());
     }
     request_fold_if_chain_ready(rel, part_id, key_lo)
 }
-fn request_fold_if_chain_ready(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
-    let mut e = CPartitionEntryBuf([0; 192]);
-    if find_entry(rel, part_id, key_lo, &mut e)?
-        && chain_ready_impl(
-            rel,
-            &e,
-            ptr::null(),
-            ptr::null(),
-            SIFT_PEND_DEL_FOLD_PAGES,
-            0,
-            true,
-            true,
-            ptr::null_mut(),
-        )?
-    {
-        let mut ok = false;
-        unsafe { sift_r3_del_maint_request_fold_try(&*rel, part_id, key_lo, false, &mut ok) }?;
+fn request_fold_if_chain_ready(rel: &HostRel, part_id: u64, key: Option<&BoundBytes>) -> Result<(), SiftError> {
+    let Some(e) = find_entry(rel, part_id, key)? else { return Ok(()) };
+    if chain_ready_impl(rel, &e, None, None, SIFT_PEND_DEL_FOLD_PAGES, 0, true, true, None)? {
+        sift_r3_del_maint_request_fold_try(rel, part_id, key, false)?;
     }
     Ok(())
 }
@@ -346,22 +274,19 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
     p_2: *const CPartTailViewBuf,
     p_3: bool,
 ) {
-    unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3)) };
+    unsafe { pg_result(p_0, || request_ready_at(&*p_0, &*p_1.cast(), p_2.cast::<CSiftPartTailView>().as_ref(), p_3)) };
 }
-pub unsafe fn sift_r3_pend_del_request_ready_at(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-    tv: *const CPartTailViewBuf,
+pub(crate) fn request_ready_at(
+    rel: &HostRel,
+    e: &SiftPartitionEntry,
+    tv: Option<&CSiftPartTailView>,
     head_ready: bool,
 ) -> Result<(), SiftError> {
     if !sift_r3_del_maint_here_available() {
         return Ok(());
     }
-    let do_req = head_ready
-        || chain_ready_impl(rel, e, tv, ptr::null(), SIFT_PEND_DEL_FOLD_PAGES, 0, true, true, ptr::null_mut())?;
-    if do_req {
-        let mut ok = false;
-        unsafe { sift_r3_del_maint_request_fold_try(&*rel, (*e).part_id(), (*e).key_lo(), false, &mut ok) }?;
+    if head_ready || chain_ready_impl(rel, e, tv, None, SIFT_PEND_DEL_FOLD_PAGES, 0, true, true, None)? {
+        sift_r3_del_maint_request_fold_try(rel, e.part_id, Some(&e.key_lo), false)?;
     }
     Ok(())
 }
@@ -389,85 +314,80 @@ pub unsafe fn sift_r3_del_route(
     out_blk: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
+        *out_blk = route_deletes(
+            &*rel,
+            part_id,
+            &*key_lo.cast(),
+            sift_pg_base::guard::opt_slice(recs, n.max(0) as usize),
+            spec.as_ref(),
+        )?;
+        Ok(())
+    }
+}
+pub(crate) fn route_deletes(
+    rel: &HostRel,
+    part_id: u64,
+    key_lo: &BoundBytes,
+    recs: &[CPendDelRec],
+    spec: Option<&sift_pg_base::abi::CSiftPartSpec>,
+) -> Result<u32, SiftError> {
+    unsafe {
+        let key = Some(key_lo);
+        let n = recs.len() as c_int;
         let maint = sift_r3_del_maint_here_available();
-        let may_flush_slab = !PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE);
+        let may_flush_slab = !PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);
         let mut blocked_slab = INVALID_BLOCK_NUMBER;
         let bulk_now = n >= SIFT_BULK_DEL_MIN
             || (!maint
-                && fills_last_page(rel, part_id, key_lo, n)?
-                && pend_del_foldable_impl(rel, part_id, key_lo, 1, may_flush_slab, ptr::null_mut())?);
+                && fills_last_page(rel, part_id, key, n)?
+                && pend_del_foldable_impl(rel, part_id, key, 1, may_flush_slab, None)?);
         if bulk_now {
-            let mut resolved = 0;
-            sift_r3_del_bulk_try(rel, part_id, key_lo, ptr::null(), recs, n, true, spec, &mut resolved)?;
+            del_bulk_range_orch(rel, part_id, key_lo, None, recs, true, spec)?;
             if !may_flush_slab {
-                blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
+                blocked_slab = blocked_forced_slab(rel, part_id, key)?;
             }
         } else {
-            let pages = sift_r3_del_pd_append_try(
-                &*rel,
-                part_id,
-                key_lo,
-                sift_pg_base::guard::opt_slice(recs, n.max(0) as usize),
-                0,
-            )?;
+            let pages = sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, 0)?;
             let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
             let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
             if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {
-                request_fold_if_chain_ready(rel, part_id, key_lo)?;
+                request_fold_if_chain_ready(rel, part_id, key)?;
             } else {
-                let bptr = if forced && !may_flush_slab { &mut blocked_slab as *mut u32 } else { ptr::null_mut() };
-                if pend_del_foldable_impl(rel, part_id, key_lo, 0, may_flush_slab || (maint && !forced), bptr)? {
-                    let mut requested = false;
-                    if !forced {
-                        sift_r3_del_maint_request_fold_try(&*rel, part_id, key_lo, watchdog, &mut requested)?;
-                    }
-                    if forced || !requested {
-                        let mut resolved = 0;
-                        sift_r3_del_bulk_try(
-                            rel,
-                            part_id,
-                            key_lo,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            true,
-                            spec,
-                            &mut resolved,
-                        )?;
+                let bptr = (forced && !may_flush_slab).then_some(&mut blocked_slab);
+                if pend_del_foldable_impl(rel, part_id, key, 0, may_flush_slab || (maint && !forced), bptr)? {
+                    if forced || !sift_r3_del_maint_request_fold_try(rel, part_id, key, watchdog)? {
+                        del_bulk_range_orch(rel, part_id, key_lo, None, &[], true, spec)?;
                         if forced && !may_flush_slab {
-                            blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
+                            blocked_slab = blocked_forced_slab(rel, part_id, key)?;
                         }
                     }
                 }
             }
         }
-        note_dead(rel, part_id, key_lo)?;
-        *out_blk = blocked_slab;
-        Ok(())
+        note_dead(rel, part_id, key)?;
+        Ok(blocked_slab)
     }
 }
 
 /// Deletes the rows of `recs` from the parts of a partition, unless its range is no longer the one from `key_lo` to
 /// `key_hi`.
-pub unsafe fn sift_r3_del_route_range(
-    rel: *mut HostRel,
+pub(crate) fn route_range(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
+    key_lo: &BoundBytes,
+    key_hi: &BoundBytes,
     recs: &[CPendDelRec],
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let (mut resolved, count) = (0, recs.len() as c_int);
-        sift_r3_del_bulk_try(rel, part_id, key_lo, key_hi, recs.as_ptr(), count, true, spec, &mut resolved)?;
-        if resolved < 0 {
-            return Ok(false);
-        }
-        let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
-        note_dead(rel, part_id, key_lo)?;
-        route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
-        Ok(true)
+    let key = Some(key_lo);
+    let resolved = unsafe { del_bulk_range_orch(rel, part_id, key_lo, Some(key_hi), recs, true, Some(spec))? };
+    if resolved < 0 {
+        return Ok(false);
     }
+    let blocked = blocked_forced_slab(rel, part_id, key)?;
+    note_dead(rel, part_id, key)?;
+    route_finish_impl(rel, part_id, key, spec, blocked)?;
+    Ok(true)
 }
 pub unsafe fn sift_del_route_finish(
     p_0: *mut HostRel,
@@ -476,57 +396,5 @@ pub unsafe fn sift_del_route_finish(
     p_3: *const sift_pg_base::abi::CSiftPartSpec,
     p_4: u32,
 ) {
-    unsafe { pg_result(p_0, || sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4)) };
-}
-pub fn sift_r3_del_route_finish(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    blocked_slab: u32,
-) -> Result<(), SiftError> {
-    route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
-}
-
-pub unsafe fn sift_r3_del_slab_flush(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    tail: u32,
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *mut bool,
-    out: &mut c_int,
-) -> Result<(), SiftError> {
-    if n == 0 {
-        *out = -1;
-        return Ok(());
-    }
-    let r = unsafe {
-        del_slab_flush_impl(
-            &*rel,
-            part_id,
-            key_lo,
-            spec,
-            tail,
-            opt_slice(recs, n.max(0) as usize),
-            n,
-            opt_slice_mut(done, n.max(0) as usize),
-        )?
-    };
-    *out = r;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_slab_due(
-    rel: *mut HostRel,
-    entry: *const CPartitionEntryBuf,
-    horizon: u64,
-    out: *mut CSlabDue,
-) -> Result<(), SiftError> {
-    unsafe {
-        let d = l0_slab_due_impl(&*rel, entry, horizon)?;
-        *out = d;
-        Ok(())
-    }
+    unsafe { pg_result(p_0, || route_finish_impl(&*p_0, p_1, p_2.cast::<BoundBytes>().as_ref(), &*p_3, p_4)) };
 }

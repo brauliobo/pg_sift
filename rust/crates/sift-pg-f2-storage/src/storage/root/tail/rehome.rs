@@ -1,4 +1,4 @@
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
@@ -28,9 +28,9 @@ use super::move_ops::tail_move_pieces;
 use super::prims::{
     CTail, CTailIoSnap, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY, PIECES_MOVED,
     SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_io_snap,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
-    sift_f2s3_tail_mf_rehome_owners_try, sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try,
-    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_visit,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_rehome_owners_try,
+    sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try, sift_f2s3_tail_rel_snap_try,
+    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_visit,
 };
 
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
@@ -43,7 +43,7 @@ struct RehomeHost<'r> {
     /// The key that the part lists it writes are in.
     key_sig: u32,
     locator: CRelFileLocator,
-    pass: *mut HostMemCtx,
+    pass: Option<&'r HostMemCtx>,
     window: *mut HostMemCtx,
     window_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     high_water: u32,
@@ -54,7 +54,7 @@ struct RehomeHost<'r> {
 }
 
 impl<'r> RehomeHost<'r> {
-    fn new(rel: &'r HostRel, pass: *mut HostMemCtx, key_sig: u32) -> Self {
+    fn new(rel: &'r HostRel, pass: Option<&'r HostMemCtx>, key_sig: u32) -> Self {
         Self {
             rel,
             key_sig,
@@ -72,7 +72,7 @@ impl<'r> RehomeHost<'r> {
     }
 
     fn snap(&self, need_fsm_stats: bool) -> Result<CTailRelSnap, SiftError> {
-        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, ptr::null(), need_fsm_stats) }
+        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, None, need_fsm_stats) }
     }
 }
 
@@ -108,7 +108,9 @@ impl Host for RehomeHost<'_> {
             self.resume.budget = budget;
             self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
+                self.pass.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+            );
             let st = sift_f2s3_chk_mcxt_create_try(c"sift tail rehome window".as_ptr(), &mut self.window, &mut eb);
             drop(_mcxt);
             sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -290,7 +292,7 @@ impl Host for RehomeHost<'_> {
             pg_mcxt_delete(move_cx);
 
             hres?;
-            sift_f2s3_tail_rehome_packed_try(self.rel.as_ptr(), cut, &self.tail)?;
+            sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail)?;
             Ok(())
         }
     }
@@ -378,7 +380,7 @@ pub(super) unsafe fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(boo
             sift_f2s3_tail_visit(7)
         };
         let pass = sift_f2s3_tail_mcxt_current();
-        let mut host = RehomeHost::new(rel, pass, key_sig);
+        let mut host = RehomeHost::new(rel, pass.as_ref(), key_sig);
         // SAFETY: `sift_rehome_stats` is backend-local global.
         let stats: &mut Stats = &mut *sift_f2s3_tail_stats_ptr();
         let mut skipped = false;
@@ -388,15 +390,14 @@ pub(super) unsafe fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(boo
 }
 
 /// # Safety
-/// `rel` and `meta` must be valid.
-pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void, top: u32) -> u64 {
+/// `rel` must be open.
+pub unsafe fn sift_f2_reclaimable_blocks(rel: &HostRel, hw: u32, top: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u64, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), 0u64, |out, eb| {
             run_ffi(eb, || {
-                let mut host = RehomeHost::new(&*rel, ptr::null_mut(), 0);
+                let mut host = RehomeHost::new(rel, None, 0);
                 let space = host.space()?;
-                let hw = sift_f2s3_tail_meta_hw(meta.cast());
                 *out = rehome::reclaimable(&mut host, &space, hw, top)?;
                 Ok(())
             })
@@ -406,7 +407,7 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void,
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut HostRel) -> bool {
+pub unsafe fn sift_f2_tail_rehome_settled(rel: &HostRel) -> bool {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let reason = (*sift_f2s3_tail_stats_ptr()).reason;
@@ -417,9 +418,9 @@ pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut HostRel) -> bool {
             return false;
         }
 
-        pg_rs_call_out(rel, false, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
-                let mut host = RehomeHost::new(&*rel, ptr::null_mut(), 0);
+                let mut host = RehomeHost::new(rel, None, 0);
                 *out = rehome::settled(&mut host)?;
                 Ok(())
             })

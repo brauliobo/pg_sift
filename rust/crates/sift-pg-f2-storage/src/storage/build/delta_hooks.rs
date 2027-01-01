@@ -72,7 +72,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             let out_p = out.cast::<CSiftPartDesc>();
             let at: Vec<*const c_void> =
                 (0..n.max(0) as usize).map(|i| out_p.add(*slots.add(i) as usize).cast_const().cast()).collect();
-            let mut given = pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
+            let mut given = pg_alloc(None, core::mem::size_of::<CExtent>(), false).cast::<CExtent>();
             let mut ngiven = 0;
             let allow_micro = n > 0
                 && u32::from((*at[0].cast::<CSiftPartDesc>()).flags) & sift_abi::format::SIFT_PART_FLAG_UNKEYED != 0;
@@ -109,7 +109,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                 }
             }
             if done {
-                sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(given, ngiven.max(0) as usize), ngiven)?;
+                sift_f2d_fsm_release_try(rel, opt_slice(given, ngiven.max(0) as usize))?;
             }
             done
         };
@@ -227,14 +227,11 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| (*a).key_lo.cmp(&(*b).key_lo));
         let mut src: Vec<*mut c_void> = Vec::with_capacity(n_us);
         let mut sorted: Vec<CSiftPartDesc> = Vec::with_capacity(n_us);
-        let mut nrows: Vec<u64> = Vec::with_capacity(n_us);
-        let mut ndead: Vec<u64> = Vec::with_capacity(n_us);
         let mut level = 0u16;
         for i in 0..n_us {
             let d = &*at[i];
             let tier = d.flags & tier_mask;
-            if (i > 0
-                && !crate::f2::storage::compact::runner::sift_compact_part_follows(at[i - 1].cast(), at[i].cast()))
+            if (i > 0 && !crate::f2::storage::compact::runner::sift_compact_part_follows(&*at[i - 1], d))
                 || (split && epoch_of(at[i]) != epoch0)
                 || (if split && cut.tier && cut.at != i64::MIN { tier != 0 && tier != side } else { tier != tier0 })
             {
@@ -248,8 +245,6 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                 return Ok(false);
             }
             level = level.max(u16::from(d.level));
-            nrows.push(d.nrows);
-            ndead.push(d.ndead);
             sorted.push(sd);
             src.push(part.cast());
         }
@@ -267,20 +262,19 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if !joinable {
             return Ok(false);
         }
-        let p0_sig =
-            sift_pg_base::guard::host_out(0u32, |out, err| sift_rs_f2_part_key_sig(rel, src[0].cast(), out, err))?;
+        let p0_sig = sift_rs_f2_part_key_sig(rel, crate::storage::part::base::api::open_part(src[0].cast())?)?;
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
-            || !sift_dv_join_sparse(opt_slice(nrows.as_ptr(), n.max(0) as usize), ndead.as_ptr(), sift_dead_rewrite_pct)
+            || !sift_dv_join_sparse(&sorted, sift_dead_rewrite_pct)
         {
             return Ok(false);
         }
         let res = &mut *res_p.cast::<CCompactResult>();
-        res.new_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
+        res.new_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
         let mut kll = None;
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
-            && sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n)
+            && sift_dv_join_keeps_sketch(&sorted)
         {
             let cur_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
             let mut build = crate::host::sift_rs_f2_kll_begin(&*cur_cx, &*spec.kll.cast(), res.new_gen)?;
@@ -330,7 +324,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             }
             dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
         }
-        let dv_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
+        let dv_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
             opt_slice(dvin.as_ptr(), n.max(0) as usize),

@@ -21,9 +21,7 @@ use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::del::pg::{add_dels, start_dels};
-use crate::f2::storage::l0::del::route_slab::{
-    sift_pend_del_wait_reason, sift_r3_pend_del_request_ready, sift_r3_pend_del_request_ready_at,
-};
+use crate::f2::storage::l0::del::route_slab::{request_ready_at, sift_r3_pend_del_request_ready, wait_reason};
 use crate::f2::storage::l0::ops::hot::lock_range;
 use crate::f2::storage::l0::ops::pg::calls::{request_slab_flush, test_fails};
 use crate::f2::storage::l0::ops::pg::heads::{NewDelsHead, NewSlabHead, commit_heads, part_tail};
@@ -128,11 +126,9 @@ impl FusedWrite<'_> {
                 *stored = rows;
             }
             committed?;
-            sift_r3_pend_del_request_ready(rel.as_ptr(), part_id, key_lo.as_ptr())?;
+            sift_r3_pend_del_request_ready(rel, part_id, Some(&key_lo))?;
         } else {
-            let (entry, tail) = (core::ptr::from_ref(entry).cast(), core::ptr::from_ref(tail).cast());
-            // SAFETY: the relation is open, and the entry and its tail are live.
-            unsafe { sift_r3_pend_del_request_ready_at(rel.as_ptr(), entry, tail, is_ready) }?;
+            request_ready_at(rel, entry, Some(tail), is_ready)?;
         }
         drop(part);
         if new_slab.is_some() {
@@ -154,8 +150,7 @@ fn test_failure(step: &CStr) -> SiftError {
 fn is_foldable(rel: &HostRel, page: &Page) -> Result<bool, SiftError> {
     let header = PendDelPageHeader::decode(&page[SIFT_PAGE_DATA_OFFSET..])?;
     let held_back = SIFT_PEND_DEL_SETTLED | SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_SLAB;
-    // SAFETY: the relation is open.
-    let waits_for = unsafe { sift_pend_del_wait_reason(rel.as_ptr(), false) };
+    let waits_for = wait_reason(rel, false);
     Ok(header.flags & held_back == 0
         && header.link_blk == INVALID_BLOCK_NUMBER
         && header.max_xid >= FIRST_NORMAL_FXID

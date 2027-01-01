@@ -18,7 +18,7 @@ use super::runs::DelRun;
 use super::{CSiftPartSpec, sift_cdi_cache_staged_changed, sift_r3_stg_host_event_try, stage_rows};
 use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
-use crate::f2::storage::l0::del::route_slab::{sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range};
+use crate::f2::storage::l0::del::route_slab::{route_deletes, route_finish_impl, route_range};
 use crate::f2::storage::l0::ops::hot::lock_range;
 use crate::f2::storage::l0::ops::pg::calls::{
     check_serializable, count_deletes, note_stage_flush, sift_r3_sf_phase_visit, top_xid,
@@ -123,7 +123,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(rel: &HostRel, st: &mut CTxnStage, at_
 }
 
 /// Writes the first deletes, those that go to one partition, and returns how many: none when it has moved.
-unsafe fn write_run(
+fn write_run(
     rel: &HostRel,
     routing: &mut sift_pg_table::types::CSiftManifestRoute,
     spec: &CSiftPartSpec,
@@ -131,41 +131,37 @@ unsafe fn write_run(
     dels: &[StagedDelete],
     top: Option<u32>,
 ) -> Result<usize, SiftError> {
-    unsafe {
-        let key = &dels[0].key;
-        let part = route_key(rel, routing, key)?;
-        let run = DelRun::find(dels, Some(0), &part);
-        if run.record_count() >= SIFT_BULK_DEL_MIN {
-            let recs = run.records(dels, top, budget)?;
-            let (lo, hi) = (part.key_lo.as_ptr(), part.key_hi.as_ptr());
-            if !sift_r3_del_route_range(rel.as_ptr(), part.part_id, lo, hi, &recs, spec)? {
-                routing.forget();
-                return Ok(0);
-            }
-            count_deletes(run.range.len());
-            return Ok(run.range.len());
+    let key = &dels[0].key;
+    let part = route_key(rel, routing, key)?;
+    let run = DelRun::find(dels, Some(0), &part);
+    if run.record_count() >= SIFT_BULK_DEL_MIN {
+        let recs = run.records(dels, top, budget)?;
+        if !route_range(rel, part.part_id, &part.key_lo, &part.key_hi, &recs, spec)? {
+            routing.forget();
+            return Ok(0);
         }
-        let (lock, entry) = match lock_range(rel, &part)? {
-            Some(locked) => locked,
-            None => {
-                routing.forget();
-                let mut part_id = part.part_id;
-                let (entry, lock) = lock_part_inner(rel, &mut part_id, key)?;
-                (lock, entry)
-            }
-        };
-        let part = range_of(&entry);
-        let (run, mut full_slab) = (DelRun::find(dels, Some(0), &part), 0);
-        {
-            let _lock = lock;
-            let recs = run.records(dels, top, budget)?;
-            let (lo, count) = (part.key_lo.as_ptr(), recs.len() as i32);
-            sift_r3_del_route(rel.as_ptr(), part.part_id, lo, recs.as_ptr(), count, spec, &mut full_slab)?;
-        }
-        sift_r3_del_route_finish(rel.as_ptr(), part.part_id, part.key_lo.as_ptr(), spec, full_slab)?;
         count_deletes(run.range.len());
-        Ok(run.range.len())
+        return Ok(run.range.len());
     }
+    let (lock, entry) = match lock_range(rel, &part)? {
+        Some(locked) => locked,
+        None => {
+            routing.forget();
+            let mut part_id = part.part_id;
+            let (entry, lock) = lock_part_inner(rel, &mut part_id, key)?;
+            (lock, entry)
+        }
+    };
+    let part = range_of(&entry);
+    let run = DelRun::find(dels, Some(0), &part);
+    let full_slab = {
+        let _lock = lock;
+        let recs = run.records(dels, top, budget)?;
+        route_deletes(rel, part.part_id, &part.key_lo, &recs, Some(spec))?
+    };
+    route_finish_impl(rel, part.part_id, Some(&part.key_lo), spec, full_slab)?;
+    count_deletes(run.range.len());
+    Ok(run.range.len())
 }
 
 /// Writes the rows of a part that holds as many as are worth a part of their own, or of the largest one when all of

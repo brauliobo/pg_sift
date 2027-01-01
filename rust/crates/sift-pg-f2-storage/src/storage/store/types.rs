@@ -39,10 +39,9 @@ pub use sift_abi::format::{
 pub(crate) const SIFT_SEC_VARIANT_EXC: c_int = 273;
 pub use crate::abi::SIFT_CDCOL_IS_NULL;
 pub(crate) use crate::abi::consts::SIFT_GDESC_ALL_FROZEN;
+pub use crate::f2::consts::{SIFT_GVIS_PER_ROW, SIFT_GVIS_SETTLED};
 pub use crate::f2::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_DICT_KIND_FSST, SIFT_PART_F21_DYN_JSONB};
-pub(crate) const SIFT_DYN_Z_HAS_FLOAT: u16 = 2;
-pub use crate::f2::consts::{SIFT_GVIS_PER_ROW, SIFT_GVIS_SETTLED};
 pub use crate::f2::storage::abi::consts::{
     SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_SKIP_ALL_MATCH,
     SIFT_SKIP_PRUNE,
@@ -329,7 +328,7 @@ pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
 pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
     // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` first.
     unsafe {
-        if sift_pg_base::pg::server::ActiveSnapshotSet() {
+        if sift_pg_sys::pg::ActiveSnapshotSet() {
             sift_pg_base::pg::server::GetActiveSnapshot()
         } else {
             core::ptr::null_mut()
@@ -367,7 +366,7 @@ pub(crate) fn sift_store_mvcc(snap: &sift_abi::HostSnap) -> bool {
 pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
     // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` before reading snapshot bounds.
     unsafe {
-        if !sift_pg_base::pg::server::ActiveSnapshotSet() {
+        if !sift_pg_sys::pg::ActiveSnapshotSet() {
             return None;
         }
         let sn = sift_pg_base::pg::server::GetActiveSnapshot();
@@ -457,13 +456,11 @@ pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
     mask.iter().take(words).all(|&w| w == 0)
 }
 #[inline]
-pub(crate) unsafe fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
-    if src.is_null() {
+pub(crate) fn scan_mask_intersect(src: Option<&[u64]>, dst: &mut [u64], n: usize) {
+    let Some(s) = src else {
         return;
-    }
+    };
     let words = n.div_ceil(64);
-    // SAFETY: caller guarantees `src` holds at least `words` u64 entries.
-    let s = unsafe { crate::guard::opt_slice(src, words) };
     for (d, &m) in dst.iter_mut().take(words).zip(s) {
         *d &= m;
     }
@@ -506,8 +503,8 @@ pub unsafe fn pg_free(p: *mut c_void) {
 }
 pub(crate) use sift_pg_base::pg::check_interrupts as pg_check_interrupts;
 #[inline]
-pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {
-    unsafe { (*pin).gdir.add(g as usize) }
+pub(crate) unsafe fn pin_gdir(pin: &CSiftF2PartPin, g: u32) -> &CGranuleDesc {
+    unsafe { &*pin.gdir.add(g as usize) }
 }
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);

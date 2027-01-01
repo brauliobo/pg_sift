@@ -6,19 +6,21 @@ use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::l0::uniq::bloom::{Block, blocks_for, put_tag, tag};
 use crate::f2::storage::l0::uniq::sift_fmix64;
+use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::stats::{
     SiftColStatsC, predicate_prior, sift_col_stats_bytes_per_row, sift_col_stats_get, sift_col_stats_granule,
     sift_col_stats_nulls, sift_col_stats_pass_prior,
 };
 use crate::f2::storage::part::marks::CKeySpec;
-use crate::host::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_reset, sift_cost_class_ns};
+use crate::host::SiftConjunctInit;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
+use sift_vec::adapt::{CostClass, cost_class_ns};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
 const SIFT_LF_EXT_REMOTE: u8 = 1 << 0;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_PROBES;
@@ -27,7 +29,7 @@ const SIFT_UNIQ_BLOOM_BPK: u32 = 8;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_BLOCK_BYTES;
 use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
 const SIFT_UNIQ_FILTER_MAX_ROWS: u64 = 1_048_576;
-use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
+use crate::storage::root::stor::UniqFilterPgInfo;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CUniqFilterHdr {
@@ -38,20 +40,9 @@ pub struct CUniqFilterHdr {
     pub nblocks: u32,
     pub nkeys: u32,
 }
-#[repr(C)]
-struct CUniqFilterPgInfo {
-    nkey_cols: c_int,
-    nulls_not_distinct: bool,
-    need_scratch: bool,
-    leaf: [c_int; INDEX_MAX_KEYS],
-    lanes: [c_int; INDEX_MAX_KEYS],
-    is_numeric: [bool; INDEX_MAX_KEYS],
-    pg_ctx: *mut c_void,
-}
-sift_pg_base::from_zeros!(CUniqFilterPgInfo);
 #[allow(missing_debug_implementations)]
 pub struct UniqFilterBuild {
-    info: CUniqFilterPgInfo,
+    info: UniqFilterPgInfo,
     scratch: *mut HostMemCtx,
     aborted: bool,
     nblocks: u32,
@@ -62,7 +53,7 @@ pub struct UniqFilterBuild {
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CColValueFull {
+pub(crate) struct CColValueFull {
     v_bits: u64,
     len: u32,
     _pad0: u32,
@@ -108,19 +99,29 @@ pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
 pub unsafe fn sift_f2d_col_stats_granule(b: *mut c_void, c: c_int, nrows: c_int, nnull: u32, cref: *const CChunkRef) {
     let r = unsafe { &*cref.cast::<CChunkRef>() };
     let cls = crate::f2::manifest::core_walk_meta::sift_rs_f2_codec_class(r.enc) as u8;
-    unsafe { sift_col_stats_granule(b.cast(), c, nrows as u32, nnull, r.len, r.enc, cls) };
+    unsafe {
+        sift_col_stats_granule(
+            b.cast::<crate::storage::meta::stats::SiftColStatsBuilder>().as_mut(),
+            c,
+            nrows as u32,
+            nnull,
+            r.len,
+            r.enc,
+            cls,
+        )
+    };
 }
-#[inline]
-fn w5_cost_class(enc: u16) -> c_int {
+/// The cost of a test on a chunk of encoding `enc`, before it is measured.
+const fn cost_class(enc: u16) -> CostClass {
     match enc {
-        9 | 4 | 24 => 0,       // ALL_NULL, INT_CONST, KEY_PRESENT -> CONST
-        10 => 1,               // BOOL_BITS
-        15 => 2,               // RLE
-        5 | 2 => 3,            // DICT_CODE, INT_FOR -> DICT_BITSET
-        3 => 4,                // INT_DELTA -> DELTA
-        21 => 6,               // STR_FSST -> FSST
-        6 | 22 | 18 | 26 => 8, // STR_INLINE/BLOCK/VIEW/PROMO -> STR_BLOCK
-        _ => 5,                // NUM64
+        9 | 4 | 24 => CostClass::Const,
+        10 => CostClass::BoolBits,
+        15 => CostClass::Rle,
+        5 | 2 => CostClass::DictBitset,
+        3 => CostClass::Delta,
+        21 => CostClass::Fsst,
+        6 | 22 | 18 | 26 => CostClass::StrBlock,
+        _ => CostClass::Num64,
     }
 }
 pub unsafe fn sift_f2d_seed_filter_apply_try(
@@ -133,15 +134,13 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dr = &*d.cast::<CSiftPartDesc>();
-        let afr = &mut *af.cast::<SiftAdaptiveFilter>();
-        afr.io_cold = dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0;
-        if afr.granules_seen != 0 || npreds <= 0 {
+        let order = &mut *af;
+        order.set_io_cold(dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0);
+        if order.granules_seen() != 0 || npreds <= 0 {
             return Ok(());
         }
         let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut ok = false;
-
-        crate::f2::storage::part::marks::sift_rs_part_col_stats(&*rel, part, ptr::addr_of_mut!(cs).cast(), &mut ok)?;
+        let ok = crate::f2::storage::part::marks::sift_rs_part_col_stats(&*rel, &*part, &mut cs)?;
 
         if !ok {
             return Ok(());
@@ -150,11 +149,11 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
             let part_nrows = (*part).hdr().nrows;
             let mut init = Vec::with_capacity(npreds as usize);
             for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize).iter().enumerate() {
-                let st_k = &*afr.st.add(k);
+                let st_k = &order.states()[k];
                 let pst = sift_col_stats_get(&cs, pk.col);
                 let nulls = sift_col_stats_nulls(&cs, pk.col);
                 let pass_prior = sift_col_stats_pass_prior(&pst, part_nrows, nulls, predicate_prior(pk.op).0, pk.nvals);
-                let cpu = st_k.cpu.max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
+                let cpu = st_k.cpu.max(cost_class_ns(cost_class(pst.dominant_enc)));
                 let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
                 init.push(SiftConjunctInit {
                     col: pk.col,
@@ -164,7 +163,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
                     io_bytes_row: io,
                 });
             }
-            sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
+            order.reset(&init, order.io_cold());
             Ok(())
         }
     }
@@ -258,7 +257,7 @@ fn w5_extract_cell(
 pub unsafe fn sift_f2d_uniq_filter_begin_try(
     rel: Option<&HostRel>,
     est_rows: u64,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -267,13 +266,12 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
         if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
             return Ok(());
         }
-        let mut ver = 0u16;
-        crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(rel.as_ptr(), 0, &mut ver)?;
+        let ver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(Some(rel), 0)?;
         if ver < SIFT_PARTHDR_VERSION_2_3 {
             return Ok(());
         }
-        let mut info: CUniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_f2d_uniq_filter_pg_init_try(rel.as_ptr(), cx, (&raw mut info).cast())? {
+        let mut info: UniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
+        if !sift_f2d_uniq_filter_pg_init_try(rel, cx, &mut info)? {
             return Ok(());
         }
         let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
@@ -287,7 +285,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
             return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         let scratch = if info.need_scratch {
-            crate::f2::storage::abi::base::sift_f2d_mcxt_create(cx, c"sift uniq filter scratch".as_ptr())?
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(cx, c"sift uniq filter scratch")?.into_raw()
         } else {
             ptr::null_mut()
         };
@@ -350,12 +348,7 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
                 if nl {
                     has_null = true;
                 } else {
-                    h64 = sift_f2d_uniq_filter_pg_hash_try(
-                        br.info.pg_ctx.cast(),
-                        k as c_int,
-                        v.as_ptr().cast(),
-                        br.scratch,
-                    )?;
+                    h64 = sift_f2d_uniq_filter_pg_hash_try(&*br.info.pg_ctx, k as c_int, &v, br.scratch.as_ref())?;
                 }
                 let mix = h64.wrapping_add(SIFT_FIB64).wrapping_add(fp64 << 6).wrapping_add(fp64 >> 2);
                 fp64 = sift_fmix64(fp64 ^ mix);

@@ -1,3 +1,17 @@
+use core::ffi::c_void;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HostCallback {
+    function: *const c_void,
+    argument: *mut c_void,
+}
+
+impl HostCallback {
+    pub unsafe fn from_raw(function: *const c_void, argument: *mut c_void) -> Self {
+        Self { function, argument }
+    }
+}
+
 pub mod api;
 pub mod cache;
 pub mod check;
@@ -18,12 +32,8 @@ pub mod tail;
 pub mod trampolines;
 pub mod view;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<19> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
     api::sift_alp_put as *const (),
-    api::sift_dyn_builder_add_jsonb as *const (),
-    api::sift_dyn_builder_put_jbv as *const (),
-    api::sift_dyn_builder_put_raw_json as *const (),
-    api::sift_dyn_serialize_zones as *const (),
     entry::sift_f2_key_trusted_gen as *const (),
     entry::sift_f2_pending_index_head as *const (),
     entry::sift_f2_spec_key_sig as *const (),
@@ -39,3 +49,12 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<19> = sift_p
     trampolines::sift_part_release_preferred as *const (),
     view::sift_f2_view_numeric_exception as *const (),
 ]);
+
+pub(super) unsafe fn required_cstr<'a>(
+    value: *const core::ffi::c_char,
+) -> Result<&'a core::ffi::CStr, sift_host::SiftError> {
+    if value.is_null() {
+        return Err(sift_host::SiftError::invariant("missing storage text"));
+    }
+    Ok(unsafe { core::ffi::CStr::from_ptr(value) })
+}

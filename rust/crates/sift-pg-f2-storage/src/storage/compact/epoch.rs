@@ -1,13 +1,17 @@
 use crate::f2::storage::abi::SiftZone;
-use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftF2Rel, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_copy_row, sift_rowbuf_new};
+use crate::f2::storage::part::prune::sift_f2_rel_cut;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_compact::epoch::{self, CompactCut, EpochKind, PartTimes, epoch_of_time, parse_epoch_spec};
+use sift_f2_l0::rows::Rows;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_opt};
+use sift_pg_table::rows::rows_of;
+use std::rc::Rc;
 
 pub(crate) fn compact_cut(c: &CSiftCompactCut) -> CompactCut {
     CompactCut {
@@ -105,6 +109,61 @@ pub fn bounds_hold(cut: &CSiftCompactCut, dirty_time: u16) -> bool {
 /// The flag of a part with the rows of this epoch: hot, cold or none.
 pub fn part_flag(cut: &CSiftCompactCut, epoch: i64) -> u32 {
     u32::from(epoch::part_flag(&compact_cut(cut), epoch))
+}
+
+/// Splits the rows of a relation by the period that their time column falls into.
+#[derive(Copy, Clone, Debug)]
+pub struct EpochCut {
+    cut: CompactCut,
+    col: usize,
+}
+
+impl EpochCut {
+    /// The periods of a relation, or `None` when its parts are not split by time.
+    pub fn of_relation(rel: &CSiftF2Rel) -> Option<Self> {
+        // SAFETY: the relation is live, and both types mirror the same struct.
+        let cut = unsafe {
+            let cut = sift_f2_rel_cut(ptr::from_ref(rel).cast());
+            ptr::from_ref(&cut).cast::<CSiftCompactCut>().read_unaligned()
+        };
+        let col = time_column(&cut, &rel.spec)?;
+        (cut.epoch_kind != 0).then(|| Self { cut: compact_cut(&cut), col })
+    }
+
+    /// The column with the time.
+    pub const fn col(&self) -> usize {
+        self.col
+    }
+
+    /// The epoch of a row with this time.
+    pub fn of(&self, time: Option<i64>) -> i64 {
+        epoch_of_time(&self.cut, time)
+    }
+
+    pub fn of_row(&self, rows: &Rows, row: usize) -> i64 {
+        self.of(rows.column(self.col).int(row))
+    }
+
+    pub fn part_flag(&self, epoch: i64) -> u32 {
+        u32::from(epoch::part_flag(&self.cut, epoch))
+    }
+
+    /// The rows of each epoch, in the order in which the epochs appear.
+    pub fn split(&self, rows: &Rows) -> Result<Vec<(i64, Rows)>, SiftError> {
+        let mut split: Vec<(i64, Rows)> = Vec::new();
+        for row in 0..rows.len() {
+            let epoch = self.of_row(rows, row);
+            let at = match split.iter().position(|&(of, _)| of == epoch) {
+                Some(at) => at,
+                None => {
+                    split.push((epoch, rows_of(Rc::clone(rows.shared_layout()))?));
+                    split.len() - 1
+                }
+            };
+            split[at].1.copy_row(rows, row, rows.xmins()[row], rows.cmins()[row])?;
+        }
+        Ok(split)
+    }
 }
 
 /// Makes a buffer with these rows of `src`. It refers to the strings of `src`.

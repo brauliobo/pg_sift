@@ -3,7 +3,8 @@ use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::{c_char, c_int, c_void};
+pub(crate) use crate::storage::root::stor::PartWriter;
+use core::ffi::{c_char, c_int};
 use sift_abi::HostRel;
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_WIDE_BLOB};
 pub use sift_abi::format::{
@@ -106,7 +107,7 @@ pub(crate) unsafe fn sift_r3_pf_page_get_used(page: *const c_char) -> u32 {
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     rel: &HostRel,
-    bw: *mut c_void,
+    writer: &mut PartWriter,
     part_gen: u64,
     part_id: u32,
     from: u32,
@@ -114,10 +115,11 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let img = *f2_pages(rel).pin(PageAt::main(from))?.read()?;
-        sift_r3_pf_page_expect_try(rel, img.as_ptr().cast(), from, SIFT_PT_DATA, part_gen, part_id)?;
-        let (_fresh, dst) = sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to)?;
-        opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img);
-        Ok(())
+        sift_r3_pf_page_expect_try(rel, &img, from, SIFT_PT_DATA, part_gen, part_id)?;
+        writer.page(to, |dst| {
+            dst.copy_from_slice(&img);
+            Ok(())
+        })
     }
 }
 #[inline]
@@ -143,13 +145,9 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
 pub(crate) use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try;
 pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try, sift_r3_dyn_builder_free,
-    sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try, sift_r3_pf_abandon_quiet,
-    sift_r3_pf_admission_accept_try, sift_r3_pf_buffile_write_try, sift_r3_pf_bulk_abort, sift_r3_pf_bulk_finish_try,
-    sift_r3_pf_bulk_n, sift_r3_pf_bulk_open_try, sift_r3_pf_bulk_page_try, sift_r3_pf_bulk_run_write_try,
-    sift_r3_pf_call_fill_try, sift_r3_pf_desc_set_exact_mask, sift_r3_pf_fsm_alloc_meta_try, sift_r3_pf_holdoff_count,
-    sift_r3_pf_manifest_new_gen_try, sift_r3_pf_meta_minor_try, sift_r3_pf_page_expect_try, sift_r3_pf_part_alloc_try,
-    sift_r3_pf_part_write_cost_try, sift_r3_pf_point_hit_try, sift_r3_pf_preagg_cell_counts_try,
-    sift_r3_pf_temp_file_limit, sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
-    sift_r3_pf_write_moved_hdr_page_try,
+    dyn_add_granule, sift_r3_dyn_probe_rel_try, sift_r3_pf_abandon_quiet, sift_r3_pf_admission_accept_try,
+    sift_r3_pf_call_fill_try, sift_r3_pf_desc_set_exact_mask, sift_r3_pf_manifest_new_gen_try,
+    sift_r3_pf_meta_minor_try, sift_r3_pf_page_expect_try, sift_r3_pf_part_alloc_try, sift_r3_pf_part_write_cost_try,
+    sift_r3_pf_preagg_cell_counts_try, sift_r3_pf_temp_file_limit, sift_r3_pf_tier_host_open_try,
+    sift_r3_pf_write_hdr_xlog_try, sift_r3_pf_write_moved_hdr_page_try,
 };

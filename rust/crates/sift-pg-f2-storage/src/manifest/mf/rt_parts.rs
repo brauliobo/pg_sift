@@ -1,11 +1,9 @@
+use crate::c::CAbiHost;
 use crate::f2::manifest::edit::{Lock, PgBuf, edit_index_meta};
 use crate::f2::manifest::{sift_r3_mcxt_mem_allocated, try_alloc};
 use crate::f2::storage::tier::build_anchor::{sift_mf_anchor_evict, sift_mf_anchor_get, sift_mf_anchor_put};
 use crate::manifest::CSiftPartTailView;
-use crate::manifest::aux::{
-    sift_rs_scopedir_read, sift_rs_tierdir_blocks, sift_rs_tierdir_find, sift_rs_tierdir_find_batch,
-    sift_rs_tierdir_read,
-};
+use crate::manifest::aux::host_alloc_copy;
 use crate::manifest::core::sift_rs_manifest_check;
 #[cfg(feature = "testing")]
 use crate::manifest::mf::io::sift_test_manifest_partlist_reads;
@@ -17,14 +15,17 @@ use crate::manifest::mf::io::{
 };
 use crate::manifest::mf::rt_read::sift_struct_read_active;
 use crate::manifest::mf::state::RelListPages;
-use crate::manifest::ops::sift_rs_mf_partlist_anchor;
-use crate::manifest::owners_batch::{CRsSourceState, sift_rs_mf_source_next};
 use crate::manifest::pg_io::{pg_call_res, rel_nblocks, sift_f2_pg_note_block0_x};
+use crate::manifest::rel_handle;
 use core::ffi::c_int;
 use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_manifest::batch::SourceCursorState;
+use sift_f2_manifest::partlist::decode_partlist_anchor_from_page;
 use sift_f2_manifest::partlist_stream::{PartListPages, PartVisitFn, peek_partlist_head_with, visit_partlist_with};
+use sift_f2_manifest::scopedir::read_scope_dir;
+use sift_f2_manifest::tierdir::{find_tier, find_tier_batch, read_tier_dir};
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry, SiftTierPartRef,
 };
@@ -33,6 +34,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 const SIFT_B0_COUNTER: c_int = 0;
 pub(crate) fn visit_list(
     rel: &sift_abi::HostRel,
@@ -159,22 +161,19 @@ pub fn read_col_delta_inner(
     unsafe {
         sift_owner_stats.list_pages += 1;
         sift_owner_stats.descriptors += u64::from(nparts);
-        sift_rs_mf_partlist_anchor(img.as_ptr(), &mut a)
-    }?;
+    }
+    let a = decode_partlist_anchor_from_page(&img)?;
     unsafe {
         sift_mf_anchor_put(
             loc,
             core::ptr::from_ref(entry).cast(),
             (&raw const a).cast::<crate::f2::storage::tier::build_anchor::CColDeltaAnchor>().read(),
-        );
+        )?;
     }
     Ok(a)
 }
-pub unsafe fn sift_manifest_read_col_delta(
-    rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-) -> SiftColDeltaAnchor {
-    pg_call_res(rel.as_ptr(), || read_col_delta_inner(rel, unsafe { &*entry }))
+pub fn sift_manifest_read_col_delta(rel: &sift_abi::HostRel, entry: &SiftPartitionEntry) -> SiftColDeltaAnchor {
+    pg_call_res(rel.as_ptr(), || read_col_delta_inner(rel, entry))
 }
 pub fn peek_head_inner(
     rel: &sift_abi::HostRel,
@@ -191,25 +190,11 @@ pub fn peek_head_inner(
 pub fn read_scopes_inner(
     rel: &sift_abi::HostRel,
     meta: &SiftColMetaPageData,
-    out_refs: &mut *mut SiftManifestScopeRef,
-    out_nscopes: &mut c_int,
-) -> Result<(), SiftError> {
-    *out_refs = ptr::null_mut();
-    *out_nscopes = 0;
+) -> Result<Vec<SiftManifestScopeRef>, SiftError> {
     if meta.scope_dir_blk != INVALID_BLOCK_NUMBER {
         sift_mf_pg_log_scope_guarded(sift_struct_read_active());
     }
-    unsafe {
-        sift_rs_scopedir_read(
-            rel.as_ptr(),
-            meta,
-            out_refs,
-            out_nscopes,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    }
+    Ok(read_scope_dir(&CAbiHost, rel_handle(rel), meta)?.refs)
 }
 pub unsafe extern "C" fn sift_manifest_read_scopes(
     rel: *mut sift_abi::HostRel,
@@ -218,10 +203,9 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
 ) -> *mut SiftManifestScopeRef {
     unsafe {
         pg_call_res(rel, || {
-            let (mut refs, mut n) = (ptr::null_mut(), 0i32);
-            read_scopes_inner(&*rel, &*meta, &mut refs, &mut n)?;
-            *nscopes = n;
-            Ok(refs)
+            let refs = read_scopes_inner(&*rel, &*meta)?;
+            *nscopes = refs.len() as c_int;
+            host_alloc_copy(&refs)
         })
     }
 }
@@ -231,56 +215,55 @@ pub unsafe fn sift_manifest_read_tier(
     ntier: &mut c_int,
 ) -> *mut SiftTierPartRef {
     pg_call_res(rel.as_ptr(), || {
-        let (mut refs, mut n) = (ptr::null_mut(), 0i32);
-        unsafe { sift_rs_tierdir_read(rel.as_ptr(), meta, &mut refs, &mut n) }?;
-        *ntier = n;
-        Ok(refs)
+        let dir = read_tier_dir(&CAbiHost, rel_handle(rel), meta)?;
+        *ntier = dir.refs.len() as c_int;
+        host_alloc_copy(&dir.refs)
     })
 }
-pub(crate) fn tier_blocks_inner(
-    rel: &sift_abi::HostRel,
-    meta: &SiftColMetaPageData,
-) -> Result<(*mut u32, c_int), SiftError> {
-    let (mut blks, mut n) = (ptr::null_mut(), 0i32);
-    unsafe { sift_rs_tierdir_blocks(rel.as_ptr(), meta, &mut blks, &mut n) }?;
-    Ok((blks, n))
-}
-pub unsafe fn sift_manifest_find_tier(
+pub fn sift_manifest_find_tier(
     rel: &sift_abi::HostRel,
     meta: &SiftColMetaPageData,
     part_gen: u64,
-    out: *mut SiftTierPartRef,
-    pages_read: *mut c_int,
+    out: Option<&mut core::mem::MaybeUninit<SiftTierPartRef>>,
+    pages_read: Option<&mut core::mem::MaybeUninit<c_int>>,
 ) -> bool {
-    unsafe {
-        pg_call_res(rel.as_ptr(), || {
-            let mut found = false;
-            sift_pg_base::guard::write_opt(pages_read, 0);
-            (sift_rs_tierdir_find(rel.as_ptr(), meta, part_gen, out, &mut found, pages_read))?;
-            Ok(found)
-        })
-    }
+    pg_call_res(rel.as_ptr(), || {
+        let (result, pages) = find_tier(&CAbiHost, rel_handle(rel), meta, part_gen)?;
+        if let Some(p) = pages_read {
+            p.write(pages as c_int);
+        }
+        if let (Some(tref), Some(dst)) = (result, out) {
+            dst.write(tref);
+        }
+        Ok(result.is_some())
+    })
 }
-pub unsafe fn sift_manifest_find_tier_batch(
+pub fn sift_manifest_find_tier_batch(
     rel: &sift_abi::HostRel,
     meta: &SiftColMetaPageData,
-    part_gens: *const u64,
-    n: c_int,
-    out: *mut SiftTierPartRef,
-    found: *mut bool,
-    pages_read: *mut c_int,
+    gens: &[u64],
+    out: &mut [core::mem::MaybeUninit<SiftTierPartRef>],
+    found: &mut [core::mem::MaybeUninit<bool>],
 ) -> c_int {
-    unsafe {
-        sift_pg_base::guard::write_opt(pages_read, 0);
-        if n <= 0 {
-            return 0;
-        }
-        pg_call_res(rel.as_ptr(), || {
-            let mut hits = 0i32;
-            (sift_rs_tierdir_find_batch(rel.as_ptr(), meta, part_gens, n, out, found, pages_read, &mut hits))?;
-            Ok(hits)
-        })
+    if gens.is_empty() {
+        return 0;
     }
+    pg_call_res(rel.as_ptr(), || {
+        let (results, _) = find_tier_batch(&CAbiHost, rel_handle(rel), meta, gens)?;
+        let mut hits = 0;
+        for (i, result) in results.into_iter().enumerate() {
+            if let Some(flag) = found.get_mut(i) {
+                flag.write(result.is_some());
+            }
+            if let Some(tref) = result {
+                hits += 1;
+                if let Some(dst) = out.get_mut(i) {
+                    dst.write(tref);
+                }
+            }
+        }
+        Ok(hits)
+    })
 }
 pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe {
@@ -289,21 +272,19 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
             sift_mf_pg_gate_try(2)?;
             if rel_nblocks(&*rel)? > 0 {
                 let copy = PgBuf::read(&*rel, 0, Lock::Share)?.page().clone();
-                sift_mf_pg_store_open_meta_try(&*rel, copy.as_ptr())?;
+                sift_mf_pg_store_open_meta_try(&*rel, &copy)?;
             }
-            let mut nparts = 0u64;
-            let mut visits = [0u64; 3];
-            (sift_rs_manifest_check(&*rel, &mut nparts, visits.as_mut_ptr()))?;
-            if visits[0] > 0 {
+            let report = sift_rs_manifest_check(&*rel)?;
+            if report.owner_root_visited {
                 sift_mf_pg_phase_visit(13);
             }
-            for _ in 0..visits[1] {
+            for _ in 0..report.owner_nodes_visited {
                 sift_mf_pg_phase_visit(14);
             }
-            for _ in 0..visits[2] {
+            for _ in 0..report.owner_slots_visited {
                 sift_mf_pg_phase_visit(15);
             }
-            Ok(nparts)
+            Ok(report.total_parts)
         })
     }
 }
@@ -325,104 +306,117 @@ pub fn bump_counter_inner(rel: &sift_abi::HostRel, part_id: bool, n: u64) -> Res
     })?;
     Ok(first)
 }
-unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
+pub(crate) unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
     unsafe { *got = want };
     pg_call_res(arg.cast(), || bump_counter_inner(unsafe { &*arg.cast::<sift_abi::HostRel>() }, false, want))
 }
 pub fn new_gen_inner(rel: &sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
-    unsafe { sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb) }
+    unsafe { sift_mf_pg_lease_take_gen_try(rel, n) }
 }
 pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
     pg_call_res(rel, || new_gen_inner(unsafe { &*rel }, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */
-pub unsafe fn sift_source_begin(cursor: *mut CSiftSourceCursor, entry: *const SiftPartitionEntry) {
-    unsafe {
-        let e = &*entry;
-        {
-            *cursor = sift_pg_base::zero::FromZeros::new_zeroed();
-            let c = &mut *cursor;
-            c.next = e.manifest_blk;
-            c.generation = e.manifest_gen;
-            c.chain.what = c"the list of a partition".as_ptr();
-            c.chain.bound = SIFT_WALK_EAGER;
-        }
-        #[cfg(feature = "testing")]
-        if e.manifest_blk != INVALID_BLOCK_NUMBER {
+pub fn sift_source_begin(c: &mut CSiftSourceCursor, e: &SiftPartitionEntry) {
+    *c = sift_pg_base::zero::FromZeros::new_zeroed();
+    c.next = e.manifest_blk;
+    c.generation = e.manifest_gen;
+    c.chain.what = c"the list of a partition".as_ptr();
+    c.chain.bound = SIFT_WALK_EAGER;
+    #[cfg(feature = "testing")]
+    if e.manifest_blk != INVALID_BLOCK_NUMBER {
+        unsafe {
             sift_test_manifest_partlist_reads += 1;
         }
     }
 }
-pub unsafe fn sift_source_close(cursor: *mut CSiftSourceCursor) {
-    unsafe {
-        if !cursor.is_null() {
-            let c = &mut *cursor;
-            free_opt(c.image);
-            c.image = ptr::null_mut();
-        }
-    }
+pub unsafe fn sift_source_close(c: &mut CSiftSourceCursor) {
+    unsafe { free_opt(core::mem::replace(&mut c.image, ptr::null_mut())) };
 }
 pub(crate) fn source_next_inner(
     rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    cursor: *mut CSiftSourceCursor,
-    page: *mut CSiftSourcePage,
+    ent: &SiftPartitionEntry,
+    c: &mut CSiftSourceCursor,
+    p: &mut CSiftSourcePage,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_mf_pg_phase_visit(18);
-        let c = &mut *cursor;
         let had_image = !c.image.is_null();
         if !had_image {
-            c.image = try_alloc(xact::current_context(), BLCKSZ, false, false)?;
+            c.image = try_alloc(McxtRef::from_raw(xact::current_context()), BLCKSZ, false, false)?;
         }
-        let mut st = CRsSourceState {
+        let depth = c.depth.max(0) as usize;
+        let mut cursor = SourceCursorState {
             next: c.next,
-            _pad0: 0,
             generation: c.generation,
             ordinal: c.ordinal,
-            _pad1: 0,
             steps: c.chain.steps,
             reads: c.reads,
             checkpoint: c.checkpoint,
-            has_image: had_image,
+            image: if had_image {
+                let mut b = Box::new([0u8; BLCKSZ]);
+                b.copy_from_slice(sift_pg_base::guard::opt_slice(c.image, BLCKSZ));
+                Some(b)
+            } else {
+                None
+            },
             offset: c.offset,
-            depth: c.depth,
-            add: c.add,
-            _pad2: 0,
-            deltas: c.deltas,
+            depth,
+            add: c.add.max(0) as usize,
+            deltas: c.deltas[..depth.min(c.deltas.len())].to_vec(),
         };
-        let nb = rel_nblocks(rel)?;
-        let mut more = false;
-        let p = &mut *page;
-        (sift_rs_mf_source_next(
-            rel,
-            entry,
-            u64::from(nb),
-            &mut st,
-            c.image,
-            &mut p.first,
-            &mut p.n,
-            p.parts.as_mut_ptr(),
-            &mut more,
-        ))?;
-        c.next = st.next;
-        c.generation = st.generation;
-        c.ordinal = st.ordinal;
-        c.chain.steps = st.steps;
-        c.reads = st.reads;
-        c.checkpoint = st.checkpoint;
-        c.offset = st.offset;
-        c.depth = st.depth;
-        c.add = st.add;
-        c.deltas = st.deltas;
-        let cur_mem = sift_r3_mcxt_mem_allocated(xact::current_context(), false);
-        if cur_mem > c.peak {
-            c.peak = cur_mem;
+        let res = cursor.next_window(
+            ent,
+            u64::from(rel_nblocks(rel)?),
+            |blk, page_gen| {
+                let mut pg = [0u8; BLCKSZ];
+                read_image_inner(
+                    rel,
+                    blk,
+                    SIFT_PT_PARTLIST,
+                    SIFT_PARTLIST_MAGIC,
+                    page_gen,
+                    ent.part_id as u32,
+                    &mut pg,
+                )?;
+                let nparts = u16::from_ne_bytes([pg[SIFT_PAGE_DATA_OFFSET + 4], pg[SIFT_PAGE_DATA_OFFSET + 5]]);
+                sift_owner_stats.list_pages += 1;
+                sift_owner_stats.descriptors += u64::from(nparts);
+                Ok(pg)
+            },
+            crate::manifest::check_c_interrupts,
+            || sift_mf_pg_phase_visit(16),
+            || sift_mf_pg_phase_visit(17),
+        )?;
+        c.next = cursor.next;
+        c.generation = cursor.generation;
+        c.ordinal = cursor.ordinal;
+        c.chain.steps = cursor.steps;
+        c.reads = cursor.reads;
+        c.checkpoint = cursor.checkpoint;
+        c.offset = cursor.offset;
+        c.depth = cursor.depth as i32;
+        c.add = cursor.add as i32;
+        for (i, d) in cursor.deltas.iter().enumerate() {
+            if i < c.deltas.len() {
+                c.deltas[i] = *d;
+            }
         }
-        if !st.has_image {
-            sift_source_close(cursor);
+        if let Some(img) = cursor.image.as_deref() {
+            sift_pg_base::guard::write_slice(c.image, img);
         }
-        Ok(more)
+        c.peak = c.peak.max(sift_r3_mcxt_mem_allocated(McxtRef::from_raw(xact::current_context()), false));
+        if cursor.image.is_none() {
+            sift_source_close(c);
+        }
+        let Some((first, parts)) = res else {
+            p.n = 0;
+            return Ok(false);
+        };
+        p.first = first;
+        p.n = parts.len() as u32;
+        p.parts[..parts.len()].copy_from_slice(&parts);
+        Ok(true)
     }
 }
 pub unsafe extern "C" fn sift_source_next(
@@ -431,7 +425,7 @@ pub unsafe extern "C" fn sift_source_next(
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> bool {
-    pg_call_res(rel, || source_next_inner(unsafe { &*rel }, entry, cursor, page))
+    pg_call_res(rel, || unsafe { source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page) })
 }
 pub(crate) unsafe fn part_tail_commit_heads_inner(
     rel: &sift_abi::HostRel,

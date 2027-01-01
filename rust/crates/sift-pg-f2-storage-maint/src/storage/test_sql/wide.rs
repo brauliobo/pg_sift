@@ -4,13 +4,8 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader};
 use crate::f2::storage::abi::{PartSection, PartViewRef};
-use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
-use crate::f2::storage::codec::shred_dyn::{
-    sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64, sift_rs_dyn_find_subcol,
-    sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_subcol_zone,
-};
 use crate::f2::storage::part::base::wide::sift_wide_disk_bytes;
-use crate::f2::storage::part::pin_scan::{sift_rs_f2_pin_dyn, sift_rs_f2_scan_pin};
+use crate::f2::storage::part::pin_scan::{pin_dyn_part, sift_rs_f2_scan_pin};
 use crate::f2::storage::part::sec_comp::{section_decoded_size, sift_blocked_sec_stats, sift_blocked_sec_stats_reset};
 use crate::f2::storage::test_sql::common::{
     col_meta_read, for_each_part_rs, part_open_desc_rs, part_open_view_rs, part_read_granule_rs,
@@ -107,58 +102,23 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             hc.call()?;
             let pin = hc.pin;
             let inner = (|| -> Result<(), SiftError> {
-                let mut dp = ptr::null();
-                { sift_rs_f2_pin_dyn(&*rel.raw(), pin.cast(), &mut dp) }?;
-                if !dp.is_null() {
-                    let dp = crate::f2::storage::root::api::handle_rs(dp.cast());
-                    let st_dyn = sift_rs_dyn_part_stats(dp.cast());
-                    let sc = sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32);
-                    n_dyn_parts += 1;
-                    total_rows += st_dyn.nrows as i32;
-                    max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
-                    max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
-                    mixed_subcols += st_dyn.mixed_type_subcols as i32;
-                    blob_values += st_dyn.blob_values as i32;
-                    subcol_bytes += st_dyn.subcol_bytes as i64;
-                    residual_bytes += st_dyn.residual_bytes as i64;
-                    if sc >= 0 {
-                        for g in 0..st_dyn.ngranules {
-                            let z = sift_rs_dyn_subcol_zone(dp.cast(), sc, g);
-                            {
-                                if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
-                                    zone_pruned += 1;
-                                }
-                                if !sift_dyn_skip_may_match_i64(z, probe_val) {
-                                    skip_i64_pruned += 1;
-                                }
-                                if !sift_dyn_skip_may_match_str(z, sval.as_ptr().cast(), sval.len() as u32) {
-                                    skip_str_pruned += 1;
-                                }
-                            }
-                        }
-                    }
-                    if st_dyn.nrows > 0 {
-                        let mut found = false;
-                        let mut out_ptr = ptr::null_mut();
-                        let mut out_len = 0usize;
-                        let mut out_cap = 0usize;
-                        let res = sift_rs_dyn_reconstruct_jsonb(
-                            dp.cast(),
-                            0,
-                            &mut found,
-                            &mut out_ptr,
-                            &mut out_len,
-                            &mut out_cap,
-                        );
-                        if !out_ptr.is_null() {
-                            sift_rs_cc_buf_free(out_ptr, out_len, out_cap);
-                        }
-                        res?;
-                        if !found {
-                            recon_ok = false;
-                        }
-                    }
+                let Some(part) = pin_dyn_part(&*rel.raw(), &mut *pin.cast())? else { return Ok(()) };
+                let st_dyn = part.stats();
+                n_dyn_parts += 1;
+                total_rows += st_dyn.nrows as i32;
+                max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
+                max_distinct = max_distinct.max(st_dyn.n_distinct_keys as i32);
+                mixed_subcols += st_dyn.mixed_type_subcols as i32;
+                blob_values += st_dyn.blob_values as i32;
+                subcol_bytes += st_dyn.subcol_bytes as i64;
+                residual_bytes += st_dyn.residual_bytes as i64;
+                let subcol = part.find_subcol(&key);
+                for zone in (0..st_dyn.ngranules).filter_map(|g| part.subcol_zone(subcol?, g)) {
+                    zone_pruned += i32::from(!zone.may_hold_range(probe_lo, probe_hi));
+                    skip_i64_pruned += i32::from(!zone.may_hold_i64(probe_val));
+                    skip_str_pruned += i32::from(!zone.may_hold_str(&sval));
                 }
+                recon_ok &= st_dyn.nrows == 0 || part.reconstruct_jsonb(0)?.is_some();
                 Ok(())
             })();
             let mut uc = requests::Unhold { handle: (pin).cast(), ..Default::default() };

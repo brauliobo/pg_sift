@@ -19,7 +19,7 @@ use crate::f2::storage::build::scan::types::{
 use crate::f2::storage::build::scan::{
     cur_mcxt, scan_emit_impl, sift_f2_first_reaching, sift_f2_part_wanted, sift_f2_select_entry,
 };
-use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, McxtRestoreGuard, check_interrupts, run_pg};
+use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, check_interrupts, run_pg};
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::cube::scope::sift_scope_router_filter_spans;
@@ -83,14 +83,14 @@ fn sink_leaves_patched(
     let map = unsafe {
         crate::f2::storage::col_delta::srv_scan::scan_begin_part_impl(
             s,
-            ptr::null_mut(),
+            None,
             rel,
             schema,
             e,
-            tv_ptr,
+            tv,
             ver,
             part,
-            snap.as_ptr(),
+            Some(snap),
         )?
     };
     Ok(!map.is_null() && (unsafe { (*map).dirty_attnum_bloom } & want_bloom) != 0)
@@ -195,7 +195,7 @@ fn scan_part(
     let _mcxt_guard = if use_part_cx && let Some(pcx) = part_cx {
         unsafe {
             pg_mcxt_reset(pcx.as_ptr());
-            Some(McxtRestoreGuard::switch_to(pcx.as_ptr()))
+            Some(sift_pg_base::pg::PgMcxtGuard::switch(pcx.as_ptr()))
         }
     } else {
         None
@@ -230,7 +230,7 @@ pub(crate) fn scan_slab_impl(
         sift_f2_scan_used_cols(s.as_ptr(), from_ref(schema).cast(), used, &mut all_used);
         let cols = (!all_used).then(|| crate::guard::opt_slice(used, nc));
         let rows = {
-            let _mg = McxtRestoreGuard::switch_to(slab_cx.as_ptr());
+            let _mg = sift_pg_base::pg::PgMcxtGuard::switch(slab_cx.as_ptr());
             super::op_dispatch_ops::scan_slab_rows(rel, f, e, l0_head, snap, cols)?
         };
         for col in (0..rows.cols.len()).filter(|&col| cols.is_none_or(|cols| cols[col])) {
@@ -347,7 +347,7 @@ pub(crate) unsafe fn walk_units_impl(
                 );
             });
         }
-        let staged_px = if want_px { sift_f2_staged_index(staged_ptr, nstaged) } else { ptr::null_mut() };
+        let staged_px = if want_px { sift_f2_staged_index(staged) } else { ptr::null_mut() };
         let tails_field = plan.tails;
         let tails = if !tails_field.is_null() {
             tails_field
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
             let old_cx = cur_mcxt();
             scan_pg_set(s_ref, 4, old_cx as usize);
             let _cg = CollectGuard::enter(s_ref, !info.grans.is_null());
-            let _mg = McxtRestoreGuard::switch_to(info.cx);
+            let _mg = sift_pg_base::pg::PgMcxtGuard::switch(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
                 if let Some(found) = super::op_dispatch_ops::scan_unique_lookup(s_ref, scan_ref)? {
                     scan_pg_set(s_ref, 5, found.plan.as_ptr() as usize);

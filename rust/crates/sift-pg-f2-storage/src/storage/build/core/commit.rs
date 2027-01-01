@@ -1,457 +1,183 @@
-use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
-use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
-use crate::f2::storage::build::core::{
-    CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER, SIFT_SCOPEREF_ACTIVE,
-    SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try, sift_r3_bs_count_stream_part,
-    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_fuse_attach_try,
-    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try,
-    sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try,
-    sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try, sift_r3_bs_shred_reset_keys_try,
-};
-use crate::f2::storage::common::{host_realloc, mcxt_alloc, scope_alloc, scope_free};
+//! The commit of the parts that a staged build wrote, and the summaries that are written along with them.
+
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{Ordering, fence};
-use sift_abi::{HostF2Build, PgDsaArea};
+
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-unsafe fn range_reserve(
-    bs: CBuildPtr,
-    dsa: *mut PgDsaArea,
-    ref_slot: &mut u64,
-    cap: &mut usize,
-    used: usize,
-    need: usize,
-) -> Result<*mut u8, SiftError> {
-    unsafe {
-        if need > *cap {
-            let bytes = sift_r3_bs_alloc_grow_try(*cap, need)?;
-            if !dsa.is_null() {
-                let next = sift_r3_bs_dsa_alloc_try(dsa, bytes)?;
-                if *ref_slot != INVALID_DSA_POINTER {
-                    let dst = sift_r3_bs_dsa_get_address(dsa, next).cast::<u8>();
-                    let src = sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast::<u8>();
-                    if used > 0 {
-                        sift_pg_base::guard::copy_opt(src, dst, used);
-                    }
-                    sift_r3_bs_dsa_free_try(dsa, *ref_slot)?;
-                }
-                *ref_slot = next;
-            } else {
-                let cur = *ref_slot as *mut u8;
-                let p = if !cur.is_null() { host_realloc(cur, bytes)? } else { mcxt_alloc(bs.cx(), bytes, false)? };
-                *ref_slot = p as u64;
-            }
-            *cap = bytes;
-        }
-        if !dsa.is_null() { Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast()) } else { Ok(*ref_slot as *mut u8) }
-    }
+use sift_pg_base::pg::guard;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg;
+
+use super::build::Build;
+use super::externs::{
+    sift_r3_bs_count_stream_part, sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try,
+    sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try,
+    sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try, sift_r3_bs_shred_reset_keys_try,
+};
+use super::pg::par::sift_r3_st_stats_set_cur;
+use super::stream_finish::part_stream_release_parts_impl;
+use super::{CManifestEdit, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT};
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::codec::p1::CBuildSharedCodecs;
+
+sift_pg_base::pg_backend_local! {
+    /// The summaries that this worker has joined, for an exit that ends no build.
+    static ATTACHED: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
-unsafe fn range_parts(out: &CBuildRangeOut, dsa: *mut PgDsaArea) -> *const CPartDesc {
-    unsafe {
-        if out.nparts == 1 {
-            &out.desc as *const CPartDesc
-        } else if !dsa.is_null() {
-            sift_r3_bs_dsa_get_address(dsa, out.parts_ref).cast::<CPartDesc>()
-        } else {
-            out.parts_ref as *const CPartDesc
-        }
-    }
-}
-unsafe fn range_free(out: &mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
-    unsafe {
-        if out.parts_cap != 0 {
-            if !dsa.is_null() {
-                sift_r3_bs_dsa_free_try(dsa, out.parts_ref)?;
-            } else {
-                scope_free(out.parts_ref as *mut u8);
-            }
-        }
-        if out.dels_cap != 0 {
-            if !dsa.is_null() {
-                sift_r3_bs_dsa_free_try(dsa, out.dels_ref)?;
-            } else {
-                scope_free(out.dels_ref as *mut u8);
-            }
-        }
-        *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_f2_build_use_ranges(bs: &HostF2Build, ranges: *const CBuildRange, n: c_int) {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        scope_free((*b.splits()).cast_mut());
-        *b.splits() = ranges;
-        *b.ranges() = n;
-    }
-}
-pub unsafe fn sift_r3_f2_build_use_range_out(bs: &HostF2Build, out: *mut CBuildRangeOut) {
-    unsafe { *CBuildPtr(bs.as_ptr().cast()).range_out() = out };
-}
-pub fn sift_r3_f2_build_refresh_budget(bs: &HostF2Build, nparticipants: c_int) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let sort = sift_r3_bs_needs_unique_sort_try(bs)?;
-        *b.nparticipants() = nparticipants;
-        *b.budget() = crate::f2::storage::build::core::build::exports::sift_r3_f2_build_budget(
-            nparticipants,
-            if sort { 2 } else { 1 },
-        );
-        Ok(())
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_stage_begin(
-    bs: *mut HostF2Build,
-    parallel: bool,
-    direct_spill: bool,
-    est_stage_bytes: usize,
-    worker_id: c_int,
-    nparticipants: c_int,
-    dsa: *mut PgDsaArea,
-    fileset: *mut c_void,
-    slots: *mut c_void,
-    shared_pool_used: *mut c_void,
-    #[cfg(feature = "testing")] stats: *mut c_void,
-) {
-    #[cfg(not(feature = "testing"))]
-    let stats: *mut u8 = ptr::null_mut();
-    unsafe {
-        crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
-        pg_global::result(|| {
-            sift_r3_f2_build_stage_begin(
-                &*bs,
-                parallel,
-                direct_spill,
-                est_stage_bytes,
-                worker_id,
-                nparticipants,
-                dsa,
-                fileset,
-                slots,
-                shared_pool_used,
-                stats.cast(),
-            )
-        });
+
+unsafe extern "C-unwind" fn leave_attached(_code: c_int, _arg: pg::Datum) {
+    let fuse = ATTACHED.replace(ptr::null_mut());
+    if !fuse.is_null() {
+        // SAFETY: the build that joined them did not end.
+        unsafe { pg_global::result(|| sift_r3_bs_fuse_end_try(fuse, true)) };
     }
 }
 
-pub unsafe fn sift_r3_f2_build_stage_begin(
-    bs: &HostF2Build,
-    parallel: bool,
-    direct_spill: bool,
-    est_stage_bytes: usize,
-    worker_id: c_int,
-    nparticipants: c_int,
-    dsa: *mut PgDsaArea,
-    fileset: *mut c_void,
-    slots: *mut c_void,
-    shared_pool_used: *mut c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
-        let res = (|| {
-            if !parallel {
-                let bytes = (*b.ranges() as usize) * core::mem::size_of::<CBuildRangeOut>();
-                *b.range_out() = scope_alloc(bytes, true)?.cast::<CBuildRangeOut>();
+impl Build {
+    /// Notes a part of `range` for the commit; `ended` are its rows that the heap has deleted.
+    pub fn record_part(&mut self, range: usize, desc: &CPartDesc, ended: &[CPendDelRec]) -> Result<(), SiftError> {
+        let id = self.ranges[range].id;
+        // SAFETY: the fuse is null or live.
+        unsafe {
+            if !self.fuse.is_null() {
+                sift_r3_bs_fuse_part_try(self.fuse, range as c_int, id, desc)?;
             }
-            *b.stage() = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_begin(
-                b.index().cast(),
-                b.f(),
-                *b.splits(),
-                *b.ranges(),
-                *b.budget() as usize,
-                parallel,
-                direct_spill,
-                est_stage_bytes,
-                worker_id,
-                nparticipants,
-                dsa,
-                fileset,
-                slots.cast(),
-                shared_pool_used.cast(),
-                stats,
-            )?
-            .cast();
-            Ok(())
-        })();
-        drop(_mcxt);
-        res
+            if let Some(outs) = &mut self.outs {
+                outs.record(range, desc, ended)?;
+            }
+            sift_r3_bs_count_stream_part()?;
+        }
+        self.note_part(desc);
+        Ok(())
     }
-}
-pub fn sift_r3_f2_build_stage_p1_summary(bs: &HostF2Build) -> *mut c_void {
-    unsafe {
-        let st = *CBuildPtr(crate::host::input_ptr(bs.as_ptr())).stage();
-        if st.is_null() {
-            ptr::null_mut()
-        } else {
-            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_p1_summary(st.cast())
+
+    /// Commits the parts of all ranges, each where its range is.
+    pub fn commit_ranges(&mut self) -> Result<(), SiftError> {
+        let Some(outs) = &mut self.outs else {
+            return Ok(());
+        };
+        let mut edits = Vec::with_capacity(self.ranges.len());
+        for (at, range) in self.ranges.iter().enumerate() {
+            let parts = outs.parts(at)?;
+            if !parts.is_empty() {
+                edits.push(CManifestEdit {
+                    part_id: range.id,
+                    key_lo: range.lo.as_ptr(),
+                    add_parts: parts.as_ptr(),
+                    nadd: parts.len() as c_int,
+                    ..CManifestEdit::new_zeroed()
+                });
+            }
+        }
+        if !edits.is_empty() {
+            // SAFETY: the index is open, and the edits point to live parts.
+            unsafe { sift_r3_bs_manifest_commit_many_try(&*self.index, edits.as_ptr(), edits.len() as c_int)? };
+        }
+        let Some(mut outs) = self.outs.take() else {
+            return Ok(());
+        };
+        for (at, range) in self.ranges.iter().enumerate() {
+            self.route_ended(range, outs.ended(at)?)?;
+            outs.clear(at)?;
+        }
+        // SAFETY: the index is open.
+        unsafe { sift_r3_bs_shred_reset_keys_try(&*self.index) }
+    }
+
+    /// Gives back the parts that were not committed.
+    pub fn abort_ranges(&mut self) {
+        let Some(mut outs) = self.outs.take() else {
+            return;
+        };
+        for (at, range) in self.ranges.iter().enumerate() {
+            if let Ok(parts) = outs.parts(at) {
+                // SAFETY: the index is open, and nobody else knows the parts.
+                unsafe {
+                    part_stream_release_parts_impl(self.index, range.id, parts.as_ptr(), parts.len() as c_int);
+                }
+            }
+            // The error that ended the build is the one to report.
+            let _ = outs.clear(at);
         }
     }
-}
-pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: &HostF2Build, sc: *mut c_void) {
-    unsafe {
-        let st = *CBuildPtr(bs.as_ptr().cast()).stage();
-        if !st.is_null() {
-            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_set_shared_codecs(st.cast(), sc);
+
+    /// Lets the summaries be written along with the parts, if the index has any.
+    pub fn fuse_begin(&mut self) -> Result<(), SiftError> {
+        // SAFETY: the relations are open.
+        unsafe {
+            if self.fuse.is_null() && sift_r3_bs_fuse_can_begin_try(&*self.index)? {
+                let (ranges, participants) = (self.ranges.len() as c_int, self.participants.max(1));
+                self.fuse = sift_r3_bs_fuse_begin_try(&*self.heap, &*self.index, ranges, participants)?;
+            }
         }
+        Ok(())
     }
-}
-pub unsafe fn sift_r3_f2_build_stage_plan_claims(bs: &HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let st = *CBuildPtr(crate::host::input_ptr(bs.as_ptr())).stage();
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(st.cast(), claims.cast())
+
+    /// Drops the summaries again when `codecs` tell that this does not pay.
+    ///
+    /// # Safety
+    /// `codecs` must be live.
+    pub unsafe fn fuse_decide(
+        &mut self,
+        codecs: *const CBuildSharedCodecs,
+        participants: c_int,
+    ) -> Result<(), SiftError> {
+        // SAFETY: the fuse is live, and the caller promises the rest.
+        unsafe {
+            if !self.fuse.is_null() && !sift_r3_bs_fuse_decide_try(self.fuse, codecs.cast(), participants)? {
+                self.fuse_end(false)?;
+            }
+        }
+        Ok(())
     }
-}
-pub unsafe fn sift_r3_f2_build_stage_merge(bs: &HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let st = *b.stage();
-        if st.is_null() {
+
+    /// Joins the summaries of the leader at `at`.
+    ///
+    /// # Safety
+    /// `at` and `files` must be those that the leader shares.
+    pub unsafe fn fuse_attach(&mut self, at: *mut c_void, files: *mut c_void, who: c_int) -> Result<(), SiftError> {
+        // SAFETY: the caller promises it, and the relations are open.
+        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(&*self.heap, &*self.index, at, files, who)? };
+        ATTACHED.set(self.fuse);
+        // SAFETY: the callback only ends summaries that are still attached.
+        guard(|| unsafe { pg::before_shmem_exit(Some(leave_attached), pg::Datum::default()) })?;
+        Ok(())
+    }
+
+    /// Writes what the summaries still hold of the parts merged here.
+    pub fn fuse_flush(&mut self) -> Result<(), SiftError> {
+        // SAFETY: the fuse is live.
+        if self.fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_flush_try(self.fuse) } }
+    }
+
+    /// Publishes the summaries.
+    pub fn fuse_finish(&mut self, is_concurrent: bool) -> Result<(), SiftError> {
+        if self.fuse.is_null() {
             return Ok(());
         }
-        if !claims.is_null() {
-            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_parallel(
-                st.cast(),
-                bs.as_ptr(),
-                claims.cast(),
-            )?;
-        } else {
-            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(st.cast(), bs.as_ptr())?;
-        }
-        let fuse = *b.fuse();
-        if !fuse.is_null() {
-            sift_r3_bs_fuse_flush_try(fuse)?;
-        }
-        Ok(())
+        let state = if is_concurrent { SIFT_SCOPEREF_PREBUILT } else { SIFT_SCOPEREF_ACTIVE };
+        // SAFETY: the fuse is live.
+        self.scopes_fused = unsafe { sift_r3_bs_fuse_finish_try(self.fuse, state as c_int)? };
+        self.fuse_end(false)
     }
-}
-pub fn sift_r3_f2_build_stage_end(bs: &HostF2Build) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let st = *b.stage();
-        *b.stage() = ptr::null_mut();
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), false)?;
-        Ok(())
+
+    pub fn fuse_end(&mut self, unwind: bool) -> Result<(), SiftError> {
+        let fuse = core::mem::replace(&mut self.fuse, ptr::null_mut());
+        ATTACHED.set(ptr::null_mut());
+        // SAFETY: the fuse is live, and is not used again.
+        if fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_end_try(fuse, unwind) } }
     }
-}
-pub fn sift_r3_f2_build_index(bs: &HostF2Build) -> *mut c_void {
-    unsafe { CBuildPtr(crate::host::input_ptr(bs.as_ptr())).index() }
-}
-pub fn sift_r3_f2_build_rel(bs: &HostF2Build) -> *const c_void {
-    unsafe { CBuildPtr(crate::host::input_ptr(bs.as_ptr())).f().cast() }
-}
-pub unsafe fn sift_r3_f2_build_part_id(bs: &HostF2Build, range: c_int) -> u64 {
-    unsafe { (*(*CBuildPtr(crate::host::input_ptr(bs.as_ptr())).splits()).add(range as usize)).id }
-}
-pub unsafe fn sift_r3_f2_build_record_part(
-    bs: &HostF2Build,
-    range: c_int,
-    desc: &CPartDesc,
-    ended: *const CPendDelRec,
-    nended: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let out = (*b.range_out()).add(range as usize);
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
-        let fuse = *b.fuse();
-        if !fuse.is_null() {
-            let pid = (*(*b.splits()).add(range as usize)).id;
-            sift_r3_bs_fuse_part_try(fuse, range, pid, desc)?;
+
+    /// Lets go of what the build shares with others.
+    pub fn close(&mut self, unwind: bool) {
+        // The parts are committed or given back, so what the summaries still have to say does not matter.
+        let _ = self.fuse_end(unwind);
+        if let Some(stage) = self.stage.take() {
+            stage.close();
+            // SAFETY: `begin_stage` set the statistics, which the stage no longer counts in.
+            unsafe { sift_r3_st_stats_set_cur(ptr::null_mut()) };
         }
-        let out = &mut *out;
-        if nended > 0 {
-            let used = (out.ndels as usize) * core::mem::size_of::<CPendDelRec>();
-            let bytes = (nended as usize) * core::mem::size_of::<CPendDelRec>();
-            let dels =
-                range_reserve(b, dsa, &mut out.dels_ref, &mut out.dels_cap, used, used + bytes)?.cast::<CPendDelRec>();
-            sift_pg_base::guard::copy_opt(ended, dels.add(out.ndels as usize), nended.max(0) as usize);
-            out.ndels += nended;
-        }
-        if out.nparts == 0 {
-            out.desc = *desc;
-        } else {
-            let sz = core::mem::size_of::<CPartDesc>();
-            let used = (out.nparts as usize) * sz;
-            let parts =
-                range_reserve(b, dsa, &mut out.parts_ref, &mut out.parts_cap, used, used + sz)?.cast::<CPartDesc>();
-            if out.nparts == 1 {
-                *parts = out.desc;
-            }
-            parts.add(out.nparts as usize).write(*desc);
-        }
-        out.nparts += 1;
-        fence(Ordering::Release);
-        out.has_part = true;
-        sift_r3_bs_count_stream_part()?;
-        *b.parts_written() += 1;
-        Ok(())
-    }
-}
-pub fn sift_r3_f2_build_fuse_begin(bs: &HostF2Build) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        if !(*b.fuse()).is_null() {
-            return Ok(());
-        }
-        if sift_r3_bs_fuse_can_begin_try(&*b.index().cast::<sift_abi::HostRel>())? {
-            let npart = (*b.nparticipants()).max(1);
-            *b.fuse() = sift_r3_bs_fuse_begin_try(
-                &*b.heap().cast::<sift_abi::HostRel>(),
-                &*b.index().cast::<sift_abi::HostRel>(),
-                *b.ranges(),
-                npart,
-            )?;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_f2_build_fuse_decide(
-    bs: &HostF2Build,
-    sc: *const c_void,
-    nparticipants: c_int,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let fz = *b.fuse();
-        if !fz.is_null() && !sift_r3_bs_fuse_decide_try(fz, sc, nparticipants)? {
-            sift_r3_bs_fuse_end_try(fz, false)?;
-            *b.fuse() = ptr::null_mut();
-        }
-        Ok(*b.fuse())
-    }
-}
-pub unsafe fn sift_r3_f2_build_fuse_attach(
-    bs: &HostF2Build,
-    at: *mut c_void,
-    fs: *mut c_void,
-    who: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        *b.fuse() = sift_r3_bs_fuse_attach_try(
-            &*b.heap().cast::<sift_abi::HostRel>(),
-            &*b.index().cast::<sift_abi::HostRel>(),
-            at,
-            fs,
-            who,
-        )?;
-        Ok(())
-    }
-}
-pub fn sift_r3_f2_build_fuse_end(bs: &HostF2Build, leader: bool, concurrent: bool) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let fz = *b.fuse();
-        if fz.is_null() {
-            return Ok(());
-        }
-        if leader {
-            let mode = if concurrent { SIFT_SCOPEREF_PREBUILT as i32 } else { SIFT_SCOPEREF_ACTIVE as i32 };
-            *b.scopes_fused() = sift_r3_bs_fuse_finish_try(fz, mode)?;
-        }
-        sift_r3_bs_fuse_end_try(fz, false)?;
-        *b.fuse() = ptr::null_mut();
-        Ok(())
-    }
-}
-pub fn sift_r3_f2_build_drop(bs: &HostF2Build, unwind: bool) -> Result<(), SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        let fz = *b.fuse();
-        let st = *b.stage();
-        *b.fuse() = ptr::null_mut();
-        *b.stage() = ptr::null_mut();
-        if !fz.is_null() {
-            sift_r3_bs_fuse_end_try(fz, unwind)?;
-        }
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), unwind)?;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut HostF2Build) -> Result<(), SiftError> {
-    unsafe {
-        if bs.is_null() {
-            return Ok(());
-        }
-        let b = CBuildPtr(bs.cast());
-        if *b.ranged_committed() || (*b.stage()).is_null() {
-            return Ok(());
-        }
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
-        let ranges = *b.ranges();
-        for r in 0..ranges as usize {
-            let out = &mut *(*b.range_out()).add(r);
-            if out.has_part {
-                let pid = (*(*b.splits()).add(r)).id;
-                part_stream_release_parts_impl(b.index().cast(), pid, range_parts(out, dsa), out.nparts);
-            }
-            range_free(out, dsa)?;
-        }
-        *b.ranged_committed() = true;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_f2_build_commit_ranged(bs: &HostF2Build) -> Result<bool, SiftError> {
-    unsafe {
-        let b = CBuildPtr(bs.as_ptr().cast());
-        if (*b.stage()).is_null() {
-            return Ok(false);
-        }
-        let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
-        let ranges = *b.ranges() as usize;
-        let edits = scope_alloc(ranges * core::mem::size_of::<CManifestEdit>(), true)?.cast::<CManifestEdit>();
-        let mut nedits: c_int = 0;
-        for r in 0..ranges {
-            let out = &*(*b.range_out()).add(r);
-            if !out.has_part {
-                continue;
-            }
-            let sp = &*(*b.splits()).add(r);
-            let e = &mut *edits.add(nedits as usize);
-            e.part_id = sp.id;
-            e.key_lo = sp.lo.as_ptr();
-            e.add_parts = range_parts(out, dsa);
-            e.nadd = out.nparts;
-            nedits += 1;
-        }
-        if nedits > 0 {
-            if let Err(e) = sift_r3_bs_manifest_commit_many_try(&*b.index().cast::<sift_abi::HostRel>(), edits, nedits)
-            {
-                scope_free(edits);
-                return Err(e);
-            }
-        }
-        *b.ranged_committed() = true;
-        scope_free(edits);
-        let spec = f2rel_spec(b.f());
-        for r in 0..ranges {
-            let out = &mut *(*b.range_out()).add(r);
-            if out.ndels > 0 {
-                let sp = &*(*b.splits()).add(r);
-                let recs = if !dsa.is_null() {
-                    sift_r3_bs_dsa_get_address(dsa, out.dels_ref).cast::<CPendDelRec>()
-                } else {
-                    out.dels_ref as *const CPendDelRec
-                };
-                let mut blk = 0u32;
-                crate::f2::storage::l0::del::route_slab::sift_r3_del_route(
-                    b.index().cast(),
-                    sp.id,
-                    sp.lo.as_ptr(),
-                    recs,
-                    out.ndels,
-                    spec.cast(),
-                    &mut blk,
-                )?;
-            }
-            range_free(out, dsa)?;
-        }
-        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
-        Ok(nedits > 0)
     }
 }

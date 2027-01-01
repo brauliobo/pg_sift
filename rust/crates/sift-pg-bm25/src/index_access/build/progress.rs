@@ -216,15 +216,15 @@ pub(crate) fn build_worker_signal_scanned_rs(shared: &BuildShare) -> Result<(), 
     shared.finish_scan()
 }
 /* ---- Unique & Funcs Rust implementations ---- */
-pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut HostSlot, estate: *mut sift_abi::PgExecutorState) {
+pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: &HostSlot, estate: &sift_abi::PgExecutorState) {
     let _ = unsafe {
         guarded_call(|| {
             if !fetch.is_null() {
                 let mut a = requests::ProbeEnd { fetch: fetch.cast() };
                 let _ = a.call(ptr::null_mut());
             }
-            ExecDropSingleTupleTableSlot(slot);
-            FreeExecutorState(estate);
+            ExecDropSingleTupleTableSlot(slot.as_ptr());
+            FreeExecutorState(estate.as_ptr());
         })
     };
 }

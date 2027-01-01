@@ -134,7 +134,7 @@ pub fn pop_snapshot() -> Result<(), SiftError> {
 }
 pub fn has_snapshot() -> bool {
     // SAFETY: reads the state of this backend.
-    unsafe { pg::ActiveSnapshotSet() }
+    pg::ActiveSnapshotSet()
 }
 /// Whether reading a table needs a snapshot that nobody has made active, and one can be taken.
 pub fn needs_snapshot() -> bool {

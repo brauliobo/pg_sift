@@ -71,12 +71,12 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
 }
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
 pub(super) use leaf::f2r_rel_id as sift_f2s3_meta_rel_id;
-pub(super) unsafe fn meta_maybe_24_info(rel: *mut HostRel) -> Result<leaf::RootUpgradeInfo, SiftError> {
-    host_out(leaf::RootUpgradeInfo::default(), |out, err| unsafe { leaf::f2r_upgrade_info(rel, out, err) })
+pub(super) unsafe fn meta_maybe_24_info(rel: &HostRel) -> Result<leaf::RootUpgradeInfo, SiftError> {
+    host_out(leaf::RootUpgradeInfo::default(), |out, err| unsafe { leaf::f2r_upgrade_info(rel.as_ptr(), out, err) })
 }
 pub(super) use leaf::f2r_parse_options as sift_f2s3_relops_init_rel_try;
-pub(super) unsafe fn relops_hook(index: *mut HostRel) -> Result<leaf::RootHookRelops, SiftError> {
-    host_out(leaf::RootHookRelops::default(), |out, err| unsafe { leaf::f2r_hook_relops(index, out, err) })
+pub(super) unsafe fn relops_hook(index: &HostRel) -> Result<leaf::RootHookRelops, SiftError> {
+    host_out(leaf::RootHookRelops::default(), |out, err| unsafe { leaf::f2r_hook_relops(index.as_ptr(), out, err) })
 }
 pub(super) fn relops_write_hash(index_oid: u32, hash: u32) -> Result<(), SiftError> {
     unsafe {
@@ -92,44 +92,46 @@ pub(super) fn relops_write_hash(index_oid: u32, hash: u32) -> Result<(), SiftErr
         Ok(())
     }
 }
-pub(super) unsafe fn relops_stored_meta(index: *mut HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
+pub(super) unsafe fn relops_stored_meta(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
     unsafe {
-        let c = host_out(leaf::RootPhysicalIndex::default(), |output, eb| leaf::f2r_physical_index(index, output, eb))?;
+        let c = host_out(leaf::RootPhysicalIndex::default(), |output, eb| {
+            leaf::f2r_physical_index(index.as_ptr(), output, eb)
+        })?;
         if !c.physical {
             return Ok(None);
         }
-        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*index)?;
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
         Ok(Some((c.oid, m.schema_hash, m.state_flags)))
     }
 }
 pub(super) unsafe fn relops_rekey_hash(
-    schema: *const sift_abi::handles::SiftColSchema,
+    schema: &sift_abi::handles::SiftColSchema,
     attno: c_int,
-    from: *const c_char,
-    to: *const c_char,
+    from: &core::ffi::CStr,
+    to: &core::ffi::CStr,
 ) -> Result<leaf::RootRenameHash, SiftError> {
     host_out(leaf::RootRenameHash::default(), |out, err| unsafe {
-        leaf::f2r_rename_hash(schema.cast(), attno as i16, from, to, out, err)
+        leaf::f2r_rename_hash(core::ptr::from_ref(schema).cast(), attno as i16, from.as_ptr(), to.as_ptr(), out, err)
     })
 }
-pub(super) unsafe fn relops_take_leaves(index: *mut HostRel) -> Result<leaf::RootSchemaHash, SiftError> {
-    host_out(leaf::RootSchemaHash::default(), |out, err| unsafe { leaf::f2r_schema_hash(index, out, err) })
+pub(super) unsafe fn relops_take_leaves(index: &HostRel) -> Result<leaf::RootSchemaHash, SiftError> {
+    host_out(leaf::RootSchemaHash::default(), |out, err| unsafe { leaf::f2r_schema_hash(index.as_ptr(), out, err) })
 }
 pub(super) use leaf::f2r_invalidate as sift_f2s3_relops_inval_try;
 pub(super) use leaf::f2r_reconcile as sift_f2s3_relops_alter_check_try;
-pub(super) unsafe fn relops_cur_ids(index: *mut HostRel) -> leaf::RootRelIds {
+pub(super) unsafe fn relops_cur_ids(index: &HostRel) -> leaf::RootRelIds {
     let mut c = leaf::RootRelIds::default();
-    unsafe { leaf::f2r_rel_ids(index, &mut c) };
+    unsafe { leaf::f2r_rel_ids(index.as_ptr(), &mut c) };
     c
 }
-pub(super) unsafe fn rel_def_info(d: *const c_void) -> CColDefInfo {
+pub(super) unsafe fn rel_def_info(d: &sift_abi::ffi::CSiftColDef) -> CColDefInfo {
     let mut out = CColDefInfo::default();
-    unsafe { leaf::f2r_def_info(d, (&raw mut out).cast()) };
+    unsafe { leaf::f2r_def_info(core::ptr::from_ref(d).cast(), (&raw mut out).cast()) };
     out
 }
-pub(super) unsafe fn rel_schema_col_info(schema: *const sift_abi::handles::SiftColSchema, col: c_int) -> CColDefInfo {
+pub(super) unsafe fn rel_schema_col_info(schema: &sift_abi::handles::SiftColSchema, col: c_int) -> CColDefInfo {
     let mut out = CColDefInfo::default();
-    unsafe { leaf::f2r_schema_def_info(schema.cast(), col, (&raw mut out).cast()) };
+    unsafe { leaf::f2r_schema_def_info(core::ptr::from_ref(schema).cast(), col, (&raw mut out).cast()) };
     out
 }
 #[repr(C)]
@@ -147,45 +149,40 @@ pub(crate) struct CColValueWire {
     tag: u8,
 }
 sift_pg_base::from_zeros!(CColValueWire);
-pub(super) unsafe fn rel_val_info(v: *const CColValueWire, kind: i32) -> CSiftCell {
-    unsafe {
-        use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-        use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
-        let vr = &*v;
-        let mut cell = CSiftCell {
-            isnull: vr.isnull,
-            tag: if !vr.isnull {
-                vr.tag
-            } else if vr.overflow {
-                if vr.tag == SIFT_COLTAG_UNKNOWN { SIFT_COLTAG_UNSURE } else { vr.tag }
-            } else if vr.tag == SIFT_COLTAG_JNULL {
-                SIFT_COLTAG_JNULL
-            } else {
-                0
-            },
-            ..Default::default()
-        };
-        if vr.isnull {
-            cell.xp = vr.xp;
-            cell.xplen = vr.xplen;
-        } else if kind == SIFT_CELL_INT as i32 {
-            cell.i = vr.v as i64;
-        } else if kind == SIFT_CELL_F8 as i32 {
-            cell.f = f64::from_bits(vr.v);
+pub(super) fn rel_val_info(vr: &CColValueWire, kind: i32) -> CSiftCell {
+    use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+    use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
+    let mut cell = CSiftCell {
+        isnull: vr.isnull,
+        tag: if !vr.isnull {
+            vr.tag
+        } else if vr.overflow {
+            if vr.tag == SIFT_COLTAG_UNKNOWN { SIFT_COLTAG_UNSURE } else { vr.tag }
+        } else if vr.tag == SIFT_COLTAG_JNULL {
+            SIFT_COLTAG_JNULL
         } else {
-            cell.s = core::ptr::with_exposed_provenance(vr.v as usize);
-            cell.slen = vr.len;
-        }
-        cell
+            0
+        },
+        ..Default::default()
+    };
+    if vr.isnull {
+        cell.xp = vr.xp;
+        cell.xplen = vr.xplen;
+    } else if kind == SIFT_CELL_INT as i32 {
+        cell.i = vr.v as i64;
+    } else if kind == SIFT_CELL_F8 as i32 {
+        cell.f = f64::from_bits(vr.v);
+    } else {
+        cell.s = core::ptr::with_exposed_provenance(vr.v as usize);
+        cell.slen = vr.len;
     }
+    cell
 }
 pub(super) use leaf::f2r_scope_order as sift_f2s3_rel_scope_key_order_try;
-pub(super) unsafe fn rel_build_prep(
-    index: *mut HostRel,
-) -> Result<(CRelBuildCtx, *mut CColDefInfo, *mut bool), SiftError> {
+pub(super) unsafe fn rel_build_prep(index: &HostRel) -> Result<(CRelBuildCtx, *mut CColDefInfo, *mut bool), SiftError> {
     let mut ctx = CRelBuildCtx::default();
     let c = host_out(leaf::RootBuildRel::default(), |out, err| unsafe {
-        leaf::f2r_build_rel(index, (&raw mut ctx).cast(), out, err)
+        leaf::f2r_build_rel(index.as_ptr(), (&raw mut ctx).cast(), out, err)
     })?;
     Ok((ctx, c.defs.cast(), c.is_json))
 }
@@ -195,67 +192,75 @@ pub(super) fn rel_spec_sizes() -> leaf::RootRelSizes {
     c
 }
 
+use crate::storage::l0::rowbuf::buf::pack_row_key;
+use core::mem::MaybeUninit;
+use sift_f2_manifest::bounds::BoundBytes;
+use sift_pg_table::types::CL0Bounds;
+
 pub(super) unsafe fn rel_key_of(
-    r: *const c_void,
-    f: *const CSiftF2Rel,
-    cells: *mut CSiftCell,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    key: *mut u8,
+    f: &CSiftF2Rel,
+    cells: &mut [CSiftCell],
+    key: &mut BoundBytes,
+    read: impl FnOnce(&mut [CColValueWire; sift_abi::format::SIFT_KEY_ORDER_MAX]) -> Result<u64, SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut vals =
             [<CColValueWire as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_abi::format::SIFT_KEY_ORDER_MAX];
-        let c = host_out(0, |out, err| {
-            leaf::f2r_key_values(
-                r,
-                crate::host::input_ptr(f),
-                vals.as_mut_ptr().cast(),
-                tid,
-                values.cast(),
-                isnull,
-                out,
-                err,
-            )
-        })?;
-        let f = &*f;
+        let c = read(&mut vals)?;
         let kinds = sift_pg_base::guard::opt_slice(f.kinds, f.ncols as usize);
         for (&col, value) in f.key_cols[..f.nkey as usize].iter().zip(&vals) {
             let col = col as usize;
-            cells.add(col).write(rel_val_info(value, kinds[col]));
+            cells[col] = rel_val_info(value, kinds[col]);
         }
-        call_host(|err| {
-            crate::f2::storage::l0::rowbuf::sift_r3_row_key((&raw const f.spec).cast(), cells.cast(), c, true, key, err)
-        })
+        *key = pack_row_key(&*(&raw const f.spec).cast(), cells, Some(c))?;
+        Ok(())
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct IndexValues<'a> {
+    pub values: &'a [MaybeUninit<u64>],
+    pub isnull: &'a [bool],
+}
+pub(super) enum BoundsSource<'a> {
+    Index(IndexValues<'a>),
+    Heap(&'a HostRel, &'a sift_pg_sys::pg::HeapTupleData),
+}
 pub(super) unsafe fn rel_make_row(
-    index: *mut HostRel,
-    f: *mut CSiftF2Rel,
-    rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    cells: *mut CSiftCell,
-    elem: *mut *mut CSiftCell,
-    key: *mut u8,
+    index: &HostRel,
+    f: &CSiftF2Rel,
+    rowcxt: Option<&sift_abi::HostMemCtx>,
+    tid: &sift_abi::ffi::CItemPointerData,
+    row: IndexValues<'_>,
+    cells: &mut [CSiftCell],
+    elem: &mut [MaybeUninit<*mut CSiftCell>],
+    key: Option<&mut BoundBytes>,
     writing: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = host_out(leaf::RootMakeRow::default(), |out, err| {
-            leaf::f2r_make_row(index, f.cast(), rowcxt, tid, values.cast(), isnull, writing, out, err)
+            leaf::f2r_make_row(
+                index.as_ptr(),
+                crate::host::input_ptr(f),
+                rowcxt.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+                core::ptr::from_ref(tid).cast(),
+                row.values.as_ptr().cast(),
+                row.isnull.as_ptr(),
+                writing,
+                out,
+                err,
+            )
         })?;
         let row_vals: *const CColValueWire = c.vals.cast();
         let row_elems: *const *const CColValueWire = c.elems.cast();
-        let f = &*f;
         let ncols = f.ncols as usize;
         let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);
         let kinds = sift_pg_base::guard::opt_slice(f.kinds, ncols);
         for k in 0..ncols {
             if parents[k] < 0 {
-                cells.add(k).write(rel_val_info(row_vals.add(k), kinds[k]));
+                cells[k] = rel_val_info(&*row_vals.add(k), kinds[k]);
+            } else {
+                cells[k] = CSiftCell::default();
             }
         }
         if f.has_keys {
@@ -269,10 +274,10 @@ pub(super) unsafe fn rel_make_row(
                 if !key_leaf[k] {
                     continue;
                 }
-                let cell = &mut *cells.add(k);
+                let cell = &mut cells[k];
                 let a = (attnos[k] - 1) as usize;
                 if !cell.isnull
-                    || *isnull.add(a)
+                    || row.isnull[a]
                     || (cell.tag != sift_abi::col::SIFT_COLTAG_NONE && (!no_roots || cell.tag != 0))
                 {
                     continue;
@@ -282,7 +287,7 @@ pub(super) unsafe fn rel_make_row(
                 }
                 let kc = host_out(leaf::RootJsonKey::default(), |out, err| {
                     leaf::f2r_root_key(
-                        rowcxt,
+                        rowcxt.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
                         c.detoasted.cast(),
                         a as i32,
                         docs[a],
@@ -299,16 +304,20 @@ pub(super) unsafe fn rel_make_row(
             }
         }
         if f.has_groups {
-            crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(c.schema.cast(), f.ncols, cells);
+            crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
+                c.schema.cast(),
+                f.ncols,
+                cells.as_mut_ptr().cast(),
+            );
         }
         for k in 0..ncols {
             let g = parents[k];
             if g >= 0 {
-                let gc = &*cells.add(g as usize);
+                let gc = &cells[g as usize];
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {
                     let p = crate::f2::manifest::common::try_alloc(
-                        rowcxt,
+                        rowcxt.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
                         (n as usize) * core::mem::size_of::<CSiftCell>(),
                         false,
                         false,
@@ -319,9 +328,9 @@ pub(super) unsafe fn rel_make_row(
                     for (j, value) in sift_pg_base::guard::opt_slice(src, n as usize).iter().enumerate() {
                         p.add(j).write(rel_val_info(value, kind));
                     }
-                    elem.add(k).write(p);
+                    elem[k].write(p);
                 } else {
-                    elem.add(k).write(core::ptr::null_mut());
+                    elem[k].write(core::ptr::null_mut());
                 }
             }
         }
@@ -338,42 +347,35 @@ pub(super) unsafe fn rel_make_row(
                 leaves += if g < 0 {
                     1u64
                 } else {
-                    let gc = &*cells.add(g as usize);
+                    let gc = &cells[g as usize];
                     if gc.isnull { 0 } else { gc.i.max(0) as u64 }
                 };
             }
             crate::f2::storage::root::dml::track_host::add_write_cells(det, leaves);
         }
-        if !key.is_null() {
-            return call_host(|err| {
-                crate::f2::storage::l0::rowbuf::sift_r3_row_key(
-                    (&raw const f.spec).cast(),
-                    cells.cast(),
-                    c.tid,
-                    true,
-                    key,
-                    err,
-                )
-            });
+        if let Some(key) = key {
+            *key = pack_row_key(&*(&raw const f.spec).cast(), cells, Some(c.tid))?;
         }
         Ok(())
     }
 }
 
 pub(super) unsafe fn rel_href_bounds(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tup: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    key: *const u8,
-    row_b: *mut crate::f2::storage::l0::ops::CL0Bounds,
-    from_tuple: bool,
-) -> Result<(), SiftError> {
+    index: &HostRel,
+    source: BoundsSource<'_>,
+    key: &BoundBytes,
+) -> Result<CL0Bounds, SiftError> {
     unsafe {
-        let rb = &mut *row_b;
-        *rb = crate::f2::storage::l0::ops::CL0Bounds::ZERO;
-        let c0 = host_out(leaf::RootBoundsSpec::default(), |out, err| leaf::f2r_bounds_spec(index, out, err))?;
+        let mut rb = CL0Bounds::ZERO;
+        let (heap, tup, values, isnull, from_tuple) = match source {
+            BoundsSource::Index(row) => {
+                (core::ptr::null_mut(), core::ptr::null_mut(), row.values.as_ptr().cast(), row.isnull.as_ptr(), false)
+            }
+            BoundsSource::Heap(heap, tup) => {
+                (heap.as_ptr(), core::ptr::from_ref(tup).cast_mut(), core::ptr::null(), core::ptr::null(), true)
+            }
+        };
+        let c0 = host_out(leaf::RootBoundsSpec::default(), |out, err| leaf::f2r_bounds_spec(index.as_ptr(), out, err))?;
         let f: *const CSiftF2Rel = c0.f.cast();
         let tcols = [c0.first_time, c0.second_time];
         let mut tvals = [<CColValueWire as sift_pg_base::zero::FromZeros>::new_zeroed(); 2];
@@ -385,10 +387,10 @@ pub(super) unsafe fn rel_href_bounds(
             }
             let c1 = host_out(leaf::RootTimeValue::default(), |out, err| {
                 leaf::f2r_time_value(
-                    index,
+                    index.as_ptr(),
                     heap,
-                    tup.cast(),
-                    values.cast(),
+                    tup,
+                    values,
                     isnull,
                     (&raw mut tvals[s]).cast(),
                     k,
@@ -398,7 +400,7 @@ pub(super) unsafe fn rel_href_bounds(
                 )
             })?;
             if c1.expression {
-                return Ok(());
+                return Ok(rb);
             }
             if c1.found {
                 tmask |= 1u64 << s;
@@ -406,67 +408,78 @@ pub(super) unsafe fn rel_href_bounds(
         }
         rb.flags = 1; // SIFT_L0B_NONEMPTY
         if c0.nsort > 0 {
-            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(&mut *rb, c0.key_sig, key, key);
+            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(
+                &mut rb,
+                c0.key_sig,
+                key.as_ptr(),
+                key.as_ptr(),
+            );
         }
         for s in 0..2usize {
             if (tmask & (1u64 << s)) != 0 && !tvals[s].overflow {
                 let kind = *(*f).kinds.add((tcols[s] - 1) as usize);
-                let cell = rel_val_info((&raw const tvals[s]).cast(), kind);
+                let cell = rel_val_info(&tvals[s], kind);
                 rb.flags |= if s == 0 { 1 << 2 } else { 1 << 3 };
                 rb.time_min[s] = if cell.isnull { i64::MAX } else { cell.i };
                 rb.time_max[s] = if cell.isnull { i64::MIN } else { cell.i };
             }
         }
-        Ok(())
+        Ok(rb)
     }
 }
 
 pub(super) unsafe fn rel_stage_prep(
-    index: *mut HostRel,
-    f: *const CSiftF2Rel,
-    tid_in: *const c_void,
+    index: &HostRel,
+    f: &CSiftF2Rel,
+    tid_in: &sift_abi::ffi::CItemPointerData,
 ) -> Result<leaf::RootStageRow, SiftError> {
     host_out(leaf::RootStageRow::default(), |out, err| unsafe {
-        leaf::f2r_stage_row(index, crate::host::input_ptr(f), tid_in, out, err)
+        leaf::f2r_stage_row(index.as_ptr(), crate::host::input_ptr(f), core::ptr::from_ref(tid_in).cast(), out, err)
     })
 }
 
 pub(super) unsafe fn rel_stage_add(
-    index: *mut HostRel,
-    st_ptr: *mut sift_pg_table::types::CTxnStage,
-    key: *const u8,
-    tid: u64,
+    index: &HostRel,
+    stage: &leaf::RootStageRow,
+    key: Option<&BoundBytes>,
     by: sift_pg_table::types::CStageBy,
-    cells: *const CSiftCell,
-    elem: *const *const CSiftCell,
+    row: Option<(&[CSiftCell], &[*mut CSiftCell])>,
 ) -> Result<(), SiftError> {
+    let (cells, elem) = row.map_or((core::ptr::null(), core::ptr::null()), |(cells, elems)| {
+        (cells.as_ptr().cast(), elems.as_ptr().cast())
+    });
     call_host(|err| unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
             crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
-                rel: index,
-                st: st_ptr,
-                key,
-                tid,
+                rel: index.as_ptr(),
+                st: stage.stage.cast(),
+                key: key.map_or(core::ptr::null(), |k| k.as_ptr()),
+                tid: stage.tid,
                 by,
-                cells: cells.cast(),
-                elem: elem.cast(),
+                cells,
+                elem,
                 err,
             },
         )
     })
 }
 pub(super) unsafe fn rel_holds_check(
-    rel: *mut HostRel,
-    entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
+    rel: &HostRel,
+    entry: Option<&sift_f2_manifest::wire::SiftPartitionEntry>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if entry.is_null() {
+        let Some(entry) = entry else {
             let mut holds = false;
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX, &mut holds)?;
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
+                rel.as_ptr(),
+                0,
+                u64::MAX,
+                &mut holds,
+            )?;
             return Ok(holds);
-        }
+        };
         let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(&*rel, &*entry, &mut tv)?;
+        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, entry, &mut tv)?;
         Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER)
     }
 }

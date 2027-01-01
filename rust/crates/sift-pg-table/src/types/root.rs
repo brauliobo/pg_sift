@@ -359,11 +359,22 @@ impl crate::types::TidIndex {
         false
     }
 }
+#[derive(Debug, Clone, Copy)]
+pub struct TidScanContext<'a> {
+    pub rel: &'a HostRel,
+    pub store: &'a crate::types::CSiftF2Store,
+    pub cx: sift_pg_base::pg::McxtRef<'a>,
+}
 #[derive(Debug)]
 pub struct TidScan<'a> {
     pub rel: &'a HostRel,
-    pub store: *mut c_void,
+    pub store: &'a crate::types::CSiftF2Store,
     pub view: *const crate::types::CSiftPlanSnapshot,
     pub index: *mut crate::types::TidIndex,
     pub _owned_index: Option<Box<crate::types::TidIndex>>,
 }
+
+pub type ScanVisitor<'a> =
+    dyn FnMut(&sift_abi::handles::SiftF2GranuleBuf, &CSiftPartitionEntry, u32) -> Result<(), SiftError> + 'a;
+
+pub type RowCheck<'a> = dyn FnMut(&crate::types::CSiftF2Loc) -> Result<(), SiftError> + 'a;

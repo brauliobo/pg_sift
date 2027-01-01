@@ -1,6 +1,5 @@
-use crate::c::sift_host_check_interrupts;
+use crate::c::{CAbiHost, sift_host_check_interrupts};
 use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
@@ -12,8 +11,10 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::{CSiftPart, CSiftPartParts};
+use sift_shred::dyn_jsonb::{DynBuilder, DynConfig};
 fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
     for &s in secs {
         if s.tag == tag {
@@ -36,20 +37,23 @@ unsafe fn dicts_part(pin: &CPartIn, ds: &CSecInput) -> Result<*mut CSiftPart, Si
     pg_dup_array(&[unsafe { CSiftPart::from_parts(fields)? }])
 }
 pub(crate) fn dyn_part_build_sec_impl(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     pin: &CPartIn,
-    secs: *mut CSecInput,
+    secs: &mut [CSecInput],
     nsec: &mut c_int,
     hdr_ver: u16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel.is_null() {
+        let Some(rel) = rel else {
+            return Ok(false);
+        };
+        if hdr_ver < SIFT_PARTHDR_VERSION_2_1 {
             return Ok(false);
         }
         if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 || pin.nrows == 0 {
             return Ok(false);
         }
-        let sections = opt_slice(secs, (*nsec).max(0) as usize);
+        let sections = &secs[..(*nsec).max(0) as usize];
         if find_sec(sections, SEC_DYN_JSONB).is_some() {
             return Ok(false);
         }
@@ -67,22 +71,22 @@ pub(crate) fn dyn_part_build_sec_impl(
             return Ok(false);
         }
         let mut probe = CDynProbe::default();
-        sift_r3_dyn_probe_rel_try(rel, pin, secs, *nsec, &mut probe)?;
+        sift_r3_dyn_probe_rel_try(rel, pin, sections, &mut probe)?;
         if !probe.ok {
             return Ok(false);
         }
-        let dicts_sec = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_DICTS);
+        let dicts_sec = find_sec(sections, SEC_DICTS);
         if let Some(ds) = dicts_sec
             && (ds.fill.is_some() || ds.data.is_null() || ds.len > u32::MAX as u64)
         {
             return Ok(false);
         }
-        let gdir = crate::storage::abi::plain::records::<CGranuleDesc>(sift_pg_base::guard::opt_slice(
+        let gdir = crate::storage::abi::plain::records::<CGranuleDesc>(opt_slice(
             gdir_sec.data.cast::<u8>(),
             gdir_sec.len as usize,
         ))?;
-        let old = sift_r3_mcxt_current();
-        let scratch = bs_allocset_create(old, c"sift dyn part build".as_ptr())?;
+        let old = McxtRef::from_raw(ptr::null_mut());
+        let scratch = bs_allocset_create(old.as_ptr(), c"sift dyn part build".as_ptr())?;
         let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {
             Ok(c) => c,
             Err(e) => {
@@ -100,91 +104,71 @@ pub(crate) fn dyn_part_build_sec_impl(
                 return Err(e);
             }
         };
-        let mut wire = core::ptr::null_mut();
-        let mut wire_len = 0u64;
-        let res = (|| -> Result<(), SiftError> {
-            let ng = pin.ngranules as usize;
-            let mut gran_ends = vec![0u32; ng];
-            let mut acc = 0u32;
-            for (gd, ge) in gdir.iter().zip(&mut gran_ends) {
-                acc += gd.nrows as u32;
-                *ge = acc;
-            }
-            let g0_rows = gdir[0].nrows.max(1) as u32;
-            let mut b = ptr::null_mut();
-            sift_r3_dyn_builder_create_try(probe.jsonb_att as i16, g0_rows, gran_ends.as_ptr(), pin.ngranules, &mut b)?;
-            let mut gbuf: Vec<u8> = Vec::new();
-            let (mut non_empty, mut incomplete) = (0u64, false);
-            let loop_res = (|| -> Result<(), SiftError> {
-                for gd in gdir {
-                    if incomplete {
-                        break;
-                    }
-                    sift_pg_base::host_result!(sift_host_check_interrupts())?;
-                    let doff = gd.data_off;
-                    let dlen = gd.data_len;
-                    let rec_ptr: *const c_char = if let Some(fill) = gran_sec.fill {
-                        if gbuf.len() < dlen as usize {
-                            gbuf.resize(dlen as usize, 0);
-                        }
-                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
-                        let res = sift_r3_pf_call_fill_try(
-                            fill,
-                            gran_sec.fill_arg,
-                            doff,
-                            dlen as u64,
-                            gbuf.as_mut_ptr().cast(),
-                        );
-                        drop(_old_mcxt);
-                        res?;
-                        gbuf.as_ptr().cast()
-                    } else {
-                        gran_sec.data.cast::<c_char>().add(doff as usize)
-                    };
-                    pg_mcxt_reset(row_cx);
-                    sift_r3_dyn_process_granule_try(
+        let res = (|| -> Result<Option<&[u8]>, SiftError> {
+            let ends = (0..pin.ngranules as usize).scan(0u32, |end, g| {
+                *end += u32::from(gdir[g].nrows);
+                Some(*end)
+            });
+            let mut rows = DynBuilder::new(DynConfig {
+                jsonb_att: probe.jsonb_att as i16,
+                granule_rows: u32::from(gdir[0].nrows.max(1)),
+                granule_ends: ends.collect(),
+                ..DynConfig::default()
+            });
+            let (mut record, mut documents) = (Vec::<u8>::new(), 0);
+            for g in 0..pin.ngranules as usize {
+                sift_pg_base::host_result!(sift_host_check_interrupts())?;
+                let desc = &gdir[g];
+                let (off, len) = (desc.data_off, desc.data_len);
+                let bytes = if gran_sec.fill.is_some() {
+                    record.resize(record.len().max(len as usize), 0);
+                    old.switch(|| sift_r3_pf_call_fill_try(&gran_sec, off, &mut record[..len as usize]))?;
+                    &record[..len as usize]
+                } else {
+                    opt_slice(gran_sec.data.add(off as usize), len as usize)
+                };
+                pg_mcxt_reset(row_cx);
+                let cx = McxtRef::from_raw(row_cx);
+                let added = cx.switch(|| {
+                    dyn_add_granule(
                         rel,
                         &probe,
-                        tmp_part.cast(),
-                        dicts.is_some(),
-                        rec_ptr,
-                        dlen,
-                        ptr::from_ref(gd).cast(),
-                        b,
-                        row_cx,
-                        scratch,
-                        &mut non_empty,
-                        &mut incomplete,
-                    )?;
-                }
-                if non_empty > 0 && !incomplete {
-                    sift_r3_dyn_builder_finish_serialize_try(b, probe.is_index, old, &mut wire, &mut wire_len)?;
-                }
-                Ok(())
-            })();
-            sift_r3_dyn_builder_free(b);
-            loop_res
+                        crate::storage::abi::PartViewRef::from_ptr(tmp_part),
+                        bytes,
+                        desc,
+                        cx,
+                        &mut rows,
+                    )
+                })?;
+                let Some(added) = added else { return Ok(None) };
+                documents += added;
+            }
+            if documents == 0 {
+                return Ok(None);
+            }
+            let part = rows.finish();
+            let wire = if probe.is_index {
+                part.serialize_zones_with_host(&CAbiHost)
+            } else {
+                part.serialize_with_host(&CAbiHost)
+            };
+            Ok(Some(old.alloc_slice(&wire)?))
         })();
         drop(_mcxt);
         pg_mcxt_delete(scratch);
-        res?;
-        if wire.is_null() || wire_len == 0 {
-            return Ok(false);
-        }
+        let Some(wire) = res? else { return Ok(false) };
         let idx = *nsec as usize;
-        {
-            *secs.add(idx) = CSecInput {
-                tag: SEC_DYN_JSONB,
-                flags: 0,
-                _pad0: 0,
-                data: wire.cast(),
-                len: wire_len,
-                inline_in_header: false,
-                _pad1: [0; 7],
-                fill: None,
-                fill_arg: ptr::null_mut(),
-            };
-        }
+        secs[idx] = CSecInput {
+            tag: SEC_DYN_JSONB,
+            flags: 0,
+            _pad0: 0,
+            data: wire.as_ptr().cast(),
+            len: wire.len() as u64,
+            inline_in_header: false,
+            _pad1: [0; 7],
+            fill: None,
+            fill_arg: ptr::null_mut(),
+        };
         *nsec += 1;
         Ok(true)
     }

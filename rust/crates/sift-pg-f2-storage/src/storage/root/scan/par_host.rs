@@ -586,7 +586,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                     return Ok(());
                 }
                 let cd_fl = if tv.has_col_delta { tv.col_delta.flags } else { 0 };
-                let win = sift_f2_time_window_clean_flags(cd_fl, time.cast());
+                let win = sift_f2_time_window_clean_flags(cd_fl, &*time.cast());
                 if let Some(desc) = d {
                     if !sift_f2_entry_meets_time(ptr::from_ref(e).cast(), &win)
                         || !sift_f2_part_meets_time(ptr::from_ref(desc).cast(), &win)

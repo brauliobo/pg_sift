@@ -115,7 +115,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let cands_opt = (ncand >= 0).then(|| &cand[..ncand as usize]);
         active_bitmap_init(cands_opt, nu, &mut active[..nwords]);
         if let Some(m) = mask {
-            scan_mask_intersect(m.as_ptr(), &mut active[..nwords], nu);
+            scan_mask_intersect(Some(m), &mut active[..nwords], nu);
         }
         if let Some(sz) = stride_zone {
             if !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null()

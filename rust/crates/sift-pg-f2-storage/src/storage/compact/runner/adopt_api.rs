@@ -150,7 +150,7 @@ fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(),
         }
         let bytes = ((cur_n + more) as usize) * size_of::<CPendDelRec>();
         let p = if del.recs.is_null() {
-            sift_f2d_alloc_huge(ptr::null_mut(), bytes, false)?
+            sift_f2d_alloc_huge(None, bytes, false)?
         } else {
             sift_f2d_repalloc_huge(del.recs.cast(), bytes)?
         };
@@ -169,7 +169,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
             let _mcxt = (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
             if (*part_ptr).is_null() {
                 let mut icx_raw: *mut HostMemCtx = ptr::null_mut();
-                *part_ptr = sift_compact_open_input(&*rel, d.cast(), part_id, &mut icx_raw);
+                *part_ptr = sift_compact_open_input(&*rel, &*d, part_id, &mut icx_raw);
                 *icx_ptr = icx_raw;
                 *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
             }
@@ -424,7 +424,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         let ng = (*part).hdr().ngranules;
                         let base = if (*outk).dv_blk != INVALID_BLOCK_NUMBER {
                             let grows_c = crate::f2::storage::abi::base::pg_alloc(
-                                ptr::null_mut(),
+                                None,
                                 (ng.max(1) as usize) * size_of::<u16>(),
                                 false,
                             )
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 ) {
     unsafe {
         let mut icx: *mut HostMemCtx = ptr::null_mut();
-        let part = sift_compact_open_input(&*rel, d.cast(), part_id as u32, &mut icx);
+        let part = sift_compact_open_input(&*rel, &*d, part_id as u32, &mut icx);
         let dir = sift_part_granule_dir(rel, part);
         let tids = sift_part_read_tids(rel, part.cast(), dir.cast(), 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;

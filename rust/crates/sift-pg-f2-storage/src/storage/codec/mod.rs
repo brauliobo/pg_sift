@@ -9,8 +9,6 @@ pub mod granule_promo;
 pub mod granule_tid;
 #[cfg(feature = "host-pg")]
 pub mod p1;
-#[cfg(feature = "host-pg")]
-pub mod shred_dyn;
 pub mod shred_spec;
 #[cfg(feature = "host-pg")]
 pub mod skip;

@@ -112,7 +112,7 @@ use crate::lock::tier1::sift_tbl_rowlock_clear_overflow;
 use crate::lock::touched::{sift_touched_count, sift_touched_key, sift_touched_staged_count, sift_touched_trim};
 use sift_abi::xid::xid_is_normal;
 use sift_pg_base::abi::consts::{SIFT_ESC_PART_ALL, SIFT_SPEC_NONE};
-use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
+use sift_pg_sys::pg::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 use sift_table_f2::lock::{
     SIFT_ROWLOCK_PARTITIONS, SIFT_ROWLOCK_PREPARE_HELD, SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT,
     rowlock_dirty_probe_entry, spec_aborted, spec_flushed, spec_succeeded,

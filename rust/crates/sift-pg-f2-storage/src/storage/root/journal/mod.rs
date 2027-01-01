@@ -8,16 +8,15 @@ use self::prims::{
     CJrnlColRelCache, CJrnlRelMeta, CJrnlXactInfo, SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from,
     kj_hdr_key_att, lock_journal_page, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_hear_check_try,
     sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit,
-    sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try, sift_jrnl_index_close, sift_jrnl_index_open,
-    sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint, sift_jrnl_set_full_mask, store_slot_page,
-    xid_is_normal, xid_precedes,
+    sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try, sift_jrnl_memo_begin, sift_jrnl_memo_valid,
+    sift_jrnl_reset_hint, sift_jrnl_set_full_mask, store_slot_page, with_journal_index, xid_is_normal, xid_precedes,
 };
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::held::{Held, resolve_changes};
 use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
@@ -88,7 +87,7 @@ impl Xids for PgJournal<'_> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 let committed = sift_pg_base::pg::externs::TransactionIdDidCommit(xid);
-                !sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid)
+                !sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid)
                     && !sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)
                     && !committed
             })
@@ -133,7 +132,7 @@ impl Trimmer for PgJournal<'_> {
 pub(crate) fn is_trimmed(trim: u32, xmin: u32) -> bool {
     xid_is_normal(trim) && xid_precedes(xmin, trim)
 }
-pub(crate) fn read_header(index: *mut HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
+pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
     let mut hdr = SiftKeyJrnlHeader {
         magic: 0,
         version: 0,
@@ -147,20 +146,20 @@ pub(crate) fn read_header(index: *mut HostRel) -> Result<Option<SiftKeyJrnlHeade
         slot_blk: [0; SIFT_KJ_SLOTS],
     };
     let mut present = false;
-    sift_rs_journal_read_header(index, &mut hdr, &mut present)?;
+    sift_rs_journal_read_header(unsafe { &*index.as_ptr() }, &mut hdr, &mut present)?;
     Ok(present.then_some(hdr))
 }
 pub(crate) unsafe fn track_state(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
     unsafe {
         let mut gen_val = 0u64;
         sift_pg_base::host_result!(sift_jrnl_memo_begin(false, &mut gen_val))?;
         let (mut hm, mut im) = (CJrnlRelMeta::default(), CJrnlRelMeta::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut hm))?;
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut im))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), ptr::null_mut(), false, &mut hm))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index.as_ptr(), false, &mut im))?;
         let cached = TRACK_MEMO.with(|cell| {
             let (arr, _) = *cell.borrow();
             arr.iter()
@@ -170,14 +169,11 @@ pub(crate) unsafe fn track_state(
         if let Some(c) = cached {
             return Ok((c.trackable, c.ok, c.witness));
         }
-        let (Some(heap_ref), Some(index_ref)) = (heap.as_ref(), index.as_ref()) else {
-            return Err(SiftError::invariant("missing relation for journal tracking"));
-        };
-        let id = resolve_identity(heap_ref, index_ref, key_att, true)?;
+        let id = resolve_identity(heap, index, key_att, true)?;
         let mut deaf = true;
         sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-            heap,
-            index,
+            heap.as_ptr(),
+            index.as_ptr(),
             &mut deaf,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -188,8 +184,8 @@ pub(crate) unsafe fn track_state(
         let mut witness = [0u32; 2];
         if trackable {
             sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-                heap,
-                index,
+                heap.as_ptr(),
+                index.as_ptr(),
                 ptr::null_mut(),
                 ok.as_mut_ptr(),
                 witness.as_mut_ptr(),
@@ -208,11 +204,7 @@ pub(crate) unsafe fn track_state(
         Ok((trackable, ok, witness))
     }
 }
-pub(crate) unsafe fn triggers_match(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    h: &SiftKeyJrnlHeader,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn triggers_match(heap: &HostRel, index: &HostRel, h: &SiftKeyJrnlHeader) -> Result<bool, SiftError> {
     let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
     Ok(trackable && ok[0] && ok[1] && witness[0] == h.witness[0] && witness[1] == h.witness[1])
 }
@@ -224,7 +216,7 @@ pub(crate) fn journal_trim_xid(index: &HostRel, h: &SiftKeyJrnlHeader) -> Result
     read::max_trim(&mut j, h.lineage, h.trim)
 }
 pub(crate) unsafe fn append_run(
-    index: *mut HostRel,
+    index: &HostRel,
     h: &SiftKeyJrnlHeader,
     start_slot: usize,
     run: &[Held],
@@ -232,21 +224,21 @@ pub(crate) unsafe fn append_run(
 ) -> Result<(), SiftError> {
     unsafe {
         if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
-            sift_f2s3_jrnl_raise_trim_try(&*index, 0)?;
+            sift_f2s3_jrnl_raise_trim_try(index, 0)?;
         }
         let (mut has, mut rc) = (false, CJrnlColRelCache::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), false, &mut has, &mut rc))?;
         let mut full_mask = if rc.hint_lineage != h.lineage {
-            sift_pg_base::host_result!(sift_jrnl_reset_hint(index, h.lineage))?;
+            sift_pg_base::host_result!(sift_jrnl_reset_hint(index.as_ptr(), h.lineage))?;
             0u16
         } else {
             rc.full_mask
         };
-        let mut j = PgJournal::new(&*index, h);
+        let mut j = PgJournal::new(index, h);
         let mut app = Append { lineage: h.lineage, version: h.version, full_mask: &mut full_mask, flushed, probes: 0 };
         let res = app.run(&mut j, start_slot, run);
         let probes = app.probes;
-        sift_pg_base::host_result!(sift_jrnl_set_full_mask(index, full_mask))?;
+        sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), full_mask))?;
         sift_f2s3_jrnl_test_add(0, probes);
         res
     }
@@ -269,39 +261,32 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         let n = resolve_changes(recs);
         recs.truncate(n);
         let mut flushed = 0i32;
-        let mut eb = SiftErrBuf::default();
+
         let flush_res = sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
             for grp in recs.chunk_by(|a, b| a.index == b.index) {
                 let idx_oid = grp[0].index;
-                let rel = sift_jrnl_index_open(idx_oid)?;
-                if rel.is_null() {
-                    flushed += grp.len() as i32;
-                } else {
+                if !with_journal_index(idx_oid, |rel| {
                     let mut meta = CJrnlRelMeta::default();
-                    let ires = (|| -> Result<(), SiftError> {
-                        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(
-                            ptr::null_mut(),
-                            rel.cast(),
-                            false,
-                            &mut meta
-                        ))?;
-                        if meta.skip_write {
-                            flushed += grp.len() as i32;
-                            return Ok(());
-                        }
-                        let Some(h) = read_header(rel.cast())? else {
-                            flushed += grp.len() as i32;
-                            return Ok(());
-                        };
-                        for sgrp in grp.chunk_by(|a, b| a.slot == b.slot) {
-                            append_run(rel.cast(), &h, sgrp[0].slot as usize, sgrp, &mut flushed)?;
-                        }
-                        Ok(())
-                    })();
-                    let ok_queue = ires.is_ok();
-                    let cst = sift_jrnl_index_close(rel.cast(), ok_queue, &mut eb);
-                    ires?;
-                    sift_pg_base::pg::error::check_status(cst, &eb)?;
+                    sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(
+                        ptr::null_mut(),
+                        rel.as_ptr(),
+                        false,
+                        &mut meta
+                    ))?;
+                    if meta.skip_write {
+                        flushed += grp.len() as i32;
+                        return Ok(());
+                    }
+                    let Some(h) = read_header(rel)? else {
+                        flushed += grp.len() as i32;
+                        return Ok(());
+                    };
+                    for sgrp in grp.chunk_by(|a, b| a.slot == b.slot) {
+                        append_run(rel, &h, sgrp[0].slot as usize, sgrp, &mut flushed)?;
+                    }
+                    Ok(())
+                })? {
+                    flushed += grp.len() as i32;
                 }
             }
             Ok(())

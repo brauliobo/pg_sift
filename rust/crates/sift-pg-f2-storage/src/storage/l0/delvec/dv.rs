@@ -5,7 +5,7 @@ use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvWalk, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
     INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK,
     SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, SiftR3DvdDeserializeArgs, dv_entries_off, dv_horizon_open,
-    fxid_follows, fxid_is_valid, payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try,
+    fxid_follows, fxid_is_valid, payload_bytes, read_dv_page, sift_r3_dv_horizon_status_try,
     sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at, sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
@@ -23,21 +23,45 @@ pub(super) struct Tup {
     pub(super) x: CDvXmaxEntry,
     pub(super) seq: c_int,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct ImageGran {
-    pub(super) granule_id: u32,
-    pub(super) _pad: u32,
-    pub(super) ent: *const CDvGranuleEntry,
-    pub(super) patch: CDvGran,
+#[derive(Debug)]
+pub(super) enum ImageGran {
+    Base(CDvGranuleEntry),
+    Patch(CDvGran),
 }
-#[repr(C)]
+impl ImageGran {
+    pub(super) fn id(&self) -> u32 {
+        match self {
+            Self::Base(entry) => entry.granule_id,
+            Self::Patch(g) => g.granule_id,
+        }
+    }
+}
 #[derive(Debug)]
 pub struct CDvImage {
-    pub(super) bytes: *const c_char,
-    pub(super) base_len: u32,
-    pub(super) n: u32,
-    pub(super) g: *mut ImageGran,
+    bytes: *const [u8],
+    slots: *const [ImageGran],
+}
+impl CDvImage {
+    pub(super) unsafe fn new(bytes: &[u8], slots: &[ImageGran]) -> Self {
+        Self { bytes, slots }
+    }
+    pub(super) fn bytes(&self) -> &[u8] {
+        unsafe { &*self.bytes }
+    }
+    pub(super) fn slots(&self) -> &[ImageGran] {
+        unsafe { &*self.slots }
+    }
+    pub(crate) fn header(&self) -> &CDvHeaderData {
+        unsafe { &*self.bytes().as_ptr().cast() }
+    }
+    pub(crate) fn dead(&self, granule: u32, row: u16) -> bool {
+        let slots = self.slots();
+        let Ok(idx) = slots.binary_search_by_key(&granule, ImageGran::id) else { return false };
+        match &slots[idx] {
+            ImageGran::Base(entry) => raw_dead(entry, self.bytes(), row),
+            ImageGran::Patch(g) => unsafe { raw_slice(g.rows, g.ndead as usize) }.binary_search(&row).is_ok(),
+        }
+    }
 }
 pub(super) use crate::f2::storage::l0::del::pend::alloc_huge;
 pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
@@ -131,7 +155,7 @@ pub(crate) fn read_stream_impl(
     let (dv_blk, dv_nblocks, dv_gen) = (desc.dv_blk, desc.dv_nblocks, desc.dv_gen);
     let (d_ngran, part_gen) = (desc.ngranules, desc.part_gen);
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
-    let used = unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr())? };
+    let used = read_dv_page(rel, dv_blk, dv_gen, &mut page0)?.0;
     let hsz = core::mem::size_of::<CDvHeaderData>();
     if (used as usize) < hsz {
         return Err(corrupt_err(format!("The deletion vector at block {dv_blk} is shorter than its header.")));
@@ -149,22 +173,10 @@ pub(crate) fn read_stream_impl(
     let nextents = h.nextents;
     let ngranules = h.ngranules;
     if nextents > 1 {
-        let esz = core::mem::size_of::<CExtent>();
-        if (nextents as usize) > SIFT_DV_MAX_EXTENTS || (used as u64) < (hsz as u64) + (nextents as u64) * (esz as u64)
-        {
-            return Err(corrupt_err(format!(
-                "The deletion vector at block {dv_blk} has an invalid extent count {nextents}."
-            )));
-        }
-        let mut exts = vec![CExtent { start: 0, nblocks: 0 }; nextents as usize];
-        unsafe {
-            sift_pg_base::guard::copy_opt(
-                page0.as_ptr().add(hsz),
-                exts.as_mut_ptr().cast::<u8>(),
-                (nextents as usize) * esz,
-            );
-        }
-        let data_blocks: u64 = exts.iter().map(|e| e.nblocks as u64).sum();
+        let exts = extent_directory(&page0[..used as usize], nextents).ok_or_else(|| {
+            corrupt_err(format!("The deletion vector at block {dv_blk} has an invalid extent count {nextents}."))
+        })?;
+        let data_blocks: u64 = exts.clone().map(|e| e.nblocks as u64).sum();
         if (slen as usize) < hsz || data_blocks + 1 != dv_nblocks as u64 || slen > payload_bytes(data_blocks) {
             return Err(corrupt_err(format!(
                 "The deletion vector at block {dv_blk} claims {} bytes in {dv_nblocks} blocks.",
@@ -174,7 +186,7 @@ pub(crate) fn read_stream_impl(
         let bytes = alloc_huge(slen as usize, false)?.cast::<u8>();
         let mut from = 0u64;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        for ext in &exts {
+        for ext in exts {
             if from >= slen {
                 break;
             }
@@ -183,7 +195,7 @@ pub(crate) fn read_stream_impl(
                     break;
                 }
                 let blk = (ext.start as u64 + p as u64) as u32;
-                if let Err(e) = unsafe { sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr()) } {
+                if let Err(e) = read_dv_page(rel, blk, dv_gen, &mut page_buf) {
                     unsafe { scope_free(bytes) };
                     return Err(e);
                 }
@@ -217,7 +229,7 @@ pub(crate) fn read_stream_impl(
             page0.as_ptr()
         } else {
             let blk = (dv_blk as u64 + p as u64) as u32;
-            if let Err(e) = unsafe { sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr()) } {
+            if let Err(e) = read_dv_page(rel, blk, dv_gen, &mut page_buf) {
                 unsafe { scope_free(bytes) };
                 return Err(e);
             }
@@ -360,39 +372,42 @@ pub(crate) unsafe fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Resu
         Ok(true)
     }
 }
-pub(crate) fn dv_extents_impl(rel: &HostRel, d: &CSiftPartDesc, out: &mut *mut CExtent) -> Result<c_int, SiftError> {
-    unsafe {
-        let (dv_blk, dv_nblocks, dv_gen) = (d.dv_blk, d.dv_nblocks, d.dv_gen);
-        if dv_blk == INVALID_BLOCK_NUMBER {
-            *out = ptr::null_mut();
-            return Ok(0);
-        }
-        if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
-            let mut page = [0u8; SIFT_PAGE_PAYLOAD];
-            let used = sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page.as_mut_ptr())?;
-            let hsz = core::mem::size_of::<CDvHeaderData>();
-            let esz = core::mem::size_of::<CExtent>();
-            if (used as usize) >= hsz {
-                let mut h = CDvHeaderData::default();
-                sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
-                if h.nextents > 1
-                    && (h.nextents as usize) <= SIFT_DV_MAX_EXTENTS
-                    && (used as u64) >= (hsz as u64) + (h.nextents as u64) * (esz as u64)
-                {
-                    let next = h.nextents as usize;
-                    let exts = scope_alloc((next + 1) * esz, false)?.cast::<CExtent>();
-                    *exts = CExtent { start: dv_blk, nblocks: 1 };
-                    sift_pg_base::guard::copy_opt(page.as_ptr().add(hsz), exts.add(1).cast::<u8>(), next * esz);
-                    *out = exts;
-                    return Ok((next + 1) as i32);
-                }
-            }
-        }
-        let exts = scope_alloc(core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
-        *exts = CExtent { start: dv_blk, nblocks: dv_nblocks };
-        *out = exts;
-        Ok(1)
+fn extent_directory(page: &[u8], count: u32) -> Option<impl ExactSizeIterator<Item = CExtent> + Clone + '_> {
+    let n = count as usize;
+    if n > SIFT_DV_MAX_EXTENTS {
+        return None;
     }
+    let start = size_of::<CDvHeaderData>();
+    let bytes = page.get(start..start + n * size_of::<CExtent>())?;
+    Some(
+        bytes
+            .chunks_exact(size_of::<CExtent>())
+            .map(|b| CExtent { start: sift_abi::bytes::u32_at(b, 0), nblocks: sift_abi::bytes::u32_at(b, 4) }),
+    )
+}
+pub(super) fn with_dv_extents<T>(
+    rel: &HostRel,
+    d: &CSiftPartDesc,
+    f: impl FnOnce(&[CExtent]) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let (start, nblocks) = (d.dv_blk, d.dv_nblocks);
+    if start == INVALID_BLOCK_NUMBER {
+        return f(&[]);
+    }
+    if nblocks > SIFT_FSM_MAX_EXTENT as u32 {
+        let mut page = [0u8; SIFT_PAGE_PAYLOAD];
+        let (used, _) = read_dv_page(rel, start, d.dv_gen, &mut page)?;
+        let n = sift_abi::bytes::u32_at(&page, core::mem::offset_of!(CDvHeaderData, nextents));
+        if n > 1
+            && let Some(dir) = extent_directory(&page[..used as usize], n)
+        {
+            let mut extents = Vec::with_capacity(dir.len() + 1);
+            extents.push(CExtent { start, nblocks: 1 });
+            extents.extend(dir);
+            return f(&extents);
+        }
+    }
+    f(&[CExtent { start, nblocks }])
 }
 pub(crate) unsafe fn dv_read_stream_impl(
     rel: &HostRel,

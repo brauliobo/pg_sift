@@ -3,7 +3,7 @@ use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_re
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::root::entry::{sift_rs_f2_check_l0, sift_rs_f2_check_objects};
+use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
@@ -36,7 +36,11 @@ unsafe fn run_key_units_impl(
             let ures = (|| -> Result<(), SiftError> {
                 sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                 if u.l0 {
-                    sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast())?;
+                    crate::storage::build::pruning_hooks::sift_f2d_check_l0_try(
+                        rel.as_ptr(),
+                        spec_ptr,
+                        (&raw const u.entry).cast(),
+                    )?;
                 } else {
                     check_part_impl(rel, &*spec_ptr, &u.entry, &u.desc, &mut counts.granules, &mut counts.rows)?;
                     counts.parts += 1;
@@ -79,14 +83,14 @@ unsafe fn check_key_batch(
     units: &[KeyCheckUnit],
     parallel: bool,
     max_workers: c_int,
-    batch_cx: *mut sift_abi::HostMemCtx,
+    batch_cx: &sift_abi::HostMemCtx,
     counts: &mut KeyCheckCounts,
 ) -> Result<(), SiftError> {
     unsafe {
         if units.is_empty() {
             return Ok(());
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.as_ptr());
         let res = (|| -> Result<(), SiftError> {
             let mut ran = false;
             if parallel && units.len() > 1 && max_workers > 0 {
@@ -111,13 +115,13 @@ unsafe fn check_key_batch(
             Ok(())
         })();
         drop(_mcxt);
-        pg_mcxt_reset(batch_cx);
+        pg_mcxt_reset(batch_cx.as_ptr());
         res
     }
 }
 unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+        let mr = mf_read_range(rel, None, None)?;
         let mut max_workers: c_int = 0;
         let (mut parallel, mut lim_units) = (false, 0u32);
         sift_f2s3_chk_par_env(rel.as_ptr(), &mut max_workers, &mut parallel, &mut lim_units);
@@ -145,7 +149,7 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
                             if is_l0 { FromZeros::new_zeroed() } else { *parts_ptr.cast::<CSiftPartDesc>().add(p) };
                         units.push(KeyCheckUnit { entry: *ent, desc, l0: is_l0 });
                         if units.len() == cap {
-                            check_key_batch(rel, &units, parallel, max_workers, batch_cx.0.cast(), &mut counts)?;
+                            check_key_batch(rel, &units, parallel, max_workers, &*batch_cx.0.cast(), &mut counts)?;
                             units.clear();
                         }
                     }
@@ -156,7 +160,7 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
                 }
                 pres?;
             }
-            check_key_batch(rel, &units, parallel, max_workers, batch_cx.0.cast(), &mut counts)?;
+            check_key_batch(rel, &units, parallel, max_workers, &*batch_cx.0.cast(), &mut counts)?;
             Ok(())
         })();
         drop(batch_cx);

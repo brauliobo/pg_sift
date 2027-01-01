@@ -1,6 +1,7 @@
 mod tail;
 pub use self::tail::{sift_r3_part_read_nonnull_rows, sift_r3_part_read_tstride, sift_r3_part_read_vers};
 use super::read::*;
+pub use super::read::{part_dicts, part_read_gdesc};
 use super::*;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
@@ -12,9 +13,7 @@ use crate::f2::storage::abi::plain::Plain;
 use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc};
-use crate::f2::storage::granule::dec::{
-    sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
-};
+use crate::f2::storage::granule::dec::{chunk_nonnull_rows_impl, chunk_validity_len_impl, granule_nonnull_rows_impl};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
@@ -31,14 +30,6 @@ fn scope_records<T: Plain>(records: &[T]) -> Result<*mut [T], SiftError> {
     // SAFETY: the memory was just allocated for these records.
     unsafe { write_slice(out, records) };
     Ok(ptr::slice_from_raw_parts_mut(out, records.len()))
-}
-pub unsafe fn sift_r3_part_dicts(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    out: *mut *const CPartDicts,
-) -> Result<(), SiftError> {
-    unsafe { *out = part_dicts(&*rel, open_part(part)?)?.map_or(ptr::null(), |dicts| dicts.as_ptr()) };
-    Ok(())
 }
 /// The number of strings in the dictionary of each column; null when the part has no dictionaries.
 pub fn part_dict_strings(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut u32, SiftError> {
@@ -67,7 +58,7 @@ pub fn part_dicts_verify(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), Sif
         // SAFETY: the context is made here, is the current one while a dictionary is decoded, and is deleted after the
         // last use of what lies in it.
         unsafe {
-            let cx = sift_f2d_mcxt_create(sift_r3_mcxt_current(), c"sift f2 check dictionary".as_ptr())?;
+            let cx = sift_f2d_mcxt_create(sift_r3_mcxt_current().as_ref(), c"sift f2 check dictionary")?.into_raw();
             let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let checked =
                 read_dict(rel, sec, &*cx, e, CPartDict { col, kind, ..CPartDict::new_zeroed() }).and_then(|d| {
@@ -79,9 +70,6 @@ pub fn part_dicts_verify(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), Sif
         }
     }
     Ok(())
-}
-pub unsafe fn sift_r3_part_dicts_verify(rel: *mut HostRel, part: *const CSiftPart) -> Result<(), SiftError> {
-    unsafe { part_dicts_verify(&*rel, open_part(part)?) }
 }
 pub unsafe fn sift_r3_part_dict_load(
     rel: *mut HostRel,
@@ -99,20 +87,12 @@ pub unsafe fn sift_r3_part_dict_load(
     }
 }
 /// The dictionaries of the part with every one decoded.
-pub(crate) fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Option<Dicts<'a>>, SiftError> {
+pub fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Option<Dicts<'a>>, SiftError> {
     let dicts = part_dicts(rel, part)?;
     for e in dicts.iter().flat_map(|dicts| dicts.entries()) {
         part_dict_load(rel, part, c_int::from(e.col), e.nchunks >> 12)?;
     }
     Ok(dicts)
-}
-pub unsafe fn sift_r3_part_codec_dicts(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    out: *mut *const CPartDicts,
-) -> Result<(), SiftError> {
-    unsafe { *out = part_codec_dicts(&*rel, open_part(part)?)?.map_or(ptr::null(), |dicts| dicts.as_ptr()) };
-    Ok(())
 }
 /// The descriptors of all granules, in the current memory context.
 pub fn part_granule_dir(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut [CGranuleDesc], SiftError> {
@@ -143,19 +123,6 @@ pub unsafe fn sift_r3_part_granule_dir(
         })
     }
 }
-pub unsafe fn sift_r3_part_read_gdesc(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    g: u32,
-    out: *mut CGranuleDesc,
-) -> Result<(), SiftError> {
-    unsafe { *out = part_read_gdesc(&*rel, open_part(part)?, g)? };
-    Ok(())
-}
-/// The flags of the wanted columns; null wants all.
-unsafe fn wanted<'a>(part: PartViewRef<'_>, want: *const bool) -> Option<&'a [bool]> {
-    (!want.is_null()).then(|| unsafe { opt_slice(want, usize::from(part.ncols())) })
-}
 /// `rec` takes `d.data_len` bytes.
 pub unsafe fn sift_r3_part_read_granule_into(
     rel: *mut HostRel,
@@ -167,7 +134,8 @@ pub unsafe fn sift_r3_part_read_granule_into(
 ) -> Result<(), SiftError> {
     unsafe {
         let (part, d) = (open_part(part)?, &*d);
-        read_granule_into(&*rel, part, g, wanted(part, want), d, opt_slice_mut(rec.cast(), d.data_len as usize))
+        let want = (!want.is_null()).then(|| opt_slice(want, usize::from(part.ncols())));
+        read_granule_into(&*rel, part, g, want, d, opt_slice_mut(rec.cast(), d.data_len as usize))
     }
 }
 /// Reads the granule `g` with its descriptor into the current memory context.
@@ -196,7 +164,8 @@ pub unsafe fn sift_r3_part_read_granule_cols(
 ) -> Result<(), SiftError> {
     unsafe {
         let part = open_part(part)?;
-        let (d, rec) = part_read_granule(&*rel, part, g, wanted(part, want))?;
+        let want = (!want.is_null()).then(|| opt_slice(want, usize::from(part.ncols())));
+        let (d, rec) = part_read_granule(&*rel, part, g, want)?;
         (*desc, *out) = (d, rec.cast());
     }
     Ok(())

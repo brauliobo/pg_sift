@@ -5,7 +5,6 @@ pub mod build;
 pub(crate) mod cache;
 pub mod insert;
 mod key;
-pub mod order;
 mod part_io;
 mod parts;
 pub mod persist;

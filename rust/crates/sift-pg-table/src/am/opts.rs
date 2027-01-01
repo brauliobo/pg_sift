@@ -31,7 +31,7 @@ const SIFT_TBL_F2_OPTIONS: usize = 13;
 
 pub const ROW_EXCL_LOCK: i64 = 3;
 const OPT_UNIT_KB: i64 = 1;
-const GUC_UNIT_MB: i64 = 2;
+const OPT_UNIT_MB: i64 = 2;
 fn validate_scope_opt(text: &CStr, rel: &HostRel) -> Result<Option<String>, SiftError> {
     let Ok(s) = text.to_str() else {
         return Ok(Some("invalid UTF-8 in scope option".into()));
@@ -177,7 +177,7 @@ fn f2_value_valid(k: usize, value: &CStr) -> Result<bool, SiftError> {
         OptKind::Bool => parse_bool_rs(value)?.0,
         OptKind::Pct => parse_int_in(value, 0, 1, 100)?,
         OptKind::Kb | OptKind::Mb => {
-            parse_int_in(value, if kind == OptKind::Kb { OPT_UNIT_KB } else { GUC_UNIT_MB }, 0, i64::from(i32::MAX))?
+            parse_int_in(value, if kind == OptKind::Kb { OPT_UNIT_KB } else { OPT_UNIT_MB }, 0, i64::from(i32::MAX))?
         }
     };
     Ok(valid)
@@ -493,7 +493,7 @@ pub fn f1_opts_load_rs(relid: u32, cxt: &HostMemCtx) -> Result<&SiftTblOptsRs, S
                 } else if kind == 1 {
                     let unit = match unit_kind {
                         1 => OPT_UNIT_KB,
-                        2 => GUC_UNIT_MB,
+                        2 => OPT_UNIT_MB,
                         _ => 0,
                     };
                     let a = crate::f2::pg::parse_integer(val.as_ptr(), unit as i32)?;

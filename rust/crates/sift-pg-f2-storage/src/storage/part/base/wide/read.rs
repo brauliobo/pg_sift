@@ -36,13 +36,13 @@ pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
     unsafe { wp.as_ref() }.map_or(0, |wp| wp.meta.phys_bytes)
 }
 /// Copies `len` records out of the front of `body`.
-fn take_records<T: Plain>(body: &mut &[u8], len: usize) -> Result<*const T, SiftError> {
+fn take_records<T: Plain>(body: &mut &[u8], len: usize) -> Result<NonNull<T>, SiftError> {
     let records = alloc_records::<T>(None, len)?;
     let (head, rest) = body.split_at(len * size_of::<T>());
     // SAFETY: the memory was just allocated and nothing else names it.
     records_as_bytes_mut(unsafe { &mut *records }).copy_from_slice(head);
     *body = rest;
-    Ok(records.cast_const().cast())
+    Ok(NonNull::new(records.cast()).unwrap_or(NonNull::dangling()))
 }
 /// Reads the index of a wide part into the current memory context, which is the one of the part.
 pub fn sift_r3_wide_open(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut CWidePart, SiftError> {
@@ -117,13 +117,13 @@ pub fn sift_r3_wide_open(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut CW
 }
 const WIDE_MARK_SIZE: usize = 24;
 /// Empty stream directories in the current memory context.
-fn alloc_cells(len: usize) -> Result<*const OnceCell<WideStreamDir>, SiftError> {
+fn alloc_cells(len: usize) -> Result<NonNull<OnceCell<WideStreamDir>>, SiftError> {
     let cells = alloc_bytes(None, len * size_of::<OnceCell<WideStreamDir>>())?.cast::<OnceCell<WideStreamDir>>();
     for at in 0..len {
         // SAFETY: the memory was just allocated for `len` cells.
         unsafe { cells.add(at).write(OnceCell::new()) };
     }
-    Ok(cells)
+    Ok(NonNull::new(cells).unwrap_or(NonNull::dangling()))
 }
 /// The pages of the part that hold the wanted columns of the granules in `spans`, in ascending order, as many as fit in
 /// `pages`; how many there are. A part that is not wide, or is remote, has none.

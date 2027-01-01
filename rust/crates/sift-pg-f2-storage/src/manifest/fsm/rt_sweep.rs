@@ -247,7 +247,7 @@ fn sweep_walk(rel: &HostRel) -> Result<Result<SweepPass, String>, SiftError> {
     walk.walk_free = true;
     walk.keep_slabs = true;
     if !walk_blocks_inner(&mut walk)? {
-        let why = walk.why.map(|s| s.to_string_lossy().into_owned());
+        let why = walk.why.map(str::to_owned);
         return Ok(Err(why.unwrap_or_else(|| "walk failed".to_owned())));
     }
     let (root, slabs) = (walk.root, walk.slabs);

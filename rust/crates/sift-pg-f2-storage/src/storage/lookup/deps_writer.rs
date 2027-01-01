@@ -1,10 +1,6 @@
 use crate::c::sift_host_free;
-use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
 use crate::f2::storage::abi::{DerivedStrHdr, SEC_LOOKUP_DEPS};
 use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, sift_f2c_current_mem_ctx};
-use crate::f2::storage::derived::core::{
-    SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
-};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{
     SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64, sift_rdep_builder_finish,
@@ -15,8 +11,8 @@ use crate::host::sift_derived_cache_entity;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{
-    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftLookupDepsSlot, f2c_phase_visit,
-    sift_format_version, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
+    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, counted_refs, f2c_phase_visit, sift_format_version,
+    sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -24,13 +20,13 @@ use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_REFS_POOLED,
-    make_lookup_spec,
+    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, make_lookup_spec,
 };
 use sift_f2_derived::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-use sift_f2_part::lookup::deps_writer::{DepsSlot, DepsWriterEngine, GranDepsSummary, SlotAppendData, SrcStringPool};
+use sift_f2_part::lookup::deps_writer::{DepsFinishPlan, DepsWriterEngine, GranDepsSummary, SlotAppendData};
+use sift_f2_wire::lookup_deps::{DepRefs, LookupDepsSlot};
 const VARINT_PUT_VISIT: c_int = 35;
 #[repr(C)]
 #[derive(Debug)]
@@ -41,47 +37,14 @@ pub struct SiftLookupDepsWriter {
     spool_pos: u64,
     rs: *mut DepsWriterEngine,
 }
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_seek,
     sift_spool_write,
 };
-fn slot_to_rs(s: &SiftLookupDepsSlot) -> DepsSlot {
-    DepsSlot {
-        fk_min: s.fk_min,
-        fk_max: s.fk_max,
-        fk_bloom: s.fk_bloom,
-        map_bloom: s.map_bloom,
-        nfks: s.nfks,
-        nmaps: s.nmaps,
-        fk_off: s.fk_off,
-        map_off: s.map_off,
-        refs_off: s.refs_off,
-        refs_len: s.refs_len,
-        fk_codec: s.fk_codec,
-        map_codec: s.map_codec,
-        flags: s.flags,
-    }
-}
 fn visit_varint_puts(w: &mut DepsWriterEngine) {
     for _ in 0..w.take_varint_puts() {
         f2c_phase_visit(VARINT_PUT_VISIT);
-    }
-}
-unsafe fn read_src_pool<'a>(
-    src_pooled: bool,
-    nstrings: u32,
-    offs: *const u32,
-    bytes: *const c_char,
-) -> SrcStringPool<'a> {
-    unsafe {
-        if src_pooled && !offs.is_null() {
-            let o = opt_slice(offs, (nstrings as usize) + 1);
-            let blen = o.last().copied().unwrap_or(0) as usize;
-            let b = opt_slice(bytes.cast::<u8>(), blen);
-            SrcStringPool { nstrings, offs: o, bytes: b }
-        } else {
-            SrcStringPool { nstrings, offs: &[], bytes: &[] }
-        }
     }
 }
 unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
@@ -123,74 +86,40 @@ fn emit_slot_append(
     unsafe { spool_write_vec(w.spool, spool_bytes) };
 }
 
+/// Looks up the routes of a granule's lookup rows again. False when a row is damaged.
 unsafe fn deps_replay_refs(
-    sr: &SiftDerivedListPart,
-    refs: &[u8],
-    cache: Option<&mut sift_abi::HostLookupCache>,
+    refs: DepRefs<'_>,
+    spec64: u64,
+    cache: *mut sift_abi::HostLookupCache,
     spec_sig: u32,
     mut rdep: Option<&mut SiftRdepBuilder>,
     dst_slot: u32,
     gbuf: &mut SiftGranDepsBuf,
 ) -> bool {
-    unsafe {
-        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
-        let pooled = !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-        let spec64 = if rdep.is_some() {
-            make_lookup_spec(sr.hdr.lk_attr_attnum, sr.hdr.lk_key_attnum[0], sr.hdr.lk_key_attnum[1])
-        } else {
-            0
-        };
-        let n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
-        let mut it = SiftDepsRefIter::default();
-        let mut rec = SiftDepsRefRec::default();
-        let mut corrupt = false;
-        sift_deps_ref_iter_init(
-            &raw mut it,
-            refs.as_ptr().cast(),
-            refs.len() as u32,
-            pooled,
-            n_out,
-            sr.deps_pool_nstrings,
-            sr.deps_pool_offs,
-            sr.deps_pool_bytes,
-        );
-        let cache_ptr = cache.as_deref().map_or(ptr::null_mut(), sift_abi::HostLookupCache::as_ptr);
-        while sift_deps_ref_iter_next(&raw mut it, &raw mut rec, &mut corrupt) {
-            let r = &rec;
-            let mut attr: *const DerivedStrHdr = ptr::null();
+    f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
+    for r in counted_refs(refs) {
+        let Ok(r) = r else { return false };
+        let mut attr: *const DerivedStrHdr = ptr::null();
+        unsafe {
             sift_gran_deps_add_fk(gbuf, r.fk);
             if let Some(rd) = rdep.as_deref_mut() {
                 sift_rdep_add_i64(rd, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, r.fk, dst_slot);
             }
-            if !cache_ptr.is_null()
-                && sift_derived_cache_entity(cache_ptr, r.fk, (&raw mut attr).cast())
-                && !attr.is_null()
-            {
-                let attr_len = (*attr).len;
-                let attr_data = attr.add(1).cast::<c_char>();
-                let kl0 = if r.key[0].is_null() { 0 } else { r.key_len[0] };
-                let kl1 = if r.key[1].is_null() { 0 } else { r.key_len[1] };
-                let mh = sift_map_key_hash(spec_sig, attr_data, attr_len, r.key[0], kl0, r.key[1], kl1);
-                sift_gran_deps_add_map(gbuf, mh as i64);
-                if let Some(rd) = rdep.as_deref_mut() {
-                    sift_rdep_add_composite(
-                        rd,
-                        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                        spec64,
-                        mh,
-                        attr_data,
-                        attr_len,
-                        r.key[0],
-                        kl0,
-                        r.key[1],
-                        kl1,
-                        dst_slot,
-                    );
-                }
+            if cache.is_null() || !sift_derived_cache_entity(cache, r.fk, (&raw mut attr).cast()) || attr.is_null() {
+                continue;
+            }
+            let (attr_data, attr_len) = (attr.add(1).cast::<c_char>(), (*attr).len);
+            let [(k0, kl0), (k1, kl1)] =
+                r.keys.map(|key| key.map_or((ptr::null(), 0), |k| (k.as_ptr().cast::<c_char>(), k.len() as u32)));
+            let mh = sift_map_key_hash(spec_sig, attr_data, attr_len, k0, kl0, k1, kl1);
+            sift_gran_deps_add_map(gbuf, mh as i64);
+            if let Some(rdep) = rdep.as_deref_mut() {
+                let domain = SIFT_RDEP_DOMAIN_LOOKUP_MAP;
+                sift_rdep_add_composite(rdep, domain, spec64, mh, attr_data, attr_len, k0, kl0, k1, kl1, dst_slot);
             }
         }
-        !corrupt
     }
+    true
 }
 pub unsafe extern "C" fn sift_deps_writer_begin(
     ng: u32,
@@ -238,75 +167,47 @@ pub(crate) fn sift_deps_writer_mark_candidate(w: Option<&mut SiftLookupDepsWrite
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn deps_writer_add_impl(
-    w: &mut SiftLookupDepsWriter,
+unsafe fn add_granule(
+    w: *mut SiftLookupDepsWriter,
     g: u32,
-    gdc: &SiftDerivedGranDeps,
-    fks_sl: &[i64],
-    maps_sl: &[i64],
-    refs_sl: &[u8],
-    src_pooled: bool,
-    src_n_out: u16,
-    src_pool: SrcStringPool<'_>,
+    gd: &SiftDerivedGranDeps,
+    fks: *const i64,
+    maps: *const i64,
+    refs: DepRefs<'_>,
 ) {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
-    let Some(eng) = (unsafe { w.rs.as_mut() }) else {
-        return;
-    };
-    let sp_len = unsafe { sift_spool_len(w.spool.cast()) };
-    let bytes = eng.add_granule(
-        g,
-        sp_len,
-        GranDepsSummary {
-            fk_min: gdc.fk_min,
-            fk_max: gdc.fk_max,
-            fk_bloom: gdc.fk_bloom,
-            map_bloom: gdc.map_bloom,
-            n_fks: gdc.n_fks,
-            n_maps: gdc.n_maps,
-        },
-        fks_sl,
-        maps_sl,
-        refs_sl,
-        src_pooled,
-        src_n_out,
-        src_pool,
-    );
-    visit_varint_puts(eng);
-    unsafe { spool_write_vec(w.spool, bytes) };
+    f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
+    unsafe {
+        let Some(writer) = w.as_ref() else { return };
+        let (spool, Some(eng)) = (writer.spool, writer.rs.as_mut()) else { return };
+        let head = GranDepsSummary {
+            fk_min: gd.fk_min,
+            fk_max: gd.fk_max,
+            fk_bloom: gd.fk_bloom,
+            map_bloom: gd.map_bloom,
+            n_fks: gd.n_fks,
+            n_maps: gd.n_maps,
+        };
+        let (fks, maps) = (opt_slice(fks, gd.n_fks as usize), opt_slice(maps, gd.n_maps as usize));
+        let bytes = eng.add_granule(g, sift_spool_len(spool.cast()), head, fks, maps, refs);
+        visit_varint_puts(eng);
+        spool_write_vec(spool, bytes);
+    }
 }
+/// `refs` is what `LookupRefs` collected of the granule, with the strings in place.
 pub unsafe extern "C" fn sift_deps_writer_add(
     w: *mut SiftLookupDepsWriter,
     g: u32,
-    gd: *const SiftDerivedGranDeps,
+    gd: &SiftDerivedGranDeps,
     fks: *const i64,
     maps: *const i64,
-    refs_data: *const c_char,
+    refs: *const c_char,
     refs_len: u32,
 ) {
-    let (Some(w), Some(gdc)) = (unsafe { (w.as_mut(), gd.as_ref()) }) else {
-        return;
-    };
-    let (fks_sl, maps_sl, refs_sl) = unsafe {
-        (
-            opt_slice(fks, gdc.n_fks as usize),
-            opt_slice(maps, gdc.n_maps as usize),
-            opt_slice(refs_data.cast::<u8>(), refs_len as usize),
-        )
-    };
-    let n_out = w.n_out;
-    deps_writer_add_impl(
-        w,
-        g,
-        gdc,
-        fks_sl,
-        maps_sl,
-        refs_sl,
-        false,
-        n_out,
-        SrcStringPool { nstrings: 0, offs: &[], bytes: &[] },
-    );
+    unsafe {
+        let refs = opt_slice(refs.cast::<u8>(), refs_len as usize);
+        let n_out = w.as_ref().map_or(1, |writer| writer.n_out);
+        add_granule(w, g, gd, fks, maps, DepRefs::new(refs, None, n_out));
+    }
 }
 #[derive(Debug)]
 pub struct SiftDepsWriterCopySlotArgs {
@@ -340,86 +241,44 @@ pub unsafe fn sift_deps_writer_copy_slot(
         if rs.is_null() {
             return true;
         }
-        if !crate::host::sift_derived_list_granule_dependent(src, src_g) {
+        let list = &*src;
+        if !crate::host::sift_derived_list_granule_dependent(list, src_g) {
             (*rs).mark_bypass(dst_g);
             return true;
         }
-        let sr = &*src;
-        let src_n_out = u16::from_le_bytes([sr.hdr.pad_mid[102], sr.hdr.pad_mid[103]]);
-        let spec64 = if !rdep.is_null() {
-            make_lookup_spec(sr.hdr.lk_attr_attnum, sr.hdr.lk_key_attnum[0], sr.hdr.lk_key_attnum[1])
+        let (n_out, spec64, want_rdep) = (list.hdr.n_out, list.lookup_spec(), !rdep.is_null());
+        let sp_len = sift_spool_len(spool.cast());
+        let (refs, copied) = if let Some(section) = list.granule_section() {
+            let Ok(deps) = section.granule(src_g) else {
+                (*rs).mark_candidate(dst_g);
+                return true;
+            };
+            let refs = deps.refs(n_out);
+            let copied = (!recompute_routes && has_plain_keys(deps.slot())).then(|| {
+                (*rs).copy_v2_slot(dst_g, sp_len, *deps.slot(), deps.section_bytes(), refs.clone(), want_rdep)
+            });
+            (refs, copied)
         } else {
-            0
+            let list_deps = list.list_deps();
+            let Some((summary, refs)) =
+                list_deps.granule(src_g).and_then(|deps| Some((deps.summary?, deps.refs(n_out))))
+            else {
+                (*rs).mark_candidate(dst_g);
+                return true;
+            };
+            let copied = (!recompute_routes && !refs.bytes().is_empty())
+                .then(|| (*rs).copy_v1_slot(dst_g, sp_len, &summary, refs.clone(), want_rdep));
+            (refs, copied)
         };
-        if !recompute_routes && !sr.deps_v2_slots.is_null() {
-            let s = &*sr.deps_v2_slots.add(src_g as usize);
-            let fk_ok = s.fk_codec == SIFT_LDEP_CODEC_NONE
-                || s.fk_codec == SIFT_LDEP_CODEC_FIXED64
-                || s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF;
-            let map_ok = s.map_codec == SIFT_LDEP_CODEC_NONE || s.map_codec == SIFT_LDEP_CODEC_FIXED64;
-            if fk_ok && map_ok {
-                let src_pooled =
-                    !sr.deps_v2_hdr.is_null() && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
-                let sp_len = sift_spool_len(spool.cast());
-                let app = {
-                    let (eng, data_sl) = (&mut *rs, opt_slice(sr.deps_v2_data, sr.deps_v2_len as usize));
-                    let src_pool =
-                        read_src_pool(src_pooled, sr.deps_pool_nstrings, sr.deps_pool_offs, sr.deps_pool_bytes);
-                    let app = eng.copy_v2_slot(
-                        dst_g,
-                        sp_len,
-                        slot_to_rs(s),
-                        data_sl,
-                        src_pooled,
-                        src_n_out,
-                        src_pool,
-                        !rdep.is_null(),
-                    );
-                    visit_varint_puts(eng);
-                    app
-                };
-                emit_slot_append(&mut *w, rdep.as_mut(), spec64, dst_g, app);
-                return true;
-            }
+        if let Some(app) = copied {
+            visit_varint_puts(&mut *rs);
+            emit_slot_append(&mut *w, rdep.as_mut(), spec64, dst_g, app);
+            return true;
         }
-        let (refs_ptr, refs_len): (*const c_char, u32) = if !sr.deps_v2_slots.is_null() {
-            let s = &*sr.deps_v2_slots.add(src_g as usize);
-            if s.refs_len == 0 {
-                (*rs).mark_candidate(dst_g);
-                return true;
-            }
-            (sr.deps_v2_data.add(s.refs_off as usize).cast(), s.refs_len)
-        } else if !sr.refs.is_null() && (sr.hdr.flags & SIFT_DERIVED_LIST_DEPS) != 0 {
-            let span = *sr.refs.add(src_g as usize);
-            if (span.len as usize) < size_of::<SiftDerivedGranDeps>() {
-                (*rs).mark_candidate(dst_g);
-                return true;
-            }
-            let base = sr.ref_data.add(span.off as usize);
-            if !recompute_routes {
-                let sp_len = sift_spool_len(spool.cast());
-                let app = {
-                    let (eng, span_sl) = (&mut *rs, opt_slice(base, span.len as usize));
-                    let app = eng.copy_v1_slot(dst_g, sp_len, span_sl, src_n_out, !rdep.is_null());
-                    visit_varint_puts(eng);
-                    app
-                };
-                emit_slot_append(&mut *w, rdep.as_mut(), spec64, dst_g, app);
-                return true;
-            }
-            let mut old_gd = SiftDerivedGranDeps::default();
-            sift_pg_base::guard::copy_opt(base, (&raw mut old_gd).cast::<u8>(), size_of::<SiftDerivedGranDeps>());
-            let prefix =
-                (size_of::<SiftDerivedGranDeps>() as u64) + (u64::from(old_gd.n_fks) + u64::from(old_gd.n_maps)) * 8;
-            if prefix >= u64::from(span.len) {
-                (*rs).mark_candidate(dst_g);
-                return true;
-            }
-            (base.add(prefix as usize).cast(), span.len - (prefix as u32))
-        } else {
+        if refs.bytes().is_empty() {
             (*rs).mark_candidate(dst_g);
             return true;
-        };
+        }
         let mut gbuf = SiftGranDepsBuf {
             fks: ptr::null_mut(),
             n_fks: 0,
@@ -429,39 +288,21 @@ pub unsafe fn sift_deps_writer_copy_slot(
             cap_maps: 0,
         };
         let mut deps_hdr = SiftDerivedGranDeps::default();
-        let refs_sl = opt_slice(refs_ptr.cast::<u8>(), refs_len as usize);
-        if deps_replay_refs(sr, refs_sl, cache.as_mut(), spec_sig, rdep.as_mut(), dst_g, &mut gbuf) {
-            let src_pooled = !sr.deps_v2_slots.is_null()
-                && !sr.deps_v2_hdr.is_null()
-                && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
+        if deps_replay_refs(refs.clone(), spec64, cache, spec_sig, rdep.as_mut(), dst_g, &mut gbuf) {
             let _ = sift_gran_deps_finish(&mut gbuf, &mut deps_hdr);
-            let src_pool = if src_pooled {
-                read_src_pool(true, sr.deps_pool_nstrings, sr.deps_pool_offs, sr.deps_pool_bytes)
-            } else {
-                SrcStringPool { nstrings: 0, offs: &[], bytes: &[] }
-            };
-            deps_writer_add_impl(
-                &mut *w,
-                dst_g,
-                &deps_hdr,
-                opt_slice(gbuf.fks, deps_hdr.n_fks as usize),
-                opt_slice(gbuf.maps, deps_hdr.n_maps as usize),
-                refs_sl,
-                src_pooled,
-                src_n_out,
-                src_pool,
-            );
+            add_granule(w, dst_g, &deps_hdr, gbuf.fks, gbuf.maps, refs);
         } else {
             (*rs).mark_candidate(dst_g);
         }
-        if !gbuf.fks.is_null() {
-            sift_host_free(gbuf.fks);
-        }
-        if !gbuf.maps.is_null() {
-            sift_host_free(gbuf.maps);
-        }
+        sift_pg_base::guard::free_opt(gbuf.fks);
+        sift_pg_base::guard::free_opt(gbuf.maps);
         true
     }
+}
+/// Whether the writer can take the keys of a slot without looking them up again.
+const fn has_plain_keys(slot: &LookupDepsSlot) -> bool {
+    matches!(slot.fk_codec, SIFT_LDEP_CODEC_NONE | SIFT_LDEP_CODEC_FIXED64 | SIFT_LDEP_CODEC_PACKED_OFF)
+        && matches!(slot.map_codec, SIFT_LDEP_CODEC_NONE | SIFT_LDEP_CODEC_FIXED64)
 }
 unsafe extern "C" fn deps_writer_fill(arg: *mut c_void, off: u64, n: u64, out: *mut c_char) {
     unsafe {
@@ -527,7 +368,10 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
             } else {
                 ptr::null_mut()
             };
-            let plan = (*rs).finalize(ng, data_bytes, rdep_len);
+            let plan = pg_global::result_out(DepsFinishPlan::default(), |plan| {
+                *plan = (*rs).finalize(ng, data_bytes, rdep_len)?;
+                Ok(())
+            });
             if !rdep_buf.is_null() {
                 use crate::f2::consts::ZEROS;
                 if plan.rdep_pad > 0 {

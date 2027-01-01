@@ -1,48 +1,53 @@
-#[doc(hidden)]
-pub(crate) trait LeafArg<T> {
-    fn into_leaf_arg(self) -> T;
-}
-macro_rules! impl_leaf_arg_id {
-    ($($t:ty),*) => {
-        $(impl LeafArg<$t> for $t {
-            #[inline(always)]
-            fn into_leaf_arg(self) -> $t { self }
+macro_rules! leaf_try {
+    ($name:ident, |$r:ident| $body:expr) => {
+        impl super::$name {
+            pub(super) unsafe fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+                let $r = &mut self;
+                let status = unsafe {
+                    sift_pg_base::pg::pg_try_eb(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
+                        $body;
+                    })
+                };
+                (status, self)
+            }
         }
-        impl LeafArg<*mut $t> for &mut $t {
-            #[inline(always)]
-            fn into_leaf_arg(self) -> *mut $t { self }
-        })*
     };
 }
-impl_leaf_arg_id!(bool, i32, u32, i64, u64, f64);
-impl<T, U> LeafArg<*mut U> for *mut T {
-    #[inline(always)]
-    fn into_leaf_arg(self) -> *mut U {
-        self.cast()
-    }
-}
-impl<T, U> LeafArg<*const U> for *mut T {
-    #[inline(always)]
-    fn into_leaf_arg(self) -> *const U {
-        self.cast()
-    }
-}
-impl<T, U> LeafArg<*mut *mut U> for &mut *mut T {
-    #[inline(always)]
-    fn into_leaf_arg(self) -> *mut *mut U {
-        (self as *mut *mut T).cast()
-    }
-}
-impl<T, U> LeafArg<*mut *const U> for &mut *mut T {
-    #[inline(always)]
-    fn into_leaf_arg(self) -> *mut *const U {
-        (self as *mut *mut T).cast()
-    }
+macro_rules! leaf_plain {
+    ($name:ident, |$r:ident| $body:expr) => {
+        impl super::$name {
+            pub(super) unsafe fn run(mut self, _: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+                let $r = &mut self;
+                (unsafe { $body }, self)
+            }
+        }
+    };
 }
 macro_rules! leaf_request {
     (@arg in $obj:ident $field:ident) => { $obj.$field };
     (@arg out $obj:ident $field:ident) => { &mut $obj.$field };
-    ($name:ident $(($($input:ident),*))?, $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
+    (@ty in $ty:ty) => { $ty };
+    (@ty out $ty:ty) => { &mut $ty };
+    (@declare shared $($args:tt)*) => {};
+    (@declare ffi $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
+        sift_pg_base::pg_extern! {
+            fn $function($($field: leaf_request!(@ty $mode $ty),)* err: Option<&mut SiftErrBuf>) -> SiftStatus;
+        }
+    };
+    (@err shared $err:ident) => { $err.map_or(core::ptr::null_mut(), core::ptr::from_mut) };
+    (@err ffi $err:ident) => { $err };
+    (@run rust, $($args:tt)*) => {};
+    (@run $kind:ident $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
+        unsafe fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+            leaf_request!(@declare $kind $function, $($mode $field: $ty),*);
+            let _args = &mut self;
+            let status = unsafe {
+                $function($(leaf_request!(@arg $mode _args $field),)* leaf_request!(@err $kind err))
+            };
+            (status, self)
+        }
+    };
+    ($name:ident $(($($input:ident),*))?, $kind:ident $($function:ident)?, $($mode:ident $field:ident: $ty:ty),*) => {
         #[derive(Default, Debug, Clone, Copy)]
         pub struct $name {
             $(pub $field: $ty,)*
@@ -58,25 +63,23 @@ macro_rules! leaf_request {
                     Self { $($input,)* ..Self::default() }
                 }
             )?
+            leaf_request!(@run $kind $($function)?, $($mode $field: $ty),*);
             #[inline]
-            pub unsafe fn query(mut self) -> Self {
-                unsafe { self.call(core::ptr::null_mut()) };
-                self
+            pub unsafe fn query(self) -> Self {
+                unsafe { self.run(None) }.1
             }
             #[inline]
-            pub unsafe fn with_status(mut self, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
-                (unsafe { self.call(err) }, self)
+            pub unsafe fn with_status(self, err: &mut SiftErrBuf) -> (SiftStatus, Self) {
+                unsafe { self.run(Some(err)) }
             }
             #[inline]
-            pub unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-                unsafe {
-                    $function(
-                        $($crate::f2::storage::leaf::LeafArg::into_leaf_arg(
-                            leaf_request!(@arg $mode self $field),
-                        ),)*
-                        err,
-                    )
-                }
+            pub unsafe fn call(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
+                unsafe { self.invoke(Some(err)) }
+            }
+            pub unsafe fn invoke(&mut self, err: Option<&mut SiftErrBuf>) -> SiftStatus {
+                let (status, result) = unsafe { self.run(err) };
+                *self = result;
+                status
             }
         }
     };
@@ -84,11 +87,11 @@ macro_rules! leaf_request {
 pub mod custom_scan;
 pub mod preaggregate;
 pub mod primitives;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 #[inline]
-pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: *mut SiftErrBuf) -> (SiftStatus, u64, bool) {
+pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut SiftErrBuf) -> (SiftStatus, u64, bool) {
     let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
     (status, result.value0, result.flag0)
 }
@@ -99,19 +102,10 @@ pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut sift_pg_s
         custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query().arg0.cast()
     }
 }
-pub unsafe fn pg_create_small_mcxt(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, *mut HostMemCtx) {
-    let (status, result) =
-        unsafe { primitives::AllocSetContextCreateInternal::new(parent.cast(), name.cast_mut()).with_status(err) };
-    (status, result.arg0.cast())
-}
 pub unsafe fn pg_bind_single_pred(
     spec: *const sift_abi::handles::SiftAggSpec,
     fidx: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<preaggregate::Kind> {
     unsafe {
         use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
@@ -127,18 +121,11 @@ pub unsafe fn pg_bind_single_pred(
         (predicate.index0 == 1).then_some(predicate)
     }
 }
+pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx as pg_chunk_cx;
+pub use sift_pg_base::pg::{mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch};
 #[inline]
-pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::mcxt_current() }
-}
-pub use sift_pg_base::pg::mcxt_switch as pg_mcxt_switch;
-#[inline]
-pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast::<u8>().cast_mut()) }
-}
-#[inline]
-pub unsafe fn pg_mcxt_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx, true) }
+pub unsafe fn pg_mcxt_mem_allocated(cx: &HostMemCtx) -> usize {
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx.as_ptr(), true) }
 }
 unsafe extern "C" {
     #[link_name = "sift_f2agg_context_parent"]
@@ -150,16 +137,16 @@ unsafe extern "C" {
 }
 #[inline]
 pub unsafe fn pg_mcxt_alloc(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     size: usize,
     align: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> *mut c_void {
     const ALLOC_ZERO: i32 = 0x04;
     match unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let ctx = if cx.is_null() { sift_pg_base::pg::mcxt_current() } else { cx };
+            let ctx = cx.map_or_else(|| sift_pg_base::pg::mcxt_current(), HostMemCtx::as_ptr);
             if align != 0 {
                 sift_pg_base::pg::server::MemoryContextAllocAligned(ctx, size, align, if zero { ALLOC_ZERO } else { 0 })
             } else if zero {
@@ -171,13 +158,15 @@ pub unsafe fn pg_mcxt_alloc(
     } {
         Ok(p) => p.cast(),
         Err(e) => {
-            let _ = crate::guard::write_err_buf(err, &e);
+            if let Some(err) = err {
+                let _ = crate::guard::write_err_buf(err, &e);
+            }
             ptr::null_mut()
         }
     }
 }
 #[inline]
-pub unsafe fn pg_repalloc0(ptr_val: *mut c_void, old: usize, size: usize, err: *mut SiftErrBuf) -> *mut c_void {
+pub unsafe fn pg_repalloc0(ptr_val: *mut c_void, old: usize, size: usize, err: &mut SiftErrBuf) -> *mut c_void {
     let p = unsafe { sift_pg_base::c::sift_host_realloc(ptr_val.cast(), ptr::null_mut(), size, err) };
     if !p.is_null() && size > old {
         unsafe { sift_pg_base::guard::opt_slice_mut(p.add(old), size - old).fill(0) };
@@ -191,9 +180,9 @@ pub unsafe fn pg_pfree(ptr_val: *mut c_void) {
     }
 }
 #[inline]
-pub unsafe fn pg_register_reset(cx: *mut HostMemCtx, callback: *mut c_void) {
+pub unsafe fn pg_register_reset(cx: Option<&HostMemCtx>, callback: *mut c_void) {
     unsafe {
-        let ctx = if cx.is_null() { sift_pg_base::pg::mcxt_current() } else { cx };
+        let ctx = cx.map_or_else(|| sift_pg_base::pg::mcxt_current(), HostMemCtx::as_ptr);
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(ctx, callback.cast());
     }
 }
@@ -222,7 +211,7 @@ pub unsafe fn pg_placeholder_datum(
     typid: u32,
     non_empty_text: bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, u64) {
     unsafe {
         *ok_out = true;
@@ -249,7 +238,7 @@ pub unsafe fn pg_placeholder_datum(
             return (status, datum.value0);
         }
         if typid == 2950 {
-            let p = pg_mcxt_alloc(ptr::null_mut(), 16, 0, true, err);
+            let p = pg_mcxt_alloc(None, 16, 0, true, Some(err));
             let st = if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok };
             return (st, p as usize as u64);
         }

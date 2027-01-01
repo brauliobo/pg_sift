@@ -26,7 +26,7 @@ unsafe extern "C" {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     node: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: &sift_abi::PgExecutorState,
     eflags: c_int,
     info_out: *mut Bm25aCScanPlanInfo,
     pg_handles_out: *mut *mut crate::index_access::scan_exec::CScanHead,
@@ -41,7 +41,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
         flags: i64::from(eflags),
         count: i64::from(cols_cap),
         node: node.cast(),
-        estate: estate.cast(),
+        estate: estate.as_ptr().cast(),
         scan: info_out.cast(),
         context: cols_out.cast(),
         index: limit_vals_out.cast(),

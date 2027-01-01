@@ -1,27 +1,25 @@
 use crate::f2::manifest::tierdir::build_tier_inner;
 use crate::guard::opt_slice;
 use crate::manifest::CSiftPartTailView;
-use crate::manifest::aux::{sift_rs_scopedir_format_page, sift_rs_scopedir_merge, sift_rs_scopedir_read};
 use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_F2_FMT_2_1, SIFT_PART_FLAG_PACKED_SLOT,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_SCOPE_ORD_MAX, disk_tail_blk, encode_tail, free_opt, is_tail_backed,
-    rel_name_str, sift_mf_pg_phase_visit, write_image_inner, write_pages_inner,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_SCOPE_ORD_MAX, disk_tail_blk, encode_tail, is_tail_backed, rel_name_str,
+    sift_mf_pg_phase_visit, write_image_inner, write_pages_inner,
 };
 use crate::manifest::mf::rt_parts::{bump_counter_inner, new_gen_inner, peek_head_inner, read_parts_vec, visit_list};
 use crate::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::manifest::mf::rt_write::{find_entry_idx, find_leaf, read_leaves, run_change_inner};
-use crate::manifest::ops::{
-    sift_mf_fold_entry, sift_rs_mf_format_delta_page, sift_rs_mf_merge_bounds, sift_rs_mf_split_entry,
-};
-use crate::manifest::owners_batch::sift_rs_mf_split_empty;
 use crate::manifest::pg_io::{XLOG_PAGE_LIMIT, pg_call_res, sift_f2_pg_rel_is_index};
-use core::ffi::c_int;
 use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_manifest::batch::split_empty_entries;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::edit::{EditedList, PartListEdit, apply_fast_add_fold};
+use sift_f2_manifest::manifest::edit::{merge_partition_bounds, split_partition_entry};
 use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
+use sift_f2_manifest::partlist::{fold_entry, format_partlist_delta_page};
+use sift_f2_manifest::scopedir::{format_scope_dir_page, merge_scope_refs, read_scope_dir};
 use sift_f2_manifest::tree_tail::{eval_fast_add_path, plan_tail_edit};
 use sift_f2_manifest::wire::{
     SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
@@ -119,24 +117,18 @@ fn write_delta_inner(
 ) -> Result<u32, SiftError> {
     let blk = created.alloc_page(rel)?;
     let mut img = [0u8; BLCKSZ];
-    let anc_ptr = anchor.map_or(ptr::null(), |a| a as *const _);
-    unsafe {
-        sift_rs_mf_format_delta_page(
-            img.as_mut_ptr(),
-            part_id,
-            generation,
-            prev_blk,
-            prev_gen,
-            depth,
-            drop_gens.as_ptr(),
-            drop_gens.len() as i32,
-            add_parts.as_ptr(),
-            add_parts.len() as i32,
-            upd_parts.as_ptr(),
-            upd_parts.len() as i32,
-            anc_ptr,
-        )
-    }?;
+    format_partlist_delta_page(
+        &mut img,
+        part_id,
+        generation,
+        BlockNo::new(prev_blk),
+        prev_gen,
+        depth,
+        drop_gens,
+        add_parts,
+        upd_parts,
+        anchor,
+    )?;
     write_image_inner(rel, blk, &img)?;
     Ok(blk)
 }
@@ -147,95 +139,42 @@ pub(crate) fn build_scopes_inner(
     e: &CSiftManifestEdit,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let old_start = ch.old.len();
-        let (mut cur, mut ncur, mut old_blks) = (ptr::null_mut(), 0i32, ptr::null_mut());
-        let mut nold_blks = 0i32;
-        sift_rs_scopedir_read(
-            rel.as_ptr(),
-            &t.meta,
-            &mut cur,
-            &mut ncur,
-            &mut old_blks,
-            &mut nold_blks,
-            &mut t.state.pages_read,
-        )?;
-        if !old_blks.is_null() {
-            for i in 0..nold_blks as usize {
-                ch.old.push(*old_blks.add(i));
-            }
-            free_opt(old_blks);
+    let current = read_scope_dir(&crate::c::CAbiHost, crate::manifest::rel_handle(rel), &t.meta)?;
+    t.state.pages_read += current.pages_read as i32;
+    let updates = unsafe { opt_slice(e.update_scopes, e.nupdate_scopes.max(0) as usize) };
+    for u in updates {
+        if u.scope_ord > SIFT_SCOPE_ORD_MAX {
+            return Err(SiftError::invalid(format!(
+                "sift index \"{}\": scope ordinal {} is out of range",
+                rel_name_str(rel),
+                u.scope_ord
+            )));
         }
-        let upd_slice = if e.nupdate_scopes > 0 && !e.update_scopes.is_null() {
-            sift_pg_base::guard::opt_slice(e.update_scopes, e.nupdate_scopes.max(0) as usize)
-        } else {
-            &[]
-        };
-        for u in upd_slice {
-            if u.scope_ord > SIFT_SCOPE_ORD_MAX {
-                free_opt(cur);
-                return Err(SiftError::invalid(format!(
-                    "sift index \"{}\": scope ordinal {} is out of range",
-                    rel_name_str(rel),
-                    u.scope_ord
-                )));
-            }
-        }
-        let (mut applied, mut changed, mut merged) = (false, false, ptr::null_mut());
-        let mut nmerged = 0i32;
-        let merge_res = sift_rs_scopedir_merge(
-            cur,
-            ncur,
-            e.update_scopes,
-            e.nupdate_scopes,
-            e.expect_scopes,
-            &mut applied,
-            &mut changed,
-            &mut merged,
-            &mut nmerged,
-        );
-        free_opt(cur);
-        merge_res?;
-        if !e.expect_scopes.is_null() && !e.scope_applied.is_null() {
-            ptr::write_volatile(e.scope_applied, applied);
-        }
-        let write_res: Result<(), SiftError> = if !applied || (!e.relist_scopes && !changed) || nmerged == 0 {
-            ch.old.truncate(old_start);
-            Ok(())
-        } else {
-            (|| {
-                let gen_v = new_gen_inner(rel, 1)?;
-                let (ver, n) = (t.meta.manifest_version + 1, nmerged as usize);
-                let npages = n.div_ceil(SIFT_SCOPEDIR_CAP);
-                let mut blks = Vec::with_capacity(npages);
-                for _ in 0..npages {
-                    blks.push(created.alloc_page(rel)?);
-                }
-                let mut imgs = vec![0u8; npages * BLCKSZ];
-                for p in 0..npages {
-                    let from = p * SIFT_SCOPEDIR_CAP;
-                    let cnt = SIFT_SCOPEDIR_CAP.min(n - from);
-                    let next = if p + 1 < npages { blks[p + 1] } else { INVALID_BLOCK_NUMBER };
-                    sift_rs_scopedir_format_page(
-                        imgs.as_mut_ptr().add(p * BLCKSZ),
-                        gen_v,
-                        ver,
-                        next,
-                        merged.add(from),
-                        cnt as i32,
-                    )?;
-                }
-                write_pages_inner(rel, &blks, &imgs)?;
-                ch.set_scopes = true;
-                ch.nscopes = nmerged as u32;
-                ch.scope_dir_gen = gen_v;
-                ch.scope_dir_blk = blks[0];
-                Ok(())
-            })()
-        };
-        free_opt(merged);
-        write_res
     }
+    let expected = (!e.expect_scopes.is_null()).then(|| unsafe { opt_slice(e.expect_scopes, updates.len()) });
+    let merged = merge_scope_refs(&current.refs, updates, expected)?;
+    if expected.is_some() && !e.scope_applied.is_null() {
+        unsafe { ptr::write_volatile(e.scope_applied, merged.is_some()) };
+    }
+    let Some(merged) = merged else { return Ok(()) };
+    if merged.is_empty() || (!e.relist_scopes && merged == current.refs) {
+        return Ok(());
+    }
+    ch.old.extend(current.blocks.into_iter().map(|b| b.as_u32()));
+    let generation = new_gen_inner(rel, 1)?;
+    let npages = merged.len().div_ceil(SIFT_SCOPEDIR_CAP);
+    let blks = (0..npages).map(|_| created.alloc_page(rel)).collect::<Result<Vec<_>, _>>()?;
+    let mut imgs = vec![[0u8; BLCKSZ]; npages];
+    for (p, refs) in merged.chunks(SIFT_SCOPEDIR_CAP).enumerate() {
+        let next = blks.get(p + 1).copied().unwrap_or(INVALID_BLOCK_NUMBER);
+        format_scope_dir_page(&mut imgs[p], generation, t.meta.manifest_version + 1, BlockNo::new(next), refs)?;
+    }
+    write_pages_inner(rel, &blks, imgs.as_flattened())?;
+    ch.set_scopes = true;
+    ch.nscopes = merged.len() as u32;
+    ch.scope_dir_gen = generation;
+    ch.scope_dir_blk = blks[0];
+    Ok(())
 }
 fn note_key_edit(rel: &sift_abi::HostRel, ch: &mut MfChange<'_>, e: &CSiftManifestEdit) -> Result<(), SiftError> {
     if e.nadd == 0 {
@@ -506,66 +445,56 @@ fn entry_unsettled(rel: &sift_abi::HostRel, e: &SiftPartitionEntry) -> Result<bo
         || e.pend_del_blk != INVALID_BLOCK_NUMBER
         || (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 }
-pub unsafe fn sift_manifest_split(
-    rel: &sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    split_key: *const u8,
-) -> u64 {
-    unsafe {
-        pg_call_res(rel.as_ptr(), || {
-            let new_id = bump_counter_inner(rel, true, 1)?;
-            let klo = *key_lo.cast::<BoundBytes>();
-            let _ = run_change_inner(rel, &[part_id, new_id], None, false, |rel, t, ch, _cr| {
-                let lf = find_leaf(t, &klo);
-                read_leaves(t, lf, 1, ch)?;
-                let idx = find_entry_idx(ch, part_id, &klo)?;
-                if entry_unsettled(rel, &ch.ents[idx])? {
-                    return Err(SiftError::prereq(
-                        format!(
-                            "sift index \"{}\": partition {part_id} still holds a slab, pending deletes or a column delta chain",
-                            rel_name_str(rel)
-                        ),
-                        "Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.",
-                    ));
-                }
-                let parts = read_parts_vec(rel, &ch.ents[idx], None, None, Some(&mut t.state.pages_read), None)?
-                    .unwrap_or_default();
-                let mut neu = SiftPartitionEntry::default();
-                let mut retired_tail = INVALID_BLOCK_NUMBER;
-                let rname = &rel.name();
-                (sift_rs_mf_split_entry(
-                    rname,
-                    &mut ch.ents[idx],
-                    split_key,
-                    new_id,
-                    &parts,
-                    parts.len() as i32,
-                    &mut neu,
-                    &mut retired_tail,
-                ))?;
-                if retired_tail != INVALID_BLOCK_NUMBER {
-                    ch.struct_release.push(retired_tail);
-                    ch.note_tail_bump(ch.ents[idx].part_id);
-                }
-                ch.ents.insert(idx + 1, neu);
-                ch.d_partitions = 1;
-                Ok(())
-            })?;
-            Ok(new_id)
-        })
-    }
+fn prefix_rel_err(name: &str, err: SiftError) -> SiftError {
+    let msg = format!("sift index \"{name}\": {err}");
+    let kind = match err.kind() {
+        sift_host::SiftErrorKind::InvalidParam { .. } => sift_host::SiftErrorKind::InvalidParam { msg },
+        sift_host::SiftErrorKind::Prereq { .. } => sift_host::SiftErrorKind::Prereq { msg },
+        _ => return err,
+    };
+    SiftError::new(kind).with_detail(err.detail()).with_hint(err.hint())
 }
-pub(crate) fn split_empty_inner(rel: &sift_abi::HostRel, keys: *const BoundBytes, n: c_int) -> Result<u64, SiftError> {
-    let first_id = bump_counter_inner(rel, true, n as u64)?;
-    let _ = run_change_inner(rel, &[], None, false, |_rel, t, ch, _cr| {
+
+pub fn sift_manifest_split(rel: &sift_abi::HostRel, part_id: u64, klo: &BoundBytes, split_key: &BoundBytes) -> u64 {
+    pg_call_res(rel.as_ptr(), || {
+        let new_id = bump_counter_inner(rel, true, 1)?;
+        let _ = run_change_inner(rel, &[part_id, new_id], None, false, |rel, t, ch, _cr| {
+            let lf = find_leaf(t, klo);
+            read_leaves(t, lf, 1, ch)?;
+            let idx = find_entry_idx(ch, part_id, klo)?;
+            if entry_unsettled(rel, &ch.ents[idx])? {
+                return Err(SiftError::prereq(
+                    format!(
+                        "sift index \"{}\": partition {part_id} still holds a slab, pending deletes or a column delta chain",
+                        rel_name_str(rel)
+                    ),
+                    "Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.",
+                ));
+            }
+            let parts = read_parts_vec(rel, &ch.ents[idx], None, None, Some(&mut t.state.pages_read), None)?
+                .unwrap_or_default();
+            let (neu, retired_tail) = split_partition_entry(&mut ch.ents[idx], split_key, new_id, &parts)
+                .map_err(|err| prefix_rel_err(&rel.name(), err))?;
+            if let Some(blk) = retired_tail {
+                ch.struct_release.push(blk.as_u32());
+                ch.note_tail_bump(ch.ents[idx].part_id);
+            }
+            ch.ents.insert(idx + 1, neu);
+            ch.d_partitions = 1;
+            Ok(())
+        })?;
+        Ok(new_id)
+    })
+}
+pub(crate) fn split_empty_inner(rel: &sift_abi::HostRel, keys: &[BoundBytes]) -> Result<u64, SiftError> {
+    let first_id = bump_counter_inner(rel, true, keys.len() as u64)?;
+    run_change_inner(rel, &[], None, false, |_rel, t, ch, _cr| {
         read_leaves(t, 0, 1, ch)?;
-        let before_n = ch.ents.len();
-        ch.ents.resize(before_n + n as usize, SiftPartitionEntry::default());
-        unsafe {
-            sift_rs_mf_split_empty(t.meta.manifest_version, ch.ents.as_mut_ptr(), before_n as i32, keys, n, first_id)
-        }?;
-        ch.d_partitions = n;
+        let [entry] = ch.ents.as_slice() else {
+            return Err(SiftError::invariant("sift: expected a newly initialized manifest"));
+        };
+        ch.ents = split_empty_entries(t.meta.manifest_version, entry, keys, first_id)?;
+        ch.d_partitions = keys.len() as i32;
         Ok(())
     })?;
     Ok(first_id)
@@ -610,7 +539,8 @@ pub unsafe extern "C" fn sift_manifest_merge(
                 }
                 let rname = &rel.name();
                 let drop_ent = ch.ents[di];
-                (sift_rs_mf_merge_bounds(rname, &mut ch.ents[ki], &drop_ent, di == ki + 1))?;
+                merge_partition_bounds(&mut ch.ents[ki], &drop_ent, di == ki + 1)
+                    .map_err(|err| prefix_rel_err(rname, err))?;
                 for idx in [ki, di] {
                     let tblk = disk_tail_blk(&ch.ents[idx]);
                     if tblk != INVALID_BLOCK_NUMBER {
@@ -645,11 +575,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
                     let before_k = ch.ents[ki];
                     let drop_e = ch.ents[di];
                     ch.account(&drop_e, &SiftPartitionEntry::default());
-                    sift_mf_fold_entry(
-                        &mut ch.ents[ki],
-                        opt_slice(parts.as_ptr(), (parts.len() as i32).max(0) as usize),
-                        parts.len() as i32,
-                    );
+                    fold_entry(&mut ch.ents[ki], &parts);
                     ch.ents[ki].manifest_gen = new_gen_inner(rel, 1)?;
                     let mut list = PartListWriter::new(rel, &ch.ents[ki], cr, None)?;
                     parts.iter().try_for_each(|part| list.push(part))?;

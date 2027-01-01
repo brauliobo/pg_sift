@@ -1,4 +1,4 @@
-use super::{page_mut, require_rel};
+use super::rel_handle;
 use crate::c::CAbiHost;
 use sift_abi::HostRel;
 use sift_f2_manifest::journal::{
@@ -18,37 +18,32 @@ const _: () = assert!(SiftPackedPageData::WIRE_SIZE == 272);
 const fn maxalign(v: u32) -> u32 {
     (v + 7) & !7
 }
-pub unsafe fn sift_f2_journal_init_page(page: *mut u8, h: *const SiftKeyJrnlHeader, header: bool) {
-    unsafe {
-        let (Ok(buf), Some(hdr)) = (page_mut(page, "sift_f2_journal_init_page"), h.as_ref()) else {
-            return;
-        };
-        let mut pw = PageWriter::init(buf, SiftPageType::KeyJrnl, KJ_GEN, 0);
-        if header {
-            if pw.set_used(SIFT_KJ_HEADER_SIZE).is_ok() {
-                let _ = hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_HEADER_SIZE]);
-                let _ = pw.seal();
-            }
-        } else if pw.set_used(SIFT_KJ_PAGE_HDR_SIZE).is_ok() {
-            let slot_hdr = SiftKeyJrnlPageHdr {
-                magic: SIFT_KJ_MAGIC,
-                version: hdr.version,
-                nrec: 0,
-                crc32c: 0,
-                trim: 0,
-                lineage: hdr.lineage,
-            };
-            slot_hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_PAGE_HDR_SIZE]);
+pub fn sift_f2_journal_init_page(buf: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], hdr: &SiftKeyJrnlHeader, header: bool) {
+    let mut pw = PageWriter::init(buf, SiftPageType::KeyJrnl, KJ_GEN, 0);
+    if header {
+        if pw.set_used(SIFT_KJ_HEADER_SIZE).is_ok() {
+            let _ = hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_HEADER_SIZE]);
             let _ = pw.seal();
         }
+    } else if pw.set_used(SIFT_KJ_PAGE_HDR_SIZE).is_ok() {
+        let slot_hdr = SiftKeyJrnlPageHdr {
+            magic: SIFT_KJ_MAGIC,
+            version: hdr.version,
+            nrec: 0,
+            crc32c: 0,
+            trim: 0,
+            lineage: hdr.lineage,
+        };
+        slot_hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_PAGE_HDR_SIZE]);
+        let _ = pw.seal();
     }
 }
 pub(crate) fn sift_rs_journal_read_header(
-    rel: *mut HostRel,
+    rel: &HostRel,
     out_hdr: &mut SiftKeyJrnlHeader,
     out_present: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel_h = require_rel(rel, "sift_rs_journal_read_header")?;
+    let rel_h = rel_handle(rel);
     let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
     let blk = BlockNo::new(meta.data.jrnl_blk);
     if !blk.is_valid() {

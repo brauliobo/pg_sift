@@ -18,7 +18,7 @@ pub use crate::lock::touched::{
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::xid::xid_precedes;
-pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
+pub use sift_pg_sys::pg::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     Rehash, RowLockEntry, RowLockKey, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD,

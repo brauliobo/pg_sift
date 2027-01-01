@@ -18,14 +18,14 @@ impl PgHash {
     pub(crate) fn initialized(self) -> bool {
         !self.0.is_null()
     }
-    pub(crate) unsafe fn create<K, V>(cx: *mut HostMemCtx, name: &'static CStr) -> Self {
+    pub(crate) unsafe fn create<K, V>(cx: &HostMemCtx, name: &'static CStr) -> Self {
         let mut table = ptr::null_mut();
         unsafe {
             pg_global::call(|err| {
                 sift_pdl_pg_hash_create(
                     64,
                     crate::host::input_ptr(name.as_ptr()),
-                    cx.cast(),
+                    cx.as_ptr(),
                     size_of::<K>() as u64,
                     size_of::<V>() as u64,
                     &mut table,

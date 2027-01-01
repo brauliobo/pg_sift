@@ -137,16 +137,6 @@ pub struct RootNativeOrder {
 
 #[repr(C)]
 #[derive(Debug, Default)]
-pub struct RootDefFields {
-    pub col_type: u8,
-    pub lane: u8,
-    pub kind: u8,
-    pub flags: u16,
-    pub path_empty: bool,
-}
-
-#[repr(C)]
-#[derive(Debug, Default)]
 pub struct RootAutoPaths {
     pub pending: bool,
     pub paths_pending: bool,

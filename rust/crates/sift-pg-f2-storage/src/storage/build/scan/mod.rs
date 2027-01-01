@@ -20,7 +20,7 @@ use crate::f2::storage::build::scan::types::{
     SIFT_DV_MASK_WORDS, STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, scan_pg_set,
     sift_scan_pg_gran_stat, sift_scan_pg_stat,
 };
-use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
+use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
 use crate::f2::storage::l0::delvec::CDvGran;
@@ -41,7 +41,7 @@ use sift_f2_l0::scan_algo::{
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 pub(crate) fn cur_mcxt() -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
+    unsafe { sift_pg_base::pg::externs::CurrentMemoryContext }
 }
 pub(crate) fn scan_emit_impl(
     s: &sift_abi::HostF2Scan,
@@ -376,7 +376,7 @@ pub unsafe extern "C" fn sift_f2_select_entry(
 ) -> bool {
     unsafe {
         let flags = if (*tv).has_col_delta { crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags } else { 0 };
-        *win = sift_f2_time_window_clean_flags(flags, time);
+        *win = sift_f2_time_window_clean_flags(flags, &*time);
         sift_f2_entry_meets_keys(e.cast(), keys.cast())
     }
 }

@@ -75,11 +75,10 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
         if f.is_null() {
             return Ok(());
         }
-        let marks = crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, pin.part, f.cast())?;
+        let marks = crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, &*pin.part, &*f.cast())?;
         let Some(km) = marks.and_then(HeldKeyMarks::get) else { return Ok(()) };
         let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
-        let range_ptr = range.map_or(ptr::null(), ptr::from_ref);
-        if !crate::f2::storage::part::prune::sift_f2_key_range_plan(f, range_ptr.cast(), (&raw mut plan).cast()) {
+        if !crate::f2::storage::part::prune::sift_f2_key_range_plan(&*f.cast(), range, &mut plan) {
             return Ok(());
         }
         let highest = [0xffu8; 40];
@@ -89,7 +88,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             let low = km.lo(g);
             let next = || (g + 1 < km.ngranules()).then(|| km.lo(g + 1));
             let high = km.hi(g).or_else(next).unwrap_or(&highest[..low.len()]);
-            if crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps((&raw const plan).cast(), low, high) {
+            if crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps(&*(&raw const plan).cast(), low, high) {
                 gids[kept] = g;
                 kept += 1;
             }
@@ -194,7 +193,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     hi: u64,
     one_block: bool,
     load_fn: Option<super::GranuleLoader>,
-    visitor: GranuleVisitor<'_>,
+    visitor: &mut GranuleVisitor<'_, '_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let gd = &*pin.gdir.add(g as usize);
@@ -220,7 +219,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                 g,
                 match load_nn {
                     super::GranuleLoader::Cache => (crate::host::sift_f2_gcache_get as *const u8).cast_mut().cast(),
-                    super::GranuleLoader::Host(f) => f,
+                    super::GranuleLoader::Uncached => sift_f2s3_loc_gbuf_load_fn().cast_mut(),
                 },
                 output,
                 eb,
@@ -235,18 +234,13 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                     stop = crate::storage::root::scan::loc::loc_cb_inner(gb_nn, pin, g, entry, arg)?;
                 }
             }
-            GranuleVisitor::Scan(callback) => {
-                crate::guard::call_host(|eb| {
-                    f2e_loc_visit(
-                        gb,
-                        crate::host::input_ptr(ptr::from_ref(entry)),
-                        tail.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut().cast()),
-                        callback.argument,
-                        callback.function.cast_mut(),
-                        &mut stop,
-                        eb,
-                    )
-                })?;
+            GranuleVisitor::Scan(visit) => {
+                let buffer = held
+                    .as_ref()
+                    .ok_or_else(|| crate::storage::common::corrupt_err("Granule loader returned no buffer."))?;
+                let tail =
+                    tail.ok_or_else(|| crate::storage::common::corrupt_err("Missing partition tail during TID scan."))?;
+                visit(&*buffer.as_ptr().cast(), entry, tail.pd_head)?;
             }
         }
         Ok(stop)
@@ -343,7 +337,7 @@ sift_pg_base::pg_extern! {
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_slab_gate_reread_try();
     pub(super) fn sift_f2s3_loc_packed_call_try(packed_fn: *const c_void, pin: *mut CSiftF2PartPin, entry: *const CSiftPartitionEntry, hits: *const TidHashHitC, nhits: c_int, arg: *mut c_void, taken_out: *mut bool);
-    fn f2e_loc_visit(buffer: *mut c_void, entry: *mut c_void, tail: *mut c_void, arg: *mut c_void, visit: *mut c_void, stop: *mut bool);
+
     fn f2e_loc_load(rel: *mut HostRel, store: *mut sift_pg_table::types::CSiftF2Store, pin: *mut c_void, granule: u32, loader: *mut c_void, buffer: *mut *mut c_void);
     fn f2e_loc_rel(rel: *mut HostRel, metadata: *mut *mut c_void);
 }

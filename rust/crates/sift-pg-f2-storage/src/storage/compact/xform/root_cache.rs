@@ -69,7 +69,7 @@ unsafe fn write_pinned_outputs(
             if !pinned.extents.is_empty() {
                 let n = pinned.extents.len();
                 let bytes = n * core::mem::size_of::<CExtent>();
-                let dst = pg_alloc(ptr::null_mut(), bytes, false).cast::<CExtent>();
+                let dst = pg_alloc(None, bytes, false).cast::<CExtent>();
                 if dst.is_null() {
                     return Err(oom_err());
                 }

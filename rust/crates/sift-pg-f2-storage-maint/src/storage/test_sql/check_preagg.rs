@@ -1,4 +1,4 @@
-use crate::f2::manifest::fsm::release_guard::{CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_part};
+use crate::f2::manifest::fsm::release_guard::UncommittedGuard;
 use crate::f2::storage::abi::base::{CPartBuf, SEC_PREAGG, pg_free};
 use crate::f2::storage::abi::consts::{F2T_AM_PREAGG, F2T_PREAGG_MAGIC};
 use crate::f2::storage::abi::consts::{
@@ -465,13 +465,12 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
                 }
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
-            let mut next = ledger;
+            let mut next = ledger.clone();
             let mut next_recs: Vec<SiftDerivedRecord> =
                 vec![sift_pg_base::zero::FromZeros::new_zeroed(); (ledger.n.max(1)) as usize];
-            next.records = next_recs.as_mut_ptr();
             next.header.total_derived_bytes = 0;
             next.total_slack_bytes = 0;
-            let mut guard: CSiftUncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut guard: UncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
             for i in 0..ledger.n {
                 let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -512,9 +511,6 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
                         );
                     }
                     rec.link.derived_gen = npd.part_gen;
-                    crate::guard::call_host(|eb| {
-                        sift_rs_uncommitted_guard_track_part(&mut guard, (&raw const npd).cast::<u8>(), pid, eb)
-                    })?;
                     rewritten += 1;
                 }
                 next.header.total_derived_bytes += rec.part.nbytes;
@@ -527,6 +523,7 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
             if rewritten == 0 {
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
+            next.records = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&next_recs)?.into_raw();
             requests::WriteLedger {
                 relation: rel.raw().cast(),
                 before: ((&raw const next).cast_mut()).cast(),

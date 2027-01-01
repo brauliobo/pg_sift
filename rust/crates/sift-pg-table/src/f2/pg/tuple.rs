@@ -3,17 +3,16 @@ use core::ffi::c_char;
 use sift_abi::handles::Varlena;
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 use sift_pg_base::sys::pg::{HeapTupleData, HeapTupleHeaderData, MinimalTupleData, SysScanDescData};
+use sift_pg_sys::pg::get_typtype;
 
+use sift_pg_sys::pg::{heap_copytuple, heap_tuple_from_minimal_tuple};
 unsafe extern "C" {
-    fn heap_copytuple(tuple: *mut HeapTupleData) -> *mut HeapTupleData;
-    fn heap_tuple_from_minimal_tuple(mtup: *mut MinimalTupleData) -> *mut HeapTupleData;
     fn detoast_attr(attr: *mut Varlena) -> *mut Varlena;
     fn heap_compute_data_size(tuple_desc: *mut sift_abi::PgTupleDesc, values: *mut u64, isnull: *mut bool) -> usize;
-    fn get_typtype(typid: u32) -> c_char;
 }
 
 pg_try! {
-    element_type(in_oid: u32) -> u32 => pg_externs::get_element_type(in_oid);
+    element_type(in_oid: u32) -> u32 => sift_pg_sys::pg::get_element_type(in_oid);
     init_srf(in_fc: *mut sift_abi::HostCallInfo) => pg_server::InitMaterializedSRF(in_fc, 0);
     copy_tuple(in_tuple: *mut HeapTupleData) -> *mut HeapTupleData => heap_copytuple(in_tuple);
     expand_tuple(minimaltuple: *mut MinimalTupleData) -> *mut HeapTupleData => heap_tuple_from_minimal_tuple(minimaltuple);

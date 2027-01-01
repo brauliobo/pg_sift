@@ -1,17 +1,20 @@
 pub mod api;
 pub mod merge;
 pub mod part_codecs;
+#[cfg(feature = "testing")]
+pub mod selftest;
 pub mod summary;
 pub mod wire;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
-use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
+use crate::f2::storage::l0::rowbuf::CRows;
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use merge::*;
 pub use part_codecs::*;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_l0::rows::Rows;
 pub(crate) use summary::*;
 pub use wire::*;
 pub const P1_SUM_MAGIC: u32 = 0x5031_5332;
@@ -43,17 +46,6 @@ pub fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     k ^= k >> 33;
     k
-}
-#[inline]
-pub(crate) fn rowbuf_values(rb: &CRowBuf, c: usize) -> u32 {
-    unsafe {
-        if rb.group_of(c).is_some() {
-            let p = (*rb.parent.add(c)) as usize;
-            *rb.nelem.add(p)
-        } else {
-            rb.n as u32
-        }
-    }
 }
 pub use sift_pg_col::host::types::{CDictsEntry, CPartCodecs};
 /// C-ABI mirror of `SiftP1ColSummary` (952 bytes).
@@ -103,18 +95,19 @@ sift_pg_base::from_zeros!(CP1ColSummary);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CP1WorkerSummary {
-    cx: *mut HostMemCtx,
-    f: *const CF2Rel,
-    budget: usize,
-    ncols: c_int,
-    _pad0: c_int,
-    total_rows: u64,
-    cols: *mut CP1ColSummary,
-    preagg_rb: *mut CRowBuf,
-    preagg_cap: u32,
-    _pad1: u32,
-    preagg_mem_cap: usize,
-    prng_state: u64,
+    pub cx: *mut HostMemCtx,
+    pub f: *const CF2Rel,
+    pub budget: usize,
+    pub ncols: c_int,
+    pub _pad0: c_int,
+    pub total_rows: u64,
+    pub cols: *mut CP1ColSummary,
+    /// Rows from which the pre-aggregation is planned, which live as long as `cx`, or null.
+    pub preagg: *mut Rows,
+    pub preagg_cap: u32,
+    pub _pad1: u32,
+    pub preagg_mem_cap: usize,
+    pub prng_state: u64,
 }
 /// C-ABI mirror of `SiftDictLookup` (16 bytes).
 #[repr(C)]
@@ -193,7 +186,6 @@ const _: () = assert!(core::mem::size_of::<CP1ScopeCol>() == 312);
 const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 pub use crate::f2::storage::build::core::pg::build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
-use crate::pg::externs::sift_r3_host_mcxt_allocated;
 #[inline]
 pub(super) unsafe fn sift_r3_p1_zstd_train_dict(
     dict: &mut [core::mem::MaybeUninit<u8>],
@@ -226,10 +218,7 @@ pub(super) unsafe fn sift_r3_p1_zstd_compress_zdict(
         )
     }
 }
-#[inline]
-pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    unsafe { sift_r3_host_mcxt_allocated(cx, true) }
-}
+pub use crate::f2::storage::leaf::pg_mcxt_mem_allocated as sift_r3_p1_ctx_mem_allocated;
 pub use crate::host::sift_mem_release_os as sift_r3_p1_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {

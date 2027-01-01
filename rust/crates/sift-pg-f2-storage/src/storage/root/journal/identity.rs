@@ -33,12 +33,12 @@ pub(crate) unsafe fn peek_bound_att(index: &HostRel) -> Result<i16, SiftError> {
             return Ok(0);
         }
         let mut page = [0u8; BLCKSZ];
-        sift_f2s3_jrnl_peek_pages_try(index, 0, page.as_mut_ptr())?;
+        sift_f2s3_jrnl_peek_pages_try(index, 0, &mut page)?;
         let jrnl_blk = peek_meta_jrnl_blk(&page, nblocks);
         if jrnl_blk == INVALID_BLOCK_NUMBER {
             return Ok(0);
         }
-        sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, page.as_mut_ptr())?;
+        sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, &mut page)?;
         Ok(peek_jrnl_bound_att(&page))
     }
 }
@@ -58,7 +58,7 @@ pub unsafe fn resolve_identity(
     unsafe {
         sift_f2s3_jrnl_visit(12, 1);
         let explicit_att = sift_jrnl_explicit(index.as_ptr());
-        let bound_att = if inspect_header { peek_bound_att(&*index)? } else { 0 };
+        let bound_att = if inspect_header { peek_bound_att(index)? } else { 0 };
         let named = select_named_att(bound_att, explicit_att, referenced_key);
         if named != 0 {
             if named_att_conflicts(named, explicit_att, referenced_key) {
@@ -69,7 +69,7 @@ pub unsafe fn resolve_identity(
                     bound_attnum: named,
                 });
             }
-            let (status, uoid) = check_eligible_att(&*heap, named, explicit_att == 0)?;
+            let (status, uoid) = check_eligible_att(heap, named, explicit_att == 0)?;
             return Ok(CJournalIdentity {
                 status,
                 attnum: if status == SIFT_JID_OK { named } else { 0 },
@@ -83,7 +83,7 @@ pub unsafe fn resolve_identity(
         })?;
         let mut pk_status = SIFT_JID_NONE;
         if pk_oid != 0 {
-            let (pst, _) = check_eligible_att(&*heap, pk_att, true)?;
+            let (pst, _) = check_eligible_att(heap, pk_att, true)?;
             pk_status = pst;
             if pk_status == SIFT_JID_OK {
                 return Ok(CJournalIdentity {
@@ -94,7 +94,7 @@ pub unsafe fn resolve_identity(
                 });
             }
         }
-        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(&*heap)?;
+        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(heap)?;
         let len = usize::try_from(nc).unwrap_or(0);
         let pairs: Vec<(i16, u32)> =
             opt_slice(atts_ptr, len).iter().copied().zip(opt_slice(oids_ptr, len).iter().copied()).collect();

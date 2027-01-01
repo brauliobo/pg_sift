@@ -1,6 +1,7 @@
 use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::leaf::scan::sc_page_try;
 use core::ffi::c_void;
+use sift_pg_base::pg::executor::Slot;
 use sift_table_am::page_sample::{
     PageRowBuffer, SAMPLE_INVALID_BLOCK, SAMPLE_INVALID_OFFSET, SAMPLE_MAX_BLOCK, SampleSpanCollector, SampleSpanMap,
     part_needs_sparse_refine,
@@ -34,10 +35,9 @@ pub struct SiftTblF2SampleRs {
     pub pos: u32,
     pub map: SampleSpanMap,
 }
-use crate::host::{sift_f2_gbuf_unhold, sift_f2_tid_scan_view};
+use crate::host::sift_f2_gbuf_unhold;
 use crate::leaf::page_smp::{
-    pg_clear_slot, pg_emit_try, pg_load_visit_try, smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try,
-    virtual_blocks,
+    pg_emit_try, pg_load_visit_try, smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
 };
 /* =========================================================================
  * table/f2/page.c
@@ -45,7 +45,7 @@ use crate::leaf::page_smp::{
 fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
     unsafe {
         for r in pg.rows.drain_all() {
-            sift_f2_gbuf_unhold(r.gb.cast());
+            sift_f2_gbuf_unhold(&*r.gb.cast());
         }
         pg_mcxt_reset(pg.patch_cx);
     }
@@ -72,7 +72,7 @@ pub(crate) unsafe fn page_emit_impl(
     slot: &sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        pg_clear_slot(slot);
+        slot.clear()?;
         let Some(pg) = pg else {
             return Ok(false);
         };
@@ -92,7 +92,7 @@ unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Re
     unsafe {
         sm.blk = SAMPLE_INVALID_BLOCK;
         let rel = &*pg.rel;
-        let view: &crate::types::CSiftPlanSnapshot = &*sift_f2_tid_scan_view(pg.tid_scan.cast()).cast();
+        let view: &crate::types::CSiftPlanSnapshot = &*(*pg.tid_scan.cast::<crate::types::TidScan<'_>>()).view.cast();
         let mut col = SampleSpanCollector::with_capacity(view.total_nparts().max(1));
         let mut loose = false;
         'partitions: for i in 0..view.npartitions() {

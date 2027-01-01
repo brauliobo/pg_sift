@@ -46,7 +46,7 @@ use crate::f2::storage::granule::frame::{
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range;
 use crate::f2::storage::granule::promo::decode_promoted_strings;
 use crate::f2::storage::granule::vec::key_present_check_impl;
-pub(crate) use chunks::*;
+pub use chunks::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub(crate) use decode::*;
@@ -98,7 +98,7 @@ fn inline_table(c: &CChunk) -> u64 {
 fn view_table(c: &CChunk) -> u64 {
     (c.nnonnull as u64) * (core::mem::size_of::<SiftStrView>() as u64)
 }
-fn inline_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
+fn inline_str(c: &CChunk, k: u32) -> Result<&[u8], SiftError> {
     unsafe {
         let table = inline_table(c);
         let base = c.body.cast::<u8>().add(4 * k as usize);
@@ -107,44 +107,55 @@ fn inline_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
         if o1 < o0 || (o1 as u64) > (c.body_len as u64 - table) {
             return Err(corrupt_err("sift: an inline string of a chunk is past its end"));
         }
-        let p = c.body.add(table as usize + o0 as usize);
-        Ok((p, o1 - o0))
+        let p = c.body.cast::<u8>().add(table as usize + o0 as usize);
+        Ok(sift_pg_base::guard::opt_slice(p, (o1 - o0) as usize))
     }
 }
-fn view_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
+fn view_str(c: &CChunk, k: u32) -> Result<&[u8], SiftError> {
     unsafe {
         let table = view_table(c);
-        let at = c.body.add((k as usize) * core::mem::size_of::<SiftStrView>());
+        let at = c.body.cast::<u8>().add((k as usize) * core::mem::size_of::<SiftStrView>());
         let vlen = at.cast::<u32>().read_unaligned();
-        let voff = at.cast::<u8>().add(8).cast::<u64>().read_unaligned();
+        let voff = at.add(8).cast::<u64>().read_unaligned();
         if vlen > 12 && !range_within(voff, vlen as u64, c.body_len as u64 - table) {
             return Err(corrupt_err(format!("sift: a string of a chunk lies outside its {} bytes", c.body_len)));
         }
-        let p = if vlen <= 12 { at.add(4) } else { c.body.add(table as usize + voff as usize) };
-        Ok((p, vlen))
+        let p = if vlen <= 12 { at.add(4) } else { c.body.cast::<u8>().add(table as usize + voff as usize) };
+        Ok(sift_pg_base::guard::opt_slice(p, vlen as usize))
     }
 }
-pub(crate) fn chunk_open_str_inline_impl(c: &CChunk) -> Result<(*const u32, *const c_char), SiftError> {
+pub(crate) fn chunk_open_str_inline_impl(c: &CChunk) -> Result<(&[u32], &[u8]), SiftError> {
     unsafe {
         let table = inline_table(c);
         body_holds(c, table)?;
-        let first = c.body.cast::<u32>().read_unaligned();
+        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+        let (table, bytes) = body.split_at(table as usize);
+        let offsets = crate::f2::storage::abi::plain::records::<u32>(table)?;
+        let first = offsets[0];
         if first != 0 {
             return Err(corrupt_err(format!("sift: the strings of an inline chunk start at {first}")));
         }
         for k in 0..c.nnonnull as u32 {
             let _ = inline_str(c, k)?;
         }
-        Ok((c.body.cast::<u32>(), c.body.add(table as usize)))
+        Ok((offsets, bytes))
     }
 }
-pub(crate) fn chunk_open_str_view_impl(c: &CChunk) -> Result<(*const c_char, *const c_char), SiftError> {
+pub(crate) fn chunk_open_str_view_impl(c: &CChunk) -> Result<(&[[u8; 16]], &[u8]), SiftError> {
     let table = view_table(c);
     body_holds(c, table)?;
     for k in 0..c.nnonnull as u32 {
         let _ = view_str(c, k)?;
     }
-    Ok((c.body, unsafe { c.body.add(table as usize) }))
+    Ok(unsafe {
+        (
+            sift_pg_base::guard::opt_slice(c.body.cast::<[u8; 16]>(), c.nnonnull as usize),
+            sift_pg_base::guard::opt_slice(
+                c.body.cast::<u8>().add(table as usize),
+                c.body_len as usize - table as usize,
+            ),
+        )
+    })
 }
 fn check_validity_ref(rf: &CChunkRef, nrows: c_int) -> Result<(), SiftError> {
     if rf.nnonnull > nrows as u32 || ((rf.enc & SIFT_ENC_NULL_SPARSE) != 0 && (rf.enc & SIFT_ENC_NONNULL_SPARSE) != 0) {
@@ -188,13 +199,7 @@ fn blob_len(raw: &[u8], what: &str) -> Result<u32, SiftError> {
     }
     Ok(len)
 }
-pub(crate) fn cc_blob_ints_impl(
-    raw: &[u8],
-    nvals: u32,
-    k0: c_int,
-    k1: c_int,
-    out: &mut [i64],
-) -> Result<(), SiftError> {
+pub fn cc_blob_ints_impl(raw: &[u8], nvals: u32, k0: c_int, k1: c_int, out: &mut [i64]) -> Result<(), SiftError> {
     let len = blob_len(raw, "a codec blob")?;
     unsafe {
         let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {

@@ -9,9 +9,9 @@ use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 pub use sift_pg_base::abi::consts::NO_LOCK;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
-use sift_pg_base::pg::externs::IsInParallelMode;
-pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
 use sift_pg_sys::pg::GetCurrentTransactionNestLevel;
+use sift_pg_sys::pg::IsInParallelMode;
+pub use sift_pg_sys::pg::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::SIFT_ESC_STRIPES;
 pub use sift_table_f2::lock::esc::{SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_F2_ROW_2PC_LOCK_BLKNO};
@@ -71,7 +71,7 @@ const MODE_LOCK: (u32, u32, u32) = (0, 0, 0);
 fn make_or_do_without() -> Result<Option<RowLockShm>, SiftError> {
     let (db, rel, blk) = MODE_LOCK;
     let mut alone = false;
-    if !unsafe { IsInParallelMode() } {
+    if !IsInParallelMode() {
         sift_r3_esc_page_lock_try(db, rel, blk, EXCLUSIVE_LOCK, true, &mut alone)?;
     }
     if !alone {
@@ -145,39 +145,35 @@ pub fn ensure_lock(st: &mut EscState, loc: RelFileLocator, dbid: u32, relid: u32
     idx
 }
 pub fn note_transition(st: &mut EscState, idx: usize) {
-    unsafe {
-        if GetCurrentTransactionNestLevel() <= 1 {
-            return;
-        }
-        let sub = GetCurrentSubTransactionId();
-        let l = st.locks[idx];
-        if st.sublog.iter().rev().take_while(|r| r.subxid == sub).any(|r| r.loc == l.loc && r.part_id == l.part_id) {
-            return;
-        }
-        st.sublog.push(EscSubRecord {
-            loc: l.loc,
-            part_id: l.part_id,
-            subxid: sub,
-            prev_intent: l.intent_mode,
-            prev_esc: l.esc_mode,
-            prev_held_max: l.held_max,
-            prev_fast: l.fast_mode,
-            prev_esc_sub: l.esc_sub,
-            took_split_pin: false,
-        });
+    if GetCurrentTransactionNestLevel() <= 1 {
+        return;
     }
+    let sub = GetCurrentSubTransactionId();
+    let l = st.locks[idx];
+    if st.sublog.iter().rev().take_while(|r| r.subxid == sub).any(|r| r.loc == l.loc && r.part_id == l.part_id) {
+        return;
+    }
+    st.sublog.push(EscSubRecord {
+        loc: l.loc,
+        part_id: l.part_id,
+        subxid: sub,
+        prev_intent: l.intent_mode,
+        prev_esc: l.esc_mode,
+        prev_held_max: l.held_max,
+        prev_fast: l.fast_mode,
+        prev_esc_sub: l.esc_sub,
+        took_split_pin: false,
+    });
 }
 #[inline]
 pub fn dir_arg_of(l: &LocalLock) -> DirArg {
-    unsafe {
-        DirArg {
-            loc: l.loc,
-            part_id: l.part_id,
-            top: GetTopTransactionIdIfAny(),
-            cur: 0,
-            subxid: GetCurrentSubTransactionId(),
-            mode: c_int::from(l.esc_mode.max(0)),
-        }
+    DirArg {
+        loc: l.loc,
+        part_id: l.part_id,
+        top: GetTopTransactionIdIfAny(),
+        cur: 0,
+        subxid: GetCurrentSubTransactionId(),
+        mode: c_int::from(l.esc_mode.max(0)),
     }
 }
 pub fn sift_esc_rel_is_escalated(loc: &RelFileLocator) -> bool {

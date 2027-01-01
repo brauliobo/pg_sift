@@ -1,17 +1,28 @@
+use super::op_dispatch::{scan_pg_gran_stat, scan_pg_stat};
+use super::op_dispatch_ops::scan_lazy_granule_load;
 use super::types::{CPartPreds, CScanPgInfo, CSiftLazyGranule, SIFT_COLS_STR};
+use super::types::{CSiftCfiltPred, GSTAT_BYTES_COMP, SIFT_CFILT_WORDS, STAT_COMPRESSED};
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::host::SiftConjunctInit;
+use crate::storage::abi::base::CColPred;
+use crate::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::storage::abi::granule_gp::{CCfiltPred, CR3ColDef};
 use crate::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
 use crate::storage::granule::filter::cfilt_compile_impl;
+use crate::storage::meta::adaptive::SiftAdaptiveFilter;
+use crate::storage::meta::lazy::{GranuleConjuncts, filter_granule};
 use crate::storage::meta::stats::{PredicateShape, predicate_prior};
 use crate::storage::store::types::pg_alloc0;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_f2_part::store::state::PredChunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::mcxt::PgMcxtGuard;
+
+/// The bytes of a stored granule before its chunk references.
+const GRANULE_HDR_LEN: usize = 16;
 
 unsafe extern "C" {
     fn sift_scan_put(
@@ -27,7 +38,7 @@ unsafe extern "C" {
         scan: *mut HostF2Scan,
         preds: *mut CCfiltPred,
         valid: *mut bool,
-        init: *const SiftConjunctInit,
+        order: *const SiftAdaptiveFilter,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_scan_load(
@@ -78,7 +89,95 @@ pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), Sif
             };
             init.push(SiftConjunctInit { col: pred.col, pass_prior, cpu_ns_row, barrier_group: 0, io_bytes_row: 0.0 });
         }
-        call_host(|err| sift_scan_bind_filter(s.as_ptr(), compiled, valid, init.as_ptr(), err))
+        let order = SiftAdaptiveFilter::new(scan.cx, &init)?;
+        call_host(|err| sift_scan_bind_filter(s.as_ptr(), compiled, valid, &order, err))
+    }
+}
+
+/// The predicates of an index scan on one granule of a part.
+struct ScanConjuncts<'a> {
+    rel: &'a HostRel,
+    scan: &'a HostF2Scan,
+    granule: &'a mut CSiftLazyGranule,
+    view: &'a CGranuleView,
+    preds: &'a [CColPred],
+    compiled: &'a [CSiftCfiltPred],
+    usable: &'a [bool],
+    exceptions: &'a [bool],
+    decided: &'a mut [bool],
+}
+
+impl GranuleConjuncts for ScanConjuncts<'_> {
+    fn runnable(&self, slot: usize) -> bool {
+        !self.decided[slot] && !self.exceptions[slot] && self.usable[slot]
+    }
+    fn missing_chunk(&self, slot: usize) -> Option<PredChunk> {
+        let chunk_idx = self.preds[slot].col + 1;
+        let at = chunk_idx as usize;
+        // SAFETY: the granule has a flag and a chunk reference, not aligned, for each column and for the row addresses.
+        unsafe {
+            if *self.granule.loaded.add(at) {
+                return None;
+            }
+            let chunk = self.granule.rec.add(GRANULE_HDR_LEN).cast::<CChunkRef>().add(at).read_unaligned();
+            Some(PredChunk { chunk_idx, off: chunk.off, len: chunk.len })
+        }
+    }
+    fn placement(&self) -> (u64, u32) {
+        (self.granule.base, self.granule.prefix_len)
+    }
+    fn load(&mut self, chunks: &[c_int]) -> Result<u64, SiftError> {
+        let bytes = scan_lazy_granule_load(self.rel, self.granule, chunks)?;
+        // SAFETY: the scan is live.
+        scan_pg_gran_stat(self.scan, GSTAT_BYTES_COMP, bytes);
+        Ok(bytes)
+    }
+    fn view(&self) -> &CGranuleView {
+        self.view
+    }
+    fn compiled(&self, slot: usize) -> &CCfiltPred {
+        self.compiled[slot].kernel()
+    }
+    fn ran(&mut self, slot: usize, decided: bool) {
+        self.decided[slot] = decided;
+        scan_pg_stat(STAT_COMPRESSED, 1);
+    }
+}
+
+/// Clears the rows of `active` that fail a predicate a chunk can answer as it is stored, and returns how many are left.
+///
+/// # Safety
+/// `s` is a compiled scan with `pp` as its predicates on the part of `lg`, which `view` shows. `exceptions` and
+/// `decided` have an entry for each predicate, and `active` a bit for each row of a granule.
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn filter_chunks(
+    rel: &HostRel,
+    s: &HostF2Scan,
+    lg: *mut CSiftLazyGranule,
+    view: *const CGranuleView,
+    pp: *const CPartPreds,
+    exceptions: *const bool,
+    decided: *mut bool,
+    active: *mut u64,
+) -> Result<u32, SiftError> {
+    // SAFETY: the caller upholds the contract above.
+    unsafe {
+        let info = CScanPgInfo::load(s);
+        let order = &mut *info.order;
+        let np = order.order().len();
+        let mut granule = ScanConjuncts {
+            rel,
+            scan: s,
+            granule: &mut *lg,
+            view: &*view,
+            preds: crate::guard::opt_slice(info.preds, np),
+            compiled: crate::guard::opt_slice((*pp).cf, np),
+            usable: crate::guard::opt_slice(info.cf_ok, np),
+            exceptions: crate::guard::opt_slice(exceptions, np),
+            decided: crate::guard::opt_slice_mut(decided, np),
+        };
+        let nrows = u32::from(granule.granule.gd.nrows);
+        filter_granule(order, &mut granule, nrows, crate::guard::opt_slice_mut(active, SIFT_CFILT_WORDS))
     }
 }
 

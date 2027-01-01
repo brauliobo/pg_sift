@@ -1,5 +1,5 @@
 //! Unit tests for safe algorithms (`proj_algo`, `scan_algo`,
-//! `stage_slice`, `gbuf_algo`, `l0_stage_algo`, `delvec_algo`, `p1_observe`, `rowbuf_algo`).
+//! `gbuf_algo`, `l0_stage_algo`, `delvec_algo`, `p1_observe`, `rowbuf_algo`).
 
 use core::cmp::Ordering;
 
@@ -31,12 +31,6 @@ use sift_f2_l0::scan_algo::{
     bound_excludes, coalesce_prefetch_pages, eq_pass_selectivity, f64_order_i64, first_reaching_partition,
     last_overlapping_partition, part_skipped_bsearch, scan_bitmap_answers, subtract_dead_mask, time_stride_prune,
     zone_ordered_range,
-};
-use sift_f2_l0::stage_slice::{
-    STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, all_rows_frozen, is_group_empty, scan_child_col_stats,
-    scan_top_col_flags, stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
-    write_child_ints, write_child_str_lens, write_compact_ints, write_compact_u32s, write_group_counts,
-    write_stage_dels, write_top_col_meta, write_xmin_cmin,
 };
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, fmix64};
 
@@ -158,65 +152,8 @@ fn scan_algo_bounds_bitmaps_strides_and_partitions() {
 }
 
 #[test]
-fn stage_slice_and_gbuf_algo_roundtrip() {
-    let mut out = Vec::new();
-    write_compact_u32s(&[7, 7, 7], None, None, 0, 3, &mut out);
-    assert_eq!(out[0], STAGE_ENC_CONST);
-    out.clear();
-    write_compact_ints(&[100, 105, 102], None, Some(&[2, 0, 1]), 0, 3, &mut out);
-    assert_eq!(out[0], STAGE_ENC_U8);
-    out.clear();
-    write_compact_u32s(&[10, 300], None, None, 0, 2, &mut out);
-    assert_eq!(out[0], STAGE_ENC_U16);
-
-    let (fl, an, av, ht, hx) = scan_top_col_flags(&[false, true], &[0, 2], Some(&[0, 4]), None, 0, 2, false);
-    assert!(!an && !av && ht && hx && fl != 0);
-    out.clear();
-    write_top_col_meta(&[false, true], &[0, 2], None, 0, 2, an, av, ht, &mut out);
-    assert_eq!(out, vec![0, 1, 0, 2]);
-
-    let estart = [0u32, 2, 2, 4];
-    let perm = [2i32, 0, 1];
-    let st = scan_child_col_stats(&estart, &perm, 0, 3, &[false; 4], &[0; 4], None, Some(&[10, 20, 30, 40]), None);
-    assert_eq!(st.nvals, 4);
-    assert_eq!((st.min_i, st.max_i), (10, 40));
-    out.clear();
-    write_child_ints(&estart, &perm, 0, 3, &[false; 4], &[10, 20, 30, 40], &st, &mut out);
-    assert!(!out.is_empty());
-
-    let st_l = scan_child_col_stats(&estart, &perm, 0, 3, &[false; 4], &[0; 4], None, None, Some(&[3, 5, 3, 9]));
-    out.clear();
-    write_child_str_lens(&estart, &perm, 0, 3, &[false; 4], &[3, 5, 3, 9], &st_l, &mut out);
-    assert!(!out.is_empty());
-
-    assert!(all_rows_frozen(&[2, 2], &[0, 0], None, 0, 2, 2));
-    assert!(!all_rows_frozen(&[2, 3], &[0, 0], None, 0, 2, 2));
-    out.clear();
-    write_xmin_cmin(&[10, 20], &[1, 2], Some(&[1, 0]), 0, 2, &mut out);
-    assert_eq!(out.len(), 16);
-    assert!(!is_group_empty(&estart, Some(&perm), 0, 3));
-    out.clear();
-    write_group_counts(&estart, Some(&perm), 0, 3, &mut out);
-    assert!(!out.is_empty());
-    out.clear();
-    write_stage_dels(&[(10, 5, 1), (12, 6, 2)], 10, &mut out);
-    assert_eq!(out.len(), 4 + 24);
-
+fn gbuf_tid_and_delvec_rules() {
     let tids = [11u64, 42, 99, 7];
-    let sz = stage_del_hash_size(tids.len());
-    let mut slots = vec![0u32; sz];
-    stage_del_hash_fill(&mut slots, tids.len(), |i| tids[i]);
-    assert_eq!(stage_del_hash_probe(&slots, sz - 1, 99, |i| tids[i]), Some(2));
-    assert_eq!(stage_del_hash_probe(&slots, sz - 1, 123, |i| tids[i]), None);
-
-    let mut ks = [[0u8; SIFT_BOUND_BYTES]; 3];
-    ks[0][0] = 30;
-    ks[1][0] = 10;
-    ks[2][0] = 20;
-    let mut bound = [0u8; SIFT_BOUND_BYTES];
-    bound[0] = 20;
-    assert_eq!(stage_find_split_perm(&ks, &[1, 2, 0], 0, 3, &bound), 1);
-
     assert!(!tids_are_sorted(&tids));
     assert!(tids_are_sorted(&[1, 2, 2, 9]));
     let sorted = [10u64, 20, 20, 30];

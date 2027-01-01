@@ -1,5 +1,5 @@
 use crate::f2::consts::SIFT_PART_DESC_DV_META;
-use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::consts::{SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::granule::part::write_abi::CZone;
@@ -7,7 +7,7 @@ use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
 use crate::f2::storage::l0::delvec::dv_exports::{sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write};
 use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
 use crate::f2::storage::l0::delvec::{
-    CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_entries_off,
+    CDvGranuleEntry, CDvHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_entries_off,
     sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
@@ -89,7 +89,7 @@ pub unsafe fn dv_settle_part_impl(
         if stripped != 0 {
             sift_r3_dv_settle_aux_try(1, rel, (*d).dv_blk, stripped, ptr::null_mut(), ptr::null_mut())?;
         }
-        sift_r3_dv_extents_push(rel, d, release, nrelease)?;
+        sift_r3_dv_extents_push(rel, &*d.cast(), release, nrelease)?;
         if (*settled).ndirty == 0 {
             dv_drop_desc(&mut *d.cast::<CSiftPartDesc>());
         } else {
@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                     &mut zlen,
                     &mut zones_ptr
                 ))?;
-                let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
+                let (p_ng, p_nc) = (part_ngranules(&*part), u32::from(part_ncols(&*part)));
                 let need_zlen = u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
                 if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {
                     let dirty_gids: Vec<u32> = {

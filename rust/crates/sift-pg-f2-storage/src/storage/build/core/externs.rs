@@ -8,18 +8,14 @@ use sift_pg_base::guard::opt_slice;
 
 pub(crate) use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_bs_fsm_release_try;
 pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bs_alloc_grow_try, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try,
-    sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try, sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try,
-    sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try, sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try,
-    sift_r3_bs_dsa_get_address, sift_r3_bs_emit_page_io_try, sift_r3_bs_fsm_alloc_bulk_extent_try,
-    sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
-    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try,
-    sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try, sift_r3_bs_preagg_add_granule_try,
-    sift_r3_bs_preagg_begin_try, sift_r3_bs_shred_reset_keys_try,
+    sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,
+    sift_r3_bs_derived_finish_try, sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try,
+    sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try,
+    sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try,
+    sift_r3_bs_preagg_add_granule_try, sift_r3_bs_preagg_begin_try, sift_r3_bs_shred_reset_keys_try,
 };
 pub(crate) use crate::f2::storage::granule::part::sift_granule_xid_bounds as sift_r3_bs_granule_xid_bounds;
 pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_fsm_alloc_meta as sift_r3_bs_fsm_alloc_meta_page_try;
-pub(crate) use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free as sift_r3_bs_rowbuf_free;
 pub(crate) use crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows as sift_r3_bs_granule_rows;
 pub(crate) use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes as sift_r3_bs_key_marks_aux_bytes;
 pub(crate) use crate::f2::storage::part::base::format_abi::sift_r3_pf_preagg_cell_counts_try as sift_r3_bs_preagg_cell_counts_try;
@@ -28,11 +24,10 @@ pub(crate) unsafe fn bs_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name) }
-}
-
-pub(crate) unsafe fn bs_rowbuf_new(spec: *const CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
-    unsafe { Ok(CRowBuf::create(&*spec, c"sift f2 rowbuf")?.as_ptr()) }
+    unsafe {
+        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)
+            .map(sift_pg_base::pg::PgMemCtx::into_raw)
+    }
 }
 
 pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {
@@ -92,7 +87,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
         }
         if nb > 0 {
             let _ =
-                crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb.max(0) as usize), nb);
+                crate::f2::storage::abi::base::sift_f2d_fsm_release_try(&*rel, opt_slice(blocks, nb.max(0) as usize));
         }
         if !blocks.is_null() {
             crate::c::sift_host_free(blocks);

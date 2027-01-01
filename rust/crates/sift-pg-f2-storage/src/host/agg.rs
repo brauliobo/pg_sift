@@ -18,23 +18,6 @@ rs_unsafe fn sift_rs_card_estimate(s: *const SiftCardStatsView, q: *const SiftCa
 c_unsafe fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> bool;
 c_unsafe fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_agg_spec_cubeable(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool;
-rs_unsafe fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool;
-rs_unsafe fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: bool);
-rs_unsafe fn sift_afilt_init(af: *mut SiftAdaptiveFilter, init: *const SiftConjunctInit, n: c_int, io_cold: bool);
-rs_unsafe fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *const c_int;
-rs_unsafe fn sift_afilt_record(
-    af: *mut SiftAdaptiveFilter,
-    slot: c_int,
-    rows_in: u32,
-    rows_out: u32,
-    cpu_ns: f64,
-    io_bytes: u32,
-    granule_rows: u32,
-);
-rs_unsafe fn sift_afilt_reset(af: *mut SiftAdaptiveFilter, init: *const SiftConjunctInit, io_cold: bool);
-rs_unsafe fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool;
-rs_unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int);
-rs_safe fn sift_cost_class_ns(c: c_int) -> f64;
 c_unsafe fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64;
 rs_unsafe fn scope_route_member(
     scope: *const SiftScopeOps,
@@ -220,7 +203,7 @@ rs_unsafe fn sift_agg_preagg_compile_qual(
 ) -> bool;
 rs_unsafe fn sift_agg_preagg_row_dim(d: *const sift_pg_base::abi::sift_types::SiftColDef) -> bool;
 rs_unsafe fn sift_agg_preagg_find_cal_dim(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     phys_leaf: c_int,
@@ -248,6 +231,7 @@ rs_unsafe fn sift_agg_preagg_find_meas(
 rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
 rs_unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::SiftAggSpec) -> bool;
+c_unsafe fn sift_agg_colstat_forget(rel: *const sift_abi::ffi::CRelFileLocator);
 c_unsafe fn sift_f2_call_part_sink(
     s: *mut sift_abi::HostF2Scan,
     d: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
@@ -295,16 +279,6 @@ rs_unsafe fn sift_f2_scan_tid_part_skip(
     s: *const sift_abi::HostF2Scan,
     has_col_delta: bool,
     d: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
-) -> bool;
-rs_unsafe fn sift_f2_cfilt_apply_res(
-    res: u32,
-    mask: *mut u64,
-    recheck: *const u64,
-    has_recheck: bool,
-    nrows: u32,
-    active: *mut u64,
-    nactive: *mut u32,
-    decided: *mut bool,
 ) -> bool;
 rs_unsafe fn sift_f2_colview_decoded_bytes(
     cv: *const crate::f2::storage::abi::structs::CColView,

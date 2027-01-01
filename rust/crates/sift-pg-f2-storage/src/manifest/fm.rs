@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-use crate::f2::manifest::col_delta_types::{CSiftCell, CSiftColDeltaBatch};
+use crate::f2::manifest::col_delta_types::CSiftCell;
 use crate::f2::manifest::common::ACCESS_EXCLUSIVE_LOCK;
 use crate::f2::manifest::core_f2::*;
 use crate::f2::manifest::core_f2_wrap_f2r::sift_f2r_pg_walk_open_part_try;
@@ -9,299 +9,68 @@ use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_chain_inner;
 use crate::f2::manifest::mf::state::ScratchMcxtGuard;
-use crate::f2::manifest::rt::bulk::{CSiftChainSpec, chain_write_inner};
+
 use crate::f2::manifest::{CSiftExtent, CSiftPartTailView};
-use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast};
+
 use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
-use crate::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaPartMap};
-use crate::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_extlist_fill_page, sift_rs_vis_f2_part};
-use crate::manifest::core_f2::{Cf2Gate, Cf2InvalidateBlocks, Cf2Resize, Cf2TryRelation, Cf2WaitTail, PeekPhase};
-use crate::manifest::fsm::entry::sift_uncommitted_guard_alloc_meta;
+
+use crate::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_part};
+use crate::manifest::core_f2::{Cf2Gate, Cf2InvalidateBlocks, Cf2TryRelation, Cf2WaitTail, PeekPhase};
+
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
+use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::pg::xact::hold_interrupts;
 use sift_pg_base::pg_leaf;
 /* ---- Common MemoryContext PG hooks ---- */
-#[inline]
-pub(crate) unsafe fn sift_r3_palloc_try(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-    huge: bool,
-) -> Result<*mut u8, sift_host::SiftError> {
-    let flags = (if zero { 0x04 } else { 0 }) | (if huge { 0x01 } else { 0 });
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let cx = if cx.is_null() { sift_pg_base::pg::externs::CurrentMemoryContext } else { cx };
-            sift_pg_base::pg::externs::MemoryContextAllocExtended(cx, bytes, flags)
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_repalloc_try(
-    ptr_val: *mut u8,
-    bytes: usize,
-    huge: bool,
-) -> Result<*mut u8, sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Resize; p0: ptr_val, u0: bytes as u64, b0: huge);
-    sift_pg_base::guard::call_host(|err| unsafe { a.call(err) })?;
-    Ok(a.p1)
-}
 #[inline]
 pub(crate) unsafe fn sift_r3_pfree<T>(ptr_val: *mut T) {
     unsafe { pfree(ptr_val.cast()) };
 }
 #[inline]
-pub(crate) fn sift_r3_top_xact_mcxt() -> *mut HostMemCtx {
-    unsafe { TopTransactionContext }
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     const GEN_BLOCK_BYTES: usize = 64 * 1024;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            GenerationContextCreate(parent, name, crate::consts::SIFT_MEM_INIT_BLOCK, GEN_BLOCK_BYTES, GEN_BLOCK_BYTES)
+            GenerationContextCreate(
+                parent.as_ptr(),
+                name,
+                crate::consts::SIFT_MEM_INIT_BLOCK,
+                GEN_BLOCK_BYTES,
+                GEN_BLOCK_BYTES,
+            )
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { sift_cache_adopt_in(cx, parent) };
+pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: &HostMemCtx, parent: &HostMemCtx) {
+    unsafe { sift_cache_adopt_in(cx.as_ptr(), parent.as_ptr()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(cx, recurse) }
+pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
+    unsafe { MemoryContextMemAllocated(cx.as_ptr(), recurse) }
 }
 /* ---- ColDelta & Overlay PG hooks ---- */
 #[inline]
 pub(crate) fn sift_r3_col_delta_enabled() -> bool {
     (cf2_env_flags().n0 & 16) != 0
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_dir_data_head_try(
-    w: *const c_void,
-    dir_head: u32,
-) -> Result<u32, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_data_head)((*wr).ctx, dir_head)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_commit_anchor_try(
-    w: *const c_void,
-    anchor: *const SiftColDeltaAnchor,
-) -> Result<(), sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).commit_anchor)((*wr).ctx, anchor.cast())) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
-    w: *const c_void,
-    head: u32,
-    dir_head: u32,
-    b: *mut CSiftColDeltaBatch,
-    next: u64,
-) -> Result<bool, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            ((*wr).append_head)(
-                (*wr).ctx,
-                head,
-                dir_head,
-                b.cast(),
-                sift_pg_core::sys::common::CFullTransactionId { value: next },
-            )
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_reserve_gens_try(w: *const c_void, n: u32) -> Result<u64, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).reserve_gens)((*wr).ctx, n)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_dir_promote_try(
-    w: *const c_void,
-    data_head: u32,
-    npages: c_int,
-) -> Result<u32, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_promote)((*wr).ctx, data_head, npages)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
-    w: *const c_void,
-    b: *const CSiftColDeltaBatch,
-    prev: u32,
-    depth: u16,
-    pgen: u64,
-) -> Result<u32, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).new_page)((*wr).ctx, b.cast(), prev, depth, pgen)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
-    w: *const c_void,
-    dir_head: u32,
-    blks: *const u32,
-    parts: *const CSiftColDeltaBatch,
-    n: c_int,
-) -> Result<u32, sift_host::SiftError> {
-    let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_add)((*wr).ctx, dir_head, blks, parts.cast(), n)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_reader_read_try(
-    reader: *const c_void,
-    blk: u32,
-    dst: *mut u8,
-) -> Result<*const c_char, sift_host::SiftError> {
-    let r = reader.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPageReader>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*r).read)((*r).ctx, blk, dst.cast())) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
-    anchor: *const SiftColDeltaAnchor,
-    reader: *const c_void,
-    prune: *const c_void,
-    out: *mut CSiftColDeltaChain,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    *out_why = unsafe {
-        sift_pg_table::cd::maint::sift_rs_cddir_chain_read_full(
-            &*anchor.cast(),
-            &*reader.cast(),
-            prune.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
-            &mut *out.cast(),
-        )?
-    };
-    Ok(())
-}
-
-pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
-    loc: *const c_void,
-    tid: u64,
-    cid: u32,
-    last: *const CSiftColDeltaLast,
-    ops: *const c_void,
-    out_is_current: &mut bool,
-    out_in_progress: &mut bool,
-    out_visible: &mut bool,
-    out_acked: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let o = ops.cast::<sift_pg_table::leaf::cd_exec::CSiftColDeltaOps>();
-    let res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let l = &*last;
-            if ((*o).is_current)((*o).ctx, l.xid) {
-                (true, false, false, false)
-            } else if ((*o).in_progress)((*o).ctx, l.xid) {
-                (false, true, false, false)
-            } else if ((*o).visible)((*o).ctx, l.xid, l.cid) {
-                (false, false, true, false)
-            } else if loc
-                .cast::<sift_shm::RelFileLocator>()
-                .as_ref()
-                .is_some_and(|loc| sift_pg_table::cd::epq::sift_epq_ack_matches(loc, tid, cid, &*last.cast()))
-            {
-                (false, false, false, true)
-            } else {
-                (false, false, false, false)
-            }
-        })
-    };
-    let (b0, b1, b2, b3) = res.as_ref().copied().unwrap_or((false, false, false, false));
-    *out_is_current = b0;
-    *out_in_progress = b1;
-    *out_visible = b2;
-    *out_acked = b3;
-    res.map(|_| ())
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_cd_ops_visible_try(
-    ops: *const c_void,
+    ops: &sift_pg_table::leaf::cd_exec::CSiftColDeltaOps,
     xmin: u32,
     cid: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let o = ops.cast::<sift_pg_table::leaf::cd_exec::CSiftColDeltaOps>();
-    unsafe { sift_pg_base::pg::pg_try_call(|| ((*o).visible)((*o).ctx, xmin, cid)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_keep_try(
-    keep: *const c_void,
-    ctx: *mut c_void,
-    xmin: u32,
-    out_keep: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    type KeepFn = unsafe extern "C" fn(*mut c_void, u32) -> bool;
-    unsafe {
-        let f: KeepFn = *(&raw const keep).cast();
-        *out_keep = sift_pg_base::pg::pg_try_call(|| f(ctx, xmin))?;
-        Ok(())
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cd_for_gen_try(
-    for_gen: *const c_void,
-    ctx: *mut c_void,
-    part_gen: u64,
-    granule_id: u32,
-    out_c: &mut *mut CSiftColDeltaCollector,
-) -> Result<(), sift_host::SiftError> {
-    type ForGenFn = unsafe extern "C" fn(*mut c_void, u64, u32) -> *mut CSiftColDeltaCollector;
-    unsafe {
-        let f: ForGenFn = *(&raw const for_gen).cast();
-        *out_c = sift_pg_base::pg::pg_try_call(|| f(ctx, part_gen, granule_id))?;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_cache_create_context_in_try(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> *mut HostMemCtx {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            if !parent.is_null() {
-                crate::host::sift_cache_create_context_in(parent, name)
-            } else {
-                crate::host::sift_cache_create_context(name)
-            }
-        })
-    } {
-        Ok(cx) => cx,
-        Err(e) => {
-            let _ = crate::guard::write_err_buf(err, &e);
-            ptr::null_mut()
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cache_create_context_try(name: *const c_char, err: &mut SiftErrBuf) -> *mut HostMemCtx {
-    unsafe { sift_r3_cache_create_context_in_try(ptr::null_mut(), name, err) }
-}
-#[inline]
-pub unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::host::sift_cache_delete_context(cx) };
+    unsafe { sift_pg_base::pg::pg_try_call(|| (ops.visible)(ops.ctx, xmin, cid)) }
 }
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_mem_release_os;
-#[inline]
-pub unsafe fn sift_r3_lru_hold(owner: *mut c_void) {
-    unsafe { sift_lru_hold(owner.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_lru_release(owner: *mut c_void) {
-    unsafe { sift_lru_release(owner.cast()) };
-}
+pub use crate::host::sift_cache_delete_context as sift_r3_cache_delete_context;
 #[inline]
 pub(crate) fn sift_r3_phase_visit_pm_unref() {
     let mut a = PeekPhase { n1: 0, n0: 3 };
@@ -312,17 +81,8 @@ pub(crate) fn sift_r3_phase_visit_pm_ref() {
     let mut a = PeekPhase { n1: 1, n0: 3 };
     unsafe { a.read() };
 }
-unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
     unsafe { sift_pg_table::common::sift_col_delta_part_map_unref(arg.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_register_pm_hold_try(
-    cx: *mut HostMemCtx,
-    map: *mut CSiftColDeltaPartMap,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|eb| unsafe {
-        sift_pg_base::pg::server::sift_host_mcxt_register_cb(cx, pm_unref_cb, map.cast(), eb)
-    })
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
@@ -352,74 +112,31 @@ pub(crate) unsafe fn sift_r3_cdi_group_cb_try(
     }
 }
 /* ---- Extent & Vis PG hooks ---- */
-struct ExtWriteArg {
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CSiftExtent,
-}
-unsafe extern "C" fn ext_alloc_meta(rel: *mut HostRel, arg: *mut c_void) -> u32 {
-    unsafe { sift_uncommitted_guard_alloc_meta(arg.cast(), rel) }
-}
-unsafe extern "C" fn ext_fill_cb(img: *mut c_char, from: c_int, cnt: c_int, next: u32, arg: *mut c_void) {
-    unsafe {
-        let a = &*arg.cast::<ExtWriteArg>();
-        sift_rs_extlist_fill_page(img.cast(), a.part_gen, a.part_id, a.ext, from, cnt, next);
-    }
-}
-pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
-    rel: &HostRel,
-    n: c_int,
-    cap: c_int,
-    guard: *mut sift_abi::HostBuildGuard,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CSiftExtent,
-) -> Result<u32, sift_host::SiftError> {
-    let mut wa = ExtWriteArg { part_gen, part_id, ext };
-    let spec = CSiftChainSpec {
-        n,
-        cap,
-        alloc: ext_alloc_meta,
-        alloc_arg: guard,
-        fill: ext_fill_cb,
-        arg: (&raw mut wa).cast(),
-    };
-    unsafe { chain_write_inner(rel, &spec) }
-}
-
 pub(crate) unsafe fn sift_r3_vis_f2_part_try(
     index: &HostRel,
-    e: *const SiftPartitionEntry,
-    d: *const SiftPartDesc,
-    out_part_id: &mut u64,
-    out_key_lo: *mut u8,
-    out_part_gen: &mut u64,
-    out_dv_gen: &mut u64,
-    out_dv_blk: &mut u32,
-    out_dv_len: &mut u32,
-    out_moved: &mut bool,
+    er: &SiftPartitionEntry,
+    dr: &SiftPartDesc,
+    g: &mut CSiftVisF2Guard,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let er = &*e;
-        let dr = &*d;
-        *out_part_id = er.part_id;
-        sift_pg_base::guard::copy_opt(er.key_lo.as_ptr(), out_key_lo, SIFT_BOUND_BYTES);
-        *out_part_gen = dr.part_gen;
-        *out_dv_gen = dr.dv_gen;
-        *out_dv_blk = dr.dv_blk;
-        *out_dv_len = 0;
+        g.part_id = er.part_id;
+        g.key_lo = er.key_lo;
+        g.part_gen = dr.part_gen;
+        g.dv_gen = dr.dv_gen;
+        g.dv_blk = dr.dv_blk;
+        g.dv_len = 0;
         let takes =
             dr.dv_blk != INVALID_BLOCK_NUMBER && (u32::from(dr.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 && dr.ndead > 0;
         if !takes {
-            *out_moved = false;
+            g.moved = false;
             return Ok(());
         }
         let mut dv_len = 0u32;
         let untailed = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::l0::delvec::v2_append::sift_dv_stream_untailed(index.as_ptr(), dr.dv_blk, &mut dv_len)
         })?;
-        *out_dv_len = dv_len;
-        *out_moved = !untailed;
+        g.dv_len = dv_len;
+        g.moved = !untailed;
         Ok(())
     }
 }
@@ -433,14 +150,12 @@ pub(crate) fn sift_r3_vis_f2_manifest_now_try(index: &HostRel) -> Result<u64, si
 pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
     index: &HostRel,
     scan_ver: u64,
-    d: *const SiftPartDesc,
-    g: *mut CSiftVisF2Guard,
+    dr: &SiftPartDesc,
+    gr: &mut CSiftVisF2Guard,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let dr = &*d;
         let (_ver, e) = find_key_ver_inner(index, Some(&dr.key_lo), false)?;
-        sift_rs_vis_f2_part(g, (&raw const e).cast(), d.cast())?;
-        let gr = &mut *g;
+        sift_rs_vis_f2_part(gr, &e, dr)?;
         let mut tv = CSiftPartTailView::none(false);
         let found = part_tail_read_chain_inner(index, &e, scan_ver, dr.part_gen, &mut tv)?;
         if !found {
@@ -466,22 +181,18 @@ pub(crate) fn sift_r3_vis_dv_stream_len_try(
 pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
     index: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    kl: &[u8; SIFT_BOUND_BYTES],
     part_gen: u64,
     dv_gen: u64,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut kl = [0u8; SIFT_BOUND_BYTES];
-        sift_pg_base::guard::copy_opt(key_lo, kl.as_mut_ptr(), SIFT_BOUND_BYTES);
-        let (_ver, e) = find_key_ver_inner(index, Some(&kl), false)?;
-        if e.part_id != part_id {
-            return Ok(false);
-        }
-        Ok(match read_parts_vec(index, &e, None, None, None, None)? {
-            Some(parts) => parts.iter().any(|p| p.part_gen == part_gen && p.dv_gen == dv_gen),
-            None => false,
-        })
+    let (_ver, e) = find_key_ver_inner(index, Some(kl), false)?;
+    if e.part_id != part_id {
+        return Ok(false);
     }
+    Ok(match read_parts_vec(index, &e, None, None, None, None)? {
+        Some(parts) => parts.iter().any(|p| p.part_gen == part_gen && p.dv_gen == dv_gen),
+        None => false,
+    })
 }
 /* ---- FSM Shrink & Release Guard PG hooks ---- */
 pub(crate) use crate::f2::storage::granule::part::write_abi::externs::sift_r3_gpw_is_testing as sift_r3_fsm_testing_assert_enabled;
@@ -505,9 +216,9 @@ fn unpublished_part_blocks(
     let scratch = ScratchMcxtGuard::aside(c"sift release part quiet")?;
     // SAFETY: the relation is open, no descriptor is given, and the blocks live in `scratch`.
     unsafe {
-        let (_, _, blocks, n) =
-            sift_f2r_pg_walk_open_part_try(rel, scratch.cx, 0, ptr::null(), header_blk, part_gen, part_id)?;
-        Ok(sift_pg_base::guard::opt_slice(blocks, n.max(0) as usize).to_vec())
+        let (_, _, blocks) =
+            sift_f2r_pg_walk_open_part_try(rel, scratch.cx.mcxt(), 0, None, header_blk, part_gen, part_id)?;
+        Ok(blocks.as_deref().unwrap_or_default().to_vec())
     }
 }
 /// Gives the blocks of a part back that no manifest names. A sweep finds what an error leaves.

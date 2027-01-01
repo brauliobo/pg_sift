@@ -1,6 +1,7 @@
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Slot;
 use std::rc::Rc;
 /* ---- Index & Transaction Fetch ---- */
 pub(crate) struct FetchStateRs {
@@ -27,7 +28,7 @@ impl FetchStateRs {
             return;
         }
         if self.held {
-            unsafe { sift_f2_gbuf_unhold(self.gb.cast()) };
+            unsafe { sift_f2_gbuf_unhold(&*self.gb.cast()) };
         } else {
             if self.gb_ext_held {
                 unsafe { (*self.gb).ext_holds -= 1 };
@@ -453,7 +454,7 @@ pub(crate) unsafe fn fetch_one(
     }
     ft_snap(f, snap)?;
     unsafe { crate::leaf::ser_op(&*f.rel, crate::leaf::Serializable::Page(snap, tid)) }?;
-    c_op(28, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() })?;
+    slot.clear()?;
     unsafe { pg_mcxt_reset(f.rowcx) };
     for _ in 0..crate::f2::slot_fetch::SIFT_POINT_FETCH_MAX_RETRIES {
         let res = ft_attempt(f, tid, snap, slot, false)?;
@@ -494,7 +495,7 @@ pub(crate) unsafe fn ft_index_finish_try(
 }
 pub(crate) unsafe fn ft_fetch_order_try(rel: &HostRel, tid: u64) -> Result<u64, SiftError> {
     let store = store_open_impl(rel.as_ptr())?;
-    Ok(unsafe { sift_f2_locate_order(rel, store, tid) })
+    Ok(unsafe { sift_f2_locate_order(rel, &*store, tid) })
 }
 pub(crate) unsafe fn with_tx_fetch<T>(
     rel: &sift_abi::HostRel,

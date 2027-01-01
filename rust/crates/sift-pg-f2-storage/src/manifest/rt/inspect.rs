@@ -115,15 +115,13 @@ pub struct CF2StatusFill {
 }
 use crate::manifest::core_f2::sift_f2_maintenance_busy;
 pub(crate) use crate::manifest::core_f2_wrap_f2i::{
-    sift_f2i_pg_col_meta_read_now_try, sift_f2i_pg_compact_due_try, sift_f2i_pg_compact_l0_due_try,
+    pending_deletes, sift_f2i_pg_col_meta_read_now_try, sift_f2i_pg_compact_due_try, sift_f2i_pg_compact_l0_due_try,
     sift_f2i_pg_derived_parts_try, sift_f2i_pg_derived_space_try, sift_f2i_pg_emit_buffer_try,
     sift_f2i_pg_emit_part_try, sift_f2i_pg_fill_status_row_try, sift_f2i_pg_fold_due_try,
     sift_f2i_pg_horizon_guard_try, sift_f2i_pg_horizon_unguard, sift_f2i_pg_l0_crowded_try,
     sift_f2i_pg_maintain_acl_and_lock_try, sift_f2i_pg_maintain_run_try, sift_f2i_pg_maintain_unlock,
-    sift_f2i_pg_part_dirty_remote_try, sift_f2i_pg_part_open_inspect_try, sift_f2i_pg_pdel_idx_build_try,
-    sift_f2i_pg_pdel_idx_free, sift_f2i_pg_pend_del_pages_try, sift_f2i_pg_pend_read_live_try,
-    sift_f2i_pg_scope_inspect_try, sift_f2i_pg_set_busy, sift_f2i_pg_shm_mf_invalidate, sift_f2i_pg_slab_rows_try,
-    sift_f2i_pg_space_extras, sift_f2i_pg_visit_cb_try,
+    sift_f2i_pg_part_dirty_remote_try, sift_f2i_pg_part_open_inspect_try, sift_f2i_pg_pend_del_pages_try,
+    sift_f2i_pg_scope_inspect_try, sift_f2i_pg_shm_mf_invalidate, sift_f2i_pg_slab_rows_try,
 };
 pub use sift_pg_table::types::SiftF2PartitionFn;
 struct InspectHorizonGuard<'a> {
@@ -197,7 +195,7 @@ where
             let Some(sc) = scratch.as_ref() else {
                 return Ok(false);
             };
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cx.mcxt().as_ptr());
             let res = (|| {
                 let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
                 visit(e, &tail, &parts)
@@ -221,7 +219,18 @@ pub unsafe fn sift_f2_inspect_partitions(
             let Some(cb) = visit else {
                 return Ok(true);
             };
-            unsafe { sift_f2i_pg_visit_cb_try(cb, rel, e, tail, parts.as_ptr(), parts.len() as i32, arg) }
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    cb(
+                        rel.as_ptr(),
+                        core::ptr::from_ref(e).cast(),
+                        core::ptr::from_ref(tail).cast(),
+                        parts.as_ptr().cast(),
+                        parts.len() as i32,
+                        arg,
+                    )
+                })
+            }
         })
     })
 }
@@ -318,15 +327,15 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.bytes = meta.total_bytes as i64;
             sp.last_shrink = meta.last_shrink_at;
             let sb = shrink_block(&*rel, meta.shrink_blocked)?;
-            let (sb_str, cursor) = sift_f2i_pg_space_extras(&*rel, sb as u16)?;
-            sp.shrink_blocked_by = sb_str;
+            let cursor = crate::host::sift_lease_vblock_cursor(&crate::manifest::fsm::lease::locator(&*rel))?;
+            sp.shrink_blocked_by = crate::host::sift_api_shrink_blocked_by(sb as u16);
             if rel_info.am == SIFT_API_TABLE {
                 let used = meta.next_vblock.min(cursor);
                 sp.has_vblocks = true;
                 sp.vblocks_left = INSPECT_MAX_BLOCK as i64 - used.min(INSPECT_MAX_BLOCK) as i64;
             }
             let busy = sift_f2_maintenance_busy(rel);
-            sift_f2i_pg_set_busy(s, busy);
+            crate::host::sift_inspect_set_busy(s.cast(), busy);
             Ok(())
         });
     }
@@ -337,14 +346,14 @@ pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi:
         if unsafe { sift_f2_pg_rel_is_derived(&*rel) } {
             let _hg = InspectHorizonGuard::enter(unsafe { &*rel })?;
             let meta = col_meta_read(unsafe { &*rel })?;
-            unsafe { sift_f2i_pg_derived_parts_try(&*rel, &meta, row.cast()) }?;
+            unsafe { sift_f2i_pg_derived_parts_try(&*rel, &meta, &mut *row) }?;
         } else {
             let _ = inspect_partitions_with(unsafe { &*rel }, true, |e, tail, parts| {
                 for p in parts {
-                    unsafe { sift_f2i_pg_emit_part_try(&*rel, e.part_id, p, row.cast()) }?;
+                    unsafe { sift_f2i_pg_emit_part_try(&*rel, e.part_id, p, &mut *row) }?;
                 }
                 if tail.l0_head != INVALID_BLOCK_NUMBER {
-                    unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, row.cast()) }?;
+                    unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, &mut *row) }?;
                 }
                 Ok(true)
             })?;

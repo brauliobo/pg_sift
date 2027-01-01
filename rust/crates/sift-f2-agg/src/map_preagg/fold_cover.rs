@@ -46,32 +46,22 @@ impl<L: Clone> MapSpecRingCache<L> {
 
 pub use sift_abi::hash::splitmix64 as star_mix64;
 
-/// Probes a hash-based `SiftStarDim` for an `i64` key (`map_preagg_dim.c:ldim_lookup`).
+/// The first row of a hashed dimension whose keys all match, 1-based, or 0. `heads` always has a free slot.
 #[inline]
-pub fn ldim_hash_probe(
-    nkeys: usize,
-    ht_cap: usize,
-    head: &[u32],
-    key: i64,
-    mut row_matches_key: impl FnMut(u32, usize, i64) -> bool,
+pub fn star_probe(
+    heads: &[u32],
+    key_hashes: impl Iterator<Item = u64>,
+    mut row_matches: impl FnMut(usize) -> bool,
 ) -> u32 {
-    if ht_cap == 0 || !ht_cap.is_power_of_two() || head.len() < ht_cap {
+    let Some(mask) = heads.len().checked_sub(1) else {
         return 0;
-    }
-    let kh = star_mix64(key as u64);
-    let mut h = 0u64;
-    for _ in 0..nkeys {
-        h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
-    }
-    let mask = ht_cap - 1;
-    let mut slot = (h as usize) & mask;
-    loop {
-        let row = head[slot];
-        if row == 0 || (0..nkeys).all(|k| row_matches_key(row - 1, k, key)) {
-            return row;
-        }
+    };
+    let mut slot =
+        key_hashes.fold(0u64, |hash, key| star_mix64(hash.wrapping_mul(31).wrapping_add(key))) as usize & mask;
+    while heads[slot] != 0 && !row_matches(heads[slot] as usize - 1) {
         slot = (slot + 1) & mask;
     }
+    heads[slot]
 }
 
 /// Inserts or deduplicates a required leaf in `MapDimCtx.req[]` (`add_req_leaf_ex`).
@@ -210,38 +200,6 @@ pub fn classify_map_date_zone(
     }
 
     MapDateSpanDecision { skip_month, prefer_month, try_combine }
-}
-
-/// Groups matching `COUNT(DISTINCT)` aggregates for `sift_agg_map_fold_dist_cells`.
-pub fn map_group_dist_aggs(
-    start: usize,
-    dist_mode: &[u8],
-    dist_idx: &[i32],
-    dist_str: &[bool],
-    dist_nn_meas: &[i32],
-    vtypes: &[u32],
-    seen: &mut [bool],
-    dst_aggs: &mut [i32],
-) -> usize {
-    let naggs = [dist_mode.len(), dist_idx.len(), dist_str.len(), dist_nn_meas.len(), vtypes.len(), seen.len()]
-        .into_iter()
-        .min()
-        .unwrap_or(0);
-    if start >= naggs {
-        return 0;
-    }
-    let key = (dist_mode[start], dist_idx[start], dist_str[start], dist_nn_meas[start], vtypes[start]);
-    let mut n = 0usize;
-    for (k, slot) in seen.iter_mut().enumerate().take(naggs).skip(start) {
-        if (dist_mode[k], dist_idx[k], dist_str[k], dist_nn_meas[k], vtypes[k]) == key {
-            *slot = true;
-            if let Some(dst) = dst_aggs.get_mut(n) {
-                *dst = k as i32;
-                n += 1;
-            }
-        }
-    }
-    n
 }
 
 /// Computes per-bin counts (bins 0..5 + NULL bin 5) and checks `where_bin_mask` (`fold_cell_one`).

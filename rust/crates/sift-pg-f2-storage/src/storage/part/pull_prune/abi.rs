@@ -1,6 +1,8 @@
 use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary};
 use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::granule_gp::CCfiltPred;
 use crate::f2::storage::abi::structs::{CSiftKeyPlan, CSiftPart};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::f2::storage::part::prune::{CF2KeySet, CF2Spans, CF2TimeWin};
 use crate::host::CSiftF2PullGroup;
 use crate::host::{CSiftF2PullCol, CSiftF2PullMask};
@@ -20,7 +22,7 @@ pub struct CSiftF2PullSpec {
     pub group: *mut CSiftF2PullGroup,
     pub npred: c_int,
     pub _pad52: [u8; 4],
-    pub pred: *const CColPred,
+    pub pred: *const SiftColPred,
     pub nzones: c_int,
     pub _pad68: [u8; 4],
     pub zones: *const CSiftColPrune,
@@ -58,6 +60,14 @@ pub struct CSiftCfiltPred {
     pub _pad170: [u8; 6],
     pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub fsst_part: *mut c_void,
+}
+impl CSiftCfiltPred {
+    /// The predicate as the kernels on chunks declare it.
+    pub const fn kernel(&self) -> &CCfiltPred {
+        const { assert!(size_of::<Self>() == size_of::<CCfiltPred>()) };
+        // SAFETY: both types mirror `SiftCfiltPred`, field by field.
+        unsafe { &*core::ptr::from_ref(self).cast() }
+    }
 }
 const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);
 /// C-ABI mirror of `SiftDaymask` (`src/col/f2/ffi.h`, 32 bytes).

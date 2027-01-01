@@ -4,6 +4,8 @@ use std::rc::Rc;
 use sift_alloc::{BudgetVec, Full};
 use sift_host::sort::sort_unstable_by;
 
+use crate::rowbuf::cmp_f8;
+use crate::rows::cell::Value;
 use crate::rows::column::{Column, Gather, Permute, Values};
 use crate::rows::table::Rows;
 use crate::wire::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
@@ -13,6 +15,19 @@ const fn descends(flags: u8) -> bool {
 }
 const fn nulls_first(flags: u8) -> bool {
     flags & SIFT_KEY_NULLS_FIRST as u8 != 0
+}
+
+/// The order of two values, or nulls, of a sort column with these flags.
+pub fn cmp_values(a: Option<Value<'_>>, b: Option<Value<'_>>, flags: u8) -> Ordering {
+    let order = match (a, b) {
+        (Some(Value::Int(a)), Some(Value::Int(b))) => a.cmp(&b),
+        (Some(Value::Float(a)), Some(Value::Float(b))) => cmp_f8(a, b),
+        (Some(Value::Text(a)), Some(Value::Text(b))) => a.cmp(b),
+        (Some(_), Some(_)) => Ordering::Equal,
+        (a, b) if nulls_first(flags) => return b.is_none().cmp(&a.is_none()),
+        (a, b) => return a.is_none().cmp(&b.is_none()),
+    };
+    if descends(flags) { order.reverse() } else { order }
 }
 
 struct RowOrder<'a> {
@@ -69,6 +84,11 @@ impl<'a> RowOrder<'a> {
 }
 
 impl Rows {
+    /// The order of the rows by the sort columns, then by address.
+    pub fn sort_perm(&self) -> Result<BudgetVec<i32>, Full> {
+        RowOrder::new(self).perm()
+    }
+
     /// Sorts the rows and returns whether any moved.
     pub fn sort(&mut self) -> Result<bool, Full> {
         let order = RowOrder::new(self);

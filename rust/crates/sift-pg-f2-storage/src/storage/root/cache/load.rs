@@ -6,7 +6,6 @@ use crate::f2::storage::root::tail::prims::{sift_f2s3_chk_mcxt_create_try, sift_
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
 use crate::manifest::mf::rt_parts::visit_parts;
-use core::ffi::c_int;
 use core::mem::size_of;
 use core::ops::ControlFlow;
 use core::ptr;
@@ -77,18 +76,18 @@ unsafe fn load_snap(
         sift_pg_table::types::register_plan_partlist_visitor(read_plan_list);
         leaf::f2r_visit_load();
         let mut at = *registry;
-        let mut scopes = ptr::null_mut();
-        let mut nscopes: c_int = 0;
+        let mut scopes = Vec::new();
         let mut scratch = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift plan snapshot read".as_ptr(), &mut scratch))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<bool, SiftError> {
             let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
             let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
-            sift_f2s3_cache_read_dir_try(rel, &mut at, &mut mr, Some((&mut scopes, &mut nscopes)))?;
+            sift_f2s3_cache_read_dir_try(rel, &mut at, &mut mr, Some(&mut scopes))?;
             let sn = usize::try_from(prev.as_deref().unwrap_or(sr).npartitions).unwrap_or(0);
             let nn = usize::try_from(mr.n).unwrap_or(0);
-            let ns = usize::try_from(nscopes).unwrap_or(0);
+            let ns = scopes.len();
+            let nscopes = ns as i32;
             let mr_ents = opt_slice(mr.entries, nn);
             leaf::f2r_visit_admit_directory();
             let nper = vec![0u32; nn];
@@ -169,9 +168,8 @@ unsafe fn load_snap(
                         old_ords[k] = c.ord;
                         old_gens[k] = c.meta_gen;
                     }
-                    let sc_sl = opt_slice(scopes, ns);
-                    let new_ords: Vec<u16> = sc_sl.iter().map(|r| r.scope_ord).collect();
-                    let new_gens: Vec<u64> = sc_sl.iter().map(|r| r.meta_gen).collect();
+                    let new_ords: Vec<u16> = scopes.iter().map(|r| r.scope_ord).collect();
+                    let new_gens: Vec<u64> = scopes.iter().map(|r| r.meta_gen).collect();
                     let mut idx = vec![-1i32; ns];
                     sift_f2_agg::f2_root::cache_plan::match_next_scope_maps(
                         &old_loaded,
@@ -201,7 +199,7 @@ unsafe fn load_snap(
                 sift_pg_base::guard::copy_opt(mr.entries, entries, nn);
             }
             if ns > 0 {
-                sift_pg_base::guard::copy_opt(scopes, kept, ns);
+                sift_pg_base::guard::copy_opt(scopes.as_ptr(), kept, ns);
             }
             let mut part_id_ht = ptr::null_mut();
             let mut part_id_mask = 0u32;
@@ -303,10 +301,9 @@ unsafe fn load_snap(
                     let nact = sift_rs_plan_cache_share_card(
                         ensure_lifecycle(p_mut),
                         ensure_lifecycle(sr),
-                        cache_cx,
+                        cache_cx.as_ref(),
                         &mut lst,
-                        acts.as_mut_ptr(),
-                        SIFT_PLAN_ACT_BATCH,
+                        &mut acts,
                         &mut more,
                     );
                     sync_lifecycle(sr, &lst);

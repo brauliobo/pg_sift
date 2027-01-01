@@ -113,20 +113,20 @@ pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) ->
     }
 }
 pub(crate) unsafe fn rb_ctx_create_named(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { sift_f2d_mcxt_create(parent, name.as_ptr()) }
+    unsafe { sift_f2d_mcxt_create(Some(parent), name).map(sift_pg_base::pg::PgMemCtx::into_raw) }
 }
 pub(crate) unsafe fn rb_ctx_create_pair(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     first_name: &core::ffi::CStr,
     second_name: &core::ffi::CStr,
     second_under_first: bool,
     on_err_first: impl FnOnce(*mut c_void),
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let first = unsafe { rb_ctx_create_named(parent, first_name)? };
-    let p2 = if second_under_first { first } else { parent };
+    let p2 = if second_under_first { unsafe { &*first } } else { parent };
     match unsafe { rb_ctx_create_named(p2, second_name) } {
         Ok(second) => Ok((first.cast(), second.cast())),
         Err(e) => {
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        let cx = rb_ctx_create_named(old, c"sift f2 shared codecs")?;
+        let cx = rb_ctx_create_named(&*old, c"sift f2 shared codecs")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
             let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?.cast::<CBuildSharedCodecs>();
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                 } else if ck[0] == 2 {
                     let rl = rd_u32(&mut cur)?;
                     let raw = read_alloc(&mut cur, rl as usize)?;
-                    let (_cb, cdict) = sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize)?;
+                    let (_cb, cdict) = sift_r3_p1_cdict_in(&*cx, raw.cast(), rl as usize)?;
                     if !cdict.is_null() {
                         *pc.cdict.add(c) = cdict;
                         *pc.raw.add(c) = raw;
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
         res
     }
 }
-pub unsafe extern "C" fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
+pub unsafe fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
     if !sc.is_null() {
         unsafe { sift_r3_p1_mem_delete_release((*sc).cx) };
     }

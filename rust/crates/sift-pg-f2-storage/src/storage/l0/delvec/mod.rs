@@ -17,14 +17,12 @@ pub mod v2_append;
 pub mod write;
 pub(crate) use self::consolidate::sift_r3_dv_set_meta_try;
 pub use crate::abi::consts::SIFT_DV_MAGIC;
-use crate::f2::storage::abi::base::CExtent;
 pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
     dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
-    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_guard_track_extents,
-    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit,
-    sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try,
-    sift_r3_dv_write_streams_try,
+    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_meta_upgrade_v2,
+    sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try,
+    sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
@@ -200,10 +198,6 @@ pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
     a > b
 }
 #[inline]
-pub unsafe fn sift_r3_dv_image_header(img: *const c_void) -> *const CDvHeaderData {
-    unsafe { dv_exports::sift_dv_image_header(img.cast()) }
-}
-#[inline]
 pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
@@ -243,63 +237,37 @@ pub unsafe fn sift_r3_dv_horizon_status_try(hc: *mut CXidHorizonCacheBuf, xid: u
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
 #[inline]
-pub unsafe fn sift_r3_dv_ext_append_try(v: *mut *mut CExtent, n: *mut c_int, exts: *const CExtent, ne: c_int) {
-    unsafe { sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne) };
-}
-#[inline]
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name) }
+    unsafe {
+        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)
+            .map(sift_pg_base::pg::PgMemCtx::into_raw)
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_r3_dv_xid_fxid_at;
-pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
+fn read_dv_page(
     rel: &HostRel,
     blk: u32,
     dv_gen: u64,
-    out_data: *mut u8,
-    out_used: &mut u32,
-    out_lsn: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller passes an open relation, and room for the payload of a page.
-    unsafe {
-        let page = ReadPage::read(rel, blk)?;
-        let page = &*page;
-        let pr = sift_f2_wire::page::PageReader::open(page)?;
-        pr.check_header(sift_f2_wire::page::SiftPageType::Delvec, dv_gen, sift_f2_wire::page::SIFT_PART_ID_ANY)?;
-        sift_pg_base::guard::copy_opt(page.as_ptr().add(24), out_data, 8152);
-        *out_used = pr.payload().len() as u32;
-        *out_lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
-        Ok(())
-    }
+    data: &mut [u8; SIFT_PAGE_PAYLOAD],
+) -> Result<(u32, u64), sift_host::SiftError> {
+    use sift_f2_wire::page::{PageReader, SIFT_PAGE_DATA_OFFSET, SIFT_PART_ID_ANY, SiftPageType};
+    let page = ReadPage::read(rel, blk)?;
+    let pr = PageReader::open(&page)?;
+    pr.check_header(SiftPageType::Delvec, dv_gen, SIFT_PART_ID_ANY)?;
+    data.copy_from_slice(&page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_PAYLOAD]);
+    Ok((pr.payload().len() as u32, sift_f2_l0::l0_wire::slab_page_lsn(&page)))
 }
-pub(crate) unsafe fn sift_r3_dv_read_page_try(
-    rel: &HostRel,
-    blk: u32,
-    dv_gen: u64,
-    out_data: *mut u8,
-) -> Result<u32, sift_host::SiftError> {
-    let (mut used, mut lsn) = (0u32, 0u64);
-    unsafe { sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, &mut used, &mut lsn)? };
-    Ok(used)
-}
-pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
-    rel: &HostRel,
-    dv_blk: u32,
-    len_out: *mut u32,
-    untailed_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller passes an open relation, and the page starts with the header.
-    unsafe {
-        let page = ReadPage::read(rel, dv_blk)?;
-        let h = &*page.as_ptr().add(24).cast::<CDvHeaderData>();
-        *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
-        *len_out = h.stream_len;
-    }
-    Ok(())
+fn sift_r3_dv_stream_untailed_try(rel: &HostRel, dv_blk: u32) -> Result<(u32, bool), sift_host::SiftError> {
+    let page = ReadPage::read(rel, dv_blk)?;
+    let data = &page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..];
+    let flags = sift_abi::bytes::u16_at(data, core::mem::offset_of!(CDvHeaderData, flags));
+    let len = sift_abi::bytes::u32_at(data, core::mem::offset_of!(CDvHeaderData, stream_len));
+    Ok((len, flags & SIFT_DV_FLAG_DELTA_TAIL == 0))
 }

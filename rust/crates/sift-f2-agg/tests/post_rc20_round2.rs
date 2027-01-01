@@ -1,4 +1,5 @@
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
+use sift_f2_agg::bound_agg::BoundAgg;
 use sift_f2_agg::map_preagg::emit_cost::{map_match_fraction, map_read_spec_agg_masks};
 use sift_f2_agg::preagg::{
     PREAGG_GRANULARITY_GLOBAL, PREAGG_GRANULARITY_GRANULE, PREAGG_GRANULARITY_PART, is_per_granule,
@@ -33,10 +34,7 @@ fn map_read_spec_agg_masks_need_fact_requires_per_fact_or_enum_direct() {
         (0, false, true, false),
     ] {
         let (_, _, _, _, need_fact) = map_read_spec_agg_masks(
-            &[0],
-            &[],
-            &[],
-            &[],
+            &[BoundAgg::default()],
             false,
             enum_direct,
             0,

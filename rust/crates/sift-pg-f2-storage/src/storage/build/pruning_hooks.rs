@@ -43,11 +43,9 @@ pub unsafe fn sift_f2d_pin_zones_try(
     leaf: c_int,
     out_ptr: &mut *mut CZone,
 ) -> Result<(), sift_host::SiftError> {
-    let mut out_c = ptr::null();
-    let res =
-        unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(&*index, pin.cast(), leaf, &mut out_c) };
-    *out_ptr = crate::host::input_ptr(out_c);
-    res
+    let zones = unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(&*index, &mut *pin.cast(), leaf) }?;
+    *out_ptr = zones.map_or(ptr::null_mut(), |z| z.as_ptr().cast_mut());
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
@@ -161,7 +159,7 @@ pub(crate) unsafe fn read_col_meta_page_res(
             ptr::null_mut(),
             0,
             ptr::null_mut(),
-            core::ptr::from_mut(&mut meta).cast::<u8>(),
+            &mut meta,
         )?;
     }
     Ok(meta)
@@ -199,7 +197,11 @@ impl TempCxGuard {
     unsafe fn new(parent: *mut HostMemCtx, name: *const core::ffi::c_char) -> Result<Self, sift_host::SiftError> {
         let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let cx = unsafe {
-            crate::f2::storage::abi::base::sift_f2d_mcxt_create(if parent.is_null() { old } else { parent }, name)?
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(
+                (if parent.is_null() { old } else { parent }).as_ref(),
+                crate::storage::root::required_cstr(name)?,
+            )?
+            .into_raw()
         };
         Ok(Self { cx })
     }
@@ -267,18 +269,12 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check objects".as_ptr())?;
         let part_cx = TempCxGuard::new(cx.cx, c"sift f2 check object part".as_ptr())?;
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
-        let mut refs = ptr::null_mut();
-        let mut n = 0;
-        crate::f2::manifest::aux::sift_rs_scopedir_read(
-            rel,
+        let dir = sift_f2_manifest::scopedir::read_scope_dir(
+            &crate::c::CAbiHost,
+            sift_host::RelHandle::from_raw(rel),
             &meta,
-            &mut refs,
-            &mut n,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
         )?;
-        for &r in sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) {
+        for r in dir.refs {
             if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_HELD) == 0
                 || r.header_blk == sift_abi::pg::INVALID_BLOCK_NUMBER
             {

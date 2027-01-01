@@ -56,14 +56,6 @@ pub struct CSiftCdRemapMap {
     pub grans: *mut CSiftCdSummary,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCdRemapCursor {
-    pub rm: *const CSiftCdRemapMap,
-    pub pos: c_int,
-    pub end: c_int,
-}
-sift_pg_base::from_zeros!(CSiftCdRemapCursor);
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftVariantExcSummary {
     pub granule: u32,

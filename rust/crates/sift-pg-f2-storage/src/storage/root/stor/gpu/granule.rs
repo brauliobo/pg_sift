@@ -1,8 +1,8 @@
 use super::*;
 #[allow(clippy::too_many_arguments)]
 #[derive(Debug)]
-pub struct SiftR3GpuLoadGranuleViewArgs {
-    pub rel: *mut HostRel,
+pub struct SiftR3GpuLoadGranuleViewArgs<'a> {
+    pub rel: &'a HostRel,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub gl: u32,
     pub expected_nrows: u32,
@@ -11,7 +11,7 @@ pub struct SiftR3GpuLoadGranuleViewArgs {
     pub _load_cx: *mut HostMemCtx,
     pub view_out: *mut CGranuleView,
     pub nrows_ok_out: *mut bool,
-    pub err: *mut SiftErrBuf,
+    pub err: &'a mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_gpu_load_granule_view(
     SiftR3GpuLoadGranuleViewArgs {
@@ -25,17 +25,22 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
         view_out,
         nrows_ok_out,
         err,
-    }: SiftR3GpuLoadGranuleViewArgs,
+    }: SiftR3GpuLoadGranuleViewArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *nrows_ok_out = false;
         let mut lg = <CLazyGranule as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut gd = <crate::f2::storage::abi::base::CGranuleDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let st = sift_pg_base::guard::run_ffi(err, || sift_r3_part_read_gdesc(rel, part, gl, &mut gd));
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            gd = part_read_gdesc(rel, crate::f2::storage::part::base::api::open_part(part)?, gl)?;
+            Ok(())
+        });
         if st != SiftStatus::Ok {
             return st;
         }
-        let st = { sift_pg_base::guard::run_ffi(err, || sift_r3_lazy_granule_open_desc(rel, part, gl, &gd, &mut lg)) };
+        let st = {
+            sift_pg_base::guard::run_ffi(err, || sift_r3_lazy_granule_open_desc(rel.as_ptr(), part, gl, &gd, &mut lg))
+        };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -43,7 +48,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
             let mut bytes: u64 = 0;
             let st = {
                 sift_pg_base::guard::run_ffi(err, || {
-                    sift_r3_lazy_granule_load(rel, &mut lg, chunks, nchunks, &mut bytes)
+                    sift_r3_lazy_granule_load(rel.as_ptr(), &mut lg, chunks, nchunks, &mut bytes)
                 })
             };
             if st != SiftStatus::Ok {
@@ -51,7 +56,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
             }
             let st = {
                 sift_pg_base::guard::run_ffi(err, || {
-                    sift_rs_granule_open_part(rel, part, lg.rec, lg.gd.data_len, &raw const lg.gd, view_out)
+                    sift_rs_granule_open_part(rel.as_ptr(), part, lg.rec, lg.gd.data_len, &raw const lg.gd, view_out)
                 })
             };
             if st != SiftStatus::Ok {

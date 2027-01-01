@@ -23,7 +23,7 @@ pub(super) unsafe fn journal_on_impl(index: &HostRel) -> Result<bool, SiftError>
         let mut rc = CJrnlColRelCache::default();
         sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), false, &mut has, &mut rc))?;
         if !rc.known {
-            let hdr = read_header(index.as_ptr())?;
+            let hdr = read_header(index)?;
             let (lin, att) = match hdr {
                 Some(h) => (h.lineage, kj_hdr_key_att(h.flags)),
                 None => (0, 0),
@@ -35,9 +35,9 @@ pub(super) unsafe fn journal_on_impl(index: &HostRel) -> Result<bool, SiftError>
     }
 }
 unsafe fn journal_for(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
+    heap: &HostRel,
+    index: &HostRel,
+    snap: &HostSnap,
     latest: bool,
 ) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32, u32), SiftError> {
     unsafe {
@@ -53,7 +53,7 @@ unsafe fn journal_for(
         }
         flush_held_impl()?;
         let mut rmeta = CJrnlRelMeta::default();
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap, index, false, &mut rmeta))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), index.as_ptr(), false, &mut rmeta))?;
         if !rmeta.track_on {
             return Ok((SIFT_CONN_NO_JOURNAL, None, sinfo.xmin, xinfo.next_xid));
         }
@@ -73,45 +73,41 @@ unsafe fn journal_for(
     }
 }
 unsafe fn vouch(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &CConnStamp,
-    snap: *mut HostSnap,
-) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32), SiftError> {
+    snap: &HostSnap,
+) -> Result<Result<(SiftKeyJrnlHeader, u32), c_int>, SiftError> {
     let (why, hdr_opt, snap_xmin, next_xid) = unsafe { journal_for(heap, index, snap, false)? };
     if why != SIFT_CONN_OK {
-        return Ok((why, None, 0));
+        return Ok(Err(why));
     }
     let Some(h) = hdr_opt else {
-        return Ok((SIFT_CONN_NO_JOURNAL, None, 0));
+        return Ok(Err(SIFT_CONN_NO_JOURNAL));
     };
     if h.lineage != stamp.lineage {
-        return Ok((JOURNAL_LINEAGE, None, 0));
+        return Ok(Err(JOURNAL_LINEAGE));
     }
     let from = if xid_precedes(snap_xmin, stamp.xmin) { snap_xmin } else { stamp.xmin };
     let horizon = age_horizon_from(next_xid);
     if !xid_is_normal(from) || xid_precedes(from, horizon) {
-        return Ok((JOURNAL_AGED, None, from));
+        return Ok(Err(JOURNAL_AGED));
     }
     if is_trimmed(h.trim, from) {
-        return Ok((JOURNAL_TRIMMED, None, from));
+        return Ok(Err(JOURNAL_TRIMMED));
     }
-    Ok((SIFT_CONN_OK, Some(h), from))
+    Ok(Ok((h, from)))
 }
 pub(super) unsafe fn unaffected_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &CConnStamp,
-    snap: *mut HostSnap,
+    snap: &HostSnap,
     attrs: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(3, 1);
-        let (why, hdr_opt, from) = vouch(heap, index, stamp, snap)?;
-        if why != SIFT_CONN_OK {
-            return Ok(false);
-        }
-        let Some(h) = hdr_opt else {
+        let Ok((h, from)) = vouch(heap, index, stamp, snap)? else {
             return Ok(false);
         };
         if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
@@ -126,7 +122,7 @@ pub(super) unsafe fn unaffected_impl(
         {
             return Ok(true);
         }
-        let mut j = PgJournal::new(&*index, &h);
+        let mut j = PgJournal::new(index, &h);
         let mut totals = Totals::default();
         let ok = read::unaffected(&mut j, h.lineage, from, attrs, &mut totals)?;
         if ok && can_publish && totals.exact {
@@ -136,23 +132,20 @@ pub(super) unsafe fn unaffected_impl(
     }
 }
 pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &CConnStamp,
-    snap: *mut HostSnap,
+    snap: &HostSnap,
     mut f: F,
 ) -> Result<c_int, SiftError> {
-    let (why, hdr_opt, from) = unsafe { vouch(heap, index, stamp, snap)? };
-    if why != SIFT_CONN_OK {
-        return Ok(why);
-    }
-    let Some(h) = hdr_opt else {
-        return Ok(SIFT_CONN_OK);
+    let (h, from) = match unsafe { vouch(heap, index, stamp, snap)? } {
+        Ok(range) => range,
+        Err(why) => return Ok(why),
     };
     if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
         return Ok(SIFT_CONN_OK);
     }
-    let mut j = PgJournal::new(unsafe { &*index }, &h);
+    let mut j = PgJournal::new(index, &h);
     let mut err_res = Ok(());
     let done = read::walk(&mut j, h.lineage, from, true, &mut Totals::default(), |e| {
         err_res = f(e);
@@ -178,14 +171,14 @@ pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
 pub unsafe fn sift_f2_journal_take(
     heap: &HostRel,
     index: &HostRel,
-    snap: *mut HostSnap,
+    snap: &HostSnap,
     latest: bool,
-    stamp: *mut CConnStamp,
+    stamp: &mut core::mem::MaybeUninit<CConnStamp>,
 ) -> c_int {
     unsafe {
         pg_rs_call_out(index.as_ptr(), SIFT_CONN_NO_JOURNAL, |out, eb| {
             run_ffi(eb, || {
-                let (why, hdr_opt, snap_xmin, _) = journal_for(heap.as_ptr(), index.as_ptr(), snap, latest)?;
+                let (why, hdr_opt, snap_xmin, _) = journal_for(heap, index, snap, latest)?;
                 if why != SIFT_CONN_OK {
                     *out = why;
                     return Ok(());
@@ -198,7 +191,7 @@ pub unsafe fn sift_f2_journal_take(
                     *out = JOURNAL_TRIMMED;
                     return Ok(());
                 }
-                *stamp = CConnStamp { lineage: h.lineage, xmin: snap_xmin, reserved: 0 };
+                stamp.write(CConnStamp { lineage: h.lineage, xmin: snap_xmin, reserved: 0 });
                 *out = SIFT_CONN_OK;
                 Ok(())
             })
@@ -215,7 +208,7 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                *out = unaffected_impl(heap, index, &*stamp, snap, attrs)?;
+                *out = unaffected_impl(&*heap, &*index, &*stamp, &*snap, attrs)?;
                 Ok(())
             })
         })
@@ -227,7 +220,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
     snap: *mut HostSnap,
     stamp: *mut CConnStamp,
 ) -> c_int {
-    unsafe { sift_f2_journal_take(&*heap, &*index, snap, false, stamp) }
+    unsafe { sift_f2_journal_take(&*heap, &*index, &*snap, false, &mut *stamp.cast()) }
 }
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     heap: *mut HostRel,
@@ -238,16 +231,12 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     unsafe {
         pg_rs_call_out(index, SIFT_CONN_NO_JOURNAL, |out, eb| {
             run_ffi(eb, || {
-                let (why, hdr_opt, from) = vouch(heap, index, &*stamp, snap)?;
-                if why != SIFT_CONN_OK {
-                    *out = why;
-                    return Ok(());
-                }
-                let Some(h) = hdr_opt else {
-                    *out = SIFT_CONN_NO_JOURNAL;
-                    return Ok(());
+                let index = &*index;
+                *out = match vouch(&*heap, index, &*stamp, &*snap)? {
+                    Err(why) => why,
+                    Ok((h, from)) if is_trimmed(journal_trim_xid(index, &h)?, from) => JOURNAL_TRIMMED,
+                    Ok(_) => SIFT_CONN_OK,
                 };
-                *out = if is_trimmed(journal_trim_xid(&*index, &h)?, from) { JOURNAL_TRIMMED } else { SIFT_CONN_OK };
                 Ok(())
             })
         })
@@ -262,10 +251,11 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
         pg_rs_call_out(index, 0u64, |out, eb| {
             run_ffi(eb, || {
                 flush_held_impl()?;
+                let index = &*index;
                 if let Some(h) = read_header(index)?
                     && (h.flags & SIFT_KJ_HDR_EMPTY) == 0
                 {
-                    let mut j = PgJournal::new(&*index, &h);
+                    let mut j = PgJournal::new(index, &h);
                     *out = read::inserted_rows(&mut j, h.lineage, (*stamp).xmin)?;
                 }
                 Ok(())
@@ -286,20 +276,19 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
         *out = CConnKeys::default();
         pg_rs_call_out(index, SIFT_CONN_NO_JOURNAL, |why_out, eb| {
             run_ffi(eb, || {
-                let (why, hdr_opt, from) = vouch(heap, index, &*stamp, snap)?;
-                if why != SIFT_CONN_OK {
-                    *why_out = why;
-                    return Ok(());
-                }
-                let Some(h) = hdr_opt else {
-                    *why_out = SIFT_CONN_OK;
-                    return Ok(());
+                let index = &*index;
+                let (h, from) = match vouch(&*heap, index, &*stamp, &*snap)? {
+                    Ok(range) => range,
+                    Err(why) => {
+                        *why_out = why;
+                        return Ok(());
+                    }
                 };
                 if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
                     *why_out = SIFT_CONN_OK;
                     return Ok(());
                 }
-                let mut j = PgJournal::new(&*index, &h);
+                let mut j = PgJournal::new(index, &h);
                 match read::changed_keys(&mut j, h.lineage, from, cap, heap_rows)? {
                     Ok(found) => {
                         let n = found.len();
@@ -330,12 +319,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 sift_f2s3_jrnl_visit(4, 1);
-                let (why, hdr_opt, from) = vouch(heap, index, &*stamp, snap)?;
-                if why != SIFT_CONN_OK {
-                    *out = false;
-                    return Ok(());
-                }
-                let Some(h) = hdr_opt else {
+                let index = &*index;
+                let Ok((h, from)) = vouch(&*heap, index, &*stamp, &*snap)? else {
                     *out = false;
                     return Ok(());
                 };
@@ -353,7 +338,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
                     *out = true;
                     return Ok(());
                 }
-                let mut j = PgJournal::new(&*index, &h);
+                let mut j = PgJournal::new(index, &h);
                 let mut totals = Totals::default();
                 let ok = read::unchanged(&mut j, h.lineage, from, &mut totals)?;
                 if ok && can_publish && totals.exact {
@@ -370,6 +355,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(index: *mut HostRel, lineage: 
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 flush_held_impl()?;
+                let index = &*index;
                 let Some(h) = read_header(index)? else {
                     *out = false;
                     return Ok(());
@@ -377,7 +363,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(index: *mut HostRel, lineage: 
                 *lineage = h.lineage;
                 *records = 0;
                 if (h.flags & SIFT_KJ_HDR_EMPTY) == 0 {
-                    let mut j = PgJournal::new(&*index, &h);
+                    let mut j = PgJournal::new(index, &h);
                     *records = read::count_records(&mut j, h.lineage)?;
                 }
                 *out = true;
@@ -409,14 +395,14 @@ pub(crate) unsafe fn make_journal_impl(
 ) -> Result<u64, SiftError> {
     unsafe {
         let key_att = check_key_and_bind(heap, index, referenced_key)?;
-        let existing = read_header(index.as_ptr())?;
+        let existing = read_header(index)?;
         let mut meta = CJrnlRelMeta::default();
         sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index.as_ptr(), true, &mut meta))?;
         let mut xinfo = CJrnlXactInfo::default();
         sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(false, drained, drained, &mut xinfo))?;
         let mut lineage = 0u64;
         sift_pg_base::host_result!(sift_f2s3_jrnl_strong_rand_u64_try(&mut lineage))?;
-        let (trackable, ok, mut witness) = track_state(heap.as_ptr(), index.as_ptr(), key_att)?;
+        let (trackable, ok, mut witness) = track_state(heap, index, key_att)?;
         if !trackable {
             witness = [0; 2];
         } else if !(ok[0] && ok[1]) {
@@ -470,10 +456,10 @@ pub(crate) unsafe fn journal_ready_inner(heap: &HostRel, index: &HostRel) -> Res
         if !meta.track_on {
             return Ok(false);
         }
-        let Some(h) = read_header(index.as_ptr())? else {
+        let Some(h) = read_header(index)? else {
             return Ok(false);
         };
-        triggers_match(heap.as_ptr(), index.as_ptr(), &h)
+        triggers_match(heap, index, &h)
     }
 }
 pub(crate) unsafe fn journal_enable_inner(
@@ -486,8 +472,8 @@ pub(crate) unsafe fn journal_enable_inner(
         let mut meta = CJrnlRelMeta::default();
         sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index.as_ptr(), false, &mut meta))?;
         if meta.track_on {
-            if let Some(h) = read_header(index.as_ptr())?
-                && triggers_match(heap.as_ptr(), index.as_ptr(), &h)?
+            if let Some(h) = read_header(index)?
+                && triggers_match(heap, index, &h)?
             {
                 return Ok(());
             }
@@ -513,9 +499,9 @@ pub unsafe fn sift_f2_journal_enable(heap: &HostRel, index: &HostRel, referenced
         pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || journal_enable_inner(heap, index, referenced_key)));
     }
 }
-pub unsafe fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
+pub unsafe fn sift_f2_journal_trim(index: &HostRel) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
+        pg_rs_call_out(index.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
                 let mut xinfo = CJrnlXactInfo::default();
                 sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(false, false, false, &mut xinfo))?;
@@ -536,7 +522,7 @@ pub unsafe fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
                 let mut all_empty = true;
                 for s in 0..SIFT_KJ_SLOTS {
                     sift_f2s3_jrnl_visit(9, 1);
-                    let mut j = PgJournal::new(&*index, &h);
+                    let mut j = PgJournal::new(index, &h);
                     let t = write::trim_slot(&mut j, s, h.lineage, horizon)?;
                     changed |= t.changed;
                     all_empty &= t.empty;
@@ -544,23 +530,23 @@ pub unsafe fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
                 if all_empty {
                     sift_f2s3_jrnl_visit(10, 1);
                     let mut got = false;
-                    sift_pg_base::host_result!(sift_jrnl_lock(index, &mut got))?;
+                    sift_pg_base::host_result!(sift_jrnl_lock(index.as_ptr(), &mut got))?;
                     if got {
                         let rres = (|| -> Result<bool, SiftError> {
-                            let mut j = PgJournal::new(&*index, &h);
+                            let mut j = PgJournal::new(index, &h);
                             if let Some(max_trim) = write::empty_trim(&mut j, h.lineage, h.trim)? {
                                 let mut restored = false;
-                                sift_f2s3_jrnl_restore_empty_try(&*index, h.lineage, max_trim, &mut restored)?;
+                                sift_f2s3_jrnl_restore_empty_try(index, h.lineage, max_trim, &mut restored)?;
                                 return Ok(restored);
                             }
                             Ok(false)
                         })();
-                        sift_jrnl_unlock(&*index);
+                        sift_jrnl_unlock(index);
                         changed |= rres?;
                     }
                 }
                 if changed {
-                    sift_pg_base::host_result!(sift_jrnl_set_full_mask(index, 0))?;
+                    sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), 0))?;
                 }
                 *out = changed;
                 Ok(())
@@ -572,8 +558,9 @@ pub unsafe extern "C" fn sift_f2_journal_check(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
+                let index = &*index;
                 if let Some(h) = read_header(index)? {
-                    let mut j = PgJournal::new(&*index, &h);
+                    let mut j = PgJournal::new(index, &h);
                     let _ = read::count_records(&mut j, h.lineage)?;
                 }
                 Ok(())

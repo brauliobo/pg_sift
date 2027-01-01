@@ -3,9 +3,6 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::consts::SEC_SCHEMA;
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
 use crate::f2::storage::abi::structs::CSiftColSchema;
-use crate::f2::storage::codec::shred_dyn::{
-    CSiftDynConfig, RsDynBuilder, builder_mut, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_end_row, slice_bytes,
-};
 use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in, sift_rs_granule_f8,
     sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_open_part, sift_rs_granule_strs_range,
@@ -13,82 +10,34 @@ use crate::f2::storage::granule::core::{
 };
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::part::base::format_abi::CDynProbe;
-use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, stor_store_info};
+use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata};
 use crate::f2::storage::store::store_open_impl;
 use crate::host::sift_rs_tbl_f2_schema_identities;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_WIDE_BLOB,
 };
-use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
-const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
-const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
-/* ---- Dyn JSONB builder / probe / granule processor (in Rust!) ---- */
-#[inline]
-unsafe fn varlena_size_any(p: *const u8) -> usize {
-    unsafe {
-        let b0 = *p;
-        if (b0 & 1) != 0 {
-            if b0 == 1 {
-                return 1 + usize::from(*p.add(1));
-            }
-            return usize::from(b0 >> 1);
-        }
-        let h = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
-        ((h >> 2) & 0x3FFF_FFFF) as usize
-    }
-}
-#[inline]
-fn varlena_is_extended(p: *const u8) -> bool {
-    let b0 = unsafe { *p };
-    (b0 & 1) != 0 || (b0 & 2) != 0
-}
-unsafe fn dyn_decode_jsonb(
-    p: *const c_char,
-    len: u32,
-    jbuf: &mut Vec<u8>,
-    row_cx: *mut sift_abi::HostMemCtx,
-    _scratch: *mut sift_abi::HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if p.is_null() || len < 1 {
-            return Ok(ptr::null_mut());
-        }
-        let l = len as usize;
-        if jbuf.len() < l {
-            jbuf.resize(l.max(4096), 0);
-        }
-        sift_pg_base::guard::copy_opt(p.cast::<u8>(), jbuf.as_mut_ptr(), l);
-        if { varlena_size_any(jbuf.as_ptr()) } > l {
-            return Ok(ptr::null_mut());
-        }
-        if !{ varlena_is_extended(jbuf.as_ptr()) } {
-            return Ok(jbuf.as_mut_ptr().cast());
-        }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
-        let mut r = PartitionTier::new(12, 0, jbuf.as_mut_ptr());
-        let res = r.read_result();
-        drop(_mcxt);
-        res?;
-        Ok(r.partition)
-    }
-}
+use sift_pg_base::pg::server::pg_detoast_datum_packed;
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_base::zero::FromZeros;
+use sift_shred::dyn_jsonb::DynBuilder;
+use sift_shred::jsonb::JsonbContainer;
 pub unsafe fn sift_r3_dyn_probe_rel_try(
-    rel: *mut HostRel,
-    pin: *const CPartIn,
-    secs: *const CSecInput,
-    nsec: c_int,
+    rel: &HostRel,
+    pin: &CPartIn,
+    secs: &[CSecInput],
     out: &mut CDynProbe,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = CDynProbe::default();
-        let open = &*rel;
+        let open = rel;
         let kind = i32::from(open.kind());
         let is_index = kind == RELKIND_INDEX;
         let mut chk = StorageMetadata::new(9, 0, rel);
@@ -102,25 +51,24 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         } else if kind != RELKIND_RELATION || chk.detail == 0 {
             return Ok(());
         }
-        let store = store_open_impl(rel)?;
+        let store = store_open_impl(rel.as_ptr())?;
         if store.is_null() {
             return Ok(());
         }
-        let s0 = stor_store_info(store, 0);
-        let s1 = stor_store_info(store, 1);
+        let s0 = &*store;
         let o = &mut *out;
         o.is_index = is_index;
         o.store = store.cast();
-        o.has_wide_blob_reader = s0.width != 0;
+        o.has_wide_blob_reader = !s0.host.is_null() && (*s0.host).read_wide_blob.is_some();
         let td_natts = open.column_count() as i32;
-        let store_natts = s0.result_code;
-        let store_ncols = s0.mode;
-        let pin_ncols = i32::from((*pin).ncols);
-        let kinds = s0.kinds.cast::<i32>();
+        let store_natts = s0.natts;
+        let store_ncols = s0.ncols;
+        let pin_ncols = i32::from(pin.ncols);
+        let kinds = s0.kinds;
         if is_index {
             let ncols = store_ncols.min(pin_ncols);
             let schema_ptr = s0.schema.cast::<CSiftColSchema>();
-            if s0.host.is_null() || s0.block != SIFT_AM_COL as u32 || schema_ptr.is_null() {
+            if s0.host.is_null() || (*s0.host).am_kind as u32 != SIFT_AM_COL as u32 || schema_ptr.is_null() {
                 return Ok(());
             }
             let schema = &*schema_ptr;
@@ -181,8 +129,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 break;
             }
         } else {
-            let path_first = s1.store.cast::<i32>();
-            let att_first = s0.metadata.cast::<i32>();
+            let path_first = s0.path_first;
+            let att_first = s0.att_first;
             let mut jsonb_att = 0i32;
             for a in 1..=td_natts.min(store_natts) {
                 let is_jsonb = open.column(a as usize - 1).is_some_and(|c| !c.dropped && c.type_id == JSONBOID);
@@ -196,7 +144,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             }
             let mut jsonb_col = *att_first.add(jsonb_att as usize);
             let mut schema_sec: Option<&CSecInput> = None;
-            for s in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) {
+            for s in secs {
                 if s.tag == SEC_SCHEMA {
                     schema_sec = Some(s);
                     break;
@@ -236,260 +184,339 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dyn_builder_create_try(
-    jsonb_att: i16,
-    granule_rows: u32,
-    gran_ends: *const u32,
-    ng: u32,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let cfg = CSiftDynConfig {
-        max_subcols: SIFT_DYN_SUBCOL_DEFAULT,
-        min_rows_promote: 2,
-        granule_rows,
-        blob_threshold: SIFT_DYN_BLOB_THRESHOLD,
-        jsonb_att,
-        granule_ends: gran_ends,
-        ngranule_ends: ng,
-    };
-    let mut r = PartitionTier::new(12, 2, &raw const cfg);
-    unsafe { r.read_result()? };
-    *out = r.partition;
-    Ok(())
+/// The bytes of a stored value.
+enum Stored<'a> {
+    Plain(&'a [u8]),
+    Toasted(&'a [u8]),
 }
-pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
-    if b.is_null() {
-        return;
+
+/// The header of a pointer to a value in a TOAST table (`VARTAG_ONDISK`), and the size of the pointer with it.
+const TOAST_POINTER: ([u8; 2], usize) = ([1, 18], 18);
+
+/// Splits off the length header. `None` when the value is cut off.
+fn parse_stored(bytes: &[u8]) -> Option<Stored<'_>> {
+    let first = *bytes.first()?;
+    if bytes.starts_with(&TOAST_POINTER.0) {
+        return bytes.get(..TOAST_POINTER.1).map(Stored::Toasted);
     }
-    let mut r = PartitionTier::new(12, 3, b);
-    let _ = unsafe { r.read_result() };
+    if first & 1 != 0 {
+        return bytes.get(1..usize::from(first >> 1)).map(Stored::Plain);
+    }
+    let size = u32::from_ne_bytes(*bytes.first_chunk()?) >> 2;
+    let stored = bytes.get(..size as usize)?;
+    if first & 2 != 0 { Some(Stored::Toasted(stored)) } else { stored.get(4..).map(Stored::Plain) }
 }
-pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
-    b: *mut c_void,
-    is_index: bool,
-    out_cx: *mut sift_abi::HostMemCtx,
-    wire_out: &mut *mut c_void,
-    len_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = PartitionTier { partition: out_cx.cast(), ..PartitionTier::new(12, 4, b) };
-    r.result_code = i32::from(is_index);
-    unsafe { r.read_result()? };
-    *wire_out = r.data.cast();
-    *len_out = r.value;
-    Ok(())
-}
-unsafe fn dyn_read_exc_jsonb(
-    v: &CGranuleView,
-    col: c_int,
-    row: c_int,
-    jbuf: &mut Vec<u8>,
-    row_cx: *mut sift_abi::HostMemCtx,
-    scratch: *mut sift_abi::HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
+
+/// The value at `value` with its length header.
+///
+/// # Safety
+/// `value` is a value in memory that lives for `'a`.
+unsafe fn varlena_bytes<'a>(value: *const u8) -> &'a [u8] {
     unsafe {
-        let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut rlen: u32 = 0;
-        let mut rref = ptr::null();
-        let res = { sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref) }
-            .and_then(|()| dyn_decode_jsonb(rref, rlen, jbuf, row_cx, scratch));
-        sift_exc_reader_close(&mut er);
-        res
+        let size = match *value {
+            1 => 1,
+            short if short & 1 != 0 => usize::from(short >> 1),
+            _ => (value.cast::<u32>().read_unaligned() >> 2) as usize,
+        };
+        opt_slice(value, size)
     }
 }
 
-pub unsafe fn sift_r3_dyn_process_granule_try(
-    rel: *mut HostRel,
+/// Reads a stored JSON value. `None` when it is not whole.
+fn stored_json<'a>(cx: McxtRef<'a>, bytes: &'a [u8]) -> Result<Option<JsonbContainer<'a>>, SiftError> {
+    let plain = match parse_stored(bytes) {
+        Some(Stored::Plain(plain)) => plain,
+        Some(Stored::Toasted(stored)) => {
+            let copy = cx.alloc_slice(stored)?;
+            let value = cx.switch(|| guard(|| unsafe { pg_detoast_datum_packed(copy.as_mut_ptr().cast()) }))?;
+            match parse_stored(unsafe { varlena_bytes(value.cast()) }) {
+                Some(Stored::Plain(plain)) => plain,
+                _ => return Ok(None),
+            }
+        }
+        None => return Ok(None),
+    };
+    JsonbContainer::parse(plain).map(Some)
+}
+
+/// Adds a row with the stored document. `false` when it is not whole.
+fn add_document(cx: McxtRef<'_>, bytes: &[u8], rows: &mut DynBuilder) -> Result<bool, SiftError> {
+    let Some(json) = stored_json(cx, bytes)? else { return Ok(false) };
+    rows.add_jsonb(Some(&json))?;
+    Ok(true)
+}
+
+/// The columns of an open granule, decoded into `cx`.
+struct DynColumns<'a> {
+    view: CGranuleView,
+    cx: McxtRef<'a>,
+}
+
+impl<'a> DynColumns<'a> {
+    /// Values of a column: its elements, or one for each row.
+    fn len(&self, col: c_int) -> Result<usize, SiftError> {
+        let mut n = 0;
+        // SAFETY: the granule is open.
+        unsafe { sift_rs_granule_chunk_len(&self.view, col, &mut n)? };
+        Ok(n.max(0) as usize)
+    }
+
+    /// Runs `decode` on room for every value of the column and its null flag, unless it has none.
+    fn values<T: Clone>(
+        &self,
+        col: c_int,
+        empty: T,
+        decode: impl FnOnce(&mut [T], &mut [bool]) -> Result<(), SiftError>,
+    ) -> Result<Vec<Option<T>>, SiftError> {
+        let len = self.len(col)?;
+        let (mut values, mut nulls) = (vec![empty; len], vec![false; len]);
+        if len > 0 {
+            decode(&mut values, &mut nulls)?;
+        }
+        Ok(values.into_iter().zip(nulls).map(|(value, null)| (!null).then_some(value)).collect())
+    }
+
+    fn ints(&self, col: c_int) -> Result<Vec<Option<i64>>, SiftError> {
+        // SAFETY: the granule is open and both slices have a place for each value of the column.
+        self.values(col, 0, |out, nulls| unsafe {
+            sift_rs_granule_ints(&self.view, col, out.as_mut_ptr(), nulls.as_mut_ptr())
+        })
+    }
+
+    fn floats(&self, col: c_int) -> Result<Vec<Option<f64>>, SiftError> {
+        // SAFETY: as in `ints`.
+        self.values(col, 0.0, |out, nulls| unsafe {
+            sift_rs_granule_f8(&self.view, col, out.as_mut_ptr(), nulls.as_mut_ptr())
+        })
+    }
+
+    fn strings(&self, col: c_int) -> Result<Vec<Option<&'a [u8]>>, SiftError> {
+        let len = self.len(col)?;
+        let mut cells = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; len];
+        if len > 0 {
+            // SAFETY: as in `ints`.
+            unsafe { sift_rs_granule_strs_range(&self.view, col, 0, len as c_int, true, cells.as_mut_ptr())? };
+        }
+        // SAFETY: a cell points into the granule or into `cx`; both live for `'a`.
+        let bytes =
+            |cell: &CStrCell| (!cell.p.is_null()).then(|| unsafe { opt_slice(cell.p.cast(), cell.len as usize) });
+        Ok(cells.iter().map(bytes).collect())
+    }
+
+    fn tags(&self, col: c_int) -> Result<Vec<u8>, SiftError> {
+        let (mut tags, mut n) = (vec![0u8; self.len(col)?], 0);
+        if !tags.is_empty() {
+            // SAFETY: as in `ints`.
+            unsafe { sift_rs_granule_tags(&self.view, col, tags.as_mut_ptr(), &mut n)? };
+        }
+        Ok(tags)
+    }
+
+    /// Reads the bytes kept apart for a value that does not fit its column, empty when there are none.
+    fn exception<R>(
+        &self,
+        col: c_int,
+        row: usize,
+        read: impl FnOnce(&[u8]) -> Result<R, SiftError>,
+    ) -> Result<R, SiftError> {
+        let (mut reader, mut len, mut bytes) = (CExcReader::default(), 0, ptr::null());
+        let found =
+            unsafe { sift_rs_granule_exc_payload_in(&self.view, col, row as c_int, &mut reader, &mut len, &mut bytes) };
+        let read = found.and_then(|()| read(unsafe { opt_slice(bytes.cast(), len as usize) }));
+        unsafe { sift_exc_reader_close(&mut reader) };
+        read
+    }
+}
+
+/// The values of the elements of a JSON object, all of one type.
+enum ElementValues<'a> {
+    Bool(Vec<Option<i64>>),
+    Int(Vec<Option<i64>>),
+    Float(Vec<Option<f64>>),
+    Str(Vec<Option<&'a [u8]>>),
+}
+
+impl<'a> ElementValues<'a> {
+    fn read(columns: &DynColumns<'a>, probe: &CDynProbe) -> Result<Self, SiftError> {
+        Ok(match probe.val_kind as u32 {
+            SIFT_CELL_INT if probe.val_is_bool => Self::Bool(columns.ints(probe.val_col)?),
+            SIFT_CELL_INT => Self::Int(columns.ints(probe.val_col)?),
+            SIFT_CELL_F8 => Self::Float(columns.floats(probe.val_col)?),
+            _ => Self::Str(columns.strings(probe.val_col)?),
+        })
+    }
+
+    /// Puts element `at` under `key`. `false` when it has no value of this type.
+    fn put(&self, rows: &mut DynBuilder, key: &[u8], at: usize) -> bool {
+        match self {
+            Self::Bool(values) => values[at].map(|v| rows.put_bool(key, v != 0)),
+            Self::Int(values) => values[at].map(|v| rows.put_i64(key, v)),
+            Self::Float(values) => values[at].map(|v| rows.put_f64(key, v)),
+            Self::Str(values) => values[at].map(|v| rows.put_str(key, v)),
+        }
+        .is_some()
+    }
+}
+
+/// Adds the rows of an index, which stores a document as a list of keys and values.
+fn add_index_rows(
+    columns: &DynColumns<'_>,
     probe: &CDynProbe,
-    tmp_part: *const c_void,
-    has_dicts: bool,
-    rec: *const c_char,
-    data_len: u32,
-    gd_ptr: *const CGranuleDesc,
-    b: *mut c_void,
-    row_cx: *mut sift_abi::HostMemCtx,
-    scratch: *mut sift_abi::HostMemCtx,
-    non_empty: &mut u64,
-    incomplete: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    nrows: usize,
+    rows: &mut DynBuilder,
+) -> Result<Option<u64>, SiftError> {
+    let len = columns.len(probe.key_col)?;
+    if columns.len(probe.val_col)? != len {
+        return Ok(None);
+    }
+    let counts = columns.ints(probe.group_col)?;
+    let tags = columns.tags(probe.group_col)?;
+    let keys = columns.strings(probe.key_col)?;
+    let value_tags = columns.tags(probe.val_col)?;
+    let values = ElementValues::read(columns, probe)?;
+    let (mut first, mut documents) = (0, 0);
+    for row in 0..nrows {
+        let Some(count) = counts[row] else {
+            if tags[row] != SIFT_COLTAG_OBJECT {
+                rows.add_jsonb(None)?;
+                continue;
+            }
+            if !columns.exception(probe.group_col, row, |bytes| add_document(columns.cx, bytes, rows))? {
+                return Ok(None);
+            }
+            documents += 1;
+            continue;
+        };
+        let Some(end) = usize::try_from(count).ok().map(|count| first + count).filter(|&end| end <= len) else {
+            return Ok(None);
+        };
+        rows.begin_row();
+        for at in first..end {
+            let Some(key) = keys[at] else { return Ok(None) };
+            if values.put(rows, key, at) {
+                continue;
+            }
+            match value_tags[at] {
+                0 => {}
+                SIFT_COLTAG_JNULL => rows.put_null(key),
+                _ => {
+                    let put = |bytes: &[u8]| {
+                        let Some(json) = stored_json(columns.cx, bytes)? else { return Ok(false) };
+                        rows.put_jsonb(key, &json)?;
+                        Ok(true)
+                    };
+                    if !columns.exception(probe.val_col, at, put)? {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        rows.end_row();
+        documents += u64::from(end > first);
+        first = end;
+    }
+    Ok(Some(documents))
+}
+
+/// Reads a document that is stored outside its part.
+///
+/// # Safety
+/// `rel` and the store of `probe` are open.
+unsafe fn wide_document<'a>(
+    rel: &HostRel,
+    probe: &CDynProbe,
+    cx: McxtRef<'a>,
+    reference: &[u8],
+) -> Result<&'a [u8], SiftError> {
+    let mut request = PartitionTier {
+        partition: probe.store.cast(),
+        data: crate::host::input_ptr(reference.as_ptr()),
+        source: cx.as_ptr().cast(),
+        oid: reference.len() as u32,
+        ..PartitionTier::new(4, 0, rel.as_ptr())
+    };
     unsafe {
-        let (gd, b_rs) = (&*gd_ptr, *(b.cast::<*mut c_void>()));
-        let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
-        let mut jbuf: Vec<u8> = Vec::new();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
-        let mut v = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
-        if has_dicts {
-            sift_rs_granule_open_part(rel, tmp_part.cast(), rec, data_len, gd_ptr.cast(), &mut v)?;
+        request.partition_result()?;
+        Ok(varlena_bytes(ptr::with_exposed_provenance(request.value as usize)))
+    }
+}
+
+/// Adds the rows of a table, which stores a document as one value.
+///
+/// # Safety
+/// `rel` and the store of `probe` are open.
+unsafe fn add_table_rows(
+    rel: &HostRel,
+    columns: &DynColumns<'_>,
+    probe: &CDynProbe,
+    nrows: usize,
+    rows: &mut DynBuilder,
+) -> Result<Option<u64>, SiftError> {
+    let cells = columns.strings(probe.jsonb_col)?;
+    let tags = columns.tags(probe.jsonb_col)?;
+    let mut documents = 0;
+    for row in 0..nrows {
+        let wide = if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
+            columns.exception(probe.jsonb_col, row, |reference| {
+                if reference.is_empty() {
+                    return Ok(None);
+                }
+                let document = unsafe { wide_document(rel, probe, columns.cx, reference)? };
+                add_document(columns.cx, document, rows).map(Some)
+            })?
         } else {
-            sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)?;
+            None
+        };
+        let whole = match (wide, cells[row]) {
+            (Some(whole), _) => whole,
+            (None, None | Some([])) => {
+                rows.add_jsonb(None)?;
+                continue;
+            }
+            (None, Some(document)) => add_document(columns.cx, document, rows)?,
+        };
+        if !whole {
+            return Ok(None);
         }
-        let empty_str = CStrCell { p: ptr::null(), len: 0, isnull: true };
+        documents += 1;
+    }
+    Ok(Some(documents))
+}
+
+/// Adds the rows of a granule and returns how many hold a document, or `None` when one cannot be read.
+///
+/// # Safety
+/// `rel` and the store of `probe` are open, `record` has `len` bytes of the granule `desc`, and `dicts` is null or a
+/// part with the dictionaries. `cx` is the current context.
+pub unsafe fn dyn_add_granule(
+    rel: &HostRel,
+    probe: &CDynProbe,
+    dicts: Option<crate::storage::abi::PartViewRef<'_>>,
+    record: &[u8],
+    desc: &CGranuleDesc,
+    cx: McxtRef<'_>,
+    rows: &mut DynBuilder,
+) -> Result<Option<u64>, SiftError> {
+    let mut columns = DynColumns { view: CGranuleView::new_zeroed(), cx };
+    let nrows = usize::from(desc.nrows);
+    unsafe {
+        let len = record.len() as u32;
+        if let Some(dicts) = dicts {
+            sift_rs_granule_open_part(
+                rel.as_ptr(),
+                dicts.as_ptr(),
+                record.as_ptr().cast(),
+                len,
+                desc,
+                &mut columns.view,
+            )?;
+        } else {
+            sift_rs_granule_open(record.as_ptr().cast(), len, desc, &mut columns.view)?;
+        }
         if probe.is_index {
-            let mut nelems: c_int = 0;
-            { sift_rs_granule_chunk_len(&v, probe.key_col, &mut nelems) }?;
-            let mut val_nelems: c_int = 0;
-            { sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems) }?;
-            let mut elem_off: u32 = 0;
-            if nelems < 0 || nelems != val_nelems {
-                drop(_mcxt);
-                *incomplete = true;
-                return Ok(());
-            }
-            let ne = nelems as usize;
-            let mut g_cnt = vec![0i64; SIFT_GRANULE_ROWS];
-            let mut g_null = vec![false; SIFT_GRANULE_ROWS];
-            let mut key_cells = vec![empty_str; ne];
-            let mut val_tags = vec![0u8; ne];
-            let mut val_ints =
-                if ne > 0 && probe.val_kind == SIFT_CELL_INT as i32 { vec![0i64; ne] } else { Vec::new() };
-            let mut val_f8s =
-                if ne > 0 && probe.val_kind == SIFT_CELL_F8 as i32 { vec![0.0f64; ne] } else { Vec::new() };
-            let mut val_strs =
-                if ne > 0 && probe.val_kind == SIFT_CELL_STR as i32 { vec![empty_str; ne] } else { Vec::new() };
-            let mut val_null =
-                if ne > 0 && probe.val_kind != SIFT_CELL_STR as i32 { vec![false; ne] } else { Vec::new() };
-            let mut ntags: c_int = 0;
-            { sift_rs_granule_ints(&v, probe.group_col, g_cnt.as_mut_ptr(), g_null.as_mut_ptr()) }?;
-            { sift_rs_granule_tags(&v, probe.group_col, tags.as_mut_ptr(), &mut ntags) }?;
-            if ne > 0 {
-                { sift_rs_granule_strs_range(&v, probe.key_col, 0, nelems, true, key_cells.as_mut_ptr()) }?;
-                { sift_rs_granule_tags(&v, probe.val_col, val_tags.as_mut_ptr(), &mut ntags) }?;
-                if probe.val_kind == SIFT_CELL_INT as i32 {
-                    { sift_rs_granule_ints(&v, probe.val_col, val_ints.as_mut_ptr(), val_null.as_mut_ptr()) }?;
-                } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                    { sift_rs_granule_f8(&v, probe.val_col, val_f8s.as_mut_ptr(), val_null.as_mut_ptr()) }?;
-                } else {
-                    { sift_rs_granule_strs_range(&v, probe.val_col, 0, nelems, true, val_strs.as_mut_ptr()) }?;
-                }
-            }
-            drop(_mcxt);
-            for row in 0..usize::from(gd.nrows) {
-                if *incomplete {
-                    break;
-                }
-                if g_null[row] {
-                    if tags[row] == SIFT_COLTAG_OBJECT {
-                        let jb = { dyn_read_exc_jsonb(&v, probe.group_col, row as c_int, &mut jbuf, row_cx, scratch)? };
-                        if jb.is_null() {
-                            *incomplete = true;
-                            break;
-                        }
-                        let mut ar = PartitionTier { partition: jb, ..PartitionTier::new(12, 5, b) };
-                        ar.read_result()?;
-                        *non_empty += 1;
-                    } else {
-                        {
-                            sift_rs_dyn_builder_begin_row(b_rs);
-                            sift_rs_dyn_builder_end_row(b_rs);
-                        }
-                    }
-                    continue;
-                }
-                if g_cnt[row] < 0 || elem_off + (g_cnt[row] as u32) > nelems as u32 {
-                    *incomplete = true;
-                    break;
-                }
-                let cnt = g_cnt[row] as u32;
-                sift_rs_dyn_builder_begin_row(b_rs);
-                for e in (elem_off as usize)..((elem_off + cnt) as usize) {
-                    let ks = key_cells[e].p;
-                    let kl = key_cells[e].len;
-                    if ks.is_null() {
-                        *incomplete = true;
-                        break;
-                    }
-                    let vnull =
-                        if probe.val_kind == SIFT_CELL_STR as i32 { val_strs[e].p.is_null() } else { val_null[e] };
-                    if !vnull || val_tags[e] == SIFT_COLTAG_JNULL {
-                        if let Some(builder) = builder_mut(b_rs.cast::<RsDynBuilder>().as_mut()) {
-                            let key = slice_bytes(ks, kl);
-                            if vnull {
-                                builder.put_null(key);
-                            } else if probe.val_kind == SIFT_CELL_INT as i32 {
-                                if probe.val_is_bool {
-                                    builder.put_bool(key, val_ints[e] != 0);
-                                } else {
-                                    builder.put_i64(key, val_ints[e]);
-                                }
-                            } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                                builder.put_f64(key, val_f8s[e]);
-                            } else {
-                                builder.put_str(key, slice_bytes(val_strs[e].p, val_strs[e].len));
-                            }
-                        }
-                    } else if val_tags[e] != 0 {
-                        let jb = { dyn_read_exc_jsonb(&v, probe.val_col, e as c_int, &mut jbuf, row_cx, scratch)? };
-                        if jb.is_null() {
-                            *incomplete = true;
-                            break;
-                        }
-                        let mut pr = PartitionTier {
-                            partition: jb.cast(),
-                            data: crate::host::input_ptr(ks),
-                            oid: kl,
-                            ..PartitionTier::new(13, 0, b)
-                        };
-                        pr.read_result()?;
-                    }
-                }
-                sift_rs_dyn_builder_end_row(b_rs);
-                if cnt > 0 {
-                    *non_empty += 1;
-                }
-                elem_off += cnt;
-            }
+            add_index_rows(&columns, probe, nrows, rows)
         } else {
-            let mut ntags: c_int = 0;
-            let mut cells = vec![empty_str; SIFT_GRANULE_ROWS];
-            { sift_rs_granule_strs_range(&v, probe.jsonb_col, 0, c_int::from(gd.nrows), true, cells.as_mut_ptr()) }?;
-            { sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags) }?;
-            drop(_mcxt);
-            for row in 0..usize::from(gd.nrows) {
-                if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
-                    let mut er = CExcReader::default();
-                    let mut rlen: u32 = 0;
-                    let mut rref = ptr::null();
-                    let wres = {
-                        sift_rs_granule_exc_payload_in(&v, probe.jsonb_col, row as c_int, &mut er, &mut rlen, &mut rref)
-                    }
-                    .and_then(|()| -> Result<bool, SiftError> {
-                        if !rref.is_null() && rlen > 0 {
-                            let mut wr =
-                                PartitionTier { partition: probe.store.cast(), ..PartitionTier::new(4, 0, rel) };
-                            wr.data = crate::host::input_ptr(rref);
-                            wr.source = row_cx.cast();
-                            wr.oid = rlen;
-                            wr.partition_result()?;
-                            let mut jr = PartitionTier::new(
-                                12,
-                                0,
-                                core::ptr::with_exposed_provenance_mut::<u8>(wr.value as usize),
-                            );
-                            jr.read_result()?;
-                            let mut ar = PartitionTier { partition: jr.partition, ..PartitionTier::new(12, 5, b) };
-                            ar.read_result()?;
-                            *non_empty += 1;
-                            return Ok(true);
-                        }
-                        Ok(false)
-                    });
-                    sift_exc_reader_close(&mut er);
-                    if wres? {
-                        continue;
-                    }
-                }
-                let jb = dyn_decode_jsonb(cells[row].p, cells[row].len, &mut jbuf, row_cx, scratch)?;
-                if !jb.is_null() {
-                    let mut ar = PartitionTier { partition: jb, ..PartitionTier::new(12, 5, b) };
-                    ar.read_result()?;
-                    *non_empty += 1;
-                    continue;
-                }
-                {
-                    sift_rs_dyn_builder_begin_row(b_rs);
-                    sift_rs_dyn_builder_end_row(b_rs);
-                }
-            }
+            add_table_rows(rel, &columns, probe, nrows, rows)
         }
-        Ok(())
     }
 }

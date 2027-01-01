@@ -32,7 +32,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let nc = s0.ncols() as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-            sift_f2d_alloc_huge(cx, bytes.max(1), zero)
+            sift_f2d_alloc_huge(cx.as_ref(), bytes.max(1), zero)
         };
         let alloc_huge_t = |cnt: usize, zero: bool, elem_sz: usize| -> Result<*mut c_void, SiftError> {
             alloc_huge(cnt * elem_sz, zero)
@@ -61,17 +61,19 @@ pub unsafe fn sift_r3_part_write_joined(
             let pg = p.ngranules();
             let ptix =
                 join_section(&*rel, p, SEC_TID_INDEX, (pg as u64) * core::mem::size_of::<CTidIndexEntry>() as u64)?
+                    .as_ptr()
                     .cast::<CTidIndexEntry>();
-            let ptid_end = join_section(&*rel, p, SEC_TID_OFFSETS, (pg as u64) * 4)?.cast::<u32>();
+            let ptid_end = join_section(&*rel, p, SEC_TID_OFFSETS, (pg as u64) * 4)?.as_ptr().cast::<u32>();
             let pz =
                 join_section(&*rel, p, SEC_ZONES, (nc as u64) * (pg as u64) * core::mem::size_of::<CZone>() as u64)?
+                    .as_ptr()
                     .cast::<CZone>();
-            let mut elen = 0u64;
-            let pe = read_sec(&*rel, p, SEC_VARIANT_EXC, &mut elen)?.cast::<CVariantExcSummary>();
-            let nexc = if !pe.is_null() { elen / core::mem::size_of::<CVariantExcSummary>() as u64 } else { 0 };
-            let pts = if has_tstride { join_tstride(&*rel, p)? } else { ptr::null() };
+            let pe_bytes = read_sec(&*rel, p, SEC_VARIANT_EXC)?;
+            let pe = pe_bytes.map_or(ptr::null(), |b| b.as_ptr().cast::<CVariantExcSummary>());
+            let nexc = pe_bytes.map_or(0, |b| b.len() as u64 / core::mem::size_of::<CVariantExcSummary>() as u64);
+            let pts: *const c_char = if has_tstride { join_tstride(&*rel, p)?.as_ptr().cast() } else { ptr::null() };
             let pdir = part_granule_dir(&*rel, p)?;
-            crate::f2::storage::granule::put::sift_rs_range_zone_join(&mut range_zones, &*rel, p.as_ptr(), goff)?;
+            crate::f2::storage::granule::put::sift_rs_range_zone_join(&mut range_zones, &*rel, &*p.as_ptr(), goff)?;
             first.push(goff);
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
             let start = goff as usize;
@@ -132,11 +134,11 @@ pub unsafe fn sift_r3_part_write_joined(
             if pmax == 0 || mx > pmax {
                 pmax = mx;
             }
-            scope_free(ptix);
-            scope_free(ptid_end);
-            scope_free(pz);
+            scope_free(ptix.cast_mut());
+            scope_free(ptid_end.cast_mut());
+            scope_free(pz.cast_mut());
             if !pe.is_null() {
-                scope_free(pe);
+                scope_free(pe.cast_mut());
             }
             if !pts.is_null() {
                 scope_free(pts.cast_mut());
@@ -147,21 +149,26 @@ pub unsafe fn sift_r3_part_write_joined(
         first.push(ng);
         let mut secs = [CSecInput::default(); 26];
         let mut nsec: c_int = 0;
-        let mut len = 0u64;
-        let schema = read_sec(&*rel, s0, SEC_SCHEMA, &mut len)?;
+        let schema = read_sec(&*rel, s0, SEC_SCHEMA)?.unwrap_or(&[]);
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
             SEC_SCHEMA,
             SIFT_SEC_FLAG_REQUIRED,
-            schema.cast(),
-            len,
+            if schema.is_empty() { ptr::null() } else { schema.as_ptr().cast() },
+            schema.len() as u64,
             false,
         );
-        let mut deflen = 0u64;
-        let defaults = read_sec(&*rel, s0, SEC_SCHEMA_DEFAULTS, &mut deflen)?;
-        if !defaults.is_null() {
-            sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_SCHEMA_DEFAULTS, 0, defaults.cast(), deflen, false);
+        if let Some(defaults) = read_sec(&*rel, s0, SEC_SCHEMA_DEFAULTS)? {
+            sift_part_add_section(
+                secs.as_mut_ptr(),
+                &mut nsec,
+                SEC_SCHEMA_DEFAULTS,
+                0,
+                defaults.as_ptr().cast(),
+                defaults.len() as u64,
+                false,
+            );
         }
         sift_part_add_section(
             secs.as_mut_ptr(),
@@ -194,19 +201,20 @@ pub unsafe fn sift_r3_part_write_joined(
             fill_arg: (&raw mut fill).cast(),
         };
         nsec += 1;
-        let mut dict_len = 0u64;
-        let dicts = read_sec(&*rel, s0, SEC_DICTS, &mut dict_len)?;
-        if !dicts.is_null() {
+        let dict_len = if let Some(dicts) = read_sec(&*rel, s0, SEC_DICTS)? {
             sift_part_add_section(
                 secs.as_mut_ptr(),
                 &mut nsec,
                 SEC_DICTS,
                 SIFT_SEC_FLAG_REQUIRED,
-                dicts.cast(),
-                dict_len,
+                dicts.as_ptr().cast(),
+                dicts.len() as u64,
                 false,
             );
-        }
+            dicts.len() as u64
+        } else {
+            0
+        };
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -228,7 +236,7 @@ pub unsafe fn sift_r3_part_write_joined(
         );
         let (mut alen, mut asec) = (0u64, ptr::null_mut());
         crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(&*rel, src, n, ng, &mut alen, &mut asec)?;
-        super::super::write_stream::add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, SEC_AGG_TOTALS, asec.cast(), alen);
+        super::super::write_stream::add_nonnull_sec(&mut secs, &mut nsec, SEC_AGG_TOTALS, asec.cast(), alen);
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
             crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join(
@@ -240,11 +248,16 @@ pub unsafe fn sift_r3_part_write_joined(
                 &mut palen,
                 &mut pasec,
             )?;
-            super::super::write_stream::add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, SEC_PREAGG, pasec.cast(), palen);
+            super::super::write_stream::add_nonnull_sec(&mut secs, &mut nsec, SEC_PREAGG, pasec.cast(), palen);
             has_preagg = !pasec.is_null();
         }
         if has_tstride {
-            part_add_tstride_section_impl(secs.as_mut_ptr(), &mut nsec, ng, tstride_off, &tstrides)?;
+            part_add_tstride_section_impl(
+                &mut secs,
+                &mut nsec,
+                opt_slice_mut(tstride_off, ng as usize + 1),
+                &tstrides,
+            )?;
         }
         let mut ext_flags = 0u8;
         if nrows <= u32::MAX as u64 && sources.iter().any(|&p| p.has(SEC_TID_HASH)) {
@@ -267,11 +280,18 @@ pub unsafe fn sift_r3_part_write_joined(
         if excs.len > 0 {
             sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_VARIANT_EXC, 0, excs.data.cast(), excs.len, false);
         }
-        if n == 1 {
-            let pt = read_sec(&*rel, s0, SEC_POINT, &mut len)?;
-            if !pt.is_null() {
-                sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_POINT, 0, pt.cast(), len, false);
-            }
+        if n == 1
+            && let Some(pt) = read_sec(&*rel, s0, SEC_POINT)?
+        {
+            sift_part_add_section(
+                secs.as_mut_ptr(),
+                &mut nsec,
+                SEC_POINT,
+                0,
+                pt.as_ptr().cast(),
+                pt.len() as u64,
+                false,
+            );
         }
 
         let mut aux = sift_aux_begin(
@@ -283,17 +303,21 @@ pub unsafe fn sift_r3_part_write_joined(
             level as u32,
         );
         let before = nsec;
+        let src_refs: Vec<&sift_pg_col::host::types::CSiftPart> =
+            sift_pg_base::guard::opt_slice(src, n.max(0) as usize).iter().map(|&p| &*p).collect();
         crate::f2::storage::part::marks::sift_rs_f2_marks_join(
             &*rel,
-            src,
-            n,
-            secs.as_mut_ptr().cast(),
+            &src_refs,
+            sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), secs.len()),
             &mut nsec,
             &mut ext_flags,
         )?;
         for sec in &secs[before as usize..nsec as usize] {
             if sec.tag == SEC_KEY_MARKS {
-                sift_aux_marks(&mut aux, sift_key_marks_aux_bytes(sec.data, sec.len));
+                sift_aux_marks(
+                    &mut aux,
+                    sift_key_marks_aux_bytes(sift_pg_base::guard::opt_slice(sec.data, sec.len as usize)),
+                );
             } else if sec.tag == SEC_COL_STATS {
                 sift_aux_charge(Some(&mut aux), sec.len);
             }
@@ -304,7 +328,7 @@ pub unsafe fn sift_r3_part_write_joined(
         if skip_ok {
             sift_aux_charge(Some(&mut aux), skipsec.len);
             super::super::write_stream::add_nonnull_sec(
-                secs.as_mut_ptr(),
+                &mut secs,
                 &mut nsec,
                 SEC_SKIP_INDEX,
                 skipsec.data.cast(),
@@ -355,7 +379,7 @@ pub unsafe fn sift_r3_part_write_joined(
             ..CPartIn::default()
         };
         let mut d: CPartDesc = FromZeros::new_zeroed();
-        let res = crate::f2::storage::part::base::format_exports::sift_r3_part_write(rel, &pin, &mut d);
+        let res = crate::f2::storage::part::base::format_exports::sift_r3_part_write(&*rel, &pin).map(|desc| d = desc);
         fill.release();
         res?;
         let mut wb = fill.held_max + (SIFT_PAGE_PAYLOAD as u64);

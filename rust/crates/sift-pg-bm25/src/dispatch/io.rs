@@ -39,7 +39,7 @@ pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut sift_abi::handles::SiftAggSpec, limit: usize) {
-    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_limit_resident(sp.cast(), limit)) };
+    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_limit_resident(&mut *sp.cast(), limit)) };
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_delete(

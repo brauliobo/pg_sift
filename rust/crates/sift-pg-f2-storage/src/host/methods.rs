@@ -41,31 +41,7 @@ impl CSiftF2PullCol {
         }
     }
 }
-impl CSiftF2GranOffer {
-    /// The rows the offer covers: those of its granule, or of the whole part.
-    ///
-    /// # Safety
-    /// `self.desc` must be valid, and `self.gd` null or valid.
-    #[inline]
-    pub unsafe fn nrows(&self) -> u64 {
-        // SAFETY: caller contract.
-        unsafe { self.gd.as_ref().map_or_else(|| (*self.desc).nrows, |gd| u64::from(gd.nrows)) }
-    }
-
-    /// Maps logical leaf id to physical leaf id in the offered part.
-    ///
-    /// # Safety
-    /// When `self.phys` is non-null, `leaf` must be a valid non-negative index into `self.phys`.
-    #[inline]
-    pub unsafe fn offer_leaf(&self, leaf: i32) -> i32 {
-        if self.phys.is_null() {
-            leaf
-        } else {
-            // SAFETY: caller guarantees `leaf` is a valid index into `self.phys`.
-            i32::from(unsafe { *self.phys.add(leaf as usize) })
-        }
-    }
-}
+#[cfg(feature = "host-pg")]
 impl core::fmt::Debug for CSiftF2KeySetTail {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "CSiftF2KeySetTail")

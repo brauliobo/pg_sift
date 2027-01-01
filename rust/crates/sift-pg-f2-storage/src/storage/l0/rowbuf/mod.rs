@@ -16,16 +16,8 @@ pub(crate) use buf::*;
 pub use buf_granule::*;
 pub use cluster_run::*;
 use core::ffi::{c_char, c_int, c_void};
+pub use sift_f2_l0::rows::ClusterGate;
 use sift_pg_base::guard::opt_slice;
-/// C-ABI mirror of `SiftClusterGate` (12 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CClusterGate {
-    pub probes: u32,
-    pub since: u32,
-    pub moved: bool,
-    pub _pad: [u8; 3],
-}
 /// C-ABI mirror of `SiftGranuleKeyRange` (160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,7 +89,7 @@ pub struct CRows {
     pub admission: *const c_void,
 }
 sift_pg_base::from_zeros!(CRows);
-const _: () = assert!(core::mem::size_of::<CClusterGate>() == 12);
+const _: () = assert!(core::mem::size_of::<ClusterGate>() == 12);
 const _: () = assert!(core::mem::size_of::<CGranuleKeyRange>() == 160);
 const _: () = assert!(core::mem::size_of::<CRows>() == 320);
 #[inline]

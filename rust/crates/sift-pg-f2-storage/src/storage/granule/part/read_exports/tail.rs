@@ -22,9 +22,7 @@ fn read_nonnull_rows(
     }
     let r = chunk_ref(&hdr, col as usize + 1);
     let (nrows, cap) = (c_int::from(gd.nrows), rows.len() as u16);
-    let mut vlen = 0u32;
-    // SAFETY: both point to values of this function.
-    unsafe { sift_r3_chunk_validity_len(&r, nrows, &mut vlen)? };
+    let vlen = chunk_validity_len_impl(&r, nrows)?;
     let compressed = (r.flags & SIFT_CHUNK_COMPRESSED) != 0;
     if u64::from(r.off) + u64::from(r.len) > u64::from(gd.data_len)
         || r.off < hdrlen
@@ -36,7 +34,6 @@ fn read_nonnull_rows(
     if (r.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 && r.nnonnull > u32::from(cap) {
         return Ok(cap + 1);
     }
-    let mut count = 0u16;
     if compressed {
         let rec = alloc_bytes(None, gd.data_len as usize)?;
         // SAFETY: the memory was just allocated and nothing else names it.
@@ -45,17 +42,11 @@ fn read_nonnull_rows(
         part.read_bytes(rel, base + u64::from(r.off), &mut bytes[r.off as usize..(r.off + r.len) as usize])?;
         let mut view = CGranuleView::new_zeroed();
         (view.rec, view.len, view.hdr) = (rec.cast(), gd.data_len, rec.cast());
-        // SAFETY: the view holds the header and the chunk of this column; `rows` takes `cap` rows.
-        unsafe { sift_r3_granule_nonnull_rows(&view, col, rows.as_mut_ptr(), cap, &mut count)? };
-        return Ok(count);
+        return granule_nonnull_rows_impl(&view, col, rows);
     }
     let mut bytes = vec![0u8; (vlen as usize).max(1)];
     part.read_bytes(rel, base + u64::from(r.off), &mut bytes[..vlen as usize])?;
-    // SAFETY: `bytes` holds the `vlen` bytes of the validity of `r`; `rows` takes `cap` rows.
-    unsafe {
-        sift_r3_chunk_nonnull_rows(&r, bytes.as_ptr().cast(), vlen, nrows, rows.as_mut_ptr(), cap, &mut count)?;
-    }
-    Ok(count)
+    chunk_nonnull_rows_impl(&r, &bytes[..vlen as usize], nrows, rows)
 }
 pub unsafe fn sift_r3_part_read_nonnull_rows(
     rel: *mut HostRel,
@@ -104,7 +95,12 @@ fn compact_vers<'a>(rel: &HostRel, sec: PartSection<'a>, total_rows: u64) -> Res
     let mut h = CVersV2Hdr::default();
     // SAFETY: `stored` is a whole header and `h` takes one; the message is a constant string.
     unsafe {
-        let wrong = sift_r3_gp_vers_v2_validate_hdr(stored.as_ptr().cast(), size, total_rows, &mut h);
+        let wrong = crate::f2::storage::l0::vers_codec::sift_vers_v2_validate_hdr(
+            stored.as_ptr().cast(),
+            size,
+            total_rows,
+            (&raw mut h).cast(),
+        );
         if !wrong.is_null() {
             return Err(corrupt_err(format!("{}.", CStr::from_ptr(wrong).to_string_lossy())));
         }
@@ -144,14 +140,14 @@ fn read_compact_vers(
     let (palette, n) = (vers.palette, vers.palette.len() as u32);
     // SAFETY: `packed` holds the indices of `nrows` rows from `bit_off`; `rows` takes `nrows` rows.
     let decoded = unsafe {
-        sift_r3_gp_vers_v2_decode_slice(
-            palette.as_ptr(),
+        crate::f2::storage::l0::vers_codec::sift_vers_v2_decode_slice(
+            palette.as_ptr().cast(),
             n,
             vers.bit_width,
             packed_ptr,
             bit_off as u32,
-            nrows,
-            rows.as_mut_ptr(),
+            u32::from(nrows),
+            rows.as_mut_ptr().cast(),
         )
     };
     if !decoded {

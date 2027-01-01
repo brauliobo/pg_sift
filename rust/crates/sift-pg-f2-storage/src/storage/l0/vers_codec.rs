@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         if total_len >= raw_len {
             return false;
         }
-        let raw_ptr = host_alloc_raw(ptr::null_mut(), total_len as usize, 8, true);
+        let raw_ptr = host_alloc_raw(None, total_len as usize, 8, true);
         if raw_ptr.is_null() {
             return false;
         }

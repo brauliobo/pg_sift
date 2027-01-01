@@ -83,13 +83,13 @@ pub(crate) unsafe fn hyb_adopt_codecs(
         };
         let nc = dicts.ncols();
         let pc = pg_try(move || {
-            let pc = pg_alloc(ptr::null_mut(), size_of::<CPartCodecs>(), true).cast::<CPartCodecs>();
+            let pc = pg_alloc(None, size_of::<CPartCodecs>(), true).cast::<CPartCodecs>();
             (*pc).cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift hybrid codecs".as_ptr());
             (*pc).ncols = nc as c_int;
-            (*pc).fsst = pg_alloc(ptr::null_mut(), nc.max(1) * size_of::<usize>(), true).cast();
-            (*pc).cdict = pg_alloc(ptr::null_mut(), nc.max(1) * size_of::<usize>(), true).cast();
-            (*pc).raw = pg_alloc(ptr::null_mut(), nc.max(1) * size_of::<*mut u8>(), true).cast();
-            (*pc).rawlen = pg_alloc(ptr::null_mut(), nc.max(1) * size_of::<u32>(), true).cast();
+            (*pc).fsst = pg_alloc(None, nc.max(1) * size_of::<usize>(), true).cast();
+            (*pc).cdict = pg_alloc(None, nc.max(1) * size_of::<usize>(), true).cast();
+            (*pc).raw = pg_alloc(None, nc.max(1) * size_of::<*mut u8>(), true).cast();
+            (*pc).rawlen = pg_alloc(None, nc.max(1) * size_of::<u32>(), true).cast();
             pc
         })?;
         dicts.codecs = pc;
@@ -109,7 +109,7 @@ pub(crate) unsafe fn hyb_adopt_codecs(
             pg_try(move || sift_part_read_section_bytes(rel.as_ptr(), dom_part, sec, e.off, e.len, dst))?;
             let adopted = if fsst && !di.fsst.is_null() {
                 *(*pc).fsst.add(c) = pg_try(move || {
-                    let copy = pg_alloc(ptr::null_mut(), SIFT_FSST_SIZE, false);
+                    let copy = pg_alloc(None, SIFT_FSST_SIZE, false);
                     sift_pg_base::guard::copy_opt(di.fsst.cast::<u8>(), copy, SIFT_FSST_SIZE);
                     copy.cast()
                 })?;
@@ -136,7 +136,7 @@ pub(crate) unsafe fn hyb_adopt_codecs(
 }
 
 pub(crate) unsafe fn hyb_remap_chunk_try(
-    hx_p: *const CSiftHybridCtx,
+    hx: &CSiftHybridCtx<'_>,
     p: c_int,
     g: u32,
     want: *const bool,
@@ -147,15 +147,13 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let hx = &*hx_p;
-            let inp = &*hx.in_parts.add(p as usize);
+            let inp = &hx.in_parts[p as usize];
             let gd = &*inp.dir.add(g as usize);
-            let raw_rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false)
-                .unwrap_or(ptr::null_mut())
-                .cast::<c_char>();
-            sift_part_read_granule_into(hx.rel, inp.part, g, want, gd, raw_rec);
-            let v = sift_granule_open_part(&*hx.rel, inp.part, raw_rec, gd.data_len, gd);
-            let nchunks = (*hx.spec).ncols + 1;
+            let raw_rec =
+                sift_f2d_alloc_huge(None, gd.data_len as usize, false).unwrap_or(ptr::null_mut()).cast::<c_char>();
+            sift_part_read_granule_into(hx.rel.as_ptr(), inp.part, g, want, gd, raw_rec);
+            let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, gd.data_len, gd);
+            let nchunks = hx.spec.ncols + 1;
             *raw_rec_out = raw_rec;
             *nchunks_out = nchunks;
             *nrows_out = u32::from((*v.hdr).nrows);
@@ -174,6 +172,9 @@ pub struct RemappedCodes {
 }
 
 /// Rewrites the codes of chunk `k` with `map` and appends the bytes that precede them to `head`.
+///
+/// # Safety
+/// `v` must be a live granule with a chunk `k` of dictionary codes. It can raise, so call it in a guard.
 pub unsafe fn remap_dict_chunk(
     v: &CGranuleView,
     k: c_int,
@@ -185,10 +186,16 @@ pub unsafe fn remap_dict_chunk(
         let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_chunk_open(core::ptr::from_ref(v).cast(), k, &mut ch);
         let nnonnull = ch.nnonnull;
-        let codes = pg_alloc(ptr::null_mut(), (nnonnull.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
+        let codes = sift_pg_sys::pg::palloc((nnonnull.max(1) as usize) * size_of::<i64>()).cast::<i64>();
         sift_pg_col::gran::tramps::gran_result(None, || {
             let n = nnonnull as c_int;
-            crate::storage::granule::dec::exports::sift_r3_cc_blob_ints(ch.body, ch.body_len, nnonnull, 0, n, codes)
+            crate::storage::granule::dec::cc_blob_ints_impl(
+                opt_slice(ch.body.cast(), ch.body_len as usize),
+                nnonnull,
+                0,
+                n,
+                opt_slice_mut(codes, nnonnull as usize),
+            )
         });
         map(opt_slice_mut(codes, nnonnull as usize));
         head.extend_from_slice(opt_slice(ch.raw.cast(), ch.body.offset_from_unsigned(ch.raw)));
@@ -210,7 +217,7 @@ pub unsafe fn sift_hybrid_encode_col_dcodes(
     unsafe { pg_global::result_out(ptr::null_mut(), |dc| sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)) }
 }
 pub unsafe fn sift_hybrid_build_dict_plan(
-    h: &mut CSiftHybridCtx,
+    h: &mut CSiftHybridCtx<'_>,
     epochs: &HybridEpochs,
     dom_has_pass: bool,
     part_has_pass: &[bool],
@@ -221,9 +228,8 @@ pub unsafe fn sift_hybrid_build_dict_plan(
             sift_f2c_derived_cubes_fields(h.derived_cubes.cast(), &mut der_cubes, &mut der_sketches, &mut der_ncubes);
         }
         sift_rs_hyb_build_dict_plan_full(
-            &*h.rel,
-            h.in_parts,
-            h.ngens,
+            h.rel,
+            &h.in_parts,
             h.spec,
             &mut h.dp,
             epochs,
@@ -240,7 +246,7 @@ pub unsafe fn sift_hybrid_build_dict_plan(
     }
 }
 pub unsafe fn sift_hybrid_remap_pass_granule(
-    hx: *const CSiftHybridCtx,
+    h: &CSiftHybridCtx<'_>,
     p: c_int,
     g: u32,
     gd_out: &mut CGranuleDesc,
@@ -249,15 +255,14 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
     res: *mut CSiftCompactResult,
 ) -> bool {
     unsafe {
-        let h = &*hx;
-        pg_result_out(h.rel, false, |remapped| {
+        pg_result_out(h.rel.as_ptr(), false, |remapped| {
             sift_rs_hyb_remap_pass_full(
-                hx.cast(),
-                h.in_parts.add(p as usize),
+                h,
+                &h.in_parts[p as usize],
                 &h.dp,
                 p,
                 g,
-                (*h.spec).ncols,
+                h.spec.ncols,
                 gd_out,
                 tid_end_out,
                 rec_out,

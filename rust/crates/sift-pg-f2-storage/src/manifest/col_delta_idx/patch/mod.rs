@@ -37,7 +37,7 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
         d.n
     }
 }
-unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
+unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let s: *mut *const u8 = try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
         let slen: *mut u32 = try_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
@@ -73,7 +73,7 @@ unsafe fn put_cell(
     cell: &CSiftCell,
     at: usize,
     n: usize,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         if v.isnull.is_null() {
@@ -114,7 +114,7 @@ unsafe fn put_group_cell_of(
     cell: &CSiftCell,
     at: usize,
     n: usize,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         if !v.keyp.is_null() {
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_cdi_resize_elem_arr(
     old_cnt: u32,
     new_cnt: u32,
     total: u32,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let [off, old, new, total] = [off, old_cnt, new_cnt, total].map(|n| n as usize * esz);

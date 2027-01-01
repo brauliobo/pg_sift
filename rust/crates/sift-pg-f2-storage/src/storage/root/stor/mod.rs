@@ -10,7 +10,7 @@ pub mod proj_scan;
 pub mod xform;
 use crate::guard::call_host;
 pub use compact_prune::*;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 pub use dyn_pg::*;
 pub use gbuf::*;
 pub use gpu::*;
@@ -119,7 +119,7 @@ impl StoreLayout {
     pub unsafe fn inspect(&mut self) {
         unsafe {
             match self.kind {
-                7 | 9 => sift_pg_f2_stor_fast2_wide(self),
+                7 => sift_pg_f2_stor_fast2_wide(self),
                 8 if matches!(self.mode, 1..=5) => sift_pg_f2_stor_fast2_wide(self),
                 _ => sift_pg_f2_stor_fast2(self),
             }
@@ -156,36 +156,33 @@ impl StorageAccess {
     pub unsafe fn access_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.access(err) })
     }
-    pub unsafe fn access_ptr<T>(&mut self) -> Result<*mut T, SiftError> {
-        unsafe { self.access_result()? };
-        Ok(self.result.cast())
-    }
     pub unsafe fn access_ctx_ptr<T>(&mut self) -> Result<*mut T, SiftError> {
         unsafe { self.access_result()? };
         Ok(self.context.cast())
     }
-    pub unsafe fn open(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_stor_op2(self, err) }
-    }
     pub unsafe fn open_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.open(err) })
+        crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op2(self, err) })
     }
-    pub unsafe fn access(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub unsafe fn access(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { if self.kind <= 4 { sift_pg_f2_stor_op_mcxt(self, err) } else { sift_pg_f2_stor_op1(self, err) } }
     }
 }
 pub(crate) unsafe fn pg_rs_call_result<T>(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     default: T,
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> T {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, default, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                *out = f()?;
-                Ok(())
-            })
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            rel.map_or(core::ptr::null_mut(), HostRel::as_ptr),
+            default,
+            |out, eb| {
+                crate::guard::run_ffi(eb, || {
+                    *out = f()?;
+                    Ok(())
+                })
+            },
+        )
     }
 }
 #[repr(C)]
@@ -225,22 +222,15 @@ impl PartitionTier {
         Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }
     pub unsafe fn partition_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.partition(err) })
+        crate::guard::call_host(|err| unsafe {
+            if self.kind >= 8 { sift_pg_f2_stor_op3_io(self, err) } else { sift_pg_f2_stor_op3(self, err) }
+        })
     }
     pub unsafe fn read_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.read(err) })
-    }
-    pub unsafe fn read(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_stor_op4(self, err) }
-    }
-    pub unsafe fn partition(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { if self.kind >= 8 { sift_pg_f2_stor_op3_io(self, err) } else { sift_pg_f2_stor_op3(self, err) } }
-    }
-    pub unsafe fn tier(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_stor_op5(self, err) }
+        crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op4(self, err) })
     }
     pub unsafe fn tier_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.tier(err) })
+        crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op5(self, err) })
     }
 }
 #[repr(C)]
@@ -274,7 +264,7 @@ impl ColumnProjection {
     pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
         Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }
-    pub unsafe fn buffer(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub unsafe fn buffer(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op6(self, err) }
     }
     pub unsafe fn buffer_result(&mut self) -> Result<(), SiftError> {
@@ -283,7 +273,7 @@ impl ColumnProjection {
     pub unsafe fn project_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.project(err) })
     }
-    pub unsafe fn project(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub unsafe fn project(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op7(self, err) }
     }
 }
@@ -322,14 +312,8 @@ pub(crate) fn sql_err(
     .with_hint(hint)
 }
 #[inline]
-pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> StorageMetadata {
+pub(crate) unsafe fn stor_rel_att(rel: &HostRel, idx: i32) -> StorageMetadata {
     let mut r = StorageMetadata::new(8, idx, rel);
-    unsafe { r.inspect() };
-    r
-}
-#[inline]
-pub(crate) unsafe fn stor_store_info(store: *const sift_pg_table::types::CSiftF2Store, part: i32) -> StoreLayout {
-    let mut r = StoreLayout { kind: 9, mode: part, store: crate::host::input_ptr(store), ..Default::default() };
     unsafe { r.inspect() };
     r
 }
@@ -340,38 +324,43 @@ pub(crate) fn stor_sift_globals() -> StorageMetadata {
     r
 }
 #[inline]
-pub(crate) unsafe fn stor_mcxt_alloc_zero(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess::new(2, 3, cx);
+pub(crate) unsafe fn stor_mcxt_alloc_zero(
+    cx: Option<&sift_abi::HostMemCtx>,
+    bytes: usize,
+) -> Result<*mut c_void, SiftError> {
+    let mut r = StorageAccess::new(2, 3, cx.map_or(core::ptr::null(), core::ptr::from_ref));
     r.value = bytes as u64;
     call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
     Ok(r.result)
 }
 #[inline]
-pub(crate) unsafe fn stor_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
+pub(crate) unsafe fn stor_mcxt_create<'a>(
+    parent: Option<&'a HostMemCtx>,
+    name: &core::ffi::CStr,
     kind: i32,
-) -> Result<*mut HostMemCtx, SiftError> {
+) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
     let r = sift_pg_base::guard::host_out(
-        StorageAccess { context: crate::host::input_ptr(name), ..StorageAccess::new(2, kind, parent) },
+        StorageAccess {
+            context: crate::host::input_ptr(name.as_ptr()),
+            ..StorageAccess::new(2, kind, parent.map_or(core::ptr::null(), core::ptr::from_ref))
+        },
         |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },
     )?;
-    Ok(r.result.cast())
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(r.result.cast()) }
+        .ok_or_else(|| SiftError::invariant("missing storage context"))
 }
 #[inline]
 pub(crate) unsafe fn stor_mcxt_reg_cb<T>(
-    cx: *mut HostMemCtx,
+    cx: Option<&sift_abi::HostMemCtx>,
     func: unsafe extern "C" fn(*mut T),
     arg: *mut T,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess { context: (func as *const c_void).cast_mut().cast(), ..StorageAccess::new(3, 0, cx) };
+    let mut r = StorageAccess {
+        context: (func as *const c_void).cast_mut().cast(),
+        ..StorageAccess::new(3, 0, cx.map_or(core::ptr::null(), core::ptr::from_ref))
+    };
     r.result = arg.cast();
     r.source = slot.cast();
     call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })
-}
-#[inline]
-pub(crate) unsafe fn stor_mcxt_delete(cx: *mut HostMemCtx) {
-    let mut r = StorageAccess::new(4, 0, cx);
-    let _ = call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) });
 }

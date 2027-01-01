@@ -1,9 +1,7 @@
 //! Unit tests for `sift_maint::{step_acct, format_ux, explain, tomb_alg}`.
 
 use sift_abi::pg::FROZEN_XID;
-use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_SUB, FormatExplainRefusalArgs, format_explain_item, format_explain_refusal,
-};
+use sift_maint::explain::{FormatExplainRefusalArgs, format_explain_refusal};
 use sift_maint::format_ux::{
     UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line, format_vacuum_line,
     should_emit_build, took_long, write_bytes, write_count, write_duration, write_ratio, write_size_summary,
@@ -88,10 +86,6 @@ fn format_ux_and_explain_formatting() {
     assert!(format_upgrade_line(&op, false).contains("2.0x smaller"));
     assert!(format_check_line(&op, true).contains("1,000 rows verified)"));
 
-    let mut open = false;
-    assert_eq!(format_explain_item(false, &mut open, "10", Some("MB"), Some("read"), EXPLAIN_XI_KEEP), "10 MB read");
-    assert_eq!(format_explain_item(true, &mut open, "5", None, Some("hits"), EXPLAIN_XI_SUB), " (5 hits");
-    assert!(open);
     let refusal = format_explain_refusal(FormatExplainRefusalArgs {
         has_oid: true,
         cand: "idx",

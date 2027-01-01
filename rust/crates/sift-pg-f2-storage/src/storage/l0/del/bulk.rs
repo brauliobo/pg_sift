@@ -1,6 +1,6 @@
 use super::pend::stamp::sift_r3_pend_del_unpair;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
-use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::common::{limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge};
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs};
@@ -80,29 +80,32 @@ pub(super) unsafe fn collect_unresolved_waiting<'a>(
     }
 }
 
-pub(super) struct PartLocateHit {
-    pub nm: c_int,
-    pub mk: *mut CDvMark,
-    pub dead_rows: *const CDvImage,
-    pub ngranules: u32,
-    pub grows: *mut u16,
+pub(super) struct PartLocateHit<'a> {
+    pub marks: &'a [CDvMark],
+    pub dead_rows: Option<&'a CDvImage>,
+    pub grows: &'a [u16],
     pub unaborted: bool,
 }
 
 pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     rel: &HostRel,
-    d: *const CPartDesc,
+    d: &CSiftPartDesc,
     part_id: u64,
     cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
     done: &mut [bool],
     rm: Option<&CSiftCdRemapMap>,
-    mut unaborted: bool,
-) -> Result<PartLocateHit, sift_host::SiftError> {
+    visit: impl FnOnce(PartLocateHit<'_>) -> Result<c_int, sift_host::SiftError>,
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let mut part = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_open_desc(rel.as_ptr(), d, part_id as u32, &mut part))?;
+        sift_pg_base::host_result!(sift_r3_part_open_desc(
+            rel.as_ptr(),
+            ptr::from_ref(d).cast(),
+            part_id as u32,
+            &mut part
+        ))?;
         let mut dir = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir))?;
         let ng = (&*part).hdr().ngranules;
@@ -111,35 +114,34 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
         for (i, granule) in dir.iter().enumerate() {
             grows.add(i).write(granule.nrows);
         }
-        let dv_blk = (*d).dv_blk;
+        let mut unaborted = false;
         let mut dead = ptr::null_mut();
-        if dv_blk != INVALID_BLOCK_NUMBER {
-            sift_r3_dv_image_read(rel, d, grows, &mut unaborted, &mut dead)?;
+        if d.dv_blk != INVALID_BLOCK_NUMBER {
+            sift_r3_dv_image_read(rel, ptr::from_ref(d).cast(), grows, &mut unaborted, &mut dead)?;
         }
         let (mk, nm) = sift_r3_del_locate_with_cs(rel, &*part, dir, cs, tid_min, tid_max, done, dead.as_ref(), rm)?;
-        Ok(PartLocateHit { nm, mk, dead_rows: dead.cast_const(), ngranules: ng, grows, unaborted })
+        visit(PartLocateHit {
+            marks: raw_slice(mk, nm as usize),
+            dead_rows: dead.as_ref(),
+            grows: raw_slice(grows, ng as usize),
+            unaborted,
+        })
     }
 }
 
 pub unsafe fn sift_rs_del_apply_dv_delta(
     rel: &HostRel,
-    d: *const CPartDesc,
+    d: &CSiftPartDesc,
     append: *const CDvAppend,
-    updated: &mut Vec<CPartDesc>,
+    updated: &mut Vec<CSiftPartDesc>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), d, append))?;
-        let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
-        {
-            let cur = (*d.cast::<CSiftPartDesc>()).section_flags;
-            if let Some(next_flags) = dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into()) {
-                let mut next = *d;
-                (*ptr::from_mut(&mut next).cast::<CSiftPartDesc>()).section_flags = next_flags;
-                updated.push(next);
-            }
-        }
-        Ok(())
+    unsafe { sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), ptr::from_ref(d).cast(), append))? };
+    let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
+    if let Some(section_flags) = dv_delta_updated_section_flags(d.section_flags, sflags, SIFT_PART_DESC_DV_META.into())
+    {
+        updated.push(CSiftPartDesc { section_flags, ..*d });
     }
+    Ok(())
 }
 
 pub fn sift_rs_del_lf_raced(

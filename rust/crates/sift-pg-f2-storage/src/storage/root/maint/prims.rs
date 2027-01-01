@@ -1,13 +1,14 @@
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::part::packed::PackItem;
 use crate::f2::storage::root::maint::inspect::{CInspFastMeta, CInspRelInfo, CInspScopeLens};
-use core::ffi::{c_int, c_void};
-use sift_abi::ffi::CByteRange;
+use core::ffi::c_int;
+
 use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 
@@ -21,18 +22,18 @@ pub(super) struct GranMeta {
     pub gdir: *mut GranuleDescC,
 }
 
-pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: *const CSiftPart) -> Result<GranMeta, SiftError> {
+pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Result<GranMeta, SiftError> {
     unsafe {
-        let ng = (*part).hdr().ngranules;
+        let ng = part.hdr().ngranules;
         let gs = crate::f2::storage::part::base::api::sift_part_section(
-            part,
+            part.as_ptr(),
             sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
         );
         let gdir = if ng > 0 {
             host_out(core::ptr::null_mut(), |output, eb| {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
                     rel.as_ptr(),
-                    part,
+                    part.as_ptr(),
                     output,
                     eb,
                 )
@@ -43,33 +44,14 @@ pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: *const CSiftPart) -> R
         };
         Ok(GranMeta {
             ng,
-            ncols: u32::from((*part).hdr().ncols),
-            part_gen: (*part).hdr().part_gen,
+            ncols: u32::from(part.hdr().ncols),
+            part_gen: part.hdr().part_gen,
             has_sec: !gs.is_null(),
             sec_off: if gs.is_null() { 0 } else { (*gs).off },
             sec_len: if gs.is_null() { 0 } else { (*gs).len },
             gdir,
         })
     }
-}
-pub(super) unsafe fn maint_read_ranges(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    ranges: *const CByteRange,
-    n: c_int,
-    buf: *mut u8,
-) -> Result<(), SiftError> {
-    call_host(|err| unsafe {
-        crate::f2::storage::part::base::api::sift_r3_part_read_ranges(
-            rel.as_ptr(),
-            part,
-            ranges,
-            n,
-            buf.cast(),
-            1, // SIFT_IOS_SELECTIVE
-            err,
-        )
-    })
 }
 pub(super) fn maint_seg_corrupt(part_gen: u64, bad_g: u32, outside_sec: bool) -> SiftError {
     let msg = if outside_sec {
@@ -79,30 +61,22 @@ pub(super) fn maint_seg_corrupt(part_gen: u64, bad_g: u32, outside_sec: bool) ->
     };
     SiftError::corrupt_index(msg)
 }
-pub(super) unsafe fn maint_check_open(indexoid: u32, errctx_buf: *mut c_void) -> Result<*mut HostRel, SiftError> {
-    host_out(core::ptr::null_mut(), |index_out, err| unsafe {
-        f2e_diagnostic_open(core::ptr::null_mut(), indexoid, errctx_buf, index_out, &mut false, err)
-    })
-}
-pub(super) unsafe fn maint_check_close(index: &HostRel, errctx_buf: *mut c_void) {
-    unsafe { f2e_close(index.as_ptr(), true, errctx_buf.cast()) };
-}
-pub(super) unsafe fn maint_leaves_begin(fcinfo: &sift_abi::HostCallInfo) -> Result<(*mut HostRel, c_int), SiftError> {
+pub(super) fn with_check_index(
+    indexoid: u32,
+    check: impl FnOnce(&HostRel) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let mut errctx = [0u64; 64];
     unsafe {
-        let mut idx = core::ptr::null_mut();
-        host_out(0, |output, eb| f2e_open(fcinfo.as_ptr(), 0, &mut idx, output, eb))?;
-        let mut result_out = core::ptr::null_mut();
-        if let Err(e) = host_result!(f2e_srf(fcinfo.as_ptr(), 0, &mut result_out)) {
-            f2e_close(idx.cast(), true, core::ptr::null_mut());
-            return Err(e);
-        }
-        let mut ncols = 0;
-        host_out(core::ptr::null(), |output, eb| f2e_schema(idx.cast(), &mut ncols, output, eb))?;
-        Ok((idx.cast(), ncols))
+        let index = host_out(core::ptr::null_mut(), |index_out, err| {
+            f2e_diagnostic_open(core::ptr::null_mut(), indexoid, errctx.as_mut_ptr().cast(), index_out, &mut false, err)
+        })?;
+        let result = check(&*index);
+        f2e_close(index, true, errctx.as_mut_ptr().cast());
+        result
     }
 }
 pub(super) use crate::storage::root::maint::host::maint_leaves_part_stats_rs as sift_f2s3_maint_leaves_part_stats_try;
-pub(super) use crate::storage::root::maint::sql::maint_leaves_emit_close_rs as sift_f2s3_maint_leaves_emit_close_try;
+
 pub(super) use crate::storage::root::maint::sql::maint_sql_dispatch_rs as sift_f2s3_maint_sql_dispatch_try;
 pub(super) use crate::storage::root::maint::sql::maint_verify_rs as sift_f2s3_maint_verify_try;
 pub(super) fn pack_read_packable(rel: &HostRel) -> Result<(*mut CSiftPartitionEntry, c_int), SiftError> {
@@ -117,44 +91,48 @@ pub(super) fn pack_read_packable(rel: &HostRel) -> Result<(*mut CSiftPartitionEn
     )?;
     Ok((mr.entries, mr.n))
 }
-pub(super) unsafe fn pack_item_len(rel: &HostRel, d: *const CSiftPartDesc, part_id: u32) -> Result<u32, SiftError> {
+pub(super) unsafe fn pack_item_len(rel: &HostRel, dr: &CSiftPartDesc, part_id: u32) -> Result<u32, SiftError> {
     use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
     use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
     unsafe {
-        let dr = &*d;
         let packable = (dr.ext_flags & SIFT_PART_EXT_REMOTE) == 0
             && ((u32::from(dr.flags) & SIFT_PART_FLAG_PACKED_SLOT) != 0
                 || (dr.level > 0 && dr.nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
         if !packable {
             return Ok(0);
         }
-        Ok(PackItem::read(rel, &*d.cast(), part_id)?.len() as u32)
+        Ok(PackItem::read(rel, &*core::ptr::from_ref(dr).cast(), part_id)?.len() as u32)
     }
 }
 pub(super) use crate::storage::root::maint::host::pack_commit_batch_rs as sift_f2s3_pack_commit_batch_try;
-pub(super) unsafe fn pack_rehome_tail_commit(rel: &HostRel, e: *const CSiftPartitionEntry) -> Result<(), SiftError> {
-    unsafe {
-        let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
-            part_id: (*e).part_id,
-            key_lo: (*e).key_lo.as_ptr(),
-            ..Default::default()
-        };
-        let _ = crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit)?;
-        let _ = crate::f2::manifest::fsm::rt_release::reclaim_rel(rel, true, true)?;
-        Ok(())
+pub(super) fn pack_rehome_tail_commit(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
+    let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
+        part_id: e.part_id,
+        key_lo: e.key_lo.as_ptr(),
+        ..Default::default()
+    };
+    let _ = crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit)?;
+    let _ = crate::f2::manifest::fsm::rt_release::reclaim_rel(rel, true, true)?;
+    Ok(())
+}
+struct Inspection(*mut SiftApiRel);
+impl Drop for Inspection {
+    fn drop(&mut self) {
+        unsafe { sift_f2s3_insp_close(self.0) }
     }
 }
-pub(super) unsafe fn insp_open(
+pub(super) unsafe fn insp_open<T>(
     relid: u32,
     for_granules: bool,
-    handle_buf: *mut c_void,
-) -> Result<CInspRelInfo, SiftError> {
+    visit: impl FnOnce(&HostRel, &CInspRelInfo) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     unsafe {
         let mut info: CInspRelInfo = FromZeros::new_zeroed();
-        host_result!(f2e_inspect_open(handle_buf, &mut info, relid))?;
+        let mut handle = core::ptr::null_mut();
+        host_result!(f2e_inspect_open(&mut handle, &mut info, relid))?;
+        let _inspection = Inspection(handle);
         if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
             let name = crate::f2::storage::root::journal::prims::rel_or_att_name(&*info.rel, 0)?;
-            sift_f2s3_insp_close(handle_buf.cast());
             return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                 *b"42809",
                 format!("index \"{name}\" is not a sift index of format major 2"),
@@ -163,14 +141,13 @@ pub(super) unsafe fn insp_open(
         }
         if for_granules && info.is_bm25 {
             let name = crate::f2::storage::root::journal::prims::rel_or_att_name(&*info.rel, 0)?;
-            sift_f2s3_insp_close(handle_buf.cast());
             return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                 *b"42809",
                 format!("\"{name}\" is a sift index, which has no granules"),
                 "Use sift.segments.",
             ));
         }
-        Ok(info)
+        visit(&*info.rel, &info)
     }
 }
 pub(super) fn insp_begin_census(rel: &HostRel, is_derived: bool) -> Result<(bool, CInspFastMeta), SiftError> {
@@ -202,11 +179,11 @@ pub(super) fn insp_part_open_raw(rel: &HostRel, header_blk: u32, part_gen: u64) 
     })
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
-pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: *const CSiftPart) -> Result<CInspScopeLens, SiftError> {
+pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Result<CInspScopeLens, SiftError> {
     unsafe {
         let mut out: CInspScopeLens = FromZeros::new_zeroed();
         let opened = host_out(false, |output, eb| {
-            f2e_scope_lens(rel.as_ptr(), crate::host::input_ptr(part), &mut out, output, eb)
+            f2e_scope_lens(rel.as_ptr(), crate::host::input_ptr(part.as_ptr()), &mut out, output, eb)
         })?;
         if !opened {
             return Err(SiftError::corrupt_index("The scope summary is damaged.".to_owned()));
@@ -216,15 +193,20 @@ pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: *const CSiftPart) -> R
 }
 pub(super) unsafe fn insp_derived_parts(
     rel: &HostRel,
-    cb: unsafe extern "C" fn(*mut HostRel, u64, *const CSiftPartDesc, *mut c_void),
-    arg: *mut c_void,
+    ctx: &mut super::inspect::DerivedCensusCtx<'_>,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(f2e_derived_parts(rel.as_ptr(), cb, arg)) }
+    unsafe {
+        host_result!(f2e_derived_parts(
+            rel.as_ptr(),
+            super::inspect::census_derived_cb,
+            core::ptr::from_mut(ctx).cast()
+        ))
+    }
 }
 pub(super) use crate::storage::root::maint::host::insp_pages_exact_rs as sift_f2s3_insp_pages_exact_try;
-pub(super) unsafe fn insp_cd_npages(rel: &HostRel, e: *const CSiftPartitionEntry) -> Result<u64, SiftError> {
+pub(super) unsafe fn insp_cd_npages(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
     unsafe {
-        let a = crate::f2::manifest::mf::rt_parts::read_col_delta_inner(rel, &*e.cast())?;
+        let a = crate::f2::manifest::mf::rt_parts::read_col_delta_inner(rel, &*core::ptr::from_ref(e).cast())?;
         Ok(u64::from(a.npages))
     }
 }
@@ -239,8 +221,6 @@ unsafe extern "C" {
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_pack_stage_pace_try(first: c_int, nbins: c_int, after_bins: bool);
     fn f2e_scope_lens(rel: *mut HostRel, part: *mut sift_abi::handles::SiftPart, lens: *mut CInspScopeLens, opened: *mut bool);
-    fn f2e_inspect_open(handle: *mut c_void, info: *mut CInspRelInfo, relid: u32);
+    fn f2e_inspect_open(handle: *mut *mut SiftApiRel, info: *mut CInspRelInfo, relid: u32);
 }
-use super::sql_ffi::{
-    f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_open, f2e_schema, f2e_srf, f2e_unguard,
-};
+use super::sql_ffi::{f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_unguard};

@@ -170,7 +170,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> Resu
                     let gone = ptr::read_unaligned(rec_j.cast::<SiftColDeltaEntryHdr>());
                     sift_col_delta_stage_book(
                         stage,
-                        stage.items.add(prev.at),
+                        &*stage.items.add(prev.at),
                         i64::from(n) - i64::from(was.rec_bytes),
                         0,
                     );
@@ -180,7 +180,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> Resu
                     if mg_j > pi.manifest_gen {
                         pi.manifest_gen = mg_j;
                     }
-                    sift_col_delta_stage_book(stage, stage.items.add(cur.at), -i64::from(gone.rec_bytes), -1);
+                    sift_col_delta_stage_book(stage, &*stage.items.add(cur.at), -i64::from(gone.rec_bytes), -1);
                     sift_host_free(rec_j);
                     (*stage.items.add(cur.at)).rec = ptr::null_mut();
                 }

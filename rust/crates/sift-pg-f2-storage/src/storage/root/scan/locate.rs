@@ -57,7 +57,7 @@ impl TidCache {
         }
         self.lru.push(p);
     }
-    unsafe fn drop_entry(&mut self, ix: &mut TidIndex) {
+    unsafe fn remove_entry(&mut self, ix: &mut TidIndex) {
         let p = ptr::from_mut(ix);
         if let Some(pos) = self.lru.iter().position(|&x| x == p) {
             self.lru.remove(pos);
@@ -66,6 +66,9 @@ impl TidCache {
         if self.by_loc.get(&key).copied() == Some(p) {
             self.by_loc.remove(&key);
         }
+    }
+    unsafe fn drop_entry(&mut self, ix: &mut TidIndex) {
+        unsafe { self.remove_entry(ix) };
         unsafe { free_cached_index(ix) };
     }
 }
@@ -83,12 +86,12 @@ pub(super) struct CGranIntervalIdx {
     pub(super) max: *mut u64,
 }
 pub(super) use crate::storage::root::scan::prims::{
-    sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gbuf_load_fn, sift_f2s3_loc_gcache_has_try,
-    sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_meta,
-    sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
-    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try,
-    sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
-    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
+    sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gcache_has_try, sift_f2s3_loc_hash_find_try,
+    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try,
+    sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta,
+    sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
+    sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
+    sift_rs_f2_tid_dir_granules,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with_data(|s| s.by_loc.len() as i32)
@@ -129,7 +132,8 @@ pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
     true
 }
 pub unsafe fn f2_locate_invalidate(relid: u32) {
-    TIDS.with_data(|st| {
+    let to_free = TIDS.with_data(|st| {
+        let mut to_free = Vec::new();
         if relid == 0 {
             let mut keep = Vec::new();
             let all = core::mem::take(&mut st.lru);
@@ -137,7 +141,7 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
             for p in all {
                 let ix = unsafe { &mut *p };
                 if ix.visits == 0 {
-                    unsafe { free_cached_index(ix) };
+                    to_free.push(p);
                 } else {
                     ix.manifest_version = u64::MAX;
                     st.by_loc.insert(LocateLocKey::of(ix.locator), p);
@@ -145,18 +149,23 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
                 }
             }
             st.lru = keep;
-            return;
+            return to_free;
         }
         let matches: Vec<*mut TidIndex> = st.lru.iter().copied().filter(|&p| unsafe { (*p).relid == relid }).collect();
         for p in matches {
             let ix = unsafe { &mut *p };
             if ix.visits == 0 {
-                unsafe { st.drop_entry(ix) };
+                unsafe { st.remove_entry(ix) };
+                to_free.push(p);
             } else {
                 ix.manifest_version = u64::MAX;
             }
         }
+        to_free
     });
+    for p in to_free {
+        unsafe { free_cached_index(&mut *p) };
+    }
 }
 pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
     let Some(loc) = locator else {
@@ -303,7 +312,7 @@ pub(super) unsafe fn acquire_tid_index(
         }
         built.visits = 1;
         let cx = sift_cache_create_context(c"sift cache f2 tid index".as_ptr());
-        let p = { stor_mcxt_alloc_zero(cx, size_of::<TidIndex>()) }
+        let p = { stor_mcxt_alloc_zero(cx.as_ref(), size_of::<TidIndex>()) }
             .inspect_err(|_| crate::host::sift_cache_delete_context(cx))?
             .cast::<TidIndex>();
         p.write(*built);
@@ -323,40 +332,34 @@ pub(super) unsafe fn acquire_tid_index(
     }
 }
 pub use super::locate_ops::*;
-use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
-use crate::guard::run_ffi;
-#[derive(Debug)]
-pub struct LocateCheckedPackedResArgs<'a> {
-    pub rel: &'a HostRel,
-    pub store: *mut sift_pg_table::types::CSiftF2Store,
-    pub tid: u64,
-    pub check: *const c_void,
-    pub arg: *mut c_void,
-    pub packed: *mut c_void,
-    pub loc: *mut CSiftF2Loc,
-    pub version: *mut u64,
-}
 pub unsafe fn locate_checked_packed_res(
-    LocateCheckedPackedResArgs { rel, store, tid, check, arg, packed, loc, version }: LocateCheckedPackedResArgs<'_>,
+    rel: &HostRel,
+    store: &sift_pg_table::types::CSiftF2Store,
+    tid: u64,
+    check: Option<&mut sift_pg_table::types::RowCheck<'_>>,
+    packed: Option<&mut sift_pg_table::leaf::CSiftF2PackedTry>,
+    loc: &mut CSiftF2Loc,
+    version: Option<&mut u64>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut pins = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
         let res = (|| -> Result<bool, SiftError> {
             let staged = sift_f2s3_loc_stage_flush_if_try(rel, tid)?;
-            let pk = if staged { ptr::null_mut() } else { packed };
+            let pk = if staged { None } else { packed };
             let found = sift_f2s3_loc_point_try(
                 McxtRef::from_raw(pins),
                 rel,
-                &*store,
+                store,
                 tid,
                 false,
                 false,
                 None,
-                super::PointCallbacks { check, packed: pk, argument: arg, ..Default::default() },
-                &mut *loc,
-                version.as_mut(),
+                super::PointCallbacks { check, packed: pk, ..Default::default() },
+                loc,
+                version,
             )?;
             Ok(found)
         })();
@@ -365,45 +368,6 @@ pub unsafe fn locate_checked_packed_res(
     }
 }
 
-pub unsafe fn sift_f2_locate_checked_packed(
-    rel: &HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    tid: u64,
-    check: *const c_void,
-    arg: *mut c_void,
-    packed: *mut c_void,
-    loc: *mut CSiftF2Loc,
-    version: *mut u64,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
-            run_ffi(eb, || {
-                *out = locate_checked_packed_res(LocateCheckedPackedResArgs {
-                    rel,
-                    store,
-                    tid,
-                    check,
-                    arg,
-                    packed,
-                    loc,
-                    version,
-                })?;
-                Ok(())
-            })
-        })
-    }
-}
-pub unsafe fn sift_f2_locate_checked(
-    rel: &HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    tid: u64,
-    check: *const c_void,
-    arg: *mut c_void,
-    loc: *mut CSiftF2Loc,
-    version: *mut u64,
-) -> bool {
-    unsafe { sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version) }
-}
 /// A `TidIndex` over the intervals `[i, ends[i]]`, for the lookups of the scaling gate.
 ///
 /// # Safety

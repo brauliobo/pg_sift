@@ -111,10 +111,8 @@ impl Drop for RustSealHost<'_> {
 }
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
-        let mut out = false;
-        let hc = self.hc.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast();
-        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], hc, &mut out) }?;
-        Ok(out)
+        let hc = self.hc.as_deref_mut().map(|h| unsafe { &mut *ptr::from_mut(h).cast() });
+        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], hc) }
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut cur = self.work[part_idx];
@@ -140,7 +138,7 @@ impl VacSealHost for RustSealHost<'_> {
         Ok(())
     }
     fn seal_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
-        Ok(unsafe { sift_part_seal_due(&self.work[part_idx], self.dv_horizon) })
+        Ok(sift_part_seal_due(&self.work[part_idx], self.dv_horizon))
     }
     fn mark_all_visible(&mut self, part_idx: usize) {
         self.work[part_idx].flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
@@ -172,7 +170,7 @@ fn settle_or_seal_parts_impl(
             return Ok(());
         }
         let _lock = PartLock::Change.of(rel, cand.part_id).hold(LockMode::EXCLUSIVE)?;
-        let Some(e) = mf_find_entry(rel, cand.part_id, cand.key_lo.as_ptr())? else {
+        let Some(e) = mf_find_entry(rel, cand.part_id, &cand.key_lo)? else {
             return Ok(());
         };
         let (parts_ptr, np) = mf_read_parts(rel, &e)?;
@@ -269,7 +267,7 @@ fn seal_parts_entry(
         sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: horizon });
         match target {
             None => {
-                let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+                let mr = mf_read_range(rel, None, None)?;
                 let _entries_guard = PgFreePtr(mr.entries.cast());
                 let entries = opt_slice(mr.entries, mr.n.max(0) as usize);
                 let mut all_settled = true;
@@ -289,7 +287,7 @@ fn seal_parts_entry(
             }
             Some(t) => {
                 if !sift_f2_pg_maint_step_budget_spent()
-                    && let Some(fresh) = mf_find_entry(rel, t.part_id, t.key_lo.as_ptr())?
+                    && let Some(fresh) = mf_find_entry(rel, t.part_id, &t.key_lo)?
                 {
                     let _ = seal_one_partition(rel, &fresh, horizon, &mut hc)?;
                 }

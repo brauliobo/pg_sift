@@ -1,3 +1,4 @@
+use crate::manifest::fsm::release_guard::allocate_meta;
 use sift_pg_base::zero::FromZeros;
 pub mod tail;
 pub use self::tail::{
@@ -6,30 +7,28 @@ pub use self::tail::{
 use super::*;
 use crate::f2::storage::common::pg_mcxt_delete;
 use sift_pg_base::pg::frame::pg_result_out;
-pub unsafe fn sift_part_inline_sections(secs: *mut CSecInput, nsec: c_int, extent_reserve_bytes: u64) {
-    unsafe {
-        let mut room = (SIFT_PAGE_PAYLOAD as u64)
-            - core::mem::size_of::<CPartHeaderData>() as u64
-            - (nsec as u64) * core::mem::size_of::<CSecDirEntry>() as u64
-            - extent_reserve_bytes;
-        let mut cand: Vec<usize> = Vec::with_capacity(nsec.max(0) as usize);
-        for (i, s) in (sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize)).iter().enumerate() {
-            if s.inline_in_header {
-                room -= room.min(maxalign_u64(s.len));
-            } else if s.fill.is_none() && section_inlinable(s.tag) {
-                cand.push(i);
-            }
+pub fn sift_part_inline_sections(secs: &mut [CSecInput], extent_reserve_bytes: u64) {
+    let mut room = (SIFT_PAGE_PAYLOAD as u64)
+        - core::mem::size_of::<CPartHeaderData>() as u64
+        - (secs.len() as u64) * core::mem::size_of::<CSecDirEntry>() as u64
+        - extent_reserve_bytes;
+    let mut cand: Vec<usize> = Vec::with_capacity(secs.len());
+    for (i, s) in secs.iter().enumerate() {
+        if s.inline_in_header {
+            room -= room.min(maxalign_u64(s.len));
+        } else if s.fill.is_none() && section_inlinable(s.tag) {
+            cand.push(i);
         }
-        sift_host::sort::sort_by_key(&mut cand[..], |&i| (*secs.add(i)).len);
-        for i in cand {
-            let s = &mut *secs.add(i);
-            let need = maxalign_u64(s.len);
-            if need > room {
-                break;
-            }
-            room -= need;
-            s.inline_in_header = true;
+    }
+    sift_host::sort::sort_by_key(&mut cand[..], |&i| secs[i].len);
+    for i in cand {
+        let s = &mut secs[i];
+        let need = maxalign_u64(s.len);
+        if need > room {
+            break;
         }
+        room -= need;
+        s.inline_in_header = true;
     }
 }
 pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
@@ -46,18 +45,15 @@ pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
 }
 
 pub unsafe fn sift_part_build_desc(
-    pin: *const CPartIn,
+    r: &CPartIn,
     header_blk: u32,
     nbytes: u64,
     hdr_version: u16,
     fmt21_flags: u32,
-    tid_bounds: *const u64,
-    mut exc_data: *const c_void,
-    mut exc_len: u64,
-    mut has_exc: bool,
+    tid_bounds: Option<&[u64; 2]>,
+    exc: Option<&[u8]>,
 ) -> CPartDesc {
     unsafe {
-        let r = &*pin;
         let sections = sift_pg_base::guard::opt_slice(r.sections, r.nsections.max(0) as usize);
         let mut desc: CPartDesc = FromZeros::new_zeroed();
         let d = &mut *ptr::from_mut(&mut desc).cast::<CSiftPartDesc>();
@@ -67,7 +63,7 @@ pub unsafe fn sift_part_build_desc(
         d.header_blk = header_blk;
         d.dv_blk = INVALID_BLOCK_NUMBER;
         d.col_delta_blk = INVALID_BLOCK_NUMBER;
-        (d.tid_min, d.tid_max) = match tid_bounds.cast::<[u64; 2]>().as_ref() {
+        (d.tid_min, d.tid_max) = match tid_bounds {
             Some(&[lo, hi]) => (lo, hi),
             None => tid_envelope(
                 sections
@@ -83,6 +79,8 @@ pub unsafe fn sift_part_build_desc(
         d.nbytes = nbytes;
         d.section_flags =
             SIFT_PART_DESC_KNOWN_SECTIONS | sift_f2_l0::l0_wire::part_desc_f21_flags(hdr_version, fmt21_flags);
+        let (mut exc_data, mut exc_len, mut has_exc) =
+            exc.map_or((ptr::null::<c_void>(), 0u64, false), |b| (b.as_ptr().cast::<c_void>(), b.len() as u64, true));
         for s in sections {
             if s.tag == SEC_VARIANT_EXC && !has_exc {
                 exc_data = s.data.cast();
@@ -94,38 +92,38 @@ pub unsafe fn sift_part_build_desc(
                 d.section_flags |= SIFT_PART_DESC_UNIQUE_FILTER;
             }
         }
-        sift_r3_pf_desc_set_exact_mask(&mut desc, exc_data, exc_len, has_exc);
+        let exceptions =
+            (!exc_data.is_null() && has_exc).then(|| sift_pg_base::guard::opt_slice(exc_data.cast(), exc_len as usize));
+        sift_r3_pf_desc_set_exact_mask(&mut desc, exceptions, has_exc);
         desc
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_part_write_header_page(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
     pin: &CPartIn,
-    secs: *const CSecInput,
-    dir: *mut CSecDirEntry,
-    nsec: c_int,
+    secs: &[CSecInput],
+    dir: &mut [CSecDirEntry],
     stream_bytes: u64,
-    ext: *const CExtent,
-    ninline: u32,
+    ext: &[CExtent],
     total_extents: u32,
     extlist: u32,
     inline_bytes: u32,
     inline_stream: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = nsec as usize;
         part_write_header_page_impl(
-            &*rel,
+            rel,
             hdr_blk,
             hdr_ver,
             pin,
-            sift_pg_base::guard::opt_slice(secs, n),
-            sift_pg_base::guard::opt_slice_mut(dir, n),
+            secs,
+            dir,
             stream_bytes,
-            sift_pg_base::guard::opt_slice(ext, ninline as usize),
+            ext,
             total_extents,
             extlist,
             inline_bytes,
@@ -134,39 +132,28 @@ pub unsafe fn sift_r3_part_write_header_page(
     }
 }
 pub fn sift_r3_part_write_version(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     fmt21_flags: u32,
-    out: &mut u16,
-) -> Result<(), sift_host::SiftError> {
-    *out = part_write_version_impl(rel, fmt21_flags)?;
-    Ok(())
+) -> Result<u16, sift_host::SiftError> {
+    part_write_version_impl(rel, fmt21_flags)
 }
-pub unsafe fn sift_part_write_cost(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: u32) -> u64 {
-    unsafe { pg_result_out(p_0, 0, |out| sift_r3_part_write_cost(p_0, p_1, p_2, out)) }
-}
-pub unsafe fn sift_r3_part_write_cost(
-    rel: *mut sift_abi::HostRel,
-    pages: u64,
-    ninline: u32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe { *out = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline) };
-    Ok(())
+pub unsafe fn sift_part_write_cost(rel: *mut sift_abi::HostRel, pages: u64, ninline: u32) -> u64 {
+    unsafe {
+        pg_result_out(rel, 0, |out| {
+            *out = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline);
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_r3_part_admission_accept(
-    rel: *mut sift_abi::HostRel,
-    adm: *const CPartAdmission,
+    rel: &sift_abi::HostRel,
+    adm: &CPartAdmission,
     bytes: u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_pf_admission_accept_try(&*rel, adm, bytes, out) }?;
-    Ok(())
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes) }
 }
-pub unsafe fn sift_r3_part_write(
-    rel: *mut sift_abi::HostRel,
-    input: *const CPartIn,
-    out: *mut CPartDesc,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Result<CPartDesc, sift_host::SiftError> {
+    let rel_ptr = rel.as_ptr();
     unsafe {
         let mut pin = *input;
         let mut nsec = pin.nsections;
@@ -177,12 +164,12 @@ pub unsafe fn sift_r3_part_write(
             sift_pg_base::guard::copy_opt(pin.sections, secs.as_mut_ptr(), nsec.max(0) as usize);
         }
         let mut fmt21_flags = pin.fmt21_flags;
-        let hdr_ver = part_write_version_impl(rel, fmt21_flags)?;
-        if dyn_part_build_sec_impl(rel, &pin, secs.as_mut_ptr(), &mut nsec, hdr_ver)? {
+        let hdr_ver = part_write_version_impl(Some(rel), fmt21_flags)?;
+        if dyn_part_build_sec_impl(Some(rel), &pin, &mut secs, &mut nsec, hdr_ver)? {
             fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
         }
         if !fits_header_page(&secs[..nsec as usize]) {
-            sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec)?;
+            sift_r3_pf_preagg_cell_counts_try(hdr_ver, &mut secs, &mut nsec)?;
         }
         let mut req_compat = 0u64;
         let mut compressed = ptr::null_mut();
@@ -197,7 +184,7 @@ pub unsafe fn sift_r3_part_write(
         let inline_stream = fits_header_page(&secs[..nsec as usize]);
         if !inline_stream {
             let resv = extent_reserve(&secs[..nsec as usize]);
-            sift_part_inline_sections(secs.as_mut_ptr(), nsec, resv);
+            sift_part_inline_sections(&mut secs[..nsec as usize], resv);
         }
         let mut stream_bytes = 0u64;
         let mut inline_bytes = 0u32;
@@ -240,19 +227,12 @@ pub unsafe fn sift_r3_part_write(
         let mut hdr_blk = INVALID_BLOCK_NUMBER;
         let mut wmeta = CWideMeta::default();
         let chunk = if pin.max_extent_blocks > 0 { pin.max_extent_blocks as u64 } else { SIFT_FSM_MAX_EXTENT };
-        if sift_wide_should_write(
-            &*rel.cast::<sift_abi::HostRel>(),
-            &pin,
-            secs.as_ptr(),
-            nsec,
-            hdr_ver,
-            inline_stream,
-            stream_bytes,
-        ) && (fixed as u64
-            + core::mem::size_of::<CSecDirEntry>() as u64
-            + inline_bytes as u64
-            + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
-            <= (SIFT_PAGE_PAYLOAD as u64)
+        if sift_wide_should_write(rel, &pin, secs.as_ptr(), nsec, hdr_ver, inline_stream, stream_bytes)
+            && (fixed as u64
+                + core::mem::size_of::<CSecDirEntry>() as u64
+                + inline_bytes as u64
+                + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
+                <= (SIFT_PAGE_PAYLOAD as u64)
         {
             wide_mode = true;
             fmt21_flags |= SIFT_PART_F21_WIDE;
@@ -261,21 +241,20 @@ pub unsafe fn sift_r3_part_write(
             let max_inl = (((SIFT_PAGE_PAYLOAD as u64) - (fixed + inline_bytes) as u64)
                 / core::mem::size_of::<CExtent>() as u64) as u32;
             ninline = max_inl.min(if pin.inline_extent_cap >= 0 { pin.inline_extent_cap as u32 } else { u32::MAX });
-            admitted = part_admit_impl(&*rel, &mut pin, npages, ninline)?;
+            admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
             if !admitted {
                 if !compressed.is_null() {
                     pg_mcxt_delete(compressed);
                 }
-                *out = CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() };
-                return Ok(());
+                return Ok(CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() });
             }
-            ext = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), false)?.cast();
+            ext = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), true)?.cast();
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let write_res = (|| -> Result<(), SiftError> {
             if wide_mode {
                 admitted = wide_write_impl(
-                    &*rel,
+                    rel,
                     &mut pin,
                     &mut secs,
                     &mut dir,
@@ -293,15 +272,15 @@ pub unsafe fn sift_r3_part_write(
                 fixed = core::mem::size_of::<CPartHeaderData>() as u32
                     + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
                 if admitted {
-                    hdr_blk = sift_r3_pf_fsm_alloc_meta_try(&*rel, ptr::null_mut())?;
+                    hdr_blk = allocate_meta(rel, None)?;
                 }
             } else {
                 sift_r3_pf_part_alloc_try(
-                    &*rel,
+                    rel,
                     pin.bulk_tail,
                     npages,
                     chunk,
-                    ext,
+                    sift_pg_base::guard::opt_slice_mut(ext, npages as usize + 1),
                     &mut next,
                     &mut taken,
                     &mut pre_extended,
@@ -312,16 +291,15 @@ pub unsafe fn sift_r3_part_write(
                         rel,
                         pin.part_gen,
                         pin.part_id,
-                        ext.add(ninline as usize),
-                        next - ninline as i32,
-                        ptr::null_mut(),
+                        sift_pg_base::guard::opt_slice(ext.add(ninline as usize), (next - ninline as i32) as usize),
+                        None,
                         &mut extlist,
                     )?;
                 }
-                hdr_blk = sift_r3_pf_fsm_alloc_meta_try(&*rel, ptr::null_mut())?;
+                hdr_blk = allocate_meta(rel, None)?;
                 if npages > 0 {
                     write_stream_impl(
-                        &*rel,
+                        rel,
                         &pin,
                         &secs[..nsec as usize],
                         &mut dir[..nsec as usize],
@@ -335,7 +313,7 @@ pub unsafe fn sift_r3_part_write(
                 let mut actual = pin;
                 actual.fmt21_flags = fmt21_flags;
                 part_write_header_page_impl(
-                    &*rel,
+                    rel,
                     hdr_blk,
                     hdr_ver,
                     &actual,
@@ -355,7 +333,7 @@ pub unsafe fn sift_r3_part_write(
         if let Err(e) = write_res {
             let written = sift_pg_base::guard::opt_slice(ext, next.max(0) as usize);
             sift_r3_pf_abandon_quiet(
-                &*rel,
+                rel,
                 pin.part_gen,
                 pin.part_id,
                 written.get(taken as usize..).unwrap_or_default(),
@@ -370,13 +348,11 @@ pub unsafe fn sift_r3_part_write(
             pg_mcxt_delete(compressed);
         }
         if !admitted {
-            *out = CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() };
-            return Ok(());
+            return Ok(CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() });
         }
-        sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat)?;
+        sift_r3_pf_publish_caps_try(rel_ptr, hdr_ver, fmt21_flags, req_compat)?;
         let nbytes = if inline_stream { (fixed + inline_bytes) as u64 } else { stream_bytes + inline_bytes as u64 };
-        let result =
-            sift_part_build_desc(&pin, hdr_blk, nbytes, hdr_ver, fmt21_flags, ptr::null(), ptr::null(), 0, false);
+        let result = sift_part_build_desc(&pin, hdr_blk, nbytes, hdr_ver, fmt21_flags, None, None);
         if !pin.write_out.is_null() {
             let listed = (next as u32 - ninline) as u64;
             *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {
@@ -385,7 +361,6 @@ pub unsafe fn sift_r3_part_write(
                 data_pages: if wide_mode { payload_pages(wmeta.phys_bytes) } else { npages },
             };
         }
-        *out = result;
-        Ok(())
+        Ok(result)
     }
 }

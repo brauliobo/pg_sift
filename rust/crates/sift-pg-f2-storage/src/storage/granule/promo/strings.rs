@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         let pm = *pm_ptr;
         let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
         let mut px = CPromoPrefix { plen: 0, min_digits: 0, prefix: [0; 32] };
-        if prefixed && !sift_prefix_derive(col.cast(), n, (&raw mut px).cast()) {
+        if prefixed && !sift_prefix_derive(&*col.cast(), n, &mut *(&raw mut px).cast()) {
             nn = 0;
         }
         let nnu = nn.max(0) as usize;

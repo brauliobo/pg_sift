@@ -99,19 +99,12 @@ pub(crate) unsafe fn sift_f2c_stringinfo_init<T>(si: *mut T) {
 }
 pub unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, len_out: &mut u64) -> *mut u8 {
     #[repr(C)]
-    struct CStringInfo {
-        data: *mut u8,
-        len: c_int,
-        maxlen: c_int,
-        cursor: c_int,
-    }
-    #[repr(C)]
     struct CVacChunkOpts {
         tier: c_int,
         alg: c_int,
         cdict: *const sift_abi::handles::ZstdCDict,
     }
-    let mut out = CStringInfo { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
+    let mut out = sift_pg_sys::pg::StringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
     let opt = CVacChunkOpts {
         tier: 3, // SIFT_TIER_COLD_L2
         alg,
@@ -122,7 +115,7 @@ pub unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, 
         sift_put_cc_ints((&raw mut out).cast(), codes, n, (&raw const opt).cast());
         *len_out = out.len as u64;
     }
-    out.data
+    out.data.cast()
 }
 pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
     unsafe {
@@ -251,69 +244,6 @@ pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: &HostRel, store: *const CSi
         );
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftU64Set {
-    pub key: *mut u64,
-    pub used: *mut u64,
-    pub mask: u64,
-    pub n: u64,
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub stack_key: [u64; 128],
-    pub stack_used: [u64; 2],
-}
-pub unsafe fn sift_f2v_finish_sweep_u64set(
-    relid: u32,
-    entries: *const CSiftPartitionEntry,
-    done: *const u32,
-    ndone: c_int,
-) {
-    unsafe {
-        let count = ndone.max(0) as usize;
-        if count > 0 {
-            let mut cap = 128usize;
-            while cap / 2 < count {
-                cap *= 2;
-            }
-            let mask = (cap - 1) as u64;
-            let mut keys = vec![0u64; cap];
-            let mut used = vec![0u64; cap / 64];
-            let mut n_unique = 0u64;
-            for i in 0..count {
-                let idx = { *done.add(i) } as usize;
-                let k = (*entries.add(idx)).part_id;
-                let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                let mut p = ((h ^ (h >> 32)) & mask) as usize;
-                loop {
-                    let bit = 1u64 << (p % 64);
-                    if (used[p / 64] & bit) == 0 {
-                        used[p / 64] |= bit;
-                        keys[p] = k;
-                        n_unique += 1;
-                        break;
-                    }
-                    if keys[p] == k {
-                        break;
-                    }
-                    p = (p + 1) & (mask as usize);
-                }
-            }
-            let fin = CSiftU64Set {
-                key: keys.as_mut_ptr(),
-                used: used.as_mut_ptr(),
-                mask,
-                n: n_unique,
-                cxt: ptr::null_mut(),
-                stack_key: [0; 128],
-                stack_used: [0; 2],
-            };
-            if n_unique > 0 {
-                crate::host::sift_maint_rel_vacuum_compacted(relid, (&raw const fin).cast());
-            }
-        }
-        crate::storage::compact::runner::f2cv_op::sift_f2c_gate_vacuum();
-    }
-}
 pub fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
 }
@@ -345,7 +275,7 @@ pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: *const CMaintClaim
         if (*claim).part_id == 0 {
             return sift_f2v_maint_read_all(rel);
         }
-        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
         let entry = crate::f2::storage::common::pg_alloc_in(cur, size_of::<CSiftPartitionEntry>(), true)
             .map_or(ptr::null_mut(), |p| p.cast::<CSiftPartitionEntry>());
         if entry.is_null() {

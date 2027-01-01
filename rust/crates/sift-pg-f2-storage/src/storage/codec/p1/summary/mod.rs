@@ -1,30 +1,30 @@
 mod observe;
 pub(crate) use self::observe::{
-    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
+    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_observe, sift_r3_p1_summary_serialize,
 };
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,
-};
+use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current};
 use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
     SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_PREAGG_SAMPLES,
-    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, rowbuf_values, sift_r3_p1_ctx_mem_allocated,
-    sift_r3_p1_mem_release_os,
+    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
-use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_rowbuf_free};
+use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT};
 use core::ffi::c_char;
 use core::ptr;
 use sift_f2_l0::p1_observe::{
     P1_FAST_SLOTS, fast_str_slot, hll_add_str, observe_f8_reservoir, observe_int_col, scan_key_presence, tags_have_exc,
     xorshift64,
 };
+use sift_f2_l0::rows::{Rows, Values};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
+use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_table::rows::new_rows;
 pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
     unsafe {
         if !cs.dict_bytes.data.is_null() {
@@ -152,6 +152,8 @@ pub(crate) fn dict_set_insert_id(
         Ok(idx as i32)
     }
 }
+/// # Safety
+/// `f` must describe an open relation.
 pub(crate) unsafe fn sift_r3_p1_summary_begin(
     f: &CF2Rel,
     budget: usize,
@@ -159,7 +161,7 @@ pub(crate) unsafe fn sift_r3_p1_summary_begin(
 ) -> Result<*mut CP1WorkerSummary, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
+        let cx = super::wire::rb_ctx_create_named(&*old, c"sift f2 p1 summary")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CP1WorkerSummary, SiftError> = (|| {
             let sum_ptr = scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?.cast::<CP1WorkerSummary>();
@@ -201,7 +203,7 @@ pub(crate) unsafe fn sift_r3_p1_summary_begin(
             if f.spec.preagg && !f.spec.preagg_decl.is_null() {
                 sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
                 sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
-                sum.preagg_rb = CRowBuf::create(&f.spec, c"sift p1 preagg sample")?.as_ptr();
+                (sum.preagg, _) = pg_own_box(cx.cast(), new_rows(&f.spec)?)?;
             }
             Ok(sum_ptr)
         })();

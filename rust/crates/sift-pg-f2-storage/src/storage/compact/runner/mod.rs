@@ -19,40 +19,24 @@ pub mod xform_log_api;
 pub mod xform_rcache_api;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
-    CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
-    SIFT_PART_FLAG_UNFROZEN, pg_alloc, sift_f2d_part_section, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
-    sift_f2d_xid_horizon_value,
+    CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN,
+    pg_alloc, sift_f2d_part_section,
 };
-use crate::f2::storage::abi::structs::{CSiftCompactIn, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftCompactIn, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{
-    SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_COLD,
-    SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
+    SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
 };
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-const PART_DESC_SIZE: usize = 312;
-use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
-const COMPACT_IN_SIZE: usize = 416;
-use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PAG_BUDGET_SLACK, SIFT_PARTITION_MERGE_BYTES,
-};
+use sift_pg_base::pg::frame::pg_result_out;
+
+use crate::f2::storage::abi::consts::{SIFT_PAG_BUDGET_SLACK, SIFT_PARTITION_MERGE_BYTES};
 const SIFT_JOIN_MICRO_GRAN_DIV: u64 = 8;
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_KLL, SEC_PREAGG};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCompactDead {
-    pub all: *mut *mut u64,
-    pub settled: *mut *mut u64,
-    pub committed: *mut *mut u64,
-    pub stripped: u64,
-    pub stream_len: u32,
-    pub unsettled: bool,
-    pub _pad: [u8; 3],
-}
+pub use pg_try::CSiftCompactDead as CCompactDead;
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try, sift_f2d_compact_open_input_raw_try,
@@ -60,142 +44,81 @@ use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
 use crate::f2::storage::build::delta_hooks::{
-    sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_partentry_idle,
-    sift_f2d_parts_joinable_try,
+    sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_parts_joinable_try,
 };
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
-use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
-use crate::f2::storage::build::pruning_hooks::{sift_f2d_compact_release_part_try, sift_f2d_mf_find_key_try};
+
+use crate::f2::storage::build::pruning_hooks::sift_f2d_compact_release_part_try;
 use crate::f2::storage::root::stor::{
-    sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try, sift_f2d_compact_merge_neighbours_try,
-    sift_f2d_compact_read_one_input_try, sift_f2d_spool_read_desc_try,
+    sift_f2d_compact_merge_neighbours_try, sift_f2d_compact_read_one_input_try, sift_f2d_spool_read_desc_try,
 };
-/* ---- 1. compact/wide.c ---- */
-pub unsafe fn sift_compact_drop_row_wide(rel: &HostRel, rb: *const c_void, r: c_int, ev: *mut c_void) {
-    unsafe { pg_result(rel.as_ptr(), || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
-}
-pub unsafe fn sift_rs_compact_drop_row_wide(
+pub(crate) unsafe fn sift_compact_bits_of(
     rel: &HostRel,
-    rb: *const c_void,
-    r: c_int,
-    ev: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_drop_row_wide_try(rel, rb, r, ev) }?;
-    Ok(())
-}
-pub unsafe fn sift_compact_drop_cols_wide(
-    p_0: &HostRel,
-    p_1: *const c_void,
-    p_2: *const c_void,
-    p_3: c_int,
-    p_4: c_int,
-    p_5: *mut *mut CExtent,
-    p_6: *mut c_int,
-) {
-    unsafe { pg_result(p_0.as_ptr(), || sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)) };
-}
-pub unsafe fn sift_rs_compact_drop_cols_wide(
-    rel: &HostRel,
-    v: *const c_void,
-    remap: *const c_void,
-    r0: c_int,
-    r1: c_int,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v.cast(), remap, r0, r1, rel_ext, nrel) }?;
-    Ok(())
-}
-/* ---- 2. compact/dead.c ---- */
-pub unsafe fn sift_compact_bits_of(
-    rel: &HostRel,
-    d: *const c_void,
-    ngranules: u32,
-    grows: *const u16,
-    hc: *mut c_void,
-) -> CCompactDead {
+    dr: &CSiftPartDesc,
+    grows: &[u16],
+    hc: &mut crate::host::CXidHorizonCache,
+) -> Result<CCompactDead, sift_host::SiftError> {
     unsafe {
-        pg_result_out(rel.as_ptr(), CCompactDead::default(), |dead| {
-            sift_rs_compact_bits_of(rel.as_ptr(), d.cast(), ngranules, grows, hc, dead)
-        })
-    }
-}
-pub unsafe fn sift_rs_compact_bits_of(
-    rel: *mut HostRel,
-    d: *const CSiftPartDesc,
-    ngranules: u32,
-    grows: *const u16,
-    hc: *mut c_void,
-    dead_out: *mut CCompactDead,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *dead_out = CCompactDead::default();
-        let dr = &*d.cast::<CSiftPartDesc>();
+        let mut dead = CCompactDead::default();
         if dr.dv_blk == INVALID_BLOCK_NUMBER {
-            return Ok(());
+            return Ok(dead);
         }
         let (flags, dv_max_xid) = (dr.flags, dr.dv_max_xid);
-        let horizon = sift_f2d_xid_horizon_value(hc);
+        let horizon = hc.horizon.value;
         let sealed = (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && dv_max_xid < horizon;
-        let ng = ngranules.max(1) as usize;
+        let ng = grows.len().max(1);
         let ptr_bytes = ng * core::mem::size_of::<*mut u64>();
-        let all = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
+        let all = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
         if all.is_null() {
             return Err(oom_err());
         }
         let (settled, committed) = if sealed {
             (all, all)
         } else {
-            let s = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
-            let c = pg_alloc(ptr::null_mut(), ptr_bytes, true).cast::<*mut u64>();
+            let s = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
+            let c = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
             if s.is_null() || c.is_null() {
                 return Err(oom_err());
             }
             (s, c)
         };
-        (*dead_out).all = all;
-        (*dead_out).settled = settled;
-        (*dead_out).committed = committed;
+        dead.all = all;
+        dead.settled = settled;
+        dead.committed = committed;
         if sealed {
-            (*dead_out).stripped = dv_max_xid;
+            dead.stripped = dv_max_xid;
         }
-        sift_f2d_compact_dv_walk_bits_try(rel, d.cast(), ngranules, grows, hc, sealed, dead_out)?;
-        let _ = (
-            sift_f2d_xid_horizon_next,
-            sift_f2d_xid_horizon_status,
-            sift_f2d_xid_fxid_at,
-            SIFT_H_COMMITTED_OLD,
-            SIFT_H_COMMITTED_NEW,
-            SIFT_H_ABORTED,
-            core::mem::size_of::<CDvGran>(),
-        );
-        Ok(())
+        sift_f2d_compact_dv_walk_bits_try(
+            rel.as_ptr(),
+            ptr::from_ref(dr).cast(),
+            grows.len() as u32,
+            grows.as_ptr(),
+            ptr::from_mut(hc).cast(),
+            sealed,
+            &mut dead,
+        )?;
+        Ok(dead)
     }
 }
 /* ---- 3. compact/ranges.c ---- */
-pub unsafe fn sift_compact_ranges_begin(
-    p_0: &HostRel,
-    p_1: u32,
-    p_2: *const sift_pg_base::abi::CSiftPartSpec,
-    p_3: *const c_void,
-    p_4: c_int,
-) -> *mut c_void {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out)
-        })
-    }
-}
-pub unsafe fn sift_rs_compact_ranges_begin(
+pub(crate) unsafe fn sift_compact_ranges_begin(
     rel: &HostRel,
     part_id: u32,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    parts: *const c_void,
-    n: c_int,
-    out_ptr: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_ranges_begin_try(rel.as_ptr(), part_id, spec, parts, n, out_ptr) }?;
-    Ok(())
+    spec: &sift_pg_base::abi::CSiftPartSpec,
+    parts: &[CSiftPartDesc],
+) -> *mut c_void {
+    unsafe {
+        pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| {
+            sift_f2d_compact_ranges_begin_try(
+                rel.as_ptr(),
+                part_id,
+                spec,
+                parts.as_ptr().cast(),
+                parts.len() as c_int,
+                out,
+            )
+        })
+    }
 }
 pub unsafe fn sift_compact_ranges_end(ranges: *mut c_void) {
     if !ranges.is_null() {
@@ -215,86 +138,56 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
 }
 /* ---- 4. compact/inputs.c ---- */
 
-pub unsafe fn sift_compact_read_inputs(
-    p_0: &HostRel,
-    p_1: u64,
-    p_2: *const u8,
-    p_3: c_int,
-    p_4: *const u64,
-    p_5: c_int,
-    p_6: *mut c_void,
-    p_7: *mut c_void,
-) -> *mut u8 {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_compact_read_inputs(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
-        })
-    }
+pub(crate) enum InputSource<'a> {
+    Manifest(&'a [CSiftPartDesc], &'a [u64]),
+    Spool(*mut c_void, c_int),
 }
 
-pub unsafe fn sift_rs_compact_read_inputs(
+pub(crate) unsafe fn sift_compact_read_inputs(
     rel: &HostRel,
     part_id: u64,
-    parts: *const u8,
-    nparts: c_int,
-    gens: *const u64,
-    ngens: c_int,
-    hc: *mut c_void,
-    source: *mut c_void,
-    out_ptr: *mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+    source: InputSource<'_>,
+    hc: &mut crate::host::CXidHorizonCache,
+) -> Result<*mut CSiftCompactIn, sift_host::SiftError> {
+    let n = match source {
+        InputSource::Manifest(_, gens) => gens.len(),
+        InputSource::Spool(_, n) => n.max(0) as usize,
+    };
+    if n == 0 {
+        return Err(invalid_err(format!(
+            "sift: a compaction of partition {part_id} needs at least one part generation"
+        )));
+    }
     unsafe {
-        if ngens < 1 {
-            return Err(invalid_err(format!(
-                "sift: a compaction of partition {part_id} needs at least one part generation"
-            )));
-        }
-        let ng = ngens as usize;
-        let ins = pg_alloc(ptr::null_mut(), ng * COMPACT_IN_SIZE, true);
+        let ins = pg_alloc(None, n * size_of::<CSiftCompactIn>(), true).cast::<CSiftCompactIn>();
         if ins.is_null() {
             return Err(oom_err());
         }
-        let mut by_gen: Vec<(u64, usize)> = Vec::new();
-        if !gens.is_null() && nparts > 0 {
-            by_gen.reserve(nparts as usize);
-            let parts_p = parts.cast::<CSiftPartDesc>();
-            for i in 0..(nparts as usize) {
-                let pg = (*parts_p.add(i)).part_gen;
-                by_gen.push((pg, i));
-            }
-            sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |&(g, _)| g);
-        }
-        for i in 0..ng {
-            let dst = ins.add(i * COMPACT_IN_SIZE);
-            let found = if !source.is_null() {
-                sift_f2d_spool_read_desc_try(source, dst)?;
-                dst.cast()
-            } else {
-                let want = *gens.add(i);
-                match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
-                    Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast(),
-                    Err(_) => {
-                        return Err(sift_host::SiftError::host_propagate(format!(
+        let inputs = sift_pg_base::guard::opt_slice_mut(ins, n);
+        match source {
+            InputSource::Manifest(parts, gens) => {
+                let mut by_gen: Vec<_> = parts.iter().collect();
+                sift_host::sort::sort_unstable_by_key(&mut by_gen, |d| d.part_gen);
+                for (dst, &want) in inputs.iter_mut().zip(gens) {
+                    let pos = by_gen.binary_search_by_key(&want, |d| d.part_gen).map_err(|_| {
+                        sift_host::SiftError::host_propagate(format!(
                             "sift: partition {part_id} has no part of generation {want}"
-                        )));
-                    }
+                        ))
+                    })?;
+                    dst.d = *by_gen[pos];
                 }
-            };
-            sift_f2d_compact_read_one_input_try(rel, part_id, found, hc, dst)?;
+            }
+            InputSource::Spool(source, _) => {
+                for dst in inputs.iter_mut() {
+                    sift_f2d_spool_read_desc_try(&*source.cast(), &mut dst.d)?;
+                }
+            }
         }
-        *out_ptr = ins;
-        Ok(())
-    }
-}
-pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool {
-    let ins_p = ins.cast::<CSiftCompactIn>();
-    for i in 0..(ngens.max(0) as usize) {
-        let fl = unsafe { (*ins_p.add(i)).d.flags };
-        if (fl & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            return true;
+        for dst in inputs {
+            sift_f2d_compact_read_one_input_try(rel, part_id, hc, dst)?;
         }
+        Ok(ins)
     }
-    false
 }
 pub mod part_io;
 pub use crate::storage::compact::runner::part_io::*;

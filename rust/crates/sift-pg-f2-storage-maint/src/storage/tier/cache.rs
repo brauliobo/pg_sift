@@ -1,6 +1,6 @@
 //! The server behind the local cache of tiered parts: the quota that the backends of a directory share, and the index of its chunks.
 
-use crate::f2::storage::abi::{AcquireExternalFD, ESRCH, sift_tier_phase_visit};
+use crate::f2::storage::abi::{ESRCH, sift_tier_phase_visit};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::prefetch::CTierVia;
@@ -14,7 +14,7 @@ use sift_f2_tier::fc_shm::{QUOTA_SLOTS, QuotaSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::{cstr_or_empty, opt_slice};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg::ReleaseExternalFD;
+use sift_pg_sys::pg::{AcquireExternalFD, ReleaseExternalFD};
 
 /// Runs `f` on the quota of a directory; without `create`, only when it has one.
 fn with_quota<R>(dir_hash: u64, create: bool, f: impl FnOnce(&mut QuotaSlot) -> R) -> Option<R> {

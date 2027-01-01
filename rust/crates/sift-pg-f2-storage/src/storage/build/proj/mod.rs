@@ -1,7 +1,7 @@
 use crate::abi::sift_types::CSiftPartSpec;
 use sift_pg_base::pg::frame::global as pg_global;
 pub mod am;
-use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
+use crate::f2::storage::common::write_opt;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -23,7 +23,7 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(spec: *const CSiftPartSpe
     Ok(())
 }
 use crate::f2::storage::root::stor::{
-    ProjIo, sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
+    ProjIo, ProjSource, open_proj_cursor, sift_r3_proj_dv_dead, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
@@ -42,17 +42,16 @@ pub struct ProjCursor {
     state: ProjCursorState,
 }
 fn create_cursor_impl(
-    rel: *mut HostRel,
-    d: *const c_void,
-    part_id: u32,
-    read_in: *mut c_void,
+    source: ProjSource<'_>,
     spec: *const sift_abi::handles::SiftAggSpec,
     dead_only: bool,
 ) -> Result<*mut ProjCursor, SiftError> {
     unsafe {
-        let (mut read, mut owned, mut gcx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut ng = 0u32;
-        sift_r3_proj_cursor_init_pg_try(rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut ng)?;
+        let parent = &*sift_pg_base::pg::mcxt_current();
+        let (read, owner, ng) = open_proj_cursor(source, parent)?;
+        let base = owner.as_ref().map_or(parent, sift_pg_base::pg::PgMemCtx::mcxt);
+        let gcx = crate::f2::storage::root::stor::stor_mcxt_create(Some(base), c"sift proj granule", 0)?.into_raw();
+        let owned = owner.map_or(ptr::null_mut(), sift_pg_base::pg::PgMemCtx::into_raw);
         let (raw, slot) = sift_pg_base::pg::mcxt::pg_own_box(
             owned,
             ProjCursor {
@@ -77,13 +76,15 @@ fn create_cursor_impl(
 fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
     unsafe {
         host_result!(sift_r3_proj_check_interrupts_try())?;
+        let spec = &*c.spec.cast::<CSiftPartSpec>();
+        let want = (!c.want.is_null()).then(|| crate::storage::common::raw_slice(c.want, spec.ncols as usize));
+        let remap = c.remap.cast::<crate::storage::abi::structs::CSiftColRemap>().as_ref();
         if c.max_window > 0 && !c.state.progressive && !c.state.keyed {
             if c.win_lo >= c.state.gn {
                 let Some(g) = c.state.spans.next_granule() else {
                     return Ok(false);
                 };
-                let mut gn = 0u16;
-                sift_r3_proj_open_granule_try(c.read, &*c.gcx, &mut c.io, c.want, g, &mut gn)?;
+                let gn = sift_r3_proj_open_granule_try(&*c.read.cast(), &*c.gcx, &mut c.io, want, g)?;
                 c.state.note_granule_opened(g, gn);
                 c.win_lo = 0;
             }
@@ -92,8 +93,8 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
             let rb = c.io.load(
                 &*c.gcx,
                 &*c.spec.cast(),
-                c.remap,
-                c.want,
+                remap,
+                want,
                 c_int::from(lo)..c_int::from(hi),
                 false,
                 hi >= c.state.gn,
@@ -107,21 +108,20 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
             let Some(g) = c.state.next_granule_to_open() else {
                 return Ok(false);
             };
-            let mut gn = 0u16;
-            sift_r3_proj_open_granule_try(c.read, &*c.gcx, &mut c.io, c.want, g, &mut gn)?;
+            let gn = sift_r3_proj_open_granule_try(&*c.read.cast(), &*c.gcx, &mut c.io, want, g)?;
             c.state.note_granule_opened(g, gn);
         }
-        let spec = &*c.spec.cast();
+
         let gn = c_int::from(c.state.gn);
         let rb = if c.state.progressive && !c.state.keyed {
             let (lo, hi, use_point) = c.state.begin_next_window();
             let rows = if use_point { c_int::from(lo)..c_int::from(hi) } else { 0..gn };
-            let rb = c.io.load(&*c.gcx, spec, c.remap, c.want, rows, use_point, false)?;
+            let rb = c.io.load(&*c.gcx, spec, remap, want, rows, use_point, false)?;
             c.state.note_window_loaded(lo, hi, use_point, rb.n);
             rb
         } else {
             let (r0, r1) = if c.state.keyed { c.io.key_window(spec, c.state.key_lo, c.state.key_hi)? } else { (0, gn) };
-            let rb = c.io.load(&*c.gcx, spec, c.remap, c.want, r0..r1, false, true)?;
+            let rb = c.io.load(&*c.gcx, spec, remap, want, r0..r1, false, true)?;
             c.state.note_whole_loaded(r0, rb.n);
             rb
         };
@@ -144,7 +144,8 @@ pub unsafe fn sift_rs_proj_cursor_on(
     dead_only: bool,
     out: *mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
-    let cur = create_cursor_impl(ptr::null_mut(), ptr::null(), 0, read, spec, dead_only)?;
+    let read = ptr::NonNull::new(read.cast()).ok_or_else(|| SiftError::invariant("Missing projection reader"))?;
+    let cur = create_cursor_impl(ProjSource::Reader(read), spec, dead_only)?;
     unsafe { write_opt(out, cur) };
     Ok(())
 }
@@ -156,8 +157,8 @@ pub unsafe fn sift_rs_proj_cursor_open(
     dead_only: bool,
     out: &mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
-    let cur = create_cursor_impl(rel, d, part_id, ptr::null_mut(), spec, dead_only)?;
-    unsafe { write_opt(out, cur) };
+    let source = unsafe { ProjSource::Part(&*rel, &*d.cast(), part_id) };
+    *out = create_cursor_impl(source, spec, dead_only)?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_proj_cursor_seek(
@@ -175,20 +176,15 @@ pub unsafe fn sift_rs_proj_cursor_seek(
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = &mut *c;
-        let mut spans_ptr: *mut [u32; 2] = ptr::null_mut();
-        let mut nspans: c_int = 0;
-        let mut ng = 0u32;
-        let found = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_proj_seek_try(cur.read, ks, plan, &mut spans_ptr, &mut nspans, &mut ng, output, eb)
-        })?;
-        if found {
-            let spans = raw_slice(spans_ptr, nspans.max(0) as usize);
-            cur.state.spans.set(spans, ng);
-            if !spans_ptr.is_null() {
-                scope_free(spans_ptr);
-            }
+        let result = sift_r3_proj_seek_try(
+            &mut *cur.read.cast(),
+            &*ks.cast(),
+            plan.cast::<crate::storage::meta::key_plan::SiftKeyPlanC>().as_ref(),
+        )?;
+        write_opt(found_out, result.is_some());
+        if let Some((spans, ng)) = result {
+            cur.state.spans.set(&spans, ng);
         }
-        write_opt(found_out, found);
         Ok(())
     }
 }

@@ -86,8 +86,10 @@ impl DerivedRecStream for VecStream {
 
 struct VecSink(Vec<[u8; 384]>);
 impl DerivedRecSink for VecSink {
-    fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
-        self.0.push(*raw);
+    fn put_record(&mut self, rec: &DerivedRecord) -> Result<(), SiftError> {
+        let mut raw = [0u8; 384];
+        rec.encode(&mut raw)?;
+        self.0.push(raw);
         Ok(())
     }
 }

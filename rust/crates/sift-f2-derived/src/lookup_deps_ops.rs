@@ -1,33 +1,11 @@
 //! Pure-Rust lookup-dependency slot validation and sorted/packed set intersection (`#![forbid(unsafe_code)]`).
 
 use crate::lookup::{
-    SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
+    LookupDepsSlot, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
     SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_SLOT_BYPASS,
     SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_HAS_REFS, SIFT_LDEP_SLOT_MAP_COMPLETE,
     SIFT_LOOKUP_DEPS_VERSION_V2, ldep_unpack_bits,
 };
-
-#[derive(Copy, Clone, Debug, Default)]
-pub struct LookupDepsSlotMeta {
-    pub flags: u32,
-    pub fk_codec: u16,
-    pub map_codec: u16,
-    pub nfks: u32,
-    pub nmaps: u32,
-    pub fk_off: u32,
-    pub map_off: u32,
-    pub refs_off: u32,
-    pub refs_len: u32,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub fk_min: i64,
-    pub fk_max: i64,
-}
-
-#[inline]
-pub const fn deps_spec_valid(spec: u64) -> bool {
-    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG && ((spec >> 32) & 0xFFFF) != 0 && ((spec >> 16) & 0xFFFF) != 0
-}
 
 #[inline]
 pub const fn deps_codec_valid(codec: u16, version: u16, is_fk: bool) -> bool {
@@ -119,9 +97,9 @@ pub fn sorted_i64_bytes_contains(a: &[u8], n: u32, target: i64) -> bool {
     l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target
 }
 
-pub fn deps_slot_validate_meta(
+pub fn deps_slot_validate(
     sec: &[u8],
-    s: &LookupDepsSlotMeta,
+    s: &LookupDepsSlot,
     version: u16,
     hdr_flags: u16,
     dir_end: u64,

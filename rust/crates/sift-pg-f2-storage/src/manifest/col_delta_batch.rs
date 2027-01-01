@@ -241,18 +241,14 @@ pub unsafe extern "C" fn sift_col_delta_recs_next(
         recs_row(iter, rec_out, h_out)
     }
 }
-const ERR_BATCH_FLAGS: &[u8] = b"a batch has flags or a column count the format does not allow\0";
-const ERR_BATCH_TOO_SHORT: &[u8] = b"a batch is shorter than its header and its columns\0";
-const ERR_FEW_ROWS: &[u8] = b"a batch has fewer rows than the format makes a batch of\0";
-const ERR_BAD_COL: &[u8] = b"a column of a batch is not one of the format\0";
-const ERR_BATCH_ROW: &[u8] = b"the row of a batch is not one of the format\0";
-const ERR_BAD_ROW_ADDR: &[u8] = b"a batch names a row the format does not have\0";
-const ERR_TRAILING: &[u8] = b"a batch has bytes past its rows\0";
-const ERR_PAD: &[u8] = b"the padding of a batch is not zero\0";
-#[inline]
-const fn cstr_ptr(s: &'static [u8]) -> *const c_char {
-    s.as_ptr().cast::<c_char>()
-}
+const ERR_BATCH_FLAGS: &core::ffi::CStr = c"a batch has flags or a column count the format does not allow";
+const ERR_BATCH_TOO_SHORT: &core::ffi::CStr = c"a batch is shorter than its header and its columns";
+const ERR_FEW_ROWS: &core::ffi::CStr = c"a batch has fewer rows than the format makes a batch of";
+const ERR_BAD_COL: &core::ffi::CStr = c"a column of a batch is not one of the format";
+const ERR_BATCH_ROW: &core::ffi::CStr = c"the row of a batch is not one of the format";
+const ERR_BAD_ROW_ADDR: &core::ffi::CStr = c"a batch names a row the format does not have";
+const ERR_TRAILING: &core::ffi::CStr = c"a batch has bytes past its rows";
+const ERR_PAD: &core::ffi::CStr = c"the padding of a batch is not zero";
 pub unsafe extern "C" fn sift_col_delta_batch_check(
     rec: *const u8,
     avail: u32,
@@ -260,7 +256,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
 ) -> *const c_char {
     unsafe {
         if rec.is_null() || (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
-            return cstr_ptr(ERR_BATCH_TOO_SHORT);
+            return ERR_BATCH_TOO_SHORT.as_ptr();
         }
         let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
         let leaf_addr = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0;
@@ -269,17 +265,17 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
             || h.ncols == 0
             || usize::from(h.ncols) > max_cols
         {
-            return cstr_ptr(ERR_BATCH_FLAGS);
+            return ERR_BATCH_FLAGS.as_ptr();
         }
         let rec_bytes = usize::from(h.rec_bytes);
         if (avail as usize) < rec_bytes
             || rec_bytes < BATCH_FIXED_BYTES + usize::from(h.ncols) * size_of::<SiftColDeltaColHdr>()
         {
-            return cstr_ptr(ERR_BATCH_TOO_SHORT);
+            return ERR_BATCH_TOO_SHORT.as_ptr();
         }
         let nrows = u32::from(ptr::read_unaligned(rec.add(size_of::<SiftColDeltaEntryHdr>()).cast::<u16>()));
         if nrows < 2 {
-            return cstr_ptr(ERR_FEW_ROWS);
+            return ERR_FEW_ROWS.as_ptr();
         }
         let mut p = rec.add(BATCH_FIXED_BYTES);
         let end = rec.add(rec_bytes);
@@ -297,7 +293,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
                 || (kind != SIFT_CELL_INT && kind != SIFT_CELL_F8 && kind != SIFT_CELL_STR)
                 || (ch.attnum == SIFT_CD_ATT_TID_REMAP && (!leaf_addr || kind != SIFT_CELL_INT || isnull))
             {
-                return cstr_ptr(ERR_BAD_COL);
+                return ERR_BAD_COL.as_ptr();
             }
             if let Some(s) = sum_ref.as_deref_mut() {
                 s.attnum_bloom |= cd_att_bit(ch.attnum);
@@ -316,24 +312,24 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         let mut seen_str = [false; SIFT_COL_DELTA_MAX_COLS_PER_REC];
         for r in 0..nrows {
             let Some((p1, x_ord)) = get_varint64_n(p, end) else {
-                return cstr_ptr(ERR_BATCH_ROW);
+                return ERR_BATCH_ROW.as_ptr();
             };
             if (r == 0 && x_ord != 0) || x_ord >= 2 * (SIFT_COL_DELTA_MAX_ROW_ORDINAL as u64) {
-                return cstr_ptr(ERR_BATCH_ROW);
+                return ERR_BATCH_ROW.as_ptr();
             }
             ord += unzigzag(x_ord);
             let Some((mut p2, x_tid)) = get_varint64_n(p1, end) else {
-                return cstr_ptr(ERR_BATCH_ROW);
+                return ERR_BATCH_ROW.as_ptr();
             };
             if (r == 0 && x_tid != 0) || x_tid >= (1u64 << 49) {
-                return cstr_ptr(ERR_BATCH_ROW);
+                return ERR_BATCH_ROW.as_ptr();
             }
             tid += unzigzag(x_tid);
             if !(0..SIFT_COL_DELTA_MAX_ROW_ORDINAL).contains(&ord)
                 || !(0..(1i64 << 48)).contains(&tid)
                 || (tid & 0xFFFF) == 0
             {
-                return cstr_ptr(ERR_BAD_ROW_ADDR);
+                return ERR_BAD_ROW_ADDR.as_ptr();
             }
             if sum_ref.is_some() {
                 tid_bloom |= cd_tid_bit(tid as u64);
@@ -345,17 +341,17 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
                 let kind = col_kind(ch.flags);
                 if kind == SIFT_CELL_F8 {
                     if (end as usize).saturating_sub(p2 as usize) < size_of::<f64>() {
-                        return cstr_ptr(ERR_BATCH_ROW);
+                        return ERR_BATCH_ROW.as_ptr();
                     }
                     p2 = p2.add(size_of::<f64>());
                 } else if kind == SIFT_CELL_STR {
                     let Some((next, x)) = get_varint32_n(p2, end) else {
-                        return cstr_ptr(ERR_BATCH_ROW);
+                        return ERR_BATCH_ROW.as_ptr();
                     };
                     p2 = next;
                     if x == STR_AGAIN {
                         if !seen_str[k] {
-                            return cstr_ptr(ERR_BATCH_ROW);
+                            return ERR_BATCH_ROW.as_ptr();
                         }
                     } else if x == STR_NULL {
                         continue;
@@ -365,14 +361,14 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
                             || slen > SIFT_COL_DELTA_MAX_PAYLOAD
                             || (end as usize).saturating_sub(p2 as usize) < slen
                         {
-                            return cstr_ptr(ERR_BATCH_ROW);
+                            return ERR_BATCH_ROW.as_ptr();
                         }
                         p2 = p2.add(slen);
                     }
                     seen_str[k] = true;
                 } else {
                     let Some((next, x)) = get_varint64_n(p2, end) else {
-                        return cstr_ptr(ERR_BATCH_ROW);
+                        return ERR_BATCH_ROW.as_ptr();
                     };
                     p2 = next;
                     if k as i32 == remap {
@@ -385,11 +381,11 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         }
         let rem = (end as usize).saturating_sub(p as usize);
         if rem >= 8 {
-            return cstr_ptr(ERR_TRAILING);
+            return ERR_TRAILING.as_ptr();
         }
         for i in 0..rem {
             if *p.add(i) != 0 {
-                return cstr_ptr(ERR_PAD);
+                return ERR_PAD.as_ptr();
             }
         }
         if let Some(s) = sum_ref {

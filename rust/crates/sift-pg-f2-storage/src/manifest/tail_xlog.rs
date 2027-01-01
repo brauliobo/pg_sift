@@ -31,7 +31,7 @@ fn set_tail_data(page: &mut [u8; BLCKSZ], data: &CSiftPartTailPageData) {
     // SAFETY: the data lies in the page, and a tail page has no padding.
     unsafe { page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftPartTailPageData>().write_unaligned(*data) }
 }
-pub(crate) fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
+pub fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
     let old = tail_data(page);
     let (magic, version, flags, crc32c, pad, l0_bounds) = if r.is_new != 0 {
         page_init(page, SiftPageType::PartTail as u16, r.pgen, r.part_id);
@@ -59,10 +59,6 @@ pub(crate) fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
     set_tail_data(page, &data);
     page_set_used(page, if version >= SIFT_PART_TAIL_VER { SIFT_PART_TAIL_SIZE } else { SIFT_PART_TAIL_LEGACY_SIZE });
     page_seal(page);
-}
-/// `page` is a whole page that this backend may write.
-pub unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet) {
-    unsafe { part_tail_apply(&mut *page.cast(), &*rec) }
 }
 /// The record in `data`; what an older one lacks is zero.
 fn tail_record(data: &[u8]) -> CSiftXlPartTailSet {

@@ -1,5 +1,5 @@
 use crate::leaf::dml::*;
-use crate::leaf::lock::CTmFailureData;
+use crate::leaf::lock::TM_FailureData;
 use core::mem::MaybeUninit;
 use sift_abi::HostSnap;
 pub unsafe fn dml_insert_spec_try(
@@ -24,7 +24,7 @@ pub unsafe fn dml_complete_spec_try(
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel.as_ptr())?;
-    let t = sift_f2_pg_slot_tid(sl);
+    let t = sl.address().to_u64();
     let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
     if !ok {
         let mut ts = ptr::null_mut();
@@ -68,7 +68,7 @@ pub unsafe fn dml_tuple_delete_try(
     sn: Option<&HostSnap>,
     cr: Option<&HostSnap>,
     flags: (bool, bool),
-    tf: &mut CTmFailureData,
+    tf: &mut TM_FailureData,
 ) -> Result<c_int, SiftError> {
     let (wait, mv) = flags;
     unsafe {
@@ -91,8 +91,8 @@ pub unsafe fn dml_tuple_delete_try(
         );
         if res == TM_OK {
             if dml_cc_fails(rel, pk, cr)? {
-                tf.ctid = crate::lock::row::CItemPointer::unpack(pk);
-                sift_f2_gbuf_unhold(loc.gb.cast());
+                tf.ctid = sift_abi::ffi::CItemPointerData::from_u64(pk).into();
+                sift_f2_gbuf_unhold(&*loc.gb.cast());
                 res = TM_UPDATED;
             } else {
                 let pub_on = sift_tbl_check_publication(rel.as_ptr());
@@ -103,7 +103,7 @@ pub unsafe fn dml_tuple_delete_try(
                     let old = old.insert(make_single_slot(rel, true)?);
                     let stored = sift_rs_tbl_f2_store_locked_row(rel, store_ref, &mut loc, &old)?;
                     if !stored {
-                        sift_f2_gbuf_unhold(loc.gb.cast());
+                        sift_f2_gbuf_unhold(&*loc.gb.cast());
                         res = TM_DELETED;
                         ok = false;
                     } else {
@@ -113,7 +113,7 @@ pub unsafe fn dml_tuple_delete_try(
                     key = row_key(&(*s).spec, &[], Some(pk))?;
                 }
                 if ok {
-                    sift_f2_gbuf_unhold(loc.gb.cast());
+                    sift_f2_gbuf_unhold(&*loc.gb.cast());
                     sift_tbl_vm_clear(rel, blk);
                     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(pk))?;
                     let mut ts = ptr::null_mut();
@@ -143,7 +143,7 @@ pub unsafe fn dml_tuple_update_try(
     cid: u32,
     snaps: (Option<&HostSnap>, Option<&HostSnap>),
     wait: bool,
-    out: (&mut CTmFailureData, &mut MaybeUninit<c_int>, &mut MaybeUninit<c_int>),
+    out: (&mut TM_FailureData, &mut MaybeUninit<c_int>, &mut MaybeUninit<c_int>),
 ) -> Result<c_int, SiftError> {
     let (sn, cr) = snaps;
     let (tf, lm_p, ui_p) = out;
@@ -166,7 +166,7 @@ pub unsafe fn dml_tuple_update_try(
                     hold_location(&loc)?;
                     let stored = sift_rs_tbl_f2_store_locked_row(rel, store_ref, &mut loc, &old)?;
                     if !stored {
-                        sift_f2_gbuf_unhold(loc.gb.cast());
+                        sift_f2_gbuf_unhold(&*loc.gb.cast());
                         res = TM_DELETED;
                     } else {
                         let igb = loc.gb;
@@ -195,7 +195,7 @@ pub unsafe fn dml_tuple_update_try(
                             cid,
                             RowLockModifyOut { tmfd: tf, initial: Some(&loc_copy), waited: &mut wt, locked: &mut loc },
                         );
-                        sift_f2_gbuf_unhold(igb.cast());
+                        sift_f2_gbuf_unhold(&*igb.cast());
                     }
                 } else {
                     res = TM_DELETED;
@@ -213,8 +213,8 @@ pub unsafe fn dml_tuple_update_try(
                 );
             }
             if res == TM_OK && dml_cc_fails(rel, op, cr)? {
-                tf.ctid = crate::lock::row::CItemPointer::unpack(op);
-                sift_f2_gbuf_unhold(loc.gb.cast());
+                tf.ctid = sift_abi::ffi::CItemPointerData::from_u64(op).into();
+                sift_f2_gbuf_unhold(&*loc.gb.cast());
                 res = TM_UPDATED;
             }
             if res == TM_OK {
@@ -222,7 +222,7 @@ pub unsafe fn dml_tuple_update_try(
                 let ext_fl =
                     (*ptr::from_ref(&(*gb.pin).desc).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()).ext_flags;
                 if (ext_fl & SIFT_PART_EXT_SLAB) != 0 && loc.entry.l0_count < 6 {
-                    sift_f2_gbuf_unhold(loc.gb.cast());
+                    sift_f2_gbuf_unhold(&*loc.gb.cast());
                     sift_l0_slab_flush(
                         rel.as_ptr(),
                         loc.entry.part_id,
@@ -241,7 +241,7 @@ pub unsafe fn dml_tuple_update_try(
                 sift_f2_pg_gate(SIFT_F2_GATE_LOCKED_FETCH);
                 let stored = sift_rs_tbl_f2_store_locked_row(rel, store_ref, &mut loc, &old)?;
                 if !stored {
-                    sift_f2_gbuf_unhold(loc.gb.cast());
+                    sift_f2_gbuf_unhold(&*loc.gb.cast());
                     res = TM_DELETED;
                 } else {
                     let gb = &*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>();
@@ -254,7 +254,7 @@ pub unsafe fn dml_tuple_update_try(
                         patch = cdi_plan_try(rel, &*s, &loc, &old, sl)?;
                     }
                     let use_col_delta = !in_slab && patch.reason == SIFT_CD_OK;
-                    sift_f2_gbuf_unhold(loc.gb.cast());
+                    sift_f2_gbuf_unhold(&*loc.gb.cast());
                     sift_tbl_vm_clear(rel, blk);
                     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(op))?;
                     if use_col_delta {

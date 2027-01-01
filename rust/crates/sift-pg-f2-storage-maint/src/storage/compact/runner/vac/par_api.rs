@@ -75,12 +75,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
                     *w >>= 1;
                 }
             }
-            sift_vm_dirty_scan_words(
-                ds.cast(),
-                base,
-                opt_slice(words.as_ptr(), (nwords as i32).max(0) as usize),
-                nwords as i32,
-            );
+            sift_vm_dirty_scan_words(ds.cast(), base, &words[..nwords], nwords as i32);
             m += 1;
         }
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32

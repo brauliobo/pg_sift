@@ -1,43 +1,5 @@
 //! Pure-Rust EXPLAIN text-line and refusal formatter.
 
-pub const EXPLAIN_XI_KEEP: i32 = 1;
-pub const EXPLAIN_XI_SUB: i32 = 2;
-pub const EXPLAIN_XI_OPT: i32 = 4;
-
-/// Formats one EXPLAIN text item and updates `open` state, returning the text fragment to append.
-pub fn format_explain_item(
-    buf_nonempty: bool,
-    open: &mut bool,
-    num: &str,
-    unit: Option<&str>,
-    words: Option<&str>,
-    flags: i32,
-) -> String {
-    let mut out = String::new();
-    if (flags & EXPLAIN_XI_SUB) != 0 && buf_nonempty {
-        out.push_str(if *open { ", " } else { " (" });
-        *open = true;
-    } else {
-        if *open {
-            out.push(')');
-        }
-        *open = false;
-        if buf_nonempty {
-            out.push_str(", ");
-        }
-    }
-    out.push_str(num);
-    if let Some(u) = unit {
-        out.push(' ');
-        out.push_str(u);
-    }
-    if let Some(w) = words {
-        out.push(' ');
-        out.push_str(w);
-    }
-    out
-}
-
 #[derive(Debug)]
 pub struct FormatExplainRefusalArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub has_oid: bool,

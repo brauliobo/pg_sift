@@ -95,9 +95,9 @@ unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftE
                 (*st).dels.end_sub(sub, heir)?;
                 (*st).sub_max = parent;
             }
-            sift_cdi_cache_staged_changed(st);
+            sift_cdi_cache_staged_changed(&mut *st);
             if !is_commit {
-                sift_cdi_cache_sub_aborted(st.cast());
+                sift_cdi_cache_sub_aborted();
             }
             if !(*st).host_stage.is_null() {
                 let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };

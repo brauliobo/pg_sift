@@ -1,8 +1,8 @@
-use crate::f2::storage::abi::OFF_DLPART_PREAGG;
 use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
-use crate::host::SiftPreaggPlan;
+use crate::host::SiftDerivedListPart;
+use crate::host::{SiftConnStamp, SiftPreaggPlan};
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_f2_part::lookup::cube_has_lookup_out_dim as safe_cube_has_lookup_out_dim;
@@ -27,16 +27,12 @@ pub struct CDerivedListHdr {
     pub entity_jrnl_oid: u32,
     pub entity_rel_loc: [u32; 3],
     pub entity_jrnl_loc: [u32; 3],
-    pub entity_stamp_lineage: u64,
-    pub entity_stamp_xmin: u32,
-    pub entity_stamp_reserved: u32,
+    pub entity_stamp: SiftConnStamp,
     pub lookup_relid: u32,
     pub lookup_jrnl_oid: u32,
     pub lookup_rel_loc: [u32; 3],
     pub lookup_jrnl_loc: [u32; 3],
-    pub lookup_stamp_lineage: u64,
-    pub lookup_stamp_xmin: u32,
-    pub lookup_stamp_reserved: u32,
+    pub lookup_stamp: SiftConnStamp,
     pub fk_leaf: i16,
     pub list_group1: i16,
     pub bypass_leaf: i16,
@@ -55,6 +51,17 @@ pub struct CDerivedListHdr {
     pub preagg_off: u32,
     pub preagg_len: u32,
     pub _tail_pad: u32,
+}
+
+impl CDerivedListHdr {
+    /// Which state of the entity table and of the lookup table the list was made with.
+    pub const fn stamps(&self) -> [SiftConnStamp; 2] {
+        [self.entity_stamp, self.lookup_stamp]
+    }
+
+    pub const fn set_stamps(&mut self, stamps: &[SiftConnStamp; 2]) {
+        [self.entity_stamp, self.lookup_stamp] = *stamps;
+    }
 }
 sift_pg_base::from_zeros!(CDerivedListHdr);
 const _: () = assert!(size_of::<CDerivedListHdr>() == 168);
@@ -186,10 +193,13 @@ pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
     sort_preagg_group_cells(cells, nc, csize);
 }
 /* ---- Direct Pure Exports ---- */
-pub unsafe fn sift_derived_list_matches_plan(src: *const u8, plan: *const SiftPreaggPlan, base_ncols: c_int) -> bool {
+pub unsafe fn sift_derived_list_matches_plan(
+    src: &SiftDerivedListPart,
+    pl: &SiftPreaggPlan,
+    base_ncols: c_int,
+) -> bool {
     unsafe {
-        let pp_ptr = { src.byte_add(OFF_DLPART_PREAGG).cast::<*const CPreaggPart>().read() };
-        let (Some(pp), pl) = (pp_ptr.as_ref(), &*plan) else {
+        let Some(pp) = src.preagg.as_ref() else {
             return false;
         };
         if c_int::from(pp.hdr.ncubes) != pl.ncubes {

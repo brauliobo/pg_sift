@@ -6,11 +6,11 @@ use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::manifest::tierdir::apply_tier_inner;
 use crate::manifest::CSiftExtent;
 use crate::manifest::mf::io::{
-    CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1, SIFT_META_INLINE_MAX_PARTS,
-    SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, sift_mf_pg_bump_appends,
-    sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try, sift_mf_pg_limit,
-    sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared, sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault,
-    sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, split_lock, write_pages_inner,
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1, SIFT_RETRY_TRIES,
+    SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, sift_mf_pg_bump_appends, sift_mf_pg_col_meta_set_inline,
+    sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try, sift_mf_pg_limit, sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared,
+    sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid,
+    sift_owner_stats, split_lock, write_pages_inner,
 };
 use crate::manifest::mf::rt_edit::apply_edit_inner;
 use crate::manifest::mf::rt_owners::{commit_combined_inner, prepare_owners_inner};
@@ -250,16 +250,12 @@ pub(crate) fn mf_publish_inner(
         }
         let m = page.index_meta_mut();
         m.common.ro_compat_flags |= SIFT_ROCOMPAT_PACK_COUNTS;
-        let inl_n = if !t.state.sparse
-            && ch.first == 0
-            && ch.span == t.state.leaves.len()
-            && ch.ents.len() <= SIFT_META_INLINE_MAX_PARTS
-        {
-            ch.ents.len() as i32
+        let inline = if !t.state.sparse && ch.first == 0 && ch.span == t.state.leaves.len() {
+            Some(ch.ents.as_slice())
         } else {
-            -1
+            None
         };
-        sift_mf_pg_col_meta_set_inline(page.as_mut_ptr(), ch.ents.as_ptr(), inl_n);
+        sift_mf_pg_col_meta_set_inline(page, inline)?;
         let m = page.index_meta_mut();
         let is_f21 = m.common.format_minor >= SIFT_F2_FMT_2_1;
         stamp_manifest_meta_change(
@@ -305,7 +301,7 @@ pub(crate) fn mf_publish_inner(
             sift_owner_stats.locked_pages += p_a.saturating_sub(locked_start);
         }
         if !ch.tail_bump_parts.is_empty() {
-            sift_mf_pg_bump_appends(rel, ch.tail_bump_parts.as_ptr(), ch.tail_bump_parts.len() as i32);
+            sift_mf_pg_bump_appends(rel, &ch.tail_bump_parts);
         }
         created.mark_published();
         *version = new_version;

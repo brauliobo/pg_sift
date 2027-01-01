@@ -99,6 +99,6 @@ pub(crate) fn pace_pay() -> Result<(), SiftError> {
 }
 /// Asks for the folds and the maintenance that a flush of the partition makes due.
 pub fn after_slab_flush(rel: &HostRel, entry: &SiftPartitionEntry) -> Result<(), SiftError> {
-    sift_r3_pend_del_request_ready(rel.as_ptr(), entry.part_id, entry.key_lo.as_ptr())?;
+    sift_r3_pend_del_request_ready(rel, entry.part_id, Some(&entry.key_lo))?;
     note_flushes(rel, core::slice::from_ref(entry))
 }

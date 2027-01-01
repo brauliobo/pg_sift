@@ -16,9 +16,16 @@ use crate::merge_plan::{eval_merge_run_rewrite, is_gran_dv_clean, validate_relin
 
 pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 
-pub(crate) const SIFT_MLU_ROUTE_ONLY: i32 = 1;
-pub(crate) const SIFT_MLU_DIRTY: i32 = 2;
-pub(crate) const SIFT_MLU_UNUSABLE: i32 = 3;
+/// What the lookup tables of today say about a stored granule.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum LookupState {
+    Current,
+    /// The summaries hold, but the keys that lead to them do not.
+    RouteOnly,
+    Changed,
+    /// The payload cannot be compared with them.
+    Unusable,
+}
 
 /// Extracted fields from a `SiftDerivedRecord` + its `SiftDerivedPayloadRange`.
 #[derive(Copy, Clone, Debug, Default)]
@@ -70,7 +77,7 @@ pub struct PlannedGranRun {
 pub trait MergeRunHost {
     fn find_record(&mut self, src_gen: u64, sg: u32) -> Result<Option<(usize, DerivedRecMeta)>, SiftError>;
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError>;
-    fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<i32, SiftError>;
+    fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<LookupState, SiftError>;
     fn check_cd_folded(
         &mut self,
         rec_slot: usize,
@@ -136,10 +143,10 @@ fn merge_dirty_span<H: MergeRunHost>(
                     return Ok(None);
                 }
                 let nst = host.check_lookup_slot(slot, nr.slot(nsg))?;
-                if nst == SIFT_MLU_UNUSABLE {
+                if nst == LookupState::Unusable {
                     return Ok(None);
                 }
-                if nst != SIFT_MLU_DIRTY {
+                if nst != LookupState::Changed {
                     break;
                 }
             }
@@ -215,10 +222,10 @@ pub fn build_gran_runs<H: MergeRunHost>(
         let mut route_changed = false;
         if opts.has_lookup {
             let st = host.check_lookup_slot(rec_slot, phys_off)?;
-            if st == SIFT_MLU_UNUSABLE {
+            if st == LookupState::Unusable {
                 return Ok(None);
             }
-            if st == SIFT_MLU_DIRTY {
+            if st == LookupState::Changed {
                 let Some(dspan) = merge_dirty_span(host, sources, gmap, g, ng, true)? else {
                     return Ok(None);
                 };
@@ -226,20 +233,20 @@ pub fn build_gran_runs<H: MergeRunHost>(
                 g += dspan;
                 continue;
             }
-            route_changed = st == SIFT_MLU_ROUTE_ONLY;
+            route_changed = st == LookupState::RouteOnly;
             for s in 1..max_sub {
                 let nxt = gmap[(g + s) as usize];
                 if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0 || nxt.src_idx != si || nxt.src_granule != sg + s {
                     break;
                 }
                 let nst = host.check_lookup_slot(rec_slot, phys_off + s)?;
-                if nst == SIFT_MLU_UNUSABLE {
+                if nst == LookupState::Unusable {
                     return Ok(None);
                 }
-                if nst == SIFT_MLU_DIRTY {
+                if nst == LookupState::Changed {
                     break;
                 }
-                route_changed |= nst == SIFT_MLU_ROUTE_ONLY;
+                route_changed |= nst == LookupState::RouteOnly;
                 span = s + 1;
             }
         } else {

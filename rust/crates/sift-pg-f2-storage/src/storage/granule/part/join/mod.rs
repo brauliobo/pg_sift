@@ -44,29 +44,25 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
     }
     b
 }
-fn read_sec(rel: &HostRel, p: PartViewRef<'_>, tag: u16, len: &mut u64) -> Result<*mut u8, SiftError> {
-    let Some(sec) = p.section(tag) else { return Ok(ptr::null_mut()) };
+fn read_sec<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
+    let Some(sec) = p.section(tag) else { return Ok(None) };
     let bytes = sec.read(rel)?;
-    *len = bytes.len() as u64;
-    Ok(bytes.cast())
+    Ok(Some(unsafe { &*bytes }))
 }
-fn join_section(rel: &HostRel, p: PartViewRef<'_>, tag: u16, need: u64) -> Result<*mut u8, SiftError> {
-    let mut len = 0u64;
-    let sec = read_sec(rel, p, tag, &mut len)?;
-    if sec.is_null() || len < need {
-        return Err(corrupt_err(format!(
-            "Section 0x{tag:04x} of the part lacks the {need} bytes a join of parts copies."
-        )));
+fn join_section<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16, need: u64) -> Result<&'a [u8], SiftError> {
+    let sec = read_sec(rel, p, tag)?;
+    match sec {
+        Some(bytes) if bytes.len() as u64 >= need => Ok(bytes),
+        _ => {
+            Err(corrupt_err(format!("Section 0x{tag:04x} of the part lacks the {need} bytes a join of parts copies.")))
+        }
     }
-    Ok(sec)
 }
-fn join_tstride(rel: &HostRel, p: PartViewRef<'_>) -> Result<*const c_char, SiftError> {
-    let mut len = 0u64;
-    let pts = read_sec(rel, p, SEC_GRANULE_TSTRIDE, &mut len)?.cast::<c_char>();
-    if pts.is_null() {
+fn join_tstride<'a>(rel: &HostRel, p: PartViewRef<'_>) -> Result<&'a [u8], SiftError> {
+    let Some(pts) = read_sec(rel, p, SEC_GRANULE_TSTRIDE)? else {
         return Err(corrupt_err("The part lacks the time stride index a join of parts copies."));
-    }
-    let wrong = unsafe { sift_r3_gpw_tstride_check(pts, len, p.ngranules()) };
+    };
+    let wrong = unsafe { sift_r3_gpw_tstride_check(pts.as_ptr().cast(), pts.len() as u64, p.ngranules()) };
     if !wrong.is_null() {
         let msg = unsafe { CStr::from_ptr(wrong) }.to_string_lossy();
         return Err(corrupt_err(format!("The time stride index of the part does not hold its granules: {msg}.")));
@@ -152,15 +148,14 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
             SEC_RUNS,
             SEC_ROW_PACK,
         ];
-        let mut base = [ptr::null_mut(); 2];
-        let mut blen = [0u64; 2];
+        let mut base: [Option<&[u8]>; 2] = [None; 2];
         let mut ok = true;
         let rel = &*rel;
         let sources = sift_pg_base::guard::opt_slice(src, n as usize);
         let s0 = open_part(sources[0])?;
         if n > 1 {
             for t in 0..SHARED_SECTIONS.len() {
-                base[t] = read_sec(rel, s0, SHARED_SECTIONS[t], &mut blen[t])?;
+                base[t] = read_sec(rel, s0, SHARED_SECTIONS[t])?;
             }
         }
         for (i, &raw) in sources.iter().enumerate() {
@@ -181,23 +176,16 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
                     if !ok {
                         break;
                     }
-                    let mut b = 0u64;
-                    let y = read_sec(rel, si, SHARED_SECTIONS[t], &mut b)?;
-                    ok = base[t].is_null() == y.is_null()
-                        && blen[t] == b
-                        && (y.is_null()
-                            || sift_pg_base::guard::opt_slice(base[t].cast::<u8>(), b as usize)
-                                == sift_pg_base::guard::opt_slice(y.cast::<u8>(), b as usize));
-                    if !y.is_null() {
-                        scope_free(y);
+                    let y = read_sec(rel, si, SHARED_SECTIONS[t])?;
+                    ok = base[t] == y;
+                    if let Some(y) = y {
+                        scope_free(y.as_ptr().cast_mut());
                     }
                 }
             }
         }
-        for p in base {
-            if !p.is_null() {
-                scope_free(p);
-            }
+        for p in base.into_iter().flatten() {
+            scope_free(p.as_ptr().cast_mut());
         }
         *out = ok;
         Ok(())

@@ -1,6 +1,5 @@
 use crate::cd::scan::{sift_col_delta_scan_part_map, sift_rs_col_delta_scan_granule};
 use crate::common::INVALID_BLOCK_NUMBER;
-use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
 use crate::f2::page_sample::{PageRowEntry, SiftTblF2PageRs, page_emit_impl, page_load_impl};
 use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
@@ -12,7 +11,7 @@ use crate::leaf::CSiftF2PgIo;
 use crate::leaf::c_op;
 use crate::leaf::mvcc::{RowDeletes, pending_index_head_res, row_vis_res};
 use crate::leaf::scan::{sc_page_try, scan_page};
-use crate::types::{CSiftF2GranuleBuf, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis};
+use crate::types::{CSiftF2GranuleBuf, CSiftPartitionEntry, CSiftTblVis};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -79,60 +78,55 @@ struct PageLoadCtx<'a> {
     vis: &'a core::cell::RefCell<CSiftTblVis>,
     vb: u32,
     offs: Option<&'a [u16]>,
-    err: Option<SiftError>,
 }
-unsafe extern "C" fn pg_visit_cb(
-    gb: *mut CSiftF2GranuleBuf,
-    e: *const CSiftPartitionEntry,
-    t: *const CSiftPartTailView,
-    arg: *mut c_void,
-) -> bool {
-    sift_pg_base::ffi_catch_keep!(false, {
-        unsafe {
-            let pl = &mut *arg.cast::<PageLoadCtx<'_>>();
-            let pg = &mut *pl.pg;
-            let res = (|| -> Result<(), SiftError> {
-                let mut tids = ptr::null();
-                sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
-                let buffer = sift_pg_base::pg::borrow::PgRef::from_raw(gb)
-                    .ok_or_else(|| SiftError::invariant("missing page granule"))?;
-                let g = &*buffer.as_ptr();
-                let mut gm = ptr::null();
-                sift_rs_col_delta_scan_granule(pg.delta.cast(), e.cast(), g.pin.cast(), g.granule_id, &mut gm)?;
-                let pm = sift_col_delta_scan_part_map(pg.delta.cast());
-                let mut vis = pl.vis.borrow_mut();
-                let pid = (*e).part_id;
-                if pg.pdel_part != pid {
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pg.owner.cast());
-                    let index = pending_index_head_res(&*pg.rel, pid, (*t).pd_head, &*vis.snap)?;
-                    sift_pdel_idx_free(pg.pdel);
-                    pg.pdel = index.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
-                    pg.pdel_part = pid;
-                }
-                if !gm.is_null() {
-                    sift_col_delta_part_map_hold_in(pg.patch_cx, pm.cast());
-                }
-                let tids = sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows));
-                for (row, off) in filter_vblock_granule_rows(tids, g.tids_sorted.get(), pl.vb, pl.offs) {
-                    if row_vis_res(
-                        &mut vis,
-                        g,
-                        row,
-                        RowDeletes::Pending(pg.pdel.cast::<crate::types::CSiftPendDelIndex>().as_ref()),
-                    )? {
-                        crate::leaf::hold(crate::leaf::Hold::SharedGranule(buffer))?;
-                        pg.rows.push(PageRowEntry { off, row, gb: gb.cast(), pm, gm });
-                    }
-                }
+unsafe fn pg_visit_cb(
+    buffer: &sift_abi::handles::SiftF2GranuleBuf,
+    e: &CSiftPartitionEntry,
+    pd_head: u32,
+    pl: &mut PageLoadCtx<'_>,
+) -> Result<(), SiftError> {
+    unsafe {
+        let gb = buffer.as_ptr().cast::<CSiftF2GranuleBuf>();
+        let pg = &mut *pl.pg;
+        let mut tids = ptr::null();
+        sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
+        let g = &*gb;
+        let mut gm = ptr::null();
+        sift_rs_col_delta_scan_granule(pg.delta.cast(), ptr::from_ref(e).cast(), g.pin.cast(), g.granule_id, &mut gm)?;
+        let pm = sift_col_delta_scan_part_map(pg.delta.cast());
+        let mut vis = pl.vis.borrow_mut();
+        let pid = e.part_id;
+        if pg.pdel_part != pid {
+            let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pg.owner.cast());
+            let r = (|| -> Result<(), SiftError> {
+                sift_pdel_idx_free(pg.pdel);
+                let nx = pending_index_head_res(&*pg.rel, pid, pd_head, &*vis.snap)?;
+                pg.pdel = nx.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+                pg.pdel_part = pid;
                 Ok(())
             })();
-            if let Err(e) = res {
-                pl.err = Some(e);
-                return true;
-            }
-            false
+            drop(_o_mcxt);
+            r?;
         }
-    })
+        if !gm.is_null() {
+            sift_col_delta_part_map_hold_in(pg.patch_cx, pm.cast());
+        }
+        let tids = sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows));
+        for (row, off) in filter_vblock_granule_rows(tids, g.tids_sorted.get(), pl.vb, pl.offs) {
+            if row_vis_res(
+                &mut vis,
+                g,
+                row,
+                RowDeletes::Pending(pg.pdel.cast::<crate::types::CSiftPendDelIndex>().as_ref()),
+            )? {
+                let held = sift_pg_base::pg::borrow::PgRef::from_raw(gb)
+                    .ok_or_else(|| SiftError::invariant("missing page granule"))?;
+                crate::leaf::hold(crate::leaf::Hold::SharedGranule(held))?;
+                pg.rows.push(PageRowEntry { off, row, gb: gb.cast(), pm, gm });
+            }
+        }
+        Ok(())
+    }
 }
 pub(crate) unsafe fn pg_load_visit_try(
     pg: &mut SiftTblF2PageRs,
@@ -143,19 +137,11 @@ pub(crate) unsafe fn pg_load_visit_try(
     let lo = u64::from(vb) << 16;
     unsafe { crate::leaf::ser_op(&*pg.rel, crate::leaf::Serializable::Page(&*vis.borrow().snap, lo)) }?;
     let ts = pg.tid_scan;
-    let mut pl = PageLoadCtx { pg, vis, vb, offs, err: None };
+    let mut pl = PageLoadCtx { pg, vis, vb, offs };
     unsafe {
-        tid_scan_visit_res(
-            &*ts.cast(),
-            lo,
-            lo | 0xFFFF,
-            (sift_f2_gcache_get as *const u8).cast(),
-            (pg_visit_cb as *const u8).cast(),
-            ptr::from_mut(&mut pl).cast(),
-        )?;
-    }
-    if let Some(e) = pl.err {
-        return Err(e);
+        tid_scan_visit_res(&*ts.cast(), lo, lo | 0xFFFF, &mut |gb, entry, pd_head| {
+            pg_visit_cb(gb, entry, pd_head, &mut pl)
+        })?;
     }
     Ok(())
 }
@@ -165,9 +151,6 @@ pub unsafe fn pg_emit_try(target: SlotStoreTarget<'_>, delta: SlotDeltaCtx, row:
         sift_rs_f2_slot_store(target, delta, row, None)?;
         Ok(())
     }
-}
-pub unsafe fn pg_clear_slot(slot: &sift_abi::HostSlot) {
-    let _ = c_op(28, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() });
 }
 pub(crate) fn virtual_blocks(rel: &HostRel) -> Result<u64, SiftError> {
     Ok(crate::leaf::read_col_meta(rel)?.next_vblock)

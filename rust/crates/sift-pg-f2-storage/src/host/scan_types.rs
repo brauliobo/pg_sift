@@ -62,7 +62,7 @@ pub struct CSiftF2GranOffer {
     pub dead: *const c_void,
     pub snap: *mut sift_abi::HostSnap,
     pub preds: *const crate::f2::storage::l0::zone_verdict::SiftColPred,
-    pub psets: *mut c_void,
+    pub psets: *mut CSiftPredSet,
     pub npreds: c_int,
     pub decided: *const bool,
     pub zones: *const *const crate::f2::storage::abi::SiftZone,

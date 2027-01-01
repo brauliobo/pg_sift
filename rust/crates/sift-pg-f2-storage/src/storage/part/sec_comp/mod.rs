@@ -11,7 +11,7 @@ use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err, unsupported_err};
 use core::cell::Cell;
 use core::ffi::c_int;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3,
@@ -71,7 +71,7 @@ impl Drop for BlockScratchGuard {
 pub struct CSecBlockDir {
     cx: *mut HostMemCtx,
     hdr: SiftSecBlockHdr,
-    descs: *const SiftSecBlockDesc,
+    descs: NonNull<SiftSecBlockDesc>,
     cache: [CachedBlock; SIFT_SEC_BLK_CACHE_SLOTS],
     cache_tick: Cell<u32>,
 }
@@ -79,7 +79,7 @@ pub struct CSecBlockDir {
 struct CachedBlock {
     blk: Cell<u32>,
     age: Cell<u32>,
-    data: Cell<*mut u8>,
+    data: Cell<Option<NonNull<u8>>>,
 }
 impl CSecBlockDir {
     pub(crate) fn raw_len(&self) -> u64 {
@@ -87,14 +87,14 @@ impl CSecBlockDir {
     }
     fn descs(&self) -> &[SiftSecBlockDesc] {
         // SAFETY: `blocked_dir_open` read `hdr.nblocks` descriptors behind the directory.
-        unsafe { sift_pg_base::guard::opt_slice(self.descs, self.hdr.nblocks as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(self.descs.as_ptr(), self.hdr.nblocks as usize) }
     }
     fn touch(&self, slot: &CachedBlock) {
         self.cache_tick.set(self.cache_tick.get().wrapping_add(1));
         slot.age.set(self.cache_tick.get());
     }
     fn cached(&self, blk: u32) -> Option<&CachedBlock> {
-        self.cache.iter().find(|s| s.blk.get() == blk && !s.data.get().is_null())
+        self.cache.iter().find(|s| s.blk.get() == blk && s.data.get().is_some())
     }
     /// Hands the decoded bytes of `blk` to `f` if this directory keeps them.
     fn with_cached<T>(&self, blk: u32, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
@@ -107,9 +107,10 @@ impl CSecBlockDir {
 impl CachedBlock {
     /// The buffer leaves the slot while `f` uses it, so that no read inside `f` can write to it.
     fn lend<T>(&self, blk: u32, len: usize, f: impl FnOnce(&[u8]) -> T) -> T {
-        let data = self.data.replace(ptr::null_mut());
+        let data = self.data.replace(None);
+        let ptr = data.map_or(ptr::null(), |p| p.as_ptr().cast_const());
         // SAFETY: the slot held the only pointer to a buffer with the block `blk` decoded in it.
-        let out = f(unsafe { sift_pg_base::guard::opt_slice(data, len) });
+        let out = f(unsafe { sift_pg_base::guard::opt_slice(ptr, len) });
         self.blk.set(blk);
         self.data.set(data);
         out
@@ -149,7 +150,7 @@ fn validate_blocked_hdr(sec: &CSecDirEntry, hdr: &SiftSecBlockHdr) -> Result<(),
     sift_f2_part::sec_comp::validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
 pub(crate) unsafe fn create_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr()) }
+    unsafe { sift_f2d_mcxt_create(None, name).map(sift_pg_base::pg::PgMemCtx::into_raw) }
 }
 crate::records! {
     SiftSecBlockHdr { magic, version, alg, block_size, nblocks, raw_len, dir_crc32c, reserved }
@@ -173,7 +174,7 @@ unsafe fn compress_section_blocked(
         if cxp.is_null() {
             *cxp = create_mcxt(c"sift compressed sections")?;
         }
-        let out = pg_alloc(*cxp, max_out as usize, false);
+        let out = pg_alloc((*cxp).as_ref(), max_out as usize, false);
         if out.is_null() {
             return Err(oom_err());
         }
@@ -268,9 +269,9 @@ fn compress_sections_impl(
                 continue;
             }
             if cx.is_null() {
-                cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift compressed sections".as_ptr())?;
+                cx = sift_f2d_mcxt_create(None, c"sift compressed sections")?.into_raw();
             }
-            let data = pg_alloc(cx, bound + (comp_hdr_sz as usize), false);
+            let data = pg_alloc(cx.as_ref(), bound + (comp_hdr_sz as usize), false);
             if data.is_null() {
                 return Err(oom_err());
             }
@@ -357,18 +358,19 @@ fn with_decoded_block<T>(
     let slot = dir.cache.iter().find(empty).or_else(|| dir.cache.iter().min_by_key(|s| s.age.get()));
     let Some(slot) = slot else { return Err(oom_err()) };
     let raw_len = dir.descs()[blk as usize].raw_len as usize;
-    let mut data = slot.data.replace(ptr::null_mut());
-    slot.blk.set(u32::MAX);
-    if data.is_null() {
-        // SAFETY: the context of the directory lives as long as the directory.
-        data = unsafe { pg_alloc(dir.cx, dir.hdr.block_size as usize, false) };
-        if data.is_null() {
-            return Err(oom_err());
+    let data = match slot.data.replace(None) {
+        Some(d) => d,
+        None => {
+            // SAFETY: the context of the directory lives as long as the directory.
+            NonNull::new(unsafe { pg_alloc(dir.cx.as_ref(), dir.hdr.block_size as usize, false) })
+                .ok_or_else(oom_err)?
         }
-    }
+    };
+    slot.blk.set(u32::MAX);
     // SAFETY: the buffer has the size of a block and left its slot, so nothing else names it.
-    let decoded = decode_one_block(rel, sec, dir, blk, unsafe { sift_pg_base::guard::opt_slice_mut(data, raw_len) });
-    slot.data.set(data);
+    let decoded =
+        decode_one_block(rel, sec, dir, blk, unsafe { sift_pg_base::guard::opt_slice_mut(data.as_ptr(), raw_len) });
+    slot.data.set(Some(data));
     decoded?;
     slot.blk.set(blk);
     dir.touch(slot);

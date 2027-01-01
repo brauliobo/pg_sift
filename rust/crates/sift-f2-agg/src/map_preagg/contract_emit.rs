@@ -1,6 +1,7 @@
 //! Safe Rust algorithms for `map_preagg_contract.c`, `map_preagg_emit.c`, and `map_preagg_bind.c`
 //! (`#![forbid(unsafe_code)]`).
 
+use crate::bound_agg::BoundAgg;
 use crate::map_preagg::emit_cost::{PreopenCubeEstInput, cube_dims_superset, preopen_estimate_cells};
 use crate::map_preagg::kmap::{cube_has_dist_leaf, i64_zone_slice};
 pub use crate::two_preagg::derived_bind::SIFT_PMEAS_F4;
@@ -290,19 +291,15 @@ pub fn validate_bin_aggs(
     bin_meas_idx: i32,
     map_bin_count: i32,
     read_mask: u64,
-    meas: &mut [i32],
+    aggs: &mut [BoundAgg],
 ) -> bool {
-    let n = agg_kinds.len().min(agg_fclause.len()).min(meas.len());
-    for j in 0..n {
-        if agg_kinds[j] == SAGG_COUNT && meas[j] == bin_meas_idx {
-            meas[j] = map_bin_count;
+    aggs.iter_mut().zip(agg_kinds).zip(agg_fclause).all(|((agg, &kind), &fc)| {
+        if kind == SAGG_COUNT && agg.meas == bin_meas_idx {
+            agg.meas = map_bin_count;
         }
-        let fc = agg_fclause[j];
-        if fc > 0 && fc <= 64 && ((read_mask >> (fc - 1)) & 1) != 0 && meas[j] >= 0 && meas[j] != map_bin_count {
-            return false;
-        }
-    }
-    true
+        let reads_bin = fc > 0 && fc <= 64 && ((read_mask >> (fc - 1)) & 1) != 0;
+        !reads_bin || agg.meas < 0 || agg.meas == map_bin_count
+    })
 }
 
 /// Computes per-aggregate 6-bit bin masks when `bin_direct` is active (`bind_bins`).
@@ -310,21 +307,18 @@ pub fn compute_bin_direct_masks(
     agg_fclause: &[i32],
     clause_mask: &[u8],
     where_mask: u8,
-    meas: &[i32],
     map_bin_count: i32,
     has_nn_meas: bool,
-    out: &mut [u8],
+    aggs: &mut [BoundAgg],
 ) {
-    let n = agg_fclause.len().min(meas.len()).min(out.len());
-    for j in 0..n {
-        let fc = agg_fclause[j];
+    for (agg, &fc) in aggs.iter_mut().zip(agg_fclause) {
         let base =
             if fc > 0 && ((fc - 1) as usize) < clause_mask.len() { clause_mask[(fc - 1) as usize] } else { 0x3F };
         let mut mask = base & where_mask;
-        if meas[j] == map_bin_count || has_nn_meas {
+        if agg.meas == map_bin_count || has_nn_meas {
             mask &= 0x1F;
         }
-        out[j] = mask;
+        agg.bin_mask = mask;
     }
 }
 

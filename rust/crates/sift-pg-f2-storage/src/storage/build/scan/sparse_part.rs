@@ -18,10 +18,10 @@ use crate::f2::storage::build::scan::types::{
     row_mask_for_granule, scan_pg_set, sift_scan_pg_gran_stat, sift_scan_pg_stat, skip_probe_one,
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
+use crate::f2::storage::col_delta::check_interrupts;
 use crate::f2::storage::col_delta::srv_scan::{
     sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_map_remaps, sift_cdi_scan_begin_part,
 };
-use crate::f2::storage::col_delta::{McxtRestoreGuard, check_interrupts};
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::cube::scope::sift_scope_router_part_granules;
 use crate::f2::storage::l0::delvec::CDvGran;
@@ -102,8 +102,8 @@ fn ensure_exc<'a>(
         let (mut len, mut raw) = (0u64, ptr::null_mut());
         sift_pg_base::host_result!(sift_r3_part_read_section(rel.as_ptr(), part, SEC_VARIANT_EXC, &mut len, &mut raw))?;
         let mut nexc = if raw.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
-        let cd_ptr = cd_map.map_or(ptr::null(), |m| from_ref(m).cast());
-        let ptr = sift_cdi_map_exceptions(s, cd_ptr, schema, raw.cast(), &mut nexc);
+        let entries = sift_pg_base::guard::opt_slice(raw.cast(), nexc as usize);
+        let ptr = sift_cdi_map_exceptions(s, cd_map, schema, entries, &mut nexc);
         *exc = sift_pg_base::guard::opt_slice(ptr, nexc.max(0) as usize);
     }
     *exc_loaded = true;
@@ -199,7 +199,7 @@ pub(crate) fn sparse_part_scan_impl(
             return Ok(false);
         };
         pg_mcxt_reset(part_cx.as_ptr());
-        let _mg = McxtRestoreGuard::switch_to(part_cx.as_ptr());
+        let _mg = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.as_ptr());
         let part = super::op_dispatch_ops::scan_part_open_desc(rel, d, e.part_id as u32, part_cx)?;
         scan_init_read_page(part);
         let part: &CSiftPart = part;
@@ -220,10 +220,9 @@ pub(crate) fn sparse_part_scan_impl(
         let mut pp: CPartPreds = FromZeros::new_zeroed();
         scan_pg_set(s, 2, from_ref(d) as usize);
         scan_pg_set(s, 1, 0);
-        let tv_ptr = tv.map_or(ptr::null(), from_ref);
         let snap_ptr = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
         let px_ptr = px.map_or(ptr::null_mut(), HostPendingIndex::as_ptr).cast_const();
-        pp.cd_map = sift_cdi_scan_begin_part(s, ptr::null_mut(), rel, schema, e, tv_ptr, ver, part, snap_ptr).cast();
+        pp.cd_map = sift_cdi_scan_begin_part(s, None, rel, schema, e, tv, ver, part, snap).cast();
         let cd_map = pp.cd_map.cast::<CSiftColDeltaPartMap>().as_ref();
         sift_scan_pg_stat(STAT_PARTS_READ, 1);
         for i in 0..ng as usize {
@@ -374,7 +373,7 @@ pub(crate) fn sparse_part_scan_impl(
                     (&raw mut tix[i]).cast()
                 ))?;
                 has_tix[i] = true;
-                let remaps = sift_cdi_map_remaps(pp.cd_map.cast(), g);
+                let remaps = sift_cdi_map_remaps(cd_map, g);
                 if sift_f2_bridge_granule_excluded(
                     info.bridge,
                     remaps,
@@ -538,7 +537,7 @@ pub(crate) fn sparse_part_scan_impl(
                     dead: dg.map_or(ptr::null(), |x| from_ref(x).cast()),
                     snap: snap_ptr,
                     preds: info.preds.cast(),
-                    psets: info.psets,
+                    psets: info.psets.cast(),
                     npreds: info.npreds,
                     decided: decided[i * np..].as_ptr(),
                     zones: oz.as_ptr(),
@@ -560,7 +559,7 @@ pub(crate) fn sparse_part_scan_impl(
                     .then(|| &pred_z[i * np + stride_pred as usize]);
             let gold = McxtRef::from_raw(cur_mcxt());
             {
-                let _mg = McxtRestoreGuard::switch_to(gcx.as_ptr());
+                let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
                 gdec.copy_from_slice(&decided[i * np..(i + 1) * np]);
                 sift_scan_pg_stat(STAT_READ, 1);

@@ -119,7 +119,7 @@ fn take_intent(
     mode: c_int,
     wait_policy: c_int,
     reread: &mut bool,
-    tmfd: &mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::TM_FailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     let want = intent_modes(mode);
     let (already, l_snap, fast, epoch) = ESC.with(|cell| {
@@ -165,7 +165,7 @@ pub fn esc_before_row_lock_impl(
     part_id: u64,
     mode: c_int,
     wait_policy: c_int,
-    tmfd: &mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::TM_FailureData,
 ) -> Result<(c_int, bool, bool), sift_host::SiftError> {
     sift_xact_touch();
     let (loc, dbid, relid) = sift_r3_esc_rel_ids(rel);
@@ -286,7 +286,7 @@ pub fn esc_promote_impl(
     rel: &sift_abi::HostRel,
     part_info: (u64, u32),
     lock_req: (c_int, c_int, bool),
-    tmfd: &mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::TM_FailureData,
 ) -> Result<(c_int, bool), sift_host::SiftError> {
     let (part_id, nparts) = part_info;
     let (mode, wait_policy, stripe_full) = lock_req;

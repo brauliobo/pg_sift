@@ -11,10 +11,10 @@ storage StorageHost;
 rs_unsafe fn pg_free(p: *mut c_void);
 rs_unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx);
 rs_unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx);
-rs_unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSiftColDeltaGranMap;
+rs_unsafe fn sift_cd_pg_delta_changes(map: Option<&crate::types::CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap>;
 rs_unsafe fn sift_cdi_fallback(
     index: &HostRel,
-    st: *mut crate::types::CTxnStage,
+    st: Option<&mut crate::types::CTxnStage>,
     cd: &CSiftColDeltaStage,
     run: &[c_int],
 ) -> Result<(), sift_host::SiftError>;

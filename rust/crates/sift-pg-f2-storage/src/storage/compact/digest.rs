@@ -8,6 +8,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_compact::digest::CompactLineageGran;
+use sift_f2_compact::hybrid::HybClassItem;
 use sift_f2_wire::transform_log::SiftTransformState;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -23,9 +24,10 @@ use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
 use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
 use crate::f2::storage::build::pruning_hooks::{sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in};
+use crate::f2::storage::part::granule_state::write_granule_states;
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
-pub use sift_f2_compact::compact_digest_wire_types::{CGranuleState, CTransformColDigest};
-use sift_f2_compact::hybrid::HybClassItem;
+pub use sift_f2_compact::compact_digest_wire_types::CTransformColDigest;
+use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: &[u8]) {
     unsafe {
@@ -115,7 +117,7 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
             *ok_out = false;
             return Ok(());
         }
-        let minor = sift_f2d_meta_resolve_minor_try(rel)?;
+        let minor = sift_f2d_meta_resolve_minor_try(&*rel)?;
         *ok_out = minor >= SIFT_F2_FMT_2_4;
         Ok(())
     }
@@ -144,14 +146,13 @@ pub unsafe fn sift_rs_col_digest_cols(
         let nc = ncols as usize;
         let mut tmp = Vec::with_capacity(nc);
         for c in 0..nc {
-            let att = sift_f2d_store_delta_attnum(store, c as i32);
+            let att = sift_f2d_store_delta_attnum(&*store, c as i32);
             let Some(d) = digest_one_col(cols, c, nrows, att) else {
                 return Ok(());
             };
             tmp.push(d);
         }
-        let out = pg_alloc(ptr::null_mut(), nc * core::mem::size_of::<CTransformColDigest>(), false)
-            .cast::<CTransformColDigest>();
+        let out = pg_alloc(None, nc * core::mem::size_of::<CTransformColDigest>(), false).cast::<CTransformColDigest>();
         if !out.is_null() {
             sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, nc);
             *out_ptr = out;
@@ -189,7 +190,7 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
     }
 }
 pub unsafe fn sift_hybrid_match_col_lineage(
-    hxr: &CSiftHybridCtx,
+    hxr: &CSiftHybridCtx<'_>,
     items: &[HybClassItem],
     epoch_id: i64,
     out: &mut [CSiftHybridOutGran],
@@ -298,10 +299,10 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
             base += (*srcs_p.add(i)).ngranules;
         }
         let states = evr.states;
-        let cdigs = evr.col_digests.cast::<CTransformColDigest>();
+        let cdigs = evr.col_digests.cast::<GranuleColDigest>();
         let ncdigs = u64::from(evr.ncol_digests);
-        let mut entries: Vec<CGranuleState> = Vec::new();
-        let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
+        let mut entries: Vec<GranuleState> = Vec::new();
+        let mut cols_buf: Vec<GranuleColDigest> = Vec::new();
         for st in sift_pg_base::guard::opt_slice(states, nstates as usize) {
             if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
                 continue;
@@ -325,13 +326,11 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
                 cols_buf.push(*cdigs.add((col_off as usize) + c));
             }
             let dv_gen = st.dv_gen;
-            entries.push(CGranuleState {
+            entries.push(GranuleState {
                 slot: src_base[sidx as usize] + gran,
-                flags: (SIFT_GSTATE_HAS_DELTA
+                flags: SIFT_GSTATE_HAS_DELTA
                     | SIFT_GSTATE_EXACT_DIGEST
-                    | if dv_gen != 0 { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 })
-                    as u16,
-                pad0: 0,
+                    | if dv_gen != 0 { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 },
                 dv_gen,
                 delta_cut: st.delta_cut,
                 hash_lo: st.delta_hash_lo,
@@ -345,16 +344,7 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         if entries.is_empty() {
             return Ok(());
         }
-        let mut len = 0u64;
-        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
-            entries.as_ptr().cast(),
-            entries.len() as u32,
-            cols_buf.as_ptr().cast(),
-            cols_buf.len() as u32,
-            SIFT_GSTATE_HDR_FOLDED,
-            &mut len,
-            out_ptr,
-        )?;
+        (*out_ptr, _) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
         Ok(())
     }
 }

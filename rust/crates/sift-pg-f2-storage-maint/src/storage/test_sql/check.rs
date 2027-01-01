@@ -51,6 +51,13 @@ pub(super) fn first_part(rel: &RelGuard) -> Result<(CSiftPartitionEntry, CSiftPa
     }
     Err(err_msg("the relation has no part"))
 }
+fn corrupt_pin_byte(pin: BufPin, off: usize) -> Result<(), SiftError> {
+    unsafe {
+        let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
+        data[off] ^= 0x55;
+    }
+    pin.finish(true, false, None, false)
+}
 fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> Result<(), SiftError> {
     unsafe {
         let part_ref = &*part;
@@ -61,9 +68,7 @@ fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> R
         let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
         let blk = sift_part_page_block(part, page_no);
         let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
-        let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
-        data[page_off] ^= 0x55;
-        pin.finish(true, false, None, false)
+        corrupt_pin_byte(pin, page_off)
     }
 }
 fn corrupt_chunk_byte(rel: *mut HostRel, part: *const CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
@@ -118,7 +123,7 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
 fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
     let ledger = derived_ledger_read_rs(rel)?;
     let pid = derived_part_id(rel)?;
-    for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n.max(0) as usize) } {
+    for rec in &ledger.records[..] {
         if rec.part.part_gen == 0 {
             continue;
         }
@@ -205,11 +210,7 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             let (_, _, p) = first_part(&rel)?;
             let blk = first_wide_block(p, rel.raw())?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-            unsafe {
-                let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
-                data[off as usize] ^= 0x55;
-            }
-            pin.finish(true, false, None, false)?;
+            corrupt_pin_byte(pin, off as usize)?;
             "ok".to_owned()
         }
         4 => {

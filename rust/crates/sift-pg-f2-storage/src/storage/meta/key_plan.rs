@@ -3,6 +3,7 @@ use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::common::{host_palloc, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, c_val_to_wire};
 use core::cmp::Ordering;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeyKind, SiftKeySpec,
@@ -471,14 +472,13 @@ fn emit_ranges(
         }
     }
 }
-unsafe fn build_ranges(
+unsafe fn build_ranges<'a>(
     spec: &SiftKeySpec,
-    preds: *const SiftKeyPredC,
-    npreds: i32,
+    preds: &[SiftKeyPredC],
     first: usize,
-    plan: &mut SiftKeyPlanC,
-) {
-    *plan = SiftKeyPlanC {
+    output: &'a mut MaybeUninit<SiftKeyPlanC>,
+) -> &'a mut SiftKeyPlanC {
+    let plan = output.write(SiftKeyPlanC {
         state: SIFT_KEY_PLAN_EMPTY,
         n: 0,
         range: [SiftMarkRangeC::default(); SIFT_KEY_PLAN_MAX_RANGES],
@@ -487,38 +487,36 @@ unsafe fn build_ranges(
         lead: ptr::null_mut(),
         prefix_cols: 0,
         range_col: false,
-    };
+    });
     let mut con = vec![ColCon::default(); SIFT_KEY_COLS_MAX + 1];
     let ncols = usize::from(spec.ncols);
-    if npreds > 0 && !preds.is_null() {
-        let mut wire = Vec::new();
-        for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
-            let col_idx = usize::from(p.col);
-            if col_idx >= ncols {
-                continue;
-            }
-            let cnt = match p.op {
-                SIFT_KEY_PRED_IN => p.nvals.max(0) as usize,
-                SIFT_KEY_PRED_BETWEEN => 2,
-                SIFT_KEY_PRED_ISNULL | SIFT_KEY_PRED_NOTNULL => 0,
-                _ => usize::from(!p.vals.is_null()),
-            };
-            wire.clear();
-            unsafe {
-                for v in sift_pg_base::guard::opt_slice(p.vals, cnt) {
-                    if let Some(wv) = c_val_to_wire(&spec.cols[col_idx], v) {
-                        wire.push(wv);
-                    }
+    let mut wire = Vec::new();
+    for p in preds {
+        let col_idx = usize::from(p.col);
+        if col_idx >= ncols {
+            continue;
+        }
+        let cnt = match p.op {
+            SIFT_KEY_PRED_IN => p.nvals.max(0) as usize,
+            SIFT_KEY_PRED_BETWEEN => 2,
+            SIFT_KEY_PRED_ISNULL | SIFT_KEY_PRED_NOTNULL => 0,
+            _ => usize::from(!p.vals.is_null()),
+        };
+        wire.clear();
+        unsafe {
+            for v in sift_pg_base::guard::opt_slice(p.vals, cnt) {
+                if let Some(wv) = c_val_to_wire(&spec.cols[col_idx], v) {
+                    wire.push(wv);
                 }
             }
-            add_pred(spec, &mut con[col_idx], p.col, p.op, p.nan, &wire);
         }
+        add_pred(spec, &mut con[col_idx], p.col, p.op, p.nan, &wire);
     }
     for (col, item) in con.iter_mut().enumerate().take(ncols) {
         settle(&spec.cols[col], item);
     }
     if con[..ncols].iter().any(|c| c.empty) {
-        return;
+        return plan;
     }
     let depth = range_depth(spec, &con, first);
     plan.prefix_cols = depth as i32;
@@ -533,6 +531,7 @@ unsafe fn build_ranges(
         }
         order_ranges(plan);
     }
+    plan
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_plan_build_in(
@@ -547,13 +546,14 @@ pub(crate) unsafe fn sift_key_plan_build_in(
         if spec.is_null() || plan.is_null() {
             return;
         }
-        let (sp, pl) = (&*spec, &mut *plan);
+        let sp = &*spec;
         let mut tail = *sp;
         let mut prefix = [0u8; SIFT_KEY_BYTES_MAX as usize];
         let lead_len = encode_key_val(&sp.cols[0], WireKeyVal::Int(0), &mut prefix[..usize::from(tail.key_bytes)])
             .map_or(0, |(n, _)| n);
         tail.key_bytes = tail.key_bytes.saturating_sub(lead_len as u8);
-        build_ranges(&tail, preds, npreds, 1, pl);
+        let preds = sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize);
+        let pl = build_ranges(&tail, preds, 1, &mut *plan.cast());
         if pl.state == SIFT_KEY_PLAN_RANGES {
             let lp = host_palloc(core::mem::size_of::<SiftKeyLeadPlan>(), true).cast::<SiftKeyLeadPlan>();
             if !lp.is_null() {
@@ -572,5 +572,7 @@ pub unsafe extern "C" fn sift_key_plan_build(
     if spec.is_null() || plan.is_null() {
         return;
     }
-    unsafe { build_ranges(&*spec, preds, npreds, 0, &mut *plan) };
+    unsafe {
+        build_ranges(&*spec, sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize), 0, &mut *plan.cast());
+    }
 }

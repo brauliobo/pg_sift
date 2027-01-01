@@ -1,6 +1,6 @@
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
-use crate::bm25::{index_analyzer_options, sift_explain_end, sift_explain_index, sift_explain_int, sift_vis_fetch};
+use crate::bm25::{index_analyzer_options, sift_explain_index, sift_vis_fetch};
 #[cfg(feature = "testing")]
 use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub};
 use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
@@ -24,8 +24,7 @@ use crate::index_access::scan_init::bm25a_csc_ranked_vis;
 use crate::index_access::{guarded_call, requests};
 use crate::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode, ExplainPropertyBool,
-    ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FreeExprContext,
+    ACCESS_SHARE_LOCK, CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode, FreeExprContext,
     MemoryContextDelete, bm25a_rel_must_exist, copyObjectImpl, index_close, index_open, lappend, lappend_int,
     lappend_oid, list_append_unique, list_concat, list_concat_copy, list_copy, makeTargetEntry, palloc, pfree,
     pg_detoast_datum_packed, pull_var_clause, table_close, table_open, table_slot_create, tuplestore_end,
@@ -35,18 +34,17 @@ use crate::planner_maintenance::plan::ast::node_inspect;
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::rank_api::sift_rank_tied;
 use crate::seg_abi::{CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostSlot, PgList, SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1, SIFT_PAGEMASK_WORDS};
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CSiftVis;
-use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg_layout;
-const SIFT_XI_SUB: c_int = 2;
 #[inline]
 fn attr_datum_rs(typid: u32, d: u64) -> i64 {
     match typid {
@@ -89,7 +87,7 @@ pub(crate) unsafe fn cscan_explain_rs(
     node: *mut sift_abi::PgNode,
     pg_handles: &ScanHandles,
     ancestors: *mut c_void,
-    es: *mut sift_abi::PgExplainState,
+    es: &sift_abi::PgExplainState,
     mode: c_int,
     k: i64,
     ties: bool,
@@ -104,131 +102,90 @@ pub(crate) unsafe fn cscan_explain_rs(
     tot: &sift_bm25::planner_rules::CScanTotals,
 ) -> Result<(), SiftError> {
     unsafe {
-        guarded_call(|| {
-            let a = requests::ExplainScan::run_checked(|r| {
+        let a = guarded_call(|| {
+            requests::ExplainScan::run_checked(|r| {
                 r.node = node.cast();
                 r.scan = pg_handles.as_ptr().cast();
                 r.state = ancestors.cast();
-                r.explain = es.cast();
+                r.explain = es.as_ptr().cast();
                 r.kind = i64::from(mode);
-            });
-            let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) =
-                (a.node, a.scan.cast::<c_char>(), a.state.cast::<c_char>(), a.explain, a.info, a.value as u32);
-            let (has_grp, has_bm, es_verbose, es_analyze) = (a.verbose, a.analyze, a.costs, a.buffers);
-            ExplainPropertyText(c"Index".as_ptr(), sift_pg_base::sys::pg::RelationGetRelationName(idx.cast()), es);
-            sift_explain_index(es, idx_oid);
-            ExplainPropertyText(c"Query".as_ptr(), q_str, es);
-            if !sf_str.is_null() {
-                ExplainPropertyText(c"Score Filter".as_ptr(), sf_str, es);
+            })
+        })?;
+        let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) =
+            (a.node, a.scan.cast::<c_char>(), a.state.cast::<c_char>(), a.explain, a.info, a.value as u32);
+        let (has_grp, has_bm, es_verbose, es_analyze) = (a.verbose, a.analyze, a.costs, a.buffers);
+        es.text(c"Index", CStr::from_ptr(sift_pg_base::sys::pg::RelationGetRelationName(idx.cast())))?;
+        guarded_call(|| sift_explain_index(es.as_ptr(), idx_oid))?;
+        es.text(c"Query", CStr::from_ptr(q_str))?;
+        if !sf_str.is_null() {
+            es.text(c"Score Filter", CStr::from_ptr(sf_str))?;
+        }
+        if mode == SIFT_MODE_RANKED {
+            let keys = list_iter_ptr::<c_char>(ks_list.cast()).map(|key| CStr::from_ptr(key));
+            es.list(c"Sort Key", &keys.chain([c"score DESC"]).collect::<Vec<_>>())?;
+            if k > 0 {
+                es.integer(c"Candidate Limit Hint", k)?;
             }
+            if ties {
+                es.boolean(c"Includes Ties", true)?;
+            }
+            if has_grp {
+                es.boolean(c"Shared Score Threshold", true)?;
+            }
+            if nattr_disp > 0 {
+                es.integer(c"Included-Column and Join Tests", i64::from(nattr_disp))?;
+            }
+            if has_bm && gated && es_verbose {
+                es.float(c"Filter Mask Match Threshold", gate, 0)?;
+                if !gate_to.is_infinite() {
+                    es.float(c"Filter Mask Match Cap", gate_to, 0)?;
+                }
+            }
+        }
+        if es_analyze && !secure {
+            let mut tt = *tot;
+            if !plan_p.is_null() {
+                let ps: &CSiftPlanStats = &*sift_plan_stats(plan_p.cast());
+                tt.searches += ps.searches;
+                tt.sb_scanned += ps.sb_scanned;
+                tt.blocks_scored += ps.blocks_scored;
+                tt.blocks_skipped += ps.blocks_skipped;
+                tt.candidates += ps.candidates;
+                tt.verified += ps.verified;
+            }
+            tt.heap_checks += a.count;
+            tt.heap_pages += a.limit;
+            tt.filter_sbs += a.keys;
+            tt.filter_exact += a.rows;
+            tt.filter_lossy += a.mode;
+            let mut work = ExplainLine::new(es, c"Search Work");
+            work.integer(c"Index Searches", "index searches", nsearches, Show::Always)?;
+            if nkeys > 0 {
+                work.integer(c"Key Passes", "key passes", kpasses, Show::Always)?;
+            }
+            work.integer(c"Superblocks Scanned", "superblocks", tt.sb_scanned, Show::Always)?;
             if mode == SIFT_MODE_RANKED {
-                let sl = lappend(ks_list.cast(), crate::host::ffi_input(c"score DESC".as_ptr()));
-                ExplainPropertyList(c"Sort Key".as_ptr(), sl.cast(), es);
-                if k > 0 {
-                    ExplainPropertyInteger(c"Candidate Limit Hint".as_ptr(), ptr::null(), k, es);
+                if tt.searches > 1 {
+                    work.integer(c"Ranking Searches", "ranking searches", tt.searches, Show::Always)?;
                 }
-                if ties {
-                    ExplainPropertyBool(c"Includes Ties".as_ptr(), true, es);
-                }
-                if has_grp {
-                    ExplainPropertyBool(c"Shared Score Threshold".as_ptr(), true, es);
-                }
-                if nattr_disp > 0 {
-                    ExplainPropertyInteger(
-                        c"Included-Column and Join Tests".as_ptr(),
-                        ptr::null(),
-                        i64::from(nattr_disp),
-                        es,
-                    );
-                }
-                if has_bm && gated && es_verbose {
-                    ExplainPropertyFloat(c"Filter Mask Match Threshold".as_ptr(), ptr::null(), gate, 0, es);
-                    if !gate_to.is_infinite() {
-                        ExplainPropertyFloat(c"Filter Mask Match Cap".as_ptr(), ptr::null(), gate_to, 0, es);
-                    }
-                }
+                work.integer(c"Blocks Scored", "blocks scored", tt.blocks_scored, Show::Always)?;
+                work.integer(c"Blocks Skipped", "skipped", tt.blocks_skipped, Show::Detail)?;
             }
-            if es_analyze && !secure {
-                let mut tt = *tot;
-                if !plan_p.is_null() {
-                    let ps: &CSiftPlanStats = &*sift_plan_stats(plan_p.cast());
-                    tt.searches += ps.searches;
-                    tt.sb_scanned += ps.sb_scanned;
-                    tt.blocks_scored += ps.blocks_scored;
-                    tt.blocks_skipped += ps.blocks_skipped;
-                    tt.candidates += ps.candidates;
-                    tt.verified += ps.verified;
-                }
-                tt.heap_checks += a.count;
-                tt.heap_pages += a.limit;
-                tt.filter_sbs += a.keys;
-                tt.filter_exact += a.rows;
-                tt.filter_lossy += a.mode;
-                let state = &*es;
-                let mut ln = ExplainLine::new(c"Search Work");
-                sift_explain_int(
-                    state,
-                    &mut ln,
-                    c"Index Searches",
-                    None,
-                    Some(c"index searches"),
-                    nsearches,
-                    SIFT_XI_KEEP,
-                );
-                if nkeys > 0 {
-                    sift_explain_int(state, &mut ln, c"Key Passes", None, Some(c"key passes"), kpasses, SIFT_XI_KEEP);
-                }
-                sift_explain_int(
-                    state,
-                    &mut ln,
-                    c"Superblocks Scanned",
-                    None,
-                    Some(c"superblocks"),
-                    tt.sb_scanned,
-                    SIFT_XI_KEEP,
-                );
-                let emit = |ln: &mut ExplainLine, items: &[(&core::ffi::CStr, &core::ffi::CStr, i64, c_int)]| {
-                    for &(lbl, key, val, fl) in items {
-                        sift_explain_int(state, ln, lbl, None, Some(key), val, fl);
-                    }
-                };
-                if mode == SIFT_MODE_RANKED {
-                    if tt.searches > 1 {
-                        emit(&mut ln, &[(c"Ranking Searches", c"ranking searches", tt.searches, SIFT_XI_KEEP)]);
-                    }
-                    emit(
-                        &mut ln,
-                        &[
-                            (c"Blocks Scored", c"blocks scored", tt.blocks_scored, SIFT_XI_KEEP),
-                            (c"Blocks Skipped", c"skipped", tt.blocks_skipped, SIFT_XI_SUB | SIFT_XI_KEEP),
-                        ],
-                    );
-                }
-                if mode != SIFT_MODE_COUNT || tt.candidates > 0 {
-                    emit(&mut ln, &[(c"Candidate Rows", c"candidate rows", tt.candidates, SIFT_XI_KEEP)]);
-                }
-                emit(
-                    &mut ln,
-                    &[
-                        (c"Heap Checks", c"heap checks", tt.heap_checks, 0),
-                        (c"Heap Pages", c"heap pages", tt.heap_pages, 0),
-                    ],
-                );
-                sift_explain_end(state, ln);
-                if has_bm {
-                    let mut ln = ExplainLine::new(c"Filter Mask");
-                    emit(
-                        &mut ln,
-                        &[
-                            (c"Filter Superblocks", c"superblocks", tt.filter_sbs, SIFT_XI_KEEP),
-                            (c"Exact Filter Pages", c"exact pages", tt.filter_exact, SIFT_XI_KEEP),
-                            (c"Lossy Filter Pages", c"lossy pages", tt.filter_lossy, SIFT_XI_KEEP),
-                        ],
-                    );
-                    sift_explain_end(state, ln);
-                }
+            if mode != SIFT_MODE_COUNT || tt.candidates > 0 {
+                work.integer(c"Candidate Rows", "candidate rows", tt.candidates, Show::Always)?;
             }
-        })
+            work.integer(c"Heap Checks", "heap checks", tt.heap_checks, Show::NonZeroText)?;
+            work.integer(c"Heap Pages", "heap pages", tt.heap_pages, Show::NonZeroText)?;
+            work.show()?;
+            if has_bm {
+                let mut mask = ExplainLine::new(es, c"Filter Mask");
+                mask.integer(c"Filter Superblocks", "superblocks", tt.filter_sbs, Show::Always)?;
+                mask.integer(c"Exact Filter Pages", "exact pages", tt.filter_exact, Show::Always)?;
+                mask.integer(c"Lossy Filter Pages", "lossy pages", tt.filter_lossy, Show::Always)?;
+                mask.show()?;
+            }
+        }
+        Ok(())
     }
 }
 pub(crate) unsafe fn cscan_semi_scan_rs(

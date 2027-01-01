@@ -121,7 +121,7 @@ impl GranuleReader<'_> {
             } else if rb.is_int(c) {
                 d.ints = vec![0; room];
                 if let Some(Some(map)) = self.code_maps.get(c) {
-                    sift_rs_granule_dict_codes(v, pc, &map.codes, d.ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+                    sift_rs_granule_dict_codes(v, pc, &map.codes, &mut d.ints, &mut d.nulls)?;
                 } else {
                     sift_rs_granule_ints(v, pc, d.ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
                 }
@@ -468,7 +468,8 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
         let columns = RowBufColumns::new(remap, want, rb.columns())?;
         let versions = (!vers.is_null()).then(|| opt_slice(vers.add(at.start), at.len()));
         let (names, parent) = ((c"sift granule rows", c"sift granule column"), sift_r3_mcxt_current());
-        let (rows_cx, column_cx) = rb_ctx_create_pair(parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;
+        let (rows_cx, column_cx) =
+            rb_ctx_create_pair(&*parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;
         let cx = PgMcxtGuard::switch(rows_cx.cast());
         let view = GranuleViewRef::from_ref(v);
         let from = GranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };

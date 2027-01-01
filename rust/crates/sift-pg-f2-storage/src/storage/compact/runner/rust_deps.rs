@@ -36,7 +36,10 @@ pub unsafe fn sift_fsm_tail_shrink(rel: *mut sift_abi::HostRel, force: bool) -> 
 }
 pub use crate::f2::manifest::mf::rt_read::sift_manifest_find_entry;
 #[inline]
-pub fn sift_manifest_read_leaf_from(rel: &sift_abi::HostRel, key: *const u8) -> CSiftManifestRead {
+pub fn sift_manifest_read_leaf_from(
+    rel: &sift_abi::HostRel,
+    key: &sift_f2_manifest::bounds::BoundBytes,
+) -> CSiftManifestRead {
     let r = crate::f2::manifest::mf::rt_read::sift_manifest_read_leaf_from(rel, key);
     CSiftManifestRead { entries: r.entries, n: r.n, pages: r.pages, version: r.version, path_hi: r.path_hi, _pad0: 0 }
 }
@@ -52,19 +55,24 @@ pub unsafe fn sift_manifest_batch_begin(
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_put(list: *mut SiftManifestBatch, d: *const CSiftPartDesc) {
-    unsafe { crate::f2::manifest::batch::sift_manifest_batch_put(list.cast(), d.cast()) };
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_put(&mut *list.cast(), &*d.cast()) };
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_expect(list: *mut SiftManifestBatch, d: *const CSiftPartDesc, stream_len: u32) {
-    unsafe { crate::f2::manifest::batch::sift_manifest_batch_expect(list, d.cast(), stream_len) };
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_expect(&mut *list.cast(), &*d.cast(), stream_len) };
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_retire(list: *mut SiftManifestBatch, ext: *const CExtent, n: c_int) {
-    unsafe { crate::f2::manifest::batch::sift_manifest_batch_retire(list, ext, n) };
+    unsafe {
+        crate::f2::manifest::batch::sift_manifest_batch_retire(
+            &mut *list.cast(),
+            sift_pg_base::guard::opt_slice(ext, n.max(0) as usize),
+        )
+    };
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_set_scope_ref(list: *mut sift_abi::PgList, sref: *const CSiftManifestScopeRef) {
-    unsafe { crate::f2::manifest::batch::sift_manifest_batch_set_scope_ref(list.cast(), sref.cast()) };
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_set_scope_ref(&mut *list.cast(), &*sref.cast()) };
 }
 #[inline]
 pub unsafe fn sift_part_tail_read(

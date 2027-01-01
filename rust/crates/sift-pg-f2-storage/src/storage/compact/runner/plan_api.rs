@@ -8,6 +8,10 @@ use crate::f2::storage::compact::plan::{
     sift_rs_compact_candidates, sift_rs_compact_plan_all_cut, sift_rs_compact_plan_groups,
 };
 use crate::f2::storage::part::base::api::sift_part_read_section;
+use crate::host::{
+    sift_derived_list_close, sift_derived_list_matches_view, sift_derived_list_mvcc_ok, sift_derived_list_open,
+    sift_derived_list_unlock,
+};
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -24,36 +28,9 @@ struct CDerivedView {
     where_str: *const c_char,
     _tail: [u8; 24],
 }
-/// Partial C-ABI mirror of `SiftDerivedListPart` (408 bytes).
-#[repr(C)]
-struct CDerivedPart {
-    _head: [u8; 24],
-    hdr_raw: [u8; 168],
-    _mid: [u8; 80],
-    preagg: *mut c_void,
-    _tail: [u8; 128],
-}
 const _: () = assert!(core::mem::size_of::<CDerivedView>() == 280);
-const _: () = assert!(core::mem::size_of::<CDerivedPart>() == 408);
-#[inline]
-unsafe fn sift_derived_list_open(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> *mut CDerivedPart {
-    (unsafe { crate::host::sift_derived_list_open(rel, part) }).cast()
-}
-use crate::host::sift_derived_list_matches_view;
-use crate::host::sift_derived_list_mvcc_ok;
-#[inline]
-unsafe fn sift_derived_list_close(part: *mut CDerivedPart) {
-    unsafe { crate::host::sift_derived_list_close(part.cast()) };
-}
-#[inline]
-unsafe fn sift_derived_list_unlock(part: *mut CDerivedPart) {
-    unsafe { crate::host::sift_derived_list_unlock(part.cast_const().cast()) };
-}
 use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_derived_cubes_fields, sift_f2c_derived_part_preagg_off, sift_f2c_derived_view_nout, sift_f2c_mem_budget,
+    sift_f2c_derived_cubes_fields, sift_f2c_derived_view_nout, sift_f2c_mem_budget,
 };
 use crate::storage::compact::runner::pg_leaves::sift_f2c_derived_encode_gran;
 pub unsafe extern "C" fn sift_compact_candidates(
@@ -170,14 +147,12 @@ pub unsafe fn sift_compact_plan_all_cut(
         })
     }
 }
-pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSiftHybridIn) {
+pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut CSiftHybridIn) {
     unsafe {
-        let h = &*hx;
         if h.derived.is_null() {
             return;
         }
-        let inp = &mut *in_part;
-        let part = sift_derived_list_open(h.rel, inp.part);
+        let part = sift_derived_list_open(h.rel.as_ptr(), inp.part);
         if part.is_null() {
             return;
         }
@@ -189,18 +164,17 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
             return;
         }
         sift_derived_list_unlock(part);
-        inp.derived = part.cast();
+        inp.derived = part;
         let mut len = 0u64;
-        let raw = sift_part_read_section(h.rel, inp.part, SEC_DERIVED_LIST, &mut len).cast::<c_char>();
-        let off = sift_f2c_derived_part_preagg_off(part.cast()) as usize;
-        inp.derived_pa = raw.add(off);
+        let raw = sift_part_read_section(h.rel.as_ptr(), inp.part, SEC_DERIVED_LIST, &mut len).cast::<c_char>();
+        inp.derived_pa = raw.add((*part).hdr.preagg_off as usize);
     }
 }
-pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx, cols: *const CColIn, ogr: &mut CSiftHybridOutGran) {
+pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx<'_>, cols: *const CColIn, ogr: &mut CSiftHybridOutGran) {
     unsafe {
-        let sp = &*h.spec;
+        let sp = h.spec;
         ogr.derived_sec = sift_f2c_derived_encode_gran(
-            h.rel,
+            h.rel.as_ptr(),
             sp.ncols,
             sp.preagg_decl.cast(),
             h.derived,
@@ -214,22 +188,19 @@ pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx, cols: *const CColIn,
     }
 }
 pub unsafe fn sift_hybrid_lookup_splice(
-    hx: *const CSiftHybridCtx,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    h: &CSiftHybridCtx<'_>,
+    grans: &[CSiftHybridOutGran],
     len: &mut u64,
 ) -> *mut c_void {
     unsafe {
-        let h = &*hx;
         let view = &*h.derived.cast::<CDerivedView>();
         let n_out = sift_f2c_derived_view_nout(h.derived.cast());
         let (mut cube, mut sketches, mut ncubes) = (ptr::null(), ptr::null(), 0);
         sift_f2c_derived_cubes_fields(h.derived_cubes.cast(), &mut cube, &mut sketches, &mut ncubes);
         let budget = (sift_f2c_mem_budget(h.mem.cast()) / 4) as u64;
-        pg_rs_call_out(h.rel, ptr::null_mut(), |res, eb| {
+        pg_rs_call_out(h.rel.as_ptr(), ptr::null_mut(), |res, eb| {
             sift_rs_hyb_lookup_splice_full(
-                h.in_parts,
-                h.ngens,
+                &h.in_parts,
                 &h.dp,
                 view.header.as_ptr().cast(),
                 n_out,
@@ -238,7 +209,6 @@ pub unsafe fn sift_hybrid_lookup_splice(
                 sketches.cast(),
                 ncubes,
                 grans,
-                ng,
                 budget,
                 res,
                 len,

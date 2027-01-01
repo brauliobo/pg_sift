@@ -4,9 +4,8 @@ use crate::f2::manifest::page::Page;
 use crate::f2::storage::abi::base::CRelFileLocator;
 pub use crate::f2::storage::root::journal::host::{
     sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try, sift_f2s3_jrnl_consumer_key_try,
-    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try,
-    sift_f2s3_jrnl_shm_lookup, sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
-    sift_f2s3_jrnl_tuple_map_hash_try,
+    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_shm_lookup,
+    sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
 };
 use core::ffi::{CStr, c_char, c_int};
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
@@ -160,13 +159,13 @@ pub(super) fn store_slot_page(index: &HostRel, buf: PgBuf, payload: &[u8]) -> Re
         forget_shared_copy(index);
     })
 }
-pub unsafe fn sift_f2s3_jrnl_create_pages_try(index: &HostRel, h: &mut SiftKeyJrnlHeader) -> Result<(), SiftError> {
+pub fn sift_f2s3_jrnl_create_pages_try(index: &HostRel, h: &mut SiftKeyJrnlHeader) -> Result<(), SiftError> {
     use crate::f2::manifest::fsm::rt_release::{alloc_meta_page_top, release_unpublished_quiet, single_blocks};
     use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;
     use crate::f2::manifest::pg_io::sift_f2_pg_newlog_write;
     use sift_f2_wire::caps::{SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2};
     use sift_f2_wire::page::BLCKSZ;
-    unsafe {
+    {
         let mut pages = [0u32; 1 + SIFT_KJ_SLOTS];
         let mut nalloc = 0;
         let mut published = false;
@@ -177,8 +176,8 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(index: &HostRel, h: &mut SiftKeyJr
             }
             (*h).slot_blk.copy_from_slice(&pages[1..]);
             let mut imgs = vec![0u8; pages.len() * BLCKSZ];
-            for i in 0..pages.len() {
-                sift_f2_journal_init_page(imgs.as_mut_ptr().add(i * BLCKSZ), h, i == 0);
+            for (i, page) in imgs.as_chunks_mut::<BLCKSZ>().0.iter_mut().enumerate() {
+                sift_f2_journal_init_page(page, &*h, i == 0);
             }
             sift_f2_pg_newlog_write(index, &pages, &imgs)?;
             let mut x = PgXlog::start(index)?;
@@ -192,7 +191,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(index: &HostRel, h: &mut SiftKeyJr
             });
             #[cfg(feature = "testing")]
             {
-                sift_pg_base::host_result!(sift_jrnl_test_make())?;
+                unsafe { sift_pg_base::host_result!(sift_jrnl_test_make()) }?;
             }
             x.finish()?;
             published = true;
@@ -265,9 +264,13 @@ pub fn sift_f2s3_jrnl_restore_empty_try(
     }
     Ok(())
 }
-pub unsafe fn sift_f2s3_jrnl_peek_pages_try(index: &HostRel, blk: u32, page_out: *mut u8) -> Result<(), SiftError> {
+pub fn sift_f2s3_jrnl_peek_pages_try(
+    index: &HostRel,
+    blk: u32,
+    page_out: &mut [u8; sift_f2_wire::page::BLCKSZ],
+) -> Result<(), SiftError> {
     let page = PgBuf::read(index, blk, Lock::Share)?;
-    unsafe { sift_pg_base::guard::copy_opt(page.page().as_ptr(), page_out, sift_f2_wire::page::BLCKSZ) };
+    page_out.copy_from_slice(&**page.page());
     Ok(())
 }
 unsafe extern "C" {
@@ -300,25 +303,35 @@ pub(crate) unsafe fn sift_jrnl_unlock(index: &HostRel) {
 }
 #[inline]
 pub unsafe fn sift_f2s3_jrnl_snap_info_try(
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     baseline_xid: u32,
 ) -> Result<CJrnlSnapInfo, SiftError> {
     let layout = sift_pg_base::sys::pg_layout();
     unsafe {
         sift_pg_base::pg::pg_try_call(|| CJrnlSnapInfo {
-            xmin: sift_pg_base::sys::pg_snap_xmin(snap.cast()),
-            is_mvcc: snap.byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc,
+            xmin: sift_pg_base::sys::pg_snap_xmin(snap.as_ptr().cast()),
+            is_mvcc: snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc,
             baseline_in_snap: baseline_xid >= 3
-                && (sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(baseline_xid)
-                    || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap)),
+                && (sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(baseline_xid)
+                    || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap.as_ptr())),
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_jrnl_index_open(oid: u32) -> Result<*mut HostRel, SiftError> {
+pub(super) fn with_journal_index(
+    oid: u32,
+    write: impl FnOnce(&HostRel) -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+        let raw = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::server::try_index_open(oid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK)
-        })
+        })?;
+        let Some(index) = raw.as_ref() else { return Ok(false) };
+        let result = write(index);
+        let mut eb = sift_abi::SiftErrBuf::default();
+        let status = sift_jrnl_index_close(raw, result.is_ok(), &mut eb);
+        result?;
+        sift_pg_base::pg::error::check_status(status, &eb)?;
+        Ok(true)
     }
 }

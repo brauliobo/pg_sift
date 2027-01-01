@@ -386,7 +386,7 @@ impl<'a> PartViewRef<'a> {
         }
         let bytes = usize::from(self.hdr().nsec).max(1) * size_of::<SecDecoded>();
         // SAFETY: the slots live in the context of the part; all-zero bytes are an empty slot.
-        unsafe { (*self.raw.as_ptr()).decoded = sift_f2d_alloc_huge(self.context().as_ptr(), bytes, true)? };
+        unsafe { (*self.raw.as_ptr()).decoded = sift_f2d_alloc_huge(Some(self.context()), bytes, true)? };
         Ok(self.decoded().unwrap_or_default())
     }
 
@@ -408,7 +408,7 @@ impl<'a> PartViewRef<'a> {
         // SAFETY: the memory was just allocated for these values and lives in the context of the part.
         unsafe {
             write_slice(d, &dicts);
-            let kept = sift_f2d_alloc_huge(self.context().as_ptr(), size_of::<CPartDicts>(), false)?;
+            let kept = sift_f2d_alloc_huge(Some(self.context()), size_of::<CPartDicts>(), false)?;
             kept.cast::<CPartDicts>().write(CPartDicts { n: entries.len() as c_int, _pad: 0, d, dir });
             (*self.raw.as_ptr()).dicts = kept;
             Ok(&*kept.cast())
@@ -519,5 +519,63 @@ impl<'a> PartDescRef<'a> {
     #[inline]
     pub const fn has_col_delta(&self) -> bool {
         self.raw.col_delta_nblocks > 0
+    }
+}
+
+/// Borrowed view over a deletion vector (`CDv`), exposing its dirty granules and dead row lists as slices.
+#[derive(Copy, Clone, Debug)]
+pub struct Deletes<'a> {
+    raw: &'a crate::f2::storage::l0::delvec::CDv,
+}
+
+impl<'a> Deletes<'a> {
+    /// Borrows `ptr` if non-null.
+    ///
+    /// # Safety
+    /// If non-null, `ptr` must point to a valid `CDv` whose `gran` and per-granule `rows` live for `'a`.
+    #[inline]
+    pub unsafe fn from_ptr(ptr: *const crate::f2::storage::l0::delvec::CDv) -> Option<Self> {
+        unsafe { ptr.as_ref() }.map(|raw| Self { raw })
+    }
+
+    #[inline]
+    pub const fn as_raw(self) -> &'a crate::f2::storage::l0::delvec::CDv {
+        self.raw
+    }
+
+    #[inline]
+    pub const fn as_ptr(self) -> *const crate::f2::storage::l0::delvec::CDv {
+        core::ptr::from_ref(self.raw)
+    }
+
+    #[inline]
+    pub fn dirty_granules(self) -> &'a [crate::f2::storage::l0::delvec::CDvGran] {
+        // SAFETY: `raw.gran` has `ndirty` initialized entries for `'a`.
+        unsafe { opt_slice(self.raw.gran, self.raw.ndirty.max(0) as usize) }
+    }
+
+    #[inline]
+    pub fn granule(self, granule_id: u32) -> Option<&'a crate::f2::storage::l0::delvec::CDvGran> {
+        let granules = self.dirty_granules();
+        granules.binary_search_by_key(&granule_id, |g| g.granule_id).ok().map(|at| &granules[at])
+    }
+
+    #[inline]
+    pub fn dead_rows(self, granule_id: u32) -> &'a [u16] {
+        let Some(g) = self.granule(granule_id) else {
+            return &[];
+        };
+        // SAFETY: `g.rows` has `ndead` initialized row indices for `'a`.
+        unsafe { opt_slice(g.rows, g.ndead.max(0) as usize) }
+    }
+
+    #[inline]
+    pub fn dead_count(self, granule_id: u32) -> usize {
+        self.granule(granule_id).map_or(0, |g| g.ndead.max(0) as usize)
+    }
+
+    #[inline]
+    pub fn granules_equal(left: Option<Self>, lg: u32, right: Option<Self>, rg: u32) -> bool {
+        left.map_or(&[][..], |d| d.dead_rows(lg)) == right.map_or(&[][..], |d| d.dead_rows(rg))
     }
 }

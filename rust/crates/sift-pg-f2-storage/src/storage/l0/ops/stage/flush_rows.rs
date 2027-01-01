@@ -63,7 +63,7 @@ pub(crate) struct ScratchTopCx {
 impl ScratchTopCx {
     pub(crate) unsafe fn enter(parent: *mut HostMemCtx, name: *const c_char) -> Result<Self, SiftError> {
         unsafe {
-            let cx = sift_f2d_mcxt_create(parent, name)?;
+            let cx = sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)?.into_raw();
             Ok(Self { entered: Some(PgMcxtGuard::switch(cx)), cx })
         }
     }
@@ -284,7 +284,7 @@ unsafe fn write_values_of_refs(
             let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift stage heap values".as_ptr())?;
             let mut rows = new_rows(input.spec)?;
             let refs = &staged.parts()[at].rows;
-            let next = stage_values(rel.as_ptr(), input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
+            let next = stage_values(rel, input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
             let read = rows.len();
             let written: Result<Written, SiftError> = if read > 0 {
                 write_values(rel, input, (&range, &bounds), &mut rows, run.filter(|_| next == count))

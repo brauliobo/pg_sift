@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::{
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL, SiftColDeltaAnchor, SiftPartDesc,
-    SiftPartitionEntry,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL, SiftPartDesc, SiftPartitionEntry,
 };
 use crate::f2::storage::compact::runner::f2cv_op;
 use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan};
@@ -47,24 +46,17 @@ pub fn sift_drop_cutoff_units(clock_us: i64, unit: i64) -> i64 {
     let _ = core::mem::size_of::<FsmStats>();
     drop_cutoff_units(clock_us, unit)
 }
-pub unsafe fn sift_drop_partition_skippable(
-    e: *const SiftPartitionEntry,
+pub fn sift_drop_partition_skippable(
+    entry: &SiftPartitionEntry,
     has_col_delta: bool,
     slot: c_int,
     cutoff: i64,
 ) -> bool {
-    let Some(er) = (unsafe { e.as_ref() }) else {
-        return false;
-    };
-    let s = slot as usize;
-    s < er.time_min.len() && !has_col_delta && er.time_min[s] >= cutoff
+    !has_col_delta && entry.time_min.get(slot as usize).is_some_and(|&min| min >= cutoff)
 }
-pub unsafe fn sift_drop_time_dirty(anchor: *const SiftColDeltaAnchor, slot: c_int) -> bool {
-    let Some(ar) = (unsafe { anchor.as_ref() }) else {
-        return false;
-    };
+pub fn sift_drop_time_dirty(flags: u16, slot: c_int) -> bool {
     let mask = if slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 };
-    (ar.flags & mask) != 0
+    flags & mask != 0
 }
 pub(crate) unsafe fn sift_drop_plan(
     parts: *const SiftPartDesc,
@@ -105,17 +97,11 @@ pub(crate) unsafe fn sift_drop_plan(
     }
 }
 pub use sift_f2_compact::compact_core_wire_types::{SiftCompactCut, SiftCompactL0Pressure};
-/// C-ABI mirror of `SiftCompactGroup` in `src/col/f2/f2.h` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCompactGroup {
-    pub gens: *mut u64,
-    pub nbytes: u64,
-    pub n: c_int,
+#[derive(Clone, Copy, Debug)]
+pub struct CompactGroupRef<'a> {
+    pub gens: &'a [u64],
     pub join: bool,
-    pub drain_l1: bool,
 }
-const _: () = assert!(core::mem::size_of::<SiftCompactGroup>() == 24);
 #[inline]
 fn eff_limit(limit: unsafe extern "C" fn() -> i64, fallback: u64) -> u64 {
     let v = unsafe { limit() };
@@ -137,58 +123,23 @@ pub fn sift_compact_l1_threshold() -> u32 {
 pub fn sift_compact_l1_due(count: u32) -> bool {
     count >= sift_compact_l1_threshold()
 }
-pub unsafe fn sift_compact_dead_l0(part: *const SiftPartDesc, scale: f64) -> bool {
-    let Some(p) = (unsafe { part.as_ref() }) else {
-        return false;
-    };
+pub fn sift_compact_dead_l0(p: &SiftPartDesc, scale: f64) -> bool {
     plannable(p, 0, part_is_cold(p)) && dead_due(p.ndead, p.nrows, scale)
 }
-pub unsafe fn sift_compact_group_l0(
-    parts: *const SiftPartDesc,
-    nparts: c_int,
-    group: *const SiftCompactGroup,
-    dead_only: bool,
-    scale: f64,
-) -> bool {
-    unsafe {
-        let Some(gr) = group.as_ref() else {
-            return false;
-        };
-        if gr.join {
-            return false;
-        }
-        let gn = gr.n.max(0) as usize;
-        let pn = nparts.max(0) as usize;
-        if gn == 0 || pn == 0 || gr.gens.is_null() || parts.is_null() {
-            return true;
-        }
-        let (gens, parts_s) = (sift_pg_base::guard::opt_slice(gr.gens, gn), sift_pg_base::guard::opt_slice(parts, pn));
-        for &g in gens {
-            for p in parts_s {
-                if p.part_gen == g
-                    && (p.level != 0
-                        || (dead_only && !(plannable(p, 0, part_is_cold(p)) && dead_due(p.ndead, p.nrows, scale))))
-                {
-                    return false;
-                }
-            }
-        }
-        true
+impl CompactGroupRef<'_> {
+    pub fn is_l0(self, parts: &[SiftPartDesc], dead_only: bool, scale: f64) -> bool {
+        !self.join
+            && self.gens.iter().all(|&g| {
+                parts
+                    .iter()
+                    .filter(|p| p.part_gen == g)
+                    .all(|p| p.level == 0 && (!dead_only || sift_compact_dead_l0(p, scale)))
+            })
     }
-}
-pub unsafe fn sift_compact_drains_l0(
-    parts: *const SiftPartDesc,
-    nparts: c_int,
-    group: *const SiftCompactGroup,
-    l0_count: c_int,
-    keep_dead: bool,
-    scale: f64,
-) -> bool {
-    let dead_only = l0_count < (SIFT_COMPACT_L0_FANOUT as i32);
-    if dead_only && (l0_count != 1 || keep_dead) {
-        return false;
+    pub fn drains_l0(self, parts: &[SiftPartDesc], l0_count: c_int, keep_dead: bool, scale: f64) -> bool {
+        let dead_only = l0_count < SIFT_COMPACT_L0_FANOUT as i32;
+        (!dead_only || (l0_count == 1 && !keep_dead)) && self.is_l0(parts, dead_only, scale)
     }
-    unsafe { sift_compact_group_l0(parts, nparts, group, dead_only, scale) }
 }
 pub fn sift_compact_l0_due(count: c_int, bytes: u64, settled: u64, crowded: bool, threshold: c_int) -> bool {
     if threshold > 0 && count >= threshold {
@@ -201,47 +152,35 @@ pub fn sift_compact_l0_due(count: c_int, bytes: u64, settled: u64, crowded: bool
         || (threshold <= 0 && count >= l0_fanout && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
         || (crowded && count >= 2)
 }
-pub unsafe fn sift_compact_light_maybe(
-    e: *const SiftPartitionEntry,
-    cut: *const SiftCompactCut,
-    keep_dead: bool,
-) -> bool {
-    unsafe {
-        let (Some(er), Some(cr)) = (e.as_ref(), cut.as_ref()) else {
-            return false;
-        };
-        let summarized = (er.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0;
-        let l1 = if summarized {
-            (er.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | u32::from(er.l1_count_low)
-        } else {
-            er.nparts.saturating_sub(u32::from(er.l0_count))
-        };
-        let small =
-            if summarized { (er.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT } else { l1 };
-        if er.l0_count == 0 && l1 == 0 {
-            return false;
-        }
-        (er.l0_count > 0 && sift_compact_l0_due(c_int::from(er.l0_count), er.total_bytes, 0, true, 0))
-            || sift_compact_l1_due(l1)
-            || small >= (SIFT_COMPACT_SMALL_MIN as u32)
-            || (!keep_dead && er.total_dead > 0)
-            || (er.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
-            || (cr.tier && cr.at != i64::MIN && (er.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0)
-            || (l1 > 0 && cr.epoch_kind != 0)
+pub fn sift_compact_light_maybe(er: &SiftPartitionEntry, cr: &SiftCompactCut, keep_dead: bool) -> bool {
+    let summarized = (er.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0;
+    let l1 = if summarized {
+        (er.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | u32::from(er.l1_count_low)
+    } else {
+        er.nparts.saturating_sub(u32::from(er.l0_count))
+    };
+    let small =
+        if summarized { (er.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT } else { l1 };
+    if er.l0_count == 0 && l1 == 0 {
+        return false;
     }
+    (er.l0_count > 0 && sift_compact_l0_due(c_int::from(er.l0_count), er.total_bytes, 0, true, 0))
+        || sift_compact_l1_due(l1)
+        || small >= (SIFT_COMPACT_SMALL_MIN as u32)
+        || (!keep_dead && er.total_dead > 0)
+        || (er.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
+        || (cr.tier && cr.at != i64::MIN && (er.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0)
+        || (l1 > 0 && cr.epoch_kind != 0)
 }
 pub(crate) fn sift_compact_l0_crowded_count(l0: u64, n: u32) -> bool {
     let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64);
     l0 >= (2u64 * u64::from(n)).max(l0_max)
 }
-pub unsafe fn sift_compact_l0_pressure(entries: *const SiftPartitionEntry, n: c_int) -> SiftCompactL0Pressure {
-    let cnt = n.max(0) as usize;
-    let mut p = SiftCompactL0Pressure { npartitions: cnt as u32, ..SiftCompactL0Pressure::default() };
+pub fn sift_compact_l0_pressure(entries: &[SiftPartitionEntry]) -> SiftCompactL0Pressure {
+    let mut p = SiftCompactL0Pressure { npartitions: entries.len() as u32, ..SiftCompactL0Pressure::default() };
     let part_thresh = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as u32;
-    let slice_e =
-        if cnt == 0 || entries.is_null() { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(entries, cnt) } };
     let mut best: Option<&SiftPartitionEntry> = None;
-    for e in slice_e {
+    for e in entries {
         let l0 = u32::from(e.l0_count);
         p.total_l0 += u64::from(l0);
         p.max_part_l0 = p.max_part_l0.max(l0);
@@ -257,7 +196,4 @@ pub unsafe fn sift_compact_l0_pressure(entries: *const SiftPartitionEntry, n: c_
     p.aggregate_crowded = sift_compact_l0_crowded_count(p.total_l0, p.npartitions);
     p.target_part_id = if p.aggregate_crowded { best.map_or(0, |b| b.part_id) } else { 0 };
     p
-}
-pub(crate) unsafe fn sift_compact_pressure_target(entries: *const SiftPartitionEntry, n: c_int) -> u64 {
-    unsafe { sift_compact_l0_pressure(entries, n) }.target_part_id
 }

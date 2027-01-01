@@ -15,6 +15,7 @@ use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
 use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::f2::storage::store::op_dispatch_scan::skip_kind_is_bloom;
 use core::ffi::{CStr, c_int, c_void};
@@ -62,7 +63,7 @@ pub struct CScanPgInfo {
     pub keys_ptr: *const c_void,
     pub time_ptr: *const c_void,
     pub keyplan_ptr: *const c_void,
-    pub lf_ptr: *mut c_void,
+    pub order: *mut SiftAdaptiveFilter,
     pub gran_sink: *const c_void,
     pub gran_arg: *mut c_void,
     pub npreds: c_int,
@@ -220,7 +221,6 @@ pub struct CScanBatchView {
     pub deferred: DeferredLoadTail,
 }
 pub use crate::host::CSiftF2GranOffer;
-pub use sift_f2_part::build_scan_wire_types::CConjunctInit;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Unit {

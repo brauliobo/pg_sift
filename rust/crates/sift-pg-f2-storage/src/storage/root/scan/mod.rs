@@ -1,31 +1,23 @@
-use core::ffi::c_void;
-
-#[derive(Clone, Copy, Default)]
-struct HostCallback {
-    function: *const c_void,
-    argument: *mut c_void,
-}
-
-impl HostCallback {
-    unsafe fn from_raw(function: *const c_void, argument: *mut c_void) -> Self {
-        Self { function, argument }
-    }
-}
+use super::HostCallback;
+use crate::storage::col_delta::{srv_stage::LocateCurrent, validate::SiftCdiValidation};
 
 #[derive(Default)]
-struct PointCallbacks {
-    live: *mut c_void,
-    accept: *const c_void,
-    remap: *const c_void,
-    check: *const c_void,
-    packed: *mut c_void,
-    argument: *mut c_void,
+enum PointLookup<'a> {
+    #[default]
+    Plain,
+    Published(LocateCurrent<'a>),
+    Validation(core::cell::RefCell<&'a mut SiftCdiValidation>),
 }
-
+#[derive(Default)]
+struct PointCallbacks<'a, 'b> {
+    lookup: PointLookup<'a>,
+    check: Option<&'a mut sift_pg_table::types::RowCheck<'b>>,
+    packed: Option<&'a mut sift_pg_table::leaf::CSiftF2PackedTry>,
+}
 #[derive(Clone, Copy)]
 enum GranuleLoader {
     Cache,
-    Host(*mut c_void),
+    Uncached,
 }
 
 mod loc;

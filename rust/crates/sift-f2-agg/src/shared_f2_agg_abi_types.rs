@@ -8,37 +8,6 @@ pub const SIFT_MEM_GEN_BLOCK: usize = 65536;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CMapUnCol {
-    pub leaf: c_int,
-    pub cls: u32,
-    pub month: bool,
-    pub json: bool,
-    pub jtype: bool,
-    pub _pad0: [u8; 25],
-    pub member: bool,
-    pub _pad1: [u8; 35],
-    pub mask: c_int,
-    pub _pad2: [u8; 28],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapUnStream {
-    pub _pad0: [u8; 140],
-    pub etype: [u32; 16],
-    pub _pad1: [u8; 28],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapFilterDim {
-    pub _pad0: [u8; 8],
-    pub raw_leaf: c_int,
-    pub _pad1: [u8; 4],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct CMapReqLeaf {
     pub raw_leaf: c_int,
     pub is_str: bool,

@@ -1,10 +1,10 @@
-use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta, sift_rs_uncommitted_guard_track_extents,
-    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
-};
 use crate::f2::manifest::fsm::rt_reclaim::reclaim_one_batch;
 use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
+use crate::f2::manifest::{
+    core_f2_wrap::sift_f2_pg_point,
+    fsm::{release_guard::UncommittedGuard, rt_release::release_unpublished},
+};
 use crate::f2::storage::abi::base::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
 use crate::f2::storage::abi::granule::{CStrCell, CZone, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftPartSpec};
@@ -118,49 +118,30 @@ pub fn sql_f2_release(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let ext = [
-            CExtent { start: arg_i64(fcinfo, 1)? as u32, nblocks: 31 },
-            CExtent { start: arg_i64(fcinfo, 2)? as u32, nblocks: 1 },
-        ];
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let track_res = sift_rs_uncommitted_guard_track_extents(Some(&mut *guard), &ext);
-        if let Err(e) = track_res {
-            sift_uncommitted_guard_disarm(&mut *guard);
-            return Err(e);
+    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+    // SAFETY: `rel` is open until this returns.
+    let index = unsafe { &*rel.raw() };
+    let mut extents = vec![
+        CExtent { start: arg_i64(fcinfo, 1)? as u32, nblocks: 31 },
+        CExtent { start: arg_i64(fcinfo, 2)? as u32, nblocks: 1 },
+    ];
+    if release_unpublished(index, &mut extents).is_err() {
+        if extents.len() != 1 || extents[0].nblocks >= 31 {
+            return Err(err_msg("the interrupted release must have one partial extent left"));
         }
-        let mut rc =
-            requests::ReleaseUnpublished { relation: (rel.raw()).cast(), guard: (&raw mut *guard).cast(), mode: 2 };
-        let first = rc.call();
-        let res = if first.is_err() {
-            let ok = matches!(guard.extents(), [e] if e.nblocks < 31);
-            if !ok {
-                Err(err_msg("the interrupted release must have one partial extent left"))
-            } else {
-                requests::ReleaseUnpublished { mode: 3, ..Default::default() }.run()?;
-                rc.call()
-            }
-        } else {
-            Ok(())
-        };
-        sift_uncommitted_guard_disarm(&mut *guard);
-        res?;
-        Ok(SqlRet::Void)
+        sift_f2_pg_point(c"sift-test-fsm-release-retry")?;
+        release_unpublished(index, &mut extents)?;
     }
+    Ok(SqlRet::Void)
 }
 pub fn sql_f2_release_uncommitted(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        sift_uncommitted_guard_init(&mut *guard, rel.raw());
-        let res = (0..arg_i32(fcinfo, 1)?)
-            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(Some(&mut *guard), &*rel.raw()).map(|_| ()));
-        sift_uncommitted_guard_abort_quiet(&mut *guard);
-        res?;
-        Ok(SqlRet::Void)
-    }
+    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+    // SAFETY: `rel` is open until this returns, and the guard ends before.
+    let (index, mut guard) = unsafe { (&*rel.raw(), UncommittedGuard::new(rel.raw())) };
+    let res = (0..arg_i32(fcinfo, 1)?).try_for_each(|_| guard.alloc_meta(index).map(drop));
+    guard.abort();
+    res?;
+    Ok(SqlRet::Void)
 }
 pub fn sql_f2_epoch_unwind(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;

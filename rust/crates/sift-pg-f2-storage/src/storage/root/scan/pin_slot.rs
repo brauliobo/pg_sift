@@ -8,9 +8,9 @@ use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::handles::{SiftArena, SiftErr, SiftPinSlot, SiftStrMemo};
 use sift_abi::{HostRel, SiftErrBuf};
-pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
+pub unsafe fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u32, row: u32) -> u64 {
     unsafe {
-        let wr = &mut *w.cast::<PinWin<'_>>();
+        let wr = &mut *core::ptr::from_mut(wr).cast::<PinWin<'_>>();
         if wr.tid_job != jobno {
             pg_rs_call(wr.rel.as_ptr(), |eb| {
                 run_ffi(eb, || {
@@ -30,9 +30,9 @@ pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
         wr.tids[row as usize]
     }
 }
-pub unsafe fn sift_pin_win_replay(w: *mut PinWin<'_>, jobno: u32) {
+pub unsafe fn sift_pin_win_replay(wr: &sift_abi::handles::SiftPinWin, jobno: u32) {
     unsafe {
-        let wr = &*w;
+        let wr = &*wr.as_ptr().cast::<PinWin<'_>>();
         let job = &wr.jobs[jobno as usize];
         let pt = &wr.parts[job.part as usize];
         pg_rs_call(wr.rel.as_ptr(), |eb| {
@@ -66,9 +66,8 @@ pub unsafe extern "C" fn sift_pin_win_json(
         ptr::null_mut()
     }
 }
-pub unsafe fn sift_pin_win_drain(w: *mut PinWin<'_>, granules: *mut u64, parts: *mut u64, batches: *mut u64) {
+pub unsafe fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mut u64, batches: &mut u64) {
     unsafe {
-        let wr = &mut *w;
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
         pg_rs_call(wr.rel.as_ptr(), |eb| {
             run_ffi(eb, || {
@@ -138,7 +137,6 @@ pub unsafe fn sift_pin_win_drain(w: *mut PinWin<'_>, granules: *mut u64, parts: 
         });
         *granules += njobs;
         *parts += nparts;
-        pg_mcxt_delete(cx);
     }
 }
 pub unsafe fn sift_pin_win_end(w: *mut PinWin<'_>) {
@@ -228,35 +226,30 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftPinSlotViewAArgs {
-    pub sl: *const c_void,
-    pub a: *mut c_void,
-    pub err: *mut c_void,
-    pub memo: *const c_void,
-    pub leaf: c_int,
-    pub codes: bool,
-    pub rows: *const u16,
-    pub nrows: c_int,
-    pub out: *mut c_void,
-}
 pub unsafe fn sift_pin_slot_view_a(
-    SiftPinSlotViewAArgs { sl, a, err, memo, leaf, codes, rows, nrows, out }: SiftPinSlotViewAArgs,
+    slot: &CPinSlot,
+    arena: &SiftArena,
+    err: &SiftErr,
+    memo: &SiftStrMemo,
+    leaf: c_int,
+    codes: bool,
+    rows: Option<&[u16]>,
+    out: &mut core::mem::MaybeUninit<crate::storage::abi::structs::CColView>,
 ) -> bool {
+    let (ptr, n) = rows.map_or((ptr::null(), 0), |r| (r.as_ptr(), r.len() as c_int));
     unsafe {
-        let s = &*sl.cast::<CPinSlot>();
         sift_f2s3_pin_slot_decode_view_a(
-            s.part.cast(),
-            &s.view,
-            u32::from(s.nrows),
-            a.cast(),
-            err.cast(),
-            memo.cast(),
+            slot.part.cast(),
+            &slot.view,
+            u32::from(slot.nrows),
+            arena.as_ptr(),
+            err.as_ptr(),
+            memo,
             leaf,
             codes,
-            rows,
-            nrows,
-            out.cast(),
+            ptr,
+            n,
+            out.as_mut_ptr().cast(),
         )
     }
 }

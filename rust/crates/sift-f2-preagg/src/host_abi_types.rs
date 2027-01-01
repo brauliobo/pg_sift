@@ -10,7 +10,7 @@ pub struct CStoreScopeDecl {
     pub time_leaf: i32,
 }
 
-/// Inline mirror of `SiftDerivedPayloadRange`.
+/// The granules of a source that a record is about, and where they are in its payload.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DerivedPayloadRange {
     pub payload_id: u64,
@@ -19,16 +19,22 @@ pub struct DerivedPayloadRange {
     pub len: u32,
 }
 
-/// C-ABI mirror of `SiftDerivedLinkEntry` in `src/core/f2/meta.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedLinkEntry {
-    pub src_gen: u64,
-    pub derived_gen: u64,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub flags: u32,
+impl DerivedPayloadRange {
+    pub const fn end(&self) -> u32 {
+        self.logical_start + self.len
+    }
+
+    pub const fn contains(&self, granule: u32) -> bool {
+        granule >= self.logical_start && granule < self.end()
+    }
+
+    /// The place of a granule in the payload.
+    pub const fn slot(&self, granule: u32) -> u32 {
+        self.physical_start + (granule - self.logical_start)
+    }
 }
+
+pub use sift_f2_wire::caps::SiftDerivedLinkEntry;
 
 /// C-ABI mirror of `SiftDerivedLinkHeader` in `src/core/f2/meta.h`.
 #[repr(C)]
@@ -64,68 +70,6 @@ pub struct SiftDerivedGranDeps {
     pub map_bloom: u64,
     pub n_fks: u32,
     pub n_maps: u32,
-}
-
-/// C-ABI mirror of `SiftDerivedListHdr` (168 bytes, 8-byte aligned).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedListHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub pad_mid: [u8; 116],
-    pub lk_attr_attnum: i16,
-    pub lk_key_attnum: [i16; 2],
-    pub pad_tail: [u8; 38],
-}
-
-/// C-ABI mirror of `SiftDerivedListRefSpan` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDerivedListRefSpan {
-    pub off: u32,
-    pub len: u32,
-}
-
-/// C-ABI mirror of `SiftLookupDepsHdr` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLookupDepsHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub ngranules: u32,
-    pub directory_off: u32,
-    pub spec: u64,
-    pub data_bytes: u64,
-}
-
-/// C-ABI mirror of `SiftLookupDepsSlot` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLookupDepsSlot {
-    pub fk_min: i64,
-    pub fk_max: i64,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub nfks: u32,
-    pub nmaps: u32,
-    pub fk_off: u32,
-    pub map_off: u32,
-    pub refs_off: u32,
-    pub refs_len: u32,
-    pub fk_codec: u16,
-    pub map_codec: u16,
-    pub flags: u32,
-}
-
-/// C-ABI mirror of `SiftPlanBudget` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPlanBudget {
-    pub cap: u64,
-    pub spent: u64,
-    pub exhausted: bool,
 }
 
 /// C-ABI mirror of `SiftPreaggSketchRef` in `src/col/f2/preagg/v2.h` (8 bytes).

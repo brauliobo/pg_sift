@@ -2,8 +2,8 @@ use super::prims::{
     CTailItem, CTailPart, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED, SIFT_FSM_MAX_EXTENT,
     SIFT_FSM_NCLASSES, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_SCOPE_LINEAGE_ORD, SIFT_TAIL_LIST_PAGES,
     SIFT_TAIL_MAX_PIECES, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_tail_compact_pref_try, sift_f2s3_tail_dv_copy_try,
-    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_part_move_try, sift_f2s3_tail_part_open_desc_try,
-    sift_f2s3_tail_rel_snap_try, sift_tail_invalidate, sift_tail_request_derived, tail_blocks_from,
+    sift_f2s3_tail_part_move_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_rel_snap_try, sift_tail_invalidate,
+    sift_tail_request_derived, tail_blocks_from,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::{move_meta_below, sift_fsm_meta_move_set};
 use crate::f2::manifest::fsm::rt::alloc_below;
@@ -54,25 +54,29 @@ impl Default for TailDvMove {
 unsafe fn find_part(rel: &HostRel, it: &CTailItem) -> Result<Option<(CSiftPartitionEntry, CSiftPartDesc)>, SiftError> {
     unsafe {
         let orig = &*it.entry;
-        let Some(entry) = mf_find_entry(rel, orig.part_id, orig.key_lo.as_ptr())? else {
+        let Some(entry) = mf_find_entry(rel, orig.part_id, &orig.key_lo)? else {
             return Ok(None);
         };
         let mut left = SIFT_TAIL_LIST_PAGES;
-        let mut np: c_int = 0;
-        let mut parts_ptr = ptr::null_mut();
-        sift_f2s3_tail_mf_parts_bounded_try(rel, &entry, &mut np, &mut left, ptr::null_mut(), &mut parts_ptr)?;
-        if parts_ptr.is_null() {
+        let Some(parts) = crate::f2::manifest::mf::rt_parts::read_parts_vec(
+            rel,
+            &*core::ptr::from_ref(&entry).cast(),
+            Some(&mut left),
+            None,
+            None,
+            None,
+        )?
+        else {
             return Ok(None);
-        }
-        let npu = usize::try_from(np).unwrap_or(0);
-        let found = opt_slice(parts_ptr, npu).iter().find(|d| d.part_gen == it.generation).copied();
-        pg_free(parts_ptr);
+        };
+        let found =
+            parts.iter().find(|d| d.part_gen == it.generation).map(|d| *core::ptr::from_ref(d).cast::<CSiftPartDesc>());
         Ok(found.map(|d| (entry, d)))
     }
 }
 fn dv_stamp_try(rel: &HostRel, blk: u32) -> Result<CChainStamp, SiftError> {
     let mut stamp = CChainStamp::default();
-    unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp) }?;
+    sift_r3_dv_stamp(rel, blk, &mut stamp)?;
     Ok(stamp)
 }
 fn alloc_pieces(
@@ -105,7 +109,7 @@ fn move_dv(rel: &HostRel, planned: &CSiftPartDesc, cut: u32) -> Result<Option<Ta
     unsafe {
         let mut from_ptr = ptr::null_mut();
         let mut nfrom: c_int = 0;
-        sift_r3_dv_extents(rel, core::ptr::from_ref(planned).cast(), &mut from_ptr, &mut nfrom)?;
+        sift_r3_dv_extents(rel, planned, &mut from_ptr, &mut nfrom)?;
         let nf = usize::try_from(nfrom).unwrap_or(0);
         let from = opt_slice(from_ptr, nf).to_vec();
         if !from_ptr.is_null() {
@@ -128,13 +132,7 @@ fn move_dv(rel: &HostRel, planned: &CSiftPartDesc, cut: u32) -> Result<Option<Ta
             }
             to.push(dst);
         }
-        sift_pg_base::host_result!(sift_f2s3_tail_dv_copy_try(
-            rel,
-            from.as_ptr(),
-            to.as_ptr(),
-            nf as i32,
-            planned.dv_gen
-        ))?;
+        sift_f2s3_tail_dv_copy_try(rel, &from, &to, planned.dv_gen)?;
         Ok(Some(TailDvMove { from, to, stamp }))
     }
 }
@@ -214,7 +212,7 @@ unsafe fn move_pieces_locked(
         {
             return Ok(PIECES_SKIPPED);
         }
-        let part_ptr = sift_f2s3_tail_part_open_desc_try(rel.as_ptr(), &planned, entry.part_id as u32)?;
+        let part_ptr = sift_f2s3_tail_part_open_desc_try(rel, &planned, entry.part_id as u32)?;
         let part = &*part_ptr;
         let pexts = opt_slice(part.extents_ptr().cast(), part.hdr().total_extents as usize);
         let want = tail_blocks_from(pexts, cut);
@@ -234,7 +232,7 @@ unsafe fn move_pieces_locked(
         let mut dv = TailDvMove::default();
         if cut != HEADER_ONLY {
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
-            let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
+            let snap = sift_f2s3_tail_rel_snap_try(rel, None, false)?;
             let extents = 2 * part.hdr().total_extents + (to.len() as u32);
             let inline_ext = ((SIFT_PAGE_PAYLOAD
                 .saturating_sub((part.hdr().extents_off as usize) + (part.hdr().inline_meta_len as usize)))
@@ -250,7 +248,7 @@ unsafe fn move_pieces_locked(
             if planned.dv_blk != INVALID_BLOCK_NUMBER {
                 let mut dvp = ptr::null_mut();
                 let mut ndv: c_int = 0;
-                sift_r3_dv_extents(rel, (&raw const planned).cast(), &mut dvp, &mut ndv)?;
+                sift_r3_dv_extents(rel, &planned, &mut dvp, &mut ndv)?;
                 let dv_blocks = tail_blocks_from(opt_slice(dvp.cast(), usize::try_from(ndv).unwrap_or(0)), below);
                 if !dvp.is_null() {
                     pg_free(dvp);
@@ -267,7 +265,7 @@ unsafe fn move_pieces_locked(
         if want == 0 && dv.to.is_empty() && cut != HEADER_ONLY {
             return Ok(PIECES_SKIPPED);
         }
-        let mv = sift_f2s3_tail_part_move_try(rel, part, cut, to.as_ptr(), to.len() as i32)?;
+        let mv = sift_f2s3_tail_part_move_try(rel, &*part, cut, &to)?;
         let ok = publish_move(rel, it, &planned, &mv, &dv)?;
         Ok(if ok { PIECES_MOVED } else { PIECES_SKIPPED })
     }
@@ -295,7 +293,7 @@ unsafe fn move_scope(
             return Ok(if want > 0 { PIECES_NO_ROOM } else { PIECES_SKIPPED });
         }
         if cut != HEADER_ONLY {
-            let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
+            let snap = sift_f2s3_tail_rel_snap_try(rel, None, false)?;
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
             let extents = (2 * part.nstream.max(0) as u32) + (to.len() as u32);
             let extra = extents.saturating_sub(it.inline_extents);
@@ -393,7 +391,7 @@ pub(super) unsafe fn tail_move_pieces(
 }
 pub(super) unsafe fn tail_move_below(
     rel: &HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: &sift_pg_table::types::CSiftF2Store,
     span: &Span,
     it: &CTailItem,
     pick: &Pick,

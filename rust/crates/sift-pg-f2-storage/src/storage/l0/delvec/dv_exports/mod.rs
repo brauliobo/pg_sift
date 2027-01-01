@@ -9,7 +9,7 @@ use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
-use crate::f2::storage::l0::delvec::write::{dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv, sift_dvb_new};
+use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv};
 use crate::storage::l0::delvec::dv::*;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
@@ -72,24 +72,6 @@ pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
     dv_blk != INVALID_BLOCK_NUMBER
         && (fxid_is_valid(dv_max_xid) || (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0)
         && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
-}
-pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
-    unsafe { (*image).bytes.cast::<CDvHeaderData>() }
-}
-pub fn sift_dv_image_dead(img: &CDvImage, granule: u32, row: u16) -> bool {
-    unsafe {
-        let slots = sift_pg_base::guard::opt_slice(img.g, img.n as usize);
-        let Ok(idx) = slots.binary_search_by_key(&granule, |s| s.granule_id) else {
-            return false;
-        };
-        let s = &slots[idx];
-        if !s.ent.is_null() {
-            return raw_dead(&*s.ent, sift_pg_base::guard::opt_slice(img.bytes.cast(), img.base_len as usize), row);
-        }
-        let mut dead = false;
-        let _ = sift_dv_find(&s.patch, row, &mut dead);
-        dead
-    }
 }
 pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
     unsafe {
@@ -279,12 +261,12 @@ pub unsafe fn sift_r3_dv_write(
         let hz = dv_horizon_open()?;
         let (bytes, len32) = serialize_dv(&*dv, &[], &hz.ops)?;
         let stream = CDvStream { bytes, len: len32, _pad: 0, dv_gen: { (*dv).dv_gen } };
-        let mut dp = desc;
-        let res = sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut());
+        let desc = &mut *desc.cast::<sift_pg_base::abi::CSiftPartDesc>();
+        let res = sift_r3_dv_write_streams_try(rel, part_id, &[stream], &mut [desc], None);
         scope_free(bytes);
         res?;
 
-        *out_ext = CExtent { start: (*desc).dv_blk, nblocks: (*desc).dv_nblocks };
+        *out_ext = CExtent { start: desc.dv_blk, nblocks: desc.dv_nblocks };
 
         Ok(())
     }

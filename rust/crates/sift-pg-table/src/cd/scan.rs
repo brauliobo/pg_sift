@@ -335,7 +335,8 @@ unsafe fn scan_granule_impl<'a>(
         }
         s.cur_key = Some(id);
         let pm = s.parts[&id].map;
-        let changes = PgRef::from_raw(crate::host::sift_cd_pg_delta_changes(pm.cast(), granule_id));
+        let changes = crate::host::sift_cd_pg_delta_changes(pm.cast::<CSiftColDeltaPartMap>().as_ref(), granule_id)
+            .and_then(|g| PgRef::from_raw(g));
         Ok(PgRef::from_raw(pm.cast()).zip(changes).map(|(map, changes)| ScanGranule { map, changes }))
     }
 }

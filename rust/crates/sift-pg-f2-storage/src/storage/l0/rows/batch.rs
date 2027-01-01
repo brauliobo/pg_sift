@@ -9,12 +9,11 @@ use sift_pg_base::zero::FromZeros;
 
 use super::lend::{LentRows, lend};
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_HDR_SIZE;
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::granule::core::sift_colin_slice;
 use crate::f2::storage::granule::enc::{sb_append, sb_free, sb_init, sb_zeroed};
-use crate::f2::storage::granule::part::sift_r3_rows_granule_len;
+use crate::f2::storage::granule::part::rows_granule_len_impl;
 use crate::f2::storage::granule::put::{sift_rs_granule_encode, sift_rs_granule_has_wide_str};
 
 /// The rows as slab batches, or `None` when one of them would be too large for any slab.
@@ -30,10 +29,9 @@ pub fn slab_batches(rows: &Rows) -> Result<Option<Vec<BudgetVec<u8>>>, SiftError
 }
 
 fn granule_batch(rows: &Rows, lent: &LentRows<'_>, span: Range<usize>) -> Result<GranuleBatch, SiftError> {
-    let mut room = 0;
     // SAFETY: the lent arrays hold the rows of `span`, which is not empty.
     unsafe {
-        sift_r3_rows_granule_len((&raw const **lent).cast(), span.start as i32, &raw mut room)?;
+        let room = rows_granule_len_impl(&*(&raw const **lent).cast(), span.start as i32)?;
         let end = span.end.min(span.start + room as usize);
         let first = |group: u16| match usize::from(group).checked_sub(1) {
             Some(group) => *lent.cols[group].eoff.add(span.start) as i32,
@@ -66,7 +64,7 @@ fn granule_batch(rows: &Rows, lent: &LentRows<'_>, span: Range<usize>) -> Result
 /// Writes the granule after room for the header of its batch.
 fn encode(to: &mut CStringInfoData, granule: &CGranuleIn) -> Result<(), SiftError> {
     sb_append(to, &[0; SIFT_L0_BATCH_HDR_SIZE])?;
-    let mut desc = CGranuleDesc::default();
     // SAFETY: the arrays of `granule` hold its rows.
-    unsafe { sift_pg_base::host_result!(sift_rs_granule_encode(to, granule, &mut desc)) }
+    let _ = unsafe { sift_rs_granule_encode(to, granule) }?;
+    Ok(())
 }

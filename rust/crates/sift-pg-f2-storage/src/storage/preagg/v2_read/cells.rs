@@ -1,4 +1,4 @@
-use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN, sift_r3_chunk_ctx};
+use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN};
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggMeasure, SiftPreaggReadSpec, read_spec_to_rust};
@@ -20,6 +20,7 @@ use sift_f2_preagg::soa_read::{
 };
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 
 const _: () = assert!(core::mem::align_of::<SiftPreaggMeasure>() <= 8);
 pub(super) fn span_unref(span: *mut CPreaggSpan) {
@@ -38,7 +39,7 @@ pub(super) fn span_unref(span: *mut CPreaggSpan) {
 }
 pub(super) fn borrow_cell_span(
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     mlen: usize,
     span_out: &mut *mut CPreaggSpan,
 ) -> Result<*mut u8, SiftError> {
@@ -54,7 +55,7 @@ pub(super) fn borrow_cell_span(
             r.cell_span = ptr::null_mut();
             r.cell_used = 0;
             span_unref(old);
-            let raw = pg_alloc_in(read_cx, size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
+            let raw = pg_alloc_in(read_cx.as_ptr(), size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
             raw.write(CPreaggSpan { refs: 1, _pad: 0, cap: cap as u64, owned: ptr::null_mut() });
             r.cell_span = raw;
         }
@@ -79,7 +80,7 @@ fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: 
 }
 fn cell_dest<'a>(
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     bytes: usize,
     span_out: &mut *mut CPreaggSpan,
@@ -92,7 +93,7 @@ fn unpack_soa_only(
     raw: &[u8],
     c_spec: &SiftPreaggReadSpec,
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
@@ -132,7 +133,7 @@ fn unpack_byte_cells(
     raw: &[u8],
     spec: Option<&SiftPreaggReadSpec>,
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
@@ -194,9 +195,9 @@ pub(super) fn unpack_cells_into(
     spec: *const SiftPreaggReadSpec,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
+    let read_cx = unsafe { pp.read_context() };
     if !byte_dir {
-        let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
+        let dst = cell_dest(r, read_cx, borrow, mlen, &mut out.span)?;
         out.cells = dst.as_mut_ptr().cast();
         out.borrowed = borrow;
         #[cfg(feature = "testing")]
@@ -212,9 +213,9 @@ pub(super) fn unpack_cells_into(
     let soa_only =
         layout == SIFT_PAG_WIRE_SOA && rspec.is_some_and(|s| s.soa_only) && raw.first() != Some(&SIFT_SOA_SLICE_ROW);
     let ok = if let Some(c_spec) = rspec.filter(|_| soa_only) {
-        unpack_soa_only(cd, raw, c_spec, r, read_cx.cast(), borrow, out)?
+        unpack_soa_only(cd, raw, c_spec, r, read_cx, borrow, out)?
     } else {
-        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx.cast(), borrow, out)?
+        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx, borrow, out)?
     };
     if !ok {
         return Ok(false);
@@ -267,7 +268,7 @@ fn materialize_soa_gran(
     cd: &SiftPreaggCubeDesc,
     soa: &PreaggSoaGran,
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
@@ -377,7 +378,7 @@ fn decode_and_materialize_soa(
     slice_kind: u8,
     c_spec: &SiftPreaggReadSpec,
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
     decode: impl FnOnce(&mut PreaggSoaGran) -> Option<sift_f2_preagg::soa_read::SoaReuseResult>,
@@ -408,7 +409,7 @@ fn unpack_planned_soa_only(
     r_spec: &PreaggReadSpec,
     c_spec: &SiftPreaggReadSpec,
     r: &mut CPreaggRead,
-    read_cx: *mut sift_abi::HostMemCtx,
+    read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
@@ -428,9 +429,9 @@ pub(super) fn unpack_planned_soa_into(
         '_,
     >,
 ) -> Result<bool, SiftError> {
-    let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
+    let read_cx = unsafe { pp.read_context() };
     if c_spec.soa_only && plan.slice_kind != SIFT_SOA_SLICE_ROW {
-        let ok = unpack_planned_soa_only(cd, plan, blocks, r_spec, c_spec, r, read_cx.cast(), borrow, out)?;
+        let ok = unpack_planned_soa_only(cd, plan, blocks, r_spec, c_spec, r, read_cx, borrow, out)?;
         if ok {
             out.borrowed = false;
             #[cfg(feature = "testing")]
@@ -442,7 +443,7 @@ pub(super) fn unpack_planned_soa_into(
     }
     let mut dst: Result<*mut u8, SiftError> = Ok(ptr::null_mut());
     let span = &mut out.span;
-    let alloc = |bytes| match cell_dest(r, read_cx.cast(), borrow, bytes, span) {
+    let alloc = |bytes| match cell_dest(r, read_cx, borrow, bytes, span) {
         Ok(buf) => {
             dst = Ok(buf.as_mut_ptr());
             Some(buf)

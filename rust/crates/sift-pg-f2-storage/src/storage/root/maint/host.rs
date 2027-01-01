@@ -6,10 +6,11 @@ use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_owner_stats};
 use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::part::packed::{PackItem, pack_write};
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
-use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
+use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, match_pack_slots};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
@@ -85,27 +86,17 @@ pub(super) unsafe fn pack_commit_batch_rs(
             ents[g] = ent;
             let mut np: c_int = 0;
             let parts = read_parts_bounded_inner(rel, &ents[g], &mut np, ptr::null_mut(), ptr::null_mut())?;
-            let mut si = [0i32; SIFT_PACKED_MAX_SLOTS];
-            let mut li = [0i32; SIFT_PACKED_MAX_SLOTS];
-            let mut rb = [INVALID_BLOCK_NUMBER; SIFT_PACKED_MAX_SLOTS];
-            let k = sift_f2s3_pack_match_swap_rs(
-                cands.as_ptr(),
-                grp.slots.as_ptr(),
-                grp.n,
-                parts.cast(),
-                np,
-                si.as_mut_ptr(),
-                li.as_mut_ptr(),
-                rb.as_mut_ptr(),
-            ) as usize;
+            let live = sift_pg_base::guard::opt_slice(parts, np.max(0) as usize);
+            let mut matches = [sift_f2_agg::f2_root::pack_plan::PackSwapMatch::default(); SIFT_PACKED_MAX_SLOTS];
+            let k = match_pack_slots(cands, &grp.slots[..grp.n as usize], live, &mut matches);
             let r0 = nrel;
-            for m in 0..k {
-                let pd = sift_pg_base::guard::opt_slice(parts, np as usize)[li[m] as usize];
+            for (m, item) in matches[..k].iter().enumerate() {
+                let pd = live[item.live_part_idx as usize];
                 exp[nupd + m] = pd;
                 upd[nupd + m] = pd;
-                tgts[si[m] as usize] = Some(nupd + m);
-                if rb[m] != INVALID_BLOCK_NUMBER {
-                    rext[nrel] = CSiftExtent { start: rb[m], nblocks: 1 };
+                tgts[item.slot_idx as usize] = Some(nupd + m);
+                if item.release_blk != INVALID_BLOCK_NUMBER {
+                    rext[nrel] = CSiftExtent { start: item.release_blk, nblocks: 1 };
                     nrel += 1;
                 }
             }
@@ -198,25 +189,24 @@ pub(super) fn insp_pages_exact_rs(rel: &HostRel, nblocks: u32, bytes: &mut [u64]
 }
 pub(super) unsafe fn load_col_stats(
     rel: &HostRel,
-    part: *const crate::f2::storage::abi::structs::CSiftPart,
+    part: PartViewRef<'_>,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
     let mut cs =
         crate::f2::storage::meta::stats::SiftColStatsC { hdr: ptr::null(), recs: ptr::null(), nulls: ptr::null() };
-    let mut has = false;
-    unsafe {
-        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(rel, part, (&raw mut cs).cast(), &mut has)
+    let has = unsafe {
+        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(rel, &*part.as_ptr().cast(), &mut cs)
     }?;
     Ok(has.then_some(cs))
 }
 pub(super) unsafe fn maint_leaves_part_stats_rs(
     rel: &HostRel,
-    part: *const crate::f2::storage::abi::structs::CSiftPart,
+    part: PartViewRef<'_>,
     lc: &mut [sift_f2_part::rel_view::LeafCensusC],
 ) -> Result<bool, SiftError> {
     unsafe {
         let nc = lc.len();
-        let open = crate::f2::storage::part::base::api::open_part(part)?;
-        if let Some(dicts) = crate::f2::storage::granule::part::read::part_dicts(&*rel, open)? {
+
+        if let Some(dicts) = crate::f2::storage::granule::part::read::part_dicts(rel, part)? {
             for e in dicts.entries() {
                 let col = usize::from(e.col);
                 if col < nc {
@@ -226,7 +216,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
         }
         let cs = load_col_stats(rel, part)?;
         if let Some(cs) = cs {
-            let lim = usize::from((&*part).hdr().ncols);
+            let lim = usize::from(part.hdr().ncols);
             for (k, row) in lc.iter_mut().take(lim).enumerate() {
                 let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
                 row.nconst += i64::from(st.chunks[0]);
@@ -243,7 +233,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
 }
 pub(super) unsafe fn insp_gran_exact_rs(
     rel: &HostRel,
-    part: *const crate::f2::storage::abi::structs::CSiftPart,
+    part: PartViewRef<'_>,
     leaf: &mut [u64],
     bytes: &mut [u64],
 ) -> Result<u64, SiftError> {
@@ -252,18 +242,11 @@ pub(super) unsafe fn insp_gran_exact_rs(
     use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
     unsafe {
         let mut cov = 0u64;
-        for g in 0..(*part).hdr().ngranules {
+        for g in 0..part.hdr().ngranules {
             sift_pg_base::pg::check_interrupts()?;
             let mut gd = CGranuleDesc::default();
             let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::f2::storage::root::check::prims::read_open_granule_inner(
-                rel,
-                part,
-                g,
-                ptr::null(),
-                &mut gd,
-                &mut v,
-            )?;
+            crate::f2::storage::root::check::prims::read_open_granule_inner(rel, part, g, None, &mut gd, &mut v)?;
             let mut chs = 0u64;
             let nchunks = usize::from((*v.hdr).nchunks);
             for i in 0..nchunks {

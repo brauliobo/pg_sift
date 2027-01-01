@@ -68,11 +68,8 @@ pub unsafe extern "C" fn sift_mstats_add_int(b: *mut SiftMStatsBuilder, c: i32, 
         a.hist.add_f64(v as f64);
     }
 }
-pub unsafe fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
-    if b.is_null() || c < 0 {
-        return;
-    }
-    let br = unsafe { &mut *b };
+pub fn sift_mstats_set_ndv_exact(b: Option<&mut SiftMStatsBuilder>, c: i32, ndv: u32) {
+    let Some(br) = b else { return };
     let idx = c as usize;
     if idx < usize::from(br.ncols) {
         br.col[idx].exact = true;
@@ -350,7 +347,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
             let mut pm_storage = vec![[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; count];
             let mut hist_meta: Vec<(usize, SiftMStatsCol, i32, i32)> = Vec::new();
             for (i, msi) in ms.iter().enumerate() {
-                let mc = sift_mstats_col_get(msi, c as i32);
+                let mc = sift_mstats_col_get(Some(msi), c as i32);
                 nonnull += mc.nonnull_rows;
                 if (mc.flags & SIFT_MCOL_IS_HASH) != 0 {
                     is_hash = true;
@@ -360,7 +357,8 @@ pub unsafe extern "C" fn sift_mstats_merge(
                     sift_mstats_ndv_merge(&mut col_ndvs[c], &ndv);
                     has_ndv = true;
                 }
-                let nm = sift_mstats_col_mcvs(msi, c as i32, pm_storage[i].as_mut_ptr(), SIFT_MSTATS_MCV_MAX as i32);
+                let nm =
+                    sift_mstats_col_mcvs(Some(msi), c as i32, pm_storage[i].as_mut_ptr(), SIFT_MSTATS_MCV_MAX as i32);
                 for &item in pm_storage[i].iter().take(nm as usize) {
                     if let Some(ex) = acc_mcv.iter_mut().find(|e| e.val_or_hash == item.val_or_hash) {
                         ex.count += item.count;
@@ -368,7 +366,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
                         acc_mcv.push(item);
                     }
                 }
-                let nb = sift_mstats_col_hist(msi, c as i32, hf_storage[i].as_mut_ptr());
+                let nb = sift_mstats_col_hist(Some(msi), c as i32, hf_storage[i].as_mut_ptr());
                 if nb > 0 && mc.nonnull_rows > 0 {
                     hist_meta.push((i, mc, nb, nm));
                 }

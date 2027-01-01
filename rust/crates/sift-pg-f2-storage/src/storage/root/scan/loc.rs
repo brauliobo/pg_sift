@@ -110,7 +110,7 @@ impl Drop for LocOuterGuard<'_> {
         }
     }
 }
-pub(super) struct LocCbArg<'a> {
+pub(super) struct LocCbArg<'a, 'ctx> {
     #[cfg(feature = "testing")]
     pub parts: core::cell::Cell<u64>,
     #[cfg(feature = "testing")]
@@ -119,21 +119,18 @@ pub(super) struct LocCbArg<'a> {
     pub tid: u64,
     pub loc: *mut CSiftF2Loc,
     pub live_only: bool,
-    pub xc: *mut c_void,
-    pub accept: *const c_void,
-    pub arg: *mut c_void,
+    lookup: super::PointLookup<'ctx>,
 }
-#[derive(Clone, Copy)]
-pub(super) enum GranuleVisitor<'a> {
-    Point(&'a LocCbArg<'a>),
-    Scan(super::HostCallback),
+pub(super) enum GranuleVisitor<'a, 'ctx> {
+    Point(&'a LocCbArg<'a, 'ctx>),
+    Scan(&'a mut sift_pg_table::types::ScanVisitor<'a>),
 }
 pub(super) unsafe fn loc_cb_inner(
     gb: &super::prims::GranuleBuffer,
     pin_p: &mut CSiftF2PartPin,
     gran_id: u32,
     entry: &CSiftPartitionEntry,
-    a: &LocCbArg<'_>,
+    a: &LocCbArg<'_, '_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
@@ -158,29 +155,18 @@ pub(super) unsafe fn loc_cb_inner(
                 })?;
                 let mut dead = false;
                 if !dg.is_null() {
-                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
-                        dg,
-                        r as u16,
-                        a.xc.cast(),
-                        &mut dead,
-                    )?;
+                    let mut validation = match &a.lookup {
+                        super::PointLookup::Validation(state) => Some(state.borrow_mut()),
+                        _ => None,
+                    };
+                    let xc =
+                        validation.as_mut().map_or(ptr::null_mut(), |state| ptr::from_mut(state.xid_cache()).cast());
+                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(dg, r as u16, xc, &mut dead)?;
                 }
                 if !dead {
-                    let ok = if a.accept.is_null() {
-                        true
-                    } else {
-                        let accepted_out = sift_pg_base::guard::host_out(false, |output, eb| {
-                            f2e_loc_accept(
-                                gb.as_ptr(),
-                                crate::host::input_ptr(ptr::from_ref(entry)),
-                                r,
-                                a.arg,
-                                a.accept.cast_mut(),
-                                output,
-                                eb,
-                            )
-                        })?;
-                        accepted_out
+                    let ok = match &a.lookup {
+                        super::PointLookup::Published(cur) => cur.accepts(&*gb.as_ptr().cast(), entry, r)?,
+                        _ => true,
                     };
                     if ok {
                         row = r;
@@ -209,7 +195,7 @@ pub(super) unsafe fn loc_point_rs(
     live_only: bool,
     published: bool,
     range: Option<&crate::storage::part::prune::CF2KeyRange>,
-    callbacks: super::PointCallbacks,
+    mut callbacks: super::PointCallbacks<'_, '_>,
     loc: &mut CSiftF2Loc,
     version: Option<&mut u64>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -237,11 +223,10 @@ pub(super) unsafe fn loc_point_rs(
             tid,
             loc: loc_ptr,
             live_only,
-            xc: callbacks.live,
-            accept: callbacks.accept,
-            arg: callbacks.argument,
+            lookup: callbacks.lookup,
         };
-        let visitor = GranuleVisitor::Point(&loc_arg);
+
+        let plain = matches!(&loc_arg.lookup, super::PointLookup::Plain);
         let mut outer = LocOuterGuard { rel, pins: pins.as_ptr().cast(), loc: loc_ptr, guarded, done: false };
         let sr = StructReadGuard::begin(rel)?;
         let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -250,15 +235,15 @@ pub(super) unsafe fn loc_point_rs(
         let mut v: *const CSiftPlanSnapshot = plan_out.cast();
         let mut cv = (*v).manifest_version;
         let mut found = false;
-        let (index, _owned) = if range.is_none() || !callbacks.packed.is_null() {
+        let (index, _owned) = if range.is_none() || callbacks.packed.is_some() {
             acquire_tid_index(rel, &*v, pins)?
         } else {
             (ptr::null_mut(), None)
         };
-        if !callbacks.packed.is_null() {
+        if let Some(packed) = callbacks.packed {
             let mut hit_out = ptr::null_mut();
             let mut arg_out = ptr::null_mut();
-            f2e_loc_packed(callbacks.packed, cv, &mut hit_out, &mut arg_out);
+            f2e_loc_packed(packed, cv, &mut hit_out, &mut arg_out);
             let taken = sift_f2s3_loc_indexed_probe_rs(
                 rel,
                 store,
@@ -266,14 +251,14 @@ pub(super) unsafe fn loc_point_rs(
                 &mut *index,
                 tid,
                 None,
-                visitor,
+                &loc_arg,
                 super::HostCallback::from_raw(hit_out, arg_out),
                 false,
                 false,
                 &mut *loc_ptr,
             )?;
             let mut pk_found = false;
-            f2e_loc_found(callbacks.packed, &mut pk_found);
+            f2e_loc_found(packed, &mut pk_found);
             found = taken && pk_found;
         }
         if !found {
@@ -293,9 +278,8 @@ pub(super) unsafe fn loc_point_rs(
                     f2e_loc_candidates();
                     let mut end_i: c_int = 0;
                     let first_i = crate::f2::storage::part::prune::sift_f2_key_partitions(
-                        (*v).partitions.cast(),
-                        (*v).npartitions,
-                        rng,
+                        sift_pg_base::guard::opt_slice((*v).partitions.cast(), (*v).npartitions.max(0) as usize),
+                        Some(rng),
                         &mut end_i,
                     );
                     let first = first_i.max(0) as usize;
@@ -320,7 +304,7 @@ pub(super) unsafe fn loc_point_rs(
                             if d.tid_max != 0 && (d.tid_min > tid || d.tid_max < tid) {
                                 return Ok(false);
                             }
-                            if !crate::f2::storage::part::prune::sift_f2_key_range_meets(ptr::from_ref(d).cast(), rng) {
+                            if !crate::f2::storage::part::prune::sift_f2_key_range_meets(d, rng) {
                                 return Ok(false);
                             }
                             #[cfg(feature = "testing")]
@@ -343,7 +327,7 @@ pub(super) unsafe fn loc_point_rs(
                                             tid,
                                             true,
                                             gcache_get_fn,
-                                            visitor,
+                                            &mut GranuleVisitor::Point(&loc_arg),
                                         )
                                     };
                                 if ng <= 16 {
@@ -398,41 +382,41 @@ pub(super) unsafe fn loc_point_rs(
                         &mut *index,
                         tid,
                         gcache_get_fn,
-                        visitor,
+                        &loc_arg,
                         super::HostCallback::default(),
                         att != 0,
-                        !published && callbacks.remap.is_null(),
+                        !published && plain,
                         &mut *loc_ptr,
                     )?;
                 }
-                let result_out = sift_pg_base::guard::host_out(false, |output, eb| {
-                    f2e_loc_finish(
-                        rel.as_ptr(),
-                        crate::host::input_ptr(v),
-                        crate::host::input_ptr(ptr::from_ref(sr.as_ref())),
-                        loc_ptr.cast(),
-                        callbacks.remap.cast_mut(),
-                        callbacks.check.cast_mut(),
-                        callbacks.argument,
-                        tid,
-                        att as i32,
-                        found,
-                        published,
-                        output,
-                        eb,
-                    )
-                })?;
-                found = result_out;
+                if !found && !plain {
+                    found = match &loc_arg.lookup {
+                        super::PointLookup::Published(cur) => cur.remap(&*v, tid, &mut *loc_ptr)?,
+                        super::PointLookup::Validation(state) => state.borrow_mut().contains(rel, &*v, tid)?,
+                        super::PointLookup::Plain => false,
+                    };
+                    if att == 0 && !published {
+                        sift_pg_base::host_result!(f2e_loc_gate(false))?;
+                    }
+                }
+                if found && let Some(check) = callbacks.check.as_mut() {
+                    (*loc_ptr).captured_version = (*v).manifest_version;
+                    sift_pg_base::pg::pg_try_call(|| check(&*loc_ptr))??;
+                    (*loc_ptr).captured_version = 0;
+                }
+                if att == 0 && published {
+                    sift_pg_base::host_result!(f2e_loc_gate(true))?;
+                }
                 cv = (*v).manifest_version;
                 let mut ok = if published {
                     found && crate::f2::manifest::mf::rt_read::recheck_version_inner(sr.as_ref())? == cv
-                } else if found && callbacks.remap.is_null() {
-                    callbacks.check.is_null()
+                } else if found && plain {
+                    callbacks.check.is_none()
                         || crate::f2::manifest::mf::rt_read::entry_current_inner(
                             rel,
-                            (&raw const (*loc_ptr).entry).cast(),
+                            Some(&*(&raw const (*loc_ptr).entry).cast()),
                             cv,
-                            &mut cv,
+                            Some(&mut cv),
                         )?
                 } else {
                     crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?.manifest_version == cv
@@ -506,14 +490,18 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_candidates();
-    fn f2e_loc_found(packed: *mut c_void, found: *mut bool);
-    fn f2e_loc_packed(packed: *mut c_void, version: u64, hit: *mut *mut c_void, arg: *mut *mut c_void);
+    fn f2e_loc_found(packed: *mut sift_pg_table::leaf::CSiftF2PackedTry, found: *mut bool);
+    fn f2e_loc_packed(
+        packed: *mut sift_pg_table::leaf::CSiftF2PackedTry,
+        version: u64,
+        hit: *mut *mut c_void,
+        arg: *mut *mut c_void,
+    );
 }
 sift_pg_base::pg_status! {
-    fn f2e_loc_finish(rel: *mut HostRel, plan: *mut sift_pg_sys::pg::Plan, read: *mut c_void, loc: *mut c_void, remap: *mut c_void, check: *mut c_void, arg: *mut c_void, tid: u64, attempt: i32, found: bool, published: bool, result: *mut bool);
+    fn f2e_loc_gate(published: bool);
     fn f2e_loc_plan(rel: *mut HostRel, pins: *mut sift_abi::HostMemCtx, retry: bool, plan: *mut *mut c_void);
     fn f2e_loc_begin(rel: *mut HostRel, guarded: *mut bool, is_index: *mut bool);
-    fn f2e_loc_accept(buffer: *mut c_void, entry: *mut c_void, row: i32, arg: *mut c_void, accept: *mut c_void, accepted: *mut bool);
     fn f2e_loc_appends(rel: *mut HostRel, part_id: u32, recovery: *mut bool, appends: *mut u64);
 }
 use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;

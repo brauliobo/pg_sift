@@ -133,18 +133,18 @@ pub unsafe fn sift_pend_del_chain_ready_at(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |r| {
-            crate::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at(
-                rel,
-                e,
-                tv,
-                head_page,
+            *r = route_slab::chain_ready_impl(
+                &*rel,
+                &*e.cast(),
+                tv.cast::<crate::manifest::common::CSiftPartTailView>().as_ref(),
+                head_page.cast::<[u8; sift_abi::pg::BLCKSZ]>().as_ref(),
                 min_normal,
                 growing,
                 may_flush_slab,
                 urgent,
-                blocked_slab,
-                r,
-            )
+                blocked_slab.as_mut(),
+            )?;
+            Ok(())
         })
     }
 }
@@ -166,7 +166,8 @@ pub unsafe fn sift_pend_del_worker_ready(rel: *mut HostRel, e: *const CPartition
 pub(crate) unsafe fn sift_l0_slab_due(rel: *mut HostRel, entry: *const CPartitionEntryBuf, horizon: u64) -> CSlabDue {
     unsafe {
         pg_result_out(rel, FromZeros::new_zeroed(), |d| {
-            crate::storage::l0::del::route_slab::sift_r3_l0_slab_due(rel, entry, horizon, d)
+            *d = slab_flush::l0_slab_due_impl(&*rel, entry, horizon)?;
+            Ok(())
         })
     }
 }
@@ -223,13 +224,4 @@ pub unsafe fn sift_del_bulk(
         )
     }
 }
-pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    out: &mut CChainStamp,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(&*rel, part_id, head, 1, out) }
-}
 pub(crate) use crate::storage::l0::del::delete::sift_r3_del_bulk_range as sift_r3_del_bulk_try;
-pub(crate) use crate::storage::l0::del::slab_flush::next_forced_blocker_impl as sift_r3_del_next_forced_blocker_try;

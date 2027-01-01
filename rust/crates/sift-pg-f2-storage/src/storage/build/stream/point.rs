@@ -1,151 +1,88 @@
 use crate::f2::storage::common::raw_slice;
 use crate::storage::build::stream::*;
 use sift_f2_part::point_dir::{point_hash_bytes, point_hash_i64};
+use sift_f2_part::skip_streams::{SectionCaps, SkipStreamRef, encode_section_refs};
 use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
-fn stream_skip_finish_impl(
-    w: &CStreamWriterPtr,
+pub(crate) fn sift_r3_stream_skip_finish(
+    w: &mut StreamWriter<'_>,
     aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
     out: &mut CPartBuf,
 ) -> Result<bool, SiftError> {
     unsafe {
         let budget = sift_r3_saux_skip_budget(aux);
-        let nstreams = *w.nskip_streams();
-        if !w.want_skip() || nstreams == 0 || (budget == 0 && !w.has_explicit_skip()) {
+        let nstreams = w.nskip_streams;
+        if !w.want_skip || nstreams == 0 || (budget == 0 && !w.has_explicit_skip) {
             return Ok(false);
         }
         let off_max = limit_of(c"skip_off_max", i64::from(u32::MAX)) as u64;
-        let mut auto_cap = 0u64;
-        let mut exp_cap = 0u64;
-        sift_r3_saux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
-        let streams_ptr = *w.skip_streams();
-        let mut list: Vec<*mut CSkipStreamCol> = (0..nstreams as usize).map(|i| streams_ptr.add(i)).collect();
-        sift_host::sort::sort_by(&mut list[..], &mut |&a, &b| {
-            let (xa, xb) = (&*a, &*b);
-            xa.col.cmp(&xb.col).then_with(|| xa.kind.cmp(&xb.kind))
-        });
-        let ng = w.ngranules();
-        let h = CSkipIndexHeader {
-            magic: SIFT_SKIP_MAGIC,
-            version: SIFT_SKIP_VERSION,
-            _pad0: 0,
-            nentries: 0,
-            ngranules: ng,
-            _rest: [0; 4],
-        };
-        let at = core::mem::size_of::<CSkipIndexHeader>() as u64
-            + (nstreams as u64) * (core::mem::size_of::<CSkipColDesc>() as u64);
-        let meta = maxalign_u64(((ng as u64) + 1) * 4 + (ng as u64));
-        let mut desc = vec![CSkipColDesc::default(); nstreams as usize];
-        let mut body = <CPartBuf as FromZeros>::new_zeroed();
-        let mut auto_used = 0u64;
-        let mut kept = 0usize;
-        let mut eb = SiftErrBuf::default();
-        for sp in list {
-            let s = &mut *sp;
-            if s.data.len == 0 {
-                continue;
-            }
-            if s.is_explicit {
-                if at + body.len + meta + s.data.len > exp_cap {
-                    continue;
-                }
-            } else if at + auto_used + meta + s.data.len > auto_cap
-                || at + body.len + meta + s.data.len > off_max
-                || at + body.len + meta + s.data.len > exp_cap
-            {
-                continue;
-            } else {
-                auto_used += meta + s.data.len;
-            }
-            skip_stream_ensure_gcap(s, ng)?;
-            let entry_start = body.len;
-            desc[kept] = CSkipColDesc {
-                col: s.col,
-                kind: s.kind,
-                flags: if s.is_explicit { SIFT_SKIP_DESC_EXPLICIT } else { 0 },
-                param: s.param,
-                _pad: 0,
-                meta_off: (at + body.len) as u32,
-                data_off: (at + body.len + meta) as u32,
-            };
-            kept += 1;
-            let mut off = 0u64;
-            for g in 0..=ng as usize {
-                let off32 = off as u32;
-                let st = sift_r3_part_buf_append(&mut body, core::slice::from_ref(&off32), &mut eb);
-                if st != SiftStatus::Ok {
-                    sift_r3_saux_part_buf_free(&mut body);
-                    return Err(err_from_buf(st, &eb));
-                }
-                if g < ng as usize && *s.flags.add(g) == SIFT_SKIP_GRAN_PRESENT {
-                    off += (*s.plen.add(g)) as u64;
-                }
-            }
-            if off != s.data.len {
-                sift_r3_saux_part_buf_free(&mut body);
+        let (mut auto, mut explicit) = (0u64, 0u64);
+        sift_r3_saux_skip_caps(budget, off_max, &mut auto, &mut explicit);
+        let ng = w.ngranules as usize;
+        let raw_streams = sift_pg_base::guard::opt_slice(w.skip_streams, nstreams.max(0) as usize);
+        let mut refs: Vec<SkipStreamRef<'_>> = Vec::with_capacity(raw_streams.len());
+        for s in raw_streams {
+            let cap = (s.gcap as usize).min(ng);
+            let plen = sift_pg_base::guard::opt_slice(s.plen, cap);
+            let flags = sift_pg_base::guard::opt_slice(s.flags, cap);
+            let data = sift_pg_base::guard::opt_slice(s.data.data.cast::<u8>(), s.data.len as usize);
+            let sum: u64 = flags
+                .iter()
+                .zip(plen.iter())
+                .filter(|&(&f, _)| f == SIFT_SKIP_GRAN_PRESENT)
+                .map(|(_, &l)| u64::from(l))
+                .sum();
+            if sum != s.data.len {
                 return Err(invalid_err("sift: stream skip payload offset sum mismatch"));
             }
-            let st1 = sift_r3_part_buf_append(
-                &mut body,
-                sift_pg_base::guard::opt_slice(s.flags.cast::<u8>(), ng as usize),
-                &mut eb,
-            );
-            let st2 = if st1 == SiftStatus::Ok { sift_f2d_gran_part_buf_pad8(&mut body, &mut eb) } else { st1 };
-            if st2 != SiftStatus::Ok || body.len != entry_start + meta {
-                sift_r3_saux_part_buf_free(&mut body);
-                return Err(if st2 != SiftStatus::Ok {
-                    err_from_buf(st2, &eb)
-                } else {
-                    invalid_err("sift: stream skip metadata size mismatch")
-                });
-            }
-            let st3 = sift_r3_part_buf_append(
-                &mut body,
-                sift_pg_base::guard::opt_slice(s.data.data, s.data.len as usize),
-                &mut eb,
-            );
-            if st3 != SiftStatus::Ok {
-                sift_r3_saux_part_buf_free(&mut body);
-                return Err(err_from_buf(st3, &eb));
-            }
+            refs.push(SkipStreamRef {
+                col: s.col,
+                kind: s.kind,
+                is_explicit: s.is_explicit,
+                param: s.param,
+                data,
+                plen,
+                flags,
+            });
         }
-        if kept == 0 {
-            sift_r3_saux_part_buf_free(&mut body);
+        let Some(section) = encode_section_refs(&mut refs, ng, SectionCaps { auto, explicit, offset: off_max }) else {
             return Ok(false);
-        }
-        sift_r3_saux_skip_write_section(out, &h, desc.as_ptr(), nstreams, kept as i32, &mut body)?;
+        };
+        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
+            out,
+            section.as_ptr().cast(),
+            section.len() as u64,
+        )?;
         Ok(true)
     }
 }
-fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
+fn point_stream_free_col(used: &mut usize, pc: &mut CPointStreamCol) {
     if pc.cap == 0 {
         return;
     }
     unsafe {
         scope_free(pc.hashes);
         scope_free(pc.refs);
-        *w.pt_mem_used() -= (pc.cap as usize) * (8 + 4);
+        *used -= (pc.cap as usize) * (8 + 4);
     }
     pc.hashes = ptr::null_mut();
     pc.refs = ptr::null_mut();
     pc.n = 0;
     pc.cap = 0;
 }
-fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
+fn point_stream_init(w: &mut StreamWriter<'_>, gcols: &[CColIn]) {
     unsafe {
         let max_pt_cols = limit_of(c"point_cols", SIFT_POINT_MAX_COLS as i64) as i32;
-        *w.point_inited() = true;
-        if !w.want_point() {
+        w.point_inited = true;
+        if !w.want_point {
             return;
         }
-        let f = w.f();
-        let shared = w.shared();
+        let f = &*w.rel_info;
+        let shared = w.shared;
         for c in 0..f.ncols as usize {
-            if *w.npt_cols() >= max_pt_cols {
+            if w.npt_cols >= max_pt_cols {
                 break;
             }
-            let col = &*gcols.add(c);
+            let col = &gcols[c];
             let ci = c as i32;
             if ci + 1 == f.spec.time_col
                 || ci + 1 == f.spec.time_cols[0]
@@ -175,7 +112,7 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
             if col.kind != SIFT_CELL_INT as i32 && col.kind != SIFT_CELL_STR as i32 {
                 continue;
             }
-            if !shared.is_null() && c < 64 && ((*shared).point_dir_colmask & (1u64 << c)) == 0 {
+            if c < 64 && shared.is_some_and(|sh| sh.point_dir_colmask & (1u64 << c) == 0) {
                 continue;
             }
             let kk = if col.kind == SIFT_CELL_INT as i32 {
@@ -185,8 +122,8 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
             } else {
                 SIFT_PK_TEXT
             };
-            let idx = (*w.npt_cols()) as usize;
-            *w.pt_cols().add(idx) = CPointStreamCol {
+            let idx = w.npt_cols as usize;
+            w.pt_cols[idx] = CPointStreamCol {
                 col: c as u16,
                 key_kind: kk,
                 dropped: false,
@@ -196,31 +133,36 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
                 n: 0,
                 cap: 0,
             };
-            *w.npt_cols() = (idx + 1) as i32;
+            w.npt_cols = (idx + 1) as i32;
         }
     }
 }
-fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt: c_int) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_stream_point_add(
+    w: &mut StreamWriter<'_>,
+    g: u32,
+    gcols: &[CColIn],
+    cnt: c_int,
+) -> Result<(), SiftError> {
     unsafe {
-        if !*w.point_inited() {
+        if !w.point_inited {
             point_stream_init(w, gcols);
         }
-        let npt = *w.npt_cols();
-        if !w.want_point() || npt == 0 {
+        let npt = w.npt_cols;
+        if !w.want_point || npt == 0 {
             return Ok(());
         }
-        let cx = w.cx();
-        let cap_mem = w.pt_mem_cap();
+        let cx = w.cx;
+        let cap_mem = w.pt_mem_cap;
         for k in 0..npt as usize {
-            let pc = &mut *w.pt_cols().add(k);
+            let pc = &mut w.pt_cols[k];
             if pc.dropped {
                 continue;
             }
-            let c = &*gcols.add(pc.col as usize);
+            let c = &gcols[pc.col as usize];
             if !c.tag.is_null() {
                 for r in 0..cnt as usize {
                     if *c.tag.add(r) != 0 {
-                        point_stream_free_col(w, pc);
+                        point_stream_free_col(&mut w.pt_mem_used, pc);
                         pc.dropped = true;
                         break;
                     }
@@ -236,8 +178,8 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
                 if pc.n == pc.cap {
                     let nc = (pc.cap * 2).max(256);
                     let add_bytes = ((nc - pc.cap) as usize) * (8 + 4);
-                    if (*w.pt_mem_used()) + add_bytes > cap_mem {
-                        point_stream_free_col(w, pc);
+                    if w.pt_mem_used + add_bytes > cap_mem {
+                        point_stream_free_col(&mut w.pt_mem_used, pc);
                         pc.dropped = true;
                         break;
                     }
@@ -251,7 +193,7 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
                             let p = if !slot.is_null() {
                                 sift_f2d_repalloc_huge((*slot).cast(), bytes)?
                             } else {
-                                sift_f2d_alloc_huge(cx, bytes, false)?
+                                sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?
                             };
                             *slot = p.cast();
                             Ok(())
@@ -260,7 +202,7 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
                     grow_point_buf(cx, &mut pc.hashes, nc as usize)?;
                     grow_point_buf(cx, &mut pc.refs, nc as usize)?;
                     pc.cap = nc;
-                    *w.pt_mem_used() += add_bytes;
+                    w.pt_mem_used += add_bytes;
                 }
                 let h = if c.kind == SIFT_CELL_INT as i32 {
                     point_hash_i64(*c.i.add(r))
@@ -275,37 +217,36 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
         Ok(())
     }
 }
-fn stream_point_finish_impl(
-    w: &CStreamWriterPtr,
+pub(crate) fn sift_r3_stream_point_finish(
+    w: &mut StreamWriter<'_>,
     part_bytes: u64,
     out: &mut CStringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ng = w.ngranules();
-        if !w.want_point()
-            || w.total_rows() < SIFT_POINT_MIN_ROWS
+        let ng = w.ngranules;
+        if !w.want_point
+            || w.total_rows < SIFT_POINT_MIN_ROWS
             || ng == 0
             || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
         {
             return Ok(false);
         }
         let max_cols = limit_of(c"point_cols", SIFT_POINT_MAX_COLS as i64) as usize;
-        let npt = (*w.npt_cols()) as usize;
-        let mut kept = [ptr::null_mut::<CPointStreamCol>(); SIFT_POINT_MAX_COLS];
+        let npt = w.npt_cols as usize;
+        let mut kept = [0usize; SIFT_POINT_MAX_COLS];
         let mut nkeep = 0usize;
         let mut spent = core::mem::size_of::<CPointHdr>() as u64;
         for k in 0..npt {
             if nkeep >= max_cols {
                 break;
             }
-            let pc = w.pt_cols().add(k);
-            let pcr = &*pc;
+            let pcr = &w.pt_cols[k];
             if pcr.dropped || pcr.n == 0 {
                 continue;
             }
             let cost = sift_r3_saux_point_col_bytes(pcr.n);
             if sift_r3_saux_point_dir_fits(spent, cost, part_bytes, out.len) {
-                kept[nkeep] = pc;
+                kept[nkeep] = k;
                 nkeep += 1;
                 spent += cost;
             }
@@ -320,7 +261,7 @@ fn stream_point_finish_impl(
         host_result!(sift_f2d_gran_sb_spaces(out, (nkeep * csz) as i32))?;
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for k in 0..nkeep {
-            let pc = &mut *kept[k];
+            let pc = &w.pt_cols[kept[k]];
             cols[k].key_kind = pc.key_kind;
             cols[k].nleaves = 1;
             cols[k].leaves = [SIFT_POINT_NO_LEAF; SIFT_POINT_MAX_COMP];
@@ -331,57 +272,8 @@ fn stream_point_finish_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_stream_point_free(w: *mut c_void) {
-    unsafe {
-        let wp = CStreamWriterPtr(w.cast::<u8>());
-        let npt = *wp.npt_cols();
-        for k in 0..npt as usize {
-            point_stream_free_col(&wp, &mut *wp.pt_cols().add(k));
-        }
+pub(crate) fn sift_stream_point_free(w: &mut StreamWriter<'_>) {
+    for pc in &mut w.pt_cols[..w.npt_cols as usize] {
+        point_stream_free_col(&mut w.pt_mem_used, pc);
     }
-}
-pub unsafe fn sift_r3_stream_km_add(
-    w: *mut c_void,
-    gcols: *const CColIn,
-    cnt: c_int,
-) -> Result<(), sift_host::SiftError> {
-    stream_km_add_impl(&CStreamWriterPtr(w.cast::<u8>()), gcols, cnt)
-}
-pub unsafe fn sift_r3_stream_skip_add(
-    w: *mut c_void,
-    g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-) -> Result<(), SiftError> {
-    stream_skip_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
-}
-pub unsafe fn sift_r3_stream_skip_finish(
-    w: *mut c_void,
-    aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
-    out: *mut CPartBuf,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ok = stream_skip_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), aux, &mut *out)?;
-        *ok_out = ok;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_stream_point_add(
-    w: *mut c_void,
-    g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-) -> Result<(), sift_host::SiftError> {
-    stream_point_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
-}
-pub unsafe fn sift_r3_stream_point_finish(
-    w: *mut c_void,
-    part_bytes: u64,
-    out: &mut CStringInfoData,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let ok = stream_point_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), part_bytes, &mut *out)?;
-    *ok_out = ok;
-    Ok(())
 }

@@ -82,36 +82,34 @@ pub(crate) fn part_encode_schema_impl(
     }
 }
 pub fn part_add_tstride_section_impl(
-    secs: *mut CSecInput,
-    nsec: *mut c_int,
-    ng: u32,
-    tstride_off: *mut u32,
-    tstride: *const CPartBuf,
+    secs: &mut [CSecInput],
+    nsec: &mut c_int,
+    tstride_off: &mut [u32],
+    tstride: &CPartBuf,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ts = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
-        let tstride = &*tstride;
+        let ng = tstride_off.len().saturating_sub(1);
         let total = (tstride.len / core::mem::size_of::<CTimeStride>() as u64) as u32;
-        let th = CTStrideHeader { ngranules: ng, total_strides: total };
-        opt_slice_mut(tstride_off, ng as usize + 1)[ng as usize] = total;
+        let th = CTStrideHeader { ngranules: ng as u32, total_strides: total };
+        tstride_off[ng] = total;
         for (p, l) in [
             ((&raw const th).cast::<u8>(), core::mem::size_of::<CTStrideHeader>() as u64),
-            (tstride_off.cast(), (ng as u64 + 1) * 4),
+            (tstride_off.as_ptr().cast(), (tstride_off.len() as u64) * 4),
         ] {
             sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, opt_slice(p, l as usize)))?;
         }
         sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(&mut ts))?;
         sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, opt_slice(tstride.data, tstride.len as usize)))?;
-        sift_part_add_section(secs, nsec, SEC_GRANULE_TSTRIDE, 0, ts.data.cast(), ts.len, false);
+        sift_part_add_section(secs.as_mut_ptr(), nsec, SEC_GRANULE_TSTRIDE, 0, ts.data.cast(), ts.len, false);
         Ok(())
     }
 }
-pub(super) fn part_promos(rows: &CRows, dicts: *mut *mut CR3DictEnc) -> Result<(*mut CColPromo, c_int), SiftError> {
+pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result<(*mut CColPromo, c_int), SiftError> {
     unsafe {
         let nc = rows.ncols;
         let pm = scope_alloc((nc.max(1) as usize) * core::mem::size_of::<CColPromo>(), true)?.cast::<CColPromo>();
         let cols = opt_slice(rows.cols, nc as usize);
-        let dicts = opt_slice_mut(dicts, nc as usize);
         let promos = opt_slice_mut(pm, nc as usize);
         let mut npromo = 0;
         let decl = rows.preagg_decl;
@@ -190,8 +188,8 @@ pub(super) fn write_rows_impl(
             let summarize = level > 0 && !(input.defer_preagg && ng < 16);
             if tier >= SIFT_TIER_WARM_L1 {
                 let dicts = part_dict_encs(input)?;
-                let (promos, npromo) = part_promos(input, dicts)?;
                 let count = input.ncols.max(0) as usize;
+                let (promos, npromo) = part_promos(input, opt_slice_mut(dicts, count))?;
                 let codecs = crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
                     input,
                     tier,
@@ -204,7 +202,7 @@ pub(super) fn write_rows_impl(
                 writer.npromo = npromo;
                 writer.codecs = codecs;
                 if !dicts.is_null() || (&*codecs).nentries > 0 {
-                    put_dicts(input, tier, dicts, &*codecs, &mut writer.dictsec)?;
+                    put_dicts(input, tier, opt_slice(dicts, count), &*codecs, &mut writer.dictsec)?;
                 }
             }
             if summarize && memory.is_null() {
@@ -232,8 +230,7 @@ pub(super) fn write_rows_impl(
         part_rows_writer_finish_impl(w)
     }
 }
-pub unsafe fn sift_part_compressible_bytes(rows: *const CRows, data_bytes: u64) -> u64 {
-    let input = unsafe { &*rows.cast::<CRows>() };
+pub unsafe fn sift_part_compressible_bytes(input: &CRows, data_bytes: u64) -> u64 {
     let nc = input.ncols as usize;
     let nr = input.nrows as u64;
     let mut raw = 0u64;
@@ -244,7 +241,7 @@ pub unsafe fn sift_part_compressible_bytes(rows: *const CRows, data_bytes: u64) 
     }
     data_bytes.saturating_sub(raw)
 }
-pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
+pub fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
     unsafe {
         let (mut lo, mut hi, mut frozen) = (0u32, 0u32, true);
         for &x in xmin {
@@ -316,61 +313,10 @@ pub unsafe fn sift_part_add_section(
 pub(crate) fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
     row_elems_fit_impl(n)
 }
-pub unsafe fn sift_r3_rows_granule_len(
-    rows: *const c_void,
-    from: c_int,
-    out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = rows_granule_len_impl(&*rows.cast::<CRows>(), from)?;
-        *out = n;
-        Ok(())
-    }
-}
-
-pub(crate) fn sift_r3_granule_summarize(
-    g: u32,
-    cnt: c_int,
-    nc: c_int,
-    gi: *const CGranuleIn,
-    gcols: *const CColIn,
-    rec: *const c_char,
-    gd: *mut CGranuleDesc,
-    tix: *mut CTidIndexEntry,
-    tid_end: *mut u32,
-    zones_out: *mut CZone,
-    zone_stride: usize,
-    range_types: *const u32,
-    time_col: c_int,
-    tstride_off: *mut u32,
-    xmin: *const u32,
-    cmin: *const u32,
-    dicts: *const *const c_void,
-    st: *mut CGranuleSummaryState,
-) -> Result<(), sift_host::SiftError> {
-    granule_summarize_impl(
-        g,
-        cnt,
-        nc,
-        gi,
-        gcols,
-        rec,
-        gd,
-        tix,
-        tid_end,
-        zones_out,
-        zone_stride,
-        range_types,
-        time_col,
-        tstride_off,
-        xmin,
-        cmin,
-        dicts,
-        st,
-    )
-}
 pub use self::part_add_tstride_section_impl as sift_r3_part_add_tstride_section;
 pub(crate) use self::part_encode_schema_impl as sift_r3_part_encode_schema;
+pub(crate) use super::granule_summarize_impl as sift_r3_granule_summarize;
+pub use super::rows_granule_len_impl;
 #[derive(Debug)]
 pub struct SiftR3PartWriteRowsArgs {
     pub rel: *mut sift_abi::HostRel,

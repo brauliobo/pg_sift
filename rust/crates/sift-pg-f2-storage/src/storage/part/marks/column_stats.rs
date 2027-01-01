@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::meta::{
     daymask::sift_daymask_concat, key_marks::sift_key_marks_concat, mstats_build::sift_mstats_merge,
     stats::sift_col_stats_merge_with_mstats,
@@ -6,9 +7,17 @@ use crate::f2::storage::meta::{
 use sift_abi::handles::SiftMStatsBuilder;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
-fn same_key_val(kind: i32, a: &CKeyVal, a_str: &[u8], b: &CKeyVal, b_str: &[u8]) -> bool {
+fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
     if kind == (SIFT_CELL_STR as i32) {
-        a_str == b_str
+        if a.len != b.len {
+            return false;
+        }
+        if a.len == 0 {
+            return true;
+        }
+        let sa = unsafe { sift_pg_base::guard::opt_slice(a.p, a.len as usize) };
+        let sb = unsafe { sift_pg_base::guard::opt_slice(b.p, b.len as usize) };
+        sa == sb
     } else if kind == (SIFT_CELL_INT as i32) {
         a.i == b.i
     } else {
@@ -31,23 +40,16 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
         if !dict.is_null() {
             return;
         }
-        let kind = (*col.cast::<CColIn>()).kind;
-        let is_str = kind == (SIFT_CELL_STR as i32);
+        let col_ref = &*col.cast::<CColIn>();
+        let kind = col_ref.kind;
         let mut last = CKeyVal { isnull: true, ..CKeyVal::default() };
-        let mut last_s: &[u8] = &[];
         for r in 0..nrows {
-            let v = sift_f2_marks_cell_val(col.cast(), r);
-            let vs = if is_str && !v.isnull && v.len > 0 {
-                sift_pg_base::guard::opt_slice(v.p, v.len as usize)
-            } else {
-                &[]
-            };
-            if v.isnull || (!last.isnull && same_key_val(kind, &last, last_s, &v, vs)) {
+            let v = sift_f2_marks_cell_val(col_ref, r);
+            if v.isnull || (!last.isnull && same_key_val(kind, &last, &v)) {
                 continue;
             }
             last = v;
-            last_s = vs;
-            if is_str {
+            if kind == (SIFT_CELL_STR as i32) {
                 sift_f2d_ndv_add_bytes(ndv, v.p, v.len);
             } else {
                 let bits = if kind == (SIFT_CELL_INT as i32) { v.i } else { v.f.to_bits() as i64 };
@@ -252,13 +254,17 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
         }
     }
 }
-pub unsafe fn sift_f2_col_stats_codes(b: *mut c_void, c: c_int, dict: *const CDictEnc, seen: *const u64) {
+pub unsafe fn sift_f2_col_stats_codes(
+    b: &mut sift_abi::handles::SiftColStatsBuilder,
+    c: c_int,
+    dict: &CDictEnc,
+    seen: &[u64],
+) {
     unsafe {
-        let ndv = sift_f2d_col_stats_ndv(b, c);
-        let dr = &*dict;
-        for i in 0..(dr.n as usize) {
-            if ((*seen.add(i >> 6)) & (1u64 << (i & 63))) != 0 {
-                sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
+        let ndv = sift_f2d_col_stats_ndv(b.as_ptr().cast(), c);
+        for i in 0..(dict.n as usize) {
+            if (seen[i >> 6] & (1u64 << (i & 63))) != 0 {
+                sift_f2d_ndv_add_bytes(ndv, (*dict.p.add(i)).cast::<u8>(), *dict.len.add(i));
             }
         }
     }
@@ -290,49 +296,53 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
 }
 pub unsafe fn sift_rs_part_col_stats(
     rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    cs: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    part: &sift_pg_col::host::types::CSiftPart,
+    cs: &mut crate::f2::storage::meta::stats::SiftColStatsC,
+) -> Result<bool, sift_host::SiftError> {
+    let part_ptr = ptr::from_ref(part);
     unsafe {
-        *ok_out = false;
-        if sift_f2d_part_section(part, SEC_COL_STATS).is_null() {
-            return Ok(());
+        if sift_f2d_part_section(part_ptr, SEC_COL_STATS).is_null() {
+            return Ok(false);
         }
         let mut blob = ptr::null_mut();
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2d_part_read_sec_try(rel.as_ptr(), part, SEC_COL_STATS, output, &mut blob, eb)
+            sift_f2d_part_read_sec_try(rel.as_ptr(), part_ptr, SEC_COL_STATS, output, &mut blob, eb)
         })?;
-        let hdr = &*part.cast::<CPartHeaderData>();
-        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs.cast());
+        let hdr = &*part_ptr.cast::<CPartHeaderData>();
+        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(
+            blob,
+            len,
+            hdr.ncols,
+            hdr.ngranules,
+            ptr::from_mut(cs).cast(),
+        );
         if !emsg.is_null() {
             let s = core::ffi::CStr::from_ptr(emsg).to_str().unwrap_or("corrupt col stats");
             return Err(corrupt_err(format!("{s}.")));
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub unsafe fn sift_rs_f2_marks_join(
     rel: &sift_abi::HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    secs: *mut CCrcSecInput,
+    src: &[&sift_pg_col::host::types::CSiftPart],
+    secs: &mut [CCrcSecInput],
     nsec: &mut c_int,
-    ext_flags: *mut u8,
+    ext_flags: &mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nu = n.max(0) as usize;
+        let nu = src.len();
+        let n = nu as c_int;
         let read_all_blobs = |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
             let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
             let mut lens: Vec<u64> = vec![0; nu];
             let mut have = 0usize;
-            for i in 0..nu {
+            for (i, &p) in src.iter().enumerate() {
                 let mut b = ptr::null_mut();
                 let mut l = 0u64;
                 if let Err(e) = sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
                     rel.as_ptr(),
-                    *src.add(i),
+                    ptr::from_ref(p),
                     tag,
                     &mut l,
                     &mut b
@@ -357,7 +367,15 @@ pub unsafe fn sift_rs_f2_marks_join(
             let mut mlen = 0u64;
             let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
             if !mjoined.is_null() {
-                sift_part_add_section(secs.cast(), nsec, SEC_MERGEABLE_STATS, 0, mjoined.cast(), mlen, false);
+                sift_part_add_section(
+                    secs.as_mut_ptr().cast(),
+                    nsec,
+                    SEC_MERGEABLE_STATS,
+                    0,
+                    mjoined.cast(),
+                    mlen,
+                    false,
+                );
             }
         }
         let specs = [
@@ -390,7 +408,7 @@ pub unsafe fn sift_rs_f2_marks_join(
                     _ => ptr::null_mut(),
                 };
                 if !joined.is_null() {
-                    sift_part_add_section(secs.cast(), nsec, tag, 0, joined.cast(), len, false);
+                    sift_part_add_section(secs.as_mut_ptr().cast(), nsec, tag, 0, joined.cast(), len, false);
                     *ext_flags |= flag;
                 }
             }
@@ -411,16 +429,21 @@ pub unsafe fn sift_rs_f2_marks_join(
 }
 pub unsafe fn sift_f2_seed_filter(
     rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    d: *const c_void,
-    preds: *const CColPred,
-    npreds: c_int,
-    af: *mut c_void,
+    part: &sift_pg_col::host::types::CSiftPart,
+    d: &crate::f2::storage::abi::base::CPartDesc,
+    preds: &[CColPred],
+    af: &mut SiftAdaptiveFilter,
 ) {
     unsafe {
         pg_result(rel.as_ptr(), || {
-            sift_f2d_seed_filter_apply_try(rel.as_ptr(), part, d.cast(), preds, npreds, af.cast())?;
-            Ok(())
-        });
-    }
+            sift_f2d_seed_filter_apply_try(
+                rel.as_ptr(),
+                ptr::from_ref(part),
+                ptr::from_ref(d).cast(),
+                if preds.is_empty() { ptr::null() } else { preds.as_ptr() },
+                preds.len() as c_int,
+                ptr::from_mut(af),
+            )
+        })
+    };
 }

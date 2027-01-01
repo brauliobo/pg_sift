@@ -14,6 +14,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+pub use sift_pg_sys::pg::{ERRCODE_DATA_CORRUPTED, ERRCODE_IO_ERROR, ERRCODE_SYSTEM_ERROR};
 use std::ffi::CString;
 pub const fn pg_errcode(s: &[u8; 5]) -> c_int {
     crate::abi::consts::pg_sqlstate(s) as i32
@@ -21,15 +22,12 @@ pub const fn pg_errcode(s: &[u8; 5]) -> c_int {
 pub const POLICY_UNSUPPORTED: c_int = sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as i32;
 pub const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
 pub const POLICY_INVALID_PARAMETER: c_int = pg_errcode(b"22023");
-pub const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
 pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
-pub const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
 pub const POLICY_INSUFFICIENT_PRIVILEGE: c_int = pg_errcode(b"42501");
 pub use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
 pub const POLICY_DATETIME_RANGE: c_int = pg_errcode(b"22008");
 pub const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
 pub const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
-pub const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
 pub const ERRCODE_NOT_NULL: c_int = pg_errcode(b"23502");
 /// C-ABI mirror of `SiftTierPolicy` (`src/col/f2/tier/ffi.h`, 56 bytes).
 #[repr(C)]
@@ -124,18 +122,16 @@ pub unsafe fn tier_op_manifest_refs(rel: &HostRel, a: &mut CTierPgOp) -> Result<
                     rel,
                     &meta,
                     a.u0,
-                    a.p0.cast(),
-                    a.p1.cast(),
+                    a.p0.cast::<core::mem::MaybeUninit<sift_f2_manifest::wire::SiftTierPartRef>>().as_mut(),
+                    a.p1.cast::<core::mem::MaybeUninit<c_int>>().as_mut(),
                 );
             } else if a.n0 == 3 {
                 a.n1 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier_batch(
                     rel,
                     &meta,
-                    a.p0.cast(),
-                    a.n1,
-                    a.p1.cast(),
-                    a.p2.cast(),
-                    ptr::null_mut(),
+                    sift_pg_base::guard::opt_slice(a.p0.cast(), a.n1.max(0) as usize),
+                    sift_pg_base::guard::opt_slice_mut(a.p1.cast(), a.n1.max(0) as usize),
+                    sift_pg_base::guard::opt_slice_mut(a.p2.cast(), a.n1.max(0) as usize),
                 );
             }
         })

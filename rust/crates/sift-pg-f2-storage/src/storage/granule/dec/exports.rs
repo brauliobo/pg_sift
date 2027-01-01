@@ -4,10 +4,8 @@ pub unsafe extern "C" fn sift_chunk_close(c: *mut CChunk) {
         chunk_close_impl(unsafe { &mut *c });
     }
 }
-pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
-    if !c.is_null() {
-        chunk_release_strs_impl(unsafe { &mut *c });
-    }
+pub fn sift_chunk_release_strs(c: &mut CChunk) {
+    chunk_release_strs_impl(c);
 }
 pub fn sift_chunk_rank_advance(c: &CChunk, cur_word: &mut c_int, cur_rank: &mut c_int, target_row: c_int) -> c_int {
     chunk_rank_advance_impl(c, &mut *cur_word, &mut *cur_rank, target_row)
@@ -15,89 +13,29 @@ pub fn sift_chunk_rank_advance(c: &CChunk, cur_word: &mut c_int, cur_rank: &mut 
 pub fn sift_chunk_rank(c: &CChunk, row: c_int) -> c_int {
     chunk_rank_impl(c, row)
 }
-pub unsafe fn sift_str_own_free(own: *mut CStrOwn) {
+pub fn sift_str_own_free(o: &mut CStrOwn) {
     unsafe {
-        if own.is_null() {
-            return;
-        }
-        let o = &mut *own;
         for slot in &mut o.a {
             scope_free(*slot);
             *slot = ptr::null_mut();
         }
     }
 }
-pub unsafe fn sift_r3_chunk_open(
-    v: *const CGranuleView,
-    idx: c_int,
-    c: *mut CChunk,
+pub unsafe fn sift_r3_chunk_dict(
+    c: *const CChunk,
+    d: *mut CGranuleDict,
+    codes: *mut *const c_char,
+    codes_len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { chunk_open_impl(&*v, idx, &mut *c) }
-}
-pub unsafe fn sift_r3_chunk_validity_len(
-    rf: *const CChunkRef,
-    nrows: c_int,
-    out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let l = chunk_validity_len_impl(&*rf, nrows)?;
-        *out = l;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_chunk_nonnull_rows(
-    rf: *const CChunkRef,
-    p: *const c_char,
-    len: u32,
-    nrows: c_int,
-    out: *mut u16,
-    cap: u16,
-    out_cnt: *mut u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let body = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize);
-        let n = chunk_nonnull_rows_impl(&*rf, body, nrows, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
-        *out_cnt = n;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_granule_nonnull_rows(
-    v: *const CGranuleView,
-    col: c_int,
-    out: *mut u16,
-    cap: u16,
-    out_cnt: *mut u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = granule_nonnull_rows_impl(&*v, col, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
-        *out_cnt = n;
-        Ok(())
-    }
+    unsafe { chunk_dict_impl(&*c, &mut *d, &mut *codes, &mut *codes_len) }
 }
 pub unsafe fn sift_r3_chunk_exc_mask(c: *const CChunk, out: *mut *const u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let m = chunk_exc_mask_impl(&*c)?;
-            *out = m;
+            *out = chunk_exc_mask_impl(&*c)?;
             Ok(())
         })
     }
-}
-pub unsafe fn sift_r3_cc_blob_ints(
-    p: *const c_char,
-    avail: u32,
-    nvals: u32,
-    k0: c_int,
-    k1: c_int,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    let raw = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), avail as usize) };
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
-    cc_blob_ints_impl(raw, nvals, k0, k1, dst)
-}
-pub fn sift_r3_chunk_ints(c: &CChunk, k0: c_int, k1: c_int, out: *mut i64) -> Result<(), sift_host::SiftError> {
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
-    chunk_ints_impl(c, k0, k1, dst)
 }
 pub unsafe fn sift_r3_chunk_f8(
     c: *const CChunk,
@@ -105,7 +43,7 @@ pub unsafe fn sift_r3_chunk_f8(
     k1: c_int,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_f8_impl(unsafe { &*c }, k0, k1, out)
+    unsafe { chunk_f8_impl(&*c, k0, k1, sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize)) }
 }
 pub unsafe fn sift_r3_chunk_f8_sel(
     c: *const CChunk,
@@ -121,13 +59,53 @@ pub unsafe fn sift_r3_chunk_f8_sel(
         })
     }
 }
-pub unsafe fn sift_r3_chunk_dict(
-    c: *const CChunk,
-    d: *mut CGranuleDict,
-    codes: *mut *const c_char,
-    codes_len: *mut u32,
+pub unsafe fn sift_r3_chunk_nonnull_rows(
+    rf: *const CChunkRef,
+    p: *const c_char,
+    len: u32,
+    nrows: c_int,
+    out: *mut u16,
+    cap: u16,
+    out_cnt: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { chunk_dict_impl(&*c, &mut *d, &mut *codes, &mut *codes_len) }
+    unsafe {
+        *out_cnt = chunk_nonnull_rows_impl(
+            &*rf,
+            sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize),
+            nrows,
+            sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)),
+        )?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_chunk_validity_len(
+    rf: *const CChunkRef,
+    nrows: c_int,
+    out: *mut u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        *out = chunk_validity_len_impl(&*rf, nrows)?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_granule_nonnull_rows(
+    v: *const CGranuleView,
+    col: c_int,
+    out: *mut u16,
+    cap: u16,
+    out_cnt: *mut u16,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        *out_cnt = granule_nonnull_rows_impl(&*v, col, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_chunk_open(
+    v: *const CGranuleView,
+    idx: c_int,
+    c: *mut CChunk,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { chunk_open_impl(&*v, idx, &mut *c) }
 }
 pub unsafe fn sift_r3_chunk_strs_own(
     c: *const CChunk,
@@ -137,24 +115,19 @@ pub unsafe fn sift_r3_chunk_strs_own(
     len: *mut u32,
     own: *mut CStrOwn,
 ) -> Result<(), sift_host::SiftError> {
-    chunk_strs_own_impl(unsafe { &*c }, k0, k1, p, len, own)
-}
-pub(crate) fn sift_r3_chunk_fixed16_sel(
-    c: &CChunk,
-    idx: *const u32,
-    n: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    chunk_fixed16_sel_impl(c, idx, n, p, len)
-}
-pub(crate) fn sift_r3_chunk_str_one(
-    c: &CChunk,
-    k: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    chunk_str_one_impl(c, k, p, len)
+    let n = (k1 - k0).max(0) as usize;
+    let ptrs = p.cast::<core::mem::MaybeUninit<*const c_char>>();
+    let lens = len.cast::<core::mem::MaybeUninit<u32>>();
+    unsafe {
+        chunk_strs_own_impl(
+            &*c,
+            k0,
+            k1,
+            sift_pg_base::guard::opt_slice_mut(ptrs, n),
+            sift_pg_base::guard::opt_slice_mut(lens, n),
+            own.as_mut(),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn run_in_arena<F>(a: *mut CArena, err: *mut CArenaErr, rewind: bool, f: F) -> bool
@@ -266,7 +239,12 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     cap: u16,
     count: *mut u16,
 ) -> bool {
-    unsafe { run_in_arena(a, err, true, || sift_r3_granule_nonnull_rows(v, col, out, cap, count)) }
+    unsafe {
+        run_in_arena(a, err, true, || {
+            *count = granule_nonnull_rows_impl(&*v, col, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_granule_point_ints_a(
     a: *mut CArena,

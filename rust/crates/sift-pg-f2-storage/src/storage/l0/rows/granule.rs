@@ -186,10 +186,7 @@ impl SlabGranules {
 
 fn column_context() -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: the new context belongs to the returned value alone, and its parent is never deleted.
-    unsafe {
-        let cx = sift_f2d_mcxt_create(TopMemoryContext, c"sift granule column".as_ptr())?;
-        PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("a memory context without an address"))
-    }
+    unsafe { sift_f2d_mcxt_create(TopMemoryContext.as_ref(), c"sift granule column") }
 }
 
 impl GranuleReader for SlabGranules {

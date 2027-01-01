@@ -537,7 +537,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
             unsafe {
                 bm25a_cscan_begin_leaf_try(
                     node,
-                    estate,
+                    &*estate,
                     eflags,
                     &mut info,
                     &mut pg_handles,
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
                 node,
                 active(&ss.pg_handles)?,
                 ancestors.cast(),
-                es,
+                &*es,
                 ss.info.mode,
                 ss.k,
                 ss.info.ties,

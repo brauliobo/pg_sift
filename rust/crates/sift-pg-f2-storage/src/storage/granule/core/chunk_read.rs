@@ -38,14 +38,14 @@ pub unsafe fn sift_rs_granule_strs_range(
     }
 }
 pub(crate) unsafe fn sift_rs_granule_dict_codes(
-    v: *const CGranuleView,
+    vr: &CGranuleView,
     col: c_int,
     map: &[u32],
-    out: *mut i64,
-    isnull: *mut bool,
+    out: &mut [i64],
+    isnull: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        decode_column(v, col, out, isnull, |cr, values| {
+        decode_column(vr, col, out, isnull, |cr, values| {
             if cr.enc == SIFT_CENC_ALL_NULL {
                 return Ok(());
             }
@@ -54,7 +54,12 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
             }
             if !values.is_empty() {
                 let mut codes = vec![0; cc_cap32(values.len())];
-                sift_rs_cc_blob_u32(cr.body, cr.body_len, cr.nnonnull as u32, map.len() as u32, codes.as_mut_ptr())?;
+                sift_rs_cc_blob_u32(
+                    opt_slice(cr.body.cast::<u8>(), cr.body_len as usize),
+                    cr.nnonnull as u32,
+                    map.len() as u32,
+                    &mut codes,
+                )?;
                 for (value, code) in values.iter_mut().zip(codes) {
                     *value = i64::from(map[code as usize]);
                 }
@@ -147,7 +152,8 @@ pub unsafe fn sift_rs_exc_reader_open(
         err_ref.entries = exc_entries(err_ref.chunk.exc);
         err_ref.n_entries = u32::from((&*err_ref.chunk.exc).n_entries);
         err_ref.payloads = err_ref.entries.add((err_ref.n_entries as usize) + 1).cast::<c_char>();
-        err_ref.mask = exc_mask_of(err_ref.chunk.exc, (*err_ref.chunk.exc).flags);
+        let m = exc_mask_of(&*err_ref.chunk.exc, (*err_ref.chunk.exc).flags);
+        err_ref.mask = if m.is_empty() { ptr::null() } else { m.as_ptr() };
         Ok(())
     }
 }
@@ -191,9 +197,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             {
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
-            if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0
-                || !exc_row_maybe(opt_slice(exc_mask_of(h, hr.flags), SIFT_GRANULE_ROWS.div_ceil(64)), row as u32)
-            {
+            if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0 || !exc_row_maybe(exc_mask_of(&*h, hr.flags), row as u32) {
                 return Ok(());
             }
             let nent = usize::from(hr.n_entries);

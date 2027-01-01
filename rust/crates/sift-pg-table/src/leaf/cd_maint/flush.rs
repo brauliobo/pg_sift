@@ -62,16 +62,7 @@ unsafe fn cdf_relocate_stale(
                         ptr::null_mut(),
                     )
                 } else {
-                    locate_checked_packed_res(
-                        rel,
-                        ptr::from_ref(store).cast_mut(),
-                        h.tid(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::from_mut(&mut loc),
-                        ptr::null_mut(),
-                    )?
+                    locate_checked_packed_res(rel, store, h.tid(), None, None, &mut loc, None)?
                 };
                 if !found {
                     sift_col_delta_stage_release(cd_p, oi);
@@ -145,7 +136,7 @@ impl HeldLocation {
 }
 impl Drop for HeldLocation {
     fn drop(&mut self) {
-        unsafe { sift_f2_gbuf_unhold(self.0.gb.cast()) };
+        unsafe { sift_f2_gbuf_unhold(&*self.0.gb.cast()) };
     }
 }
 fn cdf_table_fallback(
@@ -453,7 +444,7 @@ pub unsafe fn cdf_flush_part_try(
                     let run = &ord[lo as usize..];
                     cd.half_moved = outermost_sub(run.iter().map(|&at| &*cd.items.add(at as usize)));
                     if is_idx {
-                        sift_cdi_fallback(rel, ts, cd, run)?;
+                        sift_cdi_fallback(rel, ts.as_mut(), cd, run)?;
                     } else {
                         cdf_table_fallback(rel, &*store_p, cd, ord, lo)?;
                     }

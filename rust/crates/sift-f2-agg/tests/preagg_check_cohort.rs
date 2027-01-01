@@ -7,6 +7,7 @@
 
 use core::ffi::CStr;
 
+use sift_f2_agg::bound_agg::BoundAgg;
 use sift_f2_agg::f2_root::check_aux_preagg::check_preagg;
 use sift_f2_agg::f2_root::check_chunks::{
     VAL_F8, VAL_INT, VAL_NONE, VAL_STR, check_f8_zone_values, check_fsst_integrity, check_int_zone_values,
@@ -33,9 +34,8 @@ use sift_f2_agg::map_preagg::emit_cost::{
     map_time_fraction, preopen_estimate_cells,
 };
 use sift_f2_agg::map_preagg::kmap::{
-    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, cube_has_dist_leaf, enum_aggs_count_only,
-    enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count, i64_zone_slice, in_zone_bounds,
-    pag_enum_hash,
+    KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, cube_has_dist_leaf, enum_dict_all_collision_free,
+    enum_hash_collision_free, enum_hash_count, i64_zone_slice, in_zone_bounds, pag_enum_hash,
 };
 use sift_f2_agg::preagg::cost_model::{
     MapCostShareIn, PriceCubeBaseIn, compute_map_cost_shares, price_matched_cube_base, scale_preagg_cube_stats,
@@ -59,8 +59,7 @@ use sift_f2_agg::two_preagg::cohort::{
     live_data_blocks, match_pair_rollup_dims, plan_kinds_month_only, whole_month_days,
 };
 use sift_f2_agg::two_preagg::par_reduce::{
-    can_worker_reduce_keys, fill_dense_sel_mask, filter_bin_aggs, group_dist_aggs, month_in_plan, scale_f64_acc,
-    scale_i128_parts, two_preagg_gran_bytes,
+    can_worker_reduce_keys, fill_dense_sel_mask, month_in_plan, scale_f64_acc, scale_i128_parts, two_preagg_gran_bytes,
 };
 use sift_f2_agg::two_preagg::worker_pool::{
     RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState, compute_native_keys_mask,
@@ -202,12 +201,8 @@ fn preagg_pred_cost_and_plan_live() {
         vec_len: 1024,
     });
     assert!(est.est_cells > 0.0);
-    // Regression: empty optional dist_mode/dist/bin_mask must still populate meas_mask.
     let (_dm, mm, _distm, _nb, _nf) = sift_f2_agg::map_preagg::emit_cost::map_read_spec_agg_masks(
-        &[0, 2, -1],
-        &[],
-        &[],
-        &[],
+        &[0, 2, -1].map(|meas| BoundAgg { meas, ..BoundAgg::default() }),
         false,
         false,
         0,
@@ -349,7 +344,6 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert!(enum_hash_collision_free(&[0, 3, 6], b"abcdef", b"abc").is_some());
     assert!(enum_dict_all_collision_free(&[0, 3, 6], b"abcdef"));
     assert_eq!(enum_hash_count(&[1, 2, 3, 4], &[10, 20, 30, 40], None, 3), 30);
-    assert!(enum_aggs_count_only(&[0, 1], 0, 1, 2));
     assert!(cube_has_dist_leaf(5, &[5], &[]));
     assert_eq!(in_zone_bounds(&[1, 5, 10, 20], 4, 12), (5, 10));
     assert_eq!(i64_zone_slice(&[1, 5, 10, 20], 4, 12), (1, 2));
@@ -370,25 +364,6 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert!(scale_f64_acc(2.0, 0.0, false, 3).is_some());
     assert!(two_preagg_gran_bytes(10, 4, 4, 1, 8, false, 8, 0, 4, false, 0, 1, 32, 8, 64, 16, 1024) > 0);
     assert!(can_worker_reduce_keys(&[2], &[100], 100, 950));
-    let mut seen = [false; 2];
-    let mut grp = [0i32; 2];
-    assert_eq!(
-        group_dist_aggs(
-            0,
-            &[3, 3],
-            &[0, 0],
-            &[false, false],
-            &[2, 2],
-            &[false, false],
-            &[0, 0],
-            3,
-            &mut seen,
-            &mut grp
-        ),
-        2
-    );
-    let mut bin_out = [0i32; 2];
-    assert_eq!(filter_bin_aggs(&[0, 1], &[1, 2], 1, 0, &mut bin_out), 1);
 
     assert!(any_null_slice(&[false, true]));
     let mut v = [0u64; 1];

@@ -30,7 +30,6 @@ use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::sift_esc_prepared_locks_possible;
 use crate::lock::held::{ExclusiveEntry, SharedEntry};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
-use crate::lock::row::CItemPointer;
 use crate::lock::tier1_xact::{sift_tbl_rowlock_subxact_cb, sift_tbl_rowlock_xact_callback};
 use crate::row::orch::{row_delta_ack_inner, row_part_count_inner, row_state_at_inner, sift_row_state_result};
 use crate::types::{CEscModes, CSiftPartitionEntry};
@@ -39,23 +38,18 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+pub use sift_pg_sys::pg::TM_FailureData;
+pub(crate) fn empty_failure() -> TM_FailureData {
+    TM_FailureData { ctid: sift_abi::ffi::CItemPointerData::default().into(), xmax: 0, cmax: 0, traversed: false }
+}
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 use sift_table_f2::lock::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
-#[repr(C)]
-#[derive(Debug, Default)]
-pub struct CTmFailureData {
-    pub(crate) ctid: CItemPointer,
-    _pad0: u16,
-    pub(crate) xmax: u32,
-    pub(crate) cmax: u32,
-    pub(crate) traversed: bool,
-    _pad1: [u8; 3],
-}
 /// What the lock of a stripe protects, beside its entries.
 #[repr(C)]
 #[derive(Debug)]
@@ -103,10 +97,10 @@ pub struct CSiftRowLockShmLayout {
     dir_overflows: AtomicU64,
 }
 const _: () = {
-    assert!(size_of::<CTmFailureData>() == 20);
-    assert!(offset_of!(CTmFailureData, xmax) == 8);
-    assert!(offset_of!(CTmFailureData, cmax) == 12);
-    assert!(offset_of!(CTmFailureData, traversed) == 16);
+    assert!(size_of::<TM_FailureData>() == 20);
+    assert!(offset_of!(TM_FailureData, xmax) == 8);
+    assert!(offset_of!(TM_FailureData, cmax) == 12);
+    assert!(offset_of!(TM_FailureData, traversed) == 16);
     assert!(size_of::<StripeHdr>() == 128);
     assert!(size_of::<DirectoryHdr>() == 128);
 };
@@ -144,11 +138,6 @@ pub fn sift_rowlock_txn_cx() -> Option<McxtRef<'static>> {
         }
     }
     cx
-}
-#[inline]
-const fn citem_to_tid(c: CItemPointer) -> u64 {
-    let blk = ((c.blkid_hi as u32) << 16) | (c.blkid_lo as u32);
-    ((blk as u64) << 16) | (c.posid as u64)
 }
 #[inline]
 pub const fn xid_fxid_at(next: u64, xid: u32) -> u64 {
@@ -215,7 +204,7 @@ pub fn lock_2pc_probe(
     relid: u32,
     tid: u64,
     mode: c_int,
-    tmfd: &mut CTmFailureData,
+    tmfd: &mut TM_FailureData,
 ) -> Result<c_int, SiftError> {
     let lm = sift_rs_lock_2pc_mode(mode);
     Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd)? { TM_BEING_MODIFIED } else { TM_OK })

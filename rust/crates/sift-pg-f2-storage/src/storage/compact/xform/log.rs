@@ -33,15 +33,6 @@ use sift_host::SiftError;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 pub use sift_pg_table::types::CSiftTransformPrepared;
-/// Prefix mirror of `SiftU64Set` (`src/core/runtime.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftU64SetPrefix {
-    pub key: *const u64,
-    pub used: *const u64,
-    pub mask: u64,
-    pub n: u64,
-}
 const _: () = assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
 use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
@@ -390,9 +381,9 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             if new_out_r.len() > 1 {
                 sort_out_idx_entries(&mut new_out_r);
             }
-            sift_f2d_meta_upgrade_minor_try(rel.as_ptr(), SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG)?;
+            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG)?;
             if any_col_lineage {
-                sift_f2d_meta_upgrade_minor_try(rel.as_ptr(), SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST)?;
+                sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST)?;
             }
             let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
                 .iter()

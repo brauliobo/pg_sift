@@ -11,12 +11,11 @@ use crate::common::{
 use crate::f2::defaults_paths::sift_rs_tbl_f2_paths_distinct;
 use crate::host::sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum;
 use crate::host::{
-    sift_col_shred_leaf, sift_col_shred_nleaves, sift_defaults_add, sift_defaults_add_dropped, sift_defaults_check,
-    sift_defaults_decode, sift_defaults_encode, sift_defaults_free, sift_defaults_new, sift_defaults_status_text,
-    sift_f2_def_hint, sift_f2_def_kind, sift_f2_inspect_partitions, sift_f2_pg_blk_read_try,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try, sift_f2_rel_invalidate, sift_plan_cache_get,
-    sift_r3_mcxt_current, sift_r3_part_open_desc, sift_r3_part_read_section, sift_r3_rs_num64_datum,
-    sift_r3_stage_note_uncommitted_layout,
+    column_encoding, sift_col_shred_leaf, sift_col_shred_nleaves, sift_defaults_add, sift_defaults_add_dropped,
+    sift_defaults_check, sift_defaults_decode, sift_defaults_encode, sift_defaults_free, sift_defaults_new,
+    sift_defaults_status_text, sift_f2_inspect_partitions, sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_page_expect_try, sift_f2_rel_invalidate, sift_plan_cache_get, sift_r3_mcxt_current,
+    sift_r3_part_open_desc, sift_r3_part_read_section, sift_r3_rs_num64_datum, sift_r3_stage_note_uncommitted_layout,
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::ddl::ddl_build_col_map_try;

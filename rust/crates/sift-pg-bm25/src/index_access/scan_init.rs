@@ -281,7 +281,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
 /// `node` and `estate` must be live PostgreSQL custom scan and executor state pointers.
 pub(crate) unsafe fn fb_begin_rs(
     node: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: &sift_abi::PgExecutorState,
     eflags: c_int,
 ) -> Result<(usize, bool, ScanHandles), SiftError> {
     // SAFETY: the caller supplies live PostgreSQL scan and executor pointers.
@@ -292,7 +292,7 @@ pub(crate) unsafe fn fb_begin_rs(
             let a = requests::FallbackInit::run_checked(|r| {
                 r.action = 0;
                 r.scan = node.cast();
-                r.heap_slot = estate.cast();
+                r.heap_slot = estate.as_ptr().cast();
                 r.load_slot = td.cast();
             });
             let (h, heap, ttable, qcxt, snap, min_ops) =

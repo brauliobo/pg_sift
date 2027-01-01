@@ -3,6 +3,7 @@ use crate::host::pg_drop_owned_slot;
 use crate::leaf::slot_fetch::*;
 use crate::types;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::mcxt::pg_own_box;
 fn set_state(slot: &sift_abi::HostSlot, state: Option<&mut SlotStateRs>) {
     let raw = state.map_or(ptr::null_mut(), ptr::from_mut);
@@ -234,7 +235,7 @@ pub struct SlStoreSourceReq<'a> {
 pub unsafe fn sl_store_source_try(
     SlStoreSourceReq { slot, rel, store, pin, gid, rw, blk, br, tid, gb, map, gm, rcx, frames }: SlStoreSourceReq<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    c_op(28, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() })?;
+    slot.clear()?;
     let si = slot_inspect(slot);
     if !si.is_f2 {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rcx.as_ptr()) };
@@ -282,7 +283,7 @@ pub unsafe fn sl_store_source_try(
         } else {
             ptr::null_mut()
         };
-        ss.pin = if !blk.is_null() { unsafe { sift_f2_pin_hold_ref(pin.cast()) }.cast() } else { ptr::null_mut() };
+        ss.pin = if !blk.is_null() { unsafe { sift_f2_pin_hold_ref(&*pin.cast()) }.cast() } else { ptr::null_mut() };
         ss.granule_id = gid;
         ss.row = rw;
         ss.gm = gm;
@@ -344,7 +345,7 @@ pub(crate) unsafe fn ft_store_locked_step_try(
         let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
         if let Some(now) = unsafe { crate::leaf::cache::locate_cached(rel, store, tid) }? {
             hold_location(&now)?;
-            unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
+            unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
             *loc = now;
         } else if entry_current_inner(rel, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
             return Ok(Some(false));
@@ -356,7 +357,7 @@ pub(crate) unsafe fn ft_store_locked_step_try(
             return Ok(Some(false));
         };
         hold_location(&now)?;
-        unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
+        unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
         *loc = now;
         Ok(unsafe { try_store_delta_point(f, rel, store, loc, slot, cur_cx) }?.then_some(true))
     })

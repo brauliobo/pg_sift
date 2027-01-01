@@ -59,7 +59,7 @@ pub(crate) enum V4LeafReadMode<'a> {
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct V4LeafDecodeResult {
     pub used_bytes: usize,
-    pub first_src_gen: Option<u64>,
+    pub first_record: Option<DerivedRecord>,
 }
 
 /// Format 2.5 normalized V4 leaf packer with scratch-safe speculative LZ4 staging.
@@ -487,37 +487,6 @@ fn prepare_v4_leaf<'a, C: Lz4Codec + ?Sized>(
     }
 }
 
-/// Decodes a single slice record at `idx` from a Format 2.5 V4 leaf payload.
-pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
-    codec: &C,
-    blkno: u32,
-    payload: &[u8],
-    n: usize,
-    idx: usize,
-) -> Result<DerivedRecord, SiftError> {
-    if n == 0 || idx >= n || n > V4_LEAF_LZ4_CAP {
-        return Err(SiftError::corrupt_index(format!("Block {blkno} has an invalid Format 2.5 derived leaf index."))
-            .with_detail(format!("idx={idx} n={n}")));
-    }
-    let (hdr, body, _) = prepare_v4_leaf(codec, blkno, payload, n)?;
-    let raw = body.as_slice();
-    let slices_end = n * SiftDerivedSliceRecord::WIRE_SIZE;
-    let compact_end = slices_end + usize::from(hdr.ncompact) * DerivedCompactPart::WIRE_SIZE;
-    let full_end = compact_end + usize::from(hdr.nfull) * SIFT_PART_DESC_WIRE_SIZE;
-    let slice_off = idx * SiftDerivedSliceRecord::WIRE_SIZE;
-    let s = SiftDerivedSliceRecord::decode(&raw[slice_off..slice_off + SiftDerivedSliceRecord::WIRE_SIZE])?;
-    decode_v4_slice(
-        blkno,
-        &s,
-        &raw[slices_end..compact_end],
-        hdr.ncompact,
-        &raw[compact_end..full_end],
-        hdr.nfull,
-        &raw[full_end..],
-        hdr.nstamps,
-    )
-}
-
 /// Decodes or verifies a Format 2.5 V4 leaf payload using the exhaustive
 /// [`V4LeafReadMode`] enum (eliminating NULL-deref on `VerifyOnly` checks).
 pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
@@ -539,7 +508,7 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
     match mode {
         V4LeafReadMode::VerifyOnly => {
             if n == 0 {
-                return Ok(V4LeafDecodeResult { used_bytes, first_src_gen: None });
+                return Ok(V4LeafDecodeResult { used_bytes, first_record: None });
             }
             let s0 = SiftDerivedSliceRecord::decode(&raw[..SiftDerivedSliceRecord::WIRE_SIZE])?;
             let rec0 = decode_v4_slice(
@@ -552,11 +521,11 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                 stamps_base,
                 hdr.nstamps,
             )?;
-            Ok(V4LeafDecodeResult { used_bytes, first_src_gen: Some(rec0.link.src_gen) })
+            Ok(V4LeafDecodeResult { used_bytes, first_record: Some(rec0) })
         }
         V4LeafReadMode::DecodeAll(out) => {
             out.reserve(n);
-            let mut first_src_gen = None;
+            let mut first_record = None;
             for i in 0..n {
                 let off = i * SiftDerivedSliceRecord::WIRE_SIZE;
                 let s = SiftDerivedSliceRecord::decode(&raw[off..off + SiftDerivedSliceRecord::WIRE_SIZE])?;
@@ -571,11 +540,11 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                     hdr.nstamps,
                 )?;
                 if i == 0 {
-                    first_src_gen = Some(rec.link.src_gen);
+                    first_record = Some(rec);
                 }
                 out.push(rec);
             }
-            Ok(V4LeafDecodeResult { used_bytes, first_src_gen })
+            Ok(V4LeafDecodeResult { used_bytes, first_record })
         }
     }
 }

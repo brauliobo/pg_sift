@@ -20,6 +20,7 @@ pub(crate) use self::emit::wide_write_impl;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::build::core::staging::{FilePos, StageFile};
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::part::base::format::part_admit_impl;
@@ -30,74 +31,61 @@ use crate::f2::storage::part::base::{
     SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR,
     SIFT_WIDE_STREAM_MAGIC,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::colz;
 struct WideSpool {
-    file: *mut sift_abi::HostBufFile,
+    file: Option<StageFile>,
     mem: Vec<u8>,
     mem_limit: usize,
 }
 impl WideSpool {
-    fn new(stream_bytes: u64, mem_limit: usize) -> Result<Self, SiftError> {
-        let mut spool = Self { file: ptr::null_mut(), mem: Vec::new(), mem_limit };
-        if stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES as u64 && sift_r3_pf_temp_file_limit() != 0 {
-            unsafe {
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut spool.file)))?;
-            }
+    fn new(mem_limit: usize, is_in_file: bool) -> Result<Self, SiftError> {
+        Ok(Self { file: if is_in_file { Some(Self::create_file()?) } else { None }, mem: Vec::new(), mem_limit })
+    }
+    fn create_file() -> Result<StageFile, SiftError> {
+        // SAFETY: a part is written in one call, which its memory context and its transaction outlive.
+        unsafe { StageFile::create(sift_r3_mcxt_current(), None) }
+    }
+    fn close(self) -> Result<(), SiftError> {
+        self.file.map_or(Ok(()), StageFile::close)
+    }
+    fn write(&mut self, src: &[u8]) -> Result<FilePos, SiftError> {
+        if self.file.is_none() && self.mem.len() + src.len() > self.mem_limit && sift_r3_pf_temp_file_limit() != 0 {
+            let mut file = Self::create_file()?;
+            file.write(&core::mem::take(&mut self.mem))?;
+            self.file = Some(file);
         }
-        Ok(spool)
-    }
-    fn close(&mut self, abort: bool) -> Result<(), sift_host::SiftError> {
-        unsafe { crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut self.file, abort) }
-    }
-    fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
-        unsafe { sift_r3_pf_buffile_write_try(&*self.file, bytes.as_ptr().cast(), bytes.len()) }
-    }
-    fn write(&mut self, src: &[u8]) -> Result<(c_int, i64), SiftError> {
-        unsafe {
-            if !self.file.is_null() {
-                return self.write_file(src);
-            }
-            if self.mem.len() + src.len() > self.mem_limit && sift_r3_pf_temp_file_limit() != 0 {
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_create_temp(false, (&raw mut self.file)))?;
-                if !self.mem.is_empty() {
-                    let _ = self.write_file(&self.mem)?;
-                    self.mem = Vec::new();
-                }
-                return self.write_file(src);
-            }
-            let off = self.mem.len() as i64;
-            if self.mem.len() + src.len() > MAX_ALLOC_SIZE {
-                return Err(limit_err(
-                    "wide part temporary spool buffer exceeds maximum allocation size",
-                    "Store shorter values, or write fewer rows at a time.",
-                ));
-            }
-            self.mem.extend_from_slice(src);
-            Ok((0, off))
+        if let Some(file) = &mut self.file {
+            let at = file.pos();
+            file.write(src)?;
+            return Ok(at);
         }
-    }
-    fn read(&self, fileno: c_int, off: i64, dst: &mut [u8]) -> Result<(), SiftError> {
-        if !self.file.is_null() {
-            return unsafe {
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_seek(self.file, fileno, off, 0))?;
-                sift_pg_base::host_result!(crate::c::sift_host_buffile_read_exact(
-                    self.file,
-                    dst.as_mut_ptr(),
-                    dst.len()
-                ))
-            };
+        if self.mem.len() + src.len() > MAX_ALLOC_SIZE {
+            return Err(limit_err(
+                "wide part temporary spool buffer exceeds maximum allocation size",
+                "Store shorter values, or write fewer rows at a time.",
+            ));
         }
-        let start = off as usize;
-        dst.copy_from_slice(&self.mem[start..start + dst.len()]);
+        let at = FilePos::default().plus(self.mem.len());
+        self.mem.extend_from_slice(src);
+        Ok(at)
+    }
+    fn read(&mut self, at: FilePos, dst: &mut [u8]) -> Result<(), SiftError> {
+        let Some(file) = &mut self.file else {
+            let start = at.offset();
+            dst.copy_from_slice(&self.mem[start..start + dst.len()]);
+            return Ok(());
+        };
+        if file.read(at, dst)? < dst.len() {
+            return Err(corrupt_err("Wide write: temporary file ends early"));
+        }
         Ok(())
     }
 }
 struct WideTmpBlock {
-    fileno: c_int,
-    tmp_off: i64,
+    at: FilePos,
     bd: CWideBlockDesc,
 }
 struct WideStreamWriter {
@@ -147,11 +135,10 @@ impl WideStreamWriter {
                 Some(clen) => &comp_buf[..clen],
                 None => &self.raw_buf,
             };
-            let (fileno, tmp_off) = tmp.write(src)?;
+            let at = tmp.write(src)?;
             let crc = sift_simd::agg::crc32c(src);
             self.blocks.push(WideTmpBlock {
-                fileno,
-                tmp_off,
+                at,
                 bd: CWideBlockDesc {
                     file_off: self.payload_len,
                     comp_len: src.len() as u32,
@@ -224,35 +211,30 @@ struct WidePageEmitter<'a> {
     ext: &'a [CExtent],
     ext_i: usize,
     blk_i: u32,
-    bw: *mut c_void,
-    run: *mut c_void,
+    writer: &'a mut PartWriter,
     buf: [u8; SIFT_PAGE_PAYLOAD],
     used: usize,
 }
 impl WidePageEmitter<'_> {
     fn flush_page(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            if self.used == 0 {
-                return Ok(());
-            }
-            while self.ext_i < self.ext.len() && self.blk_i >= self.ext[self.ext_i].nblocks {
-                self.ext_i += 1;
-                self.blk_i = 0;
-            }
-            if self.ext_i >= self.ext.len() {
-                return Err(corrupt_err("sift: wide page emitter ran out of allocated extents"));
-            }
-            let blk = self.ext[self.ext_i].start + self.blk_i;
-            self.blk_i += 1;
-            let (fresh, pg) = sift_r3_pf_bulk_page_try(self.bw, self.run, blk)?;
-            let mut page = PageWriter::init(&mut *pg.cast(), SiftPageType::Data, self.part_gen, self.part_id);
-            page.write_payload_at(0, &self.buf[..self.used])?;
-            if fresh {
-                sift_r3_pf_bulk_run_write_try(self.run, blk, pg)?;
-            }
-            self.used = 0;
-            Ok(())
+        if self.used == 0 {
+            return Ok(());
         }
+        while self.ext_i < self.ext.len() && self.blk_i >= self.ext[self.ext_i].nblocks {
+            self.ext_i += 1;
+            self.blk_i = 0;
+        }
+        if self.ext_i >= self.ext.len() {
+            return Err(corrupt_err("sift: wide page emitter ran out of allocated extents"));
+        }
+        let blk = self.ext[self.ext_i].start + self.blk_i;
+        self.blk_i += 1;
+        self.writer.page(blk, |pg| {
+            let mut page = PageWriter::init(pg, SiftPageType::Data, self.part_gen, self.part_id);
+            page.write_payload_at(0, &self.buf[..self.used])
+        })?;
+        self.used = 0;
+        Ok(())
     }
     fn write(&mut self, mut data: &[u8]) -> Result<(), SiftError> {
         while !data.is_empty() {
@@ -268,7 +250,7 @@ impl WidePageEmitter<'_> {
     }
     fn emit_stream(
         &mut self,
-        tmp: &WideSpool,
+        tmp: &mut WideSpool,
         w: &WideStreamWriter,
         hdr: &CWideStreamHdr,
         io_buf: &mut [u8],
@@ -290,7 +272,7 @@ impl WidePageEmitter<'_> {
             for b in &w.blocks {
                 sift_pg_base::host_result!(sift_host_check_interrupts())?;
                 let clen = b.bd.comp_len as usize;
-                tmp.read(b.fileno, b.tmp_off, &mut io_buf[..clen])?;
+                tmp.read(b.at, &mut io_buf[..clen])?;
                 self.write(&io_buf[..clen])?;
             }
             Ok(())

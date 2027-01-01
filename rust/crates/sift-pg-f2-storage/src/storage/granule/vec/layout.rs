@@ -80,11 +80,25 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
     }
 }
 
-pub(super) fn array_layout_from_lengths_impl(
-    len: &[i64],
-    isnull: &[bool],
-    out: &mut CArrayLayout,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_array_layout_from_lengths(
+    len: *const i64,
+    isnull: *const bool,
+    n: u32,
+    out: *mut CArrayLayout,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let nu = n as usize;
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            array_layout_from_lengths_impl(
+                sift_pg_base::guard::opt_slice(len, nu),
+                sift_pg_base::guard::opt_slice(isnull, nu),
+                &mut *out,
+            )
+        })
+    }
+}
+pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CArrayLayout) -> Result<(), SiftError> {
     let nu = len.len();
     let len_cnt = nu.max(1);
     let off_cnt = nu + 1;
@@ -253,7 +267,7 @@ pub(crate) fn key_present_check_impl(h: &CKeyPresentHdr, nrows: c_int) -> Result
     Ok(())
 }
 
-pub(super) fn vec_cursor_open_key_present_impl(
+pub fn vec_cursor_open_key_present_impl(
     v: &CGranuleView,
     col: c_int,
     cur: &mut CGranVecCursor,
@@ -284,7 +298,35 @@ pub(super) fn vec_cursor_open_key_present_impl(
     }
 }
 
-pub(super) fn vec_cursor_key_present_impl(
+pub unsafe fn sift_r3_vec_cursor_open_key_present(
+    v: *const CGranuleView,
+    col: c_int,
+    cur: *mut CGranVecCursor,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_pg_base::guard::run_ffi(err, || vec_cursor_open_key_present_impl(&*v, col, &mut *cur)) }
+}
+pub unsafe fn sift_r3_vec_cursor_key_present(
+    cur: *mut CGranVecCursor,
+    row_off: u16,
+    nrows: u16,
+    out_mask: *mut u64,
+    st_out: *mut c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *st_out = vec_cursor_key_present_impl(
+                &mut *cur,
+                row_off,
+                nrows,
+                sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_VEC_WORDS),
+            )?;
+            Ok(())
+        })
+    }
+}
+pub fn vec_cursor_key_present_impl(
     cur: &mut CGranVecCursor,
     row_off: u16,
     nrows: u16,
@@ -407,84 +449,43 @@ pub unsafe fn sift_granule_dict_materialize_range(
 /// # Safety
 /// `lay`, `mask`, `runs` must be valid per the C-ABI contract.
 pub unsafe fn sift_array_layout_runs(
-    lay: *const CArrayLayout,
-    mask: *const u64,
+    lay: &CArrayLayout,
+    mask: Option<&[u64]>,
     off: c_int,
     n: c_int,
-    runs: *mut [u32; 2],
-    max_runs: c_int,
+    runs: &mut [[u32; 2]],
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let lay = &*lay;
-        if max_runs <= 0 || n <= 0 || lay.n_elems == 0 {
-            return 0;
+    let max_runs = runs.len() as c_int;
+    if max_runs <= 0 || n <= 0 || lay.n_elems == 0 {
+        return 0;
+    }
+    let mut nruns: c_int = 0;
+    let nw = (n + 63) / 64;
+    let mask = mask.unwrap_or(&[]);
+    let offsets = unsafe { opt_slice(lay.offsets, lay.n_parents as usize + 1) };
+    for w in 0..nw {
+        let mut bits = if !mask.is_empty() { mask[w as usize] } else { u64::MAX };
+        if w * 64 + 64 > n {
+            bits &= (1u64 << (n - w * 64)) - 1;
         }
-        let mut nruns: c_int = 0;
-        let nw = (n + 63) / 64;
-        let mask = opt_slice(mask, nw as usize);
-        let runs = opt_slice_mut(runs, max_runs as usize);
-        let offsets = opt_slice(lay.offsets, lay.n_parents as usize + 1);
-        for w in 0..nw {
-            let mut bits = if !mask.is_empty() { mask[w as usize] } else { u64::MAX };
-            if w * 64 + 64 > n {
-                bits &= (1u64 << (n - w * 64)) - 1;
+        while bits != 0 {
+            let r = (off + w * 64 + bits.trailing_zeros() as i32) as usize;
+            bits &= bits - 1;
+            let (lo, hi) = (offsets[r], offsets[r + 1]);
+            if lo == hi {
+                continue;
             }
-            while bits != 0 {
-                let r = (off + w * 64 + bits.trailing_zeros() as i32) as usize;
-                bits &= bits - 1;
-                let (lo, hi) = (offsets[r], offsets[r + 1]);
-                if lo == hi {
-                    continue;
-                }
-                if nruns > 0 && runs[(nruns - 1) as usize][1] == lo {
-                    runs[(nruns - 1) as usize][1] = hi;
-                } else if nruns < max_runs {
-                    runs[nruns as usize] = [lo, hi];
-                    nruns += 1;
-                } else {
-                    runs[(nruns - 1) as usize][1] = hi;
-                }
+            if nruns > 0 && runs[(nruns - 1) as usize][1] == lo {
+                runs[(nruns - 1) as usize][1] = hi;
+            } else if nruns < max_runs {
+                runs[nruns as usize] = [lo, hi];
+                nruns += 1;
+            } else {
+                runs[(nruns - 1) as usize][1] = hi;
             }
         }
-        nruns
     }
-}
-
-/// # Safety
-/// `v`, `cur`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_vec_cursor_open(
-    v: *const CGranuleView,
-    col: c_int,
-    vtype: c_int,
-    cur: *mut CGranVecCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        {
-            let _f = || vec_cursor_open_impl(&*v, col, vtype, &mut *cur);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
-    }
-}
-
-/// # Safety
-/// `cur`, `dst`, `exc_out`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_vec_cursor_decode(
-    cur: *mut CGranVecCursor,
-    row_off: u32,
-    nrows: u16,
-    dst: *mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            vec_cursor_decode_impl(&mut *cur, row_off, nrows, &mut *dst, exc_out.as_mut())
-        })
-    }
+    nruns
 }
 
 /// # Safety
@@ -498,7 +499,13 @@ pub unsafe fn sift_r3_granule_decode_vec(
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe { granule_decode_vec_impl(&*v, col, row_off, nrows, &mut *dst, exc_out.as_mut()) }
+    unsafe {
+        let exc = granule_decode_vec_impl(&*v, col, row_off, nrows, &mut *dst, !exc_out.is_null())?;
+        if let Some(slot) = exc_out.as_mut() {
+            *slot = exc.map_or(ptr::null(), ptr::from_ref);
+        }
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -548,79 +555,17 @@ pub unsafe fn sift_r3_granule_array_layout_valid(
     }
 }
 
-/// # Safety
-/// `len`, `isnull`, `out`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_array_layout_from_lengths(
-    len: *const i64,
-    isnull: *const bool,
-    n: u32,
-    out: *mut CArrayLayout,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let nu = n as usize;
-        sift_pg_base::guard::run_ffi(err, || {
-            array_layout_from_lengths_impl(raw_slice(len, nu), raw_slice(isnull, nu), &mut *out)
-        })
-    }
-}
-
-/// # Safety
-/// `v`, `cur`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_vec_cursor_open_key_present(
-    v: *const CGranuleView,
-    col: c_int,
-    cur: *mut CGranVecCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        {
-            let _f = || vec_cursor_open_key_present_impl(&*v, col, &mut *cur);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
-    }
-}
-
-/// # Safety
-/// `cur`, `out_mask`, `st_out`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_vec_cursor_key_present(
-    cur: *mut CGranVecCursor,
-    row_off: u16,
-    nrows: u16,
-    out_mask: *mut u64,
-    st_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            // SAFETY: `cur` is valid and properly aligned per caller contract.
-            let st = vec_cursor_key_present_impl(&mut *cur, row_off, nrows, opt_slice_mut(out_mask, SIFT_VEC_WORDS))?;
-            // SAFETY: `st_out` is valid and within bounds per caller contract.
-            *st_out = st;
-            Ok(())
-        })
-    }
-}
-
-/// # Safety
-/// `v`, `out_mask`, `st_out` must be valid per the C-ABI contract.
 #[cfg(feature = "testing")]
-pub unsafe fn sift_r3_granule_decode_key_present(
+pub fn sift_r3_granule_decode_key_present(
     v: &CGranuleView,
     col: c_int,
     row_off: u16,
     nrows: u16,
-    out_mask: *mut u64,
-    st_out: &mut c_int,
-) -> Result<(), SiftError> {
-    // SAFETY: zeroed cursor initialized below.
+    out_mask: &mut [u64],
+) -> Result<c_int, SiftError> {
     let mut cur: CGranVecCursor = FromZeros::new_zeroed();
-    vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
-    let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, unsafe { opt_slice_mut(out_mask, SIFT_VEC_WORDS) });
+    vec_cursor_open_key_present_impl(v, col, &mut cur)?;
+    let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
     vec_cursor_close_impl(&mut cur);
-    let st = r?;
-    *st_out = st;
-    Ok(())
+    r
 }

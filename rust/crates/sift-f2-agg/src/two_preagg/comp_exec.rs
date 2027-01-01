@@ -1,7 +1,7 @@
 //! Companion index, granule-set, lookup-chain, and cell-accumulator helpers for
 //! `src/col/f2/agg/two_preagg_{comp,par,shared}.c` (`#![forbid(unsafe_code)]`).
 
-pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
+use crate::bound_agg::{BoundAgg, DistSource};
 use std::collections::HashSet;
 
 use crate::preagg::live_engine::pag_bin_f8;
@@ -277,8 +277,7 @@ pub fn two_need_nn_elems(
     agg_src: &[u8],
     agg_has_bin: &[bool],
     agg_fclause: &[i32],
-    pb_meas: &[i32],
-    pb_dist_mode: &[u8],
+    aggs: &[BoundAgg],
     nn_meas: i32,
     bin_meas: u8,
     enum_used: bool,
@@ -288,7 +287,7 @@ pub fn two_need_nn_elems(
         return false;
     }
     let nn_m1 = (nn_meas + 1) as u8;
-    let n = agg_src.len().min(agg_has_bin.len()).min(agg_fclause.len()).min(pb_meas.len()).min(pb_dist_mode.len());
+    let n = agg_src.len().min(agg_has_bin.len()).min(agg_fclause.len()).min(aggs.len());
     for j in 0..n {
         let src = agg_src[j];
         if (src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && agg_has_bin[j])) && bin_meas != nn_m1 {
@@ -302,11 +301,11 @@ pub fn two_need_nn_elems(
                 | STWO_AGG_ELEM_SUM_AVG
                 | STWO_AGG_ELEM_MINMAX
                 | STWO_AGG_ELEM_CNT_COL
-        ) && pb_meas[j] != nn_meas
+        ) && aggs[j].meas != nn_meas
         {
             return true;
         }
-        if src == STWO_AGG_DIST_ATTR && pb_dist_mode[j] == DIST_SRC_LIST && bin_meas != nn_m1 {
+        if src == STWO_AGG_DIST_ATTR && matches!(aggs[j].dist, DistSource::List(_)) && bin_meas != nn_m1 {
             return true;
         }
         if src == STWO_AGG_ELEM_CNT_STAR && agg_fclause[j] > 0 && enum_used && !has_nn_enum {
@@ -566,12 +565,9 @@ pub fn null_sub_review_in_a_minus_b(bin0: usize, bin1: usize, mask: u8, require_
 
 /// Assigns unique `(dim, bin)` distinct-input slots for a two-level fold granule (`two_preagg_init_dist`).
 pub fn two_init_dist_slots(
-    naggs: usize,
     nbins: usize,
     has_bin_meas: bool,
-    dist_mode: &[u8],
-    dist_idx: &[i32],
-    bin_mask: &[u8],
+    aggs: &[BoundAgg],
     dist_cap: &[u32],
     set_slot: &mut [i8],
     dst_dim: &mut [u8],
@@ -581,24 +577,20 @@ pub fn two_init_dist_slots(
     set_slot.fill(-1);
     let mut nsets = 0usize;
     let max_sets = dst_dim.len().min(dst_bin.len()).min(dst_cap.len());
-    for j in 0..naggs.min(dist_mode.len()).min(dist_idx.len()).min(bin_mask.len()).min(dist_cap.len()) {
-        if dist_mode[j] != DIST_SRC_LIST {
+    for (agg, &cap) in aggs.iter().zip(dist_cap) {
+        let DistSource::List(d) = agg.dist else {
             continue;
-        }
-        let d = dist_idx[j];
-        if d < 0 {
-            continue;
-        }
+        };
         let du = d as usize;
         for b in 0..nbins {
-            if has_bin_meas && ((bin_mask[j] >> b) & 1) == 0 {
+            if has_bin_meas && !agg.reads_bin(b) {
                 continue;
             }
             let flat = du * 6 + b;
             if flat < set_slot.len() && set_slot[flat] < 0 && nsets < max_sets {
                 dst_dim[nsets] = du as u8;
                 dst_bin[nsets] = b as u8;
-                dst_cap[nsets] = dist_cap[j];
+                dst_cap[nsets] = cap;
                 set_slot[flat] = nsets as i8;
                 nsets += 1;
             }

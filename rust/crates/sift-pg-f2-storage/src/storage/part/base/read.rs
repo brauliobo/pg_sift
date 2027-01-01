@@ -15,7 +15,7 @@ use crate::f2::storage::part::sec_comp::{self, CSecBlockDir};
 use crate::f2::storage::root::stor::part_io::{
     part_read_page, part_read_page_slices, part_read_slices, part_read_streamed,
 };
-use crate::f2::storage::tier::build_anchor::{sift_rs_tier_host_read, sift_rs_tier_host_read_ranges};
+use crate::f2::storage::root::stor::{sift_f2d_tier_host_read_ranges_try, sift_f2d_tier_host_read_try};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::range_within;
@@ -31,7 +31,7 @@ pub(crate) fn alloc_bytes(cx: Option<&HostMemCtx>, len: usize) -> Result<*mut [u
     // SAFETY: both contexts are live.
     let at = unsafe {
         let cx = cx.map_or_else(|| sift_r3_mcxt_current(), HostMemCtx::as_ptr);
-        sift_f2d_alloc_huge(cx, len.max(1), false)?
+        sift_f2d_alloc_huge(cx.as_ref(), len.max(1), false)?
     };
     Ok(ptr::slice_from_raw_parts_mut(at.cast(), len))
 }
@@ -91,7 +91,14 @@ impl<'a> PartViewRef<'a> {
         }
         if let Some(remote) = self.remote() {
             // SAFETY: `remote` belongs to the part and `dst` takes the bytes.
-            return unsafe { sift_rs_tier_host_read(rel, remote.as_ptr(), off, dst.len() as u64, dst.as_mut_ptr()) };
+            return unsafe {
+                sift_f2d_tier_host_read_try(
+                    rel,
+                    remote.cast().as_ref(),
+                    off,
+                    sift_pg_base::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()),
+                )
+            };
         }
         if self.wide().is_some() {
             return wide_read_bytes(rel, *self, off, dst);
@@ -120,15 +127,7 @@ impl<'a> PartViewRef<'a> {
         }
         if let Some(remote) = self.remote() {
             // SAFETY: `remote` belongs to the part and every range lies in `dst`.
-            return unsafe {
-                sift_rs_tier_host_read_ranges(
-                    rel,
-                    remote.as_ptr(),
-                    ranges.as_ptr().cast(),
-                    ranges.len() as c_int,
-                    dst.as_mut_ptr().cast(),
-                )
-            };
+            return unsafe { sift_f2d_tier_host_read_ranges_try(rel, remote.cast().as_ref(), ranges, dst) };
         }
         if self.is_inline() {
             for r in ranges {

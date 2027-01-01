@@ -2,13 +2,11 @@ pub use crate::host::{
     sift_am_oid_is_derived, sift_cache_discard_all, sift_index_retirement_begin, sift_maint_here_available,
 };
 use core::ffi::{c_int, c_void};
-pub use sift_pg_base::pg::externs::{
-    GetTopTransactionIdIfAny, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
-    pfree,
-};
+pub use sift_pg_base::pg::externs::{TransactionIdDidCommit, TransactionIdIsInProgress, pfree};
+use sift_pg_sys::pg::TransactionIdIsCurrentTransactionId;
+pub use sift_pg_sys::pg::heap_freetuple;
 unsafe extern "C" {
-    fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
-    pub fn heap_freetuple(htup: *mut sift_pg_base::sys::pg::HeapTupleData);
+    pub fn sift_tbl_leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 }
 pub use sift_pg_base::pg::externs::list_free;
 pub use sift_pg_base::pg::externs::sift_tbl_is_table;

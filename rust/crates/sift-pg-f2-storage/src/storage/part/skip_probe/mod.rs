@@ -115,6 +115,23 @@ fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
         SIFT_SKIP_MAY_MATCH
     }
 }
+struct SkipQueryView<'a> {
+    ivals: &'a [i64],
+    hashes: &'a [u64],
+    dict: Option<&'a CDictPredCache>,
+}
+impl CSkipQuery {
+    #[inline]
+    fn view(&self) -> SkipQueryView<'_> {
+        unsafe {
+            SkipQueryView {
+                ivals: sift_pg_base::guard::opt_slice(self.ivals, self.nivals as usize),
+                hashes: sift_pg_base::guard::opt_slice(self.hashes, self.nhashes as usize),
+                dict: self.dict.as_ref(),
+            }
+        }
+    }
+}
 fn int_holds(q: &CSkipQuery, v: i64) -> bool {
     match q.op {
         SIFT_COL_CMP_EQ => v == q.scalar,
@@ -123,10 +140,7 @@ fn int_holds(q: &CSkipQuery, v: i64) -> bool {
         SIFT_COL_CMP_LE => v <= q.scalar,
         SIFT_COL_CMP_GT => v > q.scalar,
         SIFT_COL_CMP_GE => v >= q.scalar,
-        _ => {
-            let set = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
-            set.binary_search(&v).is_ok() == (q.op == SIFT_COL_CMP_IN)
-        }
+        _ => q.view().ivals.binary_search(&v).is_ok() == (q.op == SIFT_COL_CMP_IN),
     }
 }
 fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
@@ -151,7 +165,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
             if q.op == SIFT_COL_CMP_LT || q.op == SIFT_COL_CMP_LE { hit } else { !hit }
         }
         _ => {
-            let ivals = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
+            let ivals = q.view().ivals;
             let lo = ivals.partition_point(|&v| v < base);
             let mut hit = 0u64;
             for &v in &ivals[lo..] {
@@ -207,7 +221,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     }
                     return verdict_of(any, all, no_nulls);
                 }
-                let qh = sift_pg_base::guard::opt_slice(q.hashes, q.nhashes as usize);
+                let qh = q.view().hashes;
                 if qh.len() > nd {
                     for i in 0..nd {
                         let o = 8 + i * 8;
@@ -235,10 +249,9 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 SIFT_SKIP_PRUNE
             }
             1 => {
-                if pay.len() != usize::from(d.param) * 8 || q.dict.is_null() {
+                let Some(dc) = q.view().dict.filter(|_| pay.len() == usize::from(d.param) * 8) else {
                     return SIFT_SKIP_MAY_MATCH;
-                }
-                let dc = &*q.dict;
+                };
                 let mut any = 0u64;
                 let mut rest = 0u64;
                 for i in 0..usize::from(d.param) {
@@ -278,7 +291,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     return SIFT_SKIP_MAY_MATCH;
                 };
                 if d.kind == 4 {
-                    let qh = sift_pg_base::guard::opt_slice(q.hashes, q.nhashes as usize);
+                    let qh = q.view().hashes;
                     if view.probe_any(qh) { SIFT_SKIP_MAY_MATCH } else { SIFT_SKIP_PRUNE }
                 } else if view.probe_all(&q.tri[..q.ntri as usize]) {
                     SIFT_SKIP_MAY_MATCH
@@ -306,7 +319,7 @@ pub unsafe fn sift_rs_skip_open(
         if sr.len < hdr_sz {
             return Err(corrupt_err("The skipping indexes of the part are shorter than their header."));
         }
-        let r = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipReader>(), true).cast::<CSkipReader>();
+        let r = pg_alloc(None, core::mem::size_of::<CSkipReader>(), true).cast::<CSkipReader>();
         if r.is_null() {
             return Err(oom_err());
         }
@@ -333,8 +346,8 @@ pub unsafe fn sift_rs_skip_open(
             return Ok(());
         }
         let ne = rr.h.nentries as usize;
-        rr.desc = pg_alloc(ptr::null_mut(), ne * (desc_sz as usize), false).cast::<SkipColDesc>();
-        rr.meta = pg_alloc(ptr::null_mut(), ne * core::mem::size_of::<EntryMeta>(), true).cast::<EntryMeta>();
+        rr.desc = pg_alloc(None, ne * (desc_sz as usize), false).cast::<SkipColDesc>();
+        rr.meta = pg_alloc(None, ne * core::mem::size_of::<EntryMeta>(), true).cast::<EntryMeta>();
         if rr.desc.is_null() || rr.meta.is_null() {
             return Err(oom_err());
         }
@@ -463,4 +476,6 @@ pub unsafe fn sift_rs_skip_check(
     }
 }
 mod query;
+mod value;
 pub use query::*;
+pub(crate) use value::{KeyValue, skip_keeps};

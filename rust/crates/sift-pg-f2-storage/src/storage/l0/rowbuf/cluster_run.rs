@@ -101,7 +101,7 @@ fn try_morton_cluster(
     };
     Ok(c_int::from(moved))
 }
-fn gate_note(gate: Option<&mut CClusterGate>, trial: bool, moved: bool) -> bool {
+fn gate_note(gate: Option<&mut ClusterGate>, trial: bool, moved: bool) -> bool {
     if let Some(g) = gate
         && trial
     {
@@ -115,7 +115,7 @@ fn cluster_internal(
     rb: &mut CRowBuf,
     spec: &CSiftPartSpec,
     tier: c_int,
-    mut gate: Option<&mut CClusterGate>,
+    mut gate: Option<&mut ClusterGate>,
     orig_kinds: Option<&[c_int]>,
     allow_morton: bool,
     mut cross_out: Option<&mut bool>,
@@ -123,10 +123,7 @@ fn cluster_internal(
     if let Some(out) = cross_out.as_deref_mut() {
         *out = false;
     }
-    let trial = match gate.as_deref() {
-        None => true,
-        Some(g) => g.probes < SIFT_CLUSTER_PROBES || g.since >= SIFT_CLUSTER_REPROBE,
-    };
+    let trial = gate.as_deref().is_none_or(ClusterGate::wants_trial);
     if !trial && let Some(g) = gate.as_deref_mut() {
         g.since += 1;
         if !g.moved {
@@ -234,7 +231,7 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     rb: &mut CRowBuf,
     spec: *const CSiftPartSpec,
     tier: c_int,
-    gate: *mut CClusterGate,
+    gate: *mut ClusterGate,
     orig_kinds: *const c_int,
     allow_morton: bool,
     cross_out: *mut bool,

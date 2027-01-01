@@ -159,9 +159,8 @@ pub(super) fn encode_and_open_one(
     gin.min_xid = u64::from(F2T_FROZEN_XID);
     gin.max_xid = u64::from(F2T_FROZEN_XID);
     let mut out = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
-    let mut desc = CGranuleDesc::default();
     crate::guard::call_host(|eb| unsafe { sift_f2d_gran_sb_init(&mut out, eb) })?;
-    crate::guard::call_host(|eb| unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, eb) })?;
+    let desc = unsafe { sift_rs_granule_encode(&mut out, &gin) }?;
     let raw = unsafe {
         let v = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len.max(0) as usize).to_vec();
         if !out.data.is_null() {

@@ -130,51 +130,43 @@ struct PageFiltCtx<'a> {
     vis: &'a mut CSiftTblVis,
     pdel: &'a mut crate::f2::mvcc::SiftTblPagePdelRs,
     cx: sift_pg_base::pg::McxtRef<'a>,
-    err: Option<SiftError>,
 }
-unsafe extern "C" fn filt_gran_cb(
-    gb: *mut CSiftF2GranuleBuf,
-    e: *const CSiftPartitionEntry,
-    t: *const CSiftPartTailView,
-    arg: *mut c_void,
-) -> bool {
+unsafe fn filt_gran_cb(
+    buffer: &sift_abi::handles::SiftF2GranuleBuf,
+    e: &CSiftPartitionEntry,
+    pd_head: u32,
+    f: &mut PageFiltCtx<'_>,
+) -> Result<(), SiftError> {
     unsafe {
-        let f = &mut *arg.cast::<PageFiltCtx<'_>>();
-        let res = (|| -> Result<(), SiftError> {
-            let ix = f.pdel.get((*e).part_id, (*t).pd_head, f.vis, f.cx)?;
-            let (vr, g) = (&mut *f.vis, &*gb);
-            if snap_type_of(&*vr.snap) == SNAPSHOT_MVCC
-                && !g.pin.is_null()
-                && ins_all_vis(vr, g)
-                && pin_dv_granule_res(&*vr.rel, g)?.is_none()
+        let gb = buffer.as_ptr().cast::<CSiftF2GranuleBuf>();
+        let ix = f.pdel.get(e.part_id, pd_head, f.vis, f.cx)?;
+        let (vr, g) = (&mut *f.vis, &*gb);
+        if snap_type_of(&*vr.snap) == SNAPSHOT_MVCC
+            && !g.pin.is_null()
+            && ins_all_vis(vr, g)
+            && pin_dv_granule_res(&*vr.rel, g)?.is_none()
+        {
+            let ti = pin_tidx_res(&*vr.rel, g)?;
+            if ix.is_none_or(|px| !pdel_idx_may_hit_granule(px, ti))
+                && sift_rs_f2_dense_vblock_mark(ti.tid_min, ti.tid_max, g.nrows, f.vb, f.seen)
             {
-                let ti = pin_tidx_res(&*vr.rel, g)?;
-                if ix.is_none_or(|px| !pdel_idx_may_hit_granule(px, ti))
-                    && sift_rs_f2_dense_vblock_mark(ti.tid_min, ti.tid_max, g.nrows, f.vb, f.seen)
-                {
-                    return Ok(());
-                }
+                return Ok(());
             }
-            for (r, &tid) in gbuf_tids_res(g)?.iter().enumerate() {
-                let off = (tid & 0xFFFF) as u32;
-                if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
-                    continue;
-                }
-                let bit = (off - 1) as usize;
-                if (f.want[bit / 64] & (1u64 << (bit % 64))) == 0 {
-                    continue;
-                }
-                if row_vis_res(vr, g, r as u16, RowDeletes::Pending(ix))? {
-                    f.seen[bit / 64] |= 1u64 << (bit % 64);
-                }
-            }
-            Ok(())
-        })();
-        if let Err(e) = res {
-            f.err = Some(e);
-            return true;
         }
-        false
+        for (r, &tid) in gbuf_tids_res(g)?.iter().enumerate() {
+            let off = (tid & 0xFFFF) as u32;
+            if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
+                continue;
+            }
+            let bit = (off - 1) as usize;
+            if (f.want[bit / 64] & (1u64 << (bit % 64))) == 0 {
+                continue;
+            }
+            if row_vis_res(vr, g, r as u16, RowDeletes::Pending(ix))? {
+                f.seen[bit / 64] |= 1u64 << (bit % 64);
+            }
+        }
+        Ok(())
     }
 }
 pub unsafe fn filter_page_visit_try(
@@ -189,29 +181,20 @@ pub unsafe fn filter_page_visit_try(
     unsafe { crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::Page(&*vr.snap, lo)) }?;
     let rel = vr.rel;
     let store = store_open_impl(rel)?;
-    let mut f = PageFiltCtx { vb, want: offmask, seen: &mut visible, vis: vr, pdel, cx, err: None };
+    let mut f = PageFiltCtx { vb, want: offmask, seen: &mut visible, vis: vr, pdel, cx };
     unsafe {
-        visit_granules_res(&*rel, store, lo, lo | 0xFFFF, (filt_gran_cb as *const u8).cast(), (&raw mut f).cast())?;
-    }
-    if let Some(e) = f.err {
-        return Err(e);
+        visit_granules_res(&*rel, &*store, lo, lo | 0xFFFF, &mut |gb, entry, pd_head| {
+            filt_gran_cb(gb, entry, pd_head, &mut f)
+        })?;
     }
     for (word, seen) in offmask.iter_mut().zip(visible) {
         *word &= seen;
     }
     Ok(())
 }
-struct PtVisCtx<'a> {
-    vis: &'a RefCell<CSiftTblVis>,
-    vis_ok: bool,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn chk_vis_cb(_rel: *mut c_void, tid: u64, loc: *const CSiftF2Loc, arg: *mut c_void) {
+unsafe fn check_visibility(v: &mut CSiftTblVis, tid: u64, l: &CSiftF2Loc) -> Result<bool, SiftError> {
     unsafe {
-        let p = &mut *arg.cast::<PtVisCtx<'_>>();
-        let v = &mut *p.vis.borrow_mut();
         sift_f2_pg_point(c"sift-fetch-located");
-        let l = &*loc;
         let res = if snap_type_of(&*v.snap) == SNAPSHOT_DIRTY {
             match dirty_ins_res(v, &*l.gb.cast(), l.row, &l.entry, tid) {
                 Ok(true) => dirty_dead_res(v, &*l.gb.cast(), l.row, &l.entry, l.captured_version, tid).map(|d| !d),
@@ -221,14 +204,8 @@ unsafe extern "C" fn chk_vis_cb(_rel: *mut c_void, tid: u64, loc: *const CSiftF2
         } else {
             row_vis_res(v, &*l.gb.cast(), l.row, RowDeletes::Entry(&l.entry, l.captured_version))
         };
-        match res {
-            Ok(ok) => p.vis_ok = ok,
-            Err(e) => {
-                p.vis_ok = false;
-                p.err = Some(e);
-            }
-        }
         sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
+        res
     }
 }
 pub unsafe fn locate_visible_res<'r>(
@@ -242,6 +219,7 @@ pub unsafe fn locate_visible_res<'r>(
 ) -> Result<bool, SiftError> {
     let (mver, waiting, mut packed_p) = out;
     unsafe {
+        let mut vis_ok = false;
         *waiting = false;
         let snap = vis.borrow().snap;
         let snap = &*snap;
@@ -257,22 +235,21 @@ pub unsafe fn locate_visible_res<'r>(
                 return Ok(false);
             }
         }
-        let store = store_open_impl(rel.as_ptr())?;
-        *store_slot = &*store;
-        let mut p = PtVisCtx { vis, vis_ok: false, err: None };
+        let store = &*store_open_impl(rel.as_ptr())?;
+        *store_slot = store;
         let mut found = locate_checked_packed_res(
             rel,
-            store.cast(),
+            store,
             tid,
-            (chk_vis_cb as *const u8).cast(),
-            (&raw mut p).cast(),
-            packed_p.as_deref_mut().map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()),
-            loc,
-            mver,
+            Some(&mut |l| {
+                vis_ok = check_visibility(&mut vis.borrow_mut(), tid, l)?;
+                Ok(())
+            }),
+            packed_p.as_deref_mut(),
+            &mut *loc,
+            Some(mver),
         )?;
-        if let Some(e) = p.err.take() {
-            return Err(e);
-        }
+
         if !found {
             if stype == SNAPSHOT_DIRTY {
                 if sift_tbl_f2_wait_staged(rel, tid, snap) {
@@ -281,17 +258,17 @@ pub unsafe fn locate_visible_res<'r>(
                 }
                 found = locate_checked_packed_res(
                     rel,
-                    store.cast(),
+                    store,
                     tid,
-                    (chk_vis_cb as *const u8).cast(),
-                    (&raw mut p).cast(),
-                    ptr::null_mut(),
-                    loc,
-                    mver,
+                    Some(&mut |l| {
+                        vis_ok = check_visibility(&mut vis.borrow_mut(), tid, l)?;
+                        Ok(())
+                    }),
+                    None,
+                    &mut *loc,
+                    Some(mver),
                 )?;
-                if let Some(e) = p.err.take() {
-                    return Err(e);
-                }
+
                 if !found {
                     return Ok(false);
                 }
@@ -302,13 +279,13 @@ pub unsafe fn locate_visible_res<'r>(
         if packed_p.is_some_and(|p| p.found) {
             return Ok(true);
         }
-        if !p.vis_ok {
+        if !vis_ok {
             sift_f2_gbuf_unref((*loc).gb);
             (*loc).gb = ptr::null_mut();
         } else if hold_gb {
             hold_location(&*loc)?;
         }
-        Ok(p.vis_ok)
+        Ok(vis_ok)
     }
 }
 pub unsafe fn tuple_satisfies_try(

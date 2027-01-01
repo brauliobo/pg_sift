@@ -26,7 +26,7 @@ pub unsafe fn sift_rs_skip_query(
             return Ok(());
         }
         let rr = &*r;
-        let q = pg_alloc(ptr::null_mut(), core::mem::size_of::<CSkipQuery>(), true).cast::<CSkipQuery>();
+        let q = pg_alloc(None, core::mem::size_of::<CSkipQuery>(), true).cast::<CSkipQuery>();
         if q.is_null() {
             return Err(oom_err());
         }
@@ -51,16 +51,18 @@ pub unsafe fn sift_rs_skip_query(
             if (pr.op == (SIFT_COL_CMP_IN as i32) || pr.op == (SIFT_COL_CMP_NOTIN as i32))
                 && (qr.ent[SkipKind::IntBitset64 as usize] >= 0 || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
-                sift_f2d_pred_i64_set_try(ps, p.cast(), &mut qr.ivals, &mut qr.nivals)?;
-                if qr.ivals.is_null() {
+                let Some(values) = sift_f2d_pred_i64_set_try(ps.cast::<sift_abi::handles::SiftPredSet>().as_ref(), pr)?
+                else {
                     return Ok(());
-                }
+                };
+                qr.ivals = values.as_ptr();
+                qr.nivals = values.len() as u32;
             }
             if point && (pr.nvals as usize) <= SKIP_BLOOM_MAX_PROBES {
                 qr.ent[SkipKind::BloomSb as usize] = find_entry(rr, pr.col, SkipKind::BloomSb);
                 if qr.ent[SkipKind::BloomSb as usize] >= 0 {
                     let nv = pr.nvals.max(0) as usize;
-                    let hashes = pg_alloc(ptr::null_mut(), nv.max(1) * 8, false).cast::<u64>();
+                    let hashes = pg_alloc(None, nv.max(1) * 8, false).cast::<u64>();
                     if hashes.is_null() {
                         return Err(oom_err());
                     }
@@ -94,7 +96,7 @@ pub unsafe fn sift_rs_skip_query(
                     qr.ent[SkipKind::BloomSb as usize] = find_entry(rr, pr.col, SkipKind::BloomSb);
                 }
                 let nv = pr.nvals.max(0) as usize;
-                let hashes = pg_alloc(ptr::null_mut(), nv.max(1) * 8, false).cast::<u64>();
+                let hashes = pg_alloc(None, nv.max(1) * 8, false).cast::<u64>();
                 if hashes.is_null() {
                     return Err(oom_err());
                 }
@@ -170,7 +172,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let (d, m) = (*rr.desc.add(eu), &mut *rr.meta.add(eu));
             if m.off.is_null() {
                 let bytes = ((ng as usize) + 1) * 4 + (ng as usize);
-                let mem = pg_alloc(rr.cx, bytes, false);
+                let mem = pg_alloc(rr.cx.as_ref(), bytes, false);
                 if mem.is_null() {
                     return Err(oom_err());
                 }
@@ -207,7 +209,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let pay_ptr = if (len as usize) > SKIP_SPAN_BYTES {
                 if len > rr.buf_cap {
                     rr.buf = if rr.buf.is_null() {
-                        pg_alloc(rr.cx, len as usize, false)
+                        pg_alloc(rr.cx.as_ref(), len as usize, false)
                     } else {
                         sift_host_realloc(rr.buf.cast(), ptr::null_mut(), len as usize, ptr::null_mut()).cast::<u8>()
                     };
@@ -228,7 +230,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             } else {
                 let sp = &mut rr.span[eu % SKIP_SPAN_SLOTS];
                 if sp.bytes.is_null() {
-                    sp.bytes = pg_alloc(rr.cx, SKIP_SPAN_BYTES, false);
+                    sp.bytes = pg_alloc(rr.cx.as_ref(), SKIP_SPAN_BYTES, false);
                     if sp.bytes.is_null() {
                         return Err(oom_err());
                     }

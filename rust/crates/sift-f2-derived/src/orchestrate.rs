@@ -206,12 +206,6 @@ pub const fn should_run_ops_finish(has_finish: bool, more: bool, building: bool,
     has_finish && (!more || !building || !is_global_preagg)
 }
 
-/// Checks whether `build_parts` can certify lookup stamps on the built ledger.
-#[must_use]
-pub const fn should_certify_lookup(has_lookup_view: bool, more: bool, prev_certified: bool) -> bool {
-    has_lookup_view && (!more || prev_certified)
-}
-
 #[derive(Debug)]
 pub struct DerivedNeedsRefreshStepArgs {
     pub has_output: bool,

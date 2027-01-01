@@ -1,12 +1,17 @@
 use super::*;
+use crate::f2::storage::lookup::route::LookupView;
+use core::cell::Cell;
 pub use sift_f2_preagg::host_abi_types::{
     CStoreScopeDecl, DerivedPayloadRange, SiftConnStamp, SiftDerivedEpoch, SiftDerivedGranDeps, SiftDerivedLinkEntry,
-    SiftDerivedLinkHeader, SiftDerivedListHdr, SiftDerivedListRefSpan, SiftDerivedResumeCursor, SiftDerivedWatermark,
-    SiftLookupDepsHdr, SiftLookupDepsSlot, SiftPlanBudget, SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchRef,
-    SiftVmClearRange,
+    SiftDerivedLinkHeader, SiftDerivedResumeCursor, SiftDerivedWatermark, SiftPreaggGranNulls, SiftPreaggSecHdr,
+    SiftPreaggSketchRef, SiftVmClearRange,
 };
+use sift_pg_base::abi::counted::CountedArray;
 pub use sift_pg_col::host::types::CSiftPart as CPart;
 pub use sift_pg_col::host::types::SiftPreaggDecl;
+use sift_pg_core::sys::runtime::spool::RecordSpool;
+use sift_pg_table::types::CPlanSnapshot;
+use std::collections::HashSet;
 /// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -140,18 +145,18 @@ pub struct SiftPreaggSketchSpec {
     pub k: u16,
     pub pad: u16,
 }
-/// C-ABI prefix mirror of `SiftDerivedBuild` in `src/col/f2/derived/derived.h`.
+/// What one build of a derived index keeps.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedBuildPrefix {
+#[derive(Debug)]
+pub struct SiftDerivedBuild<'a> {
     pub ledger: SiftDerivedLedger,
-    pub previous: *const SiftDerivedLedger,
-    pub plan: *const c_void,
-    pub lookup_view: *mut c_void,
+    pub previous: Option<&'a SiftDerivedLedger>,
+    /// The parts of the base that the refresh sees.
+    pub plan: Option<&'a CPlanSnapshot>,
+    pub lookup_view: Option<LookupView<'a>>,
     pub am_state: *mut c_void,
-    pub capacity: c_int,
     pub budget: u64,
-    pub mem: *mut c_void,
+    pub mem: BuildMem,
     pub publication_cost: u64,
     pub publication_admitted: bool,
     pub cow_clean: bool,
@@ -162,14 +167,17 @@ pub struct SiftDerivedBuildPrefix {
     pub rebuilt_batches: u64,
     pub written_bytes: u64,
     pub source_written_bytes: u64,
-    pub seen_payloads: *mut c_void,
-    pub unchanged: *const c_void,
+    /// The payloads that the ledger has counted, when granules may share them.
+    pub seen_payloads: Option<&'static mut HashSet<u64>>,
+    /// The sources, sorted, whose epochs the last complete refresh validated.
+    pub unchanged: CountedArray<u64>,
     pub trigger: u32,
     pub granules_read: u64,
     pub scan_cap: u64,
     pub scanned_bytes: u64,
     pub progress_rows: u64,
-    pub plan_dirty_bits: *const u64,
+    /// The granules of the source at hand that the plan says to build. It is empty when it does not say.
+    pub plan_dirty: CountedArray<u64>,
     pub settled: *mut SiftDerivedEpoch,
     pub nsettled: u32,
     pub resume_granule: u32,
@@ -182,16 +190,50 @@ pub struct SiftDerivedBuildPrefix {
     pub checked_missing_prev: bool,
     pub has_missing_prev: bool,
     pub repacked_global_delta: c_int,
+    pub guard: crate::manifest::fsm::release_guard::UncommittedGuard,
 }
-/// C-ABI mirror of `SiftDerivedLedger` in `src/col/f2/derived/derived.h`.
+/// Where the last search of a ledger ended. No source has generation 0.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+pub struct LedgerHint {
+    pub src_gen: u64,
+    pub pos: c_int,
+}
+/// What a derived index says about itself, and the records that were read from it or are to be written.
+///
+/// C knows its size and its header (`SiftDerivedLedger` in `postgres/include/col/f2/preagg/ffi.h`).
+#[repr(C)]
+#[derive(Clone, Debug, Default)]
 pub struct SiftDerivedLedger {
     pub header: SiftDerivedLinkHeader,
-    pub records: *mut SiftDerivedRecord,
-    pub output: *mut c_void,
-    pub input: *mut c_void,
+    /// The records in memory: all `n` of them, or none when they were not read or are in a spool.
+    pub records: CountedArray<SiftDerivedRecord>,
+    /// The sources that the last complete refresh saw, `validated.count` of them unless they were not read.
+    pub epochs: CountedArray<SiftDerivedEpoch>,
+    pub blocks: CountedArray<u32>,
+    pub leaf_ends: CountedArray<c_int>,
+    pub epoch_leaf_ends: CountedArray<c_int>,
+    pub output: SiftDerivedOutput,
+    /// The records that did not fit in memory when they were read.
+    pub input: Option<RecordSpool<SiftDerivedRecord>>,
+    pub verdict: *mut c_void,
+    pub epoch_digest: u64,
+    pub total_slack_bytes: u64,
+    pub corr_ack_seq: u64,
+    pub certified_lookup: [SiftConnStamp; 2],
+    pub validated: SiftDerivedWatermark,
+    pub resume: SiftDerivedResumeCursor,
+    pub hint: Cell<LedgerHint>,
     pub legacy: c_int,
+    pub diag_dirty_granules: u32,
+    pub epoch_pages: u32,
+    pub root_blk: u32,
+    pub next_slice_id: u32,
+    pub n: c_int,
+    /// How many sources the records are about, once they were counted.
+    pub gens: Cell<c_int>,
+    pub diag_flags: u16,
+    pub epoch_levels: u16,
     pub directory: bool,
     pub keyed: bool,
     pub v3: bool,
@@ -200,35 +242,18 @@ pub struct SiftDerivedLedger {
     pub has_batch_cd: bool,
     pub lookup_certified: bool,
     pub has_diag: bool,
-    pub gens_valid: bool,
+    pub gens_valid: Cell<bool>,
     pub links_base_rows: bool,
     pub scope_absorbed: bool,
     pub epochs_rev: bool,
-    pub diag_flags: u16,
-    pub epoch_levels: u16,
-    pub diag_dirty_granules: u32,
-    pub epoch_pages: u32,
-    pub epoch_digest: u64,
-    pub total_slack_bytes: u64,
-    pub root_blk: u32,
-    pub certified_lookup: [SiftConnStamp; 2],
-    pub validated: SiftDerivedWatermark,
-    pub resume: SiftDerivedResumeCursor,
-    pub corr_ack_seq: u64,
-    pub next_slice_id: u32,
-    pub epochs: *mut SiftDerivedEpoch,
-    pub epoch_nleaves: c_int,
-    pub epoch_leaf_end: *mut c_int,
-    pub verdict: *mut c_void,
-    pub nleaves: c_int,
-    pub leaf_end: *mut c_int,
-    pub blocks: *mut u32,
-    pub n: c_int,
-    pub gens: c_int,
-    pub nblocks: c_int,
-    pub hint_pos: c_int,
-    pub hint_gen: u64,
-    pub hint_valid: bool,
+}
+impl SiftDerivedLedger {
+    /// Whether both ledgers have their records in the same place, so that they are the same records.
+    pub fn shares_records(&self, other: &Self) -> bool {
+        (self.n == 0 && other.n == 0)
+            || (self.input.is_some() && self.input == other.input)
+            || (!self.records.is_empty() && core::ptr::eq(self.records.as_ptr(), other.records.as_ptr()))
+    }
 }
 /// C-ABI mirror of `SiftDerivedRecord` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
@@ -250,12 +275,6 @@ pub struct SiftDerivedSourcePart {
     pub reuse: bool,
     pub unchanged: bool,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct DerivedOutputPrefix {
-    pub records: *mut c_void,
-    pub sort: *mut c_void,
-}
 /// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -276,40 +295,6 @@ pub struct SiftConnKeys {
     pub n: u32,
     pub cap: u32,
     pub nkept: u64,
-}
-/// C-ABI mirror of `SiftDerivedListPart` (408 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDerivedListPart {
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub source: *mut sift_abi::HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub hdr: SiftDerivedListHdr,
-    pub dict: [SiftPartDictC; 2],
-    pub preagg: *mut c_void,
-    pub raw_cube: *mut c_void,
-    pub where_str: *mut c_char,
-    pub dependent: *const u8,
-    pub refs: *const SiftDerivedListRefSpan,
-    pub ref_data: *const u8,
-    pub deps_v2_hdr: *const SiftLookupDepsHdr,
-    pub deps_v2_slots: *const SiftLookupDepsSlot,
-    pub deps_v2_data: *const u8,
-    pub deps_v2_len: u64,
-    pub deps_pool_nstrings: u32,
-    pub _pad_pool: u32,
-    pub deps_pool_offs: *const u32,
-    pub deps_pool_bytes: *const c_char,
-    pub rdep_data: *const c_char,
-    pub rdep_len: u64,
-    pub rdep_dirty_bm: *mut u8,
-    pub rdep_dirty_ready: bool,
-    pub lookup_stale: bool,
-    pub mvcc_cached: bool,
-    pub has_raw_cube: bool,
-    pub raw_cube_loaded: bool,
-    pub deps_loaded: bool,
-    pub _pad_tail: [u8; 2],
 }
 /// C-ABI mirror of `SiftGranDepsBuf`.
 #[repr(C)]
@@ -378,19 +363,8 @@ pub struct CListLookupResolved {
     pub _mid2: [u8; 24],
     pub where_str: *const c_char,
 }
-/// C-ABI mirror of `SiftPartDict` in `src/col/granule/granule.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPartDictC {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad0: u8,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *const sift_abi::handles::ZstdDDict,
-}
+pub use crate::f2::storage::lookup::raw_map::CDerivedListHdr as SiftDerivedListHdr;
+pub use sift_pg_col::host::types::part::CPartDict as SiftPartDictC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlLookupEntry {
@@ -537,9 +511,10 @@ sift_pg_base::from_zeros!(SiftPreaggPlan);
 sift_pg_base::from_zeros!(SiftRows);
 
 sift_pg_base::from_zeros!(SiftDerivedRecord);
-
-sift_pg_base::from_zeros!(SiftDerivedListPart);
+sift_pg_base::from_zeros!(SiftDerivedSourcePart);
 
 sift_pg_base::from_zeros!(SiftDerivedLedger);
+
+sift_pg_base::from_zeros!(SiftDerivedBuild<'_>);
 
 sift_pg_base::from_zeros!(SiftPreaggSketchSpec);

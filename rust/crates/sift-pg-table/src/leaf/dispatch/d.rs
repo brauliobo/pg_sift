@@ -1,10 +1,12 @@
 use crate::leaf::dispatch::*;
 use crate::types::{rd_at, wr_at};
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::FormDataPgAttribute;
 use sift_abi::{HostScan, HostSlot, HostSnap};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Slot;
 pub fn slot_get_all_attrs(slot: &HostSlot, natts: i32) -> Result<SlotInfo, SiftError> {
     let mut io = CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() };
     pg_call(101, &mut io)?;
@@ -28,10 +30,7 @@ impl SlotInfo {
     }
 }
 pub fn slot_set_tid(slot: &HostSlot, tid: u64, table_oid: u32) {
-    unsafe {
-        wr_at(slot.as_ptr(), pg_layout().slot_tid, sift_abi::ffi::CItemPointerData::from_u64(tid));
-        slot.as_ptr().byte_add(pg_layout().slot_table_oid).cast::<u32>().write_unaligned(table_oid);
-    }
+    slot.set_address(table_oid, CItemPointerData::from_u64(tid));
 }
 pub fn cur_xid_sub_trigs(rel: Option<&HostRel>) -> Result<(u32, u32, bool), SiftError> {
     let xid = crate::leaf::lock_cur_xid()?;
@@ -367,7 +366,7 @@ pub fn slot_inspect(slot: &HostSlot) -> SlotInfo {
             nvalid: u32::from(s.add(pg_layout().slot_nvalid).cast::<u16>().read_unaligned()),
             table_oid: s.add(pg_layout().slot_table_oid).cast::<u32>().read_unaligned(),
             has_tid: pos != 0,
-            tid: if pos != 0 { slot_pack_tid(slot) } else { 0 },
+            tid: if pos != 0 { slot.address().to_u64() } else { 0 },
         }
     }
 }

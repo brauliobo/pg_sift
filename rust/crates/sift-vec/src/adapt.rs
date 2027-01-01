@@ -33,7 +33,7 @@ pub enum CostClass {
     StrBlock = 8,
 }
 
-/// Prior nanoseconds per row for a `CostClass` (`sift_cost_class_ns`).
+/// Prior nanoseconds per row for a `CostClass`.
 #[inline]
 pub const fn cost_class_ns(c: CostClass) -> f64 {
     match c {

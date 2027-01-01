@@ -10,9 +10,8 @@ use self::collect::{slab_run_start, tail_collect};
 use self::move_ops::{tail_move_below, tail_move_pieces};
 use self::prims::{
     CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM, SIFT_TAIL_MAX_PIECES,
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try,
-    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try, sift_tail_cursor_get, sift_tail_cursor_set,
-    sift_tail_refresh,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr,
+    sift_f2s3_tail_write_pref_cb_try, sift_tail_cursor_get, sift_tail_cursor_set, sift_tail_refresh,
 };
 use self::rehome::run_rehome_impl;
 use crate::f2::manifest::fsm::check::{sift_rs_fsm_meta_used_from, sift_rs_fsm_slab_rehome_start};
@@ -40,7 +39,7 @@ use sift_f2_wire::tail_plan::{Part, Pick, Span};
 use sift_host::SiftError;
 struct RelocateHost<'r> {
     rel: &'r HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: &'r sift_pg_table::types::CSiftF2Store,
     horizon: u64,
     outer_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     pass: *mut sift_abi::HostMemCtx,
@@ -49,7 +48,7 @@ struct RelocateHost<'r> {
     tail: CTail,
 }
 impl<'r> RelocateHost<'r> {
-    fn new(rel: &'r HostRel, store: *const sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
+    fn new(rel: &'r HostRel, store: &'r sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
         Self {
             rel,
             store,
@@ -62,7 +61,7 @@ impl<'r> RelocateHost<'r> {
         }
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
-        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, self.store, false) }
+        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, Some(self.store), false) }
     }
 }
 impl<'t> Host<'t> for RelocateHost<'_> {
@@ -123,7 +122,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         reclaim_rel(self.rel, false, false).map(|_| ())
     }
     fn rehome(&mut self) -> Result<(bool, bool), SiftError> {
-        unsafe { run_rehome_impl(self.rel, sift_f2_spec_key_sig(&raw const (*self.store).spec)) }
+        unsafe { run_rehome_impl(self.rel, sift_f2_spec_key_sig(&raw const self.store.spec)) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
         unsafe {
@@ -220,9 +219,9 @@ impl<'t> Host<'t> for RelocateHost<'_> {
     }
 }
 #[derive(Debug)]
-pub struct SiftF2TailRelocateExArgs {
-    pub rel: *mut HostRel,
-    pub store: *const sift_pg_table::types::CSiftF2Store,
+pub struct SiftF2TailRelocateExArgs<'a> {
+    pub rel: &'a HostRel,
+    pub store: &'a sift_pg_table::types::CSiftF2Store,
     pub horizon: u64,
     pub _hot_cut: i64,
     pub skip_scope: bool,
@@ -240,7 +239,7 @@ pub unsafe fn sift_f2_tail_relocate_ex(
         keep_dead,
         skip_gen_from,
         lock_skipped,
-    }: SiftF2TailRelocateExArgs,
+    }: SiftF2TailRelocateExArgs<'_>,
 ) -> bool {
     unsafe {
         sift_pg_base::guard::write_opt(lock_skipped, false);
@@ -249,19 +248,19 @@ pub unsafe fn sift_f2_tail_relocate_ex(
             idle.reason = c"idle".as_ptr();
             *sift_f2s3_tail_stats_ptr() = idle;
         }
-        pg_rs_call_out(rel, false, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
                 let mut host = RelocateHost::new(&*rel, store, horizon);
                 let step = host.step_active()?;
                 let mut cursor = Cursor::default();
                 if step {
-                    sift_tail_cursor_get(rel, &mut cursor);
+                    sift_tail_cursor_get(rel.as_ptr(), &mut cursor);
                 }
                 let policy = Policy { skip_scope, keep_dead, skip_gen_from };
                 let mut skipped = false;
                 let more = relocate::relocate(&mut host, policy, &mut cursor, &mut skipped)?;
                 if step {
-                    sift_tail_cursor_set(rel, &cursor);
+                    sift_tail_cursor_set(rel.as_ptr(), &cursor);
                 }
                 if skipped && !lock_skipped.is_null() {
                     *lock_skipped = true;
@@ -280,8 +279,8 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
 ) {
     unsafe {
         let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
-            rel,
-            store,
+            rel: &*rel,
+            store: &*store,
             horizon,
             _hot_cut: hot_cut,
             skip_scope: false,
@@ -291,13 +290,13 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
         });
     }
 }
-pub unsafe fn sift_tail_write_below_cut(
+pub unsafe fn sift_tail_write_below_cut<T>(
     rel: &HostRel,
     want_blocks: u64,
     cut: u32,
-    guard: *mut c_void,
+    guard: Option<&sift_abi::HostBuildGuard>,
     write_fn: unsafe extern "C" fn(*mut c_void),
-    arg: *mut c_void,
+    arg: &mut T,
 ) -> bool {
     unsafe {
         pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
@@ -310,9 +309,9 @@ pub unsafe fn sift_tail_write_below_cut(
                     rel.as_ptr(),
                     ext_ptr,
                     n,
-                    guard,
+                    guard.map_or(ptr::null_mut(), |g| g.as_ptr().cast()),
                     write_fn,
-                    arg
+                    ptr::from_mut(arg).cast()
                 ))?;
                 *out = n > 0;
                 Ok(())
@@ -342,8 +341,8 @@ pub unsafe extern "C" fn sift_tail_collect(
             run_ffi(eb, || {
                 let mut k = [0u8; SIFT_BOUND_BYTES];
                 sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
-                let hw = sift_f2s3_tail_meta_hw(meta.cast());
-                let snap = sift_f2s3_tail_rel_snap_try(&*rel, ptr::null(), false)?;
+                let hw = (*meta).high_water;
+                let snap = sift_f2s3_tail_rel_snap_try(&*rel, None, false)?;
                 let t = tail_collect(&*rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
                 sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;

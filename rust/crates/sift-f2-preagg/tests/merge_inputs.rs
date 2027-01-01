@@ -5,7 +5,7 @@ use sift_f2_preagg::merge_plan::{
     SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, compose_dict_remap,
     kway_merge_dict_order, retain_selected_rows, validate_col_lineage_granules,
 };
-use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, MergeRunHost, MergeRunPlanOpts, build_gran_runs};
+use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, LookupState, MergeRunHost, MergeRunPlanOpts, build_gran_runs};
 use sift_f2_preagg::spec_parse::{
     build_dict_remap, concat_lineage_gmap, find_missing_corr_dict_strings, mark_remaining_columns,
 };
@@ -138,8 +138,8 @@ impl MergeRunHost for Stored {
     fn check_dv_aligned(&mut self, _: u32) -> Result<bool, SiftError> {
         Ok(false)
     }
-    fn check_lookup_slot(&mut self, _: usize, _: u32) -> Result<i32, SiftError> {
-        Ok(0)
+    fn check_lookup_slot(&mut self, _: usize, _: u32) -> Result<LookupState, SiftError> {
+        Ok(LookupState::Current)
     }
     fn check_cd_folded(&mut self, _: usize, _: u32, _: u32, _: u32, _: u32, aligned: bool) -> Result<bool, SiftError> {
         Ok(aligned || !self.deleted)

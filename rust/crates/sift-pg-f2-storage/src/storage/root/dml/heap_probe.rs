@@ -15,35 +15,34 @@ struct HpStreamStateC {
     n: c_int,
     pos: c_int,
 }
-pub type DeadBatchFn = unsafe extern "C" fn(*mut c_void, *const ProbeDeadHitC, c_int);
-pub use sift_f2_wire::root_dml_heap_probe_wire_types::{CProbeStatsOut, ProbeStatsAccum};
+use super::write_host::WrApplyCtx;
+pub use sift_f2_wire::root_dml_heap_probe_wire_types::ProbeStatsAccum;
 sift_pg_base::pg_backend_local! {
     static LAST_PROBE_STATS: RefCell<ProbeStatsAccum> = RefCell::new(ProbeStatsAccum::default());
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2s3_probe_stats_rs(reset: bool, out: *mut CProbeStatsOut) {
+pub(crate) fn sift_f2s3_probe_stats_rs(reset: bool) -> [i64; 8] {
     LAST_PROBE_STATS.with(|c| {
         let mut s = c.borrow_mut();
-        unsafe {
-            *out = CProbeStatsOut {
-                vm_pages_read: s.vm_pages_read as i64,
-                heap_pages_read: s.heap_pages_read as i64,
-                batches: s.batches as i64,
-                tids_offered: s.tids_offered as i64,
-                tids_vm_skipped: s.tids_vm_skipped as i64,
-                tids_probed: s.tids_probed as i64,
-                dead_found: s.dead_found as i64,
-                vm_cache_overflow_skips: s.vm_cache_overflow_skips as i64,
-            };
-        }
+        let fields = [
+            s.vm_pages_read as i64,
+            s.heap_pages_read as i64,
+            s.batches as i64,
+            s.tids_offered as i64,
+            s.tids_vm_skipped as i64,
+            s.tids_probed as i64,
+            s.dead_found as i64,
+            s.vm_cache_overflow_skips as i64,
+        ];
         if reset {
             *s = ProbeStatsAccum::default();
         }
-    });
+        fields
+    })
 }
 #[derive(Debug)]
-pub struct HeapVisibilityProbe {
-    pub heap: *mut HostRel,
+pub struct HeapVisibilityProbe<'a> {
+    heap: &'a HostRel,
     pub sift_table: bool,
     pub oldest: u32,
     pub vm_heap_blocks: u32,
@@ -55,8 +54,7 @@ pub struct HeapVisibilityProbe {
     pub entries: Vec<ProbeEntryC>,
     pub max_entries: usize,
     pub hit_max: usize,
-    pub apply: DeadBatchFn,
-    pub apply_arg: *mut c_void,
+    pub(super) apply: WrApplyCtx<'a>,
     pub ordered_pending: bool,
     pub vm_pages_start: u64,
     pub heap_pages: u64,
@@ -68,8 +66,8 @@ pub struct HeapVisibilityProbe {
     pub vm_overflow_skips: u64,
 }
 use crate::storage::root::dml::prims::{
-    sift_f2s3_hp_apply_batch_try, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end,
-    sift_f2s3_hp_ended_try, sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try,
+    sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end, sift_f2s3_hp_ended_try,
+    sift_f2s3_hp_release_buf, sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try,
     sift_f2s3_hp_tuplesort_put_try, sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try,
     sift_f2s3_hp_vm_check_try, sift_f2s3_hp_vm_contains,
 };
@@ -104,24 +102,11 @@ pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     let sl = unsafe { opt_slice(entries, lim) };
     probe_same_tid_end(sl, st, lim) as i32
 }
-unsafe fn flush_hits(hits: &mut Vec<ProbeDeadHitC>, apply: DeadBatchFn, arg: *mut c_void) -> Result<(), SiftError> {
-    if hits.is_empty() {
-        return Ok(());
-    }
-    unsafe { sift_pg_base::host_result!(sift_f2s3_hp_apply_batch_try(apply, arg, hits.as_ptr(), hits.len() as i32)) }?;
-    hits.clear();
-    Ok(())
-}
-impl HeapVisibilityProbe {
+impl<'a> HeapVisibilityProbe<'a> {
     pub(crate) fn vm_ptr_const(&self) -> *const c_void {
         self.vm_ptr
     }
-    pub unsafe fn new(
-        heap: *mut HostRel,
-        skip_visible: bool,
-        apply: DeadBatchFn,
-        apply_arg: *mut c_void,
-    ) -> Result<Self, SiftError> {
+    pub(super) unsafe fn new(heap: &'a HostRel, skip_visible: bool, apply: WrApplyCtx<'a>) -> Result<Self, SiftError> {
         let mut sift_table = false;
         let mut oldest = 0u32;
         let mut vm_ptr = ptr::null_mut();
@@ -134,7 +119,7 @@ impl HeapVisibilityProbe {
         let mut vm_pages_start = 0u64;
         unsafe {
             sift_pg_base::host_result!(sift_f2s3_hp_begin_try(
-                heap,
+                heap.as_ptr(),
                 skip_visible,
                 &mut sift_table,
                 &mut oldest,
@@ -162,7 +147,6 @@ impl HeapVisibilityProbe {
             max_entries,
             hit_max,
             apply,
-            apply_arg,
             ordered_pending: false,
             vm_pages_start,
             heap_pages: 0,
@@ -178,7 +162,7 @@ impl HeapVisibilityProbe {
         unsafe {
             let packed = (tid << 16) | u64::from(part_slot);
             self.tids_offered += 1;
-            if !{ sift_f2s3_hp_vm_contains(self.vm_ptr.cast(), (tid >> 16) as u32) } {
+            if !{ sift_f2s3_hp_vm_contains(&*self.vm_ptr.cast(), (tid >> 16) as u32) } {
                 self.tids_vm_skipped += 1;
                 return Ok(());
             }
@@ -213,7 +197,7 @@ impl HeapVisibilityProbe {
                 let mut gone = false;
                 unsafe {
                     sift_pg_base::host_result!(sift_f2s3_hp_row_gone_try(
-                        self.heap,
+                        self.heap.as_ptr(),
                         self.oldest,
                         tid,
                         &mut rec,
@@ -225,7 +209,7 @@ impl HeapVisibilityProbe {
                 }
                 i = next;
             }
-            unsafe { flush_hits(&mut hits, self.apply, self.apply_arg)? };
+            self.apply.flush(&mut hits)?;
             return Ok(0);
         }
         unsafe extern "C" fn hp_push_rec_cb(arg: *mut c_void, i0: u32, i1: u32, rec: PendDelRecC) {
@@ -238,7 +222,7 @@ impl HeapVisibilityProbe {
         let mut carried = 0;
         unsafe {
             sift_pg_base::host_result!(f2e_probe_open(
-                self.heap,
+                self.heap.as_ptr(),
                 &mut st_buf,
                 boundary,
                 &mut rs_ptr,
@@ -265,7 +249,7 @@ impl HeapVisibilityProbe {
             let mut found_out = false;
             unsafe {
                 sift_pg_base::host_result!(f2e_probe_next(
-                    self.heap,
+                    self.heap.as_ptr(),
                     &mut st_buf,
                     rs_ptr.cast(),
                     strategy.cast(),
@@ -295,7 +279,7 @@ impl HeapVisibilityProbe {
             }
         }
         drop(_sd);
-        unsafe { flush_hits(&mut hits, self.apply, self.apply_arg)? };
+        self.apply.flush(&mut hits)?;
         Ok(out_bnd)
     }
     fn push_dead_hits(
@@ -308,7 +292,7 @@ impl HeapVisibilityProbe {
             hits.push(ProbeDeadHitC { part_slot: e.part_slot, pad: [0; 6], rec });
             self.dead_found += 1;
             if hits.len() >= self.hit_max {
-                unsafe { flush_hits(hits, self.apply, self.apply_arg)? };
+                self.apply.flush(hits)?;
             }
         }
         Ok(())
@@ -361,7 +345,7 @@ impl HeapVisibilityProbe {
                     if blk != last_block {
                         if blk >= self.vm_nheap_blocks && blk < self.vm_heap_blocks {
                             sift_pg_base::host_result!(sift_f2s3_hp_vm_check_try(
-                                self.heap,
+                                self.heap.as_ptr(),
                                 blk,
                                 &mut vm_buf,
                                 &mut visible

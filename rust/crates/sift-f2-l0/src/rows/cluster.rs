@@ -45,6 +45,7 @@ pub struct ClusterPolicy<'a> {
 
 /// Remembers from granule to granule whether an order pays, instead of measuring each one.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
 pub struct ClusterGate {
     pub probes: u32,
     pub since: u32,
@@ -52,7 +53,7 @@ pub struct ClusterGate {
 }
 
 impl ClusterGate {
-    const fn wants_trial(&self) -> bool {
+    pub const fn wants_trial(&self) -> bool {
         self.probes < SIFT_CLUSTER_PROBES || self.since >= SIFT_CLUSTER_REPROBE
     }
 }

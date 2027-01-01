@@ -98,7 +98,7 @@ impl KeySpool {
     }
 
     pub(crate) fn spilled(&self) -> bool {
-        unsafe { sift_pg_core::sys::runtime::spool::sift_spool_spilled(self.sp.cast()) }
+        unsafe { sift_pg_core::sys::runtime::spool::sift_spool_spilled(&*self.sp.cast()) }
     }
 
     pub(crate) fn read_begin(&mut self) -> Result<(), SiftError> {

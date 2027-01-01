@@ -42,22 +42,10 @@ pub(crate) fn release_pages(rel: &HostRel, blocks: &[u32]) -> Result<(), SiftErr
     release(rel, &pages, next_fxid())
 }
 /* ---- 3. uniq/bloom.c ---- */
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_uniq_filter_begin(
-    p_0: *mut sift_abi::HostRel,
-    p_1: u64,
-    p_2: *mut HostMemCtx,
-) -> *mut c_void {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_uniq_filter_begin(p_0.as_ref(), p_1, p_2, out)
-        })
-    }
-}
 pub unsafe fn sift_rs_uniq_filter_begin(
     rel: Option<&HostRel>,
     est_rows: u64,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr) }?;
@@ -75,7 +63,6 @@ pub unsafe fn sift_rs_uniq_filter_add_cols(
     unsafe { sift_f2d_uniq_filter_add_cols_try(b.cast(), cols.cast(), ncols, nrows) }?;
     Ok(())
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
+pub unsafe fn sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
     unsafe { sift_f2d_uniq_filter_finish(b.cast(), len_out) }
 }

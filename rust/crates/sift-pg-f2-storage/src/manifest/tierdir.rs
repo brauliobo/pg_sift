@@ -1,14 +1,11 @@
 use super::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::c::CAbiHost;
-use crate::f2::manifest::aux::sift_rs_tierdir_find;
 use crate::f2::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay, write_image_inner, write_pages_inner,
 };
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::ptr;
+use crate::manifest::rel_handle;
 use sift_f2_manifest::tierdir::{
     TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior, format_tier_leaf,
     merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
@@ -18,7 +15,7 @@ use sift_f2_manifest::wire::{
     SiftColMetaPageData, SiftTierDirKey, SiftTierPartRef,
 };
 use sift_f2_wire::page::BLCKSZ;
-use sift_host::{BlockNo, RelHandle, SiftError};
+use sift_host::{BlockNo, SiftError};
 const SIFT_TIER_MAX_REFS: u32 = 16_777_216;
 #[derive(Copy, Clone)]
 struct TierOp {
@@ -46,7 +43,7 @@ fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPart
     merge_tier_leaf_ops(refs, &tuples)
 }
 struct TierEditCtx<'a, 'c> {
-    rel: *mut sift_abi::HostRel,
+    rel: &'a sift_abi::HostRel,
     t: &'a mut MfTree,
     ch: &'a mut MfChange<'c>,
     created: &'a mut MfCreated,
@@ -56,12 +53,9 @@ struct TierEditCtx<'a, 'c> {
     root_shrank: bool,
 }
 impl TierEditCtx<'_, '_> {
-    fn rel_handle(&self) -> RelHandle {
-        RelHandle::from_raw(self.rel)
-    }
     fn edit_gen(&mut self) -> Result<u64, SiftError> {
         if self.pgen == 0 {
-            self.pgen = new_gen_inner(unsafe { &*self.rel }, 1)?;
+            self.pgen = new_gen_inner(self.rel, 1)?;
         }
         Ok(self.pgen)
     }
@@ -72,7 +66,7 @@ impl TierEditCtx<'_, '_> {
     fn alloc_blks(&mut self, n: usize) -> Result<Vec<u32>, SiftError> {
         let mut blks = Vec::with_capacity(n);
         for _ in 0..n {
-            blks.push(self.created.alloc_page(unsafe { &*self.rel })?);
+            blks.push(self.created.alloc_page(self.rel)?);
         }
         Ok(blks)
     }
@@ -86,7 +80,7 @@ impl TierEditCtx<'_, '_> {
     ) -> Result<TierDirPage, SiftError> {
         let host = CAbiHost;
         let page =
-            read_tier_page(&host, self.rel_handle(), BlockNo::new(blk), expected_level, max_gen, is_root, parent)?;
+            read_tier_page(&host, rel_handle(self.rel), BlockNo::new(blk), expected_level, max_gen, is_root, parent)?;
         self.t.state.pages_read += 1;
         Ok(page)
     }
@@ -108,7 +102,7 @@ impl TierEditCtx<'_, '_> {
             let cnt = per.min(n - from);
             keys.push(format_page(page_buf, pgen, self.version, &items[from..from + cnt], blks[i])?);
         }
-        write_pages_inner(unsafe { &*self.rel }, &blks, &imgs)?;
+        write_pages_inner(self.rel, &blks, &imgs)?;
         Ok(keys)
     }
     fn write_leaf_pages(&mut self, refs: &[SiftTierPartRef]) -> Result<Vec<SiftTierDirKey>, SiftError> {
@@ -272,126 +266,105 @@ impl TierEditCtx<'_, '_> {
                 format_tier_interior(&mut img, pgen, self.version, hdr.level, &keys)?;
             }
         }
-        write_image_inner(unsafe { &*self.rel }, new_blk, &img)?;
+        write_image_inner(self.rel, new_blk, &img)?;
         self.add_old(old_blk)?;
         Ok(new_blk)
     }
 }
-unsafe fn find_tier_one(
-    rel: &sift_abi::HostRel,
-    t: &mut MfTree,
-    meta: *const SiftColMetaPageData,
-    part_gen: u64,
-    out_ref: *mut SiftTierPartRef,
-) -> Result<bool, SiftError> {
-    let (mut found, mut pages) = (false, 0i32);
-    unsafe { sift_rs_tierdir_find(rel.as_ptr(), meta, part_gen, out_ref, &mut found, &mut pages) }?;
-    t.state.pages_read += pages;
-    Ok(found)
-}
-
-unsafe fn prepare_tier_ops(
+fn prepare_tier_ops(
     rel: &sift_abi::HostRel,
     t: &mut MfTree,
     meta: &SiftColMetaPageData,
-    set_tier: *const SiftTierPartRef,
-    nset_in: c_int,
-    drop_tier_gens: *const u64,
-    ndrop_in: c_int,
+    set_tier: &[SiftTierPartRef],
+    drop_tier_gens: &[u64],
     expire_gens: &[u64],
 ) -> Result<Vec<TierOp>, SiftError> {
-    unsafe {
-        if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
-            return Err(corrupt_err(format!(
-                "The metapage counts {} parts in object storage and names no tier directory.",
-                meta.ntier_parts
-            )));
-        }
-        if meta.tier_dir_blk != INVALID_BLOCK_NUMBER && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS)
-        {
-            return Err(corrupt_err(format!("The metapage counts {} parts in object storage.", meta.ntier_parts)));
-        }
-        let nset = nset_in.max(0) as usize;
-        let ndrop = ndrop_in.max(0) as usize;
-        let mut set: Vec<SiftTierPartRef> = Vec::with_capacity(nset + expire_gens.len());
-        if nset > 0 {
-            set.extend_from_slice(sift_pg_base::guard::opt_slice(set_tier, nset));
-        }
-        let now = sift_f2_pg_now_us();
-        let grace = sift_tier_grace_us();
-        for &g in expire_gens {
-            let mut live = SiftTierPartRef::default();
-            let found = find_tier_one(rel, t, meta, g, &mut live)?;
-            if !found || (live.flags & SIFT_TIER_DELETE_PENDING) != 0 {
-                return Err(corrupt_err(format!(
-                    "Part {g} is in object storage and the tier directory has no live ref for it."
-                )));
-            }
-            set.push(expire_tier_ref(&live, now, grace));
-        }
-        let mut drops: Vec<u64> =
-            if ndrop > 0 { sift_pg_base::guard::opt_slice(drop_tier_gens, ndrop).to_vec() } else { Vec::new() };
-        let mut why: Option<&'static str> = None;
-        if !drops.is_empty() {
-            drops.sort_unstable();
-            for i in 1..drops.len() {
-                if drops[i - 1] == drops[i] {
-                    why = Some("a ref is added twice or a ref that is dropped is not there");
-                    break;
-                }
-            }
-        }
-        if why.is_none() && !set.is_empty() {
-            sift_host::sort::sort_unstable_by_key(&mut set[..], |r| r.part_gen);
-            for i in 1..set.len() {
-                if set[i - 1].part_gen == set[i].part_gen {
-                    why = Some("a ref is added twice or a ref that is dropped is not there");
-                    break;
-                }
-            }
-            if why.is_none() && check_tier_refs(&set).is_err() {
-                why = Some("a ref in the tier directory edit is invalid");
-            }
-        }
-        if why.is_none() {
-            for &g in &drops {
-                if !find_tier_one(rel, t, meta, g, ptr::null_mut())? {
-                    why = Some("a ref is added twice or a ref that is dropped is not there");
-                    break;
-                }
-            }
-        }
-        if why.is_none() && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS) {
-            let mut added = 0u64;
-            for r in &set {
-                if !find_tier_one(rel, t, meta, r.part_gen, ptr::null_mut())? {
-                    added += 1;
-                }
-            }
-            if u64::from(meta.ntier_parts) - (drops.len() as u64) + added > u64::from(SIFT_TIER_MAX_REFS) {
-                why = Some("the directory would hold too many refs");
-            }
-        }
-        if let Some(w) = why {
-            return Err(SiftError::invalid(format!("the edit of the tier directory is not valid: {w}")));
-        }
-        let mut ops = Vec::with_capacity(set.len() + drops.len());
-        let (mut ds, mut ss) = (drops.as_slice(), set.as_slice());
-        while !ds.is_empty() || !ss.is_empty() {
-            if ss.is_empty() || (!ds.is_empty() && ds[0] < ss[0].part_gen) {
-                ops.push(TierOp { part_gen: ds[0], is_drop: true, tref: SiftTierPartRef::default() });
-                ds = &ds[1..];
-            } else {
-                if !ds.is_empty() && ds[0] == ss[0].part_gen {
-                    ds = &ds[1..];
-                }
-                ops.push(TierOp { part_gen: ss[0].part_gen, is_drop: false, tref: ss[0] });
-                ss = &ss[1..];
-            }
-        }
-        let _ = Ordering::Equal;
-        Ok(ops)
+    let mut lookup = |part_gen| {
+        let (result, pages) = sift_f2_manifest::tierdir::find_tier(&CAbiHost, rel_handle(rel), meta, part_gen)?;
+        t.state.pages_read += pages as i32;
+        Ok::<_, SiftError>(result)
+    };
+    if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
+        return Err(corrupt_err(format!(
+            "The metapage counts {} parts in object storage and names no tier directory.",
+            meta.ntier_parts
+        )));
     }
+    if meta.tier_dir_blk != INVALID_BLOCK_NUMBER && (meta.ntier_parts == 0 || meta.ntier_parts > SIFT_TIER_MAX_REFS) {
+        return Err(corrupt_err(format!("The metapage counts {} parts in object storage.", meta.ntier_parts)));
+    }
+    let mut set = Vec::with_capacity(set_tier.len() + expire_gens.len());
+    set.extend_from_slice(set_tier);
+    let now = sift_f2_pg_now_us();
+    let grace = sift_tier_grace_us();
+    for &g in expire_gens {
+        let Some(live) = lookup(g)?.filter(|r| r.flags & SIFT_TIER_DELETE_PENDING == 0) else {
+            return Err(corrupt_err(format!(
+                "Part {g} is in object storage and the tier directory has no live ref for it."
+            )));
+        };
+        set.push(expire_tier_ref(&live, now, grace));
+    }
+    let mut drops = drop_tier_gens.to_vec();
+    let mut why: Option<&'static str> = None;
+    if !drops.is_empty() {
+        drops.sort_unstable();
+        for i in 1..drops.len() {
+            if drops[i - 1] == drops[i] {
+                why = Some("a ref is added twice or a ref that is dropped is not there");
+                break;
+            }
+        }
+    }
+    if why.is_none() && !set.is_empty() {
+        sift_host::sort::sort_unstable_by_key(&mut set[..], |r| r.part_gen);
+        for i in 1..set.len() {
+            if set[i - 1].part_gen == set[i].part_gen {
+                why = Some("a ref is added twice or a ref that is dropped is not there");
+                break;
+            }
+        }
+        if why.is_none() && check_tier_refs(&set).is_err() {
+            why = Some("a ref in the tier directory edit is invalid");
+        }
+    }
+    if why.is_none() {
+        for &g in &drops {
+            if lookup(g)?.is_none() {
+                why = Some("a ref is added twice or a ref that is dropped is not there");
+                break;
+            }
+        }
+    }
+    if why.is_none() && u64::from(meta.ntier_parts) + (set.len() as u64) > u64::from(SIFT_TIER_MAX_REFS) {
+        let mut added = 0u64;
+        for r in &set {
+            if lookup(r.part_gen)?.is_none() {
+                added += 1;
+            }
+        }
+        if u64::from(meta.ntier_parts) - (drops.len() as u64) + added > u64::from(SIFT_TIER_MAX_REFS) {
+            why = Some("the directory would hold too many refs");
+        }
+    }
+    if let Some(w) = why {
+        return Err(SiftError::invalid(format!("the edit of the tier directory is not valid: {w}")));
+    }
+    let mut ops = Vec::with_capacity(set.len() + drops.len());
+    let (mut ds, mut ss) = (drops.as_slice(), set.as_slice());
+    while !ds.is_empty() || !ss.is_empty() {
+        if ss.is_empty() || (!ds.is_empty() && ds[0] < ss[0].part_gen) {
+            ops.push(TierOp { part_gen: ds[0], is_drop: true, tref: SiftTierPartRef::default() });
+            ds = &ds[1..];
+        } else {
+            if !ds.is_empty() && ds[0] == ss[0].part_gen {
+                ds = &ds[1..];
+            }
+            ops.push(TierOp { part_gen: ss[0].part_gen, is_drop: false, tref: ss[0] });
+            ss = &ss[1..];
+        }
+    }
+    Ok(ops)
 }
 pub(crate) fn build_tier_inner(
     rel: &sift_abi::HostRel,
@@ -406,11 +379,17 @@ pub(crate) fn build_tier_inner(
             return Ok(());
         }
         let meta = t.meta.clone();
-        let ops =
-            prepare_tier_ops(rel, t, &meta, e.set_tier, e.nset_tier, e.drop_tier_gens, e.ndrop_tier, expire_gens)?;
+        let ops = prepare_tier_ops(
+            rel,
+            t,
+            &meta,
+            sift_pg_base::guard::opt_slice(e.set_tier, e.nset_tier.max(0) as usize),
+            sift_pg_base::guard::opt_slice(e.drop_tier_gens, e.ndrop_tier.max(0) as usize),
+            expire_gens,
+        )?;
         let created_start = created.blks.len();
         let mut ctx = TierEditCtx {
-            rel: rel.as_ptr(),
+            rel,
             t,
             ch,
             created,

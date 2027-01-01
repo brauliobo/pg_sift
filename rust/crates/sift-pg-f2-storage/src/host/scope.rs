@@ -29,6 +29,12 @@ c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
+c_unsafe fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool;
+c_unsafe fn sift_f2_scope_build(heap: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel, done: u32);
+c_unsafe fn sift_f2_scope_prebuild(heap: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel, done: u32);
+c_unsafe fn sift_list_lookup_source(index: *mut sift_abi::HostRel) -> super::CListLookupSource;
+c_unsafe fn sift_list_lookup_ddl(source: *const super::CListLookupSource);
+c_unsafe fn sift_scope_hot_cache_forget(locator: *const sift_abi::ffi::CRelFileLocator);
 c_unsafe fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_f2_scope_fuse_begin(
     heap: *mut sift_abi::HostRel,

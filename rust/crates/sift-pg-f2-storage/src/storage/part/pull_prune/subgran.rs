@@ -111,19 +111,28 @@ pub(super) unsafe fn zone_test_time_windows(col: c_int, z: &CSiftColPrune, out: 
 /// Evaluates `SEC_TIME_DAYMASK` against `zone_tests` (including YoY `OR` date
 /// windows). Prunes granule `at` only when all branches of a `zone_test` miss
 /// the granule's daymask and the daymask column has no `col_delta`/exception.
-pub(super) unsafe fn daymask_zone_tests_skip(pr: &CSiftF2PullPrune, dm: *const CSiftDaymask, at: u32) -> bool {
+pub(super) unsafe fn daymask_zone_tests_skip(pr: &CSiftF2PullPrune, dm: &CSiftDaymask, at: u32) -> bool {
     unsafe {
-        if dm.is_null() || pr.nzone_tests <= 0 || pr.zone_tests.is_null() {
+        let pv = pr.view();
+        if pv.zone_tests.is_empty() {
             return false;
         }
-        let dm_col = c_int::from((&*dm).col);
+        let dm_col = c_int::from(dm.col);
         if pr_has_exc(pr, at, dm_col, true) || pr_has_exc(pr, at, dm_col, false) {
             return false;
         }
+        let dm_ptr = ptr::from_ref(dm);
         let mut wins = Vec::new();
-        for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests.max(0) as usize) {
+        for z in pv.zone_tests {
             if zone_test_time_windows(dm_col, z, &mut wins) {
-                let any_hit = wins.iter().any(|&(lo, hi)| sift_daymask_overlaps(dm.cast(), at, lo, hi));
+                let any_hit = wins.iter().any(|&(lo, hi)| {
+                    sift_daymask_overlaps(
+                        dm_ptr.cast::<crate::storage::meta::daymask::SiftDaymaskC>().as_ref(),
+                        at,
+                        lo,
+                        hi,
+                    )
+                });
                 if !any_hit {
                     return true;
                 }
@@ -140,23 +149,28 @@ pub(super) unsafe fn daymask_zone_tests_skip(pr: &CSiftF2PullPrune, dm: *const C
 pub(super) unsafe fn subgran_prune_rows(
     pr: &CSiftF2PullPrune,
     g: u32,
-    rows: *mut u64,
+    rows: &mut [u64],
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if pr.part.is_null() || nrows == 0 || (pr.npred <= 0 && pr.nzone_tests <= 0) {
+        let pv = pr.view();
+        let Some(part) = pv.part else {
+            return Ok(true);
+        };
+        if nrows == 0 || (pv.preds.is_empty() && pv.zone_tests.is_empty()) {
             return Ok(true);
         }
-        let f = sift_f2d_f2_rel(&*pr.index);
-        let marks = sift_rs_part_key_marks(&*pr.index, pr.part, f.cast())?;
+        let f = sift_f2d_f2_rel(pv.index);
+        let marks = sift_rs_part_key_marks(pv.index, part, &*f.cast())?;
         let Some(km) = marks.and_then(HeldKeyMarks::get) else { return Ok(true) };
         let nf = km.sub_count(g);
         if nf == 0 || nf != nrows.div_ceil(u32::from(SIFT_KEY_SUBGRAN_ROWS)) {
             return Ok(true);
         }
 
-        let part_gen = crate::storage::part::base::api::open_part(pr.part)?.part_gen();
-        let mut use_key = pr.npred > 0 && part_gen >= pr.keys.trusted_gen && pr.plan.state == SIFT_KEY_PLAN_RANGES;
+        let part_gen = crate::storage::part::base::api::open_part(ptr::from_ref(part))?.part_gen();
+        let mut use_key =
+            !pv.preds.is_empty() && part_gen >= pr.keys.trusted_gen && pr.plan.state == SIFT_KEY_PLAN_RANGES;
         if use_key {
             let spec = &(&*f).spec;
             let nsort = spec.nsort.max(0) as usize;
@@ -174,30 +188,33 @@ pub(super) unsafe fn subgran_prune_rows(
         if km.sub_time_col() > 0 {
             let tcol = c_int::from(km.sub_time_col()) - 1;
             if !pr_has_exc(pr, g, tcol, true) && !pr_has_exc(pr, g, tcol, false) {
-                if pr.npred > 0 && !pr.pred.is_null() {
+                if !pv.preds.is_empty() {
                     let mut ruse = false;
                     let (mut lo, mut hi) = (0i64, 0i64);
-                    let sat = sift_f2_time_window_leaf(tcol, pr.pred, pr.npred, &mut ruse, &mut lo, &mut hi);
+                    let sat = sift_f2_time_window_leaf(
+                        tcol,
+                        pv.preds.as_ptr(),
+                        pv.preds.len() as c_int,
+                        &mut ruse,
+                        &mut lo,
+                        &mut hi,
+                    );
                     if !sat {
-                        sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                        rows.fill(0);
                         return Ok(false);
                     }
                     if ruse {
                         top_time = Some((lo, hi));
                     }
                 }
-                if pr.nzone_tests > 0 && !pr.zone_tests.is_null() {
-                    for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests.max(0) as usize) {
-                        let mut wins = Vec::new();
-                        if zone_test_time_windows(tcol, z, &mut wins) {
-                            if wins.is_empty() {
-                                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
-                                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-                                return Ok(false);
-                            }
-                            zt_times.push(wins);
+                for z in pv.zone_tests {
+                    let mut wins = Vec::new();
+                    if zone_test_time_windows(tcol, z, &mut wins) {
+                        if wins.is_empty() {
+                            rows.fill(0);
+                            return Ok(false);
                         }
+                        zt_times.push(wins);
                     }
                 }
             }
@@ -209,11 +226,11 @@ pub(super) unsafe fn subgran_prune_rows(
         }
 
         let nw = (nrows as usize).div_ceil(64);
-        let rows_s = sift_pg_base::guard::opt_slice_mut(rows, nw);
-        if rows_s.len() < nw {
+        if rows.len() < nw {
             return Ok(true);
         }
-        let plan_ptr = ptr::from_ref(&pr.plan).cast();
+        let rows_s = &mut rows[..nw];
+        let plan_ptr = ptr::from_ref(&pr.plan);
         let mut any_alive = false;
 
         for fi in 0..nf {
@@ -222,7 +239,7 @@ pub(super) unsafe fn subgran_prune_rows(
             if rows_s[w0..w1].iter().all(|&w| w == 0) {
                 continue;
             }
-            let mut keep = !use_key || sift_key_plan_overlaps(plan_ptr, km.sub_lo(g, fi), km.sub_hi(g, fi));
+            let mut keep = !use_key || sift_key_plan_overlaps(&*plan_ptr.cast(), km.sub_lo(g, fi), km.sub_hi(g, fi));
             if keep
                 && use_time
                 && let Some((tmin, tmax)) = km.sub_time_bounds(g, fi)
@@ -253,9 +270,9 @@ pub(super) unsafe fn load_chunk_for_cfilt(
     index: &HostRel,
     lg: &mut CSiftLazyGranule,
     ch: c_int,
-    rows: *const u64,
+    rows: &[u64],
     nrows: u32,
-    chunk_refs: *const CChunkRef,
+    chunk_refs: &[CChunkRef],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if ch < 0 || (ch as u32) >= lg.nchunks {
@@ -264,7 +281,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
         if *lg.loaded.add(ch as usize) {
             return Ok(true);
         }
-        let cref = ptr::read_unaligned(chunk_refs.add(ch as usize));
+        let cref = chunk_refs[ch as usize];
         let base_enc = cref.enc & SIFT_ENC_MASK;
         let framed_int = (cref.enc & SIFT_ENC_FRAMED) != 0
             && (cref.flags & SIFT_CHUNK_ALL_VALID) != 0
@@ -272,7 +289,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
         if framed_int && nrows > 0 {
             let nw = (nrows as usize).div_ceil(64);
             let nframes = nrows.div_ceil(GRANULE_FRAME_ROWS);
-            let rows_s = sift_pg_base::guard::opt_slice(rows, nw);
+            let rows_s = &rows[..nw.min(rows.len())];
             let mut freps = [0u16; 256];
             let mut nf_live = 0usize;
             for f in 0..nframes.min(256) {
@@ -330,23 +347,23 @@ pub(super) fn push_fused_cfilt(out: &mut Vec<CCfiltPred>, cp: CCfiltPred) -> boo
 /// Evaluates `(col in [lo1, hi1]) OR (col in [lo2, hi2])` in a single pass over
 /// a non-null integer chunk via `CcChunk::filter_live_two`.
 /// Returns `Ok(None)` when the chunk cannot use the fast path (caller falls back).
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn eval_two_range_cfilt(
-    v: *const CGranuleView,
+    vr: &CGranuleView,
     col: c_int,
     store: i32,
     lo1: i64,
     hi1: i64,
     lo2: i64,
     hi2: i64,
-    rows: *const u64,
+    rows: &[u64],
     nrows: u32,
-    zmask: *mut u64,
+    zmask: &mut [u64],
 ) -> Result<Option<bool>, sift_host::SiftError> {
     unsafe {
         if store != (SIFT_COLS_INT as i32) {
             return Ok(None);
         }
-        let vr = &*v;
         let hdr = &*vr.hdr;
         if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Ok(None);
@@ -359,8 +376,10 @@ pub(super) unsafe fn eval_two_range_cfilt(
         chunk_open_impl(vr, col + 1, &mut c)?;
         let res = (|| -> Result<Option<bool>, sift_host::SiftError> {
             let nw = (nrows as usize).div_ceil(64);
+            let live_s = &rows[..nw];
+            let out_s = &mut zmask[..nw];
             if ({ (&*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
-                sift_pg_base::guard::opt_slice_mut(zmask, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                out_s.fill(0);
                 return Ok(Some(false));
             }
             if !c.validity.is_null() {
@@ -376,25 +395,21 @@ pub(super) unsafe fn eval_two_range_cfilt(
                     let key = i64::from_ne_bytes(kb);
                     let hit = (key >= lo1 && key <= hi1) || (key >= lo2 && key <= hi2);
                     if hit {
-                        sift_pg_base::guard::copy_opt(rows, zmask, nw);
+                        out_s.copy_from_slice(live_s);
                     } else {
-                        sift_pg_base::guard::opt_slice_mut(zmask, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                        out_s.fill(0);
                     }
                     Ok(Some(hit))
                 }
                 SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => {
                     if chunk_framed(&c) {
-                        let ok = sift_rs_frames_int_filter(
-                            Frames::open(&c),
-                            Some(sift_pg_base::guard::opt_slice(rows, nw)),
-                            sift_pg_base::guard::opt_slice_mut(zmask, nw),
-                            |chunk, mask, _, out| {
+                        let ok =
+                            sift_rs_frames_int_filter(Frames::open(&c), Some(live_s), out_s, |chunk, mask, _, out| {
                                 if chunk.filter_live_two(lo1, hi1, lo2, hi2, mask, out).is_err() {
                                     return SIFT_CFILT_UNSUPPORTED;
                                 }
                                 SIFT_CFILT_BITS
-                            },
-                        )?;
+                            })?;
                         if !ok {
                             return Ok(None);
                         }
@@ -402,8 +417,6 @@ pub(super) unsafe fn eval_two_range_cfilt(
                     }
                     let chunk =
                         cc_blob_open_stack(sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize), nrows)?;
-                    let live_s = sift_pg_base::guard::opt_slice(rows, nw);
-                    let out_s = sift_pg_base::guard::opt_slice_mut(zmask, nw);
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;
                     Ok(Some(true))
                 }
@@ -412,8 +425,6 @@ pub(super) unsafe fn eval_two_range_cfilt(
                         &sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize)[8..],
                         nrows,
                     )?;
-                    let live_s = sift_pg_base::guard::opt_slice(rows, nw);
-                    let out_s = sift_pg_base::guard::opt_slice_mut(zmask, nw);
                     chunk.filter_live_two(lo1, hi1, lo2, hi2, Some(live_s), out_s)?;
                     Ok(Some(true))
                 }

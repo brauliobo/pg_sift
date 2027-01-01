@@ -15,9 +15,7 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::zero::FromZeros;
 
 use crate::f2::storage::abi::SIFT_BOUND_BYTES;
-use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, pg_alloc, sift_f2d_repalloc_huge, sift_f2d_xid_horizon_value,
-};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc, sift_f2d_repalloc_huge};
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::corr_row::CCorrRowBuf;
 use crate::f2::storage::compact::dict::DictMerge;
@@ -237,7 +235,7 @@ impl<T: Copy> HostList<'_, T> {
                 let grown = (*cap * 2).max(8);
                 let bytes = grown * size_of::<T>();
                 *self.first = match *self.first {
-                    old if old.is_null() => pg_alloc(cx, bytes, false).cast(),
+                    old if old.is_null() => pg_alloc(cx.as_ref(), bytes, false).cast(),
                     old => sift_f2d_repalloc_huge(old.cast(), bytes)?.cast(),
                 };
                 *cap = grown;
@@ -481,9 +479,8 @@ impl<'a> CompactJob<'a> {
         }
     }
 
-    pub(crate) fn horizon_value(&mut self) -> u64 {
-        // SAFETY: the cache is a live one.
-        unsafe { sift_f2d_xid_horizon_value(ptr::from_mut(self.horizon).cast()) }
+    pub(crate) fn horizon_value(&self) -> u64 {
+        self.horizon.horizon.value
     }
 
     /// Whether the table has derived data that the outputs carry on.
@@ -499,11 +496,11 @@ impl<'a> CompactJob<'a> {
         if !self.inputs.part(input).0.is_null() {
             return Ok(());
         }
-        let (rel, part_id, desc) = (self.rel, self.part_id as u32, ptr::from_ref(self.inputs.desc(input)));
+        let (rel, part_id, desc) = (self.rel, self.part_id as u32, self.inputs.desc(input));
         let (part, cx) = pg_try(|| {
             let mut cx = ptr::null_mut();
             // SAFETY: the descriptor is one of a live part.
-            let part = unsafe { sift_compact_open_input(rel, desc.cast(), part_id, &mut cx) };
+            let part = unsafe { sift_compact_open_input(rel, desc, part_id, &mut cx) };
             (part, cx)
         })?;
         // SAFETY: the part was opened into its own context, which `close_input` and `end_sink` delete.

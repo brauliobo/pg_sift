@@ -20,7 +20,7 @@ fn sc_drop_pin(s: &mut ScanStateRs) {
 }
 pub(super) fn sc_drop_gb(s: &mut ScanStateRs) {
     if !s.gb.is_null() {
-        unsafe { sift_f2_gbuf_unhold(s.gb.cast()) };
+        unsafe { sift_f2_gbuf_unhold(&*s.gb.cast()) };
         s.gb = ptr::null_mut();
     }
     s.loaded = false;
@@ -49,7 +49,7 @@ pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     if unsafe { struct_epoch_hold(&*s.rel, &*s.cx) } {
         unsafe { crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root) }?;
     } else {
-        let v = unsafe { view_matching_res(&*s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)? };
+        let v = unsafe { view_matching_res(&*s.rel, &*s.store, None, sift_pg_base::pg::McxtRef::from_raw(s.cx))? };
         s.view = unsafe { sift_col_delta_scan_set_view(s.delta.cast(), v.cast()) }.cast();
         s.root = CScanRoot { block: INVALID_BLOCK_NUMBER, level: 0, version: unsafe { (*s.view).manifest_version } };
     }
@@ -100,11 +100,11 @@ fn sc_next_src(
                     let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                     if !sift_f2_slab_desc_read(
                         &*s.rel,
-                        s.store,
-                        ptr::from_ref(&e),
+                        &*s.store,
+                        &e,
                         c.tail.l0_head,
-                        ptr::from_mut(&mut d),
-                        s.slabs,
+                        &mut d,
+                        sift_pg_base::pg::McxtRef::from_raw(s.slabs),
                     ) {
                         continue;
                     }

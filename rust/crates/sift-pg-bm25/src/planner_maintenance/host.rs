@@ -96,9 +96,7 @@ record!(WorkerConnect, start: i64, relid: u64, stay: bool);
 guarded!(worker_connect(arg: u64, kind: i64) -> WorkerConnect);
 record!(WorkerLimits, workers: i64, restricted: bool);
 pub(crate) fn worker_limits() -> WorkerLimits {
-    unsafe extern "C" {
-        static max_parallel_maintenance_workers: core::ffi::c_int;
-    }
+    use sift_pg_sys::pg::max_parallel_maintenance_workers;
     // SAFETY: Reading PostgreSQL GUC and non-throwing backend state helpers.
     unsafe {
         WorkerLimits {
@@ -249,17 +247,14 @@ record!(Catalog, am: u32, match_op: u32, match_func: u32, match_idx_func: u32, s
 guarded!(catalog() -> Catalog);
 record!(Settings, filter_pushdown: i32, work_mem: i32, max_parallel_workers_per_gather: i32, cpu_operator_cost: f64, cpu_tuple_cost: f64, random_page_cost: f64, seq_page_cost: f64, parallel_setup_cost: f64, enable_scan: bool, parallel_scan: bool, rls_scores: bool, enable_bitmapscan: bool);
 pub(crate) fn settings() -> Settings {
+    use sift_pg_sys::pg::{
+        cpu_operator_cost, cpu_tuple_cost, enable_bitmapscan, parallel_setup_cost, random_page_cost, seq_page_cost,
+    };
     unsafe extern "C" {
         static sift_filter_pushdown: core::ffi::c_int;
-        static cpu_operator_cost: f64;
-        static cpu_tuple_cost: f64;
-        static random_page_cost: f64;
-        static seq_page_cost: f64;
-        static parallel_setup_cost: f64;
         static sift_enable_scan: bool;
         static sift_parallel_scan: bool;
         static sift_rls_scores: bool;
-        static enable_bitmapscan: bool;
     }
     // SAFETY: Reading PostgreSQL and sift GUC globals on the backend thread.
     unsafe {

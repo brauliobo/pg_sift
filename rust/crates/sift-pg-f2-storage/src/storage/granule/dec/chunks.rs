@@ -1,7 +1,7 @@
 use super::*;
 use crate::storage::granule::frame::Frames;
 use sift_granule::selection::Validity;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
@@ -58,7 +58,7 @@ pub(crate) fn chunk_rank_impl(c: &CChunk, row: c_int) -> c_int {
     let (mut w, mut r) = (0, 0);
     chunk_rank_advance_impl(c, &mut w, &mut r, row)
 }
-pub(super) fn chunk_validity_len_impl(rf: &CChunkRef, nrows: c_int) -> Result<u32, SiftError> {
+pub fn chunk_validity_len_impl(rf: &CChunkRef, nrows: c_int) -> Result<u32, SiftError> {
     if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) != 0 {
         return Ok(0);
     }
@@ -102,12 +102,7 @@ fn rows_of_bitmap(bm: &[u8], nrows: c_int, out: &mut [u16]) -> u16 {
     }
     n
 }
-pub(super) fn chunk_nonnull_rows_impl(
-    rf: &CChunkRef,
-    body: &[u8],
-    nrows: c_int,
-    out: &mut [u16],
-) -> Result<u16, SiftError> {
+pub fn chunk_nonnull_rows_impl(rf: &CChunkRef, body: &[u8], nrows: c_int, out: &mut [u16]) -> Result<u16, SiftError> {
     let cap = out.len() as u16;
     if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
         return Ok(0);
@@ -175,7 +170,7 @@ pub(super) fn checked_non_elem_chunk_ref<'a>(
         Ok(rf)
     }
 }
-pub(crate) fn granule_nonnull_rows_impl(v: &CGranuleView, col: c_int, out: &mut [u16]) -> Result<u16, SiftError> {
+pub fn granule_nonnull_rows_impl(v: &CGranuleView, col: c_int, out: &mut [u16]) -> Result<u16, SiftError> {
     let rf = checked_non_elem_chunk_ref(
         v,
         col,
@@ -201,7 +196,7 @@ pub(crate) fn granule_nonnull_rows_impl(v: &CGranuleView, col: c_int, out: &mut 
     chunk_close_impl(&mut c);
     res
 }
-pub(crate) fn chunk_exc_mask_impl(c: &CChunk) -> Result<*const u64, SiftError> {
+pub fn chunk_exc_mask_impl(c: &CChunk) -> Result<*const u64, SiftError> {
     unsafe {
         let h = &*c.exc;
         if (h.flags & SIFT_EXC_MASKED) != 0 {
@@ -274,7 +269,7 @@ pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::S
     let raw = unsafe { opt_slice(c.body.cast::<u8>().add(skip as usize), (c.body_len - skip) as usize) };
     cc_blob_open_impl(raw, c.nnonnull as u32, None)
 }
-pub(crate) fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64]) -> Result<(), SiftError> {
+pub fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64]) -> Result<(), SiftError> {
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)? as usize;
         let body = opt_slice(c.body.cast::<u8>(), c.body_len as usize);
@@ -338,9 +333,10 @@ pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idxs: &[u32], dst: &mut [i64]) -> 
         Ok(())
     }
 }
-pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> Result<(), SiftError> {
+pub fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [f64]) -> Result<(), SiftError> {
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
+        let out_ptr = out.as_mut_ptr();
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
             SIFT_CENC_FLOAT_RAW => {
@@ -348,7 +344,7 @@ pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> 
                 if n > 0 {
                     sift_pg_base::guard::copy_opt(
                         c.body.cast::<u8>().add((k0 as usize) * 8),
-                        out.cast::<u8>(),
+                        out_ptr.cast::<u8>(),
                         (n.max(0) as usize) * 8,
                     );
                 }
@@ -356,19 +352,19 @@ pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> 
             }
             SIFT_CENC_ALP | SIFT_CENC_ALP_RD => decode_f8_alp_family(c, |rd| {
                 if let Some(rd) = rd {
-                    sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out)
+                    sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out_ptr)
                 } else {
-                    sift_rs_alp_f8(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, k0 as u32, n as u32, out)
+                    sift_rs_alp_f8(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, k0 as u32, n as u32, out_ptr)
                 }
             }),
             FLOAT_BYTE_STREAM_SPLIT => {
                 if chunk_framed(c) {
-                    sift_rs_frames_f8(Frames::open(c), k0, k1, opt_slice_mut(out, n.max(0) as usize))
+                    sift_rs_frames_f8(Frames::open(c), k0, k1, &mut out[..n.max(0) as usize])
                 } else {
                     body_holds(c, (c.nnonnull as u64) * 8)?;
                     let nvals = c.nnonnull as usize;
                     let planes = opt_slice(c.body.cast::<u8>(), nvals * 8);
-                    sift_simd::codec::bss_decode_f8(planes, nvals, k0 as usize, opt_slice_mut(out, n as usize));
+                    sift_simd::codec::bss_decode_f8(planes, nvals, k0 as usize, &mut out[..n as usize]);
                     Ok(())
                 }
             }
@@ -392,7 +388,7 @@ fn decode_f8_alp_family(
         decode(None)
     }
 }
-pub(crate) fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Result<(), SiftError> {
+pub fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Result<(), SiftError> {
     if idx.is_empty() {
         return Ok(());
     }
@@ -415,7 +411,7 @@ pub(crate) fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Res
             _ => {
                 for (&ix, value) in idx.iter().zip(out) {
                     values_hold(c, ix as i64, ix as i64 + 1)?;
-                    chunk_f8_impl(c, ix as i32, ix as i32 + 1, value)?;
+                    chunk_f8_impl(c, ix as i32, ix as i32 + 1, core::slice::from_mut(value))?;
                 }
                 Ok(())
             }
@@ -445,7 +441,7 @@ pub(super) fn block_strs(
     let (off, bytes) = unsafe { sift_r3_cc_decode_strs_dict_try(&raw[8..8 + len as usize], i64::from(n), ddict) }?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
-pub(crate) fn chunk_dict_impl(
+pub fn chunk_dict_impl(
     c: &CChunk,
     d: &mut CGranuleDict,
     codes: &mut *const c_char,

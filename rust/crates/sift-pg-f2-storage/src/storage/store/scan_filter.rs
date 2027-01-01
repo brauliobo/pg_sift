@@ -4,27 +4,26 @@ use super::types::{
     CSiftStoreScan, PG_JSONBOID, PG_RELKIND_INDEX, SIFT_BIND_CF_STR, SIFT_BIND_EXT_OP, SIFT_BIND_FSST_OP,
     SIFT_BIND_UNDECIDED, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN,
     SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR,
-    SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB, SIFT_PRED_SET_BYTES, SIFT_SKIP_ALL_MATCH,
-    SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0, pin_gdir,
+    SIFT_PART_F21_DYN_JSONB, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0, pin_gdir,
 };
 use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
 use crate::f2::storage::abi::base::CColPred;
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::abi::granule_gp::CCfiltPred;
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::build::scan::types::CSiftCfiltPred;
-use crate::f2::storage::codec::shred_dyn::{
-    sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
-};
 use crate::f2::storage::col_delta::cd_anchor_of;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2::storage::meta::lazy::{SiftConjunctInit, SiftLfOps};
+use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
+use crate::f2::storage::meta::lazy::{GranuleConjuncts, filter_granule};
+use crate::f2::storage::part::pin_scan::pin_dyn_part;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::host::{CSiftStoreTimeWindow, sift_f2_cfilt_apply_res, sift_f2_undecided, sift_store_time_may_hold};
+use crate::host::{CSiftStoreTimeWindow, SiftConjunctInit, sift_f2_undecided, sift_store_time_may_hold};
 use crate::storage::store::pg::{
-    pg_col_delta_granule, pg_dyn_subcol_zone, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc, pg_pin_zones,
+    pg_col_delta_granule, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc, pg_pin_zones,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
@@ -33,14 +32,14 @@ use sift_f2_part::store::filter::{
     SiftPruneLeaf, SkipAnswer, StorePrune, ZoneAnswer, prepare_part, prune_dyn_granule, prune_granule,
 };
 use sift_f2_part::store::scan::dyn_granules_aligned_check;
-use sift_f2_part::store::state::{PredChunkCand, plan_whole_granule_chunks};
+use sift_f2_part::store::state::PredChunk;
 use sift_host::SiftError;
-use std::time::Instant;
+use sift_shred::dyn_jsonb::{DynPart, DynZone};
 #[inline]
 fn colop_is_ext(op: c_int) -> bool {
     op >= 19
 }
-pub(crate) fn store_partition_dirty_impl(tv: &CSiftPartTailView, dirty: &mut [bool; 2]) {
+pub fn store_partition_dirty_impl(tv: &CSiftPartTailView, dirty: &mut [bool; 2]) {
     if !tv.has_col_delta {
         return;
     }
@@ -48,16 +47,17 @@ pub(crate) fn store_partition_dirty_impl(tv: &CSiftPartTailView, dirty: &mut [bo
     dirty[0] = (cd.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
     dirty[1] = (cd.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
 }
-pub(crate) fn store_partition_in_window_impl(
+pub fn store_partition_in_window_impl(
     s: &CSiftStoreScan,
     tv: &CSiftPartTailView,
     e: &CSiftPartitionEntry,
     dirty: &[bool; 2],
 ) -> bool {
     unsafe {
-        let key_sig = sift_f2_spec_key_sig((&raw const (*s.store).spec));
+        let sv = s.view();
+        let key_sig = sift_f2_spec_key_sig(&raw const sv.store.spec);
         let slab_ok =
-            sift_f2_l0_bounds_wanted(core::ptr::from_ref(tv).cast(), s.ks.as_ptr().cast(), (&raw const s.tw), key_sig);
+            sift_f2_l0_bounds_wanted(core::ptr::from_ref(tv).cast(), s.ks.as_ptr().cast(), &raw const s.tw, key_sig);
         for k in 0..2 {
             let w = CSiftStoreTimeWindow { r#use: s.tw.ruse[k], lo: s.tw.lo[k], hi: s.tw.hi[k] };
             let ok = sift_store_time_may_hold(&w, true, e.time_min[k], e.time_max[k], dirty[k]);
@@ -65,147 +65,84 @@ pub(crate) fn store_partition_in_window_impl(
                 return false;
             }
         }
-        sift_f2_entry_overlaps(core::ptr::from_ref(e).cast(), s.ks.as_ptr().cast())
+        sift_f2_entry_overlaps(e, &*s.ks.as_ptr().cast())
     }
 }
-pub(crate) struct StoreGranFilter {
-    pub(crate) p: *mut CSiftStorePart,
-    pub(crate) gb: *mut CSiftF2GranuleBuf,
-    pub(crate) t0: Instant,
+/// The predicates of a store scan on the granule that the part has open.
+struct StoreConjuncts<'a> {
+    rel: &'a sift_abi::HostRel,
+    gb: &'a mut CSiftF2GranuleBuf,
+    preds: &'a [CColPred],
+    compiled: &'a [CSiftCfiltPred],
+    usable: &'a [bool],
+    exceptions: &'a [bool],
+    decided: &'a mut [bool],
 }
-unsafe extern "C" fn store_gf_load_cols(ctx: *mut c_void, _g: u32, cols: *const c_int, ncols: c_int) -> u64 {
-    unsafe {
-        let gf = &*(ctx.cast::<StoreGranFilter>());
-        let (r, rel, cs) = (&*(*gf.p).r, (*(*(*gf.p).s).o).rel, crate::guard::opt_slice(cols, ncols.max(0) as usize));
-        let mut chunks = Vec::with_capacity(cs.len());
-        for &c in cs {
-            let pcol = if !r.phys.is_null() { c_int::from(*r.phys.add(c as usize)) } else { c };
-            if pcol >= 0 {
-                chunks.push(pcol + 1);
-            }
-        }
-        pg_gbuf_ensure_chunks(&*rel, gf.gb, &chunks).unwrap_or(0)
+impl GranuleConjuncts for StoreConjuncts<'_> {
+    fn runnable(&self, slot: usize) -> bool {
+        !self.decided[slot] && !self.exceptions[slot] && self.usable[slot]
     }
-}
-unsafe extern "C" fn store_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool, bytes: *mut u64) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    fn missing_chunk(&self, slot: usize) -> Option<PredChunk> {
+        let chunk_idx = self.preds[slot].col + 1;
+        // SAFETY: the buffer has a slice and a chunk reference for each column of the part and for the row addresses.
         unsafe {
-            let gf = &*(ctx.cast::<StoreGranFilter>());
-            let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
-            let o = &*s.o;
-            let np = o.npreds.max(0) as usize;
-            let chunks_base = gb.view.hdr.add(1).cast::<CSiftChunkRef>();
-            let phys_preds = sift_pg_base::guard::opt_slice(r.phys_preds, np);
-            let decided = sift_pg_base::guard::opt_slice(r.decided, np);
-            let exceptions = sift_pg_base::guard::opt_slice(r.exceptions, np);
-            let cf_ok = sift_pg_base::guard::opt_slice(r.cf_ok, np);
-            let cands: Vec<PredChunkCand> = (0..np)
-                .map(|k| {
-                    let pcol = phys_preds[k].col;
-                    let c = pcol + 1;
-                    let already = !gb.chunk_slices.get().is_null()
-                        && pcol >= 0
-                        && !(*gb.chunk_slices.get().add(c as usize)).is_null();
-                    if !decided[k] && !exceptions[k] && cf_ok[k] && pcol >= 0 && !already {
-                        let cref = &*chunks_base.add(c as usize);
-                        PredChunkCand { chunk_idx: c, off: cref.off, len: cref.len, eligible: true }
-                    } else {
-                        PredChunkCand { chunk_idx: 0, off: 0, len: 0, eligible: false }
-                    }
-                })
-                .collect();
-            let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base.get(), gb.prefix_len.get(), dense) else {
-                return false;
-            };
-            if want.is_empty() {
-                return false;
+            let at = usize::try_from(chunk_idx).ok().filter(|&at| at > 0)?;
+            let slices = self.gb.chunk_slices.get();
+            if !slices.is_null() && !(*slices.add(at)).is_null() {
+                return None;
             }
-            let Ok(nbytes) = pg_gbuf_ensure_chunks(&*o.rel, gf.gb, &want) else {
-                return false;
-            };
-            bytes.write(nbytes);
-            true
+            let chunk = &*self.gb.view.hdr.add(1).cast::<CSiftChunkRef>().add(at);
+            Some(PredChunk { chunk_idx, off: chunk.off, len: chunk.len })
         }
-    })
-}
-unsafe extern "C" fn store_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
-    unsafe {
-        let gf = &*(ctx.cast::<StoreGranFilter>());
-        let r = &*(*gf.p).r;
-        let k = slot as usize;
-        !*r.decided.add(k) && !*r.exceptions.add(k) && *r.cf_ok.add(k)
+    }
+    fn placement(&self) -> (u64, u32) {
+        (self.gb.gran_base.get(), self.gb.prefix_len.get())
+    }
+    fn load(&mut self, chunks: &[c_int]) -> Result<u64, SiftError> {
+        unsafe { pg_gbuf_ensure_chunks(self.rel, self.gb, chunks) }
+    }
+    fn view(&self) -> &sift_pg_col::host::types::CGranuleView {
+        &self.gb.view
+    }
+    fn compiled(&self, slot: usize) -> &CCfiltPred {
+        self.compiled[slot].kernel()
+    }
+    fn ran(&mut self, slot: usize, decided: bool) {
+        self.decided[slot] = decided;
     }
 }
-unsafe extern "C" fn store_gf_eval(
-    ctx: *mut c_void,
-    _g: u32,
-    slot: c_int,
-    nrows: u32,
-    active: *mut u64,
-    nactive: *mut u32,
-) -> bool {
+pub(crate) fn store_filter_chunks(p: &CSiftStorePart, active: &mut [u64]) -> Result<u32, SiftError> {
+    // SAFETY: the part has a granule open, and arrays with an entry for each predicate of its scan.
     unsafe {
-        let gf = &*(ctx.cast::<StoreGranFilter>());
-        let r = &mut *(*gf.p).r;
-        let mut mask = [0u64; SIFT_DV_MASK_WORDS + 2];
-        let mut recheck = [0u64; SIFT_DV_MASK_WORDS + 2];
-        let Ok((op_status, op_recheck_needed)) = crate::storage::store::filter::filter_compressed(
-            (&raw const (*gf.gb).view).cast(),
-            r.cf.add(slot as usize).cast(),
-            active.cast(),
-            mask.as_mut_ptr().cast(),
-            recheck.as_mut_ptr().cast(),
-        ) else {
-            return false;
+        let pv = p.view();
+        let np = pv.sv.preds.len();
+        let rm = p.read_mut().view_mut(np, 0);
+        let Some(gb) = rm.gb else {
+            return Err(SiftError::invariant("missing granule buffer"));
         };
-        sift_f2_cfilt_apply_res(
-            op_status as u32,
-            mask.as_mut_ptr(),
-            recheck.as_ptr(),
-            op_recheck_needed,
-            nrows,
-            active,
-            nactive,
-            r.decided.add(slot as usize),
-        )
+        let nrows = gb.nrows as u32;
+        let mut granule = StoreConjuncts {
+            rel: pv.sv.rel,
+            gb,
+            preds: rm.phys_preds,
+            compiled: rm.cf,
+            usable: rm.cf_ok,
+            exceptions: rm.exceptions,
+            decided: rm.decided,
+        };
+        filter_granule(&mut p.scan_mut().order, &mut granule, nrows, active)
     }
 }
-unsafe extern "C" fn store_gf_now_ns(ctx: *mut c_void) -> f64 {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    gf.t0.elapsed().as_nanos() as f64
-}
-unsafe extern "C" fn store_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -> u32 {
+pub(crate) unsafe fn store_filter_compile(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
     unsafe {
-        let gf = &*(ctx.cast::<StoreGranFilter>());
-        let r = &*(*gf.p).r;
-        let pcol = if !r.phys.is_null() { c_int::from(*r.phys.add(col as usize)) } else { col };
-        if pcol < 0 {
-            return 0;
-        }
-        {
-            let chunks_base = (*gf.gb).view.hdr.add(1).cast::<CSiftChunkRef>();
-            (*chunks_base.add((pcol + 1) as usize)).len
-        }
-    }
-}
-static STORE_LF_OPS: SiftLfOps = SiftLfOps {
-    load: Some(store_gf_load_cols),
-    load_whole: Some(store_gf_load_whole),
-    eval: Some(store_gf_eval),
-    now_ns: Some(store_gf_now_ns),
-    chunk_len: Some(store_gf_chunk_len),
-    runnable: Some(store_gf_runnable),
-};
-pub(crate) unsafe fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftError> {
-    unsafe {
-        let (o, schema, cx) = (&*(*s).o, &*(*(*s).store).schema, (*s).cx);
+        let (o, schema, cx) = (&*s.o, &*(*s.store).schema, s.cx);
         let np = o.npreds.max(0) as usize;
         let cf = pg_alloc0(cx, np.max(1) * size_of::<CSiftCfiltPred>())?.cast::<CSiftCfiltPred>();
         let cf_ok = pg_alloc0(cx, np.max(1))?.cast::<bool>();
         let mut init =
             vec![
                 SiftConjunctInit { col: 0, barrier_group: 0, pass_prior: 0.0, io_bytes_row: 0.0, cpu_ns_row: 0.0 };
-                np.max(1)
+                np
             ];
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         for k in 0..np {
@@ -213,69 +150,64 @@ pub(crate) unsafe fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), 
             let Some(d) = sv.col((*pr).col as usize) else {
                 continue;
             };
-            let comp_compiled = crate::storage::store::filter::compile_filter(
-                cf.add(k).cast(),
-                core::ptr::from_ref(d).cast(),
-                pr.cast_mut().cast(),
-            )?;
+            let comp_compiled = crate::storage::store::filter::compile_filter(&mut *cf.add(k), d, &*pr)?;
             cf_ok.add(k).write(comp_compiled);
             init[k].col = (*pr).col;
             let d_store = d.store;
             (init[k].pass_prior, init[k].cpu_ns_row) =
                 super::op_dispatch_scan::colop_prior((*pr).op, if d_store == SIFT_COLS_INT { 0.3 } else { 2.0 }, 0.05);
         }
-        (*s).cf = cf;
-        (*s).cf_ok = cf_ok;
-        crate::storage::store::filter::init_filter(
-            (&raw mut (*s).lf).cast(),
-            (&raw const STORE_LF_OPS).cast_mut().cast(),
-            ptr::null_mut(),
-            init.as_ptr().cast_mut().cast(),
-            o.npreds,
-        )
+        s.cf = cf;
+        s.cf_ok = cf_ok;
+        s.order = SiftAdaptiveFilter::new(cx, &init)?;
+        Ok(())
     }
 }
-struct StorePartHost {
-    p: *mut CSiftStorePart,
+struct StorePartHost<'a> {
+    p: &'a CSiftStorePart,
     part_att_bloom: u64,
 }
-impl StorePartHost {
-    fn load_pred_dict(&self, pred: usize, kind: c_int) -> Result<(*mut CColPred, *const c_void), SiftError> {
+impl StorePartHost<'_> {
+    fn load_pred_dict(
+        &self,
+        pred: usize,
+        kind: c_int,
+    ) -> Result<(&CColPred, Option<&super::types::CSiftPartDict>), SiftError> {
         unsafe {
-            let r = &*(*self.p).r;
-            let pp = r.phys_preds.add(pred);
-            let rel = (*(*(*self.p).s).o).rel;
-            Ok((pp, pg_part_dict_load(&*rel, (*(*self.p).pin).part, (*pp).col, kind)?))
+            let pv = self.p.view();
+            let pp = &pv.read.view(pv.sv.preds.len(), 0, 0).phys_preds[pred];
+            let dict =
+                pg_part_dict_load(pv.sv.rel, pv.part, pp.col, kind)?.cast::<super::types::CSiftPartDict>().as_ref();
+            Ok((pp, dict))
         }
     }
 }
-impl PartFilter for StorePartHost {
+impl PartFilter for StorePartHost<'_> {
     fn bind(&mut self, pred: usize) -> Result<Option<BoundPred>, SiftError> {
         unsafe {
-            let s = &*(*self.p).s;
-            let r = &mut *(*self.p).r;
-            let pr = &*(*s.o).preds.add(pred);
-            let pcol = sift_cmap_direct_col((*(*self.p).pin).col_map.cast(), pr.col);
-            let pp = r.phys_preds.add(pred);
-            pp.write(*pr);
-            (*pp).col = pcol;
-            let cf = r.cf.add(pred);
-            cf.write(*s.cf.add(pred));
-            (*cf).pred = pp;
-            (*cf).part = ptr::null_mut();
-            (*cf).fsst_part = ptr::null_mut();
-            let ok = *s.cf_ok.add(pred) && pcol >= 0;
-            r.cf_ok.add(pred).write(ok);
+            let pv = self.p.view();
+            let np = pv.sv.preds.len();
+            let pr = &pv.sv.preds[pred];
+            let pcol = sift_cmap_direct_col(pv.col_map, pr.col);
+            let rm = self.p.read_mut().view_mut(np, 0);
+            rm.phys_preds[pred] = *pr;
+            rm.phys_preds[pred].col = pcol;
+            let cf = &mut rm.cf[pred];
+            *cf = pv.sv.cf[pred];
+            cf.pred = &raw mut rm.phys_preds[pred];
+            cf.part = ptr::null_mut();
+            cf.fsst_part = ptr::null_mut();
+            let ok = pv.sv.cf_ok[pred] && pcol >= 0;
+            rm.cf_ok[pred] = ok;
             if pcol < 0 {
                 return Ok(None);
             }
             let mut flags = if colop_is_ext(pr.op) { SIFT_BIND_EXT_OP } else { 0 };
-            if ok && (*cf).str {
+            if ok && cf.str {
                 flags |= SIFT_BIND_CF_STR;
             }
-            let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema);
             if flags != 0
-                && let Some(cdef) = sv.and_then(|sv| sv.col_ptr(pr.col as usize))
+                && let Some(cdef) = pv.sv.schema.and_then(|sv| sv.col_ptr(pr.col as usize))
                 && sift_f2_undecided(cdef.cast(), core::ptr::from_ref(pr).cast())
             {
                 flags |= SIFT_BIND_UNDECIDED;
@@ -288,25 +220,25 @@ impl PartFilter for StorePartHost {
         }
     }
     fn load_dict(&mut self, pred: usize) -> Result<Option<u64>, SiftError> {
-        let (ppred, dict_p) = self.load_pred_dict(pred, c_int::from(SIFT_DICT_KIND_STR))?;
-        if dict_p.is_null() {
+        let (ppred, Some(dict)) = self.load_pred_dict(pred, c_int::from(SIFT_DICT_KIND_STR))? else {
             return Ok(None);
-        }
-        // SAFETY: `ppred` and `dict_p` are live for this part's filter context.
+        };
+        // SAFETY: `ppred` and `dict` are live for this part's filter context.
         unsafe {
-            let dp_cache = crate::storage::store::filter::prepare_dict(ppred.cast(), &*dict_p.cast())?;
-            let dc = dp_cache.cast::<CSiftDictPredCache>();
-            (*(*(*self.p).r).cf.add(pred)).part = dc.cast();
-            Ok(Some(u64::from((*dc).n_matches) + u64::from((*dc).n_maybe)))
+            let np = self.p.view().sv.preds.len();
+            let dp_cache = crate::storage::store::filter::prepare_dict(ppred, dict)?;
+            let dc = &*dp_cache.cast::<CSiftDictPredCache>();
+            self.p.read_mut().view_mut(np, 0).cf[pred].part = ptr::from_ref(dc).cast_mut().cast();
+            Ok(Some(u64::from(dc.n_matches) + u64::from(dc.n_maybe)))
         }
     }
     fn load_fsst(&mut self, pred: usize) -> Result<(), SiftError> {
-        let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)?;
-        if !dict_p.is_null() {
-            // SAFETY: `ppred` and `dict_p` are live for this part's filter context.
+        if let (ppred, Some(dict)) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)? {
+            // SAFETY: `ppred` and `dict` are live for this part's filter context.
             unsafe {
-                let fp_cache = crate::storage::store::filter::prepare_fsst(ppred.cast(), &*dict_p.cast())?;
-                (*(*(*self.p).r).cf.add(pred)).fsst_part = fp_cache;
+                let np = self.p.view().sv.preds.len();
+                let fp_cache = crate::storage::store::filter::prepare_fsst(ppred, dict)?;
+                self.p.read_mut().view_mut(np, 0).cf[pred].fsst_part = fp_cache;
             }
         }
         Ok(())
@@ -314,67 +246,57 @@ impl PartFilter for StorePartHost {
     fn open_skip(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `o.rel` is open and `pin.part` is live for this part scan.
         let op_skip = unsafe {
-            let (rel, part) = (&*(*(*(*self.p).s).o).rel, (*(*self.p).pin).part);
-            let skip = crate::storage::store::filter::open_skip(rel, part)?;
-            (*(*self.p).r).skip = skip;
+            let pv = self.p.view();
+            let skip = crate::storage::store::filter::open_skip(pv.sv.rel, pv.part)?;
+            self.p.read_mut().skip = skip;
             skip
         };
         Ok(!op_skip.is_null())
     }
     fn skip_query(&mut self, pred: usize) -> Result<(), SiftError> {
         let query = unsafe {
-            let s = &*(*self.p).s;
-            let r = &*(*self.p).r;
-            let col = (*(*s.o).preds.add(pred)).col as usize;
-            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
-                .and_then(|sv| sv.col_ptr(col))
-                .unwrap_or(ptr::null());
-            crate::storage::store::filter::skip_query(
-                r.skip.cast(),
-                cdef.cast(),
-                r.phys_preds.add(pred).cast(),
-                (*r.cf.add(pred)).part.cast(),
-                s.psets.cast::<u8>().add(pred * SIFT_PRED_SET_BYTES).cast(),
-            )
+            let pv = self.p.view();
+            let np = pv.sv.preds.len();
+            let rv = pv.read.view(np, 0, 0);
+            let col = pv.sv.preds[pred].col as usize;
+            let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
+            let cache = rv.cf[pred].part.cast::<crate::f2::storage::abi::base::CDictPredCache>().as_ref();
+            let set = pv.scan.pset_mut(pred);
+            crate::storage::store::filter::skip_query(&mut *pv.read.skip.cast(), cdef, &rv.phys_preds[pred], cache, set)
         }?;
-        unsafe { (*(*self.p).r).sq.add(pred).write(query.cast()) };
+        unsafe { self.p.read_mut().sq.add(pred).write(query.cast()) };
         Ok(())
     }
     fn point_candidates(&mut self) -> Result<(), SiftError> {
         // SAFETY: `o.rel` is open and scan/pin pointers remain live during part init.
         unsafe {
-            let s = &*(*self.p).s;
-            let o = &*s.o;
-            let (rel, pin) = (&*o.rel, (*self.p).pin);
-            let pp_dir = crate::storage::store::filter::point_dir(rel, pin.cast())?;
-            if !pp_dir.is_null()
-                && crate::storage::store::filter::point_candidates(
-                    rel,
-                    (*pin).part,
-                    pp_dir,
-                    (*s.store).schema.cast(),
-                    o.preds,
-                    (*self.p).cx,
-                    o.npreds,
-                    (&raw mut (*(*self.p).r).cands).cast(),
-                )?
-            {
-                (*(*self.p).r).has_cands = true;
+            let pv = self.p.view();
+            let pp_dir = crate::storage::store::filter::point_dir(pv.sv.rel, self.p.pin_mut())?;
+            if !pp_dir.is_null() {
+                if crate::storage::store::filter::point_candidates(
+                    pv.sv.rel,
+                    pv.part,
+                    &*pp_dir,
+                    &*pv.sv.store.schema,
+                    pv.sv.preds,
+                    pv.cx,
+                    &mut self.p.read_mut().cands,
+                )? {
+                    self.p.read_mut().has_cands = true;
+                }
             }
         }
         Ok(())
     }
     fn seed_order(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let s = &mut *(*self.p).s;
-            let o = &*s.o;
+            let pv = self.p.view();
             crate::storage::store::filter::seed_filter(
-                &*o.rel,
-                (*(*self.p).pin).part,
-                (*self.p).d.cast_mut().cast(),
-                o.preds.cast_mut().cast(),
-                (&raw mut s.lf.af).cast(),
-                o.npreds,
+                pv.sv.rel,
+                pv.part,
+                pv.desc,
+                pv.sv.preds,
+                &mut self.p.scan_mut().order,
             )
         }
     }
@@ -382,17 +304,14 @@ impl PartFilter for StorePartHost {
         if self.part_att_bloom == 0 {
             return false;
         }
-        unsafe {
-            let s = &*(*self.p).s;
-            let col = (*(*s.o).preds.add(pred)).col as usize;
-            let attno = *(*s.store).leaf_attno.add(col);
-            attno <= 0 || (self.part_att_bloom & cd_att_bit(attno)) != 0
-        }
+        let sv = unsafe { self.p.view().sv };
+        let attno = sv.leaf_attno[sv.preds[pred].col as usize];
+        attno <= 0 || (self.part_att_bloom & cd_att_bit(attno)) != 0
     }
 }
-pub(crate) unsafe fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
+pub(crate) unsafe fn store_filter_part_init(p: &CSiftStorePart) -> Result<bool, SiftError> {
     unsafe {
-        let (s, o, r, pcx) = (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r, (*p).cx);
+        let (s, o, r, pcx) = (&*p.s, &*(*p.s).o, &mut *p.r, p.cx);
         let np = o.npreds.max(0) as usize;
         r.decided = pg_alloc0(pcx, np.max(1))?.cast();
         r.exceptions = pg_alloc0(pcx, np.max(1))?.cast();
@@ -406,9 +325,9 @@ pub(crate) unsafe fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bo
             r.cf_ok = pg_alloc0(pcx, np)?.cast();
             r.sq = pg_alloc0(pcx, np * size_of::<usize>())?.cast();
             r.leaves = pg_alloc(pcx, np * size_of::<SiftPruneLeaf>())?.cast();
-            let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, (*p).pin)?;
+            let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, &mut *p.pin)?;
             let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
-            let part_att_bloom = if (*p).has_col_delta {
+            let part_att_bloom = if p.has_col_delta {
                 let mut pred_bloom = 0u64;
                 let mut all_mapped = true;
                 for k in 0..np {
@@ -428,10 +347,10 @@ pub(crate) unsafe fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bo
             let shape = PartShape {
                 npreds: np,
                 exceptions: exc,
-                has_col_delta: (*p).has_col_delta,
-                remapped: !(*(*p).pin).col_map.is_null(),
+                has_col_delta: p.has_col_delta,
+                remapped: !(*p.pin).col_map.is_null(),
                 replaying: s.replaying,
-                unseeded: s.lf.af.granules_seen == 0,
+                unseeded: s.order.granules_seen() == 0,
             };
             let possible = prepare_part(&mut host, &shape)?;
             for k in 0..np {
@@ -452,10 +371,15 @@ pub(crate) unsafe fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bo
 struct StoreDynHost<'a> {
     rel: &'a sift_abi::HostRel,
     schema: Option<crate::storage::abi::ColSchemaRef<'a>>,
-    dp: &'a sift_abi::handles::SiftDynPart,
+    part: &'a DynPart,
     preds: &'a [CSiftDynPred],
     patches: Option<u64>,
     g: u32,
+}
+impl StoreDynHost<'_> {
+    fn zone_of(&self, subcol: i32) -> Option<&DynZone> {
+        self.part.subcol_zone(usize::try_from(subcol).ok()?, self.g)
+    }
 }
 impl DynGranule for StoreDynHost<'_> {
     fn natts(&mut self) -> Result<i16, SiftError> {
@@ -489,63 +413,50 @@ impl DynGranule for StoreDynHost<'_> {
     }
     fn subcol(&mut self, pred: usize) -> Result<Option<i32>, SiftError> {
         let d = &self.preds[pred];
-        // SAFETY: `self.dp` is a live dynamic part and `d.key` holds `d.klen` bytes.
-        let op_subcol = unsafe {
-            let key = crate::guard::opt_slice(d.key.cast::<u8>(), d.klen as usize);
-            crate::storage::store::filter::find_subcol(self.dp, key)?
-        };
-        Ok((op_subcol >= 0).then_some(op_subcol))
+        let key = unsafe { crate::guard::opt_slice(d.key.cast(), d.klen as usize) };
+        Ok(self.part.find_subcol(key).map(|subcol| subcol as i32))
     }
     fn zone(&mut self, subcol: i32) -> Result<Option<DynZoneTypes>, SiftError> {
-        unsafe {
-            let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
-            if zp.is_null() {
-                return Ok(None);
-            }
-            let z = &*zp;
-            Ok(Some(DynZoneTypes { type_mask: z.type_mask, has_float: (z.flags & SIFT_DYN_Z_HAS_FLOAT) != 0 }))
-        }
+        let types = |zone: &DynZone| DynZoneTypes { type_mask: zone.type_mask, has_float: zone.has_float() };
+        Ok(self.zone_of(subcol).map(types))
     }
     fn str_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let d = &self.preds[pred];
-        unsafe { Ok(sift_dyn_skip_may_match_str(pg_dyn_subcol_zone(self.dp, subcol, self.g)?, d.str, d.slen)) }
+        let value = unsafe { crate::guard::opt_slice(d.str.cast(), d.slen as usize) };
+        Ok(self.zone_of(subcol).is_some_and(|zone| zone.may_hold_str(value)))
     }
     fn range_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let d = &self.preds[pred];
-        unsafe { Ok(sift_dyn_zone_may_match_i64(pg_dyn_subcol_zone(self.dp, subcol, self.g)?, d.lo, d.hi)) }
+        Ok(self.zone_of(subcol).is_some_and(|zone| zone.may_hold_range(d.lo, d.hi)))
     }
     fn int_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let d = &self.preds[pred];
-        unsafe { Ok(sift_dyn_skip_may_match_i64(pg_dyn_subcol_zone(self.dp, subcol, self.g)?, d.lo)) }
+        Ok(self.zone_of(subcol).is_some_and(|zone| zone.may_hold_i64(d.lo)))
     }
 }
 
 pub(crate) unsafe fn dyn_prune_granule_impl(
     rel: &sift_abi::HostRel,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    dyn_preds: *const CSiftDynPred,
-    ndyn_preds: c_int,
+    schema: Option<crate::storage::abi::ColSchemaRef<'_>>,
+    pin: &mut CSiftF2PartPin,
+    dyn_preds: &[CSiftDynPred],
     g: u32,
-    patches: *const CSiftColDeltaGranMap,
+    patches: Option<&CSiftColDeltaGranMap>,
     all_patched: bool,
 ) -> Result<StorePrune, SiftError> {
-    if ndyn_preds <= 0 || unsafe { ((*(*pin).part).hdr().fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 } {
+    if dyn_preds.is_empty() || unsafe { ((*pin.part).hdr().fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 } {
         return Ok(StorePrune::Keep);
     }
-    // SAFETY: `rel` is open and `pin` is a live part pin.
-    let dpo_dynamic = unsafe { crate::storage::store::filter::pin_dynamic(rel, pin.cast())? };
-    let Some(dp) = (unsafe { dpo_dynamic.cast::<sift_abi::handles::SiftDynPart>().as_ref() }) else {
+    let (ng, part_nrows) = unsafe { ((*pin.part).hdr().ngranules, (*pin.part).hdr().nrows) };
+    let gnr: Vec<u32> = (0..ng).map(|i| u32::from(unsafe { pin_gdir(pin, i).nrows })).collect();
+    let Some(part) = (unsafe { pin_dyn_part(rel, pin)? }) else {
         return Ok(StorePrune::Keep);
     };
-    let (part_attno, st) = unsafe { crate::storage::store::filter::dynamic_stats(dp)? };
-    let (ng, part_nrows) = unsafe { ((*(*pin).part).hdr().ngranules, (*(*pin).part).hdr().nrows) };
-    let gnr: Vec<u32> = (0..ng).map(|i| u32::from(unsafe { (*pin_gdir(pin, i)).nrows })).collect();
+    let st = part.stats();
     if !dyn_granules_aligned_check(ng, part_nrows, st.ngranules, u64::from(st.nrows), &gnr) {
         return Ok(StorePrune::Keep);
     }
-    let pslice = unsafe { crate::guard::opt_slice(dyn_preds, ndyn_preds.max(0) as usize) };
-    let quals: Vec<DynQual> = pslice
+    let quals: Vec<DynQual> = dyn_preds
         .iter()
         .map(|d| DynQual {
             attno: d.attno,
@@ -558,57 +469,59 @@ pub(crate) unsafe fn dyn_prune_granule_impl(
             unambig_str: d.unambig_str,
         })
         .collect();
-    let schema = unsafe { crate::storage::abi::ColSchemaRef::from_ptr(schema) };
-    let patches = unsafe { patches.as_ref() }.map(|map| map.attnum_bloom);
-    let mut host = StoreDynHost { rel, schema, dp, preds: pslice, patches, g };
+    let patches = patches.map(|map| map.attnum_bloom);
+    let mut host = StoreDynHost { rel, schema, part, preds: dyn_preds, patches, g };
     prune_dyn_granule(
         &mut host,
         &quals,
-        part_attno,
+        part.attno(),
         st.n_subcols == st.n_distinct_keys && st.residual_bytes == 0,
         all_patched,
     )
 }
-struct StorePruneHost {
-    p: *mut CSiftStorePart,
+struct StorePruneHost<'a> {
+    p: &'a CSiftStorePart,
     g: u32,
     nrows: u32,
     all_patched: bool,
-    patches: *const CSiftColDeltaGranMap,
-    exc: *const SiftVariantExcSummary,
-    nexc: c_int,
+    patches: Option<&'a CSiftColDeltaGranMap>,
+    exc: &'a [SiftVariantExcSummary],
 }
-impl GranuleFacts for StorePruneHost {
+impl GranuleFacts for StorePruneHost<'_> {
     fn patch_bloom(&mut self) -> Result<Option<u64>, SiftError> {
         unsafe {
-            let (s, pin, rel) = (&*(*self.p).s, (*self.p).pin, (*(*(*self.p).s).o).rel);
-            self.patches = pg_col_delta_granule(s.delta, (*self.p).e, pin, self.g)?;
-            let (exc_p, nexc_v) = pg_pin_exc(&*rel, pin)?;
-            self.exc = exc_p;
-            self.nexc = nexc_v;
-            Ok((!self.patches.is_null()).then(|| (*self.patches).attnum_bloom))
+            let pv = self.p.view();
+            self.patches = pg_col_delta_granule(pv.sv.delta, pv.entry, self.p.pin_mut(), self.g)?.as_ref();
+            let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, self.p.pin_mut())?;
+            self.exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
+            Ok(self.patches.map(|m| m.attnum_bloom))
         }
     }
     fn has_exception(&mut self, pred: usize) -> Result<bool, SiftError> {
-        let pcol = unsafe { (*(*(*self.p).r).phys_preds.add(pred)).col };
-        Ok(unsafe { sift_f2_exc_has(self.exc.cast(), self.nexc, self.g, pcol) })
+        let pv = unsafe { self.p.view() };
+        let pcol = unsafe { pv.read.view(pv.sv.preds.len(), 0, 0) }.phys_preds[pred].col;
+        Ok(unsafe {
+            sift_f2_exc_has(
+                if self.exc.is_empty() { ptr::null() } else { self.exc.as_ptr().cast() },
+                self.exc.len() as c_int,
+                self.g,
+                pcol,
+            )
+        })
     }
     fn zone_verdict(&mut self, pred: usize, has_exc: bool) -> Result<ZoneAnswer, SiftError> {
         unsafe {
-            let (s, o, pin, pcol) = {
-                let s = &*(*self.p).s;
-                (s, &*s.o, (*self.p).pin, (*(*(*self.p).r).phys_preds.add(pred)).col)
-            };
-            let zbase = pg_pin_zones(&*o.rel, pin, pcol)?;
+            let pv = self.p.view();
+            let np = pv.sv.preds.len();
+            let pcol = pv.read.view(np, 0, 0).phys_preds[pred].col;
+            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut(), pcol)?;
             if zbase.is_null() {
                 return Ok(ZoneAnswer::NoZones);
             }
-            let pr = o.preds.add(pred);
-            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
-                .and_then(|sv| sv.col_ptr((*pr).col as usize))
-                .unwrap_or(ptr::null());
-            let (pset, z) = (s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast(), zbase.add(self.g as usize));
-            let zv = sift_f2_zone_verdict(cdef.cast(), pr.cast(), z, self.nrows, has_exc, pset);
+            let pr = &pv.sv.preds[pred];
+            let cdef = pv.sv.schema.and_then(|sv| sv.col_ptr(pr.col as usize)).unwrap_or(ptr::null());
+            let (pset, z) = (pv.scan.pset_mut(pred).as_mut_ptr().cast(), zbase.add(self.g as usize));
+            let zv = sift_f2_zone_verdict(cdef.cast(), ptr::from_ref(pr).cast(), z, self.nrows, has_exc, pset);
             Ok(match zv {
                 ZoneVerdict::ZNone => ZoneAnswer::NoRow,
                 ZoneVerdict::ZAll => ZoneAnswer::EveryRow,
@@ -619,15 +532,18 @@ impl GranuleFacts for StorePruneHost {
     fn zone_admits(&mut self, zone: usize) -> Result<bool, SiftError> {
         // SAFETY: `o.rel` is open and `s.store`, `pin`, `o.zones`, `self.exc`, `r.phys` are live.
         unsafe {
-            let (s, o, pin) = (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin);
+            let pv = self.p.view();
+            let nc = pv.sv.store.ncols.max(0) as usize;
+            let zone_b =
+                crate::guard::opt_slice(pv.sv.opts.zones.add(zone * SIFT_COL_PRUNE_BYTES), SIFT_COL_PRUNE_BYTES);
+            let phys_s = pv.read.view(0, nc, 0).phys;
             crate::storage::store::filter::zone_admits(
-                &*o.rel,
-                (*s.store).schema.cast(),
-                pin.cast(),
-                o.zones.add(zone * SIFT_COL_PRUNE_BYTES).cast_mut().cast(),
-                self.exc.cast_mut().cast(),
-                (*(*self.p).r).phys.cast_mut().cast(),
-                self.nexc,
+                pv.sv.rel,
+                &*pv.sv.store.schema,
+                self.p.pin_mut(),
+                zone_b,
+                self.exc,
+                phys_s,
                 self.g,
                 self.nrows,
             )
@@ -635,15 +551,16 @@ impl GranuleFacts for StorePruneHost {
     }
     fn skip_probe(&mut self, pred: usize) -> Result<SkipAnswer, SiftError> {
         let (sp_status, sp_bloom) = unsafe {
-            let r = &*(*self.p).r;
-            let (o, pin, pcol) = (&*(*(*self.p).s).o, (*self.p).pin, (*r.phys_preds.add(pred)).col);
-            let zbase = pg_pin_zones(&*o.rel, pin, pcol)?;
+            let pv = self.p.view();
+            let np = pv.sv.preds.len();
+            let pcol = pv.read.view(np, 0, 0).phys_preds[pred].col;
+            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut(), pcol)?;
             let no_nulls = !zbase.is_null() && (*zbase.add(self.g as usize)).nnull == 0;
             crate::storage::store::filter::probe_skip(
-                &*o.rel,
-                (*pin).part,
-                r.skip.cast(),
-                *r.sq.add(pred).cast(),
+                pv.sv.rel,
+                pv.part,
+                &mut *pv.read.skip.cast(),
+                &mut *(*pv.read.sq.add(pred)).cast(),
                 self.g,
                 no_nulls,
             )?
@@ -658,13 +575,12 @@ impl GranuleFacts for StorePruneHost {
     }
     fn dyn_prune(&mut self) -> Result<StorePrune, SiftError> {
         unsafe {
-            let (s, o, pin) = (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin);
+            let pv = self.p.view();
             dyn_prune_granule_impl(
-                &*o.rel,
-                (*s.store).schema,
-                pin,
-                o.dyn_preds,
-                o.ndyn_preds,
+                pv.sv.rel,
+                pv.sv.schema,
+                self.p.pin_mut(),
+                pv.sv.dyn_preds,
                 self.g,
                 self.patches,
                 self.all_patched,
@@ -673,57 +589,48 @@ impl GranuleFacts for StorePruneHost {
     }
 }
 pub(crate) unsafe fn store_granule_prune_impl(
-    p: *mut CSiftStorePart,
+    p: &CSiftStorePart,
     g: u32,
     count_stats: bool,
-    out_decided: *mut bool,
-    out_exceptions: *mut bool,
+    out_decided: Option<&mut [bool]>,
+    out_exceptions: Option<&mut [bool]>,
 ) -> Result<c_int, SiftError> {
-    let (s, o, r, pin) = unsafe { (&*(*p).s, &*(*(*p).s).o, &*(*p).r, (*p).pin) };
-    let np = o.npreds.max(0) as usize;
+    let pv = unsafe { p.view() };
+    let np = pv.sv.preds.len();
     let mut local_dec = vec![false; np];
     let mut local_exc = vec![false; np];
-    let dec_slice = if !out_decided.is_null() {
-        unsafe { crate::guard::opt_slice_mut(out_decided, np) }
-    } else {
-        &mut local_dec[..]
-    };
-    let exc_slice = if !out_exceptions.is_null() {
-        unsafe { crate::guard::opt_slice_mut(out_exceptions, np) }
-    } else {
-        &mut local_exc[..]
-    };
-    let point_excluded = if r.has_cands {
+    let dec_slice = out_decided.unwrap_or(&mut local_dec[..]);
+    let exc_slice = out_exceptions.unwrap_or(&mut local_exc[..]);
+    let point_excluded = if pv.read.has_cands {
         // SAFETY: `r.cands` is initialized when `r.has_cands` is true.
-        let cn_next = unsafe { crate::storage::store::filter::next_candidate((&raw const r.cands).cast(), g)? };
+        let cn_next = unsafe { crate::storage::store::filter::next_candidate(&pv.read.cands, g)? };
         (cn_next as u32) != g
     } else {
         false
     };
-    let all_patched = s.delta.is_null() && unsafe { (*p).has_col_delta };
+    let all_patched = pv.sv.delta.is_none() && p.has_col_delta;
     let mut host = StorePruneHost {
         p,
         g,
-        nrows: u32::from(unsafe { (*pin_gdir(pin, g)).nrows }),
+        nrows: u32::from(unsafe { pin_gdir(pv.pin, g).nrows }),
         all_patched,
-        patches: ptr::null(),
-        exc: ptr::null(),
-        nexc: 0,
+        patches: None,
+        exc: &[],
     };
     let shape = PruneShape {
-        leaves: unsafe { crate::guard::opt_slice(r.leaves, np) },
-        nzones: o.nzones.max(0) as usize,
-        ndyn: o.ndyn_preds.max(0) as usize,
+        leaves: unsafe { pv.read.view(np, 0, 0) }.leaves,
+        nzones: pv.sv.opts.nzones.max(0) as usize,
+        ndyn: pv.sv.dyn_preds.len(),
         all_patched,
         point_excluded,
     };
     let res = prune_granule(&mut host, &shape, dec_slice, exc_slice)?;
-    if count_stats && !o.grans.is_null() && !s.replaying {
+    if count_stats && !pv.sv.opts.grans.is_null() && !pv.scan.replaying {
         unsafe {
             match res {
-                StorePrune::Zone => (*o.grans).pruned_zone += 1,
-                StorePrune::Bloom => (*o.grans).pruned_bloom += 1,
-                StorePrune::Skip => (*o.grans).pruned_skip += 1,
+                StorePrune::Zone => (*pv.sv.opts.grans).pruned_zone += 1,
+                StorePrune::Bloom => (*pv.sv.opts.grans).pruned_bloom += 1,
+                StorePrune::Skip => (*pv.sv.opts.grans).pruned_skip += 1,
                 _ => {}
             }
         }

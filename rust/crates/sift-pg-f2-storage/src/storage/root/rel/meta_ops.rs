@@ -29,9 +29,8 @@ impl Drop for StructReadEndGuard {
 pub(crate) fn read_meta_inner(rel: &HostRel) -> Result<SiftColMetaPageData, SiftError> {
     unsafe {
         let mut copy = SiftColMetaPageData::default();
-        let at = rel.locator();
-        let loc = &raw const at;
-        if sift_col_meta_plan_get_meta(loc, (&raw mut copy).cast()) {
+        let loc = rel.locator();
+        if sift_col_meta_plan_get_meta(loc, &mut copy) {
             return Ok(copy);
         }
         let mut read = CSiftStructRead::default();
@@ -40,12 +39,12 @@ pub(crate) fn read_meta_inner(rel: &HostRel) -> Result<SiftColMetaPageData, Sift
         {
             let pg = sift_f2_pg_buf_page(g.0.meta);
             copy = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
-            sift_col_meta_plan_put_page(loc, pg);
+            sift_col_meta_plan_put_page(loc, &*pg.cast());
         }
         Ok(copy)
     }
 }
-pub(crate) fn read_meta_now_inner(rel: &HostRel, out: *mut SiftColMetaPageData) -> Result<bool, SiftError> {
+pub(crate) fn read_meta_now_inner(rel: &HostRel, out: &mut SiftColMetaPageData) -> Result<bool, SiftError> {
     unsafe {
         let buf = sift_struct_read_meta(rel.as_ptr());
         if buf != INVALID_BUFFER {
@@ -55,9 +54,8 @@ pub(crate) fn read_meta_now_inner(rel: &HostRel, out: *mut SiftColMetaPageData) 
             }
             return Ok(true);
         }
-        let at = rel.locator();
-        let loc = &raw const at;
-        if sift_col_meta_plan_get_meta(loc, out.cast()) {
+        let loc = rel.locator();
+        if sift_col_meta_plan_get_meta(loc, out) {
             return Ok(true);
         }
         let mut c = leaf::RootTryMetaLock::default();
@@ -68,53 +66,49 @@ pub(crate) fn read_meta_now_inner(rel: &HostRel, out: *mut SiftColMetaPageData) 
         let b = c.buf;
         let pg = sift_f2_pg_buf_page(b);
         *out = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
-        sift_col_meta_plan_put_page(loc, pg);
+        sift_col_meta_plan_put_page(loc, &*pg.cast());
         sift_f2_pg_buf_unlock_release(b);
         Ok(true)
     }
 }
-pub(crate) fn read_meta_inline_inner(
+pub(crate) fn read_meta_inline_inner<'a>(
     rel: &HostRel,
-    inline_entries: *mut *mut CSiftPartitionEntry,
-    n: *mut c_int,
-) -> Result<SiftColMetaPageData, SiftError> {
+    cx: sift_pg_base::pg::McxtRef<'a>,
+) -> Result<(SiftColMetaPageData, Option<sift_pg_base::pg::PgSlice<'a, CSiftPartitionEntry>>), SiftError> {
     unsafe {
         let mut copy = SiftColMetaPageData::default();
-        let at = rel.locator();
-        let loc = &raw const at;
-        if sift_col_meta_plan_get_inline(loc, (&raw mut copy).cast(), inline_entries.cast(), n) {
-            return Ok(copy);
+        let loc = rel.locator();
+        let mut entries = ptr::null_mut();
+        let mut count = 0;
+        let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        if sift_col_meta_plan_get_inline(loc, &mut copy, &mut entries, &mut count) {
+            let slice = ptr::slice_from_raw_parts_mut(entries.cast::<CSiftPartitionEntry>(), count as usize);
+            return Ok((copy, sift_pg_base::pg::PgSlice::from_raw(slice)));
         }
         let mut read = CSiftStructRead::default();
         struct_read_push_inner(rel, &mut read, true)?;
         let g = StructReadEndGuard(read);
-        {
-            let pg = sift_f2_pg_buf_page(g.0.meta);
-            copy = ptr::read(pg.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>());
-            copy_inline_inner(pg, inline_entries, n)?;
-            sift_col_meta_plan_put_page(loc, pg);
-        }
-        Ok(copy)
+        let page = &*sift_f2_pg_buf_page(g.0.meta).cast::<crate::f2::manifest::page::Page>();
+        let entries = copy_inline_inner(page, cx)?;
+        sift_col_meta_plan_put_page(loc, page);
+        Ok((page.index_meta().clone(), entries))
     }
 }
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inner(unsafe { &*rel }))
-}
-pub unsafe fn sift_col_meta_read_now(rel: &HostRel, meta: *mut SiftColMetaPageData) -> bool {
-    pg_call_res(rel.as_ptr(), || read_meta_now_inner(rel, meta))
 }
 pub unsafe extern "C" fn sift_col_meta_read_inline(
     rel: *mut HostRel,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) -> SiftColMetaPageData {
-    pg_call_res(rel, || read_meta_inline_inner(unsafe { &*rel }, inline_entries, n))
-}
-pub unsafe fn sift_col_open_meta(rel: &HostRel, out: *mut SiftColMetaPageData) -> *const SiftColMetaPageData {
-    pg_call_res(rel.as_ptr(), || {
-        let m = read_meta_inner(rel)?;
-        unsafe { *out = m };
-        Ok(out.cast_const())
+    pg_call_res(rel, || unsafe {
+        let (meta, entries) = read_meta_inline_inner(&*rel, &*sift_pg_base::pg::mcxt_current())?;
+        sift_pg_base::guard::write_opt(n, entries.as_ref().map_or(0, |v| v.len() as c_int));
+        if let Some(out) = inline_entries.as_mut() {
+            *out = entries.map_or(ptr::null_mut(), |v| v.into_raw().cast());
+        }
+        Ok(meta)
     })
 }
 pub unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, burst: bool) {

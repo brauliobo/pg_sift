@@ -1,7 +1,7 @@
 use crate::abi::consts::SEC_GRANULES;
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_TID_OFFSETS};
-use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_free};
+use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_POINT, SEC_TID_OFFSETS};
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_SKIP_INDEX, SEC_ZONES, pg_free};
 use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
 use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CZone, SIFT_CENC_STR_BLOCK, SIFT_DICT_KIND_STR, SIFT_ENC_MASK,
@@ -120,6 +120,8 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
             4 => (SEC_KEY_MARKS, None),
             5 => (SEC_TID_OFFSETS, None),
             7 => (SEC_GRANULES, Some(SEC_GRANULE_DIR)),
+            9 => (SEC_POINT, None),
+            10 => (SEC_SKIP_INDEX, None),
             _ => return Err(err_msg("no such rewrite")),
         };
         let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
@@ -224,6 +226,11 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                         data = repacked;
                         format!("v{ov}->v{nv}")
                     }
+                    9 | 10 => {
+                        let tail = data.len() - data.len() / 4;
+                        data[tail..].fill(0);
+                        "the last quarter zeroed".to_owned()
+                    }
                     _ => return Err(err_msg("no such rewrite")),
                 });
             } else if tag2 == Some(sd.tag) {
@@ -291,7 +298,7 @@ pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;
     let col = arg_i32(fcinfo, 2)?;
-    if !(0..=8).contains(&mode) {
+    if !(0..=10).contains(&mode) {
         return Err(err_msg("no such rewrite"));
     }
     let what = if mode == 8 && (col != 0 || col_meta_read(rel.raw())?.common.am_kind == F2T_AM_PREAGG) {

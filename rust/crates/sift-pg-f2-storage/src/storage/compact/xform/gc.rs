@@ -10,7 +10,7 @@ use crate::f2::storage::compact::runner::xform_log_api::{
     read_meta_dir_try, read_root_try, sift_transform_root_free, with_open_part, with_scratch_mcxt,
 };
 use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_event_full, sift_transform_event_free};
-use crate::f2::storage::compact::xform::log::{CSiftU64SetPrefix, write_root_merged_inner};
+use crate::f2::storage::compact::xform::log::write_root_merged_inner;
 use crate::f2::storage::compact::xform::ops::{
     c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c, rust_out_to_c,
 };
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
 }
 pub(crate) unsafe fn sift_rs_xform_prune_full(
     rel: &HostRel,
-    named: *const CSiftU64SetPrefix,
+    named: &[u64],
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
 ) -> Result<(), SiftError> {
@@ -154,20 +154,6 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
             let Some(old_ref) = find_lineage_ref_try(rel, &meta_buf)? else {
                 return Ok(());
             };
-            let mut named_keys = Vec::new();
-            if !named.is_null() {
-                let ns = &*named;
-                if ns.n > 0 && !ns.used.is_null() && !ns.key.is_null() {
-                    let slots = (ns.mask as usize).saturating_add(1);
-                    let (used, keys) = (opt_slice(ns.used, slots.div_ceil(64)), opt_slice(ns.key, slots));
-                    named_keys.reserve(ns.n as usize);
-                    for (i, &k) in keys.iter().enumerate() {
-                        if ((used[i >> 6] >> (i & 63)) & 1) != 0 {
-                            named_keys.push(k);
-                        }
-                    }
-                }
-            }
             let rdir: Vec<SiftTransformDirEntry> =
                 (opt_slice(rv.dir, rv.dir_hdr.ndir as usize)).iter().map(c_dir_to_rust).collect();
             let rout: Vec<OutIdxEntry> =
@@ -178,7 +164,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                 dir: rdir,
                 out_idx: rout,
             };
-            let plan = compute_prune_plan(&root_data, &named_keys, min_preagg_version, min_corr_ack_seq, |de| {
+            let plan = compute_prune_plan(&root_data, named, min_preagg_version, min_corr_ack_seq, |de| {
                 read_xform_event_via_c(rel, de, false)
             })?;
             if plan.changed {
@@ -267,14 +253,12 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                     return Ok(());
                                 }
                                 old_root_ext = rp.blocks();
-                                crate::storage::part::base::sift_r3_part_move_tail_guarded(
+                                mv = crate::storage::part::base::sift_r3_part_move_tail_guarded(
                                     rel,
-                                    ep.as_ptr(),
+                                    &*ep.as_ptr(),
                                     cut,
-                                    to,
-                                    nto,
-                                    ptr::null_mut(),
-                                    &mut mv,
+                                    opt_slice(to, nto.max(0) as usize),
+                                    None,
                                 )?;
                                 let mut dc = dir.to_vec();
                                 dc[slot as usize].header_blk = mv.header_blk;
@@ -303,7 +287,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         }
         if !moved {
             if nto > 0 {
-                sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(to, nto.max(0) as usize), nto)?;
+                sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize))?;
             }
             return Ok(());
         }
@@ -316,10 +300,10 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let applied = pg_try(move || sift_f2c_manifest_commit_scope(rel.as_ptr(), nr_p, or_p, ext, nrel))?;
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
-                let _ = sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(mv.made, mv.nmade.max(0) as usize), mv.nmade);
+                let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize));
             }
             if !new_root_ext.is_empty() {
-                let _ = sift_f2d_fsm_release_try(rel.as_ptr(), &new_root_ext, new_root_ext.len() as c_int);
+                let _ = sift_f2d_fsm_release_try(rel, &new_root_ext);
             }
         } else {
             rcache_install_or_invalidate(rel, &new_ref, &wire);

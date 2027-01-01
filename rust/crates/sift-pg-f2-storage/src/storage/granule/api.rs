@@ -23,14 +23,14 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
     rel: &sift_abi::HostRel,
     part_id: u64,
     d: *const SiftPartDesc,
-    arg: *mut c_void,
+    fcinfo: &sift_abi::HostCallInfo,
 ) {
     unsafe {
         let desc = &*d;
         let part = sift_part_open_desc(rel.as_ptr(), d.cast(), part_id as u32);
         let dir = sift_part_granule_dir(rel.as_ptr(), part);
         let tstride = !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null();
-        let ngranules = crate::f2::storage::granule::part::part_ngranules(part);
+        let ngranules = crate::f2::storage::granule::part::part_ngranules(&*part);
         let mut dv: *mut c_void = ptr::null_mut();
         if desc.dv_blk != INVALID_BLOCK_NUMBER {
             let rows = host_alloc_bytes((ngranules.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
@@ -61,11 +61,11 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
                 F2eField::xid(gd.min_xid as u32),
                 F2eField::xid(gd.max_xid as u32),
             ];
-            let _ = emit_fields(ptr::null_mut(), arg.cast(), &fs);
+            let _ = emit_fields(fcinfo, true, &fs);
         }
     }
 }
-pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, rsi: *mut sift_pg_sys::pg::ReturnSetInfo) {
+pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fcinfo: &sift_abi::HostCallInfo) {
     unsafe {
         let mr = sift_manifest_read_range(rel.as_ptr(), ptr::null(), ptr::null());
         for i in 0..mr.n.max(0) as usize {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, rsi
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel.as_ptr(), entry, &mut np);
             for p in 0..np.max(0) as usize {
-                sift_f2_granules_emit_part(rel, entry.part_id, pd.add(p), rsi.cast());
+                sift_f2_granules_emit_part(rel, entry.part_id, pd.add(p), fcinfo);
             }
         }
     }

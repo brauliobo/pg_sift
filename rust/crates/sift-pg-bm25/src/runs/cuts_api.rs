@@ -37,7 +37,7 @@ unsafe fn open_samples(
         io.buf = win;
         io.cap = 2048;
         spool_seek(sp, trailer)?;
-        if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(sp.cast()) {
+        if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(&*sp.cast()) {
             io.spool = sp;
             io.phys_off = trailer;
             return Ok(());

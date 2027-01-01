@@ -169,18 +169,18 @@ unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
         MemoryContextDelete(cx);
     }
 }
-pub unsafe fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
-    unsafe { close_build(b.as_mut(), ACCESS_SHARE_LOCK) };
+pub unsafe fn sift_derived_list_abort(b: Option<&mut SiftDerivedListBuild>) {
+    unsafe { close_build(b, ACCESS_SHARE_LOCK) };
 }
-pub unsafe fn sift_derived_list_set_deps_out(
-    b_ptr: *mut SiftDerivedListBuild,
+pub fn sift_derived_list_set_deps_out(
+    b: Option<&mut SiftDerivedListBuild>,
     deps_sec: &mut CSecInput,
-    raw_sec: *mut CSecInput,
+    raw_sec: Option<&mut CSecInput>,
     deps_has_refs: &mut bool,
 ) {
-    if let Some(b) = unsafe { b_ptr.as_mut() } {
+    if let Some(b) = b {
         b.deps_sec_out = deps_sec;
-        b.raw_sec_out = raw_sec;
+        b.raw_sec_out = raw_sec.map_or(ptr::null_mut(), ptr::from_mut);
         b.deps_has_refs_out = deps_has_refs;
     }
 }

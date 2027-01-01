@@ -26,15 +26,14 @@ use crate::f2::storage::l0::ops::{
     SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NOW, SIFT_L0_FLUSH_QUEUED, SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES,
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
-use crate::f2::storage::root::stor::{stor_sift_globals, stor_store_info};
+use crate::f2::storage::root::stor::stor_sift_globals;
 use crate::f2::storage::store::store_open_impl;
 
 /// What the parts of the relation look like. The store that has it stays until the transaction ends.
 pub(crate) fn store_spec(rel: &HostRel) -> Result<&CSiftPartSpec, SiftError> {
     let store = store_open_impl(rel.as_ptr())?;
     // SAFETY: the store is open, and stays so while the transaction has the relation open.
-    let spec = unsafe { stor_store_info(store, 1).kinds.cast::<CSiftPartSpec>().as_ref() };
-    spec.ok_or_else(|| SiftError::invariant("the store of an open relation describes its parts"))
+    Ok(unsafe { &(*store).spec })
 }
 
 /// How many pages a shared slab may have before its flush cannot wait.

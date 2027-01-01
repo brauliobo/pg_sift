@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErr
         const DL_FLAGS: c_int = if cfg!(target_os = "macos") { 0x2 | 0x4 } else { 0x2 };
         let name_p = if soname.is_null() { DEFAULT_LIB.as_ptr() } else { soname };
         let name_s = sift_pg_base::cstr::cstr_lossy(name_p);
-        let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let cx = sift_pg_base::pg::externs::CurrentMemoryContext;
         let Ok(raw_c) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true) else {
             return Err(write_tier_err(err, SIFT_TIER_E_NO_CURL, "out of memory opening libcurl"));
         };

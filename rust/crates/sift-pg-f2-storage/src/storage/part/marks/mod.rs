@@ -9,7 +9,7 @@ use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_KEY_COLS_MAX, SIFT
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::dict::CDictEnc;
-use crate::f2::storage::meta::key_marks::HeldKeyMarks;
+use crate::f2::storage::meta::key_marks::{HeldKeyMarks, SiftKeyMarksBuilder};
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -102,63 +102,43 @@ const fn key_kind(kind: i32, hint: u8) -> u8 {
         }
     }
 }
-pub unsafe fn sift_f2_key_spec(
-    kinds: *const i32,
-    hints: *const u8,
-    flags: *const u8,
-    n: c_int,
-    spec: *mut CKeySpec,
-) -> bool {
-    unsafe {
-        let mut s = CKeySpec { ncols: 0, key_bytes: SIFT_KEY_BYTES_MAX, cols: [CKeyCol::default(); SIFT_KEY_COLS_MAX] };
-        let lim = (n.max(0) as usize).min(SIFT_KEY_COLS_MAX);
-        for (k, &kd) in sift_pg_base::guard::opt_slice(kinds, lim).iter().enumerate() {
-            let ht = opt_slice(hints, lim)[k];
-            let fl = if !flags.is_null() { opt_slice(flags, lim)[k] } else { 0 };
-            s.cols[k] = CKeyCol { kind: key_kind(kd, ht), flags: fl };
-            s.ncols += 1;
-        }
-        *spec = s;
-        s.ncols > 0
+pub fn sift_f2_key_spec(kinds: &[i32], hints: &[u8], flags: Option<&[u8]>, spec: &mut CKeySpec) -> bool {
+    let mut s = CKeySpec { ncols: 0, key_bytes: SIFT_KEY_BYTES_MAX, cols: [CKeyCol::default(); SIFT_KEY_COLS_MAX] };
+    let lim = kinds.len().min(SIFT_KEY_COLS_MAX);
+    for (k, &kd) in kinds[..lim].iter().enumerate() {
+        let ht = hints.get(k).copied().unwrap_or(0);
+        let fl = flags.and_then(|f| f.get(k).copied()).unwrap_or(0);
+        s.cols[k] = CKeyCol { kind: key_kind(kd, ht), flags: fl };
+        s.ncols += 1;
     }
+    *spec = s;
+    s.ncols > 0
 }
-pub unsafe fn sift_f2_part_key_spec(ps: *const sift_pg_base::abi::CSiftPartSpec, spec: *mut CKeySpec) -> bool {
+pub unsafe fn sift_f2_part_key_spec(ps: &sift_pg_base::abi::CSiftPartSpec, spec: &mut CKeySpec) -> bool {
     unsafe {
-        let psr = &*ps;
-        let nsort = psr.nsort.max(0) as usize;
-        let ncols = psr.ncols as usize;
-        let kinds_p = opt_slice(psr.kinds, ncols);
-        let hints_p = opt_slice(psr.hints, ncols);
-        let scols = psr.sort_cols;
-        let sflags = psr.sort_flags.as_ptr();
+        let nsort = ps.nsort.max(0) as usize;
+        let ncols = ps.ncols as usize;
+        let kinds_p = opt_slice(ps.kinds, ncols);
+        let hints_p = opt_slice(ps.hints, ncols);
         let mut kinds = [0i32; SIFT_KEY_COLS_MAX];
         let mut hints = [0u8; SIFT_KEY_COLS_MAX];
         let lim = nsort.min(SIFT_KEY_COLS_MAX);
-        for k in 0..lim {
-            let c = usize::from(opt_slice(scols, lim)[k]);
+        for (k, &col) in opt_slice(ps.sort_cols, lim).iter().enumerate() {
+            let c = usize::from(col);
             kinds[k] = kinds_p[c];
             hints[k] = if !hints_p.is_empty() { hints_p[c] } else { 0 };
         }
-        sift_f2_key_spec(kinds.as_ptr(), hints.as_ptr(), sflags, lim as c_int, spec)
+        sift_f2_key_spec(&kinds[..lim], &hints[..lim], Some(&ps.sort_flags[..lim]), spec)
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const SiftF2Rel, spec: *mut CKeySpec) -> bool {
-    unsafe { sift_f2_part_key_spec(ptr::from_ref(&(*f.cast::<CSiftF2Rel>()).spec), spec) }
+    unsafe { sift_f2_part_key_spec(&(*f.cast::<CSiftF2Rel>()).spec, &mut *spec) }
 }
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     unsafe {
-        let mut out: CSiftF2Rel = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_f2_store_rel(s, (&raw mut out).cast());
-        out
-    }
-}
-pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(out, core::mem::size_of::<CSiftF2Rel>())
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let sr = &*s.cast::<CSiftF2Store>();
-        let or = &mut *out.cast::<CSiftF2Rel>();
+        let mut or: CSiftF2Rel = sift_pg_base::zero::FromZeros::new_zeroed();
         or.ncols = sr.ncols;
         or.kinds = sr.kinds;
         or.hints = sr.hints;
@@ -169,12 +149,12 @@ pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
         or.key_leaf = sr.key_leaf;
         or.time_unit = sr.time_unit;
         or.spec = sr.spec;
+        or
     }
 }
-pub unsafe fn sift_f2_marks_cell_val(c: *const CColIn, row: c_int) -> CKeyVal {
+pub unsafe fn sift_f2_marks_cell_val(cr: &CColIn, row: c_int) -> CKeyVal {
     unsafe {
         let (mut v, r) = (CKeyVal::default(), row as usize);
-        let cr = &*c.cast::<CColIn>();
         if !cr.isnull.is_null() && *cr.isnull.add(r) {
             v.isnull = true;
             return v;
@@ -245,14 +225,19 @@ unsafe fn granule_sorted(cols: &[CColIn], sort_cols: &[u16], spec: &CKeySpec, nr
         for r in 0..nrows {
             let cur = r & 1;
             for k in 0..nc {
-                let col = core::ptr::from_ref(&cols[usize::from(sort_cols[k])]);
-                buf[cur][k] = sift_f2_marks_cell_val(col.cast(), r as c_int);
+                buf[cur][k] = sift_f2_marks_cell_val(&cols[usize::from(sort_cols[k])], r as c_int);
             }
             if r > 0
                 && sift_key_tuple_cmp(
-                    ptr::from_ref(spec).cast(),
-                    (buf[(r - 1) & 1].as_ptr()).cast(),
-                    buf[cur].as_ptr().cast(),
+                    &*ptr::from_ref(spec).cast(),
+                    sift_pg_base::guard::opt_slice(
+                        (buf[(r - 1) & 1].as_ptr()).cast(),
+                        usize::from(spec.ncols).min(SIFT_KEY_COLS_MAX),
+                    ),
+                    sift_pg_base::guard::opt_slice(
+                        buf[cur].as_ptr().cast(),
+                        usize::from(spec.ncols).min(SIFT_KEY_COLS_MAX),
+                    ),
                 ) > 0
             {
                 return false;
@@ -280,7 +265,8 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
             hints[k] = col.hint;
         }
         let mut spec = CKeySpec::default();
-        if !sift_f2_key_spec(kinds.as_ptr(), hints.as_ptr(), sort_flags, lim as c_int, &mut spec) {
+        let flags_sl = (!sort_flags.is_null()).then(|| opt_slice(sort_flags, lim));
+        if !sift_f2_key_spec(&kinds[..lim], &hints[..lim], flags_sl, &mut spec) {
             return ptr::null_mut();
         }
         let builder = sift_f2d_key_marks_begin(&spec, true);
@@ -318,18 +304,17 @@ pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(s: *mut F2KeyMarksStream,
     }
 }
 pub unsafe fn sift_f2_marks_add_granule_sub(
-    b: *mut c_void,
-    spec: *const CKeySpec,
-    key_cols: *const u16,
+    b: Option<&mut SiftKeyMarksBuilder>,
+    spec: &CKeySpec,
+    key_cols: &[u16],
     time_col: c_int,
-    gcols: *const u8,
+    gcols: &[CColIn],
     nrows: c_int,
 ) {
+    let mut b = b;
     unsafe {
-        let sr = &*spec;
-        let nc = usize::from(sr.ncols);
+        let nc = usize::from(spec.ncols);
         let nr = nrows.max(0) as usize;
-        let gcols_p = gcols.cast::<CColIn>();
         for f0 in (0..nr).step_by(SIFT_KEY_SUBGRAN_ROWS as usize) {
             let f1 = (f0 + SIFT_KEY_SUBGRAN_ROWS as usize).min(nr);
             let mut sfirst = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
@@ -337,13 +322,12 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
             let mut tmin = i64::MAX;
             let mut tmax = i64::MIN;
             for k in 0..nc {
-                let c = usize::from(opt_slice(key_cols, nc)[k]);
-                let col = gcols_p.add(c).cast::<u8>();
-                sfirst[k] = sift_f2_marks_cell_val(col.cast(), f0 as c_int);
-                slast[k] = sift_f2_marks_cell_val(col.cast(), (f1 - 1) as c_int);
+                let col = &gcols[usize::from(key_cols[k])];
+                sfirst[k] = sift_f2_marks_cell_val(col, f0 as c_int);
+                slast[k] = sift_f2_marks_cell_val(col, (f1 - 1) as c_int);
             }
             if time_col >= 0 {
-                let tc = &*gcols_p.add(time_col as usize);
+                let tc = &gcols[time_col as usize];
                 let iv = opt_slice(tc.i, nr);
                 if !iv.is_empty() {
                     let (nl, tg) = (opt_slice(tc.isnull, nr), opt_slice(tc.tag, nr));
@@ -363,9 +347,9 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
                 }
             }
             crate::f2::storage::meta::key_marks::sift_key_marks_add_sub(
-                b.cast(),
-                sfirst.as_ptr().cast(),
-                slast.as_ptr().cast(),
+                b.as_deref_mut(),
+                opt_slice(sfirst.as_ptr().cast(), nc),
+                opt_slice(slast.as_ptr().cast(), nc),
                 tmin,
                 tmax,
             );
@@ -399,27 +383,40 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(s: *mut F2KeyMarksStream,
         let mut first = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         let mut last = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         for k in 0..nc {
-            let col = gcols_p.add(usize::from(sr.sort_cols[k])).cast::<u8>();
-            first[k] = sift_f2_marks_cell_val(col.cast(), 0);
-            last[k] = sift_f2_marks_cell_val(col.cast(), nrows - 1);
+            let col = &cols[usize::from(sr.sort_cols[k])];
+            first[k] = sift_f2_marks_cell_val(col, 0);
+            last[k] = sift_f2_marks_cell_val(col, nrows - 1);
         }
         if sr.have_prev
-            && sift_key_tuple_cmp((&raw const sr.spec).cast(), sr.prev.as_ptr().cast(), first.as_ptr().cast()) > 0
+            && sift_key_tuple_cmp(
+                &*(&raw const sr.spec).cast(),
+                sift_pg_base::guard::opt_slice(
+                    sr.prev.as_ptr().cast(),
+                    usize::from(sr.spec.ncols).min(SIFT_KEY_COLS_MAX),
+                ),
+                sift_pg_base::guard::opt_slice(
+                    first.as_ptr().cast(),
+                    usize::from(sr.spec.ncols).min(SIFT_KEY_COLS_MAX),
+                ),
+            ) > 0
         {
             sr.ok = false;
             return;
         }
         if sr.subgran {
+            let tcol = c_int::from(sr.sub_time_col) - 1;
+            let sub_width = if tcol >= 0 { width.max(tcol as usize + 1) } else { width };
+            let sub_cols = opt_slice(gcols_p, sub_width);
             sift_f2_marks_add_granule_sub(
-                sr.builder,
+                sr.builder.cast::<SiftKeyMarksBuilder>().as_mut(),
                 &sr.spec,
-                sr.sort_cols.as_ptr(),
-                c_int::from(sr.sub_time_col) - 1,
-                gcols,
+                &sr.sort_cols[..nc],
+                tcol,
+                sub_cols,
                 nrows,
             );
         }
-        sift_f2d_key_marks_add(sr.builder, first.as_ptr(), last.as_ptr());
+        sift_f2d_key_marks_add(sr.builder, &first[..nc], &last[..nc]);
         for (k, &lv) in last.iter().enumerate().take(nc) {
             sr.prev[k] = lv;
             if !lv.isnull && (sr.spec.cols[k].kind == SIFT_KK_TEXT || sr.spec.cols[k].kind == SIFT_KK_UUID) {
@@ -456,8 +453,8 @@ pub unsafe fn sift_part_key_marks(
 ) -> *const c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| {
-            *out =
-                sift_rs_part_key_marks(p_0, p_1, p_2.cast())?.map_or(ptr::null(), |marks| ptr::from_ref(marks).cast());
+            *out = sift_rs_part_key_marks(p_0, &*p_1, &*p_2.cast())?
+                .map_or(ptr::null(), |marks| ptr::from_ref(marks).cast());
             Ok(())
         })
     }
@@ -465,15 +462,15 @@ pub unsafe fn sift_part_key_marks(
 /// The key marks of a part, which live as long as the part.
 pub unsafe fn sift_rs_part_key_marks<'p>(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    f: *const c_void,
+    part: &'p sift_pg_col::host::types::CSiftPart,
+    f: &CSiftF2Rel,
 ) -> Result<Option<&'p HeldKeyMarks>, sift_host::SiftError> {
     let mut spec = CKeySpec::default();
     unsafe {
-        if !sift_f2_rel_key_spec(f.cast(), &mut spec) {
+        if !sift_f2_part_key_spec(&f.spec, &mut spec) {
             return Ok(None);
         }
-        sift_f2d_part_key_marks_load_try(rel.as_ptr(), part.cast_mut(), &spec)
+        sift_f2d_part_key_marks_load_try(rel.as_ptr(), ptr::from_ref(part).cast_mut(), &spec)
     }
 }
 #[inline]

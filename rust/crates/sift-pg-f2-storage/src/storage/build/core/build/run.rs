@@ -1,451 +1,297 @@
-use super::*;
-use crate::f2::storage::compact::epoch::copy_rows;
-use sift_f2_compact::epoch::{EpochRows, split_rows};
-pub(super) unsafe fn write_part_rb(b: CBuildPtr, rb: *mut CRowBuf, flags: u32) -> Result<(), SiftError> {
-    unsafe {
-        let f = b.f();
-        let spec = f2rel_spec(f);
-        let cols = scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CColIn>(), false)?.cast::<CColIn>();
-        sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2)?;
-        let mut rows = crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb, cols, spec);
-        rows.part_flags = flags;
-        rows.derived = b.derived_ptr().cast_mut();
-        rows.bulk_tail = true;
-        let nw = *b_nwritten(b) as usize;
-        if nw >= SIFT_PARTLIST_CAP {
-            return Err(corrupt_err("a build commits its parts before the list of them is full"));
-        }
-        let pid = (*(*b.splits()).add(*b_range(b) as usize)).id as u32;
-        let pgen = next_gen(b)?;
-        let mut desc: CPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-        {
-            sift_r3_bld_part_write_rows_try(
-                b.index().cast(),
-                pid,
-                pgen,
-                SIFT_MAX_PART_LEVEL,
-                SIFT_TIER_COLD_L2,
-                &rows,
-                &mut desc,
-            )
-        }?;
-        *b_written(b).add(nw) = desc;
-        *b.parts_written() += 1;
-        let nbytes = (*(&raw const desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).nbytes;
-        *b_tiny(b) |= nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
-        *b_nwritten(b) = (nw + 1) as c_int;
-        if nw + 1 == SIFT_PARTLIST_CAP {
-            commit_written(b, false)?;
-        }
-        Ok(())
-    }
+//! The scan of a build, and the runs that it writes when they are not staged.
+
+use crate::f2::storage::l0::ops::pg::calls::test_fails;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostIndexScan, PgIndexInfo, SiftErrBuf, SiftStatus};
+use sift_f2_l0::rows::{RowHead, RowKey, Rows};
+use sift_host::SiftError;
+use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_table::rows::{HostRow, new_rows};
+
+use super::sample::BuildSample;
+use super::{Build, SIFT_PARTLIST_CAP, show_phase};
+use crate::f2::consts::{SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_WRITE};
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::build::core::pg::build::{
+    sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row, sift_r3_bld_f2_progress_rows_flush,
+    sift_r3_bld_f2_row_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_part_write_rows_try,
+    sift_r3_bld_read_ended_try, sift_r3_bld_table_index_scan_try,
+};
+use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan;
+use crate::f2::storage::build::core::{
+    SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_TIER_COLD_L2, sift_r3_bs_granule_rows,
+    sift_r3_bs_shred_reset_keys_try,
+};
+use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
+use crate::f2::storage::common::pg_mcxt_reset;
+use crate::f2::storage::compact::epoch::EpochCut;
+use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
+use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
+use crate::f2::storage::l0::rows::{cluster, lend};
+use crate::f2::storage::l0::uniq::build::KeySort;
+use crate::host::{sift_mem_release_os, sift_progress_build_unit};
+
+/// A row as the scan of the heap hands it over.
+#[derive(Copy, Clone, Debug)]
+pub struct ScanRow {
+    pub tid: *const CItemPointerData,
+    pub values: *const u64,
+    pub isnull: *const bool,
 }
-pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
-    unsafe {
-        if (&**b_rb(b)).n == 0 {
+
+impl Build {
+    /// Whether a part is small enough to be packed with others.
+    pub fn note_part(&mut self, desc: &CPartDesc) {
+        // SAFETY: both are mirrors of the same struct.
+        let bytes = unsafe { (*ptr::from_ref(desc).cast::<CSiftPartDesc>()).nbytes };
+        self.tiny |= bytes <= SIFT_PACKED_SLOT_MAX_BYTES;
+        self.parts_written += 1;
+    }
+
+    fn write_part(&mut self, mut rows: Rows, epoch_flag: u32) -> Result<(), SiftError> {
+        let spec = &self.rel.spec;
+        cluster(&mut rows, spec, SIFT_TIER_COLD_L2, None, false, None)?;
+        let mut lent = lend(&rows, spec)?;
+        lent.part_flags = SIFT_PART_FLAG_BUILT | epoch_flag;
+        lent.derived = self.derived.cast();
+        lent.bulk_tail = true;
+        let (part_id, part_gen) = (self.ranges[0].id as u32, self.next_gen()?);
+        let (level, tier) = (SIFT_MAX_PART_LEVEL, SIFT_TIER_COLD_L2);
+        let mut desc = CPartDesc::new_zeroed();
+        // SAFETY: the index is open.
+        unsafe { sift_r3_bld_part_write_rows_try(self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
+        self.note_part(&desc);
+        self.written.push(desc);
+        if self.written.len() == SIFT_PARTLIST_CAP { self.commit_written(false) } else { Ok(()) }
+    }
+
+    fn write_epochs(&mut self, rows: Rows) -> Result<(), SiftError> {
+        let Some(cut) = EpochCut::of_relation(self.rel) else {
+            return self.write_part(rows, 0);
+        };
+        let first = cut.of_row(&rows, 0);
+        if (1..rows.len()).all(|row| cut.of_row(&rows, row) == first) {
+            return self.write_part(rows, cut.part_flag(first));
+        }
+        let split = cut.split(&rows)?;
+        drop(rows);
+        split.into_iter().try_for_each(|(epoch, rows)| self.write_part(rows, cut.part_flag(epoch)))
+    }
+
+    /// Sorts the rows in memory and writes them as a part, or as one for each epoch.
+    fn write_run(&mut self) -> Result<(), SiftError> {
+        if self.rows.is_empty() {
             return Ok(());
         }
-        let mut cut = [0u64; 5];
-        let cut_ptr = cut.as_mut_ptr().cast::<u8>();
-        sift_r3_st_rel_cut(b.f(), cut_ptr);
-        let epoch_kind = *cut_ptr.add(20).cast::<c_int>();
-        let spec = f2rel_spec(b.f());
-        sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-        sift_r3_bld_gate_write_try()?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*b_runcx(b)).cast());
-        let res = (|| -> Result<(), SiftError> {
-            if !*b_presorted(b) {
-                sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
+        // SAFETY: the index is open, and what the run allocated is not used again.
+        unsafe {
+            sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+            sift_r3_bld_gate_write_try()?;
+            let mut rows = core::mem::replace(&mut self.rows, new_rows(&self.rel.spec)?);
+            let held = rows.mem_bytes();
+            let in_run = PgMcxtGuard::switch(self.run_cx);
+            rows.sort()?;
+            self.write_epochs(rows)?;
+            if !self.ended.is_empty() {
+                self.commit_written(true)?;
             }
-            let cuts_split = epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut_ptr, spec);
-            let rb = *b_rb(b);
-            let flags = |epoch| SIFT_PART_FLAG_BUILT | sift_r3_st_epoch_part_flag(cut_ptr, epoch);
-            let split = cuts_split.then(|| {
-                let epochs = sift_r3_st_row_epochs(cut_ptr, &*spec, &*rb);
-                split_rows((&*rb).n as usize, |row| epochs.of(row))
-            });
-            match split {
-                None => write_part_rb(b, rb, SIFT_PART_FLAG_BUILT)?,
-                Some(EpochRows::One(epoch)) => write_part_rb(b, rb, flags(epoch))?,
-                Some(EpochRows::Many(mut epochs)) => {
-                    for (epoch, rows) in epochs.iter_mut() {
-                        let part = copy_rows(rb, spec, rows)?;
-                        write_part_rb(b, part, flags(epoch))?;
-                        sift_r3_bs_rowbuf_free(part);
-                    }
-                }
-            }
-            if *b_nended(b) > 0 {
-                commit_written(b, true)?;
-            }
-            Ok(())
-        })();
-        let run_freed = sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
-        drop(_mcxt);
-        pg_mcxt_reset((*b_runcx(b)).cast());
-        if let Err(e) = res {
-            sift_r3_p1_mem_release_os(run_freed);
-            return Err(e);
+            drop(in_run);
+            let held = held + sift_r3_p1_ctx_mem_allocated(&*self.run_cx);
+            pg_mcxt_reset(self.run_cx);
+            sift_r3_bs_shred_reset_keys_try(&*self.index)?;
+            sift_mem_release_os(held);
         }
-        reset_rowbuf(b)?;
-        sift_r3_p1_mem_release_os(run_freed);
         Ok(())
     }
-}
-pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError> {
-    unsafe {
-        if *b_nended(b) == *b_capended(b) {
-            let cap = (*b_capended(b) * 2).max(256);
-            let bytes = (cap as usize) * core::mem::size_of::<CPendDelRec>();
-            let p = if !(*b_ended(b)).is_null() {
-                host_realloc((*b_ended(b)).cast(), bytes)?.cast::<CPendDelRec>()
-            } else {
-                crate::f2::storage::common::mcxt_alloc(b.cx(), bytes, false)?.cast::<CPendDelRec>()
-            };
-            *b_ended(b) = p;
-            *b_capended(b) = cap;
-        }
-        let idx = *b_nended(b) as usize;
-        *(*b_ended(b)).add(idx) = del;
-        *b_nended(b) += 1;
-        (&mut **b_rb(b)).arrays_mut().mem_bytes += core::mem::size_of::<CPendDelRec>() as u64;
-        Ok(())
+
+    /// Whether the rows fill the memory, or would before the next granule of them is complete.
+    fn is_run_full(&self) -> bool {
+        let granule = sift_r3_bs_granule_rows() as usize;
+        let (rows, bytes) = (self.rows.len(), self.rows.mem_bytes() + self.ended.len() * size_of::<CPendDelRec>());
+        self.rows.at_limit(0)
+            || bytes >= self.budget
+            || rows > 0
+                && rows.is_multiple_of(granule)
+                && bytes as f64 * (rows + granule) as f64 / rows as f64 > self.budget as f64
     }
-}
-pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
-    unsafe {
-        let rb = *b_rb(b);
-        if rb.is_null() || (&*rb).n == 0 {
+
+    fn flush_stage(&mut self) -> Result<(), SiftError> {
+        let Some(stage) = self.stage.as_mut().filter(|_| !self.rows.is_empty()) else {
             return Ok(());
+        };
+        stage.flush(&self.rows, &self.ended, &self.ranges)?;
+        self.ended.clear();
+        self.rows.clear();
+        // SAFETY: the index is open.
+        unsafe { sift_r3_bs_shred_reset_keys_try(&*self.index) }
+    }
+
+    /// Reads the cells of a row, and its key.
+    pub(super) fn read_row(&mut self, row: ScanRow) -> Result<(u64, RowKey), SiftError> {
+        let (mut key, mut tid) = ([0; SIFT_BOUND_BYTES], 0);
+        // SAFETY: the scan hands over a live row, and the build has a cell for each column.
+        unsafe {
+            sift_r3_bld_f2_row_try(
+                self.index,
+                self.f(),
+                self.row_cx,
+                row.tid.cast(),
+                row.values.cast(),
+                row.isnull,
+                self.cells.as_mut_ptr(),
+                self.elems.as_mut_ptr(),
+                key.as_mut_ptr(),
+                &mut tid,
+            )?;
         }
-        let alloc_bytes = (&*rb).mem_bytes as usize;
-        sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b))?;
-        *b_nended(b) = 0;
-        build_rowbuf_reset_impl(&mut *rb);
-        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
-        if alloc_bytes > (&*rb).mem_bytes as usize {
-            sift_r3_p1_mem_release_os(alloc_bytes - (&*rb).mem_bytes as usize);
-        }
-        Ok(())
+        Ok((tid, key))
     }
-}
-pub(super) fn build_part_target_bytes(budget: usize) -> f64 {
-    ((budget as f64) / 2.0).clamp(SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES)
-}
-pub(super) fn build_sample_capacity(est_bytes: f64, budget: usize) -> c_int {
-    let part_target = build_part_target_bytes(budget);
-    let mem_cap = ((budget / (4 * SIFT_BOUND_BYTES)) as u64).max(64);
-    let max_cap = SIFT_BUILD_MAX_PARTS * 2;
-    let mut want = SIFT_BUILD_SAMPLE_ROWS;
-    let est_parts = (est_bytes / part_target).ceil();
-    if est_parts > (SIFT_BUILD_SAMPLE_ROWS / 2) as f64 {
-        let scaled = if est_parts >= SIFT_BUILD_MAX_PARTS as f64 { max_cap } else { (est_parts as u64) * 2 };
-        want = want.max(scaled);
+
+    /// The cells that `read_row` read.
+    pub(super) fn cells(&self) -> HostRow<'_> {
+        // SAFETY: there is a cell for each column, and what they point to lives until the row context is reset.
+        unsafe { HostRow::new(&self.rel.spec, self.cells.as_ptr(), self.elems.as_ptr().cast()) }
     }
-    want.min(max_cap).min(mem_cap) as c_int
-}
-pub(super) fn build_target_parts(
-    est_comp_bytes: f64,
-    est_mem_bytes: f64,
-    tuples: f64,
-    budget: usize,
-    nparticipants: c_int,
-    mem_bpr: f64,
-    capacity: c_int,
-) -> c_int {
-    let part_target = build_part_target_bytes(budget);
-    let max_parts = (SIFT_BUILD_MAX_PARTS as usize)
-        .min((capacity / 2) as usize)
-        .min(MAX_ALLOC_SIZE / core::mem::size_of::<CBuildRange>()) as c_int;
-    if max_parts < 2 {
-        return 1;
+
+    /// Frees what `read_row` allocated.
+    pub(super) fn forget_row(&mut self) {
+        // SAFETY: the cells read from the row before are not used again.
+        unsafe { pg_mcxt_reset(self.row_cx) };
     }
-    let grows = sift_r3_bs_granule_rows() as f64;
-    let mut target = (est_comp_bytes / part_target).ceil().max(2.0).min(max_parts as f64) as c_int;
-    if nparticipants > 1 && tuples >= (nparticipants as f64) * grows {
-        let cap_t = (tuples / grows).min(max_parts as f64) as c_int;
-        target = target.max((nparticipants * 2).min(cap_t));
-    }
-    if nparticipants > 1 && (budget as f64) < 2.0 * mem_bpr * grows && tuples >= 2.0 * grows {
-        let a = (est_mem_bytes / ((budget as f64) * 0.9)).ceil().min(max_parts as f64) as c_int;
-        let b = (tuples / (grows / 2.0)).min(max_parts as f64) as c_int;
-        target = target.max(a.min(b));
-    }
-    target.min(max_parts)
-}
-pub(crate) unsafe fn build_sample_plan(
-    heap: *mut sift_abi::HostRel,
-    budget: usize,
-    concurrent: bool,
-) -> Result<CColSample, SiftError> {
-    unsafe {
-        let mut pages = 0u32;
-        let mut tuples = 0.0f64;
-        let mut toast_pages = 0u32;
-        sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages)?;
-        let cap = build_sample_capacity(((pages as f64) + (toast_pages as f64)) * (BLCKSZ as f64), budget);
-        let page_budget = if concurrent { (((pages as u64) * 7 / 100) as u32).max(1) } else { pages };
-        let nranges = page_budget.min(SIFT_BUILD_SAMPLE_RANGES) as c_int;
-        Ok(CColSample { pages, page_budget, tuples, capacity: cap, nranges, _pad: 0, rows: ptr::null_mut() })
-    }
-}
-pub(super) unsafe fn build_ranges(
-    b: CBuildPtr,
-    info: *mut sift_abi::PgIndexInfo,
-    plan: &CColSample,
-) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*f2rel_spec(b.f());
-        if spec_int_keys(spec) == 0 || plan.pages == 0 || plan.tuples < 2.0 {
-            return Ok(());
-        }
-        sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-        let sample_cx = bs_allocset_create(b.cx(), c"sift f2 build sample".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
-        let res = (|| -> Result<(), SiftError> {
-            let split_keys =
-                scope_alloc((plan.capacity as usize) * SIFT_BOUND_BYTES, false)?.cast::<[u8; SIFT_BOUND_BYTES]>();
-            let srb = bs_rowbuf_new(spec)?;
-            let mut sample = CBuildSample {
-                bs: b.0,
-                split_keys,
-                rb: srb,
-                rb_cap: ((*b.budget() as usize) / 8).min(32 << 20),
-                n: 0,
-                cur_range: 0,
-                nranges: plan.nranges,
-                last_range: 0,
-                inversions: 0,
-                boundary_inversion: false,
-                last: [0u8; SIFT_BOUND_BYTES],
-            };
-            if let Err(e) = sift_r3_bld_sample_visit_try(b.heap().cast(), info, plan, &mut sample, sample_cx) {
-                sift_r3_bs_rowbuf_free(sample.rb);
-                return Err(e);
+
+    fn add(&mut self, row: ScanRow, is_alive: bool) -> Result<(), SiftError> {
+        let mut del = CPendDelRec { tid: 0, xmax: 0, cmax: 0 };
+        let (mut xmin, mut cmin) = (FROZEN_TRANSACTION_ID, 0);
+        // SAFETY: the scan hands over a live row.
+        unsafe {
+            if let Some(unique) = self.unique.as_mut().filter(|_| is_alive) {
+                unique.add(row.values.cast(), row.isnull)?;
             }
-            sift_r3_bld_progress_build_count(sample.n, plan.capacity);
-            let (mem_bpr, comp_bpr) = if (&*sample.rb).n > 0 && sample.n >= 2 {
-                let srb_ref = &*sample.rb;
-                let used_mem = srb_ref.mem_bytes - ((srb_ref.max - srb_ref.n) as u64) * (srb_ref.row_slot_bytes as u64);
-                let mb = ((used_mem as f64) / (srb_ref.n as f64)).max(1.0);
-                sift_r3_bld_rowbuf_sort_try(sample.rb, spec)?;
-                let mut mlen = 0usize;
-                sift_r3_stage_measure_slice(sample.rb, &mut mlen)?;
-                let cb = ((mlen as f64) / (srb_ref.n as f64)).max(1.0);
-                (mb, cb)
-            } else {
-                (0.0, 0.0)
-            };
-            let freed = (&*sample.rb).mem_bytes as usize;
-            sift_r3_bs_rowbuf_free(sample.rb);
-            sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
-            sift_r3_p1_mem_release_os(freed);
-            if mem_bpr == 0.0 {
-                return Ok(());
-            }
-            let est_mem_bytes = plan.tuples * mem_bpr;
-            let est_comp_bytes = plan.tuples * comp_bpr;
-            *b_est_comp_bytes(b) = est_comp_bytes;
-            let maint_cap = (sift_r3_st_mem_maint_kb() as f64) * 1024.0 * 0.75;
-            let total_work_budget = maint_cap.min((*b.budget() as f64) * (*b.nparticipants() as f64));
-            if est_mem_bytes <= total_work_budget {
-                return Ok(());
-            }
-            if !sample.boundary_inversion && sample.inversions * 200 <= sample.n {
-                sift_r3_bld_stats_monotonic();
-                return Ok(());
-            }
-            let pool_cap = stage_pool_cap_impl(*b.budget() as usize);
-            let total_pool_cap = maint_cap.min((pool_cap as f64) * (*b.nparticipants() as f64));
-            let est_spill = (est_comp_bytes * 1.25 + plan.tuples * 3.0 - total_pool_cap).max(0.0);
-            let tfl = sift_r3_st_temp_file_limit();
-            if tfl >= 0 && est_spill > (tfl as f64) * 1024.0 {
-                return Ok(());
-            }
-            let target = build_target_parts(
-                est_comp_bytes * 0.70,
-                est_mem_bytes,
-                plan.tuples,
-                *b.budget() as usize,
-                *b.nparticipants(),
-                mem_bpr,
-                plan.capacity,
-            );
-            if target < 2 {
-                return Ok(());
-            }
-            let keys_slice = sift_pg_base::guard::opt_slice_mut(sample.split_keys, sample.n.max(0) as usize);
-            keys_slice.sort_unstable();
-            let mut bounds: Vec<[u8; SIFT_BOUND_BYTES]> = Vec::with_capacity(target as usize);
-            for i in 1..target {
-                let idx = ((i as i64) * (sample.n as i64) / (target as i64)) as usize;
-                let key = &keys_slice[idx];
-                let prev = if let Some(last_b) = bounds.last() { last_b } else { &keys_slice[0] };
-                if key > prev {
-                    bounds.push(*key);
-                    *b.ranges() += 1;
-                }
-            }
-            if *b.ranges() > 1 {
-                let mut id =
-                    sift_r3_bld_manifest_split_empty_try(b.index().cast(), bounds.as_ptr(), (*b.ranges()) - 1)?;
-                let old_sz = core::mem::size_of::<CBuildRange>();
-                let new_sz = (*b.ranges() as usize) * old_sz;
-                let new_splits = host_realloc(crate::host::input_ptr(*b.splits()), new_sz)?;
-                if new_sz > old_sz {
-                    sift_pg_base::guard::opt_slice_mut(new_splits.cast::<u8>().add(old_sz), new_sz - old_sz).fill(0);
-                }
-                let sp = new_splits.cast::<CBuildRange>();
-                *b.splits() = sp;
-                for i in 1..(*b.ranges() as usize) {
-                    (*sp.add(i)).id = id;
-                    id += 1;
-                    (*sp.add(i)).lo = bounds[i - 1];
-                }
-            }
-            Ok(())
-        })();
-        drop(_mcxt);
-        pg_mcxt_delete(sample_cx);
-        res
-    }
-}
-pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
-    unsafe {
-        if !b_raw.is_null() {
-            let b = CBuildPtr(b_raw);
-            if unwind {
-                sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
-            }
-            let _ = sift_r3_f2_build_abort_ranged(b_raw.cast());
-            let _ = sift_r3_f2_build_drop(&*b_raw.cast::<sift_abi::HostF2Build>(), unwind);
-        }
-        sift_r3_bld_set_col_building(outer);
-    }
-}
-pub unsafe extern "C" fn sift_r3_build_cb(
-    bs: *mut c_void,
-    tid: *const sift_abi::ffi::CItemPointerData,
-    values: *const u64,
-    isnull: *const bool,
-    tuple_is_alive: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let b = CBuildPtr(bs.cast());
-            if let Some(unique) = (*b_unique(b)).as_mut().filter(|_| tuple_is_alive) {
-                unique.add(values.cast(), isnull)?;
-            }
-            let mut del = CPendDelRec { tid: 0, xmax: 0, cmax: 0 };
-            let mut xmin = FROZEN_TRANSACTION_ID;
-            let mut cmin = 0u32;
-            if !tuple_is_alive {
+            if !is_alive {
                 let mut held = false;
-                sift_r3_bld_read_ended_try(b.heap().cast(), tid.cast(), &mut xmin, &mut cmin, &mut del, &mut held)?;
+                sift_r3_bld_read_ended_try(self.heap, row.tid.cast(), &mut xmin, &mut cmin, &mut del, &mut held)?;
                 if !held {
                     return Ok(());
                 }
             }
-            let mut key = [0u8; SIFT_BOUND_BYTES];
-            let tid64 = shred_f2_row(b, tid.cast(), values.cast(), isnull, &mut key)?;
-            if del.xmax != 0 {
-                add_ended(b, del)?;
+        }
+        let (tid, key) = self.read_row(row)?;
+        if del.xmax != 0 {
+            self.ended.push(del)?;
+        }
+        // SAFETY: as in `cells`, which would borrow all of the build.
+        let cells = unsafe { HostRow::new(&self.rel.spec, self.cells.as_ptr(), self.elems.as_ptr().cast()) };
+        self.rows.push(RowHead { tid, xmin, cmin, subxid: 0 }, key, &cells)?;
+        self.forget_row();
+        self.count += 1;
+        // SAFETY: the ticker is a counter.
+        unsafe { sift_r3_bld_f2_progress_row(ptr::from_mut(&mut self.tick).cast()) };
+        match &self.stage {
+            Some(stage) if stage.is_full(&self.rows, self.ended.len()) => self.flush_stage(),
+            None if self.is_run_full() => {
+                self.write_run()?;
+                // SAFETY: this only shows the phase.
+                unsafe { sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SCAN) };
+                Ok(())
             }
-            push_shredded_row(b, *b_rb(b), tid64, xmin, cmin, &key)?;
-            pg_mcxt_reset((*b_rowcxt(b)).cast());
-            *b_rows(b) += 1;
-            sift_r3_bld_f2_progress_row(b_tick(b));
-            if !(*b.stage()).is_null() {
-                if sift_r3_f2_stage_work_full((*b.stage()).cast(), *b_rb(b)) {
-                    flush_stage_work(b)?;
-                }
-            } else if run_full(b) {
-                write_run(b)?;
-                sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SCAN);
+            _ => Ok(()),
+        }
+    }
+
+    /// Reads the heap, `scan` of it when workers share the scan, and stages or writes its rows. Returns how many there
+    /// were.
+    ///
+    /// # Safety
+    /// `info` must be that of the index, `scan` and `sort` null or live.
+    pub unsafe fn scan(
+        &mut self,
+        info: *mut PgIndexInfo,
+        mut scan: *mut HostIndexScan,
+        is_leader: bool,
+        sort: *mut c_void,
+    ) -> Result<f64, SiftError> {
+        // SAFETY: the caller promises it, and nothing uses the build through `self` while the scan hands it rows.
+        let count = unsafe {
+            let flags = sift_r3_bld_info_flags(info);
+            if is_leader && flags.is_concurrent {
+                sift_pg_base::host_result!(sift_r3_f2_concurrent_build_scan(
+                    self.heap,
+                    self.index,
+                    scan,
+                    (&raw mut scan).cast()
+                ))?;
             }
-            Ok(())
-        })
+            if !sort.is_null() || self.needs_unique_sort()? {
+                self.unique = KeySort::new(&*self.heap, &*self.index, self.participants, sort)?;
+            }
+            let (heap, index) = (self.heap, self.index);
+            let build = ptr::from_mut(self).cast();
+            let count = sift_r3_bld_table_index_scan_try(heap, index, info, is_leader, build, scan)?;
+            if let Some(unique) = self.unique.take() {
+                unique.finish(!sort.is_null())?;
+            }
+            sift_r3_bld_f2_progress_rows_flush(ptr::from_mut(&mut self.tick).cast());
+            count
+        };
+        self.flush_stage()?;
+        if let Some(stage) = &mut self.stage {
+            let held = self.rows.mem_bytes();
+            if test_fails(c"build_rows_renew") {
+                return Err(SiftError::invariant("sift test: build_rows_renew"));
+            }
+            self.rows = new_rows(&self.rel.spec)?;
+            sift_mem_release_os(held);
+            stage.scan_done()?;
+            return Ok(count);
+        }
+        if self.hand.is_none() {
+            show_phase(c"write", 1);
+        }
+        self.write_run()?;
+        match self.hand {
+            Some(hand) => self.hand_over(hand),
+            None => {
+                self.commit_written(false)?;
+                sift_progress_build_unit();
+            }
+        }
+        Ok(count)
     }
 }
-unsafe fn shred_f2_row(
-    b: CBuildPtr,
-    tid: *const c_void,
-    values: *const c_void,
+
+pub unsafe extern "C" fn sift_r3_build_cb(
+    build: *mut c_void,
+    tid: *const CItemPointerData,
+    values: *const u64,
     isnull: *const bool,
-    key: &mut [u8; SIFT_BOUND_BYTES],
-) -> Result<u64, SiftError> {
-    let mut tid64 = 0u64;
-    unsafe {
-        sift_r3_bld_f2_row_try(
-            b.index().cast(),
-            b.f(),
-            (*b_rowcxt(b)).cast(),
-            tid,
-            values,
-            isnull,
-            *b_cells(b),
-            *b_elem(b),
-            key.as_mut_ptr(),
-            &mut tid64,
-        )
-    }?;
-    Ok(tid64)
+    is_alive: bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: `scan` gave its build to the scan that calls this.
+    let build = unsafe { &mut *build.cast::<Build>() };
+    // SAFETY: the caller hands over a place for the error.
+    unsafe { crate::guard::run_ffi(err, || build.add(ScanRow { tid, values, isnull }, is_alive)) }
 }
-unsafe fn push_shredded_row(
-    b: CBuildPtr,
-    rb: *mut CRowBuf,
-    tid64: u64,
-    xmin: u32,
-    cmin: u32,
-    key: &[u8; SIFT_BOUND_BYTES],
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_st_rowbuf_add_try(&mut *rb, tid64, xmin, cmin, 0, key.as_ptr(), *b_cells(b), (*b_elem(b)).cast()) }
-}
+
 pub unsafe extern "C" fn sift_r3_build_sample_row(
-    sample_ptr: *mut CBuildSample,
-    tid: *const sift_abi::ffi::CItemPointerData,
+    sample: *mut c_void,
+    tid: *const CItemPointerData,
     values: *const u64,
     isnull: *const bool,
     range: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let sample = &mut *sample_ptr;
-            sample.cur_range = range;
-            let b = CBuildPtr(sample.bs);
-            let mut spec = *f2rel_spec(b.f());
-            let mut key = [0u8; SIFT_BOUND_BYTES];
-            let range_cap = (sample.rb_cap as u64) * ((sample.cur_range + 1) as u64) / (sample.nranges as u64);
-            if (&*sample.rb).mem_bytes < range_cap && !sift_r3_st_rowbuf_at_cap(sample.rb, 0) {
-                let tid64 = shred_f2_row(b, tid.cast(), values.cast(), isnull, &mut key)?;
-                push_shredded_row(b, sample.rb, tid64, FROZEN_TRANSACTION_ID, 0, &key)?;
-            } else {
-                sift_r3_bld_f2_key_of_try(
-                    b.index().cast(),
-                    b.f(),
-                    *b_cells(b),
-                    tid.cast(),
-                    values.cast(),
-                    isnull,
-                    key.as_mut_ptr(),
-                )?;
-            }
-            if sample.n > 0 && key < sample.last {
-                sample.inversions += 1;
-                sample.boundary_inversion |= sample.last_range != sample.cur_range;
-            }
-            sample.last = key;
-            sample.last_range = sample.cur_range;
-            spec.nsort = 1;
-            sift_r3_bld_row_key_prefix(&spec, *b_cells(b), (*sample.split_keys.add(sample.n as usize)).as_mut_ptr());
-            sample.n += 1;
-            pg_mcxt_reset((*b_rowcxt(b)).cast());
-            Ok(())
-        })
-    }
+    // SAFETY: the build gave its sample to the scan that calls this.
+    let sample = unsafe { &mut *sample.cast::<BuildSample<'_>>() };
+    // SAFETY: the caller hands over a place for the error.
+    unsafe { crate::guard::run_ffi(err, || sample.add(ScanRow { tid, values, isnull }, range as usize)) }
 }
+
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_build_core_build_run: sift_pg_base::FnTable<2> =
     sift_pg_base::FnTable([sift_r3_build_cb as *const (), sift_r3_build_sample_row as *const ()]);

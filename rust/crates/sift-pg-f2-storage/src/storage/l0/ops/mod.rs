@@ -1,4 +1,3 @@
-pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
 pub use crate::f2::storage::part::vis::sift_vis_deleted;
 pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};

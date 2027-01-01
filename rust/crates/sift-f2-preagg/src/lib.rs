@@ -15,7 +15,6 @@ pub mod cd_stamp;
 pub mod compact;
 pub mod cond_parse;
 pub mod cond_stream;
-pub mod contrib_cd_abi_types;
 pub mod contrib_tree;
 pub mod corr_abi_types;
 pub mod corr_apply;

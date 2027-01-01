@@ -35,75 +35,34 @@ pub(crate) unsafe fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Op
         }
     }
 }
-pub unsafe fn sift_key_val_encodable(c: *const SiftKeyCol, v: *const SiftKeyValC) -> bool {
-    if c.is_null() || v.is_null() {
-        return false;
-    }
-    let Some((col, w)) = (unsafe { c_val_to_wire(&*c, &*v).map(|w| (&*c, w)) }) else {
-        return false;
-    };
-    key_val_encodable(col, w)
+pub unsafe fn sift_key_val_encodable(c: &SiftKeyCol, v: &SiftKeyValC) -> bool {
+    unsafe { c_val_to_wire(c, v) }.is_some_and(|w| key_val_encodable(c, w))
 }
-pub unsafe fn sift_key_enc_val(
-    c: &SiftKeyCol,
-    v: *const SiftKeyValC,
-    out: *mut u8,
-    cap: u32,
-    truncated: *mut bool,
-) -> u32 {
-    unsafe {
-        if v.is_null() || (cap > 0 && out.is_null()) {
-            return 0;
-        }
-        let (col, val) = (c, &*v);
-        let Some(w) = c_val_to_wire(col, val) else {
-            return 0;
-        };
-        let dst = if cap == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(out, cap as usize) };
-        match encode_key_val(col, w, dst) {
-            Ok((n, trunc)) => {
-                if trunc && !truncated.is_null() {
-                    *truncated = true;
-                }
-                n as u32
-            }
-            Err(_) => 0,
-        }
-    }
+pub unsafe fn sift_key_enc_val(c: &SiftKeyCol, v: &SiftKeyValC, out: &mut [u8], truncated: &mut bool) -> u32 {
+    let Some(w) = (unsafe { c_val_to_wire(c, v) }) else { return 0 };
+    let Ok((n, trunc)) = encode_key_val(c, w, out) else { return 0 };
+    *truncated |= trunc;
+    n as u32
 }
 pub unsafe fn sift_key_enc_tuple(
-    s: *const SiftKeySpec,
-    vals: *const SiftKeyValC,
-    n: i32,
-    out: *mut u8,
+    spec: &SiftKeySpec,
+    raw_vals: &[SiftKeyValC],
+    out: &mut [core::mem::MaybeUninit<u8>],
     truncated: &mut bool,
 ) -> u32 {
     unsafe {
-        if s.is_null() || out.is_null() {
-            return 0;
-        }
-        let spec = &*s;
-        let kb = usize::from(spec.key_bytes);
-        let dst = sift_pg_base::guard::opt_slice_mut(out, kb);
-        if n <= 0 || vals.is_null() {
-            dst.fill(0);
-            return 0;
-        }
-        let count = (n as usize).min(usize::from(spec.ncols));
-        let raw_vals = sift_pg_base::guard::opt_slice(vals, count);
+        let dst = out.write_copy_of_slice(&[0; u8::MAX as usize][..out.len()]);
+        let count = raw_vals.len().min(usize::from(spec.ncols));
         let mut wire_vals = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
-        for i in 0..count {
-            let Some(wv) = c_val_to_wire(&spec.cols[i], &raw_vals[i]) else {
-                dst.fill(0);
+        for (i, val) in raw_vals[..count].iter().enumerate() {
+            let Some(wv) = c_val_to_wire(&spec.cols[i], val) else {
                 return 0;
             };
             wire_vals[i] = wv;
         }
         match encode_key_tuple(spec, &wire_vals[..count], dst) {
             Ok((written, trunc)) => {
-                if trunc {
-                    *truncated = true;
-                }
+                *truncated |= trunc;
                 written as u32
             }
             Err(_) => {
@@ -113,11 +72,8 @@ pub unsafe fn sift_key_enc_tuple(
         }
     }
 }
-pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
-    if a.is_null() || b.is_null() {
-        return 0;
-    }
-    let (Some(wa), Some(wb)) = (unsafe { (c_val_to_wire(c, &*a), c_val_to_wire(c, &*b)) }) else {
+pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: &SiftKeyValC, b: &SiftKeyValC) -> i32 {
+    let (Some(wa), Some(wb)) = (unsafe { (c_val_to_wire(c, a), c_val_to_wire(c, b)) }) else {
         return 0;
     };
     match key_val_cmp(c, wa, wb) {
@@ -126,14 +82,9 @@ pub unsafe fn sift_key_val_cmp(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const 
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_key_tuple_cmp(spec: *const SiftKeySpec, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
+pub unsafe fn sift_key_tuple_cmp(s: &SiftKeySpec, ra: &[SiftKeyValC], rb: &[SiftKeyValC]) -> i32 {
     unsafe {
-        if spec.is_null() || a.is_null() || b.is_null() {
-            return 0;
-        }
-        let s = &*spec;
         let ncols = usize::from(s.ncols).min(sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX);
-        let (ra, rb) = (sift_pg_base::guard::opt_slice(a, ncols), sift_pg_base::guard::opt_slice(b, ncols));
         let mut wa = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         let mut wb = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         for k in 0..ncols {

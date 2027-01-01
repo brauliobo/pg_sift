@@ -1,7 +1,7 @@
 pub mod op_dispatch;
 pub mod sql;
 use crate::c::sift_host_free;
-use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
+use crate::f2::storage::col_delta::{run_pg, run_pg_out};
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
 use crate::f2::storage::tier::cache::{TierCache, open_cache, settle};
 use crate::f2::storage::tier::core::{
@@ -221,7 +221,7 @@ pub(crate) unsafe fn tier_policy_by_id_impl(
         let or = &mut *o;
         if !or.loaded {
             let found = {
-                let _mg = McxtRestoreGuard::switch_to(or.cx);
+                let _mg = sift_pg_base::pg::PgMcxtGuard::switch(or.cx);
                 policy_row_by_id(policy_id, &mut or.policy)?
             };
             if !found {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn tier_backend_try_impl(
             keep_policy(o, pr)?;
         }
         if or.backend.is_null() {
-            let _mg = McxtRestoreGuard::switch_to(or.cx);
+            let _mg = sift_pg_base::pg::PgMcxtGuard::switch(or.cx);
             let open = CTierOpen { uri: pr.uri, endpoint: pr.endpoint, curl_soname: ptr::null(), getenv_fn: None };
             let mut be = ptr::null_mut();
             (crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be))?;

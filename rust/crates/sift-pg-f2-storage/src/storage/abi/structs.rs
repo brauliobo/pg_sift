@@ -1,8 +1,6 @@
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
 pub use crate::abi::sift_types::CSiftPartDesc;
 use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
-use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
 /// Full C-ABI mirror of `SiftColIn` (`src/col/granule/granule.h`, 120 bytes).
@@ -110,80 +108,11 @@ pub struct CSiftManifestRead {
     pub _pad0: u32,
 }
 sift_pg_base::from_zeros!(CSiftManifestRead);
+pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactIn;
 pub use sift_f2_wire::abi_structs_abi_types::{
     CSiftByteRange, CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftDerivedListHdr, CSiftPreaggSecHdr,
     CSiftTransformEvent, CSiftTransformState,
 };
-/// C-ABI mirror of `StageColView` (`src/col/f2/l0/shard_dir.h`, 80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageColView {
-    pub all_null: bool,
-    pub _pad0: [u8; 7],
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *mut *const c_char,
-    pub slen: *const u32,
-    pub xpay: *mut *const c_char,
-    pub xplen: *const u32,
-    pub estart: *mut u32,
-}
-/// C-ABI mirror of `StageSliceCursor` (`src/col/f2/l0/shard_dir.h`, 280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageSliceCursor {
-    pub slice: *const c_void,
-    pub spec: *const CSiftPartSpec,
-    pub is_group_parent: *const bool,
-    pub mem_base: *const c_char,
-    pub spill_file: *mut sift_abi::HostBufFile,
-    pub owns_file: bool,
-    pub _pad41: [u8; 3],
-    pub next_fileno: c_int,
-    pub next_offset: i64,
-    pub mem_off: usize,
-    pub nchunks: u32,
-    pub chunk_idx: u32,
-    pub chunk_hdrs: *mut c_void,
-    pub streaming: bool,
-    pub _pad81: [u8; 7],
-    pub io_buf: *mut c_char,
-    pub io_pos: u32,
-    pub io_len: u32,
-    pub io_cap: u32,
-    pub _pad108: [u8; 4],
-    pub comp_buf: *mut c_char,
-    pub comp_cap: u32,
-    pub _pad124: [u8; 4],
-    pub comp_scratch: *mut CStringInfoData,
-    pub raw_buf: *mut c_char,
-    pub raw_cap: u32,
-    pub _pad148: [u8; 4],
-    pub scratch_buf: *mut c_char,
-    pub scratch_used: usize,
-    pub scratch_cap: usize,
-    pub scratch_ovf: *mut c_void,
-    pub scratch_ovf_bytes: usize,
-    pub chunk_nrows: u32,
-    pub row: u32,
-    pub keys: *const [u8; 40],
-    pub tid: *const u64,
-    pub xmin: *const u32,
-    pub cmin: *const u32,
-    pub cols: *mut CStageColView,
-    pub ndels: u32,
-    pub del_at: u32,
-    pub dels: *const CSliceStageDel,
-    pub all_frozen: bool,
-    pub done: bool,
-    pub _pad258: [u8; 6],
-    pub key_hi: u64,
-    pub key_lo: u64,
-}
-const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactIn;
 pub use sift_pg_table::types::CSiftCompactCut;
 /// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/journal.h`, 344 bytes).
 #[repr(C)]
@@ -232,20 +161,19 @@ pub struct CSiftHybridOutGran {
 sift_pg_base::from_zeros!(CSiftHybridOutGran);
 /// State of one hybrid compaction.
 #[derive(Debug)]
-pub struct CSiftHybridCtx {
-    pub rel: *mut HostRel,
+pub struct CSiftHybridCtx<'a> {
+    pub rel: &'a HostRel,
     pub part_id: u64,
-    pub spec: *const CSiftPartSpec,
-    pub cut: *const CSiftCompactCut,
+    pub spec: &'a CSiftPartSpec,
+    pub cut: &'a CSiftCompactCut,
     pub split: bool,
     pub single_out: bool,
     pub bounds_hold: bool,
-    pub hc: *mut c_void,
+    pub hc: &'a mut crate::host::CXidHorizonCache,
     pub mem: *mut c_void,
     pub slack: u64,
     pub km: sift_f2_wire::key_marks::SiftKeySpec,
-    pub in_parts: *mut crate::f2::storage::compact::hybrid::emit::CSiftHybridIn,
-    pub ngens: c_int,
+    pub in_parts: Vec<crate::f2::storage::compact::hybrid::emit::CSiftHybridIn>,
     pub dp: crate::f2::storage::compact::hybrid::dict::HybridDicts,
     pub range_types: *const u32,
     pub pa_plan: crate::host::SiftPreaggPlan,
@@ -295,8 +223,6 @@ const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftRows>() == 320);
 const _: () = assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
 const _: () = assert!(core::mem::size_of::<CSiftManifestRead>() == 32);
-const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
-const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
 const _: () = assert!(core::mem::size_of::<CSiftHybridOutGran>() == 352);
 const _: () = assert!(core::mem::size_of::<CSiftTransformEventView>() == 184);
@@ -308,4 +234,3 @@ const _: () = assert!(core::mem::size_of::<CSiftMarkRange>() == 83);
 const _: () = assert!(core::mem::size_of::<CSiftKeyPlan>() == 1368);
 const _: () = assert!(core::mem::size_of::<CSiftPartTailView>() == 264);
 pub use sift_pg_table::types::CColView;
-sift_pg_base::from_zeros!(CStageColView);

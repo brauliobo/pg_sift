@@ -6,32 +6,23 @@ pub(crate) fn pend_del_stamp_impl(
     head: u32,
     scope: c_int,
 ) -> Result<CChainStamp, SiftError> {
-    unsafe {
-        let (mut st, mut blk) = (CChainStamp::default(), head);
-        let mut page_buf = [0u64; BLCKSZ / 8];
-        let page_ptr = page_buf.as_mut_ptr().cast::<u8>();
-        let mut steps = 0u32;
-        while blk != INVALID_BLOCK_NUMBER {
-            steps += 1;
-            if steps > WALK_MAX {
-                return Err(corrupt_err("the pending deletes chain loops".to_string()));
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_ptr)?;
-            let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
-            if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
-                break;
-            }
-            st.lsn = st.lsn.wrapping_add(sift_r3_pend_page_lsn(page_ptr));
-            st.count += pd.nrecs as u64;
-            st.pages += 1;
-            if !fxid_is_valid(st.max_xid) || fxid_follows(pd.max_xid, st.max_xid) {
-                st.max_xid = pd.max_xid;
-            }
-            blk = pd.next_or_prev_blk;
+    let (mut st, mut blk) = (CChainStamp::default(), head);
+    let mut page_buf = AlignedPage::zero();
+    let mut steps = 0u32;
+    while blk != INVALID_BLOCK_NUMBER {
+        let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
+        if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
+            break;
         }
-        Ok(st)
+        st.lsn = st.lsn.wrapping_add(slab_page_lsn(&page_buf.0));
+        st.count += pd.nrecs as u64;
+        st.pages += 1;
+        if !fxid_is_valid(st.max_xid) || fxid_follows(pd.max_xid, st.max_xid) {
+            st.max_xid = pd.max_xid;
+        }
+        blk = pd.next_or_prev_blk;
     }
+    Ok(st)
 }
 pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
     unsafe {
@@ -160,9 +151,20 @@ pub unsafe fn sift_r3_pend_del_read_chain(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let recs = read_chain_impl(rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false)?;
+            let rel = &*rel;
+            let recs = read_chain_impl(
+                rel,
+                part_id,
+                head,
+                settled.as_mut(),
+                &mut *n_out,
+                pages_out.as_mut(),
+                npages_out.as_mut(),
+                snap.as_mut(),
+                false,
+            )?;
             if do_trim && !settled.is_null() && *settled != INVALID_BLOCK_NUMBER {
-                let new_s = trim_settled_impl(rel, part_id as u32, *settled, released, nreleased)?;
+                let new_s = trim_settled_impl(rel, part_id as u32, *settled, &mut *released, &mut *nreleased)?;
                 *settled = new_s;
             }
             *out = recs;
@@ -178,7 +180,7 @@ pub fn sift_r3_pend_del_trim_settled(
     nreleased: &mut c_int,
     out_blk: &mut u32,
 ) -> Result<(), SiftError> {
-    let b = trim_settled_impl(rel.as_ptr(), part_id, head, released, nreleased)?;
+    let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
     *out_blk = b;
     Ok(())
 }
@@ -200,14 +202,13 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             *out_ok = true;
             return Ok(());
         }
-        let mut page_buf = [0u64; BLCKSZ / 8];
-        let page_ptr = page_buf.as_mut_ptr().cast::<u8>();
-        sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, page_ptr)?;
-        let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
+        let mut page_buf = AlignedPage::zero();
+        sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, &mut page_buf)?;
+        let pd = pd_hdr(&page_buf.0);
         let nrecs = pd.nrecs;
-        let held = pd_held(sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ)) as u16;
+        let held = pd_held(&page_buf.0) as u16;
         let (wait, next_blk) = (pd.flags & SIFT_PEND_DEL_WAIT_MASK, pd.next_or_prev_blk);
-        let lsn = sift_r3_pend_page_lsn(page_ptr);
+        let lsn = slab_page_lsn(&page_buf.0);
         if lsn == s.tail_lsn
             && nrecs == s.tail_nrecs
             && held == s.tail_held
@@ -228,17 +229,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             return Ok(());
         }
         let mut decoded = 0;
-        let tmp = read_chain_impl(
-            rel.as_ptr(),
-            part_id,
-            s.tail_blk,
-            ptr::null_mut(),
-            &mut decoded,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            true,
-        )?;
+        let tmp = read_chain_impl(rel, part_id, s.tail_blk, None, &mut decoded, None, None, None, true)?;
         if decoded != i32::from(nrecs) {
             *out_ok = false;
             return Ok(());
@@ -284,14 +275,13 @@ pub unsafe fn sift_r3_pend_del_settleable(
     unsafe {
         let mut nrecs: c_int = 0;
         let mut k: c_int = 0;
-        let mut page_buf = [0u64; BLCKSZ / 8];
-        let page_ptr = page_buf.as_mut_ptr().cast::<u8>();
+        let mut page_buf = AlignedPage::zero();
         let hdr_sz = core::mem::size_of::<CPendDelPageData>();
         for idx in 0..npages {
             let blk = *pages.add(idx as usize);
-            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_ptr)?;
-            let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
-            let page = sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ);
+            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, &mut page_buf)?;
+            let pd = pd_hdr(&page_buf.0);
+            let page = &page_buf.0;
             let held = pd_held(page);
             let start = 24 + hdr_sz;
             let recs = crate::storage::abi::plain::records::<CPendDelRec>(

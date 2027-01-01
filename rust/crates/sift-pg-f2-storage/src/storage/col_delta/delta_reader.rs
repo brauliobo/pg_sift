@@ -62,7 +62,7 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
         let p = &*baseline.cast::<CSiftDeltaPart>();
         (*r).position = 0;
         (*r).source = run_pg_out(p.rel, ptr::null_mut(), || {
-            part_deltas(&*p.rel, p.entry, p.tail, p.version, p.part, p.xc, |_| Ok(()))
+            part_deltas(&*p.rel, &*p.entry, p.tail.as_ref(), p.version, &*p.part, &mut *p.xc.cast(), |_| Ok(()))
         })
         .cast();
     }

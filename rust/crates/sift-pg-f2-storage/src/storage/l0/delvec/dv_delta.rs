@@ -4,7 +4,7 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DV_BITMAP, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_DELTA_TAIL,
     SIFT_DV_FLAG_RLE_XMAX, SIFT_DV_FLAG_SINGLE_XMAX, SIFT_DV_MAGIC, SIFT_DVG_KIND_MASK, SIFT_DVG_RLE_XMAX,
     SIFT_DVG_SINGLE_XMAX, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_hdr_ver_ok, fxid_follows,
-    fxid_is_valid, sift_r3_dv_ops_fxid, sift_r3_dv_read_page_lsn_try, xid_is_valid,
+    fxid_is_valid, read_dv_page, sift_r3_dv_ops_fxid, xid_is_valid,
 };
 use core::ffi::{CStr, c_char};
 use core::mem::offset_of;
@@ -226,13 +226,7 @@ pub(super) unsafe fn dvd_read_tail_impl(
                 Err(e) => return Ok(err_cstr(e)),
             };
             let x = CDvXmaxEntry { xmax: c.xmax, cmax: c.cmax };
-            let fx = if xid_is_valid(x.xmax) {
-                let mut out_fx = 0u64;
-                sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx)?;
-                out_fx
-            } else {
-                0
-            };
+            let fx = if xid_is_valid(x.xmax) { sift_r3_dv_ops_fxid(ops, x.xmax)? } else { 0 };
             let b = buckets.entry(c.granule_id).or_insert_with(|| DeltaBucket {
                 gid: c.granule_id,
                 grows,
@@ -397,8 +391,7 @@ pub(super) fn dv_head_page(
     lsn_out: &mut u64,
 ) -> Result<CDvHeaderData, SiftError> {
     unsafe {
-        let mut used = 0u32;
-        sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
+        *lsn_out = read_dv_page(rel, blk, gen_id, page)?.1;
         let mut h = CDvHeaderData::default();
         let hsz = core::mem::size_of::<CDvHeaderData>();
         sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
