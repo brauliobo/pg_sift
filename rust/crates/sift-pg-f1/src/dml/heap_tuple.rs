@@ -4,6 +4,7 @@ use crate::table::f2::leaf::{heap_freetuple, tbl_q};
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::HeapTupleData;
 use sift_table_f1::relcache::check_minimal_tuple;
 /// A heap tuple that somebody else keeps.
@@ -25,9 +26,12 @@ impl HeapTuple {
     /// Takes ownership of a palloc'd PostgreSQL `HeapTuple`.
     ///
     /// # Safety
-    /// `tuple` is null or an exclusively owned palloc'd `HeapTupleData` freed via `heap_freetuple`.
-    pub(crate) unsafe fn from_owned(tuple: Option<NonNull<HeapTupleData>>) -> Result<Self, SiftError> {
-        tuple.map(Self).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
+    /// `tuple` is none or an exclusively owned palloc'd `HeapTupleData` freed via `heap_freetuple`.
+    pub(crate) unsafe fn from_owned(tuple: Option<PgRef<'_, HeapTupleData>>) -> Result<Self, SiftError> {
+        tuple
+            .and_then(|tuple| NonNull::new(tuple.as_ptr()))
+            .map(Self)
+            .ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
     }
     /// Makes the tuple of the stored minimal tuple `bytes`, in the current memory context.
     pub(crate) fn expand(bytes: &mut [u8]) -> Result<Self, SiftError> {

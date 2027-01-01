@@ -235,7 +235,7 @@ pub(crate) fn row_tuple_rs(
     }?;
     mcxt_reset(Some(g.rowcxt))?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
-    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(core::ptr::NonNull::new(tup.cast())) }
+    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(sift_pg_base::pg::borrow::PgRef::from_raw(tup.cast())) }
 }
 fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.

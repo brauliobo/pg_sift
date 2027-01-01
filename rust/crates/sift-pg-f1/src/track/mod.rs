@@ -90,7 +90,7 @@ impl TrackTriggerEventC {
     /// `fcinfo` must be a live PostgreSQL `FunctionCallInfo` for the trigger call.
     pub(super) unsafe fn unpack(fcinfo: &HostCallInfo) -> Self {
         let mut ev = Self::default();
-        unsafe { sift_col_f1_unpack_trigger(fcinfo.as_ptr().cast(), &raw mut ev) };
+        unsafe { sift_col_f1_unpack_trigger(fcinfo, &mut ev) };
         ev
     }
     pub(super) fn tg_relation(&self) -> Option<&HostRel> {
@@ -158,7 +158,7 @@ pub use crate::col::pg_prim::{
 };
 pub use crate::root::rowkey::sift_col_track_on;
 unsafe extern "C" {
-    fn sift_col_f1_unpack_trigger(fcinfo: *mut c_void, ev: *mut TrackTriggerEventC);
+    fn sift_col_f1_unpack_trigger(fcinfo: &HostCallInfo, ev: &mut TrackTriggerEventC);
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_track: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([

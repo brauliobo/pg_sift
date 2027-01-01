@@ -310,16 +310,16 @@ pub(crate) struct MergeOpenInputsSpec<'a> {
 }
 pub(crate) fn maint_merge_open_inputs(
     spec: &MergeOpenInputsSpec<'_>,
-    seg_out: &mut [*mut SiftColSegmentC],
     carry_sl: &mut [[SiftConnStampC; SIFT_SCOPE_JOURNALS]],
-) -> Result<(bool, u64, u64, u64), SiftError> {
+) -> Result<(Vec<*mut SiftColSegmentC>, bool, u64, u64, u64), SiftError> {
     unsafe {
         let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
+        let mut segs = Vec::with_capacity(spec.in_ents.len());
         for (i, ent) in spec.in_ents.iter().enumerate() {
             let in_cx = create_context(spec.icx.as_ptr(), c"sift_col merge input", false)?;
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
             let sp = cseg_open_impl(src_rel, ent, sift_pg_base::pg::context(in_cx))?;
-            seg_out[i] = core::ptr::from_ref(sp.record()).cast_mut();
+            segs.push(core::ptr::from_ref(sp.record()).cast_mut());
             if !same_leaves(&*(&*sp).schema, spec.schema, spec.index) {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} was written for another column layout.",
@@ -343,7 +343,7 @@ pub(crate) fn maint_merge_open_inputs(
                 }
             }
         }
-        Ok((exact, lb, lu, lr))
+        Ok((segs, exact, lb, lu, lr))
     }
 }
 #[allow(clippy::too_many_arguments)]

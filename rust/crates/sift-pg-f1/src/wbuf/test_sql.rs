@@ -34,10 +34,10 @@ use crate::common::put_row;
 use sift_abi::ffi::CSiftExtent;
 pub use sift_pg_col::host::types::WbufTestCbs;
 unsafe extern "C" {
-    fn pg_prng_seed(state: *mut Prng, seed: u64);
-    fn pg_prng_uint64(state: *mut Prng) -> u64;
-    fn pg_prng_bool(state: *mut Prng) -> bool;
-    fn pg_prng_double(state: *mut Prng) -> f64;
+    fn pg_prng_seed(state: &mut Prng, seed: u64);
+    fn pg_prng_uint64(state: &mut Prng) -> u64;
+    fn pg_prng_bool(state: &mut Prng) -> bool;
+    fn pg_prng_double(state: &mut Prng) -> f64;
 }
 #[repr(C)]
 #[derive(Clone, Copy)]

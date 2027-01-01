@@ -32,7 +32,6 @@ use crate::order::merge::colk_merge_rs;
 use crate::order::streams::sift_rs_colk_streams;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
-use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_close_impl;
 use crate::seg::core_exports::{column_directory, live_rows};
 use crate::seg::maint::decode_unit;
@@ -277,9 +276,8 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             }
             let ovr = sift_rs_maint_overlay_rows(d_sl, d_sl.len() as c_int, in_sl, n);
             drop(dir_snap);
-            let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); in_sl.len()];
             let nsc = (nscope.max(0) as usize).min(SIFT_SCOPE_MAX);
-            let (exact, mut lb, mut lu, mut lr) = maint_merge_open_inputs(
+            let (seg, exact, mut lb, mut lu, mut lr) = maint_merge_open_inputs(
                 &MergeOpenInputsSpec {
                     index,
                     from: slice_r.and_then(|s| s.from.as_ref()),
@@ -290,7 +288,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     schema,
                     in_ents: in_sl,
                 },
-                &mut seg,
                 &mut o.carry[..nsc],
             )?;
             let (mt_i, mt_w) =

@@ -10,28 +10,60 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 
+/// The orphan table in shared memory.
+#[derive(Clone, Copy)]
+pub(super) struct OrphanTable(NonNull<OrphanShmC>);
+impl OrphanTable {
+    pub(super) fn attach() -> Option<Self> {
+        NonNull::new(unsafe { pg::orphan_shm_get() as *mut OrphanShmC }).map(Self)
+    }
+    pub(super) fn lock(self) -> OrphanSpinGuard {
+        unsafe { pg::spin_acquire(self.0.as_ptr().cast()) };
+        OrphanSpinGuard(self)
+    }
+}
+
 /// Owned spinlock guard over the orphan shared-memory table.
-pub(super) struct OrphanSpinGuard(NonNull<OrphanShmC>);
+pub(super) struct OrphanSpinGuard(OrphanTable);
 impl OrphanSpinGuard {
-    pub(super) fn acquire(shm: NonNull<OrphanShmC>) -> Self {
-        unsafe { pg::spin_acquire(shm.as_ptr().cast()) };
-        Self(shm)
+    /// The slot of `db`, taking a free or abandoned one if it has none.
+    fn claim(&mut self, db: u32, now: i64) -> Option<NonNull<OrphanDbSlotC>> {
+        // SAFETY: the guard holds the spinlock of this live table.
+        let slots = unsafe { &mut (*self.0.0.as_ptr()).slots };
+        if let Some(sr) = slots.iter_mut().find(|sr| sr.db == db) {
+            return Some(NonNull::from(sr));
+        }
+        let free = slots.iter().position(|sr| sr.db == INVALID_OID);
+        let idle = || {
+            slots.iter().position(|sr| {
+                sr.db != INVALID_OID
+                    && (sr.state == 0 || (sr.worker_pid == 0 && now - sr.claim_ts > ORPHAN_CLAIM_LEASE_US))
+            })
+        };
+        let slot = &mut slots[free.or_else(idle)?];
+        unsafe { sift_pg_base::zero::zero_slice(ptr::from_mut(slot), 1) };
+        slot.db = db;
+        Some(NonNull::from(slot))
+    }
+    fn find(&mut self, db: u32) -> Option<&mut OrphanDbSlotC> {
+        // SAFETY: the guard holds the spinlock of this live table.
+        unsafe { &mut (*self.0.0.as_ptr()).slots }.iter_mut().find(|sr| sr.db == db)
     }
 }
 impl Drop for OrphanSpinGuard {
     fn drop(&mut self) {
-        unsafe { pg::spin_release(self.0.as_ptr().cast()) };
+        unsafe { pg::spin_release(self.0.0.as_ptr().cast()) };
     }
 }
 
 /// Checked handle to one database slot in the shared-memory orphan table.
 pub(super) struct OrphanSlotHandle {
-    shm: NonNull<OrphanShmC>,
+    shm: OrphanTable,
     slot: NonNull<OrphanDbSlotC>,
 }
 impl OrphanSlotHandle {
     pub(super) fn take_work(&self, first: bool, last_seq: &mut u64, out_xids: &mut [u32]) -> (u64, usize, bool) {
-        let _lock = OrphanSpinGuard::acquire(self.shm);
+        let _lock = self.shm.lock();
         let sr = unsafe { &mut *self.slot.as_ptr() };
         let seq = sr.seq;
         let take = (sr.nxids.max(0) as usize).min(out_xids.len());
@@ -46,7 +78,7 @@ impl OrphanSlotHandle {
 
     pub(super) fn check_done(&self, seen_seq: u64, all: bool, expired: bool) -> Result<(bool, bool), SiftError> {
         unsafe { pg::run(|eb| pg::raw::reset_latch(eb))? };
-        let _lock = OrphanSpinGuard::acquire(self.shm);
+        let _lock = self.shm.lock();
         let sr = unsafe { &mut *self.slot.as_ptr() };
         let rerun = sr.seq != seen_seq;
         let mut done = false;
@@ -61,46 +93,8 @@ impl OrphanSlotHandle {
     }
 }
 
-fn orphan_shm() -> Option<NonNull<OrphanShmC>> {
-    NonNull::new(unsafe { pg::orphan_shm_get() as *mut OrphanShmC })
-}
 
-unsafe fn orphan_slot_locked(shm: NonNull<OrphanShmC>, db: u32, now: i64) -> Option<NonNull<OrphanDbSlotC>> {
-    unsafe {
-        let slots = &mut (*shm.as_ptr()).slots;
-        let mut free_idx: Option<usize> = None;
-        let mut idle_idx: Option<usize> = None;
-        for (i, sr) in slots.iter().enumerate() {
-            if sr.db == db {
-                return NonNull::new(&raw mut slots[i]);
-            }
-            if sr.db == INVALID_OID && free_idx.is_none() {
-                free_idx = Some(i);
-            } else if idle_idx.is_none()
-                && (sr.state == 0 || (sr.worker_pid == 0 && now - sr.claim_ts > ORPHAN_CLAIM_LEASE_US))
-            {
-                idle_idx = Some(i);
-            }
-        }
-        let idx = free_idx.or(idle_idx)?;
-        let slot = &raw mut slots[idx];
-        sift_pg_base::zero::zero_slice(slot, 1);
-        (*slot).db = db;
-        NonNull::new(slot)
-    }
-}
 
-unsafe fn orphan_slot_find_locked(shm: NonNull<OrphanShmC>, db: u32) -> Option<NonNull<OrphanDbSlotC>> {
-    unsafe {
-        let slots = &mut (*shm.as_ptr()).slots;
-        for sr in slots.iter_mut() {
-            if sr.db == db {
-                return NonNull::new(ptr::from_mut(sr));
-            }
-        }
-        None
-    }
-}
 
 pub(super) fn scan_triggers(
     funcoid: u32,
@@ -147,7 +141,7 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
         if !env.3 {
             return Ok(());
         }
-        let Some(shm) = orphan_shm() else {
+        let Some(shm) = OrphanTable::attach() else {
             pg::run(|eb| pg::raw::worker_register(u64::from(xid), eb))?;
             return Ok(());
         };
@@ -156,8 +150,8 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
         let nap_us = i64::from(sift_r3_trk_naptime_ms()) * 1000;
         let (mut bail, mut need_spawn, mut wake_procno) = (false, true, 0i32);
         let slot = {
-            let _lock = OrphanSpinGuard::acquire(shm);
-            let slot = orphan_slot_locked(shm, mydb, now);
+            let mut table = shm.lock();
+            let slot = table.claim(mydb, now);
             if let Some(s) = slot {
                 let sr = &mut *s.as_ptr();
                 if sr.state != 0 && sr.worker_pid == 0 && now - sr.claim_ts > ORPHAN_CLAIM_LEASE_US {
@@ -206,7 +200,7 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
             if rc == 0
                 && let Some(s) = slot
             {
-                let _lock = OrphanSpinGuard::acquire(shm);
+                let _lock = shm.lock();
                 let sr = &mut *s.as_ptr();
                 if sr.db == mydb && sr.claim_ts == now && sr.worker_pid == 0 {
                     sr.state = 0;
@@ -317,16 +311,12 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         pg::worker_context(cur_cx);
         let env = pg::worker_env();
         let (mydb, mypid, myprocno) = (env.0 as u32, env.1 as i32, env.2 as i32);
-        let shm = orphan_shm();
+        let shm = OrphanTable::attach();
         pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
         let lc = pg::run(|eb| pg::raw::set_locktag_advisory(!xid_is_valid(xid), eb))?;
         if lc == 0 {
             let wait_claim = if let Some(s_shm) = shm {
-                let _lock = OrphanSpinGuard::acquire(s_shm);
-                orphan_slot_find_locked(s_shm, mydb).is_some_and(|s| {
-                    let sr = &*s.as_ptr();
-                    sr.state != 0 && sr.worker_pid == 0
-                })
+                s_shm.lock().find(mydb).is_some_and(|sr| sr.state != 0 && sr.worker_pid == 0)
             } else {
                 false
             };
@@ -339,9 +329,9 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         pg::run(|eb| pg::raw::shm_register_before_exit(eb))?;
         let handle = if let Some(s_shm) = shm {
             let now = sift_cpg_now_ts();
-            let _lock = OrphanSpinGuard::acquire(s_shm);
-            orphan_slot_locked(s_shm, mydb, now).map(|slot| {
-                let idx = slot.as_ptr().offset_from((*s_shm.as_ptr()).slots.as_ptr()) as i64;
+            let mut table = s_shm.lock();
+            table.claim(mydb, now).map(|slot| {
+                let idx = slot.as_ptr().offset_from((*s_shm.0.as_ptr()).slots.as_ptr()) as i64;
                 let sr = &mut *slot.as_ptr();
                 sr.state = 1;
                 sr.worker_pid = mypid;
