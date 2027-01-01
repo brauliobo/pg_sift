@@ -189,9 +189,6 @@ pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
 pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
     client::contains_ptr(list, ptr) != 0
 }
-pub fn list_member_int(list: *const PgList, v: i32) -> bool {
-    client::contains_int(list, v as i64) != 0
-}
 pub fn bms_is_empty(bms: *const PgBitmapset) -> bool {
     bms.is_null()
 }

@@ -6,8 +6,8 @@ use super::rules::{
 };
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
-    PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int,
-    list_nth_int, node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, walk_query_tree,
+    PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth_int,
+    node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, walk_query_tree,
 };
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS, QFEAT_EX_MULTI_REL,
@@ -25,6 +25,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::borrow::{PgCells, PgIntList};
 use sift_planner::{
     RewriteApplyRoleArgs, const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role, rewrite_pass_at,
 };
@@ -204,24 +205,18 @@ fn const_of(mut e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     }
     if node_tag(e) == TAG_CONST { e } else { ptr::null() }
 }
-fn ref_in_all_sets(sets: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>, ref_id: u32) -> bool {
-    if sets.is_empty() {
-        return false;
-    }
-    for item in sets.iter().flatten() {
-        if !list_member_int(item.as_ptr().cast(), ref_id as i32) {
-            return false;
-        }
-    }
-    true
-}
+type GroupingSets<'a> = PgCells<'a, PgIntList<'a>>;
+
 fn output_grouping(
-    sets: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    sets: GroupingSets<'_>,
     ref_id: u32,
     key: *const sift_abi::PgNode,
     scan_tlist: *mut PgList,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if ref_id == 0 || key.is_null() || ref_in_all_sets(sets, ref_id) {
+    if ref_id == 0 || key.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    if !sets.is_empty() && sets.iter().all(|set| set.iter().any(|id| id == ref_id as i32)) {
         return Ok(ptr::null_mut());
     }
     let gf = const_key_grouping(ref_id, key)?;
@@ -240,7 +235,7 @@ pub fn const_keys_as_written_rs(p: *const sift_abi::PgNode) -> Result<bool, Sift
     }
     let pi = query::planner_info(root.cast());
     let ql = query::query_lists(pi.parse);
-    let gsets = ql.grouping_sets;
+    let gsets = unsafe { GroupingSets::from_raw(ql.grouping_sets.cast()) };
     let ori = query::rel_info(out_rel.cast());
     let target = ori.target;
     let exprs = ori.target_exprs;
@@ -250,14 +245,7 @@ pub fn const_keys_as_written_rs(p: *const sift_abi::PgNode) -> Result<bool, Sift
             continue;
         }
         let sg = backend::run::sort_group_ref(target, i as i64);
-        if !output_grouping(
-            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(gsets.cast()) },
-            sg as u32,
-            k,
-            scan_tlist.cast(),
-        )?
-        .is_null()
-        {
+        if !output_grouping(gsets, sg as u32, k, scan_tlist.cast())?.is_null() {
             return Ok(false);
         }
     }
@@ -403,7 +391,7 @@ pub(super) fn const_keys_output_rs(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = query::planner_info(root);
     let ql = query::query_lists(pi.parse);
-    let gsets = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ql.grouping_sets.cast()) };
+    let gsets = unsafe { GroupingSets::from_raw(ql.grouping_sets.cast()) };
     if gsets.is_empty() {
         return Ok(tlist.as_ptr().cast());
     }

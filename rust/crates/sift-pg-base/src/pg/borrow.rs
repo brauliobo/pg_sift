@@ -112,6 +112,7 @@ unsafe impl PgCell for Oid {
 
 /// A PostgreSQL list. NIL is empty.
 #[derive(Debug)]
+#[repr(transparent)]
 pub struct PgCells<'a, C> {
     list: *const List,
     borrow: PhantomData<(&'a List, C)>,
@@ -120,6 +121,19 @@ pub struct PgCells<'a, C> {
 pub type PgListRef<'a, T> = PgCells<'a, PgRef<'a, T>>;
 pub type PgIntList<'a> = PgCells<'a, c_int>;
 pub type PgOidList<'a> = PgCells<'a, Oid>;
+
+// SAFETY: a nested list cell holds a List pointer, including NIL for an empty list.
+unsafe impl<C: PgCell> PgCell for PgCells<'_, C> {
+    type Item = Self;
+
+    fn list_tag() -> NodeTag {
+        NodeTag::T_List
+    }
+
+    fn cell(item: Self) -> ListCell {
+        ListCell { ptr_value: item.as_ptr().cast() }
+    }
+}
 
 impl<C> Copy for PgCells<'_, C> {}
 
