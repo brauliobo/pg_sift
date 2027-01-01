@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure memory, spill, disk and statement work at 8k, 16k and 32k rows. A 128MB build writes one
+# Measure memory, spill, disk and statement work at three sizes. A 128MB build writes one
 # compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
 # independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. These
 # runs take ~0.02-0.5 s and host load can swing one run by a fifth: each of PAIRS rounds runs the smallest and largest sizes back to back,
@@ -9,6 +9,7 @@ REPO=${SIFT_REPO:?}
 
 [[ -r /proc/self/status && -r /proc/self/schedstat ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
 SCALES=(8192 16384 32768)
+VACUUM_SCALES=(32768 65536 131072)
 PAIRS=5
 UNIQUE_ROWS=32768
 COMPACT_ROWS_GATE=$((45000 + $(phase SIFT_F2_GATE_COMPACT_ROWS)))
@@ -121,16 +122,17 @@ measured() {
 }
 
 verify_index() { sql fb "SELECT sift.verify('${1}_i', true)" "DROP TABLE $1" >/dev/null; }
-# paired_sizes ROUND: the smallest and largest sizes back to back, in the order of the round, then the middle size in the first round
+# paired_sizes ROUND SCALES: the smallest and largest sizes back to back, in the order of the round, then the middle size in the first round
 paired_sizes() {
-	local s=("${SCALES[0]}" "${SCALES[-1]}")
+	local -n sizes=$2
+	local s=("${sizes[0]}" "${sizes[-1]}")
 	(($1 % 2)) || s=("${s[1]}" "${s[0]}")
-	(($1 > 1)) || s+=("${SCALES[1]}")
+	(($1 > 1)) || s+=("${sizes[1]}")
 	echo "${s[@]}"
 }
 
 for ((r = 1; r <= PAIRS; r++)); do
-	for n in $(paired_sizes $r); do
+	for n in $(paired_sizes $r VACUUM_SCALES); do
 		load_index a$n "$n" 128MB 8
 		measured col_vacuum "$n" a$n <<SQL
 SET maintenance_work_mem = '2MB';
@@ -140,7 +142,7 @@ SQL
 	done
 done
 
-for n in "${SCALES[@]}"; do
+for n in "${VACUUM_SCALES[@]}"; do
 	load_index c$n "$n" 128MB 8
 	stop=$D/stop.col_autovacuum.$n out=$D/rss.col_autovacuum.$n
 	rm -f "$stop" "$out"
@@ -167,7 +169,7 @@ for n in "${SCALES[@]}"; do
 done
 
 for ((r = 1; r <= PAIRS; r++)); do
-	for n in $(paired_sizes $r); do
+	for n in $(paired_sizes $r SCALES); do
 		load_index e$n "$n" 2MB 2
 		measured col_bulkdelete "$n" e$n <<SQL
 SET maintenance_work_mem = '2MB';
@@ -179,7 +181,7 @@ done
 
 # The DO statements include COMMIT so the work counters see the writes that flush at transaction end.
 for ((r = 1; r <= PAIRS; r++)); do
-	for n in $(paired_sizes $r); do
+	for n in $(paired_sizes $r SCALES); do
 		load d$n "$n" "USING sift_table" "$PAD"
 		measured tbl_update "$n" <<SQL
 SET work_mem = '1MB';
@@ -197,7 +199,7 @@ done
 
 # At 64 kB of work_mem every scale uses the same 4096-row delete batches.
 for ((r = 1; r <= PAIRS; r++)); do
-	for n in $(paired_sizes $r); do
+	for n in $(paired_sizes $r SCALES); do
 		load g$n "$n" "USING sift_table" "$PAD"
 		measured tbl_delete $n <<SQL
 SET work_mem = '64kB';

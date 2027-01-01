@@ -2,11 +2,20 @@
 #include "core/span.h"
 
 #ifdef SIFT_TESTING
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 void
 sift_test_phase_wait(int phase)
 {
-	if (sift_test_phase_gate > 0)
-		sift_test_hold(sift_test_phase_gate + phase);
+	if (sift_test_phase_gate <= 0)
+		return;
+#ifdef __GLIBC__
+	if (phase == SIFT_F2_GATE_COMPACT_ROWS)
+		malloc_trim(0);
+#endif
+	sift_test_hold(sift_test_phase_gate + phase);
 }
 
 void
