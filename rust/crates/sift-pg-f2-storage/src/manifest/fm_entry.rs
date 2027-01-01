@@ -108,7 +108,7 @@ pub unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int
     unsafe { pg_global::result(|| sift_rs_col_delta_stage_release(st, i)) };
 }
 pub unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32) {
-    unsafe { pg_global::result(|| sift_rs_col_delta_stage_drop_sub(st, sub)) };
+    unsafe { pg_global::result(|| sift_rs_col_delta_stage_drop_sub(&mut *st, sub)) };
 }
 pub unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage) {
     unsafe { pg_global::result(|| sift_rs_col_delta_stage_compact(&mut *st)) };

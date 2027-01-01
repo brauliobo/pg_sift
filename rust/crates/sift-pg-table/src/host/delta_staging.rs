@@ -11,7 +11,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 manifest_b ManifestBHost;
 rs_unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, part_id: u64) -> u64;
-rs_unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub: u32, parent: u32);
+rs_unsafe fn sift_col_delta_stage_promote_sub(st: &mut CSiftColDeltaStage, sub: u32, parent: u32);
 rs_unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int);
 rs_unsafe fn sift_f2_cddir_handle_error(
     rel: &HostRel,

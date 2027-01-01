@@ -25,12 +25,13 @@ pub unsafe fn sift_rs_col_delta_batch_add(
         let mut h = SiftColDeltaEntryHdr::default();
         sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
         if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
-            batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
+            let cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
             batch.bytes = if batch.bytes.is_null() {
-                try_alloc(xact::current_context(), batch.cap as usize, false, false)?
+                try_alloc(xact::current_context(), cap as usize, false, false)?
             } else {
-                try_realloc(batch.bytes.cast(), batch.cap as usize, false)?
+                try_realloc(batch.bytes.cast(), cap as usize, false)?
             };
+            batch.cap = cap;
         }
         sift_pg_base::guard::copy_opt(rec, batch.bytes.add(batch.nbytes as usize), h.rec_bytes as usize);
         batch_note_record(batch, next, rec, &h)?;

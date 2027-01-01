@@ -6,14 +6,14 @@ use crate::manifest::{
     sift_r3_top_xact_mcxt, try_alloc, try_realloc,
 };
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, split_record};
 use sift_host::SiftError;
 use sift_pg_base::pg::xact;
 /* ---- per-transaction stage ---- */
+const RECORDS_NAME: &core::ffi::CStr = c"sift staged column delta records";
 #[inline]
 const fn part_slot_of(part_id: u64, mask: u32) -> u32 {
     ((part_id.wrapping_mul(SIFT_FIB64) >> 32) as u32) & mask
@@ -47,25 +47,36 @@ unsafe fn grow_open_hash_table<T: Copy>(
         Ok(p)
     }
 }
+#[inline]
 fn stage_allocation(tag: &core::ffi::CStr) -> Result<(), SiftError> {
     if cfg!(feature = "testing") && crate::storage::l0::ops::pg::calls::test_fails(tag) {
         return Err(crate::manifest::common::oom_err());
     }
     Ok(())
 }
-fn part_bytes_grow(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
-    let cap = (st.part_bytes_cap * 2).max(16);
-    let tab = unsafe {
-        grow_open_hash_table(st.part_bytes_tab.cast::<CSiftCdPartBytes>(), st.part_bytes_cap, cap, |dst, e| {
-            if e.used {
-                let idx = part_slot_idx(dst, e.part_id);
-                dst[idx] = e;
-            }
-        })?
-    };
-    st.part_bytes_tab = tab.cast();
-    st.part_bytes_cap = cap;
-    Ok(())
+fn items_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftStageColDelta] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(st.items, st.n.max(0) as usize) }
+}
+fn tids_mut(st: &mut CSiftColDeltaStage) -> &mut [u64] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(st.tids, st.tids_cap as usize) }
+}
+fn parts_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftCdPartBytes] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(st.part_bytes_tab.cast(), st.part_bytes_cap as usize) }
+}
+/// The record of a staged item that is not released, as long as its header says.
+fn record_of(it: &CSiftStageColDelta) -> &[u8] {
+    unsafe {
+        let len = ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>()).rec_bytes;
+        sift_pg_base::guard::opt_slice(it.rec, usize::from(len))
+    }
+}
+fn record_mut(it: &mut CSiftStageColDelta) -> &mut [u8] {
+    let len = record_of(it).len();
+    unsafe { sift_pg_base::guard::opt_slice_mut(it.rec, len) }
+}
+fn header_of(record: &[u8]) -> Result<SiftColDeltaEntryHdr, SiftError> {
+    let short = || internal_err("a staged column delta record is shorter than its header");
+    split_record(record).map(|(h, _)| h).ok_or_else(short)
 }
 fn stage_book_inner(
     st: &mut CSiftColDeltaStage,
@@ -73,34 +84,23 @@ fn stage_book_inner(
     bytes: i64,
     items: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
-            part_bytes_grow(st)?;
-        }
-        let tab = {
-            let ptr: *mut CSiftCdPartBytes = st.part_bytes_tab.cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, st.part_bytes_cap as usize)
-        };
-        let idx = part_slot_idx(tab, it.part_id);
-        let ent = &mut tab[idx];
-        if !ent.used {
-            ent.used = true;
-            ent.part_id = it.part_id;
-            st.part_bytes_n += 1;
-        }
-        if bytes < 0 && ent.bytes < bytes.unsigned_abs() {
-            return Err(internal_err(format!(
-                "the books of a column delta stage hold fewer bytes for partition {} than a record leaving it",
-                it.part_id
-            )));
-        }
-        ent.bytes = ent.bytes.wrapping_add(bytes as u64);
-        st.bytes = st.bytes.wrapping_add(bytes as u64);
-        if it.subxid != ROOT_SUBTRANSACTION_ID {
-            st.sub_items += items;
-        }
-        Ok(())
+    let idx = part_slot_idx(parts_mut(st), it.part_id);
+    st.part_bytes_n += u32::from(!parts_mut(st)[idx].used);
+    let ent = &mut parts_mut(st)[idx];
+    ent.used = true;
+    ent.part_id = it.part_id;
+    if bytes < 0 && ent.bytes < bytes.unsigned_abs() {
+        return Err(internal_err(format!(
+            "the books of a column delta stage hold fewer bytes for partition {} than a record leaving it",
+            it.part_id
+        )));
     }
+    ent.bytes = ent.bytes.wrapping_add(bytes as u64);
+    st.bytes = st.bytes.wrapping_add(bytes as u64);
+    if it.subxid != ROOT_SUBTRANSACTION_ID {
+        st.sub_items += items;
+    }
+    Ok(())
 }
 pub fn sift_rs_col_delta_stage_book(
     st: &mut CSiftColDeltaStage,
@@ -122,26 +122,12 @@ fn tid_slot_idx(tab: &[u64], tid: u64) -> usize {
         i = (i + 1) & mask;
     }
 }
-fn tids_add(st: &mut CSiftColDeltaStage, tid: u64) -> Result<(), SiftError> {
-    unsafe {
-        if (st.tids_n + 1) * 2 > st.tids_cap {
-            let cap = (st.tids_cap * 2).max(64);
-            st.tids = grow_open_hash_table(st.tids, st.tids_cap, cap, |dst, v| {
-                if v != 0 {
-                    let slot = tid_slot_idx(dst, v - 1);
-                    dst[slot] = v;
-                }
-            })?;
-            st.tids_cap = cap;
-        }
-        let tids = sift_pg_base::guard::opt_slice_mut(st.tids, st.tids_cap as usize);
-        let i = tid_slot_idx(tids, tid);
-        if tids[i] == 0 {
-            st.tids_n += 1;
-        }
-        tids[i] = tid + 1;
-        Ok(())
-    }
+fn tids_put(st: &mut CSiftColDeltaStage, tid: u64) {
+    let tids = tids_mut(st);
+    let i = tid_slot_idx(tids, tid);
+    let new = tids[i] == 0;
+    tids[i] = tid + 1;
+    st.tids_n += u32::from(new);
 }
 pub unsafe extern "C" fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool {
     unsafe {
@@ -165,44 +151,68 @@ pub unsafe extern "C" fn sift_col_delta_stage_holds_in(stage: *const CSiftColDel
         }
     }
 }
-unsafe fn stage_add_inner(
-    st: &mut CSiftColDeltaStage,
-    part_id: u64,
-    key_lo: *const u8,
-    subxid: u32,
-    rec: *const u8,
-) -> Result<*mut CSiftStageColDelta, SiftError> {
+/// Makes every allocation an append needs. A failure leaves the staged records as they were.
+fn stage_reserve(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
     unsafe {
-        let mut h = SiftColDeltaEntryHdr::default();
-        sift_pg_base::guard::copy_opt(rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
         if st.n == st.cap {
-            st.cap = (st.cap * 2).max(16);
-            let bytes = (st.cap as usize) * size_of::<CSiftStageColDelta>();
+            stage_allocation(c"cd_stage_items")?;
+            let cap = (st.cap * 2).max(16);
+            let bytes = (cap as usize) * size_of::<CSiftStageColDelta>();
             st.items = if st.items.is_null() {
                 try_alloc(sift_r3_top_xact_mcxt(), bytes, false, false)?.cast()
             } else {
                 try_realloc(st.items.cast(), bytes, false)?.cast()
             };
+            st.cap = cap;
         }
-        let it_ptr = st.items.add(st.n as usize);
-        st.n += 1;
-        let it = &mut *it_ptr;
-        it.part_id = part_id;
-        it.manifest_gen = 0;
-        it.anchor_tid = hdr_tid(&h);
-        sift_pg_base::guard::copy_opt(key_lo, it.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
-        it.subxid = subxid;
+        if (st.tids_n + 1) * 2 > st.tids_cap {
+            stage_allocation(c"cd_stage_tids")?;
+            let cap = (st.tids_cap * 2).max(64);
+            st.tids = grow_open_hash_table(st.tids, st.tids_cap, cap, |dst, v| {
+                if v != 0 {
+                    let slot = tid_slot_idx(dst, v - 1);
+                    dst[slot] = v;
+                }
+            })?;
+            st.tids_cap = cap;
+        }
+        if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
+            stage_allocation(c"cd_stage_parts")?;
+            let cap = (st.part_bytes_cap * 2).max(16);
+            let old = st.part_bytes_tab.cast::<CSiftCdPartBytes>();
+            let tab = grow_open_hash_table(old, st.part_bytes_cap, cap, |dst, e| {
+                if e.used {
+                    let idx = part_slot_idx(dst, e.part_id);
+                    dst[idx] = e;
+                }
+            })?;
+            st.part_bytes_tab = tab.cast();
+            st.part_bytes_cap = cap;
+        }
         if st.records.is_null() {
-            st.records =
-                sift_r3_gen_mcxt_create_try(sift_r3_top_xact_mcxt(), c"sift staged column delta records".as_ptr())?;
+            stage_allocation(c"cd_stage_context")?;
+            st.records = sift_r3_gen_mcxt_create_try(sift_r3_top_xact_mcxt(), RECORDS_NAME.as_ptr())?;
         }
-        let rbuf = try_alloc(st.records, h.rec_bytes as usize, false, false)?;
-        sift_pg_base::guard::copy_opt(rec, rbuf, h.rec_bytes as usize);
-        it.rec = rbuf;
-        tids_add(st, hdr_tid(&h))?;
-        stage_book_inner(st, &*it_ptr, i64::from(h.rec_bytes), 1)?;
-        Ok(it_ptr)
+        Ok(())
     }
+}
+/// `it` with a copy of `record` in the records context of the stage.
+fn with_record(
+    st: &CSiftColDeltaStage,
+    it: CSiftStageColDelta,
+    record: &[u8],
+) -> Result<CSiftStageColDelta, SiftError> {
+    unsafe {
+        let rec = try_alloc(st.records, record.len(), false, false)?;
+        sift_pg_base::guard::copy_opt(record.as_ptr(), rec, record.len());
+        Ok(CSiftStageColDelta { rec, ..it })
+    }
+}
+/// Enters a staged record into the books. Its tid and partition slots are reserved, so nothing here allocates.
+fn stage_index(st: &mut CSiftColDeltaStage, it: &CSiftStageColDelta) -> Result<(), SiftError> {
+    let h = header_of(record_of(it))?;
+    tids_put(st, hdr_tid(&h));
+    stage_book_inner(st, it, i64::from(h.rec_bytes), 1)
 }
 pub unsafe fn sift_rs_col_delta_stage_add(
     st: &mut CSiftColDeltaStage,
@@ -213,103 +223,80 @@ pub unsafe fn sift_rs_col_delta_stage_add(
     out_it: &mut *mut CSiftStageColDelta,
 ) -> Result<(), SiftError> {
     stage_allocation(c"cd_stage_add")?;
-    let p = unsafe { stage_add_inner(st, part_id, key_lo, subxid, rec)? };
-    *out_it = p;
-    Ok(())
-}
-fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
+    stage_reserve(st)?;
     unsafe {
-        let it_ptr = st.items.add(i as usize);
-        let it = &mut *it_ptr;
-        let mut h = SiftColDeltaEntryHdr::default();
-        sift_pg_base::guard::copy_opt(it.rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
-        let rec_ptr = it.rec;
-        let it_copy = *it;
-        stage_book_inner(st, &it_copy, -i64::from(h.rec_bytes), -1)?;
-        sift_r3_pfree(rec_ptr);
-        it.rec = ptr::null_mut();
+        let len = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()).rec_bytes;
+        let record = sift_pg_base::guard::opt_slice(rec, usize::from(len));
+        let anchor_tid = hdr_tid(&header_of(record)?);
+        let mut key = [0; SIFT_BOUND_BYTES];
+        sift_pg_base::guard::copy_opt(key_lo, key.as_mut_ptr(), SIFT_BOUND_BYTES);
+        let blank =
+            CSiftStageColDelta { part_id, manifest_gen: 0, anchor_tid, key_lo: key, subxid, rec: ptr::null_mut() };
+        stage_allocation(c"cd_stage_record")?;
+        let it = with_record(st, blank, record)?;
+        stage_index(st, &it)?;
+        let at = st.items.add(st.n as usize);
+        at.write(it);
+        st.n += 1;
+        *out_it = at;
         Ok(())
     }
+}
+fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
+    let it = items_mut(st)[i as usize];
+    let h = header_of(record_of(&it))?;
+    stage_book_inner(st, &it, -i64::from(h.rec_bytes), -1)?;
+    unsafe { sift_r3_pfree(it.rec) };
+    items_mut(st)[i as usize].rec = ptr::null_mut();
+    Ok(())
 }
 pub unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
     unsafe { stage_release_inner(&mut *st, i) }
 }
-pub unsafe fn sift_rs_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32) -> Result<(), SiftError> {
-    unsafe {
-        let stage = &mut *st;
-        if stage.sub_items <= 0 {
-            return Ok(());
-        }
-        let mut i = stage.n;
-        while i > 0 {
-            let it = &*stage.items.add((i - 1) as usize);
-            if !(it.rec.is_null() || it.subxid == sub) {
-                break;
-            }
-            i -= 1;
-        }
-        for k in i..stage.n {
-            let it = &*stage.items.add(k as usize);
-            if !it.rec.is_null() {
-                stage_release_inner(stage, k)?;
-            }
-        }
-        stage.n = i;
-        if !stage.tids.is_null() {
-            stage.tids_n = 0;
-            sift_pg_base::guard::opt_slice_mut(stage.tids, stage.tids_cap as usize)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            for it in sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) {
-                if !it.rec.is_null() {
-                    let mut h = SiftColDeltaEntryHdr::default();
-                    sift_pg_base::guard::copy_opt(it.rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
-                    tids_add(stage, hdr_tid(&h))?;
-                }
-            }
-        }
-        Ok(())
+pub fn sift_rs_col_delta_stage_drop_sub(stage: &mut CSiftColDeltaStage, sub: u32) -> Result<(), SiftError> {
+    if stage.sub_items <= 0 {
+        return Ok(());
     }
-}
-pub unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub: u32, parent: u32) {
-    let (stage, items) = unsafe {
-        let stage = &mut *st;
-        if stage.sub_items == 0 || stage.n <= 0 {
-            return;
+    let keep = items_mut(stage).iter().rposition(|it| !(it.rec.is_null() || it.subxid == sub)).map_or(0, |at| at + 1);
+    for k in keep..stage.n as usize {
+        if !items_mut(stage)[k].rec.is_null() {
+            stage_release_inner(stage, k as c_int)?;
         }
-        let items = sift_pg_base::guard::opt_slice_mut(stage.items, stage.n.max(0) as usize);
-        (stage, items)
-    };
-    for it in items.iter_mut().rev() {
+    }
+    stage.n = keep as i32;
+    stage.tids_n = 0;
+    tids_mut(stage).fill(0);
+    for k in 0..keep {
+        let it = items_mut(stage)[k];
+        if !it.rec.is_null() {
+            tids_put(stage, hdr_tid(&header_of(record_of(&it))?));
+        }
+    }
+    Ok(())
+}
+pub fn sift_col_delta_stage_promote_sub(stage: &mut CSiftColDeltaStage, sub: u32, parent: u32) {
+    if stage.sub_items == 0 {
+        return;
+    }
+    let mut promoted = 0;
+    for it in items_mut(stage).iter_mut().rev() {
         if !(it.rec.is_null() || it.subxid == sub) {
             break;
         }
         if !it.rec.is_null() {
             it.subxid = parent;
-            if parent == ROOT_SUBTRANSACTION_ID {
-                stage.sub_items -= 1;
-            }
+            promoted += 1;
         }
     }
+    if parent == ROOT_SUBTRANSACTION_ID {
+        stage.sub_items -= promoted;
+    }
 }
-pub unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, top_xid: u32) {
-    unsafe {
-        let items = {
-            let stage = &*st;
-            if stage.n <= 0 {
-                return;
-            }
-            sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize)
-        };
-        for it in items {
-            if it.rec.is_null() {
-                continue;
-            }
-            let mut h = SiftColDeltaEntryHdr::default();
-            sift_pg_base::guard::copy_opt(it.rec, (&raw mut h).cast::<u8>(), size_of::<SiftColDeltaEntryHdr>());
-            h.xmin = top_xid;
-            h.flags &= !SIFT_CDENT_FLAG_SUBXID;
-            sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), it.rec, size_of::<SiftColDeltaEntryHdr>());
-        }
+pub fn sift_col_delta_stage_normalize_top(stage: &mut CSiftColDeltaStage, top_xid: u32) {
+    for it in items_mut(stage).iter_mut().filter(|it| !it.rec.is_null()) {
+        let record = record_mut(it);
+        record[offset_of!(SiftColDeltaEntryHdr, xmin)..][..4].copy_from_slice(&top_xid.to_ne_bytes());
+        record[offset_of!(SiftColDeltaEntryHdr, flags)] &= !SIFT_CDENT_FLAG_SUBXID;
     }
 }
 pub unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, part_id: u64) -> u64 {
@@ -363,44 +350,48 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
         Ok(())
     }
 }
+fn stage_forget_index(stage: &mut CSiftColDeltaStage) {
+    stage.bytes = 0;
+    stage.sub_items = 0;
+    stage.tids_n = 0;
+    stage.part_bytes_n = 0;
+    tids_mut(stage).fill(0);
+    parts_mut(stage).fill(Default::default());
+}
+/// The live items, their records copied to the records context of the stage.
+fn moved_items(stage: &mut CSiftColDeltaStage) -> Result<Vec<CSiftStageColDelta>, SiftError> {
+    let mut moved = Vec::new();
+    moved.try_reserve_exact(stage.n.max(0) as usize).map_err(|_| crate::manifest::common::oom_err())?;
+    moved.extend(items_mut(stage).iter().filter(|it| !it.rec.is_null()).copied());
+    for it in &mut moved {
+        let old = *it;
+        stage_allocation(c"cd_stage_compact")?;
+        *it = with_record(stage, old, record_of(&old))?;
+    }
+    Ok(moved)
+}
+/// Moves the live records to a new context. The stage changes only after every copy is made.
 pub unsafe fn sift_rs_col_delta_stage_compact(stage: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
     unsafe {
-        let records: *mut HostMemCtx = stage.records;
-        let n = stage.n;
-        stage.n = 0;
-        stage.sub_items = 0;
-        stage.tids_n = 0;
-        stage.part_bytes_n = 0;
-        if !stage.tids.is_null() {
-            sift_pg_base::guard::opt_slice_mut(stage.tids, stage.tids_cap as usize)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        }
-        if !stage.part_bytes_tab.is_null() {
-            {
-                let ptr: *mut CSiftCdPartBytes = stage.part_bytes_tab.cast();
-                sift_pg_base::guard::opt_slice_mut(ptr, stage.part_bytes_cap as usize)
-            }
-            .fill(Default::default());
-        }
         if stage.bytes == 0 {
-            if !records.is_null() {
-                sift_r3_mcxt_reset(records);
+            stage.n = 0;
+            stage_forget_index(stage);
+            if !stage.records.is_null() {
+                sift_r3_mcxt_reset(stage.records);
             }
             return Ok(());
         }
-        stage.bytes = 0;
-        stage.records = ptr::null_mut();
-        for &it in sift_pg_base::guard::opt_slice(stage.items, n.max(0) as usize) {
-            if !it.rec.is_null() {
-                let d = stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?;
-                (*d).anchor_tid = it.anchor_tid;
-                (*d).manifest_gen = it.manifest_gen;
-            }
-        }
-        if !records.is_null() {
-            sift_r3_mcxt_delete(records);
-        }
-        Ok(())
+        stage_allocation(c"cd_stage_context")?;
+        let fresh = sift_r3_gen_mcxt_create_try(sift_r3_top_xact_mcxt(), RECORDS_NAME.as_ptr())?;
+        let old = core::mem::replace(&mut stage.records, fresh);
+        let moved = moved_items(stage).inspect_err(|_| {
+            sift_r3_mcxt_delete(core::mem::replace(&mut stage.records, old));
+        })?;
+        sift_r3_mcxt_delete(old);
+        stage.n = moved.len() as i32;
+        items_mut(stage).copy_from_slice(&moved);
+        stage_forget_index(stage);
+        moved.iter().try_for_each(|it| stage_index(stage, it))
     }
 }
 pub unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) {

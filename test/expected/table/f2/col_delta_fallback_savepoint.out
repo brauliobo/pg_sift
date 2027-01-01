@@ -153,5 +153,82 @@ SELECT count(*) AS damaged FROM sift.check('cdfh_entry'::regclass, true);
 
 DROP TABLE cdfe, cdfh;
 DROP FUNCTION entry_of;
+CREATE TABLE cd_alloc (id int PRIMARY KEY, v int) USING sift_table;
+INSERT INTO cd_alloc SELECT g, 0 FROM generate_series(1, 64) g;
+CREATE PROCEDURE cd_retry(step text, changed int) LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        PERFORM set_config('sift.test_dsm_fail', 'cd_stage_' || step, true);
+        UPDATE cd_alloc SET v = 999 WHERE id <= changed;
+        RAISE EXCEPTION 'missed allocation failure at %', step;
+    EXCEPTION WHEN out_of_memory THEN
+        NULL;
+    END;
+    UPDATE cd_alloc SET v = v + 1 WHERE id = 64;
+END $$;
+CALL cd_retry('items', 1);
+CALL cd_retry('items', 17);
+CALL cd_retry('context', 1);
+CALL cd_retry('record', 1);
+CALL cd_retry('tids', 1);
+CALL cd_retry('tids', 33);
+CALL cd_retry('parts', 1);
+SELECT sum(v) AS committed, max(v) FILTER (WHERE id < 64) AS aborted, max(v) FILTER (WHERE id = 64) AS retried FROM cd_alloc;
+ committed | aborted | retried 
+-----------+---------+---------
+         7 |       0 |       7
+(1 row)
+
+SELECT count(*) AS damaged FROM sift.check('cd_alloc'::regclass, true);
+ damaged 
+---------
+       0
+(1 row)
+
+DROP PROCEDURE cd_retry;
+DROP TABLE cd_alloc;
+-- The same when a flush of one partition of a sift_col index cannot compact the changes of the others: they stay.
+SET sift.async_maintenance = off;
+CREATE TABLE cdp (id int, v int) WITH (autovacuum_enabled = false, fillfactor = 40);
+CREATE INDEX cdp_col ON cdp USING sift_col (id, v) WITH (key_order = 'id');
+SELECT sift._test_f2_split('cdp_col', 1, NULL, 2001) AS partitions;
+ partitions 
+------------
+          2
+(1 row)
+
+INSERT INTO cdp SELECT g, 0 FROM generate_series(1, 8000) g;
+SELECT count(sift._test_f2_slab_flush('cdp_col', part_id, key_lo)) AS flushed FROM sift._test_f2_partitions('cdp_col') WHERE has_slab;
+ flushed 
+---------
+       1
+(1 row)
+
+BEGIN;
+UPDATE cdp SET v = 1 WHERE id % 40 = 0;
+SAVEPOINT a;
+SET LOCAL sift.test_dsm_fail = 'cd_stage_compact';
+UPDATE cdp SET v = 2 WHERE id % 40 <> 0;
+ERROR:  out of memory
+ROLLBACK TO a;
+COMMIT;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT sum(v) AS committed, count(*) AS total FROM cdp WHERE id > 0;
+ committed | total 
+-----------+-------
+       200 |  8000
+(1 row)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SELECT count(*) AS damaged FROM sift.check('cdp_col'::regclass, true);
+ damaged 
+---------
+       0
+(1 row)
+
+DROP TABLE cdp;
+RESET sift.async_maintenance;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

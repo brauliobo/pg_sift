@@ -380,7 +380,7 @@ pub unsafe fn cdf_subxact_rs(
     let cd_p = crate::leaf::cd_stage_get_cd(unsafe { &*txn })?.cast::<CSiftColDeltaStage>();
     if commit {
         unsafe {
-            sift_col_delta_stage_promote_sub(cd_p, sub, par);
+            sift_col_delta_stage_promote_sub(&mut *cd_p, sub, par);
             let half_moved = &mut (*cd_p).half_moved;
             *half_moved = if *half_moved == sub { par } else { *half_moved };
         }
@@ -441,15 +441,17 @@ pub unsafe fn cdf_flush_rs(
     let sc = crate::leaf::alloc_mcxt(top, c"sift column delta flush")?;
     let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cast()) };
     cd.flushing = true;
-    let res = (|| -> Result<(), SiftError> {
-        let st = store_open_impl(rel.as_ptr())?;
-        let next = sift_f2d_read_next_fxid();
-        unsafe { sift_rs_col_delta_flush_stage_loop(rel.as_ptr(), st, txn, ptr::from_mut(cd).cast(), pr, next) }
-    })();
+    let res = unsafe {
+        sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
+            let st = store_open_impl(rel.as_ptr())?;
+            let next = sift_f2d_read_next_fxid();
+            sift_rs_col_delta_flush_stage_loop(rel.as_ptr(), st, txn, ptr::from_mut(cd).cast(), pr, next)
+        })
+    };
     cd.flushing = false;
     drop(_cal_mcxt);
     unsafe { crate::leaf::cd_mcxt_delete_release(sc.cast()) };
-    res?;
+    res.flatten()?;
     unsafe { crate::leaf::cd_txn_stage_pending_op(txn.cast(), 2, cd.n as u32) };
     unsafe { sift_stage_host_dropped(txn, cd.bytes) };
     Ok(())
