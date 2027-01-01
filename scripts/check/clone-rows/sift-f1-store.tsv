@@ -89,7 +89,6 @@
 1	const	STATUS_MAINT_FAILURES_COLUMN
 1	const	STORE_JOB_MERGE
 1	const	STORE_JOB_REWRITE
-8	fn	dv_slots_of
 16	fn	from_u16
 10	fn	from_u8
 5	fn	to_bytes
@@ -115,3 +114,4 @@
 5	struct	UnnestColumn
 9	struct	VersHeaderC
 5	struct	XStamp
+1	text	malformed DVEC slot sequence

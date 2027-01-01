@@ -95,7 +95,7 @@ fn dir_bytes_rs(dir: &SiftDirSnapshotC) -> usize {
 }
 pub(crate) struct TblPartRs<'a> {
     pub schema: F1SchemaView<'a>,
-    pub(super) src: super::stor_direct::Source<'a>,
+    pub(super) src: super::stor_direct::F1Source<'a>,
     pub col: Vec<c_int>,
     pub leaf_of_col: Vec<c_int>,
     pub zones: Box<SiftSrcZoneTestsC>,

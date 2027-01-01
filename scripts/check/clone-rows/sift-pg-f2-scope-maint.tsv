@@ -1,7 +1,6 @@
 13	block	collect_live_member_days
 14	block	merge_lookup_part_build_exec
 12	block	patch_desc_section
-17	block	plan_defer_budget_part
 12	block	read_excl_month_range_stored
 10	block	refresh_try_delta_journal
 10	block	sift_rs_derived_read_epoch_tree_io
@@ -148,6 +147,7 @@
 5	fn	fill
 3	fn	flat_need
 4	fn	floor_div
+4	fn	flush
 7	fn	fmix64
 7	fn	fmix64
 3	fn	fmt

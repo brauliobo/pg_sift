@@ -28,6 +28,6 @@
 1	const	TM_WOULD_BLOCK
 10	fn	next_version
 3	fn	oldest_evictable_tick
-2	fn	snapshot_subxact
+3	fn	take
 5	struct	F1XidFinalMemo
 1	text	sift_table write buffer page holds a record that reaches pas

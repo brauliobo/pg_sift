@@ -439,6 +439,8 @@
 22	fn	sift_f2d_pdel_idx_has
 14	fn	sift_f2d_range_zone_read_try
 6	fn	sift_f2d_xid_visible_cached
+8	fn	sift_f2i_pg_derived_parts_try
+4	fn	sift_f2i_pg_emit_buffer_try
 8	fn	sift_f2r_pg_alloc_io_aligned_try
 12	fn	sift_f2r_pg_blk_alloc_cb_try
 10	fn	sift_f2r_pg_chain_fill_cb_try

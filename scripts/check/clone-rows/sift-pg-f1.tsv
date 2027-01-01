@@ -1,9 +1,6 @@
-14	block	aborted_runs_rs
 8	block	colb_btree_build_par
-13	block	compact_load
 10	block	decode_cube_owned
 13	block	decode_cube_owned
-12	block	f1c_write_new_pages_rs
 11	block	get_packed
 10	block	parse_rows
 10	block	pend_push
@@ -12,7 +9,6 @@
 10	block	sift_live2_set_bounds
 8	block	sift_rs_b2_ext_cb
 10	block	sift_rs_col_gorder_strrank
-10	block	sift_rs_cseg_bulkdelete
 14	block	sift_rs_test_unit_cube_damage
 9	block	sift_rs_test_unit_run_damage
 10	block	sift_rs_test_unit_set_damage
@@ -78,7 +74,6 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
-14	fn	alloc_blocks_below
 12	fn	am_heap_str
 11	fn	arena_rebuild_release_cb
 3	fn	bit_clear
@@ -110,14 +105,16 @@
 3	fn	crun_key
 5	fn	cseg_dict
 12	fn	cseg_dict_try
-22	fn	cseg_gorder_group_at_impl
-23	fn	cseg_gorder_head_impl
+20	fn	cseg_gorder_tids_group_range_try
+22	fn	cseg_gorder_tids_groups_try
+22	fn	cseg_gorder_tids_keys_try
+4	fn	cseg_open_op
+10	fn	cseg_point_rows_try
 9	fn	cseg_point_stream_open_places_try
-8	fn	cseg_unit_impl
+6	fn	cseg_unit_fill
 3	fn	cstr_datum
 3	fn	cstr_datum
 3	fn	cstr_of
-3	fn	cut_say_relocated_rs
 11	fn	cvals_shrink
 7	fn	datum_head
 20	fn	decode_chunk_i64_inner
@@ -126,12 +123,9 @@
 8	fn	dict_inplace
 3	fn	dir_ndocs
 2	fn	doc_type
-1	fn	drop
 2	fn	entry_key
 7	fn	explain_connection
 5	fn	f1c_err_format_newer_rs
-7	fn	f1s_run_shift_step_rs
-8	fn	f1s_run_shrink_step_rs
 6	fn	find_bytes
 9	fn	flat_max
 7	fn	fmix64
@@ -141,7 +135,14 @@
 6	fn	get_byte
 7	fn	gkept_drop
 16	fn	gord_keys
-27	fn	gord_window
+5	fn	gorder_count
+5	fn	gorder_ends
+16	fn	gorder_group_at
+23	fn	gorder_head
+5	fn	gorder_slot
+15	fn	gorder_tids
+17	fn	gorder_tids_groups
+10	fn	group_locate_rs
 2	fn	gscan_cursor_rs
 3	fn	hash_combine64
 7	fn	hash_u32
@@ -159,7 +160,6 @@
 3	fn	keys
 2	fn	keys_begin
 8	fn	lane_lock_tail_try
-5	fn	layout_adopt_rs
 4	fn	list_pair
 4	fn	live_read_byte_at
 6	fn	log_victim_key
@@ -171,7 +171,6 @@
 6	fn	note_inserter
 14	fn	of
 4	fn	open
-3	fn	open_idx_op
 2	fn	opt_connect
 5	fn	opt_str
 7	fn	page_rec_analyze_tuple
@@ -182,22 +181,21 @@
 7	fn	raise_ereport
 15	fn	rc_offer_c_tramp
 6	fn	rdr_vis_pg_cb
-9	fn	rdr_vis_sb_cb
-7	fn	read_buf_op
+7	fn	rdr_vis_sb_cb
 4	fn	read_choices_init
 12	fn	read_sel_impl
 5	fn	rec_version
-4	fn	rel_name
 4	fn	rel_name_string
-7	fn	rel_nblocks
 6	fn	relation_locator
+6	fn	relcache_exit_begin
+2	fn	relcache_oldest
 8	fn	repalloc
 9	fn	root_cap
 2	fn	row_hash
 8	fn	row_list_len
 4	fn	run_col_caps
 3	fn	run_head_count
-6	fn	rv_from_c
+2	fn	rv_from_c
 3	fn	seg_is_keyed
 2	fn	seg_keyed
 2	fn	seg_keyed
@@ -212,7 +210,6 @@
 10	fn	set_kept_for
 7	fn	set_release_cb
 6	fn	sift_agg_key_bin_ptr
-12	fn	sift_b3_zone_compile
 6	fn	sift_cache_room
 6	fn	sift_cache_room
 19	fn	sift_cchunk_tag_bits
@@ -223,7 +220,7 @@
 3	fn	sift_col_ordered_type
 6	fn	sift_col_pagg_spec
 6	fn	sift_col_zones
-11	fn	sift_colk_heap_sbs
+12	fn	sift_colk_heap_sbs
 4	fn	sift_conn_depend
 7	fn	sift_conn_fill_begin
 14	fn	sift_conn_probe_begin_on
@@ -242,24 +239,21 @@
 5	fn	sift_cpg_f1rd_unit_presence
 5	fn	sift_cpg_f1rd_unit_rollup
 5	fn	sift_cpg_un_cube_has_rollup
-3	fn	sift_cseg_unit_head_span
+7	fn	sift_cseg_dirty
 10	fn	sift_cwbuf_append
 11	fn	sift_cwbuf_pend
-8	fn	sift_dir_corpus_stats
 7	fn	sift_dir_read
 14	fn	sift_f1_idx_open_keys
 10	fn	sift_f1_src_fetch
 10	fn	sift_f1_src_filter_key
 17	fn	sift_f1_src_read_types
-8	fn	sift_f1c_dir_snap_copy_bytes_try
 6	fn	sift_f1c_read_page_raw_try
 7	fn	sift_f1c_wal_conflict_try
 8	fn	sift_f1lt_regrow_huge_try
 8	fn	sift_f1lt_sync_batch_grow_try
 10	fn	sift_f1s_imm_extents_rs
 5	fn	sift_f1s_lane_extents_try
-4	fn	sift_f1s_wt_put_page_try
-4	fn	sift_f1s_wt_release_try
+8	fn	sift_f1s_wt_put_page_try
 10	fn	sift_lane_link
 14	fn	sift_lane_lock_tail
 8	fn	sift_lane_rotate
@@ -279,34 +273,21 @@
 38	fn	sift_rs_col_hist_subtract
 15	fn	sift_rs_col_maint_sql
 12	fn	sift_rs_col_read
-8	fn	sift_rs_cseg_gorder
-17	fn	sift_rs_cseg_gorder_tids_group
-19	fn	sift_rs_cseg_gorder_tids_group_range
-7	fn	sift_rs_cseg_net_uncovered
 16	fn	sift_rs_cseg_open
-16	fn	sift_rs_cseg_unit
-16	fn	sift_rs_cseg_unit_view
 6	fn	sift_rs_dead_evict_all
 5	fn	sift_rs_f1_dirchain_memo_oldest
+6	fn	sift_rs_f1_idx_dict_match
+6	fn	sift_rs_f1_idx_filter_types
 7	fn	sift_rs_f1_idx_seg_count
 7	fn	sift_rs_f1_idx_seg_elem_count
 7	fn	sift_rs_f1_idx_seg_hist
 9	fn	sift_rs_f1_idx_seg_range_count
 4	fn	sift_rs_f1_idx_unit_rows
+5	fn	sift_rs_f1_idx_unit_seg
 11	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
-13	fn	sift_rs_f1_pwb_merge
-6	fn	sift_rs_f1_rdr_live
-11	fn	sift_rs_f1_rdr_seg_hist
-7	fn	sift_rs_f1_rdr_unit_agg
-17	fn	sift_rs_f1_rdr_unit_head
-7	fn	sift_rs_f1_rdr_unit_presence
-14	fn	sift_rs_f1_rdr_vet
-1	fn	sift_rs_f1_relcache_evict
-6	fn	sift_rs_f1_relcache_exit_begin
-7	fn	sift_rs_f1_relcache_lookup
-1	fn	sift_rs_f1_relcache_oldest
-2	fn	sift_rs_f1_relcache_pop_keep
+19	fn	sift_rs_f1_rdr_live
+15	fn	sift_rs_f1_rdr_unit_head
 15	fn	sift_rs_f1_source_open
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_f1a2_col_unit_hists_sql
@@ -316,19 +297,20 @@
 10	fn	sift_rs_wbuf_collect_rows
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
+11	fn	sift_tbl_load_ring_worker_rs
 7	fn	sift_tbl_scan_analyze_next_block
 8	fn	sift_tbl_scan_getnextslot
 8	fn	sift_tbl_scan_sample_next_block
 6	fn	sift_tbl_scan_sample_next_tuple
 2	fn	sift_tbl_seg_unfrozen
 4	fn	sift_tomb_sync_all
+5	fn	sift_xstamp_inputs
 8	fn	snap_details
 3	fn	space_fits
-14	fn	space_shift_rs
 3	fn	sr_sample_next
 2	fn	starts_ci
 4	fn	status_put
-8	fn	store_free_profile_rs
+6	fn	store_free_profile_rs
 9	fn	stored_tag
 2	fn	super_count
 2	fn	super_span
@@ -348,11 +330,11 @@
 6	fn	try_lock_for_report
 12	fn	try_raise_ereport
 4	fn	try_raise_store_corrupt
-10	fn	try_read_checked_meta_or_dir
+10	fn	try_read_checked_buf
 2	fn	typed_leaf
+7	fn	unit_rollup
 6	fn	vec_class
 12	fn	vis_blocks_av_try
-11	fn	with_cseg_in
 12	fn	with_open_seg
 5	fn	xid_is_current
 4	fn	xlog_abort
@@ -439,6 +421,7 @@
 5	struct	SiftXStampC
 5	struct	SortKeysC
 11	struct	SwapOriginC
+5	struct	TombArray
 7	struct	UnnestLayout
 6	struct	WbufKeyC
 1	text	% \"%\": truncated % to % pages (reclaimed %%)
@@ -518,15 +501,19 @@
 1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed chunk %.
-1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed directory entry %
 1	text	The global order of leaf % has a malformed directory entry %
 1	text	The global order of leaf % has a malformed group.
 1	text	The global order of leaf % has malformed groups.
+1	text	The global order of leaf % has no chunk %.
+1	text	The global order of leaf % has no group %.
 1	text	The global order of leaf % has no strings.
 1	text	The global order of leaf % has no strings.
 1	text	The global order of leaf % has no strings.
 1	text	The global order of leaf % has positions in a plain order th
+1	text	The global order of leaf % is not there.
+1	text	The global order of leaf % is not there.
+1	text	The global order of leaf % is not there.
 1	text	The global order of leaf % is not there.
 1	text	The global order of leaf % is not there.
 1	text	The global order of leaf % is not there.
@@ -580,6 +567,8 @@
 1	text	a row the scan kept is not in the heap
 1	text	a run does not match its directory entry
 1	text	a sift_col index of format major 1 has no scope keyed by a d
+1	text	a stored row without its tuple
+1	text	a stored row without its tuple
 1	text	expected ( after cube
 1	text	expected ( after rollup
 1	text	expected ) at the end of cube(...)

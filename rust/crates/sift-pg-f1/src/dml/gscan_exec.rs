@@ -46,7 +46,7 @@ struct VisArg {
     ss: CSiftTblScanState,
 }
 struct GroupSrc<'a> {
-    src: super::stor_direct::Source<'a>,
+    src: super::stor_direct::F1Source<'a>,
     schema: F1SchemaView<'a>,
     leaf: Vec<c_int>,
     exc: c_int,

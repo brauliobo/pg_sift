@@ -80,8 +80,7 @@
 6	fn	esc_dir_lock
 5	fn	esc_eff_caps_local
 2	fn	exact_at
-6	fn	f1_opt_int_rs
-8	fn	f1_opt_str_rs
+5	fn	f1_opt_int_rs
 9	fn	fi_coarse_conflicts
 7	fn	fmix64
 2	fn	fmt
@@ -131,7 +130,6 @@
 8	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
 14	fn	sift_rs_cgord_build
-10	fn	sift_rs_col_ops_of_major
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup
 16	fn	sift_rs_conn_serving_index
