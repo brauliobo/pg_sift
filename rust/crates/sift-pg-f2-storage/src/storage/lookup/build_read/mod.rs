@@ -1,4 +1,3 @@
-#[cfg(feature = "testing")]
 use sift_abi::handles::SiftPreaggDecl;
 #[inline]
 pub unsafe fn sift_derived_cache_probe(

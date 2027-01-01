@@ -165,43 +165,42 @@ pub fn sift_f2s3_jrnl_create_pages_try(index: &HostRel, h: &mut SiftKeyJrnlHeade
     use crate::f2::manifest::pg_io::sift_f2_pg_newlog_write;
     use sift_f2_wire::caps::{SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2};
     use sift_f2_wire::page::BLCKSZ;
-    {
-        let mut pages = [0u32; 1 + SIFT_KJ_SLOTS];
-        let mut nalloc = 0;
-        let mut published = false;
-        let res: Result<(), SiftError> = (|| {
-            for p in &mut pages {
-                *p = alloc_meta_page_top(index)?;
-                nalloc += 1;
-            }
-            (*h).slot_blk.copy_from_slice(&pages[1..]);
-            let mut imgs = vec![0u8; pages.len() * BLCKSZ];
-            for (i, page) in imgs.as_chunks_mut::<BLCKSZ>().0.iter_mut().enumerate() {
-                sift_f2_journal_init_page(page, &*h, i == 0);
-            }
-            sift_f2_pg_newlog_write(index, &pages, &imgs)?;
-            let mut x = PgXlog::start(index)?;
-            let meta = x.register(PgBuf::lock_meta(index, Lock::Exclusive)?)?;
-            x.page_mut(meta).edit_index_meta(|m| {
-                m.jrnl_blk = pages[0];
-                if h.version == SIFT_KJ_VERSION_V2 {
-                    m.common.format_minor = m.common.format_minor.max(SIFT_F2_FMT_2_3);
-                    m.common.compat_flags |= SIFT_F23_LOOKUP_JOURNAL_V2;
-                }
-            });
-            #[cfg(feature = "testing")]
-            {
-                unsafe { sift_pg_base::host_result!(sift_jrnl_test_make()) }?;
-            }
-            x.finish()?;
-            published = true;
-            Ok(())
-        })();
-        if !published && nalloc > 0 {
-            release_unpublished_quiet(index, &mut single_blocks(&pages[..nalloc]));
+    let mut pages = [0u32; 1 + SIFT_KJ_SLOTS];
+    let mut nalloc = 0;
+    let mut published = false;
+    let res: Result<(), SiftError> = (|| {
+        for p in &mut pages {
+            *p = alloc_meta_page_top(index)?;
+            nalloc += 1;
         }
-        res
+        (*h).slot_blk.copy_from_slice(&pages[1..]);
+        let mut imgs = vec![0u8; pages.len() * BLCKSZ];
+        for (i, page) in imgs.as_chunks_mut::<BLCKSZ>().0.iter_mut().enumerate() {
+            sift_f2_journal_init_page(page, &*h, i == 0);
+        }
+        sift_f2_pg_newlog_write(index, &pages, &imgs)?;
+        let mut x = PgXlog::start(index)?;
+        let meta = x.register(PgBuf::lock_meta(index, Lock::Exclusive)?)?;
+        x.page_mut(meta).edit_index_meta(|m| {
+            m.jrnl_blk = pages[0];
+            if h.version == SIFT_KJ_VERSION_V2 {
+                m.common.format_minor = m.common.format_minor.max(SIFT_F2_FMT_2_3);
+                m.common.compat_flags |= SIFT_F23_LOOKUP_JOURNAL_V2;
+            }
+        });
+        #[cfg(feature = "testing")]
+        // SAFETY: the test gate takes nothing.
+        unsafe {
+            sift_pg_base::host_result!(sift_jrnl_test_make())?;
+        }
+        x.finish()?;
+        published = true;
+        Ok(())
+    })();
+    if !published && nalloc > 0 {
+        release_unpublished_quiet(index, &mut single_blocks(&pages[..nalloc]));
     }
+    res
 }
 fn jrnl_meta_blk(index: &HostRel) -> Result<u32, SiftError> {
     let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
