@@ -13,7 +13,6 @@ use crate::c::CAbiHost;
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_PART_F24_COMPACT_VERS};
-use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
@@ -378,9 +377,7 @@ pub(crate) unsafe fn check_part_impl(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.0.cast());
             let gres = (|| -> Result<CGranuleDesc, SiftError> {
                 sift_pg_base::pg::check_interrupts()?;
-                let mut gd = CGranuleDesc::default();
-                let mut gv: CGranuleView = FromZeros::new_zeroed();
-                read_open_granule_inner(rel, part, g, Some(&want), &mut gd, &mut gv)?;
+                let (gd, gv) = read_open_granule_inner(rel, part, g, Some(&want))?;
                 let nr = usize::from(gd.nrows);
                 tids.resize(nr, 0);
                 use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tids_head};

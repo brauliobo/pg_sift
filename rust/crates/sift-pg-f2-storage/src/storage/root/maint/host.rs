@@ -237,16 +237,13 @@ pub(super) unsafe fn insp_gran_exact_rs(
     leaf: &mut [u64],
     bytes: &mut [u64],
 ) -> Result<u64, SiftError> {
-    use crate::f2::storage::abi::base::CGranuleDesc;
-    use crate::f2::storage::abi::granule::{CChunk, CGranuleView};
+    use crate::f2::storage::abi::granule::CChunk;
     use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
     unsafe {
         let mut cov = 0u64;
         for g in 0..part.hdr().ngranules {
             sift_pg_base::pg::check_interrupts()?;
-            let mut gd = CGranuleDesc::default();
-            let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::f2::storage::root::check::prims::read_open_granule_inner(rel, part, g, None, &mut gd, &mut v)?;
+            let (gd, v) = crate::f2::storage::root::check::prims::read_open_granule_inner(rel, part, g, None)?;
             let mut chs = 0u64;
             let nchunks = usize::from((*v.hdr).nchunks);
             for i in 0..nchunks {

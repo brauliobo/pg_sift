@@ -30,15 +30,13 @@ pub(crate) unsafe fn read_open_granule_inner(
     part: PartViewRef<'_>,
     g: u32,
     want: Option<&[bool]>,
-    gd: &mut CGranuleDesc,
-    v: &mut CGranuleView,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(CGranuleDesc, CGranuleView), SiftError> {
     unsafe {
         let reader = sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?;
-        let (_, raw) =
+        let (desc, raw) =
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(reader, g, want)?;
-        *v = crate::f2::storage::granule::core::sift_rs_granule_open_part(reader, raw.leak(), Some(gd))?;
-        Ok(())
+        let view = crate::f2::storage::granule::core::sift_rs_granule_open_part(reader, raw.leak(), Some(&desc))?;
+        Ok((desc, view))
     }
 }
 pub(crate) use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2s3_chk_chunk_open_try;
