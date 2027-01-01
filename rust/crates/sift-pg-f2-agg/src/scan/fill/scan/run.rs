@@ -266,14 +266,14 @@ pub(crate) unsafe fn scan_run<'a>(
         let router = opt_ptr(sr.router).cast::<SiftScopeRouter>().as_ref();
         set_router_visibility(sr, router);
         if (sr.shortcuts & SC_STAT) != 0 {
-            sr.stat = colstat_begin_impl(spec, opt_ptr(sr.group).cast(), index, meta.first, &*cur_cx.cast())?.as_mut();
+            sr.stat = colstat_begin_impl(spec, sr.group_ptr().cast(), index, meta.first, &*cur_cx.cast())?.as_mut();
         }
         if (sr.shortcuts & SC_PREAGG) != 0 {
             let mut preagg: *mut c_void = crate::common::host_arg(sr.spec);
             pg_try(|eb| {
                 leaf::preaggregate::agg_preagg_begin(
                     &mut preagg,
-                    opt_ptr(sr.group).cast(),
+                    sr.group_ptr().cast(),
                     crate::common::host_arg(meta.first),
                     ptr::addr_of_mut!(sr.vet).cast(),
                     ptr::addr_of_mut!(sr.vis).cast(),
@@ -293,7 +293,7 @@ pub(crate) unsafe fn scan_run<'a>(
                 pg_try(|eb| {
                     leaf::preaggregate::agg_par_begin(
                         &mut par,
-                        opt_ptr(sr.group).cast(),
+                        sr.group_ptr().cast(),
                         opt_ptr(sr.rows).cast(),
                         sr.stats_ptr().cast(),
                         meta.first,

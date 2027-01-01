@@ -120,7 +120,7 @@ pub(crate) unsafe fn setup_pipe(
             leaf::preaggregate::agg_pipe_new(
                 &mut pipe,
                 crate::common::host_arg(types.as_ptr()),
-                opt_ptr(sr.group).cast(),
+                sr.group_ptr().cast(),
                 opt_ptr(sr.rows).cast(),
                 star,
                 nfact,

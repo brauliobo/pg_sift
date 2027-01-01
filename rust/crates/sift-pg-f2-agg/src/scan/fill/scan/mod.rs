@@ -68,7 +68,7 @@ pub(crate) unsafe fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), Si
         let g = if sr.pipe.is_some() {
             ptr::null_mut()
         } else if sr.emit.is_none() {
-            opt_ptr(sr.group)
+            sr.group_ptr().cast()
         } else {
             opt_ptr(sr.into)
         };
@@ -159,7 +159,7 @@ impl CAggScan<'_> {
     }
     fn group_filter(&mut self, mask: u64) {
         if self.pipe.is_none() && self.emit.is_none() {
-            let group = unsafe { opt_ptr(self.group).cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>().as_mut() };
+            let group = unsafe { self.group_ptr().as_mut() };
             sift_pg_agg_exec::group::filter_derive::sift_agg_group_set_filter_all_true(group, mask);
         }
     }
@@ -225,7 +225,7 @@ unsafe extern "C" fn part_offer_cb(
                 }
                 let Some(dr) = part.filter(|_| visible) else { return Ok(()) };
                 if countable && sr.count_only {
-                    sift_agg_group_add_rows(opt_ptr(sr.group).cast(), dr.nrows);
+                    sift_agg_group_add_rows(sr.group_ptr(), dr.nrows);
                     (&mut *sr.stats_ptr()).rows += dr.nrows;
                     handled = true;
                     return Ok(());
@@ -283,7 +283,7 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
                 sr.bs.has_sel = false;
                 call_eb(|e| {
                     leaf::preaggregate::agg_group_update(
-                        opt_ptr(sr.group).cast(),
+                        sr.group_ptr().cast(),
                         (&raw mut sr.bs).cast(),
                         sr.keyvec.slot(0).cast(),
                         sr.argvec.slot(0).cast(),
@@ -326,7 +326,7 @@ impl CAggScan<'_> {
             } else {
                 sift_pg_base::pg::error::pg_try(|eb| {
                     leaf::preaggregate::agg_group_update(
-                        opt_ptr(self.group).cast(),
+                        self.group_ptr().cast(),
                         bs,
                         self.keyvec.slot(0).cast(),
                         self.argvec.slot(0).cast(),
@@ -404,16 +404,13 @@ impl CAggScan<'_> {
                         opt_slice(tid.add(off as usize), sr.bs.n_raw as usize),
                     )?;
                 }
-                let Some(group) = sr.group else {
-                    return Ok(());
-                };
-                let group = ptr::from_ref(group).cast_mut();
+                let Some(mut group) = sr.group else { return Ok(()) };
                 let cur_cx = mcxt_cur();
                 let mut slice = CAggSliceFill { s: ptr::from_mut(sr), views, score, tid, part_gen, off, n, cx: cur_cx };
                 let has_elide = sr.batch_filter_all_true != 0;
                 if has_elide {
                     sift_agg_group_set_row_prepare(
-                        &mut *group.cast(),
+                        group.as_mut(),
                         (fill_elided_slice_cb as *const u8).cast(),
                         (&raw mut slice).cast(),
                     );
@@ -423,7 +420,7 @@ impl CAggScan<'_> {
                         sift_agg_scope_fold(
                             spec.scope_weights,
                             sr.scope_member().cast(),
-                            group.cast(),
+                            group.as_ptr().cast(),
                             bs_ptr,
                             sr.keyvec.slot(0).cast(),
                             sr.argvec.slot(0).cast(),
@@ -432,7 +429,7 @@ impl CAggScan<'_> {
                 } else {
                     call_eb(|e| {
                         leaf::preaggregate::agg_group_update(
-                            group.cast(),
+                            group.as_ptr().cast(),
                             bs_ptr.cast(),
                             sr.keyvec.slot(0).cast(),
                             sr.argvec.slot(0).cast(),
@@ -441,7 +438,7 @@ impl CAggScan<'_> {
                     })
                 };
                 if has_elide {
-                    sift_agg_group_set_row_prepare(&mut *group.cast(), ptr::null(), ptr::null_mut());
+                    sift_agg_group_set_row_prepare(group.as_mut(), ptr::null(), ptr::null_mut());
                 }
                 upd_res?;
             }
@@ -458,7 +455,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     unsafe {
         pg_global::call(|eb| {
             let sr = &*arg.cast::<CAggScan<'_>>();
-            let (Some(dr), Some(group)) = (d.as_ref(), sr.group) else { return SiftStatus::Ok };
+            let (Some(dr), Some(mut group)) = (d.as_ref(), sr.group) else { return SiftStatus::Ok };
             if !sr.is_table && ((sr.shortcuts & SC_DICT) == 0 || !sr.visible_generation(dr.part_gen)) {
                 return SiftStatus::Ok;
             }
@@ -479,9 +476,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                 }
             }
             for (ci, s_i) in cols.iter().zip(&src[..nc]) {
-                if let Err(e) =
-                    sift_rs_group_dist_dict_part(&mut *ptr::from_ref(group).cast_mut().cast(), ci.attno, s_i)
-                {
+                if let Err(e) = sift_rs_group_dist_dict_part(group.as_mut(), ci.attno, s_i) {
                     return crate::guard::write_error(eb, &e);
                 }
             }
@@ -547,7 +542,7 @@ pub(crate) unsafe fn pin_begin_impl(
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::agg_pin_begin(
                 &mut pin,
-                opt_ptr(sr.group).cast(),
+                sr.group_ptr().cast(),
                 sr.pipe_ptr().cast(),
                 sr.stats_ptr().cast(),
                 first,

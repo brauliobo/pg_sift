@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
         crate::guard::run_ffi(err, || {
             let mut slot = Box::<CAggScan<'_>>::new_uninit();
             let s = CAggScan::init_at(slot.as_mut_ptr(), &*spec);
-            s.group = g.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
+            s.group = core::ptr::NonNull::new(g.cast());
             s.stats = core::ptr::NonNull::new(stats);
             s.router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
             scan_run(
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
             let mut slot = Box::<CAggScan<'_>>::new_uninit();
             let s = CAggScan::init_at(slot.as_mut_ptr(), &*spec);
             s.rows = rows.cast::<sift_abi::handles::SiftAggRows>().as_ref();
-            s.group = totals.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
+            s.group = core::ptr::NonNull::new(totals.cast());
             s.stats = core::ptr::NonNull::new(stats);
             s.router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
             let heap = heap.as_ref().ok_or_else(|| SiftError::invariant("aggregate scan requires a heap"))?;

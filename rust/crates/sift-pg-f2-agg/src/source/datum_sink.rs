@@ -1,7 +1,6 @@
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{CF2Batch, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey};
 use crate::scan::fill::array::ScanArray;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
 use crate::source::table_arms::sift_agg_fold_cols;
@@ -240,7 +239,6 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
             && scan.pipe.is_none()
             && scan.rows.is_none()
             && scan.gate.is_none()
-            && scan.group.is_some()
             && scan.bq.is_none()
             && scan.bq_uncast.is_none()
             && (*scan.spec).ext.is_null()
@@ -251,7 +249,7 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
             && scan.bins.is_empty()
             && scan.derived.is_empty()
             && (1..=SC_DICT_COLS).contains(&scan.cols.len())
-            && group_dist_dict_only(&*opt_ptr(scan.group).cast())
+            && scan.group.is_some_and(|group| group_dist_dict_only(group.as_ref()))
             && scan.cols.iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
     }
 }

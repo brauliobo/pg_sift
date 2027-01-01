@@ -12,6 +12,7 @@ use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
+use sift_pg_agg_exec::group::abi::CSiftAggGroup;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 pub(crate) use sift_pg_base::abi::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::pg::PgMemCtx;
@@ -201,7 +202,7 @@ pub(crate) struct DocCache {
 #[derive(Debug)]
 pub struct CAggScan<'a> {
     pub spec: &'a CSiftAggSpec,
-    pub group: Option<&'a sift_abi::handles::SiftAggGroup>,
+    pub group: Option<NonNull<CSiftAggGroup>>,
     pub rows: Option<&'a sift_abi::handles::SiftAggRows>,
     pub emit: Option<sift_pg_agg_exec::abi::win_topn::ScanEmit>,
     pub emit_arg: *mut c_void,
@@ -279,6 +280,9 @@ pub fn opt_ptr<T>(handle: Option<&T>) -> *mut T {
 impl<'a> CAggScan<'a> {
     pub(crate) fn scope_member(&self) -> *const CSiftVec {
         self.scope_member_col.map_or(core::ptr::null(), |i| &self.cols[i].vec)
+    }
+    pub(crate) fn group_ptr(&self) -> *mut CSiftAggGroup {
+        self.group.map_or(core::ptr::null_mut(), NonNull::as_ptr)
     }
     pub(crate) fn stats_ptr(&self) -> *mut CSiftAggScanStats {
         self.stats.map_or(core::ptr::null_mut(), NonNull::as_ptr)
