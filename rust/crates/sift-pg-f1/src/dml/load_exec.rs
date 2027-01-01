@@ -3,7 +3,7 @@ use crate::dml::c_prims::mcxt_delete;
 use crate::dml::common::{active_lock_reload, active_unlock};
 use crate::dml::core::refresh;
 use crate::dml::core_gscan::{
-    load_reg_put, load_reg_relids, load_reg_take_relid, sift_rs_f1_load_row_tid, with_load_state,
+    load_reg_forget, load_reg_put, load_reg_relids, load_reg_take_relid, sift_rs_f1_load_row_tid, with_load_state,
 };
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
@@ -118,10 +118,7 @@ pub(crate) fn load_refused_c_rs(ld: &LoadState) -> bool {
     ld.refused
 }
 fn drop_load_relid_rs(relid: u32) -> Result<(), SiftError> {
-    let Some(ld) = load_reg_take_relid(relid)? else {
-        return Ok(());
-    };
-    ld.close()
+    load_reg_forget(relid).map_or(Ok(()), LoadState::close)
 }
 fn load_groups_rs(rel: &HostRel, st: &F1TblRel) -> c_int {
     let info = tbl_q(Q_F1_LOAD_FIELDS, rel.as_ptr().cast(), ptr::null(), 3);

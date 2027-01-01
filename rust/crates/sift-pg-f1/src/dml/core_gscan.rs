@@ -59,7 +59,14 @@ pub(crate) fn sift_rs_f1_xid_final(arg: &mut CF1XidFinal, xmin: u32, _cmin: u32)
 }
 pub(crate) fn with_load_state<R>(relid: u32, f: impl FnOnce(&mut LoadState) -> R) -> Option<R> {
     let entry = F1_LOADS.with(|r| r.borrow().find(relid).cloned())?;
-    Some(f(&mut entry.borrow_mut()))
+    let mut state = entry.borrow_mut();
+    sift_pg_base::fault_point!();
+    Some(f(&mut state))
+}
+/// Forgets the load of a (sub)transaction that aborts, and returns it unless a row write still has it: one that never
+/// returns, because the process exits. An abort does not judge that.
+pub(crate) fn load_reg_forget(relid: u32) -> Option<LoadState> {
+    F1_LOADS.with(|r| r.borrow_mut().take(relid).and_then(Rc::into_inner).map(RefCell::into_inner))
 }
 pub(crate) fn load_reg_put(relid: u32, state: LoadState, subid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().insert(relid, Rc::new(RefCell::new(state)), subid));
