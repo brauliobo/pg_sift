@@ -320,3 +320,7 @@ pg_call!(flush_open(
 pg_call!(flush_insert(in_ctx: *mut F2CdFbCtx) => sift_table_pg_flush_insert);
 pg_call!(flush_indexes(in_ctx: *mut F2CdFbCtx) -> FlushIndexes { indexes: *mut *mut sift_abi::HostRel, count: u32 } => sift_table_pg_flush_indexes);
 pg_call!(flush_close(in_ctx: *mut F2CdFbCtx) => sift_table_pg_flush_close);
+pg_call!(point(in_name: *const core::ffi::c_char) => sift_table_pg_point);
+pg_call!(gate(in_phase: i32) => sift_table_pg_gate);
+pg_call!(phase_visit_tbl(in_which: i32) => sift_table_pg_phase_visit_tbl);
+pg_call!(top_xact_cx() -> *mut sift_abi::HostMemCtx => sift_table_pg_top_xact_cx);

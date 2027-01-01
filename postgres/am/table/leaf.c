@@ -66,12 +66,9 @@ typedef struct F2ScanShell {
 } F2ScanShell;
 StaticAssertDecl(offsetof(F2ScanShell, ops) == offsetof(SiftTblScanHeader, ops), "scan shell header");
 #define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[63])
-F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
-	if (io->a == 0)
-		SIFT_POINT((const char *) io->cp0);
-	else if (io->a == 1)
-		sift_test_phase_wait_id((int) io->b);
-	else if (io->a == 2) {
+F2_LEAF(SiftStatus, sift_table_pg_point, (const char *in_name, SiftErrBuf *err)) { SIFT_LEAF_TRY(SIFT_POINT(in_name)); }
+F2_LEAF(SiftStatus, sift_table_pg_gate, (int in_phase, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_test_phase_wait_id(in_phase)); }
+F2_LEAF(SiftStatus, sift_table_pg_phase_visit_tbl, (int in_which, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 #ifdef SIFT_TESTING
 		static const SiftResourceId ids[] = {
 			sift_resource_id(table_visibility_pending, pending_dead_visits, count),
@@ -80,11 +77,12 @@ F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 			sift_resource_id(core_maint_partition, table_vacuum_visits, count),
 			sift_resource_id(core_maint_partition, settle_all_visits, count),
 		};
-		sift_phase_visit(ids[io->b]);
+		sift_phase_visit(ids[in_which]);
+#else
+		(void) in_which;
 #endif
-	} else if (io->a == 4)
-		io->p1 = TopTransactionContext;
-}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_top_xact_cx, (MemoryContext *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TopTransactionContext); }
 F2_LEAF(bool, sift_f2_pg_xid_nonmvcc_sees, (Snapshot s, TransactionId xid, bool ins)) { return sift_xid_nonmvcc_sees(s, xid, ins); }
 F2_LEAF(void, sift_f2_pg_rel_info, (Relation rel, RelFileLocator *loc, Oid *relid, uint32 *relhash, uint8 *flags)) {
 	if (loc)

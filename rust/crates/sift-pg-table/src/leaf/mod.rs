@@ -325,26 +325,22 @@ pub fn cd_callback_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]
 pub fn sift_f2_pg_point(name: &core::ffi::CStr) {
-    let mut io = CSiftF2PgIo { a: 0, cp0: name.as_ptr().cast(), ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
+    let _ = crate::f2::pg::point(name.as_ptr());
 }
 #[inline]
 pub unsafe fn sift_f2_pg_gate(phase: c_int) {
-    let mut io = CSiftF2PgIo { a: 1, b: phase as u32, ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
+    let _ = crate::f2::pg::gate(phase);
 }
 #[inline]
 pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
-    let mut io = CSiftF2PgIo { a: 2, b: which as u32, ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
+    let _ = crate::f2::pg::phase_visit_tbl(which);
 }
 #[inline]
 /// # Safety
 /// The context is not used past the transaction.
 pub unsafe fn sift_f2_pg_top_xact_cx<'a>() -> McxtRef<'a> {
-    let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
-    unsafe { McxtRef::from_raw(io.p1.cast()) }
+    let cx = crate::f2::pg::top_xact_cx().unwrap_or(core::ptr::null_mut());
+    unsafe { McxtRef::from_raw(cx) }
 }
 enum Serializable<'a> {
     Needed(&'a sift_abi::HostSnap),
@@ -378,7 +374,6 @@ pub fn pd_lock_page(rel: &HostRel, blk: u32, pid: u32) -> Result<i32, SiftError>
     crate::f2::pg::pd_lock(rel.as_ptr(), blk, pid)
 }
 unsafe extern "C" {
-    pub fn sift_f2_pg_misc_op(io: &mut CSiftF2PgIo);
     fn sift_f2_pg_rel_info(
         rel: &HostRel,
         loc: Option<&mut CRelFileLocator>,
