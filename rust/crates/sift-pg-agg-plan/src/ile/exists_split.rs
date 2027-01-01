@@ -235,7 +235,10 @@ impl<'a> Split<'a> {
                 let expr = self.substitute(node)?;
                 if !self.uses_fact_only(expr)? {
                     if let Some(prev) = self.inner
-                        && !nodes_equal(prev.as_ptr().cast(), node.as_ptr().cast())?
+                        && !nodes_equal(
+                            crate::pg::planner_node(&prev.as_ptr().cast()),
+                            crate::pg::planner_node(&node.as_ptr().cast()),
+                        )?
                     {
                         return Ok(true);
                     }
@@ -324,7 +327,7 @@ fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
             return Ok(None);
         }
         let stripped = tree_mutate(raw(Some(node)), false, 0, |cur| {
-            if node_tag(raw(cur)) == TAG_SUBPLAN {
+            if node_tag(crate::pg::planner_node(&raw(cur))) == TAG_SUBPLAN {
                 return Ok(MutAction::replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
             }
             Ok(MutAction::Recurse)

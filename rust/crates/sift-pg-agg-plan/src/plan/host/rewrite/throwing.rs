@@ -23,7 +23,7 @@ pub(crate) fn is_const_list(n: *mut PgNode) -> bool {
 }
 pub(crate) use pg::{
     assign_group_ref, ast_and_qual as and_qual, ast_ands_explicit as ands_explicit, ast_ands_implicit as ands_implicit,
-    ast_copy as copy, ast_equal as equal, ast_has_vars as has_vars, ast_make_and as make_and, ast_make_or as make_or,
+    ast_copy as copy, ast_has_vars as has_vars, ast_make_and as make_and, ast_make_or as make_or,
     ast_mutable as mutable, ast_returns_set as returns_set, ast_sublink as sublink, ast_subplans as subplans,
     ast_volatile as volatile, ast_window as window, group_clause, sort_expressions, walk_expr_children,
 };

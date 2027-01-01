@@ -22,6 +22,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, PlanState};
@@ -425,7 +426,9 @@ pub(super) fn scan_expr(state: PgRef<'_, PlanState>, mut col: i16) -> Result<Opt
     loop {
         let a = snapshot::plan_state(ps, false)?;
         let p0 = snapshot::plan_tree(a.plan, ptr::null_mut())?;
-        let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
+        let tle = pg_list_nth(crate::pg::planner_list(&p0.targets.cast()), (col - 1) as usize)?
+            .as_ptr()
+            .cast::<sift_abi::PgNode>();
         let expr = pg_fields::target_expr(tle.cast());
         if !expr.is_null() && pg_fields::tag(expr.cast()) == 1 {
             let vpacked = pg_fields::var_info(expr.cast());
@@ -438,7 +441,9 @@ pub(super) fn scan_expr(state: PgRef<'_, PlanState>, mut col: i16) -> Result<Opt
             }
             let p1 = snapshot::plan_details(a.plan)?;
             if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
-                let item = pg_list_nth(p1.ordering.cast(), (att - 1) as usize)?;
+                let item = pg_list_nth(crate::pg::planner_list(&p1.ordering.cast()), (att - 1) as usize)?
+                    .as_ptr()
+                    .cast::<sift_abi::PgNode>();
                 return Ok(NonNull::new(pg_fields::target_expr(item.cast()).cast()));
             }
         }

@@ -169,8 +169,8 @@ fn validate_member_2hop_rel(
     }
     let mut tmp = LookupRelation::new(unsafe { sift_pg_base::pg::planner::live(drel.as_ptr())? }, true);
     let ji_list = fd_ptr(drel.as_ptr(), crate::plan::host::fields::FD_RELOPTINFO_JOININFO);
-    for idx in 0..pg_list_len(ji_list) {
-        let item_ptr = pg_list_nth(ji_list, idx);
+    for idx in 0..pg_list_len(crate::pg::planner_node(&ji_list)) {
+        let item_ptr = pg_list_nth(crate::pg::planner_list(&ji_list), idx).as_ptr().cast::<sift_abi::PgNode>();
         let clause_ptr = fd_ptr(item_ptr, FD_RESTRICTINFO_CLAUSE);
         let item = list_nth(d3.2, idx)?;
         let ri = nodes::restrict_info_fields(item)?;
@@ -236,8 +236,8 @@ fn validate_member_2hop_rel(
 
 fn find_left_sj_by_ojrelid(root: *mut PgNode, ojrelid: u32) -> *mut PgNode {
     let sj_list = fd_ptr(root, FD_PLANNERINFO_JOIN_INFO_LIST);
-    for i in 0..pg_list_len(sj_list) {
-        let sj = pg_list_nth(sj_list, i);
+    for i in 0..pg_list_len(crate::pg::planner_node(&sj_list)) {
+        let sj = pg_list_nth(crate::pg::planner_list(&sj_list), i).as_ptr().cast::<sift_abi::PgNode>();
         if fd_get(sj, FD_SPECIALJOININFO_JOINTYPE) == 1 && fd_get(sj, FD_SPECIALJOININFO_OJRELID) as u32 == ojrelid {
             return sj;
         }

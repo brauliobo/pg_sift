@@ -398,7 +398,10 @@ fn class_key<'a>(
     let (Some(probe), Some(key)) = (probe, key) else {
         return Ok(None);
     };
-    let (left, right) = (u64::from(expr_type(raw(Some(probe)))?), u64::from(expr_type(raw(Some(key)))?));
+    let (left, right) = (
+        u64::from(expr_type(crate::pg::planner_node(&raw(Some(probe))))?),
+        u64::from(expr_type(crate::pg::planner_node(&raw(Some(key))))?),
+    );
     let mut equality = 0;
     for family in class.ec_opfamilies().iter().filter(|&family| family < FIRST_NORMAL_OID) {
         equality = leaf::family_member(u64::from(family), left, right, BTEQUAL_STRATEGY_NUMBER as u64)? as u32;

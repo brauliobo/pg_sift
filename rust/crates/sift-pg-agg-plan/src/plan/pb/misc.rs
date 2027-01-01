@@ -87,7 +87,7 @@ fn uses_walk<'a>(node: super::Expr<'a>, uses: &mut Vec<(PgRef<'a, Aggref>, i32)>
 fn cut_rows(uses: &[(PgRef<'_, Aggref>, i32)], a: PgRef<'_, Aggref>) -> Result<i32, SiftError> {
     let mut n = 0;
     for &(ua, un) in uses {
-        if pg_equal(ua.as_ptr().cast(), a.as_ptr().cast())? {
+        if pg_equal(crate::pg::planner_node(&ua.as_ptr().cast()), crate::pg::planner_node(&a.as_ptr().cast()))? {
             if un == 0 || !cuttable(ua) {
                 return Ok(0);
             }
@@ -98,7 +98,7 @@ fn cut_rows(uses: &[(PgRef<'_, Aggref>, i32)], a: PgRef<'_, Aggref>) -> Result<i
 }
 pub fn cut_find_rs(cuts: *mut PgList, a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     for c in crate::plan::host::client::list_ptrs((cuts).cast()) {
-        if pg_equal(c, a)? {
+        if pg_equal(crate::pg::planner_node(&c), crate::pg::planner_node(&a))? {
             return Ok(c);
         }
     }

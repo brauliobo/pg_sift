@@ -48,7 +48,7 @@ use sift_plan_ir::flat_rewrite_driver::run_key_equality;
 use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
 fn add_mark_group_key(g: NodeOpt<'_>, rti: u32, inner: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut tl = read::query_target_list(crate::pg::tagged(g).and_then(|node| node.cast())).cast::<c_void>();
-    let resno = (list_len(tl.cast()) + 1) as i16;
+    let resno = (list_len(crate::pg::planner_node(&tl.cast())) + 1) as i16;
     let nm = pstrdup_bytes(format!("mk{resno}").as_bytes())?;
     let key = crate::pg::node_ptr(make_tlist_entry(copy_object(inner.node())?, resno, nm, false)?);
     tl = (lappend(tl.cast(), key as usize as u64)?).cast();
@@ -125,7 +125,7 @@ fn build_grouped_sub(
 }
 impl<'pg> MarkHost for PgCteHost<'pg> {
     fn tag(&self, n: NodeOpt<'pg>) -> u64 {
-        tag_of(n.node())
+        tag_of(crate::pg::planner_node(&n.node()))
     }
     fn sublink(&self, n: NodeOpt<'pg>) -> (u64, NodeOpt<'pg>, NodeOpt<'pg>) {
         (
@@ -210,7 +210,9 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
         let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
         let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
-        let rti = (list_len(read::query_rtable(crate::pg::tagged(q).and_then(|node| node.cast())).cast()) + 1) as u32;
+        let rti = (list_len(crate::pg::planner_node(
+            &read::query_rtable(crate::pg::tagged(q).and_then(|node| node.cast())).cast(),
+        )) + 1) as u32;
         if !is_count {
             set::target_list(crate::pg::required_node(&g.node())?, ptr::null_mut());
         }
@@ -229,14 +231,14 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         set::from_entry(jrte_entry);
         rt = lappend(rt, jrte as usize as u64)?;
         set::rtable(crate::pg::required_node(&q.node())?, rt);
-        let jrti = list_len(rt);
+        let jrti = list_len(crate::pg::planner_node(&rt));
         set::range_index(crate::pg::required_node(&rref)?, u64::from(rti));
         let fl = read::from_list(crate::pg::planner_node(
             &read::query_jointree(crate::pg::tagged(q).and_then(|node| node.cast())).cast(),
         ))
         .cast::<c_void>();
-        let larg = if list_len(fl.cast()) == 1 {
-            list_first(fl.cast())?.cast::<c_void>()
+        let larg = if list_len(crate::pg::planner_node(&fl.cast())) == 1 {
+            list_first(crate::pg::planner_list(&fl.cast())).as_ptr().cast::<c_void>()
         } else {
             crate::plan::bridge::pg::make_from_expr(fl.cast(), 0)?.cast()
         };
@@ -251,7 +253,10 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
             if gtl.is_null() {
                 return Ok((sl, false));
             }
-            let cnt = throwing::var_from_entry(u64::from(rti), list_first(gtl.cast())?.cast())?;
+            let cnt = throwing::var_from_entry(
+                u64::from(rti),
+                list_first(crate::pg::planner_list(&gtl.cast())).as_ptr().cast(),
+            )?;
             set::var_nulling(cnt, bms_make_singleton(jrti)?);
             let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
             let node = crate::pg::required_node(&ce)?;
@@ -266,14 +271,16 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
 }
 fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p = ptr::from_ref(ap).cast_mut();
-    let is_bt = tag_of(c.node()) == TAG_BOOL_TEST;
+    let is_bt = tag_of(crate::pg::planner_node(&c.node())) == TAG_BOOL_TEST;
     let bt_type = if is_bt { read::boolean_test(crate::pg::tagged(c).and_then(|node| node.cast())) as i32 } else { 0 };
     let uk = cols::plan_unnest_keys_rs(p.cast())?;
     let Some(has) = plan_presence_qual(!ap.xseed.is_null(), uk, is_bt, bt_type) else {
         return Ok(None);
     };
     let arg = if is_bt { read::boolean_arg(crate::pg::tagged(c).and_then(|node| node.cast())) } else { c.cast() };
-    let attno = if tag_of(arg.cast()) == TAG_VAR && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32) {
+    let attno = if tag_of(crate::pg::planner_node(&arg.cast())) == TAG_VAR
+        && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32)
+    {
         read::var_attno(arg) as i64 as i32
     } else {
         let rel = plan_rel_impl(ap)?;
@@ -518,8 +525,8 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
         }
         2 => {
             let eo = nodes::operator(crate::pg::planner_operator(&crate::pg::node_ptr(a)));
-            let k = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
-            if tag_of(k.cast()) == TAG_CONST
+            let k = list_nth(crate::pg::planner_list(&crate::pg::node_ptr(eo[3])), 1).as_ptr().cast::<c_void>();
+            if tag_of(crate::pg::planner_node(&k.cast())) == TAG_CONST
                 && ((nodes::constant(crate::pg::planner_node(&k.cast()))[2] >> 32) & 1) == 0
             {
                 let k0 = nodes::constant(crate::pg::planner_node(&k.cast()));
@@ -534,7 +541,7 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
                     out[0] = make_opclause(
                         eo[0] as u32,
                         BOOLOID,
-                        copy_object(list_first(crate::pg::node_ptr(eo[3]))?.cast())?,
+                        copy_object(list_first(crate::pg::planner_list(&crate::pg::node_ptr(eo[3]))).as_ptr().cast())?,
                         mc,
                         (eo[2] >> 32) as u32,
                     )?;
@@ -653,7 +660,9 @@ fn build_values_and_join_rs(
     }
     let inner = single_rel_query_impl(
         crate::pg::node_ptr(copy_object(
-            rt_fetch(1, read::query_rtable(crate::pg::planner_node(&arm0)).cast())?.cast(),
+            rt_fetch(1, crate::pg::planner_list(&read::query_rtable(crate::pg::planner_node(&arm0)).cast()))
+                .as_ptr()
+                .cast(),
         )?),
         crate::pg::node_ptr(copy_object((read::query_rteperminfos(crate::pg::planner_node(&arm0))).cast())?),
         make_ands_explicit(inner_quals)?,
@@ -711,8 +720,12 @@ fn build_values_and_join_rs(
                 PgRef::from_raw(
                     rt_fetch(
                         read::range_index(crate::pg::planner_node(&rf)) as u32,
-                        read::query_rtable(crate::pg::tagged(q).and_then(|node| node.cast())).cast(),
-                    )?
+                        crate::pg::planner_list(
+                            &read::query_rtable(crate::pg::tagged(q).and_then(|node| node.cast())).cast(),
+                        ),
+                    )
+                    .as_ptr()
+                    .cast::<sift_abi::PgList>()
                     .cast(),
                 )
             })[0],

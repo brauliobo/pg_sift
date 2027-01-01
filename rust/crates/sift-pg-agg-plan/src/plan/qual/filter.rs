@@ -26,6 +26,7 @@ use sift_abi::pg::{
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn run_ql(entry: u32, args: &[u64]) -> Result<*mut PgNode, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
@@ -59,7 +60,9 @@ pub fn conjuncts_impl(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if clause.is_null() {
         return Ok(ptr::null_mut());
     }
-    if tag_of(clause) != TAG_BOOL_EXPR || nodes::boolean(crate::pg::planner_node(&clause))[0] != 0 {
+    if tag_of(crate::pg::planner_node(&clause)) != TAG_BOOL_EXPR
+        || nodes::boolean(crate::pg::planner_node(&clause))[0] != 0
+    {
         return list_make1(clause);
     }
     run_ql(39, &[clause as usize as u64])
@@ -91,22 +94,24 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
             || !bms_equal(rf[3], r0[1])?
-            || tag_of(crate::pg::node_ptr(rf[0])) != TAG_OPER_EXPR
+            || tag_of(crate::pg::planner_node(&crate::pg::node_ptr(rf[0]))) != TAG_OPER_EXPR
         {
             return Ok(false);
         }
         let eo = nodes::operator(crate::pg::planner_operator(&crate::pg::node_ptr(rf[0])));
         let opno = eo[0] as u32;
-        if opno >= sift_abi::pg::FIRST_NORMAL_OID || list_len(crate::pg::node_ptr(eo[3])) != 2 {
+        if opno >= sift_abi::pg::FIRST_NORMAL_OID || list_len(crate::pg::planner_node(&crate::pg::node_ptr(eo[3]))) != 2
+        {
             return Ok(false);
         }
-        let a0 = list_first(crate::pg::node_ptr(eo[3]))?.cast::<c_void>();
-        let a1 = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
-        let (v, kc, swapped) = match (tag_of(a0.cast()), tag_of(a1.cast())) {
-            (TAG_VAR, TAG_CONST) => (a0, a1, false),
-            (TAG_CONST, TAG_VAR) => (a1, a0, true),
-            _ => return Ok(false),
-        };
+        let a0 = list_first(crate::pg::planner_list(&crate::pg::node_ptr(eo[3]))).as_ptr().cast::<c_void>();
+        let a1 = list_nth(crate::pg::planner_list(&crate::pg::node_ptr(eo[3])), 1).as_ptr().cast::<c_void>();
+        let (v, kc, swapped) =
+            match (tag_of(crate::pg::planner_node(&a0.cast())), tag_of(crate::pg::planner_node(&a1.cast()))) {
+                (TAG_VAR, TAG_CONST) => (a0, a1, false),
+                (TAG_CONST, TAG_VAR) => (a1, a0, true),
+                _ => return Ok(false),
+            };
         let k0 = nodes::constant(crate::pg::planner_node(&kc.cast()));
         let v0 = nodes::var(crate::pg::planner_node(&v.cast()));
         let va = v0[1] as i64 as i32;
@@ -222,7 +227,7 @@ pub(crate) fn guarded_qual_impl(
         return Ok(ptr::null_mut());
     }
     let cl = crate::pg::node_ptr(nodes::restriction((ri.cast_mut()) as usize as u64)[0]);
-    if tag_of(cl) != TAG_CASE_EXPR {
+    if tag_of(crate::pg::planner_node(&cl)) != TAG_CASE_EXPR {
         return Ok(cl);
     }
     run_ql(40, &[u64_p(root), u64_p(rel), u64_p(ri)])

@@ -308,7 +308,7 @@ pub fn rows_scan_target(
             return Ok(());
         }
         for e in list_ptrs(exprs.cast()) {
-            if tag_of(e) == TAG_VAR && (read::var_attno(e) as i64 as i32) == heap_att {
+            if tag_of(crate::pg::planner_node(&e)) == TAG_VAR && (read::var_attno(e) as i64 as i32) == heap_att {
                 return Ok(());
             }
         }

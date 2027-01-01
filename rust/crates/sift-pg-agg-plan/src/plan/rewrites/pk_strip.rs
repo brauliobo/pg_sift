@@ -10,6 +10,7 @@ use crate::plan::join::pg::u64_p;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
@@ -60,7 +61,7 @@ fn col_use_walk(
     if throwing::is_const_list(n) {
         return Ok(false);
     }
-    let t = tag_of(n);
+    let t = tag_of(crate::pg::planner_node(&n));
     if t == TAG_VAR {
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
@@ -133,11 +134,15 @@ fn replace_var_mut(
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
             let jr = rt_fetch(
                 collapsed_jrti,
-                read::query_rtable(crate::pg::planner_node(&super::node_ptr(top_q).cast())).cast(),
-            )?
+                crate::pg::planner_list(
+                    &read::query_rtable(crate::pg::planner_node(&super::node_ptr(top_q).cast())).cast(),
+                ),
+            )
+            .as_ptr()
+            .cast::<sift_abi::PgList>()
             .cast::<PgNode>();
             let jvars = read::rte_joinaliasvars(crate::pg::planner_node(&jr)).cast();
-            let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
+            let r = copy_object(list_nth(crate::pg::planner_list(&jvars), i32::from(vatt) - 1).as_ptr().cast())?;
             let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(r), d as i64, 0)?;
             let mut sub_d = d;
             return Ok(Some(replace_var_mut(
@@ -265,7 +270,7 @@ fn cte_rte_walk<'a>(
     if throwing::is_const_list(n) {
         return Ok(false);
     }
-    let t = tag_of(n);
+    let t = tag_of(crate::pg::planner_node(&n));
     if t == TAG_RTE {
         if read::rte_kind(crate::pg::planner_node(&n)) == 6 {
             pairs(node, *depth)?;

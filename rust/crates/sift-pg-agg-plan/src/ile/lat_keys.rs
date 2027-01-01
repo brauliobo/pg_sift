@@ -138,7 +138,7 @@ pub fn remap_columns_impl(node: Expr<'_>, map: &[u32]) -> Result<(*mut PgNode, b
             return Ok(MutAction::put(var));
         }
         let cur = raw(part);
-        match node_tag(cur) {
+        match node_tag(crate::pg::planner_node(&cur)) {
             TAG_PARAM => {
                 if (native_ast::param(cur.cast()) & 0xff) as u32 == PARAM_EXTERN {
                     return Ok(MutAction::replace(copy_object(cur)?));
@@ -169,7 +169,7 @@ pub fn classify_expr_kind(n: NodeOpt<'_>) -> Result<u64, SiftError> {
     if n.is_none() {
         return Ok(0);
     }
-    Ok(match node_tag(n.as_ptr()) {
+    Ok(match node_tag(crate::pg::planner_node(&n.as_ptr())) {
         TAG_VAR => 1,
         TAG_CONST => 2,
         TAG_OPEXPR => 3,
@@ -240,11 +240,13 @@ fn keys_rte(planner: Root<'_>, query: PgRef<'_, sys::Query>, rti: u32, map: &[u3
     if rw[3] != 0 {
         let rparse = fields::planner((root).cast())[1];
         let rperms = u64_ptr::<c_void>(fields::query(crate::pg::u64_const::<PgNode>(rparse).cast())[2]);
-        let perm = copy_object(list_nth(rperms.cast_const().cast(), (rw[3] as i32) - 1))?;
+        let perm = copy_object(
+            list_nth(crate::pg::planner_list(&rperms.cast()), (rw[3] as i32) - 1).as_ptr().cast::<sift_abi::PgNode>(),
+        )?;
         let mut qperms = u64_ptr::<PgNode>(fields::query((q).cast())[2]);
         qperms = list_append(qperms.cast(), perm)?.cast();
         fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
-        own.perminfoindex = list_len(qperms.cast_const().cast()) as u32;
+        own.perminfoindex = list_len(crate::pg::planner_node(&qperms.cast())) as u32;
     }
     own.securityQuals = ptr::null_mut();
     let (fns, ok) = remap_columns_impl(entry.functions().node(), map)?;
@@ -269,7 +271,7 @@ pub fn keys_query_build<'a>(
             return Ok(None);
         }
         rtable = list_append(rtable, rte)?;
-        let rtr = planner::range_ref(list_len(rtable.cast()) as u32)?;
+        let rtr = planner::range_ref(list_len(crate::pg::planner_node(&rtable.cast())) as u32)?;
         from = list_append(from, rtr.cast())?;
         for clause in clauses(rel.baserestrictinfo()).filter_map(|filter| filter.clause()) {
             quals = list_append(quals, clause.as_ptr().cast())?;

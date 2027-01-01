@@ -194,7 +194,7 @@ pub fn rel_par_plan_impl(
 pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
     let Some(node) = expr else { return Ok(0) };
     let n = raw(expr);
-    let tag = node_tag(n);
+    let tag = node_tag(crate::pg::planner_node(&n));
     let mut h = tag as u64;
     match tag {
         TAG_CONST => {
@@ -283,11 +283,11 @@ fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    match node_tag(n.as_ptr()) {
+    match node_tag(crate::pg::planner_node(&n.as_ptr())) {
         TAG_SQL_VALUE_FUNC | TAG_NEXT_VALUE_EXPR => return Ok(true),
         TAG_COERCE_VIA_IO => {
             let w = native::coercion_raw(n.as_ptr() as *mut _)?;
-            let arg_t = expr_type(u64_ptr(w[0]))?;
+            let arg_t = expr_type(crate::pg::planner_node(&u64_ptr(w[0])))?;
             if !native::guc_bool(0, u64::from(arg_t))? || !native::guc_bool(1, w[1])? || !native::guc_bool(2, w[2])? {
                 return Ok(true);
             }
@@ -296,10 +296,10 @@ fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
             let res_t = pg_fields::result_type(n.as_ptr().cast()) as u32;
             if res_t == CSTRINGOID {
                 let args = pg_fields::func_args(n.as_ptr().cast());
-                if list_len(args) != 1 {
+                if list_len(crate::pg::planner_node(&args)) != 1 {
                     return Ok(true);
                 }
-                let a0_t = expr_type(list_first(args))?;
+                let a0_t = expr_type(list_first(crate::pg::planner_list(&args)))?;
                 if !native::guc_bool(0, u64::from(a0_t))? {
                     return Ok(true);
                 }
@@ -318,7 +318,7 @@ pub(crate) fn packed_expr_matches(n: *mut PgNode, volatile_only: bool) -> Result
     if n.is_null() {
         return Ok(false);
     }
-    match node_tag(n) {
+    match node_tag(crate::pg::planner_node(&n)) {
         TAG_LIST => {
             for &item in crate::plan::host::client::ptr_list_slice(n.cast()) {
                 if packed_expr_matches(u64_ptr(item), volatile_only)? {

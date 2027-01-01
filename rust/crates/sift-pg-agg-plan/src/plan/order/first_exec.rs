@@ -45,10 +45,14 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         let p1 = crate::plan::node::snapshot::plan_details(plan)?;
         let priv_list = p1.secondary;
         let cplans = p1.chain_or_operators;
-        let keys = keys_unpack(pg_list_nth(priv_list.cast(), 0)?)?;
-        let bound = PgRef::<sift_pg_sys::pg::Integer>::from_raw(pg_list_nth(priv_list.cast(), 1)?.cast())
-            .map_or(0, |i| i.ival());
-        let plan_r = PgRef::from_raw(pg_list_nth(cplans.cast(), 0)?.cast())
+        let keys = keys_unpack(
+            pg_list_nth(crate::pg::planner_list(&priv_list.cast()), 0)?.as_ptr().cast::<sift_abi::PgNode>(),
+        )?;
+        let bound = PgRef::<sift_pg_sys::pg::Integer>::from_raw(
+            pg_list_nth(crate::pg::planner_list(&priv_list.cast()), 1)?.as_ptr().cast(),
+        )
+        .map_or(0, |i| i.ival());
+        let plan_r = PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&cplans.cast()), 0)?.as_ptr().cast())
             .ok_or_else(|| SiftError::invariant("missing child plan"))?;
         let child = ca::init_child(false, &*estate, plan_r, eflags)?.cast();
         let cps = pg_lappend(ptr::null_mut(), child)?;

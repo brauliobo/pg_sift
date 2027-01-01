@@ -149,7 +149,7 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut PgNode, SiftError> {
 pub fn keys_unpack(l: *const PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut at = 0usize;
     let mut next = || -> Result<i32, SiftError> {
-        let v = pg_list_nth_int(l.cast(), at)?;
+        let v = pg_list_nth_int(crate::pg::planner_ints(&l.cast_mut().cast()), at)?;
         at += 1;
         Ok(v)
     };
@@ -183,8 +183,12 @@ pub(crate) fn distinct_on_res(p: NodeOpt<'_>) -> Result<Option<DistinctOn>, Sift
         return Ok(None);
     }
     Ok(Some(DistinctOn {
-        input: pg_list_nth(plan.chain_or_operators.cast(), 0)?,
-        first: keys_unpack(pg_list_nth(plan.secondary.cast(), 0)?)?,
+        input: pg_list_nth(crate::pg::planner_list(&plan.chain_or_operators.cast()), 0)?
+            .as_ptr()
+            .cast::<sift_abi::PgNode>(),
+        first: keys_unpack(
+            pg_list_nth(crate::pg::planner_list(&plan.secondary.cast()), 0)?.as_ptr().cast::<sift_abi::PgNode>(),
+        )?,
         unique: None,
     }))
 }

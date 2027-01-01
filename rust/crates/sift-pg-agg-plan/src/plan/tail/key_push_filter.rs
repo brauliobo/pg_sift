@@ -83,7 +83,7 @@ pub(crate) fn key_sublink_impl(
     let v1 = nodes::var_source(crate::pg::tagged(dv).and_then(|node| node.cast()));
     set::param(crate::pg::required_node(&p)?, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
     set::param_collation(crate::pg::required_node(&p)?, v0[3] & 0xFFFF_FFFF);
-    let a0 = list_first((read::op_args(op)).cast())?.cast::<c_void>();
+    let a0 = list_first(crate::pg::planner_list(&(read::op_args(op)).cast())).as_ptr().cast::<c_void>();
     let s0 = crate::plan::host::pg::ast_strip_relabel(a0.cast());
     let new_args = if (read::var_no(s0) as u32) == d {
         list_make2(u64_p(p), copy_object(key.node())?)?

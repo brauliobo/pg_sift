@@ -35,6 +35,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
@@ -57,7 +58,10 @@ fn has_non_zero_cost(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    if matches!(node_tag(n), TAG_SUBLINK | TAG_SUBPLAN | TAG_FUNCEXPR | TAG_COERCE_VIA_IO | TAG_OPEXPR) {
+    if matches!(
+        node_tag(crate::pg::planner_node(&n)),
+        TAG_SUBLINK | TAG_SUBPLAN | TAG_FUNCEXPR | TAG_COERCE_VIA_IO | TAG_OPEXPR
+    ) {
         return Ok(true);
     }
     for ch in pg_children_iter(u64_p(n), 0, 0, true)? {
@@ -93,10 +97,10 @@ fn indpred_checked_before(
         leaf::change_vars(pred, 1, u64::from(fact_varno))?;
         let mut matched = false;
         for c in crate::plan::host::client::list_ptrs(qlist.cast()) {
-            if matches!(node_tag(c), TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR)
+            if matches!(node_tag(crate::pg::planner_node(&c)), TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR)
                 && native_ast::volatile(c.cast())? == 0
                 && !query_expr_may_raise_impl(crate::pg::required_node(&q.cast_mut())?, crate::pg::planner_node(&c))?
-                && nodes_equal(c, pred)?
+                && nodes_equal(crate::pg::planner_node(&c), crate::pg::planner_node(&pred))?
             {
                 matched = true;
                 break;
@@ -140,10 +144,19 @@ pub fn exact_schema_covers_path_impl(
             0,
         );
     }
-    if !path.is_null() && list_len(path.cast()) != 1 {
+    if !path.is_null() && list_len(crate::pg::planner_node(&path.cast_mut().cast())) != 1 {
         return Ok(false);
     }
-    let want = if path.is_null() { None } else { cstr_ref(native::string_value_ptr(list_first(path.cast()))?.cast()) };
+    let want = if path.is_null() {
+        None
+    } else {
+        cstr_ref(
+            native::string_value_ptr(
+                list_first(crate::pg::planner_list(&path.cast_mut().cast())).as_ptr().cast::<sift_abi::PgNode>(),
+            )?
+            .cast(),
+        )
+    };
     let ncols = native::json_raw(8, cs.cast_mut(), 0, 0, 0, 0, 0)?[0] as i32;
     for l in 0..ncols {
         let dw = native::json_raw(8, cs.cast_mut(), l as u64, 0, 0, 0, 0)?;
@@ -291,7 +304,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk<'_>) -> Result<(), SiftError> {
     if n == 0 || !w.ok {
         return Ok(());
     }
-    if node_tag(u64_ptr(n)) == TAG_QUERY {
+    if node_tag(crate::pg::planner_node(&u64_ptr(n))) == TAG_QUERY {
         if w.seen.contains(&n) {
             return Ok(());
         }
@@ -344,7 +357,7 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
             return Ok(false);
         }
         let cteq = fields::cte((cte.cast_mut()).cast())[2];
-        if node_tag(u64_ptr(cteq)) != TAG_QUERY {
+        if node_tag(crate::pg::planner_node(&u64_ptr(cteq))) != TAG_QUERY {
             return Ok(false);
         }
         let (top, parents) = unsafe {
@@ -409,8 +422,7 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> Result<bool,
     }
     for tq in crate::plan::host::client::list_ptrs(x.test_quals.cast()) {
         for part in crate::plan::host::client::list_ptrs(tq.cast()).take(3) {
-            if planned_expression_raises(crate::pg::required_node(&u64_ptr(pw[0]))?, crate::pg::planner_node(&part))?
-            {
+            if planned_expression_raises(crate::pg::required_node(&u64_ptr(pw[0]))?, crate::pg::planner_node(&part))? {
                 return Ok(false);
             }
         }
@@ -474,14 +486,14 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(sub);
     }
-    while node_tag(n.cast_const().cast()) == TAG_SET_COMBINE_STMT {
+    while node_tag(crate::pg::planner_node(&n.cast())) == TAG_SET_COMBINE_STMT {
         let w = fields::set_operation((n).cast());
         if w[0] != SET_COMBINE_UNION || w[1] == 0 {
             return Ok(0);
         }
         n = crate::pg::node_ptr(w[2]);
     }
-    if node_tag(n.cast_const().cast()) != TAG_RANGETBLREF {
+    if node_tag(crate::pg::planner_node(&n.cast())) != TAG_RANGETBLREF {
         return Ok(0);
     }
     let rti = native_ast::rtindex(n.cast_const());
@@ -493,7 +505,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     }
 }
 fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
-    let tag = node_tag(n);
+    let tag = node_tag(crate::pg::planner_node(&n));
     if tag == TAG_FUNCEXPR || tag == TAG_OPEXPR {
         let copy = copy_object(n)?;
         let args = if tag == TAG_FUNCEXPR {
@@ -502,7 +514,7 @@ fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
             pg_fields::op_args(copy.cast()).cast()
         };
         for (i, a) in crate::plan::host::client::list_ptrs(args.cast()).enumerate() {
-            if node_tag(a) != TAG_CONST {
+            if node_tag(crate::pg::planner_node(&a)) != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
                 client::list_replace(args.cast(), i as i64, prm);
             }
@@ -615,7 +627,7 @@ fn exact_expr_walk(n: *mut PgNode, cx: &mut ExactQuery) -> Result<(), SiftError>
     if n.is_null() || cx.bad {
         return Ok(());
     }
-    if node_tag(n) == TAG_QUERY {
+    if node_tag(crate::pg::planner_node(&n)) == TAG_QUERY {
         let saved = cx.stack;
         cx.stack = NonNull::new(native::cons_ptr(n, super::pg::leaf_ptr(saved))?.cast());
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;

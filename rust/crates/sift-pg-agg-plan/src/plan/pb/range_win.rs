@@ -248,8 +248,6 @@ fn win_clause_prefix_of(pref: PgListRef<'_, sys::Node>, full: PgListRef<'_, sys:
         return Ok(false);
     }
     for (p, f) in pref.iter().zip(full.iter()) {
-        let p = p.map_or(ptr::null(), |n| n.as_ptr().cast());
-        let f = f.map_or(ptr::null(), |n| n.as_ptr().cast());
         if !pg_equal(p, f)? {
             return Ok(false);
         }
@@ -265,10 +263,10 @@ pub(super) fn win_compat_order_rs(
         let wi = query::node_fields::window(planner_node(&w));
         (wi.options as i32, wi.order, wi.partition, wi.reference as u32) // (frameOptions, orderClause, partitionClause, winref)
     };
-    let mut best_ord_len = list_len(get_wc(best).1);
+    let mut best_ord_len = list_len(crate::pg::planner_node(&get_wc(best).1));
     for wc in wcs.iter().flatten().skip(1) {
         let wc = wc.as_ptr().cast();
-        let olen = list_len(get_wc(wc).1);
+        let olen = list_len(crate::pg::planner_node(&get_wc(wc).1));
         if olen > best_ord_len {
             best = wc;
             best_ord_len = olen;
@@ -279,7 +277,9 @@ pub(super) fn win_compat_order_rs(
     for wc in wcs.iter().flatten() {
         let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());
         let ord_l = unsafe { PgListRef::from_raw(ord.cast()) };
-        if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord_l, best_ord_l)? {
+        if !pg_equal(crate::pg::planner_node(&part), crate::pg::planner_node(&best_part))?
+            || !win_clause_prefix_of(ord_l, best_ord_l)?
+        {
             return Ok(None);
         }
         if ord_l.len() < best_ord_len as usize {

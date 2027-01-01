@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let (_, tlist, _) = snapshot::custom_scan(css_ref)?;
             let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
             Explain(&*es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
-            if spec.affine || pg_list_len(tlist.cast())? < spec.keys.len() {
+            if spec.affine || pg_list_len(crate::pg::planner_node(&tlist.cast()))? < spec.keys.len() {
                 return Ok(());
             }
             let oid0 = spec.source_relid(0);
@@ -485,9 +485,9 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     unsafe {
         rs_void(|| {
             let es_ref = &*es;
-            let relid = pg_list_nth_int(ints.cast(), 0)? as u32;
-            let varno = pg_list_nth_int(ints.cast(), 1)?;
-            let is_table = pg_list_nth_int(ints.cast(), 2)? != 0;
+            let relid = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 0)? as u32;
+            let varno = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 1)?;
+            let is_table = pg_list_nth_int(crate::pg::planner_ints(&ints.cast_mut().cast()), 2)? != 0;
             let heapoid = if is_table { relid } else { ca::column_op(1, 0, 0, 0, 0, relid)?.oid4 };
             let dpctx = ca::context(DeparseContext::Oid(es_ref, heapoid))?;
             let mut labels = ptr::null_mut::<PgList>();

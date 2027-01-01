@@ -1,4 +1,3 @@
-use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use sift_abi::{PgList, PgNode};
 use sift_pg_agg_abi::pwt_pg_leaves;
@@ -170,12 +169,8 @@ pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
     a.execute()?;
     Ok(a)
 }
-#[inline]
-pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
-    if list.is_null() {
-        return Ok(0);
-    }
-    Ok(pg_fields::length(list as *const _) as usize)
+pub fn pg_list_len(list: Option<PgRef<'_, sift_pg_sys::Node>>) -> Result<usize, SiftError> {
+    Ok(crate::pg::list_len(list) as usize)
 }
 #[inline]
 pub(crate) fn pg_list_ptrs(list: *const PgList) -> sift_pg_base::pg::ast::PgListPtrIter<PgNode> {
@@ -187,9 +182,8 @@ pub(crate) fn pg_bms_members<'a>(bms: *const sift_abi::PgBitmapset) -> sift_pg_b
     // SAFETY: Caller guarantees `bms` is null or a live PostgreSQL `Bitmapset`.
     unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
 }
-#[inline]
-pub fn pg_list_nth_int(list: *const PgList, idx: usize) -> Result<i32, SiftError> {
-    Ok(crate::plan::host::client::list_int(list.cast(), idx as i64) as i32)
+pub fn pg_list_nth_int(list: sift_pg_base::pg::borrow::PgIntList<'_>, idx: usize) -> Result<i32, SiftError> {
+    Ok(list.get(idx).unwrap_or_default())
 }
 #[inline]
 pub fn pg_list_nth_oid(list: PgOidList<'_>, idx: usize) -> Result<u32, SiftError> {
@@ -276,8 +270,11 @@ pub fn dimension_path(
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(native_ast::byte_equal(u32::from(collid))? != 0)
 }
-pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut PgNode, SiftError> {
-    Ok(pg_fields::nth(list as *const _, idx as i64))
+pub fn pg_list_nth(
+    list: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+    idx: usize,
+) -> Result<Option<PgRef<'_, sift_pg_sys::Node>>, SiftError> {
+    Ok(list.get(idx))
 }
 pub fn cstring_lossy(s: &str) -> CString {
     CString::new(s).unwrap_or_else(|_| CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default()))

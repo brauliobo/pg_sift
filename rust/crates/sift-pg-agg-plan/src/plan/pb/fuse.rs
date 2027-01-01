@@ -110,7 +110,7 @@ impl<'a> QualSet<'a> {
     fn has(&self, hash: u64, q: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
         let lo = self.ents.partition_point(|&(h, _)| h < hash);
         for &(_, node) in self.ents[lo..].iter().take_while(|&&(h, _)| h == hash) {
-            if pg_equal(node.as_ptr().cast(), q.as_ptr().cast())? {
+            if pg_equal(crate::pg::planner_node(&node.as_ptr().cast()), crate::pg::planner_node(&q.as_ptr().cast()))? {
                 return Ok(true);
             }
         }

@@ -27,7 +27,12 @@ use sift_plan_ir::query::RelSet;
 type Path<'a> = PgRef<'a, Node>;
 
 fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result<bool, SiftError> {
-    if outer.r#fn != inner.r#fn || !nodes_equal(outer.array.cast(), inner.array.cast())? {
+    if outer.r#fn != inner.r#fn
+        || !nodes_equal(
+            crate::pg::planner_node(&outer.array.cast_mut().cast()),
+            crate::pg::planner_node(&inner.array.cast_mut().cast()),
+        )?
+    {
         return Ok(false);
     }
     if outer.r#fn != SAGG_E_RECORDSET {

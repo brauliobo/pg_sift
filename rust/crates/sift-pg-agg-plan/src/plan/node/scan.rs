@@ -238,14 +238,15 @@ pub fn exec_begin_setup(
         let (nsources, query_cxt) = (info.sources, info.query_context);
         let p1 = snapshot::plan_details(n0.plan)?;
         let ndims = if spec.ext.is_null() { 0 } else { (*spec.ext).ndims };
-        let paths = if nsources > 0 && (pg_list_len(p1.chain_or_operators.cast())? as i32) > ndims {
-            super::misc::numeric_paths(
-                spec,
-                sift_pg_base::pg::borrow::PgIntList::from_raw(spec.exact_numeric_paths.cast()),
-            )?
-        } else {
-            ptr::null_mut()
-        };
+        let paths =
+            if nsources > 0 && (pg_list_len(crate::pg::planner_node(&p1.chain_or_operators.cast()))? as i32) > ndims {
+                super::misc::numeric_paths(
+                    spec,
+                    sift_pg_base::pg::borrow::PgIntList::from_raw(spec.exact_numeric_paths.cast()),
+                )?
+            } else {
+                ptr::null_mut()
+            };
         let has_paths = !paths.is_null();
         if has_paths
             && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0

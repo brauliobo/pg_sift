@@ -14,6 +14,7 @@ use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRelOptInfo, PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
@@ -77,7 +78,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
                 out[1] = p0[3];
             } else {
                 let p2 = nodes::path_children(unsafe { PgRef::from_raw(a_p.cast()) });
-                let t = tag_of(a_p);
+                let t = tag_of(crate::pg::planner_node(&a_p));
                 if matches!(t, 62 | 63 | 64) {
                     out[0] = p2[0];
                     out[1] = p2[1];
@@ -118,8 +119,8 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
             } else {
                 target != out_tgt
                     && !pg_equal(
-                        (read::target_exprs(crate::pg::planner_node(&target))).cast(),
-                        (read::target_exprs(crate::pg::planner_node(&out_tgt))).cast(),
+                        crate::pg::planner_node(&(read::target_exprs(crate::pg::planner_node(&target))).cast()),
+                        crate::pg::planner_node(&(read::target_exprs(crate::pg::planner_node(&out_tgt))).cast()),
                     )?
             };
             out[0] = crate::pg::p2u(if project {
@@ -151,7 +152,7 @@ pub fn collect_params_impl(
 ) -> Result<(), SiftError> {
     let Some(node) = n else { return Ok(()) };
     let n = node.as_ptr().cast();
-    match tag_of(n) {
+    match tag_of(crate::pg::planner_node(&n)) {
         TAG_SUBPLAN => return Ok(()),
         TAG_PARAM => return out(node),
         _ => {}
@@ -208,13 +209,13 @@ pub fn spec_collect_params_impl(
 fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, sys::Node>>) -> Result<(), SiftError> {
     let Some(node) = n else { return Ok(()) };
     let n = node.as_ptr().cast::<PgNode>();
-    if tag_of(n) == TAG_AGGREF {
+    if tag_of(crate::pg::planner_node(&n)) == TAG_AGGREF {
         if (nodes::aggregate_options(crate::pg::planner_node(&n))[3] as u16) == 0 {
             let key = crate::pg::node_ptr(copy_object(n)?);
             set::agg_numbers(crate::pg::required_node(&key)?, (-1i64) as u64, (-1i64) as u64);
             let mut idx = -1i32;
             for (i, &s) in seen.iter().enumerate() {
-                if pg_equal(key, s.as_ptr().cast())? {
+                if pg_equal(crate::pg::planner_node(&key), crate::pg::planner_node(&s.as_ptr().cast()))? {
                     idx = i as i32;
                     break;
                 }
@@ -348,7 +349,7 @@ pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> 
     {
         return Ok(ptr::null_mut());
     }
-    let k = match tag_of(best.cast()) {
+    let k = match tag_of(crate::pg::planner_node(&best.cast())) {
         TAG_AGG_PATH => 27,
         TAG_GROUP_PATH => 28,
         TAG_GSETS_PATH => 29,
@@ -513,7 +514,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
                 let mut scan = set::ScanPlan::new(plan, b2[3], (b0[0] >> 17) & 1 != 0)?;
                 scan.output(PgListRef::from_raw(tlist.cast()), PgListRef::NIL);
                 let private = crate::pg::node_ptr(b2[2]);
-                let targets = list_nth(private, 1)?;
+                let targets = list_nth(crate::pg::planner_list(&private), 1).as_ptr().cast::<sift_abi::PgList>();
                 let mut ce = ptr::null_mut::<PgNode>();
                 collect_params_impl(plan.given(exprs.cast()), &mut |v| {
                     ce = lappend(ce, v.as_ptr() as u64)?;
@@ -539,7 +540,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
             let vs = crate::plan::host::pg::ast_var_clause(exprs as *mut PgNode, fl as i64)?;
             let (mut tlist, mut seen_vars) = (ptr::null_mut::<PgList>(), ptr::null_mut::<PgNode>());
             for &n in leaf::p_list_slice(vs) {
-                let t = tag_of(n);
+                let t = tag_of(crate::pg::planner_node(&n));
                 let is_var = t == TAG_VAR && {
                     let v0 = nodes::var(sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()));
                     (v0[0] as u32) == relid && (v0[2] as u32) == 0

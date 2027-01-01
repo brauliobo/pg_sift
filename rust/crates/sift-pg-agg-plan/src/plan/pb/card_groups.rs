@@ -117,7 +117,7 @@ fn own_variable<'a>(expr: Expr<'a>, relid: u32) -> Result<Option<(PgRef<'a, sys:
                 others.push(varno);
             }
         } else if let Some(seen) = own
-            && !pg_equal(seen.as_ptr().cast(), var.as_ptr().cast())?
+            && !pg_equal(crate::pg::planner_node(&seen.as_ptr().cast()), crate::pg::planner_node(&var.as_ptr().cast()))?
         {
             ok = false;
             break;

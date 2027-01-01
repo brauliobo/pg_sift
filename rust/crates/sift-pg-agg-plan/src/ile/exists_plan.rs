@@ -314,7 +314,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 reset_subquery(ptr::from_mut(&mut *own).cast());
                 self.map[lid as usize] = leaf::append_rte(raw_root(self.root), own.into_raw().cast())? as u32;
             }
-            self.outer_resid_len = list_len(s.resid.cast());
+            self.outer_resid_len = list_len(crate::pg::planner_node(&s.resid.cast()));
             Ok(true)
         }
     }

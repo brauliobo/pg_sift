@@ -147,25 +147,12 @@ pub static sift_vtbl_agg_plan_plan_pb: sift_pg_base::FnTable<8> = sift_pg_base::
     (misc_plan::sift_is_agg_scan_excl_join_filter as *const ::core::ffi::c_void).cast(),
     (misc_plan::sift_is_scope_scan as *const ::core::ffi::c_void).cast(),
 ]);
-pub fn list_len(list: *const sift_abi::PgNode) -> i32 {
-    client::list_length(list.cast()) as i32
+pub(crate) use crate::pg::{list_first, list_len, list_nth};
+pub fn list_pair(list: PgListRef<'_, sys::Node>) -> (Expr<'_>, Expr<'_>) {
+    (list.get(0), list.get(1))
 }
-pub fn list_nth(list: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
-    client::list_ptr(list.cast(), idx as i64).cast()
-}
-#[inline]
-pub fn list_first(list: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    list_nth(list, 0)
-}
-#[inline]
-pub fn list_pair(list: NodeOpt<'_>) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
-    (list_nth(list.as_ptr(), 0), list_nth(list.as_ptr(), 1))
-}
-pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
-    client::list_int(list, idx as i64) as i32
-}
-pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
-    client::list_oid(list, idx as i64) as u32
+pub fn list_nth_oid(list: sift_pg_base::pg::borrow::PgOidList<'_>, idx: i32) -> u32 {
+    list.get(idx as usize).unwrap_or_default()
 }
 pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
     client::contains_ptr(list, ptr) != 0
@@ -182,9 +169,7 @@ pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
 pub fn pg_copy_object(node: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_copy(node.cast_mut())
 }
-pub fn pg_equal(x: *const sift_abi::PgNode, y: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
-}
+pub(crate) use sift_pg_base::pg::exprs::equal as pg_equal;
 pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
     sift_pg_base::pg::gateway::pstrdup_checked(s)
 }

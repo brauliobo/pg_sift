@@ -315,7 +315,7 @@ pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
 
 fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> NodeOpt<'_> {
     use crate::plan::cte::leaf::{self, child, node_list};
-    match tag_of(jt.node()) {
+    match tag_of(crate::pg::planner_node(&jt.node())) {
         TAG_JOIN_EXPR if leaf::fd_get(jt.node(), leaf::FD_JOIN_RTI) as u32 == oj => child(jt, leaf::FD_JOIN_QUALS),
         TAG_JOIN_EXPR => join_quals_for_oj(child(jt, leaf::FD_JOIN_LARG), oj)
             .or_else(|| join_quals_for_oj(child(jt, leaf::FD_JOIN_RARG), oj)),
@@ -350,8 +350,8 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                 ptr::null_mut()
             };
             let mut atts = bms_copy(r0[2])?;
-            if (relid as i32) < list_len(strict) {
-                let srel = list_nth(strict, relid as i32)?.cast::<c_void>();
+            if (relid as i32) < list_len(crate::pg::planner_node(&strict)) {
+                let srel = list_nth(crate::pg::planner_list(&strict), relid as i32).as_ptr().cast::<c_void>();
                 // SAFETY: `srel` is a live PG `Bitmapset` from `nonnullable`.
                 for b in unsafe { sift_pg_base::pg::ast::bms_iter(srel.cast()) } {
                     if b + FIRST_LOW_INVALID_HEAP_ATTNO > 0 {
@@ -462,14 +462,16 @@ fn has_phv_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    if tag_of(n.node()) == TAG_PHV {
+    if tag_of(crate::pg::planner_node(&n.node())) == TAG_PHV {
         return Ok(true);
     }
     super::any_expr_kid(n, &mut has_phv_walk)
 }
 
 pub(crate) fn ph_below_join(n: *mut PgNode) -> bool {
-    !n.is_null() && tag_of(n) == TAG_PHV && bms_is_empty(nodes::placeholder(crate::pg::planner_node(&n))[2])
+    !n.is_null()
+        && tag_of(crate::pg::planner_node(&n)) == TAG_PHV
+        && bms_is_empty(nodes::placeholder(crate::pg::planner_node(&n))[2])
 }
 
 pub(crate) fn below_join_strip_mut(n: *mut PgNode) -> Result<u64, SiftError> {
@@ -553,7 +555,7 @@ pub(crate) fn placeholder_unwrap_impl(root: *mut PgNode, n: *mut PgNode) -> Resu
         || root.is_null()
         || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.cast()) }
             .is_none_or(|r| r.placeholder_list().is_empty())
-        || tag_of(n) != TAG_PHV
+        || tag_of(crate::pg::planner_node(&n)) != TAG_PHV
     {
         return Ok(n);
     }

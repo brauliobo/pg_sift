@@ -573,7 +573,7 @@ pub unsafe fn sift_agg_text_open<'cx>(
             let index = native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
             leaf::count_scan(index)?;
             let ist = native::rank_ptr(0, index, cx, 0, 0)?;
-            let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
+            let narms = list_len(crate::pg::planner_node(&sp.text_queries.cast())).max(0) as usize;
             let scored = crate::plan::host::inlines::sift_agg_spec_reads_score(ptr::from_ref(spec).cast());
             let t = RsAggText {
                 cx: NonNull::new(cx.cast()).ok_or_else(|| SiftError::invariant("missing text context"))?,
@@ -602,7 +602,8 @@ pub unsafe fn sift_agg_text_open<'cx>(
                 if narms != 1 {
                     return Err(SiftError::invariant("sift agg text score requires a single query arm"));
                 }
-                let arm0 = list_first(sp.text_queries.cast_const().cast());
+                let arm0 =
+                    list_first(crate::pg::planner_list(&sp.text_queries.cast())).as_ptr().cast::<sift_abi::PgNode>();
                 let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
                 tr.plans[0] = NonNull::new(plan.cast());
                 if !plan.is_null() {

@@ -282,8 +282,8 @@ pub(crate) fn const_grouping_ok_rs(p: NodeOpt<'_>, gf: NodeOpt<'_>) -> Result<bo
     }
     let s_refs = query::node_fields::grouping_refs(planner_node(&seen));
     let g_refs = query::node_fields::grouping_refs(planner_node(&gf.as_ptr().cast()));
-    let n = list_len(s_refs);
-    if n != list_len(g_refs) {
+    let n = list_len(crate::pg::planner_node(&s_refs));
+    if n != list_len(crate::pg::planner_node(&g_refs)) {
         return Ok(false);
     }
     let sp = query::node_fields::spec_info(api.spec);
@@ -348,7 +348,10 @@ pub(super) fn const_key_groupings_rs<'a>(
         let call = grouping_call(c, si.sort_ref as u32)?;
         let mut dup = false;
         for seen in groups.iter() {
-            if !pg_equal(seen.as_ptr().cast(), call.as_ptr().cast())? {
+            if !pg_equal(
+                crate::pg::planner_node(&seen.as_ptr().cast()),
+                crate::pg::planner_node(&call.as_ptr().cast()),
+            )? {
                 continue;
             }
             let refs = seen.and_then(PgRef::cast::<sys::GroupingFunc>).map_or(PgIntList::NIL, |g| g.refs());

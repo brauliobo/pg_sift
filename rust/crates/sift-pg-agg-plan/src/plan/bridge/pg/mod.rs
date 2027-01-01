@@ -6,7 +6,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod planner;
 pub(crate) mod planner_reads;
 use crate::plan::bridge::rewrite::u2p;
-use crate::plan::cte::leaf::{p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid};
+use crate::plan::cte::leaf::p_list_nth_oid;
 use crate::plan::host::rewrite::{set, throwing};
 use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
@@ -74,7 +74,7 @@ pub fn make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u
 #[inline]
 pub fn tlist_add(tlist: &mut *mut PgList, expr: u64, name: *mut PgNode, junk: bool) -> Result<*mut PgNode, SiftError> {
     let list = tlist.cast();
-    let resno = (list_len(list) + 1) as i16;
+    let resno = (list_len(crate::pg::planner_node(&list)) + 1) as i16;
     let te = make_tlist_entry(expr, resno, name, junk)?;
     *tlist = lappend(list, te)?.cast();
     Ok(crate::pg::node_ptr(te))
@@ -116,7 +116,11 @@ use crate::plan::cte::tree::{TreeChildren, tree_children};
 #[inline]
 pub fn expr_kids(n: *mut PgNode, mutator: bool) -> Result<TreeChildren, SiftError> {
     use crate::plan::abi::rewrite::REWRITE_TAG_RTE;
-    let node = if matches!(tag_of(n), 0 | REWRITE_TAG_RTE) { core::ptr::null_mut::<PgNode>() } else { n.cast() };
+    let node = if matches!(tag_of(crate::pg::planner_node(&n)), 0 | REWRITE_TAG_RTE) {
+        core::ptr::null_mut::<PgNode>()
+    } else {
+        n.cast()
+    };
     tree_children(node.cast(), false, mutator, 0)
 }
 #[inline]
@@ -273,22 +277,8 @@ pub fn make_int4_const(val: i32) -> Result<u64, SiftError> {
 pub fn make_int8_const(val: i64) -> Result<u64, SiftError> {
     make_const(sift_abi::pg::INT8OID, -1, 0, 8, val as u64, false, true)
 }
-pub fn tag_of(n: *mut PgNode) -> u64 {
-    crate::plan::host::rewrite::pl_tag_code(crate::pg::planner_node(&n))
-}
-pub fn list_len(l: *mut PgNode) -> i32 {
-    p_list_len(l) as i32
-}
-pub fn list_nth(l: *mut PgNode, idx: i32) -> Result<*mut PgList, SiftError> {
-    Ok((p_list_nth(l, idx as usize)).cast())
-}
-#[inline]
-pub fn list_first(l: *mut PgNode) -> Result<*mut PgList, SiftError> {
-    list_nth(l, 0)
-}
-pub fn list_nth_int(l: *mut PgNode, idx: i32) -> Result<i32, SiftError> {
-    Ok(p_list_nth_int(l, idx as usize))
-}
+pub(crate) use crate::pg::{list_first, list_len, list_nth, list_nth_int};
+pub(crate) use crate::plan::host::rewrite::pl_tag_code as tag_of;
 pub fn list_member(l: *mut PgNode, elem: *mut PgNode) -> Result<bool, SiftError> {
     Ok(pg::list_member(l, elem)? != 0)
 }
@@ -312,12 +302,10 @@ pub(crate) use throwing::ands_implicit as make_ands_implicit;
 pub fn list_copy_head(l: *mut PgNode, n: i32) -> Result<*mut PgNode, SiftError> {
     pg::copy_head(l, i64::from(n))
 }
-pub fn rt_fetch(rti: u32, rtable: *mut PgNode) -> Result<*mut PgList, SiftError> {
-    list_nth(rtable, (rti as i32) - 1)
+pub fn rt_fetch(rti: u32, rtable: PgListRef<'_, sys::Node>) -> Option<PgRef<'_, sys::RangeTblEntry>> {
+    rtable.get((rti as usize).checked_sub(1)?).and_then(PgRef::cast)
 }
-pub fn pg_equal(a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(throwing::equal(a, b)? != 0)
-}
+pub(crate) use sift_pg_base::pg::exprs::equal as pg_equal;
 pub fn bms_membership(b: PgSet<'_>) -> u64 {
     ap_host::bitmap(b.as_ptr().cast()).membership()
 }

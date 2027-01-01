@@ -42,7 +42,7 @@ fn children(
     use crate::plan::bridge::pg::{expr_kids, query_kids, tag_of};
     let p = node.as_ptr().cast();
     let items = if let Some(flags) = query_flags
-        && tag_of(p) == crate::plan::abi::rewrite::REWRITE_TAG_QUERY
+        && tag_of(crate::pg::planner_node(&p)) == crate::plan::abi::rewrite::REWRITE_TAG_QUERY
     {
         query_kids(p, mutate, flags)?
     } else {

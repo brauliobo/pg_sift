@@ -1,6 +1,7 @@
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, RewriteSrc};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 
 use crate::plan::node::{
     SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_make2, pg_list_nth, rs_out,
@@ -84,8 +85,16 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
             spec.skip = bind_param_node_res(PgRef::from_raw(spec.skip.cast()), p)?.cast();
             let mut pgexpr = ptr::null_mut();
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast()) {
-                let e0 = bind_param_node_res(PgRef::from_raw(pg_list_nth(item, 0)?.cast()), p)?;
-                let pair = pg_list_make2(PgRef::from_raw(e0), PgRef::from_raw(pg_list_nth(item, 1)?))?;
+                let e0 = bind_param_node_res(
+                    PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&item.cast()), 0)?.as_ptr().cast()),
+                    p,
+                )?;
+                let pair = pg_list_make2(
+                    PgRef::from_raw(e0),
+                    PgRef::from_raw(
+                        pg_list_nth(crate::pg::planner_list(&item.cast()), 1)?.as_ptr().cast::<sift_abi::PgNode>(),
+                    ),
+                )?;
                 pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
             }
             spec.pgexpr = pgexpr.cast();

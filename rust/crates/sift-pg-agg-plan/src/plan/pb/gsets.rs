@@ -55,7 +55,10 @@ fn having_disallowed_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftE
     pg_check_interrupts()?;
     let np = n.as_ptr().cast();
     let tag = node_tag(np);
-    if tag == TAG_LIST && list_len(np) > 0 && node_tag(list_first(np)) == TAG_CONST {
+    if tag == TAG_LIST
+        && list_len(crate::pg::planner_node(&np)) > 0
+        && node_tag(list_first(crate::pg::planner_list(&np)).as_ptr().cast::<sift_abi::PgNode>()) == TAG_CONST
+    {
         return Ok(false);
     }
     if matches!(tag, TAG_SUBLINK | TAG_SUBPLAN | TAG_WINDOWFUNC) {
@@ -358,7 +361,11 @@ pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Op
             let dist_pref = if is_dist { "DISTINCT " } else { "" };
             push_item(&mut measures, &format!("{fn_name}({dist_pref}{col_str})"));
             if agg.fclause > 0 {
-                let fqual = PgRef::from_raw(list_nth(sp.filter.cast_const().cast(), agg.fclause - 1));
+                let fqual = PgRef::from_raw(
+                    list_nth(crate::pg::planner_list(&sp.filter.cast()), agg.fclause - 1)
+                        .as_ptr()
+                        .cast::<sift_abi::PgNode>(),
+                );
                 let (Some(filter), _) = group::deparse_quals(base, fqual, ctx, 1, true)? else {
                     return Ok(None);
                 };
@@ -421,7 +428,10 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
     if tag == TAG_QUERY {
         return Ok(false);
     }
-    if tag == TAG_LIST && list_len(np) > 0 && node_tag(list_first(np)) == TAG_CONST {
+    if tag == TAG_LIST
+        && list_len(crate::pg::planner_node(&np)) > 0
+        && node_tag(list_first(crate::pg::planner_list(&np)).as_ptr().cast::<sift_abi::PgNode>()) == TAG_CONST
+    {
         return Ok(false);
     }
     if let Some(link) = n.cast::<sys::SubLink>() {

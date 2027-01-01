@@ -44,7 +44,7 @@ fn expr_of(spec: &CSiftAggSpec, idx: usize) -> Result<*mut sift_pg_sys::pg::Expr
     if spec.ord_expr.is_null() {
         return Ok(ptr::null_mut());
     }
-    Ok(crate::plan::node::pg_list_nth(spec.ord_expr.cast(), idx)?.cast())
+    Ok(crate::plan::node::pg_list_nth(crate::pg::planner_list(&spec.ord_expr.cast()), idx)?.as_ptr().cast())
 }
 unsafe fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
     unsafe {

@@ -9,6 +9,7 @@ use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 
 use sift_abi::agg::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
@@ -74,7 +75,10 @@ pub(crate) fn scan_tlist_has(
     let eh = util::node_hash_impl(Some(e_r))?;
     for te in tl.iter().flatten() {
         let cand = super::node_ptr(te.expr());
-        if cand == e || (util::node_hash_impl(te.expr())? == eh && pg_equal(cand, e)?) {
+        if cand == e
+            || (util::node_hash_impl(te.expr())? == eh
+                && pg_equal(crate::pg::planner_node(&cand), crate::pg::planner_node(&e))?)
+        {
             return Ok(true);
         }
     }
@@ -100,7 +104,7 @@ fn push_call(ap: &mut CAggPlan, call: CSiftAggCall) -> Result<(), SiftError> {
 
 fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
     let args = crate::pg::node_ptr(nodes::arguments(crate::pg::planner_node(&row.as_ptr().cast()))[0]);
-    if args.is_null() || list_len(args) as usize > SIFT_AGG_MAX_DCOLS {
+    if args.is_null() || list_len(crate::pg::planner_node(&args)) as usize > SIFT_AGG_MAX_DCOLS {
         return Ok(false);
     }
     let mut n = 0usize;
@@ -225,7 +229,9 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
         && !mapped_distinct_cells_impl(ap)?
     {
         let a0_e = read::tle_expr(crate::pg::planner_node(
-            &list_first((read::agg_args(crate::pg::planner_node(&unfiltered))).cast())?.cast(),
+            &list_first(crate::pg::planner_list(&(read::agg_args(crate::pg::planner_node(&unfiltered))).cast()))
+                .as_ptr()
+                .cast(),
         ))
         .cast::<c_void>();
         let bt = base_type_oid(expr_type_mod_coll(a0_e.cast())?.0)?;
@@ -258,7 +264,9 @@ fn distinct_case_as_filter(a_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, Sif
     }
     let out = crate::pg::node_ptr(copy_object(a)?);
     set::agg_filter(crate::pg::required_node(&out)?, copy_object(super::node_ptr(arm.expr()))?);
-    let te = list_first(read::agg_args(crate::pg::planner_node(&out)).cast())?;
+    let te = list_first(crate::pg::planner_list(&read::agg_args(crate::pg::planner_node(&out)).cast()))
+        .as_ptr()
+        .cast::<sift_abi::PgList>();
     set::target_expr(crate::pg::required_node(&te.cast())?, copy_object(super::node_ptr(arm.result()))?);
     Ok(out)
 }
@@ -302,7 +310,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
         let expr = |i| args.get(i)?.cast::<sys::TargetEntry>()?.expr();
         if g.kind == SAGG_COUNT_DISTINCT
             && args.len() == 1
-            && let Some(row) = expr(0).filter(|n| tag_of(n.as_ptr().cast()) == TAG_ROW_EXPR)
+            && let Some(row) = expr(0).filter(|n| tag_of(crate::pg::planner_node(&n.as_ptr().cast())) == TAG_ROW_EXPR)
         {
             if !compile_distinct_row(ap, row, &mut g)? {
                 snap.restore(ap)?;
@@ -490,7 +498,7 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
     unsafe {
         for &n in leaf::p_list_slice(vs) {
             let mut n = n;
-            let t = tag_of(n);
+            let t = tag_of(crate::pg::planner_node(&n));
             if t != TAG_AGGREF && t != TAG_GROUPING_FUNC {
                 continue;
             }
@@ -551,22 +559,22 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
         ap.spec.nbins += 1;
         return Ok(true);
     }
-    if tag_of(e) != TAG_FUNC_EXPR {
+    if tag_of(crate::pg::planner_node(&e)) != TAG_FUNC_EXPR {
         return Ok(false);
     }
     let f = nodes::function(crate::pg::planner_node(&e));
     let fi = catalog::function_info(f[0])?;
-    if fi.1 as u32 != PG_CATALOG_NAMESPACE || list_len(crate::pg::node_ptr(f[3])) != 3 {
+    if fi.1 as u32 != PG_CATALOG_NAMESPACE || list_len(crate::pg::planner_node(&crate::pg::node_ptr(f[3]))) != 3 {
         return Ok(false);
     }
     if fi.0 == 0 || unsafe { sift_pg_base::cstr::cstr_bytes(u2p::<c_char>(fi.0)) } != b"date_bin" {
         return Ok(false);
     }
-    let stride = list_first(crate::pg::node_ptr(f[3]))?.cast::<c_void>();
-    let origin = list_nth(crate::pg::node_ptr(f[3]), 2)?.cast::<c_void>();
+    let stride = list_first(crate::pg::planner_list(&crate::pg::node_ptr(f[3]))).as_ptr().cast::<c_void>();
+    let origin = list_nth(crate::pg::planner_list(&crate::pg::node_ptr(f[3])), 2).as_ptr().cast::<c_void>();
     let mut shape = SiftDateBinShape::default();
-    shape.stride_const = tag_of(stride.cast()) == TAG_CONST;
-    shape.origin_const = tag_of(origin.cast()) == TAG_CONST;
+    shape.stride_const = tag_of(crate::pg::planner_node(&stride.cast())) == TAG_CONST;
+    shape.origin_const = tag_of(crate::pg::planner_node(&origin.cast())) == TAG_CONST;
     if shape.stride_const && shape.origin_const {
         let sk = nodes::constant(crate::pg::planner_node(&stride.cast()));
         let ok_c = nodes::constant(crate::pg::planner_node(&origin.cast()));
@@ -577,7 +585,7 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
             shape.stride = SiftInterval16 { time: iv[3] as i64, day: iv[2] as i64 as i32, month: iv[1] as i64 as i32 };
         }
         shape.origin = if shape.origin_null { 0 } else { ok_c[3] as i64 };
-        let arg1 = list_nth(crate::pg::node_ptr(f[3]), 1)?.cast::<c_void>();
+        let arg1 = list_nth(crate::pg::planner_list(&crate::pg::node_ptr(f[3])), 1).as_ptr().cast::<c_void>();
         let col_ok = cols_api::plan_column_rs(ptr::from_mut(ap).cast(), arg1.cast(), false, k)?;
         let kt = k.typid;
         shape.source_ok = col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
@@ -654,7 +662,7 @@ pub fn compile_sort_key_impl(
 ) -> Result<bool, SiftError> {
     let source: *mut PgNode = source_r.as_ptr().cast();
     let mut value = source;
-    while tag_of(value) == TAG_RELABEL {
+    while tag_of(crate::pg::planner_node(&value)) == TAG_RELABEL {
         let rl = nodes::relabel(crate::pg::planner_node(&value));
         let (at, atm, _) = expr_type_mod_coll(crate::pg::node_ptr(rl[0]))?;
         if rl[1] as u32 != at || (rl[2] as i64 as i32) != atm {

@@ -173,7 +173,7 @@ pub fn has_outer_vars_impl(n: *mut PgNode, allowed: i32) -> Result<bool, SiftErr
     impl crate::plan::cte::tree_walk::WalkVisitor for OuterVarsVisitor {
         #[inline(always)]
         fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
-            let found = match tag_of(node) {
+            let found = match tag_of(crate::pg::planner_node(&node)) {
                 TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > self.depth,
                 TAG_AGGREF => {
                     crate::plan::host::client::read::agg_levelsup(crate::pg::planner_node(&node)) as i32 > self.depth
@@ -192,7 +192,7 @@ pub fn has_outer_vars_impl(n: *mut PgNode, allowed: i32) -> Result<bool, SiftErr
         let flags = query.then_some(QTW_IGNORE_JOINALIASES);
         crate::plan::cte::tree_walk::deep_walk_with(n, flags, 0, true, OuterVarsVisitor { depth })
     }
-    walk(n, allowed, tag_of(n) == TAG_QUERY)
+    walk(n, allowed, tag_of(crate::pg::planner_node(&n)) == TAG_QUERY)
 }
 
 pub fn query_is_simple_arm_impl(q: *mut PgNode, expect_aggs: bool, allow_sublinks: bool) -> bool {
@@ -247,13 +247,15 @@ pub fn collect_union_arms_impl(
     refs: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_interrupts()?;
-    let t = tag_of(node);
+    let t = tag_of(crate::pg::planner_node(&node));
     if t == TAG_RTR {
-        if max_arms > 0 && list_len(*refs) >= max_arms {
+        if max_arms > 0 && list_len(crate::pg::planner_node(&*refs)) >= max_arms {
             return Ok(false);
         }
         let rti = read::range_index(crate::pg::planner_node(&node)) as u32;
-        let rte = rt_fetch(rti, read::query_rtable(crate::pg::planner_node(&sq)).cast())?.cast::<core::ffi::c_void>();
+        let rte = rt_fetch(rti, crate::pg::planner_list(&read::query_rtable(crate::pg::planner_node(&sq)).cast()))
+            .as_ptr()
+            .cast::<core::ffi::c_void>();
         let entry = unsafe { PgRef::from_raw(rte.cast()) };
         let r0 = nodes::rte(entry)[0];
         let rkind = r0 & 0xFF;
@@ -289,7 +291,7 @@ pub fn ungroup_expr_impl(q: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftErro
         let v = nodes::var(crate::pg::planner_node(&nd));
         if (v[2] as u32 as i32) == d && (v[0] as u32) == rti {
             let att = v[1] as i64 as i32;
-            let r = copy_object(list_nth(exprs.as_ptr().cast(), att - 1)?.cast())?;
+            let r = copy_object(list_nth(crate::pg::planner_list(&exprs.as_ptr().cast()), att - 1).as_ptr().cast())?;
             let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(r), d as i64, 0)?;
             return Ok(Some(r));
         }
@@ -312,7 +314,7 @@ fn mut_var_or_query_step<F>(x: *mut PgNode, depth: &mut i32, on_var: &F) -> Resu
 where
     F: Fn(*mut PgNode, i32) -> Result<Option<u64>, SiftError>,
 {
-    let t = tag_of(x);
+    let t = tag_of(crate::pg::planner_node(&x));
     if t == TAG_VAR {
         return Ok(on_var(x, *depth)?.map(|v| crate::pg::node_ptr(v)));
     }
@@ -332,12 +334,12 @@ where
     if n.is_null() {
         return Ok(false);
     }
-    let t = tag_of(n);
+    let t = tag_of(crate::pg::planner_node(&n));
     if pred(n, t) {
         return Ok(true);
     }
     let mut visit = |x: *mut PgNode| -> Result<crate::plan::cte::tree::WalkCtrl, SiftError> {
-        let xt = tag_of(x);
+        let xt = tag_of(crate::pg::planner_node(&x));
         if pred(x, xt) {
             return Ok(crate::plan::cte::tree::WalkCtrl::Stop);
         }
@@ -460,7 +462,7 @@ pub(super) fn collect_node_tag(
     impl crate::plan::cte::tree_walk::WalkVisitor for TagCollector<'_> {
         #[inline(always)]
         fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
-            let tag = tag_of(node);
+            let tag = tag_of(crate::pg::planner_node(&node));
             if tag == self.target {
                 *self.out = lappend(*self.out, crate::plan::join::pg::u64_p(node))?;
                 return Ok(WalkCtrl::Skip);
@@ -475,7 +477,7 @@ pub(super) fn collect_node_tag(
                 TAG_VAR => ast == 6,
                 TAG_SUBLINK => ast == 15,
                 TAG_AGGREF => ast == 17,
-                _ => tag_of(node) == self.target,
+                _ => tag_of(crate::pg::planner_node(&node)) == self.target,
             };
             if hit {
                 *self.out = lappend(*self.out, crate::plan::join::pg::u64_p(node))?;

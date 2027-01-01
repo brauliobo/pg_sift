@@ -63,7 +63,7 @@ pub fn count_of(n: Expr<'_>) -> Result<i64, SiftError> {
         return Ok(-1);
     };
     let c = native::expression_ptr(n.as_ptr().cast(), 2, 0)?;
-    if c.is_null() || node_tag(c) != TAG_CONST {
+    if c.is_null() || node_tag(crate::pg::planner_node(&c)) != TAG_CONST {
         return Ok(-1);
     }
     let kv = pg_fields::const_info(c.cast());
@@ -191,7 +191,7 @@ pub fn dimension_query<'a>(
                 let mut found: *mut PgNode = ptr::null_mut();
                 for o in crate::plan::host::client::list_ptrs(tl.cast()) {
                     let ex = pg_fields::target_expr(o.cast()).cast::<PgNode>();
-                    if node_tag(ex) == TAG_VAR {
+                    if node_tag(crate::pg::planner_node(&ex)) == TAG_VAR {
                         let vv = pg_fields::var_info(ex.cast());
                         if ((vv >> 16) & 0xffff) as i16 == ik16 && ((vv >> 32) & 0xffff) == 0 {
                             found = o;
@@ -300,7 +300,14 @@ pub fn ranked_query<'a>(
         0,
         ptr::null_mut(),
     )?;
-    let rv = native::var_ptr(1, (list_len(tlist.cast()) + 1) as u64, u64::from(INT8OID), -1i32 as i64 as u64, 0, 0)?;
+    let rv = native::var_ptr(
+        1,
+        (list_len(crate::pg::planner_node(&tlist.cast())) + 1) as u64,
+        u64::from(INT8OID),
+        -1i32 as i64 as u64,
+        0,
+        0,
+    )?;
     let gt_op = leaf::family_member(
         INTEGER_BTREE_FAM_OID,
         u64::from(INT8OID),

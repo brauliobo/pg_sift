@@ -31,6 +31,7 @@ use sift_agg_vexpr::lateral_memo::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::tree::{QueryWalk, any_child, any_query_child};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard, planner};
@@ -113,7 +114,7 @@ fn path_has_func_scan(p: *const PgNode) -> Result<bool, SiftError> {
     if (pw[0] & 1) != 0 {
         return Ok(true);
     }
-    match node_tag(p) {
+    match node_tag(crate::pg::planner_node(&p.cast_mut())) {
         TAG_NEST_PATH | LAT_MEMO_TAG_HASH_PATH | LAT_MEMO_TAG_MERGE_PATH => {
             Ok(path_has_func_scan(u64_ptr(pw[4]))? || path_has_func_scan(u64_ptr(pw[5]))?)
         }
@@ -137,7 +138,7 @@ fn path_has_func_scan(p: *const PgNode) -> Result<bool, SiftError> {
 }
 fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
     let rtable = pg_fields::rtable(keys.cast()).cast::<c_void>();
-    let n = list_len(rtable.cast_const().cast()) as usize;
+    let n = list_len(crate::pg::planner_node(&rtable.cast())) as usize;
     if n > 18 {
         return Ok(false);
     }
@@ -155,14 +156,14 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
         if is_lat && rw[0] == RTE_FUNCTION {
             lat_set = native::change_ptr(lat_set, 2, i as u64, 0)?;
             lat_rtes = list_append(lat_rtes, rte)?;
-            lat_map[i] = 1 + (list_len(lat_rtes.cast()) as u32);
+            lat_map[i] = 1 + (list_len(crate::pg::planner_node(&lat_rtes.cast())) as u32);
             out_from = list_append(out_from, planner::range_ref(lat_map[i])?.cast())?;
         } else {
             if rw[0] == RTE_CTE {
                 raise_cte_level(rte, 1);
             }
             sub_rtes = list_append(sub_rtes, rte)?;
-            base_map[i] = list_len(sub_rtes.cast()) as u32;
+            base_map[i] = list_len(crate::pg::planner_node(&sub_rtes.cast())) as u32;
             sub_from = list_append(sub_from, planner::range_ref(base_map[i])?.cast())?;
         }
     }
@@ -203,7 +204,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
     let mut mutate_outer = |node: *mut PgList| -> Result<*mut PgNode, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
             let cur = raw(cur);
-            if node_tag(cur) != TAG_VAR {
+            if node_tag(crate::pg::planner_node(&cur)) != TAG_VAR {
                 return Ok(MutAction::Recurse);
             }
             let vv = pg_fields::var_info(cur.cast());
@@ -220,7 +221,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
                     let mut found_resno: i16 = 0;
                     for cand in crate::plan::host::client::list_ptrs(sub_tl.cast()) {
                         let cex = pg_fields::target_expr(cand.cast()).cast::<c_void>();
-                        if node_tag(cex.cast_const().cast()) == TAG_VAR {
+                        if node_tag(crate::pg::planner_node(&cex.cast())) == TAG_VAR {
                             let cvv = pg_fields::var_info(cex.cast());
                             if (cvv & 0xffff) as u32 == sub_vno && ((cvv >> 16) & 0xffff) as i16 == vatt {
                                 found_resno = ((pg_fields::target_info(cand.cast()) >> 33) & 0xffff) as i16;
@@ -233,7 +234,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
                     let vc = pg_fields::var_collation(cur.cast());
                     if found_resno == 0 {
                         let mv = native::var_ptr(u64::from(sub_vno), i64::from(vatt) as u64, vt, vtm, vc, 0)?;
-                        let nm = format!("c{}", list_len(sub_tl.cast()) + 1);
+                        let nm = format!("c{}", list_len(crate::pg::planner_node(&sub_tl.cast())) + 1);
                         let te = add_named_target(&mut sub_tl, mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
@@ -249,7 +250,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
         fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, nfns);
         for item in crate::plan::host::client::list_ptrs(nfns.cast()) {
             let fe = fields::range_function((item).cast())[0] as *mut PgNode;
-            if node_tag(fe) == TAG_FUNCEXPR
+            if node_tag(crate::pg::planner_node(&fe)) == TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 fd_set(fe, FD_FUNCEXPR_LOCATION, u64::MAX);
@@ -312,7 +313,7 @@ impl LateralMemoHost for IleMemoBridge {
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {
         for item in crate::plan::host::client::list_ptrs(u64_ptr::<sift_pg_sys::List>(functions).cast()) {
             let fe = fields::range_function((item).cast())[0] as *mut PgNode;
-            if node_tag(fe) == crate::ile::pg::TAG_FUNCEXPR
+            if node_tag(crate::pg::planner_node(&fe)) == crate::ile::pg::TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 return Ok(true);
@@ -331,9 +332,12 @@ impl LateralMemoHost for IleMemoBridge {
         };
         let fp: *mut PgNode = planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
         let planned = u64_p(planned.as_ptr());
-        let loop_p =
-            if node_tag(fp) == TAG_PROJECTION_PATH { crate::pg::node_ptr(native::path_info_raw(fp)?[1]) } else { fp };
-        if node_tag(loop_p) == TAG_NEST_PATH {
+        let loop_p = if node_tag(crate::pg::planner_node(&fp)) == TAG_PROJECTION_PATH {
+            crate::pg::node_ptr(native::path_info_raw(fp)?[1])
+        } else {
+            fp
+        };
+        if node_tag(crate::pg::planner_node(&loop_p)) == TAG_NEST_PATH {
             let lw = native::path_info_raw(loop_p)?;
             // SAFETY: the facts of a nested loop name its live inner path.
             let run = probe_run_cost_rs(unsafe { PgRef::from_raw(crate::pg::u64_ptr(lw[5])) })?;
@@ -351,7 +355,7 @@ impl LateralMemoHost for IleMemoBridge {
         if rt.is_null() {
             return Ok(false);
         }
-        let krte = list_first(rt.cast_const().cast());
+        let krte = list_first(crate::pg::planner_list(&rt.cast())).as_ptr().cast::<sift_abi::PgNode>();
         let rw = fields::rte((krte).cast());
         if rw[0] == u64::from(RTE_SUBQUERY) {
             let sub = pg_fields::subquery(krte.cast());

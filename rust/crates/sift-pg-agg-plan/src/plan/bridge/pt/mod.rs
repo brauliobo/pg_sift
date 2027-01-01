@@ -107,7 +107,12 @@ pub fn plan_bridge_dispatch(
         500 => match b {
             0 => {
                 let (tp, tm, cl) = expr_type_mod_coll(crate::pg::node_ptr(a))?;
-                out = [u64::from(tp), tm as u32 as u64, u64::from(cl), tag_of(crate::pg::node_ptr(a))];
+                out = [
+                    u64::from(tp),
+                    tm as u32 as u64,
+                    u64::from(cl),
+                    tag_of(crate::pg::planner_node(&crate::pg::node_ptr(a))),
+                ];
             }
             1 => out[0] = copy_object(crate::pg::node_ptr(a))?,
             3 => {
@@ -267,7 +272,7 @@ pub fn plan_bridge_dispatch(
             _ => {}
         },
         504 if a != 0 => {
-            let t = tag_of(crate::pg::node_ptr(a));
+            let t = tag_of(crate::pg::planner_node(&crate::pg::node_ptr(a)));
             match b {
                 0 if t == TAG_AGGREF => {
                     let a0 = nodes::aggregate(crate::pg::planner_node(&crate::pg::node_ptr(a)));

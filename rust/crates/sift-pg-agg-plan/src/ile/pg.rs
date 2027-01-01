@@ -118,23 +118,11 @@ pub(super) fn json_root(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> 
     Ok(header)
 }
 
-pub fn list_len(l: *const PgNode) -> i32 {
-    if l.is_null() {
-        return 0;
-    }
-    pg_fields::length(l.cast()) as i32
+pub(crate) use crate::pg::{list_first, list_len, list_nth, list_nth_int};
+pub fn node_tag(n: super::key_rels::Expr<'_>) -> i32 {
+    n.map_or(0, |n| pg_fields::tag(n.as_ptr().cast()) as i32)
 }
-#[inline]
-pub fn node_tag(n: *const PgNode) -> i32 {
-    if n.is_null() {
-        return 0;
-    }
-    pg_fields::tag(n.cast()) as i32
-}
-#[inline]
-pub fn expr_type(n: *const PgNode) -> Result<u32, SiftError> {
-    sift_pg_base::pg::exprs::type_of(unsafe { PgRef::from_raw(n.cast()) })
-}
+pub(crate) use sift_pg_base::pg::exprs::type_of as expr_type;
 #[inline]
 pub fn children_of(n: NodeOpt<'_>, kind: c_int, flags: c_int) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
     if n.is_none() {
@@ -255,16 +243,6 @@ pub(super) fn reset_subquery(rte: *mut PgNode) {
     fd_set_ptr(rte, FD_RANGETBLENTRY_SUBQUERY, core::ptr::null_mut::<c_void>());
     fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
 }
-pub fn list_nth(l: *const PgNode, idx: i32) -> *mut PgNode {
-    client::list_node(l.cast(), i64::from(idx)).cast()
-}
-#[inline]
-pub fn list_first(l: *const PgNode) -> *mut PgNode {
-    list_nth(l, 0)
-}
-pub fn list_nth_int(l: *const PgList, idx: i32) -> i32 {
-    client::list_int(l, i64::from(idx)) as i32
-}
 pub fn list_nth_oid(l: PgOidList<'_>, idx: i32) -> u32 {
     client::list_oid(l.as_ptr().cast(), i64::from(idx)) as u32
 }
@@ -274,9 +252,7 @@ pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
 pub fn copy_object(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(u64_ptr(native_ast::copy(n.cast())?))
 }
-pub fn nodes_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
-    Ok(native_ast::equal(a.cast(), b.cast())? != 0)
-}
+pub(crate) use sift_pg_base::pg::exprs::equal as nodes_equal;
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
     Ok(native_ast::base_type(u32::from(oid))? as u32)
 }

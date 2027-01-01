@@ -79,7 +79,7 @@ fn sip_scan_expr(n: PgRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
 }
 fn sip_to_fact(n: PgRef<'_, Node>, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError> {
     tree_mutate(raw(n), false, 0, |cur| {
-        if nodes_equal(super::key_rels::raw(cur), raw(j.dim_key))? {
+        if nodes_equal(crate::pg::planner_node(&super::key_rels::raw(cur)), crate::pg::planner_node(&raw(j.dim_key)))? {
             return Ok(MutAction::replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
         }
         Ok(MutAction::Recurse)

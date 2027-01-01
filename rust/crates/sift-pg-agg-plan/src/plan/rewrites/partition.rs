@@ -317,7 +317,12 @@ impl<'a> PartTemplate for Template<'a, '_> {
     }
 
     fn same_keys(&self, a: [Nodes<'a>; 2], b: [Nodes<'a>; 2]) -> Result<bool, SiftError> {
-        let same = |i: usize| crate::ile::pg::nodes_equal(a[i].as_ptr().cast(), b[i].as_ptr().cast());
+        let same = |i: usize| {
+            crate::ile::pg::nodes_equal(
+                crate::pg::planner_node(&a[i].as_ptr().cast()),
+                crate::pg::planner_node(&b[i].as_ptr().cast()),
+            )
+        };
         Ok(same(0)? && same(1)?)
     }
 
@@ -349,7 +354,10 @@ impl<'a> PartTemplate for Template<'a, '_> {
     }
 
     fn same_layout(&self, a: Self::Layout, b: Self::Layout) -> Result<bool, SiftError> {
-        crate::ile::pg::nodes_equal(a.as_ptr().cast(), b.as_ptr().cast())
+        crate::ile::pg::nodes_equal(
+            crate::pg::planner_node(&a.as_ptr().cast()),
+            crate::pg::planner_node(&b.as_ptr().cast()),
+        )
     }
 
     fn same_definition(&self, a: &CSiftAggRelSource, b: &CSiftAggRelSource) -> Result<bool, SiftError> {
@@ -440,8 +448,10 @@ fn groups_by_partition_key<'a>(root: Root<'a>, parent: Rel<'a>) -> Result<bool, 
         let mut grouped = false;
         for clause in groups.iter().flatten().filter_map(PgRef::cast::<sys::SortGroupClause>) {
             let group = crate::plan::host::pg::sort_expression(clause.as_ptr().cast(), targets)?;
-            if crate::ile::pg::nodes_equal(group.cast(), expr.as_ptr().cast())?
-                && crate::plan::host::pg::in_family(u64::from(clause.eqop()), key.family)? != 0
+            if crate::ile::pg::nodes_equal(
+                crate::pg::planner_node(&group.cast()),
+                crate::pg::planner_node(&expr.as_ptr().cast()),
+            )? && crate::plan::host::pg::in_family(u64::from(clause.eqop()), key.family)? != 0
             {
                 let collation = expr_type_mod_coll(group.cast())?.2;
                 grouped = u64::from(collation) == key.collation || coll_det(collation)?;

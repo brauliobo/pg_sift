@@ -127,7 +127,7 @@ pub fn jp_const_numeric_impl(
         || (type_cmp(&left, op, b"null")? && type_cmp(&right, op, b"number")?))
 }
 fn numeric_cast_path(p: NodeOpt<'_>, n: *mut PgNode, col: &mut CSiftAggCol) -> Result<bool, SiftError> {
-    if !matches!(node_tag(n), TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
+    if !matches!(node_tag(crate::pg::planner_node(&n)), TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
         return Ok(false);
     }
     let et = native_ast::expr_type(n.cast())? as u32;
@@ -214,7 +214,7 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
                             crate::pg::planner_node(&u64_ptr(riw[0])),
                             None,
                         )?
-                        || !nodes_equal(u64_ptr(riw[0]), pred)?
+                        || !nodes_equal(crate::pg::planner_node(&u64_ptr(riw[0])), crate::pg::planner_node(&pred))?
                     {
                         continue;
                     }
@@ -388,7 +388,7 @@ pub(crate) fn strip_safe_json_casts(p: *const PgNode, node: *mut PgNode) -> Resu
         let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
         (tree_mutate(node.cast(), false, 0, |n| {
             let n = raw(n);
-            match node_tag(n) {
+            match node_tag(crate::pg::planner_node(&n)) {
                 TAG_VAR => {
                     let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
                     if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt)) && json_check_vatt_safe_impl(p, vatt)? {
@@ -405,7 +405,7 @@ pub(crate) fn strip_safe_json_casts(p: *const PgNode, node: *mut PgNode) -> Resu
                         return Ok(MutAction::replace(quiet_param_impl(n)?));
                     }
                     let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
-                    if node_tag(jv) == TAG_VAR {
+                    if node_tag(crate::pg::planner_node(&jv)) == TAG_VAR {
                         let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
                         if json_check_vatt_safe_impl(p, vatt)? {
                             return Ok(MutAction::replace(quiet_param_impl(n)?));

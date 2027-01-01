@@ -270,7 +270,7 @@ impl LatestHost for RsLatestHost {
                     sub_r,
                     o,
                     sc_r,
-                    (pg_list_len(agg_args.cast())? + 1) as i32,
+                    (pg_list_len(crate::pg::planner_node(&agg_args.cast()))? + 1) as i32,
                     ridx,
                 ))?;
                 agg_args = pg_lappend(agg_args.cast(), a3.cast())?.cast();
@@ -456,7 +456,7 @@ impl LatestHost for RsLatestHost {
             let part = crate::pg::node_ptr(native_ast::partition(wc as *const _));
             let ord = crate::pg::node_ptr(native_ast::order(wc as *const _));
             let mut sort = pg_fields::sort(q as *const _).cast::<c_void>();
-            let npart = pg_list_len(part.cast())?;
+            let npart = pg_list_len(crate::pg::planner_node(&part.cast()))?;
             for list in [part, ord] {
                 for key in crate::plan::node::pg_list_ptrs(list.cast()) {
                     let sref = self.sgc_ref(key as usize as u64)?;

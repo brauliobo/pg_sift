@@ -23,6 +23,7 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::{HostPlannerInfo, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::cte::cols_api;
@@ -71,7 +72,7 @@ fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             let (sortop, nulls_first) = (sg.sortop(), sg.nulls_first());
             let e = crate::plan::host::pg::sort_expression(sg.as_ptr().cast(), query.target_list().as_ptr().cast())?;
             let mut key = CSiftAggCol::default();
-            if tag_of(e) == TAG_CONST
+            if tag_of(crate::pg::planner_node(&e)) == TAG_CONST
                 || !PgRef::from_raw(e.cast()).map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut key))?
                 || (ap.spec.ntopk == 0 && !has_win && key.attno == SIFT_AGG_SCORE_ATTNO)
             {
@@ -93,7 +94,7 @@ pub fn sort_exprs_cost(root: PgRef<'_, sys::PlannerInfo>, rows: f64) -> Result<f
     let mut cost = 0.0f64;
     for sg in query.sort_clause().of::<sys::SortGroupClause>() {
         let e = crate::plan::host::pg::sort_expression(sg.as_ptr().cast(), query.target_list().as_ptr().cast())?;
-        if tag_of(e) == TAG_VAR {
+        if tag_of(crate::pg::planner_node(&e)) == TAG_VAR {
             continue;
         }
         let qc = catalog::qual_cost(e, root.as_ptr().cast())?;
@@ -221,7 +222,9 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     out[0] = (q) as usize as u64;
                     out[1] = r0[3];
                     out[2] = (r0[0] & 0xFFFF)
-                        | (u64::from(!ap_ro.text.is_null() && list_len(ap_ro.text_queries.cast()) == 1) << 32)
+                        | (u64::from(
+                            !ap_ro.text.is_null() && list_len(crate::pg::planner_node(&ap_ro.text_queries.cast())) == 1,
+                        ) << 32)
                         | (u64::from(lead.derive == 0 && lead.src != SAGG_SRC_DIM) << 33)
                         | (u64::from(jrow) << 34)
                         | ((ap_ro.spec.ntopk as u64) << 40);
@@ -487,8 +490,8 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
             let bound = if !sp.topk_count.is_null() {
                 let tc = sp.topk_count;
                 ({
-                    let arg0 = list_first(tc.cast())?.cast();
-                    let arg1 = list_nth(tc.cast(), 1)?.cast();
+                    let arg0 = list_first(crate::pg::planner_list(&tc.cast())).as_ptr().cast();
+                    let arg1 = list_nth(crate::pg::planner_list(&tc.cast()), 1).as_ptr().cast();
                     pg_try_call(|| sift_agg_topn_bound(arg0, arg1))?
                 } as i64 as u64) as i64
             } else if sp.topk == SIFT_AGG_ROWS_ALL {

@@ -16,6 +16,7 @@ use core::mem;
 use sift_abi::PgNode;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs::unrelabeled;
 use sift_pg_base::pg::{exprs, planner};
@@ -85,7 +86,7 @@ fn ukey_is(
         return Ok(false);
     }
     let matched = if attno != 0 {
-        if node_tag(e) != TAG_VAR {
+        if node_tag(crate::pg::planner_node(&e)) != TAG_VAR {
             false
         } else {
             let vv = pg_fields::var_info(e.cast());
@@ -93,7 +94,8 @@ fn ukey_is(
         }
     } else {
         let pe = pg_fields::strip(raw(expr));
-        node_tag(e) != TAG_VAR && nodes_equal(e, pe)?
+        node_tag(crate::pg::planner_node(&e)) != TAG_VAR
+            && nodes_equal(crate::pg::planner_node(&e), crate::pg::planner_node(&pe))?
     };
     if !matched {
         return Ok(false);
@@ -343,8 +345,8 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
         return Ok(false);
     }
     let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
-    if list_len(rt.cast_const().cast()) == 1 {
-        let r0 = list_first(rt.cast_const().cast());
+    if list_len(crate::pg::planner_node(&rt.cast())) == 1 {
+        let r0 = list_first(crate::pg::planner_list(&rt.cast())).as_ptr().cast::<sift_abi::PgNode>();
         if (native_ast::rte_flags(r0.cast())? & 0xff) as u32 == RTE_RESULT {
             return Ok(true);
         }
@@ -356,18 +358,18 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
     if !pg_fields::groups(q.cast()).is_null()
         || !pg_fields::distinct(q.cast()).is_null()
         || ((fl >> 1) & 1) == 0
-        || list_len(rt.cast_const().cast()) != 1
+        || list_len(crate::pg::planner_node(&rt.cast())) != 1
         || quals.is_null()
     {
         return Ok(false);
     }
-    let t = list_first(rt.cast_const().cast());
+    let t = list_first(crate::pg::planner_list(&rt.cast())).as_ptr().cast::<sift_abi::PgNode>();
     let rfl = native_ast::rte_flags(t.cast())?;
     if (rfl & 0xff) as u32 != RTE_RELATION || ((rfl >> 8) & 0xff) as u32 != RELKIND_RELATION {
         return Ok(false);
     }
     let relid = pg_fields::relid(t.cast()) as u32;
-    let qlist = if node_tag(quals.cast_const().cast()) == crate::ile::pg::TAG_LIST {
+    let qlist = if node_tag(crate::pg::planner_node(&quals.cast())) == crate::ile::pg::TAG_LIST {
         quals
     } else {
         u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?)

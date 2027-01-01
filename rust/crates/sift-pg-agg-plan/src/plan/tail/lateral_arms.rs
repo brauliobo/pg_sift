@@ -50,7 +50,7 @@ fn lu_tag_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     if a.is_none() {
         return Ok([0; 4]);
     }
-    Ok(match tag_of(a.node()) {
+    Ok(match tag_of(crate::pg::planner_node(&a.node())) {
         TAG_OPER_EXPR => {
             [3, read::op_no(a.node()), crate::plan::host::client::fd_get(a.node(), fields::FD_OPEXPR_ARGS), 0]
         }
@@ -189,7 +189,12 @@ fn lu_ext_dispatch(
                     let sub = crate::pg::node_ptr(
                         nodes::rte_source(unsafe {
                             PgRef::from_raw(
-                                rt_fetch(read::range_index(crate::pg::planner_node(&rf)) as u32, rt.cast())?.cast(),
+                                rt_fetch(
+                                    read::range_index(crate::pg::planner_node(&rf)) as u32,
+                                    crate::pg::planner_list(&rt.cast()),
+                                )
+                                .as_ptr()
+                                .cast(),
                             )
                         })[0],
                     );
@@ -209,15 +214,15 @@ fn lu_ext_dispatch(
             out = [
                 u64::from(ok),
                 (refs) as usize as u64,
-                u64::from(want_all) | ((list_len(crate::pg::node_ptr(s0[3])) as u64) << 32),
-                list_len(crate::pg::node_ptr(s1[2])) as u64,
+                u64::from(want_all) | ((list_len(crate::pg::planner_node(&crate::pg::node_ptr(s0[3]))) as u64) << 32),
+                list_len(crate::pg::planner_node(&crate::pg::node_ptr(s1[2]))) as u64,
             ];
         }
         203 => {
             let bp = crate::pg::node_ptr(b);
             let (s0, s1) =
                 (nodes::set_operation(crate::pg::planner_node(&bp)), nodes::set_columns(crate::pg::planner_node(&bp)));
-            let nty = list_len(crate::pg::node_ptr(s0[3]));
+            let nty = list_len(crate::pg::planner_node(&crate::pg::node_ptr(s0[3])));
             let mut ti = 0i32;
             let mut cols = ptr::null_mut::<PgNode>();
             let mut failed = false;
@@ -236,7 +241,7 @@ fn lu_ext_dispatch(
                     crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(e_u), ((-1i64) as u64) as i64, 1)?;
                 let et = expr_type_mod_coll(e)?.0;
                 let tty = list_nth_oid(s0[3], ti)?;
-                let ttm = list_nth_int(crate::pg::node_ptr(s1[0]), ti)?;
+                let ttm = list_nth_int(crate::pg::planner_ints(&crate::pg::node_ptr(s1[0])), ti);
                 let ce = throwing::coerce(e_u, u64::from(et), u64::from(tty), ttm as i64 as u64, 0)?;
                 if ce == 0 {
                     failed = true;
@@ -294,7 +299,11 @@ fn lu_ext_dispatch(
             let mut names = Vec::new();
             if c == 1 {
                 let cn = nodes::column_names(unsafe { PgRef::from_raw(crate::pg::node_ptr(b).cast()) }).as_ptr().cast();
-                names.push(nodes::string_value(crate::pg::planner_node(&list_first(cn)?.cast()))[0]);
+                names.push(
+                    nodes::string_value(crate::pg::planner_node(
+                        &list_first(crate::pg::planner_list(&cn)).as_ptr().cast(),
+                    ))[0],
+                );
             } else {
                 for te in list_ptrs(read::query_target_list(crate::pg::planner_node(&a)).cast()) {
                     let t = nodes::target_entry(u64_p(te));
@@ -318,17 +327,21 @@ fn lu_ext_dispatch(
             let r0 = nodes::rte(entry)[0];
             let funcs = crate::pg::node_ptr(nodes::rte_join(entry)[1]);
             let cn = nodes::column_names(entry);
-            let fe = if list_len(funcs) == 1 {
-                nodes::range_function(crate::pg::planner_node(&list_first(funcs)?.cast()))[0]
+            let fe = if list_len(crate::pg::planner_node(&funcs)) == 1 {
+                nodes::range_function(crate::pg::planner_node(
+                    &list_first(crate::pg::planner_list(&funcs)).as_ptr().cast(),
+                ))[0]
             } else {
                 ptr::null_mut()
             };
             let ar = if !fe.is_null()
-                && tag_of(fe) == TAG_FUNC_EXPR
+                && tag_of(crate::pg::planner_node(&fe)) == TAG_FUNC_EXPR
                 && read::func_id(crate::pg::planner_node(&fe)) as u32 == F_UNNEST_ANYARRAY
             {
-                let a0 = list_first((read::func_args(crate::pg::planner_node(&fe))).cast())?.cast::<c_void>();
-                if tag_of(a0.cast()) == TAG_ARRAY_EXPR { a0 } else { ptr::null_mut() }
+                let a0 = list_first(crate::pg::planner_list(&(read::func_args(crate::pg::planner_node(&fe))).cast()))
+                    .as_ptr()
+                    .cast::<c_void>();
+                if tag_of(crate::pg::planner_node(&a0.cast())) == TAG_ARRAY_EXPR { a0 } else { ptr::null_mut() }
             } else {
                 ptr::null_mut()
             };
@@ -336,7 +349,7 @@ fn lu_ext_dispatch(
                 let a3 = nodes::arguments(crate::pg::planner_node(&ar.cast()));
                 if a3[2] == 0
                     && a3[0] != 0
-                    && list_len(crate::pg::node_ptr(a3[0])) <= c
+                    && list_len(crate::pg::planner_node(&crate::pg::node_ptr(a3[0]))) <= c
                     && crate::plan::host::pg::ast_vars_at_level(ar.cast(), 0)? != 0
                     && throwing::volatile(ar.cast())? == 0
                     && throwing::returns_set(ar.cast())? == 0
@@ -364,7 +377,9 @@ fn lu_ext_dispatch(
         }
         212 => {
             if c == 1 {
-                out[0] = nodes::restriction(list_first(a)? as usize as u64)[0];
+                out[0] = nodes::restriction(
+                    list_first(crate::pg::planner_list(&a)).as_ptr().cast::<sift_abi::PgList>() as usize as u64,
+                )[0];
             } else {
                 let root = crate::plan::pb::typed::<sift_pg_sys::pg::PlannerInfo>(a_opt);
                 if let Some(root) = root
@@ -394,7 +409,7 @@ fn lu_ext_dispatch(
                     let ec = class.as_ptr().cast::<PgNode>();
                     for em in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::equivalence_class(u64_p(ec))[3])) {
                         let e = crate::pg::node_ptr(nodes::member(crate::pg::planner_node(&em))[0]);
-                        if tag_of(e) == TAG_VAR && read::var_no(e) == b {
+                        if tag_of(crate::pg::planner_node(&e)) == TAG_VAR && read::var_no(e) == b {
                             out[0] = 1;
                         }
                     }
@@ -406,10 +421,10 @@ fn lu_ext_dispatch(
             let e = nodes::operator(crate::pg::planner_operator(&a));
             let opno = e[0] as u32;
             let e_args = crate::pg::node_ptr(e[3]);
-            if list_len(e_args) == 2 && opno < FIRST_NORMAL_OID {
+            if list_len(crate::pg::planner_node(&e_args)) == 2 && opno < FIRST_NORMAL_OID {
                 let neg = catalog::operator_info(u64::from(opno))?[3] as u32;
                 if neg != 0 {
-                    let lt = expr_type_mod_coll(list_first(e_args)?.cast())?.0;
+                    let lt = expr_type_mod_coll(list_first(crate::pg::planner_list(&e_args)).as_ptr().cast())?.0;
                     let hj = catalog::operator_strategy(u64::from(neg), 0, u64::from(lt))?.3 != 0;
                     let ne = crate::ile::safety::op_strategy_impl(opno, lt)? == AGG_CMP_NE;
                     out[0] = u64::from(hj || ne);
@@ -420,7 +435,7 @@ fn lu_ext_dispatch(
             if c == 2 {
                 out = nodes::json_defaults(crate::pg::planner_node(&a));
             } else {
-                match tag_of(a) {
+                match tag_of(crate::pg::planner_node(&a)) {
                     TAG_SUBPLAN | TAG_SUBLINK | TAG_AGGREF | TAG_WINDOW_FUNC | TAG_PHV => out[0] = 1,
                     TAG_CASE_EXPR => {
                         let ce = nodes::case_expr(crate::pg::planner_node(&a));

@@ -19,6 +19,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
     unsafe {
@@ -27,7 +28,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             1 => out[0] = classify_expr_kind(PgRef::from_raw(u64_ptr(a)))?,
             2 => out[0] = u64_p(client::node_tags(u64_ptr(a), true).4),
             3 => out[0] = native_ast::equal(a as *const _, b as *const _)?,
-            4 => out[0] = u64::from(crate::ile::pg::expr_type(u64_ptr(a))?),
+            4 => out[0] = u64::from(crate::ile::pg::expr_type(crate::pg::planner_node(&u64_ptr(a)))?),
             5 => out[0] = native_ast::base_type((a) as u32)?,
             6 => out[0] = leaf::deterministic(a)?,
             10 => out[0] = pg_fields::length(a as *const _),
@@ -54,7 +55,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[4] = i64::from(client::read::var_typmod(vp) as i32) as u64;
                 out[5] = client::read::var_collid(vp);
             }
-            31 => match node_tag(u64_ptr(a)) {
+            31 => match node_tag(crate::pg::planner_node(&u64_ptr(a))) {
                 TAG_OPEXPR => {
                     let o0 = pg_fields::operator(a as *const _);
                     let opno = o0 & 0xffff_ffff;
@@ -130,9 +131,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[7] = rw[6];
             }
             47 => {
-                if list_len(u64_ptr(a)) == 1 {
-                    let fe = fields::range_function((list_first(u64_ptr(a))).cast())[0] as *mut PgNode;
-                    if node_tag(fe) == TAG_FUNCEXPR {
+                if list_len(crate::pg::planner_node(&u64_ptr(a))) == 1 {
+                    let fe = fields::range_function(
+                        (list_first(crate::pg::planner_list(&u64_ptr(a))).as_ptr().cast::<sift_abi::PgNode>()).cast(),
+                    )[0] as *mut PgNode;
+                    if node_tag(crate::pg::planner_node(&fe)) == TAG_FUNCEXPR {
                         out[0] = u64_p(fe);
                     }
                 }
@@ -141,7 +144,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 let cw = fields::cte(crate::pg::u64_const::<PgNode>(a).cast());
                 out[0] = cw[0];
                 out[1] = cw[1];
-                out[2] = if node_tag(u64_ptr(cw[2])) == TAG_QUERY { cw[2] } else { 0 };
+                out[2] = if node_tag(crate::pg::planner_node(&u64_ptr(cw[2]))) == TAG_QUERY { cw[2] } else { 0 };
             }
             49 => {
                 let te = native::expression_ptr(crate::pg::node_ptr(a), 15, b)?;

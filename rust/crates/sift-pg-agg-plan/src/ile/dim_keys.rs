@@ -28,6 +28,7 @@ use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgBox, RelFields, planner};
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
@@ -144,7 +145,7 @@ pub fn sift_agg_dim_path(
         let dw = native::rel_info_raw(dim as *mut _)?;
         let rte = native::rte_ptr(root as *mut _, dw[0])?;
         let rfl = native_ast::rte_flags(rte.cast())?;
-        if node_tag(best.cast_const().cast()) == TAG_INDEX_PATH
+        if node_tag(crate::pg::planner_node(&best.cast())) == TAG_INDEX_PATH
             && (dw[3] & 1) != 0
             && (rfl & 0xff) as u32 == RTE_RELATION
             && ((rfl >> 16) & 1) == 0
@@ -178,8 +179,8 @@ pub fn sift_agg_dim_path(
                 continue;
             }
             let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
-            let col = list_first(sa_args.cast_const().cast());
-            let arr_node = list_nth(sa_args.cast_const().cast(), 1);
+            let col = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
+            let arr_node = list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>();
             if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
                 || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
             {
@@ -188,7 +189,7 @@ pub fn sift_agg_dim_path(
             let pair = native::expression_ptr(copy_object(kk.cast())?, 13, arr_node)?;
             let c = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
             let cond = native::change_ptr(root, 8, c, 0)?;
-            if node_tag(arr_node) == TAG_PARAM {
+            if node_tag(crate::pg::planner_node(&arr_node)) == TAG_PARAM {
                 conds = list_append(conds, cond)?;
                 continue;
             }
@@ -264,7 +265,7 @@ pub fn sift_agg_dim_path(
     }
 }
 fn foreign_walk(n: PgRef<'_, sift_pg_sys::Node>) -> Result<bool, SiftError> {
-    match node_tag(n.as_ptr().cast()) {
+    match node_tag(crate::pg::planner_node(&n.as_ptr().cast())) {
         TAG_PARAM => return Ok(n.cast::<sys::Param>().is_some_and(|p| p.paramkind() != sys::ParamKind::PARAM_EXTERN)),
         TAG_SUBPLAN | TAG_ALT_SUBPLAN | TAG_PLACEHOLDER_VAR => return Ok(true),
         _ => {}
@@ -459,7 +460,7 @@ fn find_tlist_expr(plan: PgRef<'_, sys::Plan>, e: Expr<'_>) -> Result<Option<i32
         let Some(te) = te.and_then(PgRef::cast::<sys::TargetEntry>) else {
             continue;
         };
-        if nodes_equal(raw(te.expr()), raw(e))? {
+        if nodes_equal(crate::pg::planner_node(&raw(te.expr())), crate::pg::planner_node(&raw(e)))? {
             return Ok(Some(i as i32 + 1));
         }
     }
@@ -484,7 +485,7 @@ fn push_key_to_leaves(
     let tle_ex = raw(expr);
     let plan = p.as_ptr().cast();
     let (lt, rt) = (p.lefttree(), p.righttree());
-    match node_tag(plan) {
+    match node_tag(crate::pg::planner_node(&plan)) {
         DIM_TAG_SUBQUERY_SCAN => {
             let sub = p.cast::<sys::SubqueryScan>().and_then(|sq| sq.subplan());
             push_key_to_leaves(sub, col_idx, fact, fatt)
@@ -509,7 +510,7 @@ fn push_key_to_leaves(
             if jt != JOIN_INNER && jt != JOIN_SEMI {
                 return Ok(false);
             }
-            if node_tag(tle_ex.cast_const().cast()) == TAG_VAR {
+            if node_tag(crate::pg::planner_node(&tle_ex.cast())) == TAG_VAR {
                 let vv = pg_fields::var_info(tle_ex.cast());
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -529,18 +530,20 @@ fn push_key_to_leaves(
             Ok(false)
         }
         TAG_SEQ_SCAN | TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN | DIM_TAG_BITMAP_HEAP_SCAN => {
-            let dt = expr_type(tle_ex.cast_const().cast())?;
+            let dt = expr_type(crate::pg::planner_node(&tle_ex.cast()))?;
             let dc = native_ast::collation(tle_ex.cast())? as u32;
             let mut ex: *mut PgNode = ptr::null_mut();
             let sa = raw(fact_key_list(fact, fatt)?).cast_const();
             if !sa.is_null() {
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
-                let a0 = list_first(sa_args.cast_const().cast());
+                let a0 = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
                 if dt == pg_fields::var_type(a0.cast()) as u32 && dc == pg_fields::var_collation(a0.cast()) as u32 {
                     let pair = native::expression_ptr(
                         copy_object(tle_ex.cast_const().cast())?,
                         13,
-                        copy_object(list_nth(sa_args.cast_const().cast(), 1))?,
+                        copy_object(
+                            list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>(),
+                        )?,
                     )?;
                     ex = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
                 }
@@ -553,9 +556,13 @@ fn push_key_to_leaves(
                     };
                     let (l, r) = (l.as_ptr().cast(), r.as_ptr().cast());
                     let cl = raw(item.clause());
-                    let (v, k) = if node_tag(l) == TAG_VAR && node_tag(r) == TAG_CONST {
+                    let (v, k) = if node_tag(crate::pg::planner_node(&l)) == TAG_VAR
+                        && node_tag(crate::pg::planner_node(&r)) == TAG_CONST
+                    {
                         (l, r)
-                    } else if node_tag(r) == TAG_VAR && node_tag(l) == TAG_CONST {
+                    } else if node_tag(crate::pg::planner_node(&r)) == TAG_VAR
+                        && node_tag(crate::pg::planner_node(&l)) == TAG_CONST
+                    {
                         (r, l)
                     } else {
                         continue;

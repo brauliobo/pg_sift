@@ -64,10 +64,10 @@ fn deep_mutator<'pg>(
     unsafe_flag: &mut bool,
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let _ = crate::plan::host::pg::ast_check_stack()?;
-    if n.is_none() || tag_of(n.node()) == TAG_QUERY {
+    if n.is_none() || tag_of(crate::pg::planner_node(&n.node())) == TAG_QUERY {
         return Ok(n);
     }
-    if tag_of(n.node()) == TAG_VAR {
+    if tag_of(crate::pg::planner_node(&n.node())) == TAG_VAR {
         let v0 = nodes::var(crate::pg::tagged(n).and_then(|node| node.cast()));
         let lvl = v0[2] as u32 as usize;
         if lvl < levels.len() {
@@ -75,8 +75,12 @@ fn deep_mutator<'pg>(
             let outer_q = levels[outer_idx];
             let rte = rt_fetch(
                 v0[0] as u32,
-                read::query_rtable(crate::pg::tagged(outer_q).and_then(|node| node.cast())).cast(),
-            )?
+                crate::pg::planner_list(
+                    &read::query_rtable(crate::pg::tagged(outer_q).and_then(|node| node.cast())).cast(),
+                ),
+            )
+            .as_ptr()
+            .cast::<sift_abi::PgList>()
             .cast::<c_void>();
             let entry = unsafe { PgRef::from_raw(rte.cast()) };
             let r0 = nodes::rte(entry);
@@ -150,7 +154,7 @@ fn lp_walk<'pg>(
     if throwing::is_const_list(n.node()) {
         return Ok(false);
     }
-    let t = tag_of(n.node());
+    let t = tag_of(crate::pg::planner_node(&n.node()));
     if mode == 3 {
         if t == TAG_AGGREF {
             *aggs = expressions::append(*aggs, n)?;
@@ -188,7 +192,7 @@ fn lp_mut<'pg>(
     if n.is_none() {
         return Ok(None);
     }
-    let t = tag_of(n.node());
+    let t = tag_of(crate::pg::planner_node(&n.node()));
     if mode == 0 && t == TAG_VAR {
         let v0 = nodes::var(crate::pg::tagged(n).and_then(|node| node.cast()));
         if (v0[2] as u32) == 0 && (v0[0] as u32) == rti {
@@ -208,14 +212,14 @@ fn lp_mut<'pg>(
             return Ok(n);
         }
         for (i, &k) in from.iter().enumerate() {
-            if pg_equal(n.node(), k.node())? {
+            if pg_equal(crate::pg::planner_node(&n.node()), crate::pg::planner_node(&k.node()))? {
                 return expressions::copy_node(to[i]);
             }
         }
     }
     if mode == 3 && t == TAG_AGGREF {
         for (i, &k) in from.iter().enumerate() {
-            if k == n || pg_equal(k.node(), n.node())? {
+            if k == n || pg_equal(crate::pg::planner_node(&k.node()), crate::pg::planner_node(&n.node()))? {
                 return expressions::copy_node(to[i]);
             }
         }
@@ -292,13 +296,15 @@ fn lp_ext_dispatch(
             out[0] = if unsf { 0 } else { u64_p(e.node()) };
         }
         306 => {
-            if tag_of(ap) == TAG_OPER_EXPR {
+            if tag_of(crate::pg::planner_node(&ap)) == TAG_OPER_EXPR {
                 let e = nodes::operator(crate::pg::planner_operator(&ap));
                 let e_args = crate::pg::node_ptr(e[3]);
-                if list_len(e_args) == 2 {
-                    let va = list_first(e_args)?.cast::<c_void>();
-                    let vb = list_nth(e_args, 1)?.cast::<c_void>();
-                    if tag_of(va.cast()) == TAG_VAR && tag_of(vb.cast()) == TAG_VAR {
+                if list_len(crate::pg::planner_node(&e_args)) == 2 {
+                    let va = list_first(crate::pg::planner_list(&e_args)).as_ptr().cast::<c_void>();
+                    let vb = list_nth(crate::pg::planner_list(&e_args), 1).as_ptr().cast::<c_void>();
+                    if tag_of(crate::pg::planner_node(&va.cast())) == TAG_VAR
+                        && tag_of(crate::pg::planner_node(&vb.cast())) == TAG_VAR
+                    {
                         let (rv, lv) = if read::var_no(va) == b { (va, vb) } else { (vb, va) };
                         let r0 = nodes::var(crate::pg::planner_node(&rv.cast()));
                         let l0 = nodes::var(crate::pg::planner_node(&lv.cast()));
@@ -369,11 +375,14 @@ fn lp_ext_dispatch(
             } else {
                 let eo = nodes::operator(crate::pg::planner_operator(&bp));
                 let e_args = crate::pg::node_ptr(eo[3]);
-                let a0 = list_first(e_args)?.cast::<c_void>();
-                let a1 = list_nth(e_args, 1)?.cast::<c_void>();
+                let a0 = list_first(crate::pg::planner_list(&e_args)).as_ptr().cast::<c_void>();
+                let a1 = list_nth(crate::pg::planner_list(&e_args), 1).as_ptr().cast::<c_void>();
                 let lv = if read::var_no(a0) == c as u32 as u64 { a1 } else { a0 };
                 let lno = read::var_no(lv) as u32;
-                let lrte = rt_fetch(lno, read::query_rtable(crate::pg::planner_node(&ap)).cast())?.cast::<c_void>();
+                let lrte =
+                    rt_fetch(lno, crate::pg::planner_list(&read::query_rtable(crate::pg::planner_node(&ap)).cast()))
+                        .as_ptr()
+                        .cast::<c_void>();
                 let r0 = nodes::rte(unsafe { PgRef::from_raw(lrte.cast()) });
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;

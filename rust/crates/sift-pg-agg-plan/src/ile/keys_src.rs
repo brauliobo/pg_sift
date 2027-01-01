@@ -300,7 +300,7 @@ pub unsafe fn sift_agg_rel_sources_alloc(
 pub(crate) fn rel_sources_vec(root: Root<'_>, rel: Rel<'_>) -> Result<Vec<CSiftAggRelSource>, SiftError> {
     let (root, rel) = (raw_root(root), rel.as_ptr().cast::<HostRelOptInfo>());
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let cap = (1 + list_len(ixs.cast_const().cast())).max(1) as usize;
+    let cap = (1 + list_len(crate::pg::planner_node(&ixs.cast()))).max(1) as usize;
     let mut out = Vec::with_capacity(cap);
     let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
     let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
     unsafe {
         ile_pg_entry!(false, {
             let plan = u64_ptr::<c_void>(native::state_raw(ps.cast_mut(), 2, 0, ptr::null_mut(), 0)?[0]);
-            match node_tag(plan.cast_const().cast()) {
+            match node_tag(crate::pg::planner_node(&plan.cast())) {
                 TAG_SEQ_SCAN => {
                     let qual = u64_ptr::<c_void>(native::state_raw(plan.cast(), 0, 0, ptr::null_mut(), 0)?[3]);
                     *conds = qual.cast();

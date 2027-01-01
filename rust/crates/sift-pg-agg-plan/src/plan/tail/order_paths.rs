@@ -34,7 +34,10 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 
 fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftError> {
-    let Some(s) = OwnedAggSpec::unpack(list_first(crate::pg::node_ptr(priv_list))?)? else {
+    let Some(s) = OwnedAggSpec::unpack(
+        list_first(crate::pg::planner_list(&crate::pg::node_ptr(priv_list))).as_ptr().cast::<sift_abi::PgList>(),
+    )?
+    else {
         return Ok(None);
     };
     // SAFETY: `s` owns a live unpacked `CSiftAggSpec`.
@@ -231,7 +234,7 @@ fn order_ext<'pg>(
     let methods = snapshot::plan_methods();
     match d {
         1 => {
-            if tag_of(a.node()) != TAG_CUSTOM_PATH {
+            if tag_of(crate::pg::planner_node(&a.node())) != TAG_CUSTOM_PATH {
                 return Ok(out);
             }
             let p0 = nodes::path(unsafe { PgRef::from_raw(a.cast()) });
@@ -244,7 +247,8 @@ fn order_ext<'pg>(
             let Some(mut sp) = unpack_orderable_spec(p2[2])? else {
                 return Ok(out);
             };
-            let scan_tlist = list_nth(crate::pg::node_ptr(p2[2]), 1)?.cast::<c_void>();
+            let scan_tlist =
+                list_nth(crate::pg::planner_list(&crate::pg::node_ptr(p2[2])), 1).as_ptr().cast::<c_void>();
             let paid = sp.nord > 0;
             let nkeys = sp.keys.count() as u64;
             sp.nord = 0;
@@ -295,7 +299,9 @@ fn order_ext<'pg>(
         }
         5 => {
             if in_u64.first() == Some(&1) {
-                let em = nodes::member(crate::pg::planner_node(&list_nth(a.node(), c_arg as i32)?.cast()));
+                let em = nodes::member(crate::pg::planner_node(
+                    &list_nth(crate::pg::planner_list(&a.node()), c_arg as i32).as_ptr().cast(),
+                ));
                 out = [em[0], em[1], em[2], 0];
             } else {
                 let pk = nodes::pathkey(crate::pg::tagged(a).and_then(|node| node.cast()));
@@ -368,7 +374,7 @@ fn order_ext<'pg>(
                 crate::pg::node_ptr(ptl),
             )?;
             let sub = w2[0];
-            let st = tag_of(crate::pg::node_ptr(sub));
+            let st = tag_of(crate::pg::planner_node(&crate::pg::node_ptr(sub)));
             let inner = if st == TAG_SORT_PATH || st == TAG_INCSORT_PATH {
                 nodes::path_children(unsafe { PgRef::from_raw(crate::pg::u64_const(sub)) })[0]
             } else {
@@ -381,9 +387,9 @@ fn order_ext<'pg>(
                 let p1 = nodes::path_cost(unsafe { PgRef::from_raw(a.cast()) });
                 out[0] = p1[0];
                 out[1] = p1[2];
-            } else if tag_of(a.node()) == TAG_PROJ_PATH {
+            } else if tag_of(crate::pg::planner_node(&a.node())) == TAG_PROJ_PATH {
                 out[0] = nodes::path_children(unsafe { PgRef::from_raw(a.cast()) })[0];
-            } else if tag_of(a.node()) == TAG_SUBQ_PATH {
+            } else if tag_of(crate::pg::planner_node(&a.node())) == TAG_SUBQ_PATH {
                 out[0] = nodes::path_children(unsafe { PgRef::from_raw(a.cast()) })[0];
                 out[1] = crate::plan::host::client::fd_get(a.node(), fields::FD_PATH_PARENT);
             }
@@ -451,12 +457,13 @@ pub fn order_paths_impl(
             let Some(mut sp) = unpack_orderable_spec(p2[2])? else {
                 continue;
             };
-            let scan_tl: Vec<_> = list_ptrs(list_nth(crate::pg::node_ptr(p2[2]), 1)?.cast()).collect();
+            let scan_tl: Vec<_> =
+                list_ptrs(list_nth(crate::pg::planner_list(&crate::pg::node_ptr(p2[2])), 1).as_ptr().cast()).collect();
             let (mut pos, mut sortop) = (-1i32, 0u32);
             for &em in &members {
                 let e = nodes::member(crate::pg::planner_node(&em));
                 let e0 = crate::pg::node_ptr(e[0]);
-                if e[2] != 0 || tag_of(e0) != TAG_VAR {
+                if e[2] != 0 || tag_of(crate::pg::planner_node(&e0)) != TAG_VAR {
                     continue;
                 }
                 for (k, &te) in scan_tl.iter().enumerate() {
@@ -464,7 +471,9 @@ pub fn order_paths_impl(
                         break;
                     }
                     let tex = (read::tle_expr(crate::pg::planner_node(&te))).cast::<c_void>();
-                    if tag_of(tex.cast()) == TAG_VAR && pg_equal(tex.cast(), e0)? {
+                    if tag_of(crate::pg::planner_node(&tex.cast())) == TAG_VAR
+                        && pg_equal(crate::pg::planner_node(&tex.cast()), crate::pg::planner_node(&e0))?
+                    {
                         pos = k as i32;
                         sortop = catalog::sort_operator(pk.cast(), e[1])? as u32;
                         break;

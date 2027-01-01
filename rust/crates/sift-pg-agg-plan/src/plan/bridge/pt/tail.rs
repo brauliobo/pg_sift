@@ -27,7 +27,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             return Ok((code, u64_p(stripped)));
         }
         if b == 2 || b == 3 {
-            while !n.is_null() && tag_of(n) == TAG_RELABEL {
+            while !n.is_null() && tag_of(crate::pg::planner_node(&n)) == TAG_RELABEL {
                 let rl = nodes::relabel(planner_node(&n));
                 let arg = crate::pg::node_ptr(rl[0]);
                 if b == 2 {
@@ -44,7 +44,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                 n = arg;
             }
         }
-        Ok((tag_of(n), n as usize as u64))
+        Ok((tag_of(crate::pg::planner_node(&n)), n as usize as u64))
     }
     fn walk_children(&self, a: u64, d: i32, b: u64) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
         let ptr = crate::pg::node_ptr(a);
@@ -421,7 +421,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn set_tle_expr(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({
-            let t = tag_of(crate::pg::node_ptr(a));
+            let t = tag_of(crate::pg::planner_node(&crate::pg::node_ptr(a)));
             if t == TAG_TARGET_ENTRY {
                 set::target_expr(required_node(&crate::pg::node_ptr(a))?, b);
             } else if t == TAG_BOOL_TEST {
@@ -555,7 +555,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(pt_date_op_kind(a as u32))
     }
     fn expr_equal(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(pg_equal(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
+        Ok(u64::from(pg_equal(
+            crate::pg::planner_node(&crate::pg::node_ptr(a)),
+            crate::pg::planner_node(&crate::pg::node_ptr(b)),
+        )?))
     }
     fn expr_eq_compat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(catalog::compatible_equality(a, b)?)

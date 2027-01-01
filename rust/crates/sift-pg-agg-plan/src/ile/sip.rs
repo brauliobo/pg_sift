@@ -28,6 +28,7 @@ use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
 use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 use sift_pg_agg_exec::filter::sip::CSiftSipFilter;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
 type Scan<'a> = PgRef<'a, sift_abi::PgCustomScanState>;
 type Estate<'a> = PgRef<'a, sift_abi::PgExecutorState>;
@@ -267,10 +268,11 @@ unsafe fn sip_build(
 ) -> Result<*mut PgNode, SiftError> {
     // SAFETY: `css`, `estate`, `cxt`, and `st.priv_list`/`st.dimqual` are live PG executor handles.
     unsafe {
-        let ints = list_first(leaf_ptr(st.priv_list));
-        let dim_oid = list_nth_int(ints.cast(), 2) as u32;
-        let key_att = list_nth_int(ints.cast(), 5) as i16;
-        let est_rows = f64::from(list_nth_int(ints.cast(), 6));
+        let private = leaf_ptr(st.priv_list);
+        let ints = list_first(crate::pg::planner_list(&private)).and_then(|list| list.cells()).unwrap_or_default();
+        let dim_oid = list_nth_int(ints, 2) as u32;
+        let key_att = list_nth_int(ints, 5) as i16;
+        let est_rows = f64::from(list_nth_int(ints, 6));
         let dim = native::close_ptr(0, u64::from(dim_oid), ACCESS_SHARE_LOCK as u64)?;
         let csw = native::custom_state_raw(css.as_ptr().cast(), 0, ptr::null_mut())?;
         let ec = u64_ptr::<c_void>(csw[5]);
@@ -357,11 +359,12 @@ fn sip_key_input(
     enter: bool,
     inp: &mut SiftAggInputC,
 ) -> Result<c_int, SiftError> {
-    let ints = list_first(leaf_ptr(st.priv_list));
-    let src_oid = list_nth_int(ints.cast(), 0) as u32;
-    let fact_rti = list_nth_int(ints.cast(), 1) as u32;
-    let fact_key = list_nth_int(ints.cast(), 4) as i16;
-    let is_table = list_nth_int(ints.cast(), 7) != 0;
+    let private = leaf_ptr(st.priv_list);
+    let ints = list_first(crate::pg::planner_list(&private)).and_then(|list| list.cells()).unwrap_or_default();
+    let src_oid = list_nth_int(ints, 0) as u32;
+    let fact_rti = list_nth_int(ints, 1) as u32;
+    let fact_key = list_nth_int(ints, 4) as i16;
+    let is_table = list_nth_int(ints, 7) != 0;
     let source = native::explain_ptr(
         0,
         u64::from(src_oid),
@@ -384,11 +387,14 @@ fn sip_key_input(
 }
 
 unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Result<(), SiftError> {
-    let ints = list_first(leaf_ptr(st.priv_list));
-    let pushed = list_nth(leaf_ptr(st.priv_list), SIFT_SIP_PRIV_FACT_QUALS);
-    let src_oid = list_nth_int(ints.cast(), 0) as u32;
-    let fact_rti = list_nth_int(ints.cast(), 1) as u32;
-    let covered_flag = list_nth_int(ints.cast(), 8) != 0;
+    let private = leaf_ptr(st.priv_list);
+    let ints = list_first(crate::pg::planner_list(&private)).and_then(|list| list.cells()).unwrap_or_default();
+    let pushed = list_nth(crate::pg::planner_list(&leaf_ptr(st.priv_list)), SIFT_SIP_PRIV_FACT_QUALS)
+        .as_ptr()
+        .cast::<sift_abi::PgNode>();
+    let src_oid = list_nth_int(ints, 0) as u32;
+    let fact_rti = list_nth_int(ints, 1) as u32;
+    let covered_flag = list_nth_int(ints, 8) != 0;
     let mut inp: SiftAggInputC = FromZeros::new_zeroed();
     let slot = sip_key_input(st, css, estate, st.dsm.is_none(), &mut inp)?;
     let esw = native::custom_state_raw(estate.as_ptr().cast(), 3, ptr::null_mut())?;
@@ -490,8 +496,10 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
         let cur_rel = u64_ptr::<c_void>(csw[2]);
         let priv_l = u64_ptr::<c_void>(csw[6]);
         let qcx = crate::pg::node_ptr(native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0]);
-        let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS);
-        let dimqual = native::custom_state_ptr(dim_q, 5, ptr::null_mut())?;
+        let private = priv_l.cast();
+        let dim_q = list_nth(crate::pg::planner_list(&private), SIFT_SIP_PRIV_DIM_QUALS);
+        let dimqual =
+            native::custom_state_ptr(dim_q.map_or(ptr::null_mut(), |n| n.as_ptr().cast()), 5, ptr::null_mut())?;
         // SAFETY: the scan owns its open relation, plan and query context throughout initialization.
         let (attnos, context) = unsafe {
             (sip_begin_attrs_vec(planner::live(cur_rel)?, planner::live(cs)?)?, McxtRef::from_raw(qcx.cast()))
@@ -827,10 +835,12 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
         unsafe {
             with_sip_state(raw, |st| {
                 let ss = if st.has_par_totals { &st.par_totals } else { &st.stats };
-                let ints = list_first(leaf_ptr(st.priv_list));
-                let src_oid = list_nth_int(ints.cast(), 0) as u32;
-                let dim_oid = list_nth_int(ints.cast(), 2) as u32;
-                let is_table = list_nth_int(ints.cast(), 7) != 0;
+                let private = leaf_ptr(st.priv_list);
+                let ints =
+                    list_first(crate::pg::planner_list(&private)).and_then(|list| list.cells()).unwrap_or_default();
+                let src_oid = list_nth_int(ints, 0) as u32;
+                let dim_oid = list_nth_int(ints, 2) as u32;
+                let is_table = list_nth_int(ints, 7) != 0;
                 native::explain(6, es, 0, u64::from(src_oid), u64::from(is_table))?;
                 leaf::explain_lookup(es, dim_oid)?;
                 if st.ran || st.has_par_totals {

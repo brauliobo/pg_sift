@@ -95,7 +95,9 @@ pub(super) fn plan_cte_alt_rs<'a>(
         && crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt)?;
     let mut rewrites = cte_rewrite_rs(typed(alt), found, scope_keys, union_collapsed)?;
     let only_pruned = pruned_only_cand && !rewrites.0 && !rewrites.1 && !rewrites.2 && !rewrites.3 && !rewrites.4;
-    let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(alt.as_ptr(), pp.parse.as_ptr())?);
+    let changed = only_pruned
+        || ((rewrites.0 || rewrites.1)
+            && !pg_equal(crate::pg::planner_node(&alt.as_ptr()), crate::pg::planner_node(&pp.parse.as_ptr()))?);
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let enable_hj = (gf.flags & (1 << 9)) != 0;

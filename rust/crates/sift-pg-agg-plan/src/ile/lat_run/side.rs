@@ -35,7 +35,7 @@ impl IleLatHost<'_> {
             let pv = native::plain_var_ptr(p as *mut _)?;
             probe = if !pv.is_null() { pv } else { p };
             lok = ok;
-            agr = ok && join_key_types_agree(expr_type(probe)?, kty, icoll)?;
+            agr = ok && join_key_types_agree(expr_type(crate::pg::planner_node(&probe))?, kty, icoll)?;
         }
         Ok((
             LatSideIr {
