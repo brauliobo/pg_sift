@@ -211,7 +211,7 @@ pub(crate) unsafe fn open_segment<'cx>(
             fmt11: seg.fmt >= SIFT_SEGFMT_FMT11,
             slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
         };
-        seg.dict = crate::dict::SegDict::open(&raw mut seg.sr, h, format, mcxt)?;
+        seg.dict = crate::dict::SegDict::open(&mut seg.sr, h, format, mcxt)?;
         seg_sr_release(&mut seg.sr);
         Ok(seg)
     }

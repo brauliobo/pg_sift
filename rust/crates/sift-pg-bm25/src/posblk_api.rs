@@ -56,11 +56,9 @@ unsafe fn append_vec_to_posbytes(out: &mut SiftPosBytes, bytes: &[u8]) -> Result
 }
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut SiftPosBytes) {
-    unsafe {
-        let bytes = unwrap_or_raise(sift_rs_posblk_encode(opt_slice(p, len), k));
-        unwrap_or_raise(append_vec_to_posbytes(&mut *out, &bytes));
-    }
+pub(crate) fn sift_posblk_put(bytes: &[u8], k: u32, out: &mut SiftPosBytes) {
+    let encoded = unwrap_or_raise(sift_rs_posblk_encode(bytes, k));
+    unwrap_or_raise(unsafe { append_vec_to_posbytes(out, &encoded) });
 }
 pub unsafe fn sift_posblk_record(bk: &mut SiftPosBlk, i: u32, out: &mut SiftPosBytes) -> bool {
     unsafe {
@@ -73,21 +71,18 @@ pub unsafe fn sift_posblk_record(bk: &mut SiftPosBlk, i: u32, out: &mut SiftPosB
 }
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_posblk_leb(b: *const u8, len: u32, k: u32, out: *mut SiftPosBytes, lend: *mut usize) -> bool {
-    unsafe {
-        let mut bk: SiftPosBlk = FromZeros::new_zeroed();
-        if !crate::posblk::sift_posblk_open(&raw mut bk, b, len, k) {
+pub(crate) fn sift_posblk_leb(bytes: &[u8], k: u32, out: &mut SiftPosBytes, lend: &mut [usize]) -> bool {
+    let mut bk: SiftPosBlk = FromZeros::new_zeroed();
+    if !crate::posblk::sift_posblk_open(&mut bk, bytes, k) {
+        return false;
+    }
+    for i in 0..k {
+        if !unsafe { sift_posblk_record(&mut bk, i, out) } {
             return false;
         }
-        let bk = &mut bk;
-        for i in 0..k {
-            if !sift_posblk_record(bk, i, &mut *out) {
-                return false;
-            }
-            *lend.add(i as usize) = (*out).len;
-        }
-        true
+        lend[i as usize] = out.len;
     }
+    true
 }
 fn pos_bits_flush(w: &mut PosStreamBits, dst: &RunSpool, pad: bool) -> Result<u64, SiftError> {
     if pad {
@@ -99,11 +94,11 @@ fn pos_bits_flush(w: &mut PosStreamBits, dst: &RunSpool, pad: bool) -> Result<u6
     }
     Ok(bytes.len() as u64)
 }
-unsafe fn pos_file_leb(file: *mut HostBufFile) -> Result<u32, SiftError> {
+unsafe fn pos_file_leb(file: &mut HostBufFile) -> Result<u32, SiftError> {
     let (mut v, mut bits) = (0u32, 0u32);
     loop {
         let mut byte = 0u8;
-        call_host(|eb| unsafe { sift_host_buffile_read_exact(file, &mut byte, 1, eb) })?;
+        call_host(|eb| unsafe { sift_host_buffile_read_exact(core::ptr::from_mut(file), &mut byte, 1, eb) })?;
         if bits >= 35 {
             return Err(SiftError::invariant("sift: invalid spooled position varint"));
         }
@@ -114,7 +109,7 @@ unsafe fn pos_file_leb(file: *mut HostBufFile) -> Result<u32, SiftError> {
         bits += 7;
     }
 }
-unsafe fn pos_file_first_and_gaps(file: *mut HostBufFile) -> Result<(u32, u32), SiftError> {
+unsafe fn pos_file_first_and_gaps(file: &mut HostBufFile) -> Result<(u32, u32), SiftError> {
     unsafe {
         let f = pos_file_leb(file)?;
         let g = if (f & 1) != 0 { pos_file_leb(file)? + 1 } else { 0 };
@@ -122,7 +117,7 @@ unsafe fn pos_file_first_and_gaps(file: *mut HostBufFile) -> Result<(u32, u32), 
     }
 }
 unsafe fn pos_stream_gaps(
-    src: *mut HostBufFile,
+    src: &mut HostBufFile,
     k: u32,
     w: &mut PosStreamBits,
     dst: &RunSpool,
@@ -148,18 +143,18 @@ unsafe fn pos_stream_gaps(
     }
 }
 pub(crate) unsafe fn posblk_stream(
-    src: *mut sift_pg_base::abi::engine::CStreamWriter,
+    src: &mut sift_pg_base::abi::engine::CStreamWriter,
     dst: &RunSpool,
     len: usize,
     k: u32,
 ) -> Result<usize, SiftError> {
     unsafe {
-        let file = src.cast::<HostBufFile>();
-        call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+        let file = &mut *core::ptr::from_mut(src).cast::<HostBufFile>();
+        call_host(|eb| sift_host_buffile_seek(core::ptr::from_mut(file), 0, 0, SEEK_SET, eb))?;
         if len <= 1024 * 1024 {
             let raw = pg_alloc_res::<u8>(None, len.max(1), false, false)?;
             if len > 0
-                && let Err(e) = call_host(|eb| sift_host_buffile_read_exact(file, raw, len, eb))
+                && let Err(e) = call_host(|eb| sift_host_buffile_read_exact(core::ptr::from_mut(file), raw, len, eb))
             {
                 pg_pfree(raw);
                 return Err(e);
@@ -187,14 +182,14 @@ pub(crate) unsafe fn posblk_stream(
         }
         let plan = posblk_stream_plan(&first[..k as usize], &count[..k as usize], ngaps, sum, len);
         let Some(PosblkStreamPlan { header, width, multi, kr, .. }) = plan else {
-            call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+            call_host(|eb| sift_host_buffile_seek(core::ptr::from_mut(file), 0, 0, SEEK_SET, eb))?;
             dst.write(&[BLK_RAW])?;
             let mut buf = [0u8; BLCKSZ];
             let mut left = len;
             while left > 0 {
                 check_interrupts_err()?;
                 let take = left.min(BLCKSZ);
-                call_host(|eb| sift_host_buffile_read_exact(file, buf.as_mut_ptr(), take, eb))?;
+                call_host(|eb| sift_host_buffile_read_exact(core::ptr::from_mut(file), buf.as_mut_ptr(), take, eb))?;
                 dst.write(&buf[..take])?;
                 left -= take;
             }
@@ -209,10 +204,10 @@ pub(crate) unsafe fn posblk_stream(
             let mut written = 0u64;
             if multi != 0 {
                 if kr != 0 {
-                    call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+                    call_host(|eb| sift_host_buffile_seek(core::ptr::from_mut(file), 0, 0, SEEK_SET, eb))?;
                     written += pos_stream_gaps(file, k, &mut w, dst, kr, false)?;
                 }
-                call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
+                call_host(|eb| sift_host_buffile_seek(core::ptr::from_mut(file), 0, 0, SEEK_SET, eb))?;
                 written += pos_stream_gaps(file, k, &mut w, dst, kr, true)?;
             }
             written += pos_bits_flush(&mut w, dst, true)?;

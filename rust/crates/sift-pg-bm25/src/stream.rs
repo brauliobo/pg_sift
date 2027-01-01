@@ -14,8 +14,8 @@ pub(crate) struct StreamRef(NonNull<CSiftStreamReader>);
 impl StreamRef {
     /// # Safety
     /// `sr` must be an open reader that outlives the result, and no reference to it may be live during a method call.
-    pub(crate) unsafe fn new(sr: *mut CSiftStreamReader) -> Result<Self, SiftError> {
-        NonNull::new(sr).map(Self).ok_or_else(|| SiftError::invariant("sift: null segment stream"))
+    pub(crate) unsafe fn new(sr: &mut CSiftStreamReader) -> Self {
+        Self(NonNull::from(sr))
     }
 
     pub(crate) fn len(&self) -> u64 {

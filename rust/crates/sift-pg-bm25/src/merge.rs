@@ -198,8 +198,8 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
 unsafe fn pick_into(
     index: &HostRel,
     pol: &SiftMergePolicy,
-    snap: *const CSiftDirSnapshot,
-    sel: *mut SiftSegEntry,
+    snap: &CSiftDirSnapshot,
+    sel: &mut [SiftSegEntry],
     pick: impl FnOnce(
         &mut MergeQueue,
         &[SiftSegEntry],
@@ -207,12 +207,12 @@ unsafe fn pick_into(
     ) -> Result<Vec<SiftSegEntry>, SiftError>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let segs = pg_dir_segs(&*snap.cast());
+        let segs = pg_dir_segs(&*core::ptr::from_ref(snap).cast());
         let picked = pick(&mut MergeQueue::new(segs, pol.max_merge_bytes), segs, &mut |entry| match pol.mostly_dead {
             Some(test) => crate::dispatch::host_try(|| test(ptr::from_ref(index).cast_mut().cast(), entry)),
             None => segment_mostly_dead(index, entry, pol.dead_pct),
         })?;
-        opt_slice_mut(sel, picked.len()).copy_from_slice(&picked);
+        sel[..picked.len()].copy_from_slice(&picked);
         Ok(picked.len() as c_int)
     }
 }
@@ -223,9 +223,13 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
     sel: *mut SiftSegEntry,
 ) -> c_int {
     unsafe {
-        unwrap_or_raise(pick_into(&*index, &*pol, snap, sel, |queue, segs, dead| {
-            Ok(queue.pick_dead(segs, dead)?.into_iter().collect())
-        }))
+        unwrap_or_raise(pick_into(
+            &*index,
+            &*pol,
+            &*snap.cast(),
+            opt_slice_mut(sel, (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).nsegs.max(0) as usize),
+            |queue, segs, dead| Ok(queue.pick_dead(segs, dead)?.into_iter().collect()),
+        ))
     }
 }
 pub unsafe extern "C" fn sift_merge_pick(
@@ -237,8 +241,12 @@ pub unsafe extern "C" fn sift_merge_pick(
 ) -> c_int {
     unsafe {
         let pol = &*pol;
-        unwrap_or_raise(pick_into(&*index, pol, snap, sel, |queue, segs, dead| {
-            queue.pick(segs, &pol.rules(), force, dead)
-        }))
+        unwrap_or_raise(pick_into(
+            &*index,
+            pol,
+            &*snap,
+            opt_slice_mut(sel, (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).nsegs.max(0) as usize),
+            |queue, segs, dead| queue.pick(segs, &pol.rules(), force, dead),
+        ))
     }
 }

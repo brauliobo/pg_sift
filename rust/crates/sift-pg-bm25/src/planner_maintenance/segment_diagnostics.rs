@@ -109,17 +109,17 @@ pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
             }
             let mut blk = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
             let mut back = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
-            sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk);
+            sift_posblk_put(&rec, k as u32, &mut blk);
             let mut buf = vec![0u8; blk.len + 8];
             sift_pg_base::guard::copy_opt(blk.data, buf.as_mut_ptr(), blk.len);
             let mut same = true;
-            let leb_ok = sift_posblk_leb(buf.as_ptr(), blk.len as u32, k as u32, &raw mut back, lend.as_mut_ptr());
+            let leb_ok = sift_posblk_leb(&buf[..blk.len], k as u32, &mut back, &mut lend);
             let back_slice = opt_slice(back.data, back.len);
             if !leb_ok || back.len != rec.len() || back_slice != rec.as_slice() || lend[k - 1] != back.len {
                 same = false;
             }
             let mut bk: SiftPosBlk = sift_pg_base::zero::FromZeros::new_zeroed();
-            if !sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) {
+            if !sift_posblk_open(&mut bk, &buf[..blk.len], k as u32) {
                 same = false;
             }
             let mut idx = 0usize;
@@ -129,7 +129,7 @@ pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
                 }
                 let mut v = vec![0u32; bk.cnt[idx] as usize];
                 if bk.cnt[idx] != cnt[idx]
-                    || !sift_posblk_get(&raw mut bk, idx as u32, v.as_mut_ptr())
+                    || !sift_posblk_get(&mut bk, idx as u32, &mut v)
                     || v.as_slice() != &exp[off[idx]..off[idx] + cnt[idx] as usize]
                 {
                     same = false;
@@ -147,11 +147,11 @@ pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftEr
                     let pos = rng.range(0, (blk.len - 1) as u64) as usize;
                     dmg[pos] = rng.next_u64() as u8;
                     back.len = 0;
-                    let _ = sift_posblk_leb(dmg.as_ptr(), blk.len as u32, k as u32, &raw mut back, lend.as_mut_ptr());
-                    if sift_posblk_open(&raw mut bk, dmg.as_ptr(), blk.len as u32, k as u32) {
+                    let _ = sift_posblk_leb(&dmg[..blk.len], k as u32, &mut back, &mut lend);
+                    if sift_posblk_open(&mut bk, &dmg[..blk.len], k as u32) {
                         for i in 0..k {
                             let mut v = vec![0u32; bk.cnt[i] as usize];
-                            if !sift_posblk_get(&raw mut bk, i as u32, v.as_mut_ptr()) {
+                            if !sift_posblk_get(&mut bk, i as u32, &mut v) {
                                 break;
                             }
                         }

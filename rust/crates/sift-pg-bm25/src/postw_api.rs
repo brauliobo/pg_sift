@@ -251,7 +251,7 @@ impl PostwHost for PostingHost<'_> {
         // SAFETY: the raw file and position spool are open.
         let pos = self.output.spool.opened(SpoolSlot::Pos)?;
         // SAFETY: the raw file is open.
-        unsafe { posblk_stream(self.output.rawfile, pos, rawlen, n) }
+        unsafe { posblk_stream(&mut *self.output.rawfile, pos, rawlen, n) }
     }
 
     fn rawfile_close(&mut self) {

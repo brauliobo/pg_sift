@@ -18,12 +18,11 @@ fn leb_unchecked(p: &mut usize, src: &[u8]) -> u32 {
         0
     }
 }
-pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u32) -> bool {
-    if bk.is_null() || b.is_null() || len < 1 || k == 0 || (k as usize) > SIFT_POS_EVERY {
+pub fn sift_posblk_open(out: &mut SiftPosBlk, bytes: &[u8], k: u32) -> bool {
+    if bytes.is_empty() || k == 0 || (k as usize) > SIFT_POS_EVERY {
         return false;
     }
-    let (ku, nbits) = (k as usize, u64::from(len) * 8);
-    let (bytes, out) = unsafe { (sift_pg_base::guard::opt_slice(b, len as usize), &mut *bk) };
+    let (ku, nbits, b) = (k as usize, (bytes.len() as u64) * 8, bytes.as_ptr());
     if (bytes[0] & BLK_RAW) != 0 {
         if bytes[0] != BLK_RAW {
             return false;
@@ -191,18 +190,17 @@ unsafe fn record_bytes<'a>(bk: &SiftPosBlk, idx: usize) -> Option<&'a [u8]> {
     (idx < bk.k as usize && !bk.b.is_null())
         .then(|| unsafe { sift_pg_base::guard::opt_slice(bk.b, (bk.nbits / 8) as usize) })
 }
-pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
+pub fn sift_posblk_get(bk: &mut SiftPosBlk, i: u32, out: &mut [u32]) -> bool {
     unsafe {
-        if bk.is_null() || v.is_null() {
-            return false;
-        }
-        let bk = &mut *bk;
         let idx = i as usize;
         let Some(bytes) = record_bytes(bk, idx) else {
             return false;
         };
         let n = bk.cnt[idx] as usize;
-        let out = sift_pg_base::guard::opt_slice_mut(v, n);
+        if out.len() < n {
+            return false;
+        }
+        let out = &mut out[..n];
         if (bytes[0] & BLK_RAW) != 0 {
             let mut q = bk.gofs[idx] as usize;
             let mut pos = leb_unchecked(&mut q, bytes) >> 1;

@@ -69,13 +69,13 @@ impl SegDict {
     /// # Safety
     /// `sr` must be open and live as long as `mcxt`, which owns the returned dictionary.
     pub(crate) unsafe fn open(
-        sr: *mut CSiftStreamReader,
+        sr: &mut CSiftStreamReader,
         hdr: &CSiftSegHeaderData,
         format: DictFormat,
         mcxt: Option<&HostMemCtx>,
     ) -> Result<*mut Self, SiftError> {
         // SAFETY: the caller keeps `sr` open for the life of the dictionary.
-        let mut stream = unsafe { StreamRef::new(sr) }?;
+        let mut stream = unsafe { StreamRef::new(sr) };
         let (dict, idx, end) = (&hdr.sections[SIFT_SEC_DICT], &hdr.sections[SIFT_SEC_DICTIDX], stream.len());
         let mut state = DictReaderState::open(
             &mut stream,
