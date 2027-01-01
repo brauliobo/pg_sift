@@ -109,6 +109,12 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let aff2 = affected_set(&eng_v2, &bm2, &gens);
     assert_eq!(aff1, aff2);
     assert!(!aff1.is_empty());
+    for &gen_id in &gens {
+        assert_eq!(eng_v2.cached_payload_clean(b"k1", gen_id), eng_v2.payload_clean(&bm2, gen_id));
+    }
+    let (exact, _) = eng_v2.affected_bitmap(b"inexact", false, false, false, true, true, &[], &[]).unwrap();
+    assert!(!exact);
+    assert!(!eng_v2.cached_payload_clean(b"inexact", gens[0]));
 
     // Verify selective shard decode touches <= 5 out of 16 shards.
     let mut probe_bm = vec![0u8; (npayloads + 7) / 8 + 1];
@@ -131,6 +137,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         let _ = eng_v2.affected_bitmap(&key, false, true, false, false, true, &dirty_eids, &dirty_mhs).unwrap();
     }
     let dt_v2 = t2.elapsed();
+    assert!(gens.iter().all(|&gen_id| !eng_v2.cached_payload_clean(b"k1", gen_id)));
 
     eprintln!(
         "LKRT 20k-payload probe ({} iters, 5 dirty keys): v1={:?} v2={:?} (shards={}/{}, speedup={:.2}x)",

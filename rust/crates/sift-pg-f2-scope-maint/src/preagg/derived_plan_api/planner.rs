@@ -11,15 +11,15 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::derived_host_plan::CPlanSnapshot;
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
 use crate::host::{
-    SiftLookupPlanPartArgs, sift_bsort_end, sift_compact_lineage_read_desc, sift_lookup_plan_ctx_end,
-    sift_lookup_plan_ctx_init, sift_lookup_plan_part, sift_maint_step_active,
+    SiftLookupPlanPartArgs, sift_bsort_end, sift_compact_lineage_read_desc, sift_lookup_plan_ctx_init,
+    sift_lookup_plan_part, sift_maint_step_active,
 };
 use crate::preagg::api::abi::{CDerivedBase, CDerivedOps, CPreaggIndexSpec};
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::io_read::unsettled_carry_ok;
-use crate::shared::{CLookupPartImpact, CLookupPlanCtx, CSiftCompactLineageView, LookupView};
+use crate::shared::{CLookupPartImpact, CSiftCompactLineageView, LookupPlan, LookupView};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -135,7 +135,7 @@ struct Planner<'a> {
     may_reuse: bool,
     by_granule: bool,
     budget: &'a PlanBudget,
-    lookups: CLookupPlanCtx,
+    lookups: LookupPlan,
     plan: DirtyPlan<'a>,
     sources_found: i32,
     window_started: bool,
@@ -257,7 +257,7 @@ impl<'a> Planner<'a> {
         let parts = cx.alloc_zeroed_slice(nparts)?;
         let plan = DirtyPlan { cx, parts, totals: PlanTotals::default(), cursor, target_gen: 0 };
         let budget: &PlanBudget = cx.alloc(PlanBudget::new(cap))?;
-        let (lookups, window_started, sources_found) = (CLookupPlanCtx::default(), false, 0);
+        let (lookups, window_started, sources_found) = (LookupPlan::default(), false, 0);
         let mut planner =
             Self { inputs, purpose, may_reuse, by_granule, budget, lookups, plan, sources_found, window_started };
         planner.open_lookups()?;
@@ -273,16 +273,16 @@ impl<'a> Planner<'a> {
         };
         let args = SiftLookupPlanCtxInitArgs {
             lctx: &mut self.lookups,
-            index: index.as_ptr(),
+            index,
             spec: ptr::from_ref(spec).cast(),
             ledger,
-            view: view.as_ptr(),
+            view,
             verdict,
-            cx: self.plan.cx.as_ptr(),
+            cx: self.plan.cx,
             budget: Some(self.budget),
         };
         // SAFETY: `DirtyPlan::build` promises that the inputs are valid.
-        Ok(guard(|| unsafe { sift_lookup_plan_ctx_init(args) })?)
+        guard(|| unsafe { sift_lookup_plan_ctx_init(args) })?
     }
 
     fn run(mut self, sources: &[SiftDerivedSourcePart]) -> Result<DirtyPlan<'a>, SiftError> {
@@ -306,8 +306,6 @@ impl<'a> Planner<'a> {
         if refresh && !totals.has_work && !totals.budget_deferred && cursor.src_gen != 0 {
             self.start_new_round(sources, last_gen)?;
         }
-        // SAFETY: the routes were opened for this plan.
-        guard(|| unsafe { sift_lookup_plan_ctx_end(&raw mut self.lookups) })?;
         if let (false, true, Some(ledger)) = (refresh, self.may_reuse, self.inputs.previous)
             && self.plan.totals.dirty_parts == 0
         {
@@ -415,12 +413,12 @@ impl<'a> Planner<'a> {
             return Ok(true);
         };
         let args = SiftLookupPlanPartArgs {
-            index: index.as_ptr(),
+            index,
             base: ptr::from_ref(base).cast(),
             spec: spec.map_or(ptr::null(), ptr::from_ref).cast(),
             source,
             ledger,
-            view: view.as_ptr(),
+            view,
             verdict,
             lctx: &self.lookups,
             note_stats: damage.is_some() && matches!(self.purpose, Purpose::Refresh { .. }),

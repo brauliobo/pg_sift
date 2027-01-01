@@ -15,7 +15,7 @@ use crate::preagg::lookup::read_api::{
     sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_matches_view,
     sift_derived_list_open_plan, sift_derived_list_refs_match,
 };
-use crate::shared::{CLookupPlanCtx, LookupView};
+use crate::shared::{LookupPlan, LookupView};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_derived::lookup::{MergeSlotAction, decide_merge_slot_rdep};
@@ -55,7 +55,7 @@ pub(super) struct LookupCheck<'a> {
     spec: &'a CPreaggIndexSpec,
     previous: &'a SiftDerivedLedger,
     view: LookupView<'a>,
-    plan: CLookupPlanCtx,
+    plan: LookupPlan,
     payload: Option<(SiftDerivedRecord, PayloadState)>,
     payload_cx: PgMemCtx<'a>,
     /// What `plan` points to.
@@ -71,20 +71,20 @@ impl<'a> LookupCheck<'a> {
         };
         let (index, spec, previous) = (job.cubes.index, job.cubes.spec, job.previous);
         let plan_cx = PgMemCtx::growing(job.cx, c"sift merge lookup ctx")?;
-        let mut plan = CLookupPlanCtx::default();
+        let mut plan = LookupPlan::default();
         // SAFETY: the job has the index open, and the context lives as long as the plan.
         guard(|| unsafe {
             sift_lookup_plan_ctx_init(SiftLookupPlanCtxInitArgs {
                 lctx: &mut plan,
-                index: index.as_ptr(),
+                index,
                 spec: ptr::from_ref(spec).cast(),
                 ledger: previous,
-                view: view.as_ptr(),
+                view,
                 verdict: previous.verdict,
-                cx: plan_cx.mcxt().as_ptr(),
+                cx: plan_cx.mcxt(),
                 budget: None,
-            });
-        })?;
+            })
+        })??;
         let payload_cx = PgMemCtx::growing(job.cx, c"sift merge lookup plan")?;
         Ok(Some(Self { index, spec, previous, view, plan, payload: None, payload_cx, _plan_cx: plan_cx }))
     }
@@ -129,7 +129,7 @@ impl<'a> LookupCheck<'a> {
                     previous,
                     record,
                     spec,
-                    view,
+                    self.view,
                     &mut stamps_matched,
                 )
             {

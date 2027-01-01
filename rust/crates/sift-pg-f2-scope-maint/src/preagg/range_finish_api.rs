@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             if spec.lookup.decl.is_null() {
                 finish_global(&*index, spec, previous.as_ref(), &mut *build)
             } else {
-                crate::host::lookup_route_finish(&*index, opaque.cast(), previous, build.cast())
+                crate::host::lookup_route_finish(&*index, previous.as_ref(), &mut *build)
             }
         });
     }

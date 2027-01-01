@@ -136,8 +136,7 @@ pub use sift_pg_f2_storage::storage::lookup::dict::{
     sift_rs_lookup_hdr_attrs_mask,
 };
 pub use sift_pg_f2_storage::storage::lookup::impact::{
-    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
-    sift_lookup_plan_part,
+    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_plan_ctx_init, sift_lookup_plan_part,
 };
 pub use sift_pg_f2_storage::storage::lookup::raw_map::{
     sift_derived_list_matches_plan, sift_rs_derived_list_validate_hdr,

@@ -350,6 +350,10 @@ impl RouteViewEngine {
         Ok((ex, ex.then_some(bytes.as_slice())))
     }
 
+    pub fn cached_payload_clean(&self, key: &[u8], payload_id: u64) -> bool {
+        self.cache.get(key).is_some_and(|(exact, bm)| *exact && self.payload_clean(bm, payload_id))
+    }
+
     pub fn payload_clean(&self, affected_bm: &[u8], payload_id: u64) -> bool {
         if payload_id == 0 {
             return false;

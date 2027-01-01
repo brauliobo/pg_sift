@@ -299,18 +299,6 @@ impl LookupLruCache {
     }
 }
 
-/// Checks whether any bit in `[phys_start, phys_start + check_len)` is set in `bm`
-/// (`range_has_rdep_hit` in `impact.c`).
-pub fn rdep_range_has_hit(bm: &[u8], phys_start: u32, check_len: u32) -> bool {
-    for k in 0..check_len {
-        let pslot = (phys_start + k) as usize;
-        if (pslot >> 3) < bm.len() && (bm[pslot >> 3] & (1u8 << (pslot & 7))) != 0 {
-            return true;
-        }
-    }
-    false
-}
-
 /// Deduplicates and packs `SiftDerivedListRef` wire records for one granule (`remember_ref` in `build.c`).
 #[derive(Clone, Debug, Default)]
 pub struct GranuleRefDeduper {
@@ -525,70 +513,51 @@ impl DirtyViewCache {
     }
 }
 
-/// One cached payload summary in `sift_lookup_plan_part` (`PlanPayloadSummary` in `impact.c`).
-#[derive(Clone, Debug, Default)]
+#[derive(Debug)]
+pub enum GranuleChanges {
+    Clean,
+    Unknown,
+    Dirty(Vec<u8>),
+}
+
+impl GranuleChanges {
+    pub fn clean(&self, start: u32, len: u32) -> bool {
+        match self {
+            Self::Clean => true,
+            Self::Unknown => false,
+            Self::Dirty(bits) => (start..start + len).all(|slot| bits[(slot >> 3) as usize] & (1 << (slot & 7)) == 0),
+        }
+    }
+}
+
+pub type LookupStamps = ([u8; 16], [u8; 16]);
+
+#[derive(Debug)]
 pub struct PlanPayloadEntry {
     pub phys_ng: u32,
     pub view_ok: bool,
-    pub bypass_only: bool,
-    pub rdep_ready: bool,
-    pub rdep_ok: bool,
-    pub base_entity_stamp: [u8; 16],
-    pub base_lookup_stamp: [u8; 16],
-    pub rdep_entity_stamp: [u8; 16],
-    pub rdep_lookup_stamp: [u8; 16],
-    pub rdep_dirty_bm: Vec<u8>,
-    pub rdep_nchanged: u32,
+    pub base: LookupStamps,
+    changes: Option<(LookupStamps, GranuleChanges)>,
 }
 
-/// Payload summary cache for `sift_lookup_plan_part` (`impact.c`).
-#[derive(Clone, Debug, Default)]
-pub struct PlanPayloadCache {
-    entries: HashMap<u64, PlanPayloadEntry>,
-}
-
-impl PlanPayloadCache {
-    pub fn new() -> Self {
-        Self::default()
+impl PlanPayloadEntry {
+    pub fn new(phys_ng: u32, view_ok: bool, base: LookupStamps) -> Self {
+        Self { phys_ng, view_ok, base, changes: None }
     }
 
-    pub fn get(&self, payload_id: u64) -> Option<&PlanPayloadEntry> {
-        self.entries.get(&payload_id)
+    pub fn changes(&mut self, stamps: LookupStamps, load: impl FnOnce() -> GranuleChanges) -> &GranuleChanges {
+        if self.changes.as_ref().is_some_and(|(cached, _)| *cached != stamps) {
+            self.changes = None;
+        }
+        &self.changes.get_or_insert_with(|| (stamps, load())).1
     }
 
-    pub fn get_or_insert(&mut self, payload_id: u64) -> (&mut PlanPayloadEntry, bool) {
-        let existed = self.entries.contains_key(&payload_id);
-        let entry = self.entries.entry(payload_id).or_default();
-        (entry, existed)
-    }
-
-    /// Checks if `payload_id` is already cached with matching certified stamps and provably clean
-    /// for `[phys_start, phys_start + check_len)`.
-    pub fn fast_range_clean(
-        &self,
-        payload_id: u64,
-        cert_entity: &[u8; 16],
-        cert_lookup: &[u8; 16],
-        phys_start: u32,
-        range_len: u32,
-    ) -> Option<u32> {
-        let e = self.entries.get(&payload_id)?;
-        if !e.view_ok || !e.rdep_ready {
-            return None;
-        }
-        if &e.rdep_entity_stamp != cert_entity || &e.rdep_lookup_stamp != cert_lookup {
-            return None;
-        }
-        let check_len = if range_len > 0 { range_len } else { e.phys_ng };
-        if u64::from(phys_start) + u64::from(check_len) > u64::from(e.phys_ng) {
-            return None;
-        }
-        if e.bypass_only
-            || (e.rdep_ok && (e.rdep_nchanged == 0 || !rdep_range_has_hit(&e.rdep_dirty_bm, phys_start, check_len)))
-        {
-            Some(check_len)
-        } else {
-            None
-        }
+    pub fn clean_len(&self, stamps: LookupStamps, start: u32, len: u32) -> Option<u32> {
+        let (cached, changes) = self.changes.as_ref()?;
+        let len = if len == 0 { self.phys_ng } else { len };
+        (self.view_ok && *cached == stamps && start.checked_add(len)? <= self.phys_ng && changes.clean(start, len))
+            .then_some(len)
     }
 }
+
+pub type PlanPayloadCache = HashMap<u64, PlanPayloadEntry>;

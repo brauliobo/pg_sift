@@ -230,3 +230,28 @@ fn store_xact_jpath_cache_and_whole_chunk_planner() {
     assert_eq!(plan_whole_granule_chunks(&cands, 0, 64, false), None);
     assert_eq!(plan_whole_granule_chunks(&cands, 0, 64, true), Some(vec![1, 2]));
 }
+
+#[test]
+fn lookup_payload_ranges_follow_both_stamps_and_physical_slots() {
+    use sift_f2_part::lookup::cache::{GranuleChanges, PlanPayloadEntry};
+    let stamps = ([1; 16], [2; 16]);
+    let mut entry = PlanPayloadEntry::new(10, true, stamps);
+    assert_eq!(entry.clean_len(stamps, 0, 0), None);
+    entry.changes(stamps, || GranuleChanges::Dirty(vec![128, 1]));
+    for start in 0..10 {
+        for len in 1..=10 - start {
+            let clean = (start..start + len).all(|slot| slot != 7 && slot != 8);
+            assert_eq!(entry.clean_len(stamps, start, len), clean.then_some(len));
+        }
+    }
+    assert_eq!(entry.clean_len(stamps, 0, 0), None);
+    assert_eq!(entry.clean_len(stamps, u32::MAX, 2), None);
+    assert_eq!(entry.clean_len(([3; 16], stamps.1), 0, 1), None);
+    let next = (stamps.0, [4; 16]);
+    assert_eq!(entry.clean_len(next, 0, 1), None);
+    entry.changes(next, || GranuleChanges::Clean);
+    assert_eq!(entry.clean_len(next, 0, 0), Some(10));
+    assert_eq!(entry.clean_len(next, 1, 0), None);
+    entry.changes(stamps, || GranuleChanges::Unknown);
+    assert_eq!(entry.clean_len(stamps, 0, 1), None);
+}
