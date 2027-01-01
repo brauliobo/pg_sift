@@ -3,8 +3,8 @@ use super::card::const_array_len_rs;
 use super::cost::{cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs};
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, bms_iter, list_first, list_len, list_member_ptr, list_nth,
-    node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_member_ptr, list_nth, node_tag,
+    pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::{
     F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, TAG_CONST,
@@ -16,7 +16,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 fn same_var(n: *const sift_abi::PgNode, vno: u32, vatt: i16) -> bool {
     let a = range_join_strip_var(n);
     if a.is_null() {
@@ -100,7 +99,7 @@ fn cte_keys_clause(
         return Ok(None);
     }
     let brli = query::rel_lists(pr.cast());
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((brli.restrictions).cast()) } {
+    for item in crate::plan::host::client::list_ptrs((brli.restrictions).cast()) {
         if let Some((cl, keys)) = const_keys_clause(item, vi.varno as u32, vi.attno as i16)? {
             let copy = pg_copy_object(cl)?;
             let oi = query::tail::op_func_info(copy);
@@ -118,7 +117,7 @@ fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::Ho
     let ri = query::rel_info(rel.cast());
     if ri.kind == RELOPT_JOINREL {
         let mut best = -1.0f64;
-        for r in unsafe { bms_iter(ri.relids.cast()) } {
+        for r in crate::plan::pb::bms_members((ri.relids).cast()) {
             let pr = query::planner_rel(root, r as i64);
             let sub_lim = subquery_limit(root, pr);
             if sub_lim >= 0.0 && (best < 0.0 || sub_lim < best) {
@@ -177,7 +176,7 @@ fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut s
     let relid = ri.relid;
     let rli = query::rel_lists(rel.cast());
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for r in unsafe { list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast()) } {
+    for r in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(r);
         let ex = pg::ast_varattnos(rii.clause, relid)?;
         if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
@@ -208,7 +207,7 @@ pub(crate) fn off_key_sel_rs(
         }
         if n_all - n_rest == 1 {
             let mut lead_sel = -1.0;
-            for r in unsafe { list_iter_ptr::<sift_abi::PgNode>(baserestrict.cast()) } {
+            for r in crate::plan::host::client::list_ptrs((baserestrict).cast()) {
                 if !list_member_ptr(rest.cast(), r) {
                     let rii = query::restrict_info(r);
                     if (rii.flags & 1) == 0 && rii.selectivity > 0.0 && rii.selectivity <= 1.0 {

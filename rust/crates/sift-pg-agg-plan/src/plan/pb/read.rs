@@ -21,7 +21,6 @@ use sift_cost::{
     rel_read_cost_exact as rel_read_cost, scale_discount_exact as scale_discount,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_plan_ir::PgCostParams;
 pub fn pg_cost_params() -> PgCostParams {
     PgCostParams::from(snapshot_cost_params())
@@ -136,7 +135,7 @@ pub fn native_read_cost_rs(
         let ii = query::index_info(indexinfo);
         let ix_pages = ii.pages as f64;
         let mut clauses: *mut sift_abi::PgList = ptr::null_mut();
-        for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
+        for ic in crate::plan::host::client::list_ptrs((indexclauses).cast()) {
             let mi = query::node_fields::restriction(ic);
             clauses = pg_lappend(clauses.cast(), mi)?.cast();
         }
@@ -164,7 +163,7 @@ fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     let pe = query::tail::path_extra(q);
     let indexclauses = pe.inner;
-    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
+    for ic in crate::plan::host::client::list_ptrs((indexclauses).cast()) {
         let mi = query::node_fields::index_clause(ic);
         let ex = backend::run::param_ids(mi)?;
         if !bms_is_empty(ex.cast()) {
@@ -177,7 +176,7 @@ fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip);
     let indexclauses = pe.inner;
-    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
+    for ic in crate::plan::host::client::list_ptrs((indexclauses).cast()) {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl) == TAG_SAOP {
@@ -229,7 +228,7 @@ fn whole_index_only(ip: *const sift_abi::PgNode) -> bool {
     }
     let pe = query::tail::path_extra(ip);
     let indexclauses = pe.inner;
-    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
+    for ic in crate::plan::host::client::list_ptrs((indexclauses).cast()) {
         if query::node_fields::index_column(ic) == 0 {
             return false;
         }
@@ -254,7 +253,7 @@ fn rel_scannable(
         }
     }
     let indexlist = ri.indexes;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexlist).cast()) } {
+    for item in crate::plan::host::client::list_ptrs((indexlist).cast()) {
         let ca = backend::sift_range::index_owned(item)?;
         if ca != 0 {
             return Ok(true);
@@ -328,7 +327,7 @@ pub fn dim_price(
         let cpaths = pe.outer;
         if !cpaths.is_null() {
             let (mut sum, mut raw) = (0.0, 0.0);
-            for p in unsafe { list_iter_ptr::<sift_abi::PgNode>((cpaths).cast()) } {
+            for p in crate::plan::host::client::list_ptrs((cpaths).cast()) {
                 sum += dim_price(root, p, keyed, fact_relid, fact)?;
                 let cpi = query::tail::path_info(p.cast_const());
                 raw += cpi.total;

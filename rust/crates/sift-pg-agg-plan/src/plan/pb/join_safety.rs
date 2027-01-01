@@ -1,5 +1,4 @@
-use super::backend;
-use super::{pg_expr_mut, pg_lappend, pg_list_make2};
+use super::{backend, opt_ptr as ptr_of, pg_expr_mut_ref, pg_lappend_ref, pg_list_make2};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -8,10 +7,6 @@ use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 fn dim_clauses<'a>(
     rinfos: PgListRef<'a, sys::Node>,
@@ -29,8 +24,7 @@ fn dim_clauses<'a>(
             continue;
         }
         if let Some(cl) = ri.clause() {
-            let next = pg_lappend(clauses.as_ptr().cast(), cl.as_ptr().cast())?;
-            clauses = unsafe { PgListRef::from_raw(next.cast()) };
+            clauses = pg_lappend_ref(clauses, Some(cl))?;
         }
     }
     Ok(clauses)
@@ -125,16 +119,18 @@ pub fn join_memoize_params_may_raise_impl(root: RootOpt<'_>, sh: NodeOpt<'_>) ->
     }
     Ok(false)
 }
-fn split_mut<'a>(n: NodeOpt<'a>, p: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
+fn split_mut<'a>(n: Option<PgRef<'a, sys::Node>>, p: NodeOpt<'a>) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     if n.is_some()
-        && let Some(plan) = backend::jstar_fuse::join_inputs::residuals(p, n)?
+        && let Some(plan) = backend::jstar_fuse::join_inputs::residuals(p, super::opt_abi(n))?
     {
-        return Ok(Some(plan));
+        return Ok(unsafe { PgRef::from_raw(plan.as_ptr().cast()) });
     }
-    let out = pg_expr_mut(ptr_of(n), &mut |child| Ok(ptr_of(split_mut(unsafe { PgRef::from_raw(child) }, p)?)))?;
-    Ok(unsafe { PgRef::from_raw(out) })
+    pg_expr_mut_ref(n, &mut |child| split_mut(child, p))
 }
-pub fn tests_split_impl<'a>(p: NodeOpt<'a>, e: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
+pub fn tests_split_impl<'a>(
+    p: NodeOpt<'a>,
+    e: Option<PgRef<'a, sys::Node>>,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     if !backend::jstar_fuse::join_inputs::has_tests(p) {
         return Ok(e);
     }

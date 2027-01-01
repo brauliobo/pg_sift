@@ -7,8 +7,8 @@ use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, TAG_RINFO, backend, bms_iter, list_first, list_iter_ptr, list_nth, node_tag,
-    pg_copy_object, pg_expr_walk, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, TAG_RINFO, backend, list_first, list_nth, node_tag, pg_copy_object, pg_expr_walk,
+    pg_lappend,
 };
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::SiftCostInputs;
@@ -309,14 +309,14 @@ fn pg_qual_rows_cost(
     let mut pg: *mut sift_abi::PgNode = ptr::null_mut();
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut ops = 0.0;
-    for own_src in unsafe { list_iter_ptr::<sift_abi::PgNode>(pg_vquals.cast()) } {
+    for own_src in crate::plan::host::client::list_ptrs((pg_vquals).cast()) {
         let own = pg_copy_object(own_src.cast())?;
         let ex = backend::run::remap_columns(own.cast(), cols, relid as u64)?;
         cols = ex.cast();
         let _ = match_walk(own.cast(), &mut ops)?;
         pg = pg_lappend(pg, own)?;
     }
-    for a in unsafe { bms_iter(cols.cast()) } {
+    for a in crate::plan::pb::bms_members((cols).cast()) {
         let ja = backend::sift_range::index_paths::json_leaf(
             core::ptr::null_mut(),
             (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,

@@ -170,8 +170,7 @@ pub(crate) fn named_context<'a>(
     name: &str,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::HostMemCtx>>, SiftError> {
     let nm = pg::duplicate_n(name.as_ptr().cast(), name.len() as u64)?;
-    let cx =
-        pg::create_context(parent.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast(), nm)?.cast();
+    let cx = pg::create_context(crate::plan::pb::opt_ptr(parent).cast(), nm)?.cast();
     // SAFETY: `cx` is a newly created live PostgreSQL memory context.
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cx) })
 }

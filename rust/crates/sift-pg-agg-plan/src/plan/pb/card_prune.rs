@@ -17,7 +17,6 @@ use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_sys::pg::Node;
 fn pg_counted(
@@ -108,12 +107,12 @@ fn or_clause_kept(
     }
     out_kept.fill(false);
     let mut arm_kept = vec![false; out_kept.len()];
-    for arm in unsafe { list_iter_ptr::<sift_abi::PgNode>((arms).cast()) } {
+    for arm in crate::plan::host::client::list_ptrs((arms).cast()) {
         let mut aq = CardQueryBuf::new(4);
         if node_tag(arm.cast()) == TAG_BOOLEXPR {
             let bmi = query::node_fields::boolean_expr(arm);
             if bmi.kind == AND_EXPR {
-                for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((bmi.args).cast()) } {
+                for item in crate::plan::host::client::list_ptrs((bmi.args).cast()) {
                     let _ = card_expr_pred(&mut aq, item.cast(), relid, ix)?;
                 }
             } else {
@@ -181,7 +180,7 @@ pub fn card_prune_rs(
         card_sample_kept_buf(sv, &mut cq, &mut kept)?;
     }
     let mut rest = cq.rest;
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((ors).cast()) } {
+    for ri in crate::plan::host::client::list_ptrs((ors).cast()) {
         let rii = query::restrict_info(ri.cast());
         if or_clause_kept(rii.clause.cast(), relid, ix, sv, &mut or_kept)? {
             for (k, &ok) in kept.iter_mut().zip(or_kept.iter()) {
@@ -287,7 +286,7 @@ pub fn card_undecided_rs(
     let ex = backend::run::clause_vars(cq.rest.cast())?;
     let vars = ex.0;
     let actual = ex.1;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+    for item in crate::plan::host::client::list_ptrs((vars).cast()) {
         let leaf = leaf_of(ix, relid, item.cast())?;
         if leaf >= 0 && (leaf as usize) < ncols {
             keep[leaf as usize] = 1.0;
@@ -317,7 +316,7 @@ fn card_apply_rel(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::Host
     let relid = ri.relid as u32;
     let tuples = ri.tuples;
     let ixlist = ri.indexes;
-    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixlist).cast()) } {
+    for ix in crate::plan::host::client::list_ptrs((ixlist).cast()) {
         let ii = query::index_info(ix.cast());
         let hyp = (ii.flags & 1) != 0;
         let pred_ok = (ii.flags & 2) != 0;

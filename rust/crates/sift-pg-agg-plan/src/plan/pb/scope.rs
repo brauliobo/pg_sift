@@ -1,7 +1,7 @@
 use super::backend::query;
 pub use super::rollup_markers::scope_shape_why_rs;
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
-use super::{list_first, list_len, node_tag, pg_expr_walk};
+use super::{list_first, list_len, node_tag, opt_ptr as ptr_of, pg_expr_walk_ref};
 use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8};
 use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_VAR};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
@@ -14,12 +14,8 @@ use sift_pg_sys::pg as sys;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
-
 fn scope_float_nan_walk(
-    node: NodeOpt<'_>,
+    node: Option<PgRef<'_, sys::Node>>,
     root: PgRef<'_, sys::PlannerInfo>,
     found: &mut bool,
 ) -> Result<bool, SiftError> {
@@ -29,7 +25,7 @@ fn scope_float_nan_walk(
     if *found {
         return Ok(true);
     }
-    let np = node.as_ptr();
+    let np = node.as_ptr().cast();
     if node_tag(np) == TAG_AGGREF {
         let ai = query::tail::aggref_info(np);
         if matches!(ai.function, F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8) && list_len(ai.args) == 1 {
@@ -53,10 +49,7 @@ fn scope_float_nan_walk(
             }
         }
     }
-    pg_expr_walk(np, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        scope_float_nan_walk(unsafe { PgRef::from_raw(child) }, root, found)
-    })
+    pg_expr_walk_ref(Some(node), &mut |child| scope_float_nan_walk(child, root, found))
 }
 pub(super) fn scope_out_float_sum_has_nan_rs(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
@@ -69,9 +62,7 @@ pub(super) fn scope_out_float_sum_has_nan_rs(
         return Ok(false);
     };
     let mut found = false;
-    // SAFETY: `target.exprs()` is NIL or a live PG list node.
-    let exprs = unsafe { PgRef::from_raw(target.exprs().as_ptr().cast()) };
-    let _ = scope_float_nan_walk(exprs, root, &mut found)?;
+    let _ = scope_float_nan_walk(target.exprs().node(), root, &mut found)?;
     Ok(found)
 }
 pub(super) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {

@@ -320,7 +320,7 @@ pub unsafe fn sift_star_lazy_rewrite_ios_expr(
             sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()),
             sift_pg_base::pg::borrow::PgRef::from_raw(cx.cast()),
         )?;
-        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+        Ok(out.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
     }
 }
 pub unsafe fn sift_star_lazy_match_index_keys_at(

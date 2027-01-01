@@ -17,7 +17,6 @@ use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, NUMERICOID, TEXTOID, TIMESTAMP
 use sift_cost::card_real_pred_bound;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
 const SCP_KEY_EXISTS: c_int = 2;
@@ -389,7 +388,7 @@ pub fn build_card_query(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<CardQueryBuf, SiftError> {
-    let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) };
+    let iter = crate::plan::host::client::list_ptrs((clauses).cast());
     let mut out = CardQueryBuf::new(iter.len().max(1));
     for ri in iter {
         let rii = query::restrict_info(ri.cast());

@@ -492,9 +492,9 @@ pub(crate) fn scope_text(index: &sift_abi::HostRel, from: ScopeText) -> Result<*
     let raw = index.as_ptr();
     unsafe {
         pg_try_call(|| match from {
-            ScopeText::ScopeIndex => sift_scope_am_pairs(raw.cast()).cast(),
+            ScopeText::ScopeIndex => sift_scope_am_pairs(raw).cast(),
             ScopeText::ColumnIndex => sift_col_options_scope(raw.cast()).cast(),
-            ScopeText::Table => crate::hooks::sift_table_scope_option(raw.cast()).cast(),
+            ScopeText::Table => crate::hooks::sift_table_scope_option(raw).cast(),
         })
     }
 }

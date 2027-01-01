@@ -1,6 +1,5 @@
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::inspect;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod path_properties;
@@ -121,7 +120,7 @@ pub fn array_column_count(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError>
     let vars = pull_vars(expr, 0)?;
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
-    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(vars.cast()) } {
+    for i_item in crate::plan::host::client::list_ptrs((vars).cast()) {
         let var = i_item.cast::<c_void>();
         if pg::type_is_array(read::var_type(var) as u32)? != 0 {
             columns = pg::bms_add_member(columns, read::var_attno(var) as i64 - low)?;

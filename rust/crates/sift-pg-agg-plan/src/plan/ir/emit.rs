@@ -101,15 +101,17 @@ pub fn cte_prepare_variant(
     w: &mut CCteWalk,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut cx = None;
-    let (q, _guard) = crate::plan::pb::cte::cte_prepare_variant_guard(
-        Some(parse),
-        caller.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) }),
-        name,
-        has_cte,
-        mark_dims,
-        unsafe { PgRef::from_raw(ptr::from_mut(w).cast()) },
-        &mut cx,
-    )?;
+    let (q, _guard) = unsafe {
+        crate::plan::pb::cte::cte_prepare_variant_guard(
+            Some(parse),
+            caller.and_then(|r| PgRef::from_raw(r.as_ptr().cast())),
+            name,
+            has_cte,
+            mark_dims,
+            PgRef::from_raw(ptr::from_mut(w).cast()),
+            &mut cx,
+        )?
+    };
     Ok((q.map_or(ptr::null_mut(), PgRef::as_ptr), cx.map_or(ptr::null_mut(), |r| r.as_ptr().cast())))
 }
 #[allow(clippy::too_many_arguments)]

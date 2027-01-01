@@ -31,13 +31,14 @@ pub fn cte_inline_ctes_impl(
     let scope_en = (gf.flags & (1 << 3)) != 0;
     if !scope_only && scope_en {
         'outer: for wi in with_qs.of::<sys::Query>() {
-            // SAFETY: `wi` is a live `Query`.
-            let wi_node = unsafe { PgRef::from_raw(wi.as_ptr().cast()) };
+            let wi_node = super::opt_abi(Some(wi));
             for item in wi.cte_list().iter().flatten() {
-                // SAFETY: `item` is a live `CommonTableExpr`.
-                let item_node = unsafe { PgRef::from_raw(item.as_ptr().cast()) };
-                if backend::cte_gsets::cte_dependencies::prepare_proof(wi_node, item_node, w, mark_dimensions)?
-                    && !mark_dimensions
+                if backend::cte_gsets::cte_dependencies::prepare_proof(
+                    wi_node,
+                    super::opt_abi(Some(item)),
+                    w,
+                    mark_dimensions,
+                )? && !mark_dimensions
                 {
                     break 'outer;
                 }

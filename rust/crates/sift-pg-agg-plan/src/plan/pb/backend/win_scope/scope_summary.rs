@@ -219,10 +219,14 @@ pub(crate) fn explain_scope_marker(
             ..Default::default()
         };
         operations::scope_catalog(&mut rn)?;
-        let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<PgNode>()) }?;
-        let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
-        let rns = unsafe { sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()) };
-        let kns = unsafe { sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()) };
+        let (rns, kns) = unsafe {
+            let ss = pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<PgNode>())?;
+            let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
+            let rns = sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()).to_owned();
+            let kns =
+                sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()).to_owned();
+            (rns, kns)
+        };
         let msg = format!("{rns} ({kns})");
         let mp = sift_pg_base::pg::gateway::pstrdup_checked(&msg)?.cast();
         exp_txt(c"Scope Index", mp)?;
@@ -283,15 +287,16 @@ pub(crate) fn join_equivalence(
             }
         }
         if !ky.is_null() && !ot.is_null() {
-            let dk = unsafe {
-                pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ky.cast(), true)).cast::<PgNode>())
-            }?;
-            let do_ = unsafe {
-                pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ot.cast(), true)).cast::<PgNode>())
-            }?;
-            let s1 = unsafe { sift_pg_base::guard::cstr_or_empty(dk.cast()) };
-            let s2s = unsafe { sift_pg_base::guard::cstr_or_empty(do_.cast()) };
-            return Ok(Some(format!("({s1} = {s2s})")));
+            let msg = unsafe {
+                let dk =
+                    pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ky.cast(), true)).cast::<PgNode>())?;
+                let do_ =
+                    pg_try_call(|| (sift_agg_deparse_planning(rt.as_ptr().cast(), ot.cast(), true)).cast::<PgNode>())?;
+                let s1 = sift_pg_base::guard::cstr_or_empty(dk.cast());
+                let s2s = sift_pg_base::guard::cstr_or_empty(do_.cast());
+                format!("({s1} = {s2s})")
+            };
+            return Ok(Some(msg));
         }
     }
     Ok(None)

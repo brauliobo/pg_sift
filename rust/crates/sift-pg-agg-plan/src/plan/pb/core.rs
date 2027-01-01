@@ -13,8 +13,8 @@ use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag, pg_lappend,
-    pg_list_make3, pg_pstrdup,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, node_tag, pg_lappend, pg_list_make3,
+    pg_pstrdup,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -22,7 +22,6 @@ use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::scope_options::checked_scope;
 const SCP_SCOPE_IN: c_int = 8;
@@ -303,7 +302,7 @@ pub fn plan_base_relids_rs(
     let pi = query::planner_info(root);
     let simple_size = pi.array_size as i32;
     let mut base: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for r in unsafe { bms_iter(relids.cast()) } {
+    for r in crate::plan::pb::bms_members((relids).cast()) {
         if r < simple_size {
             let pr = query::planner_rel(root, r as i64);
             let sub = pr;
@@ -419,7 +418,7 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut si
     let ex = pg::sort_expressions(group_clause, tlist.cast())?;
     let grouped = ex;
     let mut keys = ptr::null_mut::<sift_abi::PgList>();
-    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(proc_gc.cast()) } {
+    for i_item in crate::plan::host::client::list_ptrs((proc_gc).cast()) {
         let sgc = i_item;
         let ge = pg::sort_expression(sgc, tlist.cast())?;
         keys = pg_lappend(keys.cast(), ge)?.cast();

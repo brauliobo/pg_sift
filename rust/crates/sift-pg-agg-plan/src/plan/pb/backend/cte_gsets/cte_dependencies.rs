@@ -171,7 +171,7 @@ pub(crate) fn copy_values<'a>(
     plan_cx: CxOpt<'a>,
     caller_cx: CxOpt<'a>,
     plain: NodeOpt<'a>,
-    rewritten: Option<PgRef<'a, sys::PlannedStmt>>,
+    rewritten: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     ap.set_p_slice(

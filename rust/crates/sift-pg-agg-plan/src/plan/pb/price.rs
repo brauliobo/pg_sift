@@ -4,8 +4,8 @@ use super::core::{CardStatsExt, CardStatsView};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
 use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend, bms_iter, list_first, list_len, list_nth,
-    node_tag, pg_lappend, pg_list_free,
+    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend, list_first, list_len, list_nth, node_tag,
+    pg_lappend, pg_list_free,
 };
 use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
@@ -19,7 +19,6 @@ use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgColStatIr;
@@ -67,7 +66,7 @@ fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             if mi.kind != OR_EXPR && mi.kind != AND_EXPR {
                 return Ok(false);
             }
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((mi.args).cast()) } {
+            for item in crate::plan::host::client::list_ptrs((mi.args).cast()) {
                 if !zone_answers(item.cast())? {
                     return Ok(false);
                 }
@@ -114,7 +113,7 @@ fn clause_share(
     } else {
         let ex = backend::run::unique_vars(cl.cast())?;
         if list_len(ex.cast()) == 1 {
-            var_correlation(root, list_first(ex.cast()).cast(), lead_att, strict_lead)?
+            var_correlation(root, list_first(ex).cast(), lead_att, strict_lead)?
         } else {
             0.0
         }
@@ -215,7 +214,7 @@ pub fn sets_groups_rs(
                 continue;
             }
             let mut set_exprs: *mut sift_abi::PgNode = ptr::null_mut();
-            for (j, expr) in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.enumerate() {
+            for (j, expr) in crate::plan::host::client::list_ptrs((group_exprs).cast()).enumerate() {
                 if (mask & (1u32 << j)) != 0 {
                     set_exprs = pg_lappend(set_exprs, expr)?;
                 }
@@ -370,7 +369,7 @@ fn clause_indexed(
     let rii = query::restrict_info(ri.cast());
     let ex = pg::ast_varattnos(rii.clause.cast(), relid as u64)?;
     let attrs = ex;
-    for a in unsafe { bms_iter(attrs.cast()) } {
+    for a in crate::plan::pb::bms_members((attrs).cast()) {
         let att = (a + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if tid_ok && att == SELF_ITEM_POINTER_ATTNO {
             continue;
@@ -424,7 +423,7 @@ pub fn f_prune(
     }
     let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(rest.cast()) })?;
     let mut share = shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((rest2).cast()) } {
+    for ri in crate::plan::host::client::list_ptrs((rest2).cast()) {
         let eff_lead = if lead > 0 || (view.is_some() && param_zone_clause(ri.cast())?) { lead } else { -1 };
         share *= clause_share(root, rel, ri, eff_lead, true)?;
     }

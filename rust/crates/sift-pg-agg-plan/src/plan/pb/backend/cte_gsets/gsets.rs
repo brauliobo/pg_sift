@@ -70,27 +70,28 @@ pub(crate) fn deparse_quals<'a>(
     let exp = pg::ast_ands_explicit(quals)?;
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let dp = unsafe {
+    let (dp, vn) = unsafe {
         let an = advice_qual_mut(exp.cast(), (&raw mut cx).cast(), &mut st, &mut eb);
-        if cx.valid && (remap || pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true)))? != 0) {
-            pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>())?
-        } else {
-            ptr::null_mut()
-        }
-    };
-    let mut vn = ptr::null_mut();
-    if !remap && !dp.is_null() {
-        let vs = pull_vars(quals, 0)?;
-        for v in crate::plan::host::client::list_ptrs(vs) {
-            let an_a = pg::attribute_name(oid, read::var_attno(v) as i64, 1)?;
-            if !an_a.is_null() {
-                vn = an_a;
-                break;
+        let dp =
+            if cx.valid && (remap || pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true)))? != 0) {
+                pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>())?
+            } else {
+                ptr::null_mut()
+            };
+        let mut vn = ptr::null_mut();
+        if !remap && !dp.is_null() {
+            let vs = pull_vars(quals, 0)?;
+            for v in crate::plan::host::client::list_ptrs(vs) {
+                let an_a = pg::attribute_name(oid, read::var_attno(v) as i64, 1)?;
+                if !an_a.is_null() {
+                    vn = an_a;
+                    break;
+                }
             }
         }
-    }
-    // SAFETY: `dp` and `vn` are null or live palloc'd C strings.
-    Ok(unsafe { (PgRef::from_raw(dp), PgRef::from_raw(vn)) })
+        (PgRef::from_raw(dp), PgRef::from_raw(vn))
+    };
+    Ok((dp, vn))
 }
 pub(crate) fn scope_advice(p: NodeOpt<'_>, dm: RelOpt<'_>, fa: i64, mb: i64) -> Result<(), SiftError> {
     let (p, Some(dm)) = (ptr_of(p), dm) else {

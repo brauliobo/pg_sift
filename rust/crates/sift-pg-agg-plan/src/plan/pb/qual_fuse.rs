@@ -1,9 +1,7 @@
-use super::backend;
-use super::pg_expr_walk;
+use super::{backend, opt_ptr as ptr_of, pg_expr_walk_ref};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
-use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
@@ -21,10 +19,6 @@ use sift_plan_ir::{
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type SysOpt<'a> = Option<PgRef<'a, sys::Node>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 struct StepCtx<'a> {
     relid: u32,
@@ -170,10 +164,7 @@ fn step_walk<'a>(n: SysOpt<'a>, c: &mut StepCtx<'a>) -> Result<bool, SiftError> 
         c.ok = false;
         return Ok(true);
     }
-    pg_expr_walk(n.as_ptr().cast(), &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        step_walk(unsafe { PgRef::from_raw(child.cast()) }, c)
-    })
+    pg_expr_walk_ref(Some(n), &mut |child| step_walk(child, c))
 }
 pub fn calendar_step_rs<'a>(e: SysOpt<'a>, relid: u32) -> Result<(i64, Option<PgRef<'a, sys::Var>>, bool), SiftError> {
     let mut c =
@@ -214,12 +205,7 @@ fn units_walk(n: SysOpt<'_>, cu: &mut CalUnits) -> Result<bool, SiftError> {
     let Some(n) = n else {
         return Ok(false);
     };
-    let walk_into = |target: &mut CalUnits| {
-        pg_expr_walk(n.as_ptr().cast(), &mut |child| {
-            // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-            units_walk(unsafe { PgRef::from_raw(child.cast()) }, target)
-        })
-    };
+    let walk_into = |target: &mut CalUnits| pg_expr_walk_ref(Some(n), &mut |child| units_walk(child, target));
     if let Some(mut u) = call_unit(Some(n))? {
         let mut inner = CalUnits::default();
         let _ = walk_into(&mut inner)?;

@@ -39,7 +39,7 @@ fn own_quals_sel(
         let ex = backend::run::expression_vars(rii.clause.cast())?;
         let vars = ex;
         if list_len(vars.cast()) == 1 {
-            let vi = query::var_info(list_first(vars.cast()).cast());
+            let vi = query::var_info(list_first(vars).cast());
             if vi.attno as i16 == v_attno {
                 own = pg_lappend(own, ri)?;
             }

@@ -1,6 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::{pg_copy_object, pg_equal, pg_expr_mut};
+use super::{opt_ptr as ptr_of, pg_copy_object, pg_equal, pg_expr_mut_ref};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
@@ -29,10 +29,6 @@ use sift_planner::{
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
@@ -272,7 +268,7 @@ pub(crate) fn join_dim_quals_raise_rs(
 ) -> Result<bool, SiftError> {
     // SAFETY: `root` and `rels` are live planner objects.
     let (Some(root_r), rels_s) =
-        (unsafe { PgRef::<sys::PlannerInfo>::from_raw(root.cast()) }, unsafe { PgSet::from_raw(rels.cast()) })
+        (unsafe { (PgRef::<sys::PlannerInfo>::from_raw(root.cast()), PgSet::from_raw(rels.cast())) })
     else {
         return Ok(false);
     };
@@ -350,7 +346,7 @@ pub(super) fn tests_contains_quals_rs<'a>(
 pub(super) fn star_lazy_rewrite_ios_mut<'a>(
     node: Option<PgRef<'a, sys::Node>>,
     ctx: NodeOpt<'a>,
-) -> Result<NodeOpt<'a>, SiftError> {
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     let Some(node) = node else {
         return Ok(None);
     };
@@ -364,12 +360,9 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
         } else {
             pg_copy_object(node.as_ptr().cast())?
         };
-        return Ok(unsafe { PgRef::from_raw(copied) });
+        return Ok(unsafe { PgRef::from_raw(copied.cast()) });
     }
-    let out = pg_expr_mut(node.as_ptr().cast(), &mut |child| {
-        Ok(ptr_of(star_lazy_rewrite_ios_mut(unsafe { PgRef::from_raw(child.cast()) }, ctx)?))
-    })?;
-    Ok(unsafe { PgRef::from_raw(out) })
+    pg_expr_mut_ref(Some(node), &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
 pub(super) fn star_lazy_match_const_col_rs(
     ix: NodeOpt<'_>,
@@ -391,10 +384,12 @@ pub(super) fn star_lazy_match_const_col_rs(
         let (left, right) = (ptr_of(args.get(0)).cast(), ptr_of(args.get(1)).cast());
         for (side, (a, b)) in [(left, right), (right, left)].into_iter().enumerate() {
             let st = backend::sift_range::strip_operands(a, b)?;
-            let (Some(lhs), Some(rhs)) = (
-                unsafe { PgRef::<sys::Node>::from_raw(st.left.cast()) },
-                unsafe { PgRef::<sys::Node>::from_raw(st.right.cast()) }.and_then(PgRef::cast::<sys::Const>),
-            ) else {
+            let (Some(lhs), Some(rhs)) = (unsafe {
+                (
+                    PgRef::<sys::Node>::from_raw(st.left.cast()),
+                    PgRef::<sys::Node>::from_raw(st.right.cast()).and_then(PgRef::cast::<sys::Const>),
+                )
+            }) else {
                 continue;
             };
             if rhs.constisnull() {

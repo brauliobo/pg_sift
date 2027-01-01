@@ -5,7 +5,6 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
 use sift_abi::PgNode;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
@@ -49,23 +48,26 @@ pub(crate) fn blocking_path<'a>(
             && (!nb || join_subquery_blocking(root, p)?);
         return Ok(if ok { BlockingStep::Yes } else { BlockingStep::No });
     }
-    if matches!(pt, 11 | 13) {
-        let ou = fd_ptr(pp, FD_JOINPATH_OUTERJOINPATH);
-        let inn = fd_ptr(pp, FD_JOINPATH_INNERJOINPATH);
-        let jri = fd_ptr(pp, FD_JOINPATH_JOINRESTRICTINFO);
-        let jt = fd_get(pp, FD_JOINPATH_JOINTYPE);
+    if matches!(pt, 11 | 13)
+        && let Some(jp) = p.cast::<sys::JoinPath>()
+    {
+        let ou = jp.outerjoinpath();
+        let inn = jp.innerjoinpath();
+        let jri = jp.joinrestrictinfo();
+        let jt = u64::from(jp.jointype().0);
         if pt == 13 && !crate::plan::host::inlines::sift_agg_join_hash_outer_first(pp) {
-            return Ok(BlockingStep::Recurse(unsafe { PgRef::from_raw(inn.cast()) }, false));
+            return Ok(BlockingStep::Recurse(inn, false));
         }
         let blk = (pt == 13 && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
             || nb
-            || unsafe { join_path_raises(root, PgRef::from_raw(inn.cast()), PgListRef::from_raw(jri.cast()))? };
-        return Ok(BlockingStep::Recurse(unsafe { PgRef::from_raw(ou.cast()) }, blk));
+            || join_path_raises(root, inn, unsafe { PgListRef::from_raw(jri.as_ptr()) })?;
+        return Ok(BlockingStep::Recurse(ou, blk));
     }
-    if pt == 12 {
-        let ou = fd_ptr(pp, FD_JOINPATH_OUTERJOINPATH);
+    if pt == 12
+        && let Some(jp) = p.cast::<sys::JoinPath>()
+    {
         let blk = !crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(pp)?;
-        return Ok(BlockingStep::Recurse(unsafe { PgRef::from_raw(ou.cast()) }, blk));
+        return Ok(BlockingStep::Recurse(jp.outerjoinpath(), blk));
     }
     Ok(BlockingStep::No)
 }
@@ -152,7 +154,7 @@ pub(crate) fn join_passes<'a>(
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
     let mut ar = ptr::null_mut();
-    for f in unsafe { list_iter_ptr::<PgNode>(fl.cast()) } {
+    for f in crate::plan::host::client::list_ptrs((fl).cast()) {
         let opno = fd_get(f, FD_OPEXPR_OPNO);
         let fargs = fd_ptr(f, FD_OPEXPR_ARGS);
         let fa0 = list_node(fargs.cast(), 0).cast();

@@ -15,7 +15,6 @@ use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::shred::SiftLikeShape;
 use sift_pg_sys::pg::Aggref;
@@ -86,7 +85,7 @@ fn first_n(s: *const sift_pg_sys::pg::SubscriptingRef) -> i32 {
             return 0;
         }
     }
-    bound_of(list_first(refupper.cast()).cast()).max(0)
+    bound_of(list_first(refupper).cast()).max(0)
 }
 fn uses_walk(node: *mut sift_abi::PgNode, uses: &mut Vec<(*mut sift_abi::PgNode, i32)>) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -120,7 +119,7 @@ fn cut_rows(uses: &[(*mut sift_abi::PgNode, i32)], a: *const sift_abi::PgNode) -
     Ok(n)
 }
 pub fn cut_find_rs(cuts: *mut sift_abi::PgList, a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((cuts).cast()) } {
+    for c in crate::plan::host::client::list_ptrs((cuts).cast()) {
         if pg_equal(c, a)? {
             return Ok(c);
         }

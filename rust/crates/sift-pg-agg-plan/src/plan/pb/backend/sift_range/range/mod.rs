@@ -33,7 +33,7 @@ pub(crate) fn range_dimension(
             && list_length(field_pointer(jt, FD_FROMEXPR_FROMLIST).cast()) == 1
         {
             let mut te = ptr::null_mut();
-            for t in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) } {
+            for t in crate::plan::host::client::list_ptrs((tl).cast()) {
                 if read::tle_resno(t) == rn_att && read::tle_resjunk(t) == 0 {
                     te = t;
                 }
@@ -55,7 +55,7 @@ pub(crate) fn range_dimension(
         }
     }
     if rk == 0 {
-        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(bri.cast()) } {
+        for ri in crate::plan::host::client::list_ptrs((bri).cast()) {
             let cl = field_pointer(ri.cast(), FD_RESTRICTINFO_CLAUSE);
             let tg = node_tags(cl, false).1;
             if tg == 9 {
@@ -137,7 +137,7 @@ pub(crate) fn range_var(
     let rn_no = fd_get(variable, FD_VAR_VARNO);
     let rn_att = fd_get(variable, FD_VAR_VARATTNO);
     let ecs = field_pointer(root, FD_PLANNERINFO_EQ_CLASSES);
-    for ec in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) } {
+    for ec in crate::plan::host::client::list_ptrs((ecs).cast()) {
         let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
         let br = fd_get(ec, FD_EQUIVALENCECLASS_EC_BROKEN);
         let ms = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
@@ -145,7 +145,7 @@ pub(crate) fn range_var(
             continue;
         }
         let (mut hr, mut c) = (false, ptr::null_mut());
-        for em in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
+        for em in crate::plan::host::client::list_ptrs((ms).cast()) {
             let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
             let ic = fd_get(em, FD_EQUIVALENCEMEMBER_EM_IS_CONST);
             let (_, vt, _, _, v) = node_tags(ex, true);
@@ -392,7 +392,7 @@ pub(crate) fn merge_clause(
     if !uc.is_null() {
         let top = if list_length(uc.cast()) == 1 { list_node(uc.cast(), 0).cast() } else { pg::ast_make_or(uc)? };
         let im = pg::ast_ands_implicit(top)?;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(im.cast()) } {
+        for item in crate::plan::host::client::list_ptrs((im).cast()) {
             let sr = pg::restrict_info(rt, item)?;
             rf = pg::append(rf, sr)?;
         }

@@ -1,4 +1,3 @@
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod index_paths;
@@ -117,7 +116,7 @@ pub fn derived_sources(scan: *mut sift_abi::PgNode) -> Result<DerivedSourcesResu
     let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
     if (flags & 8) != 0 && !cp.is_null() {
         let scopes = list_node(cp.cast(), 0);
-        for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(scopes.cast()) } {
+        for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
             let sc = unsafe { pg_try_call(|| (sift_agg_scope_spec_unpack(i_item.cast())).cast::<sift_abi::PgNode>()) }?;
             if !sc.is_null() {
                 let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);

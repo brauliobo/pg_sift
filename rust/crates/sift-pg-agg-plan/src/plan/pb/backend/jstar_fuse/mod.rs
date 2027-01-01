@@ -54,7 +54,7 @@ pub fn member_flags(
     }
     let ms = unnest_path_members_inner(c.cast(), rs)?;
     let mut fl = ptr::null_mut();
-    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
+    for i_item in crate::plan::host::client::list_ptrs((ms).cast()) {
         let q = unsafe { unnest_test_qual_impl(&*p.cast(), i_item.cast())? }.cast::<sift_abi::PgNode>();
         if q.is_null() {
             return Ok(ptr::null_mut());
@@ -156,7 +156,7 @@ pub(crate) fn series_plan(
             return Ok(false);
         }
         let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
-        for v in unsafe { list_iter_ptr::<sift_abi::PgNode>(vs.cast()) } {
+        for v in crate::plan::host::client::list_ptrs((vs).cast()) {
             let att = read::var_attno(v) as i64;
             let col_ptr = rcol.wrapping_byte_offset((att as isize - 1) * 44);
             let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
@@ -259,7 +259,7 @@ pub(crate) fn semi_join(
     let sj = fd_ptr(ex, FD_JOINPATHEXTRADATA_SJINFO);
     let sre = field_pointer(sj, FD_SPECIALJOININFO_SEMI_RHS_EXPRS);
     let rtex = field_pointer(field_pointer(rl, FD_RELOPTINFO_RELTARGET), FD_PATHTARGET_EXPRS);
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtex.cast()) } {
+    for item in crate::plan::host::client::list_ptrs((rtex).cast()) {
         if pg::list_member(sre, item)? == 0 {
             return Ok(());
         }
@@ -270,7 +270,7 @@ pub(crate) fn semi_join(
     }
     let ks = pg::make_or_copy(26, ptr::null_mut())?;
     let krt = pg::empty_target()?;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(sre.cast()) } {
+    for item in crate::plan::host::client::list_ptrs((sre).cast()) {
         pg::add_column(krt, item, 0)?;
     }
     pg::cost_target(rt, krt)?;
@@ -314,7 +314,7 @@ pub(crate) fn semi_join(
     );
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
     let mut cl = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>(rlist.cast()) } {
+    for ri in crate::plan::host::client::list_ptrs((rlist).cast()) {
         let cj = fd_get(ri, FD_RESTRICTINFO_CAN_JOIN);
         let ho = fd_get(ri, FD_RESTRICTINFO_HASHJOINOPERATOR);
         let lr = fd_ptr(ri, FD_RESTRICTINFO_LEFT_RELIDS);
@@ -404,7 +404,7 @@ pub(crate) fn equivalences(
             }
         }
         if inn >= 2 || (inn > 0 && hc != 0) {
-            for opf in unsafe { list_iter_oid(opfs.cast()) } {
+            for opf in crate::plan::host::client::list_oids((opfs).cast()) {
                 if rz {
                     break;
                 }

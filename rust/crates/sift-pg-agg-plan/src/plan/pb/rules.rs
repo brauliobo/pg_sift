@@ -18,7 +18,6 @@ use core::ptr;
 use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_plan_ir::{agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow};
 use sift_planner::path_cost_at_k;
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
@@ -76,7 +75,7 @@ pub use self::path_is_agg_rs as sift_agg_path_is_agg;
 fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let ri = query::rel_info(rel.cast());
     let (pathlist, mut c) = (ri.paths, -1.0);
-    for path in unsafe { list_iter_ptr::<sift_abi::PgNode>((pathlist).cast()) } {
+    for path in crate::plan::host::client::list_ptrs((pathlist).cast()) {
         if path_is_agg_rs(path.cast()) {
             continue;
         }
@@ -217,7 +216,7 @@ pub fn tid_bounds_rs(
     let (mut bounded, mut lo) = (false, 0u64);
     let mut hi = SIFT_AGG_TID_END;
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
+    for ri in crate::plan::host::client::list_ptrs((clauses).cast()) {
         let rii = query::restrict_info(ri.cast());
         let pseudoconst = (rii.flags & 1) != 0;
         if !pseudoconst && let Some((code, key)) = tid_bound(relid, rii.clause.cast_const().cast()) {
@@ -312,7 +311,7 @@ fn distinct_int_extrema(a: *const sift_abi::PgNode) -> Result<Option<u32>, SiftE
         _ => return Ok(None),
     };
     let ti = query::tail::tle_info(list_first(args).cast());
-    let si = query::tail::sgc_info(list_first(aggdistinct.cast()).cast());
+    let si = query::tail::sgc_info(list_first(aggdistinct).cast());
     let et = pg::expression_info(ti.expr.cast())?.ty;
     if aggtype != typid
         || list_nth_oid(aggargtypes.cast(), 0) != typid

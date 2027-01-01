@@ -23,7 +23,6 @@ use sift_cost::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgCostParams;
@@ -143,7 +142,7 @@ pub fn spec_cols_keys_derive_rs(
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
-    for a in unsafe { super::bms_iter(filter.cast()) } {
+    for a in crate::plan::pb::bms_members((filter).cast()) {
         if let Some(leaf) = vatt_json_leaf(a + FIRST_LOW_INVALID_HEAP_ATT)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
             to_del.push(a);
@@ -157,7 +156,7 @@ pub fn spec_cols_keys_derive_rs(
         let dm = pg::bms_del_members(filter.cast(), del_bms.cast())?;
         filter = dm.cast();
     }
-    for a in unsafe { super::bms_iter(virt.cast()) } {
+    for a in crate::plan::pb::bms_members((virt).cast()) {
         let att = a + FIRST_LOW_INVALID_HEAP_ATT;
         if let Some(leaf) = vatt_json_leaf(att)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
@@ -204,9 +203,9 @@ pub fn spec_cols_keys_derive_rs(
         }
     }
     if let Some(ext) = spec.ext() {
-        for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
+        for elem in crate::plan::host::client::list_ptrs((ext.jexpr).cast()) {
             let va = backend::run::expression_vars(elem.cast())?;
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((va).cast()) } {
+            for item in crate::plan::host::client::list_ptrs((va).cast()) {
                 let vi = query::var_info(item.cast());
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol {
@@ -227,7 +226,7 @@ pub(crate) fn quals_sel_rs(
     var_relid: i32,
 ) -> Result<f64, SiftError> {
     let mut unest = 0u64;
-    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for q in crate::plan::host::client::list_ptrs((quals).cast()) {
         if node_tag(q.cast()) != TAG_RINFO {
             unest += 1;
         } else {
@@ -255,7 +254,7 @@ pub(crate) fn aggs_row_cost_rs(
     let cpu_op = gc.operator_cost;
     let mut per_tuple = 0.0f64;
     let mut ops = 0.0f64;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sp.genref).cast()) } {
+    for item in crate::plan::host::client::list_ptrs((sp.genref).cast()) {
         let ai = query::tail::aggref_info(item.cast());
         let agg = pg::lookup_aggregate(ai.function, root.cast())?;
         per_tuple += agg.cost;
@@ -271,10 +270,10 @@ pub(crate) fn aggs_row_cost_rs(
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
-        for je in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
+        for je in crate::plan::host::client::list_ptrs((ext.jexpr).cast()) {
             let va = backend::run::expression_vars(je.cast())?;
             let mut has_dim = false;
-            let va_iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(va.cast()) };
+            let va_iter = crate::plan::host::client::list_ptrs((va).cast());
             let nv = va_iter.len();
             for v in va_iter {
                 let vi = query::var_info(v.cast());
@@ -299,7 +298,7 @@ pub(super) fn distinct_sort_cost_rs(root: *mut sift_abi::HostPlannerInfo, group_
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
-    for info in unsafe { list_iter_ptr::<sift_abi::PgNode>((agginfos).cast()) } {
+    for info in crate::plan::host::client::list_ptrs((agginfos).cast()) {
         let ai = query::node_fields::aggregate_info(info);
         let aref = ai.aggref;
         let transno = ai.transno as i32;
@@ -349,7 +348,7 @@ fn cheap_native_path(
     if pi.startup.max(pi.total - pi.startup) >= open {
         return Ok(false);
     }
-    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
+    for ic in crate::plan::host::client::list_ptrs((clauses).cast()) {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl.cast()) == TAG_OPEXPR {
@@ -430,7 +429,7 @@ pub fn open_cost_rs(
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
 pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
-    let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(arm_paths.cast()) };
+    let iter = crate::plan::host::client::list_ptrs((arm_paths).cast());
     if iter.len() <= 1 {
         return 0.0;
     }
@@ -452,7 +451,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
         }
         let pe = query::tail::path_extra(p.cast_const());
         let mut children = 0.0;
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((pe.outer).cast()) } {
+        for item in crate::plan::host::client::list_ptrs((pe.outer).cast()) {
             let cpi = query::tail::path_info(item.cast());
             children += cpi.total;
         }
@@ -535,7 +534,7 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim
     }
     let ri = query::rel_info(rel.cast());
     let ixlist = ri.indexes;
-    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixlist).cast()) } {
+    for ix in crate::plan::host::client::list_ptrs((ixlist).cast()) {
         let ii = query::index_info(ix.cast());
         if ii.am != 403 || (!ii.predicate.is_null() && (ii.flags & 2) == 0) || (ii.keys as usize) < nk {
             continue;

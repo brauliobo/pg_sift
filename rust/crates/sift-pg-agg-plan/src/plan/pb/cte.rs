@@ -2,7 +2,7 @@ use super::backend;
 use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
-use super::{pg_copy_object, pg_mcxt_delete};
+use super::{opt_abi, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
 use crate::plan::host::{invoke, pg};
 use core::ffi::CStr;
 use core::ptr;
@@ -16,13 +16,6 @@ use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
-pub(super) fn copy_node<'a>(n: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    // SAFETY: `pg_copy_object` returns null or a live copied PG node.
-    Ok(unsafe { PgRef::from_raw(pg_copy_object(ptr_of(n))?) })
-}
 pub(super) fn save_arms_ref<'a>() -> NodeOpt<'a> {
     // SAFETY: `arms_save_rs` returns null or a live saved-arms snapshot.
     unsafe { PgRef::from_raw(arms_save_rs()) }
@@ -128,7 +121,7 @@ pub fn plan_in_cx<'a>(
     postgres_only: bool,
 ) -> Result<(NodeOpt<'a>, CxOpt<'a>), SiftError> {
     let cx = backend::cte_gsets::named_context(caller, name)?;
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
+    let _mcxt = switch_cx(cx);
     let q = copy_node(pp.parse)?;
     let qpp = PlannerParams { parse: q, ..pp };
     let res = if postgres_only { plan_postgres_rs(qpp)? } else { cte_plan_query_rs(qpp)? };
@@ -167,7 +160,7 @@ pub fn plan_with_fences<'a>(
         trial.saved = save_arms_ref();
     }
     let rewritten = {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
+        let _mcxt = switch_cx(trial.cx);
         let mut rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, pp.parse, w)?;
         for pass in 0..2 {
             if fences.is_empty() {
@@ -229,7 +222,7 @@ pub fn cte_plan_plain_in_rs<'a>(
     let _mcxt = if isolate {
         let cx = backend::cte_gsets::named_context(caller, "sift plain plan")?;
         *plain_cx = cx;
-        Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) })
+        Some(switch_cx(cx))
     } else {
         None
     };
@@ -256,7 +249,7 @@ pub(crate) fn cte_prepare_variant_guard<'a>(
 ) -> Result<(NodeOpt<'a>, sift_pg_base::pg::PgMcxtGuard), SiftError> {
     let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
     *cx_out = cx;
-    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
+    let guard = switch_cx(cx);
     let q = copy_node(parse)?;
     if has_cte {
         backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
@@ -265,6 +258,12 @@ pub(crate) fn cte_prepare_variant_guard<'a>(
     Ok((q, guard))
 }
 fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut NodeOpt<'a>) -> Result<(), SiftError> {
+    fn append_quals<'a>(quals: &mut NodeOpt<'a>, q: PgRef<'a, sys::Node>) -> Result<(), SiftError> {
+        let ex = pg::ast_ands_implicit(q.as_ptr().cast())?;
+        // SAFETY: `pg::concat` returns NIL or a live PG list.
+        *quals = unsafe { PgRef::from_raw(pg::concat(ptr_of(*quals), ex)?) };
+        Ok(())
+    }
     let Some(n) = n else {
         return Ok(());
     };
@@ -273,9 +272,7 @@ fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut Nod
             collect_inner_join_quals(Some(item), quals)?;
         }
         if let Some(q) = fe.quals() {
-            let ex = pg::ast_ands_implicit(q.as_ptr().cast())?;
-            // SAFETY: `pg::concat` returns NIL or a live PG list.
-            *quals = unsafe { PgRef::from_raw(pg::concat(ptr_of(*quals), ex)?) };
+            append_quals(quals, q)?;
         }
     } else if let Some(je) = n.cast::<sys::JoinExpr>() {
         match je.jointype() {
@@ -283,9 +280,7 @@ fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut Nod
                 collect_inner_join_quals(je.larg(), quals)?;
                 collect_inner_join_quals(je.rarg(), quals)?;
                 if let Some(q) = je.quals() {
-                    let ex = pg::ast_ands_implicit(q.as_ptr().cast())?;
-                    // SAFETY: `pg::concat` returns NIL or a live PG list.
-                    *quals = unsafe { PgRef::from_raw(pg::concat(ptr_of(*quals), ex)?) };
+                    append_quals(quals, q)?;
                 }
             }
             sys::JoinType::JOIN_LEFT => collect_inner_join_quals(je.larg(), quals)?,
@@ -309,9 +304,7 @@ pub(super) fn resolve_values_rtes_rs<'a>(
             let mut jquals = None;
             collect_inner_join_quals(Some(jt.node()), &mut jquals)?;
             if let Some(jq) = jquals {
-                // SAFETY: `pg_copy_object` returns a live copied `Query`.
-                let c: Option<PgRef<'a, sys::Query>> =
-                    unsafe { PgRef::from_raw(pg_copy_object(q.as_ptr().cast())?.cast()) };
+                let c = copy_node(Some(q))?;
                 let ex = pg::ast_ands_explicit(jq.as_ptr())?;
                 if let Some(cjt) = c.and_then(|c| c.jointree()) {
                     query::node_fields::set_quals(cjt.as_ptr().cast(), ex);
@@ -320,26 +313,21 @@ pub(super) fn resolve_values_rtes_rs<'a>(
             }
         }
     }
-    // SAFETY: `q` is a live `Query` node.
-    let q_node = unsafe { PgRef::from_raw(q.as_ptr().cast()) };
+    let q_node = opt_abi(Some(q));
     for (idx, rte) in q.rtable().of::<sys::RangeTblEntry>().enumerate() {
         let is_cand = (rte.rtekind() == sys::RTEKind::RTE_CTE && !rte.self_reference())
             || (rte.rtekind() == sys::RTEKind::RTE_SUBQUERY && rte.subquery().is_some());
         if !is_cand {
             continue;
         }
-        // SAFETY: `rte` is a live `RangeTblEntry`.
-        let rte_node = unsafe { PgRef::from_raw(rte.as_ptr().cast()) };
+        let rte_node = opt_abi(Some(rte));
         let Some(vals) = backend::cte_gsets::cte_dependencies::values_rows(q_node, rte_node, outer_queries) else {
             continue;
         };
         if copy.is_none() {
-            // SAFETY: `pg_copy_object` returns a live copied `Query`.
-            copy = unsafe { PgRef::from_raw(pg_copy_object(q.as_ptr().cast())?.cast()) };
+            copy = copy_node(Some(q))?;
         }
-        // SAFETY: `copy` is a live copied `Query`.
-        let copy_node = unsafe { PgRef::from_raw(ptr_of(copy).cast()) };
-        backend::cte_gsets::cte_dependencies::values_relation(copy_node, rte_node, Some(vals), idx as i64)?;
+        backend::cte_gsets::cte_dependencies::values_relation(opt_abi(copy), rte_node, Some(vals), idx as i64)?;
     }
     Ok(copy.or(Some(q)))
 }

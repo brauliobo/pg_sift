@@ -4,7 +4,7 @@ use super::backend::query;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, list_first, list_len, list_nth,
-    node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
+    node_tag, opt_abi, opt_ptr as ptr_of, pg_check_interrupts, pg_expr_mut_ref, pg_expr_walk_ref, pg_list_make3,
 };
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
@@ -32,10 +32,6 @@ type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
 type RelOpt<'a> = Option<PgRef<'a, sys::RelOptInfo>>;
 
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
-
 const F_INT24EQ: u64 = 158;
 const F_INT42EQ: u64 = 159;
 const F_INT84EQ: u64 = 474;
@@ -55,12 +51,12 @@ const F_NUMERIC_MUL: u64 = 1726;
 const F_NUMERIC_DIV: u64 = 1727;
 use crate::plan::consts::F_SUM_NUMERIC_WORD as F_SUM_NUMERIC;
 
-fn having_disallowed_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+fn having_disallowed_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let Some(n) = n else {
         return Ok(false);
     };
     pg_check_interrupts()?;
-    let np = n.as_ptr();
+    let np = n.as_ptr().cast();
     let tag = node_tag(np);
     if tag == TAG_LIST && list_len(np) > 0 && node_tag(list_first(np)) == TAG_CONST {
         return Ok(false);
@@ -68,20 +64,15 @@ fn having_disallowed_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if matches!(tag, TAG_SUBLINK | TAG_SUBPLAN | TAG_WINDOWFUNC) {
         return Ok(true);
     }
-    pg_expr_walk(np, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        having_disallowed_walk(unsafe { PgRef::from_raw(child) })
-    })
+    pg_expr_walk_ref(Some(n), &mut having_disallowed_walk)
 }
 pub(super) fn gset_having_safe_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     let Some(hq) = q.and_then(|q| q.having_qual()) else {
         return Ok(true);
     };
-    // SAFETY: `hq` is a live `Node` from `Query::havingQual`.
-    let hq_node = unsafe { PgRef::from_raw(hq.as_ptr().cast()) };
     Ok(!(pg::ast_volatile(hq.as_ptr().cast())? != 0)
         && !(pg::ast_returns_set(hq.as_ptr().cast())? != 0)
-        && !having_disallowed_walk(hq_node)?)
+        && !having_disallowed_walk(Some(hq))?)
 }
 fn unwrap_relabel<'a>(mut n: Option<PgRef<'a, sys::Node>>) -> Option<PgRef<'a, sys::Node>> {
     while let Some(rt) = n.and_then(PgRef::cast::<sys::RelabelType>) {
@@ -292,13 +283,7 @@ pub(super) fn strip_bounded_arith_mut<'a>(
             return Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::null_const(ty as u64, -1, 0)?.cast()) });
         }
     }
-    let out = pg_expr_mut(np, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_mut`.
-        let res = strip_bounded_arith_mut(unsafe { PgRef::from_raw(child.cast()) }, q)?;
-        Ok(res.map_or(ptr::null_mut(), |r| r.as_ptr().cast()))
-    })?;
-    // SAFETY: `out` is null or a live mutated PG node.
-    Ok(unsafe { PgRef::from_raw(out.cast()) })
+    pg_expr_mut_ref(Some(n), &mut |child| strip_bounded_arith_mut(child, q))
 }
 pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Option<String>, SiftError> {
     unsafe {
@@ -430,11 +415,11 @@ pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Op
 pub(super) fn scope_index_advice_rs(p: NodeOpt<'_>, dim: RelOpt<'_>, fact: i16, member: i16) -> Result<(), SiftError> {
     group::scope_advice(p, dim, fact as i64, member as i64)
 }
-fn asked_walk(n: NodeOpt<'_>, asked: &mut i32) -> Result<bool, SiftError> {
+fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, SiftError> {
     let Some(n) = n else {
         return Ok(false);
     };
-    let np = n.as_ptr();
+    let np = n.as_ptr().cast();
     let tag = node_tag(np);
     if tag == TAG_QUERY {
         return Ok(false);
@@ -452,17 +437,14 @@ fn asked_walk(n: NodeOpt<'_>, asked: &mut i32) -> Result<bool, SiftError> {
     if tag == TAG_PARAM && query::node_fields::param_kind(np) == PARAM_EXTERN {
         *asked += 1;
     }
-    pg_expr_walk(np, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        asked_walk(unsafe { PgRef::from_raw(child) }, asked)
-    })
+    pg_expr_walk_ref(Some(n), &mut |child| asked_walk(child, asked))
 }
-fn same_for_every_row(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+fn same_for_every_row(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let mut asked = 0;
     if asked_walk(n, &mut asked)? || asked <= 0 {
         return Ok(false);
     }
-    let np = ptr_of(n);
+    let np = ptr_of(n).cast();
     if (pg::ast_vars_at_level(np, 0)? != 0) || (pg::ast_aggs_at_level(np, 0)? != 0) || (pg::ast_volatile(np)? != 0) {
         return Ok(false);
     }
@@ -531,36 +513,30 @@ fn factor_mut<'a>(
         if u64::from(mul.opfuncid()) == F_NUMERIC_MUL {
             let (l, r) = (mul.args().get(0), mul.args().get(1));
             if bounded_numeric(l)? && bounded_numeric(r)? {
-                let (l_node, r_node) = unsafe {
-                    (
-                        l.and_then(|x| PgRef::from_raw(x.as_ptr().cast())),
-                        r.and_then(|x| PgRef::from_raw(x.as_ptr().cast())),
-                    )
-                };
-                let col = if same_for_every_row(r_node)? && (pg::ast_vars_at_level(ptr_of(l_node), 0)? != 0) {
-                    l_node
-                } else if same_for_every_row(l_node)? && (pg::ast_vars_at_level(ptr_of(r_node), 0)? != 0) {
-                    r_node
+                let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(ptr_of(l).cast(), 0)? != 0) {
+                    l
+                } else if same_for_every_row(l)? && (pg::ast_vars_at_level(ptr_of(r).cast(), 0)? != 0) {
+                    r
                 } else {
                     None
                 };
                 if let Some(col_r) = col {
                     *changed = true;
-                    let is_left = l_node.is_some_and(|lr| lr == col_r);
-                    let fac = if is_left { r_node } else { l_node };
-                    let (ar_node, mul_node) =
-                        unsafe { (PgRef::from_raw(n_ref.as_ptr().cast()), PgRef::from_raw(mul.as_ptr().cast())) };
-                    let out = group::factor_sum(ar_node, mul_node, Some(col_r), fac, is_left)?;
+                    let is_left = l.is_some_and(|lr| lr == col_r);
+                    let fac = if is_left { r } else { l };
+                    let out = group::factor_sum(
+                        opt_abi(Some(n_ref)),
+                        opt_abi(Some(mul)),
+                        opt_abi(Some(col_r)),
+                        opt_abi(fac),
+                        is_left,
+                    )?;
                     return Ok(out.and_then(|o| unsafe { PgRef::from_raw(o.as_ptr().cast()) }));
                 }
             }
         }
     }
-    let out = pg_expr_mut(n_ref.as_ptr().cast(), &mut |child| {
-        let res = factor_mut(unsafe { PgRef::from_raw(child.cast()) }, changed)?;
-        Ok(res.map_or(ptr::null_mut(), |r| r.as_ptr().cast()))
-    })?;
-    Ok(unsafe { PgRef::from_raw(out.cast()) })
+    pg_expr_mut_ref(Some(n_ref), &mut |child| factor_mut(child, changed))
 }
 pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     let Some(q) = q else {

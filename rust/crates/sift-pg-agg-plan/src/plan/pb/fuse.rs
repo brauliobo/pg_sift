@@ -1,6 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::{bms_is_member, pg_equal, pg_lappend, pg_mcxt_delete};
+use super::{bms_is_member, opt_ptr as ptr_of, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
 use core::ptr;
@@ -15,10 +15,6 @@ use sift_pg_sys::pg as sys;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
-
-fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
 
 fn int_of_const(e: Option<PgRef<'_, sys::Node>>) -> Option<i64> {
     let c = e.and_then(PgRef::cast::<sys::Const>)?;
@@ -125,10 +121,6 @@ impl<'a> QualSet<'a> {
         }
         Ok(false)
     }
-    fn list_from<'b>(raw: *mut PgNode) -> PgListRef<'b, sys::Node> {
-        // SAFETY: `raw` is NIL or a live PG `List`.
-        unsafe { PgListRef::from_raw(raw.cast()) }
-    }
 }
 pub fn may_union_rs(a_arm: NodeOpt<'_>, b_arm: NodeOpt<'_>) -> Result<bool, SiftError> {
     let info = backend::jstar_fuse::fuse::fuse_arm(a_arm, b_arm);
@@ -157,16 +149,15 @@ pub fn fuse_describe_rs(
     if lead_att <= 0 || opf == 0 {
         return Ok(());
     }
-    let mut lead: *mut PgNode = ptr::null_mut();
+    let mut lead = PgListRef::NIL;
     for q in indexqual.iter().flatten() {
-        let qp = q.as_ptr().cast();
-        let ex = pg::ast_varattnos(qp, INDEX_VAR as u64)?;
+        let ex = pg::ast_varattnos(q.as_ptr().cast(), INDEX_VAR as u64)?;
         if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
-            lead = pg_lappend(lead, qp)?;
+            lead = pg_lappend_ref(lead, Some(q))?;
         }
     }
-    if !lead.is_null()
-        && let Some(spans) = bounded_keys_rs(QualSet::list_from(lead), lead_att, opf)?
+    if !lead.is_empty()
+        && let Some(spans) = bounded_keys_rs(lead, lead_att, opf)?
     {
         let mut lo_v = [0i64; SIFT_FUSE_MAX_SPANS];
         let mut hi_v = [0i64; SIFT_FUSE_MAX_SPANS];
@@ -188,7 +179,7 @@ fn common_quals_from_sets<'a>(qsets: &[QualSet<'a>]) -> Result<PgListRef<'a, sys
     if qsets.is_empty() {
         return Ok(PgListRef::NIL);
     }
-    let mut common: *mut PgNode = ptr::null_mut();
+    let mut common = PgListRef::NIL;
     for &(h, q) in &qsets[0].ents {
         let mut all = true;
         for qs in &qsets[1..] {
@@ -198,23 +189,23 @@ fn common_quals_from_sets<'a>(qsets: &[QualSet<'a>]) -> Result<PgListRef<'a, sys
             }
         }
         if all {
-            common = pg_lappend(common, q.as_ptr().cast())?;
+            common = pg_lappend_ref(common, Some(q))?;
         }
     }
-    Ok(QualSet::list_from(common))
+    Ok(common)
 }
 fn own_quals_from_sets<'a>(qset: &QualSet<'a>, shared: &QualSet<'a>) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let mut own: *mut PgNode = ptr::null_mut();
+    let mut own = PgListRef::NIL;
     for &(h, q) in &qset.ents {
         if !shared.has(h, q)? {
-            own = pg_lappend(own, q.as_ptr().cast())?;
+            own = pg_lappend_ref(own, Some(q))?;
         }
     }
-    Ok(QualSet::list_from(own))
+    Ok(own)
 }
 pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
     let (cx, same_keys, narms, union_n) = backend::jstar_fuse::fuse::gate_context(c)?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
+    let _old_mcxt = switch_cx(cx);
     let res = (|| -> Result<bool, SiftError> {
         let mut qsets = Vec::with_capacity(narms);
         let mut specs = Vec::with_capacity(narms);
