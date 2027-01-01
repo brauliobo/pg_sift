@@ -16,10 +16,6 @@
 #include "port/pg_crc32c.h"
 #include "op_counters.h"
 
-#ifdef SIFT_TESTING
-SiftPreaggRefreshStats sift_preagg_refresh_stats;
-#endif
-
 #define FACT_SLOTS_ELEMS	8192U		/* the values a chunk of a granule holds */
 
 extern void pg_shim_ops_reset(void);

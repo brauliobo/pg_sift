@@ -28,12 +28,15 @@ INSTR    = $(patsubst %.c,$(OUT)/%.o,$(CASES)) $(patsubst $(ROOT)/sqlite/host/%.
 
 all: $(OUT)/check_scaling_c
 $(OUT)/cases/cache_eviction.o: CFLAGS += -DSIFT_TESTING
+$(SIFT_RS_SHIM): SIFT_RS_SHIM_CFLAGS += $(SANFLAGS)
 
 # the link leaves the symbols of the server unresolved (a case never reaches them), so a coverage hook that op_counters.c lacks would be called at address 0: it is checked here
 $(OUT)/check_scaling_c: $(HARNESS) $(INSTR) $(SIFT_RS_LIB) $(SIFT_RS_SHIM) $(HOST_PG_LIB)
 	@missing=$$(comm -23 <(nm -u $(INSTR) $(SIFT_RS_LIB) 2>/dev/null | awk '/__sanitizer_cov/ {print $$2}' | sort -u) <(nm --defined-only $(OUT)/op_counters.o | awk '{print $$3}' | sort -u)); \
 	  [ -z "$$missing" ] || { echo "op_counters.c does not define: $$missing"; exit 1; }
 	@$(CC) -o $@ $(HARNESS) $(INSTR) $(RS_GROUP) $(LDFLAGS) $(LDLIBS)
+	@missing=$$(comm -23 <(nm -u $(INSTR) 2>/dev/null | awk '/ sift_/ {print $$2}' | sort -u) <(nm --defined-only $@ 2>/dev/null | awk '{print $$3}' | sort -u)); \
+	  [ -z "$$missing" ] || { rm -f $@; echo "check_scaling_c does not define: $$missing"; exit 1; }
 
 $(HARNESS): $(OUT)/%.o: %.c op_counters.h cases.h
 	@mkdir -p $(@D)

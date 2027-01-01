@@ -21,10 +21,6 @@ sift_cpu_register(SiftDispatchRebind fn)
 		fn(&sift_cpu);
 }
 
-int sift_format_version = SIFT_F2_FMT_2_4;
-int sift_format_write_ceiling = SIFT_F2_FMT_2_4;
-int sift_format_24_compat = SIFT_F24_COMPAT_LATEST;
-
 MemoryContext CurrentMemoryContext = (MemoryContext) 1;
 
 typedef struct Chunk
