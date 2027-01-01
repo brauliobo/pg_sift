@@ -44,7 +44,7 @@ C_GENERIC = (
 CELLS = {
     "ints": "GroupingFunc.refs GroupingFunc.cols SubPlan.paramIds SubPlan.setParam SubPlan.parParam RangeTblEntry.joinleftcols RangeTblEntry.joinrightcols RangeTblEntry.coltypmods "
             "RangeTblFunction.funccoltypmods SetOperationStmt.colTypmods CommonTableExpr.ctecoltypmods TableFunc.coltypmods PlannedStmt.resultRelations ModifyTable.resultRelations "
-            "ModifyTablePath.resultRelations IndexClause.indexcols GroupingSetData.set",
+            "ModifyTablePath.resultRelations IndexClause.indexcols GroupingSetData.set PlannerInfo.cte_plan_ids",
     "oids": "Aggref.aggargtypes RowCompareExpr.opnos RowCompareExpr.opfamilies RowCompareExpr.inputcollids RangeTblEntry.coltypes RangeTblEntry.colcollations RangeTblFunction.funccoltypes "
             "RangeTblFunction.funccolcollations SetOperationStmt.colTypes SetOperationStmt.colCollations CommonTableExpr.ctecoltypes CommonTableExpr.ctecolcollations TableFunc.coltypes "
             "TableFunc.colcollations PlannedStmt.relationOids PlannerGlobal.relationOids EquivalenceClass.ec_opfamilies RestrictInfo.mergeopfamilies HashJoin.hashoperators HashJoin.hashcollations",

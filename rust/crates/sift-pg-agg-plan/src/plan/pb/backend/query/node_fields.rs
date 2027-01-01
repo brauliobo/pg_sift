@@ -4,7 +4,6 @@ use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_ptrs, fd_set, fd_set_ptr, field_pointer, list_node, read};
 use crate::plan::host::{inspect, snapshot};
 use crate::plan::pb::{Expr, sys_ref};
-use core::ffi::c_int;
 use sift_abi::{HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
@@ -20,8 +19,7 @@ pub fn cte(p0: NodeOpt<'_>) -> Cte {
 }
 /// The planner state of the plan that `owner` made for its CTE number `index`.
 pub fn subroot<'a>(root: PlanRootOpt<'a>, owner: PlanRootOpt<'a>, index: usize) -> PlanRootOpt<'a> {
-    let ids = sys_ref(owner)?.cte_plan_ids().node()?.cells::<c_int>()?;
-    let id = ids.get(index).filter(|&id| id > 0)?;
+    let id = sys_ref(owner)?.cte_plan_ids().get(index).filter(|&id| id > 0)?;
     let glob = field_pointer(root.as_ptr().cast(), FD_PLANNERINFO_GLOB);
     let roots = field_pointer::<PgNode>(glob, FD_PLANNERGLOBAL_SUBROOTS);
     let sub = crate::plan::host::client::list_ptr(roots.cast(), i64::from(id - 1));
