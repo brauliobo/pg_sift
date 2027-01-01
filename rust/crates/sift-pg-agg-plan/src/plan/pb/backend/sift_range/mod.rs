@@ -7,8 +7,8 @@ pub mod range;
 use super::{bridge, op_d, u2p};
 use crate::hooks::{
     sift_agg_ext_kind, sift_agg_par_participants, sift_agg_path_avg_needs_check, sift_agg_unforced,
-    sift_dkey_datum_type, sift_mstats_hash_bytes, store_ops_for_oid, sift_store_ops_may_own, sift_tbl_is_f1_oid,
-    sift_text_bytes_equal,
+    sift_dkey_datum_type, sift_mstats_hash_bytes, sift_store_ops_may_own, sift_tbl_is_f1_oid, sift_text_bytes_equal,
+    store_ops_for_oid,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::safety::root_rte_has_rls_impl;

@@ -28,7 +28,6 @@ use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_f
 use core::ffi::c_char;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
-use sift_pg_base::pg::pg_try_call;
 use sift_planner::plan_rewrites;
 use sift_planner::plan_tail::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 pub type PlanExtFn<'a> = &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;

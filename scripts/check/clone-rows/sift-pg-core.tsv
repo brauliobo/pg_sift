@@ -19,7 +19,6 @@
 2	fn	def_arrlen_lane
 6	fn	def_is_image
 12	fn	default
-15	fn	default
 11	fn	from
 28	fn	grp_andnot_inline
 19	fn	grp_or2_inline
@@ -35,7 +34,6 @@
 7	fn	sift_fmix64
 19	fn	sift_like_find_neon
 11	fn	sift_rs_crash_end
-6	fn	sift_rs_segcache_has
 7	fn	sift_sbbf_insert_scalar
 12	fn	sift_sbbf_probe_all_at
 6	fn	sift_tidbridge_probe_tid

@@ -42,7 +42,6 @@
 8	fn	core_ereport
 7	fn	dlist_push_tail
 22	fn	dsm_code_id
-3	fn	from
 3	fn	has_job
 10	fn	hash_search
 4	fn	hor_subxact_cb
@@ -54,20 +53,16 @@
 1	fn	keep_datum_result
 1	fn	lease_pages_take
 3	fn	locator
-33	fn	mutate_impl
 2	fn	may_feed
 2	fn	note_no_room
-3	fn	on_unpin
 9	fn	par_cv_prep
 3	fn	prog_xact_cb
 4	fn	put
 15	fn	qual_saop_inspect
 8	fn	reads_paid_oid
+4	fn	rel_locator
 9	fn	rescan_begin_scan
 7	fn	resource
-26	fn	scope_intersect
-4	fn	run_want
-6	fn	sel_andnot_into
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update
@@ -103,7 +98,7 @@
 8	fn	sift_mem_delete_release
 8	fn	sift_meta_resolve_minor
 8	fn	sift_mops_open
-11	fn	sift_mops_sql_promote
+9	fn	sift_mops_sql_promote
 15	fn	sift_mops_vacuumcleanup
 11	fn	sift_part_lock_acquire
 8	fn	sift_pin_cache_drop_if
@@ -123,7 +118,6 @@
 7	fn	sift_rs_r3_meta_resolve_minor
 2	fn	sift_rs_r3_progress_set_waiting
 3	fn	sift_rs_r3_worker_get_main
-7	fn	sift_rs_struct_epoch_advance
 3	fn	sift_shm_dhash_delete
 3	fn	sift_sql_host_raise_bm25_no_parts
 4	fn	sift_store_host_raise_no_owner
@@ -142,7 +136,6 @@
 6	fn	write_out_res
 1	sql	Drop it with RESET (%) in an ALTER INDEX statement of the in
 6	struct	CApiRel
-8	struct	CBackendReaderView
 8	struct	CBulkDelete
 8	struct	CCensusSampleOut
 5	struct	CCombArena
@@ -174,7 +167,6 @@
 24	struct	CStoreOps
 10	struct	CStructEpochStats
 13	struct	CZoneOps
-5	struct	LeaseLocKey
 8	struct	SiftCDictCacheStats
 5	struct	SiftStreamDictStats
 1	text	A relation holds at most 32 TB with 8 kB blocks: partition t

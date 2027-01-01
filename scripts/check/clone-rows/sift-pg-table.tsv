@@ -100,7 +100,6 @@
 2	fn	orphan_clear
 23	fn	ovf_hash_insert
 2	fn	ovf_total_n_add
-6	fn	part_change_held
 3	fn	part_tid_excludes
 3	fn	pdel_idx_may_hit_granule
 3	fn	perm_bytes

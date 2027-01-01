@@ -331,7 +331,6 @@
 2	fn	typed_leaf
 9	fn	unit_rollup
 6	fn	vec_class
-12	fn	vis_blocks_av_try
 5	fn	xid_is_current
 4	fn	xlog_abort
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c

@@ -25,7 +25,6 @@ use crate::hooks::{sift_store_ops_any, sift_vexpr_ctx_new};
 use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
-use sift_pg_base::pg::pg_try_call;
 pub fn index_key_columns(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();

@@ -38,7 +38,6 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::join::search::exports::join_has_custom_path;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
-use sift_pg_base::pg::pg_try_call;
 
 pub fn make_path_impl(
     output_rel: Option<PgRef<'_, sys::RelOptInfo>>,

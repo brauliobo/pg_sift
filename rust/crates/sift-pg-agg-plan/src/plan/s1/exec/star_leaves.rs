@@ -8,7 +8,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_exec::spill::set::SpillPartitions;
-use sift_pg_base::pg::pg_try_call;
 pub fn index_open(a0: u64) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 

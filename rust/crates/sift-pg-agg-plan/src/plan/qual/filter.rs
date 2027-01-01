@@ -26,7 +26,6 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard;
-use sift_pg_base::pg::pg_try_call;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn run_ql(entry: u32, args: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
