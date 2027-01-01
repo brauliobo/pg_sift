@@ -12,6 +12,7 @@ use crate::host::sift_mem_allocset_create;
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop, table_close};
 use crate::topn::rows::CSiftAggRows;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::handles::SiftRsOwned;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel};
@@ -20,6 +21,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg;
 /* ---- 3. SiftAggRowBatch ---- */
 #[derive(Copy, Clone, Debug)]
@@ -56,7 +58,7 @@ pub struct CSiftAggRowBatch {
 pub unsafe extern "C" fn sift_agg_row_batch_new(
     parent: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
-    tlist: *const sift_abi::PgList,
+    tlist: *const PgList,
     estate: *mut sift_abi::PgExecutorState,
 ) -> *mut CSiftAggRowBatch {
     unsafe {
@@ -74,7 +76,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                 let mut dims = [DimFetchState::default(); SIFT_STAR_MAX_DIMS];
                 let (mut has_fact_heap, mut has_dim_heap) = (false, false);
                 for (i, te) in list_iter_ptr::<u8>(tlist.cast()).enumerate() {
-                    let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
+                    let expr: *mut u8 = u64_p(node_fields::target(live(te)?)[0]);
                     let et = c_try(|| exprType(expr.cast()))?;
                     let (tl, bv) = pg_type_len_byval(et)?;
                     typlen[i] = tl;
@@ -82,15 +84,16 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                     let out = &*spec.out.add(i);
                     if out.from == SAGG_OUT_HEAP {
                         has_fact_heap = true;
-                        attno[i] = node_fields(0, expr.cast())?[1] as i64 as i16;
+                        attno[i] = node_fields::var(live(expr)?)[1] as i64 as i16;
                     } else if out.from == SAGG_OUT_DIM_HEAP {
-                        let vf = node_fields(0, expr.cast())?;
+                        let vf = node_fields::var(live(expr)?);
                         let d = spec.keys[out.at as usize].dim as usize;
                         has_dim_heap = true;
                         attno[i] = vf[1] as i64 as i16;
                         dim_of_out[i] = d as i32;
                         if dims[d].heap.is_null() {
-                            let rte = plan_rte(ptr::null_mut(), estate, vf[0] as u32, 0)?;
+                            let rte =
+                                plan_rte(None, estate.cast::<sift_abi::PgExecutorState>().as_ref(), vf[0] as u32, 0)?;
                             let relid = rte[0] as u32;
                             let heap = c_try(|| table_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
                             let is_heap =
@@ -311,7 +314,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
     sources: *mut CSiftAggScanSrc,
     totals: *const u64,
     totals_null: *const bool,
-    _tlist: *const sift_abi::PgList,
+    _tlist: *const PgList,
     snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     slot: *mut sift_abi::HostSlot,

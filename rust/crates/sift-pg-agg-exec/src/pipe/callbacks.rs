@@ -1,7 +1,5 @@
-use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_sys::float_overflow_error;
-use crate::abi::win_topn::CSiftTournOps;
 use core::ffi::{c_char, c_void};
 use sift_host::SiftError;
 unsafe extern "C" {
@@ -9,23 +7,6 @@ unsafe extern "C" {
     fn float_underflow_error() -> !;
     fn float_zero_divide_error() -> !;
     pub fn sift_cb_raise_ed(ed: *mut c_void, rethrow: bool) -> !;
-}
-pub(crate) unsafe fn tourn_ops_call(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    // SAFETY: caller passes a live `CSiftTournOps` in `a.p0` and valid arguments in `a.p1..=a.p3`.
-    unsafe {
-        let ops = &*a.p0.cast::<CSiftTournOps>();
-        let f_opt = match a.u0 {
-            1 => ops.expand,
-            2 => ops.frontier_next,
-            _ => ops.scan,
-        };
-        let (p1, p2, p3) = (a.p1, a.p2, a.p3);
-        c_try(|| {
-            if let Some(f) = f_opt {
-                f(p1, p2, p3);
-            }
-        })
-    }
 }
 pub(crate) fn coll_is_c(collid: u32) -> bool {
     // SAFETY: `sift_collate_is_c` takes a plain collation OID.

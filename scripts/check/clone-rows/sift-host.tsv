@@ -239,7 +239,6 @@
 6	struct	CSiftProjKey
 5	struct	CSiftProjLayoutCol
 5	struct	CSiftSpoolRef
-6	struct	CSiftVkTopk
 5	struct	ItemPointerData
 5	struct	PgInterval
 7	struct	SiftChunkRef

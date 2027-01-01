@@ -1,0 +1,64 @@
+[package]
+name = "sift-vulkan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The shaders, and with them the use of a device.
+vulkan = []
+
+[dependencies]
+sift-gpu = { workspace = true }
+
+[dev-dependencies]
+sift-alloc = { workspace = true }
+sift-codec = { workspace = true }
+sift-f2-wire = { workspace = true }
+sift-host = { workspace = true }
+
+[[test]]
+name = "aggregate"
+required-features = ["vulkan"]
+
+[[test]]
+name = "decode"
+required-features = ["vulkan"]
+
+[[test]]
+name = "device"
+required-features = ["vulkan"]
+
+[[test]]
+name = "machine"
+required-features = ["vulkan"]
+
+[[test]]
+name = "no_driver"
+required-features = ["vulkan"]
+
+[[test]]
+name = "top"
+required-features = ["vulkan"]
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "forbid"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

@@ -1,4 +1,5 @@
 use core::ffi::c_void;
+use sift_abi::PgList;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
     pub fn sift_vx_index(input: *mut sift_abi::handles::SiftAggInput, ix: *mut sift_abi::HostIndexOptInfo) -> SiftStatus;
@@ -6,11 +7,11 @@ sift_pg_base::pg_extern! {
     pub fn sift_vx_table(input: *mut sift_abi::handles::SiftAggInput, rel: *mut sift_abi::HostRel) -> SiftStatus;
     pub fn sift_vx_holds(input: *mut sift_abi::handles::SiftAggInput, att: i64, cls: u64, ok: *mut bool) -> SiftStatus;
     pub fn sift_vx_constant(expr: *mut sift_abi::PgNode, found: *mut bool, value: *mut u64, isnull: *mut bool) -> SiftStatus;
-    pub fn sift_vx_nth(list: *mut sift_abi::PgList, index: i64, item: *mut *mut c_void) -> SiftStatus;
-    pub fn sift_vx_when(list: *mut sift_abi::PgList, index: i64, expr: *mut *mut sift_pg_base::sys::pg::Expr, result: *mut *mut sift_pg_base::sys::pg::Expr) -> SiftStatus;
+    pub fn sift_vx_nth(list: *mut PgList, index: i64, item: *mut *mut c_void) -> SiftStatus;
+    pub fn sift_vx_when(list: *mut PgList, index: i64, expr: *mut *mut sift_pg_base::sys::pg::Expr, result: *mut *mut sift_pg_base::sys::pg::Expr) -> SiftStatus;
     pub fn sift_vx_function(f: *mut sift_pg_base::sys::pg::FuncExpr, coll: *mut u64, variadic: *mut bool) -> SiftStatus;
-    pub fn sift_vx_elements(list: *mut sift_abi::PgList, count: i64, items: *mut *mut sift_abi::PgList) -> SiftStatus;
-    pub fn sift_vx_length(list: *mut sift_abi::PgList, count: *mut i64) -> SiftStatus;
+    pub fn sift_vx_elements(list: *mut PgList, count: i64, items: *mut *mut PgList) -> SiftStatus;
+    pub fn sift_vx_length(list: *mut PgList, count: *mut i64) -> SiftStatus;
     pub fn sift_vx_meta(src: *mut u8, indexed: *mut bool, limit: *mut f64) -> SiftStatus;
     pub fn sift_vx_explain(es: *mut sift_abi::PgExplainState, analyze: *mut bool, text_format: *mut bool, verbose: *mut bool) -> SiftStatus;
 }

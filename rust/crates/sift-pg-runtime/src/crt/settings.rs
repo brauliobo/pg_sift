@@ -28,7 +28,6 @@ use crate::maint::runtime::{sift_maint_assign_async, sift_maint_assign_naptime, 
 use sift_bm25::plan_ast_consts::{SIFT_PUSHDOWN_FORCE, SIFT_PUSHDOWN_OFF, SIFT_PUSHDOWN_ON};
 use sift_pg_agg_exec::abi::misc as exec;
 use sift_pg_agg_exec::consts::{SIFT_GPU_OFF, SIFT_GPU_ON};
-use sift_pg_agg_exec::gpu::worker_api::SIFT_GPU_AUTO;
 use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_on_corruption;
 use sift_pg_base::pg::setting::{Bool, Choice, ChoiceValue, Int, Real, Text};
 use sift_pg_base::pg_settings;
@@ -73,7 +72,7 @@ static ON_CORRUPTION: [ChoiceValue; 3] =
     [ChoiceValue::new(c"quarantine", 1), ChoiceValue::new(c"error", 0), ChoiceValue::END];
 static GPU_MODES: [ChoiceValue; 6] = [
     ChoiceValue::new(c"off", SIFT_GPU_OFF),
-    ChoiceValue::new(c"auto", SIFT_GPU_AUTO),
+    ChoiceValue::new(c"auto", sift_pg_agg_exec::gpu::settings::GPU_MODE_AUTO),
     ChoiceValue::new(c"on", SIFT_GPU_ON),
     ChoiceValue::alias(c"true", SIFT_GPU_ON),
     ChoiceValue::alias(c"false", SIFT_GPU_OFF),

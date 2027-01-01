@@ -3,7 +3,6 @@ use crate::abi::par::{
     CSiftAggDistRec, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS,
     SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_WORK_MEM, SSO_SCAN,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker, mcxt_alloc, mcxt_alloc0, palloc, palloc0,
     phase_visit, pwt_pg_entry, sift_f2_granule_rows, sift_mem_fits,
@@ -67,8 +66,9 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(4);
-            let pn = &mut *mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
-            let srcs_copy = mcxt_alloc(mcx, (ns as usize) * size_of::<CSiftAggScanSrc>())?.cast::<CSiftAggScanSrc>();
+            let pn = &mut *mcxt_alloc0(&*mcx.cast(), size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
+            let srcs_copy =
+                mcxt_alloc(&*mcx.cast(), (ns as usize) * size_of::<CSiftAggScanSrc>())?.cast::<CSiftAggScanSrc>();
             sift_pg_base::guard::copy_opt(srcs, srcs_copy, ns.max(0) as usize);
             pn.spec = sp;
             pn.desc = desc.cast();
@@ -187,8 +187,7 @@ pub unsafe fn set_alone(
 ) -> Result<(), SiftError> {
     unsafe {
         if a != h.alone.load(Ordering::Relaxed) {
-            let mut info = [0u64; 4];
-            fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
+            let info = fast_workers(&*pcxt.cast());
             let nw = if a { 0 } else { info[0] as i32 };
             c_try(|| ReinitializeParallelWorkers(pcxt.cast(), nw))?;
         }
@@ -438,8 +437,7 @@ unsafe fn estimate_shape(
     unsafe {
         let sp = &*pn.spec;
         let ldr = sift_agg_par_leader_bytes(pn);
-        let mut pinfo = [0u64; 4];
-        fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
+        let pinfo = fast_workers(&*pcxt.cast());
         let nw = pinfo[0] as i32;
         if sp.rows || pn.alone {
             pn.shape = CSiftAggParShape {

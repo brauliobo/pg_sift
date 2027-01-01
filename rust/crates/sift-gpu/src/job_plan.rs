@@ -28,6 +28,14 @@ pub struct HashSizingOut {
     pub cand_cap: u32,
 }
 
+impl HashSizingOut {
+    /// A claim increments the counter before checking the load limit. An overflow
+    /// below that count is a stalled probe. Partial jobs already have row masks.
+    pub fn needs_serial_probe(&self, used: u64, retry_words: u32) -> bool {
+        retry_words == 0 && used <= u64::from(self.ht_maxload)
+    }
+}
+
 pub fn pow2_ge(x: u64) -> u32 {
     let mut p = 4096u32;
     while u64::from(p) < x && p < (1u32 << 30) {
@@ -86,6 +94,12 @@ pub fn size_hash_plan(inp: &HashSizingInput, retry_words: u32, room: u64, p: &mu
         slots >>= 1;
     }
     false
+}
+
+/// The bytes of the hash table of a job and of what is read back of it, when room is no limit.
+pub fn hash_table_need(inp: &HashSizingInput) -> u64 {
+    let mut out = HashSizingOut::default();
+    if size_hash_plan(inp, 0, u64::MAX, &mut out) { hash_bytes_total(inp.finish, 0, &out) } else { 0 }
 }
 
 #[inline]

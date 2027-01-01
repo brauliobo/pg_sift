@@ -1,454 +1,116 @@
-use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_device, sift_gpu_mode};
-use crate::c::sift_host_check_interrupts;
-use crate::gpu::local::sift_gpu_local_open;
-use crate::gpu::slot::{
-    SIFT_GPU_S_FREE, sift_gpu_slot_abandon, sift_gpu_slot_set, sift_rs_gpu_result_feed, sift_rs_gpu_slot_claim,
-    sift_rs_gpu_slot_result, sift_rs_gpu_slot_stream,
-};
-use crate::gpu::vk::abi::{SiftVk, SiftVkDevInfo, SiftVkJob, SiftVkResult};
-use crate::gpu::vk::cache::{sift_vk_fit_cache, sift_vk_resident_batch};
-use crate::gpu::vk::dev_probe::sift_vk_list_devices;
-use crate::gpu::vk::mem::{sift_vk_caps, sift_vk_error};
-use crate::gpu::vk::run_finish::sift_vk_run;
-use crate::gpu::wire::{CSiftGpuShm, CSiftGpuSlot, CSiftVkCaps, CSiftVkJob, CSiftVkResult, sift_gpu_wire_layout};
-use crate::gpu::worker::{
-    sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step, sift_rs_gpu_fill_request, sift_rs_gpu_resident_out_off,
-    sift_rs_gpu_result_fits_budget, sift_rs_gpu_submit, sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
-};
-use crate::gpu::worker_api::{
-    GpuResSink, MAX_ALLOC_SIZE, SIFT_GPU_AUTO, SIFT_GPU_LOCAL_BATCH_BYTES, SIFT_GPU_ON, SIFT_GPU_REQ_RESIDENT,
-    SIFT_GPU_REQ_RUN, SIFT_VK_CANCELLED, SIFT_VK_FAIL, SIFT_VK_LOST, SIFT_VK_OK, WAIT_SLICE_MS, WorkerExtra,
-    attach_shm, copy_cstr, now_us, query_cancelled, stage_ptr, write_cstr,
-};
-use crate::host::mcxt_reset;
-use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
+//! The device of a scan: the one of the worker that all sessions share, or one of this session alone.
+use crate::gpu::shared::{Ask, GpuShared, Kind, Want, refused};
+use crate::gpu::worker::TOO_LONG;
+use crate::gpu::{device, settings};
+use crate::host::gpu_shared;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::HostMemCtx;
+use sift_gpu::job::{Job, Report, Status};
+use sift_gpu::scan_exec::{GPU_MODE_AUTO, GpuConnCaps};
 use sift_gpu::shm::SIFT_GPU_STAGE_BYTES;
 use sift_gpu::vk_types::SiftVkKey;
-use sift_gpu::worker_proto::status_has_data;
+use sift_gpu::wire::{JobShape, KEY_BYTES, Parcel};
+use sift_gpu::worker_proto::local_host_budget;
 use sift_host::SiftError;
-struct HostProbeCache {
-    probed: bool,
-    found: bool,
-    device: [u8; 64],
-    why: [c_char; 160],
+use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::latch;
+use sift_vulkan::adapter::why_none;
+use sift_vulkan::{Caps, IS_BUILT};
+
+/// The chunks that a job on a device of this session brings at most.
+const OWN_BATCH_BYTES: u64 = 128 << 20;
+/// Whether the host has a device for `auto`, by the name of the device that was asked for.
+type Probe = Option<(String, Option<String>)>;
+sift_pg_base::pg_backend_local! {
+    static PROBE: RefCell<Probe> = const { RefCell::new(None) };
 }
-impl HostProbeCache {
-    const fn new() -> Self {
-        Self { probed: false, found: false, device: [0; 64], why: [0; 160] }
-    }
+fn why_no_device() -> Option<String> {
+    let name = settings::device();
+    PROBE.with(|probe| {
+        let mut probe = probe.borrow_mut();
+        match &*probe {
+            Some((asked, why)) if *asked == name => why.clone(),
+            _ => {
+                let why = why_none(&name);
+                probe.insert((name, why)).1.clone()
+            }
+        }
+    })
 }
-thread_local! {
-    static HOST_PROBE: RefCell<HostProbeCache> = const { RefCell::new(HostProbeCache::new()) };
-}
+
+/// A device that runs the jobs of a scan.
 #[derive(Debug)]
-pub struct SiftGpuConn {
-    shm: *mut CSiftGpuShm,
-    vk: *mut SiftVk,
-    caps: CSiftVkCaps,
-    error: [c_char; 200],
-    rcx: *mut HostMemCtx,
+pub struct GpuConn {
+    /// `None` for a device of this session alone.
+    worker: Option<&'static GpuShared>,
+    caps: Caps,
 }
-unsafe fn register_worker(shm: *mut CSiftGpuShm) -> Result<bool, SiftError> {
-    unsafe {
-        let mut extra =
-            WorkerExtra { cache_mb: sift_gpu_cache_mb as u32, software: sift_gpu_mode == SIFT_GPU_ON, device: [0; 64] };
-
-        copy_cstr(extra.device.as_mut_ptr(), extra.device.len(), sift_gpu_device);
-        let mut started_value = false;
-        if let Err(e) = crate::guard::call_host(|err| {
-            crate::shared::externs::sift_gpu_pg_register(
-                (&raw const extra).cast(),
-                size_of::<WorkerExtra>() as u64,
-                &raw mut started_value,
-                err,
-            )
-        }) {
-            let _ = sift_rs_gpu_worker_abandon_start(shm);
-            return Err(e);
+impl GpuConn {
+    /// Finds the device that `sift.gpu` names, or says why there is none.
+    pub fn open(allow_own: bool) -> Result<Result<Self, String>, SiftError> {
+        if !IS_BUILT {
+            return Ok(Err("this build has no Vulkan support (build with VULKAN=1)".into()));
         }
-        let started = started_value;
-        if !started && sift_rs_gpu_worker_abandon_start(shm) {
-            write_cstr(
-                (*shm).last_error.as_mut_ptr(),
-                (*shm).last_error.len(),
-                b"no background worker could be started (max_worker_processes)",
-            );
-        }
-        Ok(started)
-    }
-}
-unsafe fn ensure_worker(shm: *mut CSiftGpuShm, why: &mut *const c_char) -> Result<bool, SiftError> {
-    unsafe {
-        let mut waited = 0;
-        loop {
-            let act = sift_rs_gpu_ensure_worker_step(shm, now_us() as u64, waited);
-            if act == 0 {
-                return Ok(true);
-            }
-            if act == 1 {
-                *why = (*shm).last_error.as_ptr();
-                return Ok(false);
-            }
-            if act == 2 {
-                if !{ register_worker(shm) }? {
-                    *why = (*shm).last_error.as_ptr();
-                    return Ok(false);
-                }
-                continue;
-            }
-            if act == 4 {
-                break;
-            }
-            crate::guard::call_host(|err| {
-                crate::shared::externs::sift_gpu_pg_wait_reset(i64::from(WAIT_SLICE_MS), err)
-            })?;
-            crate::guard::call_host(|err| sift_host_check_interrupts(err))?;
-            waited += WAIT_SLICE_MS;
-        }
+        if settings::mode() == GPU_MODE_AUTO
+            && gpu_shared(false)?.is_none()
+            && let Some(why) = why_no_device()
         {
-            let _ = sift_rs_gpu_worker_abandon_start(shm);
-            *why = if (*shm).last_error[0] != 0 {
-                (*shm).last_error.as_ptr()
-            } else {
-                c"the GPU worker did not start in time".as_ptr()
-            };
+            return Ok(Err(why));
         }
-        Ok(false)
-    }
-}
-unsafe fn host_has_device(why: &mut *const c_char) -> bool {
-    unsafe {
-        HOST_PROBE.with(|cell| {
-            let mut h = cell.borrow_mut();
-            let dev_bytes =
-                if sift_gpu_device.is_null() { &b""[..] } else { CStr::from_ptr(sift_gpu_device).to_bytes() };
-            let cur_len = h.device.iter().position(|&b| b == 0).unwrap_or(h.device.len());
-            if !h.probed || &h.device[..cur_len] != dev_bytes {
-                let mut devs: [SiftVkDevInfo; 16] = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut chosen: c_int = -1;
-                let n = sift_vk_list_devices(
-                    devs.as_mut_ptr(),
-                    devs.len() as c_int,
-                    &mut chosen,
-                    sift_gpu_device,
-                    false,
-                    h.why.as_mut_ptr(),
-                    h.why.len(),
-                );
-                if n >= 0 && chosen < 0 {
-                    write_cstr(h.why.as_mut_ptr(), h.why.len(), b"no Vulkan device that sift.gpu = auto may use");
-                }
-                h.found = chosen >= 0;
-                h.probed = true;
-                h.device.fill(0);
-                let cn = dev_bytes.len().min(h.device.len() - 1);
-                h.device[..cn].copy_from_slice(&dev_bytes[..cn]);
-            }
-            *why = h.why.as_ptr();
-            h.found
-        })
-    }
-}
-pub unsafe fn gpu_conn_open(allow_local: bool, why: &mut *const c_char) -> Result<*mut SiftGpuConn, SiftError> {
-    unsafe {
-        if !{ sift_tgv_gpu_built() } {
-            *why = c"this build has no Vulkan support (build with VULKAN=1)".as_ptr();
-            return Ok(ptr::null_mut());
-        }
-        if sift_gpu_mode == SIFT_GPU_AUTO {
-            let mut device_value = ptr::null_mut();
-            crate::guard::call_host(|err| crate::shared::externs::sift_gpu_pg_find(&raw mut device_value, err))?;
-            if device_value.is_null() && !{ host_has_device(why) } {
-                return Ok(ptr::null_mut());
+        let mut why = "there is no shared memory for the GPU worker".into();
+        if let Some(shared) = gpu_shared(true)? {
+            match shared.ensure_worker()? {
+                Ok(caps) => return Ok(Ok(Self { worker: Some(shared), caps })),
+                Err(no_worker) => why = no_worker,
             }
         }
-        let shm = attach_shm()?;
-        let mut conn = Box::new(SiftGpuConn {
-            shm: ptr::null_mut(),
-            vk: ptr::null_mut(),
-            caps: sift_pg_base::zero::FromZeros::new_zeroed(),
-            error: [0; 200],
-            rcx: ptr::null_mut(),
-        });
-        if !shm.is_null() && ensure_worker(shm, why)? {
-            conn.shm = shm;
-
-            sift_rs_gpu_caps_read(shm, &mut conn.caps);
-        } else if allow_local {
-            let vk = sift_gpu_local_open(why);
-            if vk.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            conn.vk = vk;
-            conn.caps = *sift_vk_caps(vk).cast::<CSiftVkCaps>();
-        } else {
-            return Ok(ptr::null_mut());
+        if !allow_own {
+            return Ok(Err(why));
         }
-        let mut context = core::ptr::null_mut();
-        crate::guard::call_host(|err| {
-            sift_apc_rank_cxt_new(ptr::null_mut(), c"sift gpu result".as_ptr(), &mut context, err)
-        })?;
-        conn.rcx = context.cast::<HostMemCtx>();
-        Ok(Box::into_raw(conn))
+        let opened = device::open_own(&Want::of_session(), local_host_budget(settings::work_mem_kb()));
+        Ok(opened.map(|caps| Self { worker: None, caps }))
     }
-}
-pub unsafe fn gpu_conn_close(c: *mut SiftGpuConn) {
-    unsafe {
-        let Some(conn) = sift_pg_base::guard::take_raw_box(c) else {
-            return;
+    pub fn caps(&self) -> GpuConnCaps {
+        let shared = self.worker.is_some();
+        GpuConnCaps {
+            software: self.caps.software,
+            shared,
+            rebar: self.caps.rebar,
+            pcie_gbps: self.caps.pcie_gbps,
+            cache_bytes: self.caps.cache_bytes,
+            table_bytes: self.caps.table_bytes,
+            batch_bytes: if shared { SIFT_GPU_STAGE_BYTES as u64 } else { OWN_BATCH_BYTES },
+            shared_bytes: self.caps.shared_bytes,
+            device_name: self.caps.name(),
+        }
+    }
+    pub fn run(&self, job: &Job<'_>) -> Result<Report, SiftError> {
+        let Some(shared) = self.worker else {
+            let report = device::with(|gpu| Report::from(gpu.run(job, &latch::is_cancelled)));
+            let report = report.unwrap_or_else(|| refused(Status::Failed, "no device is open"));
+            if report.status == Status::Cancelled {
+                check_interrupts()?;
+            }
+            return Ok(report);
         };
-        if !conn.rcx.is_null() {
-            let _ =
-                crate::shared::externs::sift_gpu_pg_release(ptr::null_mut(), conn.rcx.cast(), true, ptr::null_mut());
+        let parcel = Parcel::job(job);
+        if parcel.left() > crate::consts::MAX_ALLOC_SIZE {
+            return Ok(refused(Status::Failed, TOO_LONG));
         }
+        let (want, shape) = (Want::of_session(), JobShape::of(job));
+        shared.ask(Ask { want, kind: Kind::Run, spec: job.spec, shape, ..Ask::default() }, parcel)
     }
-}
-#[inline]
-pub unsafe fn gpu_conn_caps(c: *const SiftGpuConn) -> *const CSiftVkCaps {
-    if c.is_null() { ptr::null() } else { unsafe { &(*c).caps } }
-}
-#[inline]
-pub unsafe fn gpu_conn_shared(c: *const SiftGpuConn) -> bool {
-    !c.is_null() && unsafe { !(*c).shm.is_null() }
-}
-#[inline]
-pub unsafe fn gpu_conn_batch_bytes(c: &SiftGpuConn) -> u64 {
-    if unsafe { gpu_conn_shared(c) } { SIFT_GPU_STAGE_BYTES as u64 } else { SIFT_GPU_LOCAL_BATCH_BYTES }
-}
-#[inline]
-pub unsafe fn gpu_conn_error(c: *const SiftGpuConn) -> *const c_char {
-    unsafe {
-        if c.is_null() {
-            return c"this build has no Vulkan support".as_ptr();
-        }
-        let cr = &*c;
-        if !cr.shm.is_null() { cr.error.as_ptr() } else { sift_vk_error(cr.vk) }
-    }
-}
-unsafe fn claim_and_fill_slot(
-    shm: *mut CSiftGpuShm,
-    kind: u32,
-    gen_out: &mut u32,
-    slot_out: &mut c_int,
-) -> Result<Option<(*mut CSiftGpuSlot, *mut c_char)>, SiftError> {
-    unsafe {
-        sift_rs_gpu_slot_claim(shm, gen_out, slot_out)?;
-        if *slot_out < 0 {
-            return Ok(None);
-        }
-        let s = &mut (*shm).slot[*slot_out as usize] as *mut CSiftGpuSlot;
-        let stage = stage_ptr(shm, *slot_out);
-
-        sift_rs_gpu_fill_request(s, kind, sift_gpu_cache_mb as u32, sift_gpu_mode == SIFT_GPU_ON, sift_gpu_device);
-
-        Ok(Some((s, stage)))
-    }
-}
-unsafe fn submit_or_abandon(
-    shm: *mut CSiftGpuShm,
-    s: *mut CSiftGpuSlot,
-    slot_idx: c_int,
-    gen_id: u32,
-    job: *const CSiftVkJob,
-    c: &mut SiftGpuConn,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut ok = false;
-        let res = if job.is_null() {
-            sift_rs_gpu_submit(shm, slot_idx, gen_id, c.error.as_mut_ptr(), c.error.len(), &mut ok)
-        } else {
-            sift_rs_gpu_submit_paged(shm, slot_idx, gen_id, job, c.error.as_mut_ptr(), c.error.len(), &mut ok)
+    /// For each chunk 1 when the device holds it and can keep it beside `tables` bytes of tables, or 0.
+    pub fn resident(&self, tables: u64, keys: &[SiftVkKey]) -> Result<Vec<u8>, SiftError> {
+        let Some(shared) = self.worker else {
+            let found = device::with(|gpu| gpu.fit_cache(tables).then(|| gpu.resident(keys))).flatten();
+            return Ok(found.unwrap_or_else(|| vec![0; keys.len()]));
         };
-        if let Err(e) = res {
-            sift_gpu_slot_abandon(shm, s, gen_id);
-            return Err(e);
+        let mut found = Vec::with_capacity(keys.len());
+        for keys in keys.chunks(SIFT_GPU_STAGE_BYTES / KEY_BYTES) {
+            let ask = Ask { want: Want::of_session(), kind: Kind::Resident, tables, ..Ask::default() };
+            let report = shared.ask(ask, Parcel::keys(keys))?;
+            found.extend(report.bytes().chain(core::iter::repeat(0)).take(keys.len()));
         }
-        Ok(ok)
-    }
-}
-unsafe fn remote_run_impl(
-    c: &mut SiftGpuConn,
-    job: *const CSiftVkJob,
-    res: *mut CSiftVkResult,
-    sink: Option<GpuResSink>,
-    arg: *mut c_void,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let shm = c.shm;
-        let mut gen_id = 0u32;
-        let mut slot_idx = -1;
-
-        sift_pg_base::guard::opt_slice_mut(res.cast::<u8>(), size_of::<CSiftVkResult>()).fill(0);
-        let Some((s, stage)) = (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx))? else {
-            write_cstr(c.error.as_mut_ptr(), c.error.len(), b"every slot of the GPU worker is busy");
-            return Ok(SIFT_VK_FAIL);
-        };
-
-        let s = &mut *s;
-        sift_gpu_wire_layout(&mut s.job, job);
-        if s.job.wire_bytes > MAX_ALLOC_SIZE as u64 {
-            write_cstr(c.error.as_mut_ptr(), c.error.len(), b"the job exceeds the wire transfer limit");
-            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
-            return Ok(SIFT_VK_FAIL);
-        }
-
-        let mut answered = submit_or_abandon(shm, s, slot_idx, gen_id, job, c)?;
-        let mut vk_st = SIFT_VK_LOST;
-        if answered {
-            mcxt_reset(c.rcx.cast());
-            let s_st = s.status;
-            if status_has_data(s_st) {
-                let fits = sift_rs_gpu_result_fits_budget(
-                    sink.is_some(),
-                    (*job).host_budget,
-                    s.acc_bytes,
-                    s.cand_bytes,
-                    s.res.retry_words,
-                );
-                if !fits {
-                    vk_st = SIFT_VK_FAIL;
-
-                    write_cstr(
-                        c.error.as_mut_ptr(),
-                        c.error.len(),
-                        b"the device result exceeds the host memory budget",
-                    );
-
-                    answered = false;
-                } else if let Some(sink_fn) = sink {
-                    let mut ok = false;
-                    let st_str = sift_rs_gpu_slot_stream(
-                        shm,
-                        s,
-                        gen_id,
-                        stage.cast::<u8>().cast_const(),
-                        res,
-                        Some(sink_fn),
-                        arg,
-                        &mut ok,
-                    );
-                    if let Err(e) = st_str {
-                        sift_gpu_slot_abandon(shm, s, gen_id);
-                        return Err(e);
-                    }
-                    answered = ok;
-                } else {
-                    let mut ok = false;
-                    let st_res =
-                        sift_rs_gpu_slot_result(shm, s, gen_id, stage.cast::<u8>().cast_const(), c.rcx, res, &mut ok);
-                    if let Err(e) = st_res {
-                        sift_gpu_slot_abandon(shm, s, gen_id);
-                        return Err(e);
-                    }
-                    answered = ok;
-                }
-            } else {
-                *res = s.res;
-                let res = &mut *res;
-                res.acc = ptr::null_mut();
-                res.cand = ptr::null_mut();
-                res.retry = ptr::null_mut();
-            }
-        }
-        if answered {
-            vk_st = s.status;
-            if !status_has_data(vk_st) {
-                copy_cstr(c.error.as_mut_ptr(), c.error.len(), s.error.as_ptr());
-            }
-            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
-        } else {
-            sift_gpu_slot_abandon(shm, s, gen_id);
-        }
-        Ok(vk_st)
-    }
-}
-pub unsafe fn gpu_conn_run_stream(
-    c: *mut SiftGpuConn,
-    job: *const CSiftVkJob,
-    res: *mut CSiftVkResult,
-    sink: Option<GpuResSink>,
-    arg: *mut c_void,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let cr = &mut *c;
-        if !cr.shm.is_null() {
-            return remote_run_impl(cr, job, res, sink, arg);
-        }
-        let st = sift_vk_run(cr.vk, job.cast::<SiftVkJob>(), Some(query_cancelled), res.cast::<SiftVkResult>());
-        if st == SIFT_VK_CANCELLED {
-            crate::guard::call_host(|err| sift_host_check_interrupts(err))?;
-        }
-        if let Some(sink_fn) = sink
-            && status_has_data(st)
-        {
-            sift_rs_gpu_result_feed(job, res, sink_fn, arg)?;
-        }
-        Ok(st)
-    }
-}
-unsafe fn resident_remote(
-    c: &mut SiftGpuConn,
-    tables: u64,
-    keys: *const SiftVkKey,
-    m: u32,
-    out: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let shm = c.shm;
-
-        sift_pg_base::guard::opt_slice_mut(out, m as usize).fill(0);
-        let mut gen_id = 0u32;
-        let mut slot_idx = -1;
-        let Some((s, stage)) = (claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx))? else {
-            return Ok(());
-        };
-
-        let s = &mut *s;
-        s.nkeys = m;
-        s.tables = tables;
-        sift_pg_base::guard::copy_opt(keys.cast::<u8>(), stage.cast::<u8>(), (m as usize) * size_of::<SiftVkKey>());
-
-        let ok = submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c)?;
-        if ok {
-            if s.status == SIFT_VK_OK {
-                let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
-                sift_pg_base::guard::copy_opt(stage.cast::<u8>().add(off), out, m as usize);
-            }
-            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
-        }
-        Ok(())
-    }
-}
-pub unsafe fn gpu_conn_resident(
-    cr: &mut SiftGpuConn,
-    tables: u64,
-    keys: *const SiftVkKey,
-    n: u32,
-    resident: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let per = sift_gpu::worker_proto::resident_batch_cap(size_of::<SiftVkKey>());
-        if cr.shm.is_null() && !sift_vk_fit_cache(cr.vk, tables) {
-            return Ok(());
-        }
-        for from in (0..n).step_by(per as usize) {
-            let take = per.min(n - from);
-            if !cr.shm.is_null() {
-                resident_remote(cr, tables, keys.add(from as usize), take, resident.add(from as usize))?;
-            } else {
-                sift_vk_resident_batch(
-                    cr.vk,
-                    keys.add(from as usize).cast::<crate::gpu::vk::abi::SiftVkKey>(),
-                    take,
-                    resident.add(from as usize),
-                );
-            }
-        }
-        Ok(())
+        Ok(found)
     }
 }

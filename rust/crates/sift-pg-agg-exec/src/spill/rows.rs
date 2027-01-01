@@ -1,10 +1,7 @@
 use crate::abi::vec::CSiftVec;
 use crate::common::vec_int_at;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::leaf::spill_stream::{
-    sift_r3_rw_acc_op, sift_r3_rw_gpu_mode, sift_r3_rw_held_next, sift_r3_rw_hold_groups, sift_r3_rw_row_prepare,
-    sift_r3_rw_spec_nvec,
-};
+use crate::leaf::spill_stream::sift_r3_rw_spec_nvec;
 use crate::pipe::stream_exec::CSiftAggFifo;
 use crate::spill::group::SetIndex;
 use crate::spill::group_abi::{aggk_hash1, sift_agg_genkeys_is, sift_r3_sp_agg_class, states_spill_impl};
@@ -150,7 +147,7 @@ unsafe fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
         if nsets > i32::from(u16::MAX) {
             return Err(SiftError::invariant(format!("agg group rows: {nsets} grouping sets exceeds uint16")));
         }
-        let columns = spec.keys.len() + sift_r3_rw_spec_nvec(g.spec.cast()).max(0) as usize;
+        let columns = spec.keys.len() + sift_r3_rw_spec_nvec(&*g.spec);
         let budget = Some(g.budget).filter(|&budget| budget != u64::MAX);
         let owned = McxtRef::from_raw(g.cx).own(SpilledRows::new(columns, budget))?;
         let rows = owned.into_mut().ok_or_else(|| SiftError::invariant("new spilled rows are gone"))?;
@@ -258,7 +255,7 @@ pub unsafe fn sift_rs_group_rows_split(
             .as_mut()
             .ok_or_else(|| SiftError::invariant("a frozen group has no spilled rows"))?;
         let keys = opt_slice(keyvec, (&*g.spec).keys.len());
-        let arguments = opt_slice(argvec, sift_r3_rw_spec_nvec(g.spec.cast()).max(0) as usize);
+        let arguments = opt_slice(argvec, sift_r3_rw_spec_nvec(&*g.spec));
         let hashes = match source {
             Some(GroupHashes::Inline) => &g.hash[..usize::from(n)],
             Some(GroupHashes::Wide) => opt_slice(g.wb.hash, usize::from(n)),
@@ -275,7 +272,8 @@ pub unsafe fn sift_rs_group_rows_split(
             }
             let prepare = core::mem::replace(&mut g.row_prepare, ptr::null());
             if !prepare.is_null() {
-                sift_r3_rw_row_prepare(prepare.cast_mut().cast(), g.row_prepare_arg.cast())?;
+                let run: unsafe extern "C" fn(*mut core::ffi::c_void) = crate::abi::pg_leaves::fn_ptr(prepare.cast());
+                crate::leaf::direct::try_pg(|| run(g.row_prepare_arg.cast()))?;
             }
             let row = usize::from(row);
             let hash = match hashes.get(k) {
@@ -307,10 +305,10 @@ pub unsafe fn group_rows_cheaper(g: &CSiftAggGroup) -> bool {
             let is_text_mm = matches!(call.kind, SAGG_MIN | SAGG_MAX)
                 && sift_r3_sp_agg_class(call.arg.typid) == (SAGG_C_TEXT as i32);
             slots = !is_text_mm;
-            row_order |= sift_r3_rw_acc_op(ptr::from_ref(call).cast()) == AGGA_SUM_F64_ROW;
+            row_order |= crate::abi::inline::group_acc_op(call) as i32 == AGGA_SUM_F64_ROW;
         }
         let rows_only = spec.ext.is_null()
-            && sift_r3_rw_gpu_mode() == crate::consts::SIFT_GPU_OFF
+            && crate::gpu::settings::mode() == crate::consts::SIFT_GPU_OFF
             && (row_order || crate::host::sift_par_pool_threads() < 2);
         slots && !g.merge_cells && rows_only && group_can_freeze(g)
     }
@@ -369,9 +367,22 @@ pub unsafe fn sift_rs_group_rows_hold(
             return Ok(false);
         }
         let mut fifo = CSiftAggFifo { row_cx: ptr::null_mut(), store: ptr::null_mut() };
-        let slot = sift_r3_rw_hold_groups(g, g.cx, (&raw mut fifo).cast(), values, isnull)?;
+        let mut slot = ptr::null_mut();
+        crate::guard::call_host(|err| {
+            crate::leaf::leaves::sift_pg_rw_fifo(
+                ptr::from_mut(g).cast(),
+                g.cx.cast(),
+                ptr::from_mut(&mut fifo).cast(),
+                values.cast(),
+                isnull,
+                &mut slot,
+                0,
+                &mut 0,
+                err,
+            )
+        })?;
         if let Some(rows) = rows_mut(g) {
-            rows.held = Some(Some(HeldGroups { fifo, slot: slot.cast() }));
+            rows.held = Some(Some(HeldGroups { fifo, slot }));
         }
         Ok(true)
     }
@@ -383,7 +394,21 @@ pub unsafe fn sift_rs_group_rows_held_next(
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(held) = rows_mut(g).and_then(|rows| rows.held.as_mut()?.as_mut()) else { return Ok(false) };
-        sift_r3_rw_held_next((&raw mut held.fifo).cast(), held.slot.cast(), values, isnull)
+        let mut found = 0;
+        crate::guard::call_host(|err| {
+            crate::leaf::leaves::sift_pg_rw_fifo(
+                ptr::from_mut(&mut held.fifo).cast(),
+                held.slot.cast(),
+                values.cast(),
+                isnull.cast(),
+                ptr::null_mut(),
+                &mut ptr::null_mut(),
+                1,
+                &mut found,
+                err,
+            )
+        })?;
+        Ok(found != 0)
     }
 }
 pub unsafe fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
@@ -394,7 +419,7 @@ pub unsafe fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftE
             sort.end()?;
         }
         if let Some(Some(mut held)) = rows.held {
-            crate::leaf::spill_stream::sift_r3_rw_free_held(held.slot, (&raw mut held.fifo).cast())?;
+            crate::leaf::spill_stream::sift_r3_rw_free_held(&*held.slot, &mut held.fifo)?;
         }
         Ok(())
     }

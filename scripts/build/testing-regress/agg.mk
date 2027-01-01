@@ -662,6 +662,7 @@ TESTING_REGRESS += agg/vexpr_nan_error_order
 TESTING_REGRESS += agg/vexpr_text_jsonb_tz
 TESTING_REGRESS += agg/vis_counts
 TESTING_REGRESS += agg/vk/churn
+TESTING_REGRESS += agg/vk/kernels
 TESTING_REGRESS += agg/vleaf_overflow_f1
 TESTING_REGRESS += agg/whole_part_preagg_summaries
 TESTING_REGRESS += agg/wide/batch_cols

@@ -95,7 +95,7 @@ pub fn run_agg_explain(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool
                 c"Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)".as_ptr();
         }
     }
-    let out = check_explain(verbose, fmt == "json", (&raw mut st).cast(), workers)?;
+    let out = check_explain(verbose, fmt == "json", unsafe { &mut *(&raw mut st).cast() }, workers)?;
     Ok((str_to_text_datum(&out)?, false))
 }
 pub fn run_topn(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {

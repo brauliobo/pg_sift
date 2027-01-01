@@ -9,7 +9,7 @@ q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At
 smoke() { psql -X -q -v ON_ERROR_STOP=1 -v from="$2" -v to=6.0 -h "$(node_sock pk)" -p "$(port pk)" -U postgres -d "$1" -f "$REPO/packaging/smoke.sql" 2>&1; }
 uc() { PGHOST=$(node_sock pk) PGPORT=$(port pk) PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@" 2>/dev/null; }
 
-plan 23
+plan 22
 
 # make -jN: the generated scripts have one recipe, not one for each of them
 out=$(make -C "$REPO" -n -B -j8 update-sql 2>&1)
@@ -30,9 +30,6 @@ for f in packaging/docker/Dockerfile packaging/debian/control packaging/containe
 done
 check "the container image of Debian Trixie installs libcurl4t64 where libcurl4 is gone" grep -q 'libcurl4t64' "$REPO/packaging/docker/Dockerfile"
 check "the Homebrew formula lists curl before icu4c" test "$(grep -n -E 'depends_on "(curl|icu4c)"' "$REPO/Formula/pg_sift.rb" | sed 's/.*"\(.*\)"/\1/' | tr '\n' ' ')" == "curl icu4c "
-
-# the Vulkan feature gate in sift-gpu stays behind its feature flag
-check "the non-Vulkan unwrap module of sift-gpu is gated on its feature" test "$(grep -B1 '^pub mod unwrap;' "$REPO/rust/crates/sift-gpu/src/lib.rs" | head -1)" == '#[cfg(not(feature = "vulkan"))]'
 
 node_init pk 1 "autovacuum = off
 ${SIFT_TESTING:+sift.test_create_format1 = off}"

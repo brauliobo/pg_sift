@@ -7,7 +7,7 @@ from lint_file_cache import cache_enabled
 from rust_abi_includes import c_inc_args, include_contexts, scan_includes
 
 PROBE_VERSION, CACHE_DIR_NAME = "9", "sift-rust-abi"
-PROBE_FLAVOURS = ((), ("-DSIFT_TESTING",), ("-DSIFT_VULKAN",))
+PROBE_FLAVOURS = ((), ("-DSIFT_TESTING",))
 PG_HEADERS = (
     "postgres.h", "access/skey.h", "access/stratnum.h", "access/tableam.h", "access/toast_compression.h",
     "access/transam.h", "access/xact.h", "catalog/pg_namespace_d.h", "catalog/pg_type_d.h",

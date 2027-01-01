@@ -34,11 +34,13 @@ use crate::par::units::sift_agg_par_stream_size;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_OSA;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::{self as sys, get_hash_memory_limit, max_parallel_workers_per_gather};
 unsafe fn unsafe_wk(
     r: *mut sift_abi::HostPlannerInfo,
@@ -47,8 +49,8 @@ unsafe fn unsafe_wk(
     hv: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let of = node_fields(18, out.cast())?;
-        let target_exprs: *mut sift_abi::PgList = u64_p(of[1]);
+        let of = node_fields::rel_target(live(out)?);
+        let target_exprs: *mut PgList = u64_p(of[1]);
         Ok(!c_try(|| is_parallel_safe(r, sp.indexqual.cast()))?
             || !c_try(|| is_parallel_safe(r, sp.filter.cast()))?
             || !c_try(|| is_parallel_safe(r, target_exprs.cast()))?
@@ -107,106 +109,121 @@ pub unsafe fn sift_agg_par_rows_serial_why(
         Ok(rows_serial_why(root, rel, joins).map_or(ptr::null(), CStr::as_ptr))
     })
 }
-unsafe fn quals_subp(ri: *const sift_abi::PgList) -> Result<bool, SiftError> {
-    let mut h = false;
-    for x in unsafe { list_iter_ptr::<u8>(ri.cast()) } {
-        let xf = node_fields(13, x)?;
-        let cl: *mut u8 = u64_p(xf[1]);
-        h |= unsafe { c_try(|| contain_subplans(cl.cast())) }?;
+unsafe fn quals_subp(ri: *const PgList) -> Result<bool, SiftError> {
+    unsafe {
+        let mut h = false;
+        for x in list_iter_ptr::<u8>(ri.cast()) {
+            let xf = node_fields::restrict(live(x)?);
+            let cl: *mut u8 = u64_p(xf[1]);
+            h |= c_try(|| contain_subplans(cl.cast()))?;
+        }
+        Ok(h)
     }
-    Ok(h)
 }
 unsafe fn unwrap_subquery_path(p: &mut *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut cur = *p;
-    if node_tag(cur.cast()) != PWT_TAG_SUBQUERYSCANPATH {
-        return Ok(true);
+    unsafe {
+        let mut cur = *p;
+        if node_tag(PgRef::from_raw(cur.cast())) != PWT_TAG_SUBQUERYSCANPATH {
+            return Ok(true);
+        }
+        let pf = node_fields::path(live(cur)?);
+        let pe = node_fields::path_data(live(cur)?);
+        let rf = node_fields::relation(live(u64_p::<u8>(pf[1]))?);
+        if quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? {
+            return Ok(false);
+        }
+        cur = u64_p(pe[3]);
+        while !cur.is_null() && node_tag(PgRef::from_raw(cur.cast())) == PWT_TAG_PROJECTIONPATH {
+            let e = node_fields::path_data(live(cur)?);
+            cur = u64_p(e[3]);
+        }
+        *p = cur;
+        Ok(true)
     }
-    let pf = node_fields(15, cur.cast())?;
-    let pe = node_fields(16, cur.cast())?;
-    let rf = node_fields(17, u64_p(pf[1]))?;
-    if unsafe { quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? } {
-        return Ok(false);
-    }
-    cur = u64_p(pe[3]);
-    while !cur.is_null() && node_tag(cur.cast()) == PWT_TAG_PROJECTIONPATH {
-        let e = node_fields(16, cur.cast())?;
-        cur = u64_p(e[3]);
-    }
-    *p = cur;
-    Ok(true)
 }
 unsafe fn probed_safe(mut p: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    while !p.is_null() && node_tag(p.cast()) == PWT_TAG_PROJECTIONPATH {
-        p = u64_p(node_fields(16, p.cast())?[3]);
+    unsafe {
+        while !p.is_null() && node_tag(PgRef::from_raw(p.cast())) == PWT_TAG_PROJECTIONPATH {
+            p = u64_p(node_fields::path_data(live(p)?)[3]);
+        }
+        if p.is_null() || node_tag(PgRef::from_raw(p.cast())) != PWT_TAG_NESTPATH {
+            return Ok(false);
+        }
+        let ne = node_fields::path_data(live(p)?);
+        let mut o: *const sift_abi::PgNode = u64_p(ne[3]);
+        let mut i: *const sift_abi::PgNode = u64_p(ne[4]);
+        while !o.is_null() && node_tag(PgRef::from_raw(o.cast())) == PWT_TAG_PROJECTIONPATH {
+            o = u64_p(node_fields::path_data(live(o)?)[3]);
+        }
+        if !unwrap_subquery_path(&mut o)? {
+            return Ok(false);
+        }
+        let ot = node_tag(PgRef::from_raw(o.cast()));
+        let of = node_fields::path(live(o)?);
+        if ot == PWT_TAG_GATHERPATH || ot == PWT_TAG_GATHERMERGEPATH || (of[4] == 0 && ot != PWT_TAG_CUSTOMPATH) {
+            return Ok(false);
+        }
+        while !i.is_null()
+            && matches!(node_tag(PgRef::from_raw(i.cast())), PWT_TAG_PROJECTIONPATH | PWT_TAG_MEMOIZEPATH)
+        {
+            i = u64_p(node_fields::path_data(live(i)?)[3]);
+        }
+        if !unwrap_subquery_path(&mut i)? {
+            return Ok(false);
+        }
+        if !i.is_null() && node_tag(PgRef::from_raw(i.cast())) == PWT_TAG_LIMITPATH {
+            i = u64_p(node_fields::path_data(live(i)?)[3]);
+        }
+        while !i.is_null()
+            && matches!(
+                node_tag(PgRef::from_raw(i.cast())),
+                PWT_TAG_PROJECTIONPATH | PWT_TAG_SORTPATH | PWT_TAG_INCSORTPATH
+            )
+        {
+            i = u64_p(node_fields::path_data(live(i)?)[3]);
+        }
+        if i.is_null() {
+            return Ok(false);
+        }
+        let it = node_tag(PgRef::from_raw(i.cast()));
+        let inf = node_fields::path(live(i)?);
+        let ine = node_fields::path_data(live(i)?);
+        let irf = node_fields::relation(live(u64_p::<u8>(inf[1]))?);
+        if it == PWT_TAG_GATHERPATH
+            || it == PWT_TAG_GATHERMERGEPATH
+            || quals_subp(u64_p(irf[7]))?
+            || c_try(|| contain_subplans(u64_p(ine[2])))?
+        {
+            return Ok(false);
+        }
+        Ok(inf[4] != 0 || it == PWT_TAG_INDEXPATH)
     }
-    if p.is_null() || node_tag(p.cast()) != PWT_TAG_NESTPATH {
-        return Ok(false);
-    }
-    let ne = node_fields(16, p.cast())?;
-    let mut o: *const sift_abi::PgNode = u64_p(ne[3]);
-    let mut i: *const sift_abi::PgNode = u64_p(ne[4]);
-    while !o.is_null() && node_tag(o.cast()) == PWT_TAG_PROJECTIONPATH {
-        o = u64_p(node_fields(16, o.cast())?[3]);
-    }
-    if !unsafe { unwrap_subquery_path(&mut o) }? {
-        return Ok(false);
-    }
-    let ot = node_tag(o.cast());
-    let of = node_fields(15, o.cast())?;
-    if ot == PWT_TAG_GATHERPATH || ot == PWT_TAG_GATHERMERGEPATH || (of[4] == 0 && ot != PWT_TAG_CUSTOMPATH) {
-        return Ok(false);
-    }
-    while !i.is_null() && matches!(node_tag(i.cast()), PWT_TAG_PROJECTIONPATH | PWT_TAG_MEMOIZEPATH) {
-        i = u64_p(node_fields(16, i.cast())?[3]);
-    }
-    if !unsafe { unwrap_subquery_path(&mut i) }? {
-        return Ok(false);
-    }
-    if !i.is_null() && node_tag(i.cast()) == PWT_TAG_LIMITPATH {
-        i = u64_p(node_fields(16, i.cast())?[3]);
-    }
-    while !i.is_null() && matches!(node_tag(i.cast()), PWT_TAG_PROJECTIONPATH | PWT_TAG_SORTPATH | PWT_TAG_INCSORTPATH)
-    {
-        i = u64_p(node_fields(16, i.cast())?[3]);
-    }
-    if i.is_null() {
-        return Ok(false);
-    }
-    let it = node_tag(i.cast());
-    let inf = node_fields(15, i.cast())?;
-    let ine = node_fields(16, i.cast())?;
-    let irf = node_fields(17, u64_p(inf[1]))?;
-    if it == PWT_TAG_GATHERPATH
-        || it == PWT_TAG_GATHERMERGEPATH
-        || unsafe { quals_subp(u64_p(irf[7]))? || c_try(|| contain_subplans(u64_p(ine[2])))? }
-    {
-        return Ok(false);
-    }
-    Ok(inf[4] != 0 || it == PWT_TAG_INDEXPATH)
 }
 unsafe fn leader_plan(p: *const sift_abi::PgNode, pr: bool) -> Result<bool, SiftError> {
-    let pf = node_fields(15, p.cast())?;
-    if pf[4] != 0 {
-        return Ok(true);
+    unsafe {
+        let pf = node_fields::path(live(p)?);
+        if pf[4] != 0 {
+            return Ok(true);
+        }
+        let pe = node_fields::path_data(live(p)?);
+        let rf = node_fields::relation(live(u64_p::<u8>(pf[1]))?);
+        if rf[1] != PG_RELOPT_BASEREL || quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? {
+            return Ok(false);
+        }
+        if rf[2] == PG_RTE_CTE {
+            return Ok(true);
+        }
+        if node_tag(PgRef::from_raw(p.cast())) != PWT_TAG_SUBQUERYSCANPATH {
+            return Ok(false);
+        }
+        let sub = u64_p::<u8>(pe[3]);
+        let sf = node_fields::path(live(sub)?);
+        Ok(sf[4] != 0 || (pr && probed_safe(sub.cast())?))
     }
-    let pe = node_fields(16, p.cast())?;
-    let rf = node_fields(17, u64_p(pf[1]))?;
-    if rf[1] != PG_RELOPT_BASEREL || unsafe { quals_subp(u64_p(rf[7]))? || c_try(|| contain_subplans(u64_p(pe[2])))? } {
-        return Ok(false);
-    }
-    if rf[2] == PG_RTE_CTE {
-        return Ok(true);
-    }
-    if node_tag(p.cast()) != PWT_TAG_SUBQUERYSCANPATH {
-        return Ok(false);
-    }
-    let sub = u64_p(pe[3]);
-    let sf = node_fields(15, sub)?;
-    Ok(sf[4] != 0 || (pr && unsafe { probed_safe(sub.cast())? }))
 }
 unsafe fn par_safe_ch(
     root: *mut sift_abi::HostPlannerInfo,
-    cp: *mut sift_abi::PgList,
+    cp: *mut PgList,
     ext: *const crate::abi::spec::CSiftAggExt,
 ) -> Result<*mut c_void, SiftError> {
     let mut safe: *mut c_void = ptr::null_mut();
@@ -214,10 +231,10 @@ unsafe fn par_safe_ch(
         for (d, ch) in list_iter_ptr::<u8>(cp.cast()).enumerate() {
             let d = d as i32;
             let pr = !ext.is_null() && d < (*ext).ndims && (*ext).dim[d as usize].probed;
-            let cf = node_fields(15, ch)?;
-            let parent = u64_p(cf[1]);
+            let cf = node_fields::path(live(ch)?);
+            let parent = u64_p::<u8>(cf[1]);
             let ch_target: *mut u8 = u64_p(cf[2]);
-            let prf = node_fields(18, parent)?;
+            let prf = node_fields::rel_target(live(parent)?);
             if prf[3] != 0 {
                 return Ok(ptr::null_mut());
             }
@@ -226,7 +243,7 @@ unsafe fn par_safe_ch(
                 let plist: *mut u8 = u64_p(prf[2]);
                 let mut best_cost = f64::INFINITY;
                 for p in list_iter_ptr::<u8>(plist.cast()) {
-                    let pf = node_fields(15, p)?;
+                    let pf = node_fields::path(live(p)?);
                     let tc = f64::from_bits(pf[7]);
                     if pf[4] != 0 && pf[3] == 0 && (best.is_null() || tc < best_cost) {
                         best = p;
@@ -235,7 +252,7 @@ unsafe fn par_safe_ch(
                 }
             }
             if !best.is_null() {
-                let bf = node_fields(15, best)?;
+                let bf = node_fields::path(live(best)?);
                 if bf[2] != p_u64(ch_target) {
                     let bp: *mut u8 = u64_p(bf[1]);
                     best = c_try(|| create_projection_path(root, bp.cast(), best.cast(), ch_target.cast()))?.cast();
@@ -334,8 +351,8 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             if let Some(why) = statement_serial_why(planner, scanned) {
                 return Ok(why.as_ptr());
             }
-            let pf = node_fields(15, path.cast())?;
-            let pe = node_fields(16, path.cast())?;
+            let pf = node_fields::path(live(path)?);
+            let pe = node_fields::path_data(live(path)?);
             let out = u64_p(pf[1]);
             let mut sp = *serial;
             if !sift_parallel_scan || c_try(|| agg_query_has_rls(root))? || unsafe_wk(root, &sp, out, ptr::null_mut())?
@@ -363,8 +380,8 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                 let mut ps = 1.0f64;
                 for (d, c) in list_iter_ptr::<u8>(ch.cast()).enumerate() {
                     let d = d as i32;
-                    let cf = node_fields(15, c)?;
-                    let ce = node_fields(16, c)?;
+                    let cf = node_fields::path(live(c)?);
+                    let ce = node_fields::path_data(live(c)?);
                     let mut pt = 1.0f64;
                     let _ = c_try(|| {
                         sift_agg_star_reads(sp.ext, d, f64::from_bits(cf[5]), ce[1] as i64 as f64, &raw mut pt)
@@ -396,7 +413,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                 c_try(|| lappend(lappend(lappend(ptr::null_mut(), packed.cast()), tlist), ptr::null_mut()))?;
             sift_plan_parallel(loc, wk, st_cost, tot_cost, ch.cast(), priv_list);
             let mut rows = clamp_row_est(f64::from_bits(pf[5]) * part_f);
-            let out_f = node_fields(18, out.cast_const().cast())?;
+            let out_f = node_fields::rel_target(live(out)?);
             let reltarget: *mut u8 = u64_p(out_f[0]);
             let loc_pk: *mut u8 = u64_p(pe[0]);
             let gm = c_try(|| {
@@ -491,9 +508,9 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                     return Ok(wg);
                 }
             }
-            let rtf = node_fields(19, root.cast())?;
-            let parse = u64_p(rtf[0]);
-            let qf = node_fields(20, parse)?;
+            let rtf = node_fields::root(live(root)?);
+            let parse = u64_p::<u8>(rtf[0]);
+            let qf = node_fields::query_properties(live(parse)?);
             let qflags = qf[1];
             let ans = if !sc.is_null() { (*sc).answered } else { 0.0 };
             if rtf[3] != 0
@@ -542,7 +559,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if parallel_setup_cost > 0.0 && debug_parallel_query == 0 && threads_take(&raw const sp, gr) {
                 return Ok(c"the threads of the backend share its scan".as_ptr());
             }
-            let rf = node_fields(17, rel.cast())?;
+            let rf = node_fields::relation(live(rel)?);
             let rel_rows = f64::from_bits(rf[5]);
             let er = if ans > 0.0 { rel_rows.min(gr) } else { rel_rows };
             let mut pk = CostPick {
@@ -621,7 +638,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 parallel_tuple_cost,
             );
             let ptot = sift_rs_par_total_cost(pk.serial_total, pk.once_total, pk.serial_ms, pms, inp.force);
-            let out_f = node_fields(18, out.cast_const().cast())?;
+            let out_f = node_fields::rel_target(live(out)?);
             let reltarget: *mut u8 = u64_p(out_f[0]);
             let mut cpaths = cp;
             if sift_agg_spec_path_avgs(&sp) > 0 {
@@ -721,7 +738,7 @@ pub unsafe fn sift_agg_join_parallel_safe(
     out: *const c_void,
     sp: *const CSiftAggSpec,
     hv: *mut c_void,
-    cp: *mut sift_abi::PgList,
+    cp: *mut PgList,
 ) -> bool {
     pwt_pg_entry(|| unsafe {
         let ((root, rel), (_, out)) = (planned(root, rel)?, planned(root, out.cast())?);

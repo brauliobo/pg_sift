@@ -10,9 +10,8 @@ use crate::win::stream::{
 use crate::win::stream_abi::{
     CSiftWinVal, CSiftWindowExec, CSiftWindowSpec, PgSlice, SIFT_WIN_MAX_OFFSET, SWIN_DENSE_RANK, SWIN_FIRST_VALUE,
     SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_WINDOW, SWIN_RANK, SWIN_ROW_NUMBER,
-    WinEmitFn, WinNextFn, WinSkipFn, is_range_func, sift_r3_win_call_next, sift_r3_win_call_skip,
-    sift_win_frame_dict_stats, sift_win_frame_draining, sift_win_frame_free, sift_win_frame_reset,
-    sift_win_needs_frame_buf, slice_bit, win_row_size,
+    WinEmitFn, WinNextFn, WinSkipFn, is_range_func, sift_win_frame_dict_stats, sift_win_frame_draining,
+    sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf, slice_bit, win_row_size,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -207,7 +206,9 @@ fn skip_partition(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     w.skipping = true;
     w.st.skips += 1;
     if let Some(skip_fn) = w.skip {
-        return unsafe { sift_r3_win_call_skip(skip_fn, w.src, w.cur_part.as_ptr(), w.cur_pnull.as_ptr()) };
+        return unsafe {
+            crate::leaf::direct::try_pg(|| skip_fn(w.src.cast(), w.cur_part.as_ptr(), w.cur_pnull.as_ptr()))
+        };
     }
     Ok(())
 }
@@ -467,7 +468,7 @@ pub fn sift_rs_window_step(w: &mut CSiftWindowExec) -> Result<bool, SiftError> {
             w.batch.n = 0;
             w.pos = 0;
             let got = if let Some(next_fn) = w.next {
-                unsafe { sift_r3_win_call_next(next_fn, w.src, &mut w.batch)? }
+                unsafe { crate::leaf::direct::try_pg(|| next_fn(w.src.cast(), &mut w.batch))? }
             } else {
                 false
             };

@@ -1,7 +1,6 @@
 use crate::abi::entry::sift_two_run_raw;
 use crate::abi::pg_leaves::{
-    c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple, list_iter_int, list_iter_ptr,
-    list_len, list_nth_ptr, mcxt_alloc, opaque, u64_p,
+    c_try, fast_estate, fast_scan, list_iter_int, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc, u64_p,
 };
 use crate::abi::pg_sys::{CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
@@ -16,19 +15,22 @@ use crate::two::abi::state_tail;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::handles::{SiftTwoCoverage, TwoFold, TwoHash};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg::PlanState;
 sift_pg_base::pg_extern! {
     pub fn ExecIndexEvalRuntimeKeys(econtext: *mut sift_abi::PgExprContext, rtkeys: *mut sift_pg_base::sys::pg::IndexRuntimeKeyInfo, nrt: c_int);
     pub fn ExecGetResultType(ps: *mut sift_pg_base::sys::pg::PlanState) -> *mut sift_abi::PgTupleDesc;
     pub fn TupleDescCopyEntry(dst: *mut u8, dst_att: i16, src: *mut u8, src_att: i16);
     fn ExecInitExtraTupleSlot(es: *mut sift_abi::PgExecutorState, td: *mut sift_abi::PgTupleDesc, ops: *const sift_pg_base::sys::pg::TupleTableSlotOps) -> *mut sift_abi::HostSlot;
-    fn sift_two_stream(spec: *const CSiftAggSpec, inputs: *mut sift_abi::PgList, arms: *mut sift_abi::PgList, arm_ids: *mut sift_abi::PgList, dim: *mut sift_abi::PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, streamed: *mut c_int) -> *mut TwoFold;
-    fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut sift_abi::PgList, arms: *mut sift_abi::PgList, arm_ids: *mut sift_abi::PgList, dim: *mut sift_abi::PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
-    fn sift_two_stream_can_add(arms: *mut sift_abi::PgList, ids: *mut sift_abi::PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
+    fn sift_two_stream(spec: *const CSiftAggSpec, inputs: *mut PgList, arms: *mut PgList, arm_ids: *mut PgList, dim: *mut PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, streamed: *mut c_int) -> *mut TwoFold;
+    fn sift_two_stream_cov(spec: *const CSiftAggSpec, inputs: *mut PgList, arms: *mut PgList, arm_ids: *mut PgList, dim: *mut PgList, dim_ps: *mut PlanState, fold_cx: *mut sift_abi::PgExprContext, hash_cx: *mut sift_abi::PgExprContext, gcx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, hash: *mut TwoHash, fold: *mut TwoFold, cov: *mut SiftTwoCoverage, streamed: *mut c_int) -> *mut TwoFold;
+    fn sift_two_stream_can_add(arms: *mut PgList, ids: *mut PgList, arm: *mut PlanState, id: c_int, gcx: *mut sift_abi::HostMemCtx) -> bool;
 }
 pub(super) unsafe fn find_arm_agg_st(mut p: *mut u8) -> Result<*mut u8, SiftError> {
     while !p.is_null() {
@@ -54,31 +56,18 @@ unsafe fn two_custom_ps(st_ptr: *mut sift_abi::PgCustomScanState) -> Result<*mut
     Ok(unsafe { sift_pg_base::sys::pg_css_custom_ps(st_ptr.cast()) }.cast())
 }
 pub(super) unsafe fn store_dimension(
-    slot: *mut sift_abi::HostSlot,
-    source: *mut u8,
-    offset: i64,
-    count: i64,
+    slot: &sift_abi::HostSlot,
+    source: Option<&sift_abi::HostSlot>,
+    offset: usize,
+    count: usize,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut ds_i = [0u64; 4];
-        let _ = fast_tuple(opaque(slot), opaque(ds_i.as_mut_ptr()));
-        let dv = u64_p::<u64>(ds_i[0]);
-        let dn = u64_p::<bool>(ds_i[1]);
-        let (off, nc) = (offset as usize, count as usize);
-        if !source.is_null() {
-            crate::abi::pg_leaves::pwt_slot_getallattrs(source.cast())?;
-            let mut sp_i = [0u64; 4];
-            let _ = fast_tuple(opaque(source), opaque(sp_i.as_mut_ptr()));
-            let sv = u64_p::<u64>(sp_i[0]);
-            let sn = u64_p::<bool>(sp_i[1]);
-            sift_pg_base::guard::copy_opt(sv, dv.add(off), nc);
-            sift_pg_base::guard::copy_opt(sn, dn.add(off), nc);
-        } else {
-            sift_pg_base::guard::opt_slice_mut(dv.add(off), nc).fill(0);
-            sift_pg_base::guard::opt_slice_mut(dn.add(off), nc).fill(true);
-        }
-        Ok(())
+    let (values, nulls) = unsafe { crate::abi::pg_leaves::row_cells(slot) };
+    for i in 0..count {
+        let datum = source.map(|s| s.value(i)).transpose()?.flatten();
+        values[offset + i].set(datum.unwrap_or_default());
+        nulls[offset + i].set(datum.is_none());
     }
+    Ok(())
 }
 pub(super) unsafe fn unique_keys(hash: *mut u8, expressions: *mut u8, collations: *mut u8) -> Result<bool, SiftError> {
     unsafe {
@@ -102,19 +91,17 @@ pub(super) unsafe fn preaggregate(
     unsafe {
         let mut completed: bool;
         let st_p = state_tail(state);
-        let mut es_info = [0u64; 2];
-        let _ = fast_estate(opaque(estate), opaque(es_info.as_mut_ptr()));
+        let es_info = fast_estate(&*estate.cast());
         let snap = u64_p::<c_void>(es_info[0]);
         let (sub, css) = (subplan, custom_scan);
         let ist = agg_state_tail(inner_state.cast());
         let os = outer_spec;
         let (pl, hash, fold) = (u64_p::<c_void>(plan_ptr), u64_p::<c_void>(hash_ptr), u64_p::<c_void>(fold_ptr));
         let gr0 = ist.stats.grans_preagg;
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(css), opaque(css_i.as_mut_ptr()));
-        let mut sl_i = [0u64; 4];
-        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
-        let (desc, ectx) = (u64_p::<c_void>(sl_i[2]), u64_p::<c_void>(css_i[3]));
+        let css_i = fast_scan(&*css.cast());
+        let slot = &*u64_p::<sift_abi::HostSlot>(css_i[1]);
+        let (desc, ectx) =
+            (sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast::<c_void>(), u64_p::<c_void>(css_i[3]));
         completed = true;
         for k in 0..(ist.nsources as usize) {
             let src = &mut *ist.sources.add(k);
@@ -288,7 +275,7 @@ pub(super) unsafe fn run_cohorts(
 }
 pub(super) unsafe fn stream_can_add(
     remaining: *mut u8,
-    ids: *mut sift_abi::PgList,
+    ids: *mut PgList,
     arm: *mut u8,
     group_context: *mut sift_abi::HostMemCtx,
     arm_id: i64,
@@ -324,13 +311,11 @@ pub(super) unsafe fn scope_level(
         if f_ptr.is_null() {
             return Ok(used_scope);
         }
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(css), opaque(css_i.as_mut_ptr()));
+        let css_i = fast_scan(&*css.cast());
         if src.nrt > 0 {
             c_try(|| ExecIndexEvalRuntimeKeys(u64_p(css_i[3]), src.rtkeys.cast(), src.nrt))?;
         }
-        let mut es_info = [0u64; 2];
-        let _ = fast_estate(opaque(estate), opaque(es_info.as_mut_ptr()));
+        let es_info = fast_estate(&*estate.cast());
         let arm_desc = c_try(|| ExecGetResultType(u64_p(arm_ptr)))?;
         let mut delta = false;
         let f: unsafe extern "C" fn(
@@ -349,7 +334,7 @@ pub(super) unsafe fn scope_level(
             *mut u8,
             *mut bool,
         ) -> bool = crate::abi::pg_leaves::fn_ptr(f_ptr.cast());
-        let ps = u64_p::<c_void>(fast_plan_state(opaque(css)));
+        let ps: *mut c_void = css.cast();
         if c_try(|| {
             f(
                 outer_spec.cast(),
@@ -393,18 +378,16 @@ pub(super) unsafe fn detach_arm(inner_state: *mut u8) -> Result<(), SiftError> {
 pub(super) unsafe fn run_stream(
     state: *mut sift_abi::PgCustomScanState,
     remaining: *mut u8,
-    ids: *mut sift_abi::PgList,
+    ids: *mut PgList,
     dimension: *mut u8,
     hash: *mut u8,
     fold: *mut u8,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
-        let mut sl_i = [0u64; 4];
-        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
-        let desc = u64_p::<c_void>(sl_i[2]);
+        let css_i = fast_scan(&*state.cast());
+        let slot = &*u64_p::<sift_abi::HostSlot>(css_i[1]);
+        let desc = sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast::<c_void>();
         let (spec, inputs, arms, arm_ids, dim) = (st_p.spec, st_p.inputs, remaining, ids, dimension);
         let (fcx, hcx, gcx, hash, cov) = (st_p.fold_cx, st_p.hash_cx, st_p.gcx.cast(), hash, fold);
         let streamed = &raw mut st_p.streamed;
@@ -451,26 +434,26 @@ pub(super) unsafe fn init_groups(
 ) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
+        let css_i = fast_scan(&*state.cast());
         let qcx = u64_p::<sift_abi::HostMemCtx>(css_i[5]);
         let guard = sift_pg_base::pg::PgMcxtGuard::switch(qcx);
         st_p.gcx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg two groups".as_ptr()))?.cast();
-        let na = list_len(st_p.arms).max(0) as usize;
-        st_p.arm_groups = mcxt_alloc(st_p.gcx, na * size_of::<*mut u8>())?.cast();
+        let na = list_len(st_p.arms.cast::<PgList>().as_ref()).max(0) as usize;
+        st_p.arm_groups = mcxt_alloc(&*st_p.gcx.cast(), na * size_of::<*mut u8>())?.cast();
         Ok(guard)
     }
 }
 pub(super) unsafe fn stream_fallback(state: *mut sift_abi::PgCustomScanState) -> Result<*mut u8, SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
-        let mut sl_i = [0u64; 4];
-        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
-        let desc = u64_p::<c_void>(sl_i[2]);
+        let css_i = fast_scan(&*state.cast());
+        let slot = &*u64_p::<sift_abi::HostSlot>(css_i[1]);
+        let desc = sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast::<c_void>();
         let (dim, dim_ps) = if st_p.ndims != 0 {
-            (list_nth_ptr(st_p.dims, 0), list_nth_ptr(two_custom_ps(state)?.cast(), 0))
+            (
+                list_nth_ptr(st_p.dims.cast::<PgList>().as_ref(), 0),
+                list_nth_ptr((two_custom_ps(state)?).cast::<PgList>().as_ref(), 0),
+            )
         } else {
             (ptr::null_mut(), ptr::null_mut())
         };
@@ -503,12 +486,10 @@ pub(super) unsafe fn sort_groups(
 ) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
+        let css_i = fast_scan(&*state.cast());
         let sl = u64_p::<c_void>(css_i[1]);
-        let mut sl_i = [0u64; 4];
-        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
-        let (vals, nulls, td) = (u64_p::<u64>(sl_i[0]), u64_p::<bool>(sl_i[1]), u64_p::<c_void>(sl_i[2]));
+        let slot = &*u64_p::<sift_abi::HostSlot>(css_i[1]);
+        let td = sift_pg_sys::pg_slot_desc(slot.as_ptr().cast());
         st_p.sorted = c_try(|| {
             tuplesort_begin_heap(
                 td.cast(),
@@ -522,23 +503,12 @@ pub(super) unsafe fn sort_groups(
                 0,
             )
         })?;
-        for i in 0..(st_p.n_arm_groups as usize) {
-            let ag = (*st_p.arm_groups.add(i)).cast::<CSiftAggGroup>();
-            loop {
-                let _ = fast_clear(u64_p(css_i[1]));
-                if !c_try(|| sift_agg_group_next(ag, vals.cast(), nulls))? {
-                    break;
-                }
-                let _ = fast_store(u64_p(css_i[1]));
-                c_try(|| tuplesort_puttupleslot(st_p.sorted.cast(), sl.cast()))?;
-            }
-        }
+        let mut at = 0;
         loop {
-            let _ = fast_clear(u64_p(css_i[1]));
-            if !c_try(|| sift_agg_group_next(st_p.group.cast(), vals.cast(), nulls))? {
+            slot.clear()?;
+            if !next_group(st_p, slot, &mut at)? {
                 break;
             }
-            let _ = fast_store(u64_p(css_i[1]));
             c_try(|| tuplesort_puttupleslot(st_p.sorted.cast(), sl.cast()))?;
         }
         c_try(|| tuplesort_performsort(st_p.sorted.cast()))?;
@@ -607,16 +577,16 @@ pub(super) unsafe fn compile_grouping(
         struct CGroupingFunc {
             _tag: c_int,
             args: *mut c_void,
-            refs: *mut sift_abi::PgList,
+            refs: *mut PgList,
             cols: *mut c_void,
             agglevelsup: u32,
         }
         let gfp = &*gf.cast::<CGroupingFunc>();
-        let nargs = list_len(gfp.refs);
+        let nargs = list_len(gfp.refs.cast::<PgList>().as_ref());
         let mut ok = (nargs as usize) <= SIFT_AGG_MAX_KEYS && gfp.agglevelsup == 0;
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];
         if ok {
-            let pgc = u64_p::<c_void>(node_fields(21, t.root.cast())?[0]);
+            let pgc = u64_p::<c_void>(node_fields::grouping(live(t.root)?)[0]);
             for (ri, r) in list_iter_int(gfp.refs.cast()).take(nargs as usize).enumerate() {
                 let ri = ri as i32;
                 let r = r as u32;
@@ -675,47 +645,53 @@ pub(super) unsafe fn init_slot(
         Ok(())
     }
 }
+unsafe fn next_group(
+    st: &crate::two::abi::CTwoStateTail,
+    slot: &sift_abi::HostSlot,
+    at: &mut i32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let raw = slot.as_ptr().cast();
+        let vals = sift_pg_base::pg::exec::slot_values(raw).cast();
+        let nulls = sift_pg_base::pg::exec::slot_isnull(raw);
+        loop {
+            let last = *at == st.n_arm_groups;
+            let group = if last { st.group } else { *st.arm_groups.add(*at as usize) };
+            if c_try(|| sift_agg_group_next(group.cast(), vals, nulls))? {
+                c_try(|| sift_pg_sys::pg::ExecStoreVirtualTuple(raw))?;
+                return Ok(true);
+            }
+            if last {
+                return Ok(false);
+            }
+            *at += 1;
+        }
+    }
+}
 pub(super) unsafe fn next_row(state: *mut sift_abi::PgCustomScanState) -> Result<*mut u8, SiftError> {
     unsafe {
-        let next_slot: *mut u8;
-        let st_p = state_tail(state);
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
-        let sl = u64_p::<c_void>(css_i[1]);
-        let mut sl_i = [0u64; 4];
-        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
-        let (vals, nulls) = (u64_p::<u64>(sl_i[0]), u64_p::<bool>(sl_i[1]));
-        let _ = fast_clear(u64_p(css_i[1]));
-        let context = crate::host::projection_context(u64_p(css_i[2]), sl, u64_p(css_i[3]))?;
+        let st = state_tail(state);
+        let css = fast_scan(&*state.cast());
+        let sl = u64_p::<c_void>(css[1]);
+        let slot = &*sl.cast::<sift_abi::HostSlot>();
+        slot.clear()?;
+        let context = crate::host::projection_context(u64_p(css[2]), sl, u64_p(css[3]))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.cast());
-        if !st_p.sorted.is_null() {
-            let got = c_try(|| {
-                tuplesort_gettupleslot(st_p.sorted.cast(), true, false, st_p.sorted_slot.cast(), ptr::null_mut())
-            })?;
-            next_slot = if got {
-                c_try(|| crate::abi::pg_leaves::sift_pwt_copy(sl.cast(), st_p.sorted_slot.cast()))?;
-                sl.cast()
-            } else {
-                ptr::null_mut()
-            };
+        let got = if st.sorted.is_null() {
+            let mut at = st.arm_group_at;
+            let got = next_group(st, slot, &mut at)?;
+            st.arm_group_at = at;
+            got
         } else {
-            while st_p.arm_group_at < st_p.n_arm_groups {
-                let ag = (*st_p.arm_groups.add(st_p.arm_group_at as usize)).cast::<CSiftAggGroup>();
-                if c_try(|| sift_agg_group_next(ag, vals.cast(), nulls))? {
-                    let _ = fast_store(u64_p(css_i[1]));
-                    next_slot = sl.cast();
-                    return Ok(next_slot);
-                }
-                st_p.arm_group_at += 1;
+            let got = c_try(|| {
+                tuplesort_gettupleslot(st.sorted.cast(), true, false, st.sorted_slot.cast(), ptr::null_mut())
+            })?;
+            if got {
+                c_try(|| crate::abi::pg_leaves::sift_pwt_copy(sl.cast(), st.sorted_slot.cast()))?;
             }
-            if c_try(|| sift_agg_group_next(st_p.group.cast(), vals.cast(), nulls))? {
-                let _ = fast_store(u64_p(css_i[1]));
-                next_slot = sl.cast();
-            } else {
-                next_slot = ptr::null_mut();
-            }
-        }
-        Ok(next_slot)
+            got
+        };
+        Ok(if got { sl.cast() } else { ptr::null_mut() })
     }
 }
 pub(super) unsafe fn end_arms(state: *mut sift_abi::PgCustomScanState) -> Result<(), SiftError> {
@@ -741,7 +717,7 @@ pub(super) unsafe fn shutdown_arms(state: *mut sift_abi::PgCustomScanState) -> R
 pub(super) unsafe fn rescan_arms(state: *mut sift_abi::PgCustomScanState) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let ps = u64_p::<c_void>(fast_plan_state(opaque(state)));
+        let ps: *mut c_void = state.cast();
         for arm in list_iter_ptr::<u8>(st_p.arms.cast()) {
             c_try(|| crate::host::sift_agg_rescan_child(ps.cast(), arm.cast()))?;
         }

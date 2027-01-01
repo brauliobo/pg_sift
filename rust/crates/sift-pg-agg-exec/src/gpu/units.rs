@@ -1,70 +1,60 @@
-use sift_gpu::{DeadRowMask, GpuCostInput, VkFinish, VkMode, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
-const DV_MASK_WORDS: usize = 128;
-pub use sift_gpu::gpu_units_wire_types::CSiftGpuCostIn;
-#[inline]
-const fn vk_mode_from_c(mode: u32) -> VkMode {
-    match mode {
-        0 => VkMode::Ungrouped,
-        1 => VkMode::Dense,
-        2 => VkMode::Hash,
-        _ => VkMode::TopN,
+//! The pieces that a scan is cut in when its parts number the same text differently.
+use crate::gpu::query::{DeviceQuery, Output};
+use crate::vexpr::types::CSiftVexprProg;
+use core::ops::Range;
+use sift_pg_col::f2::gpu_plan_ops::GpuPlan;
+/// Granules of the plan in which every text of the query has one code.
+#[derive(Debug)]
+pub struct ScanUnit {
+    pub granules: Range<u32>,
+    /// Its first part, and the only one when a key is a text.
+    pub part: u32,
+    /// No row of it passes: a text that the query asks for is in no dictionary of it.
+    pub empty: bool,
+    /// The filter of the scan with the codes of these parts.
+    pub filter: Option<Box<CSiftVexprProg>>,
+}
+#[derive(Debug)]
+pub struct Units {
+    pub units: Vec<ScanUnit>,
+    /// A key is a text, so that equal numbers of two pieces are different groups.
+    pub text_key: bool,
+}
+impl Units {
+    pub fn to_run(&self) -> usize {
+        self.units.iter().filter(|unit| !unit.empty).count()
     }
 }
-#[inline]
-const fn vk_finish_from_c(finish: u32) -> VkFinish {
-    match finish {
-        0 => VkFinish::Groups,
-        1 => VkFinish::Count,
-        2 => VkFinish::DenseCount,
-        _ => VkFinish::TopK,
+/// `None` when the query reads no text, and a scan is then one piece.
+pub fn units(query: &DeviceQuery<'_>, plan: &GpuPlan) -> Result<Option<Units>, &'static str> {
+    let columns = &query.reads.columns;
+    if !columns.iter().any(|column| column.is_text()) {
+        return Ok(None);
     }
-}
-#[inline]
-fn to_rust_cost_input(c: &CSiftGpuCostIn) -> GpuCostInput {
-    GpuCostInput {
-        mode: vk_mode_from_c(c.mode),
-        finish: vk_finish_from_c(c.finish),
-        fast: c.fast,
-        rows: c.rows,
-        scan_rows: c.scan_rows,
-        enc_bytes: c.enc_bytes,
-        cold_share: c.cold_share,
-        pcie_gbps: c.pcie_gbps,
-        groups: c.groups,
-        table_words: c.table_words,
-        dist_pairs: c.dist_pairs,
-        ncols: c.ncols.max(0) as u32,
-        nops: c.nops.max(0) as u32,
-        nkeys: c.nkeys.max(0) as u32,
-        naggs: c.naggs.max(0) as u32,
-        njobs: c.njobs.max(0) as u32,
-        parallel_workers: c.parallel_workers.max(0) as u32,
+    let text_key = match &query.output {
+        Output::Groups { keys, .. } => keys.iter().any(|key| columns[key.slot].is_text()),
+        Output::Top { .. } => false,
+    };
+    let mut units: Vec<ScanUnit> = Vec::new();
+    let mut last = Vec::new();
+    for part in 0..plan.nparts() {
+        let codes: Vec<i64> =
+            query.texts.iter().map(|test| plan.dictionary(part, test.slot).code(&test.text)).collect();
+        let granules = plan.part_granules(part);
+        if let Some(unit) = units.last_mut().filter(|_| !text_key && codes == last) {
+            unit.granules.end = granules.end;
+            continue;
+        }
+        let empty = query.texts.iter().zip(&codes).any(|(test, &code)| code < 0 && !test.negated);
+        let filter = match &query.filter {
+            Some(filter) if !empty => {
+                let program = filter.test.compile(&codes);
+                Some(program.ok_or("a comparison with the constant of a text does not compile for the device")?)
+            }
+            _ => None,
+        };
+        units.push(ScanUnit { granules, part, empty, filter });
+        last = codes;
     }
-}
-pub unsafe extern "C" fn sift_gpu_cost_cpu_ms(input: *const CSiftGpuCostIn) -> f64 {
-    if input.is_null() {
-        return 0.0;
-    }
-    let rs = to_rust_cost_input(unsafe { &*input });
-    gpu_cost_cpu_ms(&rs)
-}
-pub unsafe extern "C" fn sift_gpu_cost_gpu_ms(input: *const CSiftGpuCostIn) -> f64 {
-    if input.is_null() {
-        return 0.0;
-    }
-    let rs = to_rust_cost_input(unsafe { &*input });
-    gpu_cost_gpu_ms(&rs)
-}
-pub unsafe fn sift_gpu_dead_count(mask: *const u64) -> u32 {
-    if mask.is_null() {
-        return 0;
-    }
-    let words = unsafe { crate::guard::opt_slice(mask, DV_MASK_WORDS) };
-    let mut dm = DeadRowMask::default();
-    dm.words.copy_from_slice(words);
-    let mut n = 0u32;
-    for &w in &dm.words {
-        n += w.count_ones();
-    }
-    n
+    Ok(Some(Units { units, text_key }))
 }

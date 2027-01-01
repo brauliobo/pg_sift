@@ -13,7 +13,6 @@ extern void (*const sift_vtbl_runtime_csys[])(void);
 #include "nodes/pg_list.h"
 #include "nodes/primnodes.h"
 #include "agg/vec.h"
-#include "agg/vk/vk.h"
 #include "col/col.h"
 #include "core/scan_types.h"
 #include "core/sift.h"
@@ -64,9 +63,7 @@ typedef struct SiftDeltaOps
 struct SiftCardStatsView;
 struct SiftClause;
 struct SiftColSchema;
-struct SiftGpuPlan;
 struct SiftHybridBatch;
-struct SiftGpuQuery;
 struct SiftScopeRouter;
 struct SiftStoreQuals;
 struct SiftTidBridge;
@@ -303,24 +300,6 @@ typedef struct SiftHybridOps
 										 bool with_scores);
 	bool		(*batch_scores) (struct SiftAggSource *src, const float4 **scores, uint16 *n);
 } SiftHybridOps;
-typedef struct SiftGpuDictView
-{
-	uint32		n;
-	const uint32 *off;
-	const char *bytes;
-} SiftGpuDictView;
-typedef struct SiftGpuOps
-{
-	struct SiftGpuPlan *(*plan) (const struct SiftGpuQuery *q, MemoryContext mcxt);
-	void		(*free) (struct SiftGpuPlan *p);
-	bool		(*load) (struct SiftGpuPlan *p, uint32 g0, uint32 gmax, uint64 max_bytes, const uint8 *resident, uint32 *g1, const char **why);
-	void		(*unload) (struct SiftGpuPlan *p);
-	void		(*keys) (const struct SiftGpuPlan *p, SiftVkKey *out);
-	void		(*tab_key) (const struct SiftGpuPlan *p, uint32 g0, uint32 g1, SiftVkTabKey *out);
-	void		(*part) (const struct SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1);
-	SiftGpuDictView (*dict) (const struct SiftGpuPlan *p, uint32 i, int slot);
-	void		(*locate) (const struct SiftGpuPlan *p, uint32 i, uint32 *part_id, uint64 *part_gen, uint32 *granule);
-} SiftGpuOps;
 typedef struct SiftZoneOps
 {
 	bool		table_text;		/* scan_table reads the rows of a text match by the chunks of its hits (next_chunk) */
@@ -434,7 +413,7 @@ typedef struct SiftStoreOps
 	const SiftPreaggOps *preagg;
 	const SiftScopeOps *scope;
 	const SiftHybridOps *hybrid;
-	const SiftGpuOps *gpu;
+	bool		gpu;			/* a device can read its parts */
 	const SiftZoneOps *zone;
 	const SiftDictOps *dict;
 	const SiftStoreParOps *par;

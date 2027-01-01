@@ -100,8 +100,13 @@ pub unsafe fn sift_par_win_spill_open(
 ) -> *mut CSiftParWinSpill {
     unsafe {
         pwt_pg_entry(|| {
-            let s = &mut *mcxt_alloc_aligned(cx, size_of::<CSiftParWinSpill>(), align_of::<CSiftParWinSpill>(), true)?
-                .cast::<CSiftParWinSpill>();
+            let s = &mut *mcxt_alloc_aligned(
+                &*cx.cast(),
+                size_of::<CSiftParWinSpill>(),
+                align_of::<CSiftParWinSpill>(),
+                true,
+            )?
+            .cast::<CSiftParWinSpill>();
             let ws = &*ws;
             let scx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window spill".as_ptr()))?;
             let bcx = c_try(|| sift_mem_allocset_create(scx.cast(), c"sift agg window spill batch".as_ptr()))?;
@@ -122,15 +127,15 @@ pub unsafe fn sift_par_win_spill_open(
                 offset: 0,
                 limit: SIFT_WIN_NO_LIMIT,
             };
-            s.arg_col = mcxt_alloc(scx.cast(), (nfuncs.max(1) as usize) * size_of::<c_int>())?.cast();
-            s.ord_col = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<c_int>())?.cast();
-            s.ord = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftVec>())?.cast();
-            s.peer = mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<[i64; VEC_LEN]>())?.cast();
+            s.arg_col = mcxt_alloc(&*scx.cast(), (nfuncs.max(1) as usize) * size_of::<c_int>())?.cast();
+            s.ord_col = mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<c_int>())?.cast();
+            s.ord = mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftVec>())?.cast();
+            s.peer = mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<[i64; VEC_LEN]>())?.cast();
             let mut ps: CSiftWinPsSpec = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.n_ord = n_ord;
             ps.max_bytes = max_bytes;
             let ps_ord =
-                mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
+                mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
             let mut cols = [-1i32; SIFT_AGG_MAX_COLS];
             let arg_slots = opt_slice(arg_slot, nfuncs_u);
             let arg_cols = opt_slice_mut(s.arg_col, nfuncs_u);
@@ -167,15 +172,16 @@ pub unsafe fn sift_par_win_spill_open(
             ps.r#type = s.vtype;
             for c in 0..(s.ncols as usize) {
                 let esz = sift_win_ps_elem_size(s.vtype[c]);
-                s.buf[c] = mcxt_alloc_aligned(scx.cast(), esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
-                s.state[c] = mcxt_alloc0(scx.cast(), VEC_LEN)?.cast();
+                s.buf[c] =
+                    mcxt_alloc_aligned(&*scx.cast(), esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
+                s.state[c] = mcxt_alloc0(&*scx.cast(), VEC_LEN)?.cast();
             }
             s.out = CSiftWinSpillOut {
                 cx: bcx.cast(),
                 col: s.buf,
                 state: s.state,
                 tag: s.tag.as_mut_ptr(),
-                peer: mcxt_alloc(scx.cast(), (n_ord.max(1) as usize) * size_of::<*mut i64>())?.cast(),
+                peer: mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<*mut i64>())?.cast(),
             };
             let out_peers = opt_slice_mut(s.out.peer, n_ord_u);
             let peers = opt_slice_mut(s.peer, n_ord_u);
@@ -629,7 +635,7 @@ pub unsafe fn sift_agg_par_win_open(
             let nt = sift_par_pool_threads();
             let win = &spec.win;
             let pcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window threads".as_ptr()))?;
-            let w = &mut *mcxt_alloc_zeroed::<CSiftAggParWinRun>(pcx.cast())?;
+            let w = &mut *mcxt_alloc_zeroed::<CSiftAggParWinRun>(&*pcx.cast())?;
             w.cx = pcx.cast();
             w.src = src;
             w.carry = carry;
@@ -637,23 +643,23 @@ pub unsafe fn sift_agg_par_win_open(
             w.emit_arg = arg;
             w.nthreads = nt;
             w.nslots = (2 * nt) as u32;
-            w.slot = mcxt_alloc0(pcx.cast(), size_of::<WinSlot>() * (w.nslots as usize))?.cast();
+            w.slot = mcxt_alloc0(&*pcx.cast(), size_of::<WinSlot>() * (w.nslots as usize))?.cast();
             w.arenas = c_try(|| {
                 sift_par_arenas_create(pcx.cast(), nt as u32, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN, SIFT_ARENA_ALIGN)
             })?;
-            let ord_arr = mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>())?
+            let ord_arr = mcxt_alloc(&*pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>())?
                 .cast::<CSiftParWinKey>();
             w.ws = CSiftParWinSpec { n_ord: win.n_ord, ord: ord_arr, nfuncs: win.n_funcs, func: win.funcs.cast() };
             w.n_part = win.n_part;
             w.part_slot = spec.part_slot;
             w.ord_slot = spec.ord_slot;
             w.arg_slot = spec.arg_slot;
-            w.tmp_part = mcxt_alloc(pcx.cast(), (win.n_part.max(1) as usize) * size_of::<i64>())?.cast();
-            w.tmp_part_null = mcxt_alloc(pcx.cast(), win.n_part.max(1) as usize)?.cast();
-            w.tmp_ord = mcxt_alloc(pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<i64>())?.cast();
-            w.tmp_ord_null = mcxt_alloc(pcx.cast(), win.n_ord.max(1) as usize)?.cast();
-            w.tmp_arg = mcxt_alloc(pcx.cast(), (win.n_funcs.max(1) as usize) * size_of::<i64>())?.cast();
-            w.tmp_arg_null = mcxt_alloc(pcx.cast(), win.n_funcs.max(1) as usize)?.cast();
+            w.tmp_part = mcxt_alloc(&*pcx.cast(), (win.n_part.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_part_null = mcxt_alloc(&*pcx.cast(), win.n_part.max(1) as usize)?.cast();
+            w.tmp_ord = mcxt_alloc(&*pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_ord_null = mcxt_alloc(&*pcx.cast(), win.n_ord.max(1) as usize)?.cast();
+            w.tmp_arg = mcxt_alloc(&*pcx.cast(), (win.n_funcs.max(1) as usize) * size_of::<i64>())?.cast();
+            w.tmp_arg_null = mcxt_alloc(&*pcx.cast(), win.n_funcs.max(1) as usize)?.cast();
             let no = win.n_ord.max(0) as usize;
             let ps_ords = opt_slice(spec.ps.ord, no);
             let ord_slots = opt_slice(spec.ord_slot, no);

@@ -23,6 +23,7 @@ use crate::two::plan_bridges::{
 use crate::two::plan_exports::{sift_rs_two_pair_rollup_agg_ok, sift_rs_two_pair_rollup_meta_ok};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -69,7 +70,7 @@ pub unsafe fn two_fold_unmatched(
 ) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let arm0 = list_nth_ptr(st.arms, 0);
+        let arm0 = list_nth_ptr(st.arms.cast::<PgList>().as_ref(), 0);
         let null_slot = super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
         let none = null_slot;
         let mut res = Ok(());
@@ -94,13 +95,16 @@ pub unsafe fn two_fold_hashed(
 ) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let narms = list_len(st.arms);
+        let narms = list_len(st.arms.cast::<PgList>().as_ref());
         if sift_two_hash_spilled(hash) {
-            let arm0 = if narms > 0 { list_nth_ptr(st.arms, 0) } else { ptr::null_mut() };
+            let arm0 = if narms > 0 { list_nth_ptr(st.arms.cast::<PgList>().as_ref(), 0) } else { ptr::null_mut() };
             for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
                 while let Some(cell) = pg_exec_proc_node(arm)? {
                     crate::guard::call_host(|eb| {
-                        crate::common::status(crate::two::hash::sift_r3_th_put_cell_pg(hash, cell.cast()), &mut *eb)
+                        crate::common::status(
+                            crate::two::hash::sift_r3_th_put_cell_pg(&mut *hash, &*cell.cast()),
+                            &mut *eb,
+                        )
                     })?;
                 }
             }
@@ -136,10 +140,10 @@ pub unsafe fn two_fold_hashed(
 unsafe fn store_dim(st: &CTwoStateTail, d: c_int, sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), SiftError> {
     unsafe {
         super::ops_exec::store_dimension(
-            st.dim_slot.cast(),
-            sp.cast(),
-            i64::from(*st.dim_off.add(d as usize)),
-            i64::from(*st.dim_ncols.add(d as usize)),
+            &*st.dim_slot.cast(),
+            sp.cast::<sift_abi::HostSlot>().as_ref(),
+            *st.dim_off.add(d as usize) as usize,
+            *st.dim_ncols.add(d as usize) as usize,
         )
     }
 }
@@ -207,8 +211,8 @@ pub unsafe fn two_fold_arms(st_ptr: *mut PgCustomScanState, fold: *mut TwoFold) 
         let dk0 = *st.dim_kind;
         if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
             let hash = super::hash::two_hash_new(
-                list_nth_ptr(st.dims, 0).cast(),
-                list_nth_ptr(custom_ps.cast(), 0).cast(),
+                list_nth_ptr(st.dims.cast::<PgList>().as_ref(), 0).cast(),
+                list_nth_ptr(custom_ps.cast::<PgList>().as_ref(), 0).cast(),
                 st.hash_cx,
                 st.gcx,
                 true,
@@ -263,7 +267,7 @@ pub unsafe fn two_fold_arms(st_ptr: *mut PgCustomScanState, fold: *mut TwoFold) 
                 }
             }
             if sift_two_hash_left(hashes[0]) {
-                let arm0 = list_nth_ptr(st.arms, 0);
+                let arm0 = list_nth_ptr(st.arms.cast::<PgList>().as_ref(), 0);
                 let null_slot = super::abi::output(|slot, eb| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
                 none = null_slot.cast();
 
@@ -311,7 +315,7 @@ pub unsafe fn two_explain_routes(
 ) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let narms = list_len(st.arms);
+        let narms = list_len(st.arms.cast::<PgList>().as_ref());
         let mut routes = Vec::with_capacity(narms as usize);
         let mut keys = Vec::with_capacity(narms as usize);
         for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
@@ -420,8 +424,8 @@ pub unsafe fn two_explain_arms(
 struct DimCompatCtx {
     x: *const crate::abi::spec::CSiftAggExt,
     y: *const crate::abi::spec::CSiftAggExt,
-    pa: *mut sift_abi::PgList,
-    pb: *mut sift_abi::PgList,
+    pa: *mut PgList,
+    pb: *mut PgList,
     estate: *mut PgExecutorState,
 }
 unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
@@ -533,8 +537,8 @@ unsafe fn arms_scan_compatible(
                 pb: paths_b.cast(),
                 estate: crate::abi::pg_leaves::u64_p(estate_addr as u64),
             };
-            let npa = list_len(ctx.pa.cast());
-            let npb = list_len(ctx.pb.cast());
+            let npa = list_len(ctx.pa.cast::<PgList>().as_ref());
+            let npb = list_len(ctx.pb.cast::<PgList>().as_ref());
             if !sift_rs_two_star_dims_compat(ctx.x, ctx.y, npa, npb, (&raw mut ctx).cast(), dim_compat_cb) {
                 return false;
             }

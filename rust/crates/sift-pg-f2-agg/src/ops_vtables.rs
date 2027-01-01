@@ -187,7 +187,6 @@ pub static sift_proj_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
 unsafe extern "C" {
     static sift_f2_delta_ops: c_void;
     static sift_f2_hybrid_ops: c_void;
-    static sift_f2_gpu_ops: c_void;
     static sift_f2_zone_ops: c_void;
     static sift_f2_dict_ops: c_void;
     static sift_f2_par_ops: sift_pg_agg_exec::abi::win_topn::CSiftStoreParOps;
@@ -293,7 +292,9 @@ pub struct F2StoreOpsC {
     pub name: *const core::ffi::c_char,
     pub any_am: bool,
     pub fns: [*const c_void; 9],
-    pub ops: [*const c_void; 11],
+    pub ops: [*const c_void; 5],
+    pub gpu: bool,
+    pub more_ops: [*const c_void; 5],
 }
 unsafe impl Sync for F2StoreOpsC {}
 
@@ -318,7 +319,9 @@ pub static sift_f2_store_ops: F2StoreOpsC = F2StoreOpsC {
         (&raw const sift_f2_preagg_ops).cast(),
         (&raw const sift_f2_scope_ops).cast(),
         (&raw const sift_f2_hybrid_ops),
-        (&raw const sift_f2_gpu_ops),
+    ],
+    gpu: true,
+    more_ops: [
         (&raw const sift_f2_zone_ops),
         (&raw const sift_f2_dict_ops),
         (&raw const sift_f2_par_ops).cast(),

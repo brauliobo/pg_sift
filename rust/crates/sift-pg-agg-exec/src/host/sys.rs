@@ -4,6 +4,7 @@ use sift_abi::handles::SiftErrCtx;
 use sift_pg_core::sys::runtime::par_run::{CParArenas, CParCfg, CParOps};
 crate::agg_exec_hooks! {
     sys: SysHooks;
+    #[cfg(feature = "host-pg")] [] safe fn gpu_shared(create: bool) -> Result<Option<&'static crate::gpu::shared::GpuShared>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_register(kind: *const crate::shared::sys::crt_cachebudget::CCacheKind);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_cache_tick() -> u64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);

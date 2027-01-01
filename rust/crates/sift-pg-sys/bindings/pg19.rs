@@ -50,13 +50,14 @@ opaque!(
     JsonReturning,
     JsonbPair,
     JunkFilter,
-    Latch,
+    LOCK,
     LockInstanceData,
     MemoryContextData,
     NodeInstrumentation,
     OnConflictExpr,
     PGLZ_Strategy,
-    PGPROC,
+    PGSemaphoreData,
+    PROCLOCK,
     ParallelIndexScanDescData,
     ParallelWorkerInfo,
     ParamExecData,
@@ -101,6 +102,7 @@ opaque!(
     dsm_segment,
     pg_regex_t,
     pg_regmatch_t,
+    pg_signal_info,
     pg_tz,
     rm_detail_t,
     shm_mq_handle,
@@ -610,6 +612,7 @@ pub type float8 = f64;
 pub type regproc = Oid;
 pub type RegProcedure = regproc;
 pub type TransactionId = uint32;
+pub type LocalTransactionId = uint32;
 pub type SubTransactionId = uint32;
 pub type MultiXactId = TransactionId;
 pub type CommandId = uint32;
@@ -652,6 +655,9 @@ pub type qsort_arg_comparator = ::core::option::Option<
         b: *const ::core::ffi::c_void,
         arg: *mut ::core::ffi::c_void,
     ) -> ::core::ffi::c_int,
+>;
+pub type pqsigfunc = ::core::option::Option<
+    unsafe extern "C-unwind" fn(postgres_signal_arg: ::core::ffi::c_int, pg_siginfo: *const pg_signal_info),
 >;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -959,6 +965,7 @@ pub struct BufferAccessStrategyData {
     _unused: [u8; 0],
 }
 pub type BufferAccessStrategy = *mut BufferAccessStrategyData;
+pub type LOCKMASK = ::core::ffi::c_int;
 pub type LOCKMODE = ::core::ffi::c_int;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -3812,7 +3819,10 @@ pub struct MultiXactMember {
     pub xid: TransactionId,
     pub status: MultiXactStatus,
 }
-impl BgWorkerStartTime {}
+impl BgWorkerStartTime {
+    pub const BgWorkerStart_ConsistentState: BgWorkerStartTime = BgWorkerStartTime(1);
+    pub const BgWorkerStart_RecoveryFinished: BgWorkerStartTime = BgWorkerStartTime(2);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BgWorkerStartTime(pub ::core::ffi::c_uint);
@@ -3829,7 +3839,9 @@ pub struct BackgroundWorker {
     pub bgw_extra: [::core::ffi::c_char; 128usize],
     pub bgw_notify_pid: pid_t,
 }
-impl BgwHandleStatus {}
+impl BgwHandleStatus {
+    pub const BGWH_STARTED: BgwHandleStatus = BgwHandleStatus(0);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BgwHandleStatus(pub ::core::ffi::c_uint);
@@ -5973,6 +5985,12 @@ pub struct OutputPluginCallbacks {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct proclist_node {
+    pub next: ProcNumber,
+    pub prev: ProcNumber,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct proclist_head {
     pub head: ProcNumber,
     pub tail: ProcNumber,
@@ -6107,6 +6125,13 @@ pub struct BulkWriteState {
     _unused: [u8; 0],
 }
 pub type BulkWriteBuffer = *mut PGIOAlignedBlock;
+#[repr(C)]
+pub struct Latch {
+    pub is_set: sig_atomic_t,
+    pub maybe_sleeping: sig_atomic_t,
+    pub is_shared: bool,
+    pub owner_pid: ::core::ffi::c_int,
+}
 impl XLTW_Oper {
     pub const XLTW_InsertIndex: XLTW_Oper = XLTW_Oper(5);
 }
@@ -6125,6 +6150,104 @@ impl LockAcquireResult {
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct LockAcquireResult(pub ::core::ffi::c_uint);
+pub type PGSemaphore = *mut PGSemaphoreData;
+pub type XidStatus = ::core::ffi::c_int;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct XidCacheStatus {
+    pub count: uint8,
+    pub overflowed: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct XidCache {
+    pub xids: [TransactionId; 64usize],
+}
+impl ProcWaitStatus {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct ProcWaitStatus(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[repr(align(128))]
+pub struct PGPROC {
+    pub procgloballist: *mut dlist_head,
+    pub freeProcsLink: dlist_node,
+    pub pid: ::core::ffi::c_int,
+    pub backendType: BackendType,
+    pub databaseId: Oid,
+    pub roleId: Oid,
+    pub tempNamespaceId: Oid,
+    pub pgxactoff: ::core::ffi::c_int,
+    pub statusFlags: uint8,
+    pub vxid: PGPROC__bindgen_ty_1,
+    pub xid: TransactionId,
+    pub xmin: TransactionId,
+    pub subxidStatus: XidCacheStatus,
+    pub subxids: XidCache,
+    pub procLatch: Latch,
+    pub sem: PGSemaphore,
+    pub delayChkptFlags: ::core::ffi::c_int,
+    pub pendingRecoveryConflicts: pg_atomic_uint32,
+    pub lwWaiting: uint8,
+    pub lwWaitMode: uint8,
+    pub lwWaitLink: proclist_node,
+    pub cvWaitLink: proclist_node,
+    pub lockGroupLeader: *mut PGPROC,
+    pub lockGroupMembers: dlist_head,
+    pub lockGroupLink: dlist_node,
+    pub waitLock: *mut LOCK,
+    pub waitLink: dlist_node,
+    pub waitProcLock: *mut PROCLOCK,
+    pub waitLockMode: LOCKMODE,
+    pub heldLocks: LOCKMASK,
+    pub waitStart: pg_atomic_uint64,
+    pub waitStatus: ProcWaitStatus,
+    pub myProcLocks: [dlist_head; 16usize],
+    pub fpInfoLock: LWLock,
+    pub fpLockBits: *mut uint64,
+    pub fpRelId: *mut Oid,
+    pub fpVXIDLock: bool,
+    pub fpLocalTransactionId: LocalTransactionId,
+    pub waitLSN: XLogRecPtr,
+    pub syncRepState: ::core::ffi::c_int,
+    pub syncRepLinks: dlist_node,
+    pub procArrayGroupMember: bool,
+    pub procArrayGroupNext: pg_atomic_uint32,
+    pub procArrayGroupMemberXid: TransactionId,
+    pub clogGroupMember: bool,
+    pub clogGroupNext: pg_atomic_uint32,
+    pub clogGroupMemberXid: TransactionId,
+    pub clogGroupMemberXidStatus: XidStatus,
+    pub clogGroupMemberPage: int64,
+    pub clogGroupMemberLsn: XLogRecPtr,
+    pub wait_event_info: uint32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct PGPROC__bindgen_ty_1 {
+    pub procNumber: ProcNumber,
+    pub lxid: LocalTransactionId,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct PROC_HDR {
+    pub allProcs: *mut PGPROC,
+    pub xids: *mut TransactionId,
+    pub subxidStates: *mut XidCacheStatus,
+    pub statusFlags: *mut uint8,
+    pub allProcCount: uint32,
+    pub freeProcsLock: slock_t,
+    pub freeProcs: dlist_head,
+    pub autovacFreeProcs: dlist_head,
+    pub bgworkerFreeProcs: dlist_head,
+    pub walsenderFreeProcs: dlist_head,
+    pub procArrayGroupFirst: pg_atomic_uint32,
+    pub clogGroupFirst: pg_atomic_uint32,
+    pub walwriterProc: ProcNumber,
+    pub checkpointerProc: ProcNumber,
+    pub spins_per_delay: ::core::ffi::c_int,
+    pub startupBufferPinWaitBufId: ::core::ffi::c_int,
+}
 impl GucContext {
     pub const PGC_SIGHUP: GucContext = GucContext(2);
     pub const PGC_SUSET: GucContext = GucContext(5);
@@ -6485,6 +6608,7 @@ unsafe extern "C-unwind" {
         arg: *mut ::core::ffi::c_void,
     );
     pub fn pg_strong_random(buf: *mut ::core::ffi::c_void, len: usize) -> bool;
+    pub fn pqsignal_be(signo: ::core::ffi::c_int, func: pqsigfunc);
     pub fn initStringInfo(str_: StringInfo);
     pub fn appendStringInfoString(str_: StringInfo, s: *const ::core::ffi::c_char);
     pub fn appendBinaryStringInfo(str_: StringInfo, data: *const ::core::ffi::c_void, datalen: ::core::ffi::c_int);
@@ -6990,14 +7114,23 @@ unsafe extern "C-unwind" {
     ) -> bool;
     pub fn GetOldestMultiXactId() -> MultiXactId;
     pub fn btree_mask(pagedata: *mut ::core::ffi::c_char, blkno: BlockNumber);
+    pub fn RegisterBackgroundWorker(worker: *mut BackgroundWorker);
+    pub fn RegisterDynamicBackgroundWorker(
+        worker: *mut BackgroundWorker,
+        handle: *mut *mut BackgroundWorkerHandle,
+    ) -> bool;
+    pub fn WaitForBackgroundWorkerStartup(handle: *mut BackgroundWorkerHandle, pidp: *mut pid_t) -> BgwHandleStatus;
     pub fn WaitForBackgroundWorkerShutdown(arg1: *mut BackgroundWorkerHandle) -> BgwHandleStatus;
     pub fn GetBackgroundWorkerTypeByPid(pid: pid_t) -> *const ::core::ffi::c_char;
     pub fn TerminateBackgroundWorker(handle: *mut BackgroundWorkerHandle);
+    pub static mut MyBgworkerEntry: *mut BackgroundWorker;
     pub fn BackgroundWorkerInitializeConnection(
         dbname: *const ::core::ffi::c_char,
         username: *const ::core::ffi::c_char,
         flags: uint32,
     );
+    pub fn BackgroundWorkerInitializeConnectionByOid(dboid: Oid, useroid: Oid, flags: uint32);
+    pub fn BackgroundWorkerUnblockSignals();
     pub fn shm_mq_create(address: *mut ::core::ffi::c_void, size: Size) -> *mut shm_mq;
     pub fn shm_mq_set_receiver(mq: *mut shm_mq, arg1: *mut PGPROC);
     pub fn shm_mq_set_sender(mq: *mut shm_mq, arg1: *mut PGPROC);
@@ -7811,6 +7944,7 @@ unsafe extern "C-unwind" {
     pub fn pgstat_fetch_stat_tabentry(relid: Oid) -> *mut PgStat_StatTabEntry;
     pub static mut autovacuum_freeze_max_age: ::core::ffi::c_int;
     pub static mut ConfigReloadPending: sig_atomic_t;
+    pub fn SignalHandlerForConfigReload(postgres_signal_arg: ::core::ffi::c_int, pg_siginfo: *const pg_signal_info);
     pub fn pg_regcomp(
         re: *mut pg_regex_t,
         string: *const pg_wchar,
@@ -7939,6 +8073,7 @@ unsafe extern "C-unwind" {
     pub fn smgr_bulk_start_rel(rel: Relation, forknum: ForkNumber) -> *mut BulkWriteState;
     pub fn smgr_bulk_get_buf(bulkstate: *mut BulkWriteState) -> BulkWriteBuffer;
     pub fn smgr_bulk_finish(bulkstate: *mut BulkWriteState);
+    pub fn SetLatch(latch: *mut Latch);
     pub fn ResetLatch(latch: *mut Latch);
     pub fn WaitLatch(
         latch: *mut Latch,
@@ -7985,6 +8120,7 @@ unsafe extern "C-unwind" {
     pub fn GetOldestNonRemovableTransactionId(rel: Relation) -> TransactionId;
     pub fn BackendPidGetProc(pid: ::core::ffi::c_int) -> *mut PGPROC;
     pub static mut MyProc: *mut PGPROC;
+    pub static mut ProcGlobal: *mut PROC_HDR;
     pub static mut LockTimeout: ::core::ffi::c_int;
     pub fn SharedFileSetInit(fileset: *mut SharedFileSet, seg: *mut dsm_segment);
     pub fn SharedFileSetAttach(fileset: *mut SharedFileSet, seg: *mut dsm_segment);
@@ -8076,6 +8212,7 @@ unsafe extern "C-unwind" {
         cursorOptions: ::core::ffi::c_int,
         boundParams: ParamListInfo,
     ) -> *mut List;
+    pub fn die(postgres_signal_arg: ::core::ffi::c_int, pg_siginfo: *const pg_signal_info);
     pub static mut ProcessUtility_hook: ProcessUtility_hook_type;
     pub fn ProcessUtility(
         pstmt: *mut PlannedStmt,
@@ -8417,6 +8554,12 @@ pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
 pub const AccessShareLock: i32 = 1;
 pub const Anum_pg_index_indpred: i32 = 21;
+pub const BGWORKER_BACKEND_DATABASE_CONNECTION: i32 = 2;
+pub const BGWORKER_INTERRUPTIBLE: i32 = 4;
+pub const BGWORKER_SHMEM_ACCESS: i32 = 1;
+pub const BGW_EXTRALEN: i32 = 128;
+pub const BGW_MAXLEN: i32 = 96;
+pub const BGW_NEVER_RESTART: i32 = -1;
 pub const BITOID: Oid = 1560;
 pub const BKPBLOCK_WILL_INIT: i32 = 64;
 pub const BLCKSZ: i32 = 8192;
@@ -8606,6 +8749,7 @@ pub const PG_CACHE_LINE_SIZE: i32 = 128;
 pub const PG_CATALOG_NAMESPACE: i32 = 11;
 pub const PG_INT64_MIN: i64 = -9223372036854775808;
 pub const PG_UINT32_MAX: u32 = 4294967295;
+pub const PG_WAIT_EXTENSION: u32 = 117440512;
 pub const POSTGRES_EPOCH_JDATE: i32 = 2451545;
 pub const PROGRESS_CREATEIDX_PARTITIONS_DONE: i32 = 14;
 pub const PROGRESS_CREATEIDX_PARTITIONS_TOTAL: i32 = 13;
@@ -8740,6 +8884,9 @@ pub const WJB_END_ARRAY: i32 = 5;
 pub const WJB_END_OBJECT: i32 = 7;
 pub const WJB_KEY: i32 = 1;
 pub const WJB_VALUE: i32 = 2;
+pub const WL_EXIT_ON_PM_DEATH: i32 = 32;
+pub const WL_LATCH_SET: i32 = 1;
+pub const WL_TIMEOUT: i32 = 8;
 pub const XACT_REPEATABLE_READ: i32 = 2;
 pub const XACT_SERIALIZABLE: i32 = 3;
 pub const XIDOID: Oid = 28;
@@ -9032,6 +9179,7 @@ layout!(CustomExecMethods, 104, 8, [CustomName 0, BeginCustomScan 8, ExecCustomS
 layout!(LOCKTAG, 16, 4, [locktag_field1 0, locktag_field2 4, locktag_field3 8, locktag_field4 12, locktag_type 14, locktag_lockmethodid 15]);
 layout!(OutputPluginOptions, 8, 4, [output_type 0, receive_rewrites 4]);
 layout!(OutputPluginCallbacks, 168, 8, [startup_cb 0, begin_cb 8, change_cb 16, truncate_cb 24, commit_cb 32, message_cb 40, filter_by_origin_cb 48, shutdown_cb 56, filter_prepare_cb 64, begin_prepare_cb 72, prepare_cb 80, commit_prepared_cb 88, rollback_prepared_cb 96, stream_start_cb 104, stream_stop_cb 112, stream_abort_cb 120, stream_prepare_cb 128, stream_commit_cb 136, stream_change_cb 144, stream_message_cb 152, stream_truncate_cb 160]);
+layout!(proclist_node, 8, 4, [next 0, prev 4]);
 layout!(proclist_head, 8, 4, [head 0, tail 4]);
 layout!(ConditionVariable, 12, 4, [mutex 0, wakeup 4]);
 layout!(LWLock, 16, 4, [tranche 0, state 4, waiters 8]);
@@ -9041,7 +9189,13 @@ layout!(XLogRecordBuffer, 24, 8, [origptr 0, endptr 8, record 16]);
 layout!(WalSnd, 96, 8, [pid 0, state 4, sentPtr 8, needreload 16, write 24, flush 32, apply 40, writeLag 48, flushLag 56, applyLag 64, sync_standby_priority 72, mutex 76, replyTime 80, kind 88]);
 layout!(Barrier, 36, 4, [mutex 0, phase 4, participants 8, arrived 12, elected 16, static_party 20, condition_variable 24]);
 layout!(FileSet, 44, 4, [creator_pid 0, number 4, ntablespaces 8, tablespaces 12]);
+layout!(Latch, 16, 4, [is_set 0, maybe_sleeping 4, is_shared 8, owner_pid 12]);
 layout!(LockData, 16, 8, [nelements 0, locks 8]);
+layout!(XidCacheStatus, 2, 1, [count 0, overflowed 1]);
+layout!(XidCache, 256, 4, [xids 0]);
+layout!(PGPROC__bindgen_ty_1, 8, 4, [procNumber 0, lxid 4]);
+layout!(PGPROC, 896, 128, [procgloballist 0, freeProcsLink 8, pid 24, backendType 28, databaseId 32, roleId 36, tempNamespaceId 40, pgxactoff 44, statusFlags 48, vxid 52, xid 60, xmin 64, subxidStatus 68, subxids 72, procLatch 328, sem 344, delayChkptFlags 352, pendingRecoveryConflicts 356, lwWaiting 360, lwWaitMode 361, lwWaitLink 364, cvWaitLink 372, lockGroupLeader 384, lockGroupMembers 392, lockGroupLink 408, waitLock 424, waitLink 432, waitProcLock 448, waitLockMode 456, heldLocks 460, waitStart 464, waitStatus 472, myProcLocks 480, fpInfoLock 736, fpLockBits 752, fpRelId 760, fpVXIDLock 768, fpLocalTransactionId 772, waitLSN 776, syncRepState 784, syncRepLinks 792, procArrayGroupMember 808, procArrayGroupNext 812, procArrayGroupMemberXid 816, clogGroupMember 820, clogGroupNext 824, clogGroupMemberXid 828, clogGroupMemberXidStatus 832, clogGroupMemberPage 840, clogGroupMemberLsn 848, wait_event_info 856]);
+layout!(PROC_HDR, 128, 8, [allProcs 0, xids 8, subxidStates 16, statusFlags 24, allProcCount 32, freeProcsLock 36, freeProcs 40, autovacFreeProcs 56, bgworkerFreeProcs 72, walsenderFreeProcs 88, procArrayGroupFirst 104, clogGroupFirst 108, walwriterProc 112, checkpointerProc 116, spins_per_delay 120, startupBufferPinWaitBufId 124]);
 layout!(config_enum_entry, 16, 8, [name 0, val 8, hidden 12]);
 layout!(JsonbContainer, 4, 4, [header 0, children 4]);
 layout!(Jsonb, 8, 4, [vl_len_ 0, root 4]);

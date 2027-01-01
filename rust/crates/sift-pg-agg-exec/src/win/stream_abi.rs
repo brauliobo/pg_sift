@@ -462,7 +462,7 @@ impl CSiftWindowExec {
         self.sel.free();
     }
 }
-pub use crate::leaf::{sift_r3_win_call_emit, sift_r3_win_call_next, sift_r3_win_call_skip, sift_r3_win_f8_add_slow};
+pub use crate::leaf::sift_r3_win_f8_add_slow;
 #[inline]
 pub const fn is_range_func(f: &CSiftWinFuncSpec) -> bool {
     f.kind >= SWIN_COUNT_STAR && f.range_frame

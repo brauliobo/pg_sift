@@ -4,6 +4,8 @@ use crate::consts::{
     SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
     SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
 };
+use crate::gpu::emit::emit;
+use crate::gpu::query::{DeviceCall, Output};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::leaves::{check_eval, check_free, check_zone};
 use crate::test::pg::{
@@ -18,13 +20,18 @@ use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{
-    SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_F64, SVEC_I32,
-    SVEC_I64, SVEC_NUM64, SVEC_NUM128,
+    SAGG_COUNT_STAR, SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
+    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID};
+use sift_gpu::job::JobSpec;
+use sift_gpu::vk_consts::SiftVkTopk;
 use sift_pg_base::abi::consts::{ERRCODE_FEATURE_NOT_SUPPORTED, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::sys::pg::ERRCODE_SYNTAX_ERROR;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_col::f2::gpu_chunk::{SIFT_CELL_F8, SIFT_CELL_INT};
+use sift_pg_col::f2::gpu_plan::GpuColumn;
+use sift_vulkan::is_fast;
 struct VxParser<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -304,6 +311,34 @@ pub fn run_vexpr_compiles(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, b
     let (ok, _) = compile_vx_text(&text, &mut prog)?;
     Ok((u64::from(ok), false))
 }
+/// The kernel of the device that counts the rows of a program of the columns of `parse_atom`.
+pub fn run_gpu_kernel(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+    const SHARED_BYTES: u32 = 32768;
+    let text = fc_string(fcinfo, 0)?;
+    let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
+    let (compiled, _) = compile_vx_text(&text, &mut prog)?;
+    let kind = |slot| if matches!(slot, 3 | 4) { SIFT_CELL_F8 } else { SIFT_CELL_INT };
+    let columns: Vec<_> = (0..9).map(|slot| GpuColumn { leaf: slot, kind: kind(slot), hint: 0 }).collect();
+    let calls = vec![DeviceCall { kind: SAGG_COUNT_STAR, slot: None, filter: None }];
+    let output = Output::Groups {
+        keys: vec![],
+        calls,
+        has_sets: false,
+        topk: SiftVkTopk::default(),
+        buckets: vec![],
+        affine: None,
+    };
+    let kernel = match emit(&columns, &[], Some(&prog), &output) {
+        _ if !compiled => "not compiled",
+        Err(why) => why,
+        Ok(program) => {
+            let mut spec = JobSpec { naggs: 1, ncols: 9, where_slot: program.where_slot, ..JobSpec::default() };
+            spec.agg[0] = program.aggs[0];
+            if is_fast(&spec, &program.ops, SHARED_BYTES) { "fast" } else { "general" }
+        }
+    };
+    Ok((str_to_text_datum(kernel)?, false))
+}
 fn fmt_vx_i128(lo: u64, hi: i64, scale: i16) -> String {
     let raw = ((hi as i128) << 64) | (lo as u128 as i128);
     fmt_scaled_i128(raw, scale.max(0) as usize)
@@ -502,11 +537,11 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
         let mut vout =
             CSiftVexprOut { is_bool: false, vec: ptr::null(), true_bits: ptr::null(), known_bits: ptr::null() };
         let vctx = check_eval(
-            (&raw mut prog).cast(),
-            (&raw const vin).cast::<sift_abi::handles::SiftVexprIn>().cast_mut(),
-            active.as_mut_ptr(),
+            &mut *(&raw mut prog).cast(),
+            &*(&raw const vin).cast(),
+            &mut active,
             n as i32,
-            (&raw mut vout).cast(),
+            &mut *(&raw mut vout).cast(),
         )?;
         let res: TestResult<()> = (|| {
             for i in 0..n {
@@ -554,7 +589,7 @@ pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
             }
             Ok(())
         })();
-        let _ = check_free(vctx);
+        let _ = check_free(&mut *vctx);
         res?;
         Ok((0, false))
     }

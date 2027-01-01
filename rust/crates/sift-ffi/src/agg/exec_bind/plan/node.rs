@@ -59,8 +59,6 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_explain: crate::agg::plan::node::explain_stats::sift_agg_explain,
     #[cfg(feature = "host-pg")]
-    sift_rs_gpu_cpu_rows_cb: crate::agg::plan::node::gpu::sift_rs_gpu_cpu_rows_cb,
-    #[cfg(feature = "host-pg")]
     sift_agg_agg_linear: crate::agg::plan::node::misc::sift_agg_agg_linear,
     #[cfg(feature = "host-pg")]
     sift_agg_fifo_close: |a0| unsafe { crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast()) },

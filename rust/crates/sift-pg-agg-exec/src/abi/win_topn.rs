@@ -51,6 +51,7 @@ pub struct CSiftStoreSchema {
     pub leaf_kinds: *const u32,
     pub leaf_hints: *const u8,
 }
+sift_pg_base::from_zeros!(CSiftStoreSchema);
 /// C-ABI mirror of `SiftOrderOps` (`src/core/store/ops.h`, size 56).
 #[repr(C)]
 #[derive(Debug)]
@@ -244,7 +245,7 @@ pub struct CSiftStoreOps {
     _pad: [u8; 7],
     pub owns_rel: *const c_void,
     pub schema: Option<unsafe extern "C" fn(u32, bool, *mut CSiftStoreSchema) -> bool>,
-    pub stats: *const c_void,
+    pub stats: Option<unsafe extern "C" fn(u32, bool, *mut c_void) -> bool>,
     pub open: *const c_void,
     pub leaf_holds: *const c_void,
     pub card_view: *const c_void,
@@ -256,7 +257,8 @@ pub struct CSiftStoreOps {
     pub preagg: *const CSiftPreaggOps,
     pub scope: *const c_void,
     pub hybrid: *const c_void,
-    pub gpu: *const c_void,
+    /// The device can read its parts.
+    pub gpu: bool,
     pub zone: *const CSiftZoneOps,
     pub dict: *const c_void,
     pub par: *const CSiftStoreParOps,
@@ -327,7 +329,7 @@ pub struct CSiftTournOps {
     pub frontier_next: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>,
     pub scan: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>,
 }
-pub use crate::gpu::scan_api::CSiftAggTopNDevice;
+pub use crate::gpu::query_api::CSiftAggTopNDevice;
 /// C-ABI mirror of `SiftAggTopNSpec` (`src/agg/two/ffi.h`, size 320).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -349,7 +351,7 @@ pub struct CSiftAggTopNSpec {
     pub with_ties: bool,
     pub skips_offset: bool,
     _pad1: [u8; 6],
-    pub desc: *mut sift_abi::PgList,
+    pub desc: *mut PgList,
     pub serial_because: *const c_char,
 }
 sift_pg_base::from_zeros!(CSiftAggTopNSpec);
@@ -373,7 +375,7 @@ pub struct CSiftAggTopNSource {
     pub _pad: [u8; 6],
 }
 sift_pg_base::from_zeros!(CSiftAggTopNSource);
-pub use crate::gpu::scan_api::CSiftAggGpu;
+pub use crate::gpu::query_api::CSiftAggGpu;
 /// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/ffi.h`, size 41632).
 #[repr(C)]
 #[derive(Debug)]
@@ -381,7 +383,7 @@ pub struct CSiftAggSplitQuals {
     pub machine: [u8; 41616],
     pub has_machine: bool,
     _pad: [u8; 7],
-    pub text: *mut sift_abi::PgList,
+    pub text: *mut PgList,
 }
 sift_pg_base::from_zeros!(CSiftAggSplitQuals);
 /// C-ABI mirror of `SiftAggPinDesc` (`src/agg/par/ffi.h`, size 152).
@@ -440,7 +442,7 @@ pub struct CTwoArm {
     pub rel: *mut HostRel,
     pub sub: *mut sift_abi::HostPlannerInfo,
     pub cols: *mut PgList,
-    pub id: *mut sift_abi::PgList,
+    pub id: *mut PgList,
     pub path: *mut sift_pg_base::sys::pg::Path,
 }
 pub use crate::abi::vec::CSiftRecBuf;

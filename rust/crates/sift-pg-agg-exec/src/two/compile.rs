@@ -12,6 +12,7 @@ use crate::two::spine::two_side;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
@@ -38,11 +39,7 @@ pub unsafe fn two_phvs(n: *mut c_void, t: &mut CTwoPlan) -> Result<*mut c_void, 
     }?;
     Ok(rewritten.cast())
 }
-unsafe fn add_arm(
-    t: &mut CTwoPlan,
-    rel: *mut sift_abi::HostRelOptInfo,
-    vars: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+unsafe fn add_arm(t: &mut CTwoPlan, rel: *mut sift_abi::HostRelOptInfo, vars: *mut PgList) -> Result<bool, SiftError> {
     unsafe {
         let mut usable_value = false;
         let mut is_sift = false;
@@ -94,7 +91,7 @@ unsafe fn add_arm(
             t.candidate = true;
         }
         let id = two_row_id(sub.cast())?;
-        let mut cols: *mut sift_abi::PgList = ptr::null_mut();
+        let mut cols: *mut PgList = ptr::null_mut();
         for var in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut tle_target_expr = core::ptr::null_mut();
 
@@ -225,7 +222,7 @@ unsafe fn input_of(t: &mut CTwoPlan, e: *mut c_void) -> Result<c_int, SiftError>
             }
         }
         t.inputs = pg_lappend(t.inputs, e2.cast())?;
-        Ok(list_len(t.inputs))
+        Ok(list_len(t.inputs.cast::<PgList>().as_ref()))
     }
 }
 unsafe fn cell_expr_ok(t: &mut CTwoPlan, e: *mut c_void) -> Result<bool, SiftError> {
@@ -266,7 +263,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         let has_sort = !sift_pg_base::sys::pg_query_sort_clause(parse).is_null();
         let has_group = !sift_pg_base::sys::pg_query_group_clause(parse).is_null();
         let pgc = sift_pg_base::sys::pg_planner_groups(t.root.cast());
-        let nge = list_len(t.group_exprs);
+        let nge = list_len(t.group_exprs.cast::<PgList>().as_ref());
         let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         t.sorted = !sets && has_sort;
         let mut pgc_it = crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast());
@@ -321,7 +318,7 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(t.root.cast()));
         let mut masks = Vec::new();
         for set in crate::abi::pg_leaves::list_iter_ptr::<u8>(sets.cast()) {
-            let n = list_len(set.cast());
+            let n = list_len(set.cast::<PgList>().as_ref());
             let mut idxs = Vec::with_capacity(n.max(0) as usize);
             for sref in crate::abi::pg_leaves::list_iter_int(set.cast()) {
                 idxs.push(key_index_of(t, sref as u32)?);
@@ -465,7 +462,7 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut sift_abi::PgList) -> Result<bool, SiftError> {
+pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut PgList) -> Result<bool, SiftError> {
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true)?;
         let mut aggs: *mut c_void = ptr::null_mut();
@@ -477,7 +474,7 @@ pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut sift_abi::PgList) -> Re
                 aggs = pg_lappend(aggs.cast(), n)?.cast();
             }
         }
-        let na = list_len(aggs.cast());
+        let na = list_len(aggs.cast::<PgList>().as_ref());
         for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast()).take(na as usize).enumerate() {
             let idx = idx as i32;
             let mut in_tl = false;

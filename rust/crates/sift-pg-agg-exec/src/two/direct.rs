@@ -1,8 +1,7 @@
 use crate::abi::inline::sift_f2_granule_rows;
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur,
-    node_fields, p_u64, plan_eval, pwt_pg_entry, pwt_type, sift_plan_reset, sift_pwt_finalize, u64_p,
+    c_try, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur, node_fields, p_u64, plan_eval, pwt_pg_entry,
+    pwt_type, sift_plan_reset, sift_pwt_finalize, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll, TupleDescInitEntry, datum_copy_try,
@@ -24,6 +23,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::PgList;
 use sift_abi::agg::{
     STWO_PRED_EQ, STWO_PRED_GE, STWO_PRED_GT, STWO_PRED_IS_NULL, STWO_PRED_LE, STWO_PRED_LT, STWO_PRED_NE,
     STWO_PRED_NOT_NULL,
@@ -33,6 +33,8 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::planner::live;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 const F_FLOAT8NE: u32 = 294;
@@ -80,21 +82,21 @@ fn strip_relabel(n: u64) -> Result<u64, SiftError> {
 }
 #[inline]
 fn var_fields(v: u64) -> Result<(i32, i32, u32), SiftError> {
-    let r = node_fields(0, u64_p(v))?;
+    let r = node_fields::var(unsafe { live(u64_p::<u8>(v)) }?);
     Ok((r[0] as u32 as i32, r[1] as i32, r[3] as u32))
 }
 #[inline]
 fn const_fields(c: u64) -> Result<(u32, bool, u64), SiftError> {
-    let r = node_fields(1, u64_p(c))?;
+    let r = node_fields::constant(unsafe { live(u64_p::<u8>(c)) }?);
     Ok((r[0] as u32, r[1] != 0, r[2]))
 }
 #[inline]
 fn pg_list_len(l: u64) -> i32 {
-    if l == 0 { 0 } else { fast_length(u64_p(l)) as i32 }
+    if l == 0 { 0 } else { crate::abi::pg_leaves::list_len(unsafe { u64_p::<PgList>(l).as_ref() }) }
 }
 #[inline]
 fn pg_list_nth(l: u64, idx: i32) -> u64 {
-    fast_item(u64_p(l), idx as u64)
+    crate::abi::pg_leaves::p_u64(crate::abi::pg_leaves::list_nth_ptr(unsafe { u64_p::<PgList>(l).as_ref() }, idx))
 }
 /* ---- 1. sift_two_fold_direct_inputs ---- */
 fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftError> {
@@ -200,8 +202,8 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(inputs: *mut u8, natts: c_i
     unsafe {
         pwt_pg_entry(|| {
             let len = pg_list_len(p_u64(inputs));
-            let out =
-                mcxt_alloc0(mcxt_cur(), (len.max(1) as usize) * size_of::<TwoDirectInput>())?.cast::<TwoDirectInput>();
+            let out = mcxt_alloc0(&*mcxt_cur().cast(), (len.max(1) as usize) * size_of::<TwoDirectInput>())?
+                .cast::<TwoDirectInput>();
             for (i, inp_node) in
                 crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast()).take(len as usize).enumerate()
             {
@@ -355,14 +357,14 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
             let l0 = pg_list_nth(p_u64(count), 0);
             let off = pg_list_nth(p_u64(count), 1);
             let e0 = c_try(|| ExecInitExpr(u64_p(l0), ptr::null_mut()))?;
-            let r0 = plan_eval(e0.cast(), ec.cast())?;
+            let r0 = plan_eval(&mut *e0.cast(), &*ec.cast())?;
             let limit = r0[0] as i64;
             let limit_null = r0[1] != 0;
             let (skip, off_null) = if off == 0 {
                 (0i64, true)
             } else {
                 let e1 = c_try(|| ExecInitExpr(u64_p(off), ptr::null_mut()))?;
-                let r1 = plan_eval(e1.cast(), ec.cast())?;
+                let r1 = plan_eval(&mut *e1.cast(), &*ec.cast())?;
                 (r1[0] as i64, r1[1] != 0)
             };
             if limit_null || limit < 0 {
@@ -379,7 +381,7 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
 pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *const CSiftAggSpec) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
-            let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
+            let totals = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
             sift_pg_base::guard::copy_opt(spec, totals, 1);
             let totals = &mut *totals;
             totals.keys = Default::default();
@@ -421,11 +423,7 @@ fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     k ^ (k >> 33)
 }
-pub unsafe fn sift_two_hash_unique_for_exprs(
-    h_in: *mut CTwoHash,
-    exprs: *mut sift_abi::PgList,
-    colls: *const u32,
-) -> bool {
+pub unsafe fn sift_two_hash_unique_for_exprs(h_in: *mut CTwoHash, exprs: *mut PgList, colls: *const u32) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let h = &*h_in;
@@ -437,7 +435,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 return Ok(true);
             }
             let ectx = (*h.pg_keys.cast::<TwoHashPgHead>()).econtext;
-            let tmp_cx = mcxt_create_small(h.cx, c"sift spine unique")?;
+            let tmp_cx = mcxt_create_small(h.cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift spine unique")?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.eval_cx);
             let res = (|| -> Result<bool, SiftError> {
                 let mut es = Vec::with_capacity(n as usize);
@@ -450,14 +448,20 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 {
                     let e = p_u64(e_ptr);
                     let typid = native_ast::expr_type(e as *const _)? as u32;
-                    let tc = pwt_type(typid, 0xA0, ptr::null_mut(), ptr::null_mut(), false)?;
+                    let tc = pwt_type(typid, 0xA0, None, None, false)?;
                     let eq_oid = tc[1] as u32;
                     let hash_fi = u64_p::<c_void>(tc[5]);
                     if eq_oid == 0 || hash_fi.is_null() || (*hash_fi.cast::<*const u8>()).is_null() {
                         continue;
                     }
-                    let eq_copy = mcxt_alloc0(h.eval_cx, 64)?;
-                    let _ = pwt_type(typid, 0x20, eq_copy.cast(), h.eval_cx, true)?;
+                    let eq_copy = mcxt_alloc0(&*h.eval_cx.cast(), 64)?;
+                    let _ = pwt_type(
+                        typid,
+                        0x20,
+                        eq_copy.cast::<sift_pg_base::sys::pg::FmgrInfo>().as_mut(),
+                        h.eval_cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                        true,
+                    )?;
                     if (*eq_copy.cast::<*const u8>()).is_null() {
                         continue;
                     }
@@ -514,11 +518,11 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                             break;
                         }
                         let r = &*h.row.add(brows[p] as usize);
-                        let slot = sift_r3_th_store_slot(h_in, r.tuple.cast());
+                        let slot = sift_r3_th_store_slot(&*h_in, r);
                         let mut eh = 0u64;
                         for k in 0..nv {
                             let (d, isn) =
-                                crate::leaf::eval_fold_expr(ectx, ptr::null_mut(), slot, es[k].cast(), false)?;
+                                crate::leaf::eval_fold_expr(&*ectx, None, Some(slot), &mut *es[k].cast(), false)?;
                             nulls[p * nv + k] = isn;
                             let du = d as u64;
                             let v = if isn {
@@ -571,17 +575,18 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 }
                 Ok(uniq)
             })();
-            let _ = fast_clear(opaque(h.slot));
+            let clear = (&*h.slot.cast::<sift_abi::HostSlot>()).clear();
             drop(_old_mcxt);
             let _ = c_try(|| MemoryContextReset(h.eval_cx));
             let _ = c_try(|| MemoryContextDelete(tmp_cx));
+            clear?;
             res
         })
     }
 }
 pub unsafe extern "C" fn sift_two_fold_new(
     spec: *const CSiftAggSpec,
-    inputs: *mut sift_abi::PgList,
+    inputs: *mut PgList,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     desc: *mut c_void,
@@ -590,7 +595,7 @@ pub unsafe extern "C" fn sift_two_fold_new(
 }
 pub(super) unsafe fn new_fold(
     spec: *const CSiftAggSpec,
-    inputs: *mut sift_abi::PgList,
+    inputs: *mut PgList,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     desc: *mut u8,
@@ -603,19 +608,22 @@ pub(super) unsafe fn new_fold(
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut TwoFold, SiftError> {
-            let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
+            let f = mcxt_alloc0(&*cx.cast(), size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
-            let ninputs = fast_length(opaque(inputs)) as i32;
+            let ninputs = crate::abi::pg_leaves::list_len(inputs.cast::<PgList>().as_ref()) as u64 as i32;
             let f = &mut *f;
             f.group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.cast()))?.cast();
             f.econtext = econtext;
             f.bcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg two cells".as_ptr()))?;
             f.ninputs = ninputs;
             let nin = ninputs.max(1) as usize;
-            f.inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();
-            f.vec = mcxt_alloc0(cx, nin * size_of::<SiftVec>())?.cast::<SiftVec>();
+            f.inp = mcxt_alloc0(&*cx.cast(), nin * size_of::<TwoIn>())?.cast::<TwoIn>();
+            f.vec = mcxt_alloc0(&*cx.cast(), nin * size_of::<SiftVec>())?.cast::<SiftVec>();
             for idx in 0..(ninputs.max(0) as usize) {
-                let e = u64_p::<c_void>(fast_item(opaque(inputs), idx as u64));
+                let e = u64_p::<c_void>(crate::abi::pg_leaves::p_u64(crate::abi::pg_leaves::list_nth_ptr(
+                    inputs.cast::<PgList>().as_ref(),
+                    (idx as u64) as i32,
+                )));
                 let inp = &mut *f.inp.add(idx);
                 let typid = c_try(|| getBaseType(exprType(e.cast())))?;
                 let vtype = crate::host::sift_agg_vec_type_of(typid);
@@ -630,12 +638,12 @@ pub(super) unsafe fn new_fold(
                     SVEC_NUM256 => 32,
                     _ => 16,
                 };
-                inp.data = mcxt_alloc_aligned(cx, VEC_LEN * cell_sz + VEC_PAD, VEC_ALIGN, true)?;
+                inp.data = mcxt_alloc_aligned(&*cx.cast(), VEC_LEN * cell_sz + VEC_PAD, VEC_ALIGN, true)?;
             }
             let nk = sp.keys.len().max(1);
             let nv = sp.vectors().max(1);
-            f.keyvec = mcxt_alloc0(cx, nk * size_of::<*mut u8>())?.cast();
-            f.argvec = mcxt_alloc0(cx, nv * size_of::<*mut u8>())?.cast();
+            f.keyvec = mcxt_alloc0(&*cx.cast(), nk * size_of::<*mut u8>())?.cast();
+            f.argvec = mcxt_alloc0(&*cx.cast(), nv * size_of::<*mut u8>())?.cast();
             for i in 0..sp.keys.len() {
                 let att = sp.keys[i].attno;
                 *f.keyvec.add(i) = f.vec.add((att - 1) as usize).cast();
@@ -646,7 +654,7 @@ pub(super) unsafe fn new_fold(
                     *f.argvec.add(j) = f.vec.add((a.arg.attno - 1) as usize).cast();
                 }
             }
-            f.bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), 64, true)?.cast();
+            f.bs = mcxt_alloc_aligned(&*cx.cast(), size_of::<CSiftBatchSel>(), 64, true)?.cast();
             Ok(f)
         })();
         drop(_old_mcxt);

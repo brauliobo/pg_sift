@@ -324,13 +324,16 @@ fn read_arg_cell(
                 let p = sv.as_ptr();
                 let ff = &mut fb.func[f];
                 if !fb.spilled && ff.use_dict {
-                    let (added, code) =
-                        sift_r3_win_dict_intern(&mut ff.dict, McxtRef::from_raw(fb.part_cx), p, sv.len)?;
+                    let (added, code) = sift_r3_win_dict_intern(
+                        &mut ff.dict,
+                        McxtRef::from_raw(fb.part_cx),
+                        crate::guard::opt_slice(p, sv.len as usize),
+                    )?;
                     cell.arg = CSiftWinVal::from_i64(i64::from(code));
                     fb.mem_bytes += added;
                 } else {
                     let dst_cx = McxtRef::from_raw(if fb.spilled { fb.emit_cx } else { fb.part_cx });
-                    let d = sift_r3_cstring_to_text_in(dst_cx, p, sv.len)?;
+                    let d = sift_r3_cstring_to_text_in(dst_cx, crate::guard::opt_slice(p, sv.len as usize))?;
                     cell.arg = CSiftWinVal::from_i64(d as i64);
                     if !fb.spilled {
                         fb.mem_bytes += (VARHDRSZ as u64) + u64::from(sv.len);

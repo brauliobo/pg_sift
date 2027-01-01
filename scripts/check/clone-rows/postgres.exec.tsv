@@ -21,7 +21,6 @@
 3	fn	sift_sql_pg_text
 6	fn	sift_tslot_offer
 2	fn	sift_vector_numeric
-5	struct	CGpuAccSlot
 8	struct	CInspRelInfo
 6	struct	CStoreAttrPackInfo
 8	struct	CTwoDisjointCell

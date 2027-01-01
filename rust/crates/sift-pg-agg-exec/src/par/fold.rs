@@ -4,7 +4,7 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, ereport_err, fold_error, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
-    mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op,
+    mcxt_alloc0, my_proc_pid, palloc0, phase_visit, pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op,
     sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_mem_fits,
     sift_tslot_bytes, test_phase_gate,
 };
@@ -194,7 +194,11 @@ pub unsafe fn rec_room(l: &mut CParLocal, len: usize) -> Result<*mut u8, SiftErr
     unsafe {
         if len > l.rec_cap {
             let nc = c_try(|| sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate".as_ptr()))?;
-            l.rec = if !l.rec.is_null() { pg_realloc(l.rec.cast(), nc)?.cast() } else { mcxt_alloc(l.cx, nc)?.cast() };
+            l.rec = if !l.rec.is_null() {
+                sift_pg_base::pg::repalloc_checked(l.rec.cast(), nc)?.cast()
+            } else {
+                mcxt_alloc(&*l.cx.cast(), nc)?.cast()
+            };
             l.rec_cap = nc;
         }
         Ok(l.rec)
@@ -413,7 +417,7 @@ unsafe fn local_make(
     scan: bool,
 ) -> Result<*mut CParLocal, SiftError> {
     unsafe {
-        let l = &mut *mcxt_alloc0((*e).cx, size_of::<CParLocal>())?.cast::<CParLocal>();
+        let l = &mut *mcxt_alloc0(&*((*e).cx).cast(), size_of::<CParLocal>())?.cast::<CParLocal>();
         let bgt = sift_agg_par_share((*e).hdr);
         l.env = e;
         let lcx = c_try(|| sift_mem_allocset_exact_create((*e).cx, c"sift agg parallel state".as_ptr()))?;

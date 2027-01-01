@@ -1,7 +1,7 @@
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::pg_leaves::{
-    c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple, invariant_check, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur, opaque, u64_p,
+    c_try, fast_estate, fast_flags, fast_scan, fast_state, invariant_check, mcxt_alloc, mcxt_alloc_aligned,
+    mcxt_alloc0, mcxt_cur, sift_fast_set_state, u64_p,
 };
 use crate::abi::pg_sys::{ExecShutdownNode, ExplainPropertyUInteger, bms_add_member};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -137,15 +137,12 @@ fn run_scan(src: &CSiftAggScanSrc, snap: &HostSnap, skip: &[u64], out: &ScanOutp
 }
 #[inline]
 fn css_info(css: PgRef<'_, c_void>) -> [u64; 9] {
-    let mut info = [0u64; 9];
-    let _ = fast_scan(opaque(css.as_ptr()), opaque(info.as_mut_ptr()));
+    let info = fast_scan(unsafe { &*css.as_ptr().cast() });
     info
 }
 #[inline]
 fn slot_desc(slot: PgRef<'_, HostSlot>) -> *mut u8 {
-    let mut info = [0u64; 4];
-    let _ = fast_tuple(opaque(slot.as_ptr()), opaque(info.as_mut_ptr()));
-    u64_p(info[2])
+    unsafe { sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast() }
 }
 /// Owned temporary PostgreSQL memory context for one scan source pass.
 pub(crate) struct ScanMcxt(NonNull<HostMemCtx>);
@@ -372,7 +369,7 @@ impl<'a> AggScanRun<'a> {
                 let mut stats: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
                 let g = c_try(|| crate::host::sift_agg_group_new(probe, cx.mcxt().as_ptr().cast(), ptr::null_mut()))?;
                 let n = nulls.len().min(fvals.len());
-                let vals = mcxt_alloc(cx.mcxt().as_ptr().cast(), n * size_of::<u64>())?.cast::<u64>();
+                let vals = mcxt_alloc(cx.mcxt(), n * size_of::<u64>())?.cast::<u64>();
                 let mut bounded = *src;
                 bounded.spec = probe;
                 let out = ScanOutput { group: g, stats: &raw mut stats, star: ptr::null_mut(), text: ptr::null_mut() };
@@ -448,22 +445,22 @@ impl<'a> AggScanRun<'a> {
             let desc = slot_desc(slot);
             if spec.parts.is_empty() && spec.ext.is_null() && spec.text_indexoid == 0 {
                 let (_plan, qual) = crate::host::scan_plan_qual(self.0.as_ptr())?;
-                let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(self.0.as_ptr().cast());
+                let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(
+                    self.0.as_ptr().cast::<sift_pg_sys::pg::PlanState>().as_ref(),
+                );
                 let s0 = &*st.sources;
-                st.group = c_try(|| {
-                    sift_agg_gpu_agg(
-                        spec,
-                        s0.heap,
-                        s0.index,
-                        ptr::from_ref(snap).cast_mut(),
-                        plan_rows,
-                        !qual.is_null(),
-                        st.gcx,
-                        desc.cast(),
-                        &raw mut st.gpu,
-                    )
-                })?
-                .cast();
+                st.group = sift_agg_gpu_agg(
+                    spec,
+                    &*s0.heap,
+                    s0.index.as_ref(),
+                    snap,
+                    plan_rows,
+                    !qual.is_null(),
+                    McxtRef::from_raw(st.gcx),
+                    desc.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                    &mut st.gpu,
+                )?
+                .map_or(ptr::null_mut(), |group| ptr::from_mut(group).cast());
             }
             if spec.part_finish {
                 st.pcx = c_try(|| sift_mem_allocset_create(st.gcx, c"sift agg partition groups".as_ptr()))?.cast();
@@ -529,8 +526,7 @@ impl<'a> AggScanRun<'a> {
             let st = agg_state_tail(self.0.as_ptr());
             if !st.source_entered {
                 st.source_entered = true;
-                let mut es_info = [0u64; 2];
-                let _ = fast_estate(opaque(estate.as_ptr()), opaque(es_info.as_mut_ptr()));
+                let es_info = fast_estate(&*estate.as_ptr().cast());
                 let snap = u64_p::<c_void>(es_info[0]);
                 for s in opt_slice(st.sources, st.nsources.max(0) as usize) {
                     let (rel, is_tbl) = if !s.index.is_null() { (s.index, false) } else { (s.heap, true) };
@@ -598,7 +594,7 @@ pub(crate) fn open_scan_inputs<'a>(
     index: Option<&HostRel>,
 ) -> Result<&'a mut CSiftAggInput, SiftError> {
     unsafe {
-        let inp = mcxt_alloc0(mcxt_cur(), size_of::<CSiftAggInput>())?.cast::<CSiftAggInput>();
+        let inp = mcxt_alloc0(&*mcxt_cur(), size_of::<CSiftAggInput>())?.cast::<CSiftAggInput>();
         c_try(|| {
             if let Some(idx) = index {
                 sift_agg_input_init_rel(inp, ptr::from_ref(idx).cast_mut().cast());
@@ -720,7 +716,7 @@ pub(crate) fn pull_qual_columns(bq_clauses: PgListRef<'_, c_void>) -> Result<*mu
     Ok(attrs.cast())
 }
 pub(crate) fn bind_column_state(node: PgRef<'_, PgCustomScanState>, state: PgRef<'_, c_void>) {
-    let _ = fast_set_state(opaque(node.as_ptr()), opaque(state.as_ptr()));
+    let _ = unsafe { sift_fast_set_state(node.as_ptr().cast(), state.as_ptr().cast()) };
 }
 pub(crate) fn open_column_run(
     ss: PgRef<'_, ScanState>,
@@ -736,7 +732,7 @@ pub(crate) fn open_column_run(
         let vx_p = vexpr_ptr.map_or(ptr::null_mut(), PgRef::as_ptr);
         let rel = c_try(|| sift_agg_rel_open(estate.cast(), ptr::from_mut(in_ptr).cast(), vx_p.cast(), false))?;
         let (bs, bq) = if !bq_clauses.is_empty() {
-            let bs = mcxt_alloc_aligned(cx.as_ptr(), size_of::<CSiftBatchSel>(), 64, true)?;
+            let bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), 64, true)?;
             let mut ctx = ScanColumns::Held(in_ptr, held);
             let bq = c_try(|| {
                 sift_agg_bq_open(
@@ -760,7 +756,7 @@ pub(crate) fn open_scan_filter(bq: PgRef<'_, c_void>, bs: &mut CSiftBatchSel) ->
     unsafe { c_try(|| crate::host::sift_agg_bq_filter(bq.as_ptr().cast(), ptr::from_mut(bs).cast())) }
 }
 pub(crate) unsafe fn column_state<T>(node: PgRef<'_, c_void>) -> *mut T {
-    u64_p(fast_state(opaque(node.as_ptr())))
+    u64_p(fast_state(unsafe { &*node.as_ptr().cast() }))
 }
 pub(crate) fn next_column_batch(src: PgRef<'_, CSiftAggSource>, batch: &mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {
@@ -776,7 +772,7 @@ pub(crate) fn explain_column_scan(
 ) -> Result<(), SiftError> {
     unsafe {
         c_try(|| sift_agg_explain_index(es.as_ptr(), oid, false))?;
-        if (fast_flags(opaque(es.as_ptr())) & 2) != 0 && show_fetches {
+        if (fast_flags(&*es.as_ptr().cast()) & 2) != 0 && show_fetches {
             c_try(|| ExplainPropertyUInteger(c"Rows Reread From Heap".as_ptr(), ptr::null(), fetches, es.as_ptr()))?;
         }
         Ok(())

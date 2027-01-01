@@ -1,0 +1,8 @@
+4	fn	best_groups
+3	fn	create
+7	struct	LaneReady
+1	text	the device has no cache
+1	text	the device has no cache
+1	text	the device has no cache
+1	text	the device has no cache
+1	text	this build has no Vulkan support (build with VULKAN=1)

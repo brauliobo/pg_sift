@@ -7,7 +7,7 @@ use crate::vk_types::{VkFinish, VkMode};
 /// Default PCIe 3.0 x16 effective transfer bandwidth (GB/s) when device cannot report.
 pub(crate) const SIFT_GPU_PCIE_DEFAULT_GBPS: f64 = 12.3;
 /// Device must beat CPU by at least this speedup factor in `sift.gpu = auto`.
-pub(crate) const SIFT_GPU_MARGIN: f64 = 1.25;
+pub const SIFT_GPU_MARGIN: f64 = 1.25;
 
 const GPU_VM_NS_ROW_BASE: f64 = 0.03;
 const GPU_VM_NS_ROW_COL: f64 = 0.146;

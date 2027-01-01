@@ -1,5 +1,5 @@
 use crate::abi::bridges::{CSiftTwoGranCov, sift_rs_two_remap_cov_masks};
-use crate::abi::pg_leaves::{c_try, list_len, list_nth_ptr, mcxt_alloc0, u64_p};
+use crate::abi::pg_leaves::{c_try, list_len, list_nth_ptr, mcxt_alloc0};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggScanStats;
 use crate::abi::state::agg_state_tail;
@@ -10,6 +10,7 @@ use crate::two::cohort::{sift_rs_two_cohort_fold_action, sift_rs_two_cohort_plan
 use crate::two::plan_bridges::{sift_rs_two_cohort_xdims_match, sift_rs_two_guard_blocks_dim};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::handles::SiftTwoCoverage;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
@@ -71,8 +72,8 @@ unsafe extern "C" {
     fn sift_cohort_append(
         st: *mut sift_abi::PgCustomScanState,
         arm: c_int,
-        arms: *mut *mut sift_abi::PgList,
-        ids: *mut *mut sift_abi::PgList,
+        arms: *mut *mut PgList,
+        ids: *mut *mut PgList,
     ) -> bool;
     fn sift_cohort_prepare(
         req: *mut CohortPrepReq,
@@ -81,8 +82,8 @@ unsafe extern "C" {
     ) -> *mut sift_abi::handles::TwoFold;
     fn sift_cohort_stream(
         st: *mut sift_abi::PgCustomScanState,
-        arms: *mut sift_abi::PgList,
-        ids: *mut sift_abi::PgList,
+        arms: *mut PgList,
+        ids: *mut PgList,
         hash: *mut sift_abi::handles::TwoHash,
         fold: *mut sift_abi::handles::TwoFold,
         cov: *const SiftTwoCoverage,
@@ -124,11 +125,7 @@ unsafe fn run_multi(
         } else {
             s0.keys.cast()
         };
-        let mut es_info = [0u64; 2];
-        let _ = crate::abi::pg_leaves::fast_estate(
-            u64_p(crate::abi::pg_leaves::p_u64(estate)),
-            u64_p(crate::abi::pg_leaves::p_u64(es_info.as_mut_ptr())),
-        );
+        let es_info = crate::abi::pg_leaves::fast_estate(&*estate.cast());
         let f: unsafe extern "C" fn(
             *mut c_void,
             c_int,
@@ -154,8 +151,8 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
             let sp_used = i32::from(st_a.stats.derived_preagg_used);
             counts = (dg, i64::from(sp_used));
             if stream && r.needs_stream {
-                let arm = list_nth_ptr(r.cohort_arms.cast(), r.idx);
-                let id = crate::abi::pg_leaves::list_nth_i32(r.cohort_ids, r.idx);
+                let arm = list_nth_ptr(r.cohort_arms.cast::<PgList>().as_ref(), r.idx);
+                let id = crate::abi::pg_leaves::list_nth_i32(r.cohort_ids.cast::<PgList>().as_ref(), r.idx);
                 r.stream_arms = c_try(|| lappend(r.stream_arms.cast(), arm.cast()))?.cast();
                 r.stream_ids = c_try(|| crate::abi::pg_sys::lappend_int(r.stream_ids.cast(), id))?.cast();
             } else {
@@ -229,11 +226,7 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::
                 let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr((*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok.cast());
                 if c_try(|| f(st.star, plan.cast()))? {
-                    let mut info = [0u64; 9];
-                    let _ = crate::abi::pg_leaves::fast_scan(
-                        u64_p(crate::abi::pg_leaves::p_u64(ist)),
-                        u64_p(crate::abi::pg_leaves::p_u64(info.as_mut_ptr())),
-                    );
+                    let info = crate::abi::pg_leaves::fast_scan(&*ist.cast());
                     c_try(|| {
                         crate::host::sift_agg_scope_route_bind_star(
                             st.spec.cast(),
@@ -312,7 +305,7 @@ fn set_fallback_reason(st: *mut sift_abi::PgCustomScanState, reason: &'static co
 fn bms_add(bms: *mut sift_abi::PgBitmapset, member: c_int) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     pg_bms_add(bms, member)
 }
-fn list_free_ptr(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
+fn list_free_ptr(list: *mut PgList) -> Result<(), SiftError> {
     pg_list_free(list.cast())
 }
 unsafe fn make_fin_req(
@@ -504,10 +497,10 @@ unsafe fn run_one_cohort(
                 }
                 can = c_try(|| sift_cohort_append(ctx.st, arm, &mut cohort_arms, &mut cohort_ids))?;
             }
-            if can && list_len(cohort_arms) == ncohort as c_int {
+            if can && list_len(cohort_arms.cast::<PgList>().as_ref()) == ncohort as c_int {
                 cohort_stream_ok = true;
                 let tail = state_tail(ctx.st);
-                cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
+                cov = mcxt_alloc0(&*tail.gcx.cast(), size_of::<CSiftTwoCoverage>())?;
                 let coverage = &mut *cov.cast::<CSiftTwoCoverage>();
                 coverage.cx = tail.gcx.cast();
                 coverage.date_leaf = -1;
@@ -768,7 +761,7 @@ pub struct CohortFinReq {
     pub afold: *mut c_void,
     pub icx: *mut sift_abi::HostMemCtx,
     pub cohort_arms: *mut c_void,
-    pub cohort_ids: *mut sift_abi::PgList,
+    pub cohort_ids: *mut PgList,
     pub stream_arms: *mut c_void,
     pub stream_ids: *mut c_void,
     pub idx: c_int,

@@ -99,9 +99,8 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
 use crate::leaf::{
-    eval_fold_expr, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next, sift_r3_tf_flush, sift_r3_tf_group_finish,
-    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview, sift_r3_tf_set_outer_tuple,
-    sift_r3_tf_slot_getattr,
+    eval_fold_expr, sift_r3_tf_datum_copy, sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_merge_cells,
+    sift_r3_tf_put_strview, sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr, sift_r3_th_exec_proc_node,
 };
 #[inline]
 unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
@@ -177,7 +176,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
             SVEC_BOOL => {
                 *inp.data.cast::<u8>().add(r as usize) = u8::from((d & 0xff) != 0);
             }
-            SVEC_STRVIEW => return sift_r3_tf_put_strview(inp.data, r, d),
+            SVEC_STRVIEW => return sift_r3_tf_put_strview(inp, r, d),
             SVEC_DATUM => {
                 let copied = sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen)?;
                 core::ptr::write_unaligned(inp.data.cast::<usize>().add(r as usize), copied);
@@ -223,7 +222,7 @@ unsafe fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
                 ..SiftVec::default()
             };
         }
-        (sift_r3_tf_flush(f.group.cast(), f.bs.cast(), n, f.keyvec.cast(), f.argvec.cast(), f.bcx.cast(), f.econtext))?;
+        sift_r3_tf_flush(f)?;
         f.n = 0;
         Ok(())
     }
@@ -287,14 +286,14 @@ unsafe fn eval_spine_slot(
         let (mut d, mut isnull) = (0usize, true);
         if inp.spine_expr {
             (d, isnull) = eval_fold_expr(
-                f.econtext,
-                ptr::null_mut(),
-                if reset_ecxt { spine.cast() } else { ptr::null_mut() },
-                (*f.inp.add(idx)).expr,
+                &*f.econtext,
+                None,
+                if reset_ecxt { spine.cast::<sift_abi::HostSlot>().as_ref() } else { None },
+                &mut *(*f.inp.add(idx)).expr.cast(),
                 reset_ecxt,
             )?;
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
-            (d, isnull) = sift_r3_tf_slot_getattr(spine.cast(), inp.varattno)?;
+            (d, isnull) = sift_r3_tf_slot_getattr(&*spine.cast::<sift_abi::HostSlot>(), inp.varattno)?;
         }
         Ok((d, !isnull))
     }
@@ -336,20 +335,15 @@ pub struct SiftRsTwoFoldMergeVecsArgs {
     pub cells: u64,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_two_fold_merge_vecs(
-    SiftRsTwoFoldMergeVecsArgs { f, keyvec, acc, n, distinct, dist_arg, cells, err }: SiftRsTwoFoldMergeVecsArgs,
-) -> SiftStatus {
+pub unsafe fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs) -> SiftStatus {
+    let SiftRsTwoFoldMergeVecsArgs { f, n, cells, err, .. } = args;
     let res = (|| -> Result<(), sift_host::SiftError> {
         unsafe {
             if n == 0 {
                 return Ok(());
             }
             flush_fold(&mut *(f))?;
-            if distinct >= 0 {
-                sift_r3_tf_merge_dist((*f).group.cast(), distinct, keyvec.cast(), dist_arg.cast(), n)?;
-            } else {
-                sift_r3_tf_merge_cells((*f).group.cast(), keyvec.cast(), acc.cast(), n)?;
-            }
+            sift_r3_tf_merge_cells(&args)?;
             (*f).cells += cells;
             Ok(())
         }
@@ -389,7 +383,7 @@ pub unsafe fn sift_rs_two_fold_values(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_tf_set_outer_tuple((*f).econtext, spine.cast());
+        sift_r3_tf_set_outer_tuple(&*((*f).econtext), spine.cast::<sift_abi::HostSlot>().as_ref());
         crate::common::status(
             fold_row_in_bcx(f, |i| {
                 let inp = &*inputs.add(i);
@@ -417,7 +411,15 @@ pub unsafe fn sift_rs_two_fold_values(
 }
 pub(crate) unsafe fn two_fold_cell(f: *mut TwoFold, cell: *mut u8, spine: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
-        fold_row_in_bcx(f, |i| eval_fold_expr((*f).econtext, cell.cast(), spine.cast(), (*(*f).inp.add(i)).expr, false))
+        fold_row_in_bcx(f, |i| {
+            eval_fold_expr(
+                &*(*f).econtext,
+                cell.cast::<sift_abi::HostSlot>().as_ref(),
+                spine.cast::<sift_abi::HostSlot>().as_ref(),
+                &mut *(*(*f).inp.add(i)).expr.cast(),
+                false,
+            )
+        })
     }
 }
 pub unsafe fn sift_rs_two_fold_cell(
@@ -434,7 +436,7 @@ pub unsafe fn sift_rs_two_fold_finish(
     unsafe {
         (flush_fold(&mut *(f)))?;
         let f = &*f;
-        (sift_r3_tf_group_finish(f.group.cast()))?;
+        (sift_r3_tf_group_finish(f))?;
         *out_group = f.group;
         Ok(())
     }
@@ -485,10 +487,8 @@ pub(crate) unsafe fn two_fold_arm(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         loop {
-            let cell = sift_r3_tf_exec_arm_next(arm.cast())?;
-            if cell.is_null() {
-                return Ok(());
-            }
+            let Some(cell) = sift_r3_th_exec_proc_node(&mut *arm.cast())? else { return Ok(()) };
+            let cell = cell.as_ptr();
             if hash.is_null() {
                 two_fold_cell(fold, cell.cast(), ptr::null_mut())?;
             } else {

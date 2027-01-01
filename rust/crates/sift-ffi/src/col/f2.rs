@@ -462,18 +462,16 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_init_stringinfo: crate::f2::storage::root::stor::gpu::sift_r3_gpu_init_stringinfo,
-    #[cfg(feature = "host-pg")]
     sift_r3_gpu_key_prune_begin: crate::f2::storage::root::stor::gpu::sift_r3_gpu_key_prune_begin,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_needs_heap_vet: crate::f2::storage::root::stor::gpu::sift_r3_gpu_needs_heap_vet,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_part_spans: crate::f2::storage::root::stor::gpu::sift_r3_gpu_part_spans,
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_begin_walk: |q_raw, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| unsafe {
+    sift_r3_gpu_plan_begin_walk: |q, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| unsafe {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_begin_walk(
             crate::f2::storage::root::stor::gpu::SiftR3GpuPlanBeginWalkArgs {
-                q_raw,
+                q,
                 mcxt,
                 plan_cx,
                 vet,
@@ -486,8 +484,6 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
             },
         )
     },
-    #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_cx_create: crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_cx_create,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_plan_desc_at: |walk_p, part_idx, j, kp_p, has_in_vals, has_cd, desc_out, skip_out, _err| unsafe {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_desc_at(
@@ -510,8 +506,6 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     sift_r3_gpu_plan_part_end: crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_part_end,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_plan_walk_end: crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_walk_end,
-    #[cfg(feature = "host-pg")]
-    sift_r3_gpu_query_view: crate::f2::storage::root::stor::gpu::sift_r3_gpu_query_view,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_release_pin: crate::f2::storage::root::stor::gpu::sift_r3_gpu_release_pin,
     #[cfg(feature = "host-pg")]

@@ -62,5 +62,18 @@ SELECT same($$SELECT k, count(*) FROM dx WHERE k IN (1, 4) GROUP BY k$$) AS key_
 SELECT same($$SELECT count(*) FROM dx WHERE k = 9$$) AS key_absent;
 SELECT same($$SELECT count(*) FROM dx WHERE k < 2 AND d <= DATE '2020-02-01'$$) AS key_range;
 
+-- the best groups by a key and then a count: a group with few rows in one piece of the scan and many in another keeps all of them
+CREATE TABLE pieces (id int, grp int, item bigint, s text) WITH (autovacuum_enabled = false);
+INSERT INTO pieces
+SELECT i, 0, 1000003::bigint * CASE WHEN i <= 3 THEN i ELSE 4 + i % 4000 END, CASE WHEN i % 50 <> 7 THEN 'm' ELSE 'a' END
+FROM generate_series(1, 100000) i; -- Fill the indexed part before adding rows with a different dictionary.
+CREATE INDEX pieces_col ON pieces USING sift_col (id, grp, item, s);
+INSERT INTO pieces
+SELECT i, 0, 1000003::bigint * CASE WHEN i % 10 = 0 THEN 1 + i / 10 % 3 ELSE 4 + i % 4000 END, CASE WHEN i % 50 <> 7 THEN 'm' ELSE 'z' END
+FROM generate_series(100001, 300000) i; -- The second part must outweigh the first when ranking groups.
+VACUUM (FREEZE, ANALYZE) pieces;
+SELECT same($$SELECT grp, item, count(*) c FROM pieces WHERE s = 'm' GROUP BY grp, item ORDER BY grp, c DESC LIMIT 3$$) AS topn_key_count;
+DROP TABLE pieces;
+
 DROP FUNCTION same(text);
 DROP TABLE dx;

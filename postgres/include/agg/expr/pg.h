@@ -478,8 +478,8 @@ typedef struct SiftVxOut
 	uint64		nan[SIFT_VEC_WORDS];	/* a numeric's NaN rows (vec.nan points here when there are any) */
 } SiftVxOut;
 extern void sift_vx_out_init(SiftVxOut *o, MemoryContext cx);
-#define sift_vx_derive ((void (*)(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out)) sift_vtbl_agg_exec_host[26])
-#define sift_vx_affine_check_range ((bool (*)(const SiftVec *key, const SiftBatchSel *bs, int64 lo, int64 hi)) sift_vtbl_agg_exec_host[25])
+#define sift_vx_derive ((void (*)(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out)) sift_vtbl_agg_exec_host[24])
+#define sift_vx_affine_check_range ((bool (*)(const SiftVec *key, const SiftBatchSel *bs, int64 lo, int64 hi)) sift_vtbl_agg_exec_host[23])
 static inline void
 sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatchSel *bs)
 {

@@ -129,7 +129,7 @@ pub struct CStoreOps {
     pub preagg: *const c_void,
     pub scope: *const CScopeOps,
     pub hybrid: *const CHybridOps,
-    pub gpu: *const c_void,
+    pub gpu: bool,
     pub zone: *const CZoneOps,
     pub dict: *const c_void,
     pub par: *const c_void,
@@ -299,7 +299,8 @@ pub unsafe fn sift_rs_store_caps_intersect(
                 jsonb: in_context(a.jsonb, b.jsonb, cx, |a, b| Ok(jsonb(a, b)))?,
                 scope: in_context(a.scope, b.scope, cx, |a, b| Ok(scope(a, b)))?,
                 hybrid: in_context(a.hybrid, b.hybrid, cx, |a, b| Ok(hybrid(a, b)))?,
-                ..common!(CStoreOps, a, b: preagg gpu dict par conn)
+                gpu: a.gpu && b.gpu,
+                ..common!(CStoreOps, a, b: preagg dict par conn)
             })
         })
     }

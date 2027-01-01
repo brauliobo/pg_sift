@@ -21,8 +21,8 @@ pub(super) struct CSiftTopNSchedTok {
 }
 pub use sift_pg_agg_exec::abi::win_topn::{CSiftAggTopNSource, CSiftAggTopNSpec};
 pub(super) use sift_pg_agg_exec::abi::win_topn::{CSiftTournOps, CSiftTournStats};
-pub(super) use sift_pg_agg_exec::gpu::scan::CSiftGpuCand;
-pub(super) use sift_pg_agg_exec::gpu::scan_api::CSiftAggTopNDevice;
+pub(super) use sift_pg_agg_exec::gpu::query_api::CSiftAggTopNDevice;
+pub(super) use sift_pg_agg_exec::gpu::query_api::CSiftGpuCand;
 const _: () = {
     assert!(size_of::<CSiftTopNSchedTok>() == 32);
     assert!(size_of::<CSiftTournOps>() == 24);

@@ -8,7 +8,7 @@ typedef struct TgvPairElemMap {
 	int ncols, map[SIFT_AGG_XELEM_COLS];
 	bool ok;
 } TgvPairElemMap;
-#define sift_tgv_two_next ((TupleTableSlot *(*)(ScanState *ss)) sift_vtbl_agg_exec_host_pg[176])
+#define sift_tgv_two_next ((TupleTableSlot *(*)(ScanState *ss)) sift_vtbl_agg_exec_host_pg[172])
 void * sift_tgv_two_state_tail(void *st) { return (void *)&((TwoState *)st)->spec; }
 typedef struct TgvParamMap {
 	int n, from[16], to[16];
@@ -701,15 +701,6 @@ SiftStatus sift_pg_vet_fetch(void *ptr0, uint64 value0, uint64 value1, uint64 *v
 		} else if (((*value2) = sift_agg_vet_fetch(v, value1)))
 			(*value3) = ((uint64)ItemPointerGetBlockNumberNoCheck(&v->slot->tts_tid) << 16) |
 						ItemPointerGetOffsetNumberNoCheck(&v->slot->tts_tid);
-	); }
-SiftStatus sift_pg_gpu(int64 num0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (value1 != 0)
-			ResetLatch(MyLatch);
-		(void)WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (int)num0,
-						PG_WAIT_EXTENSION);
-		if (value1 == 0)
-			ResetLatch(MyLatch);
-		CHECK_FOR_INTERRUPTS();
 	); }
 SiftStatus sift_pg_mem(void *ptr0, uint64 value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (value0 == 0)

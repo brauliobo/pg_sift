@@ -17,6 +17,7 @@ pub mod filter;
 pub mod first;
 #[cfg(feature = "host-pg")]
 pub mod generic;
+#[cfg(feature = "host-pg")]
 pub mod gpu;
 pub mod group;
 pub mod hash;

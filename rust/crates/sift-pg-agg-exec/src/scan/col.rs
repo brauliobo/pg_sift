@@ -13,6 +13,7 @@ use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{HostPlannerInfo, PgCustomScanState};
@@ -31,7 +32,7 @@ unsafe extern "C" {
         rel: *mut RelOptInfo,
         rte: *mut RangeTblEntry,
         id: *mut u32,
-        quals: *mut *mut sift_abi::PgList,
+        quals: *mut *mut PgList,
     ) -> u64;
     fn sift_scan_pg_clause(
         root: *mut c_void,
@@ -55,7 +56,7 @@ unsafe extern "C" {
         root: *mut sift_abi::HostPlannerInfo,
         rel: *mut RelOptInfo,
         src: *const CSiftAggRelSource,
-        quals: *mut sift_abi::PgList,
+        quals: *mut PgList,
         pushed: *mut c_void,
         cover: bool,
         c: *mut f64,

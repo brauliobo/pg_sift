@@ -9,7 +9,6 @@ use crate::win::partsort::{
     CPartSort, CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut, PS_MIN_CAP, PsCol, SIFT_CELL_STATE_NAN,
     SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE, arena_copy, cell_cmp, free_chunks, key_cmp, release_chunks, resize,
     sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_ps_datum_cmp,
-    sift_r3_ps_spill_begin, sift_r3_ps_spill_end, sift_r3_ps_spill_read, sift_r3_ps_spill_sort, sift_r3_ps_src_close,
     sift_r3_ps_src_next, sift_r3_ps_vtable, sift_win_ps_elem_size, sift_win_ps_type_ok, sv_cmp,
 };
 use crate::win::spill_run::sift_win_spill_put;
@@ -105,7 +104,7 @@ fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                 SVEC_DATUM => {
                     let a = vv.u64s()[r];
                     let b = ptr::read_unaligned(c.data.cast::<u64>());
-                    if sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b)? != 0 {
+                    if sift_r3_ps_datum_cmp(c, c.collid, a, b)? != 0 {
                         return Ok(false);
                     }
                 }
@@ -200,7 +199,10 @@ fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
         let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
         let res = (|| -> Result<(), SiftError> {
-            ps.sp = sift_r3_ps_spill_begin(ps.cx, &ps.spec, ps.spec.max_bytes)?.cast();
+            ps.sp = crate::leaf::direct::try_pg(|| {
+                crate::win::spill_run::sift_win_spill_begin(&*ps.cx, &ps.spec, ps.spec.max_bytes)
+            })?
+            .cast();
             for i in 0..(ps.n as usize) {
                 check_interrupts()?;
                 put_held_row(ps, i)?;
@@ -344,7 +346,7 @@ fn fill_partition(ps: &mut CPartSort) -> Result<bool, SiftError> {
         loop {
             check_interrupts()?;
             if !ps.ib_live || ps.ipos >= ps.ib.n {
-                ps.ib_live = if !ps.eof { sift_r3_ps_src_next(ps.in_src, &mut ps.ib)? } else { false };
+                ps.ib_live = if !ps.eof { sift_r3_ps_src_next(&mut *ps.in_src, &mut ps.ib)? } else { false };
                 ps.ipos = 0;
                 if !ps.ib_live {
                     ps.eof = true;
@@ -422,7 +424,9 @@ fn spill_batch(ps: &mut CPartSort) -> Result<u16, SiftError> {
         for (dst, src) in opt_slice_mut(o.peer, no).iter_mut().zip(opt_slice_mut(ps.speer, no)) {
             *dst = src.as_mut_ptr();
         }
-        let m = sift_r3_ps_spill_read(ps.sp.cast(), VEC_LEN as u16, &mut o)?;
+        let m = crate::leaf::direct::try_pg(|| {
+            crate::win::spill_run::sift_win_spill_read(&mut *ps.sp.cast(), VEC_LEN as u16, &o)
+        })?;
         for c in 0..nc {
             ps.seal_column(c, m)?;
         }
@@ -441,7 +445,7 @@ fn ps_next_inner(ps: &mut CPartSort, out: &mut CSiftAggBatch) -> Result<bool, Si
                 if m > 0 {
                     break m;
                 }
-                sift_r3_ps_spill_end(ps.sp.cast());
+                crate::win::spill_run::sift_win_spill_end(ps.sp.cast());
                 ps.sp = ptr::null_mut();
                 ps.n = 0;
                 ps.opos = 0;
@@ -452,7 +456,7 @@ fn ps_next_inner(ps: &mut CPartSort, out: &mut CSiftAggBatch) -> Result<bool, Si
                 return Ok(false);
             }
             if !ps.sp.is_null() {
-                sift_r3_ps_spill_sort(ps.sp.cast())?;
+                crate::leaf::direct::try_pg(|| crate::win::spill_run::sift_win_spill_sort(&mut *ps.sp.cast()))?;
             } else {
                 sort_rows(ps)?;
                 peers_of(ps)?;
@@ -487,9 +491,9 @@ pub unsafe extern "C" fn sift_rs_ps_next(
 pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
     unsafe {
         let ps = &mut *ps_ptr;
-        sift_r3_ps_src_close(ps.in_src);
+        crate::leaf::direct::sift_leaf_source_close(ps.in_src.cast());
         if !ps.sp.is_null() {
-            sift_r3_ps_spill_end(ps.sp.cast());
+            crate::win::spill_run::sift_win_spill_end(ps.sp.cast());
         }
         release_chunks(ps);
         sift_r3_mcxt_delete(ps.bcx);
@@ -536,8 +540,9 @@ pub(crate) unsafe fn sift_win_partsort_open(
                 valid: ptr::null_mut(),
             };
             if ct == SVEC_DATUM && sp.typid[c] != 0 {
-                let (tl, bv, cf) = datum_column(cx.as_ptr(), sp.typid[c])?;
-                (ps.col[c].typlen, ps.col[c].typbyval, ps.col[c].cmp_fn) = (tl, bv, cf.cast());
+                let (tl, bv, cf) = datum_column(cx, sp.typid[c])?;
+                (ps.col[c].typlen, ps.col[c].typbyval, ps.col[c].cmp_fn) =
+                    (tl, bv, cf.map_or(ptr::null_mut(), |cmp| cmp.as_ptr().cast()));
                 ps.col[c].cmp_set = !ps.col[c].cmp_fn.is_null();
             }
             ps.row_bytes += (esz as u64) + 1;

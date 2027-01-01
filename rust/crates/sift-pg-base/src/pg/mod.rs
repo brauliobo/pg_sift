@@ -52,6 +52,8 @@ pub mod exec;
 #[cfg(feature = "host-pg")]
 pub mod executor;
 #[cfg(feature = "host-pg")]
+pub mod explain;
+#[cfg(feature = "host-pg")]
 pub mod exprs;
 #[cfg(feature = "host-pg")]
 pub mod externs;
@@ -70,6 +72,8 @@ mod heavy_lock;
 pub mod index_am;
 #[cfg(feature = "host-pg")]
 pub mod index_entries;
+#[cfg(feature = "host-pg")]
+pub mod latch;
 mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;
@@ -80,6 +84,8 @@ pub mod mcxt;
 pub mod mem;
 #[cfg(feature = "host-pg")]
 pub mod nodes;
+#[cfg(feature = "host-pg")]
+pub mod operator;
 #[cfg(feature = "host-pg")]
 pub mod owned;
 #[cfg(feature = "host-pg")]
@@ -137,6 +143,8 @@ pub mod vec;
 #[cfg(feature = "host-pg")]
 pub mod wal;
 #[cfg(feature = "host-pg")]
+pub mod worker;
+#[cfg(feature = "host-pg")]
 pub mod xact;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
@@ -147,6 +155,8 @@ pub use caught::{OnRelation, PgError};
 #[cfg(feature = "host-pg")]
 pub use column_stats::ColumnStats;
 pub use error::{check_interrupts, err_from_buf, pg_try};
+#[cfg(feature = "host-pg")]
+pub use explain::ExplainFields;
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked, palloc0_checked,

@@ -16,7 +16,6 @@ use sift_pg_agg_exec::filter::sip::{
     CSiftSipStats, SipBuilder, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr, sift_sip_free,
     sift_sip_insert_i64, sift_sip_merge_atomic, sift_sip_probe_granule, sift_sip_probe_vec,
 };
-use sift_pg_agg_exec::gpu::{CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms, sift_gpu_dead_count};
 use sift_pg_agg_exec::group::lock::{CSiftAggSlot64, CSiftLockSet, sift_lock_compact, sift_lock_set_rows};
 use sift_pg_agg_exec::hash::fused::{
     CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex, sift_fused_free,
@@ -510,38 +509,6 @@ fn f2_proj_and_gpu() {
     // SAFETY: 40-byte arrays and valid out pointers.
     assert!(unsafe { sift_f2_agg_lead_range(lo_b.as_ptr(), hi_b.as_ptr(), 0, &mut mn, &mut mx) });
     assert_eq!((mn, mx), (100, 250));
-
-    // GPU cost + dead count
-    let cin = CSiftGpuCostIn {
-        mode: 0,
-        finish: 0,
-        fast: true,
-        rows: 10_000_000.0,
-        scan_rows: 10_000_000.0,
-        enc_bytes: 50_000_000.0,
-        cold_share: 0.0,
-        pcie_gbps: 12.3,
-        groups: 1.0,
-        table_words: 0.0,
-        dist_pairs: 0.0,
-        ncols: 2,
-        nops: 2,
-        nkeys: 0,
-        naggs: 1,
-        njobs: 1,
-        parallel_workers: 0,
-    };
-    // SAFETY: valid pointer.
-    let cpu_ms = unsafe { sift_gpu_cost_cpu_ms(&cin) };
-    // SAFETY: valid pointer.
-    let gpu_ms = unsafe { sift_gpu_cost_gpu_ms(&cin) };
-    assert!(cpu_ms > gpu_ms && gpu_ms > 0.0);
-
-    let mut dead = [0u64; 128];
-    dead[0] = 0b10101;
-    dead[127] = 0b11;
-    // SAFETY: 128-word slice.
-    assert_eq!(unsafe { sift_gpu_dead_count(dead.as_ptr()) }, 5);
 }
 
 #[test]

@@ -15,7 +15,7 @@ use sift_host::SiftError;
 pub unsafe fn vars_side(t: &CTwoPlan, e: *mut c_void, split_dim: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
-        let n = list_len(vars);
+        let n = list_len(vars.cast::<PgList>().as_ref());
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut s: c_int = -2;
@@ -59,7 +59,7 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
             return Ok(false);
         }
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
-        let n = list_len(vars);
+        let n = list_len(vars.cast::<PgList>().as_ref());
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let super::abi::Variable { level, attribute, .. } = super::abi::variable(v.cast());
@@ -356,9 +356,9 @@ pub unsafe fn two_pack_dims(
         if dims_raw.is_null() {
             return Ok(ptr::null_mut());
         }
-        let raw_list = list_nth_ptr(dims_raw.cast(), 0);
-        let post0 = list_nth_ptr(dims_raw.cast(), 1);
-        let ndims = list_len(raw_list.cast());
+        let raw_list = list_nth_ptr(dims_raw.cast::<PgList>().as_ref(), 0);
+        let post0 = list_nth_ptr(dims_raw.cast::<PgList>().as_ref(), 1);
+        let ndims = list_len(raw_list.cast::<PgList>().as_ref());
         let mut rels_v = Vec::with_capacity(ndims as usize);
         let mut tlists_v = Vec::with_capacity(ndims as usize);
         let mut offs_v = Vec::with_capacity(ndims as usize);
@@ -366,7 +366,7 @@ pub unsafe fn two_pack_dims(
         for (entry, dp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast())
             .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_plans.cast()).skip(narms as usize))
         {
-            let il = list_nth_ptr(entry.cast(), 1);
+            let il = list_nth_ptr(entry.cast::<PgList>().as_ref(), 1);
             let mut r: *mut sift_abi::PgBitmapset = ptr::null_mut();
             for m in crate::abi::pg_leaves::list_iter_int(il.cast()) {
                 r = pg_bms_add_member(r, m)?;
@@ -375,7 +375,7 @@ pub unsafe fn two_pack_dims(
             rels_v.push(r);
             tlists_v.push(tl);
             offs_v.push(offset);
-            offset += list_len(tl.cast());
+            offset += list_len(tl.cast::<PgList>().as_ref());
         }
         let mut mutate = |node: *mut c_void, outer_dim: c_int, earlier_inner: bool| -> Result<*mut c_void, SiftError> {
             let mut rewritten = core::ptr::null_mut();
@@ -400,14 +400,15 @@ pub unsafe fn two_pack_dims(
         let mut packed: *mut PgList = ptr::null_mut();
         for (d, entry) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast()).enumerate() {
             let d = d as i32;
-            let ops = list_nth_ptr(entry.cast(), 4);
-            let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast(), 0))?;
-            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 1))?;
-            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 2))?;
-            ops4 = pg_lappend(ops4, mutate(list_nth_ptr(ops.cast(), 3).cast(), d, true)?.cast())?;
-            let mut item = pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast(), 0))?;
-            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast(), 2).cast(), -1, false)?.cast())?;
-            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast(), 3).cast(), d, false)?.cast())?;
+            let ops = list_nth_ptr(entry.cast::<PgList>().as_ref(), 4);
+            let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast::<PgList>().as_ref(), 0))?;
+            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast::<PgList>().as_ref(), 1))?;
+            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast::<PgList>().as_ref(), 2))?;
+            ops4 = pg_lappend(ops4, mutate(list_nth_ptr(ops.cast::<PgList>().as_ref(), 3).cast(), d, true)?.cast())?;
+            let mut item = pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast::<PgList>().as_ref(), 0))?;
+            item =
+                pg_lappend(item, mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 2).cast(), -1, false)?.cast())?;
+            item = pg_lappend(item, mutate(list_nth_ptr(entry.cast::<PgList>().as_ref(), 3).cast(), d, false)?.cast())?;
             item = pg_lappend(item, ops4.cast())?;
             packed = pg_lappend(packed, item.cast())?;
         }
@@ -462,7 +463,7 @@ pub unsafe fn two_outer_parallel_safe(
         }
         if t.sorted {
             for s in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.sort.cast()) {
-                let op = list_nth_i32(s.cast(), 1) as u32;
+                let op = list_nth_i32(s.cast::<PgList>().as_ref(), 1) as u32;
                 if !{ super::ops::sort_parallel_safe(op) }? {
                     return Ok(false);
                 }

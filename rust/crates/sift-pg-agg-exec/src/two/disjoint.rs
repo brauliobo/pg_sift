@@ -44,7 +44,7 @@ unsafe fn spine_key_in_common_inputs(
             if c_int::from(ck.attno) < 1 || c_int::from(ck.attno) > nin {
                 continue;
             }
-            let ke = list_nth_ptr(inputs, c_int::from(ck.attno) - 1);
+            let ke = list_nth_ptr(inputs.cast::<PgList>().as_ref(), c_int::from(ck.attno) - 1);
             let (_, ke_type, _, _) = pg_expr_type_info(ke)?;
             if ke_type != sk_type {
                 continue;
@@ -72,8 +72,8 @@ unsafe fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32)
         if !d.match_quals.is_null() || !t.post_quals.is_null() || d.spine_keys.is_null() {
             return Ok(false);
         }
-        let ns = list_len(d.spine_keys);
-        let nin = list_len(t.inputs);
+        let ns = list_len(d.spine_keys.cast::<PgList>().as_ref());
+        let nin = list_len(t.inputs.cast::<PgList>().as_ref());
         let spec = &*t.spec;
         for (((ns_flag, sk), sk_coll), op) in crate::abi::pg_leaves::list_iter_int(d.null_safe.cast())
             .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(d.spine_keys.cast()))
@@ -124,10 +124,10 @@ unsafe fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError>
         if a.id.is_null() {
             return Ok(-1);
         }
-        if list_len(a.id.cast()) != 1 {
+        if list_len(a.id.cast::<PgList>().as_ref()) != 1 {
             return Ok(0);
         }
-        let id_expr = list_nth_ptr(a.id.cast(), 0);
+        let id_expr = list_nth_ptr(a.id.cast::<PgList>().as_ref(), 0);
         let mut non_nullable = false;
 
         crate::guard::call_host(|eb| pg::sift_two_pg_notnull(&mut non_nullable, a.sub.cast(), id_expr.cast(), eb))?;
@@ -165,7 +165,7 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
                 allow_null_disjoint &= spine_join_keys_in_common(t, dm, common_mask)?;
             }
         }
-        let nin = list_len(t.inputs);
+        let nin = list_len(t.inputs.cast::<PgList>().as_ref());
         let mut key_att = [0i16; SIFT_AGG_MAX_KEYS];
         let mut key_coll = [0u32; SIFT_AGG_MAX_KEYS];
         let mut nvalid = 0usize;
@@ -174,7 +174,7 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
             if ((common_mask >> k) & 1) == 0 || c_int::from(ok.attno) < 1 || c_int::from(ok.attno) > nin {
                 continue;
             }
-            let ke = pg_strip_relabel(list_nth_ptr(t.inputs, c_int::from(ok.attno) - 1))?;
+            let ke = pg_strip_relabel(list_nth_ptr(t.inputs.cast::<PgList>().as_ref(), c_int::from(ok.attno) - 1))?;
             let super::abi::Variable { is_variable, level: v_lvl, attribute, nulling_relations: v_nulling, relation } =
                 super::abi::variable(ke.cast());
             if !is_variable {
@@ -217,7 +217,7 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
             for a in 0..t.narms {
                 let arm = &*t.arm.add(a as usize);
                 for i in 0..nvalid {
-                    let e = list_nth_ptr(arm.cols, c_int::from(key_att[i]) - 1);
+                    let e = list_nth_ptr(arm.cols.cast::<PgList>().as_ref(), c_int::from(key_att[i]) - 1);
                     let mut detoasted = core::ptr::null_mut();
                     let st = crate::guard::call_host(|eb| {
                         pg::sift_two_pg_literal(
@@ -278,14 +278,14 @@ unsafe fn exec_spine_keys_in_common(
         if (*dim_kind) == TWO_DIM_INNER {
             return Ok(true);
         }
-        let dm = list_nth_ptr(dims, 0);
-        let spine_keys = list_nth_ptr(dm.cast(), 2);
-        let ops_list = list_nth_ptr(dm.cast(), 3);
-        let null_safe = list_nth_ptr(ops_list.cast(), 2);
+        let dm = list_nth_ptr(dims.cast::<PgList>().as_ref(), 0);
+        let spine_keys = list_nth_ptr(dm.cast::<PgList>().as_ref(), 2);
+        let ops_list = list_nth_ptr(dm.cast::<PgList>().as_ref(), 3);
+        let null_safe = list_nth_ptr(ops_list.cast::<PgList>().as_ref(), 2);
         if spine_keys.is_null() {
             return Ok(false);
         }
-        let nin = list_len(inputs);
+        let nin = list_len(inputs.cast::<PgList>().as_ref());
         for (ns_flag, sk) in crate::abi::pg_leaves::list_iter_int(null_safe.cast())
             .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(spine_keys.cast()))
         {

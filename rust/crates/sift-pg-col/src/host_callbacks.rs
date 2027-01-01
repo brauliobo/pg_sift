@@ -11,7 +11,7 @@ pub static sift_vtbl_col_host: sift_pg_base::FnTable<8> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<88> = sift_pg_base::FnTable([
+pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<87> = sift_pg_base::FnTable([
     crate::gran::chunk_api::sift_array_layout_from_lengths as *const (),
     crate::gran::tramps::sift_cfilt_compile as *const (),
     crate::gran::tramps::sift_cfstr_bits_live as *const (),
@@ -40,7 +40,6 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<88> = sift_pg_base::FnTa
     crate::f2::kll::sift_f2_kll_validate as *const (),
     crate::gran::tramps::sift_fsst_chunk_open as *const (),
     crate::gran::tramps::sift_fsst_chunk_range as *const (),
-    crate::f2::gpu_chunk::sift_gpu_part_eligible as *const (),
     crate::gran::chunk_api::sift_granule_array_layout as *const (),
     crate::gran::chunk_api::sift_granule_chunk_len as *const (),
     crate::gran::tramps::sift_granule_decode_vec as *const (),

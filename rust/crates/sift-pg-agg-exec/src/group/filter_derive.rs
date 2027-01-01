@@ -219,7 +219,7 @@ pub(crate) unsafe fn bind_filters(
     use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc};
     unsafe {
         let n = (*spec).nfilters;
-        let clauses = mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
+        let clauses = mcxt_alloc(&*cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
         for (f, q) in crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast()).take(n as usize).enumerate() {
             let f = f as i32;
             let ok = c_try(|| {

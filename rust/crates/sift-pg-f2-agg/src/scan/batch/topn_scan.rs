@@ -39,11 +39,11 @@ const _: () = {
 };
 #[inline]
 unsafe fn sift_tourn_theta(t: *const c_void, key0: *mut i64, null0: *mut bool) -> bool {
-    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_theta(t.cast(), key0, null0) }
+    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_theta(&*t.cast(), key0, null0) }
 }
 #[inline]
 unsafe fn sift_tourn_stats(t: *mut c_void) -> *mut CSiftTournStats {
-    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_stats(t.cast()).cast() }
+    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_stats(&*t.cast()).cast() }
 }
 #[inline]
 fn topn_expand_phase() -> i32 {

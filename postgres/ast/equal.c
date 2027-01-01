@@ -554,7 +554,7 @@ NODE_READ(sift_ast_scalar_collation(const ScalarArrayOpExpr *node),
 #include "agg/two/ffi.h"
 #include "col/hll.h"
 #include "postgres/pg_exec_group.h"
-#define sift_rs_two_hash_spill ((SiftStatus (*)(R3TwoHash *h, bool is_cell, uint64 hash, const void *record, Size len, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[170])
+#define sift_rs_two_hash_spill ((SiftStatus (*)(R3TwoHash *h, bool is_cell, uint64 hash, const void *record, Size len, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[166])
 static uint64 th_keys_hash(const R3TwoHash *h, ExprState **keys, FmgrInfo *fns, Datum *out, bool *isnull)
 {
 	uint64 hash = 0;

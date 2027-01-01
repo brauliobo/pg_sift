@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<27> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<25> = sift_pg_base::FnTable([
     crate::f2::proj_pred::sift_agg_proj_seek_prepare as *const (),
     crate::vexpr::agg_kern::sift_aggk_hash_bytes as *const (),
     crate::vexpr::agg_kern::sift_aggk_hash_lenpfx as *const (),
@@ -12,8 +12,6 @@ pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<27> = sift_pg_base::Fn
     crate::hash::fused::sift_fused_iter_next as *const (),
     crate::hash::fused::sift_fused_set_budget as *const (),
     crate::hash::fused::sift_fused_set_stats as *const (),
-    crate::gpu::units::sift_gpu_cost_cpu_ms as *const (),
-    crate::gpu::units::sift_gpu_cost_gpu_ms as *const (),
     crate::filter::sip::sift_sip_adapt_granule_end as *const (),
     crate::filter::sip::sift_sip_budget_for_kb as *const (),
     crate::filter::sip::sift_sip_create as *const (),
@@ -30,7 +28,7 @@ pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<27> = sift_pg_base::Fn
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<245> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<226> = sift_pg_base::FnTable([
     crate::abi::safety::agg_eflags_rescannable as *const (),
     crate::generic::exports::agg_gen_datum as *const (),
     crate::generic::exports::agg_gen_fold as *const (),
@@ -140,10 +138,6 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<245> = sift_pg_base
     crate::f2::bridge_stream::sift_f2_stream_drain as *const (),
     crate::f2::bridge_stream::sift_f2_stream_finish as *const (),
     crate::scan::gather::sift_gather_width as *const (),
-    crate::gpu::emit::sift_gpu_emit_agg as *const (),
-    crate::gpu::emit::sift_gpu_emit_init as *const (),
-    crate::gpu::dict::sift_gpu_key_strings as *const (),
-    crate::gpu::dict::sift_gpu_units as *const (),
     crate::group::topk::sift_gtopk_count as *const (),
     crate::abi::entry::sift_gtopk_finish as *const (),
     crate::abi::entry::sift_gtopk_new as *const (),
@@ -242,21 +236,6 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<245> = sift_pg_base
     crate::vexpr::dkey::sift_vexpr_ctx_new as *const (),
     crate::vexpr::dkey::sift_vexpr_eval as *const (),
     crate::vexpr::dkey::sift_vexpr_filter as *const (),
-    crate::gpu::vk::mem::sift_vk_caps as *const (),
-    crate::gpu::vk::dev::sift_vk_close as *const (),
-    crate::gpu::vk::mem::sift_vk_error as *const (),
-    crate::gpu::vk::cache::sift_vk_fit_cache as *const (),
-    crate::gpu::vk::fast::sift_vk_job_is_fast as *const (),
-    crate::gpu::vk::dev_probe::sift_vk_list_devices as *const (),
-    crate::gpu::vk::dev::sift_vk_open as *const (),
-    crate::gpu::vk::cache::sift_vk_resident_share as *const (),
-    crate::gpu::vk::run_finish::sift_vk_run as *const (),
-    crate::gpu::vk::cache::sift_vk_set_cache as *const (),
-    crate::gpu::vk::dev::sift_vk_test_dcol as *const (),
-    crate::gpu::vk::mem::sift_vk_test_inject as *const (),
-    crate::gpu::vk::mem::sift_vk_test_nofast as *const (),
-    crate::gpu::vk::mem::sift_vk_test_verify_tabs as *const (),
-    crate::gpu::vk::mem::sift_vk_usable as *const (),
     crate::abi::handles::sift_win_carry_put as *const (),
     crate::abi::entry::sift_window_create as *const (),
     crate::pipe::sql::sift_rs_sql_stats_rows as *const (),
@@ -269,7 +248,7 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<245> = sift_pg_base
     crate::pipe::sql::sift_rs_sql_approx_deserial as *const (),
     crate::pipe::sql::sift_rs_sql_approx_final as *const (),
     crate::par::scope::sift_rs_pwt_scope_worker as *const (),
-    crate::gpu::worker_api::sift_tgv_gpu_worker_main as *const (),
+    crate::gpu::worker::sift_tgv_gpu_worker_main as *const (),
     crate::win::plan::sift_rs_pwt_win_plan_path as *const (),
     crate::win::node::sift_rs_pwt_win_begin as *const (),
     crate::win::node::sift_rs_pwt_win_next as *const (),

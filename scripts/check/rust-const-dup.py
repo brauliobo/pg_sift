@@ -98,7 +98,6 @@ ALLOW = {name: (values, reason) for reason, names in {
         "DIST_MIN_BUDGET": (32768, 8192),
         "DIST_MIN_CAP": (256, 64),
         "DIST_NO_PART": (4294967295, 18446744073709551615),
-        "GPU_LOCAL_BATCH_BYTES": (16777216, 134217728),
         "HYB_TABLE_ROW": (0.2, 0.01),
         "MAX_COLS": (256, 1024),
         "MAX_GROUPS": (256, 64),

@@ -6,10 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-default = []
-vulkan = []
-
 [dependencies]
 sift-abi = { workspace = true }
 sift-host = { workspace = true }

@@ -1,179 +1,117 @@
 pub use crate::abi::externs::*;
 pub use crate::abi::inline::*;
 pub use crate::abi::pg_sys::*;
-use crate::pg::externs::{CurrentMemoryContext, MyProcPid, ParallelWorkerNumber};
-use core::ffi::{CStr, c_char, c_int};
+use crate::pg::externs::{MyProcPid, ParallelWorkerNumber};
+use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::HostMemCtx;
+use sift_abi::handles::{SiftAggRelSource, SiftRsScanState};
 pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
+use sift_abi::{
+    HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap, PgCustomScanState, PgExecutorState, PgExplainState,
+    PgExprContext, PgList, PgNode,
+};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::executor::{Executor, Explain};
 pub use sift_pg_base::pg::pg_try_call as c_try;
 use sift_pg_base::sys as pg;
-pub fn fast_tag(p0: *mut u8) -> u64 {
-    if p0.is_null() {
-        return 0;
-    }
-    let tag = unsafe { pg::pg_node_tag(p0.cast()) };
+pub fn node_tag(node: Option<sift_pg_base::pg::borrow::PgRef<'_, pg::pg::Node>>) -> u64 {
+    let Some(node) = node else { return 0 };
+    let tag = node.tag().0 as i32;
     let l = pg::pg_layout();
-    if tag == l.t_var {
-        1
-    } else if tag == l.t_const {
-        2
-    } else if tag == l.t_param {
-        3
-    } else if tag == l.t_opexpr {
-        4
-    } else if tag == l.t_funcexpr {
-        5
-    } else if tag == l.t_nulltest {
-        6
-    } else if tag == l.t_scalararrayopexpr {
-        7
-    } else if tag == l.t_caseexpr {
-        8
-    } else if tag == l.t_relabeltype {
-        9
-    } else if tag == l.t_coerceviaio {
-        10
-    } else if tag == l.t_placeholdervar {
-        11
-    } else if tag == l.t_targetentry {
-        12
-    } else if tag == l.t_windowfunc {
-        13
-    } else if tag == l.t_aggref {
-        14
-    } else if tag == l.t_custompath {
-        15
-    } else if tag == l.t_subqueryscanpath {
-        16
-    } else if tag == l.t_projectionpath {
-        17
-    } else if tag == l.t_memoizepath {
-        18
-    } else if tag == l.t_limitpath {
-        19
-    } else if tag == l.t_sortpath {
-        20
-    } else if tag == l.t_incrementalsortpath {
-        21
-    } else if tag == l.t_gatherpath {
-        22
-    } else if tag == l.t_gathermergepath {
-        23
-    } else if tag == l.t_nestpath {
-        24
-    } else if tag == l.t_indexpath {
-        25
-    } else {
-        255
-    }
+    let tags = [
+        l.t_var,
+        l.t_const,
+        l.t_param,
+        l.t_opexpr,
+        l.t_funcexpr,
+        l.t_nulltest,
+        l.t_scalararrayopexpr,
+        l.t_caseexpr,
+        l.t_relabeltype,
+        l.t_coerceviaio,
+        l.t_placeholdervar,
+        l.t_targetentry,
+        l.t_windowfunc,
+        l.t_aggref,
+        l.t_custompath,
+        l.t_subqueryscanpath,
+        l.t_projectionpath,
+        l.t_memoizepath,
+        l.t_limitpath,
+        l.t_sortpath,
+        l.t_incrementalsortpath,
+        l.t_gatherpath,
+        l.t_gathermergepath,
+        l.t_nestpath,
+        l.t_indexpath,
+    ];
+    tags.iter().position(|&t| t == tag).map_or(255, |i| (i + 1) as u64)
 }
 pub fn fast_window_tag(a0: u64) -> u64 {
     let l = pg::pg_layout();
     if a0 != 0 { l.t_windowfunc as u64 } else { l.t_invalid as u64 }
 }
-pub fn fast_mvcc(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_mvcc(p0.cast()) }
+pub fn fast_mvcc(snap: &HostSnap) -> u64 {
+    unsafe { sift_fast_mvcc(snap.as_ptr()) }
 }
-pub fn fast_size(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_size(p0.cast()) }
+pub fn fast_size(datum: &pg::pg::varlena) -> u64 {
+    unsafe { sift_fast_size((datum as *const pg::pg::varlena).cast_mut().cast()) }
 }
-pub fn fast_string(p0: *mut u8) -> u64 {
-    p_u64(unsafe { pg::pg_str_value(p0.cast()) })
+pub fn fast_string(s: &pg::pg::String) -> u64 {
+    p_u64(unsafe { pg::pg_str_value((s as *const pg::pg::String).cast()) })
 }
-pub fn fast_natts(p0: *mut u8) -> u64 {
-    unsafe { pg::pg_tupdesc_natts(pg::pg_relation_desc(p0.cast())) as i64 as u64 }
+pub fn fast_natts(rel: &HostRel) -> u64 {
+    unsafe { pg::pg_tupdesc_natts(pg::pg_relation_desc(rel.as_ptr().cast())) as i64 as u64 }
 }
-pub fn fast_plan_state(p1: *mut u8) -> u64 {
-    p_u64(p1)
+pub fn fast_state(node: &SiftRsScanState) -> u64 {
+    unsafe { sift_fast_state(node.as_ptr()) }
 }
-pub fn fast_state(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_state(p0.cast()) }
+pub fn fast_scan(node: &PgCustomScanState) -> [u64; 9] {
+    let mut out = [0u64; 9];
+    unsafe { sift_fast_scan(node.as_ptr(), out.as_mut_ptr()) };
+    out
 }
-pub fn fast_set_state(p0: *mut u8, p2: *mut u8) -> u64 {
-    unsafe { sift_fast_set_state(p0.cast(), p2.cast()) }
+pub fn fast_flags(es: &PgExplainState) -> u64 {
+    u64::from(es.verbose()) | (u64::from(es.analyze()) << 1)
 }
-pub fn fast_tuple(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let desc = pg::pg_slot_desc(p0.cast());
-        let out = p1.cast::<u64>();
-        *out = p_u64(pg::pg_slot_values(p0.cast()));
-        *out.add(1) = p_u64(pg::pg_slot_isnull(p0.cast()));
-        *out.add(2) = p_u64(desc);
-        *out.add(3) = i64::from(pg::pg_tupdesc_natts(desc)) as u64;
+pub fn fast_grant(budget: &crate::abi::par::CSiftParMemBudget) -> u64 {
+    unsafe { sift_fast_grant((budget as *const crate::abi::par::CSiftParMemBudget).cast_mut().cast()) }
+}
+pub fn fast_relation(rel: &HostRel) -> [u64; 4] {
+    let mut out = [0u64; 4];
+    unsafe { sift_fast_relation(rel.as_ptr(), out.as_mut_ptr()) };
+    out
+}
+pub fn fast_workers(pcxt: &pg::pg::ParallelContext) -> [u64; 4] {
+    let mut out = [0u64; 4];
+    unsafe { sift_fast_workers((pcxt as *const pg::pg::ParallelContext).cast_mut(), out.as_mut_ptr()) };
+    out
+}
+pub fn fast_worker(pcxt: &pg::pg::ParallelContext, idx: usize) -> u64 {
+    if idx >= pcxt.nworkers_launched.max(0) as usize {
+        return 0;
     }
-    0
+    unsafe { sift_fast_worker((pcxt as *const pg::pg::ParallelContext).cast_mut(), idx as u64) }
 }
-pub fn fast_scan(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe { sift_fast_scan(p0.cast(), p1.cast()) }
+pub fn fast_estate(es: &PgExecutorState) -> [u64; 2] {
+    [es.snapshot().map_or(0, |s| p_u64(s.as_ptr())), p_u64(es.parameters())]
 }
-pub fn fast_flags(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_flags(p0.cast()) }
+pub fn fast_lock_init(lock: &crate::abi::par::SharedBytes<1>) {
+    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(lock.as_ptr()) };
 }
-pub fn fast_owner(p0: *mut u8) -> u64 {
-    p_u64(unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p0) })
+pub fn fast_lock_acquire(lock: &crate::abi::par::SharedBytes<1>) {
+    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_lock(lock.as_ptr()) };
 }
-pub fn fast_grant(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_grant(p0.cast()) }
+pub fn fast_lock_release(lock: &crate::abi::par::SharedBytes<1>) {
+    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_unlock(lock.as_ptr()) };
 }
-pub fn fast_relation(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe { sift_fast_relation(p0.cast(), p1.cast()) }
-}
-pub fn fast_workers(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe { sift_fast_workers(p0.cast(), p1.cast()) }
-}
-pub fn fast_worker(p0: *mut u8, a1: u64) -> u64 {
-    unsafe { sift_fast_worker(p0.cast(), a1) }
-}
-pub fn fast_estate(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let out = p1.cast::<u64>();
-        *out = p_u64(pg::pg_estate_snapshot(p0.cast()));
-        *out.add(1) = p_u64(pg::pg_estate_param_list_info(p0.cast()));
-    }
-    0
-}
-pub fn fast_lock_init(p1: *mut u8) -> u64 {
-    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(p1) };
-    0
-}
-pub fn fast_lock_acquire(p1: *mut u8) -> u64 {
-    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_lock(p1) };
-    0
-}
-pub fn fast_lock_release(p1: *mut u8) -> u64 {
-    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_unlock(p1) };
-    0
-}
-pub fn fast_barrier() -> u64 {
+pub fn fast_barrier() {
     core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
-    0
 }
-pub fn fast_phase(a0: u64) -> u64 {
-    unsafe { sift_fast_phase(a0) }
-}
-pub fn fast_clear(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_clear(p0.cast()) }
-}
-pub fn fast_store(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_store(p0.cast()) }
-}
-pub fn fast_length(p0: *mut u8) -> u64 {
-    unsafe { pg::pg_list_len(p0.cast()) as u64 }
-}
-pub fn fast_item(p0: *mut u8, a1: u64) -> u64 {
-    unsafe { pg::pg_list_nth_ptr::<u8>(p0.cast(), a1 as usize).map_or(0, |p| p_u64(p)) }
-}
-
-/* ---- High-level safe-ish PG leaf helpers ---- */
 #[inline]
 pub fn p_u64<T>(p: *const T) -> u64 {
     p as usize as u64
-}
-#[inline]
-pub fn opaque<T>(p: *const T) -> *mut u8 {
-    p.cast::<u8>().cast_mut()
 }
 #[inline]
 pub(crate) fn void_ptr<T>(ptr: *const T) -> *mut core::ffi::c_void {
@@ -188,17 +126,10 @@ pub unsafe fn fn_ptr<F: Copy>(p: *const u8) -> F {
     debug_assert_eq!(core::mem::size_of::<F>(), core::mem::size_of::<*const u8>());
     unsafe { ptr::read((&raw const p).cast::<F>()) }
 }
-#[inline]
-pub fn mcxt_cur() -> *mut HostMemCtx {
-    unsafe { CurrentMemoryContext }
-}
-#[inline]
-pub fn mcxt_chunk_cx(p: *const u8) -> *mut HostMemCtx {
-    u64_p(fast_owner(opaque(p)))
-}
+pub use sift_pg_base::pg::xact::current_context as mcxt_cur;
 #[inline]
 pub fn is_parallel_worker() -> bool {
-    unsafe { ParallelWorkerNumber >= 0 }
+    par_worker_num() >= 0
 }
 #[inline]
 pub fn par_worker_num() -> i32 {
@@ -212,135 +143,112 @@ pub fn my_proc_pid() -> i32 {
 pub fn phase_visit(idx: u64) {
     fast_phase(idx);
 }
-pub use sift_pg_base::pg::check_interrupts;
+pub fn fast_phase(idx: u64) -> u64 {
+    unsafe { sift_fast_phase(idx) }
+}
+pub use sift_pg_base::pg::{
+    check_interrupts, palloc_checked as palloc, palloc0_checked as palloc0, pstrdup_checked as alloc_null_safe_cstr,
+};
 #[inline]
-pub fn palloc(sz: usize) -> Result<*mut u8, SiftError> {
-    let cx = mcxt_cur();
-    unsafe { c_try(|| MemoryContextAlloc(cx, sz)) }
+pub fn mcxt_alloc(cx: McxtRef<'_>, sz: usize) -> Result<*mut u8, SiftError> {
+    sift_pg_base::pg::palloc_in_checked(cx.as_ptr(), sz)
 }
 #[inline]
-pub fn palloc0(sz: usize) -> Result<*mut u8, SiftError> {
-    let cx = mcxt_cur();
-    unsafe { c_try(|| MemoryContextAllocZero(cx, sz)) }
+pub fn mcxt_alloc0(cx: McxtRef<'_>, sz: usize) -> Result<*mut u8, SiftError> {
+    sift_pg_base::pg::palloc0_in_checked(cx.as_ptr(), sz)
 }
 #[inline]
-pub fn mcxt_alloc(cx: *mut HostMemCtx, sz: usize) -> Result<*mut u8, SiftError> {
-    unsafe { c_try(|| MemoryContextAlloc(cx, sz)) }
+pub fn mcxt_alloc_aligned(cx: McxtRef<'_>, sz: usize, al: usize, zero: bool) -> Result<*mut u8, SiftError> {
+    sift_pg_base::pg::palloc_aligned_in_checked(cx.as_ptr(), sz, al, zero)
 }
 #[inline]
-pub fn mcxt_alloc0(cx: *mut HostMemCtx, sz: usize) -> Result<*mut u8, SiftError> {
-    unsafe { c_try(|| MemoryContextAllocZero(cx, sz)) }
-}
-#[inline]
-pub fn mcxt_alloc_aligned(cx: *mut HostMemCtx, sz: usize, al: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let fl = if zero { 4 } else { 0 };
-    unsafe { c_try(|| MemoryContextAllocAligned(cx, sz, al, fl)) }
-}
-#[inline]
-pub fn mcxt_alloc_huge(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut u8, SiftError> {
+pub fn mcxt_alloc_huge(cx: McxtRef<'_>, sz: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let fl = 1 | if zero { 4 } else { 0 };
-    unsafe { c_try(|| MemoryContextAllocExtended(cx, sz, fl)) }
+    unsafe { c_try(|| MemoryContextAllocExtended(cx.as_ptr(), sz, fl)) }
 }
 #[inline]
-pub fn mcxt_create_small(parent: *mut HostMemCtx, name: &CStr) -> Result<*mut HostMemCtx, SiftError> {
+pub fn mcxt_create_small(parent: Option<McxtRef<'_>>, name: &CStr) -> Result<*mut HostMemCtx, SiftError> {
+    let parent = parent.map_or(ptr::null_mut(), |cx| cx.as_ptr());
     unsafe {
         c_try(|| sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name.as_ptr(), 0, 1024, 8192).cast())
     }
 }
 #[inline]
-pub fn pwt_slot_getallattrs(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            let s = sl.cast();
-            sift_pg_base::pg::exec::slot_getsomeattrs(s, sift_pg_base::pg::exec::slot_natts(s) as c_int);
-        })
-    }
+fn read_fields(read: impl FnOnce(&mut [u64; 8])) -> Result<[u64; 8], SiftError> {
+    let mut fields = [0; 8];
+    unsafe { c_try(|| read(&mut fields))? };
+    Ok(fields)
 }
-#[inline]
 pub fn pwt_type(
     oid: u32,
     flags: c_int,
-    info: *mut sift_pg_base::sys::pg::FmgrInfo,
-    ctx: *mut HostMemCtx,
+    info: Option<&mut pg::pg::FmgrInfo>,
+    ctx: Option<McxtRef<'_>>,
     equality: bool,
 ) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_pwt_type(oid, flags, info, ctx, equality, r.as_mut_ptr()))? };
-    Ok(r)
+    let info = info.map_or(ptr::null_mut(), |f| f as *mut pg::pg::FmgrInfo);
+    let ctx = ctx.map_or(ptr::null_mut(), |c| c.as_ptr());
+    read_fields(|out| unsafe { sift_pwt_type(oid, flags, info, ctx, equality, out.as_mut_ptr()) })
 }
 #[inline]
 pub fn pwt_unpack(value: u64) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_pwt_unpack(value, r.as_mut_ptr()))? };
-    Ok(r)
+    read_fields(|out| unsafe { sift_pwt_unpack(value, out.as_mut_ptr()) })
 }
 #[inline]
 pub fn pwt_statistic(relid: u32, att: c_int) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_pwt_statistic(relid, att, r.as_mut_ptr()))? };
-    Ok(r)
+    read_fields(|out| unsafe { sift_pwt_statistic(relid, att, out.as_mut_ptr()) })
 }
 #[inline]
-pub fn pwt_key_read(keys: *mut sift_pg_base::sys::pg::IndexRuntimeKeyInfo, idx: c_int) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_pwt_key_read(keys, idx, r.as_mut_ptr()))? };
-    Ok(r)
+pub fn pwt_key_read(keys: &[pg::pg::IndexRuntimeKeyInfo], idx: usize) -> Result<[u64; 8], SiftError> {
+    if idx >= keys.len() {
+        return Err(SiftError::invariant("runtime key index out of bounds"));
+    }
+    read_fields(|out| unsafe { sift_pwt_key_read(keys.as_ptr().cast_mut(), idx as c_int, out.as_mut_ptr()) })
 }
 #[inline]
-pub fn plan_param(params: *mut sift_pg_base::sys::pg::ParamListInfoData, id: c_int) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_param(params, id, r.as_mut_ptr()))? };
-    Ok(r)
+pub fn plan_param(params: Option<&pg::pg::ParamListInfoData>, id: c_int) -> Result<[u64; 8], SiftError> {
+    let params = params.map_or(ptr::null_mut(), |p| (p as *const pg::pg::ParamListInfoData).cast_mut());
+    read_fields(|out| unsafe { sift_plan_param(params, id, out.as_mut_ptr()) })
 }
 #[inline]
 pub fn plan_rte(
-    root: *mut sift_abi::HostPlannerInfo,
-    estate: *mut sift_abi::PgExecutorState,
+    root: Option<&HostPlannerInfo>,
+    estate: Option<&PgExecutorState>,
     index: u32,
     att: c_int,
 ) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_rte(root, estate, index, att, r.as_mut_ptr()))? };
-    Ok(r)
+    let root = root.map_or(ptr::null_mut(), |r| r.as_ptr());
+    let estate = estate.map_or(ptr::null_mut(), |e| e.as_ptr());
+    read_fields(|out| unsafe { sift_plan_rte(root, estate, index, att, out.as_mut_ptr()) })
 }
 #[inline]
-pub fn plan_distinct(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::PgNode) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_distinct(root, expr, r.as_mut_ptr()))? };
-    Ok(r)
+pub fn plan_distinct(root: &HostPlannerInfo, expr: &PgNode) -> Result<[u64; 8], SiftError> {
+    read_fields(|out| unsafe { sift_plan_distinct(root.as_ptr(), expr.as_ptr(), out.as_mut_ptr()) })
 }
 #[inline]
-pub fn plan_eval(
-    state: *mut sift_pg_base::sys::pg::ExprState,
-    ctx: *mut sift_abi::PgExprContext,
-) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_eval(state, ctx, r.as_mut_ptr()))? };
-    Ok(r)
+pub fn plan_eval(state: &mut pg::pg::ExprState, ctx: &PgExprContext) -> Result<[u64; 8], SiftError> {
+    read_fields(|out| unsafe { sift_plan_eval(state as *mut pg::pg::ExprState, ctx.as_ptr(), out.as_mut_ptr()) })
 }
 #[inline]
 pub fn plan_source_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    exprs: *mut sift_abi::PgList,
-    source: *const sift_abi::handles::SiftAggRelSource,
+    root: &HostPlannerInfo,
+    rel: &HostRelOptInfo,
+    exprs: Option<&PgList>,
+    source: &SiftAggRelSource,
 ) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_source_cost(root, rel, exprs, source, r.as_mut_ptr()))? };
-    Ok(r)
+    let exprs = exprs.map_or(ptr::null_mut(), |l| l.as_ptr());
+    read_fields(|out| unsafe { sift_plan_source_cost(root.as_ptr(), rel.as_ptr(), exprs, source, out.as_mut_ptr()) })
 }
 #[inline]
 pub fn plan_sort_cost(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: &HostPlannerInfo,
     cost: f64,
     rows: f64,
     width: c_int,
     memory: c_int,
     limit: f64,
 ) -> Result<[u64; 8], SiftError> {
-    let mut r = [0u64; 8];
-    unsafe { c_try(|| sift_plan_sort_cost(root, cost, rows, width, memory, limit, r.as_mut_ptr()))? };
-    Ok(r)
+    read_fields(|out| unsafe { sift_plan_sort_cost(root.as_ptr(), cost, rows, width, memory, limit, out.as_mut_ptr()) })
 }
 #[inline]
 pub fn elog_str(level: i32, msg: &str) -> Result<(), SiftError> {
@@ -377,65 +285,57 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
 }
 pub use sift_pg_base::pg::ast::{list_iter_int, list_iter_oid, list_iter_ptr};
 #[inline]
-pub fn list_len(l: *const sift_abi::PgList) -> i32 {
-    unsafe { pg::pg_list_len(l.cast()) as i32 }
+pub fn list_len(l: Option<&PgList>) -> i32 {
+    l.map_or(0, |l| unsafe { pg::pg_list_len(l.as_ptr().cast()) as i32 })
 }
 #[inline]
-pub fn list_nth_ptr(l: *const sift_abi::PgList, i: i32) -> *mut u8 {
-    usize::try_from(i)
-        .ok()
-        .and_then(|idx| unsafe { pg::pg_list_nth_ptr(l.cast(), idx) })
-        .unwrap_or(core::ptr::null_mut())
+pub fn list_nth_ptr(l: Option<&PgList>, i: i32) -> *mut u8 {
+    l.and_then(|l| unsafe { sift_pg_base::pg::list_nth(l.as_ptr(), i.try_into().ok()?) }).unwrap_or(ptr::null_mut())
 }
-#[inline]
-pub fn list_nth_i32(l: *const sift_abi::PgList, i: i32) -> i32 {
-    usize::try_from(i)
-        .ok()
-        .and_then(|idx| unsafe { pg::pg_list_nth_cell(l.cast(), idx) })
-        .map_or(0, |c| unsafe { pg::pg_cell_int(c) })
+pub fn list_nth_i32(l: Option<&PgList>, i: i32) -> i32 {
+    l.and_then(|l| unsafe { sift_pg_base::pg::list_nth_int(l.as_ptr(), i.try_into().ok()?) }).unwrap_or_default()
 }
-#[inline]
-pub fn node_tag(n: *const sift_abi::PgNode) -> u64 {
-    fast_tag(opaque(n))
-}
-#[inline]
-pub fn node_fields(kind: u32, p: *const u8) -> Result<[u64; 8], SiftError> {
-    let mut r = [0; 8];
-    unsafe {
-        match kind {
-            0 => sift_plan_read_var(p.cast(), r.as_mut_ptr()),
-            1 => sift_plan_read_constant(p.cast(), r.as_mut_ptr()),
-            2 => sift_plan_read_param(p.cast(), r.as_mut_ptr()),
-            3 => sift_plan_read_operator(p.cast(), r.as_mut_ptr()),
-            4 => sift_plan_read_function(p.cast(), r.as_mut_ptr()),
-            5 => sift_plan_read_nulltest(p.cast(), r.as_mut_ptr()),
-            6 => sift_plan_read_scalar_array(p.cast(), r.as_mut_ptr()),
-            7 => sift_plan_read_case(p.cast(), r.as_mut_ptr()),
-            8 => sift_plan_read_target(p.cast(), r.as_mut_ptr()),
-            9 => sift_plan_read_window(p.cast(), r.as_mut_ptr()),
-            10 => sift_plan_read_condition(p.cast(), r.as_mut_ptr()),
-            11 => sift_plan_read_clause(p.cast(), r.as_mut_ptr()),
-            12 => sift_plan_read_sort(p.cast(), r.as_mut_ptr()),
-            13 => sift_plan_read_restrict(p.cast(), r.as_mut_ptr()),
-            14 => sift_plan_read_aggregate(p.cast(), r.as_mut_ptr()),
-            15 => sift_plan_read_path(p.cast(), r.as_mut_ptr()),
-            16 => sift_plan_read_path_data(p.cast(), r.as_mut_ptr()),
-            17 => sift_plan_read_relation(p.cast(), r.as_mut_ptr()),
-            18 => sift_plan_read_rel_target(p.cast(), r.as_mut_ptr()),
-            19 => sift_plan_read_root(p.cast(), r.as_mut_ptr()),
-            20 => sift_plan_query_properties(p.cast(), r.as_mut_ptr()),
-            21 => sift_plan_read_grouping(p.cast(), r.as_mut_ptr()),
-            22 => sift_plan_read_unwrap(p.cast(), r.as_mut_ptr()),
-            _ => {
-                return Err(SiftError::invariant(format!("unknown planner node {kind}")));
+pub mod node_fields {
+    use sift_pg_base::pg::borrow::PgRef;
+    use sift_pg_sys::pg;
+
+    macro_rules! readers {
+        ($($name:ident: $ty:ident => $read:ident,)*) => {$(
+            #[inline]
+            pub fn $name(node: PgRef<'_, pg::$ty>) -> [u64; 8] {
+                let mut fields = [0; 8];
+                // SAFETY: each reader takes its declared node type and writes at most eight words.
+                unsafe { super::$read(node.as_ptr().cast(), fields.as_mut_ptr()) };
+                fields
             }
-        }
+        )*};
     }
-    Ok(r)
-}
-#[inline]
-pub fn cstr_from_ptr<'a>(p: *const c_char) -> &'a str {
-    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p).to_str().unwrap_or("") } }
+
+    readers! {
+        var: Var => sift_plan_read_var,
+        constant: Const => sift_plan_read_constant,
+        param: Param => sift_plan_read_param,
+        operator: OpExpr => sift_plan_read_operator,
+        function: FuncExpr => sift_plan_read_function,
+        nulltest: NullTest => sift_plan_read_nulltest,
+        scalar_array: ScalarArrayOpExpr => sift_plan_read_scalar_array,
+        case: CaseExpr => sift_plan_read_case,
+        target: TargetEntry => sift_plan_read_target,
+        window: WindowFunc => sift_plan_read_window,
+        condition: WindowFuncRunCondition => sift_plan_read_condition,
+        clause: WindowClause => sift_plan_read_clause,
+        sort: SortGroupClause => sift_plan_read_sort,
+        restrict: RestrictInfo => sift_plan_read_restrict,
+        aggregate: Aggref => sift_plan_read_aggregate,
+        path: Path => sift_plan_read_path,
+        path_data: Path => sift_plan_read_path_data,
+        relation: RelOptInfo => sift_plan_read_relation,
+        rel_target: RelOptInfo => sift_plan_read_rel_target,
+        root: PlannerInfo => sift_plan_read_root,
+        query_properties: Query => sift_plan_query_properties,
+        grouping: PlannerInfo => sift_plan_read_grouping,
+        unwrap: Node => sift_plan_read_unwrap,
+    }
 }
 #[inline]
 pub fn test_phase_gate() -> i32 {
@@ -449,7 +349,7 @@ pub fn test_phase_gate() -> i32 {
     }
 }
 #[inline]
-pub fn mcxt_alloc_zeroed<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
+pub fn mcxt_alloc_zeroed<T>(cx: McxtRef<'_>) -> Result<*mut T, SiftError> {
     Ok(mcxt_alloc_aligned(cx, core::mem::size_of::<T>(), core::mem::align_of::<T>(), true)?.cast::<T>())
 }
 #[inline]
@@ -467,20 +367,16 @@ pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {
     Ok((tl, bv))
 }
 #[inline]
-pub unsafe fn pg_realloc(p: *mut u8, sz: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let out = unsafe { sift_pg_base::c::sift_host_realloc(p, ptr::null_mut(), sz.max(1), &mut eb) };
-    if out.is_null() {
-        return Err(sift_pg_base::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
-    }
-    Ok(out)
-}
-#[inline]
-pub fn alloc_null_safe_cstr(s: &str) -> Result<*mut c_char, SiftError> {
-    let cs = std::ffi::CString::new(s).unwrap_or_default();
-    unsafe { c_try(|| crate::pg::externs::MemoryContextStrdup(CurrentMemoryContext, cs.as_ptr())) }
-}
-#[inline]
 pub fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
     crate::common::pg_run(T::default(), f)
+}
+
+pub(crate) unsafe fn row_cells(slot: &sift_abi::HostSlot) -> (&[core::cell::Cell<usize>], &[core::cell::Cell<bool>]) {
+    use sift_pg_base::{
+        guard::opt_slice,
+        pg::{exec::*, executor::Slot},
+    };
+    let n = slot.column_count();
+    let raw = slot.as_ptr().cast();
+    unsafe { (opt_slice(slot_values(raw).cast(), n), opt_slice(slot_isnull(raw).cast(), n)) }
 }

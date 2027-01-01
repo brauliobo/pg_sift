@@ -11,6 +11,7 @@ pub use crate::shared::externs::{
 use crate::shared::plan::bridge_ast::{AstBridgeOp, BMS_ADD_MEMBER, BMS_NUM_MEMBERS, PgAstBridge};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_BOOL_AND, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT_ROWS, SAGG_GEN_PG, SAGG_OSA, SAGG_STDDEV_POP, SAGG_STRING_AGG,
@@ -83,7 +84,7 @@ pub unsafe fn alloc_owned_wrapper<W, T>(
             rs: *mut c_void,
         }
         let res = (|| -> Result<*mut W, SiftError> {
-            let w = crate::abi::pg_leaves::mcxt_alloc0(cx.cast(), core::mem::size_of::<W>())?.cast::<OwnedHead>();
+            let w = crate::abi::pg_leaves::mcxt_alloc0(&*cx.cast(), core::mem::size_of::<W>())?.cast::<OwnedHead>();
             (*w).rs = rs.cast();
             (*w).own =
                 crate::abi::pg_leaves::c_try(|| crate::abi::externs::sift_rs_own(cx.cast(), rs.cast(), drop_fn))?;
@@ -117,18 +118,18 @@ pub fn host_limit(name: &core::ffi::CStr, def: i64) -> i64 {
     unsafe { crate::c::sift_host_limit_get(name.as_ptr(), def) }
 }
 #[inline]
-pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
+pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
     if list.is_null() {
         return Ok(0);
     }
     PgAstBridge.list_len(list as usize as u64)
 }
 #[inline]
-pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
+pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut c_void, SiftError> {
     Ok(crate::abi::pg_leaves::u64_p(PgAstBridge.list_nth(list as usize as u64, idx)?))
 }
 #[inline]
-pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
+pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if list.is_null() {
         return Ok(());
     }

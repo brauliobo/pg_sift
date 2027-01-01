@@ -202,6 +202,9 @@ CREATE FUNCTION sift._test_agg_explain(scenario int, format text, verbose bool D
 	AS 'MODULE_PATHNAME', 'sift_test_agg_explain' LANGUAGE C;
 CREATE FUNCTION sift._test_vexpr_compiles(prog text) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_vexpr_compiles' LANGUAGE C STRICT;
+-- the kernel of the GPU that counts the rows a program keeps: fast (made for its shape), general, or why there is none
+CREATE FUNCTION sift._test_gpu_kernel(prog text) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_gpu_kernel' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_state_flags(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_state_flags' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_pin_codec(index regclass, kind int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_pin_codec' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_pin_scale(index regclass, filter_low int8) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pin_scale' LANGUAGE C STRICT;

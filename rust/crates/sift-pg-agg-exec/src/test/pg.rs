@@ -13,7 +13,7 @@ use crate::test::suites::{
     run_ht_grow, run_ht_text_groups, run_salted_ht, run_sip, run_sip_adapt, run_sip_filter, run_sorts, run_stream_exec,
 };
 use crate::test::suites_topn::{run_agg_explain, run_f64_order, run_topn, run_topn_stats, run_window_tail_tie};
-use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
+use crate::test::vexpr::{run_gpu_kernel, run_vexpr, run_vexpr_compiles};
 use crate::test::win::{run_window, run_window_stats};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -267,6 +267,7 @@ pub unsafe extern "C" fn sift_rs_test_sql_dispatch(
         33 => run_agg_filter(fcinfo),
         34 => run_agg_check(fcinfo),
         35 => run_agg_card(fcinfo),
+        36 => run_gpu_kernel(fcinfo),
         _ => Ok((0, true)),
     };
     match res {

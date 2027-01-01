@@ -123,8 +123,8 @@ StaticAssertDecl(offsetof(SiftTextArena, cap) == 16, "TARENA_CAP");
 StaticAssertDecl(offsetof(SiftHugeBytes, buf) == 8, "HB_BUF");
 StaticAssertDecl(offsetof(SiftHugeBytes, len) == 16, "HB_LEN");
 
-#define sift_rs_ps_next ((SiftStatus (*)(void *ps, SiftAggBatch *out, bool *got_out, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[167])
-#define sift_rs_two_hash_join_spilled ((SiftStatus (*)(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[169])
+#define sift_rs_ps_next ((SiftStatus (*)(void *ps, SiftAggBatch *out, bool *got_out, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[163])
+#define sift_rs_two_hash_join_spilled ((SiftStatus (*)(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[165])
 extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf), sift_rs_ps_close(void *ps),
 	sift_rs_agg_par_dsm_layout(const SiftAggParShape *sh, SiftAggParDsmHdr *h), sift_r3_mcxt_reset(void *cx),
 	sift_r3_mcxt_delete(void *cx),

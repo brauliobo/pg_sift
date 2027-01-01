@@ -4,8 +4,8 @@ use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::test::leaves::{
     check_attribute, check_bind, check_connect, check_disconnect, check_divide, check_estate, check_execute,
     check_filter, check_free_estate, check_guards, check_hooks, check_input, check_mcxt_create, check_mcxt_delete,
-    check_output_info, check_qual, check_rel, check_restore, check_rls, check_rows, check_store, check_upper,
-    check_value,
+    check_output_info, check_qual, check_rel, check_restore, check_rls, check_rows, check_store, check_value,
+    sift_check_upper,
 };
 use crate::test::pg::{
     TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, make_i64_array,
@@ -137,7 +137,7 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         }
         let in_buf = pg_palloc_aligned(10_632, 8, true)?;
         let inp = in_buf.cast::<CSiftAggInput>();
-        check_input(relid, is_table, in_buf.cast())?;
+        check_input(relid, is_table, &mut *in_buf.cast())?;
         let mut outfns = Vec::with_capacity(want.len());
         for (i, &att) in want.iter().enumerate() {
             let sa = &*schema.atts.add((att - 1) as usize);
@@ -154,14 +154,14 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
             outfns.push(check_output_info(sa.typid as i32)?);
         }
         (*inp).ncols = want.len() as i32;
-        check_bind(in_buf.cast(), estate)?;
+        check_bind(&mut *in_buf.cast(), &*estate)?;
         let quals_ptr = if !q_null {
             let qatt = fc_i32(fcinfo, 3)?;
             let qval = fc_i64(fcinfo, 4)?;
             let sa = &*schema.atts.add((qatt - 1) as usize);
             let key_att = if is_table { qatt } else { i32::from((*inp).keys[(qatt - 1) as usize]) };
             let qb = pg_palloc_aligned(41_616, 8, true)?;
-            if !check_qual(sa.typid, qval, key_att, in_buf.cast(), qb.cast())? {
+            if !check_qual(sa.typid, qval, key_att, &mut *in_buf.cast(), &mut *qb.cast())? {
                 return Err(pg_raise(0, &format!("the engine does not compile the qual on attribute {qatt}")));
             }
             qb
@@ -276,7 +276,7 @@ pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
             cf(src);
         }
         drop(_estate_mcxt);
-        check_free_estate(estate)?;
+        check_free_estate(&*estate)?;
         Ok((0, true))
     }
 }
@@ -293,7 +293,9 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 7) != 0 {
-        check_upper(en, root, i64::from(stage), input_rel.cast(), output_rel.cast(), extra);
+        let _ = crate::guard::call_host(|err| unsafe {
+            sift_check_upper(en, root, i64::from(stage), input_rel.cast(), output_rel.cast(), extra, err)
+        });
     }
 }
 #[unsafe(no_mangle)]
@@ -305,7 +307,8 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 24) != 0
-        && let Ok((preds, rest, before, after, ok, found)) = check_rel(en, root, rel.cast(), rte.cast(), u64::from(rti))
+        && let Ok((preds, rest, before, after, ok, found)) =
+            unsafe { check_rel(en, &*root, &*rel.cast(), &*rte.cast(), u64::from(rti)) }
         && found
         && let Ok(mut g) = CARD_RESULT.lock()
     {
@@ -323,13 +326,13 @@ pub fn run_agg_guards(_fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool
 pub fn run_agg_query_rls(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0)?;
     let cs = CString::new(sql).unwrap_or_default();
-    Ok((u64::from(check_rls(cs.as_ptr().cast_mut())?), false))
+    Ok((u64::from(check_rls(&cs)?), false))
 }
 fn spi_run_lines(sql: &str, bridges: i32) -> TestResult<Vec<String>> {
     let was = BRIDGE_ENABLED.swap(bridges, Ordering::SeqCst);
     check_hooks(bridges == 0)?;
     let cs = CString::new(sql).unwrap_or_default();
-    let res = check_execute(cs.as_ptr().cast_mut());
+    let res = check_execute(&cs);
     let mut lines = Vec::new();
     if let Ok((nrows, ncols)) = res {
         for r in 0..nrows {
@@ -448,7 +451,9 @@ fn filter_ids(
     };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
-        let attr = |row, key: i16| check_attribute(row, input.keys[key as usize - 1].into(), desc);
+        let attr = |row: *mut sift_pg_base::sys::pg::HeapTupleData, key: i16| unsafe {
+            check_attribute(&*row, input.keys[key as usize - 1].into(), &*desc)
+        };
         for (v, col) in vecs.iter_mut().zip(cols) {
             let valid = unsafe {
                 *v = CSiftVec::from_parts(CSiftVecParts { len: chunk.len() as u16, ..v.parts() })?;
@@ -509,7 +514,7 @@ fn filter_ids(
         }?;
         for (r, &row) in chunk.iter().enumerate() {
             if selected[r / 64] & (1 << (r % 64)) != 0 {
-                ids.extend(check_attribute(row, id_att, desc)?);
+                ids.extend(unsafe { check_attribute(&*row, id_att, &*desc)? });
             }
         }
     }
@@ -522,7 +527,8 @@ pub fn run_agg_filter(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
     let cs = CString::new(where_s).unwrap_or_default();
     let in_buf = pg_palloc_aligned(10_632, 8, true)?;
     let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
-    let (id_att, ok) = check_filter(indexoid, cs.as_ptr().cast_mut(), p_val, p_null, in_buf.cast(), prog_buf.cast())?;
+    let (id_att, ok) =
+        unsafe { check_filter(indexoid, &cs, p_val, p_null, &mut *in_buf.cast(), &mut *prog_buf.cast())? };
     if !ok {
         return Ok((0, true));
     }
@@ -530,11 +536,11 @@ pub fn run_agg_filter(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)
     let (estate, _old_cx) = check_estate()?;
     let mut keys = [0i16; 32];
     let tcx = check_mcxt_create()?;
-    let (desc, rows, nrows) = check_rows(indexoid, tcx, estate, keys.as_mut_ptr())?;
+    let (desc, rows, nrows) = unsafe { check_rows(indexoid, &*tcx, &*estate, &mut keys)? };
     let ids = filter_ids(unsafe { &*in_buf.cast() }, prog_buf, tcx, desc, rows, nrows, id_att)?;
-    check_mcxt_delete(tcx)?;
+    unsafe { check_mcxt_delete(&*tcx)? };
     drop(_estate_mcxt);
-    check_free_estate(estate)?;
+    unsafe { check_free_estate(&*estate)? };
     Ok((make_i64_array(&ids)?, false))
 }
 #[unsafe(no_mangle)]

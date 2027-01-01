@@ -92,7 +92,7 @@ unsafe fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: *mut CTwoHash) ->
             return Ok(true);
         }
         let spec = &*st.spec;
-        let nin = list_len(st.inputs);
+        let nin = list_len(st.inputs.cast::<PgList>().as_ref());
         let mut exprs: *mut PgList = ptr::null_mut();
         let mut colls = [0u32; SIFT_AGG_MAX_KEYS];
         let mut n = 0usize;
@@ -105,7 +105,7 @@ unsafe fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: *mut CTwoHash) ->
             {
                 continue;
             }
-            let e = list_nth_ptr(st.inputs, c_int::from(key.attno) - 1);
+            let e = list_nth_ptr(st.inputs.cast::<PgList>().as_ref(), c_int::from(key.attno) - 1);
             let usable = super::ops::spine_expr_ok(st.spec.cast(), i64::from(k), e.cast())?;
             if !usable {
                 continue;
@@ -162,17 +162,17 @@ pub unsafe fn two_run_preagg(
 ) -> Result<bool, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let narms = list_len(st.arms);
+        let narms = list_len(st.arms.cast::<PgList>().as_ref());
         if narms < 1 {
             return Ok(false);
         }
         let multi = narms > 1;
         let mut spine_cell_keys: *mut c_void = ptr::null_mut();
         let mut spine_join_keys: *mut c_void = ptr::null_mut();
-        let dm0 = if st.ndims == 1 { list_nth_ptr(st.dims, 0) } else { ptr::null_mut() };
+        let dm0 = if st.ndims == 1 { list_nth_ptr(st.dims.cast::<PgList>().as_ref(), 0) } else { ptr::null_mut() };
         let has_mq = if !dm0.is_null() {
-            let ops = list_nth_ptr(dm0.cast(), 3);
-            !list_nth_ptr(ops.cast(), 3).is_null()
+            let ops = list_nth_ptr(dm0.cast::<PgList>().as_ref(), 3);
+            !list_nth_ptr(ops.cast::<PgList>().as_ref(), 3).is_null()
         } else {
             false
         };
@@ -181,8 +181,8 @@ pub unsafe fn two_run_preagg(
             return Ok(false);
         }
         if !dm0.is_null() {
-            spine_cell_keys = list_nth_ptr(dm0.cast(), 1).cast();
-            spine_join_keys = list_nth_ptr(dm0.cast(), 2).cast();
+            spine_cell_keys = list_nth_ptr(dm0.cast::<PgList>().as_ref(), 1).cast();
+            spine_join_keys = list_nth_ptr(dm0.cast::<PgList>().as_ref(), 2).cast();
         }
         let mut non_disjoint: *mut PgBitmapset = ptr::null_mut();
         for a in 0..narms {
@@ -207,9 +207,9 @@ pub unsafe fn two_run_preagg(
         let plan_at = |a: c_int| -> *mut c_void { plans_raw.byte_add((a as usize) * plan_sz).cast() };
         let arm_id_attnos = st.arm_id_attnos;
         let st_arms = st.arms;
-        let len = list_len(arm_id_attnos);
+        let len = list_len(arm_id_attnos.cast::<PgList>().as_ref());
         let arm_id_of = |a: c_int| {
-            if (0..len).contains(&a) { list_nth_i32(arm_id_attnos, a) } else { 0 }
+            if (0..len).contains(&a) { list_nth_i32(arm_id_attnos.cast::<PgList>().as_ref(), a) } else { 0 }
         };
         let mut eligible: *mut PgBitmapset = ptr::null_mut();
         for (a_u, arm) in sift_pg_base::pg::ast::list_iter_ptr::<u8>(st.arms.cast()).take(narms as usize).enumerate() {
@@ -242,7 +242,7 @@ pub unsafe fn two_run_preagg(
                               csss: &mut [*mut c_void],
                               ists: &mut [*mut c_void]|
          -> Result<bool, SiftError> {
-            let arm = list_nth_ptr(st_arms, a);
+            let arm = list_nth_ptr(st_arms.cast::<PgList>().as_ref(), a);
             if !{
                 preagg_arm_plan(
                     st_ptr,
@@ -322,7 +322,7 @@ pub unsafe fn two_run_preagg(
             if st.ndims == 1 {
                 hash = super::hash::two_hash_new(
                     dm0.cast(),
-                    list_nth_ptr(custom_ps.cast(), 0).cast(),
+                    list_nth_ptr(custom_ps.cast::<PgList>().as_ref(), 0).cast(),
                     st.hash_cx,
                     st.gcx,
                     true,
@@ -431,7 +431,7 @@ pub unsafe fn two_run_preagg(
                     );
 
                     if run_preagg && dec.defer && data_bailed && !rem_arms.is_null() {
-                        let arm = list_nth_ptr(st.arms, a);
+                        let arm = list_nth_ptr(st.arms.cast::<PgList>().as_ref(), a);
                         let can_add = super::ops_exec::stream_can_add(
                             rem_arms.cast(),
                             rem_ids,
@@ -543,7 +543,7 @@ pub unsafe fn two_run_preagg(
                             active_grp.cast(),
                             plan_at(a) as usize as u64,
                             hash as usize as u64,
-                            list_nth_ptr(st.arms, a) as usize as u64,
+                            list_nth_ptr(st.arms.cast::<PgList>().as_ref(), a) as usize as u64,
                         )?;
                         run_preagg = used_scope
                             || run_preagg_arm(
@@ -583,7 +583,7 @@ pub unsafe fn two_run_preagg(
                         opened_arm = -1;
                     }
                     if !run_preagg {
-                        let arm = list_nth_ptr(st.arms, a);
+                        let arm = list_nth_ptr(st.arms.cast::<PgList>().as_ref(), a);
                         if !multi && hash.is_null() {
                             bailed = true;
                             break;
@@ -616,7 +616,7 @@ pub unsafe fn two_run_preagg(
                     }
                 }
                 if !bailed {
-                    let nrem = list_len(rem_arms.cast());
+                    let nrem = list_len(rem_arms.cast::<PgList>().as_ref());
                     let mut stream_fold: *mut TwoFold = ptr::null_mut();
                     if nrem >= 2 {
                         let stream_group = super::ops_exec::run_stream(

@@ -115,7 +115,6 @@ pub use sift_pg_col::{
         sift_colz_decompress, sift_colz_decompress_prefix, sift_colz_decompress_zdict, sift_colz_zstd_create_cdict,
         sift_colz_zstd_free_cdict, sift_colz_zstd_train_dict,
     },
-    f2::gpu_plan_ops::sift_rs_gpu_f2_drop_priv,
     f2::kll::{
         sift_f2_kll_add_col, sift_f2_kll_add_granule, sift_f2_kll_add_section, sift_f2_kll_begin, sift_f2_kll_load,
         sift_f2_kll_merge_col, sift_f2_kll_type_ok, sift_rs_f2_kll_add_section, sift_rs_f2_kll_begin,

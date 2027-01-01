@@ -22,6 +22,7 @@ use crate::topn::topk_run::sift_agg_topk_run_dropped;
 use crate::win::partsort::CSiftAggBatch;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::handles::{AggGenAgg, SiftAggState};
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
@@ -69,13 +70,13 @@ unsafe extern "C" {
         desc: *mut sift_abi::PgTupleDesc,
         index: c_int,
         name: *mut *const c_char,
-        path: *mut *mut sift_abi::PgList,
+        path: *mut *mut PgList,
         ty: *mut *const c_char,
     );
     fn sift_explain_string(elem: *const sift_pg_base::sys::pg::String) -> *const c_char;
     fn sift_explain_attribute(desc: *mut sift_abi::PgTupleDesc, index: c_int) -> *const c_char;
     fn sift_explain_sources(node: *mut SiftAggState, es: *mut PgExplainState);
-    fn sift_explain_aggregates(node: *mut SiftAggState, ancestors: *mut sift_abi::PgList, es: *mut PgExplainState);
+    fn sift_explain_aggregates(node: *mut SiftAggState, ancestors: *mut PgList, es: *mut PgExplainState);
     fn sift_explain_group_stats(node: *mut SiftAggState, es: *mut PgExplainState, spills: u64);
     fn sift_explain_devices(
         node: *mut SiftAggState,
@@ -291,7 +292,7 @@ pub unsafe extern "C" fn exec_agg_explain(
                 let dropped = if s.par_ran {
                     s.par_topk_dropped
                 } else if !s.topk.is_null() {
-                    sift_agg_topk_run_dropped(s.topk.cast())
+                    sift_agg_topk_run_dropped(&*s.topk.cast())
                 } else {
                     0
                 };

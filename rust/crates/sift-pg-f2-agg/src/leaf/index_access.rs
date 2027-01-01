@@ -21,8 +21,8 @@ use sift_f2_agg::preagg::live_engine::{pag_bin_f8, pag_bin_i64};
 use sift_f2_preagg::fold::exact::{measure_add_f8_exact, nan_fold};
 use sift_f2_preagg::wire::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF, SIFT_PM_SUM_OVERFLOW};
 use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
-use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
+use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,

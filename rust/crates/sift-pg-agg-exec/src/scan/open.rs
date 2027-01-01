@@ -7,6 +7,7 @@ pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgList;
 use sift_agg_exec::open_scan::{
     BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok, open_scan_wide_vec_type,
 };
@@ -17,7 +18,7 @@ fn sift_agg_pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> bool {
     unsafe { crate::host::sift_agg_pgexpr_sourceless(ptr::from_ref(s).cast(), ptr::from_ref(d).cast()) }
 }
 sift_pg_base::pg_extern! {
-    fn sift_pg_qual_var_count(indexqual: *mut sift_abi::PgList, vqual: *mut sift_abi::PgList) -> c_int;
+    fn sift_pg_qual_var_count(indexqual: *mut PgList, vqual: *mut PgList) -> c_int;
 }
 fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {

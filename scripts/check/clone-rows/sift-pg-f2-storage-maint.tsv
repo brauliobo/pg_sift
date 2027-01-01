@@ -28,7 +28,6 @@
 14	fn	entry_to_info
 13	fn	fold_high_cd
 3	fn	fold_pages
-4	fn	get
 10	fn	list
 4	fn	lock
 5	fn	lock_compact

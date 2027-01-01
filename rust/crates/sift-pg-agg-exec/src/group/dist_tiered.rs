@@ -20,8 +20,8 @@ pub const DIST_PHASE_SPILLED: u32 = 1;
 pub const DIST_PHASE_FINISHED: u32 = 2;
 pub(crate) use crate::group::dist_ops::group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
-    group_row_takes_c, sift_r3_dist_row_to_dist_pg, sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_tiered_add_nan,
-    sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_try_inline,
+    group_row_takes, sift_r3_dist_row_to_dist_pg, sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_tiered_add_nan,
+    sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_try_inline,
 };
 pub use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 #[inline]
@@ -144,7 +144,7 @@ pub unsafe fn row_takes_value(
 ) -> bool {
     unsafe {
         let r = (*g).sel[k];
-        if !group_row_takes_c(&*g, a, r) {
+        if !group_row_takes(&*g, &*a, r) {
             return false;
         }
         if !vec_is_valid(v, usize::from(r)) {
@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
         let cx = (*g).cx;
         for k in 0..nu {
             let r = (*g).sel[k];
-            if !group_row_takes_c(&*g, a, r) {
+            if !group_row_takes(&*g, &*a, r) {
                 continue;
             }
             let s = (*g).slots[k];
@@ -285,15 +285,17 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
             if sift_r3_dt_tiered_try_inline(&mut *acc, val) {
                 continue;
             }
-            let added = sift_r3_dt_tiered_add_slow(
-                cx,
-                avail,
-                tiered_arr.add(slot as usize),
-                gflat_arr.add(slot as usize),
-                &mut *acc,
-                (*s).ext_idx,
-                val,
-            )?;
+            let added = crate::leaf::direct::try_pg(|| {
+                crate::pipe::pg_exec::sift_tiered_add_slow(
+                    &*cx,
+                    avail,
+                    tiered_arr.add(slot as usize).cast(),
+                    gflat_arr.add(slot as usize).cast(),
+                    acc,
+                    (*s).ext_idx,
+                    val,
+                )
+            })?;
             if !added {
                 sift_r3_dt_tiered_drain_slot(&mut *g, set_index, slot)?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;

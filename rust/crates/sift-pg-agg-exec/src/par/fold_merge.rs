@@ -83,7 +83,9 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             if (*l_ptr).scanning && (*e_ptr).lean {
                 c_try(|| sift_agg_par_dist_export((*l_ptr).dist_out.cast(), put_fn, sarg))?;
             } else if !(*l_ptr).seen.is_null() {
-                group_dist_dict_drain(g_ptr, park_dist_cb, l_ptr.cast())?;
+                group_dist_dict_drain(g_ptr, |i, k, key| {
+                    c_try(|| park_dist_cb(l_ptr.cast(), i, k, key.as_ptr().cast(), key.len() as u32))
+                })?;
             }
             if let Some(ag) = (*g_ptr).r#gen.as_mut() {
                 agg_gen_hold(ag)?;
@@ -474,7 +476,7 @@ unsafe extern "C" fn par_loffer(loc: *mut c_void, tk: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let g = (*loc.cast::<CParLocal>()).g;
-            sift_agg_topk_run_offer_groups(tk.cast(), g, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
+            sift_agg_topk_run_offer_groups(&mut *tk.cast(), &mut *g, None)
         });
     }
 }
@@ -551,7 +553,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
     unsafe {
         pwt_pg_entry(|| {
             let (sp_r, hdr_r) = (&*sp, ParHdr::from_raw(hdr));
-            let e = &mut *mcxt_alloc0(cx, size_of::<CParEnv>())?.cast::<CParEnv>();
+            let e = &mut *mcxt_alloc0(&*cx, size_of::<CParEnv>())?.cast::<CParEnv>();
             e.spec = sp;
             e.part_spec = *sp_r;
             e.scan_spec = *sp_r;
@@ -566,12 +568,12 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             e.snap = snap;
             e.reader = par_reader(hdr_r)?.cast();
             e.scan = if hdr_r.n_children != 0 {
-                mcxt_alloc0(cx, (hdr_r.n_children as usize) * size_of::<*mut c_void>())?.cast()
+                mcxt_alloc0(&*cx, (hdr_r.n_children as usize) * size_of::<*mut c_void>())?.cast()
             } else {
                 ptr::null_mut()
             };
             e.lean = sift_agg_par_dist_lean(sp);
-            e.op = mcxt_alloc(cx, sp_r.calls.len().max(1) * size_of::<u32>())?.cast();
+            e.op = mcxt_alloc(&*cx, sp_r.calls.len().max(1) * size_of::<u32>())?.cast();
             let (part_groups, scan_groups) = par_groups_est_split(
                 u64::from(sp_r.groups_est),
                 hdr_r.radix_nparts,

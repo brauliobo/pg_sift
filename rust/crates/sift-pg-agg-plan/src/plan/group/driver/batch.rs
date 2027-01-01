@@ -225,7 +225,8 @@ unsafe fn grouped_slice_inner(
                 host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n))?;
             }
         }
-        sift_rs_group_gid_fold_slice_run(&mut *g, &mut *set, n, argvec)
+        let args = crate::guard::opt_slice(argvec.cast(), 2 * (&*grp.spec).calls.len());
+        sift_rs_group_gid_fold_slice_run(grp, st, n, args)
     }
 }
 unsafe fn batch_rows_inner(

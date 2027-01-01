@@ -26,7 +26,7 @@ SIFT_CARGO_FEATURES := $(SIFT_RUST_HOST_FEATURE)
 # The declarations of the PostgreSQL headers the library is built for (rust/crates/sift-pg-sys/bindings): one library for each major.
 SIFT_PG_MAJOR ?= $(or $(PG_MAJOR),18)
 ifeq ($(SIFT_RUST_HOST_FEATURE),host-pg)
-  SIFT_CARGO_FEATURES += pg$(SIFT_PG_MAJOR)
+  SIFT_CARGO_FEATURES += pg$(SIFT_PG_MAJOR) $(if $(VULKAN)$(SIFT_VULKAN),vulkan)
 endif
 ifdef SIFT_TESTING
   SIFT_CARGO_FEATURES += testing

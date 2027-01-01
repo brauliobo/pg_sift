@@ -160,7 +160,6 @@ extern PGDLLIMPORT const SiftF2HostOps sift_col_host_ops;
 extern PGDLLIMPORT const SiftF2HostOps sift_tbl_host_ops;
 extern const SiftStoreOps sift_f2_store_ops;
 extern const SiftScopeOps sift_f2_scope_ops;
-extern const SiftGpuOps sift_f2_gpu_ops;
 extern const SiftDictOps sift_f2_dict_ops;
 extern bool sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale);
 extern void sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftCell *c);

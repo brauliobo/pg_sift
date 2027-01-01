@@ -95,17 +95,20 @@ unsafe fn resolve_batch_slots(
             }
             return true;
         }
-        let mut keyvec = mr.keyvec.cast_const();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let mut old_cx = ptr::null_mut();
-        let st = exec_status(sift_r3_cells_enter_pg(&mut *g, bs, &mut keyvec, ptr::null(), 0, false, &mut old_cx), err);
-        if !st.is_ok() {
-            return false;
-        }
+        let keys = opt_slice(mr.keyvec.cast(), (&*gr.spec).keys.len());
+        let keyvec = match sift_r3_cells_enter_pg(gr, bsr, keys, &[], 0) {
+            Ok(keys) => keys,
+            Err(e) => {
+                exec_status(Err(e), err);
+                return false;
+            }
+        };
         let gr = &mut *g;
         gr.filters_active = false;
         gr.codes_in_flight = !gr.gkeys.is_null();
-        let st = exec_status(sift_rs_group_table_only(g, set0), err);
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set0);
+        let st = exec_status(sift_rs_group_table_only(&mut *g, index), err);
         if !st.is_ok() {
             (*g).codes_in_flight = false;
             return false;
@@ -139,7 +142,7 @@ unsafe fn resolve_batch_slots(
             }
         }
         (*g).codes_in_flight = false;
-        let st = sift_r3_cells_leave_pg(&mut *g, _mcxt, err);
+        let st = exec_status(sift_r3_cells_leave_pg(&mut *g, _mcxt), err);
         st.is_ok() && !(*g).spilled
     }
 }
@@ -249,8 +252,8 @@ unsafe fn flush_direct_batch(
         for &agg in aggs {
             *mr.argvec.add(agg as usize) = ptr::addr_of_mut!(mr.dv);
         }
-        let g_ref = &*g;
-        let tiers = group_dist_tiers(g_ref);
+        let tiers = group_dist_tiers(&*g);
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set0);
         let plain = (*set0).nk == 0;
         let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         if plain {
@@ -267,35 +270,21 @@ unsafe fn flush_direct_batch(
             }
         }
         for (i, &agg) in aggs.iter().enumerate() {
-            let f = if tiers { *g_ref.dfused.add(*g_ref.dslot.add(agg as usize) as usize) } else { -1 };
+            let f = if tiers { *(*g).dfused.add(*(*g).dslot.add(agg as usize) as usize) } else { -1 };
             let st = if f >= 0 {
-                let arms = collect_fused_arms(g_ref, f, aggs, i);
+                let arms = collect_fused_arms(&*g, f, aggs, i);
                 if arms == 0 {
                     continue;
                 }
                 if plain {
-                    exec_status(
-                        sift_rs_group_dist_fused_plain_arms(
-                            g,
-                            set0,
-                            f,
-                            ptr::addr_of!(mr.dv),
-                            arms,
-                            ptr::addr_of!(bs),
-                            ptr::null(),
-                        ),
-                        err,
-                    )
+                    exec_status(sift_rs_group_dist_fused_plain_arms(&mut *g, index, f, &mr.dv, arms, &bs, None), err)
                 } else {
-                    exec_status(
-                        sift_rs_group_dist_fused_group_arms(g, set0, f, ptr::addr_of!(mr.dv), arms, n as u16),
-                        err,
-                    )
+                    exec_status(sift_rs_group_dist_fused_group_arms(&mut *g, index, f, &mr.dv, arms, n as u16), err)
                 }
             } else if plain {
-                sift_rs_group_dist_plain(g, set0, agg, n as u16, bs.mask.as_ptr(), mr.argvec, err)
+                sift_rs_group_dist_plain(&mut *g, index, agg, n as u16, bs.mask.as_ptr(), mr.argvec, err)
             } else {
-                sift_rs_group_dist_group_rows(g, set0, agg, mr.argvec, n as u16, err)
+                sift_rs_group_dist_group_rows(&mut *g, index, agg, mr.argvec, n as u16, err)
             };
             if !st.is_ok() || err_failed(err) {
                 return false;
@@ -378,7 +367,13 @@ impl DirectFusedBuf {
         }
     }
 
-    unsafe fn flush(&mut self, g: *mut CSiftAggGroup, set0: *mut CAggSet, f: i32, err: *mut SiftErrBuf) -> bool {
+    unsafe fn flush(
+        &mut self,
+        g: &mut CSiftAggGroup,
+        index: sift_pg_agg_exec::spill::group::SetIndex,
+        f: i32,
+        err: *mut SiftErrBuf,
+    ) -> bool {
         let n = self.len;
         if n == 0 {
             return true;
@@ -386,14 +381,13 @@ impl DirectFusedBuf {
         let st = unsafe {
             exec_status(
                 sift_rs_group_dist_fused_direct_slice(
-                    g,
-                    set0,
+                    &mut *g,
+                    index,
                     f,
-                    self.gids.as_ptr(),
-                    self.vals.as_ptr(),
-                    self.masks.as_ptr(),
-                    self.slots.as_ptr(),
-                    n as u32,
+                    &self.gids[..n],
+                    &self.vals[..n],
+                    &self.masks[..n],
+                    &self.slots[..n],
                 ),
                 err,
             )
@@ -501,6 +495,7 @@ impl DistDirectCtx<'_> {
                 None
             };
             if let Some((f_id, arms)) = fast_fused {
+                let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*self.g, self.set0);
                 self.fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {
                     let ci = self.active_cis[ri];
@@ -535,14 +530,14 @@ impl DistDirectCtx<'_> {
                             self.fused_buf.len += take;
                             rest = tail;
                             if self.fused_buf.len == DIRECT_FUSED_CAP
-                                && !self.fused_buf.flush(self.g, self.set0, f_id, self.err)
+                                && !self.fused_buf.flush(&mut *self.g, index, f_id, self.err)
                             {
                                 return false;
                             }
                         }
                     }
                 }
-                return self.fused_buf.flush(self.g, self.set0, f_id, self.err);
+                return self.fused_buf.flush(&mut *self.g, index, f_id, self.err);
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
@@ -771,7 +766,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
                 }
             }
             if ok && !err_failed(err) {
-                let _ = sift_r3_cells_leave_pg(&mut *g, _mcxt, err);
+                let _ = exec_status(sift_r3_cells_leave_pg(&mut *g, _mcxt), err);
             } else {
                 drop(_mcxt);
             }

@@ -69,11 +69,11 @@ extern void sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder 
 typedef Datum (*SiftTopKValue) (void *ctx, int item, bool *isnull);
 typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, SortSupport order);
 typedef struct SiftGTopK SiftGTopK;
-#define sift_gtopk_new ((SiftGTopK *(*)(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties)) sift_vtbl_agg_exec_host_pg[115])
-#define sift_gtopk_put ((void (*)(SiftGTopK *t, const Datum *values, const bool *isnull)) sift_vtbl_agg_exec_host_pg[117])
-#define sift_gtopk_finish ((void (*)(SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[114])
-#define sift_gtopk_count ((uint32 (*)(const SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[113])
-#define sift_gtopk_next ((bool (*)(SiftGTopK *t, const Datum **values, const bool **isnull)) sift_vtbl_agg_exec_host_pg[116])
+#define sift_gtopk_new ((SiftGTopK *(*)(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties)) sift_vtbl_agg_exec_host_pg[111])
+#define sift_gtopk_put ((void (*)(SiftGTopK *t, const Datum *values, const bool *isnull)) sift_vtbl_agg_exec_host_pg[113])
+#define sift_gtopk_finish ((void (*)(SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[110])
+#define sift_gtopk_count ((uint32 (*)(const SiftGTopK *t)) sift_vtbl_agg_exec_host_pg[109])
+#define sift_gtopk_next ((bool (*)(SiftGTopK *t, const Datum **values, const bool **isnull)) sift_vtbl_agg_exec_host_pg[112])
 typedef struct SiftMom
 {
 	int64		n;
@@ -106,7 +106,7 @@ typedef struct SiftTextArena
 	MemoryContext chunks;
 	uint64		cap;
 } SiftTextArena;
-#define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[175])
+#define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[171])
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
 typedef struct AggDictSlot AggDictSlot;
 typedef struct AggCodeSlot
@@ -284,7 +284,7 @@ typedef bool (*GroupAccFn) (const SiftAggGroup *g, uint32 mask, const AggAcc *ac
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
 #define group_tables_next ((bool (*)(SiftAggGroup *g, Datum *values, bool *isnull)) sift_vtbl_agg_plan_host_pg[12])
-#define sift_rs_rows_text_at ((void (*)(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out)) sift_vtbl_agg_exec_host_pg[168])
+#define sift_rs_rows_text_at ((void (*)(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out)) sift_vtbl_agg_exec_host_pg[164])
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
 {
@@ -613,19 +613,19 @@ StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord
 				 offsetof(SiftParCoord, total_groups_out) - offsetof(SiftParCoord, total_rows_scanned) >= PG_CACHE_LINE_SIZE &&
 				 offsetof(SiftParCoord, parts) % PG_CACHE_LINE_SIZE == 0,
 				 "the hot words of the coordinator are on lines of their own");
-#define sift_par_coord_init ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[135])
-#define sift_par_coord_init_custom ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[136])
-#define sift_par_coord_reset ((void (*)(SiftParCoord *c)) sift_vtbl_agg_exec_host_pg[137])
-#define sift_par_worker_attach ((shm_mq_handle * (*)(SiftParCoord *c, dsm_segment *seg)) sift_vtbl_agg_exec_host_pg[155])
-#define sift_par_leader_queues ((shm_mq_handle ** (*)(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt)) sift_vtbl_agg_exec_host_pg[142])
+#define sift_par_coord_init ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[131])
+#define sift_par_coord_init_custom ((SiftParCoord * (*)(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap)) sift_vtbl_agg_exec_host_pg[132])
+#define sift_par_coord_reset ((void (*)(SiftParCoord *c)) sift_vtbl_agg_exec_host_pg[133])
+#define sift_par_worker_attach ((shm_mq_handle * (*)(SiftParCoord *c, dsm_segment *seg)) sift_vtbl_agg_exec_host_pg[151])
+#define sift_par_leader_queues ((shm_mq_handle ** (*)(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt)) sift_vtbl_agg_exec_host_pg[138])
 typedef struct SiftRadixLocal SiftRadixLocal;
 typedef struct SiftRadixSpillReader SiftRadixSpillReader;
 typedef void (*SiftRadixConsume) (void *arg, const void *rec, uint32 len);
 typedef struct SiftRadixSink SiftRadixSink;
-#define sift_radix_sink_new ((SiftRadixSink *(*)(shm_mq_handle *mqh, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[161])
-#define sift_radix_sink_put ((void (*)(SiftRadixSink *s, const void *rec, uint32 len)) sift_vtbl_agg_exec_host_pg[162])
-#define sift_radix_sink_finish ((void (*)(SiftRadixSink *s)) sift_vtbl_agg_exec_host_pg[160])
-#define sift_radix_drain ((void (*)(shm_mq_handle **mqh, int n, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[159])
+#define sift_radix_sink_new ((SiftRadixSink *(*)(shm_mq_handle *mqh, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[157])
+#define sift_radix_sink_put ((void (*)(SiftRadixSink *s, const void *rec, uint32 len)) sift_vtbl_agg_exec_host_pg[158])
+#define sift_radix_sink_finish ((void (*)(SiftRadixSink *s)) sift_vtbl_agg_exec_host_pg[156])
+#define sift_radix_drain ((void (*)(shm_mq_handle **mqh, int n, SiftRadixConsume consume, void *arg)) sift_vtbl_agg_exec_host_pg[155])
 #define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/par.h): a participant of this node makes its own */
 #define SIFT_PAR_MIN_SHARE_BYTES	SIFT_PAR_BUDGET_MIN_SLICE

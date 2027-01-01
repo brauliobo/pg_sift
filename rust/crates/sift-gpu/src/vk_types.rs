@@ -1,10 +1,9 @@
-//! Pure-Rust Vulkan compute ABI types, opcodes, chunk/table cache keys,
-//! and job/result descriptors mirroring `src/agg/vk/vk.h` and `src/agg/vk/vk.h`.
+//! The limits of a device job, and the names of the chunks and tables that a device keeps.
 
 pub const SIFT_VK_MAXCOLS: usize = 16;
 pub const SIFT_VK_MAXAGGS: usize = 16;
 pub const SIFT_VK_MAXKEYS: usize = 8;
-pub(crate) const SIFT_VK_GRANULE_ROWS: usize = 8192;
+pub const SIFT_VK_GRANULE_ROWS: usize = 8192;
 pub const SIFT_VK_RETRY_WORDS: usize = SIFT_VK_GRANULE_ROWS / 64;
 pub(crate) const SIFT_VK_MAX_DENSE_WORDS: u32 = 1u32 << 20;
 pub(crate) const SIFT_VK_SLAB_BYTES: u64 = 4 << 20;
@@ -52,6 +51,17 @@ pub enum VkMode {
     TopN = 3,
 }
 
+impl VkMode {
+    pub(crate) const fn from_u32(mode: u32) -> Self {
+        match mode {
+            0 => Self::Ungrouped,
+            1 => Self::Dense,
+            2 => Self::Hash,
+            _ => Self::TopN,
+        }
+    }
+}
+
 /// Post-hash table readback strategy (`SiftVkFinish`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
@@ -61,6 +71,17 @@ pub enum VkFinish {
     Count = 1,
     DenseCount = 2,
     TopK = 3,
+}
+
+impl VkFinish {
+    pub(crate) const fn from_u32(finish: u32) -> Self {
+        match finish {
+            0 => Self::Groups,
+            1 => Self::Count,
+            2 => Self::DenseCount,
+            _ => Self::TopK,
+        }
+    }
 }
 
 /// Immutable cache identity for one decoded `(relation, part, col, granule)` chunk (`SiftVkKey`).

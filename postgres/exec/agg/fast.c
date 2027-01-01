@@ -368,14 +368,6 @@ uint64 sift_fast_phase(uint64 index) {
 		sift_phase_visit(pwt_phase_res[index]);
 	return index < 18 ? (uint64)pwt_phase_res[index] : (uint64)SIFT_PHASE_agg_topn_f2_expand;
 }
-uint64 sift_fast_clear(TupleTableSlot *slot) {
-	ExecClearTuple(slot);
-	return 0;
-}
-uint64 sift_fast_store(TupleTableSlot *slot) {
-	ExecStoreVirtualTuple(slot);
-	return 0;
-}
 uint64 sift_fast_mvcc(Snapshot snap) { return IsMVCCSnapshot(snap); }
 uint64 sift_fast_disabled(const Path *path) { return sift_path_disabled(path); }
 uint64 sift_fast_size(const void *datum) { return VARSIZE(datum); }
@@ -395,7 +387,6 @@ uint64 sift_fast_scan(const CustomScanState *node, uint64 *out) {
 	   es ? (uint64)(es->es_instrument != 0) : 0);
 	return 0;
 }
-uint64 sift_fast_flags(const ExplainState *node) { return (uint64)((node->verbose ? 1U : 0U) | (node->analyze ? 2U : 0U)); }
 uint64 sift_fast_relation(RelationData *node, uint64 *out) {
 	p4(out, node->rd_index != NULL ? (uint64)node->rd_index->indrelid : 0,
 	   F64U((double)node->rd_rel->reltuples), (uint64)(int64)RelationGetNumberOfAttributes(node),

@@ -28,7 +28,7 @@ from lint_file_cache import apply_nice, cache_dir, cache_enabled, map_files, too
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOL_FILES = (pathlib.Path(__file__).resolve(),)
 SOURCES = ("rust/crates", "postgres", "include", "sqlite", "mariadb", "tools")
-SKIPPED = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$|^rust/crates/sift-pg-sys/bindings/")
+SKIPPED = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$|^rust/crates/sift-(pg-sys|vulkan)/bindings/")
 K, MIN_TOKENS, MIN_DISTINCT, COMMON, BLOCK_LINES, GAP, SHAPE = 10, 12, 4, 60, 12, 40, 0.5001
 
 MASK = re.compile(r'//[^\n]*|/\*.*?\*/|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\\n]|\\[^\n]{1,8}?)\'', re.S)

@@ -9,7 +9,9 @@
 #   cpu4  sift.gpu = off, 4 parallel workers
 #   gpu   sift.gpu = on:   first = the worker opens the device and the cache is empty (the chunks cross PCIe), rest = the chunks are resident
 #   auto  sift.gpu = auto: the cost model decides; the GPU: line of EXPLAIN says what it chose and why
-# Prints a TSV: query, mode, first_ms, median_of_rest_ms, gpu (the GPU: line of EXPLAIN ANALYZE). MODES="cpu1 cpu4" runs the CPU rows only.
+# The queries named after a constant of rust/crates/sift-gpu/src/cost.rs measure it: the time of the kernel by
+# the rows is ns per row, and what the first run sent by its stage and decode times is GB/s.
+# Prints a TSV: query, mode, first_ms, median_of_rest_ms, gpu (the GPU: line of EXPLAIN ANALYZE), then of the first and of the last run what was uploaded and the times on the device. MODES="cpu1 cpu4" runs the CPU rows only.
 # The numbers are Execution Time of EXPLAIN (ANALYZE, TIMING OFF). The integration tree's bench/sql/store/gen.sql makes orders_src.
 set -euo pipefail
 cd "${SIFT_TREE:-$(dirname "$0")/../..}"
@@ -27,6 +29,14 @@ QUERIES=(
 	"hash-group|SELECT customer_id, category, count(*), sum(amount), max(quantity) FROM orders GROUP BY 1, 2"
 	"expression|SELECT count(*), sum(amount * quantity - amount / (quantity + 1)) FROM orders"
 	"top-100|SELECT id, amount FROM orders ORDER BY amount DESC LIMIT 100"
+	"fast-1-column|SELECT sum(quantity) FROM orders"
+	"fast-2-columns|SELECT sum(quantity), sum(amount) FROM orders"
+	"fast-3-columns|SELECT sum(quantity), sum(amount), sum(customer_id) FROM orders"
+	"general-1-column|SELECT count(*) FROM orders WHERE quantity > 2 OR quantity < 0"
+	"general-2-columns|SELECT count(*) FROM orders WHERE quantity > 2 OR amount > 5"
+	"general-3-columns|SELECT count(*) FROM orders WHERE quantity > 2 OR amount > 5 OR customer_id < 7"
+	"hash-small|SELECT quantity, country, count(*) FROM orders GROUP BY 1, 2"
+	"hash-large|SELECT customer_id, count(*) FROM orders GROUP BY 1"
 )
 
 if ! psql -X -At -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DB'" | grep 1 >/dev/null; then
@@ -65,6 +75,9 @@ for q in "${QUERIES[@]}"; do
 		first=$(grep -m1 'Execution Time' "$out" | awk '{print $3}')
 		rest=$(grep 'Execution Time' "$out" | tail -n +2 | awk '{print $3}' | median)
 		gpu=$(grep -m1 'GPU:' "$out" | sed 's/^ *GPU: //' || true)
-		printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$mode" "$first" "$rest" "$gpu"
+		device() { grep "$2" "$out" | sed 's/^ *GPU [A-Za-z]*: //' | "$1" -n 1; }
+		printf '%s\t%s\t%s\t%s\t%s' "$name" "$mode" "$first" "$rest" "$gpu"
+		for run in head tail; do printf '\t%s\t%s' "$(device $run 'GPU Transfers:')" "$(device $run 'GPU Timing:')"; done
+		echo
 	done
 done

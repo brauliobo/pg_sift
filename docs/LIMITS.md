@@ -38,7 +38,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/planning.h` |
 | query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/expr/pg.h` `SIFT_CTE_READ_MAX_STEPS` |
 | elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vec.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
-| host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
 | arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
 | DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 | LIMIT + OFFSET of an ordered row Top-N that a parallel plan runs on compute threads | `1,024 rows` | the scan runs serially (the rows are the same) | — | `agg/par/ffi.h` `SIFT_PAR_ROWS_K_MAX` |
@@ -198,6 +197,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/ffi.h` `SIFT_COL_DELTA_MAX_PAGES` |
 | write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/ffi.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
+| host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `rust/crates/sift-gpu/src/vk_types.rs` `SIFT_VK_HOST_MAX_BYTES` |
 | expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/runs.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 | columns of the key_order option of a sift_col index or projection | `8 columns` | CREATE INDEX, ALTER INDEX or projection rejected | `key_order option` | `core/sift.h` `SIFT_KEY_ORDER_MAX` |
 | per-partition TID location indexes cached per backend | `64 partitions` | least recently used index is evicted (the rows are the same) | — | `rust/crates/sift-pg-f2-storage/src/storage/root/scan/locate.rs` `TID_INDEX_MAX` |

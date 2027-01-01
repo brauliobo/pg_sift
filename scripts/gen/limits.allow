@@ -38,7 +38,6 @@ SIFT_COL_DELTA_MAX_PAYLOAD	bound of an on-disk or shared-memory record or of a d
 SIFT_COL_DELTA_MAX_REC_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COMB_POOL_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_F2_PULL_MAX_CHILD	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_GPU_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_HORIZON_RING_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_KEY_PLAN_MAX_RANGES	inline storage for key ranges; longer lists allocate more ranges
 SIFT_KLL_MAX_LEVELS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
@@ -71,7 +70,6 @@ SIFT_AGG_MAX_INSETS	the most items (columns, keys, filters, masks, operations) o
 SIFT_AGG_MAX_SETS	the OR conjuncts a scan tests the zones of its units by (agg/vexpr.h): those past it prune no unit and the batch quals still test every row, the rows are the same
 SIFT_AGG_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_MASKS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_VK_AK_MAX_F	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
 SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one inline key (agg/group/fast.c): a set with more is not packed; the rows are the same
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary

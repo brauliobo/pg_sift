@@ -194,7 +194,7 @@ postgres/exec/agg/state.c	loop	sift_ca_expression
 postgres/exec/agg/state.c	sql	sift_approx_combine sift_approx_final
 postgres/exec/store/mem.c	allocate	sift_ile_alloc
 postgres/exec/store/mem.c	allocate*2 loop	sift_ile_close
-postgres/exec/agg/gpu.c	loop	sift_agg_preagg_reads_for_aggs sift_gpu_pg_fold sift_gpu_pg_idle sift_preagg_inputs_att_bloom
+postgres/exec/agg/gpu.c	loop	sift_agg_preagg_reads_for_aggs sift_preagg_inputs_att_bloom
 postgres/exec/agg/derived.c	allocate	sift_plan_limit
 postgres/exec/agg/derived.c	loop*3	two_preagg_sort_stored
 postgres/exec/store/loc.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep

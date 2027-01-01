@@ -175,13 +175,13 @@ typedef struct SiftChunkOpts
 	bool		framed_large;	/* Format 2.5 sift_col: frame large chunks (>= 16 KB) for partial frame I/O */
 } SiftChunkOpts;
 #define sift_chunk_framed ((bool (*)(const SiftChunk *c)) sift_vtbl_f2_storage_host_pg[12])
-#define sift_put_cc_ints ((int (*)(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[68])
+#define sift_put_cc_ints ((int (*)(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[67])
 extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
 #define sift_chunk_put ((void (*)(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[11])
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
 extern void sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z);
-#define sift_promo_strs ((void (*)(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len)) sift_vtbl_col_host_pg[67])
+#define sift_promo_strs ((void (*)(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len)) sift_vtbl_col_host_pg[66])
 typedef struct SiftPromoPrefix SiftPromoPrefix;
 extern void sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx);
 extern Size sift_prefix_get_head(const char *b, const char *end, SiftPromoPrefix *cx);
@@ -258,8 +258,8 @@ typedef struct SiftCfiltPred
 #define sift_cfilt_compile ((bool (*)(SiftCfiltPred *cp, const SiftColDef *def, const SiftColPred *p)) sift_vtbl_col_host_pg[1])
 typedef struct SiftStrMemo SiftStrMemo;
 #define SIFT_CFILT_WORDS		(SIFT_GRANULE_ROWS / 64)
-#define sift_granule_filter_compressed ((SiftCfiltResult (*)(const SiftGranuleView *v, const SiftCfiltPred *cp, uint64 *out_mask)) sift_vtbl_col_host_pg[37])
-#define sift_granule_filter_compressed_live ((SiftCfiltResult (*)(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)) sift_vtbl_col_host_pg[38])
+#define sift_granule_filter_compressed ((SiftCfiltResult (*)(const SiftGranuleView *v, const SiftCfiltPred *cp, uint64 *out_mask)) sift_vtbl_col_host_pg[36])
+#define sift_granule_filter_compressed_live ((SiftCfiltResult (*)(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask)) sift_vtbl_col_host_pg[37])
 #define sift_granule_filter_compressed_live_ex ((SiftCfiltResult (*)(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck)) sift_vtbl_col_gran[11])
 #define sift_granule_filter_compressed_live_a ((bool (*)(SiftArena *a, SiftErr *err, SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, SiftCfiltResult *res)) sift_vtbl_f2_storage_host_pg[187])
 #ifdef SIFT_TESTING

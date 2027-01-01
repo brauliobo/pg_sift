@@ -339,7 +339,7 @@ pub fn run_agg_cost(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
         n_ship: 0.0,
         qual_row: 0.0,
     };
-    let (nw, startup, total) = check_workers((&raw mut inp).cast(), sel, par, store, workers)?;
+    let (nw, startup, total) = check_workers(unsafe { &mut *(&raw mut inp).cast() }, sel, par, store, workers)?;
     let vals = [nw as u64, startup.to_bits(), total.to_bits()];
     let nulls = [false; 3];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
@@ -598,7 +598,7 @@ pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
         spec.keys =
             sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&key_col[..usize::from(keyed)])?.into_raw();
         spec.calls = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&aggs[..naggs])?.into_raw();
-        let g = check_group((&raw mut spec).cast())?.cast::<c_void>();
+        let g = check_group(&mut *(&raw mut spec).cast())?.cast::<c_void>();
         let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let mut kvalid = [0u64; SIFT_VEC_WORDS];
@@ -662,9 +662,7 @@ pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
         }
         let rsi = init_srf(fcinfo)?;
         sift_agg_group_finish(g.cast());
-        let add = crate::leaf::sift_r3_dist_finish_add_fn();
-        let key = 1u64;
-        match crate::leaf::direct::try_pg(|| add(g, 0, 0, (&raw const key).cast(), 8)) {
+        match crate::leaf::finish_add(&mut *g.cast(), 0, 0, &1u64.to_ne_bytes()) {
             Err(e) if e.to_string().contains("a pair came after the counts reached the groups") => {}
             Err(e) => return Err(e),
             Ok(()) => {

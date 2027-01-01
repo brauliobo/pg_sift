@@ -238,7 +238,8 @@ fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
         ps.n_ord = g.spec.n_part + g.spec.n_ord;
         let np = g.spec.n_part.max(0) as usize;
         let no = g.spec.n_ord.max(0) as usize;
-        let ord_arr = mcxt_alloc(g.cx, (ps.n_ord as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
+        let ord_arr =
+            mcxt_alloc(&*g.cx.cast(), (ps.n_ord as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
         ps.r#type = g.spec.vtype;
         ps.scale = g.spec.scale;
         ps.typid = g.spec.typid;
@@ -537,10 +538,10 @@ pub fn sift_win_regroup_over(
                 typid: [0; SIFT_AGG_MAX_COLS],
                 collid: [0; SIFT_AGG_MAX_COLS],
                 n_part: np,
-                part_slot: mcxt_alloc(cx, np_u * size_of::<c_int>())?.cast(),
+                part_slot: mcxt_alloc(&*cx.cast(), np_u * size_of::<c_int>())?.cast(),
                 part_collid: spec.part_collid,
                 n_ord: no,
-                ord: mcxt_alloc(cx, (no.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast(),
+                ord: mcxt_alloc(&*cx.cast(), (no.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast(),
                 keep: window_keep(spec),
                 max_bytes,
             };
@@ -564,21 +565,21 @@ pub fn sift_win_regroup_over(
                 ok.collid = coll;
                 rg.collid[ok.slot as usize] = coll;
             }
-            let g = &mut *mcxt_alloc0(cx, size_of::<Regroup>())?.cast::<Regroup>();
+            let g = &mut *mcxt_alloc0(&*cx.cast(), size_of::<Regroup>())?.cast::<Regroup>();
             g.inp = src;
             g.cx = cx;
             g.data_cx = c_try(|| sift_mem_allocset_create(cx, c"sift win regroup data".as_ptr()))?.cast();
-            g.tmp_cx = mcxt_create_small(cx, c"sift win regroup tmp")?;
-            g.spill_cx = mcxt_create_small(cx, c"sift win regroup spill")?;
+            g.tmp_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift win regroup tmp")?;
+            g.spill_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift win regroup spill")?;
             g.spec = rg;
-            g.key = mcxt_alloc0(cx, np_u * size_of::<i64>())?.cast();
-            g.nulls = mcxt_alloc0(cx, np_u)?.cast();
-            g.genkeys = mcxt_alloc0(cx, np_u * size_of::<*mut c_void>())?.cast();
-            g.nan_code = mcxt_alloc0(cx, np_u * size_of::<u32>())?.cast();
-            g.ord_cmp = mcxt_alloc0(cx, (no.max(1) as usize) * FMGR_INFO_SIZE)?.cast();
-            g.spill_peer = mcxt_alloc0(cx, (np_u + no_u) * size_of::<*mut i64>())?.cast();
-            g.opeer = mcxt_alloc0(cx, (np_u + no_u) * size_of::<[i64; VEC_LEN]>())?.cast();
-            g.ovec = mcxt_alloc0(cx, (nc_u + 1 + no_u) * size_of::<CSiftVec>())?.cast();
+            g.key = mcxt_alloc0(&*cx, np_u * size_of::<i64>())?.cast();
+            g.nulls = mcxt_alloc0(&*cx, np_u)?.cast();
+            g.genkeys = mcxt_alloc0(&*cx, np_u * size_of::<*mut c_void>())?.cast();
+            g.nan_code = mcxt_alloc0(&*cx, np_u * size_of::<u32>())?.cast();
+            g.ord_cmp = mcxt_alloc0(&*cx, (no.max(1) as usize) * FMGR_INFO_SIZE)?.cast();
+            g.spill_peer = mcxt_alloc0(&*cx, (np_u + no_u) * size_of::<*mut i64>())?.cast();
+            g.opeer = mcxt_alloc0(&*cx, (np_u + no_u) * size_of::<[i64; VEC_LEN]>())?.cast();
+            g.ovec = mcxt_alloc0(&*cx, (nc_u + 1 + no_u) * size_of::<CSiftVec>())?.cast();
             for c in 0..nc_u {
                 invariant_check(
                     sift_agg_exec::win::regroup::regroup_type_ok(rg.vtype[c]),
@@ -591,8 +592,9 @@ pub fn sift_win_regroup_over(
                     g.typlen[c] = tl;
                     g.typbyval[c] = bv;
                 }
-                g.obuf[c] = mcxt_alloc_aligned(cx, g.esz[c] * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
-                g.ostate[c] = mcxt_alloc0(cx, VEC_LEN)?.cast();
+                g.obuf[c] =
+                    mcxt_alloc_aligned(&*cx.cast(), g.esz[c] * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
+                g.ostate[c] = mcxt_alloc0(&*cx.cast(), VEC_LEN)?.cast();
             }
             let gkeys = opt_slice_mut(g.genkeys, np_u);
             for k in 0..np_u {
@@ -616,7 +618,13 @@ pub fn sift_win_regroup_over(
                 if rg.vtype[sl] == SVEC_DATUM && rg.typid[sl] != 0 {
                     let bt = c_try(|| getBaseType(rg.typid[sl]))?;
                     let fdst = g.ord_cmp.add(k * FMGR_INFO_SIZE);
-                    let _ = pwt_type(bt, PG_TC_CMP_PROC_FINFO, fdst.cast(), cx, false)?;
+                    let _ = pwt_type(
+                        bt,
+                        PG_TC_CMP_PROC_FINFO,
+                        fdst.cast::<sift_pg_base::sys::pg::FmgrInfo>().as_mut(),
+                        cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                        false,
+                    )?;
                 }
             }
             let max_r = sift_host_limit_get(c"win_regroup_rows".as_ptr(), RG_MAX_ROWS) as u64;

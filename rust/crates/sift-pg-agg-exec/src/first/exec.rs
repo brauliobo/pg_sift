@@ -67,24 +67,24 @@ struct FirstEntry {
 }
 
 #[repr(C)]
-struct FirstPass {
-    cx: *mut HostMemCtx,
+pub(crate) struct FirstPass {
+    pub(crate) cx: *mut HostMemCtx,
     tab: *mut FirstEntry,
     cap: u32,
     n: u32,
     emit_at: u32,
     level: i32,
     full: bool,
-    part: [*mut Tuplestorestate; FIRST_PARTS],
-    sort: *mut SiftBlockSort,
+    pub(crate) part: [*mut Tuplestorestate; FIRST_PARTS],
+    pub(crate) sort: *mut SiftBlockSort,
     seq: i64,
-    last: *mut sift_pg_base::sys::pg::MinimalTupleData,
+    pub(crate) last: *mut sift_pg_base::sys::pg::MinimalTupleData,
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstSpill {
-    rows: *mut Tuplestorestate,
+    rows: ptr::NonNull<Tuplestorestate>,
     level: i32,
 }
 
@@ -93,7 +93,7 @@ pub struct First {
     cx: *mut HostMemCtx,
     k: CSiftAggFirstKeys,
     budget: u64,
-    pg_state: *mut FirstPgState,
+    pg_state: ptr::NonNull<FirstPgState>,
     cur: *mut FirstPass,
     pending: *mut FirstSpill,
     npending: usize,
@@ -107,11 +107,8 @@ unsafe fn pass_new(f: &mut First, level: i32) -> Result<*mut FirstPass, SiftErro
         let p_ptr = pg_alloc_bytes(f.cx, size_of::<FirstPass>(), 8, true)?.cast::<FirstPass>();
         let p = &mut *p_ptr;
         p.level = level;
-        match sift_r3_first_pass_new_pg(&*f.cx, &*f.pg_state, &f.k, f.budget, level == FIRST_MAX_LEVEL) {
-            Ok((cx, sort)) => {
-                p.cx = cx;
-                p.sort = sort;
-            }
+        match sift_r3_first_pass_new_pg(&*f.cx, f.pg_state.as_ref(), &f.k, f.budget, p, level == FIRST_MAX_LEVEL) {
+            Ok(()) => {}
             Err(e) => {
                 sift_host_free(p_ptr);
                 return Err(e);
@@ -124,7 +121,7 @@ unsafe fn pass_new(f: &mut First, level: i32) -> Result<*mut FirstPass, SiftErro
 
 unsafe fn pass_free(p: *mut FirstPass) {
     unsafe {
-        sift_r3_first_pass_free_pg((*p).cx, (*p).sort);
+        sift_r3_first_pass_free_pg(&mut *p);
         sift_host_free(p);
     }
 }
@@ -160,7 +157,7 @@ unsafe fn tab_grow(p: &mut FirstPass) -> Result<(), SiftError> {
 
 unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Result<(), SiftError> {
     unsafe {
-        let hash = sift_r3_first_row_hash(&*f.pg_state, &f.k, slot, p.level)?;
+        let hash = sift_r3_first_row_hash(f.pg_state.as_ref(), &f.k, slot, p.level)?;
         let tab = crate::guard::opt_slice_mut(p.tab, p.cap as usize);
         let mut found_idx: Option<usize> = None;
         if p.cap > 0 {
@@ -171,7 +168,7 @@ unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
                 if e.tup.is_null() {
                     break;
                 }
-                if e.hash == hash && sift_r3_first_same_group_held(&*f.pg_state, &f.k, slot, e.tup)? {
+                if e.hash == hash && sift_r3_first_same_group_held(f.pg_state.as_ref(), &f.k, slot, &*e.tup)? {
                     found_idx = Some(i as usize);
                     break;
                 }
@@ -179,10 +176,10 @@ unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
             }
         }
         if let Some(idx) = found_idx {
-            if !sift_r3_first_sorts_before_held(&*f.pg_state, &f.k, slot)? {
+            if !sift_r3_first_sorts_before_held(f.pg_state.as_ref(), &f.k, slot)? {
                 return Ok(());
             }
-            let new_tup = sift_r3_first_copy_min_tup(&*p.cx, slot)?;
+            let new_tup = sift_r3_first_copy_min_tup(&*p.cx, slot)?.as_ptr();
             let e = &mut tab[idx];
             sift_host_free(e.tup);
             e.tup = new_tup;
@@ -195,14 +192,14 @@ unsafe fn hash_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
         if p.full {
             let part = ((hash >> 24) as usize) % FIRST_PARTS;
             let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
-            sift_r3_first_spill_put(&*f.cx, &mut p.part[part], slot, kb)?;
+            sift_r3_first_spill_put(&*f.cx, p, part, slot, kb)?;
             f.st.spilled_rows += 1;
             return Ok(());
         }
         if p.cap == 0 || (u64::from(p.n) + 1) * 10 > u64::from(p.cap) * 7 {
             tab_grow(p)?;
         }
-        let tup = sift_r3_first_copy_min_tup(&*p.cx, slot)?;
+        let tup = sift_r3_first_copy_min_tup(&*p.cx, slot)?.as_ptr();
         tab_insert(crate::guard::opt_slice_mut(p.tab, p.cap as usize), FirstEntry { hash, tup });
         p.n += 1;
         Ok(())
@@ -214,11 +211,11 @@ unsafe fn pass_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
         let res = if !p.sort.is_null() {
             let seq = p.seq;
             p.seq += 1;
-            sift_r3_first_sort_offer(&*f.pg_state, &*p.sort, slot, seq)
+            sift_r3_first_sort_offer(f.pg_state.as_ref(), &*p.sort, slot, seq)
         } else {
             hash_offer(f, p, slot)
         };
-        sift_r3_first_row_cx_reset(&*f.pg_state);
+        sift_r3_first_row_cx_reset(f.pg_state.as_ref());
         res
     }
 }
@@ -226,9 +223,7 @@ unsafe fn pass_offer(f: &mut First, p: &mut FirstPass, slot: &HostSlot) -> Resul
 unsafe fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), SiftError> {
     unsafe {
         for i in 0..FIRST_PARTS {
-            if p.part[i].is_null() {
-                continue;
-            }
+            let Some(rows) = ptr::NonNull::new(p.part[i]) else { continue };
             if f.npending == f.pending_cap {
                 let ncap = (f.pending_cap * 2).max(16);
                 let ptr = if f.pending.is_null() {
@@ -239,7 +234,7 @@ unsafe fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), S
                 f.pending = ptr.cast();
                 f.pending_cap = ncap;
             }
-            *f.pending.add(f.npending) = FirstSpill { rows: p.part[i], level: p.level + 1 };
+            *f.pending.add(f.npending) = FirstSpill { rows, level: p.level + 1 };
             f.npending += 1;
             p.part[i] = ptr::null_mut();
         }
@@ -294,15 +289,7 @@ impl First {
                 if !p.sort.is_null() {
                     let first_call = p.emit_at == 0;
                     p.emit_at = p.emit_at.wrapping_add(1);
-                    if sift_r3_first_sort_next(
-                        &*self.pg_state,
-                        &self.k,
-                        &*p.cx,
-                        &*p.sort,
-                        first_call,
-                        &mut p.last,
-                        slot,
-                    )? {
+                    if sift_r3_first_sort_next(self.pg_state.as_ref(), &self.k, p, first_call, slot)? {
                         self.st.groups += 1;
                         return Ok(true);
                     }
@@ -313,7 +300,7 @@ impl First {
                         p.emit_at += 1;
                         let tup = tab[idx].tup;
                         if !tup.is_null() {
-                            sift_r3_first_store_tup(tup, slot);
+                            sift_r3_first_store_tup(&*tup, slot);
                             self.st.groups += 1;
                             return Ok(true);
                         }
@@ -332,7 +319,7 @@ impl First {
                         }
                     };
                     let replay = (|| -> Result<(), SiftError> {
-                        while let Some(sp_slot) = sift_r3_first_tstore_get(&*self.pg_state, sp.rows)? {
+                        while let Some(sp_slot) = sift_r3_first_tstore_get(self.pg_state.as_ref(), sp.rows)? {
                             check_interrupts()?;
                             pass_offer(self, &mut *next_p, sp_slot)?;
                         }
@@ -359,7 +346,7 @@ impl First {
             if !self.cur.is_null() {
                 let p = &mut *self.cur;
                 for part in p.part {
-                    if !part.is_null() {
+                    if let Some(part) = ptr::NonNull::new(part) {
                         sift_r3_first_tstore_end(part);
                     }
                 }
@@ -371,7 +358,7 @@ impl First {
             if !self.pending.is_null() {
                 sift_host_free(self.pending);
             }
-            sift_r3_first_free_pg(&*self.pg_state);
+            sift_r3_first_free_pg(self.pg_state.as_ref());
             self.st
         }
     }

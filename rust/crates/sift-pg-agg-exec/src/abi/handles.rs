@@ -1,5 +1,4 @@
 use crate::abi::externs::sift_rs_own;
-use crate::abi::pg_leaves::pg_realloc;
 use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pwt_pg_entry,
 };
@@ -27,6 +26,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
 use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
 /* ---- SiftWinCarry ---- */
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_par_words_new(
 ) -> *mut CSiftParWords {
     unsafe {
         pwt_pg_entry(|| {
-            let w = mcxt_alloc0(cx, size_of::<CSiftParWords>())?.cast::<CSiftParWords>();
+            let w = mcxt_alloc0(&*cx.cast(), size_of::<CSiftParWords>())?.cast::<CSiftParWords>();
             (*w).rs = sift_rs_par_words_new(sh.cast(), cap);
             (*w).own = c_try(|| sift_rs_own(cx, (*w).rs, sift_rs_par_words_drop))?;
             Ok(w)
@@ -114,12 +114,13 @@ pub unsafe extern "C" fn sift_agg_gsink_new(
 ) -> *mut CSiftAggGSink {
     unsafe {
         pwt_pg_entry(|| {
-            let k = mcxt_alloc0(cx, size_of::<CSiftAggGSink>())?.cast::<CSiftAggGSink>();
+            let k = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggGSink>())?.cast::<CSiftAggGSink>();
             (*k).gs = *gs;
             (*k).nthreads = nthreads;
             (*k).full.store(false, Ordering::Relaxed);
             for t in 0..(nthreads as usize) {
-                let st = mcxt_alloc_aligned(cx, size_of::<RadixOut>(), SIFT_ARENA_ALIGN, true)?.cast::<RadixOut>();
+                let st =
+                    mcxt_alloc_aligned(&*cx.cast(), size_of::<RadixOut>(), SIFT_ARENA_ALIGN, true)?.cast::<RadixOut>();
                 (*st).init(c_try(|| sift_arena_create(cx, bytes))?.cast());
                 (*k).s[t] = st;
             }
@@ -177,12 +178,13 @@ pub(crate) unsafe fn resize_text(
             return Ok(ptr::null_mut());
         }
         if !p.is_null() {
-            return pg_realloc(p, need);
+            return sift_pg_base::pg::repalloc_checked(p, need);
         }
         if ar.chunks.is_null() {
-            ar.chunks = mcxt_create_small(ar.cx, c"Sift aggregate state chunks")?;
+            ar.chunks =
+                mcxt_create_small(ar.cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"Sift aggregate state chunks")?;
         }
-        mcxt_alloc(ar.chunks, need).map(|p| p.cast())
+        mcxt_alloc(&*ar.chunks.cast(), need).map(|p| p.cast())
     }
 }
 pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
@@ -295,11 +297,11 @@ pub unsafe fn sift_win_carry_open(
     unsafe {
         pwt_pg_entry(|| {
             let nv = nvars as usize;
-            let slots = mcxt_alloc(cx, nv * size_of::<c_int>())?.cast::<c_int>();
-            let typids = mcxt_alloc(cx, nv * size_of::<u32>())?.cast::<u32>();
+            let slots = mcxt_alloc(&*cx.cast(), nv * size_of::<c_int>())?.cast::<c_int>();
+            let typids = mcxt_alloc(&*cx.cast(), nv * size_of::<u32>())?.cast::<u32>();
             let mut cand: CSiftAggInput = ptr::read(in_p);
             for (i, &v) in sift_pg_base::guard::opt_slice(vars, nv).iter().enumerate() {
-                let f = node_fields(0, v.cast())?;
+                let f = node_fields::var(live(v)?);
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;
                 let mut col: CSiftAggInCol = FromZeros::new_zeroed();
@@ -316,7 +318,7 @@ pub unsafe fn sift_win_carry_open(
             }
             ptr::write(in_p, cand);
             let cs = CSiftWinCarrySpec { nvars, slot: slots, typid: typids, max_bytes };
-            let c = mcxt_alloc(cx, size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
+            let c = mcxt_alloc(&*cx.cast(), size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
             let c = &mut *c;
             let (rs, own) = pg_own_box(cx, sift_rs_win_carry_create(&cs))?;
             c.rs = rs.cast();

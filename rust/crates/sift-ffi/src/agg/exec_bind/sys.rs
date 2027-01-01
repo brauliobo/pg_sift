@@ -1,6 +1,8 @@
 use sift_pg_agg_exec::host::SysHooks;
 pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
+    gpu_shared: crate::sys::shm::segments::gpu_shared,
+    #[cfg(feature = "host-pg")]
     sift_cache_register: crate::sys::crt::cachebudget_evict::sift_cache_register,
     #[cfg(feature = "host-pg")]
     sift_cache_tick: crate::sys::crt::cachebudget_evict::sift_cache_tick,

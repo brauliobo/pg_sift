@@ -205,7 +205,7 @@ pub(crate) unsafe fn group_slot_of(
                     let text = &*str_in.add(k);
                     crate::leaf::append_text_key(buf, opt_slice(text.p.cast(), text.len as usize))?;
                 } else {
-                    crate::leaf::append_bytes(buf, &(*key.add(k)).to_ne_bytes())?;
+                    crate::leaf::append_bytes(&mut *buf, &(*key.add(k)).to_ne_bytes())?;
                 }
             }
             return insert_wide(ht_r, buf, nulls);
@@ -239,7 +239,7 @@ pub(crate) unsafe fn group_keys_put(
                 let s = &*str_in.add(k as usize);
                 if s.p.is_null() {
                     let v = *key.add(k as usize);
-                    append_bytes(out, &v.to_ne_bytes())?;
+                    append_bytes(&mut *out, &v.to_ne_bytes())?;
                     aggk_hash1(v as u64)
                 } else {
                     let kh = sift_aggk_hash_bytes(s.p.cast(), s.len);
@@ -326,6 +326,8 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let put: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) =
+        unsafe { crate::abi::pg_leaves::fn_ptr(put_fn.cast()) };
     let ht = ht.cast::<CSiftSaltedHT>();
     let res = (|| -> Result<(), SiftError> {
         unsafe {
@@ -391,7 +393,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 hdr.put_u32(SIFT_REC_OWN);
                 hdr.put_u64(hash);
                 hdr.put_u64(nulls);
-                sift_r3_sp_own_put_cb(put_fn.cast(), arg.cast(), hash, out_r.buf, len32)?;
+                c_try(|| put(arg, hash, out_r.buf.cast(), len32))?;
             }
             c_try(|| crate::abi::inline::sift_hbytes_free(out_r))
         }

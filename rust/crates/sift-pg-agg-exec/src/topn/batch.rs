@@ -1,7 +1,7 @@
 use crate::abi::entry::{sift_agg_rows_finish, sift_agg_rows_new, sift_agg_rows_next};
 use crate::abi::par::{
-    PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM, PWT_TAG_RELABEL,
-    PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR, SIFT_TOURN_MAX_KEYS,
+    PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_RELABEL, PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR,
+    SIFT_TOURN_MAX_KEYS,
 };
 use crate::abi::pg_leaves::{
     ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl, exprType,
@@ -26,19 +26,23 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::rows::sift_agg_rows_end;
-use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push};
+use crate::topn::tourn::{CSiftTournament, sift_tourn_offer, sift_tourn_push};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::PgList;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_exec::topn_scan::datum_order_i64;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Executor;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::{Const, Node, Param, ParamKind, Var};
 const BT_LESS_STRAT: i32 = 1;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
 const BT_GREATER_STRAT: i32 = 5;
@@ -53,39 +57,38 @@ struct TblTopSrc {
     estate: *mut sift_abi::PgExecutorState,
     cx: *mut HostMemCtx,
     spec: CSiftAggTopNSpec,
-    clauses: *mut sift_abi::PgList,
+    clauses: *mut PgList,
     key_slot: [c_int; SIFT_TOURN_MAX_KEYS],
     skips: CSiftAggSkipStats,
     fetches: u64,
 }
 unsafe fn strip_domain_relabel(n: *mut sift_abi::PgNode) -> Result<*mut c_void, SiftError> {
-    if node_tag(n.cast()) != PWT_TAG_RELABEL {
-        return Ok(n.cast());
-    }
-    let rf = node_fields(22, n.cast())?;
-    let arg: *mut u8 = u64_p(rf[0]);
-    if node_tag(arg.cast()) == PWT_TAG_VAR {
-        let bt = unsafe { c_try(|| getBaseType(exprType(arg.cast())))? };
-        if bt == (rf[1] as u32) {
-            return Ok(arg.cast());
+    unsafe {
+        if node_tag(PgRef::from_raw(n.cast())) != PWT_TAG_RELABEL {
+            return Ok(n.cast());
         }
+        let rf = node_fields::unwrap(live(n)?);
+        let arg: *mut u8 = u64_p(rf[0]);
+        if node_tag(PgRef::from_raw(arg.cast())) == PWT_TAG_VAR {
+            let bt = c_try(|| getBaseType(exprType(arg.cast())))?;
+            if bt == (rf[1] as u32) {
+                return Ok(arg.cast());
+            }
+        }
+        Ok(n.cast())
     }
-    Ok(n.cast())
 }
-fn index_operand_ok(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let tag = node_tag(n.cast());
-    if tag == PWT_TAG_CONST {
-        return Ok(node_fields(1, n.cast())?[1] == 0);
-    }
-    Ok(tag == PWT_TAG_PARAM && node_fields(2, n.cast())?[0] == PG_PARAM_EXTERN)
+fn index_operand_ok(n: PgRef<'_, Node>) -> bool {
+    n.cast::<Const>().is_some_and(|c| !c.constisnull())
+        || n.cast::<Param>().is_some_and(|p| p.paramkind() == ParamKind::PARAM_EXTERN)
 }
 unsafe fn index_var_ok(
-    v: *const sift_pg_base::sys::pg::Var,
+    v: PgRef<'_, Var>,
     rti: u32,
     schema: &CSiftStoreSchema,
     need_opfamily: bool,
 ) -> Result<bool, SiftError> {
-    let vf = node_fields(0, v.cast())?;
+    let vf = node_fields::var(v);
     let vno = vf[0] as u32;
     let vatt = vf[1] as i64 as i32;
     let vtype = vf[3] as u32;
@@ -110,42 +113,42 @@ unsafe fn clause_to_indexqual(
     rti: u32,
     schema: &CSiftStoreSchema,
 ) -> Result<*mut c_void, SiftError> {
-    let tag = node_tag(clause.cast());
     unsafe {
+        let tag = node_tag(PgRef::from_raw(clause.cast()));
         if tag == PWT_TAG_NULLTEST {
-            let nf = node_fields(5, clause.cast())?;
+            let nf = node_fields::nulltest(live(clause)?);
             if nf[0] != 0 {
                 return Ok(ptr::null_mut());
             }
             let arg = strip_domain_relabel(u64_p(nf[1]))?;
-            if node_tag(arg.cast()) == PWT_TAG_VAR && index_var_ok(arg.cast(), rti, schema, false)? {
+            if node_tag(PgRef::from_raw(arg.cast())) == PWT_TAG_VAR && index_var_ok(live(arg)?, rti, schema, false)? {
                 return Ok(c_try(|| sift_plan_nulltest(clause.cast(), arg.cast()))?.cast());
             }
             return Ok(ptr::null_mut());
         }
         if tag == PWT_TAG_OPEXPR {
-            let of = node_fields(3, clause.cast())?;
+            let of = node_fields::operator(live(clause)?);
             let mut opno = of[0] as u32;
-            let args: *mut sift_abi::PgList = u64_p(of[1]);
-            if list_len(args) != 2 {
+            let args: *mut PgList = u64_p(of[1]);
+            if list_len(args.cast::<PgList>().as_ref()) != 2 {
                 return Ok(ptr::null_mut());
             }
-            let mut l = strip_domain_relabel(list_nth_ptr(args, 0).cast())?;
-            let mut r = strip_domain_relabel(list_nth_ptr(args, 1).cast())?;
-            if node_tag(r.cast()) == PWT_TAG_VAR && index_operand_ok(l.cast())? {
+            let mut l = strip_domain_relabel(list_nth_ptr(args.cast::<PgList>().as_ref(), 0).cast())?;
+            let mut r = strip_domain_relabel(list_nth_ptr(args.cast::<PgList>().as_ref(), 1).cast())?;
+            if node_tag(PgRef::from_raw(r.cast())) == PWT_TAG_VAR && index_operand_ok(live(l)?) {
                 opno = c_try(|| get_commutator(opno))?;
                 if opno == 0 {
                     return Ok(ptr::null_mut());
                 }
                 core::mem::swap(&mut l, &mut r);
             }
-            if node_tag(l.cast()) != PWT_TAG_VAR
-                || !index_operand_ok(r.cast())?
-                || !index_var_ok(l.cast(), rti, schema, true)?
+            if node_tag(PgRef::from_raw(l.cast())) != PWT_TAG_VAR
+                || !index_operand_ok(live(r)?)
+                || !index_var_ok(live(l)?, rti, schema, true)?
             {
                 return Ok(ptr::null_mut());
             }
-            let vatt = node_fields(0, l.cast_const().cast())?[1] as i64 as usize;
+            let vatt = node_fields::var(live(l)?)[1] as i64 as usize;
             let opfam = *schema.att_opfamily.add(vatt);
             let strat = c_try(|| get_op_opfamily_strategy(opno, opfam))?;
             if !(BT_LESS_STRAT..=BT_GREATER_STRAT).contains(&strat) {
@@ -154,22 +157,22 @@ unsafe fn clause_to_indexqual(
             return Ok(c_try(|| sift_plan_operator(clause.cast(), l.cast(), opno, r.cast()))?.cast());
         }
         if tag == PWT_TAG_SCALARARRAYOP {
-            let sf = node_fields(6, clause.cast())?;
+            let sf = node_fields::scalar_array(live(clause)?);
             let opno = sf[0] as u32;
-            let args: *mut sift_abi::PgList = u64_p(sf[2]);
-            if sf[1] == 0 || list_len(args) != 2 {
+            let args: *mut PgList = u64_p(sf[2]);
+            if sf[1] == 0 || list_len(args.cast::<PgList>().as_ref()) != 2 {
                 return Ok(ptr::null_mut());
             }
-            let l = strip_domain_relabel(list_nth_ptr(args, 0).cast())?;
-            let r = list_nth_ptr(args, 1);
-            if node_tag(l.cast()) != PWT_TAG_VAR
-                || node_tag(r.cast()) != PWT_TAG_CONST
-                || node_fields(1, r)?[1] != 0
-                || !index_var_ok(l.cast(), rti, schema, true)?
+            let l = strip_domain_relabel(list_nth_ptr(args.cast::<PgList>().as_ref(), 0).cast())?;
+            let r = list_nth_ptr(args.cast::<PgList>().as_ref(), 1);
+            if node_tag(PgRef::from_raw(l.cast())) != PWT_TAG_VAR
+                || node_tag(PgRef::from_raw(r.cast())) != PWT_TAG_CONST
+                || node_fields::constant(live(r)?)[1] != 0
+                || !index_var_ok(live(l)?, rti, schema, true)?
             {
                 return Ok(ptr::null_mut());
             }
-            let vatt = node_fields(0, l.cast_const().cast())?[1] as i64 as usize;
+            let vatt = node_fields::var(live(l)?)[1] as i64 as usize;
             let opfam = *schema.att_opfamily.add(vatt);
             if c_try(|| get_op_opfamily_strategy(opno, opfam))? != BT_EQUAL_STRAT {
                 return Ok(ptr::null_mut());
@@ -181,7 +184,7 @@ unsafe fn clause_to_indexqual(
 }
 unsafe extern "C" fn tbl_seed_cb(_vsrc: *mut c_void, t: *mut c_void) {
     unsafe {
-        let _ = sift_tourn_push(t.cast(), STOK_L0_SLAB, 0, 0, 0, ptr::null(), ptr::null());
+        let _ = sift_tourn_push(&*t.cast(), STOK_L0_SLAB, 0, 0, 0, None, None);
     }
 }
 unsafe extern "C" fn tbl_expand_cb(_vsrc: *mut c_void, _t: *mut c_void, _tok: *const c_void) {}
@@ -189,6 +192,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
     unsafe {
         pwt_pg_entry(|| {
             let s = &mut *vsrc.cast::<TblTopSrc>();
+            let t = &*t.cast::<CSiftTournament>();
             if !s.ops.is_null() {
                 return tbl_scan_pruned_exec(s, t);
             }
@@ -224,7 +228,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
         });
     }
 }
-unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), SiftError> {
+unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
     unsafe {
         let spec = &s.spec;
         let ops = &*s.ops;
@@ -267,7 +271,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.topk = spec.rows as u32;
             agg_spec.topk_ties = spec.with_ties;
             agg_spec.vqual = vqual;
-            agg_spec.vqual_prune_n = list_len(vqual.cast());
+            agg_spec.vqual_prune_n = list_len(vqual.cast::<PgList>().as_ref());
             let estate = &*s.estate;
             let snap = estate.snapshot().map_or(ptr::null_mut(), |sn| sn.as_ptr());
             let params = estate.parameters();
@@ -315,7 +319,7 @@ unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), 
                         row.key[k] = datum_order_i64(d, spec.key[k].typid);
                     }
                 }
-                let _ = c_try(|| sift_tourn_offer(t.cast(), (&raw const row).cast()))?;
+                let _ = c_try(|| sift_tourn_offer(t, (&raw const row).cast()))?;
             }
             sift_agg_rows_end(rows);
             s.skips.granules = stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
@@ -367,7 +371,7 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
     spec: *const CSiftAggTopNSpec,
     inp: *const CSiftAggInput,
     quals: *const c_void,
-    clauses: *mut sift_abi::PgList,
+    clauses: *mut PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
     unsafe {

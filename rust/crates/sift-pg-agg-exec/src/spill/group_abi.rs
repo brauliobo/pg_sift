@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void) -> Result<(), sift_host::Si
 }
 pub use crate::leaf::{
     sift_r3_sp_arena_limit, sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin, sift_r3_sp_install_own_cbs,
-    sift_r3_sp_mem_begin, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
+    sift_r3_sp_mem_begin, sift_r3_sp_tlht_free,
 };
 pub(crate) use crate::spill::rows::native_group_freeze as native_sp_group_freeze;
 pub use crate::spill::rows::{group_can_freeze, group_rows_cheaper, group_rows_sorting};

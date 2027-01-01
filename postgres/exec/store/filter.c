@@ -732,11 +732,10 @@ static inline bool group_set_needs_check(const SiftAggGroup *g, const AggSet *se
 	const bool	near = !set->frozen && !group_set_locked(set) && set->ht.count + chunk_cap > set->ht.grow_at;
 	return agg_set_bytes(set) != ht_bytes || (!was_near && near) || (g->spilled && near);
 }
-static inline bool group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r) { return a->fclause == 0 || !g->filters_active || ((sift_fmasks_bits(g->fmasks, a->fclause - 1)[r >> 6] >> (r & 63)) & 1) != 0; }
-#define sift_rs_group_own_flush ((SiftStatus (*)(const void *sh, const void *ht, void *put_fn, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[164])
-#define sift_rs_group_own_merge ((SiftStatus (*)(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[166])
-#define sift_rs_group_own_begin ((SiftStatus (*)(const void *sh, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[163])
-#define sift_rs_group_own_held ((uint64 (*)(const void *sh)) sift_vtbl_agg_exec_host_pg[165])
+#define sift_rs_group_own_flush ((SiftStatus (*)(const void *sh, const void *ht, void *put_fn, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[160])
+#define sift_rs_group_own_merge ((SiftStatus (*)(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[162])
+#define sift_rs_group_own_begin ((SiftStatus (*)(const void *sh, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[159])
+#define sift_rs_group_own_held ((uint64 (*)(const void *sh)) sift_vtbl_agg_exec_host_pg[161])
 static void r3_own_flush(const SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *b pg_attribute_unused(), SiftRecPut p, void *a) { SIFT_RS_CALL(NULL, sift_rs_group_own_flush(sh, ht, (void *) p, a, &_sift_eb)); }
 static void r3_own_merge(const SiftRadixShape *sh, SiftRecMerge *m, const uint8 *rec) { SIFT_RS_CALL(NULL, sift_rs_group_own_merge(sh, m, rec, &_sift_eb)); }
 static void r3_own_begin(const SiftRadixShape *sh) { SIFT_RS_CALL(NULL, sift_rs_group_own_begin(sh, &_sift_eb)); }
@@ -744,12 +743,9 @@ static uint64 r3_own_held(const SiftRadixShape *sh) { return sift_rs_group_own_h
 uint64 sift_leaf_spill_limit(void) { return sift_spill_arena_limit(); }
 bool sift_leaf_mvcc(Snapshot snap) { return IsMVCCSnapshot(snap); }
 int sift_leaf_prefetch(Relation heap, int limit) { return heap->rd_rel->relam == HEAP_TABLE_AM_OID ? Min(limit, effective_io_concurrency) : 0; }
-void sift_leaf_latch(int procno) { SetLatch(&GetPGProcByNumber((ProcNumber) procno)->procLatch); }
-double sift_leaf_rows(const PlanState *ps) { return ps && ps->plan ? ps->plan->plan_rows : 0; }
 void sift_leaf_store(MinimalTuple tuple, TupleTableSlot *slot) { ExecStoreMinimalTuple(tuple, slot, false); }
 void sift_leaf_outer(ExprContext *ec, TupleTableSlot *slot) { ec->ecxt_outertuple = slot; }
 uint64 sift_leaf_int_key(Oid type, int64 value) { return sift_int_key_datum(type, value); }
-SortSupport sift_leaf_sort_key(SortSupport ss, int i) { return &ss[i]; }
 uint64 sift_leaf_first_bytes(MemoryContext cx, TupleTableSlot *slot) { return MemoryContextMemAllocated(cx, false) + slot->tts_tupleDescriptor->natts * sizeof(Datum) + sizeof(MinimalTupleData); }
 void sift_leaf_reset_row(FirstPgState *ps) { MemoryContextReset(ps->row_cx); }
 void sift_leaf_first_free(FirstPgState *ps) {
@@ -787,6 +783,5 @@ SiftStatus sift_leaf_text(Datum d, const uint8 **ptr, uint32 *len, SiftErrBuf *e
 		*len = VARSIZE_ANY_EXHDR(t);
 	); }
 int sift_leaf_nvec(const SiftAggSpec *s) { return sift_agg_spec_nvec(s); }
-bool sift_leaf_takes(const SiftAggGroup *g, const SiftAggCall *call, uint16 row) { return group_row_takes(g, call, row); }
 bool sift_leaf_needs_check(const SiftAggGroup *g, const AggSet *set, uint64 bytes, bool near_limit, uint16 cap) { return group_set_needs_check(g, set, bytes, near_limit, cap); }
 uint64 sift_leaf_bytes(const AggSet *set) { return agg_set_bytes(set); }

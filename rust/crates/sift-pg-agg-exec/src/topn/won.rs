@@ -122,28 +122,28 @@ impl Tournament {
             // SAFETY: the source is open and fills the tournament.
             guard(|| unsafe {
                 seed(src.cast(), made.cast());
-                sift_tourn_run(made, (&raw const source.at.ops).cast(), src);
+                sift_tourn_run(own.0.as_ref(), &source.at.ops, src);
             })?;
         }
         // SAFETY: the tournament is live.
-        guard(|| unsafe { sift_tourn_finish(made) })?;
+        guard(|| unsafe { sift_tourn_finish(own.0.as_ref()) })?;
         Ok(own)
     }
 
     fn next(&mut self) -> Result<Option<CSiftTopNWinRow>, SiftError> {
         let mut row = CSiftTopNWinRow::default();
         // SAFETY: the tournament is live, and both row types have the same layout.
-        Ok(guard(|| unsafe { sift_tourn_next(self.0.as_ptr(), (&raw mut row).cast()) })?.then_some(row))
+        Ok(guard(|| unsafe { sift_tourn_next(self.0.as_ref(), (&raw mut row).cast()) })?.then_some(row))
     }
 
     fn rewind(&mut self, skip: u64) -> Result<(), SiftError> {
         // SAFETY: the tournament is live.
-        Ok(guard(|| unsafe { sift_tourn_rewind(self.0.as_ptr(), skip) })?)
+        Ok(guard(|| unsafe { sift_tourn_rewind(self.0.as_ref(), skip) })?)
     }
 
     fn stats(&self) -> Result<SiftTournStats, SiftError> {
         // SAFETY: the tournament is live, and its counters are copied.
-        Ok(guard(|| unsafe { *sift_tourn_stats(self.0.as_ptr()) })?)
+        Ok(guard(|| unsafe { *sift_tourn_stats(self.0.as_ref()) })?)
     }
 
     fn free(self) -> Result<(), SiftError> {

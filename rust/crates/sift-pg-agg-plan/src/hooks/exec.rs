@@ -1,6 +1,5 @@
 use crate::pg::NodeOpt;
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
-pub use sift_pg_agg_exec::compat::execution_kernels::gpu_query_api::sift_agg_gpu_end;
 pub use sift_pg_agg_exec::compat::execution_kernels::make_strview;
 use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_agg_par_admit(
@@ -45,5 +44,9 @@ pub unsafe fn sift_agg_rows_end(a0: NodeOpt<'_>) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.as_ptr().cast()) }
 }
 pub unsafe fn sift_agg_topk_run_end(a0: NodeOpt<'_>) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(a0.as_ptr().cast()) }
+    if let Some(run) = a0 {
+        unsafe {
+            sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(&mut *run.as_ptr().cast())
+        }
+    }
 }

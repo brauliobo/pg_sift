@@ -25,6 +25,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg::ParamListInfoData;
 use sift_pg_base::zero::FromZeros;
 const WIN_PRIV_INTS: usize = 0;
@@ -86,7 +87,7 @@ fn add_keys(
         if !ok_t {
             return Ok(false);
         }
-        let vf = node_fields(0, v.as_ptr().cast())?;
+        let vf = node_fields::var(unsafe { live(v.as_ptr())? });
         if regroup_part && col.r#type == SVEC_DATUM {
             let bt = unsafe { c_try(|| getBaseType(vf[3] as u32))? };
             if !unsafe { c_try(|| sift_genkey_supported(bt))? } {
@@ -108,12 +109,12 @@ fn cond_value(
     params: Option<PgRef<'_, ParamListInfoData>>,
 ) -> Result<i64, SiftError> {
     let mut k = 1i64;
-    if node_tag(n.as_ptr().cast()) == PWT_TAG_CONST {
-        let cf = node_fields(1, n.as_ptr().cast())?;
+    if node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) }) == PWT_TAG_CONST {
+        let cf = node_fields::constant(unsafe { live(n.as_ptr())? });
         k = if (cf[0] as u32) == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
     } else if let Some(params) = params {
-        let pf = node_fields(2, n.as_ptr().cast())?;
-        let prm = plan_param(params.as_ptr().cast(), pf[1] as i32)?;
+        let pf = node_fields::param(unsafe { live(n.as_ptr())? });
+        let prm = plan_param(unsafe { params.as_ptr().as_ref() }, pf[1] as i32)?;
         k = if prm[1] != 0 {
             0
         } else if (prm[2] as u32) == INT4OID {
@@ -128,7 +129,7 @@ fn bound_value(bound: PgListRef<'_, c_void>, params: Option<PgRef<'_, ParamListI
     let mut k = i64::MAX;
     let mut it = bound.iter();
     while let (Some(Some(cnode)), Some(Some(snode))) = (it.next(), it.next()) {
-        let sf = node_fields(1, snode.as_ptr().cast())?;
+        let sf = node_fields::constant(unsafe { live(snode.as_ptr())? });
         k = k.min(cond_value(cnode, (sf[2] as i64) != 0, params)?);
     }
     Ok(k)
@@ -163,21 +164,21 @@ pub fn build_window_spec(
         let [funcs, part, ord, bound, flist] = [PRIV_FUNCS, PRIV_PART, PRIV_ORD, PRIV_BOUND, PRIV_FRAME]
             .map(|index| priv_.get(index).map_or(PgListRef::<c_void>::NIL, |p| PgListRef::from_raw(p.as_ptr().cast())));
         let frames = priv_.get(PRIV_ROLLING);
-        let topk_func = list_nth_i32(ints.as_ptr().cast(), 3);
-        let mode = list_nth_i32(ints.as_ptr().cast(), 5);
-        let fbits = list_nth_i32(ints.as_ptr().cast(), 7);
+        let topk_func = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 3);
+        let mode = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 5);
+        let fbits = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 7);
         let ps = mode != WIN_EXACT;
         let rg = mode == WIN_REGROUP;
         *out_r = FromZeros::new_zeroed();
-        out_r.indexoid = list_nth_i32(ints.as_ptr().cast(), 0) as u32;
-        out_r.rti = list_nth_i32(ints.as_ptr().cast(), 1) as u32;
+        out_r.indexoid = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 0) as u32;
+        out_r.rti = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 1) as u32;
         out_r.partsort = ps;
         out_r.regroup = rg;
-        out_r.win.mode = list_nth_i32(ints.as_ptr().cast(), 2) as u32;
+        out_r.win.mode = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 2) as u32;
         out_r.win.limit = SIFT_WIN_NO_LIMIT;
         let (so, eo) = if let (Some(n0), Some(n1)) = (flist.get(0), flist.get(1)) {
-            let f0 = node_fields(1, n0.as_ptr().cast())?;
-            let f1 = node_fields(1, n1.as_ptr().cast())?;
+            let f0 = node_fields::constant(live(n0.as_ptr())?);
+            let f1 = node_fields::constant(live(n1.as_ptr())?);
             (f0[2] as i64, f1[2] as i64)
         } else {
             (0, 0)
@@ -203,7 +204,12 @@ pub fn build_window_spec(
         if let Some(wx) = out_r.winx.as_mut() {
             if out_r.win.mode != SWIN_MODE_WINDOW
                 || topk_func >= 0
-                || !sift_agg_winx_spec(funcs, list_nth_i32(ints.as_ptr().cast(), 4) != 0, inp, wx)
+                || !sift_agg_winx_spec(
+                    funcs,
+                    list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 4) != 0,
+                    inp,
+                    wx,
+                )
             {
                 return Ok(false);
             }
@@ -214,7 +220,7 @@ pub fn build_window_spec(
             return Ok(true);
         }
         ps_order(ints, out_r);
-        let default_range = list_nth_i32(ints.as_ptr().cast(), 4) != 0;
+        let default_range = list_nth_i32(ints.as_ptr().cast::<sift_abi::PgList>().as_ref(), 4) != 0;
         let mut fr_it = list_iter_int(frames.map_or(ptr::null(), |f| f.as_ptr().cast()));
         for (f, wf) in funcs.iter().take(nfuncs as usize).enumerate() {
             let Some(wf) = wf else { return Ok(false) };

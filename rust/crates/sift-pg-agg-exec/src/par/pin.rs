@@ -86,30 +86,35 @@ pub unsafe extern "C" fn sift_par_star_new(
 ) -> *mut CSiftParStar {
     unsafe {
         pwt_pg_entry(|| {
-            let st = &mut *mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
+            let st = &mut *mcxt_alloc0(&*cx.cast(), size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
             st.nthreads = nthreads;
             let nf = (*pipe.cast::<crate::abi::spec::CSiftAggPipe>()).nfact;
             let nf_u = nf.max(0) as usize;
             let nf_alloc = nf.max(1) as usize;
             for t in 0..(nthreads as usize) {
-                let w = &mut *mcxt_alloc0(cx, size_of::<StarW>())?.cast::<StarW>();
+                let w = &mut *mcxt_alloc0(&*cx.cast(), size_of::<StarW>())?.cast::<StarW>();
                 w.nfact = nf;
                 w.words = c_try(|| sift_par_words_new(cx, sh.cast(), SIFT_GRANULE_ROWS as u32))?.cast();
                 w.pipe = c_try(|| {
                     sift_agg_pipe_clone(cx.cast(), pipe.cast(), (sift_par_words_sink as *const u8).cast(), w.words)
                 })?
                 .cast();
-                w.fact = mcxt_alloc(cx, nf_alloc * size_of::<*mut CSiftVec>())?.cast();
-                w.vec = mcxt_alloc0(cx, nf_alloc * size_of::<CSiftVec>())?.cast();
-                w.data = mcxt_alloc(cx, nf_alloc * size_of::<*mut i64>())?.cast();
-                w.valid = mcxt_alloc0(cx, nf_alloc * VEC_WORDS * size_of::<u64>())?.cast();
-                w.bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), align_of::<CSiftBatchSel>(), true)?.cast();
+                w.fact = mcxt_alloc(&*cx.cast(), nf_alloc * size_of::<*mut CSiftVec>())?.cast();
+                w.vec = mcxt_alloc0(&*cx.cast(), nf_alloc * size_of::<CSiftVec>())?.cast();
+                w.data = mcxt_alloc(&*cx.cast(), nf_alloc * size_of::<*mut i64>())?.cast();
+                w.valid = mcxt_alloc0(&*cx.cast(), nf_alloc * VEC_WORDS * size_of::<u64>())?.cast();
+                w.bs = mcxt_alloc_aligned(&*cx.cast(), size_of::<CSiftBatchSel>(), align_of::<CSiftBatchSel>(), true)?
+                    .cast();
                 let datas = opt_slice_mut(w.data, nf_u);
                 let facts = opt_slice_mut(w.fact, nf_u);
                 for i in 0..nf_u {
-                    datas[i] =
-                        mcxt_alloc_aligned(cx, VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?
-                            .cast();
+                    datas[i] = mcxt_alloc_aligned(
+                        &*cx.cast(),
+                        VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
+                        SIFT_VEC_ALIGN,
+                        false,
+                    )?
+                    .cast();
                     facts[i] = w.vec.add(i);
                 }
                 st.w[t] = ptr::from_mut(w);
@@ -235,7 +240,7 @@ pub unsafe extern "C" fn sift_par_unnest_new(
 ) -> *mut CSiftParUnnest {
     unsafe {
         pwt_pg_entry(|| {
-            let un = &mut *mcxt_alloc0(cx, size_of::<CSiftParUnnest>())?.cast::<CSiftParUnnest>();
+            let un = &mut *mcxt_alloc0(&*cx.cast(), size_of::<CSiftParUnnest>())?.cast::<CSiftParUnnest>();
             un.left = left;
             un.nthreads = nt;
             for slot in &mut un.w[..nt.max(0) as usize] {

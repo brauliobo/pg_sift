@@ -223,11 +223,13 @@ pub(crate) unsafe fn allocate(
 ) -> Result<*mut u8, sift_host::SiftError> {
     use crate::abi::pg_leaves::{MemoryContextAllocAligned, c_try, mcxt_alloc_huge, mcxt_cur};
     let target = if cx.is_null() { mcxt_cur() } else { cx };
-    if align <= 8 {
-        return mcxt_alloc_huge(target, bytes, zero).map(|p| p.cast());
+    unsafe {
+        if align <= 8 {
+            return mcxt_alloc_huge(&*target, bytes, zero).map(|p| p.cast());
+        }
+        let flags = 1 | if zero { 4 } else { 0 };
+        c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)).map(|p| p.cast())
     }
-    let flags = 1 | if zero { 4 } else { 0 };
-    unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)).map(|p| p.cast()) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn resize(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, sift_host::SiftError> {

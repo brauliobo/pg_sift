@@ -3,8 +3,8 @@ use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
     CSiftWinVal, CSiftWindowExec, SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_MAX, SWIN_MIN,
-    SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_SUM, is_range_func, row_set_res, sift_r3_win_call_emit,
-    sift_win_avg_integer, sift_win_frame_draining, sift_win_frame_reset, win_f8_add,
+    SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_SUM, is_range_func, row_set_res, sift_win_avg_integer,
+    sift_win_frame_draining, sift_win_frame_reset, win_f8_add,
 };
 use sift_abi::float::f8_cmp;
 use sift_host::SiftError;
@@ -38,7 +38,7 @@ pub(super) fn emit_row(w: &mut CSiftWindowExec, src: EmitSrc) -> Result<(), Sift
             EmitSrc::Distinct => w.distinct_row.as_ptr(),
             EmitSrc::Frame => w.frame_row.as_ptr(),
         };
-        unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row)? };
+        unsafe { crate::leaf::direct::try_pg(|| emit_fn(w.emit_arg.cast(), row))? };
     }
     w.st.rows_out += 1;
     if w.spec.limit != SIFT_WIN_NO_LIMIT && w.seen - w.spec.offset >= w.spec.limit {

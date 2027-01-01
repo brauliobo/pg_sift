@@ -22,6 +22,7 @@ use core::ptr;
 use sift_agg_exec::par::exec::{par_scan_and_serial_ms, par_unnest_threads_ok};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::{max_parallel_workers_per_gather, parallel_leader_participation};
 const DICT_MAX: f64 = 65_536.0;
 pub const COLD_GROUPS: f64 = 400_000.0;
@@ -101,7 +102,7 @@ pub unsafe fn read_rows(
 ) -> Result<f64, SiftError> {
     unsafe {
         let sp = &*sp;
-        let rf = node_fields(17, rel.cast())?;
+        let rf = node_fields::relation(live(rel)?);
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
         let rel_tups = f64::from_bits(rf[6]);
@@ -149,10 +150,11 @@ pub unsafe fn gran_wb(
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> Result<f64, SiftError> {
-    let mut pg = 0.0;
     unsafe {
+        let mut pg = 0.0;
+
         let rows = read_rows(r, rel.cast(), sp, sc, &mut pg, true)?;
-        let rf = node_fields(17, rel.cast())?;
+        let rf = node_fields::relation(live(rel)?);
         let rel_pw = rf[4] as i64 as i32;
         let rel_tups = f64::from_bits(rf[6]);
         Ok(sift_rs_par_granule_worker_budget(
@@ -172,19 +174,21 @@ pub unsafe fn key_dist(
     sp: &CSiftAggSpec,
     c: &CSiftAggCol,
 ) -> Result<f64, SiftError> {
-    let a = spec_hatt(sp, i32::from(c.attno))?;
-    if a <= 0 {
-        return Ok(0.0);
+    unsafe {
+        let a = spec_hatt(sp, i32::from(c.attno))?;
+        if a <= 0 {
+            return Ok(0.0);
+        }
+        let rf = node_fields::relation(live(rel)?);
+        let rte = plan_rte(r.cast::<sift_abi::HostPlannerInfo>().as_ref(), None, rf[0] as u32, 0)?;
+        let st = pwt_statistic(rte[0] as u32, i32::from(a))?;
+        if st[0] == 0 {
+            return Ok(0.0);
+        }
+        let nd = f64::from_bits(st[1]);
+        let rel_tups = f64::from_bits(rf[6]);
+        Ok(if nd > 0.0 { nd } else { -nd * rel_tups })
     }
-    let rf = node_fields(17, rel.cast())?;
-    let rte = plan_rte(r, ptr::null_mut(), rf[0] as u32, 0)?;
-    let st = pwt_statistic(rte[0] as u32, i32::from(a))?;
-    if st[0] == 0 {
-        return Ok(0.0);
-    }
-    let nd = f64::from_bits(st[1]);
-    let rel_tups = f64::from_bits(rf[6]);
-    Ok(if nd > 0.0 { nd } else { -nd * rel_tups })
 }
 pub unsafe fn cold_ns(
     r: *mut sift_abi::HostPlannerInfo,
@@ -256,7 +260,7 @@ pub unsafe fn scan_ms_of(
         let vars = c_try(|| pull_var_clause(combined.cast(), 0))?;
         let (_, _, index_var) = crate::host::pg_special_vars();
         for v in list_iter_ptr::<u8>(vars.cast()) {
-            let vf = node_fields(0, v)?;
+            let vf = node_fields::var(live(v)?);
             let varno = vf[0] as u32;
             let varattno = vf[1] as i64 as i16;
             let vartype = vf[3] as u32;
@@ -285,7 +289,7 @@ pub unsafe fn scan_ms_of(
             if x.unnest && !x.elem.semi {
                 ens += 80.0;
             }
-            ens += f64::from(list_len(x.jexpr.cast())) * 60.0;
+            ens += f64::from(list_len(x.jexpr.cast::<sift_abi::PgList>().as_ref())) * 60.0;
             for d in 0..(x.ndims as usize) {
                 ens += 25.0 + f64::from((x.dim[d].nkeys - 1).max(0)) * 40.0;
             }
@@ -447,14 +451,14 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             if !threads_take(sp, gr) {
                 return Ok(());
             }
-            let rf = node_fields(17, rel.cast())?;
+            let rf = node_fields::relation(live(rel)?);
             let rel_rows = f64::from_bits(rf[5]);
             let er = if ans > 0.0 { rel_rows.min(gr) } else { rel_rows };
             let sm = scan_ms_of(sp, gr, er, groups, 1.0 - ans)?;
             let ser =
                 sm + if groups >= COLD_GROUPS { unnest_rows(sp, er) * cold_ns(root, rel, sp)? / 1e6 } else { 0.0 };
             let sh = sift_rs_par_threads_share(sm, ser, sift_par_pool_threads());
-            let pf = node_fields(15, path.cast())?;
+            let pf = node_fields::path(live(path)?);
             let old_st = f64::from_bits(pf[6]);
             let old_tot = f64::from_bits(pf[7]);
             let o = once.min(old_st);

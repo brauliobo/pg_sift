@@ -19,7 +19,7 @@ import tempfile
 ROWS, SLACK = "scripts/check/rust-loc.d", 200
 SOURCE = re.compile(r"\.(rs|c|h|inc)$")
 TEST = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$")
-GENERATED = re.compile(r"^include/core/bounds/(gen|resources(/\w+)?)\.h$|/(choices_gen|bounds_eval)\.h$|^rust/crates/sift-pg-sys/bindings/")
+GENERATED = re.compile(r"^include/core/bounds/(gen|resources(/\w+)?)\.h$|/(choices_gen|bounds_eval)\.h$|^rust/crates/sift-(pg-sys|vulkan)/bindings/")
 C_ROOTS = ("postgres", "include", "sqlite", "mariadb")
 UNIT = re.compile(rf"^rust/crates/([^/]+)/|^((?:{'|'.join(C_ROOTS)})(?!/(?:bench|tools)/)(?:/[^/]+(?=/))?)/")
 COMMENT = re.compile(rb"^[ \t]*/\*(?:[^*]|\*(?!/))*\*/[ \t]*$", re.M)

@@ -3,14 +3,18 @@
 
 use core::ffi::c_char;
 
-pub const SIFT_VK_GRANULE_ROWS_U32: u32 = 8192;
-pub const SIFT_VK_RETRY_WORDS_U32: u32 = SIFT_VK_GRANULE_ROWS_U32 / 64;
 pub const SIFT_VK_MAX_DENSE_WORDS: u32 = 1 << 20;
 pub const SIFT_VK_SLAB_BYTES: u64 = 4 << 20;
 pub const SIFT_VK_VRAM_FIXED: u64 = 100 << 20;
 pub const SIFT_VK_CACHE_MIN: u64 = 28 << 20;
 pub const SIFT_VK_HOST_MAX_BYTES: u64 = 64 << 20;
 pub const SIFT_VK_RETRY_MS: f64 = 30_000.0;
+
+/// Invocations of a workgroup of an aggregate kernel, and the subgroups of one that a kernel has room for.
+pub const SIFT_VK_WG: u32 = 256;
+pub const SIFT_VK_MAXSG: u32 = 32;
+/// The narrowest subgroup the kernels run with.
+pub const SIFT_VK_SUBGROUP_MIN: u32 = SIFT_VK_WG / SIFT_VK_MAXSG;
 
 pub const SIFT_VK_RES_ERR: usize = 0;
 pub const SIFT_VK_RES_OVF: usize = 1;
@@ -73,10 +77,6 @@ pub const SIFT_VK_CMP_LE: u32 = 3;
 pub const SIFT_VK_CMP_GT: u32 = 4;
 pub const SIFT_VK_CMP_GE: u32 = 5;
 
-pub const SIFT_VK_TIMEOUT: u32 = 2;
-pub const SIFT_VK_OVERFLOW: u32 = 5;
-pub const SIFT_VK_NONFINITE: u32 = 8;
-
 pub const SIFT_VK_UNGROUPED: u32 = 0;
 pub const SIFT_VK_DENSE: u32 = 1;
 pub const SIFT_VK_HASH: u32 = 2;
@@ -91,6 +91,13 @@ pub const SIFT_VK_T_I32: u32 = 0;
 pub const SIFT_VK_T_I64: u32 = 1;
 pub const SIFT_VK_T_F64: u32 = 3;
 pub const SIFT_VK_AK_COUNT_STAR: u8 = 0;
+pub const SIFT_VK_AK_COUNT: u8 = 1;
+pub const SIFT_VK_AK_SUM_I: u8 = 2;
+pub const SIFT_VK_AK_SUM_F: u8 = 3;
+pub const SIFT_VK_AK_MIN: u8 = 4;
+pub const SIFT_VK_AK_MAX: u8 = 5;
+pub const SIFT_VK_AK_MIN_F: u8 = 6;
+pub const SIFT_VK_AK_MAX_F: u8 = 7;
 pub const SIFT_VK_NONE8: u8 = 255;
 
 pub const SLAB_BYTES: u64 = SIFT_VK_SLAB_BYTES;
@@ -108,34 +115,11 @@ pub const HT_RETAIN_MAX: u64 = 16 << 20;
 pub const OUT_RETAIN_MAX: u64 = 8 << 20;
 pub const HOUT_CHUNK: u64 = 8 << 20;
 pub const AGG_WGS_MAX: u32 = 512;
-pub const WAIT_SLICE_NS: u64 = 5_000_000;
-pub const WAIT_TOTAL_MS: f64 = 10_000.0;
-pub const NSLOT: usize = 2;
 pub const FAST_CACHE: usize = 32;
 pub const TAB_MAX: usize = 64;
 pub const TAB_BYTES_MAX: u64 = 64 << 20;
 pub const FAST_PRED_MAX: usize = 8;
 pub const FAST_NSC: usize = 13;
-pub const VK_ENT_NONE: u32 = u32::MAX;
-
-pub const PL_LZ4: usize = 0;
-pub const PL_DECODE: usize = 1;
-pub const PL_UNGROUPED: usize = 2;
-pub const PL_DENSE: usize = 3;
-pub const PL_HASH: usize = 4;
-pub const PL_COMPACT: usize = 5;
-pub const PL_HT_TOPK: usize = 6;
-pub const PL_TOPN: usize = 7;
-pub const PL_FAST_UNGROUPED: usize = 8;
-pub const PL_FAST_DENSE: usize = 9;
-pub const PL_FAST_HASH: usize = 10;
-pub const PL_N: usize = 11;
-pub const PL_FIXED: usize = PL_FAST_UNGROUPED;
-
-pub const K_DEVICE: i32 = 0;
-pub const K_REBAR: i32 = 1;
-pub const K_HOST: i32 = 2;
-pub const K_READBACK: i32 = 3;
 
 pub type VkResult = i32;
 pub const VK_SUCCESS: VkResult = 0;
@@ -145,8 +129,6 @@ pub const VK_ERROR_INCOMPATIBLE_DRIVER: VkResult = -9;
 pub const VK_TRUE: u32 = 1;
 pub const VK_WHOLE_SIZE: u64 = u64::MAX;
 pub const VK_API_VERSION_1_2: u32 = (1 << 22) | (2 << 12);
-pub const VK_MAX_MEMORY_TYPES: usize = 32;
-pub const VK_MAX_MEMORY_HEAPS: usize = 16;
 pub const VK_ACCESS_SHADER_READ_BIT: u32 = 0x20;
 pub const VK_ACCESS_SHADER_WRITE_BIT: u32 = 0x40;
 pub const VK_ACCESS_TRANSFER_READ_BIT: u32 = 0x800;
@@ -180,38 +162,6 @@ pub const VK_SHARING_MODE_EXCLUSIVE: u32 = 0;
 pub const VK_SHARING_MODE_CONCURRENT: u32 = 1;
 pub const VK_SUBGROUP_FEATURE_ARITHMETIC_BIT: u32 = 0x4;
 pub const VK_SUBGROUP_FEATURE_BALLOT_BIT: u32 = 0x8;
-
-pub const VK_STYPE_APPLICATION_INFO: u32 = 0;
-pub const VK_STYPE_INSTANCE_CREATE_INFO: u32 = 1;
-pub const VK_STYPE_DEVICE_QUEUE_CREATE_INFO: u32 = 2;
-pub const VK_STYPE_DEVICE_CREATE_INFO: u32 = 3;
-pub const VK_STYPE_SUBMIT_INFO: u32 = 4;
-pub const VK_STYPE_MEMORY_ALLOCATE_INFO: u32 = 5;
-pub const VK_STYPE_FENCE_CREATE_INFO: u32 = 8;
-pub const VK_STYPE_SEMAPHORE_CREATE_INFO: u32 = 9;
-pub const VK_STYPE_QUERY_POOL_CREATE_INFO: u32 = 11;
-pub const VK_STYPE_BUFFER_CREATE_INFO: u32 = 12;
-pub const VK_STYPE_SHADER_MODULE_CREATE_INFO: u32 = 16;
-pub const VK_STYPE_PIPELINE_CACHE_CREATE_INFO: u32 = 17;
-pub const VK_STYPE_PIPELINE_SHADER_STAGE_CREATE_INFO: u32 = 18;
-pub const VK_STYPE_COMPUTE_PIPELINE_CREATE_INFO: u32 = 29;
-pub const VK_STYPE_PIPELINE_LAYOUT_CREATE_INFO: u32 = 30;
-pub const VK_STYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO: u32 = 32;
-pub const VK_STYPE_DESCRIPTOR_POOL_CREATE_INFO: u32 = 33;
-pub const VK_STYPE_DESCRIPTOR_SET_ALLOCATE_INFO: u32 = 34;
-pub const VK_STYPE_WRITE_DESCRIPTOR_SET: u32 = 35;
-pub const VK_STYPE_COMMAND_POOL_CREATE_INFO: u32 = 39;
-pub const VK_STYPE_COMMAND_BUFFER_ALLOCATE_INFO: u32 = 40;
-pub const VK_STYPE_COMMAND_BUFFER_BEGIN_INFO: u32 = 42;
-pub const VK_STYPE_MEMORY_BARRIER: u32 = 46;
-pub const VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: u32 = 49;
-pub const VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: u32 = 51;
-pub const VK_STYPE_PHYSICAL_DEVICE_FEATURES_2: u32 = 1_000_059_000;
-pub const VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2: u32 = 1_000_059_001;
-pub const VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2: u32 = 1_000_059_006;
-pub const VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES: u32 = 1_000_094_000;
-pub const VK_STYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT: u32 = 1_000_212_000;
-pub const VK_STYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT: u32 = 1_000_237_000;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -261,6 +211,30 @@ pub struct SiftVkCaps {
     pub cache_bytes: u64,
     pub pci_bus: u32,
     pub pci_dev: u32,
+}
+
+impl Default for SiftVkCaps {
+    fn default() -> Self {
+        Self {
+            name: [0; 128],
+            software: false,
+            rebar: false,
+            uma: false,
+            dedicated_transfer: false,
+            ext_budget: false,
+            ext_pci: false,
+            subgroup_size: 0,
+            shared_bytes: 0,
+            pcie_gbps: 0.0,
+            vram_gbps: 0.0,
+            vram_bytes: 0,
+            vram_budget_free: 0,
+            table_bytes: 0,
+            cache_bytes: 0,
+            pci_bus: 0,
+            pci_dev: 0,
+        }
+    }
 }
 
 #[repr(C)]

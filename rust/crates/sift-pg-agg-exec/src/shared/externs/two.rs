@@ -1,4 +1,5 @@
 use core::ffi::c_void;
+use sift_abi::PgList;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_two_pg_path(flag0: *mut bool, flag1: *mut bool, index1: *mut i64, arg0: *mut sift_pg_base::sys::pg::Path, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut c_void, arg3: *mut *mut c_void, arg4: *mut *mut c_void, value0: *mut u64) -> SiftStatus;
@@ -23,21 +24,21 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_two_pg_independent(flag0: *mut bool, arg0: *mut sift_abi::PgNode);
     pub(crate) fn sift_two_pg_hashable(flag0: *mut bool, value0: u64, value1: u64);
     pub(crate) fn sift_two_pg_join(flag0: *mut bool, flag1: *mut bool, arg0: *mut sift_pg_base::sys::pg::RestrictInfo, arg1: *mut *mut c_void, arg2: *mut *mut c_void, value0: *mut u64, value1: *mut u64);
-    pub(crate) fn sift_two_pg_groups(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut sift_abi::PgList);
+    pub(crate) fn sift_two_pg_groups(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut PgList);
     pub(crate) fn sift_two_pg_literal(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::handles::CTwoDisjointCell, arg3: *mut *mut c_void);
     pub(crate) fn sift_two_pg_subquery(flag0: *mut bool, flag1: *mut bool, arg0: *mut sift_abi::HostRelOptInfo, arg1: *mut *mut sift_abi::HostPlannerInfo, arg2: *mut *mut sift_pg_base::sys::pg::Path, value0: *mut u64);
-    pub(crate) fn sift_two_pg_append(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, index1: i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_pg_base::sys::pg::AppendRelInfo, arg2: *mut sift_abi::PgList, arg3: *mut *mut sift_abi::HostRelOptInfo, arg4: *mut *mut sift_abi::PgList, value0: u64, value1: *mut u64);
-    pub(crate) fn sift_two_pg_columns(flag0: *mut bool, index1: *mut i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut sift_abi::PgList, value0: u64);
-    pub(crate) fn sift_two_pg_scan(arg0: *mut *mut c_void, arg1: *mut sift_abi::PgList, arg2: *mut sift_abi::PgList, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut sift_abi::PgList);
-    pub(crate) fn sift_two_pg_dim_vars(flag0: bool, index1: i64, index2: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgBitmapset, arg2: *mut sift_abi::PgList, arg3: *mut i32, arg4: *mut *mut sift_abi::PgNode);
+    pub(crate) fn sift_two_pg_append(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, index1: i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_pg_base::sys::pg::AppendRelInfo, arg2: *mut PgList, arg3: *mut *mut sift_abi::HostRelOptInfo, arg4: *mut *mut PgList, value0: u64, value1: *mut u64);
+    pub(crate) fn sift_two_pg_columns(flag0: *mut bool, index1: *mut i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut PgList, value0: u64);
+    pub(crate) fn sift_two_pg_scan(arg0: *mut *mut c_void, arg1: *mut PgList, arg2: *mut PgList, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut PgList);
+    pub(crate) fn sift_two_pg_dim_vars(flag0: bool, index1: i64, index2: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgBitmapset, arg2: *mut PgList, arg3: *mut i32, arg4: *mut *mut sift_abi::PgNode);
     pub(crate) fn sift_two_pg_notnull(flag0: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::PgNode);
     pub(crate) fn sift_two_pg_base_rel(flag0: *mut bool, index1: i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut sift_abi::HostRelOptInfo);
     pub(crate) fn sift_two_pg_parallel(flag0: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::HostRelOptInfo, arg4: *mut sift_abi::PgNode);
     pub(crate) fn sift_two_pg_safe(flag0: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void);
     pub(crate) fn sift_two_pg_replace(arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::handles::TwoPlan, arg2: *mut *mut sift_abi::PgNode);
     pub(crate) fn sift_two_pg_tle(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_pg_base::sys::pg::Var, arg2: *mut *mut sift_pg_base::sys::pg::Expr);
-    pub(crate) fn sift_two_pg_dim(index1: i64, arg0: *mut *mut sift_abi::PgList, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, value0: u64);
-    pub(crate) fn sift_two_pg_private(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_pg_base::sys::pg::CustomPath, arg2: *mut *mut sift_abi::PgList);
+    pub(crate) fn sift_two_pg_dim(index1: i64, arg0: *mut *mut PgList, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, value0: u64);
+    pub(crate) fn sift_two_pg_private(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_pg_base::sys::pg::CustomPath, arg2: *mut *mut PgList);
     pub(crate) fn sift_two_pg_project(flag0: *mut bool, arg0: *mut sift_abi::handles::SiftAggGroup, arg1: *mut sift_abi::PgCustomScanState, arg2: *mut sift_pg_base::sys::pg::SubqueryScanState, arg3: *mut *mut sift_abi::HostSlot);
     pub(crate) fn sift_two_pg_fold(flag0: bool, flag1: bool, arg0: *mut sift_abi::handles::TwoState, arg1: *mut sift_abi::handles::SiftTwoExtPlan, arg2: *mut sift_abi::PgTupleDesc, arg3: *mut *mut sift_abi::handles::SiftAggSpec, arg4: *mut *mut sift_abi::handles::TwoFold);
     pub(crate) fn sift_two_pg_qual(flag0: *mut bool, arg0: *mut sift_pg_base::sys::pg::ExprState, arg1: *mut sift_abi::PgExprContext, arg2: *mut sift_abi::HostSlot, arg3: *mut sift_abi::HostSlot);
@@ -46,8 +47,8 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_two_pg_spill(arg0: *mut sift_abi::handles::TwoHash, arg1: *mut sift_pg_base::sys::pg::PlanState, arg2: *mut c_void, arg3: *mut c_void);
     pub(crate) fn sift_two_pg_probe(arg0: *mut sift_abi::PgExprContext, arg1: *mut sift_abi::HostSlot, arg2: *mut sift_abi::handles::TwoHash, arg3: *mut sift_abi::HostSlot);
     pub(crate) fn sift_two_pg_compatible(flag0: bool, flag1: *mut bool, index1: i64, index2: i64, arg0: *mut *mut c_void, arg1: *mut sift_abi::handles::SiftAggState, arg2: *mut sift_abi::handles::SiftAggState, arg3: *mut sift_abi::handles::SiftTwoExtPlan, arg4: *mut sift_abi::handles::SiftTwoExtPlan, arg5: *mut c_void, value0: u64, value1: u64, value2: *mut u64, value3: *mut u64, value4: *mut u64, value5: *mut u64);
-    pub(crate) fn sift_two_pg_bind(flag0: *mut bool, index1: i64, index2: i64, arg0: *mut sift_abi::handles::TwoState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut sift_pg_base::sys::pg::SubqueryScanState, arg3: *mut sift_abi::PgCustomScanState, arg4: *mut sift_abi::PgList, arg5: *mut sift_abi::PgList, value0: u64);
-    pub(crate) fn sift_two_pg_same_dim(flag0: *mut bool, index1: i64, index2: i64, arg0: *mut sift_abi::PgExecutorState, arg1: *mut sift_abi::PgList, arg2: *mut sift_abi::PgList);
+    pub(crate) fn sift_two_pg_bind(flag0: *mut bool, index1: i64, index2: i64, arg0: *mut sift_abi::handles::TwoState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut sift_pg_base::sys::pg::SubqueryScanState, arg3: *mut sift_abi::PgCustomScanState, arg4: *mut PgList, arg5: *mut PgList, value0: u64);
+    pub(crate) fn sift_two_pg_same_dim(flag0: *mut bool, index1: i64, index2: i64, arg0: *mut sift_abi::PgExecutorState, arg1: *mut PgList, arg2: *mut PgList);
     pub(crate) fn sift_two_pg_bail(flag0: bool, flag1: *mut bool, index1: i64, arg0: *mut sift_abi::handles::TwoState, arg1: *mut sift_abi::handles::SiftAggState, arg2: *mut sift_abi::handles::SiftTwoExtPlan, arg3: *mut bool, arg4: *mut sift_abi::handles::TwoHash);
     pub(crate) fn sift_two_pg_agg_info(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, index1: *mut i64, arg0: *mut sift_pg_base::sys::pg::Aggref, value0: *mut u64, value1: *mut u64);
     pub(crate) fn sift_two_pg_agg_arg(arg0: *mut sift_pg_base::sys::pg::Aggref, arg1: *mut *mut sift_abi::PgNode, value0: *mut u64);

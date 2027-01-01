@@ -1,6 +1,6 @@
 /*
- * common_decode.glsl - bindings, layouts and the access to the decoded columns of the Vulkan compute engine (agg/vk/vk.h). Included by
- * every shader; the C side is agg/vk/layout.h, which must agree word for word.
+ * common_decode.glsl - bindings, layouts and the access to the decoded columns of the Vulkan compute engine. Included by every
+ * shader; the driver has the same layout in rust/crates/sift-gpu/src/vk_consts.rs, which must agree word for word.
  *
  * A decoded column (DCol) of a granule is the values of one column, row by row: value = base + field, the field w bytes wide (w = 0: the
  * column is the constant base), the nulls a bit per row (1: valid) or none. Floats are held as their order-preserving key (sift_col_f8_key).

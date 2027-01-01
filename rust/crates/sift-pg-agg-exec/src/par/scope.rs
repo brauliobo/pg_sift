@@ -2,7 +2,6 @@ use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, PG_TC_CMP_PROC_FINFO, PG_TC_HASH_PROC_FINFO,
     SAGG_P_TWO_STAGE, SAGG_S_DONE, SIFT_PAR_ITEMS_MIN, SIFT_PAR_MIN_GRANULES_PER_W,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     CreateParallelContext, DestroyParallelContext, EnterParallelMode, EstimateSnapshotSpace, ExitParallelMode,
     InitializeParallelDSM, InstrStartParallelQuery, LaunchParallelWorkers, RegisterSnapshot, RestoreSnapshot,
@@ -81,7 +80,7 @@ pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {
             return Ok(false);
         }
         for it in list_iter_ptr::<u8>(s.pgexpr.cast()) {
-            let first = list_nth_ptr(it.cast(), 0);
+            let first = list_nth_ptr(it.cast::<sift_abi::PgList>().as_ref(), 0);
             if c_try(|| sift_agg_pgexpr_exec(first.cast_const().cast()))? {
                 return Ok(false);
             }
@@ -119,7 +118,7 @@ unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
     unsafe {
         let mut b = size_of::<i32>();
         for i in 0..nrt {
-            let r = pwt_key_read(rt.cast(), i)?;
+            let r = pwt_key_read(sift_pg_base::guard::opt_slice(rt.cast(), nrt as usize), i as usize)?;
             let arg = r[0];
             let isnull = r[1] != 0;
             let bv = r[2] != 0;
@@ -194,18 +193,13 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     nsorted: 0,
                 };
                 if !wt_r.byval {
-                    let tc = pwt_type(
-                        wt_r.col.typid,
-                        PG_TC_CMP_PROC_FINFO | PG_TC_HASH_PROC_FINFO,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        false,
-                    )?;
+                    let tc = pwt_type(wt_r.col.typid, PG_TC_CMP_PROC_FINFO | PG_TC_HASH_PROC_FINFO, None, None, false)?;
                     w.cmp = u64_p(tc[4]);
                     w.hash = u64_p(tc[5]);
                     let by = entries_ptr.add(n).cast::<u8>();
-                    let copy_entries = mcxt_alloc_huge(mcxt_cur(), n * size_of::<CSiftScopeMemberWeight>(), false)?
-                        .cast::<CSiftScopeMemberWeight>();
+                    let copy_entries =
+                        mcxt_alloc_huge(&*mcxt_cur().cast(), n * size_of::<CSiftScopeMemberWeight>(), false)?
+                            .cast::<CSiftScopeMemberWeight>();
                     for (dst, src_e) in opt_slice_mut(copy_entries, n).iter_mut().zip(opt_slice(entries_ptr, n)) {
                         *dst = CSiftScopeMemberWeight {
                             member: if src_e.count != 0 { p_u64(by.add(src_e.member as usize)) } else { 0 },
@@ -220,8 +214,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
             let (relid, jsonqual, indexqual) = (sp_r.relid, sp_r.jsonqual, sp_r.indexqual);
             let idx = c_try(|| index_open(relid, lock))?;
-            let mut rinfo = [0u64; 4];
-            fast_relation(opaque(idx), opaque(rinfo.as_mut_ptr()));
+            let rinfo = fast_relation(&*idx.cast());
             let heap = c_try(|| table_open(rinfo[0] as u32, lock))?;
             let ops = c_try(|| sift_store_ops_require(relid, false))?.cast::<crate::abi::win_topn::CSiftStoreOps>();
             let mut src = CSiftAggScanSrc::default();
@@ -324,7 +317,7 @@ pub unsafe fn sift_agg_par_run(
                 *why = c"it runs in a parallel worker".as_ptr();
                 return Ok(0);
             }
-            if fast_mvcc(opaque(snap)) == 0 {
+            if fast_mvcc(&*snap.cast()) == 0 {
                 *why = c"its snapshot is no MVCC snapshot".as_ptr();
                 return Ok(0);
             }
@@ -365,8 +358,7 @@ pub unsafe fn sift_agg_par_run(
                     let ss = c_try(|| nodeToString(sift_agg_spec_pack((*pn).spec).cast()))?;
                     let sl = sift_pg_base::cstr::cstr_bytes_with_nul(ss).len();
                     let rs = c_try(|| sift_agg_par_node_estimate_planned(pn, pcxt))?;
-                    let mut pinfo = [0u64; 4];
-                    fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
+                    let mut pinfo = fast_workers(&*pcxt.cast());
                     let usage_sz = sift_pwt_usage_size();
                     let ub = (pinfo[0] as usize) * usage_sz;
                     let wt = (*src_r.spec).scope_weights.cast::<CSiftScopeWeights>();
@@ -377,7 +369,7 @@ pub unsafe fn sift_agg_par_run(
                     c_try(|| sift_pwt_chunk(pcxt, offset_of!(ScopeInHdr, spec) + sl))?;
                     c_try(|| sift_pwt_chunk(pcxt, rtk_sz))?;
                     if !members.is_null() {
-                        let msz = fast_size(opaque(members)) as usize;
+                        let msz = fast_size(&*members.cast()) as usize;
                         c_try(|| sift_pwt_chunk(pcxt, msz))?;
                     }
                     if let Some(wt_r) = wt.as_ref() {
@@ -390,7 +382,7 @@ pub unsafe fn sift_agg_par_run(
                     let nkeys = 5 + i32::from(!members.is_null()) + i32::from(!wt.is_null());
                     c_try(|| sift_pwt_keys(pcxt, nkeys))?;
                     c_try(|| InitializeParallelDSM(pcxt))?;
-                    fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
+                    pinfo = fast_workers(&*pcxt.cast());
                     let seg: *mut u8 = u64_p(pinfo[2]);
                     let toc: *mut u8 = u64_p(pinfo[3]);
                     if !seg.is_null() {
@@ -412,14 +404,17 @@ pub unsafe fn sift_agg_par_run(
                         sift_pg_base::guard::copy_opt((&raw const nrt).cast::<u8>(), o.cast(), 4);
                         o = o.add(4);
                         for i in 0..nrt {
-                            let r = pwt_key_read(psrc.rtkeys.cast(), i)?;
+                            let r = pwt_key_read(
+                                sift_pg_base::guard::opt_slice(psrc.rtkeys.cast(), nrt as usize),
+                                i as usize,
+                            )?;
                             c_try(|| {
                                 datumSerialize(r[0], r[1] != 0, r[2] != 0, r[3] as i64 as i32, &raw mut o);
                             })?;
                         }
                         c_try(|| shm_toc_insert(toc.cast(), 7, rt.cast()))?;
                         if !members.is_null() {
-                            let msz = fast_size(opaque(members)) as usize;
+                            let msz = fast_size(&*members.cast()) as usize;
                             let mp = c_try(|| shm_toc_allocate(toc.cast(), msz))?;
                             sift_pg_base::guard::copy_opt(members.cast::<u8>(), mp.cast(), msz);
                             c_try(|| shm_toc_insert(toc.cast(), 3, mp))?;
@@ -465,7 +460,7 @@ pub unsafe fn sift_agg_par_run(
                             sift_agg_par_node_initialize(pn, pcxt, ch.cast());
                             LaunchParallelWorkers(pcxt);
                         })?;
-                        fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
+                        pinfo = fast_workers(&*pcxt.cast());
                         launched = pinfo[1] as i32;
                         if launched > 0 {
                             c_try(|| WaitForParallelWorkersToAttach(pcxt))?;

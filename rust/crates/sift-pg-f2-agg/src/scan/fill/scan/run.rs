@@ -25,9 +25,9 @@ use sift_f2_agg::scan::plan::{SC_CUBES, SC_PAR, SC_PIN, SC_PREAGG, SC_STAT, agg_
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
-use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only;
+use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
 use sift_pg_f2_storage::storage::leaf;

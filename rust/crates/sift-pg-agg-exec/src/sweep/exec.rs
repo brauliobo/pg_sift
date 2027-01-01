@@ -1,5 +1,4 @@
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur, pwt_pg_entry,
 };
@@ -251,7 +250,7 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
             let par_r = &*par;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg sweep".as_ptr()))?;
             let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
-            let w_ptr = mcxt_alloc_aligned(cx.cast(), size_of::<SiftAggSweep>(), 64, true)?.cast::<SiftAggSweep>();
+            let w_ptr = mcxt_alloc_aligned(&*cx.cast(), size_of::<SiftAggSweep>(), 64, true)?.cast::<SiftAggSweep>();
             (*w_ptr).groups_est = (*spec).groups_est;
             (*w_ptr).lead = *lead;
             (*w_ptr).desc = desc.cast();
@@ -287,9 +286,9 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
                 n += (*par_ref_at(&(*w_ptr).plan, r)).ngranules;
             }
             let cnt = (n as usize).max(1);
-            let zones = mcxt_alloc0(cx.cast(), cnt * size_of::<CSiftUnitZone>())?.cast::<CSiftUnitZone>();
-            let refs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
-            let gs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
+            let zones = mcxt_alloc0(&*cx.cast(), cnt * size_of::<CSiftUnitZone>())?.cast::<CSiftUnitZone>();
+            let refs = mcxt_alloc(&*cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
+            let gs = mcxt_alloc(&*cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
             let (refs_s, gs_s) = (opt_slice_mut(refs, cnt), opt_slice_mut(gs, cnt));
             let mut idx = 0usize;
             for r in 0..(*w_ptr).plan.nrefs {
@@ -328,9 +327,9 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
             (*w_ptr).n = n;
             (*w_ptr).band_spec = *spec;
             (*w_ptr).band_spec.groups_est = 0;
-            (*w_ptr).band = mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
-            (*w_ptr).bcx = mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
-            (*w_ptr).masks_buf = mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
+            (*w_ptr).band = mcxt_alloc0(&*cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
+            (*w_ptr).bcx = mcxt_alloc0(&*cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
+            (*w_ptr).masks_buf = mcxt_alloc(&*cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
             c_try(|| mb_fn((*w_ptr).scan, (*w_ptr).plan.staged_dead, (*w_ptr).plan.nstaged))?;
             (*w_ptr).cx_base = MemoryContextMemAllocated(cx.cast(), true) as u64;
             drop(_mcxt);
@@ -479,7 +478,7 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
     unsafe {
         pwt_pg_entry(|| {
             let st = &*stats;
-            if st.dist_stream_units == 0 || (fast_flags(opaque(es)) & 2) == 0 {
+            if st.dist_stream_units == 0 || (fast_flags(&*es.cast()) & 2) == 0 {
                 return Ok(());
             }
             c_try(|| {

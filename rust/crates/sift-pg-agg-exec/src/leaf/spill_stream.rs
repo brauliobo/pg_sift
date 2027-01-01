@@ -1,12 +1,12 @@
 use crate::abi::agg::CSiftHugeBytes;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftMemTracker};
 use crate::host::sift_rs_group_update_set;
+use crate::pipe::stream_exec::CSiftAggFifo;
 
-use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamGroup, CSiftStreamRow};
 use crate::scan::vet::CSiftAggVet;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
     unsafe { super::direct::sift_leaf_spill_limit() }
 }
@@ -17,20 +17,6 @@ pub(crate) unsafe fn append_text_key(buf: &mut CSiftHugeBytes, text: &[u8]) -> R
     unsafe {
         append_bytes(buf, &(text.len() as u32).to_ne_bytes())?;
         append_bytes(buf, text)
-    }
-}
-pub unsafe fn sift_r3_sp_own_put_cb(
-    put_fn: *mut u8,
-    arg: *mut u8,
-    hash: u64,
-    buf: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let f: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) = crate::abi::pg_leaves::fn_ptr(put_fn);
-            f(arg.cast(), hash, buf.cast(), len);
-        })
     }
 }
 pub(crate) unsafe fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
@@ -194,33 +180,21 @@ pub unsafe fn sift_r3_sp_datum_size(d: usize, typlen: i16) -> Result<u64, sift_h
         super::direct::try_pg(|| crate::abi::pg_sys::datumGetSize(d as u64, false, typlen as core::ffi::c_int) as u64)
     }
 }
-pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
-    unsafe { crate::abi::pg_sys::sift_gpu_mode }
-}
-pub unsafe fn sift_r3_rw_spec_nvec(spec: *const sift_abi::handles::SiftAggSpec) -> c_int {
-    unsafe { super::direct::sift_leaf_nvec(spec.cast()) }
-}
-pub unsafe fn sift_r3_rw_acc_op(call: *const u8) -> c_int {
-    crate::abi::inline::group_acc_op(unsafe { &*call.cast() }) as c_int
-}
-pub unsafe fn sift_r3_rw_row_prepare(fn_ptr: *mut u8, arg: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let f: unsafe extern "C" fn(*mut c_void) = crate::abi::pg_leaves::fn_ptr(fn_ptr);
-            f(arg.cast());
-        })
-    }
+pub unsafe fn sift_r3_rw_spec_nvec(spec: &crate::abi::spec::CSiftAggSpec) -> usize {
+    unsafe { super::direct::sift_leaf_nvec(ptr::from_ref(spec).cast()).max(0) as usize }
 }
 pub unsafe fn sift_r3_rw_update_set(
     g: &mut CSiftAggGroup,
     set_idx: c_int,
     n: u16,
-    keyvec: *const *mut u8,
-    argvec: *const *mut u8,
+    keyvec: &[Option<&crate::abi::vec::CSiftVec>],
+    argvec: &[Option<&crate::abi::vec::CSiftVec>],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let bs = crate::common::batch_sel_all(n);
-        crate::guard::call_host(|err| sift_rs_group_update_set(g, set_idx, &bs, keyvec.cast(), argvec.cast(), err))
+        crate::guard::call_host(|err| {
+            sift_rs_group_update_set(g, set_idx, &bs, keyvec.as_ptr().cast(), argvec.as_ptr().cast(), err)
+        })
     }
 }
 pub unsafe fn sift_r3_rw_group_finish(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
@@ -230,92 +204,16 @@ pub unsafe fn sift_r3_rw_group_finish(g: &mut CSiftAggGroup) -> Result<(), sift_
         })
     }
 }
-pub unsafe fn sift_r3_rw_hold_groups(
-    g: &mut CSiftAggGroup,
-    cx: *mut sift_abi::HostMemCtx,
-    held: *mut u8,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> Result<*mut u8, sift_host::SiftError> {
-    let mut rw_fifo_ptr5 = core::ptr::null_mut();
-    let mut rw_fifo_value1 = 0;
-    unsafe {
-        crate::guard::call_host(|err| {
-            super::leaves::sift_pg_rw_fifo(
-                core::ptr::from_mut(g).cast(),
-                cx.cast(),
-                held.cast(),
-                values.cast(),
-                isnull.cast(),
-                &mut rw_fifo_ptr5,
-                0,
-                &mut rw_fifo_value1,
-                err,
-            )
-        })?;
-    }
-    Ok(rw_fifo_ptr5.cast())
-}
-pub unsafe fn sift_r3_rw_held_next(
-    held: *mut u8,
-    held_slot: *mut u8,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    let mut rw_fifo_ptr5 = core::ptr::null_mut();
-    let mut rw_fifo_value1 = 0;
-    unsafe {
-        crate::guard::call_host(|err| {
-            super::leaves::sift_pg_rw_fifo(
-                held.cast(),
-                held_slot.cast(),
-                values.cast(),
-                isnull.cast(),
-                core::ptr::null_mut(),
-                &mut rw_fifo_ptr5,
-                1,
-                &mut rw_fifo_value1,
-                err,
-            )
-        })?;
-    }
-    Ok(rw_fifo_value1 != 0)
-}
 pub unsafe fn sift_r3_rw_free_held(
-    held_slot: *mut sift_abi::HostSlot,
-    held: *mut u8,
+    held_slot: &sift_abi::HostSlot,
+    held: &mut CSiftAggFifo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
-            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot);
-            crate::host::sift_agg_fifo_close(held.cast());
+            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot.as_ptr());
+            crate::host::sift_agg_fifo_close(ptr::from_mut(held).cast());
         })
     }
-}
-pub unsafe fn sift_r3_stream_call_next(
-    next_fn: unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool,
-    src: *mut u8,
-    out: *mut CSiftStreamBatch,
-) -> Result<bool, sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe { next_fn(src.cast(), out) })
-}
-pub unsafe fn sift_r3_stream_call_emit_group(
-    emit_fn: unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup),
-    arg: *mut u8,
-    g: *const CSiftStreamGroup,
-) -> Result<(), sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe {
-        emit_fn(arg.cast(), g);
-    })
-}
-pub unsafe fn sift_r3_stream_call_emit_row(
-    emit_fn: unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow),
-    arg: *mut u8,
-    r: *const CSiftStreamRow,
-) -> Result<(), sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe {
-        emit_fn(arg.cast(), r);
-    })
 }
 pub unsafe fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {
     unsafe { super::direct::sift_leaf_mvcc(v.snap) }
@@ -364,42 +262,4 @@ pub unsafe fn sift_r3_vet_fetch_ctid(v: &mut CSiftAggVet, addr: u64) -> Result<O
         })?;
     }
     Ok((found != 0).then_some(ctid))
-}
-pub unsafe fn sift_r3_gpu_pid_alive(pid: i32) -> bool {
-    let rc = unsafe { crate::pg::externs::kill(pid, 0) };
-    rc == 0 || std::io::Error::last_os_error().raw_os_error().unwrap_or(0) != crate::shared::f2::storage::ESRCH
-}
-pub unsafe fn sift_r3_gpu_pid_gone(pid: i32) -> bool {
-    let rc = unsafe { crate::pg::externs::kill(pid, 0) };
-    rc != 0 && std::io::Error::last_os_error().raw_os_error().unwrap_or(0) == crate::shared::f2::storage::ESRCH
-}
-pub unsafe fn sift_r3_gpu_now_us() -> u64 {
-    crate::pg::externs::GetCurrentTimestamp() as u64
-}
-pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
-    unsafe {
-        *pid_out = crate::pg::externs::MyProcPid;
-        *procno_out = sift_pg_sys::pg::MyProcNumber;
-    }
-}
-pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {
-    unsafe { super::direct::sift_leaf_latch(procno) };
-}
-pub unsafe fn sift_r3_gpu_wait_slice(ms: i32, reset_before: bool) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::guard::call_host(|eb| super::leaves::sift_pg_gpu(i64::from(ms), u64::from(reset_before), eb)) }
-}
-pub unsafe fn sift_r3_gpu_call_sink(
-    sink: unsafe extern "C" fn(u32, *const c_void, u32, u64, *mut c_void),
-    part: u32,
-    data: *const u8,
-    nrec: u32,
-    rec_idx: u64,
-    arg: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::direct::try_pg_err(err, || {
-            sink(part, data.cast(), nrec, rec_idx, arg.cast());
-        })
-    }
 }

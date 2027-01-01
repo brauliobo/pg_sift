@@ -2,7 +2,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
 use crate::hash::dist::DistSet;
 use crate::hash::table::sift_ht_destroy;
 use crate::test::leaves::{
-    check_attach, check_detach, check_drain, check_finish, check_groups_out, check_launch, check_rows_scanned,
+    check_finish, check_groups_out, check_launch, check_rows_scanned, sift_check_attach, sift_check_detach,
 };
 use crate::test::pg::{TestResult, fc_i32, fc_i64, form_tuple};
 use crate::vexpr::host::sift_ht_init_ex;
@@ -44,9 +44,9 @@ use crate::par::radix::{
     sift_par_coord_size,
 };
 use crate::par::radix_io::{
-    CSiftRadixSink, sift_radix_local_dist_add, sift_radix_local_ext, sift_radix_local_finish, sift_radix_local_new,
-    sift_radix_local_upsert, sift_radix_local_upsert_wide, sift_radix_sink_finish, sift_radix_sink_new,
-    sift_radix_sink_put,
+    CSiftRadixSink, sift_radix_drain, sift_radix_local_dist_add, sift_radix_local_ext, sift_radix_local_finish,
+    sift_radix_local_new, sift_radix_local_upsert, sift_radix_local_upsert_wide, sift_radix_sink_finish,
+    sift_radix_sink_new, sift_radix_sink_put,
 };
 use crate::par::shared::ParCoord;
 use sift_host::SiftError;
@@ -166,7 +166,7 @@ unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixPar
                 }
             }
         }
-        check_rows_scanned(c.as_ptr().cast(), rows);
+        check_rows_scanned(&*c.as_ptr().cast(), rows);
         sift_radix_local_finish(l_ptr);
     }
 }
@@ -255,7 +255,7 @@ unsafe fn radix_merge_parts(
                     sift_radix_sink_put(sink.cast(), (&raw const o).cast(), size_of::<CRadixOutRec>() as u32);
                 }
             }
-            check_groups_out(c.as_ptr().cast(), u64::from(ht.count()));
+            check_groups_out(&*c.as_ptr().cast(), u64::from(ht.count()));
             sift_ht_destroy(&mut ht);
         }
     }
@@ -269,10 +269,10 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
 ) -> sift_abi::SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let (coord, data, queue) = check_attach(seg, toc)?;
+            let (mut coord, mut data, mut mqh) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            crate::guard::call_host(|err| sift_check_attach(seg, toc, &mut coord, &mut data, &mut mqh, err))?;
             let c = ParCoord::from_raw(coord.cast());
             let p = *data.cast::<RadixParams>();
-            let mqh = core::ptr::with_exposed_provenance_mut(queue as usize);
             let sh = make_radix_shape(p.mode);
             if radix_join(c)? == 0 {
                 radix_scan_morsels(c, &sh, &p);
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
             radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
             radix_leave(c)?;
-            check_detach(mqh as usize as u64)
+            crate::guard::call_host(|err| sift_check_detach(mqh, err))
         })
     }
 }
@@ -317,17 +317,16 @@ pub fn run_radix_par(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         let local_cap = fc_i32(fcinfo, 5)?;
         let arg6 = fc_i32(fcinfo, 6)?;
         let max_chunks = if arg6 != 0 { arg6 as u32 } else { sift_par_budget_chunks() };
-        let mut p = RadixParams { seed, groups, mode, granules };
+        let p = RadixParams { seed, groups, mode, granules };
         let sh = make_radix_shape(mode);
         let coord_sz = sift_par_coord_size(max_chunks, workers);
         let (pcxt, coord, queues, launched) = check_launch(
             workers,
             coord_sz as u64,
-            size_of::<RadixParams>() as u64,
             u64::from(max_chunks),
             i64::from(granules),
             i64::from(local_cap),
-            (&raw mut p).cast(),
+            sift_pg_base::guard::opt_slice((&raw const p).cast(), size_of::<RadixParams>()),
         )?;
         let c = ParCoord::from_raw(coord.cast());
         let t0 = std::time::Instant::now();
@@ -344,13 +343,11 @@ pub fn run_radix_par(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
             radix_leave(c)?;
         }
         let scan_us = t0.elapsed().as_micros() as i64;
-        check_drain(
-            queues,
-            launched,
-            ((collect_out_rec_cb as *const ()) as *mut u8).cast(),
-            (&mut got as *mut Vec<CRadixOutRec>).cast(),
-        )?;
-        let (total_rows, total_groups, chunks_used, n_parts, spilled) = check_finish(pcxt, c.as_ptr().cast())?;
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_radix_drain(queues.cast(), launched, collect_out_rec_cb, ptr::from_mut(&mut got).cast())
+        })?;
+        let (total_rows, total_groups, chunks_used, n_parts, spilled) =
+            check_finish(&mut *pcxt, &mut *c.as_ptr().cast())?;
         let total_us = t0.elapsed().as_micros() as i64;
         let chunks_used = chunks_used as i32;
         let n_parts = n_parts as u32;

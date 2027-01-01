@@ -465,7 +465,7 @@
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \
 	  "ERROR 54000 before the bag overflows", "-", 1) \
-	X(vk_host_max_bytes, "SIFT_VK_HOST_MAX_BYTES", "agg/vk/vk.h", SIFT_VK_HOST_MAX_BYTES, "bytes", \
+	X(vk_host_max_bytes, "SIFT_VK_HOST_MAX_BYTES", "rust/crates/sift-gpu/src/vk_types.rs", 67108864, "bytes", \
 	  "host staging memory ceiling per GPU aggregate job", \
 	  "jobs exceeding the budget fall back to CPU execution", "work_mem", 0) \
 	X(plan_expansions, "SIFT_PLAN_MAX_EXPANSIONS", "bm25/runs.h", SIFT_PLAN_MAX_EXPANSIONS, "terms", \

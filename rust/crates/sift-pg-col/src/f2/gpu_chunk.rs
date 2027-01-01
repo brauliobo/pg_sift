@@ -1,72 +1,59 @@
+//! The chunks of a granule as the device reads them, and the parts, columns and granules that it can read.
 pub use crate::abi::consts::SIFT_CHINT_AUTO;
-pub use crate::abi::consts::SIFT_CHINT_BOOL;
 use crate::abi::consts::{
-    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_KEY_ANY, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT,
-    SIFT_VIS_GRANULE_SETTLED,
+    SIFT_CHINT_BOOL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_KEY_ANY, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE,
+    SIFT_ENC_PART_DICT,
 };
-use crate::c::sift_host_alloc;
-pub use crate::common::SIFT_CHINT_NUM64;
-use crate::common::{SIFT_ENC_FRAMED, SIFT_ENC_MASK};
-use crate::f2::prefetch::CGranuleDesc;
+use crate::common::{SIFT_CHINT_NUM64, SIFT_ENC_FRAMED, SIFT_ENC_MASK};
 use crate::gran::chunk_api::sift_chunk_validity_len;
-use crate::host::agg::sift_gpu_blob_unwrap;
-use crate::host::f2_part::{sift_vis_granule_class, sift_vis_part_class};
 use crate::host::types::{CGranuleView, CPartDesc, CZone};
-use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
-use sift_gpu::sift_gpu_chunk_key as gpu_chunk_key_rs;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
+use sift_gpu::job::Chunk;
+use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
 use sift_gpu::{
     SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4, SIFT_VK_CF_NONNULL_SPARSE, SIFT_VK_CF_NULL_SPARSE,
     SIFT_VK_ENC_ALL_NULL, SIFT_VK_ENC_ALP, SIFT_VK_ENC_ALP_RD, SIFT_VK_ENC_BOOL_BITS, SIFT_VK_ENC_DICT_CODE,
     SIFT_VK_ENC_FLOAT_RAW, SIFT_VK_ENC_INT_CONST, SIFT_VK_ENC_INT_DELTA, SIFT_VK_ENC_INT_FOR, SIFT_VK_ENC_NUM64,
-    SIFT_VK_ENC_RLE, SiftVkKey,
+    SIFT_VK_ENC_RLE, SiftVkKey, part_refusal,
 };
+use sift_pg_base::colz;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::abi::SiftChunkRef as CChunkRef;
-/// C-ABI mirror of `SiftVkChunk` in `src/agg/vk/vk.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkChunk {
-    pub key: SiftVkKey,
-    pub bytes: *const u8,
-    pub len: u32,
-    pub enc: u32,
-    pub flags: u32,
-    pub nrows: u32,
-    pub nnonnull: u32,
-    pub vlen: u32,
-    pub rawlen: u32,
-    pub w: u32,
-    pub base: i64,
+use std::borrow::Cow;
+
+/// A chunk in memory, or only the name of one that the device holds.
+#[derive(Debug)]
+pub(crate) struct StoredChunk<'a> {
+    form: Chunk<'static>,
+    bytes: Option<Cow<'a, [u8]>>,
 }
-const _: () = assert!(core::mem::size_of::<SiftVkKey>() == 40);
-const _: () = assert!(core::mem::size_of::<CSiftVkChunk>() == 88);
-sift_pg_base::from_zeros!(CSiftVkChunk);
-use crate::host::f2_store::sift_r3_gpu_init_stringinfo;
-use sift_abi::ffi::CStringInfoData;
-#[inline]
-const fn enc_ok(enc: u32) -> bool {
-    matches!(
-        enc,
-        SIFT_VK_ENC_INT_FOR
-            | SIFT_VK_ENC_INT_DELTA
-            | SIFT_VK_ENC_INT_CONST
-            | SIFT_VK_ENC_DICT_CODE
-            | SIFT_VK_ENC_FLOAT_RAW
-            | SIFT_VK_ENC_ALL_NULL
-            | SIFT_VK_ENC_BOOL_BITS
-            | SIFT_VK_ENC_NUM64
-            | SIFT_VK_ENC_RLE
-            | SIFT_VK_ENC_ALP
-            | SIFT_VK_ENC_ALP_RD
-    )
+impl StoredChunk<'_> {
+    pub(crate) fn named(key: SiftVkKey) -> Self {
+        Self { form: Chunk { key, ..Chunk::default() }, bytes: None }
+    }
+    pub(crate) fn chunk(&self) -> Chunk<'_> {
+        Chunk { bytes: self.bytes.as_deref(), ..self.form }
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.bytes.as_ref().map_or(0, |bytes| bytes.len())
+    }
 }
-#[inline]
-const fn blob_enc(enc: u32) -> bool {
+
+const fn is_decoded(enc: u32) -> bool {
+    has_blob(enc)
+        || matches!(
+            enc,
+            SIFT_VK_ENC_INT_CONST
+                | SIFT_VK_ENC_FLOAT_RAW
+                | SIFT_VK_ENC_ALL_NULL
+                | SIFT_VK_ENC_BOOL_BITS
+                | SIFT_VK_ENC_ALP_RD
+        )
+}
+const fn has_blob(enc: u32) -> bool {
     matches!(
         enc,
         SIFT_VK_ENC_INT_FOR
@@ -77,220 +64,136 @@ const fn blob_enc(enc: u32) -> bool {
             | SIFT_VK_ENC_NUM64
     )
 }
-#[inline]
-const fn null_flags(ref_: &CChunkRef) -> u32 {
-    if (ref_.flags & SIFT_CHUNK_ALL_NULL) != 0 {
+const fn null_flags(stored: &CChunkRef) -> u32 {
+    if stored.flags & SIFT_CHUNK_ALL_NULL != 0 {
         SIFT_VK_CF_ALL_NULL
-    } else if (ref_.flags & SIFT_CHUNK_ALL_VALID) != 0 {
+    } else if stored.flags & SIFT_CHUNK_ALL_VALID != 0 {
         SIFT_VK_CF_ALL_VALID
-    } else if (ref_.enc & SIFT_ENC_NULL_SPARSE) != 0 {
+    } else if stored.enc & SIFT_ENC_NULL_SPARSE != 0 {
         SIFT_VK_CF_NULL_SPARSE
-    } else if (ref_.enc & SIFT_ENC_NONNULL_SPARSE) != 0 {
+    } else if stored.enc & SIFT_ENC_NONNULL_SPARSE != 0 {
         SIFT_VK_CF_NONNULL_SPARSE
     } else {
         0
     }
 }
-#[inline]
-fn field_of(z: &CZone, kind: c_int, all_null: bool, out: &mut CSiftVkChunk) -> bool {
-    if all_null {
-        return true;
-    }
-    if kind as u32 == SIFT_CELL_STR {
-        out.w = 4;
-        return true;
-    }
-    if kind as u32 == SIFT_CELL_F8 {
-        out.w = 8;
-        return true;
-    }
-    if (z.flags & SIFT_ZONE_NONE) != 0 {
-        return false;
-    }
-    let range = (z.max as u64).wrapping_sub(z.min as u64);
-    out.base = z.min;
-    out.w = if range == 0 {
-        0
-    } else if range <= 0xFF {
-        1
-    } else if range <= 0xFFFF {
-        2
-    } else if range <= 0xFFFF_FFFF {
-        4
-    } else {
-        8
+/// The bytes of a value on the device, and what it adds to one. `None` when the zone does not know the range.
+pub(crate) fn width_and_base(zone: &CZone, kind: u32) -> Option<(u32, i64)> {
+    let width = match (zone.max as u64).wrapping_sub(zone.min as u64) {
+        _ if kind == SIFT_CELL_STR => return Some((4, 0)),
+        _ if kind == SIFT_CELL_F8 => return Some((8, 0)),
+        _ if zone.flags & SIFT_ZONE_NONE != 0 => return None,
+        0 => 0,
+        1..=0xFF => 1,
+        0x100..=0xFFFF => 2,
+        0x1_0000..=0xFFFF_FFFF => 4,
+        _ => 8,
     };
-    true
+    Some((width, zone.min))
 }
-unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32) -> Result<(), &'static CStr> {
+/// The chunk with the parts of its blob at `body` that the device cannot read replaced by ones that it can.
+fn readable(bytes: &[u8], body: usize) -> Result<Cow<'_, [u8]>, &'static str> {
+    let (head, rest) = bytes.split_at_checked(body + 8).ok_or("a chunk is shorter than its blob")?;
+    let len = u32_at(head, body) as usize;
+    let (blob, tail) =
+        rest.split_at_checked(len.next_multiple_of(8)).ok_or("the blob of a chunk is longer than the chunk")?;
+    let unwrapped = unwrap_codec_blob(&blob[..len], |from, to| {
+        colz::decompress(SIFT_CC_ALG_ZSTD, from, to).map_err(|_| "a zstd wrapper of a chunk does not unwrap")
+    })?;
+    Ok(match unwrapped {
+        BlobUnwrapOutcome::Unchanged => Cow::Borrowed(bytes),
+        BlobUnwrapOutcome::Rewritten(blob) => {
+            let len = u64::from(blob.len() as u32).to_le_bytes();
+            Cow::Owned([&head[..body], &len, &blob, tail].concat())
+        }
+    })
+}
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    sift_abi::bytes::u32_at(bytes, at)
+}
+/// A column of a granule and its bytes.
+///
+/// # Safety
+/// The view is loaded with this column, and its memory stays for `'a`.
+unsafe fn stored<'a>(view: &CGranuleView, column: usize) -> Option<(CChunkRef, &'a [u8])> {
+    // SAFETY: a chunk reference for each column follows the header, and each names its bytes in the record or on its own.
     unsafe {
-        let bo = body_off as usize;
-        if u64::from(body_off) + 8 > u64::from(out.len) {
-            return Err(c"a chunk is shorter than its blob");
+        if column >= usize::from((*view.hdr).nchunks) {
+            return None;
         }
-        let raw_slice = sift_pg_base::guard::opt_slice(out.bytes, out.len as usize);
-        let blen = u32::from_ne_bytes([raw_slice[bo], raw_slice[bo + 1], raw_slice[bo + 2], raw_slice[bo + 3]]);
-        let tail = u64::from(body_off) + 8 + ((u64::from(blen) + 7) & !7u64);
-        if tail > u64::from(out.len) {
-            return Err(c"the blob of a chunk is longer than the chunk");
-        }
-        let mut blob = CStringInfoData::EMPTY;
-        sift_r3_gpu_init_stringinfo((&raw mut blob).cast());
-        let mut why = ptr::null();
-        if !sift_gpu_blob_unwrap(raw_slice[bo + 8..].as_ptr(), blen, (&raw mut blob).cast(), &mut why) {
-            // The codec reports only static C string literals.
-            return Err(if why.is_null() { c"invalid GPU chunk blob" } else { CStr::from_ptr(why) });
-        }
-        if blob.len == 0 {
-            return Ok(());
-        }
-        let head = [blob.len as u32, 0u32];
-        let head_bytes = [head[0].to_ne_bytes(), head[1].to_ne_bytes()];
-        let tail_us = tail as usize;
-        let tail_len = (out.len as usize) - tail_us;
-        let blob_len = blob.len.max(0) as usize;
-        let total = bo + 8 + blob_len + tail_len;
-        let mut eb = SiftErrBuf::default();
-        let dst = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), total.max(1), 8, false, &mut eb).cast::<u8>();
-        if dst.is_null() {
-            return Err(c"out of memory unwrapping a chunk for the device");
-        }
-        let dst_slice = sift_pg_base::guard::opt_slice_mut(dst, total);
-        let mut at = 0usize;
-        if bo > 0 {
-            dst_slice[at..at + bo].copy_from_slice(&raw_slice[..bo]);
-            at += bo;
-        }
-        dst_slice[at..at + 4].copy_from_slice(&head_bytes[0]);
-        dst_slice[at + 4..at + 8].copy_from_slice(&head_bytes[1]);
-        at += 8;
-        let blob_src = sift_pg_base::guard::opt_slice(blob.data.cast::<u8>(), blob_len);
-        dst_slice[at..at + blob_len].copy_from_slice(blob_src);
-        at += blob_len;
-        if tail_len > 0 {
-            dst_slice[at..at + tail_len].copy_from_slice(&raw_slice[tail_us..tail_us + tail_len]);
-        }
-        out.bytes = dst.cast();
-        out.len = total as u32;
-        out.rawlen = total as u32;
-        Ok(())
+        let chunk = view.hdr.add(1).cast::<CChunkRef>().add(column).read_unaligned();
+        let bytes = if view.chunks.is_null() { view.rec.add(chunk.off as usize) } else { *view.chunks.add(column) };
+        Some((chunk, opt_slice(bytes.cast(), chunk.len as usize)))
     }
 }
-pub fn sift_gpu_chunk_key(loc: &CRelFileLocator, part_id: u32, part_gen: u64, phys: u32, granule: u32) -> SiftVkKey {
-    let l = loc;
-    gpu_chunk_key_rs(l.spc_oid, l.db_oid, u64::from(l.rel_number), part_id, part_gen, phys, granule)
-}
-pub fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
-    if kind as u32 == SIFT_CELL_F8 {
-        return hint == SIFT_CHINT_AUTO;
+/// Reads the column `phys`, or says why the device does not take it.
+///
+/// # Safety
+/// The view is loaded with this column, and its memory stays for `'a`.
+pub(crate) unsafe fn read_chunk<'a>(
+    view: &CGranuleView,
+    key: SiftVkKey,
+    phys: u32,
+    kind: u32,
+    zone: &CZone,
+) -> Result<StoredChunk<'a>, &'static str> {
+    // SAFETY: the caller upholds the same contract. The first column of a granule is not one of the relation.
+    let (chunk, bytes) = unsafe { stored(view, phys as usize + 1) }.ok_or("the column is not in the granule")?;
+    // SAFETY: as above.
+    let nrows = u32::from(unsafe { (*view.hdr).nrows });
+    let (enc, is_text) = (u32::from(chunk.enc & SIFT_ENC_MASK), kind == SIFT_CELL_STR);
+    let has_dictionary = chunk.enc & SIFT_ENC_PART_DICT != 0;
+    if chunk.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS) != 0
+        || chunk.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED) != 0
+        || (!is_text && has_dictionary)
+    {
+        return Err("a chunk holds exceptions, elements or a dictionary of strings");
     }
-    kind as u32 == SIFT_CELL_INT && (hint == SIFT_CHINT_AUTO || hint == SIFT_CHINT_NUM64 || hint == SIFT_CHINT_BOOL)
-}
-pub(super) fn part_class(desc: &CPartDesc, snap_xmin: u64) -> Result<c_int, &'static CStr> {
-    if desc.level == 0 {
-        return Err(c"a level 0 part is read on the CPU");
+    if is_text && !(enc == SIFT_VK_ENC_DICT_CODE && has_dictionary) {
+        return Err("a string chunk is not coded by the dictionary of its part");
     }
-    if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-        return Err(c"a part in object storage is read on the CPU");
+    if !is_decoded(enc) {
+        return Err("a chunk has an encoding the device does not decode");
     }
-    Ok(unsafe { sift_vis_part_class(desc, false, snap_xmin) })
+    if enc == SIFT_VK_ENC_ALP && zone.flags & SIFT_ZONE_HAS_NAN != 0 {
+        return Err("a float chunk may hold NaNs apart from its keys, which the device does not patch in");
+    }
+    let nulls = null_flags(&chunk);
+    let is_null = nulls & SIFT_VK_CF_ALL_NULL != 0;
+    let (vlen, nnonnull) = match nulls {
+        SIFT_VK_CF_ALL_NULL => (0, 0),
+        SIFT_VK_CF_ALL_VALID => (0, nrows),
+        // SAFETY: the reference is one of the granule, which has this many rows.
+        _ => (unsafe { sift_chunk_validity_len(ptr::from_ref(&chunk).cast(), nrows as i32) }, chunk.nnonnull),
+    };
+    let (flags, rawlen, bytes) = if chunk.flags & SIFT_CHUNK_COMPRESSED != 0 {
+        if bytes.len() < 8 {
+            return Err("a wrapped chunk is shorter than its header");
+        }
+        if u32_at(bytes, 0) != u32::from(SIFT_CC_ALG_LZ4) {
+            return Err("a chunk is wrapped in zstd, which the device does not unwrap");
+        }
+        (nulls | SIFT_VK_CF_LZ4, u32_at(bytes, 4), Cow::Borrowed(bytes))
+    } else {
+        let body = vlen as usize + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
+        let bytes = if !is_null && has_blob(enc) { readable(bytes, body)? } else { Cow::Borrowed(bytes) };
+        (nulls, bytes.len() as u32, bytes)
+    };
+    let field = if is_null { Some((0, 0)) } else { width_and_base(zone, kind) };
+    let (w, base) = field.ok_or("the zone of a column holds no range of its values")?;
+    let form = Chunk { key, bytes: None, enc, flags, nrows, nnonnull, vlen, rawlen, w, base };
+    Ok(StoredChunk { form, bytes: Some(bytes) })
 }
 
-pub unsafe extern "C" fn sift_gpu_part_eligible(
-    d: *const CPartDesc,
-    snap_xmin: u64,
-    cls: *mut c_int,
-    why: *mut *const c_char,
-) -> bool {
-    unsafe {
-        match part_class(&*d, snap_xmin) {
-            Ok(class) => {
-                *cls = class;
-                true
-            }
-            Err(reason) => {
-                sift_pg_base::guard::write_opt(why, reason.as_ptr());
-                false
-            }
-        }
+/// Whether the device decodes the numbers of such a column.
+pub(crate) fn is_number_decoded(kind: u32, hint: u8) -> bool {
+    match kind {
+        SIFT_CELL_F8 => hint == SIFT_CHINT_AUTO,
+        SIFT_CELL_INT => matches!(hint, SIFT_CHINT_AUTO | SIFT_CHINT_NUM64 | SIFT_CHINT_BOOL),
+        _ => false,
     }
 }
-pub(super) fn sift_gpu_granule_eligible(d: &CPartDesc, g: &CGranuleDesc, snap_xmin: u64) -> bool {
-    unsafe { sift_vis_granule_class(d, g, 0, false, snap_xmin) == SIFT_VIS_GRANULE_SETTLED }
-}
-pub(super) unsafe fn sift_gpu_chunk_fill(
-    view: &CGranuleView,
-    phys: c_int,
-    kind: c_int,
-    zone: &CZone,
-    o: &mut CSiftVkChunk,
-) -> Result<(), &'static CStr> {
-    unsafe {
-        let hdr = &*view.hdr;
-        let nrows = u32::from(hdr.nrows);
-        if phys < 0 || (phys + 1) >= c_int::from(hdr.nchunks) {
-            return Err(c"the column is not in the granule");
-        }
-        let idx = (phys + 1) as usize;
-        let r = view.hdr.add(1).cast::<CChunkRef>().add(idx).read_unaligned();
-        let enc = u32::from(r.enc & SIFT_ENC_MASK);
-        if (r.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS)) != 0
-            || (r.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED)) != 0
-            || (kind as u32 != SIFT_CELL_STR && (r.enc & SIFT_ENC_PART_DICT) != 0)
-        {
-            return Err(c"a chunk holds exceptions, elements or a dictionary of strings");
-        }
-        if kind as u32 == SIFT_CELL_STR && (enc != SIFT_VK_ENC_DICT_CODE || (r.enc & SIFT_ENC_PART_DICT) == 0) {
-            return Err(c"a string chunk is not coded by the dictionary of its part");
-        }
-        if !enc_ok(enc) {
-            return Err(c"a chunk has an encoding the device does not decode");
-        }
-        if enc == SIFT_VK_ENC_ALP && (zone.flags & SIFT_ZONE_HAS_NAN) != 0 {
-            return Err(c"a float chunk may hold NaNs apart from its keys, which the device does not patch in");
-        }
-        let mut flags = null_flags(&r);
-        let chunk_ptr = if !view.chunks.is_null() { *view.chunks.add(idx) } else { view.rec.add(r.off as usize) };
-        o.bytes = chunk_ptr.cast();
-        o.len = r.len;
-        o.rawlen = r.len;
-        if (r.flags & SIFT_CHUNK_COMPRESSED) != 0 {
-            if r.len < 8 {
-                return Err(c"a wrapped chunk is shorter than its header");
-            }
-            let hdr_bytes = sift_pg_base::guard::opt_slice(chunk_ptr.cast::<u8>(), 8);
-            let alg = u32::from_ne_bytes([hdr_bytes[0], hdr_bytes[1], hdr_bytes[2], hdr_bytes[3]]);
-            let rawlen = u32::from_ne_bytes([hdr_bytes[4], hdr_bytes[5], hdr_bytes[6], hdr_bytes[7]]);
-            if alg != u32::from(SIFT_CC_ALG_LZ4) {
-                return Err(c"a chunk is wrapped in zstd, which the device does not unwrap");
-            }
-            flags |= SIFT_VK_CF_LZ4;
-            o.rawlen = rawlen;
-        }
-        o.enc = enc;
-        o.flags = flags;
-        o.nrows = nrows;
-        o.nnonnull = if (flags & SIFT_VK_CF_ALL_NULL) != 0 {
-            0
-        } else if (flags & SIFT_VK_CF_ALL_VALID) != 0 {
-            nrows
-        } else {
-            r.nnonnull
-        };
-        o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
-            0
-        } else {
-            sift_chunk_validity_len(ptr::from_ref(&r).cast(), nrows as i32)
-        };
-        if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
-            let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
-            unwrap_chunk(o, body_off)?;
-        }
-        o.w = 0;
-        o.base = 0;
-        if !field_of(zone, kind, (flags & SIFT_VK_CF_ALL_NULL) != 0, o) {
-            return Err(c"the zone of a column holds no range of its values");
-        }
-        Ok(())
-    }
+/// Why the CPU reads the part, if so.
+pub(crate) const fn refusal(part: &CPartDesc) -> Option<&'static str> {
+    part_refusal(part.level, part.ext_flags & SIFT_PART_EXT_REMOTE != 0)
 }

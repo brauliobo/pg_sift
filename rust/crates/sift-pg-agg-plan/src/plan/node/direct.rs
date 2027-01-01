@@ -312,7 +312,7 @@ pub(crate) fn scope_routers_equal(state: Ptr, other: Ptr) -> Result<bool, SiftEr
 pub(crate) fn gpu_end(state: Ptr) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| crate::hooks::sift_agg_gpu_end(&raw mut st.gpu))
+        c_try(|| st.gpu.end())
     }
 }
 

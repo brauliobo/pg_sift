@@ -189,14 +189,13 @@ sift_check_finish(ParallelContext *ctx, SiftParCoord *coord, uint64 *rows, uint6
 		ExitParallelMode();
 	); }
 
-SiftStatus sift_check_attach(dsm_segment *seg, shm_toc *toc, void **coord, void **data, uint64 *queue, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_check_attach(dsm_segment *seg, shm_toc *toc, void **coord, void **data, shm_mq_handle **queue, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*coord = shm_toc_lookup((shm_toc *)toc, UINT64CONST(0x5200000000000001), false);
 		*data = shm_toc_lookup((shm_toc *)toc, UINT64CONST(0x5200000000000002), false);
-		*queue = (uint64)(uintptr_t)sift_par_worker_attach((SiftParCoord *)*coord, (dsm_segment *)seg);
+		*queue = sift_par_worker_attach((SiftParCoord *)*coord, (dsm_segment *)seg);
 	); }
 
-SiftStatus sift_check_detach(uint64 queue, SiftErrBuf *err) { SIFT_LEAF_TRY(shm_mq_detach((shm_mq_handle *)(uintptr_t)queue)); }
-SiftStatus sift_check_drain(shm_mq_handle **queues, int workers, void *consume, void *ctx, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_radix_drain(queues, workers, (SiftRadixConsume)consume, ctx)); }
+SiftStatus sift_check_detach(shm_mq_handle *queue, SiftErrBuf *err) { SIFT_LEAF_TRY(shm_mq_detach(queue)); }
 SiftStatus sift_check_rows_scanned(SiftParCoord *coord, uint64 count) {
 	pg_atomic_fetch_add_u64(&coord->total_rows_scanned, count);
 	return SIFT_STATUS_OK;

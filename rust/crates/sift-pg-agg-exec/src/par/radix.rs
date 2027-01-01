@@ -2,7 +2,6 @@ use crate::abi::par::{
     CSiftParCoord, SIFT_BUDGET_HASH_MEM, SIFT_MAX_RADIX_PARTS, SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN,
     SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BarrierArriveAndWait, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try, fast_lock_init,
     fast_worker, fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach, shm_mq_create,
@@ -100,7 +99,7 @@ unsafe fn coord_init<'a>(
     };
     morsels_init(coord, 1)?;
     for part in &coord.parts[..n_parts as usize] {
-        fast_lock_init(part.rollover.as_ptr());
+        fast_lock_init(&part.rollover);
     }
     coord_reset_parts(coord)?;
     unsafe { c_try(|| SharedFileSetInit(coord.files().cast(), seg.cast())) }?;
@@ -191,13 +190,12 @@ pub unsafe extern "C" fn sift_par_leader_queues(
 ) -> *mut *mut c_void {
     unsafe {
         (pwt_pg_entry(|| {
-            let mut info = [0u64; 4];
-            fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
+            let info = fast_workers(&*pcxt.cast());
             let launched = info[1] as i32;
             let h = palloc(size_of::<*mut u8>() * (launched.max(1) as usize))?.cast::<*mut u8>();
             for w in 0..launched {
                 let q = ParCoord::from_raw(c).queue(w as u32);
-                let bgwh: *mut u8 = u64_p(fast_worker(opaque(pcxt), w as u64));
+                let bgwh: *mut u8 = u64_p(fast_worker(&*pcxt.cast(), (w as u64) as usize));
                 *h.add(w as usize) = c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
             }
             Ok(h)

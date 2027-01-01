@@ -6,7 +6,6 @@ pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::sift_rs_own;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_col::host::agg::sift_gpu_dead_count;
 pub use sift_pg_col::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 fn host() -> &'static AggHost {
     &super::host().agg

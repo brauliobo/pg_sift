@@ -1,15 +1,25 @@
 use sift_gpu::emit_ops::{EmitRename, encode_vk_op, rename_field, svec_type_to_vk};
 use sift_gpu::fast_shape::{FastJobView, SC_NAGG, SC_NPRED, SC_NU, analyze_fast_shape};
 use sift_gpu::job_plan::{HashSizingInput, HashSizingOut, dcol_words_for, set_chunk_desc, size_hash_plan};
-use sift_gpu::slab_cache::{
-    Ent, Slab, cache_delete_slot, cache_find_idx_raw, compute_ent_sizes, ent_grow_table, slab_for, slab_link,
-    vk_key_hash,
-};
 use sift_gpu::vk_consts::{
     FastShape, SIFT_VK_ACT_CMP, SIFT_VK_ACT_LOAD_COL, SIFT_VK_AK_COUNT_STAR, SIFT_VK_CMP_GT, SIFT_VK_FIN_GROUPS,
-    SIFT_VK_NONE8, SIFT_VK_T_I64, SIFT_VK_UNGROUPED, SiftVkAgg, VK_ENT_NONE,
+    SIFT_VK_NONE8, SIFT_VK_T_I64, SIFT_VK_UNGROUPED, SiftVkAgg,
 };
-use sift_gpu::vk_types::{SIFT_VK_ACT_WORDS, SIFT_VK_CF_ALL_VALID, SiftVkKey};
+use sift_gpu::vk_types::{SIFT_VK_ACT_WORDS, SIFT_VK_CF_ALL_VALID};
+use sift_gpu::{GpuCostInput, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
+
+#[test]
+fn a_stalled_probe_is_not_a_full_table() {
+    let input =
+        HashSizingInput { finish: SIFT_VK_FIN_GROUPS, nkeys: 2, naggs: 6, est_groups: 100_000, ..Default::default() };
+    let mut plan = HashSizingOut::default();
+    assert!(size_hash_plan(&input, 0, 128 << 20, &mut plan));
+    let limit = u64::from(plan.ht_maxload);
+    assert!(plan.needs_serial_probe(96_590, 0));
+    assert!(plan.needs_serial_probe(limit, 0));
+    assert!(!plan.needs_serial_probe(limit + 1, 0));
+    assert!(!plan.needs_serial_probe(96_590, 1));
+}
 
 #[test]
 fn fast_shape_and_emit_ops() {
@@ -63,32 +73,7 @@ fn fast_shape_and_emit_ops() {
 }
 
 #[test]
-fn slab_cache_and_job_plan() {
-    let (nent, nent_max) = compute_ent_sizes(4);
-    assert!(nent >= 4096 && nent_max >= nent);
-    let mut slabs = vec![Slab::default(); 4];
-    let mut ent = vec![Ent::default(); 16];
-    let mut used = 0u32;
-    let mut evict_gen = 0u64;
-    let k = SiftVkKey { rel: 99, granule_id: 7, ..SiftVkKey::default() };
-    let si = slab_for(&mut slabs, &mut ent, 4, -1, 0, &mut used, &mut evict_gen, 64);
-    assert_eq!(si, Some(0));
-    let h = vk_key_hash(&k) as u32;
-    let slot = (h as usize) & 15;
-    ent[slot] = Ent { key: k, desc: [0; 8], hash: h, slab: 0, slab_prev: VK_ENT_NONE, slab_next: VK_ENT_NONE, used: 1 };
-    used = 1;
-    slab_link(&mut slabs, &mut ent, slot as u32);
-    assert_eq!(cache_find_idx_raw(&ent, &k), Some(slot));
-    let delta = ent_grow_table(&mut slabs, &mut ent, 4);
-    assert!(delta > 0);
-    let new_idx = cache_find_idx_raw(&ent, &k);
-    assert!(new_idx.is_some());
-    if let Some(i) = new_idx {
-        cache_delete_slot(&mut slabs, &mut ent, &mut used, i as u32);
-    }
-    assert_eq!(cache_find_idx_raw(&ent, &k), None);
-    assert_eq!(used, 0);
-
+fn hash_table_and_column_sizes() {
     let inp = HashSizingInput {
         finish: SIFT_VK_FIN_GROUPS,
         nkeys: 1,
@@ -105,4 +90,73 @@ fn slab_cache_and_job_plan() {
     let desc = set_chunk_desc(8192, 4, SIFT_VK_CF_ALL_VALID, 123, 0, vw);
     assert_eq!(desc[5], 8192);
     assert!(words > 0);
+}
+
+#[test]
+fn a_scan_of_resident_columns_costs_less_on_the_device() {
+    let input = GpuCostInput {
+        rows: 10_000_000.0,
+        scan_rows: 10_000_000.0,
+        enc_bytes: 50_000_000.0,
+        cold_share: 0.0,
+        ncols: 2,
+        nops: 2,
+        ..GpuCostInput::default()
+    };
+    let (cpu_ms, gpu_ms) = (gpu_cost_cpu_ms(&input), gpu_cost_gpu_ms(&input));
+    assert!(cpu_ms > gpu_ms && gpu_ms > 0.0);
+}
+
+/// The value of `#define NAME VALUE` in a shader, comments and the suffix of an unsigned number left out.
+fn shader_define(source: &str, name: &str) -> Option<u32> {
+    let value = source.lines().find_map(|line| {
+        let mut words = line.strip_prefix("#define")?.split_whitespace();
+        (words.next()? == name).then(|| words.next())?
+    })?;
+    value.trim_end_matches('u').parse().ok()
+}
+
+#[test]
+fn shaders_and_driver_share_constants() {
+    use sift_gpu::vk_consts as rust;
+    const DECODE: &str = include_str!("../../../../shaders/vk/common_decode.glsl");
+    const GRANULE: &str = include_str!("../../../../shaders/vk/common_gran.glsl");
+    const UNGROUPED: &str = include_str!("../../../../shaders/vk/common_ungrouped.glsl");
+    const KERNELS: [&str; 7] = [
+        include_str!("../../../../shaders/vk/ungrouped.comp"),
+        include_str!("../../../../shaders/vk/dense.comp"),
+        include_str!("../../../../shaders/vk/hash.comp"),
+        include_str!("../../../../shaders/vk/topn.comp"),
+        include_str!("../../../../shaders/vk/fast_ungrouped.comp"),
+        include_str!("../../../../shaders/vk/fast_dense.comp"),
+        include_str!("../../../../shaders/vk/fast_hash.comp"),
+    ];
+    let shared = [
+        (UNGROUPED, "MAXSG", rust::SIFT_VK_MAXSG),
+        (GRANULE, "WG", rust::SIFT_VK_WG),
+        (DECODE, "RES_ERR", rust::SIFT_VK_RES_ERR as u32),
+        (DECODE, "RES_OVF", rust::SIFT_VK_RES_OVF as u32),
+        (DECODE, "RES_HTUSED", rust::SIFT_VK_RES_HTUSED as u32),
+        (DECODE, "RES_NCAND", rust::SIFT_VK_RES_NCAND as u32),
+        (DECODE, "RES_NCOMP", rust::SIFT_VK_RES_NCOMP as u32),
+        (DECODE, "RES_DEC_OFF", rust::SIFT_VK_RES_DEC_OFF),
+        (DECODE, "RES_DEC_CAP", rust::SIFT_VK_RES_DEC_CAP),
+        (DECODE, "J_GT", rust::SIFT_VK_J_GT as u32),
+        (DECODE, "J_DT", rust::SIFT_VK_J_DT as u32),
+        (DECODE, "J_KEYREG", rust::SIFT_VK_J_KEYREG as u32),
+        (DECODE, "J_AGGKIND", rust::SIFT_VK_J_AGGKIND as u32),
+        (DECODE, "J_AGGVREG", rust::SIFT_VK_J_AGGVREG as u32),
+        (DECODE, "J_AGGFREG", rust::SIFT_VK_J_AGGFREG as u32),
+        (DECODE, "J_HT_MASK", rust::SIFT_VK_J_HT_MASK as u32),
+        (DECODE, "J_CAND_CAP", rust::SIFT_VK_J_CAND_CAP as u32),
+        (DECODE, "J_FAST_IMM", rust::SIFT_VK_J_FAST_IMM as u32),
+        (DECODE, "J_CNT_ROWS", rust::SIFT_VK_J_CNT_ROWS as u32),
+        (DECODE, "J_HDR_WORDS", rust::SIFT_VK_J_HDR_WORDS),
+    ];
+    for (source, name, expected) in shared {
+        assert_eq!(shader_define(source, name), Some(expected), "{name}");
+    }
+    let local_size = format!("layout(local_size_x = {}) in;", rust::SIFT_VK_WG);
+    assert!(KERNELS.iter().all(|kernel| kernel.contains(&local_size)));
+    assert_eq!(rust::SIFT_VK_SUBGROUP_MIN * rust::SIFT_VK_MAXSG, rust::SIFT_VK_WG);
 }

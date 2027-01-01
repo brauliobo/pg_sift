@@ -1,29 +1,16 @@
-//! Unit tests for `sift_gpu::worker_proto`.
-
+//! When the worker of the device starts, idles and ends, and what it takes.
 use sift_gpu::shm::{GpuSlotState, GpuWorkerState};
 use sift_gpu::worker_proto::{
-    EnsureWorkerAction, SIFT_GPU_FAILED_RETRY_US, SIFT_GPU_SHM_WIRE_MAGIC, SIFT_GPU_START_WAIT_MS, WorkerIdleAction,
-    ensure_worker_action, local_host_budget, resident_batch_cap, resident_out_off, result_fits_host_budget,
-    result_total_bytes, slot_exit_should_lose, stage_page_len, status_has_data, worker_idle_action, worker_wire_limit,
+    EnsureWorkerAction, SIFT_GPU_FAILED_RETRY_US, SIFT_GPU_START_WAIT_MS, WorkerIdleAction, ensure_worker_action,
+    is_unanswered, local_host_budget, worker_idle_action, worker_wire_limit,
 };
 
 #[test]
 fn wire_limit_and_local_budget() {
-    assert_eq!(SIFT_GPU_SHM_WIRE_MAGIC, 0x4750_5536);
     assert!(worker_wire_limit(0, 1 << 30) > 0);
     assert_eq!(worker_wire_limit(64 << 20, 1 << 30), 64 << 20);
     assert!(local_host_budget(0) > 0);
     assert!(local_host_budget(512 * 1024) >= local_host_budget(0));
-}
-
-#[test]
-fn resident_batch_and_stage_paging() {
-    let cap = resident_batch_cap(16);
-    assert!(cap > 0);
-    assert_eq!(resident_out_off(10, 16), 160);
-    assert_eq!(stage_page_len(0, 1000, 0, 256), 256);
-    assert_eq!(stage_page_len(900, 1000, 128, 256), 100);
-    assert_eq!(stage_page_len(1000, 1000, 0, 256), 0);
 }
 
 #[test]
@@ -48,15 +35,8 @@ fn idle_and_ensure_worker_transitions() {
 }
 
 #[test]
-fn exit_and_result_budget_checks() {
-    assert!(slot_exit_should_lose(GpuSlotState::Running, true, false));
-    assert!(!slot_exit_should_lose(GpuSlotState::Free, false, true));
-    assert!(slot_exit_should_lose(GpuSlotState::Submitted, false, true));
-    assert_eq!(result_total_bytes(100, 200, 4), 332);
-    assert!(result_fits_host_budget(true, 10, 1_000_000));
-    assert!(result_fits_host_budget(false, 1000, 1000));
-    assert!(!result_fits_host_budget(false, 1000, 1001));
-    assert!(status_has_data(0));
-    assert!(status_has_data(10));
-    assert!(!status_has_data(3));
+fn an_ending_worker_answers_the_jobs_it_has() {
+    let waiting = [GpuSlotState::Submitted, GpuSlotState::Running, GpuSlotState::ReqPage, GpuSlotState::Page];
+    assert!(waiting.into_iter().all(is_unanswered));
+    assert!(![GpuSlotState::Free, GpuSlotState::Claimed, GpuSlotState::Done].into_iter().any(is_unanswered));
 }

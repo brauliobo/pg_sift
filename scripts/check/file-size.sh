@@ -11,8 +11,8 @@ LIMIT=1000
 # Allowed for good: the full install script of a released minor (sql/pg_sift--X.Y.sql) is frozen (scripts/release/sql.sha256) and cannot be split; a new minor adds only its update script.
 FROZEN='^sql/pg_sift--[0-9]+[.][0-9]+[.]sql$'
 
-# The generated SPIR-V header is rebuilt from shaders by scripts/gen/aggvk-spv.sh, the PostgreSQL declarations from the server headers by scripts/build/pg-bindings.py.
-GENERATED='^src/agg/vk/spv[.]h$|^rust/crates/sift-pg-sys/bindings/pg[0-9]+(_check[.]h|[.]rs)$'
+# The PostgreSQL declarations are rebuilt from the server headers by scripts/build/pg-bindings.py, those of Vulkan by scripts/gen/vulkan-bindings.py.
+GENERATED='^rust/crates/(sift-pg-sys/bindings/pg[0-9]+(_check[.]h|[.]rs)|sift-vulkan/bindings/vulkan[.]rs)$'
 
 bad=0
 while IFS=$'\t' read -r f n; do

@@ -1,7 +1,7 @@
 use crate::abi::vec::SVEC_F64;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
-use crate::leaf::{sift_r3_stream_call_emit_group, sift_r3_stream_call_emit_row, sift_r3_stream_call_next};
+
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
@@ -181,7 +181,7 @@ impl CSiftPartCursor {
             self.batch.n = 0;
             self.live = if let Some(next_fn) = self.source.next {
                 // SAFETY: `next_fn` and `self.source.src` were registered via `sift_rs_stream_add_source`.
-                unsafe { sift_r3_stream_call_next(next_fn, self.source.src.cast(), &mut self.batch)? }
+                unsafe { crate::leaf::direct::try_pg(|| next_fn(self.source.src.cast(), &mut self.batch))? }
             } else {
                 false
             };
@@ -232,7 +232,7 @@ impl CSiftStreamExec {
             && let Some(emit_fn) = self.output.emit_group
         {
             // SAFETY: `emit_group`/`arg` and `cur_group` are live per `sift_rs_stream_init`.
-            unsafe { sift_r3_stream_call_emit_group(emit_fn, self.output.arg.cast(), &self.cur_group)? };
+            unsafe { crate::leaf::direct::try_pg(|| emit_fn(self.output.arg.cast(), &self.cur_group))? };
         }
         self.finish_one();
         Ok(())
@@ -301,7 +301,7 @@ impl CSiftStreamExec {
                 && let Some(emit_fn) = self.output.emit_row
             {
                 // SAFETY: `emit_row`/`arg` are live per `sift_rs_stream_init`.
-                unsafe { sift_r3_stream_call_emit_row(emit_fn, self.output.arg.cast(), r)? };
+                unsafe { crate::leaf::direct::try_pg(|| emit_fn(self.output.arg.cast(), r))? };
             }
             self.finish_one();
             return Ok(());

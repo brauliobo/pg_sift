@@ -273,8 +273,8 @@ typedef struct SiftStreamExec
 extern void sift_stream_init(SiftStreamExec *se, int nkeys, int nvals, bool descending, bool rows_mode, uint64 offset, uint64 limit,
 							 void (*emit_group) (void *, const SiftStreamGroup *), void (*emit_row) (void *, const SiftStreamRow *),
 							 void *arg);
-#define sift_stream_add_source ((void (*)(SiftStreamExec *se, SiftStreamNext next, void *src)) sift_vtbl_agg_exec_host_pg[173])
-#define sift_stream_free ((void (*)(SiftStreamExec *se)) sift_vtbl_agg_exec_host_pg[174])
+#define sift_stream_add_source ((void (*)(SiftStreamExec *se, SiftStreamNext next, void *src)) sift_vtbl_agg_exec_host_pg[169])
+#define sift_stream_free ((void (*)(SiftStreamExec *se)) sift_vtbl_agg_exec_host_pg[170])
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
 #define SIFT_VEXPR_MAX_OPS		1024
@@ -443,10 +443,10 @@ typedef struct SiftVexprOut
 	const uint64 *true_bits;
 	const uint64 *known_bits;
 } SiftVexprOut;
-#define sift_vexpr_compile ((bool (*)(const SiftVexprNode *root, SiftVexprProg *out)) sift_vtbl_agg_exec_host_pg[206])
-#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[208])
-#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[207])
-#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[209])
+#define sift_vexpr_compile ((bool (*)(const SiftVexprNode *root, SiftVexprProg *out)) sift_vtbl_agg_exec_host_pg[202])
+#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[204])
+#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[203])
+#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[205])
 extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
 static inline SiftStrView
 sift_vstr_make(const char *p, uint32 len)

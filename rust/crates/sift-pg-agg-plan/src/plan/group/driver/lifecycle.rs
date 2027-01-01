@@ -1,7 +1,7 @@
 use super::batch::{pack_plan_set, presize_set_inner};
 use super::exact_float;
 use crate::c::sift_host_free;
-use crate::guard::{call_host, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{
     agg_gen_finish, agg_gen_free, agg_gen_new, group_bulk_free, group_call_may_overflow, group_compact_eligible,
     group_compact_free, group_dist_free, group_filter_free, group_filter_init, group_note_peak, group_sets_settle,
@@ -32,7 +32,7 @@ use sift_pg_agg_exec::common::budget_update;
 use sift_pg_agg_exec::group::dist::sift_rs_group_dist_init;
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
 use sift_pg_agg_exec::leaf::grp_rec_out::{
-    agg_datum, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_key_datums, sift_rs_group_tlht_next,
+    agg_datum, group_key_datums_rs, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_tlht_next,
 };
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -215,22 +215,21 @@ pub(crate) unsafe fn tables_next_inner(
             while grp.cur < grp.nsets() {
                 let set_ptr = grp.set_ptr(grp.cur as usize);
                 let st = &mut *set_ptr;
-                opt_slice_mut(isnull, nkeys).fill(true);
-                opt_slice_mut(values, nkeys).fill(0);
-                let acc_ptr: *const Acc = if st.is_compact() {
-                    let mut acc = ptr::null();
-                    call_host(|eb| sift_rs_group_compact_next(grp, st, values, isnull, &raw mut acc, eb))?;
-                    acc.cast::<Acc>()
+                let nulls = opt_slice_mut(isnull, nkeys);
+                let keys = opt_slice_mut(values, nkeys);
+                nulls.fill(true);
+                keys.fill(0);
+                let mask = st.mask;
+                let states = if st.is_compact() {
+                    sift_rs_group_compact_next(grp, st, keys, nulls)?
                 } else if !st.tlht.is_null() {
-                    let mut acc = ptr::null();
-                    sift_rs_group_tlht_next(grp, st, values, isnull, &raw mut acc)?;
-                    acc.cast::<Acc>()
+                    sift_rs_group_tlht_next(grp, st, keys, nulls)?
                 } else if st.nk == 0 {
                     if st.emitted || !st.plain_row {
-                        ptr::null()
+                        None
                     } else {
                         st.emitted = true;
-                        st.plain.cast_const()
+                        Some(opt_slice(st.plain, naggs))
                     }
                 } else {
                     let mut ht_ptr: *const CSiftSaltedHT = if !st.it.is_null() { st.out } else { &st.ht };
@@ -258,18 +257,19 @@ pub(crate) unsafe fn tables_next_inner(
                     };
                     {
                         st.emit_at += 1;
-                        sift_rs_group_key_datums(grp, st, slot, values, isnull, u32::MAX)?;
-                        ht.state(slot).as_ptr().cast::<Acc>()
+                        group_key_datums_rs(grp, st, slot, keys, nulls, u32::MAX)?;
+                        let states: *const Acc = ht.state(slot).as_ptr().cast();
+                        Some(opt_slice(states, naggs))
                     }
                 };
-                if acc_ptr.is_null() {
+                let Some(states) = states else {
                     grp.cur += 1;
                     continue;
-                }
-                let mask = st.mask;
-                let states = sift_pg_base::guard::opt_slice(acc_ptr, naggs);
+                };
                 for (j, (call, state)) in spec.calls.iter().zip(states).enumerate() {
-                    (*values.add(nkeys + j), *isnull.add(nkeys + j)) = agg_datum(grp, call, state, mask)?;
+                    let (datum, null) = agg_datum(grp, call, state, mask)?;
+                    values.add(nkeys + j).write(datum);
+                    isnull.add(nkeys + j).write(null);
                 }
                 return Ok(true);
             }
@@ -283,9 +283,10 @@ pub unsafe fn group_next_run(g: *mut CSiftAggGroup, values: *mut usize, isnull: 
     unsafe {
         let grp = &*g;
         if !grp.bulk.is_null() {
-            let mut got = false;
-            sift_rs_group_bulk_next(&mut *g, values.cast::<u64>(), isnull, &raw mut got)?;
-            Ok(got)
+            let spec = &*grp.spec;
+            let n = spec.keys.len() + spec.calls.len();
+            let values = opt_slice_mut(values, n);
+            sift_rs_group_bulk_next(&mut *g, values, opt_slice_mut(isnull, n))
         } else {
             if sift_rs_group_rows_hold(&mut *g, values, isnull)? {
                 sift_rs_group_rows_held_next(&mut *g, values, isnull)

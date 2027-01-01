@@ -115,10 +115,8 @@ host_group! { f2_store: F2StoreHost {
         why_out: *mut *const c_char,
         ok_out: *mut bool);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_init_stringinfo(si: *mut c_void);
-    #[cfg(feature = "host-pg")]
     fallible sift_r3_gpu_key_prune_begin(
-        q_raw: *const c_void,
+        q: *const crate::f2::gpu_plan::GpuColumns<'_>,
         plan_cx: *mut HostMemCtx,
         kp_out: *mut *mut c_void,
         possible_out: *mut bool,
@@ -126,11 +124,11 @@ host_group! { f2_store: F2StoreHost {
         nkey_out: *mut i32);
     #[cfg(feature = "host-pg")]
     fallible sift_r3_gpu_needs_heap_vet(
-        q_raw: *const c_void,
+        q: *const crate::f2::gpu_plan::GpuColumns<'_>,
         vet_out: *mut bool);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_part_spans(
-        q_raw: *const c_void,
+        q: *const crate::f2::gpu_plan::GpuColumns<'_>,
         part: *const crate::host::types::CSiftPart,
         kp_p: *const c_void,
         plan_cx: *mut HostMemCtx,
@@ -140,7 +138,7 @@ host_group! { f2_store: F2StoreHost {
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     fallible sift_r3_gpu_plan_begin_walk(
-        q_raw: *const c_void,
+        q: *const crate::f2::gpu_plan::GpuColumns<'_>,
         mcxt: *mut HostMemCtx,
         plan_cx: *mut HostMemCtx,
         vet: bool,
@@ -149,14 +147,6 @@ host_group! { f2_store: F2StoreHost {
         manifest_out: *mut u64,
         npartitions_out: *mut i32,
         xmin_out: *mut u64);
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_plan_cx_create(
-        mcxt: *mut HostMemCtx,
-        priv_ptr: *mut c_void,
-        plan_cx_out: *mut *mut HostMemCtx,
-        load_cx_out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     fallible sift_r3_gpu_plan_desc_at(
         walk_p: *mut c_void,
@@ -178,8 +168,6 @@ host_group! { f2_store: F2StoreHost {
     raw sift_r3_gpu_plan_part_end(walk_p: *mut c_void);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_plan_walk_end(walk_p: *mut c_void);
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut crate::f2::gpu_plan::CR3GpuQueryView);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_release_pin(slot_ptr: *mut c_void);
     #[cfg(feature = "host-pg")]

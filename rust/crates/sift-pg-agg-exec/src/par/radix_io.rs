@@ -109,7 +109,7 @@ fn append_block(l: &mut CSiftRadixLocal<'_>, p: u32, blk: &[u8]) -> Result<(), S
                 "parallel radix participant index fits the coordinator",
             )?;
             let name = spill_name(c, w as u32, p);
-            let scx = mcxt_create_small(mcxt_cur(), c"sift radix spill")?;
+            let scx = mcxt_create_small(mcxt_cur().cast::<sift_abi::HostMemCtx>().as_ref(), c"sift radix spill")?;
             l.spill_cx = scx;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let fs = c.files();
@@ -354,7 +354,7 @@ pub unsafe fn radix_scan_part_inner(
             let sr = sr_in.unwrap_or(&mut loc);
             if sr.buf.is_null() {
                 sr.cap = SIFT_RADIX_PAYLOAD;
-                sr.buf = mcxt_alloc(sr.cx, sr.cap as usize)?.cast();
+                sr.buf = mcxt_alloc(&*sr.cx.cast(), sr.cap as usize)?.cast();
             }
             fast_barrier();
             let nw = c.n_participants.min(SIFT_RADIX_MAX_WORKERS as u32);
@@ -381,7 +381,7 @@ pub unsafe fn radix_scan_part_inner(
                         let nb = if !sr.buf.is_null() {
                             repalloc_huge_try(sr.buf, len as usize)
                         } else {
-                            mcxt_alloc_huge(sr.cx, len as usize, false)
+                            mcxt_alloc_huge(&*sr.cx.cast(), len as usize, false)
                         };
                         drop(_old_mcxt);
                         sr.buf = nb?.cast();

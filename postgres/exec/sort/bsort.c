@@ -176,13 +176,6 @@ void sift_apc_bsort_tuple_free(BsTupleCtx *tc) {
 }
 void sift_tgv_store_min_tuple(void *slot, const uint8 *row) { ExecStoreMinimalTuple((MinimalTuple)unconstify(uint8 *, row), (TupleTableSlot *)slot, false); }
 void sift_tgv_clear_slot(void *slot) { ExecClearTuple((TupleTableSlot *)slot); }
-bool sift_tgv_gpu_built(void) {
-#ifdef SIFT_VULKAN
-	return true;
-#else
-	return false;
-#endif
-}
 static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
 {
 	if (kind == 2) {

@@ -39,11 +39,14 @@ use crate::pg::externs::pfree;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::handles::SiftPinWin;
 use sift_agg_exec::par::exec::apply_int_qual_mask;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planner::live;
 use sift_pg_core::sys::runtime::par_run::{CParOps, CParRange};
 /* ---- 4. SiftAggPinRun ---- */
 use super::kinds::ParWorkerRowCounter;
@@ -443,7 +446,7 @@ pub unsafe fn par_quals_of(
     unsafe {
         pwt_pg_entry(|| {
             let sp = &*sp;
-            let nq = list_len(sp.vqual.cast());
+            let nq = list_len(sp.vqual.cast::<PgList>().as_ref());
             if nq == 0 {
                 return Ok(true);
             }
@@ -457,7 +460,7 @@ pub unsafe fn par_quals_of(
                 if c_try(|| {
                     sift_text_qual_of(cl.cast(), SIFT_AGG_BQ_RELID, q.text.as_mut_ptr().cast(), (&raw mut v_ptr).cast())
                 })? {
-                    let vf = node_fields(0, v_ptr.cast())?;
+                    let vf = node_fields::var(live(v_ptr)?);
                     let vatt = vf[1] as i64 as i16;
                     if vatt <= 0 || vatt >= SIFT_AGG_IXPR_VATT {
                         return Ok(false);
@@ -469,13 +472,13 @@ pub unsafe fn par_quals_of(
                         return Ok(false);
                     }
                 } else {
-                    if node_tag(cl.cast()) != PWT_TAG_OPEXPR {
+                    if node_tag(PgRef::from_raw(cl.cast())) != PWT_TAG_OPEXPR {
                         return Ok(false);
                     }
-                    let of = node_fields(3, cl)?;
+                    let of = node_fields::operator(live(cl)?);
                     let opno = of[0] as u32;
-                    let args: *mut sift_abi::PgList = u64_p(of[1]);
-                    if list_len(args) != 2 {
+                    let args: *mut PgList = u64_p(of[1]);
+                    if list_len(args.cast::<PgList>().as_ref()) != 2 {
                         return Ok(false);
                     }
                     let ns = c_try(|| get_func_namespace(get_opcode(opno)))?;
@@ -486,28 +489,28 @@ pub unsafe fn par_quals_of(
                     if name.is_null() {
                         return Ok(false);
                     }
-                    let mut l = list_nth_ptr(args, 0);
-                    while !l.is_null() && node_tag(l.cast()) == PWT_TAG_RELABEL {
-                        l = u64_p(node_fields(22, l)?[0]);
+                    let mut l = list_nth_ptr(args.cast::<PgList>().as_ref(), 0);
+                    while !l.is_null() && node_tag(PgRef::from_raw(l.cast())) == PWT_TAG_RELABEL {
+                        l = u64_p(node_fields::unwrap(live(l)?)[0]);
                     }
-                    let mut r = list_nth_ptr(args, 1);
-                    while !r.is_null() && node_tag(r.cast()) == PWT_TAG_RELABEL {
-                        r = u64_p(node_fields(22, r)?[0]);
+                    let mut r = list_nth_ptr(args.cast::<PgList>().as_ref(), 1);
+                    while !r.is_null() && node_tag(PgRef::from_raw(r.cast())) == PWT_TAG_RELABEL {
+                        r = u64_p(node_fields::unwrap(live(r)?)[0]);
                     }
                     let mut sw = false;
-                    if !l.is_null() && node_tag(l.cast()) == PWT_TAG_CONST {
+                    if !l.is_null() && node_tag(PgRef::from_raw(l.cast())) == PWT_TAG_CONST {
                         core::mem::swap(&mut l, &mut r);
                         sw = true;
                     }
                     if l.is_null()
                         || r.is_null()
-                        || node_tag(l.cast()) != PWT_TAG_VAR
-                        || node_tag(r.cast()) != PWT_TAG_CONST
+                        || node_tag(PgRef::from_raw(l.cast())) != PWT_TAG_VAR
+                        || node_tag(PgRef::from_raw(r.cast())) != PWT_TAG_CONST
                     {
                         return Ok(false);
                     }
-                    let vf = node_fields(0, l)?;
-                    let cf = node_fields(1, r)?;
+                    let vf = node_fields::var(live(l)?);
+                    let cf = node_fields::constant(live(r)?);
                     let (varno, vatt, vtype) = (vf[0] as i32, vf[1] as i64 as i16, vf[3] as u32);
                     let (ctype, cisnull, cval) = (cf[0] as u32, cf[1] != 0, cf[2]);
                     if varno != SIFT_AGG_BQ_RELID as i32 || vatt <= 0 || vatt >= SIFT_AGG_IXPR_VATT || cisnull {

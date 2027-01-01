@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_topk_run_new(
     unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_topk_run_next(r: *mut CSiftAggTopKRun, v: *mut u64, n: *mut bool) -> bool {
-    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_next(r, v, n)) }
+    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_next(&mut *r, v, n)) }
 }
 pub unsafe extern "C" fn sift_agg_topk_run_groups(
     r: *mut CSiftAggTopKRun,
@@ -197,8 +197,14 @@ pub unsafe extern "C" fn sift_agg_topk_run_groups(
 ) {
     unsafe {
         crate::abi::pg_leaves::pwt_pg_entry(|| {
-            sift_rs_topk_run_offer_groups(r, g, q.cast(), ec.cast(), sl.cast())?;
-            sift_rs_topk_run_finish(r)
+            let having = sift_pg_base::pg::borrow::PgRef::from_raw(q).map(|qual| crate::topn::topk_run::Having {
+                qual,
+                ec: &*ec,
+                slot: &*sl,
+            });
+            let run = &mut *r;
+            sift_rs_topk_run_offer_groups(run, &mut *g, having)?;
+            sift_rs_topk_run_finish(run)
         })
     }
 }
@@ -277,7 +283,13 @@ pub unsafe fn sift_two_run_raw(
     unsafe {
         pg_global::call(|eb| {
             crate::common::status(
-                crate::leaf::sift_r3_tf_run_raw(ist.cast(), sr.cast(), g.cast(), keys.cast(), nkeys, snap),
+                crate::leaf::sift_r3_tf_run_raw(
+                    crate::abi::state::agg_state_tail(ist),
+                    &*sr.cast(),
+                    &mut *g.cast(),
+                    sift_pg_base::guard::opt_slice_mut(keys.cast(), nkeys as usize),
+                    &*snap,
+                ),
                 eb,
             )
         });
@@ -387,25 +399,20 @@ pub unsafe fn group_compact_batch(
 }
 pub unsafe fn group_gid_fold_slice(g: &mut CSiftAggGroup, s: *mut CAggSet, n: u16, av: *const *mut CSiftVec) {
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_gid_fold_slice_run(&mut *g, &mut *s, n, av), eb));
+        let args = crate::guard::opt_slice(av.cast(), 2 * (&*(*g).spec).calls.len());
+        crate::common::pg_run_void(|| sift_rs_group_gid_fold_slice_run(&mut *g, &mut *s, n, args));
     }
 }
 pub unsafe extern "C" fn group_compact_any(g: *const CSiftAggGroup, s: *const CAggSet, fn_cb: *mut c_void) -> bool {
-    let mut found = false;
-    unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_compact_any(&*g, &*s, fn_cb, &raw mut found), eb));
-    }
-    found
+    crate::common::pg_run(false, || unsafe {
+        sift_rs_group_compact_any(&*g, &*s, crate::abi::pg_leaves::fn_ptr(fn_cb.cast()))
+    })
 }
-pub unsafe fn group_bulk_settle(g: &mut CSiftAggGroup) {
-    unsafe { pg_global::call(|eb| sift_rs_group_bulk_settle(g, eb)) };
+pub unsafe fn group_bulk_settle(g: *mut CSiftAggGroup) {
+    unsafe { pg_global::call(|eb| sift_rs_group_bulk_settle(&mut *g, eb)) };
 }
 pub unsafe extern "C" fn group_bulk_any(g: *const CSiftAggGroup, fn_cb: *mut c_void) -> bool {
-    let mut found = false;
-    unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_bulk_any(&*g, fn_cb, &raw mut found), eb));
-    }
-    found
+    crate::common::pg_run(false, || unsafe { sift_rs_group_bulk_any(&*g, crate::abi::pg_leaves::fn_ptr(fn_cb.cast())) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_fold_rec(
@@ -416,7 +423,12 @@ pub unsafe extern "C" fn sift_agg_group_fold_rec(
     a: *const CSiftAggAccIn,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_group_fold_rec(&mut *g, k, s, kn, a, eb));
+        use sift_pg_base::guard::opt_slice;
+        let spec = &*(*g).spec;
+        let keys = opt_slice(k, spec.keys.len());
+        let strings = (!s.is_null()).then(|| opt_slice(s, spec.keys.len()));
+        let states = opt_slice(a, spec.calls.len());
+        pg_global::call(|eb| sift_rs_group_fold_rec(&mut *g, keys, strings, kn, states, eb));
     }
 }
 pub unsafe extern "C" fn group_ht_any(
@@ -425,12 +437,9 @@ pub unsafe extern "C" fn group_ht_any(
     ht: *const CSiftSaltedHT,
     fn_cb: *mut c_void,
 ) -> bool {
-    let mut found = false;
-    unsafe {
-        let callback = crate::abi::pg_leaves::fn_ptr(fn_cb.cast());
-        pg_global::call(|eb| crate::common::status(native_group_ht_any(&*g, m, &*ht, callback).map(|v| found = v), eb));
-    }
-    found
+    crate::common::pg_run(false, || unsafe {
+        native_group_ht_any(&*g, m, &*ht, crate::abi::pg_leaves::fn_ptr(fn_cb.cast()))
+    })
 }
 pub unsafe extern "C" fn group_raise_overflow(g: *const CSiftAggGroup, m: u32, acc: *const Acc) -> bool {
     unsafe {

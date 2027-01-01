@@ -1,7 +1,4 @@
 #[cfg(feature = "host-pg")]
-pub mod col_f2_gpu_chunk;
-#[cfg(feature = "host-pg")]
-pub mod col_f2_gpu_plan;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 pub mod exec_abi_vec;

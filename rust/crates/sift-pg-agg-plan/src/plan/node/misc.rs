@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
     rs_out(|| unsafe {
         let store = (*f).store;
         let found = {
-            let cx = crate::hooks::mcxt_chunk_cx(store.cast());
+            let cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(store.cast());
             let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             c_try(|| super::direct::tuplestore_gettupleslot(store, true, false, slot.cast()))?
         };

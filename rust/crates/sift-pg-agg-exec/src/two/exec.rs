@@ -15,12 +15,13 @@ use crate::two::preagg::two_run_preagg;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::{PgCustomScanState, PgExecutorState};
 use sift_host::SiftError;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
-pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut sift_abi::PgList {
+pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut PgList {
     unsafe { state_tail(node.cast_mut()).arms.cast() }
 }
 pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *const c_void) {
@@ -106,7 +107,7 @@ pub unsafe fn sift_two_drain_inner_group(
 unsafe fn sort_groups(st_ptr: *mut PgCustomScanState) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let n = list_len(st.sort.cast());
+        let n = list_len(st.sort.cast::<PgList>().as_ref());
         let mut att = Vec::with_capacity(n.max(1) as usize);
         let mut op = Vec::with_capacity(n.max(1) as usize);
         let mut coll = Vec::with_capacity(n.max(1) as usize);
@@ -210,8 +211,8 @@ pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut PgCustomScanState, estate
         if sift_agg_two::exec_plan::need_combined_dim_slot(st.ndims, first_kind) {
             let bytes = st.ndims as usize * size_of::<c_int>();
             let cx = mcxt_cur();
-            st.dim_off = mcxt_alloc(cx, bytes)?.cast();
-            st.dim_ncols = mcxt_alloc(cx, bytes)?.cast();
+            st.dim_off = mcxt_alloc(&*cx.cast(), bytes)?.cast();
+            st.dim_ncols = mcxt_alloc(&*cx.cast(), bytes)?.cast();
             ops_exec::dimension_widths(node)?;
             let st = state_tail(node);
             let width = sift_rs_two_compute_dim_offsets(st.dim_ncols, st.ndims, st.dim_off);
@@ -258,12 +259,12 @@ pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut PgCustomScanState) {
 }
 pub unsafe extern "C" fn sift_tgv_two_explain(
     node: *mut PgCustomScanState,
-    _ancestors: *mut sift_abi::PgList,
+    _ancestors: *mut PgList,
     es: *mut sift_abi::PgExplainState,
 ) {
     pg_run_void(|| unsafe {
         let st = state_tail(node);
-        let narms = list_len(st.arms);
+        let narms = list_len(st.arms.cast::<PgList>().as_ref());
         crate::guard::call_host(|eb| {
             explain_int(es, c"Input Aggregate Count".as_ptr(), ptr::null(), i64::from(narms), eb)
         })?;

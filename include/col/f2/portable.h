@@ -193,9 +193,9 @@ typedef struct SiftPfPlan
 } SiftPfPlan;
 #define SIFT_PF_WINDOW_GRANULES	8		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
 typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);
-#define sift_pf_plan ((SiftPfPlan *(*)(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans)) sift_vtbl_agg_exec_host_pg[158])
-#define sift_pf_batch ((uint32 (*)(SiftPfPlan *plan, uint32 max, uint64 *pages)) sift_vtbl_agg_exec_host_pg[156])
-#define sift_pf_free ((void (*)(SiftPfPlan *plan)) sift_vtbl_agg_exec_host_pg[157])
+#define sift_pf_plan ((SiftPfPlan *(*)(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans)) sift_vtbl_agg_exec_host_pg[154])
+#define sift_pf_batch ((uint32 (*)(SiftPfPlan *plan, uint32 max, uint64 *pages)) sift_vtbl_agg_exec_host_pg[152])
+#define sift_pf_free ((void (*)(SiftPfPlan *plan)) sift_vtbl_agg_exec_host_pg[153])
 #define SIFT_KEY_COLS_MAX		8		/* SIFT_KEY_ORDER_MAX of core/range.h */
 #define SIFT_KEY_BYTES_MAX		40
 typedef enum SiftKeyKind

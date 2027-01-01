@@ -38,7 +38,6 @@
 #include "agg/gen/gen.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
-#include "agg/vk/vk.h"
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "col/hll.h"

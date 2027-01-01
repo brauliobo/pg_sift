@@ -2,9 +2,9 @@
 # A file that uses a PostgreSQL symbol includes the header that declares it, itself: a header that another one pulled in is not a promise of the server, and PostgreSQL 19 dropped one
 # (utils/timestamp.h: GetCurrentTimestamp in col/f1/maint/net.c was an implicit declaration, an error of the hosted PostgreSQL 19 and package jobs, 2026-11-03). The table is scripts/check/pg-includes.tsv:
 # a regular expression of the symbols, TAB, the headers that declare them (any of the list satisfies the rule), one row per family; a symbol a compile against a newer server found missing is a row.
-# A header another one pulled in can also differ by flavour (the files compiled only with SIFT_TESTING or SIFT_VULKAN are empty in the release one): where the server's headers are installed,
+# A header another one pulled in can also differ by flavour (the files compiled only with SIFT_TESTING are empty in the release one): where the server's headers are installed,
 # each .c file is also compiled without code generation (-fsyntax-only, 4 at a time, warnings treated as errors as in the Makefile) in the release
-# flavour and, when it names the macro or includes a file of src/ that does, with -DSIFT_TESTING and with -DSIFT_VULKAN. The Vulkan declarations are in the tree: it needs no SDK header.
+# flavour and, when it names the macro or includes a file of src/ that does, with -DSIFT_TESTING.
 # A cached pass holds while the toolchain, the content of every file the compiler read (-MD) and which search candidates of the names they include exist are the same.
 # SIFT_LINT_NOCACHE=1 runs every compile. By default, use pg_config on PATH and one of each major built by scripts/build/pg-assert.sh
 # ($SIFT_PG_CACHE, default ~/.cache/sift/pg; SIFT_PG_CONFIGS: the pg_config paths instead).
@@ -51,7 +51,7 @@ def bad(files, table):
     return hits
 
 
-FLAVOURS = (('release', None), ('testing', 'SIFT_TESTING'), ('vulkan', 'SIFT_VULKAN'))
+FLAVOURS = (('release', None), ('testing', 'SIFT_TESTING'))
 PG_MAJORS = ('17', '18', '19')
 
 
@@ -439,7 +439,7 @@ for server in found:
     failed, compiled = compile_failures(root, todo, server, cache_path(server[0]), file_info)
     for f, name, err in failed:
         print(f'{f}: does not compile in the {name} flavour on PostgreSQL {server[0]}: {err}')
-    print(f'check-pg-includes: PostgreSQL {server[0]}: {len(todo)} compiles (release, SIFT_TESTING, SIFT_VULKAN) of which {compiled} not remembered, {len(failed)} failure(s)')
+    print(f'check-pg-includes: PostgreSQL {server[0]}: {len(todo)} compiles (release, SIFT_TESTING) of which {compiled} not remembered, {len(failed)} failure(s)')
     hits += failed
 if missing:
     print(f'check-pg-includes: skipped PostgreSQL {missing} (server headers missing)')

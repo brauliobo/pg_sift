@@ -51,7 +51,7 @@ TOOL_FILES = (_HERE / "rust-hygiene.py", _HERE / "rust_ratchet.py")
 C_SYM_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_SYM_WORD_RE = re.compile(r"\b[A-Za-z_]\w*\b")
 
-GENERATED_BINDINGS = "rust/crates/sift-pg-sys/bindings/"
+GENERATED_BINDINGS = ("rust/crates/sift-pg-sys/bindings/", "rust/crates/sift-vulkan/bindings/")
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
@@ -70,8 +70,8 @@ BOUNDARY_HEADER = "# per crate: safe functions that dereference a raw pointer pa
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
 PG_ENTRY_RE = re.compile(r"#\[pg_entry\b[^\]]*\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+(\w+)")
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite"})
-PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite"}
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite", "sift-vulkan"})
+PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite", "sift-vulkan"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
 THREAD_LOCAL_CEILING = 31
 PG_PANIC_CEILING = 1
@@ -118,6 +118,8 @@ BAD_FILENAME_RE = re.compile(
 )
 
 
+LOADER_CALL_RE = re.compile(r"#\[unsafe\(link_section = [^\]]*\)\]\s*(?:pub )?static \w+: [^=;]*= (\w+);")
+
 class Source:
     """Normalized Rust token stream, line anchors, and inline hygiene findings for one src/ file."""
 
@@ -143,6 +145,7 @@ class Source:
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
+        self.loader_calls = set(LOADER_CALL_RE.findall(text))
         self.c_functions = {}
         self.pg_entries = set(PG_ENTRY_RE.findall(text))
         self.private_c_functions = {}
@@ -279,7 +282,7 @@ class Source:
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
-            self.c_functions, self.pg_entries,
+            self.c_functions, self.pg_entries, self.loader_calls,
             self.private_c_functions, self.unverified_exports,
             self.value_uses, self.aliases, self.retired_dispatchers,
             self.thread_local_count, self.pg_panic_count, self.inline_40_count,
@@ -299,7 +302,7 @@ class Source:
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
-            self.c_functions, self.pg_entries,
+            self.c_functions, self.pg_entries, self.loader_calls,
             self.private_c_functions, self.unverified_exports,
             self.value_uses, self.aliases, self.retired_dispatchers,
             self.thread_local_count, self.pg_panic_count, self.inline_40_count,
@@ -761,7 +764,7 @@ def boundary_sites(sources, production):
     for src in sources:
         raw, unnamed = sites[src.path.split("/")[2]]
         raw += [f"{src.path}:{line}: [av] {name}" for name, line in src.pointer_use_sites]
-        unnamed += [f"{src.path}:{line}: [ax] {name}" for name, line in src.c_functions.items() if name not in production]
+        unnamed += [f"{src.path}:{line}: [ax] {name}" for name, line in src.c_functions.items() if name not in production and name not in src.loader_calls]
     return {crate: pair for crate, pair in sites.items() if any(pair)}
 
 

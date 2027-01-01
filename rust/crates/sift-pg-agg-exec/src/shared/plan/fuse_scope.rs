@@ -1,5 +1,6 @@
 use crate::shared::plan::consts::SIFT_FUSE_MAX_SPANS;
 use core::ffi::{c_int, c_void};
+use sift_abi::PgList;
 pub const SIFT_SCAN_TIME_COLS: usize = 2;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -48,8 +49,8 @@ pub struct CSiftAggFuseArm {
     pub time_win: CSiftF2TimeWin,
     pub lead_att: c_int,
     pub _pad3: c_int,
-    pub quals: *mut sift_abi::PgList,
-    pub jsonqual: *mut sift_abi::PgList,
+    pub quals: *mut PgList,
+    pub jsonqual: *mut PgList,
     pub qset: *mut c_void,
     pub spec: *const c_void,
     pub may_union: *const c_void,

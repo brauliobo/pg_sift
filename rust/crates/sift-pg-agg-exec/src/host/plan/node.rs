@@ -24,7 +24,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_explain_parallel_strategy(strategy: core::ffi::c_int) -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_deparse_planning(root: *mut sift_abi::HostPlannerInfo, e: *mut sift_abi::PgNode, prefix: bool) -> *mut core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_explain(es: *mut sift_abi::PgExplainState, st_ptr: *const crate::abi::spec::CSiftAggExplainStats, simd: *const core::ffi::c_char, workers_launched: core::ffi::c_int, workers_planned: core::ffi::c_int);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_rs_gpu_cpu_rows_cb(arg: *const core::ffi::c_void, gen_id: u64, granule: u32) -> *const u64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_agg_linear(spec_ptr: *const crate::abi::spec::CSiftAggSpec, a_ptr: *const crate::abi::spec::CSiftAggCall, lin_ptr: *mut crate::group::cube_approx::CSiftAggLinear) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_fifo_close(f: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [] safe fn pipe_is_pure(p: sift_pg_base::pg::borrow::PgRef<'_, crate::abi::spec::CSiftAggPipe>, no_gate: bool) -> bool;

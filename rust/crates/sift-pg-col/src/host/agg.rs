@@ -3,7 +3,7 @@ pub use crate::am::orchestration::{
     sift_rs_col_bpchar_pad_spaces, sift_rs_col_conn_parent_err, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 pub use sift_scope_plan::agg2_keys::{
     keymap_same_kind as sift_keymap_same_kind, keymap_type as sift_keymap_type, scope_word_type as sift_scope_word_type,
@@ -26,14 +26,6 @@ host_group! { agg: AggHost {
         spans: *const [u32; 2],
         nspans: i32
     ) -> *mut crate::host::types::agg::CSiftPfPlan;
-    raw sift_gpu_dead_count(mask: *const u64) -> u32;
-    #[cfg(feature = "host-pg")]
-    raw_c sift_gpu_blob_unwrap(
-        blob: *const u8,
-        blen: u32,
-        out: *mut sift_pg_base::sys::pg::StringInfoData,
-        why: *mut *const c_char
-    ) -> bool;
     #[cfg(feature = "host-pg")]
     raw_c sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")]

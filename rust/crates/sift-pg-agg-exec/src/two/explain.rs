@@ -1,10 +1,11 @@
 use super::abi::state_tail;
 use super::ops_exec::find_arm_agg_st;
-use crate::abi::pg_leaves::{c_try, fast_string, list_nth_ptr, opaque, u64_p};
+use crate::abi::pg_leaves::{c_try, fast_string, list_nth_ptr, u64_p};
 use crate::abi::pg_sys::{ExplainPropertyList, ExplainPropertyText, lappend};
 use crate::abi::state::agg_state_tail;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 pub(super) unsafe fn arm_state<'a>(
     arm: *mut c_void,
@@ -41,22 +42,22 @@ pub(super) unsafe fn explain_labels(
         let st_p = state_tail(state);
         let es = explain;
         let (mut keys, mut aggs) = (ptr::null_mut(), ptr::null_mut());
-        let klist = list_nth_ptr(st_p.labels.cast(), key_index as i32);
+        let klist = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), key_index as i32);
         for item in crate::abi::pg_leaves::list_iter_ptr::<u8>(klist.cast()) {
-            let sv = u64_p::<c_void>(fast_string(opaque(item)));
+            let sv = u64_p::<c_void>(fast_string(&*item.cast()));
             keys = c_try(|| lappend(keys, sv))?;
         }
         c_try(|| {
             crate::host::sift_agg_explain_grouping(st_p.spec, keys, es);
         })?;
-        let cells_node = list_nth_ptr(st_p.labels.cast(), cell_index as i32);
-        let cells = u64_p::<c_char>(fast_string(opaque(cells_node)));
+        let cells_node = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), cell_index as i32);
+        let cells = u64_p::<c_char>(fast_string(&*cells_node.cast()));
         if !cells.is_null() && *cells != 0 {
             c_try(|| ExplainPropertyText(c"Intermediate Group Key".as_ptr(), cells, es))?;
         }
-        let alist = list_nth_ptr(st_p.labels.cast(), agg_index as i32);
+        let alist = list_nth_ptr(st_p.labels.cast::<PgList>().as_ref(), agg_index as i32);
         for item in crate::abi::pg_leaves::list_iter_ptr::<u8>(alist.cast()) {
-            let sv = u64_p::<c_void>(fast_string(opaque(item)));
+            let sv = u64_p::<c_void>(fast_string(&*item.cast()));
             aggs = c_try(|| lappend(aggs, sv))?;
         }
         if !aggs.is_null() {

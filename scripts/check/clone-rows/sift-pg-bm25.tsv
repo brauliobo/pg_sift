@@ -242,6 +242,8 @@
 1	text	sift query: invalid regular expression: % at position %
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
 1	text	sift: a phrase term is not positioned at superblock %
+1	text	sift: corrupt build run (positions in a run without)
+1	text	sift: corrupt build run term length
 1	text	sift: document has more than % distinct terms
 1	text	sift: document has more than % distinct terms
 1	text	sift: invalid build run sample length

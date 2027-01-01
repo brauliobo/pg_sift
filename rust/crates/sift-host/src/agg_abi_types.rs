@@ -2,16 +2,6 @@
 
 use core::ffi::c_int;
 
-/// C-ABI mirror of `SiftVkTopk` (`src/agg/vk/vk.h`, size 20).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkTopk {
-    pub k: u32,
-    pub ncomp: u32,
-    pub comp: [u8; 8],
-    pub cover: u32,
-}
-
 /// C-ABI mirror of `SiftParPartHdr` (`src/core/scan_types.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

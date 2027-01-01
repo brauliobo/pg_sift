@@ -287,8 +287,7 @@ impl CPartSort {
 }
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::{
-    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp, sift_r3_ps_spill_begin,
-    sift_r3_ps_spill_end, sift_r3_ps_spill_read, sift_r3_ps_spill_sort, sift_r3_ps_src_close, sift_r3_ps_src_next,
+    sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp, sift_r3_ps_src_next,
     sift_r3_ps_varstr_cmp, sift_r3_ps_vtable,
 };
 pub fn sift_win_ps_elem_size(t: u32) -> usize {
@@ -306,7 +305,7 @@ pub fn sift_win_ps_type_ok(t: u32) -> bool {
 pub fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
-            let c = sift_r3_ps_varstr_cmp(a.as_ptr(), a.len as i32, b.as_ptr(), b.len as i32, collid)?;
+            let c = sift_r3_ps_varstr_cmp(a.as_bytes(), b.as_bytes(), collid)?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
         Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
@@ -340,7 +339,7 @@ pub fn cell_cmp(c: &PsCol, i: usize, j: usize, collid: u32) -> Result<i32, sift_
             ),
             SVEC_DATUM => {
                 let r = sift_r3_ps_datum_cmp(
-                    c.cmp_fn.cast(),
+                    c,
                     collid,
                     c.data.cast::<u64>().add(i).read_unaligned(),
                     c.data.cast::<u64>().add(j).read_unaligned(),

@@ -34,7 +34,6 @@
 1	const	SAGG_SRC_ATTR
 1	const	SIFT_AGG_JVIRT_SPAN
 1	const	SIFT_AGG_SCALE_DATUM
-1	const	SIFT_CMP_GT
 1	const	SIFT_OPEN_OPS
 1	const	SIFT_VEXPR_MAX_REGS
 1	const	SVX_ABS
@@ -83,7 +82,6 @@
 5	fn	text
 7	fn	var_rte
 8	struct	BoundSlot
-6	struct	DeviceTopk
 7	struct	ScopeKey
 5	struct	StreamAggSpec
 5	struct	StreamBinSpec

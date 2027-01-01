@@ -222,7 +222,6 @@
 8	struct	CSiftXlog
 9	struct	CStageBy
 5	struct	CVmOrphanSeen
-8	struct	CXidCache
 5	struct	CXidHorizonCache
 10	struct	CcRawRelInfo
 15	struct	CdCovPageGenSpec
@@ -231,6 +230,7 @@
 8	struct	SiftCRunC
 9	struct	SiftCSetC
 7	struct	SiftF2CellC
+8	struct	SnapshotXidCache
 1	text	% refs % granules % staged % rows
 1	text	BRIN indexes are not supported on sift_table \"%\
 1	text	Block %: % (partition %).

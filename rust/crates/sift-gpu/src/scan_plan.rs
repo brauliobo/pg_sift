@@ -5,6 +5,11 @@
 
 use core::cmp::Ordering;
 
+use crate::job::Status;
+use crate::vk_consts::{
+    SIFT_VK_AK_COUNT, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_I, SIFT_VK_DENSE,
+    SIFT_VK_HASH, SIFT_VK_UNGROUPED,
+};
 use crate::vk_types::{
     SIFT_VK_CACHE_MIN, SIFT_VK_COUNT_BITS, SIFT_VK_HOST_MAX_BYTES, SIFT_VK_HOST_MIN_BYTES, SIFT_VK_SLAB_BYTES,
 };
@@ -14,17 +19,11 @@ pub(crate) const ROUTER_UNKNOWN_GROUPS: f64 = 100_000.0;
 /// Hash table group estimate inflation factor.
 pub(crate) const HASH_EST_FACTOR: f64 = 1.5;
 
-/// GPU accumulator kind constants matching `SiftVkAggKind` (`src/agg/vk/vk.h`).
-pub const VK_AK_COUNT_STAR: u32 = 0;
-pub(crate) const VK_AK_COUNT: u32 = 1;
-pub const VK_AK_SUM_I: u32 = 2;
-pub const VK_AK_MIN_F: u32 = 6;
-pub(crate) const VK_AK_MAX_F: u32 = 7;
-
-/// GPU job mode constants matching `SiftVkMode` (`src/agg/vk/vk.h`).
-pub const VK_MODE_UNGROUPED: u32 = 0;
-pub const VK_MODE_DENSE: u32 = 1;
-pub const VK_MODE_HASH: u32 = 2;
+pub const VK_AK_COUNT_STAR: u32 = SIFT_VK_AK_COUNT_STAR as u32;
+pub(crate) const VK_AK_COUNT: u32 = SIFT_VK_AK_COUNT as u32;
+pub const VK_AK_SUM_I: u32 = SIFT_VK_AK_SUM_I as u32;
+pub const VK_AK_MIN_F: u32 = SIFT_VK_AK_MIN_F as u32;
+pub(crate) const VK_AK_MAX_F: u32 = SIFT_VK_AK_MAX_F as u32;
 
 /// Computes the clamped host memory budget from PostgreSQL `work_mem` (in KiB).
 #[inline]
@@ -236,9 +235,9 @@ pub fn sort_topn_cands(cands: &mut [GpuTopnCand], desc: bool, nulls_first: bool)
 #[must_use]
 pub const fn kernel_label(mode: u32) -> &'static str {
     match mode {
-        VK_MODE_UNGROUPED => "ungrouped",
-        VK_MODE_DENSE => "dense",
-        VK_MODE_HASH => "hash",
+        SIFT_VK_UNGROUPED => "ungrouped",
+        SIFT_VK_DENSE => "dense",
+        SIFT_VK_HASH => "hash",
         _ => "top-N",
     }
 }
@@ -246,11 +245,11 @@ pub const fn kernel_label(mode: u32) -> &'static str {
 /// Returns the static fallback reason for a `SiftVkStatus` code, if built-in.
 #[inline]
 #[must_use]
-pub const fn status_reason(st: u32) -> Option<&'static str> {
-    match st {
-        1 => Some("the device was lost"),
-        2 => Some("the device did not answer in time"),
-        5 => Some("the table of groups or candidates of the device was too small"),
+pub const fn status_reason(status: Status) -> Option<&'static str> {
+    match status {
+        Status::Lost => Some("the device was lost"),
+        Status::Timeout => Some("the device did not answer in time"),
+        Status::Overflow => Some("the table of groups or candidates of the device was too small"),
         _ => None,
     }
 }
@@ -292,7 +291,7 @@ pub fn choose_agg_kernel(
 ) -> KernelChoice {
     if let Some(d) = plan_dense_groups(nkeys, key_slots, zrange, zmin, zmax, max_dense_groups) {
         return KernelChoice {
-            mode: VK_MODE_DENSE,
+            mode: SIFT_VK_DENSE,
             groups: f64::from(d.total),
             est_groups: 0,
             dense_kmin: d.kmin,
@@ -301,7 +300,7 @@ pub fn choose_agg_kernel(
     }
     if nkeys == 0 {
         return KernelChoice {
-            mode: VK_MODE_UNGROUPED,
+            mode: SIFT_VK_UNGROUPED,
             groups: 1.0,
             est_groups: 0,
             dense_kmin: [0; 2],
@@ -311,7 +310,7 @@ pub fn choose_agg_kernel(
     let groups = if q_est_groups > 0.0 { q_est_groups } else { ROUTER_UNKNOWN_GROUPS };
     let est_raw = if q_est_groups > 0.0 { (q_est_groups * HASH_EST_FACTOR) as u64 } else { 1u64 << 20 };
     KernelChoice {
-        mode: VK_MODE_HASH,
+        mode: SIFT_VK_HASH,
         groups,
         est_groups: plan_rows.min(est_raw),
         dense_kmin: [0; 2],
@@ -378,15 +377,14 @@ pub(crate) const fn unpack_vk_cand_meta(key: i64, meta: i64) -> (i64, bool, u32,
     (key, isnull, gran, row)
 }
 
-/// Iterates dense 1D/2D group slots `[gid0 .. gid0 + ngid)`, invoking `emit(gid, key, nulls, w_off, distinct)`
-/// for every occupied group (`fold_dense` in `src/agg/gpu/scan.c`).
+/// Iterates the first `ngid` dense group slots, invoking `emit(gid, key, nulls, w_off, distinct)`
+/// for every occupied group.
 pub(crate) fn fold_dense_groups<E, F>(
     nkeys: u32,
     naggs: u32,
     dense_kmin: [i64; 2],
     dense_span: [u32; 2],
     main_job: bool,
-    gid0: u32,
     ngid: u32,
     acc: Option<&[i64]>,
     mut dcount: Option<&mut [i64]>,
@@ -396,19 +394,9 @@ where
     F: FnMut(u32, [i64; 2], u64, Option<usize>, i64) -> Result<(), E>,
 {
     let stride = (1 + 3 * naggs) as usize;
-    let mut digit = [
-        if nkeys == 1 {
-            gid0
-        } else if nkeys == 2 && dense_span[1] > 0 {
-            gid0 / dense_span[1]
-        } else {
-            0
-        },
-        if nkeys == 2 && dense_span[1] > 0 { gid0 % dense_span[1] } else { 0 },
-    ];
-    for k in 0..ngid {
-        let gid = gid0 + k;
-        let w_base = (k as usize) * stride;
+    let mut digit = [0; 2];
+    for gid in 0..ngid {
+        let w_base = (gid as usize) * stride;
         let active = if main_job {
             acc.is_some_and(|a| a[w_base] != 0)
         } else {

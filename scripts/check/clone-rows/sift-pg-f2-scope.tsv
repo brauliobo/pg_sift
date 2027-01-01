@@ -26,6 +26,7 @@
 13	fn	default
 3	fn	dict_dim_1key
 2	fn	drop_tuple_slot
+8	fn	elem_ord_slot
 40	fn	emit_dim_bucket_row
 3	fn	ext_stream
 8	fn	fact_index_cb
@@ -39,7 +40,7 @@
 4	fn	new_probe
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
-32	fn	probe_1key_todo
+31	fn	probe_1key_todo
 19	fn	probe_lookup_table
 9	fn	same_col
 4	fn	scope_span_months
@@ -101,7 +102,6 @@
 1	text	a numeric NaN cannot be used by this aggregate on the stored
 1	text	a row of the key has a NULL tie value
 1	text	a row of the ring is not the row its unique key fetches
-1	text	a window of the facts is read from the ring of their time le
 1	text	allocation size overflow
 1	text	dimension values cannot be resolved
 1	text	dimension values cannot be resolved

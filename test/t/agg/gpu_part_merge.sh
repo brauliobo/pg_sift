@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Maintenance merges the parts a query has read on the Vulkan device before its scan of the other rows begins: each row is counted once, on an index and on a table. The query waits at
-# a gate between the two while another session merges. A top-N, whose scan begins first, reads the parts of the device too. gpu_test.required=on (PGOPTIONS) makes a server without a usable device a failure; elsewhere the script is skipped.
+# a gate between the two while another session merges. A query that fails at the gate gives up its parts. A top-N, whose scan begins first, reads the parts of the device too. gpu_test.required=on (PGOPTIONS) makes a server without a usable device a failure; elsewhere the script is skipped.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs the testing library'; exit 0; }
@@ -33,7 +33,7 @@ fi
 GATE=7300
 lock=$((GATE + $(phase SIFT_F2_GATE_DEVICE_READ)))
 parts() { sql gpu "SELECT count(*) FROM sift.parts('$1')"; }
-plan 10
+plan 11
 for case in "heap heap_col sift.merge('heap_col', true)" "stored stored sift.table_maintain('stored')"; do
 	read -r t rel merge <<<"$case"
 	before=$(parts "$rel")
@@ -47,6 +47,14 @@ for case in "heap heap_col sift.merge('heap_col', true)" "stored stored sift.tab
 	wait $query
 	check "$t: each row is counted once" test "$(<"$TAPDIR/$t.out")" == "60000|1800030000"
 done
+
+# a query that fails while it holds the parts of the device gives them up, and its session goes on
+lock=$((GATE + $(phase SIFT_F2_GATE_DEVICE_READ)))
+tap_tx_hold gpu gate "SELECT pg_advisory_lock($lock)"
+Q="SELECT count(*), sum(v) FROM heap WHERE v > 0;"
+out=$(node_psql gpu -v ON_ERROR_STOP=0 2>&1 <<<"SET sift.gpu = on; SET sift.test_phase_gate = $GATE; SET lock_timeout = '100ms'; $Q SET sift.test_phase_gate = 0; $Q" | grep -oE 'lock timeout|^60000.*') # timeout-ok: the held lock forces a scan error before the same session retries
+tap_tx_release gate
+check "a scan that fails after the device has read leaves the session usable" test "$out" == $'lock timeout\n60000|1800030000'
 
 # a top-N opens its scan, with its list of parts, before the device chooses its own
 sql gpu "INSERT INTO heap SELECT i % 40, i FROM generate_series(60001, 80000) i" "VACUUM (FREEZE, ANALYZE) heap" >/dev/null || bail "load failed"

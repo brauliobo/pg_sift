@@ -1,9 +1,9 @@
 use crate::abi::agg::CSiftHugeBytes;
-use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
+use crate::abi::par::{SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::{
-    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, float_overflow_error, node_fields, node_tag, pg_realloc,
-    pwt_pg_entry, repalloc_huge_try, sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave,
-    sift_pwt_finalize, sift_pwt_invariant, u64_p,
+    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, float_overflow_error, pwt_pg_entry, repalloc_huge_try,
+    sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave, sift_pwt_finalize, sift_pwt_invariant,
+    u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -101,14 +101,9 @@ pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
     }
 }
 #[inline]
-pub unsafe fn sift_strip_relabel(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    while !n.is_null() && node_tag(n) == PWT_TAG_RELABEL {
-        let Ok(f) = node_fields(22, n.cast()) else {
-            break;
-        };
-        n = u64_p(f[0]);
-    }
-    n
+pub unsafe fn sift_strip_relabel(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    let node = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()) };
+    node.and_then(sift_pg_base::pg::exprs::unrelabeled).map_or(ptr::null_mut(), |n| n.as_ptr().cast())
 }
 #[inline]
 pub fn sift_radix_parts(participants: c_int) -> u32 {
@@ -186,7 +181,9 @@ pub unsafe fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUni
             b.buf = if b.buf.is_null() {
                 MemoryContextAlloc(b.cx, cap as usize).cast()
             } else {
-                crate::common::pg_run(ptr::null_mut(), || pg_realloc(b.buf.cast(), cap as usize))
+                crate::common::pg_run(ptr::null_mut(), || {
+                    sift_pg_base::pg::repalloc_checked(b.buf.cast(), cap as usize)
+                })
             };
             b.cap = cap;
         }
@@ -206,7 +203,7 @@ pub unsafe fn sift_tslot_bytes(ts: *const CSiftTextSlot, len: *mut u32) -> *cons
         if (s.pad & SIFT_TSLOT_INLINE) != 0 {
             (&raw const s.v0).cast::<c_char>()
         } else {
-            crate::abi::pg_leaves::u64_p::<c_char>(s.v0).cast_const()
+            u64_p::<c_char>(s.v0).cast_const()
         }
     }
 }
@@ -261,7 +258,7 @@ pub(crate) struct WideKeyHdr {
 #[inline]
 pub unsafe fn sift_ht_wide_key(_ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64, len: *mut u32) -> *const u8 {
     unsafe {
-        let r = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*slot).key[0]).cast_const();
+        let r = u64_p::<WideKeyHdr>((*slot).key[0]).cast_const();
         *len = (*r).len;
         (*r).bytes.as_ptr()
     }

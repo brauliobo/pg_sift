@@ -696,7 +696,7 @@ SIFT_TEST_SQL(sift_test_ht_ext, 2) SIFT_TEST_SQL(sift_test_dist_set, 3) SIFT_TES
 													SIFT_TEST_SQL(sift_test_agg_query_rls, 32)
 														SIFT_TEST_SQL(sift_test_agg_filter, 33)
 															SIFT_TEST_SQL(sift_test_agg_check, 34)
-																SIFT_TEST_SQL(sift_test_agg_card, 35)
+																SIFT_TEST_SQL(sift_test_agg_card, 35) SIFT_TEST_SQL(sift_test_gpu_kernel, 36)
 static void test_error_context(void *arg) { errcontext("context of %s", (const char *) arg); }
 PG_FUNCTION_INFO_V1(sift_test_raise_full);
 Datum sift_test_raise_full(PG_FUNCTION_ARGS) {

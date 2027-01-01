@@ -38,7 +38,6 @@
 #include "agg/gen/gen.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
-#include "agg/vk/vk.h"
 #include "table/f1/ffi.h"
 #include "core/sift.h"
 #include "access/nbtree.h"
@@ -120,41 +119,23 @@ const CustomScanMethods sift_agg_plan_methods = {"Sift Aggregate", agg_create_st
 SIFT_CSCAN_CREATE_STATE(first_create_state, FirstWrapState, sift_pg_scan_methods.first.methods, &TTSOpsMinimalTuple)
 const CustomScanMethods sift_agg_first_plan_methods = {"Sift Distinct On", first_create_state};
 const CustomPathMethods sift_agg_first_path_methods = {"Sift Distinct On", sift_ca_first_plan_path, NULL};
-const uint32_t * sift_vk_spv_shader(int idx, size_t *bytes_out) {
-#ifdef SIFT_VULKAN
-	static const uint32_t *codes[11] = {
-		sift_vk_spv_lz4,		sift_vk_spv_decode,	  sift_vk_spv_ungrouped,
-		sift_vk_spv_dense,		sift_vk_spv_hash,	  sift_vk_spv_ht_compact,
-		sift_vk_spv_ht_topk,	sift_vk_spv_topn,	  sift_vk_spv_fast_ungrouped,
-		sift_vk_spv_fast_dense, sift_vk_spv_fast_hash};
-	static const size_t szs[11] = {
-		sizeof(sift_vk_spv_lz4),		sizeof(sift_vk_spv_decode),	  sizeof(sift_vk_spv_ungrouped),
-		sizeof(sift_vk_spv_dense),		sizeof(sift_vk_spv_hash),	  sizeof(sift_vk_spv_ht_compact),
-		sizeof(sift_vk_spv_ht_topk),	sizeof(sift_vk_spv_topn),	  sizeof(sift_vk_spv_fast_ungrouped),
-		sizeof(sift_vk_spv_fast_dense), sizeof(sift_vk_spv_fast_hash)};
-	if (idx >= 0 && idx < 11)
-		return (bytes_out ? (void)(*bytes_out = szs[idx]) : (void)0), codes[idx];
-#endif
-	(void)idx;
-	return (bytes_out ? (void)(*bytes_out = 0) : (void)0), (const uint32_t *)NULL;
-}
-#define sift_rs_sql_stats_rows ((SiftStatus (*)(void *, bool, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[228])
-#define sift_rs_sql_stats_reset ((SiftStatus (*)(SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[229])
-#define sift_rs_sql_col_rollup_misses ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[230])
-#define sift_rs_sql_suggest_indexes ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[231])
-#define sift_rs_sql_approx_trans ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[232])
-#define sift_rs_sql_approx_combine ((SiftStatus (*)(void *, uint64 *, bool *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[233])
-#define sift_rs_sql_approx_serial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[234])
-#define sift_rs_sql_approx_deserial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[235])
-#define sift_rs_sql_approx_final ((SiftStatus (*)(void *, int64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[236])
-#define sift_rs_pwt_scope_worker ((SiftStatus (*)(void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[237])
-#define sift_tgv_gpu_worker_main ((void (*)(void)) sift_vtbl_agg_exec_host_pg[238])
-#define sift_rs_pwt_win_plan_path ((SiftStatus (*)(void *, void *, void *, void *, void *, void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[239])
-#define sift_rs_pwt_win_begin ((SiftStatus (*)(void *, void *, int, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[240])
-#define sift_rs_pwt_win_next ((SiftStatus (*)(void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[241])
-#define sift_rs_pwt_win_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[242])
-#define sift_rs_pwt_win_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[243])
-#define sift_rs_pwt_win_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[244])
+#define sift_rs_sql_stats_rows ((SiftStatus (*)(void *, bool, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[209])
+#define sift_rs_sql_stats_reset ((SiftStatus (*)(SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[210])
+#define sift_rs_sql_col_rollup_misses ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[211])
+#define sift_rs_sql_suggest_indexes ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[212])
+#define sift_rs_sql_approx_trans ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[213])
+#define sift_rs_sql_approx_combine ((SiftStatus (*)(void *, uint64 *, bool *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[214])
+#define sift_rs_sql_approx_serial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[215])
+#define sift_rs_sql_approx_deserial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[216])
+#define sift_rs_sql_approx_final ((SiftStatus (*)(void *, int64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[217])
+#define sift_rs_pwt_scope_worker ((SiftStatus (*)(void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[218])
+#define sift_tgv_gpu_worker_main ((void (*)(void)) sift_vtbl_agg_exec_host_pg[219])
+#define sift_rs_pwt_win_plan_path ((SiftStatus (*)(void *, void *, void *, void *, void *, void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[220])
+#define sift_rs_pwt_win_begin ((SiftStatus (*)(void *, void *, int, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[221])
+#define sift_rs_pwt_win_next ((SiftStatus (*)(void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[222])
+#define sift_rs_pwt_win_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[223])
+#define sift_rs_pwt_win_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[224])
+#define sift_rs_pwt_win_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[225])
 #include "postgres/callbacks/exec.h"
 extern Plan *sift_col_scan_plan_path_rs(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c,
 										List *p),

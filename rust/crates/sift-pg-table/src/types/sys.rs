@@ -5,7 +5,7 @@ pub type CSubXactCb = Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;
 pub use sift_pg_base::abi::shared_types::{CXactCb, MutateFn, PgOnExitCb};
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct CXidCache {
+pub struct SnapshotXidCache {
     pub snap: *mut sift_abi::HostSnap,
     pub is_mvcc: bool,
     pub has_own_xid: bool,
@@ -13,7 +13,8 @@ pub struct CXidCache {
     pub last_status: u8,
     pub slots: [crate::types::CXidSlot; crate::types::SIFT_XID_CACHE_SIZE],
 }
-sift_pg_base::from_zeros!(CXidCache);
+sift_pg_base::from_zeros!(SnapshotXidCache);
+pub use SnapshotXidCache as CXidCache;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidHorizonCache {

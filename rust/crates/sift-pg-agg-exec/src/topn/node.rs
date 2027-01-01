@@ -2,8 +2,8 @@
 
 use crate::abi::par::SIFT_TOURN_MAX_K;
 use crate::abi::pg_leaves::{fast_phase, invariant_check, sift_agg_offset_value_try, sift_pwt_progress};
-use crate::abi::win_topn::{CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSpec, CSiftOrderOps};
-use crate::gpu::query_api::{sift_agg_gpu_end, sift_agg_gpu_topn};
+use crate::abi::win_topn::{CSiftAggGpu, CSiftAggTopNSpec, CSiftOrderOps};
+use crate::gpu::query_api::sift_agg_gpu_topn;
 use crate::host::{
     sift_agg_arm_used, sift_agg_collect_params, sift_agg_input_bind, sift_agg_source_close, sift_agg_source_enter,
     sift_agg_source_open, sift_agg_vexpr_quals, sift_errctx_pop, sift_errctx_push, sift_progress_finish,
@@ -13,7 +13,7 @@ use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::batch::sift_agg_topn_table_open;
 use crate::topn::explain::explain_node;
-use crate::topn::plan::{count_value, leading_key_ordered, sift_agg_topn_spec_unpack, tournament_keys_ok};
+use crate::topn::plan::{leading_key_ordered, sift_agg_topn_spec_unpack, tournament_keys_ok};
 use crate::topn::sorted::SortedRows;
 use crate::topn::won::{TopNSource, WonRows};
 use core::ffi::{CStr, c_void};
@@ -21,7 +21,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList};
 use sift_agg_exec::agg_tail::topn_tournament_rows;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath};
 use sift_pg_base::pg::executor::{Executor, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -29,12 +29,12 @@ use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RelFields, 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, CustomScan, ExprState, List};
 
-const PATH_NAME: &CStr = c"Sift Top-N";
+const TOPN_NODE_NAME: &CStr = c"Sift Top-N";
 
 #[unsafe(no_mangle)]
 pub static sift_agg_topn_plan_methods: NodeScanMethods = NodeScanMethods::new::<TopNState>();
 #[unsafe(no_mangle)]
-pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(PATH_NAME);
+pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(TOPN_NODE_NAME);
 
 /// The lists that the planner leaves in `custom_private`: the packed query, the columns to return and the filter.
 struct PlanLists {
@@ -117,7 +117,7 @@ impl TopNRun {
 
     fn end(mut self) -> Result<(), SiftError> {
         // SAFETY: `gpu` belongs to this run; end it before closing the source.
-        guard(|| unsafe { sift_agg_gpu_end(&raw mut self.gpu) })?;
+        guard(|| unsafe { self.gpu.end() })?;
         match self.rows {
             Rows::Won(won) => won.end()?,
             Rows::Sorted(sorted) => sorted.end()?,
@@ -128,13 +128,10 @@ impl TopNRun {
 }
 
 fn tournament_rows(executor: &PgExecutorState, spec: &CSiftAggTopNSpec, budget: u64) -> Result<Option<u64>, SiftError> {
-    let params = executor.parameters();
-    // SAFETY: the plan keeps `limit` and `offset`, and the query its parameters.
-    let Some(limit) = (unsafe { count_value(params, spec.limit)? }) else {
+    // SAFETY: the plan keeps both expressions and the query owns its parameters.
+    let (Some(limit), offset) = (unsafe { spec.evaluated_counts(executor.parameters().as_ref())? }) else {
         return Ok(None);
     };
-    // SAFETY: as above.
-    let offset = unsafe { count_value(params, spec.offset)? }.unwrap_or(0);
     let Some(rows) = topn_tournament_rows(limit, offset, SIFT_TOURN_MAX_K as i64) else {
         return Ok(None);
     };
@@ -236,42 +233,37 @@ impl TopNState {
                 memory,
                 skip,
                 rows: Rows::Sorted(sorted),
-                gpu: CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() },
+                gpu: CSiftAggGpu::NONE,
                 resources: ptr::null_mut(),
             });
         };
-        let mut gpu = CSiftAggGpu { run: ptr::null_mut(), skip: ptr::null_mut(), nskip: 0, cpu_rows: ptr::null() };
+        let mut gpu = CSiftAggGpu::NONE;
         if !spec.is_table && !spec.with_ties && won_source.takes_device() && spec.nkeys == 1 {
             // SAFETY: `source` is open for this call.
             let index = unsafe { &*source };
-            if let Some(heap_oid) = index.indexed_table() {
+            if let (Some(heap_oid), Some(snapshot)) = (index.indexed_table(), executor.snapshot()) {
                 let heap = OpenRel::<TableRel>::open(heap_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-                let mut dev =
-                    CSiftAggTopNDevice { cand: ptr::null(), ncand: 0, skip: ptr::null(), nskip: 0, plan: ptr::null() };
                 let ordered = leading_key_ordered(spec)?;
-                // SAFETY: `heap`, `source`, `snap`, `memory`, and `self.spec` are live.
-                let taken = guard(|| unsafe {
-                    sift_agg_gpu_topn(
-                        self.spec.as_ptr().cast(),
-                        &raw mut inp,
-                        self.quals,
-                        heap.as_ptr(),
-                        source,
-                        snap,
-                        ordered,
-                        memory.as_ptr(),
-                        &raw mut gpu,
-                        &mut dev,
-                    )
-                });
+                let taken = sift_agg_gpu_topn(
+                    spec,
+                    &mut inp,
+                    unsafe { PgListRef::from_raw(self.quals.cast()) },
+                    unsafe { &*heap.as_ptr() },
+                    index,
+                    unsafe { &*snapshot.as_ptr() },
+                    ordered,
+                    memory,
+                    &mut gpu,
+                );
                 drop(heap);
-                if taken? {
+                if let Some(rows) = taken? {
+                    let dev = rows.device();
                     // SAFETY: `dev` was filled in `memory` and lives until the source closes.
                     unsafe { won_source.take_device(&dev)? };
                 }
             }
         }
-        let report = won_source.unsorted() && gpu.run.is_null();
+        let report = won_source.unsorted() && !gpu.has_run();
         if report {
             // SAFETY: `source` is open.
             guard(|| unsafe { sift_pwt_progress(source, spec.rows) })?;
@@ -298,7 +290,7 @@ impl TopNState {
 }
 
 impl CustomNode for TopNState {
-    const NODE_NAME: &'static CStr = PATH_NAME;
+    const NODE_NAME: &'static CStr = TOPN_NODE_NAME;
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
         #[cfg(feature = "testing")]

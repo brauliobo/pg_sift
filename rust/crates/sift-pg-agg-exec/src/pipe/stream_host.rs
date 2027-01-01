@@ -1,5 +1,5 @@
 use crate::abi::agg::CSiftAggVexpr;
-use crate::abi::pg_leaves::{c_try, fast_scan, fast_tag, list_iter_ptr, list_nth_ptr, node_fields, opaque, u64_p};
+use crate::abi::pg_leaves::{c_try, fast_scan, list_iter_ptr, list_nth_ptr, node_fields, node_tag, u64_p};
 use crate::host::{sift_datebin_raise, sift_mem_allocset_create};
 pub(super) use crate::scan::direct::{next_column_batch as stream_next_batch, open_scan_close as stream_close_source};
 use crate::shared::f1_abi_src::SiftAggInputC;
@@ -15,6 +15,7 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_vec::VEC_WORDS;
 
@@ -180,14 +181,19 @@ pub(super) fn stream_group_clauses<'a>(root: PlanRoot<'a>) -> Result<(PgRawList<
 pub(super) fn stream_paths_stageable(root: PlanRoot<'_>, stage: c_int, out: PlanRel<'_>) -> Result<bool, SiftError> {
     use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack, sift_agg_stage_target};
     unsafe {
-        let pl = u64_p::<c_void>(node_fields(18, out.as_ptr().cast_const().cast())?[2]);
+        let pl = u64_p::<c_void>(node_fields::rel_target(live(out.as_ptr().cast_const())?)[2]);
         let mut ok = true;
         for path in list_iter_ptr::<u8>(pl.cast()) {
-            if fast_tag(opaque(path)) == 15 {
-                let pf = node_fields(16, path)?;
+            if node_tag(PgRef::from_raw(path.cast())) == 15 {
+                let pf = node_fields::path_data(live(path)?);
                 if u64_p::<c_void>(pf[3]).cast_const() == sift_agg_group_methods() && pf[5] != 0 {
                     let cpriv = u64_p::<c_void>(pf[5]);
-                    let sp = c_try(|| sift_agg_spec_unpack(list_nth_ptr(cpriv.cast(), 0).cast(), ptr::null_mut()))?;
+                    let sp = c_try(|| {
+                        sift_agg_spec_unpack(
+                            list_nth_ptr(cpriv.cast::<sift_abi::PgList>().as_ref(), 0).cast(),
+                            ptr::null_mut(),
+                        )
+                    })?;
                     ok &= (*sp).derived_preagg == 0;
                     c_try(|| {
                         if !(*sp).ext.is_null() {
@@ -262,7 +268,7 @@ pub(super) fn stream_bin_fields<'a>(
 
 pub(super) fn stream_variable(in_data: &mut CSiftAggInput, expr: PgNodeRef<'_>) -> Result<(bool, c_int), SiftError> {
     unsafe {
-        let is_var = fast_tag(opaque(expr.as_ptr())) == 1;
+        let is_var = node_tag(PgRef::from_raw(expr.as_ptr().cast())) == 1;
         let slot = if is_var {
             c_try(|| crate::host::sift_agg_input_add_var(ptr::from_mut(in_data).cast(), expr.as_ptr().cast()))?
         } else {
@@ -407,7 +413,7 @@ pub(super) fn stream_plan_path(
 }
 
 pub(super) unsafe fn stream_state<T>(node: PgNodeRef<'_>) -> *mut T {
-    u64_p(crate::abi::pg_leaves::fast_state(opaque(node.as_ptr())))
+    u64_p(crate::abi::pg_leaves::fast_state(unsafe { &*node.as_ptr().cast() }))
 }
 
 pub(super) fn stream_private_list<'a>(
@@ -435,8 +441,7 @@ pub(super) fn stream_open_context<'a>(
     is_tbl: bool,
 ) -> Result<(McxtRef<'a>, ExecStateRef<'a>), SiftError> {
     unsafe {
-        let mut css_i = [0u64; 9];
-        let _ = fast_scan(opaque(node.as_ptr()), opaque(css_i.as_mut_ptr()));
+        let css_i = fast_scan(&*node.as_ptr().cast());
         let es = PgRef::from_raw(u64_p::<PgExecutorState>(css_i[2]))
             .ok_or_else(|| SiftError::invariant("missing stream executor state"))?;
         let qcx = u64_p::<HostMemCtx>(css_i[5]);

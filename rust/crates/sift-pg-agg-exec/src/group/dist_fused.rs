@@ -3,7 +3,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::common::{vec_int_at, vec_is_valid};
 use crate::group::abi::{CAggFusedGroup, CAggSet, CSiftAggGroup};
 use crate::group::dist_tiered::{
-    avail_dist_budget, ensure_fused_arrays, fused_moved, group_row_takes_c, nan_row, row_takes_value, sift_fused_bytes,
+    avail_dist_budget, ensure_fused_arrays, fused_moved, group_row_takes, nan_row, row_takes_value, sift_fused_bytes,
     sift_fused_set_budget, sift_r3_dt_fused_emit_mask_to_dist,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -70,12 +70,13 @@ unsafe fn fused_try_add_batch(
                 *moved = true;
                 return Ok(0);
             }
-            crate::leaf::dist_tiered::dt_fused_create((*g).cx, avail, fd_slot)?;
+            *fd_slot = crate::leaf::dist_tiered::dt_fused_create(&*(*g).cx, avail)?.as_ptr().cast();
         } else {
             sift_fused_set_budget((*fd_slot).cast(), avail);
         }
-        let mut done = 0;
-        crate::leaf::dist_tiered::dt_fused_add_batch(*fd_slot, gids, vals, masks, n, &mut done)?;
+        let done = crate::leaf::direct::try_pg(|| {
+            crate::hash::fused::sift_fused_add_batch((*fd_slot).cast(), gids, vals, masks, n)
+        })?;
         if done != n {
             crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set_index, f)?;
             *moved = true;
@@ -227,7 +228,7 @@ unsafe fn multi_vec_row_mask_val(
         for a in 0..narms {
             let j = fg.aggs[a] as usize;
             let v = &**argvec.add(j);
-            if !group_row_takes_c(&*g, aggs.add(j), r) || !vec_is_valid(v, usize::from(r)) {
+            if !group_row_takes(&*g, &*aggs.add(j), r) || !vec_is_valid(v, usize::from(r)) {
                 continue;
             }
             if mask == 0 {

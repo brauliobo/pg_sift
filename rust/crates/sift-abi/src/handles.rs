@@ -272,7 +272,6 @@ opaque_handle!(
     SiftGpuOps,
     SiftGpuPlan,
     SiftGpuQuery,
-    SiftGpuShm,
     SiftGpuUnit,
     SiftGpuUnits,
     SiftGranVecCursor,

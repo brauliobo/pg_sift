@@ -47,7 +47,6 @@ endif
 # link-time dependency beyond -ldl, and the Vulkan declarations and the SPIR-V are checked in (no SDK, no shader compiler). Off by default.
 # Switching it needs `make clean`.
 ifneq ($(or $(VULKAN),$(SIFT_VULKAN)),)
-PG_CPPFLAGS += -DSIFT_VULKAN
 SHLIB_LINK += -ldl
 endif
 EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(PG) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp postgres/*.d postgres/*/*.d postgres/*/*/*.d postgres/rust-exports.rsp postgres/rust-exports.rsp.symbols .build-flavor test/results test/regression.diffs test/regression.out rust/target)

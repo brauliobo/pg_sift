@@ -24,7 +24,6 @@ use sift_agg_vexpr::gpu::domain_of;
 use sift_agg_vexpr::gpu::in_list_domain_ok;
 use sift_agg_vexpr::gpu::lookup_cpu_granule;
 use sift_agg_vexpr::gpu::partition_covered_rows;
-use sift_agg_vexpr::gpu::slot_of_leaf;
 use sift_agg_vexpr::gpu::topn_forced;
 use sift_agg_vexpr::gpu::{DeviceShapeOkArgs, device_shape_ok};
 use sift_agg_vexpr::lateral_memo::DimMemoEntry;
@@ -139,12 +138,6 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert!(bin_shift_base(false, 60_000_000, 0).is_some());
     assert!(bin_shift_base(true, 60_000_000, 0).is_none());
 
-    let mut leaves = [-1i32; 4];
-    let mut ncols = 0usize;
-    assert_eq!(slot_of_leaf(&mut leaves, &mut ncols, 5), Some(0));
-    assert_eq!(slot_of_leaf(&mut leaves, &mut ncols, 5), Some(0));
-    assert_eq!(slot_of_leaf(&mut leaves, &mut ncols, 9), Some(1));
-
     let tk = build_device_topk(
         false,
         10,
@@ -155,9 +148,8 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
             pos: 1,
             agg_kind: 0,
             key_is_text: false,
-            collid_valid_c: false,
-            ordering_ok: true,
-            cmptype: 5,
+            sorts_by_bytes: false,
+            descending: Some(true),
             nulls_first: false,
         }],
     );
@@ -170,13 +162,13 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert_eq!(gens, vec![1, 2, 5]);
 
     let (skip, partial) = partition_covered_rows(vec![
-        CpuGranule { gen_id: 2, granule: 1, mask: Some(&[0x42, 0x80]) },
+        CpuGranule { gen_id: 2, granule: 1, mask: Some(7) },
         CpuGranule { gen_id: 2, granule: 0, mask: None },
         CpuGranule { gen_id: 1, granule: 0, mask: None },
     ]);
     assert_eq!(skip, vec![1]);
-    assert_eq!(lookup_cpu_granule(&partial, 2, 0).map(|g| g.mask), Some(None));
-    assert_eq!(lookup_cpu_granule(&partial, 2, 1).and_then(|g| g.mask), Some([0x42, 0x80].as_slice()));
+    assert_eq!(lookup_cpu_granule(&partial, 2, 0).map(|read| read.mask), Some(None));
+    assert_eq!(lookup_cpu_granule(&partial, 2, 1).map(|read| read.mask), Some(Some(7)));
     assert_eq!(lookup_cpu_granule(&partial, 1, 0), None);
 
     // DimCacheRegistry lifecycle

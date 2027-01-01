@@ -3,7 +3,6 @@ use crate::abi::par::{
     PG_DEBUG1, SIFT_CMP_GT, SIFT_CMP_LT, SIFT_PAR_GROUP_BY_KEY, SIFT_PAR_GROUP_LOW, SIFT_PAR_GROUP_TOPK_MAX,
     SIFT_PAR_ITEMS_MIN,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     agg_exact_float, c_try, elog_str, fast_natts, list_len, mcxt_alloc, mcxt_alloc0, mcxt_cur, ordering_op_properties,
     palloc, pwt_pg_entry, sift_collate_is_c,
@@ -270,17 +269,17 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             if pool < 2 || sp.rows != !rows.is_null() || g.is_null() == rows.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let nq = list_len(sp.vqual.cast());
-            let natts = fast_natts(opaque(idx)) as i32;
+            let nq = list_len(sp.vqual.cast::<sift_abi::PgList>().as_ref());
+            let natts = fast_natts(&*idx.cast()) as i32;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par scan".as_ptr()))?;
-            let p = &mut *mcxt_alloc0(cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
+            let p = &mut *mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
             let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
             base.table = sp.is_table;
             base.leaf_cap = natts;
-            base.leaf = mcxt_alloc(cx.cast(), (natts as usize) * size_of::<c_int>())?.cast();
-            base.codes = mcxt_alloc(cx.cast(), natts as usize)?.cast();
+            base.leaf = mcxt_alloc(&*cx.cast(), (natts as usize) * size_of::<c_int>())?.cast();
+            base.codes = mcxt_alloc(&*cx.cast(), natts as usize)?.cast();
             let quals = if nq > 0 {
-                mcxt_alloc(cx.cast(), (nq as usize) * size_of::<CParQual>())?.cast::<CParQual>()
+                mcxt_alloc(&*cx.cast(), (nq as usize) * size_of::<CParQual>())?.cast::<CParQual>()
             } else {
                 ptr::null_mut()
             };
@@ -290,7 +289,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             }
             p.cx = cx.cast();
             p.acc = if sp.calls.count() > 0 {
-                mcxt_alloc(cx.cast(), sp.calls.len() * size_of::<CSiftAggAccIn>())?.cast()
+                mcxt_alloc(&*cx.cast(), sp.calls.len() * size_of::<CSiftAggAccIn>())?.cast()
             } else {
                 ptr::null_mut()
             };

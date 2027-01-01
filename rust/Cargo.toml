@@ -51,6 +51,7 @@ members = [
     "crates/sift-agg-two",
     "crates/sift-f2-agg",
     "crates/sift-gpu",
+    "crates/sift-vulkan",
     "crates/sift-table-f1",
     "crates/sift-table-f2",
     "crates/sift-col-am",
@@ -116,6 +117,7 @@ default-members = [
     "crates/sift-agg-two",
     "crates/sift-f2-agg",
     "crates/sift-gpu",
+    "crates/sift-vulkan",
     "crates/sift-table-f1",
     "crates/sift-table-f2",
     "crates/sift-col-am",
@@ -209,6 +211,7 @@ sift-agg-exec = { path = "crates/sift-agg-exec" }
 sift-agg-two = { path = "crates/sift-agg-two" }
 sift-f2-agg = { path = "crates/sift-f2-agg" }
 sift-gpu = { path = "crates/sift-gpu" }
+sift-vulkan = { path = "crates/sift-vulkan" }
 sift-table-f1 = { path = "crates/sift-table-f1" }
 sift-table-f2 = { path = "crates/sift-table-f2" }
 sift-col-am = { path = "crates/sift-col-am" }

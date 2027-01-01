@@ -1,24 +1,18 @@
-//! 8-slot 4 MiB DSM bgworker protocol (`SiftGpuShm`) mirroring
-//! `src/agg/ext.h` and `src/agg/gpu/slot.{h,c}`.
-//!
-//! Uses safe `AtomicU64` (`gen << 32 | state`) CAS transitions and exact
-//! backend/worker cancellation handshake so neither side leaks a slot.
+//! What a session and the worker of the device share: 8 slots, each with a page through which a job and its answer go.
+use crate::wire::{CHUNK_BYTES, DEAD_BYTES, GRANULE_BYTES};
 
-pub const SIFT_GPU_SHM_VERSION: u32 = 8;
 pub const SIFT_GPU_SLOTS: usize = 8;
 pub const SIFT_GPU_STAGE_BYTES: usize = 4 << 20;
 pub(crate) const SIFT_GPU_RELEASE_US: u64 = 15_000_000;
 pub(crate) const SIFT_GPU_IDLE_US: u64 = 60_000_000;
-pub const SIFT_GPU_STALE_US: u64 = 10_000_000;
-pub const SIFT_GPU_NOT_THERE: u64 = u64::MAX;
 
-/// Wire size of `SiftGpuWireGran` (80 B) + `ncols * SiftGpuWireChunk` (88 B) + optional dead bitmap (1024 B).
+/// The bytes of a granule and its columns on the way to the worker, without those of the chunks.
 #[inline]
-pub const fn wire_gran_meta(ncols: u32, has_dead: bool) -> u64 {
-    80 + (ncols as u64) * 88 + if has_dead { 1024 } else { 0 }
+pub const fn wire_gran_meta(ncols: usize, has_dead: bool) -> u64 {
+    (GRANULE_BYTES + ncols * CHUNK_BYTES + if has_dead { DEAD_BYTES } else { 0 }) as u64
 }
 
-/// Wire size of ops (`nops * 32`) + constant pool (`npool * 4`), 8-byte aligned.
+/// The bytes of a program and its constants on the way to the worker.
 #[inline]
 pub const fn wire_job_overhead(nops: u32, npool: u32) -> u64 {
     let ops_b = ((nops as u64) * 32 + 7) & !7;
@@ -26,7 +20,7 @@ pub const fn wire_job_overhead(nops: u32, npool: u32) -> u64 {
     ops_b + pool_b
 }
 
-/// Persistent GPU background worker lifecycle state (`SiftGpuWorkerState`).
+/// What the worker is doing.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum GpuWorkerState {
@@ -38,57 +32,21 @@ pub enum GpuWorkerState {
     Stopping = 4,
 }
 
-impl GpuWorkerState {
-    pub const fn from_u32(v: u32) -> Self {
-        match v {
-            1 => Self::Starting,
-            2 => Self::Ready,
-            3 => Self::Failed,
-            4 => Self::Stopping,
-            _ => Self::Stopped,
-        }
-    }
-}
-
-/// State of one DSM slot (`SiftGpuSlotState`).
+/// Whose turn it is in a slot.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum GpuSlotState {
     #[default]
     Free = 0,
+    /// A session writes its job.
     Claimed = 1,
+    /// The worker has not seen the job yet.
     Submitted = 2,
     Running = 3,
+    /// The worker waits for the next page of the job.
     ReqPage = 4,
+    /// The session reads a page of the answer, and more follow.
     Page = 5,
+    /// The session reads the last page.
     Done = 6,
-}
-
-impl GpuSlotState {
-    pub const fn from_u32(v: u32) -> Self {
-        match v {
-            1 => Self::Claimed,
-            2 => Self::Submitted,
-            3 => Self::Running,
-            4 => Self::ReqPage,
-            5 => Self::Page,
-            6 => Self::Done,
-            _ => Self::Free,
-        }
-    }
-}
-
-#[inline]
-pub const fn pack_slot_word(slot_gen: u32, st: GpuSlotState) -> u64 {
-    ((slot_gen as u64) << 32) | (st as u64)
-}
-
-#[inline]
-pub const fn slot_word_gen(word: u64) -> u32 {
-    (word >> 32) as u32
-}
-
-#[inline]
-pub const fn slot_word_state(word: u64) -> GpuSlotState {
-    GpuSlotState::from_u32(word as u32)
 }

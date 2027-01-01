@@ -1,11 +1,10 @@
 use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan, fast_set_state, fast_state,
-    fast_store, fast_tuple, invariant_check, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned,
-    mcxt_create_small, mcxt_cur, node_fields, node_tag, pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan,
-    sift_win_partsort_open, sift_work_budget, u64_p,
+    ExplainPropertyBool, c_try, check_interrupts, equal, fast_flags, fast_scan, fast_state, invariant_check,
+    list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields,
+    node_tag, pwt_pg_entry, sift_agg_release_src_cx, sift_fast_set_state, sift_pwt_rescan, sift_win_partsort_open,
+    sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -35,8 +34,11 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 struct WindowRun(ptr::NonNull<*mut CSiftWindowExec>);
 impl WindowRun {
@@ -75,9 +77,8 @@ struct WindowState {
 }
 fn window_put(st: &mut WindowState, tag: u64) -> Result<(), SiftError> {
     unsafe {
-        let mut csf = [0u64; 9];
-        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let slot: *mut u8 = u64_p(csf[1]);
+        let csf = fast_scan(&*st.node.cast());
+        let slot = &*u64_p::<sift_abi::HostSlot>(csf[1]);
         let nattrs = st.attnos.len() as i32;
         let have = if nattrs == 0 {
             true
@@ -94,21 +95,18 @@ fn window_put(st: &mut WindowState, tag: u64) -> Result<(), SiftError> {
             have,
             &format!("a row of the window scan of relation {} has no columns to fetch", (*st.spec).indexoid),
         )?;
-        let mut tsf = [0u64; 4];
-        fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-        let vals = opt_slice_mut(u64_p::<u64>(tsf[0]), tsf[3] as usize);
-        let nulls = opt_slice_mut(u64_p::<bool>(tsf[1]), tsf[3] as usize);
-        for (i, &e) in st.entry.iter().take(tsf[3] as usize).enumerate() {
-            if e >= 0 {
-                vals[i] = st.fetched[e as usize];
-                nulls[i] = st.fnull[e as usize];
-            } else {
-                let f = (-1 - e) as usize;
-                nulls[i] = st.res_null[f];
-                vals[i] = st.res[f];
+        slot.store(|vals, nulls| {
+            for (i, &e) in st.entry.iter().take(vals.len()).enumerate() {
+                let (v, n) = if e >= 0 {
+                    (st.fetched[e as usize], st.fnull[e as usize])
+                } else {
+                    let f = (-1 - e) as usize;
+                    (st.res[f], st.res_null[f])
+                };
+                vals[i].set(v as usize);
+                nulls[i].set(n);
             }
-        }
-        fast_store(opaque(slot));
+        })?;
         Ok(())
     }
 }
@@ -190,14 +188,13 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
         let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
         let cx = {
-            let mut csf = [0u64; 9];
-            fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
+            let csf = fast_scan(&*st.node.cast());
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
             let snap: *mut sift_abi::HostSnap = u64_p(csf[6]);
             let params: *mut u8 = u64_p(csf[7]);
-            let ints = list_nth_ptr(st.priv_, 0);
-            let is_table = list_nth_i32(ints.cast(), 6) != 0;
-            let oid = list_nth_i32(ints.cast(), 0) as u32;
+            let ints = list_nth_ptr(st.priv_.cast::<PgList>().as_ref(), 0);
+            let is_table = list_nth_i32(ints.cast::<PgList>().as_ref(), 6) != 0;
+            let oid = list_nth_i32(ints.cast::<PgList>().as_ref(), 0) as u32;
             let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
             c_try(|| sift_agg_source_enter(source, is_table, snap))?;
             st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
@@ -228,7 +225,7 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
                     let nf = (*(*st.spec).winx).spec.nfilters.max(0) as usize;
                     filters = McxtRef::from_raw(cx).alloc_zeroed_slice(nf)?;
                     let funcs_ref: PgListRef<'_, c_void> =
-                        PgListRef::from_raw(list_nth_ptr(st.priv_, PRIV_FUNCS as c_int).cast());
+                        PgListRef::from_raw(list_nth_ptr(st.priv_.as_ref(), PRIV_FUNCS as c_int).cast());
                     if !sift_agg_winx_filters(
                         McxtRef::from_raw(cx),
                         funcs_ref,
@@ -316,34 +313,33 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut csf = [0u64; 9];
-            fast_scan(opaque(node), opaque(csf.as_mut_ptr()));
+            let csf = fast_scan(&*node.cast());
             let priv_: *mut PgList = u64_p(csf[0]);
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
-            let tlist = list_nth_ptr(priv_, 1);
-            let funcs = list_nth_ptr(priv_, PRIV_FUNCS as c_int);
-            let quals = if list_len(priv_) > WIN_PRIV_QUALS as c_int {
-                list_nth_ptr(priv_, WIN_PRIV_QUALS as c_int)
+            let tlist = list_nth_ptr(priv_.as_ref(), 1);
+            let funcs = list_nth_ptr(priv_.as_ref(), PRIV_FUNCS as c_int);
+            let quals = if list_len(priv_.as_ref()) > WIN_PRIV_QUALS as c_int {
+                list_nth_ptr(priv_.as_ref(), WIN_PRIV_QUALS as c_int)
             } else {
                 ptr::null_mut()
             };
             let spec = mcxt_alloc_aligned(
-                mcxt_cur(),
+                &*mcxt_cur().cast(),
                 size_of::<CSiftAggWindowSpec>(),
                 align_of::<CSiftAggWindowSpec>(),
                 true,
             )?
             .cast::<CSiftAggWindowSpec>();
-            let row_cx = mcxt_create_small(qcx, c"sift window row")?;
-            let nt = list_len(tlist.cast()) as usize;
-            let nf = list_len(funcs.cast()) as usize;
+            let row_cx = mcxt_create_small(qcx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift window row")?;
+            let nt = list_len(tlist.cast::<PgList>().as_ref()) as usize;
+            let nf = list_len(funcs.cast::<PgList>().as_ref()) as usize;
             let mut attnos = Vec::with_capacity(nt);
             let mut attvar = Vec::with_capacity(nt);
             let mut entry = vec![-1i32; nt];
             for (ent, te) in entry.iter_mut().zip(list_iter_ptr::<u8>(tlist.cast())) {
-                let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
-                if node_tag(expr.cast()) == PWT_TAG_VAR {
-                    let vatt = node_fields(0, expr)?[1] as i64 as i16;
+                let expr: *mut u8 = u64_p(node_fields::target(live(te)?)[0]);
+                if node_tag(PgRef::from_raw(expr.cast())) == PWT_TAG_VAR {
+                    let vatt = node_fields::var(live(expr)?)[1] as i64 as i16;
                     *ent = attnos.len() as i32;
                     attvar.push(expr as *const u8);
                     attnos.push(vatt);
@@ -380,7 +376,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
                 done: false,
             };
             let (st, _) = sift_pg_base::pg::mcxt::pg_own_box(qcx, state)?;
-            fast_set_state(opaque(node), opaque(st));
+            sift_fast_set_state(node.cast(), st.cast());
             Ok(())
         })
     }
@@ -392,17 +388,16 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &mut *u64_p::<WindowState>(fast_state(opaque(ss)));
+            let st = &mut *u64_p::<WindowState>(fast_state(&*ss.cast()));
             check_interrupts()?;
-            let mut csf = [0u64; 9];
-            fast_scan(opaque(ss), opaque(csf.as_mut_ptr()));
+            let csf = fast_scan(&*ss.cast());
             if !st.started {
                 let estate = PgRef::from_raw(u64_p::<PgExecutorState>(csf[2]))
                     .ok_or_else(|| SiftError::invariant("missing executor state"))?;
                 window_start(st, estate)?;
             }
             let slot: *mut u8 = u64_p(csf[1]);
-            fast_clear(opaque(slot));
+            (&*slot.cast::<sift_abi::HostSlot>()).clear()?;
             c_try(|| MemoryContextReset(st.row_cx))?;
             if st.done {
                 *slot_out = ptr::null_mut();
@@ -439,11 +434,11 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
 pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let p: *mut WindowState = u64_p(fast_state(opaque(node)));
+            let p: *mut WindowState = u64_p(fast_state(&*node.cast()));
             let Some(st) = p.as_mut() else {
                 return Ok(());
             };
-            fast_set_state(opaque(node), u64_p(0));
+            sift_fast_set_state(node.cast(), core::ptr::null_mut());
             let r = window_release(st);
             let rcx = st.row_cx;
             let _ = c_try(|| MemoryContextDelete(rcx));
@@ -454,7 +449,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftEr
 pub unsafe extern "C" fn sift_rs_pwt_win_rescan(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &mut *u64_p::<WindowState>(fast_state(opaque(node)));
+            let st = &mut *u64_p::<WindowState>(fast_state(&*node.cast()));
             window_release(st)?;
             c_try(|| MemoryContextReset(st.row_cx))?;
             c_try(|| sift_pwt_rescan(node.cast()))?;
@@ -470,7 +465,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &*u64_p::<WindowState>(fast_state(opaque(node)));
+            let st = &*u64_p::<WindowState>(fast_state(&*node.cast()));
             let s = if let Some(run) = &st.run {
                 run.stats()
             } else if !st.parallel.is_null() {
@@ -478,12 +473,12 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
             } else {
                 &st.stats
             };
-            let ints = list_nth_ptr(st.priv_, 0);
-            let oid = list_nth_i32(ints.cast(), 0) as u32;
-            let is_tbl = list_nth_i32(ints.cast(), 6) != 0;
+            let ints = list_nth_ptr(st.priv_.cast::<PgList>().as_ref(), 0);
+            let oid = list_nth_i32(ints.cast::<PgList>().as_ref(), 0) as u32;
+            let is_tbl = list_nth_i32(ints.cast::<PgList>().as_ref(), 6) != 0;
             c_try(|| sift_agg_explain_index(es, oid, is_tbl))?;
             if st.started {
-                let flags = fast_flags(opaque(es));
+                let flags = fast_flags(&*es.cast());
                 c_try(|| {
                     sift_agg_explain_count(es, c"Input Rows".as_ptr(), s.rows_in as i64);
                     sift_agg_explain_count(es, c"Output Rows".as_ptr(), s.rows_out as i64);

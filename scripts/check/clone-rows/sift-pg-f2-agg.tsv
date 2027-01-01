@@ -68,6 +68,7 @@
 3	fn	agg_col_class
 4	fn	agg_key_bin
 5	fn	all_rows_sel
+6	fn	alloc_card_view
 9	fn	batch_start
 5	fn	bound_upper
 5	fn	cell_day
@@ -107,7 +108,7 @@
 22	fn	map_read_soa_gran_rs
 22	fn	mark_vec_non_filter
 12	fn	match_range_span
-5	fn	mem_jb_not_array_payload
+11	fn	mem_jb_payload_member
 9	fn	member_raise_expr_impl
 22	fn	merge_dist
 7	fn	mix64
@@ -120,7 +121,7 @@
 3	fn	pdel_may_hit
 3	fn	pg_bms_next
 3	fn	plan_op_note_oid
-3	fn	pp_delta_close
+12	fn	plan_rel_info
 3	fn	pp_derived_ledger_read
 3	fn	pp_derived_plan_base_oid
 5	fn	pp_expr_element_type
@@ -134,8 +135,6 @@
 3	fn	pp_relation_get_descr
 3	fn	pp_stat_add
 3	fn	preagg_dv_current
-9	fn	ps_collect_varattnos
-11	fn	ps_pred_implied_by
 8	fn	pull_table_tag_impl
 8	fn	push_front
 2	fn	rfl_eq
@@ -192,7 +191,7 @@
 3	fn	sift_f2e_pg_vis_ask_index
 6	fn	sift_f2e_pg_vis_fence
 6	fn	sift_f2e_pg_vis_part_settled
-3	fn	sift_f2pg_two_cache_close
+4	fn	sift_f2pg_two_cache_close
 5	fn	sift_f2pg_two_col_def_is_wide
 10	fn	sift_f2pg_two_cube_skipped_grans
 5	fn	sift_f2pg_two_derived_open_query
@@ -204,12 +203,11 @@
 11	fn	sift_f2pg_two_part_dict_load
 9	fn	sift_f2pg_two_rdep_check
 5	fn	sift_f2pg_two_set_covers_i64
-3	fn	sift_f2pg_two_sort_stored
+4	fn	sift_f2pg_two_sort_stored
 10	fn	sift_f2pg_two_stored_can_open
 10	fn	sift_f2pg_two_stored_candidates
 5	fn	sift_f2pg_two_stored_elem_record
 13	fn	sift_f2pg_two_stored_open
-8	fn	sift_f2pg_two_type_info
 5	fn	sift_pg_map_cell_counts_read
 7	fn	sift_pg_map_dead_baked
 7	fn	sift_pg_map_derived_list_gran_ok
@@ -228,7 +226,6 @@
 3	fn	sift_pg_map_list_append
 6	fn	sift_pg_map_month_invariant_derive
 10	fn	sift_pg_map_pgexpr_of
-5	fn	sift_pg_map_pgexpr_vars
 6	fn	sift_pg_map_pull_only_granule
 16	fn	sift_pg_map_pull_quals_attnos
 12	fn	sift_pg_map_record_open
@@ -239,7 +236,6 @@
 3	fn	sift_pg_map_un_emit_derive_all
 7	fn	sift_pg_map_where_eq_str
 9	fn	sift_pg_scan_prefetch_open
-12	fn	sift_pg_scan_rel_meta
 11	fn	sift_preagg_elem_patch_matches_group
 13	fn	sift_r3_pg_host_scan_rest_table
 11	fn	sift_r3_pg_mcxt_create

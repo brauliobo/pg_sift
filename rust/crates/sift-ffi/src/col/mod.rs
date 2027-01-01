@@ -9,9 +9,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_pf_free: crate::agg::exec::f2::prefetch::sift_pf_free,
         #[cfg(feature = "host-pg")]
         sift_pf_plan: crate::agg::exec::f2::prefetch::sift_pf_plan,
-        sift_gpu_dead_count: crate::agg::exec::gpu::units::sift_gpu_dead_count,
         #[cfg(feature = "host-pg")]
-        sift_gpu_blob_unwrap: crate::agg::exec::gpu::unwrap::sift_gpu_blob_unwrap,
         #[cfg(feature = "host-pg")]
         sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
         #[cfg(feature = "host-pg")]

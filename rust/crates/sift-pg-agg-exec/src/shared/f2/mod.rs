@@ -3,8 +3,6 @@ pub mod preagg;
 #[cfg(feature = "host-pg")]
 pub mod preagg_api;
 #[cfg(feature = "host-pg")]
-pub mod prefetch;
-#[cfg(feature = "host-pg")]
 pub mod scan_unit_zones;
 #[cfg(feature = "host-pg")]
 pub mod storage;

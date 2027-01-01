@@ -11,16 +11,15 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_gtopk_sort_init(num0: i64, ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut sift_abi::PgTupleDesc, ptr2: *const sift_abi::handles::SiftAggTopKItem, ptr3: *mut *mut sift_pg_base::sys::pg::Tuplesortstate, ptr4: *mut *mut sift_abi::HostSlot, ptr5: *mut *mut sift_abi::HostSlot, value1: u64, value2: u64);
     pub(super) fn sift_pg_rows_init(ptr0: *mut sift_abi::HostMemCtx, ptr1: *const sift_abi::handles::SiftAggSpec, ptr2: *mut u32, ptr3: *mut *mut sift_abi::PgTupleDesc, ptr4: *mut *mut sift_abi::handles::SiftBlockSort, ptr5: *mut *mut sift_abi::HostSlot, ptr6: *mut *mut sift_abi::HostSlot, ptr7: *mut *mut sift_abi::HostMemCtx, value0: u64, value1: u64, value2: *mut u64, value3: *mut u64, value4: *mut u64);
     pub(super) fn sift_pg_ps_init_datum_col(num0: *mut i64, ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut *mut sift_pg_base::sys::pg::FmgrInfo, value0: u64, value1: *mut u64);
-    pub(super) fn sift_pg_gtopk_cmp(num0: i64, num1: *mut i64, ptr0: *const sift_pg_base::sys::pg::SortSupportData, ptr1: *mut u8, ptr2: *mut sift_pg_base::sys::pg::SortSupportData, value0: u64, value1: u64, value2: u64, value3: u64, value4: u64);
+    pub(crate) fn sift_pg_gtopk_cmp(num0: i64, num1: *mut i64, ptr0: *const sift_pg_base::sys::pg::SortSupportData, ptr1: *mut u8, ptr2: *mut sift_pg_base::sys::pg::SortSupportData, value0: u64, value1: u64, value2: u64, value3: u64, value4: u64);
     pub(super) fn sift_pg_th_init(ptr0: *mut sift_abi::PgList, ptr1: *mut sift_pg_base::sys::pg::PlanState, ptr2: *mut sift_abi::PgExprContext, ptr3: *mut sift_abi::HostMemCtx, ptr4: *mut sift_abi::handles::R3TwoHash);
     pub(super) fn sift_pg_th_eval_spine(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::HostSlot, ptr2: *mut *mut sift_pg_base::sys::pg::MinimalTupleData, value0: *mut u64, value1: *mut u64, value2: *mut u64, value3: *mut u64);
     pub(super) fn sift_pg_th_eq_probe(ptr0: *const sift_abi::handles::R3TwoHash, ptr1: *const sift_abi::handles::R3HashRow, value1: *mut u64);
     pub(super) fn sift_pg_th_probe_eval(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::HostSlot, value0: *mut u64);
     pub(super) fn sift_pg_th_spill_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *const sift_abi::handles::R3HashRow);
     pub(super) fn sift_pg_th_put_cell(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::HostSlot);
-    pub(super) fn sift_pg_rw_fifo(ptr0: *mut u8, ptr1: *mut u8, ptr2: *mut u8, ptr3: *mut u8, ptr4: *mut bool, ptr5: *mut *mut sift_abi::HostSlot, value0: u64, value1: *mut u64);
+    pub(crate) fn sift_pg_rw_fifo(ptr0: *mut u8, ptr1: *mut u8, ptr2: *mut u8, ptr3: *mut u8, ptr4: *mut bool, ptr5: *mut *mut sift_abi::HostSlot, value0: u64, value1: *mut u64);
     pub(super) fn sift_pg_vet_fetch(ptr0: *mut sift_abi::handles::SiftAggVet, value0: u64, value1: u64, value2: *mut u64, value3: *mut u64);
-    pub(super) fn sift_pg_gpu(num0: i64, value1: u64);
     pub(super) fn sift_pg_mem(ptr0: *mut u8, value0: u64, value1: u64);
     pub(super) fn sift_pg_th_save_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut u8, ptr2: *mut sift_abi::handles::R3HashRow, value0: u64);
     pub(super) fn sift_pg_th_restore_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::handles::R3HashRow, ptr2: *const u8, value0: u64);

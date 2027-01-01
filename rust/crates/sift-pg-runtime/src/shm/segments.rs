@@ -7,7 +7,7 @@ use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     MemoryContextDelete, dsa_detach, dsa_get_total_size, sift_pg_tranche_new, sift_pg_tranche_register,
 };
-use crate::csys::dsmreg_entry::dsm_try;
+use crate::csys::dsmreg_entry::{dsm_find, dsm_try};
 use crate::csys::shm_dsmreg::note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::dhash::{CDHashLocal, DHashCtrl, DHashTable};
@@ -20,6 +20,7 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_tier::fc_shm::FC_SHARDS;
 use sift_host::SiftError;
+use sift_pg_agg_exec::gpu::shared::GpuShared;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::shmem::{ShmGuard, ShmLock};
@@ -28,6 +29,7 @@ use sift_pg_f2_storage::storage::tier::index::TierIndex;
 use sift_shm::RelFileLocator;
 
 const LINE: usize = 128;
+const GPU_SHARED: &CStr = c"sift_gpu_shm";
 const TID_CHUNKS: &CStr = c"sift_shm_tid_dyn_1";
 const TIER_CACHE: &CStr = c"sift_tier_filecache";
 
@@ -41,6 +43,7 @@ sift_pg_base::pg_backend_local! {
     static TID_AREA: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static TID_AREA_CONTEXT: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static TID_EXIT_REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static GPU: Mapped<&'static GpuShared> = const { Cell::new(None) };
     static LEASE_TABLE: Mapped<LeaseTable> = const { Cell::new(None) };
     static RETIRED_OVERFLOW: UnsafeCell<CDHashLocal> = const {
         UnsafeCell::new(CDHashLocal {
@@ -72,22 +75,28 @@ pub(crate) fn aligned(at: *mut u8) -> *mut u8 {
 /// Shared memory that starts with a value of this type.
 ///
 /// # Safety
-/// `init` must make a valid value from zeroed memory of `bytes()` bytes, and all that later uses find in it.
+/// `init` must make a valid value from memory of `bytes()` bytes, of which `zeroed()` are zero, and all that later uses
+/// find in it.
 pub(crate) unsafe trait Segment: Sized {
     fn bytes() -> usize {
         size_of::<Self>()
     }
 
+    /// How many of the first bytes `init` gets as zeros.
+    fn zeroed() -> usize {
+        Self::bytes()
+    }
+
     /// # Safety
-    /// `at` must point to zeroed memory of `bytes()` bytes that no other process uses yet.
-    unsafe fn init(at: *mut Self);
+    /// `at` must point to memory of `bytes()` bytes that no other process uses yet, the first `zeroed()` of them zero.
+    unsafe fn init(_at: *mut Self) {}
 }
 
 unsafe extern "C" fn init_segment<T: Segment>(at: *mut c_void, _arg: *mut c_void) {
     let at = aligned(at.cast());
     // SAFETY: the registry passes the new segment, which `segment` asked for with this size.
     unsafe {
-        zero_slice(at, T::bytes());
+        zero_slice(at, T::zeroed());
         T::init(at.cast());
     }
 }
@@ -99,10 +108,25 @@ pub(crate) fn segment<T: Segment>(name: &CStr) -> Result<Option<NonNull<T>>, Sif
     Ok(NonNull::new(aligned(at.cast()).cast()))
 }
 
-// SAFETY: every field is atomic, and zero bytes are a table without leases.
-unsafe impl Segment for TidTable {
-    unsafe fn init(_at: *mut Self) {}
+/// The segment of `T`, which has a lock tranche that this process names here.
+fn segment_with_locks<T: Segment>(
+    name: &CStr,
+    locks: &CStr,
+    tranche: fn(&T) -> c_int,
+) -> Result<Option<&'static T>, SiftError> {
+    let named = |at: NonNull<T>| {
+        // SAFETY: the segment holds a valid value, and it stays mapped.
+        unsafe {
+            let value = at.as_ref();
+            sift_pg_tranche_register(tranche(value), locks.as_ptr());
+            value
+        }
+    };
+    Ok(segment::<T>(name)?.map(named))
 }
+
+// SAFETY: every field is atomic, and zero bytes are a table without leases.
+unsafe impl Segment for TidTable {}
 
 pub(crate) fn tid_table() -> Result<Option<&'static TidTable>, SiftError> {
     TID_TABLE.with(|mapped| {
@@ -116,6 +140,28 @@ pub(crate) fn tid_table() -> Result<Option<&'static TidTable>, SiftError> {
 /// The table if this process has mapped it before.
 pub(crate) fn mapped_tid_table() -> Option<&'static TidTable> {
     TID_TABLE.with(Cell::get).flatten()
+}
+
+// SAFETY: `init` zeroes what is not only bytes and makes every lock ready.
+unsafe impl Segment for GpuShared {
+    fn zeroed() -> usize {
+        0
+    }
+
+    unsafe fn init(at: *mut Self) {
+        // SAFETY: the caller passes the new segment.
+        unsafe { Self::init(&mut *at.cast(), sift_pg_tranche_new(GPU_SHARED.as_ptr())) }
+    }
+}
+
+/// What the sessions share with the worker of the device; without `create` only when a session has made it.
+pub fn gpu_shared(create: bool) -> Result<Option<&'static GpuShared>, SiftError> {
+    GPU.with(|mapped| {
+        if !create && mapped.get().is_none() && dsm_find(GPU_SHARED)?.is_none() {
+            return Ok(None);
+        }
+        once(mapped, || segment_with_locks(GPU_SHARED, GPU_SHARED, |shared: &GpuShared| shared.tranche))
+    })
 }
 
 fn lease_slots() -> usize {
@@ -155,13 +201,12 @@ pub(crate) fn mapped_lease_table() -> Option<LeaseTable> {
 pub(crate) fn lease_table() -> Result<Option<LeaseTable>, SiftError> {
     LEASE_TABLE.with(|mapped| {
         once(mapped, || {
-            let Some(head) = segment::<LeaseHead>(c"sift_shm_lease_4")? else { return Ok(None) };
-            let (slots, overflow) = lease_parts(head.as_ptr());
+            let head = segment_with_locks(c"sift_shm_lease_4", c"sift_shm_lease", |head: &LeaseHead| head.tranche)?;
+            let Some(head) = head else { return Ok(None) };
+            let (slots, overflow) = lease_parts(ptr::from_ref(head).cast_mut());
             // SAFETY: `init` made these parts, and they stay mapped. The number of backends is fixed while
             // the server runs, so every process finds the same parts.
-            let (head, slots) = unsafe { (head.as_ref(), opt_slice(slots, lease_slots())) };
-            // SAFETY: names the lock tranche in this process.
-            unsafe { sift_pg_tranche_register(head.tranche, c"sift_shm_lease".as_ptr()) };
+            let slots = unsafe { opt_slice(slots, lease_slots()) };
             Ok(Some(LeaseTable { head, slots, overflow }))
         })
     })
@@ -228,16 +273,8 @@ unsafe impl Segment for TidDynamic {
 }
 
 fn tid_dynamic() -> Result<Option<&'static TidDynamic>, SiftError> {
-    TID_DYNAMIC.with(|mapped| {
-        once(mapped, || {
-            let Some(at) = segment::<TidDynamic>(TID_CHUNKS)? else { return Ok(None) };
-            // SAFETY: the segment holds a valid value, and it stays mapped.
-            let dynamic = unsafe { at.as_ref() };
-            // SAFETY: names the lock tranche in this process.
-            unsafe { sift_pg_tranche_register(dynamic.tranche, c"sift_shm_tid_dyn".as_ptr()) };
-            Ok(Some(dynamic))
-        })
-    })
+    let find = || segment_with_locks(TID_CHUNKS, c"sift_shm_tid_dyn", |dynamic: &TidDynamic| dynamic.tranche);
+    TID_DYNAMIC.with(|mapped| once(mapped, find))
 }
 
 // SAFETY: `init` makes every lock ready, and zero bytes are valid for the rest.

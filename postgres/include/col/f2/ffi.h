@@ -30,7 +30,6 @@ extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "access/genam.h"
 #include "col/f2/portable.h"
 #include "agg/vec.h"
-#include "agg/vk/vk.h"
 #include "table/f2/ffi.h"
 #include "utils/palloc.h"
 #include "lib/stringinfo.h"
@@ -324,8 +323,6 @@ typedef struct SiftPointCands
 	int			pred_idx;		/* and its place among the predicates of the scan */
 	bool		str;			/* its column holds strings, not integers */
 } SiftPointCands;
-#define sift_gpu_part_eligible ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin, SiftVisClass *cls, const char **why)) sift_vtbl_col_host_pg[28])
-extern bool sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char **why);
 typedef struct SiftDropResult
 {
 	int32		parts_dropped;

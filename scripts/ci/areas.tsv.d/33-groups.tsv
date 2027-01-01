@@ -15,7 +15,7 @@
 ^(postgres/(include/table/|am/table/)|rust/crates/sift-(table-|pg-table/))	{perf_table}
 ^(postgres/am/table/dml\.c$|rust/crates/sift-(table-f2|pg-table)/src/(dml|leaf/lock|lock)/)	{perf_scaling_ops}
 ^(include/bm25/|postgres/(include/bm25/|am/text/)|rust/crates/sift-(bm25|pg-bm25|pg-agg-plan/src/plan/hybrid)/)	{perf_bm25}
-^(rust/crates/sift-gpu/|postgres/exec/agg/gpu\.c$)	{perf_gpu}
+^(rust/crates/sift-(gpu|vulkan)/|rust/crates/sift-pg-agg-exec/src/gpu/|shaders/vk/|postgres/exec/agg/gpu\.c$)	{perf_gpu}
 ^(rust/crates/sift-pg-agg-exec/src/par/|rust/crates/sift-pg-runtime/src/csys/par_pool\.rs$)	{perf_star}|{perf_clickbench}
 ^(test/plan/|scripts/run/plangate\.sh$)	{perf_plan}
 ^test/README\.md$	-

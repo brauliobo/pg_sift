@@ -8,23 +8,19 @@ unsafe extern "C" {
     pub(super) fn sift_leaf_spill_limit() -> u64;
     pub(super) fn sift_leaf_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
     pub(super) fn sift_leaf_prefetch(heap: *mut u8, limit: i32) -> i32;
-    pub(super) fn sift_leaf_latch(procno: i32);
-    pub(super) fn sift_leaf_rows(ps: *const u8) -> f64;
-    pub(super) fn sift_leaf_store(tuple: *const u8, slot: *mut sift_abi::HostSlot);
+    pub(crate) fn sift_leaf_store(tuple: *const u8, slot: *mut sift_abi::HostSlot);
     pub(super) fn sift_leaf_outer(ec: *mut u8, slot: *mut u8);
     pub(crate) fn sift_leaf_int_key(typ: u32, val: i64) -> u64;
-    pub(super) fn sift_leaf_sort_key(ss: *mut u8, i: i32) -> *mut u8;
     pub(super) fn sift_leaf_first_bytes(cx: *mut u8, slot: *mut u8) -> u64;
-    pub(super) fn sift_leaf_reset_row(ps: *mut u8);
-    pub(super) fn sift_leaf_first_free(ps: *mut u8);
-    pub(super) fn sift_leaf_source_close(source: *mut u8);
+    pub(crate) fn sift_leaf_reset_row(ps: *mut u8);
+    pub(crate) fn sift_leaf_first_free(ps: *mut u8);
+    pub(crate) fn sift_leaf_source_close(source: *mut u8);
     pub(super) fn sift_leaf_finish_eval(h: *mut u8);
     pub(super) fn sift_leaf_close_hash(h: *mut u8);
     pub(super) fn sift_leaf_hash_slot(h: *mut u8, tup: *mut u8) -> *mut u8;
     pub(super) fn sift_leaf_install(set: *mut u8);
     pub(crate) fn sift_leaf_text(datum: u64, ptr: *mut *const u8, len: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_leaf_nvec(spec: *const u8) -> i32;
-    pub(super) fn sift_leaf_takes(g: *const u8, call: *const u8, row: u16) -> bool;
     pub(super) fn sift_leaf_needs_check(g: *const u8, set: *const u8, bytes: u64, near_limit: bool, cap: u16) -> bool;
     pub(super) fn sift_leaf_bytes(set: *const u8) -> u64;
 }
@@ -35,11 +31,4 @@ pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftEr
         CurrentMemoryContext = saved;
         result
     }
-}
-pub(crate) fn try_out<T>(call: impl FnOnce() -> T, write: impl FnOnce(T)) -> Result<(), sift_host::SiftError> {
-    try_pg(call).map(write)
-}
-#[inline]
-pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
-    unsafe { crate::common::status(try_pg(f), err) }
 }

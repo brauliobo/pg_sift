@@ -46,8 +46,7 @@ pub unsafe fn sift_agg_par_node_initialize(
         pwt_pg_entry(|| {
             let pn = &mut *pn;
             let gr = granules_of(pn);
-            let mut pinfo = [0u64; 4];
-            fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
+            let pinfo = fast_workers(&*pcxt.cast());
             let seg: *mut u8 = u64_p(pinfo[2]);
             let h_ptr = c_try(|| sift_agg_par_dsm_init(chunk.cast(), seg.cast(), &raw const pn.shape, gr.as_ptr()))?;
             let h = ParHdr::from_raw(h_ptr);
@@ -181,8 +180,7 @@ unsafe fn par_launched_inner(
         if o.launch.is_null() {
             return Ok(());
         }
-        let mut pinfo = [0u64; 4];
-        fast_workers(opaque(o.launch), opaque(pinfo.as_mut_ptr()));
+        let pinfo = fast_workers(&*o.launch.cast());
         let c = (pinfo[1] as u32) + 1;
         let fx = b.reserved_bytes.load(Ordering::Relaxed) as usize;
         let ok = c_try(|| sift_par_budget_close(ptr::from_ref(b).cast_mut().cast(), c))?;

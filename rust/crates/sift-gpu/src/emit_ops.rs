@@ -9,12 +9,9 @@ pub const GPU_EMIT_MAX_REGS: u32 = 16;
 pub const GPU_EMIT_MAX_SLOTS: u32 = 32;
 pub const GPU_EMIT_POOL_WORDS: usize = 16_384;
 
-pub const SIFT_VK_ACT_MASK_NOT: u32 = 14;
 pub const SIFT_VK_ACT_ACT_AND: u32 = 21;
 pub const SIFT_VK_ACT_IN_SET: u32 = 40;
 pub const SIFT_VK_T_NUM: u32 = 2;
-pub const SIFT_VK_AK_COUNT: u8 = 1;
-pub const SIFT_VK_AK_SUM_I: u8 = 2;
 
 pub const EMIT_OPERANDS: [&[u8; 4]; 33] = [
     b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--", b"SRR-", b"SR--",

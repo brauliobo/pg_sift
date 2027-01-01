@@ -328,8 +328,6 @@
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
 7	fn	pdel_may_hit
-6	fn	pg_list_nth
-6	fn	pg_list_nth_int
 13	fn	pg_pin_exc
 9	fn	pg_rs_call_result
 5	fn	pg_sqlstate_err
@@ -395,7 +393,6 @@
 2	fn	sift_derived_list_used
 11	fn	sift_dv_dirty_granules
 12	fn	sift_dv_image_read
-24	fn	sift_dvd_deserialize
 15	fn	sift_dvd_deserialize_packed
 5	fn	sift_dyn_builder_put_bool
 5	fn	sift_dyn_builder_put_f64

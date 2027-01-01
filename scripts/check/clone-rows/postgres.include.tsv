@@ -4,7 +4,6 @@
 1	const	SIFT_F1_MAX_TEXT_TESTS
 1	const	SIFT_MAINT_ERR_DETAIL_LEN
 1	const	SIFT_PREAGG_V2_VERSION
-1	const	SIFT_VK_GRANULE_ROWS
 8	enum	SiftPacerTier
 1	sql	ALTER INDEX % SET (key_order = 'off'), then REINDEX INDEX %
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then REINDEX INDE
@@ -104,9 +103,6 @@
 10	struct	SiftTierPolicy
 8	struct	SiftTournSpec
 14	struct	SiftTwoCoverage
-11	struct	SiftVkCaps
-14	struct	SiftVkDevInfo
-19	struct	SiftVkResult
 7	struct	SiftVmDirtySet
 11	struct	SkipStreamCol
 11	struct	TwoJExpr
@@ -132,7 +128,6 @@
 1	text	a batch cannot exceed the pool
 1	text	sift index \"%\" merge exhausted: %/% segments irreducible u
 1	text	sift relation \"%\": % were not checked, as %
-1	text	sift.gpu: %; the scan runs on the CPU
 1	text	sift_col index \"%\" will stay in Format 1
 1	text	sift_col index \"%\": %
 1	text	sift_col index \"%\": the rewrite chooses again from the dat

@@ -40,15 +40,14 @@ unsafe fn use_batch(g: &mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), S
     }
     let address = |long: &[u64]| long.as_ptr().expose_provenance() as u64;
     let columns = batch.columns().iter_mut();
-    let mut vectors: Vec<_> = columns
+    let vectors: Vec<_> = columns
         .map(|column| column.finish(rows, address).map(|values| vector(rows as u16, values)).transpose())
         .collect::<Result<_, _>>()?;
-    let columns: Vec<*mut u8> =
-        vectors.iter_mut().map(|v| v.as_mut().map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast())).collect();
+    let columns: Vec<_> = vectors.iter().map(Option::as_ref).collect();
     // SAFETY: the vectors live until the end of this function. Nobody borrows the spilled rows, which this can add to.
     unsafe {
         let (keys, arguments) = columns.split_at((&*g.spec).keys.len().min(columns.len()));
-        sift_r3_rw_update_set(g, set, rows as u16, keys.as_ptr(), arguments.as_ptr())?;
+        sift_r3_rw_update_set(g, set, rows as u16, keys, arguments)?;
     }
     batch.clear();
     Ok(())

@@ -103,6 +103,7 @@
 5	fn	rewind
 9	fn	rewind_all
 3	fn	rows_of
+3	fn	rows_of
 5	fn	sift_rs_seg_read_plan_docs
 8	fn	slice_ensure_room
 3	fn	slice_put_byte

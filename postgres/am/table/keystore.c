@@ -69,7 +69,7 @@
 #include "core/pg.h"
 #include "postgres/callbacks/am.h"
 extern const TableAmRoutine *sift_tbl_routine(void);
-#define sift_rs_ks_tam_fns ((void (*)(void **fns)) sift_vtbl_col_host_pg[72])
+#define sift_rs_ks_tam_fns ((void (*)(void **fns)) sift_vtbl_col_host_pg[71])
 PG_FUNCTION_INFO_V1(sift_values_handler);
 PG_FUNCTION_INFO_V1(sift_col_value_store_drop_unused);
 static TableAmRoutine vs_methods;

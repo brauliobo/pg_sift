@@ -16,7 +16,7 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_host::SiftError;
 pub use sift_host::agg_abi_types::{
     CMaintDiag, CSiftAggBin, CSiftAggRowOut, CSiftAggTopKItem, CSiftAggXCmp, CSiftAggXSeries, CSiftExecDictStats,
-    CSiftParPartHdr, CSiftProjKey, CSiftProjLayoutCol, CSiftVkTopk, SiftConjunctInit, SiftConjunctState,
+    CSiftParPartHdr, CSiftProjKey, CSiftProjLayoutCol, SiftConjunctInit, SiftConjunctState,
 };
 
 pub const SIFT_PIN_ACTIVE_WORDS: usize = 130;
@@ -34,7 +34,6 @@ pub const SIFT_AGG_XCMPS: usize = 4;
 pub const SIFT_VEXPR_MAX_MASKS: usize = 16;
 pub const SIFT_VEXPR_MAX_OPS: usize = 1024;
 pub const SIFT_VEXPR_MAX_ARGS: usize = 255;
-pub const SIFT_GPU_DICT_CMPS: usize = 4;
 pub const SIFT_GPU_ZONE_TESTS: usize = 8;
 
 /// C-ABI mirror of `SiftScanRowMask` (`src/core/store/ops.h`).
@@ -577,26 +576,6 @@ pub struct CSiftVexprProg {
     pub out: u8,
     pub out_type: u32,
     pub out_scale: i16,
-}
-
-/// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuDictCmp {
-    pub slot: c_int,
-    pub ne: bool,
-    pub str_ptr: *const c_char,
-    pub len: u32,
-    pub code: *mut CSiftVexprNode,
-}
-
-/// C-ABI mirror of `SiftGpuDictQual` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuDictQual {
-    pub n: c_int,
-    pub cmp: [CSiftGpuDictCmp; SIFT_GPU_DICT_CMPS],
-    pub r#where: *const CSiftVexprNode,
 }
 
 /// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).

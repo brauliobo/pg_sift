@@ -102,6 +102,8 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_col index "%s": the rollup of the rows (%s) takes %.1f MB of the index (+%.1f%%)', '', ''),
     ('rust/crates/sift-pg-f1/src/build/spill_orch.rs', 'the rollup of the rows ({cols}) is kept in the units and key groups',
      'NOTICE', 'sift_col index "%s": the rollup of the rows (%s) is kept in the units and key groups', '', ''),
+    ('rust/crates/sift-pg-agg-exec/src/gpu/scan.rs', 'sift.gpu: {}; the scan runs on the CPU',
+     'WARNING', 'sift.gpu: %s; the scan runs on the CPU', '', ''),
     ('rust/crates/sift-pg-agg-plan-cold/src/plan/quarantine/pg.rs', 'is quarantined; {act}',
      'WARNING', 'sift index "%s" is quarantined; %s', '', '?'),
     ('rust/crates/sift-pg-f1/src/dml/vac_exec.rs', 'removed in {} batches, {:.0} remain, {:.0} are dead but not yet removable',

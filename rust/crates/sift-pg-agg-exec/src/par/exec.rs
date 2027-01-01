@@ -3,12 +3,10 @@ use crate::abi::par::{
     AGGREC_PLAIN, CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, CSiftAggRecHdr, CSiftAggRecSink, PG_LOG,
     SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SAGG_S_NEW, SIFT_AGG_PAR_DSM_MAGIC, SIFT_PAR_TWO_STAGE_MAX_GROUPS,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BarrierArriveAndWait, BufFileCreateFileSet, BufFileWrite, c_try, check_interrupts, elog_str, fast_grant,
-    invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, my_proc_pid, palloc0, pwt_pg_entry,
-    sift_agg_topk_run_finish, sift_agg_topk_run_new, sift_agg_topk_run_next, sift_par_budget_join,
-    sift_par_budget_leave, test_phase_gate,
+    invariant_check, is_parallel_worker, mcxt_alloc0, my_proc_pid, palloc0, pwt_pg_entry, sift_agg_topk_run_finish,
+    sift_agg_topk_run_new, sift_agg_topk_run_next, sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::sift_rs_par_share;
@@ -46,7 +44,7 @@ pub unsafe fn sift_agg_par_topk_new(
 ) -> *mut CSiftAggParTopK {
     unsafe {
         pwt_pg_entry(|| {
-            let t = mcxt_alloc0(cx, size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
+            let t = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
             (*t).run = sift_agg_topk_run_new(cx, sp, desc.cast())?;
             Ok(t)
         })
@@ -67,15 +65,15 @@ pub unsafe fn sift_agg_par_topk_next(
                 let em = par_next_inner(r, v, nl)?;
                 t.drained = true;
                 invariant_check(!em, "a run with a heap offers its groups there and emits none")?;
-                sift_agg_topk_run_finish(t.run)?;
+                sift_agg_topk_run_finish(&mut *t.run)?;
                 par_run_publish_inner(r);
             }
-            sift_agg_topk_run_next(t.run, v, nl)
+            sift_agg_topk_run_next(&mut *t.run, v, nl)
         })
     }
 }
 pub unsafe fn sift_agg_par_topk_end(t: &mut CSiftAggParTopK) {
-    unsafe { sift_agg_topk_run_end(t.run) };
+    unsafe { sift_agg_topk_run_end(&mut *t.run) };
 }
 /* ---- 2. Barrier, Budget, Lifecycle, Guard ---- */
 pub fn par_barrier_event() -> Result<u32, SiftError> {
@@ -90,7 +88,7 @@ pub fn par_barrier_event() -> Result<u32, SiftError> {
 pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHdr) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
-            let val = fast_grant(opaque(&raw const (*hdr).mem_budget));
+            let val = fast_grant(&(*hdr).mem_budget);
             invariant_check(val != 0, "the aggregate layout admits every participant")?;
             Ok(val)
         })
@@ -378,7 +376,9 @@ pub unsafe fn merge_part_keep_inner(
     unsafe {
         let merge_fn = sift_pg_base::guard::require_cb((*r.eng).local_merge_block, "local_merge_block")?;
         if r.spill_reader.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt_chunk_cx(ptr::from_ref(r).cast()));
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
+                sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr::from_ref(r).cast_mut().cast()),
+            );
             let sr = c_try(|| sift_radix_spill_reader_new());
             drop(_old_mcxt);
             r.spill_reader = sr?.cast();
@@ -440,7 +440,7 @@ pub unsafe fn par_run_publish_inner(r: &CSiftAggParRun) {
         }
         let st = &mut *r.header().stats(r.pid as u32);
         *st = r.stats;
-        st.topk_dropped = if !r.topk.is_null() { sift_agg_topk_run_dropped(r.topk.cast()) } else { 0 };
+        st.topk_dropped = if !r.topk.is_null() { sift_agg_topk_run_dropped(&*r.topk.cast()) } else { 0 };
         st.workers = u64::from(is_parallel_worker());
         #[cfg(feature = "testing")]
         if is_parallel_worker() {

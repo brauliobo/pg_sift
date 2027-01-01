@@ -222,7 +222,7 @@ void sift_pg_f2_stor_fast_resown(StorageMetadata *r) {
 void sift_pg_f2_stor_fast_gpu(StorageMetadata *r) {
 	*r = (StorageMetadata) {
 		.relation = NULL,
-		.name = (void *) &sift_f2_gpu_ops,
+		.name = NULL,
 		.descriptor = NULL,
 		.snapshot = NULL,
 		.owner = NULL,

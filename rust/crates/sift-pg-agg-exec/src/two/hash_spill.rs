@@ -1,7 +1,5 @@
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
-use crate::leaf::{
-    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_level_part, sift_r3_th_store_min_tup,
-};
+use crate::leaf::{sift_r3_th_restore_spilled_row, sift_r3_th_spill_level_part};
 use crate::spill::set::SpillPartitions;
 use crate::two::hash::{
     CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset, sift_r3_th_store_slot, take_spill_set,
@@ -64,11 +62,11 @@ impl SpilledJoin<'_> {
 
     unsafe fn store(&mut self, record: &[u8], slot: *mut HostSlot) {
         copy_to_words(&mut self.tuple, record);
-        unsafe { sift_r3_th_store_min_tup(self.tuple.as_ptr().cast(), slot) };
+        unsafe { crate::leaf::direct::sift_leaf_store(self.tuple.as_ptr().cast(), slot) };
     }
 
     unsafe fn emit(&self, cell: *mut HostSlot, row: *mut HostSlot) -> Result<(), SiftError> {
-        unsafe { sift_r3_th_call_emit(self.emit, self.arg.cast(), cell.cast(), row.cast()) }
+        unsafe { crate::leaf::direct::try_pg(|| (self.emit)(self.arg, cell.cast(), row.cast())) }
     }
 
     /// Loads the rows of the spine that come next and fit the budget. False when there are no more.
@@ -89,7 +87,7 @@ impl SpilledJoin<'_> {
                     cap *= 2;
                     h.row = pg_realloc_bytes(h.row.cast(), cap as usize * size_of::<HashRow>())?.cast();
                 }
-                sift_r3_th_restore_spilled_row(h, hash, record, h.row.add(h.nrows as usize))?;
+                sift_r3_th_restore_spilled_row(h, hash, record, &mut *h.row.add(h.nrows as usize).cast())?;
                 h.nrows += 1;
                 h.bytes += bytes;
             }
@@ -119,8 +117,8 @@ impl SpilledJoin<'_> {
             unsafe {
                 let row = &*self.h.row.add(i as usize);
                 if !row.matched {
-                    let slot = sift_r3_th_store_slot(self.h, row.tuple.cast());
-                    self.emit(self.none_slot, slot.cast())?;
+                    let slot = sift_r3_th_store_slot(self.h, row);
+                    self.emit(self.none_slot, slot.as_ptr())?;
                 }
             }
         }

@@ -20,8 +20,6 @@ pub mod driver;
 #[cfg(feature = "host-pg")]
 pub mod explain;
 #[cfg(feature = "host-pg")]
-pub mod gpu;
-#[cfg(feature = "host-pg")]
 pub mod misc;
 #[cfg(feature = "host-pg")]
 pub mod pipe;

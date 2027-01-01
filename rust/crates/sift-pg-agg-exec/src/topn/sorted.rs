@@ -9,7 +9,6 @@ use crate::host::{
 };
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::shared::plan::order_bsort::CSiftBlockSort;
-use crate::topn::plan::count_value;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -214,7 +213,8 @@ impl SortKeyReader {
         match key {
             Key::Column(at) => Ok(self.slot.value(at)?),
             Key::Computed(expr) => {
-                let [value, null, ..] = plan_eval(expr.as_ptr(), self.scope.as_ptr())?;
+                // SAFETY: `expr` is a live `ExprState` compiled for `self.scope`.
+                let [value, null, ..] = unsafe { plan_eval(&mut *expr.as_ptr(), self.scope.as_ref()) }?;
                 Ok((null == 0).then_some(value as Datum))
             }
         }
@@ -384,8 +384,7 @@ impl SortedRows {
 
     fn limit(&mut self, spec: &CSiftAggTopNSpec, executor: &PgExecutorState) -> Result<(), SiftError> {
         // SAFETY: the plan keeps both expressions, and the query its parameters.
-        let count = |expr| unsafe { count_value(executor.parameters(), expr) };
-        let (limit, offset) = (count(spec.limit)?, count(spec.offset)?.unwrap_or(0));
+        let (limit, offset) = unsafe { spec.evaluated_counts(executor.parameters().as_ref())? };
         let Some((limit, bound)) = limit.and_then(|limit| Some((limit, limit.checked_add(offset)?))) else {
             return Ok(());
         };

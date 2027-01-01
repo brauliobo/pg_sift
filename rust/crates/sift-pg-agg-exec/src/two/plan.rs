@@ -154,7 +154,7 @@ unsafe fn build_two_path(
             dim_entries.push(TwoDimCostEntry {
                 total_cost: costs_cost0,
                 rows: costs_cost1,
-                npairs: list_len(dm.cell_keys.cast()),
+                npairs: list_len(dm.cell_keys.cast::<PgList>().as_ref()),
                 _pad: 0,
             });
             parallel_safe &= dimension_parallel_safe;
@@ -219,7 +219,7 @@ unsafe fn build_two_path(
 
         let mut arm_id_attnos = ptr::null_mut();
         let disjoint = two_disjoint_arms(t, &mut arm_id_attnos)?;
-        let single_id = if t.narms == 1 { list_nth_i32(arm_id_attnos, 0) } else { 0 };
+        let single_id = if t.narms == 1 { list_nth_i32(arm_id_attnos.cast::<PgList>().as_ref(), 0) } else { 0 };
         let mut disjoint_arms: *mut PgList = ptr::null_mut();
         let mut a = -1;
         loop {
@@ -328,18 +328,22 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
 unsafe fn two_plan_path_inner(
     root: *mut HostPlannerInfo,
     best: *mut c_void,
-    tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
     custom_plans: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut priv_l = core::ptr::null_mut();
 
         crate::guard::call_host(|eb| pg::sift_two_pg_private(root.cast(), best.cast(), &mut priv_l, eb))?;
-        let rest = list_nth_ptr(priv_l.cast(), 4);
-        let dims0 = list_nth_ptr(rest.cast(), 2);
-        let mut inputs = list_nth_ptr(priv_l.cast(), 3).cast::<PgList>();
-        let ncp = list_len(custom_plans);
-        let ndims = if dims0.is_null() { 0 } else { list_len(list_nth_ptr(dims0.cast(), 0).cast()) };
+        let rest = list_nth_ptr(priv_l.cast::<PgList>().as_ref(), 4);
+        let dims0 = list_nth_ptr(rest.cast::<PgList>().as_ref(), 2);
+        let mut inputs = list_nth_ptr(priv_l.cast::<PgList>().as_ref(), 3).cast::<PgList>();
+        let ncp = list_len(custom_plans.cast::<PgList>().as_ref());
+        let ndims = if dims0.is_null() {
+            0
+        } else {
+            list_len((list_nth_ptr(dims0.cast::<PgList>().as_ref(), 0)).cast::<PgList>().as_ref())
+        };
         let dims = two_pack_dims(dims0.cast(), ncp - ndims, custom_plans, &mut inputs)?;
         let mut scan_custom_scan = best.cast();
 
@@ -363,8 +367,8 @@ pub unsafe extern "C" fn sift_tgv_two_plan_path(
     root: *mut HostPlannerInfo,
     _rel: *mut sift_abi::HostRelOptInfo,
     best: *mut sift_pg_base::sys::pg::CustomPath,
-    tlist: *mut sift_abi::PgList,
-    _clauses: *mut sift_abi::PgList,
+    tlist: *mut PgList,
+    _clauses: *mut PgList,
     custom_plans: *mut PgList,
 ) -> *mut sift_pg_base::sys::pg::Plan {
     unsafe {

@@ -1,4 +1,4 @@
-use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, opaque, u64_p};
+use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run, pg_run_void};
@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::{Expr, PartitionPruneInfo, PlanState};
 use sift_pg_base::sys::pg_layout;
@@ -180,7 +181,7 @@ pub fn prune_plan(
         sp.prune_array = arr.cast();
         let ordered_ref: PgListRef<'_, c_void> = PgListRef::from_raw(ordered.cast());
         for ri in ordered_ref.iter().flatten() {
-            let rf = crate::abi::pg_leaves::node_fields(13, ri.as_ptr().cast())?;
+            let rf = crate::abi::pg_leaves::node_fields::restrict(live(ri.as_ptr())?);
             let pseudo = rf[0] != 0;
             let cl = u64_p::<c_void>(rf[1]);
             let mut guard = ptr::null_mut();
@@ -334,8 +335,7 @@ fn part_prune_keep_all_rs<'a>(
             break;
         }
         let (enabled, plan, rels, array) = unsafe {
-            let mut css_i = [0u64; 9];
-            let _ = fast_scan(opaque(ps.as_ptr()), opaque(css_i.as_mut_ptr()));
+            let css_i = fast_scan(&*ps.as_ptr().cast());
             let params = u64_p::<c_void>(css_i[7]);
             let mut guard = false;
             let opt_list: PgListRef<'a, c_void> = PgListRef::from_raw(opt.as_ptr().cast());

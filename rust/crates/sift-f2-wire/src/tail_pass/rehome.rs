@@ -108,7 +108,6 @@ pub struct Collected {
     pub directory_done: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Lock {
     pub lock_skipped: bool,

@@ -6,11 +6,11 @@ pub mod dist_tiered;
 pub mod first_cells;
 pub mod grp_compact;
 pub mod grp_rec_out;
-mod leaves;
+pub(crate) mod leaves;
 pub mod rows_th;
 pub mod spill_stream;
 pub mod win_topk;
-use core::ffi::c_void;
+use crate::group::abi::CSiftAggGroup;
 pub use dist::*;
 pub use dist_rows::*;
 pub use dist_tiered::*;
@@ -19,32 +19,20 @@ pub use rows_th::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use spill_stream::*;
 pub use win_topk::*;
-#[inline]
-pub unsafe fn call_group_acc_fn(
-    fn_cb: *mut c_void,
-    g: *const c_void,
-    acc: *const c_void,
-    mask: u32,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let callback: GroupAccFn = crate::abi::pg_leaves::fn_ptr(fn_cb.cast());
-        *found_out = direct::try_pg(|| callback(g.cast(), mask, acc.cast()))?;
-        Ok(())
-    }
-}
 type GroupAccFn = unsafe extern "C" fn(*const sift_abi::handles::SiftAggGroup, u32, *const sift_abi::acc::Acc) -> bool;
 #[inline]
 pub unsafe fn resolve_genkeys_if_any(
-    gkeys: *mut c_void,
-    values: *mut u64,
-    isnull: *mut bool,
+    g: &CSiftAggGroup,
+    values: &mut [u64],
+    isnull: &mut [bool],
     want: u32,
 ) -> Result<(), sift_host::SiftError> {
-    if gkeys.is_null() {
+    if g.gkeys.is_null() {
         return Ok(());
     }
     unsafe {
-        crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_resolve(gkeys, values.cast(), isnull, want))
+        crate::abi::pg_leaves::c_try(|| {
+            crate::host::sift_agg_genkeys_resolve(g.gkeys, values.as_mut_ptr().cast(), isnull.as_mut_ptr(), want)
+        })
     }
 }

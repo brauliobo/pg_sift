@@ -5,6 +5,7 @@ use crate::abi::pg_sys::{
 };
 use crate::generic::eval::*;
 use core::ffi::c_void;
+use sift_abi::PgList;
 use sift_abi::acc::Acc;
 use sift_pg_base::guard;
 use sift_pg_base::sys::pg_layout;
@@ -40,7 +41,7 @@ pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let (p, a, out_ptr) = (r.subject, u64_p::<sift_abi::PgNode>(r.input), u64_p::<CSiftAggCall>(r.context));
         let fnoid = native_ast::agg_info(a.cast_const()) as u32;
         let aggtype = (native_ast::agg_info(a.cast_const()) >> 32) as u32;
-        let args = u64_p::<sift_abi::PgList>(native_ast::agg_args(a.cast_const()));
+        let args = u64_p::<PgList>(native_ast::agg_args(a.cast_const()));
         let fl = native_ast::agg_flags(a.cast_const());
         let aggkind = fl & 0xff;
         let has_distinct = ((fl >> 11) & 1) != 0;
@@ -68,7 +69,7 @@ pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
         out.kind = if aggkind == AGGKIND_NORMAL { SAGG_GEN_PG } else { SAGG_OSA };
         out.restype = aggtype;
         let aref = native_ast::copy(a.cast_const())?;
-        let rargs = u64_p::<sift_abi::PgList>(native_ast::agg_args(aref as *const _));
+        let rargs = u64_p::<PgList>(native_ast::agg_args(aref as *const _));
         let mut vars: Vec<(u32, i16, u64)> = Vec::new();
         for te_ptr in list_iter_ptr::<u8>(rargs.cast()).take(nargs) {
             let te = p_u64(te_ptr);
@@ -201,7 +202,7 @@ pub unsafe fn agg_gen_new(
             }
             for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
                 if !ga.is_null() {
-                    let rargs = u64_p::<sift_abi::PgList>(native_ast::agg_args(((*ga).r#ref) as *const _));
+                    let rargs = u64_p::<PgList>(native_ast::agg_args(((*ga).r#ref) as *const _));
                     for te_ptr in list_iter_ptr::<u8>(rargs.cast()) {
                         let vl = crate::host::s1_var_clause(
                             u64_p(native_ast::target_expr(te_ptr.cast())),

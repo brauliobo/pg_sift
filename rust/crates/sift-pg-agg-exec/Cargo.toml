@@ -17,6 +17,7 @@ testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-col/testing"
 sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-col/sb-shift-3"]
 simd-none = ["sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-col/simd-none", "sift-simd/simd-none"]
 have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-col/have-lz4"]
+vulkan = ["sift-vulkan/vulkan"]
 have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-col/have-zstd"]
 
 [dependencies]
@@ -43,6 +44,7 @@ sift-shm.workspace = true
 sift-simd.workspace = true
 sift-sketches.workspace = true
 sift-vec.workspace = true
+sift-vulkan.workspace = true
 
 # C-ABI unsafe boundary shared by the sift-pg-* crates.
 [lints.rust]

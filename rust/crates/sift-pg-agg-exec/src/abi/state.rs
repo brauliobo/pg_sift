@@ -1,6 +1,6 @@
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::CSiftAggScanSrc;
-use crate::gpu::scan_api::CSiftAggGpu;
+use crate::gpu::query_api::CSiftAggGpu;
 use crate::group::abi::CSiftAggGroup;
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::plan::fuse_scope::CSiftAggFuseArm;

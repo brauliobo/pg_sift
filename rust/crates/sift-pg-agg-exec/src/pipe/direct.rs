@@ -1,7 +1,5 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-use crate::abi::pg_leaves::{
-    c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, mcxt_create_small, mcxt_cur, node_fields,
-};
+use crate::abi::pg_leaves::{c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, node_fields};
 use crate::abi::pg_sys::{exprType, get_typlenbyval, getBaseType, pull_var_clause};
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeBatch, SIFT_AGG_RESID_COLS};
 use crate::abi::vec::CSiftBatchSel;
@@ -21,6 +19,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::sys::pg_layout;
 #[repr(C)]
 #[derive(Debug)]
@@ -38,7 +37,7 @@ impl CSiftAggKeyExpr {
         expr: PgRef<'_, c_void>,
     ) -> Result<*mut Self, SiftError> {
         unsafe {
-            let ke = mcxt_alloc0(cx.as_ptr(), size_of::<Self>())?.cast::<Self>();
+            let ke = mcxt_alloc0(cx, size_of::<Self>())?.cast::<Self>();
             let mut vars = ptr::null_mut();
             let ok = c_try(|| {
                 crate::host::sift_agg_pgexpr_vars(
@@ -49,11 +48,11 @@ impl CSiftAggKeyExpr {
                 )
             })?;
             invariant_check(ok, "a key of the join is an expression of at most 8 columns")?;
-            let nin = list_len(vars);
+            let nin = list_len(vars.cast::<sift_abi::PgList>().as_ref());
             (*ke).nin = nin;
             let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
             for (j, v) in list_iter_ptr::<u8>(vars.cast()).take(nin as usize).enumerate() {
-                let attno = node_fields(0, v)?[1] as i64;
+                let attno = node_fields::var(live(v)?)[1] as i64;
                 invariant_check(
                     attno >= 1 && (attno as usize) <= ext.rcol.len(),
                     "join key attribute number out of bounds",
@@ -168,7 +167,7 @@ pub(super) fn resid_cond_dim(ext: &CSiftAggExt, expr: PgRef<'_, c_void>) -> Resu
         let vars = c_try(|| pull_var_clause(expr.as_ptr().cast(), pg_layout().pvc_recurse_placeholders))?;
         let mut n = 0i32;
         for v in list_iter_ptr::<u8>(vars.cast()) {
-            let attno = node_fields(0, v)?[1] as i64;
+            let attno = node_fields::var(live(v)?)[1] as i64;
             invariant_check(
                 attno >= 1 && (attno as usize) <= ext.rcol.len(),
                 "residual condition attribute number out of bounds",
@@ -272,7 +271,7 @@ pub(super) fn reach_sink_group(p: &CSiftAggPipe, b: &CSiftAggPipeBatch) -> Resul
     }
 }
 pub(super) fn tmp_mcxt_new() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    Ok(mcxt_create_small(mcxt_cur(), c"sift late jexpr")?)
+    sift_pg_base::pg::mcxt::mcxt_create_small_here(c"sift late jexpr")
 }
 pub(super) fn resid_filter(
     p: &CSiftAggPipe,

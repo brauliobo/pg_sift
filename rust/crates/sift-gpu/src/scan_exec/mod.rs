@@ -1,21 +1,19 @@
-//! Safe Rust GPU scan orchestration & routing driver (`src/agg/gpu/scan.c`).
-//!
-//! Owns the full GPU execution state machine: pre-checks, kernel selection,
-//! `COUNT(DISTINCT)` / `FIN_TOPK` / `TOPN` finish planning, CPU-vs-GPU cost
-//! arbitration, range batching with `NEED_BYTES`/`OVERFLOW` retries, `PARTIAL`
-//! continuation, multi-unit dictionary iteration, dense/hash/distinct/candidate
-//! result folding, and EXPLAIN text formatting.
+//! Decides whether a scan runs on the device, cuts it into jobs, and folds their answers.
 
 mod run;
 
-use crate::cost::{SIFT_GPU_MARGIN, SIFT_GPU_PCIE_DEFAULT_GBPS};
+use crate::cost::{GpuCostInput, SIFT_GPU_MARGIN, SIFT_GPU_PCIE_DEFAULT_GBPS, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
+use crate::job::{Report, RowMask, Status};
+use crate::job_plan::{HashSizingInput, hash_table_need};
 use crate::scan_plan::{
     ChooseAggKernelArgs, GpuCandBuffer, GpuTopnCand, all_chunks_resident, check_keys_out_of_range, choose_agg_kernel,
     decode_gpu_acc, estimate_distinct_pairs, fold_dense_groups, gpu_host_budget, hash_table_bytes, job_cache_bytes,
     job_end, kernel_label, plan_dense_groups, resident_share, retry_mask_nonzero, status_reason, take_distinct_count,
     unpack_vk_cand_meta,
 };
-use crate::vk_types::{SIFT_VK_RETRY_WORDS, SIFT_VK_SHARED_ANY, vk_dense_groups};
+use crate::shm::wire_job_overhead;
+use crate::vk_consts::SiftVkTopk;
+use crate::vk_types::{SIFT_VK_SHARED_ANY, VkFinish, VkMode, vk_dense_groups};
 
 pub(crate) const SIFT_VK_UNGROUPED: u32 = 0;
 pub(crate) const SIFT_VK_HASH: u32 = 2;
@@ -36,38 +34,34 @@ pub(crate) const GRANULES_PER_JOB_LOCAL: u32 = 16_384;
 pub(crate) const TOPK_MAX: u32 = 1_024;
 pub(crate) const GPU_LOCAL_BATCH_BYTES: u64 = 16 << 20;
 
-pub const VK_OK: u32 = 0;
-pub(crate) const VK_OVERFLOW: u32 = 5;
-pub const VK_PROG_ERROR: u32 = 6;
-pub const VK_NEED_BYTES: u32 = 7;
-pub(crate) const VK_PARTIAL: u32 = 10;
-
-pub const RES_PART_ACC: u32 = 0;
-pub const RES_PART_CAND: u32 = 1;
-pub const RES_PART_RETRY: u32 = 2;
-
-pub(crate) const JOB_MAIN: u32 = 0;
-pub(crate) const JOB_DIST: u32 = 1;
-pub(crate) const JOB_PRIME: u32 = 2;
+/// The jobs a scan runs, all made from its one program.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum GpuJobKind {
+    Main,
+    /// The pairs of the group keys and the value of a `COUNT(DISTINCT)`.
+    Distinct,
+    /// Counts the rows, to bring the chunks onto the device before a job that must see all of them.
+    Prime,
+}
+use GpuJobKind::{Distinct as JOB_DIST, Main as JOB_MAIN, Prime as JOB_PRIME};
 
 /// Static program error descriptor (`raise_program_error` in `scan.c`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ProgErrDesc {
-    pub sqlstate: u32,
+    pub sqlstate: &'static [u8; 5],
     pub msg: &'static str,
 }
 
 /// Maps `SiftVkProgErr` code to PostgreSQL SQLSTATE tag + exact message.
-/// SQLSTATE tags: 1 = NUMERIC_VALUE_OUT_OF_RANGE, 2 = DIVISION_BY_ZERO, 3 = DATETIME_VALUE_OUT_OF_RANGE.
 pub const fn program_error_desc(code: u32) -> Option<ProgErrDesc> {
     match code {
-        1 => Some(ProgErrDesc { sqlstate: 1, msg: "integer out of range" }),
-        2 => Some(ProgErrDesc { sqlstate: 1, msg: "bigint out of range" }),
-        3 => Some(ProgErrDesc { sqlstate: 2, msg: "division by zero" }),
-        4 => Some(ProgErrDesc { sqlstate: 1, msg: "value out of range: overflow" }),
-        5 => Some(ProgErrDesc { sqlstate: 1, msg: "value out of range: underflow" }),
-        8 => Some(ProgErrDesc { sqlstate: 3, msg: "timestamp out of range" }),
-        9 => Some(ProgErrDesc { sqlstate: 3, msg: "date out of range for timestamp" }),
+        1 => Some(ProgErrDesc { sqlstate: b"22003", msg: "integer out of range" }),
+        2 => Some(ProgErrDesc { sqlstate: b"22003", msg: "bigint out of range" }),
+        3 => Some(ProgErrDesc { sqlstate: b"22012", msg: "division by zero" }),
+        4 => Some(ProgErrDesc { sqlstate: b"22003", msg: "value out of range: overflow" }),
+        5 => Some(ProgErrDesc { sqlstate: b"22003", msg: "value out of range: underflow" }),
+        8 => Some(ProgErrDesc { sqlstate: b"22008", msg: "timestamp out of range" }),
+        9 => Some(ProgErrDesc { sqlstate: b"22008", msg: "date out of range for timestamp" }),
         _ => None,
     }
 }
@@ -82,14 +76,13 @@ pub struct GpuScanCfg {
     pub work_mem_kb: i32,
     pub live_rows: f64,
     pub est_groups: f64,
-    pub topk_k: u32,
+    pub topk: SiftVkTopk,
     pub has_spec: bool,
     pub spec_naggs: usize,
     pub key_slots: Vec<i32>,
     pub amap: Vec<i32>,
     pub agg_kinds: Vec<u32>,
     pub dist_slot: i32,
-    pub dist_reg: u8,
     pub bin_slots: Vec<i32>,
     pub affine: bool,
     pub aff_slot: i32,
@@ -134,7 +127,7 @@ pub struct GpuConnCaps {
     pub device_name: String,
 }
 
-/// Mirror of mutable job metadata synced between Rust driver and C `SiftVkJob`.
+/// What the driver decides about a job; the program comes from the host.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GpuJobMeta {
     pub mode: u32,
@@ -149,26 +142,37 @@ pub struct GpuJobMeta {
     pub host_budget: u64,
     pub dense_kmin: [i64; 2],
     pub dense_span: [u32; 2],
+    pub topk: SiftVkTopk,
 }
 
-/// Result summary from one `run_job_range` call.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct GpuRangeRes {
-    pub status: u32,
-    pub g1: u32,
-    pub has_err: bool,
-    pub err_code: u32,
-    pub acc_words: u32,
-    pub ngroups: u32,
-    pub rec_words: u32,
-    pub ncand: u32,
-    pub distinct: u64,
-    pub chunks_resident: u32,
-    pub chunks_uploaded: u32,
-    pub batches: u32,
-    pub bytes_uploaded: u64,
-    pub bytes_lz4: u64,
-    pub times: [f64; 6],
+impl GpuJobMeta {
+    /// The bytes of its hash table and what is read back of it.
+    fn table_bytes(&self) -> u64 {
+        if self.mode != SIFT_VK_HASH {
+            return 0;
+        }
+        hash_table_need(&HashSizingInput {
+            finish: self.finish,
+            nkeys: self.nkeys,
+            naggs: self.naggs,
+            est_groups: self.est_groups,
+            dense_span: self.dense_span,
+            topk: self.topk,
+        })
+    }
+
+    /// Without the later order terms that a rank inside one piece does not decide.
+    fn rank_in_pieces(&mut self, pieces: u32) -> bool {
+        if pieces <= 1 {
+            return true;
+        }
+        let topk = &mut self.topk;
+        if let Some(first_agg) = topk.comp.iter().take(topk.ncomp as usize).position(|term| term & 1 != 0) {
+            topk.ncomp = first_agg as u32;
+        }
+        topk.cover = 0;
+        topk.ncomp != 0
+    }
 }
 
 /// Decoded aggregate input matching `SiftAggAccIn` (non-text fields).
@@ -212,54 +216,45 @@ pub enum GpuDriveOutcome {
     ProgramError(ProgErrDesc),
 }
 
-/// Outcome of `emit_unit`: `(skip, g0, g1, nops, npool, emit_err)`.
-pub(crate) type EmitUnitInfo = (bool, u32, u32, u32, u32, String);
-
-/// Streaming chunk payload handed to the driver during `run_job_range`.
-#[derive(Debug)]
-pub enum GpuChunkData<'a> {
-    Acc { words: &'a [i64], ngroups: u32, rec_words: u32, first_rec: u64 },
-    Cand { words: &'a [i64], ncand: u32 },
-    Retry { words: &'a [u64], ngran: u32, first_rec: u64 },
+/// One piece of a scan that the dictionaries of its parts cut in pieces.
+#[derive(Clone, Copy, Debug)]
+pub enum GpuUnit {
+    /// No row of it passes.
+    Empty,
+    Granules {
+        g0: u32,
+        g1: u32,
+        nops: u32,
+        npool: u32,
+    },
+    Refused(&'static str),
 }
 
 /// Host callbacks required by [`GpuScanDriver`] (zero PG types in `sift-gpu`).
 pub trait GpuScanHost<E> {
     fn open_plan(&mut self) -> Result<GpuPlanView, E>;
     fn free_plan(&mut self);
-    fn open_units(&mut self) -> Result<(u32, u32, Option<String>), E>;
-    fn units_rank(&mut self) -> bool;
-    fn emit_unit(&mut self, unit_idx: u32) -> Result<Option<EmitUnitInfo>, E>;
-    fn sync_job(&mut self, which: u32, meta: &GpuJobMeta, init_kind: u32, dist_reg: u8);
-    fn job_metrics(&mut self, which: u32, shared_bytes: u32) -> (u64, bool, u64);
-    fn cost_eval(
-        &mut self,
-        which: u32,
-        fast: bool,
-        pcie_gbps: f64,
-        cold_share: f64,
-        groups: f64,
-        table_words: f64,
-        dist_pairs: f64,
-        njobs: u32,
-    ) -> (f64, f64);
+    /// The number of pieces and how many of them have rows, or why the device cannot run them.
+    fn open_units(&mut self) -> Result<Result<(u32, u32), &'static str>, E>;
+    fn emit_unit(&mut self, unit_idx: u32) -> Result<GpuUnit, E>;
+    fn is_fast(&self, which: GpuJobKind, job: &GpuJobMeta, shared_bytes: u32) -> bool;
     fn open_conn(&mut self, allow_local: bool) -> Result<Result<GpuConnCaps, String>, E>;
     fn close_conn(&mut self);
-    fn conn_error(&mut self) -> String;
     fn check_resident(&mut self, tables: u64, first: u32, n: u32) -> Result<Vec<u8>, E>;
+    /// Runs a job from granule `g0` on, over as many granules before `gmax` as `limit` bytes hold, and gives where it
+    /// ended. With `elide` it leaves out the bytes of the chunks that the device is said to hold.
     fn run_job_range(
         &mut self,
-        which: u32,
+        which: GpuJobKind,
+        job: &GpuJobMeta,
         g0: u32,
         gmax: u32,
         limit: u64,
         elide: bool,
-        has_take: bool,
-        on_chunk: &mut dyn FnMut(GpuChunkData<'_>) -> Result<(), E>,
-    ) -> Result<(GpuRangeRes, Option<String>), E>;
-    fn fold_group(&mut self, key: Option<&[i64]>, nulls: u64, accs: &[GpuAccSlot], check_intr: bool) -> Result<(), E>;
-    fn locate_gran(&mut self, gran_idx: u32) -> (u32, u64, u32);
-    fn record_retry(&mut self, gran: u32, mask: &[u64]) -> Result<(), E>;
+    ) -> Result<(u32, Report), E>;
+    fn fold_group(&mut self, key: &[i64], nulls: u64, accs: &[GpuAccSlot], check_intr: bool) -> Result<(), E>;
+    fn locate_gran(&mut self, gran_idx: u32) -> Result<(u32, u64, u32), E>;
+    fn record_retry(&mut self, gran: u32, mask: Box<RowMask>);
 }
 
 /// Complete safe-Rust GPU scan state machine (`Exec` in `src/agg/gpu/scan.c`).
@@ -344,16 +339,15 @@ impl GpuScanDriver {
         false
     }
 
-    fn make_prime<E, H: GpuScanHost<E>>(&mut self, host: &mut H) {
+    fn make_prime(&mut self) {
         self.prime = self.job;
         self.prime.mode = SIFT_VK_UNGROUPED;
         self.prime.nkeys = 0;
         self.prime.naggs = 1;
         self.prime.finish = SIFT_VK_FIN_GROUPS;
-        host.sync_job(JOB_PRIME, &self.prime, 2, 0);
     }
 
-    fn choose_kernel<E, H: GpuScanHost<E>>(&mut self, host: &mut H) {
+    fn choose_kernel(&mut self) {
         if self.job.mode == SIFT_VK_TOPN {
             return;
         }
@@ -376,22 +370,21 @@ impl GpuScanDriver {
             self.job.dense_kmin = ch.dense_kmin;
             self.job.dense_span = ch.dense_span;
         }
-        host.sync_job(JOB_MAIN, &self.job, 0, 0);
     }
 
-    fn choose_finish<E, H: GpuScanHost<E>>(&mut self, host: &mut H) -> Option<String> {
+    fn choose_finish(&mut self) -> Option<String> {
         let c = self.cfg.dist_slot;
         self.dist = c >= 0;
         self.main_job = self.job.naggs > 0;
         if !self.dist {
-            if self.job.mode == SIFT_VK_HASH && self.cfg.topk_k > 0 && self.cfg.topk_k <= TOPK_MAX {
+            if self.job.mode == SIFT_VK_HASH && (1..=TOPK_MAX).contains(&self.cfg.topk.k) {
                 self.job.finish = SIFT_VK_FIN_TOPK;
-                host.sync_job(JOB_MAIN, &self.job, 3, 0);
-                self.make_prime(host);
+                self.job.topk = self.cfg.topk;
+                self.make_prime();
             }
             return None;
         }
-        self.make_prime(host);
+        self.make_prime();
         self.djob = self.job;
         self.dgroups = if self.job.nkeys == 0 {
             1
@@ -428,66 +421,55 @@ impl GpuScanDriver {
             return Some("the COUNT(DISTINCT) counts exceed the host memory budget".into());
         }
         self.dcount = vec![0i64; self.dgroups as usize];
-        host.sync_job(JOB_DIST, &self.djob, 1, self.cfg.dist_reg);
         None
     }
 
-    fn set_tables<E, H: GpuScanHost<E>>(&mut self, host: &mut H) {
-        let (mut t, _, _) = host.job_metrics(JOB_MAIN, SIFT_VK_SHARED_ANY);
-        if self.dist {
-            let (dt, _, _) = host.job_metrics(JOB_DIST, SIFT_VK_SHARED_ANY);
-            t = t.max(dt);
+    fn set_tables(&mut self) {
+        let distinct = if self.dist { self.djob.table_bytes() } else { 0 };
+        self.tables = self.job.table_bytes().max(distinct);
+        for job in [&mut self.job, &mut self.djob, &mut self.prime] {
+            job.tables = self.tables;
         }
-        self.tables = t;
-        self.job.tables = t;
-        self.djob.tables = t;
-        self.prime.tables = t;
-        host.sync_job(JOB_MAIN, &self.job, 0, 0);
-        if self.dist {
-            host.sync_job(JOB_DIST, &self.djob, 0, 0);
-        }
-        host.sync_job(JOB_PRIME, &self.prime, 0, 0);
     }
 
-    fn device_ms<E, H: GpuScanHost<E>>(&self, host: &mut H, pcie_gbps: f64, cold_share: f64) -> (f64, f64) {
-        let sb = if self.has_conn { self.caps.shared_bytes } else { SIFT_VK_SHARED_ANY };
-        let (_, main_fast, _) = host.job_metrics(JOB_MAIN, sb);
-        let main_tw = if self.job.mode == SIFT_VK_HASH {
-            hash_table_bytes(self.job.est_groups, self.job.nkeys, self.job.naggs) as f64 / 8.0
+    fn cost_input(&self, job: &GpuJobMeta, fast: bool, pcie_gbps: f64, cold_share: f64) -> GpuCostInput {
+        let table_words = if job.mode == SIFT_VK_HASH {
+            hash_table_bytes(job.est_groups, job.nkeys, job.naggs) as f64 / 8.0
         } else {
             0.0
         };
-        let (cpu_ms, main_gpu_ms) = host.cost_eval(
-            JOB_MAIN,
-            main_fast,
-            pcie_gbps,
+        GpuCostInput {
+            mode: VkMode::from_u32(job.mode),
+            finish: VkFinish::from_u32(job.finish),
+            fast,
+            rows: self.plan.rows as f64,
+            scan_rows: self.plan.scan_rows as f64,
+            enc_bytes: self.plan.enc_bytes as f64,
             cold_share,
-            self.groups,
-            main_tw,
-            if self.dist { self.pairs } else { 0.0 },
-            self.units_to_run,
-        );
-        let mut gpu_ms = if self.main_job || !self.dist { main_gpu_ms } else { 0.0 };
-        if self.dist {
-            let (_, d_fast, _) = host.job_metrics(JOB_DIST, sb);
-            let d_tw = if self.djob.mode == SIFT_VK_HASH {
-                hash_table_bytes(self.djob.est_groups, self.djob.nkeys, self.djob.naggs) as f64 / 8.0
-            } else {
-                0.0
-            };
-            let (_, d_gpu) = host.cost_eval(
-                JOB_DIST,
-                d_fast,
-                pcie_gbps,
-                if self.main_job { 0.0 } else { cold_share },
-                self.pairs,
-                d_tw,
-                0.0,
-                self.units_to_run,
-            );
-            gpu_ms += d_gpu;
+            pcie_gbps,
+            groups: self.groups,
+            table_words,
+            dist_pairs: if self.dist { self.pairs } else { 0.0 },
+            ncols: self.plan.ncols,
+            nops: job.nops,
+            nkeys: job.nkeys,
+            naggs: job.naggs,
+            njobs: self.units_to_run,
+            parallel_workers: 0,
         }
-        (cpu_ms, gpu_ms)
+    }
+
+    /// What the scan costs on the CPU and on the device, in milliseconds.
+    fn device_ms<E, H: GpuScanHost<E>>(&self, host: &H, pcie_gbps: f64, cold_share: f64) -> (f64, f64) {
+        let sb = if self.has_conn { self.caps.shared_bytes } else { SIFT_VK_SHARED_ANY };
+        let main = self.cost_input(&self.job, host.is_fast(JOB_MAIN, &self.job, sb), pcie_gbps, cold_share);
+        let mut gpu_ms = if self.main_job || !self.dist { gpu_cost_gpu_ms(&main) } else { 0.0 };
+        if self.dist {
+            let cold = if self.main_job { 0.0 } else { cold_share };
+            let pairs = self.cost_input(&self.djob, host.is_fast(JOB_DIST, &self.djob, sb), pcie_gbps, cold);
+            gpu_ms += gpu_cost_gpu_ms(&GpuCostInput { groups: self.pairs, dist_pairs: 0.0, ..pairs });
+        }
+        (gpu_cost_cpu_ms(&main), gpu_ms)
     }
 
     fn route<E, H: GpuScanHost<E>>(&mut self, host: &mut H) -> Result<bool, E> {
@@ -542,9 +524,8 @@ impl GpuScanDriver {
         Ok(true)
     }
 
-    fn in_envelope<E, H: GpuScanHost<E>>(&self, host: &mut H, which: u32) -> bool {
-        let (t, _, _) = host.job_metrics(which, SIFT_VK_SHARED_ANY);
-        t <= self.caps.table_bytes
+    fn in_envelope(&self, job: &GpuJobMeta) -> bool {
+        job.table_bytes() <= self.caps.table_bytes
     }
 
     fn confirm_finish<E, H: GpuScanHost<E>>(&mut self, host: &mut H) -> bool {
@@ -557,7 +538,7 @@ impl GpuScanDriver {
                     "COUNT(DISTINCT) needs every granule in one job and none of the rows left to the CPU".into(),
                 );
             }
-            if !self.in_envelope(host, JOB_DIST) {
+            if !self.in_envelope(&self.djob) {
                 let need_mb = hash_table_bytes(self.djob.est_groups, self.djob.nkeys, self.djob.naggs) >> 20;
                 let room_mb = self.caps.table_bytes >> 20;
                 return self.decline(
@@ -567,9 +548,8 @@ impl GpuScanDriver {
                     ),
                 );
             }
-        } else if self.job.finish == SIFT_VK_FIN_TOPK && !(whole && self.in_envelope(host, JOB_MAIN)) {
+        } else if self.job.finish == SIFT_VK_FIN_TOPK && !(whole && self.in_envelope(&self.job)) {
             self.job.finish = SIFT_VK_FIN_GROUPS;
-            host.sync_job(JOB_MAIN, &self.job, 0, 0);
         }
         self.run.kernel = if self.dist && !self.main_job { SIFT_VK_HASH } else { self.job.mode };
         true
@@ -597,12 +577,10 @@ impl GpuScanDriver {
         }
         self.glo = 0;
         self.ghi = self.plan.ngran;
-        let (nu, to_run, unit_err) = host.open_units()?;
-        if let Some(why) = unit_err {
-            return Ok(self.decline(host, why));
+        match host.open_units()? {
+            Err(why) => return Ok(self.decline(host, why.into())),
+            Ok(units) => (self.n_units, self.units_to_run) = units,
         }
-        self.n_units = nu;
-        self.units_to_run = to_run;
         if self.cfg.has_spec
             && let Some(why) = check_keys_out_of_range(
                 &self.cfg.bin_slots,
@@ -617,9 +595,9 @@ impl GpuScanDriver {
         {
             return Ok(self.decline(host, why.into()));
         }
-        self.choose_kernel(host);
+        self.choose_kernel();
         if self.cfg.has_spec
-            && let Some(why) = self.choose_finish(host)
+            && let Some(why) = self.choose_finish()
         {
             return Ok(self.decline(host, why));
         }
@@ -629,13 +607,11 @@ impl GpuScanDriver {
                 "COUNT(DISTINCT) over the pieces the dictionaries of the parts cut the scan in".into(),
             ));
         }
-        if self.job.finish == SIFT_VK_FIN_TOPK && !host.units_rank() {
+        if self.job.finish == SIFT_VK_FIN_TOPK && !self.job.rank_in_pieces(self.units_to_run) {
             self.job.finish = SIFT_VK_FIN_GROUPS;
-            host.sync_job(JOB_MAIN, &self.job, 0, 0);
         }
         self.job.partial = self.job.mode == SIFT_VK_HASH && !self.dist;
-        host.sync_job(JOB_MAIN, &self.job, 0, 0);
-        self.set_tables(host);
+        self.set_tables();
         if !self.route(host)? {
             return Ok(false);
         }

@@ -1,13 +1,8 @@
-//! Format 2.0–2.5 GPU bridge: chunk cache keys (`SiftVkKey`), part/granule
-//! snapshot eligibility, 8192-row dead-row bitmaps, zstd-to-raw host unwrapper,
-//! and VRAM-bounded LRU chunk cache (`src/col/f2/gpu/{chunk,dead,plan,unwrap}.*`).
+//! What the storage and the device agree on: the names of chunks, and which parts the device reads.
+use crate::vk_types::SiftVkKey;
 
-use crate::vk_types::{SIFT_VK_RETRY_WORDS, SiftVkKey};
-
-/// Constructs an immutable [`SiftVkKey`] (`sift_gpu_chunk_key`).
-///
-/// A part is immutable, a rewrite bumps `part_gen`, and TRUNCATE allocates a new
-/// `rel` filenode — so a cached chunk keyed by `SiftVkKey` is never stale.
+/// The name of a chunk. A part never changes, a rewrite gives it another generation, and TRUNCATE another relation file,
+/// so a chunk that the device keeps under its name is never stale.
 #[inline]
 pub const fn sift_gpu_chunk_key(
     spc: u32,
@@ -21,24 +16,14 @@ pub const fn sift_gpu_chunk_key(
     SiftVkKey { spc, db, rel, part_id, col_id: phys_col, part_gen, granule_id, flags: 0 }
 }
 
-/// 1024-byte (`128 * u64`) dead-row bitmap for one 8192-row Format 2 granule
-/// combining deletion vectors and pending deletes (`col/f2/gpu/dead.{h,c}`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DeadRowMask {
-    pub words: [u64; SIFT_VK_RETRY_WORDS],
-}
-
-impl Default for DeadRowMask {
-    fn default() -> Self {
-        Self::EMPTY
-    }
-}
-
-impl DeadRowMask {
-    pub const EMPTY: Self = Self { words: [0u64; SIFT_VK_RETRY_WORDS] };
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.words.iter().all(|&w| w == 0)
+/// Why the CPU reads a part of this level. It streams a part in object storage through the cache of the tier, so that
+/// planning for the device never waits for a remote read.
+pub const fn part_refusal(level: u8, is_remote: bool) -> Option<&'static str> {
+    if level == 0 {
+        Some("a level 0 part is read on the CPU")
+    } else if is_remote {
+        Some("a part in object storage is read on the CPU")
+    } else {
+        None
     }
 }

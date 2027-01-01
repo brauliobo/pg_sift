@@ -56,8 +56,6 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_extern! {
     pub fn sift_fast_phase(index: u64) -> u64;
-    pub fn sift_fast_clear(slot: *mut sift_abi::HostSlot) -> u64;
-    pub fn sift_fast_store(slot: *mut HostSlot) -> u64;
     pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
     pub fn sift_fast_disabled(path: *mut Path) -> u64;
     pub fn sift_fast_size(datum: *mut c_void) -> u64;
@@ -66,7 +64,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_fast_state(node: *mut SiftRsScanState) -> u64;
     pub fn sift_fast_set_state(node: *mut SiftRsScanState, state: *mut c_void) -> u64;
     pub fn sift_fast_scan(node: *mut sift_abi::PgCustomScanState, out: *mut u64) -> u64;
-    pub fn sift_fast_flags(node: *mut sift_abi::PgExplainState) -> u64;
     pub fn sift_fast_relation(node: *mut sift_abi::HostRel, out: *mut u64) -> u64;
     pub fn sift_fast_workers(node: *mut ParallelContext, out: *mut u64) -> u64;
     pub fn sift_fast_worker(node: *mut ParallelContext, index: u64) -> u64;
@@ -128,9 +125,9 @@ sift_pg_base::pg_extern! {
     pub fn sift_plan_qual_cost(expr: *mut sift_abi::PgNode, root: *mut HostPlannerInfo) -> f64;
     pub fn sift_plan_price(path: *mut Path, startup: f64, total: f64);
     pub fn sift_plan_copy(path: *const CustomPath) -> *mut CustomPath;
-    pub fn sift_plan_parallel(path: *mut CustomPath, workers: c_int, startup: f64, total: f64, paths: *mut sift_abi::PgList, private_data: *mut sift_abi::PgList);
-    pub fn sift_plan_keys(path: *mut Path, keys: *mut sift_abi::PgList);
-    pub fn sift_plan_limit(limit: *mut LimitPath, pushed: *mut CustomPath, private_data: *mut sift_abi::PgList, offset: *mut sift_abi::PgNode);
+    pub fn sift_plan_parallel(path: *mut CustomPath, workers: c_int, startup: f64, total: f64, paths: *mut PgList, private_data: *mut PgList);
+    pub fn sift_plan_keys(path: *mut Path, keys: *mut PgList);
+    pub fn sift_plan_limit(limit: *mut LimitPath, pushed: *mut CustomPath, private_data: *mut PgList, offset: *mut sift_abi::PgNode);
     pub fn sift_plan_width(root: *const HostPlannerInfo, relid: u32, att: i16, width: i32) -> i32;
     pub fn sift_plan_index_cost(root: *mut HostPlannerInfo, path: *mut IndexPath) -> f64;
     pub fn sift_plan_init(node: *mut sift_abi::PgNode, root: *mut HostPlannerInfo) -> *mut sift_abi::PgNode;
@@ -140,7 +137,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_plan_eval(state: *mut ExprState, ctx: *mut sift_abi::PgExprContext, r: *mut u64);
     pub fn sift_plan_reset(ctx: *mut sift_abi::PgExprContext);
     pub fn sift_plan_row(node: *mut sift_abi::PgNode, place: *mut c_void, arg: *mut c_void) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut sift_abi::PgList, source: *const SiftAggRelSource, r: *mut u64);
+    pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut PgList, source: *const SiftAggRelSource, r: *mut u64);
     pub fn sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64);
     fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
     pub fn quote_identifier(s: *const c_char) -> *const c_char;
@@ -209,22 +206,19 @@ sift_pg_base::pg_extern! {
     pub fn makeBoolConst(val: bool, isnull: bool) -> *mut PgNode;
     pub fn makeString(s: *mut c_char) -> *mut sift_pg_base::sys::pg::String;
     pub fn is_parallel_safe(root: *mut HostPlannerInfo, node: *mut sift_abi::PgNode) -> bool;
-    pub fn get_sortgroupclause_tle(sgc: *mut sift_pg_base::sys::pg::SortGroupClause, tlist: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::TargetEntry;
-    pub fn get_sortgroupref_clause_noerr(sref: u32, clauses: *mut sift_abi::PgList) -> *mut sift_pg_base::sys::pg::SortGroupClause;
-    pub fn get_sortgrouplist_exprs(clauses: *mut sift_abi::PgList, tlist: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
-    pub fn make_pathkeys_for_sortclauses(root: *mut HostPlannerInfo, clauses: *mut PgList, tlist: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
+    pub fn get_sortgroupclause_tle(sgc: *mut sift_pg_base::sys::pg::SortGroupClause, tlist: *mut PgList) -> *mut sift_pg_base::sys::pg::TargetEntry;
+    pub fn get_sortgroupref_clause_noerr(sref: u32, clauses: *mut PgList) -> *mut sift_pg_base::sys::pg::SortGroupClause;
+    pub fn get_sortgrouplist_exprs(clauses: *mut PgList, tlist: *mut PgList) -> *mut PgList;
+    pub fn make_pathkeys_for_sortclauses(root: *mut HostPlannerInfo, clauses: *mut PgList, tlist: *mut PgList) -> *mut PgList;
     pub fn create_projection_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget) -> *mut c_void;
     pub fn create_gather_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget, req_outer: *mut c_void, rows: *mut f64) -> *mut sift_pg_base::sys::pg::GatherPath;
-    pub fn create_gather_merge_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget, pathkeys: *mut sift_abi::PgList, req_outer: *mut c_void, rows: *mut f64) -> *mut c_void;
+    pub fn create_gather_merge_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_pg_base::sys::pg::Path, target: *mut sift_pg_base::sys::pg::PathTarget, pathkeys: *mut PgList, req_outer: *mut c_void, rows: *mut f64) -> *mut c_void;
     pub fn ExecInitExpr(node: *mut sift_pg_base::sys::pg::Expr, parent: *mut sift_pg_base::sys::pg::PlanState) -> *mut sift_pg_base::sys::pg::ExprState;
     pub fn ExecShutdownNode(node: *mut sift_pg_base::sys::pg::PlanState);
 }
 pub use sift_pg_base::pg::server::ExplainPropertyUInteger;
 unsafe extern "C" {
     pub static proc_exit_inprogress: bool;
-    pub static sift_gpu_cache_mb: c_int;
-    pub static sift_gpu_device: *const c_char;
-    pub static sift_gpu_mode: c_int;
 }
 pub(crate) fn ordering_op_properties(opno: u32) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
     let (mut family, mut input) = (0, 0);

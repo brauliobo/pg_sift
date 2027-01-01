@@ -31,11 +31,13 @@ use crate::win::winx_exports::{Step, create, step};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::ParamListInfoData;
 use sift_pg_base::zero::FromZeros;
@@ -75,9 +77,9 @@ pub fn sift_agg_winx_wanted(funcs: PgListRef<'_, c_void>, custom_frame: bool) ->
                 let Some(kind) = kind_of(wf)? else {
                     return Ok(false);
                 };
-                let wff = node_fields(9, wf.as_ptr().cast())?;
+                let wff = node_fields::window(live(wf.as_ptr())?);
                 let args: *mut sift_abi::PgList = u64_p(wff[4]);
-                let a = if !args.is_null() { list_nth_ptr(args, 0) } else { ptr::null_mut() };
+                let a = if !args.is_null() { list_nth_ptr(args.as_ref(), 0) } else { ptr::null_mut() };
                 let has_num = !a.is_null() && c_try(|| exprType(a.cast()))? == NUMERICOID;
                 if wff[5] != 0 || has_num || winx_is_var(kind) {
                     want = true;
@@ -88,10 +90,10 @@ pub fn sift_agg_winx_wanted(funcs: PgListRef<'_, c_void>, custom_frame: bool) ->
     }
 }
 fn const_int4(n: PgRef<'_, c_void>) -> Result<Option<i32>, SiftError> {
-    if node_tag(n.as_ptr().cast()) != PWT_TAG_CONST {
+    if node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) }) != PWT_TAG_CONST {
         return Ok(None);
     }
-    let cf = node_fields(1, n.as_ptr().cast())?;
+    let cf = node_fields::constant(unsafe { live(n.as_ptr())? });
     if cf[1] != 0 || (cf[0] as u32) != INT4OID {
         return Ok(None);
     }
@@ -120,35 +122,30 @@ pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftErro
     }
 }
 fn default_of(n: PgRef<'_, c_void>, typid: u32, scale: i32, fs: &mut CSiftWinxFunc) -> Result<bool, SiftError> {
-    if node_tag(n.as_ptr().cast()) != PWT_TAG_CONST {
-        return Ok(false);
-    }
-    let cf = node_fields(1, n.as_ptr().cast())?;
-    if (cf[0] as u32) != typid {
-        return Ok(false);
-    }
+    let Some(cf) = super::func::default_constant(n, typid)? else { return Ok(false) };
     if cf[1] != 0 {
         return Ok(true);
     }
+    let value = cf[2];
     fs.has_default = true;
     match typid {
         INT4OID | DATEOID => {
-            fs.def_i = i64::from(cf[2] as i32);
+            fs.def_i = i64::from(value as i32);
             Ok(true)
         }
         INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-            fs.def_i = cf[2] as i64;
+            fs.def_i = value as i64;
             Ok(true)
         }
         FLOAT8OID => {
-            fs.def_f = f64::from_bits(cf[2]);
+            fs.def_f = f64::from_bits(value);
             Ok(true)
         }
         _ => {
             if fs.arg_type != SVEC_NUM64 {
                 return Ok(false);
             }
-            if let Some(v) = numeric_scaled(cf[2], scale)? {
+            if let Some(v) = numeric_scaled(value, scale)? {
                 fs.def_i = v;
                 Ok(true)
             } else {
@@ -165,7 +162,7 @@ fn winx_bind_var_arg(
     f: usize,
     fs: &mut CSiftWinxFunc,
 ) -> Result<Option<u32>, SiftError> {
-    if node_tag(a.as_ptr().cast()) != PWT_TAG_VAR {
+    if node_tag(unsafe { PgRef::from_raw(a.as_ptr().cast()) }) != PWT_TAG_VAR {
         return Ok(None);
     }
     unsafe {
@@ -192,15 +189,15 @@ fn cell_func_of(
     f: usize,
     fs: &mut CSiftWinxFunc,
 ) -> Result<bool, SiftError> {
-    let wff = node_fields(9, wf.as_ptr().cast())?;
+    let wff = node_fields::window(unsafe { live(wf.as_ptr())? });
     let args: *mut sift_abi::PgList = u64_p(wff[4]);
-    let nargs = list_len(args);
+    let nargs = list_len(unsafe { args.as_ref() });
     unsafe {
         let max_args = if fs.kind == SWX_FIRST_VALUE { 1 } else { 3 };
         if nargs < 1 || nargs > max_args {
             return Ok(false);
         }
-        let Some(a0) = PgRef::from_raw(list_nth_ptr(args, 0).cast()) else { return Ok(false) };
+        let Some(a0) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 0).cast()) else { return Ok(false) };
         let Some(atype) = winx_bind_var_arg(inp, a0, sift_rs_winx_value_oid_ok, w, f, fs)? else {
             return Ok(false);
         };
@@ -210,7 +207,7 @@ fn cell_func_of(
         let mut offset = 1i32;
         if nargs >= 2 {
             let max_off = sift_host_limit_get(c"winx_offset".as_ptr(), SIFT_WINX_MAX_OFFSET) as i32;
-            let Some(a1) = PgRef::from_raw(list_nth_ptr(args, 1).cast()) else { return Ok(false) };
+            let Some(a1) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 1).cast()) else { return Ok(false) };
             match const_int4(a1)? {
                 Some(o) if o >= 0 && o <= max_off => offset = o,
                 _ => return Ok(false),
@@ -220,7 +217,7 @@ fn cell_func_of(
         if nargs < 3 {
             Ok(true)
         } else {
-            let Some(a2) = PgRef::from_raw(list_nth_ptr(args, 2).cast()) else { return Ok(false) };
+            let Some(a2) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 2).cast()) else { return Ok(false) };
             default_of(a2, atype, fs.scale, fs)
         }
     }
@@ -241,7 +238,7 @@ fn func_of(
         let Some(mut kind) = kind_of(wf)? else {
             return Ok(false);
         };
-        let wff = node_fields(9, wf.as_ptr().cast())?;
+        let wff = node_fields::window(live(wf.as_ptr())?);
         let wintype = wff[1] as u32;
         let winstar = wff[3] != 0;
         let args: *mut sift_abi::PgList = u64_p(wff[4]);
@@ -259,10 +256,10 @@ fn func_of(
             }
             shape.arg_type = fs.arg_type;
         } else if kind >= SWX_COUNT {
-            if list_len(args) != 1 {
+            if list_len(args.cast::<PgList>().as_ref()) != 1 {
                 return Ok(false);
             }
-            let Some(a0) = PgRef::from_raw(list_nth_ptr(args, 0).cast()) else { return Ok(false) };
+            let Some(a0) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 0).cast()) else { return Ok(false) };
             if winx_bind_var_arg(inp, a0, sift_rs_winx_arg_oid_ok, w, f, fs)?.is_none() {
                 return Ok(false);
             }
@@ -309,7 +306,7 @@ pub fn sift_agg_winx_spec(
             out.spec.range_frame = range;
             for (f, wf) in funcs.iter().take(nf).enumerate() {
                 let Some(wf) = wf else { return Ok(false) };
-                if node_fields(9, wf.as_ptr().cast())?[6] != 0 {
+                if node_fields::window(live(wf.as_ptr())?)[6] != 0 {
                     s.topk = true;
                 }
                 if !func_of(inp, wf, out, f, &mut wfuncs[f], &mut shape_vec[f])? {
@@ -336,7 +333,7 @@ pub(super) fn sift_agg_winx_filters(
     unsafe {
         let mut k = 0usize;
         for wf in funcs.iter().flatten() {
-            let filt: *mut u8 = u64_p(node_fields(9, wf.as_ptr().cast())?[5]);
+            let filt: *mut u8 = u64_p(node_fields::window(live(wf.as_ptr())?)[5]);
             if !filt.is_null() {
                 let flist = c_try(|| lappend(ptr::null_mut(), filt.cast()))?;
                 let dst = ptr::from_mut(&mut out[k]);

@@ -33,7 +33,7 @@ VULKAN=1 scripts/pgtest.sh install
 ```
 
 - Only `-ldl` is linked. `libvulkan.so.1` is opened with `dlopen` the first time a backend uses the device, never in the postmaster. A host without a Vulkan loader or driver runs the CPU path and says so once (NOTICE).
-- Vulkan declarations are a generated subset of the Khronos `vulkan_core.h` (`agg/vk/min.h (retired)`) and the shader is checked in as SPIR-V (`src/agg/vk/vk.h`): no Vulkan SDK or shader compiler needed. After editing `src/agg/vk/shaders/` (needs `glslc`) or `agg/vk/`, `make gpu-shaders` regenerates both; `scripts/gen/aggvk-min.py --check` and `scripts/gen/aggvk-spv.sh --check` report stale files.
+- The Vulkan declarations are in the tree (`rust/crates/sift-vulkan`) and the shaders are checked in as SPIR-V (`shaders/vk/spv_*.inc`): no Vulkan SDK or shader compiler needed. After editing `shaders/vk/`, `make gpu-shaders` (needs `glslc`) regenerates them, and `scripts/gen/aggvk-spv.sh --check` reports stale files.
 - Without `VULKAN=1` the settings below exist and are forced off: `SET sift.gpu = on` gives one NOTICE per session and the query runs on the CPU, never an error. Packages and CI build without it; no job builds with `VULKAN=1`.
 
 ## Settings
@@ -41,7 +41,7 @@ VULKAN=1 scripts/pgtest.sh install
 | setting | default | what |
 |---|---|---|
 | `sift.gpu` | `off` | `off`, `auto` (a grouped aggregate when the index has at least `sift.gpu_min_rows` rows; never an ungrouped one, never a software renderer such as lavapipe) or `on` (whenever the query is eligible, grouped or not; a software device is taken only here) |
-| `sift.gpu_min_rows` | 5000000 | the threshold of `auto` (grouped aggregates); a user setting |
+| `sift.gpu_min_rows` | 1000000 | the threshold of `auto` (grouped aggregates); a user setting |
 | `sift.gpu_device` | empty | the index (`0`, `1`, ...) or a part of the name (`3090`, `radeon`) of the device; empty: the best one (discrete before integrated before virtual before software) |
 | `sift.gpu_cache_mb` | 256 | device memory per backend for the column chunks that stay on the device between queries (at least 16) |
 
@@ -109,10 +109,16 @@ Reading the table:
 
 ## Code layout
 
-`Sift Aggregate` asks for the device once, before it scans: `sift_gpu_agg` (`src/agg/gpu/scan.c`) gives back the groups the device made of the parts it could read, or NULL when the CPU runs everything, and the CPU scans the rest into the same groups. The settings are in `src/agg/ext.h`, the device layer is `agg/vk/` and the chunks are prepared in `rust/crates/sift-ffi/src/r3_col_ffi/gpu_chunk.rs`. The persistent worker and the connection of a backend to it are `src/agg/gpu/worker.c`. A backend sees a narrow view of the scan and hands back exact sums. Without `VULKAN=1` the path is only the settings and the NOTICE.
+- `rust/crates/sift-gpu`: what needs no device and no server: the plan of a scan, the cost model, the format of a job.
+- `rust/crates/sift-vulkan`: the device: memory, uploads, kernels and the chunks it keeps. Only `sys.rs` and `driver.rs` call the driver. `cargo test -p sift-vulkan --features vulkan` compares every kernel with a plain evaluation of the same job on the device that `SIFT_TEST_GPU` names.
+- `rust/crates/sift-pg-agg-exec/src/gpu`: the scan inside PostgreSQL: the translation of a query, the shared worker and the settings.
+- `shaders/vk`: the kernels.
+
+`bench/gpu/pg.sh` measures the constants of the cost model (`rust/crates/sift-gpu/src/cost.rs`) on a device.
 
 ## Limits
 
 - `sift_col` indexes only (`sift_table` has no device provider); one key; integer and numeric sums; no floats, no min/max.
 - The cache is per backend.
 - A software renderer (lavapipe) works with `sift.gpu = on` for testing and is never taken by `auto`.
+- The kernels need subgroups of 8 invocations or more, the narrowest that the device may give; the tests run at 8 on lavapipe and at 32 on hardware.

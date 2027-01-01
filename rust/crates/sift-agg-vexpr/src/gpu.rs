@@ -22,7 +22,6 @@ pub(crate) const BT_GREATER_EQUAL: i32 = 4;
 pub(crate) const BT_GREATER: i32 = 5;
 
 pub use sift_abi::agg::{SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR};
-pub(crate) const SIFT_CMP_GT: i32 = 5;
 
 pub(crate) const BIN_SHIFT_MIN: i64 = 320_000_000_000_000_000;
 pub(crate) const BIN_STRIDE_MAX: i64 = 1_000_000_000_000_000_000;
@@ -170,32 +169,15 @@ pub fn bin_shift_base(date_source: bool, stride_us: i64, origin: i64) -> Option<
     Some(origin.wrapping_sub(shift))
 }
 
-/// Allocates or finds the device column slot for `leaf` in `leaves[..*ncols]`.
-#[inline]
-pub fn slot_of_leaf(leaves: &mut [i32], ncols: &mut usize, leaf: i32) -> Option<usize> {
-    for (i, &l) in leaves.iter().take(*ncols).enumerate() {
-        if l == leaf {
-            return Some(i);
-        }
-    }
-    if leaf < 0 || *ncols >= leaves.len() {
-        return None;
-    }
-    let idx = *ncols;
-    leaves[idx] = leaf;
-    *ncols += 1;
-    Some(idx)
-}
-
 /// One sort item description for `device_topk`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TopkItemInput {
     pub pos: i32,
     pub agg_kind: u32,
     pub key_is_text: bool,
-    pub collid_valid_c: bool,
-    pub ordering_ok: bool,
-    pub cmptype: i32,
+    pub sorts_by_bytes: bool,
+    /// `None` when its operator orders nothing.
+    pub descending: Option<bool>,
     pub nulls_first: bool,
 }
 
@@ -232,14 +214,14 @@ pub fn build_device_topk(
         if bad {
             break;
         }
-        if !is_agg && it.key_is_text && !it.collid_valid_c {
+        if !is_agg && it.key_is_text && !it.sorts_by_bytes {
             break;
         }
-        if !it.ordering_ok {
+        let Some(descending) = it.descending else {
             break;
-        }
+        };
         let idx = if is_agg { agg as u32 } else { it.pos as u32 };
-        let desc_bit = u32::from(it.cmptype == SIFT_CMP_GT);
+        let desc_bit = u32::from(descending);
         let nf_bit = u32::from(it.nulls_first);
         let word = u32::from(is_agg) | (idx << 1) | (desc_bit << 9) | (nf_bit << 10);
         out.comp[out.ncomp as usize] = word;
@@ -256,17 +238,17 @@ pub fn dedup_covered_gens(gens: &mut Vec<u64>) {
     gens.dedup();
 }
 
-/// One granule entry for partial-GPU / CPU-retry row filtering (`covered_rows`).
+/// A granule that the device read, and the position of the mask of the rows it left to the CPU, if any.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct CpuGranule<'a> {
+pub struct CpuGranule {
     pub gen_id: u64,
     pub granule: u32,
-    pub mask: Option<&'a [u64]>,
+    pub mask: Option<usize>,
 }
 
 /// Partitions granules into fully covered `skip_gens` (no retry mask on any granule
 /// of that generation) and sorted `partial_grans` for binary search in `cpu_rows`.
-pub fn partition_covered_rows(mut grans: Vec<CpuGranule<'_>>) -> (Vec<u64>, Vec<CpuGranule<'_>>) {
+pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuGranule>) {
     sift_host::sort::sort_unstable_by(&mut grans[..], &mut |a, b| {
         a.gen_id.cmp(&b.gen_id).then(a.granule.cmp(&b.granule))
     });
@@ -282,9 +264,9 @@ pub fn partition_covered_rows(mut grans: Vec<CpuGranule<'_>>) -> (Vec<u64>, Vec<
     (skip, partial)
 }
 
-/// An absent granule stays on the CPU. A covered granule without a mask needs no CPU work.
+/// Finds a granule in the sorted `partial`; the CPU reads all rows of one that is not there.
 #[inline]
-pub fn lookup_cpu_granule<'a>(partial: &'a [CpuGranule<'_>], gen_id: u64, granule: u32) -> Option<&'a CpuGranule<'a>> {
+pub fn lookup_cpu_granule(partial: &[CpuGranule], gen_id: u64, granule: u32) -> Option<&CpuGranule> {
     let idx = partial.binary_search_by(|e| e.gen_id.cmp(&gen_id).then(e.granule.cmp(&granule))).ok()?;
     Some(&partial[idx])
 }

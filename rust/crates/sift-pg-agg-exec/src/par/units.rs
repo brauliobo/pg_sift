@@ -1,7 +1,7 @@
 use crate::abi::par::{CSiftAggParNode, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT, SharedBytes};
 use crate::abi::pg_leaves::{
     BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc, ordering_op_properties,
-    palloc, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete,
+    palloc, palloc0, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete,
     sift_spool_export, sift_spool_open, sift_spool_shared,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -164,7 +164,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                     if h.ngranules > w.zcap {
                         let nc = h.ngranules.max(w.zcap.saturating_mul(2));
                         let sz = (nc as usize) * UNIT_ZONE_SIZE;
-                        w.zbuf = if !w.zbuf.is_null() { pg_realloc(w.zbuf, sz)?.cast() } else { palloc(sz)?.cast() };
+                        w.zbuf = sift_pg_base::pg::repalloc_checked(w.zbuf, sz)?;
                         w.zcap = nc;
                     }
                     if c_try(|| zones_fn(w.scan, &raw const one, w.attno, w.zbuf.cast()))? {
@@ -338,7 +338,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize)
             let ab = size_of::<UnitsHdr>() + sift_spool_arena_size(ub * BLCKSZ);
             (*ar).nblocks = ub;
             if ab < bytes {
-                u = pg_realloc(u.cast(), ab)?.cast();
+                u = sift_pg_base::pg::repalloc_checked(u.cast(), ab)?.cast();
                 pn.plan.refs = u.cast();
                 pn.plan.ref_bytes = ab;
             }
@@ -421,7 +421,7 @@ unsafe extern "C" fn read_cdview_cb(arg: *mut c_void, off: u32, mcxt: *mut HostM
                 sift_spool_read(cdv, hdr.as_mut_ptr().cast(), size_of::<[u32; 4]>());
             })?;
             let body = (hdr[1] as usize) * 32 + (hdr[2] as usize) * 24;
-            let buf = mcxt_alloc(mcxt, size_of::<[u32; 4]>() + body)?.cast::<u8>();
+            let buf = mcxt_alloc(&*mcxt.cast(), size_of::<[u32; 4]>() + body)?.cast::<u8>();
             sift_pg_base::guard::copy_opt(hdr.as_ptr().cast::<u8>(), buf, size_of::<[u32; 4]>());
             if body != 0 {
                 let dst = buf.add(size_of::<[u32; 4]>());
