@@ -205,7 +205,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                         }
                         (*h).rank = sift_rank_begin((*h).plan, k, (*h).vcb, (*h).varg);
                         if ties {
-                            sift_rank_ties((*h).rank);
+                            sift_rank_ties(&*(*h).rank);
                         }
                         if !(*h).group_floor.is_null() {
                             sift_rank_group_floor(&*(*h).rank, (*h).group_floor);

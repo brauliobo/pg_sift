@@ -289,14 +289,17 @@ check(const char *q, int len)
 int
 main(int argc, char **argv)
 {
-	SiftAnalyzerConfig cfg;
+	SiftAnalyzerConfig cfg = {
+		.case_fold = true,
+		.accent_fold = true,
+		.stemmer = SIFT_STEM_NONE,
+	};
 	MemoryContext an_cx;
 	char	   *line = NULL;
 	size_t		cap = 0;
 	uint64_t	seed = 1;
 
 	an_cx = AllocSetContextCreate(CurrentMemoryContext, "query_fuzz_an", ALLOCSET_DEFAULT_SIZES);
-	sift_analyzer_config_default(&cfg);
 	shared_an = sift_analyzer_create(&cfg, an_cx);
 	pgshim_keep();
 	for (int f = 1; f < argc; f++)

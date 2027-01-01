@@ -4,7 +4,7 @@ use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 use crate::dispatch::io::{pg_blob_max, seg_sw_tell, seg_sw_write, seg_sw_write_spool};
 use crate::host::{
     alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree, pg_spool_close, rs_register_drop, spool_budget,
-    spool_pool, spool_write, unwrap_or_raise,
+    spool_pool, spool_write,
 };
 use crate::posblk_api::posblk_stream;
 use crate::postw_driver::KeySpool;
@@ -275,15 +275,6 @@ impl PostwHost for PostingHost<'_> {
     }
 }
 
-unsafe fn postw_mem_alloc(mcxt: Option<&HostMemCtx>, len: usize) -> *mut u8 {
-    // SAFETY: allocates `len + SIFT_KERN_PAD` aligned bytes in `mcxt` and zeroes the pad.
-    unsafe {
-        let blob = unwrap_or_raise(alloc_aligned::<u8>(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, false));
-        opt_slice_mut(blob, len + SIFT_KERN_PAD)[len..].fill(0);
-        blob
-    }
-}
-
 impl CSiftPostingWriter {
     pub(crate) fn configure(&mut self, spool_bytes: usize, format: SegFormat) {
         let d = &mut self.driver;
@@ -353,8 +344,11 @@ impl CSiftPostingWriter {
         if has_blob {
             let len = meta.post_len as usize;
             unsafe {
-                let dst = postw_mem_alloc(mcxt, len);
-                opt_slice_mut(dst, len).copy_from_slice(&self.driver.out[..len]);
+                let size = len + SIFT_KERN_PAD;
+                let dst = alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)?;
+                let (data, pad) = opt_slice_mut(dst, size).split_at_mut(len);
+                data.copy_from_slice(&self.driver.out[..len]);
+                pad.fill(0);
                 blob = dst;
             }
         }
@@ -386,5 +380,38 @@ pub unsafe fn sift_postw_begin(
         let writer = Box::into_raw(Box::new(CSiftPostingWriter { driver, output }));
         rs_register_drop(mcxt, writer.cast(), pw_drop_void);
         writer
+    }
+}
+
+/// Seed encoder for `test/fuzz/c/bm25.c` (testing builds only).
+#[cfg(feature = "testing")]
+#[repr(C)]
+#[derive(Debug)]
+pub struct FuzzPostwReq {
+    pub ref_p: *const CSiftScoreRef,
+    pub mcxt: *mut HostMemCtx,
+    pub keys: *const u64,
+    pub tf: *const u8,
+    pub dl: *const u16,
+    pub n: usize,
+    pub pos_bytes: usize,
+    pub pos: *const u8,
+    pub poslen: *const u32,
+    pub info: *mut SiftTermInfo,
+}
+
+/// Encodes one posting list into memory for the BM25 fuzz seed generator.
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_fuzz_postw_encode(req: *const FuzzPostwReq) -> *const u8 {
+    // SAFETY: `req` and its buffers are valid for the duration of the call in `test/fuzz/c/bm25.c`.
+    unsafe {
+        use crate::host::unwrap_or_raise;
+        use sift_pg_base::guard::opt_slice;
+        let r = &*req;
+        let w = &mut *sift_postw_begin(ptr::null_mut(), r.ref_p, r.mcxt);
+        let positions = (!r.pos.is_null()).then(|| (opt_slice(r.pos, r.pos_bytes), opt_slice(r.poslen, r.n)));
+        unwrap_or_raise(w.add(opt_slice(r.keys, r.n), opt_slice(r.tf, r.n), opt_slice(r.dl, r.n), positions));
+        unwrap_or_raise(w.end_term_mem(&mut *r.info, r.mcxt.as_ref()))
     }
 }

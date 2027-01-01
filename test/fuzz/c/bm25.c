@@ -359,6 +359,22 @@ gen_chunks(const char *dir)
 	}
 }
 
+typedef struct FuzzPostwReq
+{
+	const SiftScoreRef *ref_p;
+	MemoryContext mcxt;
+	const SiftKey *keys;
+	const uint8 *tf;
+	const uint16 *dl;
+	size_t		n;
+	size_t		pos_bytes;
+	const uint8 *pos;
+	const uint32 *poslen;
+	SiftTermInfo *info;
+} FuzzPostwReq;
+
+extern const uint8 *sift_fuzz_postw_encode(const FuzzPostwReq *req);
+
 static void
 gen_terms(const char *dir)
 {
@@ -386,7 +402,6 @@ gen_terms(const char *dir)
 		uint32	   *poslen = palloc(df * sizeof(uint32));
 		size_t		pat = 0;
 		uint32		nk = 0;
-		SiftPostingWriter *w;
 		SiftTermInfo info = {0};
 		const uint8 *blob;
 		uint8		head[25] = {0};
@@ -407,9 +422,22 @@ gen_terms(const char *dir)
 			pat += poslen[i];
 		}
 		sift_grouped_min_df = shapes[k].grouped_min;
-		w = sift_postw_begin(NULL, &ref, CurrentMemoryContext);
-		sift_postw_add(w, keys, tf, dl, (int) nk, shapes[k].pos ? pos : NULL, shapes[k].pos ? poslen : NULL);
-		blob = sift_postw_end_term_mem(w, &info, CurrentMemoryContext);
+		{
+			FuzzPostwReq req = {
+				.ref_p = &ref,
+				.mcxt = CurrentMemoryContext,
+				.keys = keys,
+				.tf = tf,
+				.dl = dl,
+				.n = nk,
+				.pos_bytes = pat,
+				.pos = shapes[k].pos ? pos : NULL,
+				.poslen = shapes[k].pos ? poslen : NULL,
+				.info = &info,
+			};
+
+			blob = sift_fuzz_postw_encode(&req);
+		}
 		memcpy(head, &info.df, 4);
 		head[4] = info.flags;
 		head[5] = info.max_bound;

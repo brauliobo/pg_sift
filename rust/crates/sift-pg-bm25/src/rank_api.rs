@@ -44,8 +44,8 @@ pub unsafe extern "C" fn sift_rank_end(r: *mut RankHandle) {
 pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle, par: *const CSiftPar) {
     unwrap_or_raise(unsafe { rank_parallel(&mut *(*r).rs, &*par) });
 }
-pub unsafe extern "C" fn sift_rank_ties(r: *mut RankHandle) {
-    unsafe { sift_rs_r3_rank_ties(&mut *(*r).rs) };
+pub unsafe fn sift_rank_ties(r: &RankHandle) {
+    unsafe { sift_rs_r3_rank_ties(&mut *r.rs) };
 }
 pub unsafe fn sift_rank_tied(r: &RankHandle) -> bool {
     unsafe { sift_rs_r3_rank_tied(&*r.rs) }

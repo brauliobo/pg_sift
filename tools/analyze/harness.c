@@ -15,9 +15,12 @@
 static SiftAnalyzer *
 analyzer(int mode, SiftStemmer stem)
 {
-	SiftAnalyzerConfig cfg;
+	SiftAnalyzerConfig cfg = {
+		.case_fold = (mode & 1) != 0,
+		.accent_fold = (mode & 2) != 0,
+		.stemmer = stem,
+	};
 
-	sift_analyzer_config_set(&cfg, mode & 1, mode & 2, stem);
 	return sift_analyzer_create(&cfg, NULL);
 }
 
@@ -41,34 +44,6 @@ slurp(const char *path, long *len)
 	buf[*len] = '\0';
 	fclose(f);
 	return buf;
-}
-
-/* stem VOC OUT: compares the English stemmer with Snowball's expected output */
-static int
-cmd_stem(const char *voc, const char *out)
-{
-	FILE	   *fv = fopen(voc, "r"),
-			   *fo = fopen(out, "r");
-	char		w[512],
-				e[512];
-	long		n = 0,
-				bad = 0;
-
-	if (!fv || !fo)
-		return 1;
-	while (fscanf(fv, "%511s", w) == 1 && fscanf(fo, "%511s", e) == 1)
-	{
-		int			len = sift_analyze_stem_en(w, strlen(w));
-
-		n++;
-		if (len != (int) strlen(e) || memcmp(w, e, len) != 0)
-		{
-			if (bad++ < 20)
-				printf("mismatch: got %.*s want %s\n", len, w, e);
-		}
-	}
-	printf("stem: %ld words, %ld mismatches\n", n, bad);
-	return bad != 0;
 }
 
 /* dump: per input line of hex bytes, prints mode-specific tokens as hex */
@@ -279,16 +254,13 @@ cmd_fuzz(long iters, unsigned long seed)
 		SiftAnalyzer *a = an[e][m][s],
 				   *b = a2[e][m][s];
 		SiftToken  *t,
-				   *tb,
-					tok;
+				   *tb;
 		SiftTermFreq *tf;
-		SiftTokenStream ts;
 		int			ntok,
 					nb,
 					nt,
 					total = 0;
 		uint32		dl;
-		char	   *f;
 
 		/* the analyzer must not read past len: give it a private copy */
 		memcpy(copy, buf, la);
@@ -302,24 +274,7 @@ cmd_fuzz(long iters, unsigned long seed)
 			if (!e)
 				CHECK(pg_encoding_verifymbstr(PG_UTF8, t[i].str, t[i].len) == t[i].len);
 			CHECK(self_analyzes(b, t[i].str, t[i].len));
-			if (!s)
-			{
-				/* tokens are already folded */
-				int			fl = sift_analyze_fold(b, t[i].str, t[i].len, &f);
-
-				CHECK(fl == t[i].len && memcmp(f, t[i].str, fl) == 0);
-			}
 		}
-
-		/* streaming gives identical tokens */
-		sift_analyze_begin(&ts, copy, la);
-		for (int i = 0; i < ntok; i++)
-		{
-			CHECK(sift_analyze_next(b, &ts, &tok));
-			CHECK(tok.len == t[i].len && memcmp(tok.str, t[i].str, tok.len) == 0);
-			CHECK(tok.pos == t[i].pos && tok.start == t[i].start && tok.end == t[i].end);
-		}
-		CHECK(!sift_analyze_next(b, &ts, &tok));
 
 		/* the bag is the multiset of tokens, sorted by (hash, bytes) */
 		nt = sift_analyze_doc(b, copy, la, &tf, &dl);
@@ -328,7 +283,6 @@ cmd_fuzz(long iters, unsigned long seed)
 		{
 			int			cnt = 0;
 
-			CHECK(tf[i].hash == sift_term_hash(tf[i].term, tf[i].len));
 			CHECK(i == 0 || tf[i - 1].hash < tf[i].hash ||
 				  (tf[i - 1].hash == tf[i].hash &&
 				   (tf[i - 1].len != tf[i].len || memcmp(tf[i - 1].term, tf[i].term, tf[i].len))));
@@ -390,7 +344,7 @@ cmd_bench(const char *path, int mode, SiftStemmer stem, int reps)
 	int		   *starts = malloc(sizeof(int) * (len / 2 + 2)),
 			   *lens = malloc(sizeof(int) * (len / 2 + 2));
 	SiftAnalyzer *a = analyzer(mode, stem);
-	double		best[3] = {1e9, 1e9, 1e9};
+	double		best[2] = {1e9, 1e9};
 
 	for (char *p = text, *end = text + len; p < end;)
 	{
@@ -406,14 +360,11 @@ cmd_bench(const char *path, int mode, SiftStemmer stem, int reps)
 	for (int r = 0; r < reps; r++)
 	{
 		double		t0 = wall_seconds(),
-					t1,
-					t2;
+					t1;
 		long		sink = 0;
 		SiftToken  *t;
 		SiftTermFreq *tf;
 		uint32		dl;
-		SiftTokenStream ts;
-		SiftToken	tok;
 
 		ntok = 0;
 		for (long d = 0; d < ndocs; d++)
@@ -421,21 +372,15 @@ cmd_bench(const char *path, int mode, SiftStemmer stem, int reps)
 		t1 = wall_seconds();
 		for (long d = 0; d < ndocs; d++)
 			sink += sift_analyze_doc(a, text + starts[d], lens[d], &tf, &dl);
-		t2 = wall_seconds();
-		for (long d = 0; d < ndocs; d++)
-			for (sift_analyze_begin(&ts, text + starts[d], lens[d]); sift_analyze_next(a, &ts, &tok);)
-				sink += tok.len;
 		best[0] = Min(best[0], t1 - t0);
-		best[1] = Min(best[1], t2 - t1);
-		best[2] = Min(best[2], wall_seconds() - t2);
+		best[1] = Min(best[1], wall_seconds() - t1);
 		if (sink == 42)
 			printf(" ");
 	}
 	printf("%s mode=%d stem=%d: %.1f MB, %ld docs, %ld tokens\n", path, mode, stem, len / 1e6,
 		   ndocs, ntok);
-	printf("  tokens %.0f MB/s (%.2f ns/B)  doc %.0f MB/s (%.2f ns/B)  stream %.0f MB/s\n",
-		   len / best[0] / 1e6, best[0] * 1e9 / len, len / best[1] / 1e6, best[1] * 1e9 / len,
-		   len / best[2] / 1e6);
+	printf("  tokens %.0f MB/s (%.2f ns/B)  doc %.0f MB/s (%.2f ns/B)\n",
+		   len / best[0] / 1e6, best[0] * 1e9 / len, len / best[1] / 1e6, best[1] * 1e9 / len);
 	return 0;
 }
 
@@ -444,8 +389,6 @@ main(int argc, char **argv)
 {
 	const char *cmd = argc > 1 ? argv[1] : "";
 
-	if (strcmp(cmd, "stem") == 0 && argc == 4)
-		return cmd_stem(argv[2], argv[3]);
 	if (strcmp(cmd, "dump") == 0 && argc >= 3)
 	{
 		pgshim_encoding = argc > 4 && strcmp(argv[4], "sql_ascii") == 0 ? PG_SQL_ASCII : PG_UTF8;
@@ -458,9 +401,7 @@ main(int argc, char **argv)
 	if (strcmp(cmd, "bench") == 0 && argc >= 3)
 		return cmd_bench(argv[2], argc > 3 ? atoi(argv[3]) : 3, argc > 4 ? atoi(argv[4]) : 0,
 						 argc > 5 ? atoi(argv[5]) : 3);
-	if (strcmp(cmd, "hash") == 0 && argc == 3)
-		return printf("%016llx\n", (unsigned long long) sift_term_hash64(argv[2], strlen(argv[2]))), 0;
-	fprintf(stderr, "usage: harness stem VOC OUT | dump MODE [STEM [sql_ascii]] | fuzz N SEED |\n"
-			"               bench FILE [MODE [STEM [REPS]]] | hash TERM | invariant [VOC]\n");
+	fprintf(stderr, "usage: harness dump MODE [STEM [sql_ascii]] | fuzz N SEED |\n"
+			"               bench FILE [MODE [STEM [REPS]]] | invariant [VOC]\n");
 	return 2;
 }
