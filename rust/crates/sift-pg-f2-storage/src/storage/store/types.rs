@@ -259,18 +259,10 @@ impl Default for JpathKey {
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct JpathShmSlot {
-    pub seq: AtomicU32,
-    pub covered: bool,
-    pub _pad: [u8; 3],
-    pub key: JpathKey,
-}
-#[repr(C)]
-#[derive(Debug)]
 pub struct JpathShm {
     pub next_victim: AtomicU32,
     pub _pad: u32,
-    pub slots: [JpathShmSlot; JPATH_CACHE_SLOTS],
+    pub slots: [super::jpath_slot::JpathShmSlot; JPATH_CACHE_SLOTS],
 }
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_store_schema(rel: *mut HostRel) -> *mut SiftColSchema;
@@ -300,10 +292,6 @@ pub(crate) unsafe fn sift_store_close_rel(rel: *mut HostRel, unlock: bool) {
     use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
     // SAFETY: caller owns an open relation handle and chooses whether to release its lock.
     unsafe { sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK }) };
-}
-pub(crate) unsafe fn sift_store_close_table(rel: &HostRel) {
-    // SAFETY: legacy external caller closes the relation with AccessShareLock.
-    unsafe { sift_pg_base::pg::externs::table_close(rel.as_ptr(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK) };
 }
 #[inline]
 pub(crate) fn sift_store_natts(rel: &HostRel) -> c_int {

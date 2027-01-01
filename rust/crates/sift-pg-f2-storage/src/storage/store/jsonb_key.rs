@@ -5,78 +5,28 @@ use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
 use crate::f2::storage::col_delta::cd_anchor_of;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{Ordering, fence};
+use core::sync::atomic::Ordering;
 use sift_f2_part::store::scan::jpath_hash_words;
 use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>()) }
 }
-fn jpath_shm_get(rel: &sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
-    let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
-    Ok(op_shm.cast())
+fn jpath_shm(rel: &sift_abi::HostRel) -> Result<Option<&'static JpathShm>, SiftError> {
+    let shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
+    // SAFETY: the segment is null or holds a `JpathShm`, stays mapped until the backend ends, and all of it is atomics.
+    Ok(unsafe { shm.cast::<JpathShm>().as_ref() })
 }
 pub(crate) fn jpath_shm_lookup(rel: &sift_abi::HostRel, key: &JpathKey) -> Result<Option<bool>, SiftError> {
-    unsafe {
-        let shm = jpath_shm_get(rel)?;
-        if shm.is_null() {
-            return Ok(None);
-        }
-        let slots = &(*shm).slots;
-        for sl in slots {
-            let s1 = sl.seq.load(Ordering::Relaxed);
-            if s1 == 0 || (s1 & 1) != 0 {
-                continue;
-            }
-            fence(Ordering::Acquire);
-            let (k, c) = (ptr::read_volatile(&raw const sl.key), ptr::read_volatile(&raw const sl.covered));
-            fence(Ordering::Acquire);
-            if sl.seq.load(Ordering::Relaxed) == s1 && k == *key {
-                return Ok(Some(c));
-            }
-        }
-        Ok(None)
-    }
+    Ok(jpath_shm(rel)?.and_then(|shm| shm.slots.iter().find_map(|slot| slot.load(key))))
 }
 pub(crate) fn jpath_shm_store(rel: &sift_abi::HostRel, key: &JpathKey, covered: bool) -> Result<(), SiftError> {
-    unsafe {
-        let shm = jpath_shm_get(rel)?;
-        if shm.is_null() {
-            return Ok(());
-        }
-        let sref = &*shm;
-        let mut target: Option<usize> = None;
-        for (i, sl) in sref.slots.iter().enumerate() {
-            let s1 = sl.seq.load(Ordering::Relaxed);
-            if s1 == 0 && target.is_none() {
-                target = Some(i);
-            } else if s1 != 0 && (s1 & 1) == 0 {
-                fence(Ordering::Acquire);
-                let k = ptr::read_volatile(&raw const sl.key);
-                fence(Ordering::Acquire);
-                if sl.seq.load(Ordering::Relaxed) == s1 && k == *key {
-                    target = Some(i);
-                    break;
-                }
-            }
-        }
-        let idx =
-            target.unwrap_or_else(|| (sref.next_victim.fetch_add(1, Ordering::Relaxed) as usize) % JPATH_CACHE_SLOTS);
-        let sl = &sref.slots[idx];
-        let s = sl.seq.load(Ordering::Relaxed);
-        if (s & 1) != 0 || sl.seq.compare_exchange(s, s.wrapping_add(1), Ordering::Relaxed, Ordering::Relaxed).is_err()
-        {
-            return Ok(());
-        }
-        fence(Ordering::Release);
-        let mut_sl = (&raw const *sl).cast_mut();
-        ptr::write_volatile(&raw mut (*mut_sl).key, *key);
-        ptr::write_volatile(&raw mut (*mut_sl).covered, covered);
-        fence(Ordering::Release);
-        let next = s.wrapping_add(2);
-        sl.seq.store(if next == 0 { 2 } else { next }, Ordering::Relaxed);
-        Ok(())
-    }
+    let Some(shm) = jpath_shm(rel)? else { return Ok(()) };
+    let held = || shm.slots.iter().find(|slot| slot.load(key).is_some());
+    let slot = held()
+        .or_else(|| shm.slots.iter().find(|slot| slot.is_empty()))
+        .unwrap_or_else(|| &shm.slots[shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % JPATH_CACHE_SLOTS]);
+    slot.store(key, covered);
+    Ok(())
 }
 pub(crate) fn plan_unhydrated_tail_hash(
     rel: &sift_abi::HostRel,

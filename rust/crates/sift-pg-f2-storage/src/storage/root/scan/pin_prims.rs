@@ -78,7 +78,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                 cx.as_ptr(),
                 rel.as_ptr(),
                 ptr::from_ref(schema).cast_mut(),
-                ptr::from_ref(pin).cast_mut(),
+                ptr::from_mut(pin),
                 window.tpreds.cast_mut(),
                 filters,
                 window.tcf_ok,

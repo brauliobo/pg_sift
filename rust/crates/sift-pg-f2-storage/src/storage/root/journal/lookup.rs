@@ -114,15 +114,14 @@ pub(crate) unsafe fn journal_ended_inner(
     replacement: Option<&HeapTupleData>,
 ) -> Result<(), SiftError> {
     unsafe {
+        // The C takes mutable tuples, so it gets headers of its own.
+        let (mut old_head, mut new_head) = (*old, replacement.copied());
+        let old_arg = &raw mut old_head;
+        let new_arg = new_head.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
         let mut attrs = u64::MAX;
         if replacement.is_some() {
             sift_f2s3_jrnl_visit(2, 1);
-            sift_pg_base::host_result!(sift_f2s3_jrnl_changed_attrs_try(
-                heap.as_ptr(),
-                ptr::from_ref(old).cast_mut(),
-                replacement.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut()),
-                &mut attrs
-            ))?;
+            sift_pg_base::host_result!(sift_f2s3_jrnl_changed_attrs_try(heap.as_ptr(), old_arg, new_arg, &mut attrs))?;
         }
         let mut old_null = false;
         let mut old_ok = false;
@@ -133,8 +132,8 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut tid = 0u64;
         sift_pg_base::host_result!(sift_f2s3_jrnl_ended_keys_try(
             heap.as_ptr(),
-            ptr::from_ref(old).cast_mut(),
-            replacement.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut()),
+            old_arg,
+            new_arg,
             att,
             attrs,
             &mut old_null,

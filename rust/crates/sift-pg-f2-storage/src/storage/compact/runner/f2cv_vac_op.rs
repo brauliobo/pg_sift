@@ -225,7 +225,7 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel, need_str_dicts: *mut boo
             crate::c::sift_host_free(oids_p);
         }
         if is_index {
-            crate::f2::storage::store::types::sift_store_close_table(&*heap.cast::<sift_abi::HostRel>());
+            sift_pg_base::pg::externs::table_close(heap.cast(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
         sift_pg_base::guard::write_opt(need_str_dicts, needs);
         sift_pg_base::guard::write_opt(granule_only, found && gonly);
