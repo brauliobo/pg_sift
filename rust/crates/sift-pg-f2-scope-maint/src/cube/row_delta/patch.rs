@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         }
         with_l2_and_psub(old, p, |l2, psub| {
             let (mut sub_granules, mut new_l0_slices) = (ptr::null_mut(), 0u32);
-            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut new_l0_slices);
+            sift_f2a_refresh_job_row_delta_info(&mut *job, &mut sub_granules, &mut new_l0_slices);
             let mut dl = Delta {
                 spec_shape,
                 bin_cut,
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
         with_l2_and_psub(old, p, |l2, psub| {
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(&*spec);
             let (mut sub_granules, mut cur_new_l0) = (ptr::null_mut(), 0u32);
-            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut cur_new_l0);
+            sift_f2a_refresh_job_row_delta_info(&mut *job, &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
             let mut dl = Delta {
                 spec_shape,

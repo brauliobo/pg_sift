@@ -8,7 +8,7 @@ use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn pcw_pools_fields(p: *mut c_void) -> (*mut c_void, *mut c_void, *mut c_void, *mut c_void) {
     let (mut blob, mut dir, mut sort) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     let mut budget = ptr::null_mut();
-    unsafe { sift_f2a_pcw_pools_fields(p.cast(), &mut blob, &mut dir, &mut sort, &mut budget) };
+    unsafe { sift_f2a_pcw_pools_fields(&mut *p.cast(), &mut blob, &mut dir, &mut sort, &mut budget) };
     (blob, dir, sort, budget)
 }
 pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(

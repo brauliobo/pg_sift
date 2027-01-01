@@ -241,8 +241,8 @@ pub unsafe fn sift_sday_init(t: *mut SiftScopeDayTableC) {
         unsafe { t.write(SiftScopeDayTableC::default()) };
     }
 }
-pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
-    unsafe { (*t).clear() };
+pub(crate) unsafe fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
+    (*t).clear();
 }
 pub unsafe fn sift_sday_free(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {

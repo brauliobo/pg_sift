@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void) -> Result<(), sift
     let mut entry_sort = core::ptr::null_mut();
     let mut sort_budget = core::ptr::null_mut();
     unsafe {
-        sift_f2a_pcw_pools_fields(p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
+        sift_f2a_pcw_pools_fields(&mut *p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
         crate::f2::cube::pool::sort::sift_scpool_close(blob_pool.cast());
         crate::f2::cube::pool::sort::sift_scsort_close(&mut *entry_sort.cast());
     }
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     unsafe {
         let mut snap = SiftRefreshJobSnapC::default();
         let j = {
-            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_get(&*job, &mut snap);
             snap
         };
         let mut out = (*job).spec.scratch;

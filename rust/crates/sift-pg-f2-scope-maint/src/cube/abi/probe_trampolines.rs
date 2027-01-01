@@ -101,7 +101,7 @@ unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
 unsafe extern "C" fn pck2_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(st.cast(), pos)
+        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(&mut *st.cast(), pos)
     }
 }
 unsafe extern "C" fn pck2_pr_close(arg: *mut c_void) {
@@ -126,7 +126,7 @@ unsafe extern "C" fn cow_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
 unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st.cast(), pos)
+        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(&mut *st.cast(), pos)
     }
 }
 #[inline]

@@ -137,8 +137,8 @@ unsafe fn finish_part_swap_job(
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &raw mut snap);
-            sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
+            sift_f2a_rjob_get(&*job, &mut snap);
+            sift_f2a_refresh_spec_info_raw(&*spec, &mut sinfo);
             (snap, sinfo)
         };
         let nkeys = keys.len() as u32;
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
         };
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let (snap, oldr, sub_g_ptr) = {
-            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_get(&*job, &mut snap);
             (snap, old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut touched = Vec::new();
@@ -403,8 +403,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo, oldr, sub_g_ptr) = {
-            sift_f2a_rjob_get(&*job, &raw mut snap);
-            sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
+            sift_f2a_rjob_get(&*job, &mut snap);
+            sift_f2a_refresh_spec_info_raw(&*spec, &mut sinfo);
             (snap, sinfo, old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];

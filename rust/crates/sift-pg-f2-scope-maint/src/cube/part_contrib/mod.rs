@@ -296,7 +296,7 @@ unsafe fn pcw_push_entry(
         let (mut blob_pool, mut dir_pool, mut entry_sort) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut sort_budget = ptr::null_mut();
         sift_f2a_phase_visit_pcontrib(5);
-        sift_f2a_pcw_pools_fields(wr.p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
+        sift_f2a_pcw_pools_fields(&mut *wr.p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut ost = PcontribOrderState::from_pad(wr.pad);
         let pools_ptr = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();

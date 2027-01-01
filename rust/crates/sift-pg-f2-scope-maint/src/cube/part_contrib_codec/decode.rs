@@ -229,7 +229,7 @@ pub(crate) unsafe fn load_cold_opts(
             }
             if has_time && (need_days || dual) && (folded_blobs == 0 || missing_blob_days) && !tables.all.is_null() {
                 if !tables.days.is_null() {
-                    crate::f2::cube::dayblock::sift_sday_clear(tables.days);
+                    crate::f2::cube::dayblock::sift_sday_clear(&mut *tables.days);
                 }
                 if !tables.excl.is_null() {
                     crate::f2::cube::dayblock::sift_sday_clear(&mut (&mut *tables.excl).days);

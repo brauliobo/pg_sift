@@ -49,8 +49,8 @@ pub unsafe fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'
     rec.l2block_len = len;
 }
 
-pub(crate) unsafe fn close_sort_files(s: *mut SiftScopeSortC) {
-    for pool in unsafe { &mut (*s).pool } {
+pub(crate) unsafe fn close_sort_files(s: &mut SiftScopeSortC) {
+    for pool in &mut (*s).pool {
         pool.spill.close_files();
     }
 }
@@ -72,7 +72,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
         }
         b.spills.spill.close_files();
         sift_f2a_sbld_end_close_files(&raw mut b.end_work);
-        close_sort_files((&raw mut b.homes.parts).cast());
+        close_sort_files(&mut *((&raw mut b.homes.parts).cast()));
         let [raw_a, raw_b] = &mut b.raw;
         for pool in [&mut b.l0pool, &mut b.entries_pool, &mut b.l1pool, raw_a, raw_b] {
             pool.spill.close_files();
@@ -215,24 +215,22 @@ pub unsafe fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
         let p = &mut *p_v;
         p.blob_pool.spill.close_files();
         p.dir_pool.spill.close_files();
-        close_sort_files(&raw mut p.entry_sort);
+        close_sort_files(&mut p.entry_sort);
     }
 }
 #[inline]
 pub unsafe fn sift_f2a_pcw_pools_fields(
-    p_v: *mut RustPcwPools,
+    p_v: &mut RustPcwPools,
     blob_pool: &mut *mut c_void,
     dir_pool: &mut *mut c_void,
     entry_sort: &mut *mut c_void,
     sort_budget: &mut *mut c_void,
 ) {
-    unsafe {
-        let p = &mut *p_v;
-        *blob_pool = (&raw mut p.blob_pool).cast();
-        *dir_pool = (&raw mut p.dir_pool).cast();
-        *entry_sort = (&raw mut p.entry_sort).cast();
-        *sort_budget = p.entry_sort.budget.cast();
-    }
+    let p = &mut *p_v;
+    *blob_pool = (&raw mut p.blob_pool).cast();
+    *dir_pool = (&raw mut p.dir_pool).cast();
+    *entry_sort = (&raw mut p.entry_sort).cast();
+    *sort_budget = p.entry_sort.budget.cast();
 }
 
 #[inline]

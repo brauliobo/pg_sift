@@ -6,17 +6,15 @@ use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress
 use sift_pg_base::pg::PgBytes;
 #[inline]
 pub unsafe fn sift_f2a_part_source_info(
-    source: *const SiftScopePartSourceC,
+    source: &SiftScopePartSourceC,
     nparts_out: &mut u32,
     max_gen_out: &mut u64,
     has_owners_out: &mut bool,
 ) {
-    unsafe {
-        let s = &*source;
-        *nparts_out = s.nparts;
-        *max_gen_out = s.max_gen;
-        *has_owners_out = s.has_owners;
-    }
+    let s = &*source;
+    *nparts_out = s.nparts;
+    *max_gen_out = s.max_gen;
+    *has_owners_out = s.has_owners;
 }
 #[inline]
 pub unsafe fn sift_f2a_part_source_write(
@@ -302,8 +300,8 @@ pub unsafe fn sift_f2a_handoff_finish(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_writer_abort(hw: *mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
-    unsafe { &mut *hw }.lz4.close_files();
+pub unsafe fn sift_f2a_handoff_writer_abort(hw: &mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
+    (&mut *hw).lz4.close_files();
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_open(

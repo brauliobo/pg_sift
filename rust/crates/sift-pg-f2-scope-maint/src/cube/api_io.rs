@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_v3_key_months(
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_v3_part_owner_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u64 {
-    unsafe { rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_owner_at(m, i, o)) }
+    unsafe { rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_owner_at(m, i, &mut *o)) }
 }
 pub(crate) unsafe fn sift_v3_part_phys_first_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u32 {
     unsafe { rs_out(0u32, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_phys_first_at(m, i, &mut *o)) }
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_v3_resolve_local(
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_v3_unreachable_bytes(m: &crate::cube::abi::SiftScopeMetaC) -> u64 {
-    unsafe { rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_unreachable_bytes(m, o)) }
+    unsafe { rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_unreachable_bytes(m, &mut *o)) }
 }
 pub(crate) unsafe fn sift_scope_dirty_fast(
     old: &SiftScopeMetaC,

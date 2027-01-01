@@ -250,8 +250,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState<'_>, pos: u32) -> i64 {
-    let p = unsafe {
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: &mut Pck2ProbeState<'_>, pos: u32) -> i64 {
+    let p = {
         sift_f2a_phase_visit_pck2(19);
         &*arg
     };

@@ -61,7 +61,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
             }
         }
         sift_f2a_scsort_init_mpost(ar.recs.as_mut_ptr().cast(), mcxt, budget.cast(), size_of::<SiftMpostRecC>())?;
-        let cap = sift_f2a_scsort_cap((ar.recs.as_ptr()).cast());
+        let cap = sift_f2a_scsort_cap(&*((ar.recs.as_ptr()).cast()));
         ar.rec_limit = lim.min(cap);
         Ok(())
     }
@@ -132,7 +132,7 @@ fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarseC> {
 }
 fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
     unsafe {
-        let rn = sift_f2a_scsort_len((a.recs.as_ptr()).cast());
+        let rn = sift_f2a_scsort_len(&*((a.recs.as_ptr()).cast()));
         if rn + u64::from(extra) > a.rec_limit {
             return false;
         }

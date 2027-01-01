@@ -220,19 +220,17 @@ pub(crate) fn dayblock_pack_month_vec(
 pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
-    dt: *const SiftScopeDayTableC,
+    dt: &SiftScopeDayTableC,
     start: u32,
     nentries: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    entry: *mut SiftScopeDayBlockEntryC,
+    entry: &mut SiftScopeDayBlockEntryC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cur_len = out.len();
-        let mut buf = Vec::new();
-        dayblock_pack_month_vec(key_ord, month_id, &*dt, start, nentries, cur_len - base, &mut buf, &mut *entry)?;
-        out.append(&buf)
-    }
+    let cur_len = out.len();
+    let mut buf = Vec::new();
+    dayblock_pack_month_vec(key_ord, month_id, &*dt, start, nentries, cur_len - base, &mut buf, &mut *entry)?;
+    out.append(&buf)
 }
 pub(crate) fn dayblock_raw_inner<'a>(
     bytes: &'a [u8],

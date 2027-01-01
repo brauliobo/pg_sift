@@ -118,13 +118,13 @@ pub(crate) fn lower_bound_u32(
 #[inline]
 pub(crate) unsafe fn resolve_root_ord(
     m: &abi::SiftScopeMetaC,
-    root: *const abi::SiftScopeL2RootC,
+    root: &abi::SiftScopeL2RootC,
     cached_ord: u32,
 ) -> Result<u32, sift_host::SiftError> {
     if cached_ord != u32::MAX {
         return Ok(cached_ord);
     }
-    object::sift_rs_f2a_scope_root_ordinal(m, unsafe { &*root })
+    object::sift_rs_f2a_scope_root_ordinal(m, &*root)
 }
 pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,

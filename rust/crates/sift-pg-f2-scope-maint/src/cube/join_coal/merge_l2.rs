@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 }
             }
             if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
-                let ord = crate::f2::cube::resolve_root_ord(&*m, sr.root, sr.root_ord)?;
+                let ord = crate::f2::cube::resolve_root_ord(&*m, &*sr.root, sr.root_ord)?;
                 if ord == u32::MAX {
                     return Err(crate::err_of(
                         SiftStatus::ErrInvariant,

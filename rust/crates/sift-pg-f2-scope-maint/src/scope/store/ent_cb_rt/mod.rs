@@ -92,7 +92,7 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
         if *live {
             sift_scube_clear(&mut *all_p);
             sift_smonth_clear(&mut *months_p.cast());
-            sift_sday_clear(days_p.cast());
+            sift_sday_clear(&mut *days_p.cast());
         } else {
             sift_scube_init(all_p, sc.shape);
             sift_smonth_init(months_p.cast());

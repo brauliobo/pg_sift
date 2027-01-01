@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_get(&*job, &mut snap);
             sift_f2a_rjob_spec_info(job, &raw mut sinfo);
             (snap, sinfo)
         };

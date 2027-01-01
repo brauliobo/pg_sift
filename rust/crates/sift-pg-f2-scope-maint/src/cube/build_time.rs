@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             used += excl_time;
             key_used += excl_time + sift_scube_bytes(&ex.all);
         }
-        let order_n = sift_f2a_scsort_len(order.cast());
+        let order_n = sift_f2a_scsort_len(&*order.cast());
         if (used == 0 || (used <= budget / 2 && key_used <= budget * 3 / 4)) && (!finish || order_n == 0) {
             return Ok(());
         }
@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         } = sbld_time_info(&mut *b);
         let order_sec = sift_f2a_scsort_finish(order_sort)?;
         let mut out = TimeOutput {
-            st: crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(st_stream.cast()),
+            st: crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(&mut *st_stream.cast()),
             block: blk_pool,
             directory: dir_pool,
             root: &mut (&mut *rec).root,

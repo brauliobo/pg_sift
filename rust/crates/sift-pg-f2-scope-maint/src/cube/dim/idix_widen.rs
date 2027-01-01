@@ -147,13 +147,13 @@ fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     s: &SiftScopeShapeC,
     dims: *mut SiftScopeDimC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     row: u32,
     valid: &[bool],
     bin_cut: *const [f64; 2],
     bytes_io: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let (sr, _rr) = unsafe { (&*s, &*r) };
+    let (sr, _rr) = (&*s, &*r);
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {

@@ -44,7 +44,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let (mut retired_lossless, mut has_spec) = (false, false);
         if !spec.is_null() {
             has_spec = true;
-            sift_f2a_spec_sub_info(spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
+            sift_f2a_spec_sub_info(&*spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
             if !old_src.is_null() {
                 src = old_src;
             }

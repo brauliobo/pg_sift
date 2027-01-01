@@ -208,18 +208,18 @@ unsafe fn add_leaves(
     }
 }
 unsafe fn sub_cube_proj(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
-    loss: *mut SiftScopeSubLossC,
+    dst: &mut SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
+    loss: &mut SiftScopeSubLossC,
     as_l1: bool,
 ) -> Result<u32, SiftError> {
-    let (dsh, ssh) = unsafe { (&(&*dst).shape, &(&*src).shape) };
+    let (dsh, ssh) = (&(&*dst).shape, &(&*src).shape);
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
         unsafe { sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask) }?;
         return Ok(mask);
     }
-    let source = unsafe { &*src };
+    let source = &*src;
     let proj = SiftScopeCubeAccC {
         shape: *dsh,
         dim: Default::default(),
@@ -262,7 +262,7 @@ unsafe fn sub_month_table(
                 continue;
             }
             let mut mloss = SiftScopeSubLossC::default();
-            let _ = sub_cube_proj(dm, &sme.cube, &mut mloss, as_l1)?;
+            let _ = sub_cube_proj(&mut *dm, &sme.cube, &mut mloss, as_l1)?;
             loss_or(loss, &mloss);
             if mloss.time_lost {
                 tl = true;

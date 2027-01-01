@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         let mut src_has_owners = false;
         if !emr.source.is_null() {
             let (mut _np, mut _mg) = (0u32, 0u64);
-            sift_f2a_part_source_info(emr.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
+            sift_f2a_part_source_info(&*emr.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
         }
         let has_owners = src_has_owners || !emr.part_owners.is_null();
         hr.magic = SIFT_SMETA_META_MAGIC;

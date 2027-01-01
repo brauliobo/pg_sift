@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         st?;
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (sinfo, oldr) = {
-            sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
+            sift_f2a_refresh_spec_info_raw(&*spec, &mut sinfo);
             (sinfo, old)
         };
         let np = oldr.hdr.nparts;
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         pfree(pass);
         sift_f2a_rjob_set_plans(&mut *job, plans, ndirty);
         let _ = sift_rs_f2a_refresh_free_plans(job);
-        sift_f2a_rjob_get(&*job, &raw mut snap);
+        sift_f2a_rjob_get(&*job, &mut snap);
         let sn = snap;
         pfree(parts);
         pfree(part_ids);

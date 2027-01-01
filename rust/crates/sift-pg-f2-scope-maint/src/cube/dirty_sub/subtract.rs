@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     unsafe {
         *exact_out = false;
         let pr = &mut *p;
-        let ord = crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord)?;
+        let ord = crate::f2::cube::resolve_root_ord(old, &*pr.old, pr.old_ord)?;
         if ord == u32::MAX {
             return Ok(());
         }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         let mut bin_cut: *const [f64; 2] = ptr::null();
         let mut retired_lossless = false;
         if !spec.is_null() {
-            sift_f2a_spec_sub_info(spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
+            sift_f2a_spec_sub_info(&*spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
         }
         let lossless_ret = nretired > 0 && !spec.is_null() && retired_lossless && dirty.is_null();
         let by_dirty = sift_dset_gone_dirty(dirty);
