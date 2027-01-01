@@ -393,7 +393,12 @@ fn ql_ext_tail(
                 out[1] = u64::from(hd);
             }
             5 => ap.spec.jsonqual = lappend(ap.spec.jsonqual.cast(), b)?.cast(),
-            6 => out[0] = u64::from(unsafe { sift_agg_text_clause(ap.rel.cast(), b_p.cast()) }?),
+            6 => {
+                // SAFETY: the planner keeps the relation and the restriction.
+                let (rel, ri) =
+                    unsafe { (sift_pg_base::pg::planner::live(ap.rel)?, sift_pg_base::pg::planner::live(b_p)?) };
+                out[0] = u64::from(sift_agg_text_clause(rel, ri)?)
+            }
             7 => ap.batch_quals = lappend(ap.batch_quals.cast(), b)?.cast(),
             8 => ap.heap_rows = true,
             9 => {

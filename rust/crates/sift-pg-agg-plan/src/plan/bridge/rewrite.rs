@@ -25,7 +25,6 @@ pub use crate::ile::keys_src::{
     sift_agg_table_qual_cost,
 };
 pub use crate::ile::lat_plan::sift_agg_lateral_adopt;
-pub use crate::ile::periodic_text::{sift_agg_search_key_first, sift_agg_text_clause};
 pub use crate::ile::safety::agg_inner_quals;
 pub use crate::ile::safety::agg_rte_raises_itself;
 pub use crate::ile::safety::{

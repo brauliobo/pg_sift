@@ -88,7 +88,7 @@ pub fn store_ops_may_own(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftEr
         sift_store_ops_may_own(am as u32, false)
             && hyb_serves(store_ops_for_oid(oid as u32, false)?.cast_mut().cast::<PgNode>())
     };
-    let ti = u64::from(crate::ile::periodic_text::text_index_ok(a0)?);
+    let ti = u64::from(crate::ile::periodic_text::text_index_ok(am as u32, hyp != 0, pred == 0 || pok != 0)?);
     Ok((
         oid | ((nc as u32 as u64) << 32),
         ti | (u64::from(cand) << 1)
@@ -452,5 +452,7 @@ pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(a2)?))
 }
 pub fn search_key_first(root: *mut PgNode, rel: *mut PgNode, rows: f64) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_agg_search_key_first(PgRef::from_raw((root).cast()), (rel).cast(), rows) }.map(u64::from)? != 0)
+    // SAFETY: the planner keeps its state and the relation.
+    let (root, rel) = unsafe { (PgRef::from_raw(root.cast()), sift_pg_base::pg::planner::live(rel)?) };
+    Ok(unsafe { sift_agg_search_key_first(root, rel, rows) }.map(u64::from)? != 0)
 }

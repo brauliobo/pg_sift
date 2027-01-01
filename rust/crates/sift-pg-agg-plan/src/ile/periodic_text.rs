@@ -277,8 +277,8 @@ fn text_index(index: Index<'_>, am: u64) -> bool {
     u64::from(index.relam()) == am && !index.hypothetical() && (index.indpred().is_empty() || index.pred_ok())
 }
 
-pub(crate) fn text_index_ok(ix: *const PgNode) -> Result<bool, SiftError> {
-    Ok(text_index(unsafe { planner::live(ix)? }, native::catalog_raw()?[0]))
+pub(crate) fn text_index_ok(am: u32, hypothetical: bool, usable: bool) -> Result<bool, SiftError> {
+    Ok(u64::from(am) == native::catalog_raw()?[0] && !hypothetical && usable)
 }
 
 fn text_query_given(q: Expr<'_>) -> bool {
@@ -347,8 +347,7 @@ fn text_clause(rel: Relation<'_>, restriction: PgRef<'_, RestrictInfo>, am: u64)
     Ok(false)
 }
 
-pub unsafe fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
-    let (rel, ri) = unsafe { (planner::live(rel)?, planner::live(ri)?) };
+pub fn sift_agg_text_clause(rel: Relation<'_>, ri: PgRef<'_, RestrictInfo>) -> Result<bool, SiftError> {
     text_clause(rel, ri, native::catalog_raw()?[0])
 }
 
@@ -407,13 +406,13 @@ fn search_key_first<'p>(plan: Planning<'p>, rel: Relation<'p>, postings: f64) ->
 
 pub unsafe fn sift_agg_search_key_first(
     root: PlanRootOpt<'_>,
-    rel: *mut c_void,
+    rel: Relation<'_>,
     postings: f64,
 ) -> Result<bool, SiftError> {
     if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
         return Ok(false);
     }
-    unsafe { planning(root.as_ptr().cast(), |plan| search_key_first(plan, planner::live(rel)?, postings)) }
+    unsafe { planning(root.as_ptr().cast(), |plan| search_key_first(plan, rel, postings)) }
 }
 /* ---- BM25 text execution state ---- */
 use super::pg::leaf_ptr;

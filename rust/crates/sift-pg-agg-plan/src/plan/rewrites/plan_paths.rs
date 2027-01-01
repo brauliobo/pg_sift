@@ -171,9 +171,8 @@ pub fn add_join_path_impl(
             let relid = read::relopt_relid(rel) & 0xFFFF;
             let filters = PgListRef::from_raw(ap.text_filters().as_ptr().cast());
             let tsel = crate::plan::pb::cost_scan::quals_sel_rs(PgRef::from_raw(root.cast()), filters, relid as i32)?;
-            if sift_agg_search_key_first(PgRef::from_raw((root).cast()), (rel).cast(), tuples * tsel).map(u64::from)?
-                != 0
-            {
+            let indexed = sift_pg_base::pg::planner::live(rel)?;
+            if sift_agg_search_key_first(PgRef::from_raw(root.cast()), indexed, tuples * tsel).map(u64::from)? != 0 {
                 let msg = "a scan of a btree on the other conditions reads fewer rows than the scan walks postings";
                 crate::plan::pb::refuse::agg_refuse_rs("search", AGG_REFUSE_COST, Some(msg), 0.0, -1.0)?;
                 return Ok(());
