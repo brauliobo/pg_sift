@@ -551,7 +551,7 @@ pub(super) unsafe fn participate(
             #[cfg(not(feature = "testing"))]
             {
                 (*pcb).build = ptr::null_mut();
-                sift_scope_build_end(b, ptr::null_mut());
+                sift_scope_build_end(&mut *b, ptr::null_mut());
             }
             let _ = sift_pg_w6b_mem_used(&mut *mem);
             #[cfg(feature = "testing")]
