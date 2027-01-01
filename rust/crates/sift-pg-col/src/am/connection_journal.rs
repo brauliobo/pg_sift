@@ -299,7 +299,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &Ho
     unsafe {
         let rk = option_text(index, 21).0.unwrap_or(c"auto");
         let cn = option_text(index, 8).0.unwrap_or(c"");
-        if crate::host::agg::sift_rs_col_is_scope_journal(rk.as_ptr(), cn.as_ptr()) {
+        if sift_col_am::am_orch::is_scope_journal_opts(rk.to_str().unwrap_or(""), cn.to_str().unwrap_or("")) {
             return Ok(true);
         }
         let (mut cc_i1, mut cc_p2, mut cc_u0) = (0i64, ptr::null_mut(), 0u64);

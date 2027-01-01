@@ -6,7 +6,7 @@ pub use crate::am::connection_api::{col_track_entry_try, sift_col_track_ctid};
 pub use crate::am::index_api::{sift_col_am_oid, sift_col_is_index, sift_col_is_index_oid};
 pub(super) use crate::am::index_options::SIFT_KLL_COLUMNS_PER_PART;
 use crate::am::relation_access::{attribute_info, cm_rel_info, option_text};
-use crate::host::agg::sift_rs_col_is_scope_journal;
+
 use crate::host::table::{
     sift_rs_col_amoptions, sift_rs_col_drain_writers, sift_rs_col_flush_held, sift_rs_col_key_cut_strip,
     sift_rs_col_ops_of_major, sift_rs_col_option_error, sift_rs_col_route_ambeginscan, sift_rs_col_route_ambuild,
@@ -169,7 +169,11 @@ pub unsafe extern "C" fn sift_col_key_order_auto_pending(index: *mut sift_abi::H
     unsafe { key_order_is_auto_pending(option_text(&*index, 7).0.and_then(|p| p.to_str().ok()).unwrap_or("")) }
 }
 pub unsafe extern "C" fn sift_col_is_scope_journal(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_rs_col_is_scope_journal(sift_col_options_row_key(index), sift_col_options_connect(index)) }
+    unsafe {
+        let rk = option_text(&*index, 21).0.unwrap_or(c"auto");
+        let cn = option_text(&*index, 8).0.unwrap_or(c"");
+        sift_col_am::am_orch::is_scope_journal_opts(rk.to_str().unwrap_or(""), cn.to_str().unwrap_or(""))
+    }
 }
 pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {

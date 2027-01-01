@@ -22,7 +22,6 @@ macro_rules! pg_services {
 }
 pg_services! {
     crate::agg::plan::bridge::support => [sift_agg_class],
-    sift_pg_col::am::orchestration => [sift_rs_col_is_scope_journal],
     crate::agg::plan::maint::entry => [sift_index_quarantined, sift_maint_inputs, sift_mops_of, sift_mops_rewrite_ex],
     crate::agg::plan::maint::orch => [sift_rs_mops_promote_locked],
     crate::agg::plan::node::misc => [sift_agg_spec_cubeable],

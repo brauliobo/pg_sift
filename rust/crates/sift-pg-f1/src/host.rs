@@ -105,8 +105,6 @@ c_safe fn sift_col_key_numeric(scale: i32, key: i64) -> usize;
 rs_unsafe fn sift_agg_spec_vatt_col(spec: *const CSiftAggSpec, attno: i32, typid: u32, scale: i32) -> CSiftAggCol;
 rs_unsafe fn sift_agg_refusal_row(i: i32, slug: *mut *const c_char, text: *mut *const c_char, action: *mut *const c_char, limit: *mut bool) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool;
-#[cfg(feature = "host-pg")]
 rs_safe fn sift_rs_mops_promote_locked(ops: &sift_abi::HostMaintOps, index: &HostRel, seal_active: bool, propagate: bool) -> Result<i32, SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_index_quarantined(index: *mut HostRel) -> bool;

@@ -1,18 +1,15 @@
 use crate::guard::opt_slice;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_col_am::am_orch::{
-    bpchar_pad_spaces, classify_parent_resolve_err, expand_key_order_offsets, is_scope_journal_opts,
-    rekey_hash_matches_any, sqlstate_for_tag, track_ctid_for_row_key, track_is_xact_end_event,
+    bpchar_pad_spaces, classify_parent_resolve_err, expand_key_order_offsets, rekey_hash_matches_any, sqlstate_for_tag,
+    track_ctid_for_row_key, track_is_xact_end_event,
 };
-use sift_pg_base::guard::cstr_or_empty;
+
 pub extern "C" fn sift_rs_col_sqlstate_for_tag(tag: c_int) -> c_int {
     sqlstate_for_tag(tag)
 }
 pub fn sift_rs_col_track_ctid(tracks_addresses: bool, rk: &core::ffi::CStr) -> bool {
     track_ctid_for_row_key(tracks_addresses, rk.to_str().unwrap_or_default())
-}
-pub unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool {
-    unsafe { is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)) }
 }
 pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
     ko_names: *const c_int,

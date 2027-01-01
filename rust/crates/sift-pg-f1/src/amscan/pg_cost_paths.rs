@@ -8,7 +8,6 @@ use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
 use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
-use crate::host::sift_rs_col_is_scope_journal;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
@@ -25,6 +24,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TI
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_col_am::preds::COL_STRAT_LIKE;
 use sift_host::SiftError;
+use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg_leaf;
 const COL_STRAT_STARTS_WITH: i32 = 8;
 const SIFT_COST_COL_US_PER_UNIT: f64 = 1.75;
@@ -80,7 +80,7 @@ pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, Sif
         let rk = opt_str(rel, 0);
         let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel).try_run()?;
         let conn = rc.p1.cast::<c_char>();
-        Ok(sift_rs_col_is_scope_journal(rk, conn))
+        Ok(sift_col_am::am_orch::is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)))
     }
 }
 pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
