@@ -5,10 +5,9 @@ use super::abi::{
 use super::host::{
     list_replace, pg_alloc_cur, pg_bms_free, pg_lappend, pg_list_len, pp_derived_bound, pp_derived_cursor_open,
     pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_plan_base_oid,
-    pp_dvd_horizon_open, pp_expr_predicate_implied_by, pp_index_close, pp_preagg_cd_read,
-    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_packed_dv, rel_info, rel_schema, run_pg_res,
-    sift_derived_cursor_find, sift_derived_granule_record, sift_derived_part_id, sift_f2agg_mcxt_create,
-    sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
+    pp_expr_predicate_implied_by, pp_index_close, pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2,
+    pp_preagg_packed_dv, rel_info, rel_schema, run_pg_res, sift_derived_cursor_find, sift_derived_granule_record,
+    sift_derived_part_id, sift_f2agg_mcxt_create, sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
 };
 use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot, preagg_dv_current,
@@ -34,7 +33,7 @@ use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
-use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::{SiftR3DvdDeserializeArgs, sift_r3_dvd_deserialize};
+use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::sift_r3_dvd_deserialize;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::part::base::api::sift_r3_part_read_section;
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
@@ -542,13 +541,13 @@ pub(crate) unsafe fn part_baseline_inner(
             sift_pg_col::host::types::PartReader::borrow(&*stored.index, part.cast())?,
             SEC_DELVEC,
         )?;
-        let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
-        let hdr_p = section.map_or(ptr::null_mut::<c_void>(), |bytes| bytes.into_raw().cast());
+        let Some(bytes) = section else { return Ok(None) };
+        let len = bytes.len() as u64;
         use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
-        if hdr_p.is_null() || len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
+        if len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
             return Ok(None);
         }
-        let hdr = &*hdr_p.cast::<CDvHeaderData>();
+        let hdr = &*bytes.as_ptr().cast::<CDvHeaderData>();
         if hdr.ngranules != ng
             || hdr.part_gen != rr.link.src_gen
             || hdr.dv_gen == 0
@@ -557,31 +556,14 @@ pub(crate) unsafe fn part_baseline_inner(
         {
             return Ok(None);
         }
-        let rows = pg_alloc_cur((ng as usize) * size_of::<u16>(), false)?.cast::<u16>();
-        for g in 0..ng {
-            *rows.add(g as usize) = dir[g as usize].nrows as u16;
-        }
-        let mut hz: sift_pg_f2_storage::storage::l0::delvec::CDvHorizon = sift_pg_base::zero::FromZeros::new_zeroed();
-        pp_dvd_horizon_open(&mut hz)?;
-        let mut why = ptr::null();
-        let mut dv_out: *mut c_void = ptr::null_mut();
-        sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
-            bytes: hdr_p.cast(),
-            len: len as u32,
-            part_gen: rr.link.src_gen,
-            dv_gen: hdr.dv_gen,
-            granule_rows: rows,
-            ops: &hz.ops,
-            why: &mut why,
-            out: ptr::addr_of_mut!(dv_out).cast(),
-        })?;
-        if !why.is_null() {
-            let reason = sift_pg_base::guard::opt_cstr(why).unwrap_or("damaged");
-            return Err(sift_pg_f2_storage::storage::common::corrupt_err(format!(
-                "The baseline deletion vector is damaged: {reason}."
-            )));
-        }
-        Ok(NonNull::new(dv_out.cast()))
+        let rows: Vec<_> = dir.iter().map(|g| g.nrows as u16).collect();
+        let hz = sift_pg_f2_storage::storage::l0::delvec::dv_horizon_open()?;
+        sift_r3_dvd_deserialize(&bytes, rr.link.src_gen, hdr.dv_gen, &rows, &hz.ops)?.map(Some).map_err(|reason| {
+            sift_pg_f2_storage::storage::common::corrupt_err(format!(
+                "The baseline deletion vector is damaged: {}.",
+                reason.to_string_lossy()
+            ))
+        })
     }
 }
 pub(crate) enum GranuleBaseline {
@@ -603,6 +585,6 @@ pub(crate) unsafe fn gran_baseline_inner(
             (r.as_ref(), o.g())
         };
         let Some(dv) = stored_dv(stored, record, o)? else { return Ok(GranuleBaseline::Unavailable) };
-        Ok(GranuleBaseline::Available(NonNull::new(sift_dv_granule(dv.as_ptr(), g).cast_mut())))
+        Ok(GranuleBaseline::Available(NonNull::new(sift_dv_granule(dv.as_ref(), g).cast_mut())))
     }
 }

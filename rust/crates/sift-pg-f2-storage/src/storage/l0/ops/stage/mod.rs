@@ -11,12 +11,12 @@ pub mod updates;
 
 use core::cell::Cell;
 use core::ffi::c_int;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_pg_base::backend_cell::StateCell;
 use std::rc::Rc;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_f2_l0::staged::StagedPart;
 use sift_f2_l0::staged_deletes::StagedDelete;
@@ -26,15 +26,12 @@ use sift_pg_table::rows::{HostRow, new_rows};
 use sift_pg_table::types::CTxnStage;
 
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::col_delta::srv_stage::{sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete, scope_alloc};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete};
 use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells;
-use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageBy, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL, sift_vis_deleted,
-};
+use crate::f2::storage::l0::ops::{CL0Bounds, CStageBy, SIFT_STAGE_HEAP_REFS};
 use crate::f2::storage::l0::rows::{has_wide, has_wide_of};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
@@ -57,7 +54,8 @@ use self::flush::{
     bulk_check, sift_r3_stage_conflict_in, sift_r3_stage_del_pages, sift_r3_stage_flush_deletes,
     sift_r3_stage_flush_rows,
 };
-use self::updates::{sift_r3_stage_drain_updates, sift_r3_stage_queue_update, sift_stage_updates_end_sub};
+pub(crate) use self::updates::sift_r3_stage_queue_update;
+use self::updates::{sift_r3_stage_drain_updates, sift_stage_updates_end_sub};
 
 const SIFT_STAGE_SUB_ABORT: c_int = 3;
 const SIFT_STAGE_SUB_COMMIT: c_int = 4;
@@ -68,12 +66,8 @@ static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
 
 sift_pg_base::pg_backend_local! {
     static STAGES_END: Cell<bool> = const { Cell::new(false) };
-    static STAGES: StateCell<Vec<*mut CTxnStage>> = const { StateCell::new(Vec::new()) };
+    static STAGES: StateCell<Vec<NonNull<CTxnStage>>> = const { StateCell::new(Vec::new()) };
     static HELD: Rc<Cell<u64>> = Rc::default();
-}
-
-pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
-    Ok(unsafe { sift_f2d_alloc_huge(cx.as_ref(), count * size_of::<T>(), zero)? }.cast::<T>())
 }
 
 /// The bytes all stages of this process hold back.
@@ -93,20 +87,8 @@ pub(crate) fn free_parts(parts: Vec<StagedPart>) {
     (crate::host::bindings().crt.sift_mem_release_os)(bytes);
 }
 
-#[inline]
-unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
-    if n == 0 || a == b {
-        return true;
-    }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    unsafe { opt_slice(a, n) == opt_slice(b, n) }
-}
-
-pub(crate) unsafe fn same_part_spec(a: *const CSiftPartSpec, b: *const CSiftPartSpec) -> bool {
+pub(crate) unsafe fn same_part_spec(a: &CSiftPartSpec, b: &CSiftPartSpec) -> bool {
     unsafe {
-        let (a, b) = (&*a, &*b);
         let nc = a.ncols.max(0) as usize;
         let ns = a.nsort.max(0) as usize;
         let nci = a.ncol_ids.max(0) as usize;
@@ -117,16 +99,17 @@ pub(crate) unsafe fn same_part_spec(a: *const CSiftPartSpec, b: *const CSiftPart
             && a.defaults_stamp == b.defaults_stamp
             && a.time_col == b.time_col
             && a.time_cols == b.time_cols
-            && same_bytes_opt(a.kinds.cast(), b.kinds.cast(), nc * 4)
-            && same_bytes_opt(a.sort_cols.cast(), b.sort_cols.cast(), ns * 2)
+            && opt_slice(a.kinds.cast::<u8>(), nc * 4) == opt_slice(b.kinds.cast::<u8>(), nc * 4)
+            && opt_slice(a.sort_cols.cast::<u8>(), ns * 2) == opt_slice(b.sort_cols.cast::<u8>(), ns * 2)
             && a.sort_flags[..ns] == b.sort_flags[..ns]
-            && same_bytes_opt(a.hints, b.hints, nc)
-            && same_bytes_opt(a.scales, b.scales, nc)
-            && same_bytes_opt(a.key_leaf.cast(), b.key_leaf.cast(), nc)
-            && same_bytes_opt(a.map_key.cast(), b.map_key.cast(), nc)
-            && same_bytes_opt(a.parent.cast(), b.parent.cast(), nc * 2)
-            && same_bytes_opt(a.col_ids.cast(), b.col_ids.cast(), nci * 16)
-            && same_bytes_opt(a.defaults.cast(), b.defaults.cast(), a.defaults_len as usize)
+            && opt_slice(a.hints.cast::<u8>(), nc) == opt_slice(b.hints.cast::<u8>(), nc)
+            && opt_slice(a.scales.cast::<u8>(), nc) == opt_slice(b.scales.cast::<u8>(), nc)
+            && opt_slice(a.key_leaf.cast::<u8>(), nc) == opt_slice(b.key_leaf.cast::<u8>(), nc)
+            && opt_slice(a.map_key.cast::<u8>(), nc) == opt_slice(b.map_key.cast::<u8>(), nc)
+            && opt_slice(a.parent.cast::<u8>(), nc * 2) == opt_slice(b.parent.cast::<u8>(), nc * 2)
+            && opt_slice(a.col_ids.cast::<u8>(), nci * 16) == opt_slice(b.col_ids.cast::<u8>(), nci * 16)
+            && opt_slice(a.defaults.cast::<u8>(), a.defaults_len as usize)
+                == opt_slice(b.defaults.cast::<u8>(), a.defaults_len as usize)
     }
 }
 
@@ -152,22 +135,17 @@ fn host_mem_set(st: &mut CTxnStage, bytes: u64) {
     HELD.with(|held| held.set(held.get() + bytes - before));
 }
 
-fn stage_find(loc: &CRelFileLocator) -> *mut CTxnStage {
-    let is_of = |&&st: &&*mut CTxnStage| unsafe { (*st).locator == *loc };
-    STAGES.with_data(|s| s.iter().find(is_of).copied().unwrap_or(ptr::null_mut()))
+fn stage_find(loc: &CRelFileLocator) -> Option<NonNull<CTxnStage>> {
+    STAGES.with_data(|s| s.iter().copied().find(|stage| unsafe { stage.as_ref().locator == *loc }))
 }
 
 unsafe fn stage_of(rel: &HostRel) -> *mut CTxnStage {
-    unsafe {
-        let st = stage_find(&rel.locator());
-        if !st.is_null() {
-            (*st).relid = rel.oid();
-        }
-        st
-    }
+    let Some(mut stage) = stage_find(&rel.locator()) else { return ptr::null_mut() };
+    unsafe { stage.as_mut().relid = rel.oid() };
+    stage.as_ptr()
 }
 
-fn stages() -> Vec<*mut CTxnStage> {
+fn stages() -> Vec<NonNull<CTxnStage>> {
     STAGES.with_data(|s| s.clone())
 }
 
@@ -201,7 +179,8 @@ unsafe fn flush_rows_and_deletes_impl(
     }
 }
 
-unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
+unsafe fn drop_stage(stage: core::ptr::NonNull<CTxnStage>) -> Result<(), SiftError> {
+    let st = stage.as_ptr();
     unsafe {
         sift_r3_stage_drain_updates(None, &mut *st)?;
         if !(*st).host_stage.is_null() {
@@ -209,7 +188,7 @@ unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
         }
         host_mem_set(&mut *st, 0);
         free_parts((*st).rows.take());
-        STAGES.with_data(|s| s.retain(|&other| other != st));
+        STAGES.with_data(|s| s.retain(|&other| other != stage));
         pg_mcxt_delete((*st).cx);
     }
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -217,7 +196,7 @@ unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
 }
 
 /// Writes the rows of the largest stages while all of them hold back too much, but not those of `keep`.
-unsafe fn bound_stages(keep: *const CTxnStage) -> Result<(), SiftError> {
+unsafe fn bound_stages(keep: Option<&CTxnStage>) -> Result<(), SiftError> {
     unsafe {
         let budget = 2 * sift_r3_stg_bulk_budget();
         let held = || HELD.with(|held| held.get());
@@ -227,11 +206,15 @@ unsafe fn bound_stages(keep: *const CTxnStage) -> Result<(), SiftError> {
         let mut before = u64::MAX;
         while held() > budget / 2 && held() < before {
             before = held();
-            let candidates = stages().into_iter().rev().filter(|&st| st.cast_const() != keep && stage_holds(&*st));
-            let Some(st) = candidates.max_by_key(|&st| (*st).rows.mem_bytes() as u64 + (*st).host_mem) else {
+            let candidates = stages()
+                .into_iter()
+                .rev()
+                .filter(|&st| keep.is_none_or(|held| !ptr::eq(st.as_ptr(), held)) && stage_holds(st.as_ref()));
+            let Some(st) = candidates.max_by_key(|&st| st.as_ref().rows.mem_bytes() as u64 + st.as_ref().host_mem)
+            else {
                 break;
             };
-            with_stage_rel(st, |rel| flush_stage_rows_impl(rel, &mut *st, false), || drop_stage(st))?;
+            with_stage_rel(st, |rel| flush_stage_rows_impl(rel, &mut *st.as_ptr(), false), || drop_stage(st))?;
         }
         Ok(())
     }
@@ -248,20 +231,23 @@ unsafe fn stage_row_impl(
     st: &mut CTxnStage,
     key: &RowKey,
     head: RowHead,
-    cells: *const CSiftCell,
-    elems: *const *const CSiftCell,
-    ref_bounds: *const CL0Bounds,
+    cells: &[CSiftCell],
+    elems: &[Option<core::ptr::NonNull<CSiftCell>>],
+    ref_bounds: Option<&CL0Bounds>,
 ) -> Result<(), SiftError> {
     unsafe {
         let at = part_of(rel, st, key)?;
         let part = st.rows.part_mut(at);
         let (is_ref, has_rows, no_columns) =
             (st.row_source == SIFT_STAGE_HEAP_REFS, !part.rows.is_empty(), CSiftPartSpec::new_zeroed());
-        let of_cells = (!is_ref).then(|| sift_l0_bounds_from_cells(&st.spec, key.as_ptr(), cells.cast()));
-        let added =
-            of_cells.as_ref().or_else(|| ref_bounds.as_ref()).unwrap_or(&sift_f2_manifest::wire::SiftL0Bounds::ZERO);
+        let of_cells = (!is_ref).then(|| sift_l0_bounds_from_cells(&st.spec, key, cells));
+        let added = of_cells.as_ref().or(ref_bounds).unwrap_or(&sift_f2_manifest::wire::SiftL0Bounds::ZERO);
         part.bounds = l0_bounds_widen(has_rows, &part.bounds, added);
-        let row = HostRow::new(if is_ref { &no_columns } else { &st.spec }, cells, elems);
+        let row = HostRow::new(
+            if is_ref { &no_columns } else { &st.spec },
+            cells.as_ptr(),
+            if elems.is_empty() { ptr::null() } else { elems.as_ptr().cast() },
+        );
         st.rows.push(at, head, *key, &row)?;
         st.sub_max = st.sub_max.max(head.subxid);
         sift_r3_stg_bulk_when_loading_try(rel, st)?;

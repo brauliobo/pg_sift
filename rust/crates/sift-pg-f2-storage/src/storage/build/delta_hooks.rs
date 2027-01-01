@@ -248,13 +248,11 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let grows: Vec<u16> = dir.iter().map(|g| g.nrows).collect();
             let mut dv = ptr::null_mut();
             if d.dv_blk != INVALID_BLOCK_NUMBER {
-                let mut slen = 0u32;
-                crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
+                dv = crate::storage::l0::delvec::sift_r3_dv_read_stream(
                     rel,
-                    ptr::from_ref(at[i]).cast(),
-                    grows.as_ptr(),
-                    &mut slen,
-                    &mut dv,
+                    &*ptr::from_ref(at[i]).cast(),
+                    &grows,
+                    &mut 0,
                 )?;
             }
             dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
@@ -264,7 +262,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let dv = sift_dv_concat_shifted(&dvin, n_us as c_int, out_desc.part_gen, dv_gen, horizon, &mut stripped);
         if let Some(dv) = dv {
             let mut ext_ign = CExtent::default();
-            sift_r3_dv_write(rel, dv, part_id as u32, ptr::from_mut(out_desc).cast(), &mut ext_ign)?;
+            sift_r3_dv_write(rel, &*dv, part_id as u32, &mut *ptr::from_mut(out_desc).cast(), &mut ext_ign)?;
         }
         if stripped > res.stripped {
             res.stripped = stripped;

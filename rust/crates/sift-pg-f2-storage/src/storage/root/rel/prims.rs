@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 
 pub(super) fn meta_reg_seal_xact(unreg: bool) {
@@ -410,12 +410,7 @@ pub(super) unsafe fn rel_href_bounds(
         }
         rb.flags = 1; // SIFT_L0B_NONEMPTY
         if c0.nsort > 0 {
-            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(
-                &mut rb,
-                c0.key_sig,
-                key.as_ptr(),
-                key.as_ptr(),
-            );
+            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(&mut rb, c0.key_sig, key);
         }
         for s in 0..2usize {
             if (tmask & (1u64 << s)) != 0 && !tvals[s].overflow {
@@ -443,27 +438,22 @@ pub(super) unsafe fn rel_stage_prep(
 pub(super) unsafe fn rel_stage_add(
     index: &HostRel,
     stage: &leaf::RootStageRow,
-    key: Option<&BoundBytes>,
+    key: &BoundBytes,
     by: sift_pg_table::types::CStageBy,
     row: Option<(&[CSiftCell], &[*mut CSiftCell])>,
 ) -> Result<(), SiftError> {
-    let (cells, elem) = row.map_or((core::ptr::null(), core::ptr::null()), |(cells, elems)| {
-        (cells.as_ptr().cast(), elems.as_ptr().cast())
-    });
-    call_host(|err| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
-            crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
-                rel: index.as_ptr(),
-                st: stage.stage.cast(),
-                key: key.map_or(core::ptr::null(), |k| k.as_ptr()),
-                tid: stage.tid,
-                by,
-                cells,
-                elem,
-                err,
-            },
+    let (cells, elems) = row.unwrap_or_default();
+    unsafe {
+        crate::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
+            index,
+            &mut *stage.stage.cast(),
+            key,
+            stage.tid,
+            by,
+            cells,
+            sift_pg_base::guard::opt_slice(elems.as_ptr().cast(), elems.len()),
         )
-    })
+    }
 }
 pub(super) unsafe fn rel_holds_check(
     rel: &HostRel,
@@ -471,8 +461,7 @@ pub(super) unsafe fn rel_holds_check(
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(entry) = entry else {
-            let mut holds = false;
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX, &mut holds)?;
+            let holds = crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX)?;
             return Ok(holds);
         };
         let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);

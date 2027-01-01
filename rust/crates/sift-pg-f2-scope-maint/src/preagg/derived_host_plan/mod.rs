@@ -523,7 +523,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
                     if part.level > 0 {
                         let mut desc = *part;
                         let p_ptr = core::ptr::from_mut(&mut desc);
-                        crate::host::sift_dv_refresh_desc(base_rel, p_ptr as *mut _);
+                        crate::host::sift_dv_refresh_desc(base_rel, &mut *p_ptr.cast());
                         crate::pg_result(base_rel.as_ptr(), || derived_epoch_add(ledger, cx, pid, &*p_ptr.cast()));
                     }
                     core::ops::ControlFlow::Continue::<()>(())

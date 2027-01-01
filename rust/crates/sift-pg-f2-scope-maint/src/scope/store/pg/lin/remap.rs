@@ -11,7 +11,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard;
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     heap: Option<&HostRel>,
     oids_out: &mut *mut u32,
@@ -181,10 +180,6 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents(
     limit: usize,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut dv = ptr::null_mut();
-        let n = crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_dv_extents(rel, ptr::from_ref(desc).cast(), &mut dv)
-        })?;
         let d = &*ptr::from_ref(desc).cast::<CSiftPartDesc>();
         let blocks = if d.ext_flags & 1 == 0 {
             let part = crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(Some(rel), d, part_id as u32)?;
@@ -192,7 +187,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents(
         } else {
             Vec::new()
         };
-        let dv = guard::opt_slice(dv, n as usize);
+        let dv = sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_extents(rel, d)?;
         if ext.len() + blocks.len() + dv.len() + 1 > limit {
             return Ok(false);
         }
@@ -200,7 +195,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents(
         if desc.flags & sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT as u16 != 0 {
             ext.push(CSiftExtent { start: desc.header_blk, nblocks: 1 });
         }
-        ext.extend_from_slice(dv);
+        ext.extend_from_slice(&dv);
         Ok(true)
     }
 }

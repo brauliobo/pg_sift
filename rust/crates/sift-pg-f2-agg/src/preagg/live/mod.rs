@@ -39,7 +39,6 @@ use sift_pg_table::types::CSiftF2Store;
 
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
@@ -240,16 +239,15 @@ unsafe fn row_patch(map: Option<&CLiveGranMap>, leaf: i32, row: u16) -> Option<&
 pub(crate) unsafe fn live_dv_masks(
     baseline: Option<&CDvGran>,
     o: &GranuleOffer<'_>,
-    prior: &mut [u64],
-    dead: &mut [u64],
+    prior: &mut [u64; SIFT_DV_MASK_WORDS],
+    dead: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut dummy = 0u16;
         if let Some(baseline) = baseline {
-            pg_try(|eb| sift_r3_dv_mask64(baseline, None, prior.as_mut_ptr(), &mut dummy, eb))?;
+            sift_r3_dv_mask64(baseline, None, prior);
         }
         if o.has_dead() {
-            pg_try(|eb| sift_r3_dv_mask64(o.dead(), o.snap().as_ref(), dead.as_mut_ptr(), &mut dummy, eb))?;
+            sift_r3_dv_mask64(&*o.dead(), o.snap().as_ref(), dead);
         }
         Ok(sift_preagg_pending_mask(o.as_ptr().cast(), dead.as_mut_ptr()))
     }

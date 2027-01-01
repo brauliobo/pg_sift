@@ -21,7 +21,7 @@ use super::engine_v2::{
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, sift_col_delta_part_map_free, sift_dv_read,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, sift_col_delta_part_map_free,
     sift_part_granule_dir, sift_part_open_desc,
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
@@ -141,9 +141,11 @@ impl<'a> CubeJob<'a> {
             return Ok(None);
         }
         let rows: Vec<u16> = granules.iter().map(|granule| granule.nrows).collect();
-        let (base, rows) = (self.base.rel, rows.as_ptr());
+        let base = self.base.rel;
         // SAFETY: the caller upholds the same contract. `rows` has an entry for each granule.
-        let raw = guard(|| unsafe { sift_dv_read(base, self.part, self.part_id, rows).cast_const() })?;
+        let raw = guard(|| unsafe {
+            crate::host::sift_dv_read(&*base, &*core::ptr::from_ref(self.part).cast(), self.part_id, &rows).cast_const()
+        })?;
         // SAFETY: `sift_dv_read` allocates in the current context.
         Ok(unsafe { sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw) })
     }

@@ -265,7 +265,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
             )
         }?;
         if reloc {
-            unsafe { sift_f2_gbuf_unref(gb.cast()) };
+            unsafe { sift_f2_gbuf_unref(&*gb.cast()) };
         }
         let tid = sl.address().to_u64();
         unsafe { sift_epq_ack_on_mvcc_fetch(&*s.rel, s.snap, tid) };

@@ -37,9 +37,8 @@ pub(super) unsafe fn lf_attempt(
         if !snap_ok || tv.l0_head() != INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
-        let (mut fold_pd, mut pend, mut npend) = (false, ptr::null_mut(), 0);
-        let (mut pend_pages, mut npend_pages) = (ptr::null_mut(), 0);
-        let (mut settled, mut snap) = (INVALID_BLOCK_NUMBER, CPendDelSnap::default());
+        let mut fold_pd = false;
+        let mut chain = PendingChain::empty(tv.pd_head());
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             let ready = sift_r3_pend_del_chain_ready_at(rel, &entry, false)?;
             if !ready {
@@ -49,31 +48,14 @@ pub(super) unsafe fn lf_attempt(
                 }
             } else {
                 fold_pd = true;
-                sift_pg_base::guard::call_host(|err| {
-                    sift_r3_pend_del_read_chain(
-                        rel,
-                        part_id,
-                        tv.pd_head(),
-                        &mut settled,
-                        &mut npend,
-                        &mut pend_pages,
-                        SiftR3PendDelReadChainArgs {
-                            npages_out: &mut npend_pages,
-                            snap: &mut snap,
-                            do_trim: false,
-                            released: ptr::null_mut(),
-                            nreleased: ptr::null_mut(),
-                            out: &mut pend,
-                            err,
-                        },
-                    )
-                })?;
+                chain = read_chain(rel, part_id, tv.pd_head(), SIFT_PD_CHAIN_UNSETTLED)?;
             }
         } else if recs_in.is_empty() {
             *resolved_out = 0;
             return Ok(true);
         }
-        let comb = combine_recs(sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize), recs_in)?;
+        let snap = chain.snap;
+        let comb = combine_recs(&chain.records, recs_in)?;
         let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
         let remapped = build_remapped_set(rm_ptr.as_ref());
@@ -92,7 +74,7 @@ pub(super) unsafe fn lf_attempt(
             budgeted,
             remaining: comb.recs.len() as c_int,
         };
-        scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |left, d, hit, pcx| {
+        scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part", |left, d, hit, pcx| {
             let nm = hit.marks.len() as c_int;
             if nm > 0 {
                 let append = try_prepare_dv_delta(d, &hit, sift_pg_base::pg::context(pcx.old))?;
@@ -176,12 +158,11 @@ pub(super) unsafe fn lf_attempt(
                 }
             }
         }
-        let (mut suffix, mut nsuffix) = (ptr::null_mut(), 0);
+        let mut suffix = Vec::new();
         if !raced && fold_pd {
-            let mut suf_ok = false;
-            sift_r3_pend_del_tail_suffix(rel, part_id, &snap, pend, npend, &mut suffix, &mut nsuffix, &mut suf_ok)?;
-            if !suf_ok {
-                raced = true;
+            match sift_r3_pend_del_tail_suffix(rel, part_id, &snap, &chain.records)? {
+                Some(rows) => suffix = rows,
+                None => raced = true,
             }
         }
         if raced {
@@ -189,7 +170,7 @@ pub(super) unsafe fn lf_attempt(
             drop(guard);
             return Ok(false);
         }
-        let (mut settled_pages, mut nsettled_pages, mut nsettle) = (ptr::null_mut(), 0, 0);
+        let mut nsettle = 0;
         let (mut npin, mut nin_recs) = (0, 0);
         let mut pend_rb = PendRollbackGuard {
             rel,
@@ -198,60 +179,42 @@ pub(super) unsafe fn lf_attempt(
             pend_head: INVALID_BLOCK_NUMBER,
             pend_base: INVALID_BLOCK_NUMBER,
             settled: INVALID_BLOCK_NUMBER,
-            settled_pages: &[],
+            settled_pages: Vec::new(),
             active: true,
         };
         if fold_pd {
-            if settled != INVALID_BLOCK_NUMBER {
-                let mut new_s = INVALID_BLOCK_NUMBER;
-                sift_r3_pend_del_trim_settled(
-                    rel,
-                    part_id as u32,
-                    settled,
-                    &mut settled_pages,
-                    &mut nsettled_pages,
-                    &mut new_s,
-                )?;
-                settled = new_s;
-            }
-            pend_rb.settled = settled;
-            pend_rb.settled_pages = sift_pg_base::guard::opt_slice(settled_pages, nsettled_pages as usize);
+            (pend_rb.settled, pend_rb.settled_pages) = trim_settled_impl(rel, part_id as u32, chain.settled)?;
             nsettle = comb.keep.len() as c_int;
-            let check_np = if nsettled_pages == 0 && nsuffix == 0 { npend_pages } else { 0 };
-            let (ir, np, pb) = compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
+            let pages =
+                if pend_rb.settled_pages.is_empty() && suffix.is_empty() { chain.pages.as_slice() } else { &[] };
+            let (ir, np, pb) = compute_pend_settleable(rel, part_id, pages, nsettle, pend_rb.settled)?;
             nin_recs = ir;
             npin = np;
             pend_rb.pend_base = pb;
         }
         let mut updated = Vec::with_capacity(work.len());
-        let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
-        if fold_pd {
-            append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages)?;
-        }
+        let mut release = pending_extents(&chain.pages[npin..], &pend_rb.settled_pages)?;
         for w in &work {
             sift_r3_del_derived_req_try(rel, w.desc.level > 0, w.marks)?;
             if let Some(merged) = w.merged {
                 updated.push(merged);
-                sift_r3_dv_extents_push(rel, &w.desc, &mut rel_ext, &mut nrel)?;
+                sift_r3_dv_extents_push(rel, &w.desc, release.release_list())?;
             } else {
-                sift_rs_del_apply_dv_delta(rel, &w.desc, w.append, &mut updated)?;
+                sift_rs_del_apply_dv_delta(rel, &w.desc, &*w.append, &mut updated)?;
             }
         }
         build_stage_and_commit(
             rel,
             part_id,
             key_lo,
-            &now_entry,
-            &now_tv,
+            (&now_entry, &now_tv),
             &updated,
-            rel_ext,
-            nrel,
+            &release,
             fold_pd,
             &comb.keep[nin_recs as usize..nsettle as usize],
             waiting,
             wait,
-            sift_pg_base::guard::opt_slice(suffix, nsuffix.max(0) as usize),
-            snap.tail_wait,
+            (&suffix, snap.tail_wait),
             &mut guard,
             &mut pend_rb,
         )?;

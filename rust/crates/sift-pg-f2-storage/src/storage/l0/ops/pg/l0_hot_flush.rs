@@ -191,7 +191,7 @@ impl HotFlush<'_, '_> {
         let mut rows = new_rows(spec)?;
         // SAFETY: the relation is open and `spec` that of its parts. Nothing else uses this value while `admit` may.
         unsafe {
-            let read = read_slab(rel, part_id, old_dir, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
+            let read = read_slab(rel, part_id, old_dir, spec, None, &Pick::default(), Some(&mut rows))?;
             let mut admission = None;
             if self.started.is_some() {
                 gate(L0Gate::HotFlushPrepare)?;

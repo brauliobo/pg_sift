@@ -521,15 +521,10 @@ pub fn pend_del_read_chain_rs(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-) -> Result<(*mut CPendDelRec, c_int, c_int), SiftError> {
-    let c = requests::ReadDeletes {
-        relation: (rel).cast(),
-        generation: part_id,
-        block: u64::from(pd_head),
-        ..Default::default()
-    }
-    .run()?;
-    Ok((c.data.cast(), c.count as c_int, c.pages as c_int))
+) -> Result<(Vec<CPendDelRec>, c_int), SiftError> {
+    use crate::f2::storage::l0::del;
+    let chain = del::pend::read_chain(unsafe { &*rel }, part_id, pd_head, del::SIFT_PD_CHAIN_ALL)?;
+    Ok((chain.records, chain.pages.len() as i32))
 }
 pub fn pending_dead_vec_rs(
     rel: *mut HostRel,
@@ -548,18 +543,14 @@ pub fn dv_read_stream_rs(
     d: &CSiftPartDesc,
     rows: &[u16],
 ) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
-    let mut dv = ptr::null_mut();
-    let mut slen = 0u32;
     unsafe {
-        crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
+        crate::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
             &*rel,
-            (&raw const *d).cast::<CPartDesc>(),
-            rows.as_ptr(),
-            &mut slen,
-            &mut dv,
+            &*(&raw const *d).cast::<CPartDesc>(),
+            rows,
+            &mut 0,
         )
-    }?;
-    Ok(dv)
+    }
 }
 pub fn open_idx_share_nolock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<RelGuard, SiftError> {
     RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, 0)

@@ -347,8 +347,8 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             let nr = nrows.max(1) as usize;
             let bnull = host_alloc_bytes(nr, false).cast::<bool>();
             let bval = host_alloc_bytes(nr * size_of::<i64>(), true).cast::<i64>();
-            let isnull_opt = (!flag.isnull.is_null()).then(|| opt_slice(flag.isnull, nrows.max(0) as usize));
-            let tags_opt = (!flag.tag.is_null()).then(|| opt_slice(flag.tag, nrows.max(0) as usize));
+            let isnull_opt = sift_pg_base::guard::some_slice(flag.isnull, nrows.max(0) as usize);
+            let tags_opt = sift_pg_base::guard::some_slice(flag.tag, nrows.max(0) as usize);
             extract_bypass_column(
                 isnull_opt,
                 tags_opt,

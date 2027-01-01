@@ -1,3 +1,4 @@
+use super::rowbuf::RowArray;
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
@@ -5,45 +6,52 @@ use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT};
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
-use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-unsafe fn gather_array_in<T: Copy>(rb: &RowBufArrays, slot: *mut *mut T, src_start: &[u32], cnt: &[u32], total: usize) {
-    let bytes = total.max(1) * core::mem::size_of::<T>();
-    let align = core::mem::align_of::<T>().max(8);
-    unsafe {
-        let dst_ptr = host_alloc_raw(rb.cx.as_ref(), bytes, align, true).cast::<T>();
-        let old = *slot;
-        gather_elem_spans(raw_slice(old, total), src_start, cnt, raw_slice_mut(dst_ptr, total));
-        if !old.is_null() {
-            sift_host_free(old);
+impl<T: Copy> RowArray<'_, T> {
+    unsafe fn reorder(self, n: usize, copy: impl FnOnce(&[T], &mut [T])) {
+        let bytes = self.room.max(1) * core::mem::size_of::<T>();
+        let align = core::mem::align_of::<T>().max(8);
+        unsafe {
+            let dst = host_alloc_raw(self.cx, bytes, align, true).cast::<T>();
+            let old = *self.slot;
+            copy(raw_slice(old, n), raw_slice_mut(dst, n));
+            if !old.is_null() {
+                sift_host_free(old);
+            }
+            *self.slot = dst;
         }
-        *slot = dst_ptr;
+    }
+    unsafe fn gather(self, starts: &[u32], counts: &[u32]) {
+        let n = self.room;
+        unsafe { self.reorder(n, |src, dst| gather_elem_spans(src, starts, counts, dst)) }
+    }
+    unsafe fn permute(self, perm: &[c_int]) {
+        unsafe { self.reorder(perm.len(), |src, dst| apply_perm_copy(src, perm, dst)) }
     }
 }
-unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
-    if p.is_null() {
-        return;
+unsafe fn shift<T: Copy>(array: Option<core::ptr::NonNull<T>>, src: usize, dst: usize, count: usize) {
+    if let Some(p) = array {
+        unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>().as_ptr(), src + count) }.copy_within(src.., dst);
     }
-    unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }.copy_within(src..src + count, dst);
 }
 #[inline]
 unsafe fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count: usize) {
     let n = rb.ncols as usize;
     unsafe {
-        shift(raw_slice(rb.isnull, n)[c], src, dst, count);
-        shift(raw_slice(rb.tag, n)[c], src, dst, count);
+        shift(core::ptr::NonNull::new(raw_slice(rb.isnull, n)[c]), src, dst, count);
+        shift(core::ptr::NonNull::new(raw_slice(rb.tag, n)[c]), src, dst, count);
         let kind = raw_slice(rb.kinds, n)[c];
         if kind == SIFT_CELL_INT as c_int {
-            shift(raw_slice(rb.i, n)[c], src, dst, count);
+            shift(core::ptr::NonNull::new(raw_slice(rb.i, n)[c]), src, dst, count);
         } else if kind == SIFT_CELL_F8 as c_int {
-            shift(raw_slice(rb.f, n)[c], src, dst, count);
+            shift(core::ptr::NonNull::new(raw_slice(rb.f, n)[c]), src, dst, count);
         } else {
-            shift(raw_slice(rb.s, n)[c], src, dst, count);
-            shift(raw_slice(rb.slen, n)[c], src, dst, count);
+            shift(core::ptr::NonNull::new(raw_slice(rb.s, n)[c]), src, dst, count);
+            shift(core::ptr::NonNull::new(raw_slice(rb.slen, n)[c]), src, dst, count);
         }
         let extra = raw_slice(rb.xpay, n)[c];
         if !extra.is_null() {
-            shift(extra, src, dst, count);
-            shift(raw_slice(rb.xplen, n)[c], src, dst, count);
+            shift(core::ptr::NonNull::new(extra), src, dst, count);
+            shift(core::ptr::NonNull::new(raw_slice(rb.xplen, n)[c]), src, dst, count);
         }
     }
 }
@@ -79,11 +87,11 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl Fn
                 total[g] += cnt;
             }
             if keep != r {
-                shift(buf.tid, r, keep, 1);
-                shift(buf.xmin, r, keep, 1);
-                shift(buf.cmin, r, keep, 1);
-                shift(buf.subxid, r, keep, 1);
-                shift(buf.keys, r, keep, 1);
+                shift(core::ptr::NonNull::new(buf.tid), r, keep, 1);
+                shift(core::ptr::NonNull::new(buf.xmin), r, keep, 1);
+                shift(core::ptr::NonNull::new(buf.cmin), r, keep, 1);
+                shift(core::ptr::NonNull::new(buf.subxid), r, keep, 1);
+                shift(core::ptr::NonNull::new(buf.keys), r, keep, 1);
                 for c in 0..ncols {
                     if buf.parent.is_null() || *buf.parent.add(c) < 0 {
                         move_column(buf, c, r, keep, 1);
@@ -101,31 +109,12 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl Fn
         }
     }
 }
-unsafe fn permute_slice<T: Copy>(
-    cx: *mut sift_abi::HostMemCtx,
-    cap: usize,
-    n: usize,
-    slot: *mut *mut T,
-    perm: &[c_int],
-) {
-    let bytes = cap.max(1) * core::mem::size_of::<T>();
-    let align = core::mem::align_of::<T>().max(8);
-    unsafe {
-        let to = host_alloc_raw(cx.as_ref(), bytes, align, false).cast::<T>();
-        let old = *slot;
-        apply_perm_copy(raw_slice(old, n), &perm[..n], raw_slice_mut(to, n));
-        if !old.is_null() {
-            sift_host_free(old);
-        }
-        *slot = to;
-    }
-}
 pub unsafe fn sift_rowbuf_permute(rb: &mut CRowBuf, perm_slice: &[c_int]) {
     unsafe {
         let buf = rb.arrays_mut();
         let n = buf.n.max(0) as usize;
         let cap = buf.max.max(1) as usize;
-        let cx = buf.cx;
+        let cx = buf.cx.as_ref();
         assert_eq!(perm_slice.len(), n);
         if !buf.estart.is_null() {
             let ngroups = buf.ngroups.max(0) as usize;
@@ -140,48 +129,48 @@ pub unsafe fn sift_rowbuf_permute(rb: &mut CRowBuf, perm_slice: &[c_int]) {
                 let ecap = nelem.max(1);
                 for k in c0..c1 {
                     let c = *buf.children.add(k) as usize;
-                    gather_array_in(buf, buf.isnull.add(c), &src, &cnt, tot);
-                    gather_array_in(buf, buf.tag.add(c), &src, &cnt, tot);
+                    RowArray { slot: &mut *buf.isnull.add(c), cx, room: tot }.gather(&src, &cnt);
+                    RowArray { slot: &mut *buf.tag.add(c), cx, room: tot }.gather(&src, &cnt);
                     let kind = *buf.kinds.add(c);
                     if kind == SIFT_CELL_INT as c_int {
-                        gather_array_in(buf, buf.i.add(c), &src, &cnt, tot);
+                        RowArray { slot: &mut *buf.i.add(c), cx, room: tot }.gather(&src, &cnt);
                     } else if kind == SIFT_CELL_F8 as c_int {
-                        gather_array_in(buf, buf.f.add(c), &src, &cnt, tot);
+                        RowArray { slot: &mut *buf.f.add(c), cx, room: tot }.gather(&src, &cnt);
                     } else {
-                        gather_array_in(buf, buf.s.add(c), &src, &cnt, tot);
-                        gather_array_in(buf, buf.slen.add(c), &src, &cnt, tot);
+                        RowArray { slot: &mut *buf.s.add(c), cx, room: tot }.gather(&src, &cnt);
+                        RowArray { slot: &mut *buf.slen.add(c), cx, room: tot }.gather(&src, &cnt);
                     }
                     if !(*buf.xpay.add(c)).is_null() {
-                        gather_array_in(buf, buf.xpay.add(c), &src, &cnt, tot);
-                        gather_array_in(buf, buf.xplen.add(c), &src, &cnt, tot);
+                        RowArray { slot: &mut *buf.xpay.add(c), cx, room: tot }.gather(&src, &cnt);
+                        RowArray { slot: &mut *buf.xplen.add(c), cx, room: tot }.gather(&src, &cnt);
                     }
                     *buf.ecap.add(c) = ecap;
                 }
             }
         }
-        permute_slice(cx, cap, n, &mut buf.tid, perm_slice);
-        permute_slice(cx, cap, n, &mut buf.xmin, perm_slice);
-        permute_slice(cx, cap, n, &mut buf.cmin, perm_slice);
-        permute_slice(cx, cap, n, &mut buf.subxid, perm_slice);
-        permute_slice::<[u8; SIFT_BOUND_BYTES]>(cx, cap, n, &mut buf.keys, perm_slice);
+        RowArray { slot: &mut buf.tid, cx, room: cap }.permute(perm_slice);
+        RowArray { slot: &mut buf.xmin, cx, room: cap }.permute(perm_slice);
+        RowArray { slot: &mut buf.cmin, cx, room: cap }.permute(perm_slice);
+        RowArray { slot: &mut buf.subxid, cx, room: cap }.permute(perm_slice);
+        RowArray { slot: &mut buf.keys, cx, room: cap }.permute(perm_slice);
         for c in 0..buf.ncols.max(0) as usize {
             if !buf.parent.is_null() && *buf.parent.add(c) >= 0 {
                 continue;
             }
-            permute_slice(cx, cap, n, buf.isnull.add(c), perm_slice);
-            permute_slice(cx, cap, n, buf.tag.add(c), perm_slice);
+            RowArray { slot: &mut *buf.isnull.add(c), cx, room: cap }.permute(perm_slice);
+            RowArray { slot: &mut *buf.tag.add(c), cx, room: cap }.permute(perm_slice);
             let kind = *buf.kinds.add(c);
             if kind == SIFT_CELL_INT as c_int {
-                permute_slice(cx, cap, n, buf.i.add(c), perm_slice);
+                RowArray { slot: &mut *buf.i.add(c), cx, room: cap }.permute(perm_slice);
             } else if kind == SIFT_CELL_F8 as c_int {
-                permute_slice(cx, cap, n, buf.f.add(c), perm_slice);
+                RowArray { slot: &mut *buf.f.add(c), cx, room: cap }.permute(perm_slice);
             } else {
-                permute_slice(cx, cap, n, buf.s.add(c), perm_slice);
-                permute_slice(cx, cap, n, buf.slen.add(c), perm_slice);
+                RowArray { slot: &mut *buf.s.add(c), cx, room: cap }.permute(perm_slice);
+                RowArray { slot: &mut *buf.slen.add(c), cx, room: cap }.permute(perm_slice);
             }
             if !(*buf.xpay.add(c)).is_null() {
-                permute_slice(cx, cap, n, buf.xpay.add(c), perm_slice);
-                permute_slice(cx, cap, n, buf.xplen.add(c), perm_slice);
+                RowArray { slot: &mut *buf.xpay.add(c), cx, room: cap }.permute(perm_slice);
+                RowArray { slot: &mut *buf.xplen.add(c), cx, room: cap }.permute(perm_slice);
             }
         }
     }

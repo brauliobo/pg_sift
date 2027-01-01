@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(index: *mut HostRel, c: *mut 
                 &mut loc,
             )?;
             if found && !loc.gb.is_null() {
-                crate::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(loc.gb);
+                crate::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*loc.gb.cast());
             }
             Ok(found)
         })

@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CColPred, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, sift_f2d_part_read_sec_try, sift_f2d_part_section,
+    CColPred, SIFT_CELL_INT, SIFT_CELL_STR, sift_f2d_part_read_sec_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
 use crate::f2::storage::abi::granule::CChunkRef;
@@ -14,12 +14,12 @@ use crate::f2::storage::meta::stats::{
 };
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::host::SiftConjunctInit;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::hash::SIFT_FIB64;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps as _, McxtRef};
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, PgSlice};
 use sift_vec::adapt::{CostClass, cost_class_ns};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
 const SIFT_LF_EXT_REMOTE: u8 = 1 << 0;
@@ -40,16 +40,15 @@ pub struct CUniqFilterHdr {
     pub nblocks: u32,
     pub nkeys: u32,
 }
-#[allow(missing_debug_implementations)]
-pub struct UniqFilterBuild {
+#[derive(Debug)]
+pub struct UniqFilterBuild<'a> {
     info: UniqFilterPgInfo,
-    scratch: *mut HostMemCtx,
+    scratch: Option<PgMemCtx<'a>>,
     aborted: bool,
     nblocks: u32,
     nkeys: u32,
     max_keys: u32,
-    buf: *mut u8,
-    blocks: *mut Block,
+    buf: PgSlice<'a, u8>,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -251,152 +250,129 @@ fn w5_extract_cell(
         false
     }
 }
-pub unsafe fn sift_f2d_uniq_filter_begin_try(
-    rel: Option<&HostRel>,
-    est_rows: u64,
-    cx: Option<&HostMemCtx>,
-    out_ptr: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out_ptr = ptr::null_mut();
-        let Some(rel) = rel else { return Ok(()) };
-        if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
-            return Ok(());
+impl<'a> UniqFilterBuild<'a> {
+    pub(crate) unsafe fn begin(
+        rel: Option<&HostRel>,
+        est_rows: u64,
+        cx: McxtRef<'a>,
+    ) -> Result<Option<Box<Self>>, SiftError> {
+        unsafe {
+            let Some(rel) = rel else { return Ok(None) };
+            if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
+                return Ok(None);
+            }
+            let ver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(Some(rel), 0)?;
+            if ver < SIFT_PARTHDR_VERSION_2_3 {
+                return Ok(None);
+            }
+            let mut info: UniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
+            if !sift_f2d_uniq_filter_pg_init_try(rel, Some(cx), &mut info)? {
+                return Ok(None);
+            }
+            let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
+            let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
+                .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
+                as u32;
+            let total_bytes =
+                core::mem::size_of::<CUniqFilterHdr>() + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
+
+            let buf = cx.zeroed_slice::<u8>(total_bytes)?;
+            let scratch = if info.need_scratch {
+                Some(crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift uniq filter scratch")?)
+            } else {
+                None
+            };
+            Ok(Some(Box::new(Self { info, scratch, aborted: false, nblocks, nkeys: 0, max_keys, buf })))
         }
-        let ver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(Some(rel), 0)?;
-        if ver < SIFT_PARTHDR_VERSION_2_3 {
-            return Ok(());
-        }
-        let mut info: UniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_f2d_uniq_filter_pg_init_try(rel, cx, &mut info)? {
-            return Ok(());
-        }
-        let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
-        let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
-            .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
-            as u32;
-        let total_bytes =
-            core::mem::size_of::<CUniqFilterHdr>() + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
-        let buf = pg_alloc(cx, total_bytes, true);
-        if buf.is_null() {
-            return Err(sift_host::SiftError::oom("out of memory", ""));
-        }
-        let scratch = if info.need_scratch {
-            crate::f2::storage::abi::base::sift_f2d_mcxt_create(cx, c"sift uniq filter scratch")?.into_raw()
-        } else {
-            ptr::null_mut()
-        };
-        let blocks = buf.add(core::mem::size_of::<CUniqFilterHdr>()).cast::<Block>();
-        let boxed = Box::into_raw(Box::new(UniqFilterBuild {
-            info,
-            scratch,
-            aborted: false,
-            nblocks,
-            nkeys: 0,
-            max_keys,
-            buf,
-            blocks,
-        }));
-        *out_ptr = boxed.cast();
-        Ok(())
     }
-}
-pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
-    b: *mut UniqFilterBuild,
-    cols: *const CColInFull,
-    ncols: c_int,
-    nrows: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let br = &mut *b.cast::<UniqFilterBuild>();
-        if br.aborted {
-            return Ok(());
-        }
-        if cols.is_null() {
-            br.aborted = true;
-            return Ok(());
-        }
-        let cols_p = cols.cast::<CColInFull>();
-        for r in 0..nrows as usize {
-            let mut fp64 = SIFT_FIB64;
-            let mut has_null = false;
-            let mut ok = true;
-            for k in 0..br.info.nkey_cols as usize {
-                let c = br.info.leaf[k];
-                let lanes = br.info.lanes[k];
-                let mut v = [<CColValueFull as sift_pg_base::zero::FromZeros>::new_zeroed(); 2];
-                let mut nl = false;
-                let mut h64 = 0u64;
-                if c + lanes > ncols
-                    || !w5_extract_cell(&*cols_p.add(c as usize), r, br.info.is_numeric[k], &mut v[0], &mut nl)
-                {
-                    ok = false;
-                    break;
-                }
-                if !nl && lanes == 2 {
-                    let mut l1n = false;
-                    if !w5_extract_cell(&*cols_p.add((c + 1) as usize), r, false, &mut v[1], &mut l1n)
-                        || (l1n && !v[0].isnull)
+    pub(crate) unsafe fn add_cols(&mut self, cols: &[CColInFull], nrows: u32) -> Result<(), SiftError> {
+        unsafe {
+            if self.aborted {
+                return Ok(());
+            }
+            let payload = &mut self.buf[core::mem::size_of::<CUniqFilterHdr>()..];
+            let ([], blocks, []) = payload.align_to_mut::<Block>() else {
+                return Err(SiftError::invariant("misaligned unique filter blocks"));
+            };
+            for r in 0..nrows as usize {
+                let mut fp64 = SIFT_FIB64;
+                let mut has_null = false;
+                let mut ok = true;
+                for k in 0..self.info.nkey_cols as usize {
+                    let c = self.info.leaf[k];
+                    let lanes = self.info.lanes[k];
+                    let mut v = [<CColValueFull as sift_pg_base::zero::FromZeros>::new_zeroed(); 2];
+                    let mut nl = false;
+                    let mut h64 = 0u64;
+                    if c + lanes > cols.len() as i32
+                        || !w5_extract_cell(&cols[c as usize], r, self.info.is_numeric[k], &mut v[0], &mut nl)
                     {
                         ok = false;
                         break;
                     }
+                    if !nl && lanes == 2 {
+                        let mut l1n = false;
+                        if !w5_extract_cell(&cols[(c + 1) as usize], r, false, &mut v[1], &mut l1n)
+                            || (l1n && !v[0].isnull)
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if nl {
+                        has_null = true;
+                    } else {
+                        h64 = sift_f2d_uniq_filter_pg_hash_try(
+                            &*self.info.pg_ctx,
+                            k as c_int,
+                            &v,
+                            self.scratch.as_ref().map(PgMemCtx::mcxt),
+                        )?;
+                    }
+                    let mix = h64.wrapping_add(SIFT_FIB64).wrapping_add(fp64 << 6).wrapping_add(fp64 >> 2);
+                    fp64 = sift_fmix64(fp64 ^ mix);
                 }
-                if nl {
-                    has_null = true;
-                } else {
-                    h64 = sift_f2d_uniq_filter_pg_hash_try(&*br.info.pg_ctx, k as c_int, &v, br.scratch.as_ref())?;
-                }
-                let mix = h64.wrapping_add(SIFT_FIB64).wrapping_add(fp64 << 6).wrapping_add(fp64 >> 2);
-                fp64 = sift_fmix64(fp64 ^ mix);
-            }
-            if !ok {
-                br.aborted = true;
-                break;
-            }
-            if !(has_null && !br.info.nulls_not_distinct) {
-                if br.nkeys >= br.max_keys {
-                    br.aborted = true;
+                if !ok {
+                    self.aborted = true;
                     break;
                 }
-                put_tag(sift_pg_base::guard::opt_slice_mut(br.blocks, br.nblocks as usize), tag(fp64));
-                br.nkeys += 1;
+                if !(has_null && !self.info.nulls_not_distinct) {
+                    if self.nkeys >= self.max_keys {
+                        self.aborted = true;
+                        break;
+                    }
+                    put_tag(blocks, tag(fp64));
+                    self.nkeys += 1;
+                }
+
+                if (r + 1) % 256 == 0
+                    && let Some(cx) = &mut self.scratch
+                {
+                    cx.reset()?;
+                }
             }
-            if !br.scratch.is_null() && ((r + 1) % 256) == 0 {
-                crate::f2::storage::common::pg_mcxt_reset(br.scratch);
+            if let Some(cx) = &mut self.scratch {
+                cx.reset()?;
             }
+            Ok(())
         }
-        if !br.scratch.is_null() {
-            crate::f2::storage::common::pg_mcxt_reset(br.scratch);
-        }
-        Ok(())
     }
-}
-pub unsafe fn sift_f2d_uniq_filter_finish(b: *mut UniqFilterBuild, len_out: *mut u64) -> *mut c_void {
-    unsafe {
-        sift_pg_base::guard::write_opt(len_out, 0);
-        let Some(br) = sift_pg_base::guard::take_raw_box(b.cast::<UniqFilterBuild>()) else {
-            return ptr::null_mut();
-        };
-        if !br.scratch.is_null() {
-            crate::f2::storage::common::pg_mcxt_delete(br.scratch);
-        }
-        if br.aborted {
-            return ptr::null_mut();
+    pub(crate) fn finish(mut self) -> Option<PgSlice<'a, u8>> {
+        if self.aborted {
+            return None;
         }
         let hdr = CUniqFilterHdr {
             magic: SIFT_UNIQ_FILTER_MAGIC,
             version: SIFT_UNIQ_FILTER_VERSION,
             nprobes: SIFT_UNIQ_BLOOM_PROBES as u8,
             flags: 0,
-            nblocks: br.nblocks,
-            nkeys: br.nkeys,
+            nblocks: self.nblocks,
+            nkeys: self.nkeys,
         };
-        ptr::write_unaligned(br.buf.cast::<CUniqFilterHdr>(), hdr);
-        if !len_out.is_null() {
-            *len_out =
-                (core::mem::size_of::<CUniqFilterHdr>() as u64) + (br.nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BYTES;
+
+        unsafe {
+            ptr::write_unaligned(self.buf.as_mut_ptr().cast::<CUniqFilterHdr>(), hdr);
         }
-        br.buf.cast()
+        Some(self.buf)
     }
 }

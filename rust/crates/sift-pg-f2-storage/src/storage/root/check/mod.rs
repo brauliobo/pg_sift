@@ -267,16 +267,7 @@ unsafe fn check_sections(
             sift_rs_skip_check(sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?)?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let (mut dv_len, mut dv_out) = (0u32, ptr::null_mut());
-            (|| {
-                sift_r3_dv_read_stream(
-                    rel,
-                    core::ptr::from_ref(d).cast(),
-                    granule_rows.as_ptr(),
-                    &mut dv_len,
-                    &mut dv_out,
-                )
-            })()?;
+            sift_r3_dv_read_stream(rel, &*core::ptr::from_ref(d).cast(), &granule_rows, &mut 0)?;
         }
         if has_sec(SEC_TID_HASH) {
             sift_rs_tid_hash_check(rel, part, part.hdr().nrows)?;

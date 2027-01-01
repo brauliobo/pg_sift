@@ -408,7 +408,7 @@ pub unsafe fn sift_r3_gpu_plan_part_end(walk_p: *mut c_void) {
     unsafe {
         let w = &mut *walk_p.cast::<PlanWalk>();
         if !w.cur_pdel.is_null() {
-            sift_pdel_idx_free(w.cur_pdel.cast());
+            sift_pdel_idx_free(core::ptr::NonNull::new(w.cur_pdel.cast()));
             w.cur_pdel = ptr::null_mut();
         }
     }
@@ -674,7 +674,7 @@ pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
     unsafe {
         let w = &mut *walk_p.cast::<PlanWalk>();
         if !w.cur_pdel.is_null() {
-            sift_pdel_idx_free(w.cur_pdel.cast());
+            sift_pdel_idx_free(core::ptr::NonNull::new(w.cur_pdel.cast()));
             w.cur_pdel = ptr::null_mut();
         }
         if w.vm.vmbuf != INVALID_BUFFER {

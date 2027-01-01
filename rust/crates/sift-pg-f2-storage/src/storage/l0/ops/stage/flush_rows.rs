@@ -1,6 +1,6 @@
 //! Writes the rows a transaction holds back: into the slab of their partition, or as a part of their own.
 
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
@@ -31,7 +31,7 @@ use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
 use crate::f2::storage::build::du::mf_find_entry_inner;
-use crate::f2::storage::common::{corrupt_err, pg_mcxt_delete};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::hot::{is_hot, lock_range};
 use crate::f2::storage::l0::ops::href::{append_refs, append_refs_deleting};
 use crate::f2::storage::l0::ops::pg::calls::{
@@ -54,26 +54,28 @@ const SIFT_L0_FUSE_ROWS: usize = 16;
 const SIFT_L0_HEAPREF_BATCH_MAX: usize = 4096;
 
 /// A memory context that is current until it is dropped.
-pub(crate) struct ScratchTopCx {
+pub(crate) struct ScratchTopCx<'a> {
     entered: Option<PgMcxtGuard>,
-    cx: *mut HostMemCtx,
+    cx: sift_pg_base::pg::PgMemCtx<'a>,
 }
 
-impl ScratchTopCx {
-    pub(crate) unsafe fn enter(parent: *mut HostMemCtx, name: *const c_char) -> Result<Self, SiftError> {
+impl<'a> ScratchTopCx<'a> {
+    pub(crate) unsafe fn enter(parent: Option<&'a HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
         unsafe {
-            let cx = sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)?.into_raw();
-            Ok(Self { entered: Some(PgMcxtGuard::switch(cx)), cx })
+            let cx = sift_f2d_mcxt_create(parent, name)?;
+            Ok(Self { entered: Some(PgMcxtGuard::switch(cx.mcxt().as_ptr())), cx })
         }
     }
 }
 
-impl Drop for ScratchTopCx {
+impl Drop for ScratchTopCx<'_> {
     fn drop(&mut self) {
         self.entered.take();
         unsafe {
-            (crate::host::bindings().crt.sift_mem_release_os)(sift_r3_host_mcxt_allocated(self.cx, true));
-            pg_mcxt_delete(self.cx);
+            (crate::host::bindings().crt.sift_mem_release_os)(sift_r3_host_mcxt_allocated(
+                self.cx.mcxt().as_ptr(),
+                true,
+            ));
         }
     }
 }
@@ -288,7 +290,7 @@ unsafe fn write_values_of_refs(
         let (range, bounds, count) = (part.range, part.bounds, part.rows.len());
         let mut all = Written::as_slab(SIFT_L0_APPENDED);
         while !staged.parts()[at].rows.is_empty() {
-            let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift stage heap values".as_ptr())?;
+            let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current().as_ref(), c"sift stage heap values")?;
             let mut rows = new_rows(input.spec)?;
             let refs = &staged.parts()[at].rows;
             let next = stage_values(rel, input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;

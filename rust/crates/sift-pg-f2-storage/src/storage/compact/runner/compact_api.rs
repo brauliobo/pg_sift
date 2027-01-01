@@ -255,7 +255,7 @@ pub unsafe fn sift_compact_batch_write(
                             &*ptr::from_ref(&ci.d).cast(),
                             ci.dead.stream_len,
                         );
-                        sift_dv_extents_push(&*rel, (&raw const ci.d).cast(), ext_ptr, next_ptr);
+                        sift_dv_extents_push(&*rel, &*(&raw const ci.d).cast(), released.release_list());
                     }
                 }
                 if done {

@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-pub use crate::f2::storage::l0::del::pg_hooks::{del_manifest_find_entry, sift_r3_del_manifest_find_entry_try};
+pub use crate::f2::storage::l0::del::pg_hooks::del_manifest_find_entry;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -93,11 +93,8 @@ pub fn mf_find_entry(
     part_id: u64,
     key_lo: &BoundBytes,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
-    unsafe {
-        let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let found = del_manifest_find_entry(rel, part_id, key_lo.as_ptr(), (&raw mut entry).cast())?;
-        Ok(found.then_some(entry))
-    }
+    let (found, entry) = del_manifest_find_entry(rel, part_id, Some(key_lo))?;
+    Ok(found.then_some(entry))
 }
 pub fn vac_delay_point() -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }

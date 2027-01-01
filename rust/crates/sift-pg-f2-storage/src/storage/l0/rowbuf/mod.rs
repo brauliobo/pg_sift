@@ -106,11 +106,11 @@ pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
 use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
-    name: *const c_char,
+    name: &core::ffi::CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
         let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
-        sift_r3_host_alloc_exact_cx(cur, name, cx, err)
+        sift_r3_host_alloc_exact_cx(cur, name.as_ptr(), cx, err)
     })
 }
 #[inline]
@@ -126,12 +126,7 @@ pub fn sift_r3_rb_granule_rows() -> c_int {
     crate::c::limit_of(c"f2_granule_rows", 8192) as i32
 }
 #[inline]
-pub unsafe fn sift_r3_rb_num64_datum_try(
-    v: i64,
-    scale: u8,
-    out_ptr: &mut *const c_char,
-    out_len: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_rb_num64_datum_try(v: i64, scale: u8) -> Result<(*const c_char, u32), sift_host::SiftError> {
     unsafe {
         let d = (crate::host::bindings().agg.sift_r3_rs_num64_datum)(v, scale)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
@@ -144,15 +139,12 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
                 (hdr >> 2) & 0x3FFF_FFFF
             }
         };
-        *out_ptr = p.cast::<c_char>();
-        *out_len = len;
-        Ok(())
+        Ok((p.cast(), len))
     }
 }
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
-    s: *mut CStringInfoData,
-    tids: *const u64,
-    n: c_int,
+    s: &mut CStringInfoData,
+    tids: &[u64],
     rf: &mut CChunkRef,
     o: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
@@ -164,8 +156,8 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
         let mut cap: usize = 0;
         let mut cref = CSiftChunkRef::default();
         sift_rs_chunk_put_tids(
-            opt_slice(tids, n.max(0) as usize),
-            n,
+            tids,
+            tids.len() as i32,
             o.tier,
             o.alg,
             o.framed,
@@ -176,7 +168,8 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
             &mut cap,
         )?;
         *rf = CChunkRef { off: cref.off, len: cref.len, enc: cref.enc, flags: cref.flags, nnonnull: cref.nnonnull };
-        let res = if len > 0 { string_info::append(s.cast(), opt_slice(ptr, len)) } else { Ok(()) };
+        let res =
+            if len > 0 { string_info::append(core::ptr::from_mut(s).cast(), opt_slice(ptr, len)) } else { Ok(()) };
         sift_rs_cc_buf_free(ptr, len, cap);
         res
     }

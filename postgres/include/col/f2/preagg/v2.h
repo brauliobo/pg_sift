@@ -723,5 +723,4 @@ sift_rowbuf_elem_cap(void)
 {
 	return (uint32) sift_limit(rowbuf_elems, ROWBUF_MAX_ELEMS);
 }
-extern void sift_rowbuf_free(SiftRowBuf *rb);
 #endif /* SIFT_PREAGG_V2_H */

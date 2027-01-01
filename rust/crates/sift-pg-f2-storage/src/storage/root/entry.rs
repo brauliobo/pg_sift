@@ -1,6 +1,6 @@
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::f2::storage::abi::PartViewRef;
-use crate::f2::storage::abi::base::{CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_xid_cache_init};
+use crate::f2::storage::abi::base::{CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, sift_f2d_xid_cache_init};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::part::sec_comp::check_blocked_section;
@@ -45,7 +45,6 @@ const _: () = assert!(core::mem::size_of::<CDvJoinIn>() == 16);
 const _: () = assert!(core::mem::size_of::<CStrArena>() == 48);
 use crate::f2::storage::build::hooks::{
     sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_pdel_idx_chain,
-    sift_f2d_pend_del_read_live_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
@@ -87,7 +86,7 @@ pub(crate) unsafe fn sift_dv_concat_shifted<'a>(
         for inp in inputs {
             if !inp.dv.is_null() {
                 let mut settled = 0u64;
-                let s = sift_f2d_dv_settle(inp.dv, strip_horizon, &mut settled);
+                let s = sift_f2d_dv_settle(&*inp.dv, strip_horizon, &mut settled);
                 stripped = stripped.max(settled);
                 let sr = &*s;
                 for j in 0..(sr.ndirty as usize) {
@@ -278,23 +277,22 @@ unsafe fn collect_unsorted_pending_dead(
         if pd_head == INVALID_BLOCK_NUMBER {
             return Ok(None);
         }
-        let mut nrecs: c_int = 0;
-        let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
-        })?;
+        let chain = crate::storage::l0::del::pend::read_chain(
+            rel,
+            part_id,
+            pd_head,
+            crate::storage::l0::del::SIFT_PD_CHAIN_UNSETTLED,
+        )?;
         let mut xc = [0u64; 67];
         let xc_ptr = xc.as_mut_ptr().cast();
         sift_f2d_xid_cache_init(xc_ptr, snap.map_or(ptr::null(), ptr::from_ref));
-        let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
-        if nrecs > 0 && !recs.is_null() {
-            let rslice = sift_pg_base::guard::opt_slice(recs, nrecs.max(0) as usize);
-            for r in rslice {
-                if (r.tid & SIFT_PD_TID_SUCC) == 0 && { sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax) } {
-                    dead.push(r.tid & SIFT_PD_TID_MASK);
-                }
+        let mut dead = Vec::with_capacity(chain.records.len());
+        for r in chain.records {
+            if (r.tid & SIFT_PD_TID_SUCC) == 0 && { sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax) } {
+                dead.push(r.tid & SIFT_PD_TID_MASK);
             }
         }
-        pg_free(recs.cast::<u8>());
+
         Ok(Some(dead))
     }
 }

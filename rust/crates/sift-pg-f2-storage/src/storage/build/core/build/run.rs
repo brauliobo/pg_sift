@@ -1,11 +1,10 @@
 //! The scan of a build, and the runs that it writes when they are not staged.
 
 use crate::f2::storage::l0::ops::pg::calls::test_fails;
-use core::ffi::c_void;
 use core::ptr;
 
+use sift_abi::HostIndexScan;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostIndexScan, PgIndexInfo};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartSpec;
@@ -52,7 +51,7 @@ fn renew_rows(spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
     new_rows(spec)
 }
 
-impl Build {
+impl Build<'_> {
     /// Whether a part is small enough to be packed with others.
     pub fn note_part(&mut self, desc: &CPartDesc) {
         // SAFETY: both are mirrors of the same struct.
@@ -66,13 +65,13 @@ impl Build {
         cluster(&mut rows, spec, SIFT_TIER_COLD_L2, None, false, None)?;
         let mut lent = lend(&rows, spec)?;
         lent.part_flags = SIFT_PART_FLAG_BUILT | epoch_flag;
-        lent.derived = self.derived.cast();
+        lent.derived = core::ptr::from_mut(&mut *self.derived).cast();
         lent.bulk_tail = true;
         let (part_id, part_gen) = (self.ranges[0].id as u32, self.next_gen()?);
         let (level, tier) = (SIFT_MAX_PART_LEVEL, SIFT_TIER_COLD_L2);
         let mut desc = CPartDesc::new_zeroed();
         // SAFETY: the index is open.
-        unsafe { sift_r3_bld_part_write_rows_try(&*self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
+        unsafe { sift_r3_bld_part_write_rows_try(self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
         self.note_part(&desc);
         self.written.push(desc);
         if self.written.len() == SIFT_PARTLIST_CAP { self.commit_written(false) } else { Ok(()) }
@@ -102,16 +101,16 @@ impl Build {
             sift_r3_bld_gate_write_try()?;
             let mut rows = core::mem::replace(&mut self.rows, renew_rows(&self.rel.spec)?);
             let held = rows.mem_bytes();
-            let in_run = PgMcxtGuard::switch(self.run_cx);
+            let in_run = PgMcxtGuard::switch(self.run_cx.mcxt().as_ptr());
             rows.sort()?;
             self.write_epochs(rows)?;
             if !self.ended.is_empty() {
                 self.commit_written(true)?;
             }
             drop(in_run);
-            let held = held + sift_r3_p1_ctx_mem_allocated(&*self.run_cx);
-            pg_mcxt_reset(self.run_cx);
-            sift_r3_bs_shred_reset_keys_try(&*self.index)?;
+            let held = held + sift_r3_p1_ctx_mem_allocated(self.run_cx.mcxt());
+            pg_mcxt_reset(self.run_cx.mcxt().as_ptr());
+            sift_r3_bs_shred_reset_keys_try(self.index)?;
             (crate::host::bindings().crt.sift_mem_release_os)(held);
         }
         Ok(())
@@ -136,19 +135,19 @@ impl Build {
         self.ended.clear();
         self.rows.clear();
         // SAFETY: the index is open.
-        unsafe { sift_r3_bs_shred_reset_keys_try(&*self.index) }
+        unsafe { sift_r3_bs_shred_reset_keys_try(self.index) }
     }
 
     /// Reads the cells of a row, and its key.
     pub(super) fn read_row(&mut self, row: ScanRow<'_>) -> Result<(u64, RowKey), SiftError> {
         let mut key = [0; SIFT_BOUND_BYTES];
-        let f = self.f().cast_mut().cast();
+        let f = core::ptr::from_ref(self.f()).cast_mut().cast();
         // SAFETY: the scan hands over a live row and the build has a cell for each column.
         sift_pg_base::pg::guard(|| unsafe {
             sift_f2_row(
-                self.index,
+                self.index.as_ptr(),
                 f,
-                self.row_cx,
+                self.row_cx.mcxt().as_ptr(),
                 row.tid,
                 row.values.as_ptr().cast(),
                 row.isnull.as_ptr(),
@@ -169,7 +168,7 @@ impl Build {
     /// Frees what `read_row` allocated.
     pub(super) fn forget_row(&mut self) {
         // SAFETY: the cells read from the row before are not used again.
-        unsafe { pg_mcxt_reset(self.row_cx) };
+        unsafe { pg_mcxt_reset(self.row_cx.mcxt().as_ptr()) };
     }
 
     pub(in crate::storage::build::core) fn add(&mut self, row: ScanRow<'_>, is_alive: bool) -> Result<(), SiftError> {
@@ -178,11 +177,11 @@ impl Build {
         // SAFETY: the scan hands over a live row.
         unsafe {
             if let Some(unique) = self.unique.as_mut().filter(|_| is_alive) {
-                unique.add(row.values.as_ptr().cast(), row.isnull.as_ptr())?;
+                unique.add(row.values, row.isnull)?;
             }
             if !is_alive {
                 let mut held = false;
-                sift_r3_bld_read_ended_try(&*self.heap, *row.tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
+                sift_r3_bld_read_ended_try(self.heap, *row.tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
                 if !held {
                     return Ok(());
                 }
@@ -218,29 +217,30 @@ impl Build {
     /// `info` must be that of the index, `scan` and `sort` null or live.
     pub unsafe fn scan(
         &mut self,
-        info: *mut PgIndexInfo,
+        info: &mut sift_pg_sys::pg::IndexInfo,
         mut scan: *mut HostIndexScan,
         is_leader: bool,
-        sort: *mut c_void,
+        sort: Option<&mut crate::storage::build::core::par::CSortCoordinateData>,
     ) -> Result<f64, SiftError> {
         // SAFETY: the caller promises it, and nothing uses the build through `self` while the scan hands it rows.
         let count = unsafe {
             let flags = sift_r3_bld_info_flags(info);
             if is_leader && flags.is_concurrent {
                 sift_pg_base::host_result!(sift_r3_f2_concurrent_build_scan(
-                    &*self.heap,
-                    &*self.index,
+                    self.heap,
+                    self.index,
                     scan,
                     (&raw mut scan).cast()
                 ))?;
             }
-            if !sort.is_null() || self.needs_unique_sort()? {
-                self.unique = KeySort::new(&*self.heap, &*self.index, self.participants, sort)?;
+            let parallel = sort.is_some();
+            if parallel || self.needs_unique_sort()? {
+                self.unique = KeySort::new(self.heap, self.index, self.participants, sort)?;
             }
             let (heap, index) = (self.heap, self.index);
             let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan)?;
             if let Some(unique) = self.unique.take() {
-                unique.finish(!sort.is_null())?;
+                unique.finish(parallel)?;
             }
             sift_f2_progress_rows_flush(&mut self.tick);
             count

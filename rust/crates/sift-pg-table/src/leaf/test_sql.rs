@@ -278,8 +278,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
 pub unsafe extern "C" fn sift_rs_test_plan_staged_dead(arg: *mut c_void, id: u64) -> bool {
     unsafe {
         let p = &*arg.cast::<CTestPlanProbe>();
-        let (mut xm, mut cm, mut u, mut s) = (0u32, 0u32, false, 0u64);
-        sift_stage_find_delete(&*p.rel, id, &mut xm, &mut cm, &mut u, &mut s)
+        sift_stage_find_delete(&*p.rel, id).is_some()
     }
 }
 pub unsafe extern "C" fn sift_rs_test_plan_count_batch(arg: *mut CTestPlanProbe, batch_p: *const c_void) {
@@ -334,7 +333,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(&*rel, &*store, tid, &mut loc);
                 if f {
-                    sift_f2_gbuf_unref(loc.gb);
+                    sift_f2_gbuf_unref(&*loc.gb.cast());
                 }
                 Ok(f)
             })();

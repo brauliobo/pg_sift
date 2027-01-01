@@ -45,7 +45,10 @@ impl MorselCxRs {
 impl Drop for MorselCxRs {
     fn drop(&mut self) {
         unsafe {
-            sift_pdel_idx_release(self.px.cast(), self.staged_px.cast());
+            sift_pdel_idx_release(
+                core::ptr::NonNull::new(self.px.cast()),
+                core::ptr::NonNull::new(self.staged_px.cast_mut().cast()),
+            );
             self.px = ptr::null_mut();
             self.release_pin();
         }
@@ -159,7 +162,10 @@ pub(super) unsafe fn par_morsel_run_rs(
         e.manifest_blk = r.manifest_blk;
         e.key_lo = r.key_lo;
         if !m.have_px || m.px_part_id != r.part_id {
-            sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
+            sift_pdel_idx_release(
+                core::ptr::NonNull::new(m.px.cast()),
+                core::ptr::NonNull::new(m.staged_px.cast_mut().cast()),
+            );
             m.px = ptr::null_mut();
             crate::guard::call_host(|eb| {
                 f2e_morsel_pending(scan.as_ptr(), r.part_id, r.pd_head, m.staged_px.cast_mut(), &mut m.px, eb)

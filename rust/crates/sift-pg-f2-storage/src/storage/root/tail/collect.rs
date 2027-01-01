@@ -160,12 +160,9 @@ unsafe fn add_part(
             }
             let mut m = movable_part(t, p);
             if !resuming && d.dv_blk != INVALID_BLOCK_NUMBER {
-                let mut dvp = ptr::null_mut();
-                let mut ndv = 0;
-                sift_r3_dv_extents(rel, d, &mut dvp, &mut ndv)?;
-                let dv_sl = opt_slice(dvp, ndv as usize);
-                exts.extend_from_slice(dv_sl);
-                m.dv_hi = m.dv_hi.max(dv_extents_hi(t.slab_lo, t.high_water, dv_sl));
+                let dv = sift_r3_dv_extents(rel, d)?;
+                exts.extend_from_slice(&dv);
+                m.dv_hi = m.dv_hi.max(dv_extents_hi(t.slab_lo, t.high_water, &dv));
                 if p.is_some_and(|p| !p.is_packed()) {
                     m.dv_blocks = d.dv_nblocks;
                 }

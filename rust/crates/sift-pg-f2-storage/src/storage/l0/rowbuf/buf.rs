@@ -1,3 +1,5 @@
+use super::RowArray;
+use super::arrays::RowBufArrays;
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::base::{sift_f2d_alloc_huge, sift_f2d_repalloc_huge};
 use crate::f2::storage::common::pg_mcxt_delete;
@@ -10,7 +12,6 @@ use crate::f2::storage::root::entry::{CStrArena, sift_str_arena_copy};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
-use sift_abi::HostMemCtx;
 use sift_f2_l0::rows::{Cell, RowHead};
 use sift_host::SiftError;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
@@ -32,38 +33,31 @@ fn value_slot_bytes(kind: c_int) -> u32 {
 ///
 /// # Safety
 /// `array` must be null or hold `kept` values in memory of `cx`.
-unsafe fn grow<T>(
-    cx: *mut HostMemCtx,
-    array: &mut *mut T,
-    kept: usize,
-    room: usize,
-    zero: bool,
-) -> Result<(), SiftError> {
-    let (bytes, kept) = (room * size_of::<T>(), if array.is_null() { 0 } else { kept });
-    // SAFETY: the caller promises it.
-    unsafe {
-        *array = if array.is_null() {
-            sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?
-        } else {
-            sift_f2d_repalloc_huge((*array).cast(), bytes)?
+impl<T> RowArray<'_, T> {
+    unsafe fn grow(self, kept: usize, zero: bool) -> Result<(), SiftError> {
+        let Self { slot: array, cx, room } = self;
+        let (bytes, kept) = (room * size_of::<T>(), if array.is_null() { 0 } else { kept });
+        // SAFETY: the caller promises it.
+        unsafe {
+            *array = if array.is_null() {
+                sift_f2d_alloc_huge(cx, bytes, false)?
+            } else {
+                sift_f2d_repalloc_huge((*array).cast(), bytes)?
+            }
+            .cast();
+            if (zero || kept == 0) && room > kept {
+                sift_pg_base::zero::fill_bytes(array.add(kept), 0, room - kept);
+            }
         }
-        .cast();
-        if (zero || kept == 0) && room > kept {
-            sift_pg_base::zero::fill_bytes(array.add(kept), 0, room - kept);
-        }
+        Ok(())
     }
+}
+#[inline]
+unsafe fn put<T>(array: Option<NonNull<T>>, room: usize, at: usize, value: T) -> Result<(), SiftError> {
+    let slot = array.filter(|_| at < room).ok_or_else(|| SiftError::invariant("row buffer capacity exceeded"))?;
+    unsafe { slot.add(at).write(value) };
     Ok(())
 }
-
-/// # Safety
-/// `array` must be null or have room for `room` values.
-#[inline]
-unsafe fn put<T>(array: *mut T, room: usize, at: usize, value: T) {
-    assert!(!array.is_null() && at < room, "sift: a row buffer has no room for value {at}");
-    // SAFETY: the caller promises it.
-    unsafe { array.add(at).write(value) };
-}
-
 fn over_capacity(what: &str, max: u64) -> SiftError {
     limit_err(
         format!("sift: a row buffer holds at most {max} {what}"),
@@ -84,7 +78,7 @@ impl CRowBuf {
     pub(crate) unsafe fn create(spec: &CSiftPartSpec, name: &CStr) -> Result<NonNull<Self>, SiftError> {
         // SAFETY: the context is new, and the caller promises the rest.
         unsafe {
-            let cx = sift_r3_rb_ctx_create_exact(name.as_ptr())?;
+            let cx = sift_r3_rb_ctx_create_exact(name)?;
             let made: Result<NonNull<Self>, SiftError> = (|| {
                 let mut made =
                     NonNull::new_unchecked(sift_f2d_alloc_huge(cx.as_ref(), size_of::<Self>(), true)?.cast::<Self>());
@@ -160,20 +154,20 @@ impl CRowBuf {
         let (int, float) = (self.is_int(c), self.is_float(c));
         // SAFETY: the tables have an entry per column, and their arrays hold `kept` values in the context of the buffer.
         unsafe {
-            grow(cx, &mut opt_slice_mut(arrays.isnull, nc)[c], kept, room, false)?;
-            grow(cx, &mut opt_slice_mut(arrays.tag, nc)[c], kept, room, false)?;
+            RowArray { slot: &mut opt_slice_mut(arrays.isnull, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
+            RowArray { slot: &mut opt_slice_mut(arrays.tag, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
             if int {
-                grow(cx, &mut opt_slice_mut(arrays.i, nc)[c], kept, room, false)?;
+                RowArray { slot: &mut opt_slice_mut(arrays.i, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
             } else if float {
-                grow(cx, &mut opt_slice_mut(arrays.f, nc)[c], kept, room, false)?;
+                RowArray { slot: &mut opt_slice_mut(arrays.f, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
             } else {
-                grow(cx, &mut opt_slice_mut(arrays.s, nc)[c], kept, room, false)?;
-                grow(cx, &mut opt_slice_mut(arrays.slen, nc)[c], kept, room, false)?;
+                RowArray { slot: &mut opt_slice_mut(arrays.s, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
+                RowArray { slot: &mut opt_slice_mut(arrays.slen, nc)[c], cx: cx.as_ref(), room }.grow(kept, false)?;
             }
             let payloads = &mut opt_slice_mut(arrays.xpay, nc)[c];
             if !payloads.is_null() {
-                grow(cx, payloads, kept, room, true)?;
-                grow(cx, &mut opt_slice_mut(arrays.xplen, nc)[c], kept, room, true)?;
+                RowArray { slot: payloads, cx: cx.as_ref(), room }.grow(kept, true)?;
+                RowArray { slot: &mut opt_slice_mut(arrays.xplen, nc)[c], cx: cx.as_ref(), room }.grow(kept, true)?;
             }
         }
         Ok(())
@@ -192,11 +186,11 @@ impl CRowBuf {
         let (cx, room) = (self.0.cx, next_room(kept as u64, need, most));
         // SAFETY: the arrays of the rows hold `kept` of them in the context of the buffer.
         unsafe {
-            grow(cx, &mut self.0.tid, kept, room, false)?;
-            grow(cx, &mut self.0.xmin, kept, room, false)?;
-            grow(cx, &mut self.0.cmin, kept, room, false)?;
-            grow(cx, &mut self.0.subxid, kept, room, false)?;
-            grow(cx, &mut self.0.keys, kept, room, false)?;
+            RowArray { slot: &mut self.0.tid, cx: cx.as_ref(), room }.grow(kept, false)?;
+            RowArray { slot: &mut self.0.xmin, cx: cx.as_ref(), room }.grow(kept, false)?;
+            RowArray { slot: &mut self.0.cmin, cx: cx.as_ref(), room }.grow(kept, false)?;
+            RowArray { slot: &mut self.0.subxid, cx: cx.as_ref(), room }.grow(kept, false)?;
+            RowArray { slot: &mut self.0.keys, cx: cx.as_ref(), room }.grow(kept, false)?;
         }
         for c in 0..self.columns() {
             if self.group_of(c).is_some() {
@@ -205,7 +199,14 @@ impl CRowBuf {
             self.grow_column(c, kept, room)?;
             if self.is_group(c) {
                 // SAFETY: the starts of a group are one more than the rows, in the context of the buffer.
-                unsafe { grow(cx, &mut opt_slice_mut(self.0.estart, self.columns())[c], kept + 1, room + 1, false)? };
+                unsafe {
+                    RowArray {
+                        slot: &mut opt_slice_mut(self.0.estart, self.columns())[c],
+                        cx: cx.as_ref(),
+                        room: room + 1,
+                    }
+                    .grow(kept + 1, false)?
+                };
             }
         }
         self.0.mem_bytes += (room - kept) as u64 * u64::from(self.0.row_slot_bytes);
@@ -240,12 +241,12 @@ impl CRowBuf {
         let room = self.room_of(c);
         // SAFETY: the arrays of a column have room for as many values, and the caller promises the rest.
         unsafe {
-            put(self.col_ptr(|a| a.isnull, c), room, at, cell.isnull);
-            put(self.col_ptr(|a| a.tag, c), room, at, cell.tag);
+            put(NonNull::new(self.col_ptr(RowBufArrays::isnull, c)), room, at, cell.isnull)?;
+            put(NonNull::new(self.col_ptr(RowBufArrays::tag, c)), room, at, cell.tag)?;
             if self.is_int(c) {
-                put(self.col_ptr(|a| a.i, c), room, at, if cell.isnull { 0 } else { cell.i });
+                put(NonNull::new(self.col_ptr(RowBufArrays::i, c)), room, at, if cell.isnull { 0 } else { cell.i })?;
             } else if self.is_float(c) {
-                put(self.col_ptr(|a| a.f, c), room, at, if cell.isnull { 0.0 } else { cell.f });
+                put(NonNull::new(self.col_ptr(RowBufArrays::f, c)), room, at, if cell.isnull { 0.0 } else { cell.f })?;
             } else {
                 let (mut text, mut len) = (ptr::null(), 0);
                 if !cell.isnull {
@@ -258,10 +259,10 @@ impl CRowBuf {
                     len = cell.slen;
                     self.0.mem_bytes += u64::from(len) + 1;
                 }
-                put(self.col_ptr(|a| a.s, c), room, at, text);
-                put(self.col_ptr(|a| a.slen, c), room, at, len);
+                put(NonNull::new(self.col_ptr(RowBufArrays::s, c)), room, at, text)?;
+                put(NonNull::new(self.col_ptr(RowBufArrays::slen, c)), room, at, len)?;
             }
-            if cell.xplen > 0 || !self.col_ptr(|a| a.xpay, c).is_null() {
+            if cell.xplen > 0 || !self.col_ptr(RowBufArrays::xpay, c).is_null() {
                 let (cx, nc) = (self.0.cx, self.columns());
                 let payloads = &mut opt_slice_mut(self.0.xpay, nc)[c];
                 let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
@@ -270,13 +271,13 @@ impl CRowBuf {
                     copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.cast();
                     copy_opt(cell.xp.cast(), copy, cell.xplen as usize);
                     if payloads.is_null() {
-                        grow(cx, lens, 0, room, true)?;
-                        grow(cx, payloads, 0, room, true)?;
+                        RowArray { slot: lens, cx: cx.as_ref(), room }.grow(0, true)?;
+                        RowArray { slot: payloads, cx: cx.as_ref(), room }.grow(0, true)?;
                     }
                 }
                 if !payloads.is_null() {
-                    put(*payloads, room, at, copy.cast::<c_char>().cast_const());
-                    put(*lens, room, at, cell.xplen);
+                    put(NonNull::new(*payloads), room, at, copy.cast::<c_char>().cast_const())?;
+                    put(NonNull::new(*lens), room, at, cell.xplen)?;
                 }
                 self.0.mem_bytes += u64::from(cell.xplen);
             }
@@ -310,11 +311,11 @@ impl CRowBuf {
         let (room, at) = (self.0.max as usize, self.rows());
         // SAFETY: the arrays of the rows have room for `max` of them.
         unsafe {
-            put(self.0.tid, room, at, head.tid);
-            put(self.0.xmin, room, at, head.xmin);
-            put(self.0.cmin, room, at, head.cmin);
-            put(self.0.subxid, room, at, head.subxid);
-            put(self.0.keys, room, at, *key);
+            put(NonNull::new(self.0.tid), room, at, head.tid)?;
+            put(NonNull::new(self.0.xmin), room, at, head.xmin)?;
+            put(NonNull::new(self.0.cmin), room, at, head.cmin)?;
+            put(NonNull::new(self.0.subxid), room, at, head.subxid)?;
+            put(NonNull::new(self.0.keys), room, at, *key)?;
         }
         Ok(at)
     }
@@ -330,15 +331,16 @@ impl CRowBuf {
     }
 
     /// Ends the elements of row `row` in group `g`, which are `count`.
-    fn end_elems(&mut self, g: usize, row: usize, count: usize) {
+    fn end_elems(&mut self, g: usize, row: usize, count: usize) -> Result<(), SiftError> {
         let (first, room) = (self.elems(g), self.0.max as usize + 1);
         // SAFETY: a group has a start more than there is room for rows, and a number of elements.
         unsafe {
-            let starts = self.col_ptr(|a| a.estart, g);
-            put(starts, room, row, first as u32);
-            put(starts, room, row + 1, (first + count) as u32);
+            let starts = self.col_ptr(RowBufArrays::estart, g);
+            put(NonNull::new(starts), room, row, first as u32)?;
+            put(NonNull::new(starts), room, row + 1, (first + count) as u32)?;
             opt_slice_mut(self.0.nelem, self.columns())[g] = (first + count) as u32;
         }
+        Ok(())
     }
 
     /// Adds a row: a cell per column, and per member of a group an array of a cell per element.
@@ -351,7 +353,7 @@ impl CRowBuf {
         head: RowHead,
         key: &Key,
         cells: &[CSiftCell],
-        elems: &[*const CSiftCell],
+        elems: &[Option<NonNull<CSiftCell>>],
     ) -> Result<(), SiftError> {
         let row = self.begin_row(head, key)?;
         for (c, cell) in cells.iter().enumerate().take(self.columns()) {
@@ -368,10 +370,16 @@ impl CRowBuf {
                 let c = self.members(at)[place] as usize;
                 for elem in 0..count {
                     // SAFETY: the caller promises it.
-                    unsafe { self.set_host_cell(c, first + elem, &*elems[c].add(elem))? };
+                    unsafe {
+                        self.set_host_cell(
+                            c,
+                            first + elem,
+                            elems[c].ok_or_else(|| SiftError::invariant("missing group member"))?.add(elem).as_ref(),
+                        )?
+                    };
                 }
             }
-            self.end_elems(g, row, count);
+            self.end_elems(g, row, count)?;
         }
         self.0.n += 1;
         Ok(())
@@ -397,7 +405,7 @@ impl CRowBuf {
                     unsafe { self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))? };
                 }
             }
-            self.end_elems(g, row, end - begin);
+            self.end_elems(g, row, end - begin)?;
         }
         self.0.n += 1;
         Ok(())

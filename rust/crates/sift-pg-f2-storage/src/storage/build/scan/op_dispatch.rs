@@ -312,8 +312,7 @@ pub(super) fn scan_read_l0_slab_page(
         pg_try(move || {
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(crate::host::input_ptr(pgp));
             let sl = data.cast::<L0SlabPageHeader>();
-            let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC
-                || !crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pgp.cast(), false);
+            let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC || !sift_f2_l0::l0_wire::l0_slab_sum_ok(&*pgp.cast(), false);
             if bad {
                 (true, (*sl).link_blk, 0, 0)
             } else {
@@ -461,7 +460,12 @@ pub(super) fn scan_read_part_dv(
                 for gg in 0..ng {
                     *rp.add(gg) = (*all_dir.add(gg)).nrows;
                 }
-                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel, from_ref(desc).cast(), part_id, rp);
+                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(
+                    rel,
+                    &*from_ref(desc).cast(),
+                    part_id,
+                    sift_pg_base::guard::opt_slice(rp, ng),
+                );
                 crate::c::sift_host_free(rp);
             }
             crate::c::sift_host_free(all_dir);

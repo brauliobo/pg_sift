@@ -91,10 +91,8 @@ impl Versions {
 pub(super) struct ExecutorSlot(NonNull<TupleTableSlot>);
 
 impl ExecutorSlot {
-    /// # Safety
-    /// `make` makes a new slot, or raises an error.
-    pub(super) fn new(make: impl FnOnce() -> *mut TupleTableSlot) -> Result<Self, SiftError> {
-        NonNull::new(guard(make)?).map_or_else(|| no("slot"), |slot| Ok(Self(slot)))
+    pub(super) fn new(slot: Option<NonNull<TupleTableSlot>>) -> Result<Self, SiftError> {
+        slot.map_or_else(|| no("slot"), |slot| Ok(Self(slot)))
     }
 
     pub(super) const fn as_ptr(&self) -> *mut TupleTableSlot {
@@ -119,7 +117,9 @@ struct SlotRow<'a> {
 impl<'a> SlotRow<'a> {
     fn new(table: &'a HostRel) -> Result<Self, SiftError> {
         // SAFETY: the table is open.
-        let slot = unsafe { ExecutorSlot::new(|| pg::table_slot_create(table.as_ptr().cast(), ptr::null_mut()))? };
+        let slot = unsafe {
+            ExecutorSlot::new(NonNull::new(guard(|| pg::table_slot_create(table.as_ptr().cast(), ptr::null_mut()))?))?
+        };
         Ok(Self { slot, table })
     }
 
@@ -277,7 +277,7 @@ impl KeyRows<'_> {
             pg::FormIndexDatum(info.as_ptr(), slot, estate.as_ptr(), to.as_mut_ptr(), to_null.as_mut_ptr());
         })?;
         // SAFETY: the values were read for this key, and they live until the next row is read.
-        read(unsafe { key.values(values.as_ptr(), nulls.as_ptr()) })
+        read(unsafe { key.values(&values, &nulls) })
     }
 
     /// Gives `put` the fingerprint of the key of each row, until it has no room. Tells whether there was room.

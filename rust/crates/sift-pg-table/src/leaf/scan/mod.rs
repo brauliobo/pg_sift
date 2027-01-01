@@ -145,11 +145,8 @@ impl F2ScanPin {
         pid: u32,
         uncached: bool,
     ) -> Result<Self, SiftError> {
-        let mut raw = ptr::null_mut();
-        unsafe {
-            sift_r3_pin_open(rel, ptr::from_ref(store).cast_mut(), ptr::from_ref(desc).cast(), pid, uncached, &mut raw)
-        }?;
-        let pin = unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| SiftError::invariant("missing opened pin"))?;
+        let pin = unsafe { sift_r3_pin_open(rel, store, &*ptr::from_ref(desc).cast(), pid, uncached)? };
+        let pin = unsafe { PgRef::from_non_null(pin) };
         hold(Hold::Pin(pin))?;
         Ok(Self { raw: pin.as_ptr() })
     }

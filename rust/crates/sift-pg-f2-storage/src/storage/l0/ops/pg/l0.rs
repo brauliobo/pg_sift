@@ -92,10 +92,7 @@ pub fn note_slab_flush(refs: bool) {
         note(L0Event::HrefFlush);
     }
 }
-pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, pace_pay) }
-}
-pub(crate) fn pace_pay() -> Result<(), SiftError> {
+pub fn pace_pay() -> Result<(), SiftError> {
     Ok(guard(|| (crate::host::bindings().maint.sift_f2_pace_pay)())?)
 }
 /// Asks for the folds and the maintenance that a flush of the partition makes due.

@@ -293,7 +293,7 @@ impl<'a> VacuumRun<'a> {
     fn flush(&self, candidate: &SiftPartitionEntry) -> Result<bool, PgError> {
         let SettleLimits { horizon, raw, aggressive, .. } = self.limits;
         let (rel, part_id, key, spec) =
-            (self.table.rel.as_raw(), candidate.part_id, candidate.key_lo.as_ptr(), self.table.spec());
+            (self.table.rel.as_raw(), candidate.part_id, &candidate.key_lo, self.table.spec());
         let tail = self.table.tail(candidate)?;
         let (has_slab, has_deletes) = (tail.l0_head != INVALID_BLOCK_NUMBER, tail.pd_head != INVALID_BLOCK_NUMBER);
         let mut slab = Oldest::below(self.table, raw);
@@ -305,12 +305,12 @@ impl<'a> VacuumRun<'a> {
                 if settled && !aggressive { guard(|| sift_l0_slab_rows(&*rel, part_id, tail.l0_head))? } else { 0 };
             let must = aggressive || !slab.certain || slab.xid < self.frozen;
             if vac_should_flush_l0(has_slab, must, has_deletes, slab.xid < horizon, settled, rows, FLUSH_ROWS) {
-                guard(|| sift_l0_slab_flush(sift_pg_base::pg::held(rel), part_id, key, spec))?;
+                guard(|| sift_l0_slab_flush(sift_pg_base::pg::held(rel), part_id, &candidate.key_lo, spec))?;
             }
             if !step_spent() && has_deletes && (aggressive || self.waits_for_fold(part_id, tail.pd_head)?) {
-                guard(|| sift_del_bulk(sift_pg_base::pg::held(rel), part_id, key, ptr::null(), 0, true, spec))?;
+                guard(|| sift_del_bulk(sift_pg_base::pg::held(rel), part_id, key, &[], true, spec))?;
             }
-            guard(|| sift_dv_consolidate(sift_pg_base::pg::held(rel), part_id, key))?;
+            guard(|| sift_dv_consolidate(sift_pg_base::pg::held(rel), part_id, &candidate.key_lo))?;
         }
         if !step_spent() && tail.has_col_delta {
             self.table.drop_old_column_updates(candidate, horizon)?;

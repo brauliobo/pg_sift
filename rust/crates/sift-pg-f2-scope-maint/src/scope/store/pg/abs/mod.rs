@@ -156,9 +156,8 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
             *slot = (*dir.add(g)).nrows;
         }
-        let grows_ptr = grows.as_ptr();
         let st2 = crate::scope::store::pg::pg_try_copy(|| {
-            *dv_out = crate::host::sift_dv_read(base, d.cast(), part_id, grows_ptr).cast()
+            *dv_out = crate::host::sift_dv_read(base, &*d.cast(), part_id, &grows).cast()
         });
         drop(grows);
         st2

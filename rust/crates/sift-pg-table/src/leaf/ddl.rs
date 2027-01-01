@@ -346,8 +346,8 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::Si
             if store.is_null() {
                 store = store_open_impl(rel)?;
             }
-            let spec = ptr::from_ref(unsafe { &(*store).spec });
-            unsafe { sift_l0_slab_flush(rel, e.part_id, e.key_lo.as_ptr(), spec) };
+            let spec = unsafe { &(*store).spec };
+            unsafe { sift_l0_slab_flush(rel, e.part_id, &e.key_lo, spec) };
         }
     }
     Ok(())

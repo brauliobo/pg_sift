@@ -118,7 +118,7 @@ unsafe fn visit_desc(
         let mut guard = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
         let pin = guard.as_mut();
         let ng = pin.granules().len() as u32;
-        let (tmin, tmax, eflags, part_p) = (pin.tid_min, pin.tid_max, pin.desc.ext_flags, pin.part_ptr());
+        let (tmin, tmax, eflags, part_p) = (pin.tid_min, pin.tid_max, pin.desc.get().ext_flags, pin.part_ptr());
         let in_part = tmax >= lo && tmin <= hi;
         let point = lo == hi;
         let hashed = point && !sift_part_section(part_p, SEC_TID_HASH).is_null();

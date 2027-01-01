@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::build::bl::page_mut;
 use crate::f2::storage::l0::del::SIFT_PEND_DEL_CAP;
 use crate::f2::storage::l0::del::pg::MAX_GENERIC_XLOG_PAGES;
 use crate::f2::storage::l0::del::{
@@ -10,7 +9,6 @@ use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid};
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::pend_del::{NewPendDelPage, PendDelAppend};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::wal::{RedoRead, WalRecord, describe};
 use sift_pg_base::wal_record;
 fn run_pairs(recs: &[CPendDelRec], max: usize) -> usize {
@@ -96,23 +94,19 @@ pub(crate) fn pd_append<'b>(rec: &CXlPdAppend, encoded: &'b [u8]) -> PendDelAppe
 }
 /// # Safety
 /// `page` is held exclusively, and `enc` has as many records as `rec` says.
-pub unsafe fn sift_r3_pd_apply(
-    page: *mut u8,
-    rec: *const CXlPdAppend,
-    enc: *const CPendDelRec,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: as the caller promises.
-    unsafe {
-        let encoded = opt_slice(enc.cast::<u8>(), usize::from((*rec).held) * size_of::<CPendDelRec>());
-        pd_append(&*rec, encoded).ready(page_mut(page.cast())).map(|ready| ready.apply())
-    }
+pub fn sift_r3_pd_apply(
+    page: &mut [u8; sift_abi::pg::BLCKSZ],
+    rec: &CXlPdAppend,
+    encoded: &[u8],
+) -> Result<(), SiftError> {
+    pd_append(rec, encoded).ready(page).map(|ready| ready.apply())
 }
 impl CXlPdAppend {
     /// `data` holds at least the record.
     fn parse(data: &[u8]) -> Self {
         wal_record!(data, CXlPdAppend { gen_id, min_xid, max_xid, prev_blk, part_id, take, held, add_flags, is_new })
     }
-    const fn encoded_bytes(&self) -> usize {
+    pub(super) const fn encoded_bytes(&self) -> usize {
         self.held as usize * size_of::<CPendDelRec>()
     }
     pub(crate) fn describe(data: &[u8]) -> String {

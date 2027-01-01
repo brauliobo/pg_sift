@@ -70,9 +70,8 @@ unsafe fn pin_dv_granule_res<'a>(
     if g.pin.is_null() {
         return Ok(None);
     }
-    let mut out = ptr::null();
     unsafe {
-        sift_r3_pin_dv_granule(rel, g.pin.cast(), g.granule_id, &mut out)?;
+        let out = sift_r3_pin_dv_granule(rel, &*g.pin.cast(), g.granule_id)?;
         Ok(out.as_ref())
     }
 }
@@ -96,18 +95,16 @@ unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
         if g.pin.is_null() {
             return false;
         }
-        let desc = &(*g.pin).desc;
+        let desc = &(*g.pin).desc.get();
         sift_vis_part_inserts_settled(desc, v.snap_xmin)
     }
 }
 unsafe fn dv_dead_res(v: &mut CSiftTblVis, dvg: &crate::types::CDvGran, r: u16) -> Result<bool, SiftError> {
     unsafe {
-        let mut d = false;
-        let e = sift_dv_find(dvg, r, &mut d);
-        if !d {
+        let Some(e) = sift_dv_find(dvg, r) else {
             return Ok(false);
-        }
-        let (xm, cm) = if e.is_null() { (0u32, 0u32) } else { ((*e).xmax, (*e).cmax) };
+        };
+        let (xm, cm) = (e.xmax, e.cmax);
         chg_vis(v, xm, cm, false)
     }
 }
@@ -134,9 +131,8 @@ pub(crate) unsafe fn pend_dead_res(
         if snap_type_of(&*v.snap) == SNAPSHOT_ANY {
             return Ok(false);
         }
-        let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-        if sift_stage_find_delete(sift_pg_base::pg::held(v.rel), tid, &mut xm, &mut cm, &mut hs, &mut sc)
-            && chg_vis(v, xm, cm, false)?
+        if let Some(del) = sift_stage_find_delete(sift_pg_base::pg::held(v.rel), tid)
+            && chg_vis(v, del.xmax, del.cmax, false)?
         {
             return Ok(true);
         }
@@ -157,8 +153,8 @@ unsafe fn dirty_dead_res(
 ) -> Result<bool, SiftError> {
     unsafe {
         if !g.pin.is_null() {
-            let dptr: *const sift_pg_base::abi::sift_types::CSiftPartDesc =
-                (&(*g.pin).desc as *const crate::types::CPartDesc).cast();
+            let current = (*g.pin).desc.get();
+            let dptr = core::ptr::from_ref(&current).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>();
             if dvd_part_takes(&*dptr) {
                 (*g.pin).dv_current.set(false);
             }
@@ -248,27 +244,11 @@ pub unsafe fn pending_index_head_res<'a>(
         let mut v: CSiftTblVis = FromZeros::new_zeroed();
         let ds = dsave(snap);
         sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
-        let mut n: c_int = 0;
-        let mut recs = ptr::null_mut();
+
         let res = (|| -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
-            if head != INVALID_BLOCK_NUMBER {
-                sift_r3_pend_del_read_chain(
-                    rel,
-                    pid,
-                    head,
-                    ptr::null_mut(),
-                    &mut n,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    None,
-                    false,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut recs,
-                )?;
-            }
-            let mut dead = Vec::with_capacity(n.max(0) as usize + staged.len());
-            for &rec in sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) {
+            let (recs, _) = sift_r3_pend_del_read_chain(rel, pid, head)?;
+            let mut dead = Vec::with_capacity(recs.len() + staged.len());
+            for rec in recs {
                 if (rec.tid & SIFT_PD_TID_SUCC) == 0 && chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
                     dead.push(rec.tid & SIFT_PD_TID_MASK);
                 }
@@ -281,13 +261,10 @@ pub unsafe fn pending_index_head_res<'a>(
             if dead.is_empty() {
                 return Ok(None);
             }
-            let mut idx = ptr::null_mut();
-            sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as i32, &mut idx)?;
+            let idx = sift_r3_pdel_idx_build(&dead)?;
             Ok(sift_pg_base::pg::borrow::PgRef::from_raw(idx.cast()))
         })();
-        if !recs.is_null() {
-            crate::host::pg_free(recs.cast());
-        }
+
         if stype == SNAPSHOT_DIRTY {
             drest(snap, ds);
         }

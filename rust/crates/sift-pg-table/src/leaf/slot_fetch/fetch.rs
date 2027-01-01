@@ -35,7 +35,7 @@ impl FetchStateRs {
                 unsafe { (*self.gb).ext_holds -= 1 };
                 self.gb_ext_held = false;
             }
-            unsafe { sift_f2_gbuf_unref(self.gb.cast()) };
+            unsafe { sift_f2_gbuf_unref(&*self.gb.cast()) };
         }
         self.gb = ptr::null_mut();
         self.gb_version = 0;
@@ -188,7 +188,7 @@ impl PackedHit for PackedFetch<'_> {
                 let xm = gd.min_xid as u32;
                 let mut vis = f.vis.borrow_mut();
                 let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
-                    || (vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, vis.snap_xmin))
+                    || (vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc.get(), vis.snap_xmin))
                     || ((gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
                         && (xm < FIRST_NORMAL_XID
                             || if vis.xc.is_mvcc {
@@ -203,9 +203,7 @@ impl PackedHit for PackedFetch<'_> {
                     if !ins {
                         return Ok(());
                     }
-                    let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                        sift_r3_pin_dv_granule(sift_pg_base::pg::held(vis.rel), pin_p.cast(), h.granule_id, output)
-                    })?;
+                    let dvg = sift_r3_pin_dv_granule(sift_pg_base::pg::held(vis.rel), &*pin_p.cast(), h.granule_id)?;
                     if !dvg.is_null() {
                         return Ok(());
                     }
@@ -256,7 +254,7 @@ impl PackedHit for PackedFetch<'_> {
                         Ok(())
                     })();
                     if !gb.is_null() {
-                        sift_f2_gbuf_unref(gb);
+                        sift_f2_gbuf_unref(&*gb.cast());
                     }
                     inner
                 })();
@@ -285,9 +283,7 @@ fn ft_attempt(
             -1
         };
         if row >= 0 {
-            let holds = sift_pg_base::guard::result_out(false, |output| {
-                sift_r3_stage_holds_in(sift_pg_base::pg::held(rel), tid, tid, output)
-            })?;
+            let holds = sift_r3_stage_holds_in(sift_pg_base::pg::held(rel), tid, tid)?;
             if holds || !entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)? {
                 row = -1;
             }
@@ -458,8 +454,7 @@ pub(crate) unsafe fn fetch_one(
         }
         sift_pg_base::pg::check_interrupts()?;
     }
-    let holds =
-        sift_pg_base::guard::result_out(false, |output| unsafe { sift_r3_stage_holds_in(&*f.rel, tid, tid, output) })?;
+    let holds = unsafe { sift_r3_stage_holds_in(&*f.rel, tid, tid) }?;
     if holds {
         unsafe { sift_r3_stage_flush(&*f.rel) }?;
     }

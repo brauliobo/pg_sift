@@ -13,14 +13,13 @@ use crate::f2::storage::l0::del::{
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 pub use crate::storage::l0::del::pend::stamp::{
-    SiftR3PendDelReadChainArgs, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build,
-    sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
-    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled,
+    pend_del_stamp_impl, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pend_del_settleable,
+    sift_r3_pend_del_tail_suffix,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::common::AlignedPage;
 /// C-ABI mirror of `SiftPendDelIndex` (64 bytes).
@@ -133,7 +132,7 @@ fn pair_kept(recs: &[CPendDelRec], i: usize) -> bool {
             && !sift_r3_pend_global_vis_removable_xid(r.xmax)
     }
 }
-pub(crate) fn pdel_idx_build_impl(tids: &[u64]) -> Result<*mut CPendDelIndex, SiftError> {
+pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<*mut CPendDelIndex, SiftError> {
     unsafe {
         let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
         let slots = (tids.len() * 2).max(16).next_power_of_two();
@@ -161,100 +160,90 @@ pub(crate) fn pdel_idx_build_impl(tids: &[u64]) -> Result<*mut CPendDelIndex, Si
     }
 }
 
-fn read_chain_impl(
-    rel: &HostRel,
-    part_id: u64,
-    head: u32,
-    settled: Option<&mut u32>,
-    n_out: &mut c_int,
-    pages_out: Option<&mut *mut u32>,
-    npages_out: Option<&mut c_int>,
-    mut snap: Option<&mut CPendDelSnap>,
-    single_page: bool,
-) -> Result<*mut CPendDelRec, SiftError> {
-    unsafe {
-        sift_r3_pend_count_read();
-        let mut settled = settled;
-        if let Some(slot) = settled.as_deref_mut() {
-            *slot = INVALID_BLOCK_NUMBER;
-        }
-        if let Some(snap) = snap.as_deref_mut() {
-            *snap = CPendDelSnap {
+#[derive(Debug)]
+pub struct PendingChain {
+    pub records: Vec<CPendDelRec>,
+    pub pages: Vec<u32>,
+    pub settled: u32,
+    pub snap: CPendDelSnap,
+}
+impl PendingChain {
+    pub(crate) fn empty(head: u32) -> Self {
+        Self {
+            records: Vec::new(),
+            pages: Vec::new(),
+            settled: INVALID_BLOCK_NUMBER,
+            snap: CPendDelSnap {
                 head_blk: head,
                 tail_blk: INVALID_BLOCK_NUMBER,
                 tail_next_blk: INVALID_BLOCK_NUMBER,
                 ..Default::default()
-            };
+            },
         }
-        let mut blks: Vec<u32> = Vec::with_capacity(8);
-        let mut chunks: Vec<Vec<CPendDelRec>> = Vec::with_capacity(8);
-        let mut total = 0i64;
-        let (mut rev, mut blk) = (false, head);
-        let mut page_buf = AlignedPage::zero();
-        let mut steps = 0u32;
-        while blk != INVALID_BLOCK_NUMBER {
-            let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
-            if let Some(settled) = settled.as_deref_mut().filter(|_| pd.flags & SIFT_PEND_DEL_SETTLED != 0) {
-                *settled = blk;
-                break;
-            }
-            if blks.is_empty() {
-                rev = (pd.flags & SIFT_PEND_DEL_REV) != 0;
-            }
-            if let Some(snap) = snap.as_deref_mut().filter(|_| blks.is_empty() || !rev) {
-                snap.tail_blk = blk;
-                snap.tail_next_blk = pd.next_or_prev_blk;
-                snap.tail_lsn = slab_page_lsn(&page_buf.0);
-                snap.tail_nrecs = pd.nrecs;
-                snap.tail_held = pd_held(&page_buf.0) as u16;
-                snap.tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
-                snap.rev = rev;
-            }
-            let nr = pd.nrecs as usize;
-            let mut decoded = vec![CPendDelRec { tid: 0, xmax: 0, cmax: 0 }; nr];
-            if pd_decode(&page_buf.0, &mut decoded) != Some(nr) {
-                return Err(corrupt_err(format!(
-                    "Block {blk}: the pending deletes of partition {} are damaged.",
-                    part_id as u32
-                )));
-            }
-            blks.push(blk);
-            chunks.push(decoded);
-            total += nr as i64;
-            if total > c_int::MAX as i64 {
-                return Err(invalid_err(format!(
-                    "the pending deletes of partition {} hold more than {} records",
-                    part_id as u32,
-                    c_int::MAX
-                )));
-            }
-            blk = if single_page { INVALID_BLOCK_NUMBER } else { pd.next_or_prev_blk };
-        }
-        let out =
-            alloc_huge((total.max(1) as usize) * core::mem::size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
-        let (np, mut pos) = (blks.len(), 0usize);
-        for i in 0..np {
-            let at = if rev { np - 1 - i } else { i };
-            let ch = &chunks[at];
-            if !ch.is_empty() {
-                sift_pg_base::guard::write_slice(out.add(pos), ch.as_ref());
-                pos += ch.len();
-            }
-        }
-        *n_out = pos as i32;
-        if rev {
-            blks.reverse();
-        }
-        if let Some(pages_out) = pages_out {
-            let pbuf = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-            sift_pg_base::guard::write_slice(pbuf, blks.as_ref());
-            *pages_out = pbuf;
-        }
-        if let Some(npages_out) = npages_out {
-            *npages_out = np as i32;
-        }
-        Ok(out)
     }
+}
+fn decode_pending(page: &[u8], nr: usize, blk: u32, part_id: u64) -> Result<Vec<CPendDelRec>, SiftError> {
+    let mut decoded = vec![CPendDelRec { tid: 0, xmax: 0, cmax: 0 }; nr];
+    if pd_decode(page, &mut decoded) != Some(nr) {
+        return Err(corrupt_err(format!(
+            "Block {blk}: the pending deletes of partition {} are damaged.",
+            part_id as u32
+        )));
+    }
+    Ok(decoded)
+}
+pub fn read_chain(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> Result<PendingChain, SiftError> {
+    unsafe { sift_r3_pend_count_read() };
+    let mut chain = PendingChain::empty(head);
+    let snap = &mut chain.snap;
+    let mut blks: Vec<u32> = Vec::with_capacity(8);
+    let mut chunks: Vec<Vec<CPendDelRec>> = Vec::with_capacity(8);
+    let mut total = 0i64;
+    let (mut rev, mut blk) = (false, head);
+    let mut page_buf = AlignedPage::zero();
+    let mut steps = 0u32;
+    while blk != INVALID_BLOCK_NUMBER {
+        let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
+        if scope == SIFT_PD_CHAIN_UNSETTLED && pd.flags & SIFT_PEND_DEL_SETTLED != 0 {
+            chain.settled = blk;
+            break;
+        }
+        if blks.is_empty() {
+            rev = (pd.flags & SIFT_PEND_DEL_REV) != 0;
+        }
+        if blks.is_empty() || !rev {
+            snap.tail_blk = blk;
+            snap.tail_next_blk = pd.next_or_prev_blk;
+            snap.tail_lsn = slab_page_lsn(&page_buf.0);
+            snap.tail_nrecs = pd.nrecs;
+            snap.tail_held = pd_held(&page_buf.0) as u16;
+            snap.tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
+            snap.rev = rev;
+        }
+        let nr = pd.nrecs as usize;
+        let decoded = decode_pending(&page_buf.0, nr, blk, part_id)?;
+        blks.push(blk);
+        chunks.push(decoded);
+        total += nr as i64;
+        if total > c_int::MAX as i64 {
+            return Err(invalid_err(format!(
+                "the pending deletes of partition {} hold more than {} records",
+                part_id as u32,
+                c_int::MAX
+            )));
+        }
+        blk = pd.next_or_prev_blk;
+    }
+    if rev {
+        blks.reverse();
+        chunks.reverse();
+    }
+    chain.pages = blks;
+    chain.records = Vec::with_capacity(total as usize);
+    for chunk in chunks {
+        chain.records.extend(chunk);
+    }
+    Ok(chain)
 }
 pub(crate) fn read_pd_chain_page(
     rel: &HostRel,
@@ -271,13 +260,7 @@ pub(crate) fn read_pd_chain_page(
     sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf)?;
     Ok(pd_hdr(&page_buf.0))
 }
-pub(crate) fn trim_settled_impl(
-    rel: &HostRel,
-    part_id: u32,
-    head: u32,
-    released: &mut *mut u32,
-    nreleased: &mut c_int,
-) -> Result<u32, SiftError> {
+pub(crate) fn trim_settled_impl(rel: &HostRel, part_id: u32, head: u32) -> Result<(u32, Vec<u32>), SiftError> {
     unsafe {
         let mut blocks: Vec<u32> = Vec::with_capacity(8);
         let (mut keep, mut removed) = (0usize, 0u64);
@@ -297,18 +280,14 @@ pub(crate) fn trim_settled_impl(
         }
         let n = blocks.len();
         if keep == n {
-            return Ok(head);
+            return Ok((head, Vec::new()));
         }
-        let nrel = n - keep;
-        let rel_buf = scope_alloc(nrel.max(1) * 4, false)?.cast::<u32>();
-        sift_pg_base::guard::copy_opt(blocks.as_ptr().add(keep), rel_buf, nrel);
-        *released = rel_buf;
-        *nreleased = nrel as i32;
+        let released = blocks.split_off(keep);
         sift_r3_pend_wal_conflict_try(rel, removed)?;
         if keep == 0 {
-            return Ok(INVALID_BLOCK_NUMBER);
+            return Ok((INVALID_BLOCK_NUMBER, released));
         }
         sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1])?;
-        Ok(head)
+        Ok((head, released))
     }
 }

@@ -371,12 +371,6 @@ pub(crate) unsafe fn pp_agg_qual_scankeys(
     Ok(count)
 }
 
-pub(crate) fn pp_dvd_horizon_open(
-    hz: &mut sift_pg_f2_storage::storage::l0::delvec::CDvHorizon,
-) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe { leaf::preaggregate::dvd_horizon_open(core::ptr::from_mut(hz).cast(), eb) })
-}
-
 pub(crate) unsafe fn pp_derived_meta_has_dir(meta: *mut u8) -> Result<bool, SiftError> {
     flag_ok(|p, eb| unsafe { leaf::preaggregate::derived_meta_has_dir(meta.cast(), p, eb) })
 }

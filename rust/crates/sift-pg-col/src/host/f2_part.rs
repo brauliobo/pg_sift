@@ -406,11 +406,7 @@ host_group! { f2_part: F2PartHost {
         cur: &mut CGranVecCursor
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_pin_dv_granule(
-        rel: &sift_abi::HostRel,
-        pin_p: *mut c_void,
-        g: u32,
-        out: *mut *const crate::host::types::CDvGran) -> Result<(), sift_host::SiftError>;
+    raw sift_r3_pin_dv_granule(rel:&sift_abi::HostRel,pin:&crate::host::types::CSiftF2PartPin,g:u32)->Result<*const crate::host::types::CDvGran,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const crate::host::types::CSiftPart, page: u64) -> u32;
     #[cfg(feature = "host-pg")]

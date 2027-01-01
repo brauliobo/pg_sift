@@ -380,3 +380,14 @@ pub unsafe fn sift_f2_str_cmp(a: *const c_char, alen: u32, b: *const c_char, ble
         Ordering::Greater => 1,
     }
 }
+
+#[cfg(feature = "host-pg")]
+pub(crate) struct ReleaseContext<'a>(pub(crate) Option<sift_pg_base::pg::PgMemCtx<'a>>);
+#[cfg(feature = "host-pg")]
+impl Drop for ReleaseContext<'_> {
+    fn drop(&mut self) {
+        if let Some(cx) = self.0.take() {
+            unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx.into_raw()) };
+        }
+    }
+}

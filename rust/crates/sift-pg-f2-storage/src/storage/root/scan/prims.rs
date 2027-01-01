@@ -72,18 +72,10 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
     desc: &CSiftPartDesc,
     part_id: u32,
 ) -> Result<LocPinGuard, sift_host::SiftError> {
-    let p = sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, err| unsafe {
-        crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-            rel,
-            ptr::from_ref(store).cast_mut(),
-            ptr::from_ref(desc).cast(),
-            part_id,
-            false,
-            out,
-            err,
-        )
-    })?;
-    NonNull::new(p.cast()).map(LocPinGuard).ok_or_else(|| sift_host::SiftError::invariant("pin open returned null"))
+    unsafe {
+        crate::storage::l0::gbuf::sift_r3_pin_open(rel, store, &*ptr::from_ref(desc).cast(), part_id, false)
+            .map(LocPinGuard)
+    }
 }
 pub(super) struct LocPinGuard(NonNull<CSiftF2PartPin>);
 impl LocPinGuard {
@@ -107,7 +99,7 @@ impl GranuleBuffer {
 }
 impl Drop for GranuleBuffer {
     fn drop(&mut self) {
-        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.as_ptr()) };
+        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*self.as_ptr().cast()) };
     }
 }
 pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
@@ -119,7 +111,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
         let hits = crate::f2::storage::part::tid::sift_rs_tid_hash_find(
             rel,
             crate::storage::part::base::api::open_part(pin.part_ptr())?,
-            pin.desc.nrows,
+            pin.desc.get().nrows,
             tid,
             Some(&mut *(&raw mut pin.tid_hash).cast()),
         )?;
@@ -221,40 +213,16 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     loc: &mut CSiftF2Loc,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let pin_raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-            crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-                rel,
-                ptr::from_ref(store).cast_mut(),
-                ptr::from_ref(desc).cast(),
-                entry.part_id as u32,
-                false,
-                output,
-                eb,
-            )
-        })?;
-        struct PinRel(*mut c_void);
-        impl Drop for PinRel {
-            fn drop(&mut self) {
-                unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(self.0.cast()) };
-            }
-        }
-        let pg = PinRel(pin_raw);
-        let pin = pg.0.cast::<CSiftF2PartPin>();
+        let pg = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
+        let pin = pg.0.as_ptr();
         if (*pin).granules().get(granule as usize).is_none_or(|gd| row >= gd.nrows) {
             return Err(sift_host::SiftError::corrupt_data("sift: a column delta names a row outside its granule"));
         }
         let gb = crate::host::sift_rs_f2_gcache_get(rel, store, &*pin, granule)?.as_ptr().cast();
         loc.gb = gb;
         if let Some(dg) = crate::storage::l0::gbuf::dv::pin_dv_granule(rel, &*pin, granule)? {
-            let mut dead = false;
-            crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
-                dg,
-                row,
-                core::ptr::null_mut(),
-                &mut dead,
-            )?;
-            if dead {
-                crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
+            if crate::storage::l0::delvec::dv_exports::sift_dv_row_deleted(dg, row, None) {
+                crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*gb.cast());
                 *loc = sift_pg_base::zero::FromZeros::new_zeroed();
             }
         }
@@ -270,8 +238,7 @@ pub(super) use crate::storage::root::scan::loc::loc_slab_check_rs as sift_f2s3_l
 pub(super) fn sift_f2s3_loc_stage_flush_if_try(rel: &HostRel, tid: u64) -> Result<bool, sift_host::SiftError> {
     unsafe {
         use crate::f2::storage::l0::ops::stage::stage_exports::{sift_r3_stage_flush, sift_r3_stage_holds_in};
-        let mut holds = false;
-        sift_r3_stage_holds_in(rel, tid, tid, &mut holds)?;
+        let holds = sift_r3_stage_holds_in(rel, tid, tid)?;
         if holds {
             sift_r3_stage_flush(rel)?;
         }

@@ -20,14 +20,14 @@ pub use crate::abi::consts::SIFT_DV_MAGIC;
 pub use crate::storage::l0::delvec::dv::*;
 pub use crate::storage::l0::delvec::pg::{
     dv_horizon_open, sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
-    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_meta_upgrade_v2,
-    sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try,
-    sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
+    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_stream, sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed,
+    sift_r3_dv_ops_fxid, sift_r3_dv_phase_visit, sift_r3_dv_test_fail_replace, sift_r3_dv_write_delta_try,
+    sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
 pub use dv_exports::*;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::read_page::ReadPage;
 pub use v2_append::*;
 pub use write::*;
@@ -180,61 +180,38 @@ pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
     a > b
 }
 #[inline]
-pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut sift_abi::HostSnap) {
-    unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(xc.cast(), snap) };
-}
-#[inline]
-pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
-    xc: *mut CXidCacheBuf,
-    xmax: u32,
-    cmax: u32,
-    out: &mut bool,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_dv_xid_cache_init(xc: &mut CXidCacheBuf, snap: Option<&sift_abi::HostSnap>) {
     unsafe {
-        *out = crate::f2::storage::part::vis::sift_vis_deleted_cached(xc.cast(), xmax, cmax);
-    }
-    SiftStatus::Ok
+        (crate::host::bindings().crt.sift_xid_cache_init)(
+            core::ptr::from_mut(xc).cast(),
+            snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+        )
+    };
 }
-#[inline]
 pub unsafe fn sift_r3_dv_horizon_init_try(
-    hc: *mut CXidHorizonCacheBuf,
+    hc: &mut CXidHorizonCacheBuf,
     horizon: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         (crate::host::bindings().crt.sift_xid_horizon_init)(
-            hc.cast(),
+            core::ptr::from_mut(hc).cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
     }
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32) -> bool {
+pub unsafe fn sift_r3_dv_horizon_older(hc: &CXidHorizonCacheBuf, xid: u32) -> bool {
     unsafe {
-        let c = &*hc.cast::<crate::host::CXidHorizonCache>();
+        let c = &*core::ptr::from_ref(hc).cast::<crate::host::CXidHorizonCache>();
         sift_r3_dv_xid_fxid_at(c.next.value, xid) < c.horizon.value
     }
 }
 #[inline]
-pub unsafe fn sift_r3_dv_horizon_status_try(hc: *mut CXidHorizonCacheBuf, xid: u32) -> c_int {
-    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc.cast(), xid) }
+pub unsafe fn sift_r3_dv_horizon_status_try(hc: &mut CXidHorizonCacheBuf, xid: u32) -> c_int {
+    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(core::ptr::from_mut(hc).cast(), xid) }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
-#[inline]
-pub unsafe fn sift_r3_dv_alloc_scratch_cx(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)
-            .map(sift_pg_base::pg::PgMemCtx::into_raw)
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx) };
-}
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_r3_dv_xid_fxid_at;
 fn read_dv_page(
     rel: &HostRel,

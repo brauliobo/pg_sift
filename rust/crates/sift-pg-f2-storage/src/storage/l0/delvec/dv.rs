@@ -5,14 +5,14 @@ use crate::f2::storage::l0::delvec::dv_exports::sift_dv_gran_free;
 use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
     INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK,
-    SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, SiftR3DvdDeserializeArgs, dv_entries_off, dv_horizon_open,
-    fxid_follows, fxid_is_valid, payload_bytes, read_dv_page, sift_r3_dv_horizon_status_try,
-    sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at, sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
+    SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_horizon_open, fxid_follows,
+    fxid_is_valid, payload_bytes, read_dv_page, sift_r3_dv_horizon_status_try, sift_r3_dv_xid_fxid_at,
+    sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
@@ -133,19 +133,12 @@ pub(super) fn marks_run(t: &mut [Tup], i: &mut usize, gid: u32) -> (usize, usize
     *i = start + cnt;
     (start, m)
 }
-pub(super) fn dv_row_seen(
-    g: &CDvGran,
-    i: usize,
-    snap: *mut sift_abi::HostSnap,
-    xc: &mut CXidCacheBuf,
-) -> Result<bool, SiftError> {
-    if snap.is_null() || g.xmax.is_null() {
-        return Ok(true);
+pub(super) fn dv_row_seen(g: &CDvGran, i: usize, snap: Option<&sift_abi::HostSnap>, xc: &mut CXidCacheBuf) -> bool {
+    if snap.is_none() || g.xmax.is_null() {
+        return true;
     }
     let x = unsafe { *g.xmax.add(i) };
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_dv_vis_deleted_cached_try(xc, x.xmax, x.cmax, output, eb)
-    })
+    unsafe { crate::storage::part::vis::sift_vis_deleted_cached(core::ptr::from_mut(xc).cast(), x.xmax, x.cmax) }
 }
 pub(crate) fn read_stream_impl(
     rel: &HostRel,
@@ -295,16 +288,17 @@ impl<'r> DvWalk<'r> {
         // SAFETY: the walk owns the tail, and the stream has the length that was read.
         unsafe {
             walk.tail.as_mut().gran = scope_alloc(size_of::<CDvGran>(), true)?.cast();
-            let mut base_len = 0u32;
-            let mut why = sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &mut base_len);
-            walk.base_len = base_len as usize;
-            if why.is_null() && base_len < len {
+            let (base_len, _) = sift_dvd_check_stream(walk.stream(), part_gen, dv_gen).map_err(|why| {
+                corrupt_err(format!("The deletion vector {dv_gen} is damaged: {}.", why.to_string_lossy()))
+            })?;
+            walk.base_len = base_len;
+            if base_len < len as usize {
                 let hz = dv_horizon_open()?;
                 let rows = walk.rows_of(walk.header().ngranules)?;
                 let stream = walk.stream.map_or(&[][..], |s| s.as_ref());
-                why = dvd_read_tail_impl(&mut *walk.tail.as_ptr(), &stream[base_len as usize..], rows, &hz.ops)?;
+                let why = dvd_read_tail_impl(&mut *walk.tail.as_ptr(), &stream[base_len..], rows, &hz.ops)?;
+                walk.damage((!why.is_null()).then(|| CStr::from_ptr(why)))?;
             }
-            walk.damage(why)?;
         }
         Ok(walk)
     }
@@ -362,12 +356,9 @@ impl<'r> DvWalk<'r> {
             .ok_or_else(|| corrupt_err(format!("The deletion vector {} has more granules than its part.", self.dv_gen)))
     }
 
-    fn damage(&self, why: *const c_char) -> Result<(), SiftError> {
-        if why.is_null() {
-            return Ok(());
-        }
-        // SAFETY: the checks return NUL-terminated static messages.
-        let msg = unsafe { CStr::from_ptr(why) }.to_string_lossy();
+    fn damage(&self, why: Option<&CStr>) -> Result<(), SiftError> {
+        let Some(why) = why else { return Ok(()) };
+        let msg = why.to_string_lossy();
         Err(corrupt_err(format!("The deletion vector {} is damaged: {msg}.", self.dv_gen)))
     }
 
@@ -408,7 +399,7 @@ impl<'r> DvWalk<'r> {
                 scope_free(g.xmax);
                 let prev = i.checked_sub(1).map(|p| &ents[p]);
                 let why = dvd_read_granule_impl(g, &ents[i], prev, self.header(), self.base(), rows)?;
-                self.damage(why)?;
+                self.damage((!why.is_null()).then(|| CStr::from_ptr(why)))?;
             }
             if patched {
                 dvd_gran_union_impl(g, &self.tail_granules()[self.tail_next])?;
@@ -426,7 +417,7 @@ impl Drop for DvWalk<'_> {
         unsafe {
             let tail = self.tail.as_ptr();
             for i in 0..(*tail).ndirty.max(0) as usize {
-                sift_dv_gran_free((*tail).gran.add(i));
+                sift_dv_gran_free(&mut *(*tail).gran.add(i));
             }
             scope_free((*tail).gran);
             scope_free(tail);
@@ -476,8 +467,8 @@ pub(super) fn with_dv_extents<T>(
 pub(crate) unsafe fn dv_read_stream_impl(
     rel: &HostRel,
     desc: &CSiftPartDesc,
-    granule_rows: *const u16,
-    stream_len: *mut u32,
+    granule_rows: &[u16],
+    stream_len: &mut u32,
 ) -> Result<*mut CDv, SiftError> {
     unsafe {
         let mut len = 0u32;
@@ -485,25 +476,11 @@ pub(crate) unsafe fn dv_read_stream_impl(
         *stream_len = len;
         let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
         let hz = dv_horizon_open().inspect_err(|_| scope_free(bytes))?;
-        let mut why = ptr::null();
-        let mut dv = ptr::null_mut();
-        let res = sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
-            bytes,
-            len,
-            part_gen,
-            dv_gen,
-            granule_rows,
-            ops: &hz.ops,
-            why: &mut why,
-            out: &mut dv,
-        });
+        let res =
+            sift_r3_dvd_deserialize(raw_slice(bytes.cast(), len as usize), part_gen, dv_gen, granule_rows, &hz.ops);
         scope_free(bytes);
-        res?;
-        if dv.is_null() {
-            let msg = if why.is_null() { "unknown" } else { CStr::from_ptr(why).to_str().unwrap_or("damaged") };
-            return Err(corrupt_err(format!("The deletion vector {dv_gen} is damaged: {msg}.")));
-        }
-        Ok(dv)
+        res?.map(NonNull::as_ptr)
+            .map_err(|why| corrupt_err(format!("The deletion vector {dv_gen} is damaged: {}.", why.to_string_lossy())))
     }
 }
 pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: &[u8], row: u16) -> bool {

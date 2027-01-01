@@ -45,7 +45,7 @@ use crate::types::{
     sift_host_mcxt_register_cb,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
@@ -67,19 +67,8 @@ const MAX_XID_ATT: c_int = -4;
 const MAX_CID_ATT: c_int = -5;
 use crate::common::XACT_EVENT_PARALLEL_PRE_COMMIT;
 use crate::leaf::lock::staged_stub as sift_tbl_f2_staged_stub;
+use crate::types::CF2Cell;
 use sift_pg_base::abi::consts::XACT_EVENT_PRE_PREPARE;
-#[repr(C)]
-struct CSiftF2Cell {
-    isnull: bool,
-    tag: u8,
-    _pad: [u8; 6],
-    i: i64,
-    f: f64,
-    s_p: *const c_char,
-    s_len: u32,
-    _pad2: [u8; 4],
-}
-sift_pg_base::from_zeros!(CSiftF2Cell);
 #[derive(Default)]
 struct SlotStateRs {
     rel: *mut HostRel,
@@ -230,7 +219,7 @@ unsafe fn fill_att(
             Some(mk) => u32::from(mk),
             None => store_kind as u32,
         };
-        let mut cell: CSiftF2Cell = FromZeros::new_zeroed();
+        let mut cell: CF2Cell = FromZeros::new_zeroed();
         let dec;
         if !src.rp.is_null()
             && (sift_row_pack_cell(&*src.rp.cast(), ph, &mut *ptr::from_mut(&mut cell).cast()) as c_int)
@@ -261,28 +250,15 @@ unsafe fn fill_att(
                     match value {
                         FrameCell::Float(value) => cell.f = value,
                         FrameCell::Text(value) => {
-                            cell.s_p = value.p;
-                            cell.s_len = value.len;
+                            cell.s.p = value.p;
+                            cell.s.len = value.len;
                         }
                     }
                     framed = true;
                 }
             }
-            dec = if framed {
-                false
-            } else {
-                let mut dec_out = false;
-                sift_r3_gbuf_cell(
-                    rel,
-                    (*src.gb).cast(),
-                    ph,
-                    k as c_int,
-                    src.row,
-                    ptr::from_mut(&mut cell).cast(),
-                    &mut dec_out,
-                )?;
-                dec_out
-            };
+            dec =
+                if framed { false } else { sift_r3_gbuf_cell(rel, &mut **src.gb, ph, k as c_int, src.row, &mut cell)? };
         }
         if cell.isnull && cell.tag != SIFT_COLTAG_WIDE_BLOB && !(k == SIFT_CELL_INT && cell.tag == SIFT_COLTAG_UNSURE) {
             return Ok(dec);
@@ -307,7 +283,7 @@ unsafe fn fill_att(
             datum_from_bytes(
                 store,
                 crate::leaf::slot_attribute(slot, a as u32)?,
-                sift_pg_base::guard::opt_slice(cell.s_p.cast(), cell.s_len as usize),
+                sift_pg_base::guard::opt_slice(cell.s.p.cast(), cell.s.len as usize),
                 cx,
                 stable,
             )?

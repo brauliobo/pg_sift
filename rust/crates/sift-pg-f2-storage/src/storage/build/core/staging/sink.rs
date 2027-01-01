@@ -27,8 +27,8 @@ pub struct Estimate {
 }
 
 #[derive(Debug)]
-pub struct PartSink<'a> {
-    build: &'a mut Build,
+pub struct PartSink<'a, 'r> {
+    build: &'a mut Build<'r>,
     range: usize,
     codecs: Option<&'a CBuildSharedCodecs>,
     estimate: Estimate,
@@ -39,9 +39,9 @@ pub struct PartSink<'a> {
     unrecorded: Option<CPartDesc>,
 }
 
-impl<'a> PartSink<'a> {
+impl<'a, 'r> PartSink<'a, 'r> {
     pub fn new(
-        build: &'a mut Build,
+        build: &'a mut Build<'r>,
         range: usize,
         codecs: Option<&'a CBuildSharedCodecs>,
         estimate: Estimate,
@@ -88,7 +88,7 @@ impl<'a> PartSink<'a> {
     }
 }
 
-impl Drop for PartSink<'_> {
+impl Drop for PartSink<'_, '_> {
     fn drop(&mut self) {
         // SAFETY: after an error the writer is still open, and nobody else knows the part.
         unsafe {
@@ -98,7 +98,7 @@ impl Drop for PartSink<'_> {
                 let _ = sift_r3_part_stream_free(writer);
             }
             if let Some(desc) = &self.unrecorded {
-                part_stream_release_parts_impl(&*self.build.index, self.build.ranges[self.range].id, desc, 1);
+                part_stream_release_parts_impl(self.build.index, self.build.ranges[self.range].id, desc, 1);
             }
         }
     }

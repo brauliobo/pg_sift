@@ -105,7 +105,7 @@ impl<'r> ReadRows<'r> {
         let (ncols, len) = (ncols.max(0) as usize, nrows.max(0) as usize);
         // SAFETY: the caller upholds the same contract.
         unsafe {
-            let selected = (!selected.is_null()).then(|| opt_slice(selected, len));
+            let selected = sift_pg_base::guard::some_slice(selected, len);
             Self { columns: opt_slice(columns, ncols), dicts: opt_slice(dicts, ncols), selected, len }
         }
     }
@@ -229,10 +229,10 @@ unsafe fn borrow_cols_filtered<'a>(cslice: &'a [SiftColIn], nrows: usize, need_s
             let (i_sl, f_sl, s_vec, isnull_sl, tag_sl, eoff_sl, dcode_sl) = {
                 let i_sl = if c.i.is_null() { &[][..] } else { opt_slice(c.i, col_n) };
                 let f_sl = if c.f.is_null() { &[][..] } else { opt_slice(c.f, col_n) };
-                let isnull_sl = (!c.isnull.is_null()).then(|| opt_slice(c.isnull, col_n));
-                let tag_sl = (!c.tag.is_null()).then(|| opt_slice(c.tag, col_n));
+                let isnull_sl = sift_pg_base::guard::some_slice(c.isnull, col_n);
+                let tag_sl = sift_pg_base::guard::some_slice(c.tag, col_n);
                 let eoff_sl = (!c.eoff.is_null()).then(|| opt_slice(c.eoff, nrows + 1));
-                let dcode_sl = (!c.dcode.is_null()).then(|| opt_slice(c.dcode, col_n));
+                let dcode_sl = sift_pg_base::guard::some_slice(c.dcode, col_n);
                 let want_s = need_str_vals.get(col_idx).copied().unwrap_or(false);
                 let s_vec = if want_s && !c.s.is_null() && !c.slen.is_null() {
                     let ps = opt_slice(c.s, col_n);
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
         }
         let cd_r = *cd;
         let nr = nrows.max(0) as usize;
-        let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
+        let sel_opt = sift_pg_base::guard::some_slice(selected, nr);
         if cd_r.ndims == 0 && cd_r.nmeasures == 0 && cd_r.ndistinct == 0 && cd_r.nsketches == 0 && cd_r.flags == 0 {
             let row_count = match sel_opt {
                 None => nr as u64,

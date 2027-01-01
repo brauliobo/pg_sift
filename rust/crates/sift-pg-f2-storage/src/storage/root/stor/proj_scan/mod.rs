@@ -126,8 +126,7 @@ impl ProjectionWrite {
                     part_rows_writer_open_impl(index, SIFT_PROJ_PART_ID, pgen, u16::from(src_level), tier)?.into_raw();
             }
             sift_rowbuf_sort(rows, spec);
-            let mut moved = false;
-            { sift_r3_rowbuf_cluster_ex(rows, spec, tier, None, ptr::null(), true, None, &mut moved) }?;
+            sift_r3_rowbuf_cluster_ex(rows, spec, tier, None, None, true, None)?;
             let mut col_in = vec![CColIn::default(); spec.ncols.max(0) as usize];
             let mut r = sift_rowbuf_rows(rows, &mut col_in, spec)?;
             r.bulk_tail = true;
@@ -299,11 +298,7 @@ unsafe fn proj_read_open_inner(rel: &HostRel, d: &CPartDesc, part_id: u32) -> Re
             for g in 0..ng as usize {
                 grows[g] = (*dir.add(g)).nrows;
             }
-            let mut dv_typed = ptr::null_mut();
-            let _: u32 = sift_pg_base::guard::result_out(0, |output| {
-                sift_r3_dv_read_stream(rel, d, grows.as_ptr(), output, &mut dv_typed)
-            })?;
-            dv = dv_typed.cast();
+            dv = sift_r3_dv_read_stream(rel, &*d, &grows, &mut 0)?.cast();
         }
         read.write(SiftProjRead {
             rel: ptr::from_ref(rel).cast_mut(),
@@ -414,7 +409,7 @@ pub(crate) unsafe fn sift_r3_proj_open_granule_try(
         drop(_mcxt);
         r?;
         let dvg: *const crate::f2::storage::l0::delvec::CDvGran =
-            if read.dv.is_null() { ptr::null() } else { sift_dv_granule(read.dv.cast(), g) };
+            if read.dv.is_null() { ptr::null() } else { sift_dv_granule(&*read.dv.cast(), g) };
         {
             sift_f2d_dv_cursor_init((&raw mut io.dgc).cast(), dvg);
         }
@@ -520,7 +515,7 @@ unsafe fn proj_add_window(
                 }
                 let key = crate::storage::l0::rowbuf::buf::pack_row_key(spec, &cells, Some(tids[lo + j]))?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
-                { sift_r3_rowbuf_add(rb, tids[lo + j], FROZEN_XID, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null()) }?;
+                { sift_r3_rowbuf_add(rb, tids[lo + j], FROZEN_XID, 0, 0, Some(&key), &cells, &[]) }?;
                 drop(_old_mcxt);
             }
             Ok(())
@@ -570,17 +565,7 @@ impl ProjIo {
             if use_point {
                 proj_add_window(&self.view, spec, want, &mut rb, rows.start as usize, rows.end as usize)?;
             } else {
-                sift_r3_rowbuf_add_granule_ex(
-                    &mut rb,
-                    &self.view,
-                    ptr::null(),
-                    spec,
-                    &[],
-                    remap.map_or(ptr::null(), ptr::from_ref),
-                    rows.start,
-                    rows.end,
-                    want.map_or(ptr::null(), <[bool]>::as_ptr),
-                )?;
+                sift_r3_rowbuf_add_granule_ex(&mut rb, &self.view, &[], spec, &[], remap, rows.start, rows.end, want)?;
             }
             if release_rec && !self.rec.is_null() {
                 sift_host_free(self.rec);
@@ -592,9 +577,9 @@ impl ProjIo {
 }
 pub(crate) unsafe fn sift_r3_proj_dv_dead(io: &mut ProjIo, row: u16, backward: bool) -> bool {
     unsafe {
-        let mut dead = false;
+        let dead;
         if backward && !io.dgc.gran.is_null() {
-            let _ = sift_dv_find(io.dgc.gran, row, &mut dead);
+            dead = sift_dv_find(&*io.dgc.gran, row).is_some();
         } else {
             dead = !{ sift_f2d_dv_cursor_find((&raw mut io.dgc).cast(), c_int::from(row)) }.is_null();
         }

@@ -2,7 +2,7 @@ use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::base::{CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
 use crate::f2::storage::granule::core::sift_rs_granule_ints;
-use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::del::route_slab::route_deletes;
 use crate::f2::storage::l0::delvec::CDvMark;
 use crate::f2::storage::l0::delvec::dv_exports::with_dv_image;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
@@ -10,7 +10,7 @@ use crate::f2::storage::l0::gbuf::{CSiftF2GranuleBuf, sift_f2_pin_tidx};
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::stage_exports::{
-    SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
+    sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
 };
 use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
@@ -41,9 +41,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
-        let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_stage_get(&*rel.raw(), (&raw const spec).cast(), out, eb)
-        })?;
+        let stage_ptr = sift_r3_stage_get(&*rel.raw(), &spec)?.as_ptr();
         (*stage_ptr).row_source = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
@@ -64,18 +62,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(k, tid);
             let by = CStageBy { xid: xmin, sub: sub_xid, ..CStageBy::default() };
-            crate::guard::call_host(|eb| {
-                sift_r3_stage_add(SiftR3StageAddArgs {
-                    rel: rel.raw(),
-                    st: stage_ptr,
-                    key: key.as_ptr(),
-                    tid,
-                    by,
-                    cells: cells.as_ptr().cast(),
-                    elem: ptr::null(),
-                    err: eb,
-                })
-            })?;
+            sift_r3_stage_add(&*rel.raw(), &mut *stage_ptr, &key, tid, by, &cells, &[])?;
             i -= 1;
         }
         Ok(SqlRet::Void)
@@ -107,7 +94,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let spec = slab_spec(rel.raw())?;
         let mut rows = new_rows(&spec)?;
         let snap = pg_xact_ctx(8)?.snap;
-        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap, &Pick::default(), Some(&mut rows))?;
+        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap.as_ref(), &Pick::default(), Some(&mut rows))?;
         let (np, nrows) = (read.pages.len(), rows.len());
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
@@ -137,10 +124,7 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let recs: Vec<CPendDelRec> =
         (0..count).map(|i| CPendDelRec { tid: make_tid(tid_base, first + i * step), xmax, cmax: 0 }).collect();
     let spec = make_test_spec(false);
-    let mut out_blk = INVALID_BLOCK_NUMBER;
-    unsafe {
-        sift_r3_del_route(&*rel.raw(), part_id, lo.as_ptr(), recs.as_ptr(), count, (&raw const spec), &mut out_blk)
-    }?;
+    route_deletes(rel.host(), part_id, &lo, &recs, Some(&spec))?;
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -155,8 +139,8 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         if let Some(e) = entry.filter(|e| e.part_id == part_id) {
             let pd_head = part_pd_head_rs(rel.raw(), &e)?;
             if pd_head != INVALID_BLOCK_NUMBER {
-                let (_, nr, np) = pend_del_read_chain_rs(rel.raw(), e.part_id, pd_head)?;
-                nrecs = nr;
+                let (rows, np) = pend_del_read_chain_rs(rel.raw(), e.part_id, pd_head)?;
+                nrecs = rows.len() as i32;
                 npages = np;
             }
         }
@@ -183,12 +167,10 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             }
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
             let cx = pg_xact_ctx(0)?.cur_cx;
-            sift_r3_dv_prepare_delta(&d, image, &[mark], cx)
+            sift_r3_dv_prepare_delta(&d, image, &[mark], &*cx)
         })?;
         if !append.is_null() {
-            crate::guard::call_host(|eb| {
-                sift_r3_dv_write_delta(&*rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
-            })?;
+            sift_r3_dv_write_delta(&*rel.raw(), &d, &*append)?;
         }
         Ok(SqlRet::bool(!append.is_null()))
     }
@@ -231,12 +213,7 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
     let pd_head = part_pd_head_rs(rel.raw(), &entry)?;
-    let (pend, npend) = if pd_head != INVALID_BLOCK_NUMBER {
-        let (p, n, _) = pend_del_read_chain_rs(rel.raw(), entry.part_id, pd_head)?;
-        (p, n)
-    } else {
-        (ptr::null_mut(), 0)
-    };
+    let (pend, _) = pend_del_read_chain_rs(rel.raw(), entry.part_id, pd_head)?;
     let snap = pg_xact_ctx(8)?.snap;
     let mut st_vis = CVisStats::default();
     let count = unsafe {
@@ -244,7 +221,7 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             &*rel.raw(),
             &*(&raw const d).cast::<CPartDesc>(),
             entry.part_id as u32,
-            sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize),
+            &pend,
             snap.as_ref(),
             &mut st_vis,
         )

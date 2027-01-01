@@ -503,7 +503,11 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                 let index = &*index;
                 let sr = rel_stage_prep(index, &*f, &*heap_tid)?;
                 if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
-                    return rel_stage_add(index, &sr, None, by, None);
+                    return crate::storage::l0::ops::stage::sift_r3_stage_queue_update(
+                        &mut *sr.stage.cast(),
+                        sr.tid,
+                        by,
+                    );
                 }
                 let nc = (*f).ncols().max(1);
                 let mut key = [0u8; SIFT_BOUND_BYTES];
@@ -535,7 +539,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         drop(_mcxt);
                         let res = res.and_then(|bounds| {
                             by.row_bounds = &bounds;
-                            rel_stage_add(index, &sr, Some(&key), by, None)
+                            rel_stage_add(index, &sr, &key, by, None)
                         });
                         pg_mcxt_reset(sr.rowcxt);
                         return res;
@@ -553,7 +557,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         Some(&mut key),
                         true,
                     )
-                    .and_then(|()| rel_stage_add(index, &sr, Some(&key), by, Some((&cells[..nc], &elems[..nc]))));
+                    .and_then(|()| rel_stage_add(index, &sr, &key, by, Some((&cells[..nc], &elems[..nc]))));
                     pg_mcxt_reset(sr.rowcxt);
                     res
                 })

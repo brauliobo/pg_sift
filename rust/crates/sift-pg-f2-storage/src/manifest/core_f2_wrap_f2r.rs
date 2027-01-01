@@ -53,18 +53,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_delta_try<'a>(
         Ok((PgBox::from_raw(ptr::slice_from_raw_parts_mut(a.p2.cast(), a.i0.max(0) as usize)), a.b0))
     }
 }
-pub(crate) unsafe fn sift_f2r_pg_walk_dv_try<'a>(
-    rel: &'a HostRel,
-    d: &SiftPartDesc,
-) -> Result<Option<PgSlice<'a, CSiftExtent>>, sift_host::SiftError> {
-    unsafe {
-        let mut ext = ptr::null_mut();
-        let n = sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::l0::delvec::api::sift_dv_extents(rel, ptr::from_ref(d).cast(), &mut ext)
-        })?;
-        Ok(PgBox::from_raw(ptr::slice_from_raw_parts_mut(ext.cast(), n.max(0) as usize)))
-    }
-}
 #[inline]
 pub(crate) fn sift_f2r_pg_am_is_derived(am_kind: u16) -> bool {
     (5..=7).contains(&am_kind)

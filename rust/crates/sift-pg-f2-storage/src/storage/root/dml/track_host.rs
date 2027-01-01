@@ -27,7 +27,7 @@ use crate::f2::storage::root::dml::track::sift_f2s3_trk_unchanged_take_rs;
 use crate::f2::storage::root::journal::lookup::journal_ended_inner;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
-use crate::guard::{call_host, run_ffi};
+use crate::guard::run_ffi;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 struct TrackTargetRs {
@@ -123,10 +123,7 @@ unsafe fn setup_target(
         }?;
         t.index = c.index_oid;
         let spec = c.spec;
-        let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec.cast(), output, eb)
-        })?;
-        t.stage = st;
+        t.stage = crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, &*spec.cast())?.as_ptr();
         t.cells = c.cells;
         t.direct = c.direct;
         t.plain = c.plain;
@@ -188,7 +185,7 @@ unsafe fn stage_for_target(
 ) -> Result<(), sift_host::SiftError> {
     let diff_cx = diff_cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
     use crate::f2::storage::l0::ops::stage::updates::take_update;
-    use crate::f2::storage::l0::ops::{CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete};
+    use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
     unsafe {
@@ -272,18 +269,7 @@ unsafe fn stage_for_target(
                 ));
             }
             by.row_bounds = if has_rb { &rb } else { ptr::null() };
-            call_host(|eb| unsafe {
-                sift_r3_stage_add(SiftR3StageAddArgs {
-                    rel: idx.cast(),
-                    st: t.stage,
-                    key: nkey.as_ptr(),
-                    tid: next_tid_u64,
-                    by,
-                    cells: ptr::null(),
-                    elem: ptr::null(),
-                    err: eb,
-                })
-            })?;
+            unsafe { sift_r3_stage_add(&*idx.cast(), &mut *t.stage, &nkey, next_tid_u64, by, &[], &[])? };
         }
         unsafe { leaf::f2r_reset_diff(t.slot, diff_cx.cast()) };
     }
@@ -293,7 +279,7 @@ unsafe fn stage_for_target(
         let cur_xid = fc.xid;
         let sub_id = fc.subid;
         let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };
-        call_host(|eb| unsafe { sift_r3_stage_delete(t.stage, key.as_ptr(), tid_u64, by, eb) })?;
+        unsafe { sift_r3_stage_delete(&mut *t.stage, &key, tid_u64, by) }?;
     }
     Ok(())
 }

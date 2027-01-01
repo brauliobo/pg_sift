@@ -196,7 +196,7 @@ pub unsafe fn unique_lookup<'a>(
     let own = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift unique lookup")?;
     let reader = KeyReader::open(index, own.mcxt())?;
     // SAFETY: the scan compares the columns of the key with values of their types.
-    let key = unsafe { reader.key.values(values.as_ptr(), nulls.as_ptr()) };
+    let key = unsafe { reader.key.values(&values, &nulls) };
     if key.is_free() {
         return Ok(None);
     }

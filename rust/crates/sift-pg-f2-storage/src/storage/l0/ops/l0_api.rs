@@ -29,13 +29,13 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoD
 pub unsafe fn sift_l0_slab_flush_at(
     rel: &sift_abi::HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &BoundBytes,
     spec: &crate::abi::sift_types::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |flushed| {
-            *flushed = flush_slab(rel, part_id, &*key_lo.cast(), spec, expect_head)?;
+            *flushed = flush_slab(rel, part_id, key_lo, spec, expect_head)?;
             Ok(())
         })
     }
@@ -43,10 +43,10 @@ pub unsafe fn sift_l0_slab_flush_at(
 pub unsafe fn sift_l0_slab_flush(
     rel: &sift_abi::HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    spec: *const crate::abi::sift_types::CSiftPartSpec,
+    key_lo: &BoundBytes,
+    spec: &crate::abi::sift_types::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, &*spec, INVALID_BLOCK_NUMBER) }
+    unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: &sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {
@@ -72,28 +72,16 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
         });
     }
 }
-/// Locks the partition when it still has this range. `e` gets the one that `key_lo` goes to.
-///
-/// # Safety
-/// `key_lo` points to a key and `key_hi` to one or nowhere, and `e` to room for an entry.
-pub unsafe fn sift_l0_lock_range(
+pub fn sift_l0_lock_range(
     rel: &sift_abi::HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    e: *mut c_void,
-) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |same| {
-            let lock = PartLock::Change.of(rel, part_id).hold(LockMode::EXCLUSIVE)?;
-            let key_hi = key_hi.cast::<BoundBytes>().as_ref();
-            let (entry, is_same) = route_check_inner(rel, part_id, &*key_lo.cast(), key_hi)?;
-            e.cast::<sift_f2_manifest::SiftPartitionEntry>().write(entry);
-            if is_same {
-                lock.keep();
-            }
-            *same = is_same;
-            Ok(())
-        })
+    key_lo: &BoundBytes,
+    key_hi: Option<&BoundBytes>,
+) -> Result<sift_f2_manifest::SiftPartitionEntry, sift_host::SiftError> {
+    let lock = PartLock::Change.of(rel, part_id).hold(LockMode::EXCLUSIVE)?;
+    let (entry, same) = route_check_inner(rel, part_id, key_lo, key_hi)?;
+    if same {
+        lock.keep();
     }
+    Ok(entry)
 }

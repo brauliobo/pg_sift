@@ -10,7 +10,7 @@ use crate::f2::storage::l0::delvec::{
     CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
     sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
@@ -19,10 +19,7 @@ pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use sift_f2_l0::l0_del_delete_wire_types::{CCdRemap, CTidHashHdr};
 const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
 #[inline]
-pub(crate) unsafe fn sift_r3_del_part_section(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-) -> *const c_void {
+pub(crate) unsafe fn sift_r3_del_part_section(part: &sift_pg_col::host::types::CSiftPart, tag: u16) -> *const c_void {
     unsafe { crate::f2::storage::part::base::api::sift_part_section(part, tag).cast() }
 }
 pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
@@ -374,48 +371,6 @@ pub(crate) fn sift_r3_del_locate_with_cs(
     Ok(mk)
 }
 
-pub unsafe fn sift_del_bulk_range(
-    p_0: &HostRel,
-    p_1: u64,
-    p_2: *const u8,
-    p_3: *const u8,
-    p_4: *const CPendDelRec,
-    p_5: c_int,
-    p_6: bool,
-    p_7: *const sift_pg_base::abi::CSiftPartSpec,
-) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), 0, |out| {
-            sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
-        })
-    }
-}
-
-pub unsafe fn sift_r3_del_bulk_range(
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
-    fold: bool,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    out_resolved: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let recs = sift_pg_base::guard::opt_slice(recs_in, n_in.max(0) as usize);
-        *out_resolved = super::bulk_orch::del_bulk_range_orch(
-            rel,
-            part_id,
-            &*key_lo.cast(),
-            key_hi.cast::<sift_f2_manifest::BoundBytes>().as_ref(),
-            recs,
-            fold,
-            spec.as_ref(),
-        )?;
-        Ok(())
-    }
-}
 pub(super) fn sift_r3_del_drop_aborted(
     recs: &mut [CPendDelRec],
     running: &mut [core::mem::MaybeUninit<bool>],

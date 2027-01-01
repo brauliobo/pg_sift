@@ -170,12 +170,12 @@ pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<
 ///
 /// # Safety
 /// `to` must be a live buffer that nobody appends to or changes from now on, and `spec` must outlive it.
-pub unsafe fn show_rows(to: *mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> Result<(), SiftError> {
+pub unsafe fn show_rows(to: &mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> Result<(), SiftError> {
     // SAFETY: the arrays of the buffer have a place per column, and those of the rows live in the context of the buffer.
     unsafe {
         let lent = lend(rows, spec)?;
-        let (lent, _) = pg_own_box((&*to).cx, lent)?;
-        let (to, from) = ((&mut *to).arrays_mut(), &*lent);
+        let (lent, _) = pg_own_box(to.cx, lent)?;
+        let (to, from) = (to.arrays_mut(), &*lent);
         let rows = &from._from;
         for (col, view) in (0..from.cols.len()).map(|col| (col, from.view(col))) {
             *to.i.add(col) = view.i.cast_mut();

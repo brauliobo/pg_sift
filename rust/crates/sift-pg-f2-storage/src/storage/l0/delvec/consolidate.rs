@@ -1,3 +1,4 @@
+use super::pg::dv_settle_aux;
 use crate::f2::consts::SIFT_PART_DESC_DV_META;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::consts::{SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL};
@@ -5,19 +6,16 @@ use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::granule::part::write_abi::CZone;
 use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
 use crate::f2::storage::l0::delvec::dv_exports::{sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write};
-use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
 use crate::f2::storage::l0::delvec::{
     CDvGranuleEntry, CDvHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_entries_off,
-    sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
-use crate::f2::storage::l0::gbuf::CSiftF2PartPin;
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
 use crate::f2::storage::part::base::api::sift_r3_part_read_section;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
@@ -45,60 +43,48 @@ impl Drop for PinReleaseGuard {
         }
     }
 }
-struct ScratchCxGuard {
-    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
-    scx: *mut sift_abi::HostMemCtx,
+pub(super) struct ScratchCxGuard<'a> {
+    _guard: sift_pg_base::pg::PgMcxtGuard,
+    _owner: crate::storage::common::ReleaseContext<'a>,
 }
-impl ScratchCxGuard {
-    unsafe fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
+impl ScratchCxGuard<'_> {
+    pub(super) unsafe fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         unsafe {
-            let old = sift_r3_mcxt_current();
-            let scx = sift_r3_dv_alloc_scratch_cx(old, name.as_ptr())?;
-            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-            Ok(Self { _guard: Some(_guard), scx })
-        }
-    }
-}
-impl Drop for ScratchCxGuard {
-    fn drop(&mut self) {
-        self._guard.take();
-        unsafe {
-            sift_r3_dv_delete_release_cx(self.scx);
+            let scx = crate::storage::abi::base::sift_f2d_mcxt_create(sift_r3_mcxt_current().as_ref(), name)?;
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx.mcxt().as_ptr());
+            Ok(Self { _guard, _owner: crate::storage::common::ReleaseContext(Some(scx)) })
         }
     }
 }
 pub unsafe fn dv_settle_part_impl(
     rel: &HostRel,
     part_id: u32,
-    d: *mut CPartDesc,
+    d: &mut CPartDesc,
     horizon: u64,
-    release: *mut *mut CExtent,
-    nrelease: *mut c_int,
+    release: sift_pg_core::sys::root::extent::ReleaseExtents<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut store = ptr::null_mut();
-        sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut())?;
-        let mut pin = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_pin_open(rel, store, d, part_id, true, &mut pin))?;
-        let _pin_guard = PinReleaseGuard(pin);
-        let mut scratch = ScratchCxGuard::enter(c"sift dv settle")?;
-        let mut dv = ptr::null();
-        sift_r3_pin_dv(rel, &*pin.cast::<CSiftF2PartPin>(), &mut dv)?;
-        let (mut stripped, mut settled) = (0u64, ptr::null_mut());
-        sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
-        scratch._guard.take();
+        let store = crate::storage::store::store_open_impl(rel)?;
+        let pin = sift_r3_pin_open(rel, &*store, &*d, part_id, true)?;
+        let _pin_guard = PinReleaseGuard(pin.as_ptr().cast());
+        let caller = sift_r3_mcxt_current();
+        let _scratch = ScratchCxGuard::enter(c"sift dv settle")?;
+        let dv = sift_r3_pin_dv(rel, pin.as_ref())?;
+        let mut stripped = 0;
+        let settled = sift_r3_dv_settle(&*dv, horizon, &mut stripped)?;
+        let caller_guard = sift_pg_base::pg::PgMcxtGuard::switch(caller);
         if stripped != 0 {
-            sift_r3_dv_settle_aux_try(1, rel, (*d).dv_blk, stripped, ptr::null_mut(), ptr::null_mut())?;
+            dv_settle_aux(rel, 7, d.dv_blk, stripped)?;
         }
-        sift_r3_dv_extents_push(rel, &*d.cast(), release, nrelease)?;
+        sift_r3_dv_extents_push(rel, &*ptr::from_ref(d).cast(), release)?;
         if (*settled).ndirty == 0 {
-            dv_drop_desc(&mut *d.cast::<CSiftPartDesc>());
+            dv_drop_desc(&mut *ptr::from_mut(d).cast::<CSiftPartDesc>());
         } else {
-            scratch._guard = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch.scx));
+            drop(caller_guard);
             let new_gen = sift_r3_pf_manifest_new_gen_try(rel)?;
             let mut out_ext = CExtent::default();
             (*settled).dv_gen = new_gen;
-            sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)?;
+            sift_r3_dv_write(rel, &*settled, part_id, &mut *d, &mut out_ext)?;
         }
         Ok(())
     }
@@ -111,8 +97,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     d: &mut CSiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut tcol: c_int = -1;
-        sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol)?;
+        let tcol = dv_settle_aux(rel, 8, 0, 0)?;
         let ndirty = h.ndirty_granules;
         d.dv_nrows = h.ndead_total;
         d.section_flags &= !u32::from(SIFT_PART_DESC_DV_META);

@@ -168,22 +168,10 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let store = sift_f2d_store_open_try(rel)?;
-        let pin = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
-            crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-                rel,
-                store.map_or(ptr::null(), ptr::from_ref).cast_mut(),
-                desc,
-                part_id,
-                false,
-                p,
-                err,
-            )
-        })?;
-        crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_mark_scan(sift_pg_base::view::require_ref(
-            pin.cast(),
-            "scan pin",
-        )?);
-        Ok(pin)
+        let store = store.ok_or_else(|| sift_host::SiftError::invariant("part pin requires an open store"))?;
+        let pin = crate::storage::l0::gbuf::sift_r3_pin_open(rel, store, &*desc, part_id, false)?;
+        crate::storage::l0::gbuf::sift_f2_pin_mark_scan(pin.as_ref());
+        Ok(pin.as_ptr().cast())
     }
 }
 pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
@@ -395,13 +383,15 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack};
         *ok_out = false;
         *has_hi_out = false;
-        sift_pg_base::host_result!(crate::f2::storage::l0::rowbuf::sift_r3_row_key(
-            spec.cast(),
-            cells.cast(),
-            0,
-            false,
+        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
+        sift_pg_base::guard::write_slice(
             lo_out,
-        ))?;
+            &crate::storage::l0::rowbuf::pack_row_key(
+                spec,
+                sift_pg_base::guard::opt_slice(cells.cast(), spec.ncols as usize),
+                None,
+            )?,
+        );
         if *lo_out != 0 {
             let mut prefix: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut next: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();

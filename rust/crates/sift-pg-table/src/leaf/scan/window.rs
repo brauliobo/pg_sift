@@ -314,7 +314,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         s.deleted = 0;
         let same_pin = s.pin_part_id == p.entry.part_id
             && s.pin.as_ref().is_some_and(|pin| {
-                let desc = &pin.data().desc;
+                let desc = pin.data().desc.get();
                 desc.part_gen == p.desc.part_gen && desc.header_blk == p.desc.header_blk
             });
         if !same_pin {
@@ -380,12 +380,10 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }
         let gb = gbuf_load_or_open_sliced(&*s.rel, &*s.store, s.pin()?, g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
         hold(Hold::Granule(gb))?;
-        let held = gb.as_ptr().cast::<c_void>();
-        s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 {
-            sift_f2_gbuf_load_maint(sift_pg_base::pg::held(s.rel), held).cast()
-        } else {
-            held.cast()
-        };
+        if s.flags & SO_TYPE_ANALYZE != 0 {
+            sift_f2_gbuf_load_maint(sift_pg_base::pg::held(s.rel), &*gb.as_ptr().cast());
+        }
+        s.gb = gb.as_ptr().cast();
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
             let refresh = |index: &mut *mut c_void, snap: &sift_abi::HostSnap| -> Result<(), SiftError> {

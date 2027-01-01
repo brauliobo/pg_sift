@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                         if sift_l0_slab_due(&*rel, &*e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
                         }
-                        if sift_pend_del_worker_ready(&*rel, ptr::from_ref(e).cast(), true) {
+                        if sift_pend_del_worker_ready(&*rel, &*ptr::from_ref(e).cast(), true) {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e.part_id, e.key_lo.as_ptr());
                         }
                         let _ = sift_f2_vac_request_compact(&*rel, e, false);

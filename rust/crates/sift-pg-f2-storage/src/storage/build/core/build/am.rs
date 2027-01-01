@@ -2,7 +2,7 @@
 
 use core::ptr;
 
-use sift_abi::{HostRel, PgIndexInfo};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 
@@ -32,7 +32,7 @@ pub struct CIndexBuildResult {
 }
 const _: () = assert!(size_of::<CIndexBuildResult>() == 16);
 
-impl Build {
+impl Build<'_> {
     /// Merges the staged rows of a build without workers, and commits the parts.
     fn merge_alone(&mut self, flags: BuildInfo) -> Result<(), SiftError> {
         let Some(codecs) = self.with_stage(|stage, build| {
@@ -42,7 +42,7 @@ impl Build {
             unsafe {
                 sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                 let worker = summary.as_ref().map(WorkerSummary::Local);
-                let codecs = sift_r3_p1_build_shared_codecs(&*build.f(), SIFT_TIER_COLD_L2, worker)?;
+                let codecs = sift_r3_p1_build_shared_codecs(build.f(), SIFT_TIER_COLD_L2, worker)?;
                 stage.set_codecs(codecs);
                 Ok(codecs)
             }
@@ -66,7 +66,7 @@ impl Build {
     ///
     /// # Safety
     /// `info` must be that of the index.
-    unsafe fn run(&mut self, info: *mut PgIndexInfo) -> Result<CIndexBuildResult, SiftError> {
+    unsafe fn run(&mut self, info: &mut sift_pg_sys::pg::IndexInfo) -> Result<CIndexBuildResult, SiftError> {
         // SAFETY: the caller promises it, and the relations are open.
         unsafe {
             if let Some(counts) = build_parallel(self, info)? {
@@ -74,15 +74,16 @@ impl Build {
             }
             let flags = sift_r3_bld_info_flags(info);
             self.refresh_budget(1)?;
-            let stats = self.stats.as_ptr().cast_mut().cast();
+            use sift_pg_base::pg::McxtOps;
+            let stats = self.cx.boxed::<[core::sync::atomic::AtomicU64; 15]>(Default::default())?.leak();
             if self.ranges.len() > 1 || flags.is_unique {
                 let at_once = spills_at_once(self.est_bytes, pool_memory(self.budget));
                 self.begin_stage((at_once, self.est_bytes as usize), None, stats)?;
             }
             sift_r3_bld_gate_scan_try()?;
-            let heap_tuples = self.scan(info, ptr::null_mut(), true, ptr::null_mut())?;
+            let heap_tuples = self.scan(info, ptr::null_mut(), true, None)?;
             self.merge_alone(flags)?;
-            sift_r3_bld_stats_set(stats.cast(), self.ranges.len() as i32, self.parts_written, 0);
+            sift_r3_bld_stats_set(stats, self.ranges.len() as i32, self.parts_written, 0);
             Ok(CIndexBuildResult { heap_tuples, index_tuples: 0.0 })
         }
     }
@@ -91,24 +92,24 @@ impl Build {
 unsafe fn build_index(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut PgIndexInfo,
-) -> Result<*mut CIndexBuildResult, SiftError> {
+    info: &mut sift_pg_sys::pg::IndexInfo,
+) -> Result<CIndexBuildResult, SiftError> {
     // SAFETY: PostgreSQL hands over open relations and the description of the index.
     unsafe {
-        let result = scope_alloc(size_of::<CIndexBuildResult>(), true)?.cast::<CIndexBuildResult>();
+        let mut result = CIndexBuildResult::default();
         let cx = sift_r3_mcxt_current();
-        let (mut outer, mut start, mut choices) = (0, 0, [0; 3]);
+        let (mut outer, mut start, mut choices) = (0, 0, Default::default());
         sift_r3_bld_ambuild_prelude_try(heap, index, info, &mut outer, &mut start, &mut choices)?;
         let mut made = None;
         let done = (|| -> Result<(), SiftError> {
-            let (first, mut plan, sample_cx) = sift_r3_bld_ambuild_setup_try(heap, index, info, &choices, cx)?;
+            let (first, mut plan, sample_cx) = sift_r3_bld_ambuild_setup_try(heap, index, info, &choices, &*cx)?;
             let build = made.insert(first);
             if plan.rows.is_null() && has_int_key(build) {
                 plan = sample_plan(heap, build.budget, sift_r3_bld_info_flags(info).is_concurrent)?;
             }
             build.split(info, &plan)?;
             sift_r3_bld_ambuild_after_ranges_try(index, sample_cx, heap)?;
-            *result = build.run(info)?;
+            result = build.run(info)?;
             show_phase(c"publish", 0);
             Ok(())
         })();
@@ -125,21 +126,26 @@ unsafe fn build_index(
         sift_r3_bld_set_col_building(outer);
         done?;
         let (count, tiny, fused) = summary.unwrap_or_default();
-        (*result).index_tuples += count as f64;
-        sift_r3_bld_ambuild_epilogue_try(heap, index, info, result, start, &choices, tiny, fused)?;
+        result.index_tuples += count as f64;
+        sift_r3_bld_ambuild_epilogue_try(heap, index, info, &result, start, choices, tiny, fused)?;
         Ok(result)
     }
 }
 
-pub unsafe fn sift_f2_ambuild(heap: &HostRel, index: &HostRel, info: *mut PgIndexInfo) -> *mut CIndexBuildResult {
+pub unsafe fn sift_f2_ambuild<'a>(
+    heap: &'a HostRel,
+    index: &HostRel,
+    info: &mut sift_pg_sys::pg::IndexInfo,
+) -> &'a mut CIndexBuildResult {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |result| {
-            *result = build_index(heap, index, info)?;
-            Ok(())
+        sift_pg_base::pg::entry::run(heap.as_ptr(), || {
+            let result = build_index(heap, index, info)?;
+            let out = scope_alloc(size_of::<CIndexBuildResult>(), false)?.cast::<CIndexBuildResult>();
+            out.write(result);
+            Ok(&mut *out)
         })
     }
 }
-
 pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut HostRel) {
     unsafe { pg_global::result(|| sift_r3_bld_ambuildempty_try(&*index)) };
 }

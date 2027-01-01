@@ -105,7 +105,7 @@ impl<'a> CSiftF2BlockWalk<'a> {
     }
 }
 use crate::manifest::core_f2_wrap_f2r::{
-    sift_f2r_pg_am_is_derived, sift_f2r_pg_vacuum_delay_try, sift_f2r_pg_walk_delta_try, sift_f2r_pg_walk_dv_try,
+    sift_f2r_pg_am_is_derived, sift_f2r_pg_vacuum_delay_try, sift_f2r_pg_walk_delta_try,
     sift_f2r_pg_walk_open_part_try, sift_f2r_pg_walk_part_wide_try,
 };
 struct WalkRun<'a, 'w> {
@@ -221,8 +221,11 @@ fn walk_part(run: &mut WalkRun<'_, '_>, d: &SiftPartDesc, part_id: u32) -> Resul
             }
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let ext = sift_f2r_pg_walk_dv_try(run.w.rel(), d)?;
-            emit_extents(run.w, SIFT_BLK_DV, d.part_gen, ext.as_deref().unwrap_or_default());
+            let ext = crate::storage::l0::delvec::dv_exports::sift_r3_dv_extents(
+                run.w.rel(),
+                &*core::ptr::from_ref(d).cast(),
+            )?;
+            emit_extents(run.w, SIFT_BLK_DV, d.part_gen, &ext);
         }
         if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             let ext = sift_f2r_pg_walk_part_wide_try(run.w.rel(), run.open_cx, d, part_id)?;

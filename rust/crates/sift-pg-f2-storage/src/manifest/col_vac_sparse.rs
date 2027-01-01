@@ -55,8 +55,7 @@ unsafe fn vac_open_part_masks(
                 .cast();
         }
         let ng = (*(*part_p)).hdr().ngranules;
-        let mut masks = ptr::null_mut();
-        sift_r3_dv_read_masks(rel, desc, (*dir_p).cast(), ng, &mut masks)?;
+        let masks = sift_r3_dv_read_masks(rel, &*desc, sift_pg_base::guard::opt_slice((*dir_p).cast(), ng as usize))?;
         *masks_p = masks;
         Ok(ng)
     }

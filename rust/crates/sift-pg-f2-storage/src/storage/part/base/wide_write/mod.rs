@@ -46,7 +46,7 @@ impl WideSpool {
     }
     fn create_file() -> Result<StageFile, SiftError> {
         // SAFETY: a part is written in one call, which its memory context and its transaction outlive.
-        unsafe { StageFile::create(sift_r3_mcxt_current(), None) }
+        unsafe { StageFile::create(sift_pg_base::pg::context(sift_r3_mcxt_current()), None) }
     }
     fn close(self) -> Result<(), SiftError> {
         self.file.map_or(Ok(()), StageFile::close)

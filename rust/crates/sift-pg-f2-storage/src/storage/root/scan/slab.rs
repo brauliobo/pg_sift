@@ -68,7 +68,7 @@ pub(super) unsafe fn slab_visible_rows(
     unsafe {
         let SlabReads { spec, snap, in_recovery } = slab_reads(store)?;
         let mut rows = new_rows(spec)?;
-        read_slab(rel, part_id, head, spec, snap, &Pick::default(), Some(&mut rows))?;
+        read_slab(rel, part_id, head, spec, snap.as_ref(), &Pick::default(), Some(&mut rows))?;
         if in_recovery && !snap.is_null() {
             let mut cache = CXidCache::new_zeroed();
             (crate::host::bindings().crt.sift_xid_cache_init)(&mut cache, snap);
@@ -114,7 +114,7 @@ pub(super) unsafe fn slab_locate_rs(
     unsafe {
         let SlabReads { spec, snap, .. } = slab_reads(store)?;
         let (pick, mut rows) = (Pick { tid: Some(tid), cols: None }, new_rows(spec)?);
-        read_slab(rel, e.part_id, l0_head, spec, snap, &pick, Some(&mut rows))?;
+        read_slab(rel, e.part_id, l0_head, spec, snap.as_ref(), &pick, Some(&mut rows))?;
         let row = rows.tids().iter().position(|&at| at == tid);
         if let Some(row) = row {
             let gb = sift_r3_gbuf_single_row(rel, e.part_id as u32, l0_head, &rows, row)?;

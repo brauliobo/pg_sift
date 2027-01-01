@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep<'a>(
                 .ok_or_else(|| crate::err_of(SiftStatus::ErrOom, "rdep builder palloc failed"))?,
         );
         let rb = &mut *owner.0;
-        crate::host::sift_rdep_builder_init(rb, xact::current_context().as_ref(), max_bytes);
+        *rb = crate::host::sift_rdep_builder_init(xact::current_context().as_ref(), max_bytes);
         let parts_s = sift_pg_base::guard::opt_slice(wr.parts, (wr.nparts) as usize);
         for pi in 0..wr.nparts {
             if rb.overflow {

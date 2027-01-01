@@ -65,14 +65,14 @@ pub enum Handle {
 }
 
 /// The runs that a merge reads.
-struct MergeRuns<'a> {
-    pool: &'a mut SlicePool,
+struct MergeRuns<'a, 'r> {
+    pool: &'a mut SlicePool<'r>,
     reduced: &'a mut [Option<Reduced>; 2],
     /// The files opened for this merge; those with a name serve all runs of that file.
     open: Vec<(Option<SpillName>, StageFile)>,
 }
 
-impl MergeRuns<'_> {
+impl MergeRuns<'_, '_> {
     fn open(&mut self, run: &StagedRun, own_files: usize) -> Result<At, SiftError> {
         let (file, at) = match run.place {
             Place::Memory { node, from, to } => return Ok(At::Memory { node, at: from, end: to }),
@@ -106,7 +106,7 @@ impl MergeRuns<'_> {
     }
 }
 
-impl SliceStore for MergeRuns<'_> {
+impl SliceStore for MergeRuns<'_, '_> {
     type At = At;
 
     fn read(&mut self, at: &mut At, to: &mut [u8]) -> Result<usize, SiftError> {
@@ -144,7 +144,7 @@ struct SliceWriter<'a> {
     packed: BudgetVec<u8>,
     most_rows: usize,
     most_bytes: usize,
-    counts: StageCounts,
+    counts: StageCounts<'a>,
 }
 
 impl SliceWriter<'_> {
@@ -203,7 +203,7 @@ fn safe_files() -> usize {
     unsafe { pg::max_safe_fds as usize }
 }
 
-impl BuildStage {
+impl BuildStage<'_> {
     fn layout_of(&self, reads: Reads) -> (&Rc<Layout>, Order) {
         match (&self.keys, reads) {
             (Some(keys), Reads::Keys) => (&keys.layout, Order { has_tid: false, is_in_keys: false }),
@@ -364,12 +364,12 @@ impl BuildStage {
     }
 }
 
-struct Reduction<'a> {
-    stage: &'a mut BuildStage,
+struct Reduction<'a, 'r> {
+    stage: &'a mut BuildStage<'r>,
     reads: Reads,
 }
 
-impl Reducer for Reduction<'_> {
+impl Reducer for Reduction<'_, '_> {
     type Slice = StagedRun;
 
     fn fanin(&self, runs: &[StagedRun]) -> usize {
@@ -447,9 +447,9 @@ impl KeyCheck {
     }
 }
 
-impl BuildStage {
+impl BuildStage<'_> {
     /// Merges the runs of all parts into parts of `build`, those that `board` gives to this worker when there are more.
-    pub fn merge(&mut self, build: &mut Build, board: Option<&ClaimBoard>) -> Result<(), SiftError> {
+    pub fn merge(&mut self, build: &mut Build<'_>, board: Option<&ClaimBoard>) -> Result<(), SiftError> {
         if let (Some(board), Some(area)) = (board, self.pool.shared().map(|shared| shared.area)) {
             while let Some(part) = board.take(area, self.pool.parts())? {
                 self.merge_part(build, part)?;
@@ -472,8 +472,8 @@ impl BuildStage {
         self.close_reduced()
     }
 
-    fn merge_part(&mut self, build: &mut Build, part: usize) -> Result<(), SiftError> {
-        let cx = build.run_cx;
+    fn merge_part(&mut self, build: &mut Build<'_>, part: usize) -> Result<(), SiftError> {
+        let cx = build.run_cx.mcxt().as_ptr();
         // SAFETY: the context is that of the build, which outlives this call.
         let in_part = unsafe { PgMcxtGuard::switch(cx) };
         let (runs, rows, bytes) = self.runs_of(part, Reads::Rows)?;
@@ -496,7 +496,7 @@ impl BuildStage {
 
     /// Reports two live rows of a unique index with the same key, in the parts that `next` counts when workers share
     /// them. Returns whether the runs are in order of the key, so that this could tell.
-    pub fn check_unique(&mut self, build: &Build, next: Option<&AtomicU32>) -> Result<bool, SiftError> {
+    pub fn check_unique(&mut self, build: &Build<'_>, next: Option<&AtomicU32>) -> Result<bool, SiftError> {
         let Some(ncols) = self.keys.as_ref().map(|keys| keys.cols.len()) else {
             return Ok(false);
         };
@@ -508,19 +508,19 @@ impl BuildStage {
                 break;
             }
             // SAFETY: the context is that of the build, which outlives this call.
-            let in_part = unsafe { PgMcxtGuard::switch(build.run_cx) };
+            let in_part = unsafe { PgMcxtGuard::switch(build.run_cx.mcxt().as_ptr()) };
             let (runs, ..) = self.runs_of(part, Reads::Keys)?;
-            let mut keys = KeyCheck::new(unsafe { &*build.index }, ncols, &self.scratch)?;
+            let mut keys = KeyCheck::new(build.index, ncols, &self.scratch)?;
             self.merge_runs(&runs, Reads::Keys, |row, _| {
                 if keys.is_exempt(row) || !keys.repeats(row)? {
                     return Ok(());
                 }
                 // SAFETY: the relations are open.
-                unsafe { Err(order_violation(&*build.heap, &*build.index, build.rel, &keys.key)) }
+                Err(order_violation(build.heap, build.index, build.rel, &keys.key))
             })?;
             drop(in_part);
             // SAFETY: nothing of the part is kept.
-            unsafe { pg_mcxt_reset(build.run_cx) };
+            unsafe { pg_mcxt_reset(build.run_cx.mcxt().as_ptr()) };
         }
         self.close_reduced()?;
         Ok(true)

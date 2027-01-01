@@ -356,7 +356,7 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
             row_ordinal: loc.row,
             tid: old_tid,
         };
-        sift_f2_gbuf_unref(loc.gb);
+        sift_f2_gbuf_unref(&*loc.gb.cast());
         let len =
             sift_col_delta_encode(rec.as_mut_ptr(), rec.len() as u32, &target, xid, cmax, flags, cols.as_ptr(), ncols);
         let anchor = cd_anchor_of(&tv);

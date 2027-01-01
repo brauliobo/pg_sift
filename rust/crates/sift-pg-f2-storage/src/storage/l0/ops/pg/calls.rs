@@ -244,11 +244,11 @@ pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -
 }
 
 /// The shared table of slabs that several writers fill, or null without shared memory.
-pub fn hot_table() -> Result<*mut c_void, SiftError> {
+pub fn hot_table() -> Result<Option<core::ptr::NonNull<sift_abi::handles::SiftL0HotTable>>, SiftError> {
     // SAFETY: attaches to the table once, on the backend thread.
     let mut table = ptr::null_mut();
     call_host(|err| unsafe { sift_l0_hot_table(&mut table, err) })?;
-    Ok(table)
+    Ok(core::ptr::NonNull::new(table.cast()))
 }
 /// The shard that this backend writes to.
 pub fn my_shard() -> u32 {

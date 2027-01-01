@@ -44,7 +44,7 @@ pub(crate) unsafe fn cached_slab_cells(
         sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
         if sref.is_href {
             let tids: Vec<_> = batch.rows.iter().map(|&(_, r)| *a.tid.add(r as usize)).collect();
-            show_heap_rows(p.relation(), spec, p.snap, &tids, rb.cast())?;
+            show_heap_rows(p.relation(), spec, p.snap.as_ref(), &tids, &mut *rb.cast())?;
             let Ok(indices) =
                 sift_f2_scope_store::over_exec::match_cached_slab_tids(&tids, opt_slice((&*rb).tid, (&*rb).n as usize))
             else {
@@ -54,7 +54,7 @@ pub(crate) unsafe fn cached_slab_cells(
                 batch.copy_row(&*rb, row, idx)?;
             }
         } else {
-            show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())?;
+            show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap.as_ref(), None, false, &mut *rb.cast())?;
             for &(idx, r) in batch.rows {
                 let raw = *a.row.add(r as usize);
                 if raw >= (&*rb).n as u32 {
@@ -63,7 +63,7 @@ pub(crate) unsafe fn cached_slab_cells(
                 batch.copy_row(&*rb, raw, idx)?;
             }
         }
-        sift_pg_w5a_rowbuf_free(rb);
+        sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
         Ok(())
     }
 }

@@ -304,7 +304,7 @@ pub unsafe fn sift_f2as_pg_pin_aux(
 ) -> *const c_void {
     unsafe {
         try_pg_or(err, ptr::null(), || match kind {
-            0 => sift_f2_pin_dv(&*rel, pin.cast()).cast(),
+            0 => sift_f2_pin_dv(&*rel, &*pin.cast()).cast(),
             1 => sift_f2_pin_dv_granule(rel, pin.cast(), arg).cast(),
             2 => sift_f2_pin_tidx(rel, pin.cast()).cast(),
             4 => sift_f2_pin_daymask(&*rel, &*pin.cast()).map_or(core::ptr::null(), core::ptr::from_ref).cast(),
@@ -488,7 +488,7 @@ pub unsafe fn sift_f2as_pg_dv_mask64(
     unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead.as_mut_ptr()))) }
 }
 pub unsafe fn sift_f2as_pg_dv_granule(dv: *const c_void, g: u32) -> *const c_void {
-    unsafe { sift_dv_granule(dv.cast(), g).cast() }
+    unsafe { sift_dv_granule(&*dv.cast(), g).cast() }
 }
 pub unsafe fn sift_f2as_pg_vec_cursor_open(
     gv: *const c_void,
@@ -604,7 +604,7 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
             let read = || {
                 let spec = &*spec.cast::<sift_pg_base::abi::CSiftPartSpec>();
                 let want = sift_pg_base::guard::opt_slice(want, spec.ncols.max(0) as usize);
-                ok = show_slab(&*rel, pid, l0_head, spec, snap, Some(want), sort_rb, (*rb).cast())?;
+                ok = show_slab(&*rel, pid, l0_head, spec, snap.as_ref(), Some(want), sort_rb, &mut *(*rb).cast())?;
                 Ok(())
             };
             if sift_pg_base::guard::run_ffi(err, read) != SiftStatus::Ok {

@@ -12,7 +12,6 @@ use crate::host::{
     sift_manifest_batch_retire, sift_part_try_seal, sift_r3_dv_refresh_desc,
 };
 use crate::types::CSiftCompactBatch;
-use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
@@ -59,15 +58,14 @@ impl RewriteBatch {
             let mut current = *stored;
             let part = &raw mut current;
             if (*part).dv_blk != INVALID_BLOCK_NUMBER {
-                let mut length = 0;
-                sift_r3_dv_refresh_desc(sift_pg_base::pg::held(raw.rel), part.cast(), &raw mut length)?;
-                if sift_dv_settle_due(part.cast(), horizon) {
+                let length = sift_r3_dv_refresh_desc(sift_pg_base::pg::held(raw.rel), &mut *part.cast())?;
+                if sift_dv_settle_due(&*part.cast(), horizon) {
                     sift_manifest_batch_expect(raw.list.cast(), stored, length);
-                    let (mut old, mut count) = (ptr::null_mut(), 0);
-                    sift_dv_settle_part(&*raw.rel, part_id, part.cast(), horizon, &raw mut old, &raw mut count);
+                    let mut old = sift_pg_core::sys::root::extent::SiftExtVec::default();
+                    sift_dv_settle_part(&*raw.rel, part_id, &mut *part.cast(), horizon, &mut old);
                     let output = SiftPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..*part };
                     sift_spool_write(raw.outputs.cast(), (&raw const output).cast(), size_of::<SiftPartDesc>());
-                    sift_manifest_batch_retire(raw.list.cast(), old, count);
+                    sift_manifest_batch_retire(raw.list.cast(), old.ext, old.n);
                     raw.changed = true;
                 } else {
                     *part = *stored;

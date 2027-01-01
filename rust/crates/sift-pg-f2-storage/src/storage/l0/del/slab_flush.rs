@@ -25,7 +25,7 @@ struct PdelIdxGuard(*mut CPendDelIndex);
 impl Drop for PdelIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { sift_pdel_idx_free(self.0) };
+            unsafe { sift_pdel_idx_free(core::ptr::NonNull::new(self.0)) };
         }
     }
 }
@@ -49,13 +49,8 @@ fn build_settled_deletes(
             }
         }
         let nsettled = tids.len() as i32;
-        let px = if nsettled > 0 {
-            let mut px_ptr = ptr::null_mut();
-            sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr)?;
-            PdelIdxGuard(px_ptr)
-        } else {
-            PdelIdxGuard(ptr::null_mut())
-        };
+        let px =
+            if nsettled > 0 { PdelIdxGuard(sift_r3_pdel_idx_build(&tids)?) } else { PdelIdxGuard(ptr::null_mut()) };
         Ok((px, nsettled))
     }
 }
@@ -93,13 +88,12 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let mut settled = vec![false; nu];
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
         let mut rows = new_rows(spec)?;
-        let (gone, _) = href_rows(rel, spec, ptr::null_mut(), px_guard.0, &mut slab.refs, None, Some(&mut rows))?;
+        let (gone, _) = href_rows(rel, spec, None, px_guard.0.as_ref(), &mut slab.refs, None, Some(&mut rows))?;
         slab_publish(rel, part_id, key_lo, spec, &mut rows, gone, &slab.pages, None)?;
         for i in 0..nu {
             done[i] |= settled[i];
         }
-        let mut entry = CPartitionEntryBuf([0; 192]);
-        let have_entry = del_manifest_find_entry(rel, part_id, key_lo.as_ptr(), &mut entry)?;
+        let (have_entry, entry) = del_manifest_find_entry(rel, part_id, Some(key_lo))?;
         drop(rows);
         drop(px_guard);
         drop(lock_guard);
@@ -111,7 +105,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
 }
 pub(crate) unsafe fn l0_slab_due_impl(
     rel: &HostRel,
-    entry: *const CPartitionEntryBuf,
+    entry: &CPartitionEntryBuf,
     horizon: u64,
 ) -> Result<CSlabDue, SiftError> {
     unsafe {
@@ -120,7 +114,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
         let head = tv.l0_head();
         let mut d = CSlabDue { state: SIFT_SLAB_ABSENT, head, wait_xid: INVALID_FULL_XID };
         if head != INVALID_BLOCK_NO {
-            let part_id = entry.cast::<u64>().read_unaligned();
+            let part_id = entry.part_id();
             let (mut rows, mut pages) = (0u32, 0u32);
             for tail in slab_heads(&*rel, part_id as u32, head)? {
                 sift_r3_del_grace_visit();

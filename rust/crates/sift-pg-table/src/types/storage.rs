@@ -515,3 +515,15 @@ pub struct CSiftColDeltaGranMap {
 sift_pg_base::from_zeros!(CSiftColDeltaGranMap);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColDeltaGranMap>() == 40);
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CF2Cell {
+    pub isnull: bool,
+    pub tag: u8,
+    pub _pad: [u8; 6],
+    pub i: i64,
+    pub f: f64,
+    pub s: sift_pg_base::abi::sift_types::CSiftStrCell,
+}
+sift_pg_base::from_zeros!(CF2Cell);

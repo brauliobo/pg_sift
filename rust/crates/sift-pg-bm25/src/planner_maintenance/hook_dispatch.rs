@@ -373,10 +373,7 @@ pub(super) fn stats(reset: bool) -> Result<[u64; READ_COUNTERS], SiftError> {
     host::read_stats(&mut counters, reset);
     let facets = crate::index_access::facets::stats::read(reset);
     counters[..facets.len()].copy_from_slice(&facets);
-    let (mut scans, mut hits) = (0, 0);
-    // SAFETY: the function writes two counts.
-    pg_try(|| unsafe { crate::bm25::sift_uniq_persist_stats(&mut scans, &mut hits) })?;
-    (counters[25], counters[26]) = (scans, hits);
+    (counters[25], counters[26]) = crate::bm25::sift_uniq_persist_stats()?;
     counters[31] = crate::entry::cache_api::sift_segcache_bytes() as u64;
     // SAFETY: reads a counter.
     counters[32] = unsafe { crate::bm25::sift_cache_total_bytes() } as u64;

@@ -100,7 +100,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(rel: &HostRel, st: &mut CTxnStage, at_
             return Ok(());
         }
         {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx(), c"sift stage deletes".as_ptr())?;
+            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage deletes")?;
             let copy;
             let dels: &[StagedDelete] = if at_end {
                 st.dels.sort_by_key();
@@ -187,7 +187,7 @@ pub(super) unsafe fn bulk_check(rel: &HostRel, st: &mut CTxnStage, at: usize) ->
             }
         }
         let written = {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx(), c"sift stage bulk flush".as_ptr())?;
+            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage bulk flush")?;
             write_part_rows(rel, st, victim, None).inspect_err(|_| give_back(rel, st))?
         };
         if written.done == SIFT_L0_MOVED {
@@ -223,7 +223,7 @@ pub unsafe fn sift_r3_stage_flush_rows(rel: &HostRel, st: &mut CTxnStage, at_end
             note_stage_flush();
         }
         let flush = |st: &mut CTxnStage| -> Result<(), SiftError> {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx(), c"sift stage flush".as_ptr())?;
+            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage flush")?;
             write_stage(rel, st, at_end)?;
             sift_cdi_cache_staged_changed(st);
             Ok(())

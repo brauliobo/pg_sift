@@ -96,17 +96,14 @@ impl WrDeadBuf<'_> {
             let n = self.recs.len() as c_int;
             let fold = !self.use_probe;
             if fold {
-                let mut out_n = 0;
-                crate::f2::storage::l0::del::sift_r3_del_bulk_try(
+                crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
                     self.rel,
                     self.entry.part_id,
-                    self.entry.key_lo.as_ptr(),
-                    ptr::null(),
-                    self.recs.as_ptr().cast(),
-                    n,
+                    &self.entry.key_lo,
+                    None,
+                    sift_pg_base::guard::opt_slice(self.recs.as_ptr().cast(), self.recs.len()),
                     true,
-                    self.spec,
-                    &mut out_n,
+                    Some(self.spec),
                 )?;
                 self.stats.remove(n);
                 self.folded = true;
@@ -324,20 +321,15 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             }
             dead.flush()?;
             if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
-                let mut out_n = 0;
-                {
-                    crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        ptr::null(),
-                        ptr::null(),
-                        0,
-                        true,
-                        spec,
-                        &mut out_n,
-                    )
-                }?;
+                crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
+                    rel,
+                    (*e).part_id,
+                    &(*e).key_lo,
+                    None,
+                    &[],
+                    true,
+                    Some(spec),
+                )?;
             }
             env.mcxt.take();
             pg_mcxt_reset(p_cx);
@@ -437,13 +429,10 @@ unsafe fn wr_offer_part_rs(
             dir = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, part)?)?.into_raw().cast();
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER && masks.is_null() {
-            let mut m_raw = ptr::null_mut();
-            crate::f2::storage::l0::delvec::dv_exports::tail::sift_r3_dv_read_masks(
+            let m_raw = crate::storage::l0::delvec::dv_exports::sift_r3_dv_read_masks(
                 rel,
-                core::ptr::from_ref(d).cast(),
-                dir,
-                (*part).hdr().ngranules,
-                &mut m_raw,
+                &*core::ptr::from_ref(d).cast(),
+                sift_pg_base::guard::opt_slice(dir, (*part).hdr().ngranules as usize),
             )?;
             masks = m_raw.cast();
         }

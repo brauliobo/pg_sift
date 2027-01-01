@@ -1,10 +1,9 @@
 use crate::f2::manifest::fsm::rt_release::release;
 use crate::f2::storage::l0::ops::pg::calls::next_fxid;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
-use core::ffi::{c_int, c_void};
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::SiftL0GroupCommit;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 const RELEASE_PAGES: usize = 128;
 #[repr(C)]
@@ -15,9 +14,6 @@ pub struct CL0Totals {
 }
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
-use crate::f2::storage::build::granule_hooks::{
-    sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try, sift_f2d_uniq_filter_finish,
-};
 use crate::f2::storage::build::hooks::sift_f2d_l0_gc_init;
 /* ---- 1. l0/group_commit.c ---- */
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
@@ -40,29 +36,4 @@ pub(crate) fn dir_release(rel: &HostRel, part_id: u32, anchor: u32, draining: bo
 pub(crate) fn release_pages(rel: &HostRel, blocks: &[u32]) -> Result<(), SiftError> {
     let pages: Vec<_> = blocks.iter().map(|&start| CSiftExtent { start, nblocks: 1 }).collect();
     release(rel, &pages, next_fxid())
-}
-/* ---- 3. uniq/bloom.c ---- */
-pub unsafe fn sift_rs_uniq_filter_begin(
-    rel: Option<&HostRel>,
-    est_rows: u64,
-    cx: Option<&HostMemCtx>,
-    out_ptr: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr) }?;
-    Ok(())
-}
-pub unsafe fn sift_rs_uniq_filter_add_cols(
-    b: *mut c_void,
-    cols: *const c_void,
-    ncols: c_int,
-    nrows: u32,
-) -> Result<(), sift_host::SiftError> {
-    if b.is_null() || nrows == 0 {
-        return Ok(());
-    }
-    unsafe { sift_f2d_uniq_filter_add_cols_try(b.cast(), cols.cast(), ncols, nrows) }?;
-    Ok(())
-}
-pub unsafe fn sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
-    unsafe { sift_f2d_uniq_filter_finish(b.cast(), len_out) }
 }

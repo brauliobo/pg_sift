@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_r3_part_codecs_train(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CPartCodecs, SiftError> = (|| {
             let nc = (rows.ncols as usize).max(1);
-            let pc_ptr: *mut CPartCodecs = crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)?;
+            let pc_ptr: *mut CPartCodecs = scope_alloc(size_of::<CPartCodecs>(), true)?.cast();
             let pc = &mut *pc_ptr;
             pc.cx = cx.cast();
             pc.ncols = rows.ncols;

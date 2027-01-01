@@ -72,13 +72,13 @@ struct ShardSlot<'s> {
     rec: &'s [u8],
 }
 
-impl ShardSlot<'_> {
+impl<'s> ShardSlot<'s> {
     /// # Safety
     /// `slot` is a queued slot, whose writer waits for its answer.
-    unsafe fn at(slot: *const c_void) -> Self {
+    unsafe fn at(head: &'s SlotHead) -> Self {
         // SAFETY: as the caller promises; what is queued follows its head.
         unsafe {
-            let head = &*slot.cast::<SlotHead>();
+            let slot = ptr::from_ref(head);
             ShardSlot { head, rec: opt_slice(slot.cast::<u8>().add(PAYLOAD_OFF), head.slab_bytes as usize) }
         }
     }
@@ -160,7 +160,7 @@ impl ShardWriter<'_, '_> {
                     u32::from(shard_id & SHARD_MASK),
                 ),
                 value: bytes as u64,
-                ..StorageAccess::new(9, 0, table.group_commit())
+                ..StorageAccess::new(9, 0, table.group_commit().as_ptr())
             };
             commit.open_result()?;
             Ok((*at.cast::<SlotHead>()).result.load(Ordering::Relaxed))
@@ -263,7 +263,8 @@ unsafe extern "C" fn apply_to_shard(writer: *mut c_void, slots: *const *mut c_vo
     // SAFETY: as the caller promises; only plain values are alive when the error is raised.
     unsafe {
         pg_global::result(|| {
-            let slots: Vec<_> = opt_slice(slots, count as usize).iter().map(|&slot| ShardSlot::at(slot)).collect();
+            let slots: Vec<_> =
+                opt_slice(slots, count as usize).iter().map(|&slot| ShardSlot::at(&*slot.cast())).collect();
             (*writer.cast::<ShardWriter<'_, '_>>()).apply(&slots)
         });
     }

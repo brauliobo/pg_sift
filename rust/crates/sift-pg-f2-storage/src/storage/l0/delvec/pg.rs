@@ -3,15 +3,14 @@ use crate::f2::manifest::fsm::release_guard::{
     UncommittedGuard, sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm::rt::{alloc, alloc_stream};
-use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top;
+
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, read_parts_vec};
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{
-    DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner, res_to_status,
-    reset_mcxt,
+    DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner, reset_mcxt,
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::granule::part::part_ngranules;
@@ -24,13 +23,14 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_MAGIC, SIFT_PART_FLAG_DV_SETTLED,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
-use crate::f2::storage::store::store_open_impl;
+
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::BoundBytes;
 use sift_f2_manifest::SiftPartDesc;
 use sift_host::SiftError;
 use sift_pg_base::abi::CSiftPartDesc;
@@ -67,13 +67,6 @@ pub fn sift_r3_dv_meta_upgrade_v2(rel: &HostRel) -> Result<(), SiftError> {
 pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
     unsafe { DeleteMetadata::run_oid(3, 2, dv_blk).mode != 0 }
 }
-pub unsafe fn sift_r3_dv_fsm_alloc_meta(rel: &HostRel, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let (v, st) = unsafe { res_to_status(alloc_meta_page_top(rel), err) };
-    if let Some(blk) = v {
-        *out = blk;
-    }
-    st
-}
 pub fn sift_r3_dv_fsm_alloc(rel: &HostRel, npages: u32) -> Result<CExtent, SiftError> {
     let ext = alloc(rel, npages)?;
     Ok(CExtent { start: ext.start, nblocks: ext.nblocks })
@@ -95,37 +88,15 @@ pub unsafe fn sift_r3_dv_write_fn_try(write_fn: CDvWriteFn, rel: &HostRel, q: &[
     };
     unsafe { r.delete_result() }
 }
-pub unsafe fn sift_r3_dv_settle_aux_try(
-    op: c_int,
-    rel: &HostRel,
-    blk: u32,
-    xid: u64,
-    out_ptr: *mut *mut sift_pg_table::types::CSiftF2Store,
-    out_i32: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        if op == 0 {
-            *out_ptr = store_open_impl(rel)?;
-            return Ok(());
-        }
-        let mut r = WriteDeletes {
-            kind: if op == 1 { 7 } else { 8 },
-            relation: rel.as_ptr().cast(),
-            oid: blk,
-            value: xid,
-            ..Default::default()
-        };
-        r.delete_result()?;
-        if op == 2 && !out_i32.is_null() {
-            *out_i32 = r.mode;
-        }
-        Ok(())
-    }
+pub(super) unsafe fn dv_settle_aux(rel: &HostRel, kind: c_int, blk: u32, xid: u64) -> Result<c_int, SiftError> {
+    let mut request = WriteDeletes { kind, relation: rel.as_ptr().cast(), oid: blk, value: xid, ..Default::default() };
+    unsafe { request.delete_result()? };
+    Ok(request.mode)
 }
 pub unsafe fn sift_r3_dv_write_delta_try(
     rel: &HostRel,
-    d: *const CPartDesc,
-    append: *const CDvAppend,
+    d: &CSiftPartDesc,
+    append: &CDvAppend,
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
         snapshot: crate::host::input_ptr(d),
@@ -146,9 +117,13 @@ pub unsafe fn sift_r3_dv_count_image_walk() {
 pub unsafe fn sift_r3_dv_conflict_out_try(
     rel: &HostRel,
     xmax: u32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { snapshot: snap.cast(), oid: xmax, ..WriteDeletes::new(6, 0, rel.as_ptr()) };
+    let mut r = WriteDeletes {
+        snapshot: snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
+        oid: xmax,
+        ..WriteDeletes::new(6, 0, rel.as_ptr())
+    };
     unsafe { r.delete_result() }
 }
 /// Boxed: `ops.ctx` points at the horizon itself, whose address must outlive every use of `ops`.
@@ -262,7 +237,7 @@ fn dv_fold_current(rel: &HostRel, fold: &DvFold<'_>, n: &CSiftPartDesc) -> Resul
 unsafe fn dv_folds_flush(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &BoundBytes,
     folds: &mut Vec<DvFold<'_>>,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -271,7 +246,7 @@ unsafe fn dv_folds_flush(
         }
         let res = (|| -> Result<c_int, SiftError> {
             let _lock = PartLock::Change.of(rel, part_id).hold(LockMode::EXCLUSIVE)?;
-            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
+            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
             if !found {
                 return Ok(0);
             }
@@ -287,18 +262,17 @@ unsafe fn dv_folds_flush(
             let gen_idx = GenIdxGuard(r.relation.cast());
             let mut updated: Vec<CSiftPartDesc> = Vec::with_capacity(folds.len());
             let mut streams: Vec<CDvStream> = Vec::with_capacity(folds.len());
-            let mut release = ptr::null_mut();
-            let mut nrel: c_int = 0;
+            let mut release = sift_pg_core::sys::root::extent::SiftExtVec::default();
             for f in folds.iter() {
                 let mut fr = WriteDeletes { value: f.part.part_gen, ..WriteDeletes::new(11, 0, gen_idx.0) };
                 fr.delete_result()?;
                 let Some(now) = fr.snapshot.cast::<CSiftPartDesc>().as_ref() else { continue };
-                if !{ dv_fold_current(rel, f, now)? } {
+                if !dv_fold_current(rel, f, now)? {
                     continue;
                 }
                 let mut u = *now;
                 u.dv_blk = INVALID_BLOCK_NUMBER;
-                { sift_r3_dv_extents_push(rel, now, &mut release, &mut nrel) }?;
+                sift_r3_dv_extents_push(rel, now, release.release_list())?;
                 updated.push(u);
                 streams.push(f.stream);
             }
@@ -316,11 +290,11 @@ unsafe fn dv_folds_flush(
                 sift_r3_dv_write_streams_try(rel, part_id as u32, &streams, &mut descs, Some(&mut ug.g))?;
                 let edit = CSiftManifestEdit {
                     part_id,
-                    key_lo,
+                    key_lo: key_lo.as_ptr(),
                     update_parts: updated.as_ptr().cast(),
                     nupdate: cnt,
-                    release,
-                    nrelease: nrel,
+                    release: release.ext,
+                    nrelease: release.n,
                     committed: &mut committed_flag,
                     ..CSiftManifestEdit::default()
                 };
@@ -330,12 +304,10 @@ unsafe fn dv_folds_flush(
                     sift_uncommitted_guard_disarm(&mut ug.g);
                     ug.armed = false;
                 }
-                if !release.is_null() {
-                    sift_host_free(release);
+                if !release.ext.is_null() {
+                    sift_host_free(release.ext);
                 }
                 commit_res?;
-            } else if !release.is_null() {
-                sift_host_free(release);
             }
             Ok(cnt)
         })();
@@ -398,98 +370,84 @@ unsafe fn dv_fold_prepare<'a>(
         res
     }
 }
-pub unsafe fn sift_r3_dv_consolidate_try(
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    out_total: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let res = (|| -> Result<c_int, SiftError> {
-            let mut total: c_int = 0;
-            let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
-            let batch_limit =
-                if (crate::host::bindings().maint.sift_maint_step_active)() { budget / 4 } else { u64::MAX };
-            { host_result!((crate::host::bindings().crt.sift_rs_r3_horizon_vac_acquire)(rel.as_ptr(), false)) }?;
-            let _vac = DvVacReadGuard(rel.as_ptr().cast());
-            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
-            if !found {
-                return Ok(0);
+pub unsafe fn sift_r3_dv_consolidate_try(rel: &HostRel, part_id: u64, key_lo: &BoundBytes) -> Result<c_int, SiftError> {
+    unsafe {
+        let mut total: c_int = 0;
+        let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
+        let batch_limit = if (crate::host::bindings().maint.sift_maint_step_active)() { budget / 4 } else { u64::MAX };
+        { host_result!((crate::host::bindings().crt.sift_rs_r3_horizon_vac_acquire)(rel.as_ptr(), false)) }?;
+        let _vac = DvVacReadGuard(rel.as_ptr().cast());
+        let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
+        if !found {
+            return Ok(0);
+        }
+        let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
+            return Ok(0);
+        };
+        let mem_t = sift_pg_base::guard::host_out(
+            <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
+            |output, eb| {
+                (crate::host::bindings().crt.sift_rs_r3_mem_init)(
+                    output,
+                    c"f2_dv_consolidate".as_ptr(),
+                    sift_r3_mcxt_current(),
+                    true,
+                    SIFT_BUDGET_MAINT_MEM,
+                    1,
+                    1,
+                    eb,
+                )
+            },
+        )?;
+        let mut mem = DvMemGuard(mem_t);
+        let scratch = alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;
+        let mut folds: Vec<DvFold<'_>> = Vec::new();
+        let mut bytes: u64 = 0;
+        for d in &parts {
+            if (crate::host::bindings().maint.sift_maint_step_spent)(budget) {
+                break;
             }
-            let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
-                return Ok(0);
-            };
-            let mem_t = sift_pg_base::guard::host_out(
-                <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
-                |output, eb| {
-                    (crate::host::bindings().crt.sift_rs_r3_mem_init)(
-                        output,
-                        c"f2_dv_consolidate".as_ptr(),
-                        sift_r3_mcxt_current(),
-                        true,
-                        SIFT_BUDGET_MAINT_MEM,
-                        1,
-                        1,
-                        eb,
-                    )
-                },
+            let mut stamp = CChainStamp::default();
+            if !dv_tail_stamp(rel, d, &mut stamp)? {
+                continue;
+            }
+            let next = dv_fold_prepare(
+                rel,
+                part_id,
+                d,
+                sift_pg_base::pg::context(mem.0.root_cx),
+                sift_pg_base::pg::context(scratch.cast()),
+                stamp,
             )?;
-            let mut mem = DvMemGuard(mem_t);
-            let scratch = alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;
-            let mut folds: Vec<DvFold<'_>> = Vec::new();
-            let mut bytes: u64 = 0;
-            for d in &parts {
-                if (crate::host::bindings().maint.sift_maint_step_spent)(budget) {
+            let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
+
+            reset_mcxt(scratch.cast());
+            if !folds.is_empty()
+                && (bytes + size > batch_limit || { (crate::host::bindings().crt.sift_mem_pressure)(&mut mem.0, true) }
+                    != 0)
+            {
+                if !maint_step_can_write_est(budget, bytes, folds.len() == 1) {
+                    if !next.stream.bytes.is_null() {
+                        sift_host_free(next.stream.bytes);
+                    }
                     break;
                 }
-                let mut stamp = CChainStamp::default();
-                if !{ dv_tail_stamp(rel, d, &mut stamp)? } {
-                    continue;
-                }
-                let next = dv_fold_prepare(
-                    rel,
-                    part_id,
-                    d,
-                    sift_pg_base::pg::context(mem.0.root_cx),
-                    sift_pg_base::pg::context(scratch.cast()),
-                    stamp,
-                )?;
-                let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
-
-                reset_mcxt(scratch.cast());
-                if !folds.is_empty()
-                    && (bytes + size > batch_limit || {
-                        (crate::host::bindings().crt.sift_mem_pressure)(&mut mem.0, true)
-                    } != 0)
-                {
-                    if !{ maint_step_can_write_est(budget, bytes, folds.len() == 1) } {
-                        if !next.stream.bytes.is_null() {
-                            sift_host_free(next.stream.bytes);
-                        }
-                        break;
-                    }
-                    total += dv_folds_flush(rel, part_id, key_lo, &mut folds)?;
-                    bytes = 0;
-                    (crate::host::bindings().maint.sift_f2_pace_pay)();
-                }
-                folds.push(next);
-                bytes += size;
-            }
-            if !folds.is_empty() && { maint_step_can_write_est(budget, bytes, folds.len() == 1) } {
                 total += dv_folds_flush(rel, part_id, key_lo, &mut folds)?;
-            } else {
-                for f in folds.drain(..) {
-                    if !f.stream.bytes.is_null() {
-                        sift_host_free(f.stream.bytes);
-                    }
+                bytes = 0;
+                (crate::host::bindings().maint.sift_f2_pace_pay)();
+            }
+            folds.push(next);
+            bytes += size;
+        }
+        if !folds.is_empty() && { maint_step_can_write_est(budget, bytes, folds.len() == 1) } {
+            total += dv_folds_flush(rel, part_id, key_lo, &mut folds)?;
+        } else {
+            for f in folds.drain(..) {
+                if !f.stream.bytes.is_null() {
+                    sift_host_free(f.stream.bytes);
                 }
             }
-            Ok(total)
-        })();
-        let (v, st) = res_to_status(res, err);
-        if let Some(t) = v {
-            *out_total = t;
         }
-        st
-    })
+        Ok(total)
+    }
 }

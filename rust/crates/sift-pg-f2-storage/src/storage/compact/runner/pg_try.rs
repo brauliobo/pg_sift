@@ -269,14 +269,6 @@ pub unsafe fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &Host
 }
 /* ---- RAII Drop guards ---- */
 pub(crate) use sift_pg_base::pg::PgMcxtGuard as McxtSwitchGuard;
-pub(crate) struct ReleaseContext<'a>(pub(crate) Option<sift_pg_base::pg::PgMemCtx<'a>>);
-impl Drop for ReleaseContext<'_> {
-    fn drop(&mut self) {
-        if let Some(cx) = self.0.take() {
-            unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx.into_raw()) };
-        }
-    }
-}
 pub(crate) struct PageLockGuard<'a> {
     rel: &'a HostRel,
     blkno: u32,

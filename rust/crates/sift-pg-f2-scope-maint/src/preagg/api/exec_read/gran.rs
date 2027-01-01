@@ -90,7 +90,15 @@ unsafe fn decode_rowbuf_cols(
 ) -> Result<bool, SiftError> {
     unsafe {
         let rb = sift_rowbuf_new(layout);
-        sift_rowbuf_add_granule_cols(&mut *rb, &*view, layout, input.remap, 0, c_int::from(nrows), col_want);
+        sift_rowbuf_add_granule_cols(
+            &mut *rb,
+            view,
+            &*layout,
+            input.remap.as_ref(),
+            0,
+            c_int::from(nrows),
+            sift_pg_base::guard::some_slice(col_want, (*layout).ncols as usize),
+        );
         if !gm.is_null() && !cd_apply_rowbuf_exec(&mut *rb, &*((*input.base).store), gm, col_want, u32::from(nrows)) {
             return Ok(false);
         }
@@ -162,7 +170,7 @@ pub(crate) unsafe fn read_granule_exec(
         let input_ref = &*input;
         let (base, part) = (&*input_ref.base, input_ref.part);
         let layout = &(*base.store).spec;
-        let dg = if !input_ref.dv.is_null() { sift_dv_granule(input_ref.dv, g) } else { ptr::null() };
+        let dg = if !input_ref.dv.is_null() { sift_dv_granule(&*input_ref.dv, g) } else { ptr::null() };
         let gm = if !input_ref.cd_map.is_null() {
             sift_col_delta_gran_map(input_ref.cd_map.cast(), g).cast::<CColDeltaGranMap>()
         } else {
@@ -215,8 +223,8 @@ pub(crate) unsafe fn read_granule_exec(
             let any_rem = mark_remaining_columns(
                 opt_slice(want, ncols),
                 opt_slice(pred_want, ncols),
-                (!pass.is_null()).then(|| opt_slice(pass.cast_const(), ncols)),
-                (!layout.parent.is_null()).then(|| opt_slice(layout.parent, ncols)),
+                sift_pg_base::guard::some_slice(pass.cast_const(), ncols),
+                sift_pg_base::guard::some_slice(layout.parent, ncols),
                 opt_slice_mut(rem_want, ncols),
             );
             if any_rem {
@@ -512,7 +520,15 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
             let view = sift_granule_open_part(base_ref.rel.as_ref(), bpart, bytes, gd.data_len, gd);
-            sift_rowbuf_add_granule_cols(&mut *rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
+            sift_rowbuf_add_granule_cols(
+                &mut *rb,
+                &view,
+                layout,
+                None,
+                0,
+                c_int::from(gd.nrows),
+                sift_pg_base::guard::some_slice(want, layout.ncols as usize),
+            );
             let snap = sift_corr_row_snapshot_before_fold(corr, &*rb.cast());
             if !cd_apply_rowbuf_exec(&mut *rb, &*base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);

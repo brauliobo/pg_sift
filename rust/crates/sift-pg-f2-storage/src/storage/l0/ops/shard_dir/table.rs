@@ -1,7 +1,7 @@
 //! The table in shared memory of the partitions whose writers share a slab.
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
@@ -305,26 +305,26 @@ pub extern "C" fn sift_r3_l0_hot_release_held_on_exit() {
 
 /// The table, with what the group commit of its shards needs.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct HotTable(NonNull<c_void>);
+pub(crate) struct HotTable(NonNull<SiftL0HotTable>);
 
 impl HotTable {
     /// `None` without shared memory.
     pub(crate) fn get() -> Result<Option<Self>, SiftError> {
-        Ok(NonNull::new(calls::hot_table()?).map(Self))
+        Ok(calls::hot_table()?.map(Self))
     }
 
-    pub(crate) const fn group_commit(self) -> *mut c_void {
-        self.0.as_ptr()
+    pub(crate) const fn group_commit(self) -> NonNull<SiftL0HotTable> {
+        self.0
     }
 
-    const fn head(self) -> *mut c_void {
+    const fn head(self) -> NonNull<SiftL0HotTable> {
         // SAFETY: the table is behind the group commit in the same piece of shared memory.
-        unsafe { self.0.as_ptr().byte_add(SIFT_L0_TABLE_HOT_OFF) }
+        unsafe { self.0.byte_add(SIFT_L0_TABLE_HOT_OFF) }
     }
 
     fn probes(self, at: &RelFileLocator, part_id: u64) -> impl Iterator<Item = &'static HotSlab> {
         // SAFETY: the table stays as long as the server runs, and all fields of an entry are atomic.
-        let slabs = unsafe { &*self.head().byte_add(SLABS_OFF).cast::<[HotSlab; HOT_SLOTS]>() };
+        let slabs = unsafe { &*self.head().as_ptr().byte_add(SLABS_OFF).cast::<[HotSlab; HOT_SLOTS]>() };
         let first = key_hash(at, part_id);
         (first..first + HOT_PROBES).map(move |slot| &slabs[slot % HOT_SLOTS])
     }
@@ -353,7 +353,7 @@ impl HotTable {
     fn claim_slab(self, rel: &HostRel, part_id: u64) -> Option<&'static HotSlab> {
         let at = lease::locator(rel);
         // SAFETY: the table begins with its lock.
-        let _claims = unsafe { LwLock::from_ptr(self.head()) }.map(LwLock::lock);
+        let _claims = unsafe { LwLock::from_ptr(self.head().as_ptr().cast()) }.map(LwLock::lock);
         let (mut cold, mut idle) = (None, None);
         let mut own = None;
         for slab in self.probes(&at, part_id) {

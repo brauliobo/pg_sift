@@ -81,9 +81,8 @@ impl VacSealHost for RustSealHost<'_> {
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut cur = self.work[part_idx];
-        let mut len_out = 0u32;
-        unsafe { sift_r3_dv_refresh_desc(self.rel, &mut cur, &mut len_out) }?;
-        let due = unsafe { sift_dv_settle_due(&cur, self.dv_horizon) };
+        unsafe { sift_r3_dv_refresh_desc(self.rel, &mut cur) }?;
+        let due = sift_dv_settle_due(&cur, self.dv_horizon);
         if due {
             self.work[part_idx] = cur;
         }
@@ -96,8 +95,7 @@ impl VacSealHost for RustSealHost<'_> {
                 self.part_id,
                 &mut self.work[part_idx],
                 self.dv_horizon,
-                &mut self.release.ext,
-                &mut self.release.n,
+                self.release.release_list(),
             )
         }?;
         Ok(())

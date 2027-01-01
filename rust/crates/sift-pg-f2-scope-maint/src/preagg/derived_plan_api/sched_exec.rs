@@ -439,7 +439,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: &CM
             sift_bsort_finish(schedule.whole.cast());
             while let Some(mut src) = crate::pg_result_val(None, || next_sorted::<SiftDerivedSourcePart>(sort)) {
                 let at = least_loaded(schedule);
-                let _ = crate::host::sift_dv_refresh_desc(&*walk.rel, (&raw mut src.part).cast());
+                let _ = crate::host::sift_dv_refresh_desc(&*walk.rel, &mut *(&raw mut src.part).cast());
                 add_epoch(&mut *schedule.build, &src);
                 opt_slice_mut(schedule.loads, n)[at] += u64::from(src.part.ngranules.max(1));
                 assign_claim(schedule, &src, at, 0, src.part.ngranules);

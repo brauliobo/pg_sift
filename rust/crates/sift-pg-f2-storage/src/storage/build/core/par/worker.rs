@@ -33,7 +33,7 @@ struct StagingWorker {
 }
 
 impl StagingWorker {
-    unsafe fn run(&mut self, build: &mut Build) -> Result<(), SiftError> {
+    unsafe fn run(&mut self, build: &mut Build<'_>) -> Result<(), SiftError> {
         let shared = self.shared;
         // SAFETY: the leader keeps what it shares until this worker has ended.
         unsafe {
@@ -64,7 +64,7 @@ impl StagingWorker {
             }
             sift_r3_bld_gate_scan_try()?;
             let scan = shared.begin_scan(&*self.of.heap)?;
-            let heap_rows = build.scan(self.of.info, scan, false, self.sort.arg())?;
+            let heap_rows = build.scan(&mut *self.of.info.cast(), scan, false, self.sort.arg())?;
             if let Some(area) = self.area
                 && self.leader_is_ready(build)?
             {
@@ -87,7 +87,7 @@ impl StagingWorker {
     }
 
     /// Waits until the leader has the codecs. Returns false when it has given up.
-    unsafe fn leader_is_ready(&mut self, build: &mut Build) -> Result<bool, SiftError> {
+    unsafe fn leader_is_ready(&mut self, build: &mut Build<'_>) -> Result<bool, SiftError> {
         // SAFETY: the worker has joined the barrier.
         unsafe {
             if !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
@@ -100,13 +100,13 @@ impl StagingWorker {
         }
     }
 
-    unsafe fn take_codecs(&self, build: &mut Build, area: SharedArea, number: usize) -> Result<(), SiftError> {
+    unsafe fn take_codecs(&self, build: &mut Build<'_>, area: SharedArea, number: usize) -> Result<(), SiftError> {
         let shared = self.shared;
         // SAFETY: the leader left the codecs there before it let the workers go on, and the stage gets the copy.
         unsafe {
             let len = shared.codecs_bytes.load(Ordering::Relaxed);
             let blob = area.bytes(shared.codecs.load(Ordering::Acquire), len)?;
-            let codecs = sift_r3_shared_codecs_deserialize(&*build.f(), blob)?;
+            let codecs = sift_r3_shared_codecs_deserialize(build.f(), blob)?;
             build.with_stage(|stage, _| {
                 stage.set_codecs(codecs);
                 Ok(())
@@ -119,7 +119,7 @@ impl StagingWorker {
         Ok(())
     }
 
-    unsafe fn end(&mut self, mut build: Build, unwind: bool) {
+    unsafe fn end(&mut self, mut build: Build<'_>, unwind: bool) {
         cancel_wait();
         // SAFETY: the build lets go of what is shared before that is detached.
         unsafe {

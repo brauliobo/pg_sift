@@ -225,9 +225,8 @@ pub unsafe fn locate_visible_res<'r>(
         let snap = &*snap;
         let stype = snap_type_of(snap);
         if stype != SNAPSHOT_ANY {
-            let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-            if sift_stage_find_delete(rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
-                && chg_vis(&mut vis.borrow_mut(), xm, cm, false)?
+            if let Some(del) = sift_stage_find_delete(rel, tid)
+                && chg_vis(&mut vis.borrow_mut(), del.xmax, del.cmax, false)?
             {
                 if stype == SNAPSHOT_DIRTY {
                     snap_set_dirty(snap, 0, 0, 0);
@@ -280,7 +279,7 @@ pub unsafe fn locate_visible_res<'r>(
             return Ok(true);
         }
         if !vis_ok {
-            sift_f2_gbuf_unref((*loc).gb);
+            sift_f2_gbuf_unref(&*(*loc).gb.cast());
             (*loc).gb = ptr::null_mut();
         } else if hold_gb {
             hold_location(&*loc)?;
@@ -305,7 +304,7 @@ pub unsafe fn tuple_satisfies_try(
         locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?
     };
     if ok && !wait {
-        unsafe { sift_f2_gbuf_unref(loc.gb) };
+        unsafe { sift_f2_gbuf_unref(&*loc.gb.cast()) };
     }
     Ok(ok)
 }

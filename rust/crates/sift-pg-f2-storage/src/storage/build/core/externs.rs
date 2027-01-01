@@ -6,6 +6,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
+pub(crate) use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top as sift_r3_bs_fsm_alloc_meta_page_try;
 pub(crate) use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_bs_fsm_release_try;
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,
@@ -15,7 +16,6 @@ pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bs_preagg_add_granule_try, sift_r3_bs_preagg_begin_try, sift_r3_bs_shred_reset_keys_try,
 };
 pub(crate) use crate::f2::storage::granule::part::sift_granule_xid_bounds as sift_r3_bs_granule_xid_bounds;
-pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_fsm_alloc_meta as sift_r3_bs_fsm_alloc_meta_page_try;
 pub(crate) use crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows as sift_r3_bs_granule_rows;
 pub(crate) use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes as sift_r3_bs_key_marks_aux_bytes;
 pub(crate) use crate::f2::storage::part::base::format_abi::sift_r3_pf_preagg_cell_counts_try as sift_r3_bs_preagg_cell_counts_try;

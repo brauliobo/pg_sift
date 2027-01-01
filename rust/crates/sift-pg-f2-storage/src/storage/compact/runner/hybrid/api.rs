@@ -114,13 +114,13 @@ unsafe fn decode_rewrites(
                     sift_r3_rowbuf_add_granule_ex(
                         &mut *rb,
                         &v,
-                        vers.cast(),
-                        core::ptr::from_ref(h.spec).cast(),
+                        sift_pg_base::guard::opt_slice(vers.cast(), nrows as usize),
+                        &*core::ptr::from_ref(h.spec).cast(),
                         &[],
-                        ptr::null(),
+                        None,
                         0,
                         nrows,
-                        ptr::null(),
+                        None,
                     )
                 });
                 drop(_mcxt);
@@ -201,10 +201,10 @@ unsafe fn decode_rewrites(
                     let _ = sift_rowbuf_sort(ptr::from_mut(rows).cast(), core::ptr::from_ref(h.spec).cast());
                     let _ = sift_rowbuf_cluster_compact(
                         rows,
-                        core::ptr::from_ref(h.spec).cast(),
+                        &*core::ptr::from_ref(h.spec).cast(),
                         SIFT_TIER_COLD_L2,
-                        ptr::null(),
-                        &mut it.cross_granule,
+                        None,
+                        Some(&mut it.cross_granule),
                     );
                 }
             }

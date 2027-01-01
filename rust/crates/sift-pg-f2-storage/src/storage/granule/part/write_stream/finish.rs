@@ -358,23 +358,13 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>
                 }
             }
             if let (Some(input), Some(rel)) = (batch.filter(|_| memory.is_null()), unsafe { w.rel.as_ref() }) {
-                use crate::storage::l0::gc_retire::{
-                    sift_rs_uniq_filter_add_cols, sift_rs_uniq_filter_begin, sift_uniq_filter_finish,
-                };
+                use crate::storage::build::granule_hooks::UniqFilterBuild;
                 unsafe {
-                    let mut filter = ptr::null_mut();
-                    sift_rs_uniq_filter_begin(
-                        Some(rel),
-                        input.nrows as u64,
-                        w.cx.cast::<sift_abi::HostMemCtx>().as_ref(),
-                        &mut filter,
-                    )?;
-                    if !filter.is_null() {
-                        sift_rs_uniq_filter_add_cols(filter, input.cols.cast(), input.ncols, input.nrows as u32)?;
-                        let mut len = 0;
-                        let data = sift_uniq_filter_finish(filter, &mut len);
-                        if !data.is_null() && len > 0 {
-                            add_sec(&mut secs, &mut nsec, 0x0217, data.cast(), len);
+                    if let Some(mut filter) = UniqFilterBuild::begin(Some(rel), input.nrows as u64, &*w.cx.cast())? {
+                        filter.add_cols(opt_slice(input.cols.cast(), input.ncols as usize), input.nrows as u32)?;
+                        if let Some(section) = filter.finish() {
+                            let bytes = section.leak();
+                            add_sec(&mut secs, &mut nsec, 0x0217, bytes.as_ptr(), bytes.len() as u64);
                         }
                     }
                 }

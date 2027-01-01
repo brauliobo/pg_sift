@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
         let ncols = b.ncols as usize;
         let nr = nrows.max(0) as usize;
         let cols_sl = opt_slice(cols, ncols);
-        let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
+        let sel_opt = sift_pg_base::guard::some_slice(selected, nr);
         if !derive_granule_ok(&meta, cols_sl, nrows, sel_opt) {
             sift_lookup_raw_abort(b.raw_cube.as_mut());
             sift_derived_list_skip_granule(b, g);

@@ -414,7 +414,7 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         if !o.router.is_null() {
             let ro_wanted = super::op_dispatch_scan::router_wants(
                 &mut *o.router.cast_mut().cast(),
-                pv.pin()?.desc.part_gen,
+                pv.pin()?.desc.get().part_gen,
                 u64::from(g),
             )?;
             if !ro_wanted {
@@ -441,7 +441,8 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
         let scan = replay.scan;
         let s = scan.as_ptr();
         run_store(None, (), || {
-            let desc = (&raw const (*pin).desc).cast::<CSiftPartDesc>();
+            let current = (*pin).desc.get();
+            let desc = core::ptr::from_ref(&current).cast::<CSiftPartDesc>();
             let handle = part_new(scan, &*host.cast(), &*desc, None)?;
             let p = handle.as_ptr();
             part_read_begin(&mut *p)?;
@@ -491,8 +492,8 @@ unsafe fn part_handed_over(p: &CSiftStorePart, g: u32, replay: ReplayRef<'_>) ->
         }
         if eligible {
             let frozen = (pin_gdir(pv.pin()?, g).flags & SIFT_GDESC_ALL_FROZEN) != 0;
-            let settled =
-                pv.scan.tvis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pv.pin()?.desc, pv.scan.tvis.snap_xmin);
+            let settled = pv.scan.tvis.snap_xmin != 0
+                && sift_vis_part_inserts_settled(&pv.pin()?.desc.get(), pv.scan.tvis.snap_xmin);
             eligible = frozen || settled;
         }
         super::op_dispatch_scan::take_pin(

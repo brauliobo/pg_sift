@@ -2,7 +2,7 @@ use crate::am::vac::sift_tbl_vacuum_tid_limit;
 use crate::am::vm_clear_orphan::{CSiftVmOrphanSeen, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read};
 use crate::am::vm_recycle::{CSiftVmClearRange, sift_tbl_vm_recycle_sweep};
 use crate::am::vm_recycle::{sift_tbl_vm_recycle_drain_runs, sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor};
-use crate::host::{sift_f2_step_budget, sift_maint_step_spent, sift_r3_l0_pace_pay_try};
+use crate::host::{l0_pace_pay, sift_f2_step_budget, sift_maint_step_spent};
 use crate::host::{
     sift_lease_vblock_cursor, sift_mem_budget_bytes, sift_rs_shm_tid_lease_floor, sift_ttl_rearm_rocompat,
 };
@@ -173,7 +173,7 @@ impl VmSweepHost for PgVmHost<'_, '_> {
             done = at + 1;
         }
         // SAFETY: the calling backend runs the VACUUM.
-        guard(|| unsafe { sift_r3_l0_pace_pay_try() })??;
+        l0_pace_pay()?;
         Ok(done == indexes.len() && !admitted.deferred)
     }
     fn warn_incomplete(&mut self) -> Result<(), Self::Err> {

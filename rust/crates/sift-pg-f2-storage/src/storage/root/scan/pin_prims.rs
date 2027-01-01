@@ -99,15 +99,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         slot.decided = dec_ptr;
         let mut ndead = 0u16;
         if let Some(dg) = crate::storage::l0::gbuf::dv::pin_dv_granule(rel, &*pin, g)? {
-            crate::guard::call_host(|eb| {
-                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
-                    dg,
-                    snap,
-                    slot.dead.as_mut_ptr(),
-                    &mut ndead,
-                    eb,
-                )
-            })?;
+            ndead = crate::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(dg, snap, &mut slot.dead);
         }
         slot.any_dead = ndead > 0;
         Ok(())

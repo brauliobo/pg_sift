@@ -16,8 +16,8 @@ pub use settle::{SettleLimits, UpdatesLeft, fold_all_column_updates, settle};
 use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::common::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::host::{
-    part_tail_read_inner, read_parts_vec, sift_f2_compact_policy, sift_f2_step_budget, sift_f2_store_cut,
-    sift_f2s_bridge_needed, sift_maint_step_spent, sift_mem_budget_bytes, sift_r3_l0_pace_pay_try, store_open_impl,
+    l0_pace_pay, part_tail_read_inner, read_parts_vec, sift_f2_compact_policy, sift_f2_step_budget, sift_f2_store_cut,
+    sift_f2s_bridge_needed, sift_maint_step_spent, sift_mem_budget_bytes, store_open_impl,
 };
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::{find_manifest_entry_res, read_col_meta};
@@ -147,5 +147,5 @@ fn step_spent() -> bool {
 /// Waits as long as the writes since the last call ask for.
 fn pace_pay() -> Result<(), PgError> {
     // SAFETY: the calling backend runs the VACUUM.
-    Ok(guard(|| unsafe { sift_r3_l0_pace_pay_try() })??)
+    Ok(l0_pace_pay()?)
 }

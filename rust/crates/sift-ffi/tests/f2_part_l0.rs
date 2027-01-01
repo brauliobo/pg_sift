@@ -3,7 +3,7 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
@@ -31,9 +31,8 @@ use sift_pg_f2_storage::storage::codec::cfilt::kern::sift_cf_for;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::SiftCfDeltaVert;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_delta_vert;
 use sift_pg_f2_storage::storage::l0::delvec_wire::{
-    settled_dead_rows, sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
+    settled_dead_rows, sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream,
 };
-use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
 use sift_pg_f2_storage::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
 use sift_pg_f2_storage::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use sift_pg_f2_storage::storage::l0::rowbuf_sort::{sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm};
@@ -329,22 +328,10 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     assert_eq!(slices, (0..30).collect::<Vec<_>>());
 
     // Composite key lookup
-    let mut cbuf = [0i8; 64];
-    // SAFETY: encodes composite key.
-    let clen = unsafe {
-        sift_rdep_encode_composite(SiftRdepEncodeCompositeArgs {
-            p0: b"alpha".as_ptr().cast(),
-            len0: 5,
-            p1: b"beta".as_ptr().cast(),
-            len1: 4,
-            p2: ptr::null(),
-            len2: 0,
-            dst: cbuf.as_mut_ptr(),
-            dst_cap: 64,
-        })
-    };
-    let key: Vec<u8> = cbuf[..clen as usize].iter().map(|&b| b as u8).collect();
-    assert_eq!(key, encode_composite_key(Some(b"alpha"), Some(b"beta"), None).unwrap());
+    assert_eq!(
+        encode_composite_key(Some(b"alpha"), Some(b"beta"), None).unwrap(),
+        b"\x05\0\0\0alpha\x04\0\0\0beta\xff\xff\xff\xff"
+    );
     slices.clear();
     assert_eq!(dir.lookup(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 3, 0xBEEF, |s| slices.push(s)), Ok(1));
     assert_eq!(slices, [19]);
@@ -491,17 +478,9 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     hdr.crc32c = crc32c(&stream[12..total_len]);
     hdr.encode(&mut stream[..SIFT_DV_HDR_SIZE]);
 
-    let mut ent_off = 0u32;
-    // SAFETY: valid v2 DV20 stream.
-    let cov_err = unsafe { sift_dv_cov_check_stream(stream.as_ptr().cast(), stream.len() as u32, &mut ent_off) };
-    assert!(cov_err.is_null());
-    assert_eq!(ent_off as usize, total_len);
-
-    let mut base_len = 0u32;
-    // SAFETY: valid v2 DV20 stream.
-    let chk_err = unsafe { sift_dvd_check_stream(stream.as_ptr().cast(), stream.len() as u32, 42, 7, &mut base_len) };
-    assert!(chk_err.is_null());
-    assert_eq!(base_len as usize, stream.len());
+    assert_eq!(sift_dv_cov_check_stream(&stream), Ok(total_len));
+    assert_eq!(sift_dvd_check_stream(&stream, 42, 7), Ok((stream.len(), total_len)));
+    let base_len = stream.len() as u32;
     // SAFETY: computes base CRC.
     let bcrc = unsafe { sift_dvd_base_crc(stream.as_ptr().cast(), base_len) };
     assert_ne!(bcrc, 0);
@@ -533,14 +512,8 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     // Corrupt a byte and expect an error message
     let mut bad = stream.clone();
     bad[0] ^= 0xFF;
-    let mut base_len2 = 0u32;
-    // SAFETY: checks corrupt stream returns non-null C error string.
-    let bad_err = unsafe { sift_dvd_check_stream(bad.as_ptr().cast(), bad.len() as u32, 42, 7, &mut base_len2) };
-    assert!(!bad_err.is_null());
-    // SAFETY: `bad_err` is a static NUL-terminated string.
-    assert!(!unsafe { CStr::from_ptr(bad_err) }.to_bytes().is_empty());
+    assert_eq!(sift_dvd_check_stream(&bad, 42, 7), Err(c"the deletion vector has the wrong magic or size"));
 
-    // L0 slab checksum (`sift_l0_slab_sum_ok`)
     let mut page = [0u8; SIFT_RS_BLCKSZ];
     let mut batch = vec![1, 0, 1, 0, 24, 0, 0, 0];
     batch.resize(24, 7);
@@ -552,14 +525,29 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     let open_without_sum = 4 | 16;
     start(&mut page, open_without_sum, false);
     page[32..36].fill(0);
-    // SAFETY: `page` is 8192 bytes.
-    assert!(unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
+    assert!(sift_f2_l0::l0_wire::l0_slab_sum_ok(&page, false));
     start(&mut page, 4, true);
-    // SAFETY: `page` is 8192 bytes.
-    assert!(unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
+    assert!(sift_f2_l0::l0_wire::l0_slab_sum_ok(&page, false));
     page[40] ^= 1;
-    // SAFETY: corrupted sealed page fails checksum.
-    assert!(!unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
+    assert!(!sift_f2_l0::l0_wire::l0_slab_sum_ok(&page, false));
+}
+
+#[test]
+fn deletion_lookup_distinguishes_live_frozen_and_versioned_rows() {
+    use sift_pg_base::zero::FromZeros;
+    use sift_pg_f2_storage::storage::l0::delvec::{CDvGran, CDvXmaxEntry, sift_dv_find};
+
+    let mut rows = [1, 4];
+    let mut versions = [CDvXmaxEntry { xmax: 42, cmax: 8 }, CDvXmaxEntry { xmax: 43, cmax: 9 }];
+    let mut granule =
+        CDvGran { granule_rows: 5, ndead: rows.len() as i32, rows: rows.as_mut_ptr(), ..FromZeros::new_zeroed() };
+    let lookup = |g: &CDvGran, row| unsafe { sift_dv_find(g, row).map(|v| (v.xmax, v.cmax)) };
+    assert_eq!(lookup(&granule, 2), None);
+    assert_eq!(lookup(&granule, 4), Some((0, 0)));
+    granule.xmax = versions.as_mut_ptr();
+    assert_eq!(lookup(&granule, 1), Some((42, 8)));
+    assert_eq!(lookup(&granule, 4), Some((43, 9)));
+    assert_eq!(lookup(&granule, 3), None);
 }
 
 #[test]

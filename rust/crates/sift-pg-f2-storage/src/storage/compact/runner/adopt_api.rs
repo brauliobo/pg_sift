@@ -20,7 +20,7 @@ use crate::storage::compact::runner::pg_try::{McxtSwitchGuard, SIFT_COMPACT_ADOP
 use crate::storage::l0::delvec::CDv;
 use core::cell::RefCell;
 #[cfg(feature = "testing")]
-use core::{ffi::c_int, ptr};
+use core::ffi::c_int;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::compact_exec::{
     AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry, run_adopt_deletes,
@@ -204,7 +204,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
         let walk_cx = pg_try(move || {
             sift_mem_allocset_create(sift_pg_base::pg::context(caller_cx), c"sift compact unsettled dv").as_ptr()
         })?;
-        let _walk_owned = super::pg_try::ReleaseContext(sift_pg_base::pg::PgMemCtx::from_owned(walk_cx));
+        let _walk_owned = crate::storage::common::ReleaseContext(sift_pg_base::pg::PgMemCtx::from_owned(walk_cx));
         let _walk_sw = McxtSwitchGuard::switch(walk_cx);
         let mut st = AdoptReadState { rel, part_id, d, opened: None, fold };
         let mut w = DvWalk::begin(rel, &*d, gr)?;
@@ -236,7 +236,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
                     }
                     Ok(())
                 })();
-                sift_dv_gran_free(g_ptr);
+                sift_dv_gran_free(&mut *g_ptr);
                 step_res?;
             }
             Ok(())
@@ -326,16 +326,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
             recs.extend(tids.iter().take(count.max(0) as usize).map(|&tid| CPendDelRec { tid, xmax, cmax: 0 }));
             Ok(())
         });
-        let n = recs.len();
-        let _ = sift_del_bulk(
-            rel,
-            part_id,
-            key_lo,
-            if recs.is_empty() { ptr::null() } else { recs.as_ptr() },
-            n as i32,
-            false,
-            spec,
-        );
+        let _ = sift_del_bulk(rel, part_id, &*key_lo.cast(), &recs, false, &*spec);
     }
 }
 #[cfg(feature = "testing")]

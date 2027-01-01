@@ -286,7 +286,7 @@ unsafe fn adjust_part(
                 record.pend_hit = pend_hit;
                 record.dead = dead.cast();
                 let o = GranuleOffer::new(record);
-                let baseline = if !prior.is_null() { sift_dv_granule(prior.cast(), g).as_ref() } else { None };
+                let baseline = if !prior.is_null() { sift_dv_granule(&*prior.cast(), g).as_ref() } else { None };
                 let mut prior_cd: *mut c_void = ptr::null_mut();
                 let mut prior_gm = None;
                 let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);

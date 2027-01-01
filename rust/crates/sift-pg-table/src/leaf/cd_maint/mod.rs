@@ -402,7 +402,7 @@ pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, a
     res.flatten()?;
     unsafe {
         (*txn.as_ptr()).host_pending = (*stage).n as u32;
-        sift_stage_host_dropped(txn.as_ptr(), (*stage).bytes)
+        sift_stage_host_dropped(&mut *txn.as_ptr(), (*stage).bytes)
     };
     Ok(())
 }

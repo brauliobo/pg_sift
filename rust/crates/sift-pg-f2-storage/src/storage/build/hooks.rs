@@ -16,7 +16,7 @@ pub use crate::host::sift_colz_compress;
 pub use crate::host::sift_colz_decompress;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPendingIndex, HostRel};
 #[inline]
 pub fn sift_f2d_limit_skip_off_max() -> u64 {
     crate::c::limit_of(c"skip_off_max", i64::from(u32::MAX)) as u64
@@ -63,7 +63,13 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
 }
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
-    unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast() }
+    unsafe {
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(sift_pg_base::guard::opt_slice(
+            tids,
+            n.max(0) as usize,
+        ))
+        .cast()
+    }
 }
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
@@ -149,7 +155,15 @@ pub unsafe fn sift_f2d_row_key(
     key_out: *mut u8,
 ) {
     unsafe {
-        crate::f2::storage::l0::rowbuf::api::sift_row_key(spec.cast(), cells.cast(), tid, key_out);
+        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
+        sift_pg_base::guard::write_slice(
+            key_out.cast(),
+            &crate::storage::l0::rowbuf::api::sift_row_key(
+                spec,
+                sift_pg_base::guard::opt_slice(cells.cast(), spec.ncols as usize),
+                tid,
+            ),
+        );
     }
 }
 #[inline]
@@ -163,7 +177,17 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
     elem: *const *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(&mut *rb, tid, xmin, cmin, 0, key, cells.cast(), elem.cast())
+        let nc = (*rb).columns();
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
+            &mut *rb,
+            tid,
+            xmin,
+            cmin,
+            0,
+            key.cast::<[u8; sift_abi::format::SIFT_BOUND_BYTES]>().as_ref(),
+            sift_pg_base::guard::opt_slice(cells.cast(), nc),
+            sift_pg_base::guard::opt_slice(elem.cast(), nc),
+        )
     }
 }
 #[inline]
@@ -176,45 +200,18 @@ pub fn sift_f2d_granule_rows() -> u64 {
     crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows() as u64
 }
 #[inline]
-pub unsafe fn sift_f2d_pend_del_read_live_try(
-    rel: &HostRel,
-    part_id: u64,
-    pd_head: u32,
-    nrecs_out: &mut c_int,
-    recs_out: &mut *mut crate::f2::storage::abi::base::CPendDelRec,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
-    let mut r = ptr::null_mut();
-    let st = unsafe {
-        crate::f2::storage::l0::del::pend::sift_r3_pend_del_read_chain(
-            rel,
-            part_id,
-            pd_head,
-            &mut s,
-            nrecs_out,
-            ptr::null_mut(),
-            crate::f2::storage::l0::del::pend::SiftR3PendDelReadChainArgs {
-                npages_out: ptr::null_mut(),
-                snap: ptr::null_mut(),
-                do_trim: false,
-                released: ptr::null_mut(),
-                nreleased: ptr::null_mut(),
-                out: &mut r,
-                err,
-            },
-        )
-    };
-    *recs_out = r;
-    st
-}
-#[inline]
 pub unsafe fn sift_f2d_pdel_idx_chain(
     tids: *const u64,
     n: c_int,
     base: *const HostPendingIndex,
 ) -> *mut HostPendingIndex {
-    unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast()).cast() }
+    unsafe {
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(
+            sift_pg_base::guard::opt_slice(tids, n.max(0) as usize),
+            core::ptr::NonNull::new(base.cast_mut().cast()),
+        )
+        .cast()
+    }
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 pub use sift_pg_base::string_info::len as sift_f2d_strinfo_len;

@@ -17,11 +17,11 @@ use crate::f2::storage::l0::gbuf::{
     CF2Cell, CSiftF2GranuleBuf, CSiftF2PartPin, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_delete_cx_raw,
     sift_f2_pin_uncache, sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::handles::SiftF2PartPin;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -169,7 +169,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
         Ok(())
     }
 }
-fn gbuf_decode_impl(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
     unsafe {
         decode_column(gb, phys, kind)?;
         if let Some(patch) = gb.patch {
@@ -227,9 +227,8 @@ pub unsafe fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
 pub unsafe fn sift_f2_gbuf_bytes(gb: &CSiftF2GranuleBuf) -> usize {
     unsafe { sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast()) }
 }
-pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
+pub unsafe fn sift_f2_gbuf_unref(gb: &CSiftF2GranuleBuf) {
     unsafe {
-        let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         gb.refcnt.set(gb.refcnt.get() - 1);
         let rc = gb.refcnt.get();
         if rc == 1
@@ -239,7 +238,7 @@ pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
         }
         if rc == 0 {
             let freed = sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast());
-            sift_cache_delete_cx_raw(gb.cx.cast());
+            sift_cache_delete_cx_raw(gb.cx.cast::<sift_abi::HostMemCtx>().as_ref());
             (crate::host::bindings().crt.sift_mem_release_os)(freed);
         }
     }
@@ -295,97 +294,76 @@ pub unsafe fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
     }
 }
 pub unsafe fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
-    unsafe { pg_global::call(|eb| sift_r3_gbuf_decode(gb, phys, kind, eb)) }
-}
-pub unsafe fn sift_r3_gbuf_decode(
-    gb: &CSiftF2GranuleBuf,
-    phys: c_int,
-    kind: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(gb, phys, kind)) }
-}
-#[derive(Debug)]
-pub struct SiftR3GbufCellArgs {
-    pub rel: *mut HostRel,
-    pub gb_p: *mut c_void,
-    pub phys: c_int,
-    pub kind: c_int,
-    pub row: u16,
-    pub cell: *mut CF2Cell,
-    pub out_decoded: *mut bool,
-    pub err: *mut SiftErrBuf,
+    unsafe { pg_global::result(|| sift_r3_gbuf_decode(gb, phys, kind)) }
 }
 pub unsafe fn sift_r3_gbuf_cell(
-    SiftR3GbufCellArgs { rel, gb_p, phys, kind, row, cell, out_decoded, err }: SiftR3GbufCellArgs,
-) -> SiftStatus {
+    rel: &HostRel,
+    gb: &mut CSiftF2GranuleBuf,
+    phys: c_int,
+    kind: c_int,
+    row: u16,
+    c: &mut CF2Cell,
+) -> Result<bool, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            (*gb_p.cast::<CSiftF2GranuleBuf>()).view.dict_rel = rel;
-            let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
-            let (c, lazy, is_dec, point_reads) =
-                { (&mut *cell, gb.lazy, *gb.col_decoded.add(phys as usize), gb.point_reads.get()) };
-            *c = CF2Cell {
-                isnull: false,
-                tag: 0,
-                _pad: [0; 6],
-                i: 0,
-                f: 0.0,
-                s: CStrCell { p: ptr::null(), len: 0, isnull: false },
-            };
-            let r = chunk_ref_of(gb, phys);
-            if !lazy.is_null()
-                && r.flags == SIFT_CHUNK_ALL_NULL
-                && r.len == 0
-                && r.nnonnull == 0
-                && (r.enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL
-            {
-                c.isnull = true;
-                *out_decoded = false;
-                return Ok(());
-            }
-            let load_lazy_col = |chunk: c_int| -> Result<u64, SiftError> {
-                sift_r3_lazy_granule_load(&*rel, &mut *lazy.cast::<CLazyGranule>(), &[chunk])
-            };
-            let mut decoded = false;
-            if !is_dec && !lazy.is_null() && point_reads < SIFT_F2_POINT_READS {
-                let loaded = load_lazy_col(phys + 1)?;
-                if loaded == 0 && gb.cached {
-                    decode_column(gb, phys, kind)?;
-                    decoded = true;
-                } else {
-                    if loaded > 0 {
-                        gbuf_resync(gb);
-                    }
-                    gb.point_reads.set(gb.point_reads.get() + 1);
-                    cell_alone(gb, phys, kind, row, c)?;
-                    *out_decoded = false;
-                    return Ok(());
-                }
-            }
-            if !is_dec && !decoded {
-                if lazy.is_null() {
-                    gbuf_decode_impl(gb, phys, kind)?;
-                } else {
-                    let _ = load_lazy_col(phys + 1)?;
-                    decode_column(gb, phys, kind)?;
-                }
+        gb.view.dict_rel = rel.as_ptr();
+        let (lazy, is_dec, point_reads) = (gb.lazy, *gb.col_decoded.add(phys as usize), gb.point_reads.get());
+        *c = CF2Cell {
+            isnull: false,
+            tag: 0,
+            _pad: [0; 6],
+            i: 0,
+            f: 0.0,
+            s: CStrCell { p: ptr::null(), len: 0, isnull: false },
+        };
+        let r = chunk_ref_of(gb, phys);
+        if !lazy.is_null()
+            && r.flags == SIFT_CHUNK_ALL_NULL
+            && r.len == 0
+            && r.nnonnull == 0
+            && (r.enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL
+        {
+            c.isnull = true;
+            return Ok(false);
+        }
+        let load_lazy_col = |chunk: c_int| -> Result<u64, SiftError> {
+            sift_r3_lazy_granule_load(&*rel, &mut *lazy.cast::<CLazyGranule>(), &[chunk])
+        };
+        let mut decoded = false;
+        if !is_dec && !lazy.is_null() && point_reads < SIFT_F2_POINT_READS {
+            let loaded = load_lazy_col(phys + 1)?;
+            if loaded == 0 && gb.cached {
+                decode_column(gb, phys, kind)?;
                 decoded = true;
-            }
-            let (p, ri) = (phys as usize, row as usize);
-            c.isnull = *(*gb.col_isnull.add(p)).add(ri);
-            let tg = *gb.col_tag.add(p);
-            c.tag = if tg.is_null() { 0 } else { *tg.add(ri) };
-            if kind == SIFT_CELL_INT as i32 {
-                c.i = *(*gb.col_i.add(p)).add(ri);
-            } else if kind == SIFT_CELL_F8 as i32 {
-                c.f = *(*gb.col_f.add(p)).add(ri);
             } else {
-                c.s = *(*gb.col_s.add(p)).add(ri);
+                if loaded > 0 {
+                    gbuf_resync(gb);
+                }
+                gb.point_reads.set(gb.point_reads.get() + 1);
+                cell_alone(gb, phys, kind, row, c)?;
+                return Ok(false);
             }
-            *out_decoded = decoded;
-            Ok(())
-        })
+        }
+        if !is_dec && !decoded {
+            if lazy.is_null() {
+                sift_r3_gbuf_decode(gb, phys, kind)?;
+            } else {
+                let _ = load_lazy_col(phys + 1)?;
+                decode_column(gb, phys, kind)?;
+            }
+            decoded = true;
+        }
+        let (p, ri) = (phys as usize, row as usize);
+        c.isnull = *(*gb.col_isnull.add(p)).add(ri);
+        let tg = *gb.col_tag.add(p);
+        c.tag = if tg.is_null() { 0 } else { *tg.add(ri) };
+        if kind == SIFT_CELL_INT as i32 {
+            c.i = *(*gb.col_i.add(p)).add(ri);
+        } else if kind == SIFT_CELL_F8 as i32 {
+            c.f = *(*gb.col_f.add(p)).add(ri);
+        } else {
+            c.s = *(*gb.col_s.add(p)).add(ri);
+        }
+        Ok(decoded)
     }
 }
 pub unsafe fn sift_r3_pin_granule_tids(

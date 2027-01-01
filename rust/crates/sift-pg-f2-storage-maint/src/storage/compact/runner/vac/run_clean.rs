@@ -37,25 +37,16 @@ pub(crate) unsafe fn settle_due(rel: *mut HostRel, spec: *const CSiftPartSpec, h
             let slab = sift_l0_slab_due(&*rel, &*e, horizon);
             run_pg_call(rel.as_ref(), vac_delay_point);
             if !backpressure && slab.state == SIFT_SLAB_DUE {
-                let _ = sift_l0_slab_flush_at(&*rel, e.part_id, e.key_lo.as_ptr(), &*spec, slab.head);
+                let _ = sift_l0_slab_flush_at(&*rel, e.part_id, &e.key_lo, &*spec, slab.head);
             }
             if !(crate::host::bindings().maint.sift_maint_step_spent)(budget)
                 && part_pd_head(&*rel, &*e) != INVALID_BLOCK_NUMBER
-                && (!sift_f2v_is_autovac()
-                    || sift_pend_del_foldable(&*rel, e.part_id, e.key_lo.as_ptr(), 0, false, ptr::null_mut()))
+                && (!sift_f2v_is_autovac() || sift_pend_del_foldable(&*rel, e.part_id, &e.key_lo))
             {
-                let _ = sift_del_bulk(
-                    sift_pg_base::pg::held(rel),
-                    e.part_id,
-                    e.key_lo.as_ptr(),
-                    ptr::null(),
-                    0,
-                    true,
-                    spec,
-                );
+                let _ = sift_del_bulk(sift_pg_base::pg::held(rel), e.part_id, &e.key_lo, &[], true, &*spec);
             }
             if !(crate::host::bindings().maint.sift_maint_step_spent)(budget) {
-                let _ = sift_dv_consolidate(sift_pg_base::pg::held(rel), e.part_id, e.key_lo.as_ptr());
+                let _ = sift_dv_consolidate(sift_pg_base::pg::held(rel), e.part_id, &e.key_lo);
             }
             (crate::host::bindings().maint.sift_f2_pace_pay)();
         }

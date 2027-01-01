@@ -79,8 +79,8 @@ def split_args(params):
     return [arg for arg in args + [params[start:]] if arg.strip()]
 
 
-def count(text):
-    text, found = strip_noise(text), Counter()
+def signatures(text):
+    text = strip_noise(text)
     for m in FN.finditer(text):
         at = group_end(text, m.end()) if text[m.end():m.end() + 1] == "<" else m.end()
         at += len(text[at:]) - len(text[at:].lstrip()) if text[at:at + 1].isspace() else 0
@@ -89,6 +89,18 @@ def count(text):
         end = group_end(text, at)
         params = text[at + 1:end - 1]
         result = re.match(r"\s*->([^{;]*)", text[end:end + 400])
+        yield m, params, result, end
+
+
+def raw_parameters(text):
+    for match, params, _, end in signatures(text):
+        if not match[1] and RAW.search(params) and re.match(r"[^{;]*\{", match.string[end:]):
+            yield match.string.count("\n", 0, match.start()) + 1, match[0].strip()
+
+
+def count(text):
+    found = Counter()
+    for m, params, result, _ in signatures(text):
         found["extern_c"] += bool(m[1])
         found["raw_ptr"] += bool(RAW.search(params) or result and RAW.search(result[1]))
         found["many_args"] += len(split_args(params)) > MAX_ARGS
@@ -156,6 +168,9 @@ def selftest():
     for text, want in cases:
         got = {kind: n for kind, n in count(text).items() if n}
         assert got == want, f"{text}: {got}, not {want}"
+    sample = 'fn read<T>(p: Option<*const T>) {}\nextern "C" fn cb(p: *mut u8) {}\nfn get() -> *mut u8 {}'
+    sample += '\nunsafe extern "C" { fn imported(p: *const u8); }\nfn ordinary() {}'
+    assert list(raw_parameters(sample)) == [(1, "fn read")]
     old_cache = os.environ.get("SIFT_LINT_CACHE")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -207,6 +222,10 @@ def main():
     if args.update_baseline:
         return write_baseline(path, lowered(now, base))
     errors = grown(now, base)
+    for source in sorted((root / "rust/crates/sift-pg-f2-storage/src/storage/l0").rglob("*.rs")):
+        for line, name in raw_parameters(source.read_text()):
+            errors.append(f"{source.relative_to(root)}:{line}: {name} takes a raw pointer. "
+                          "Convert it at the PostgreSQL or C boundary and pass a borrow, slice or owner through Rust.")
     if errors:
         print("\n".join(errors))
         sys.exit("rust-iface: new C-style interfaces. Pass Rust types in the function that grew the count; do not raise the baseline.")

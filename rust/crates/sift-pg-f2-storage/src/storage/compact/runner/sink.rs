@@ -65,7 +65,13 @@ impl CompactJob<'_> {
             let cols = pg_alloc(None, ncols * size_of::<CSiftColIn>(), false).cast::<CSiftColIn>();
             let part_gen = sift_manifest_new_gen(rel.as_ptr(), 1);
             let mut moved = sift_rowbuf_sort(rb.cast(), ptr::from_ref(spec).cast());
-            moved |= sift_rowbuf_cluster_compact(&mut *rb, spec, tier, kinds, ptr::null_mut());
+            moved |= sift_rowbuf_cluster_compact(
+                &mut *rb,
+                spec,
+                tier,
+                Some(sift_pg_base::guard::opt_slice(kinds, ncols)),
+                None,
+            );
             let r = ptr::from_ref(&crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(
                 rb,
                 cols.cast(),
@@ -360,16 +366,7 @@ impl GranuleHost for PgCompact<'_> {
         let nrows = i32::from(granule.nrows()).min(1024);
         // SAFETY: the granule is open, and the maps and columns are those of its part.
         pg_try_void(|| unsafe {
-            sift_rowbuf_add_granule_mapped(
-                &mut probe,
-                granule.view(),
-                granule.versions().first().map_or(ptr::null(), ptr::from_ref),
-                spec,
-                maps,
-                remap.map_or(ptr::null(), ptr::from_ref),
-                0,
-                nrows,
-            );
+            sift_rowbuf_add_granule_mapped(&mut probe, granule.view(), granule.versions(), spec, maps, remap, 0, nrows);
         })?;
         Ok(sift_compact_row_bytes_of(&probe))
     }
@@ -394,17 +391,8 @@ impl GranuleHost for PgCompact<'_> {
         // SAFETY: the granule is open and has the rows; the maps, columns and dead rows are those of its part.
         let mut before = None;
         pg_try_void(|| unsafe {
-            let (view, versions) = (granule.view(), granule.versions().first().map_or(ptr::null(), ptr::from_ref));
-            sift_rowbuf_add_granule_mapped(
-                &mut *rb,
-                view,
-                versions,
-                spec,
-                maps,
-                remap.map_or(ptr::null(), ptr::from_ref),
-                r0,
-                r1,
-            );
+            let (view, versions) = (granule.view(), granule.versions());
+            sift_rowbuf_add_granule_mapped(&mut *rb, view, versions, spec, maps, remap, r0, r1);
             if let Some(remap) = remap {
                 sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
                     sift_f2d_compact_drop_cols_wide_try(rel, view, remap, r0, r1, released)

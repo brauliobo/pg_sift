@@ -120,7 +120,8 @@ unsafe fn scan_pinned(
         let mut nspans = super::op_dispatch_ops::scan_granule_spans(rel, s, f, part, spans.raw_mut())?;
         let info = CScanPgInfo::load(s);
         if !info.router.is_null() {
-            nspans = sift_scope_router_filter_spans(info.router.cast(), pin.desc.part_gen, spans.raw().items, nspans);
+            nspans =
+                sift_scope_router_filter_spans(info.router.cast(), pin.desc.get().part_gen, spans.raw().items, nspans);
         }
         sift_scan_pg_stat(STAT_PARTS_READ, 1);
         let items = spans.items(nspans);
@@ -369,7 +370,12 @@ pub(crate) unsafe fn walk_units_impl(
             impl Drop for PxGuard {
                 fn drop(&mut self) {
                     if !self.0.is_null() {
-                        unsafe { sift_pdel_idx_release(self.0.cast(), self.1.cast()) };
+                        unsafe {
+                            sift_pdel_idx_release(
+                                core::ptr::NonNull::new(self.0.cast()),
+                                core::ptr::NonNull::new(self.1.cast_mut().cast()),
+                            )
+                        };
                     }
                 }
             }
@@ -513,8 +519,8 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
                     }
                 }
             }
-            let (mut nstaged, mut staged) = (0i32, ptr::null_mut());
-            sift_r3_stage_dead(sift_pg_base::pg::held(rel), meta.snap, &mut nstaged, &mut staged)?;
+            let staged =
+                sift_r3_stage_dead(rel_ref, meta.snap.as_ref(), sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()))?;
             if !info.flag(FLG_COMPILED) {
                 super::filters::compile(s_ref, schema_ref)?;
             }
@@ -528,7 +534,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
                 scan_pg_set(s_ref, 9, (*plan).manifest_version as usize);
             }
             let mut ctx = CollectCtx { f: meta.f.cast(), schema: meta.schema, snap: meta.snap };
-            let staged_sl = crate::guard::opt_slice(staged, nstaged.max(0) as usize);
+            let staged_sl = &staged;
             walk_units_impl(
                 rel_ref,
                 s_ref,

@@ -289,12 +289,9 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 w.mstats = ptr::null_mut();
             }
         }
-        if !w.uniq_filter.is_null() {
-            let mut uflen = 0u64;
-            let ufsec = crate::f2::storage::l0::gc_retire::sift_uniq_filter_finish(w.uniq_filter, &mut uflen);
-            if !ufsec.is_null() && uflen > 0 {
-                append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, ufsec.cast(), uflen);
-            }
+        if let Some(section) = w.uniq_filter.take().and_then(|filter| filter.finish()) {
+            let bytes = section.leak();
+            append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, bytes.as_ptr().cast(), bytes.len() as u64);
         }
         w.time_flags = sift_r3_bs_part_zones_time_bounds(
             w.zones,
@@ -392,9 +389,7 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 w.extlist_blk = extlist;
                 w.extlist_n = w.nextents - (ninline as c_int);
             }
-            let hdr_blk = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-                sift_r3_bs_fsm_alloc_meta_page_try(sift_pg_base::pg::held(w.rel), output, eb)
-            })?;
+            let hdr_blk = sift_r3_bs_fsm_alloc_meta_page_try(sift_pg_base::pg::held(w.rel))?;
             w.hdr_blk = hdr_blk;
             crate::f2::storage::part::base::format_exports::sift_r3_part_write_header_page(
                 &*w.rel,

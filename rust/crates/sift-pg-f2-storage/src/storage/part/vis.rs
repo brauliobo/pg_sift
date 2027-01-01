@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_part_count_visible(
         let mut dv = ptr::null_mut();
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             let mut slen = 0u32;
-            crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(rel, &d, grows.as_ptr(), &mut slen, &mut dv)?;
+            dv = crate::storage::l0::delvec::sift_r3_dv_read_stream(rel, &d, &grows, &mut slen)?;
             let dvr = &*dv;
             d.dv_max_xid = dvr.stream_xid_max;
             d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_part_count_visible(
         let mut count = 0u64;
         for g in 0..ng {
             let gd = &*dir_ptr.add(g as usize);
-            let dg = if dv.is_null() { ptr::null() } else { sift_f2d_dv_granule(dv, g) };
+            let dg = if dv.is_null() { ptr::null() } else { sift_f2d_dv_granule(&*dv, g) };
             let hit =
                 !px.is_null() && { sift_f2d_pdel_idx_may_hit(px, tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE)) };
             let dv_xid = dg.as_ref().map_or(0, |d| d.xid_max);

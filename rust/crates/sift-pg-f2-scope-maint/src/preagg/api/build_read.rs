@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     nrows: u16,
 ) -> Option<([u16; SIFT_PREAGG_DEAD_MAX], usize)> {
     let dead_rows = |dv: *const c_void, slot: u32| unsafe {
-        let granule = if dv.is_null() { None } else { sift_dv_granule(dv.cast(), slot).as_ref() };
+        let granule = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), slot).as_ref() };
         granule.map_or(&[][..], |dg| opt_slice(dg.rows as *const u16, dg.ndead.max(0) as usize))
     };
     let (prior, cur) = (dead_rows(prior_dv, prior_slot), dead_rows(cur_dv, g));
@@ -261,7 +261,7 @@ pub(super) unsafe fn retain_passing_rows(
                 ptr::null_mut(),
             )?;
             Ok(is_read.then(|| {
-                let selection = (!selected.is_null()).then(|| opt_slice(selected, usize::from(desc.nrows)));
+                let selection = sift_pg_base::guard::some_slice(selected, usize::from(desc.nrows));
                 retain_selected_rows(rows, selection)
             }))
         });

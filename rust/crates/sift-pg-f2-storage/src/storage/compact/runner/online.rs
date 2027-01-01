@@ -432,7 +432,7 @@ impl OnlineHost for PgCompact<'_> {
                     sift_pg_base::pg::PgMemCtx::from_owned(scratch).ok_or_else(crate::storage::common::oom_err)?;
                 let vector = pg_try(|| {
                     let _cx = PgMcxtGuard::switch(scratch.mcxt().as_ptr());
-                    sift_dv_read(rel, ptr::from_ref(now).cast(), part_id, grows.as_ptr())
+                    sift_dv_read(rel, &*ptr::from_ref(now).cast(), part_id, &grows)
                 })?;
                 let committed = inputs.bitmaps(input, DeadRows::Committed);
                 let vector = vector.as_ref().ok_or_else(|| SiftError::invalid("missing deletion vector"))?;
@@ -446,11 +446,10 @@ impl OnlineHost for PgCompact<'_> {
         let CompactJob { rel, inputs, outputs, released, res, .. } = &mut self.job;
         let level = outputs.as_slice().first().map(|d| d.level);
         res.promoted = level.is_some_and(|level| inputs.descs().all(|d| level > d.level));
-        let (ext, next) = (&raw mut released.ext, &raw mut released.n);
         // SAFETY: the list is that of the compaction.
         pg_try_void(|| unsafe {
             for desc in inputs.descs() {
-                sift_dv_extents_push(rel, ptr::from_ref(desc).cast(), ext, next);
+                sift_dv_extents_push(rel, &*ptr::from_ref(desc).cast(), released.release_list());
             }
         })
     }

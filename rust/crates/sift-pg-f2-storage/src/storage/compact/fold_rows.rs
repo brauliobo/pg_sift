@@ -127,11 +127,10 @@ unsafe fn put_rows(rows: &Rows, spec: &CSiftPartSpec) -> Result<RowBufGuard, Sif
                 elems[col].extend((starts[row]..starts[row + 1]).map(|j| host_cell(rows.cell(col, j as usize))));
             }
         }
-        let elems: Vec<*const CSiftCell> = elems.iter().map(|of_col| of_col.as_ptr()).collect();
-        let (tid, xmin, cmin, key) =
-            (rows.tids()[row], rows.xmins()[row], rows.cmins()[row], rows.keys()[row].as_ptr());
+        let elems: Vec<_> = elems.iter_mut().map(|col| core::ptr::NonNull::new(col.as_mut_ptr())).collect();
+        let (tid, xmin, cmin, key) = (rows.tids()[row], rows.xmins()[row], rows.cmins()[row], &rows.keys()[row]);
         // SAFETY: the cells point into `rows`, one for each column and element.
-        unsafe { sift_r3_rowbuf_add(&mut to, tid, xmin, cmin, 0, key, cells.as_ptr(), elems.as_ptr())? };
+        unsafe { sift_r3_rowbuf_add(&mut to, tid, xmin, cmin, 0, Some(key), &cells, &elems)? };
     }
     Ok(to)
 }

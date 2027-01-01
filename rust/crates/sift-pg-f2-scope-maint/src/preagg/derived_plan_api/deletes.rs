@@ -3,7 +3,7 @@ use super::planner::DerivedPlanInputs;
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV,
-    SIFT_DREBUILD_UNSETTLED_DV, bms_is_member, sift_dv_read, sift_part_granule_dir, sift_part_open_desc,
+    SIFT_DREBUILD_UNSETTLED_DV, bms_is_member, sift_part_granule_dir, sift_part_open_desc,
 };
 use crate::preagg::api::abi::{CPreaggIndexSpec, CSiftColRemap};
 use crate::preagg::api::am::sift_preagg_packed_dv;
@@ -156,7 +156,10 @@ impl<'a> Compared<'a> {
             )?;
             let shares_dicts = bms_iter(spec.dict_leaves.cast()).any(|leaf| !bms_is_member(leaf, local));
             let deletes = if desc.dv_blk != INVALID_BLOCK_NUMBER && !diff.unsettled {
-                Deletes::from_ptr(sift_dv_read(base.rel, desc, source.part_id, rows.as_ptr()).cast_const())
+                Deletes::from_ptr(
+                    crate::host::sift_dv_read(&*base.rel, &*core::ptr::from_ref(desc).cast(), source.part_id, &rows)
+                        .cast_const(),
+                )
             } else {
                 None
             };

@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_r3_part_stream_push_cursor_row<At: Copy>(
 /// # Safety
 /// `shared` must be null or live for as long as the writer, and the build must outlive it.
 pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
-    build: &mut Build,
+    build: &mut Build<'_>,
     range: usize,
     shared: Option<&'a CBuildSharedCodecs>,
     estimate: Estimate,
@@ -68,10 +68,10 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         use sift_pg_base::pg::{McxtOps, McxtRef};
         let mut writer = McxtRef::from_raw(cx).boxed(StreamWriter::new_zeroed())?;
         let w = &mut *writer;
-        let (f, est_rows) = (build.f(), estimate.rows as u64);
+        let (f, est_rows) = (core::ptr::from_ref(build.f()), estimate.rows as u64);
         let spec = &(*f).spec;
         let nc = (*f).ncols.max(1);
-        w.rel = build.index;
+        w.rel = build.index.as_ptr();
         w.rel_info = f;
         w.part_id = build.ranges[range].id as u32;
         w.part_gen = build.part_gen(range)?;
@@ -135,7 +135,14 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         }
         let int_card = shared.map_or(ptr::null(), |s| s.int_card.cast_const().cast());
         let mut drv = ptr::null_mut();
-        sift_r3_bs_derived_begin_try(&*w.rel, (*f).ncols, spec.preagg_decl, build.derived.cast(), int_card, &mut drv)?;
+        sift_r3_bs_derived_begin_try(
+            &*w.rel,
+            (*f).ncols,
+            spec.preagg_decl,
+            core::ptr::from_mut(&mut *build.derived).cast(),
+            int_card,
+            &mut drv,
+        )?;
         w.derived = drv;
         w.want_preagg = spec.preagg;
         if w.want_preagg {
@@ -188,11 +195,7 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
             w.kll = kll.into_raw().cast();
             w.has_kll = true;
         }
-        let mut uf = ptr::null_mut();
-        {
-            crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin(w.rel.as_ref(), est_rows, cx.as_ref(), &mut uf)
-        }?;
-        w.uniq_filter = uf;
+        w.uniq_filter = crate::storage::build::granule_hooks::UniqFilterBuild::begin(w.rel.as_ref(), est_rows, &*cx)?;
         Ok(writer)
     }
 }

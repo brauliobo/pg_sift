@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         crate::pg_try_fn(p.relation().as_ptr(), || {
             sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
             let spec = &p.store().spec;
-            href = show_slab(p.relation(), e.part_id, tv.l0_head, spec, p.snap, None, false, rb.cast())?;
+            href = show_slab(p.relation(), e.part_id, tv.l0_head, spec, p.snap.as_ref(), None, false, &mut *rb.cast())?;
             Ok(())
         });
         if can_cache {
@@ -565,7 +565,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             rbr.n.max(0) as u64
         };
         if !p.added_span.all && sc.time_leaf >= 0 && matched == 0 {
-            sift_pg_w5a_rowbuf_free(rb);
+            sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
             return true;
         }
         *rows += matched;
@@ -575,11 +575,11 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             } else {
                 c"slab columns cannot be decoded exactly"
             });
-            sift_pg_w5a_rowbuf_free(rb);
+            sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
             return false;
         }
         if rbr.n == 0 {
-            sift_pg_w5a_rowbuf_free(rb);
+            sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
             return true;
         }
         {
@@ -593,7 +593,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             let before = a.n;
             sift_f2s_added_rows(a, p, &*rb, px.cast::<crate::shared::CSiftPendDelIndex>().as_ref(), a.nbufs, 0, None);
             if a.n == before {
-                sift_pg_w5a_rowbuf_free(rb);
+                sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
                 return true;
             }
             sift_pg_w5a_rowbuf_reparent(rb, cx);

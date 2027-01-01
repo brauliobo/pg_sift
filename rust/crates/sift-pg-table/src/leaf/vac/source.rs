@@ -81,13 +81,15 @@ pub struct PinnedPart<'a> {
 
 impl<'a> PinnedPart<'a> {
     pub fn open(table: VacuumTable<'a>, part_id: u64, part: &SiftPartDesc) -> Result<Self, PgError> {
-        let mut pin = ptr::null_mut();
         // SAFETY: the table is open; the resource owner of the transaction holds the pin.
         let pin = guard(|| unsafe {
-            let part = ptr::from_ref(part).cast();
-            sift_r3_pin_open(table.rel.handle(), table.store, part, part_id as u32, true, &raw mut pin)?;
-            let held = sift_pg_base::pg::borrow::PgRef::from_raw(pin.cast())
-                .ok_or_else(|| sift_host::SiftError::invariant("missing vacuum pin"))?;
+            let held = sift_pg_base::pg::borrow::PgRef::from_non_null(sift_r3_pin_open(
+                table.rel.handle(),
+                &*table.store,
+                &*ptr::from_ref(part).cast(),
+                part_id as u32,
+                true,
+            )?);
             hold(Hold::Pin(held))?;
             Ok::<_, sift_host::SiftError>(held.as_ptr())
         })??;
@@ -109,10 +111,9 @@ impl<'a> PinnedPart<'a> {
 
     /// The rows of a granule that have a delete mark, and who deleted each of them.
     pub fn marks(&self, at: u32) -> Result<Option<(&[u16], &[CDvXmaxEntry])>, PgError> {
-        let mut marks = ptr::null();
         // SAFETY: the pin keeps the marks until it is released, with as many rows as they tell.
         unsafe {
-            guard(|| sift_r3_pin_dv_granule(self.table.rel.handle(), self.pin.cast(), at, &raw mut marks))??;
+            let marks = guard(|| sift_r3_pin_dv_granule(self.table.rel.handle(), &*self.pin.cast(), at))??;
             Ok(marks.as_ref().map(|marks: &CDvGran| {
                 let count = marks.ndead.max(0) as usize;
                 (opt_slice(marks.rows.cast_const(), count), opt_slice(marks.xmax.cast_const(), count))

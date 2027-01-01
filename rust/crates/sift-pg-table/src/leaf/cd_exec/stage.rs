@@ -351,8 +351,7 @@ pub unsafe fn cdi_plan_try(
     unsafe {
         let mut plan: CSiftColDeltaPlan = FromZeros::new_zeroed();
         let x = tbl_extra(store).get();
-        let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
+        let ts = sift_r3_stage_get(rel, &store.spec)?.as_ptr();
         let ts = sift_pg_base::pg::borrow::PgRef::from_raw(ts)
             .ok_or_else(|| SiftError::invariant("missing column delta stage"))?;
         let stg = (*ts.as_ptr()).host_stage;
@@ -425,15 +424,7 @@ pub unsafe fn cdi_plan_try(
         let after_upd = cd_has_after_update_triggers(rel)?;
         let mut chain_pages = 0u32;
         if row_in_part {
-            let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
-            let mut found = false;
-            sift_r3_del_manifest_find_entry_try(
-                rel,
-                loc.entry.part_id,
-                loc.entry.key_lo.as_ptr(),
-                ptr::from_mut(&mut cur).cast(),
-                &mut found,
-            )?;
+            let (found, cur) = sift_r3_del_manifest_find_entry_try(rel, loc.entry.part_id, Some(&loc.entry.key_lo))?;
             if found && (cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                 chain_pages = u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()).npages);
             } else if (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -477,8 +468,7 @@ pub unsafe fn cdi_stage_plan_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let store = store_open_impl(rel)?;
-        let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel, ptr::from_ref(&(*store).spec).cast(), &mut ts)?;
+        let ts = sift_r3_stage_get(rel, &(*store).spec)?.as_ptr();
         let env = cd_env_io()?;
         let xid = crate::leaf::lock_cur_xid()?;
         let fl = sift_rs_stage_plan_record_flags(plan.flags, env.nest as c_int, plan.nchanged);
@@ -521,10 +511,7 @@ pub fn cdi_fresh_entry_try(
     pid: u64,
     key: Option<&[u8; SIFT_BOUND_BYTES]>,
 ) -> Result<CSiftPartitionEntry, SiftError> {
-    let mut found = false;
-    let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-    let key = key.map_or(ptr::null(), |key| key.as_ptr());
-    unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, key, ptr::from_mut(&mut entry).cast(), &mut found) }?;
+    let (found, entry) = sift_r3_del_manifest_find_entry_try(rel, pid, key)?;
     if !found {
         cd_report_err(crate::leaf::CdError::Missing, c"sift: partition is not in the manifest")?;
     }

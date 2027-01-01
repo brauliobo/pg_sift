@@ -27,18 +27,16 @@ pub unsafe fn dml_complete_spec_try(
     let t = sl.address().to_u64();
     let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
     if !ok {
-        let mut ts = ptr::null_mut();
-        unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
+        let ts = unsafe { sift_r3_stage_get(rel, &(*s).spec) }?.as_ptr();
         let (rid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
         if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
             sift_tbl_vm_orphan_note(rid);
         }
-        let mut canceled = false;
-        unsafe { sift_r3_stage_cancel_tid(ts, t, &mut canceled) }?;
+        let canceled = sift_r3_stage_cancel_tid(unsafe { &mut *ts }, t)?;
         if !canceled {
             let mut k = [0u8; SIFT_BOUND_BYTES];
             dml_key_slot(unsafe { &*s }, sl, t, &mut k)?;
-            unsafe { sift_r3_stage_delete_spec_abort(ts, k.as_ptr(), t) }?;
+            unsafe { sift_r3_stage_delete_spec_abort(&mut *ts, &k, t) }?;
         }
         pgstat_count_delete(rel)?;
     } else {
@@ -116,14 +114,13 @@ pub unsafe fn dml_tuple_delete_try(
                     sift_f2_gbuf_unhold(&*loc.gb.cast());
                     sift_tbl_vm_clear(rel, blk);
                     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(pk))?;
-                    let mut ts = ptr::null_mut();
-                    sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
+                    let ts = sift_r3_stage_get(rel, &(*s).spec)?.as_ptr();
                     let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
                     let by = stage_by(cur_x, cid)?;
                     if mv {
-                        sift_r3_stage_delete_update(ts, key.as_ptr(), pk, SIFT_MOVED_PARTITIONS_TID, by)?;
+                        sift_r3_stage_delete_update(&mut *ts, &key, pk, SIFT_MOVED_PARTITIONS_TID, by)?;
                     } else {
-                        sift_r3_stage_delete(ts, key.as_ptr(), pk, by)?;
+                        sift_r3_stage_delete(&mut *ts, &key, pk, by)?;
                     }
                     sift_tbl_f2_record_delete(rel, pk, cid, mv);
                     if let Some(old) = old.as_deref().filter(|_| pub_on) {
@@ -219,11 +216,10 @@ pub unsafe fn dml_tuple_update_try(
             }
             if res == TM_OK {
                 let gb = &*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>();
-                let ext_fl =
-                    (*ptr::from_ref(&(*gb.pin).desc).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()).ext_flags;
+                let ext_fl = (*gb.pin).desc.get().ext_flags;
                 if (ext_fl & SIFT_PART_EXT_SLAB) != 0 && loc.entry.l0_count < 6 {
                     sift_f2_gbuf_unhold(&*loc.gb.cast());
-                    sift_l0_slab_flush(rel, loc.entry.part_id, loc.entry.key_lo.as_ptr(), ptr::from_ref(&(*s).spec));
+                    sift_l0_slab_flush(rel, loc.entry.part_id, &loc.entry.key_lo, &(*s).spec);
                     if let Some(found) = crate::leaf::cache::locate_cached(rel, store_ref, op)? {
                         loc = found;
                         hold_location(&loc)?;
@@ -240,9 +236,7 @@ pub unsafe fn dml_tuple_update_try(
                     res = TM_DELETED;
                 } else {
                     let gb = &*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>();
-                    let ext_fl = (*ptr::from_ref(&(*gb.pin).desc)
-                        .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>())
-                    .ext_flags;
+                    let ext_fl = (*gb.pin).desc.get().ext_flags;
                     let in_slab = (ext_fl & SIFT_PART_EXT_SLAB) != 0;
                     let mut patch: CSiftColDeltaPlan = sift_pg_base::zero::FromZeros::new_zeroed();
                     if !in_slab {
@@ -263,11 +257,10 @@ pub unsafe fn dml_tuple_update_try(
                         dml_key_slot(&*s, &old, op, &mut ok_k)?;
                         let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
                         let np = dml_stage_ver(rel, &*s, sl, cur_x, cid, &mut nk_k)?;
-                        let mut ts = ptr::null_mut();
-                        sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
+                        let ts = sift_r3_stage_get(rel, &(*s).spec)?.as_ptr();
                         let by_u = stage_by(cur_x, cid)?;
                         let by_0 = stage_by(cur_x, 0)?;
-                        sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u)?;
+                        sift_r3_stage_delete_update(&mut *ts, &ok_k, op, np, by_u)?;
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
                         crate::leaf::dml::dml_publish_staged_try(rel, &*s, np, &by_0, 0)?;
                         let peek = sift_stage_peek(rel);

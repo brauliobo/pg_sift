@@ -168,8 +168,8 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
             index,
-            ptr::from_ref(e).cast(),
-            ptr::from_mut(&mut tv).cast(),
+            &*ptr::from_ref(e).cast(),
+            &mut *ptr::from_mut(&mut tv).cast(),
         )?;
         let cd_flags = if tv.has_col_delta { tv.col_delta.flags } else { 0 };
         let clean = sift_f2_time_window_clean_flags(cd_flags, &prr.win);

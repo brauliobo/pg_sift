@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::zero::FromZeros;
+
 use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -55,12 +55,8 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
 pub fn find_manifest_entry_res(
     rel: &HostRel,
     pid: u64,
-    key_lo: &[u8],
+    key_lo: &sift_f2_manifest::BoundBytes,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
-    unsafe {
-        let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let mut found = false;
-        (sift_r3_del_manifest_find_entry_try(rel, pid, key_lo.as_ptr(), (&raw mut e).cast(), &mut found))?;
-        Ok(if found { Some(e) } else { None })
-    }
+    let (found, e) = sift_r3_del_manifest_find_entry_try(rel, pid, Some(key_lo))?;
+    Ok(found.then_some(e))
 }

@@ -88,12 +88,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
             }
             let id = g.granule_id as usize;
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller_cx);
-            let mut all = ptr::null_mut();
-            if let Err(e) = sift_r3_dv_gran_bits(&g, &mut all) {
-                drop(_caller_mcxt);
-                sift_dv_gran_free(&mut g);
-                return Err(e);
-            }
+            let all = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?;
             *dr.all.add(id) = all;
             if !sealed {
                 let mut settled = all;

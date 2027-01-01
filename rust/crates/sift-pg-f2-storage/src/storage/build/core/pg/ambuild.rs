@@ -66,10 +66,10 @@ unsafe fn index_facts(index: &HostRel) -> Result<IndexFacts, SiftError> {
 pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &mut sift_pg_sys::pg::IndexInfo,
     outer_out: &mut u32,
     start_out: &mut i64,
-    choices_out: *mut [u8; 3],
+    choices_out: &mut SiftF2Choices,
 ) -> Result<(), SiftError> {
     unsafe {
         let relid = index.oid();
@@ -81,7 +81,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
         let _ = sift_bl_set_col_building(outer_b);
         let workers = sift_r3_f2_build_workers(heap, info)?;
         sift_r3_bld_forget_file_try(index)?;
-        resolve_index(heap, index, info.cast(), workers, choices_out)?;
+        resolve_index(heap, index, info, workers, choices_out)?;
         let _ = sift_bl_set_col_building(relid);
         Ok(())
     }
@@ -91,9 +91,9 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
 unsafe fn resolve_index(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut pg::IndexInfo,
+    info: &mut pg::IndexInfo,
     workers: c_int,
-    choices_out: *mut [u8; 3],
+    choices_out: &mut SiftF2Choices,
 ) -> Result<(), SiftError> {
     let supported = guard(|| unsafe {
         sift_bl_note_build_start();
@@ -107,15 +107,15 @@ unsafe fn resolve_index(
         ));
     }
     Ok(guard(|| unsafe {
-        (*info).ii_ParallelWorkers = workers;
+        info.ii_ParallelWorkers = workers;
         sift_col_warn_f2_build_relopts(heap.as_ptr(), index.as_ptr());
         (crate::host::bindings().crt.sift_xact_touch)();
         sift_f2_schema_hash_forget(index);
         sift_f2_connect_resolve(heap, index);
-        let concurrent = (*info).ii_Concurrent;
+        let concurrent = info.ii_Concurrent;
         let make = if concurrent { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN };
         sift_scope_resolve(heap.as_ptr(), index.as_ptr(), false, make);
-        choices_out.cast::<SiftF2Choices>().write(sift_f2_choices(index));
+        *choices_out = sift_f2_choices(index);
         if !concurrent && (crate::host::bindings().scope.sift_f2_scoped)(index.as_ptr()) {
             sift_scope_start(heap.as_ptr(), index.as_ptr(), true);
         }
@@ -123,23 +123,23 @@ unsafe fn resolve_index(
     })?)
 }
 
-pub unsafe fn sift_r3_bld_ambuild_setup_try(
-    heap: &HostRel,
-    index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    choices: &[u8; 3],
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<(Build, CColSample, *mut sift_abi::HostMemCtx), SiftError> {
+pub unsafe fn sift_r3_bld_ambuild_setup_try<'r>(
+    heap: &'r HostRel,
+    index: &'r HostRel,
+    info: &mut sift_pg_sys::pg::IndexInfo,
+    choices: &SiftF2Choices,
+    cx: &'r sift_abi::HostMemCtx,
+) -> Result<(Build<'r>, CColSample, sift_pg_base::pg::PgMemCtx<'r>), SiftError> {
     unsafe {
         let flags = sift_r3_bld_info_flags(info);
         let budget = build_budget(flags.workers + 1, if flags.is_unique { 2 } else { 1 });
-        let sample_cx = stor_mcxt_create(cx.as_ref(), c"sift f2 auto sample", 0)?.into_raw();
+        let sample_cx = stor_mcxt_create(Some(cx), c"sift f2 auto sample", 0)?;
         let mut plan = CColSample::default();
-        let switched = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
+        let switched = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx.mcxt().as_ptr());
         let pending = resolve_options(heap, index, flags.is_concurrent, choices, budget, &mut plan);
         drop(switched);
         let pending = pending?;
-        let build = Build::begin(heap, index, flags.workers + 1)?;
+        let mut build = Build::begin(heap, index, flags.workers + 1)?;
         *build.derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(index.as_ptr());
         let facts = index_facts(index)?;
         let flags = (if build.rel.nkey() == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
@@ -153,13 +153,13 @@ unsafe fn resolve_options(
     heap: &HostRel,
     index: &HostRel,
     concurrent: bool,
-    choices: &[u8; 3],
+    choices: &SiftF2Choices,
     budget: usize,
     plan: &mut CColSample,
 ) -> Result<u32, SiftError> {
     unsafe {
         let auto_pending = index_facts(index)?.auto_pending;
-        let sampled = auto_pending || choices[1] != 0;
+        let sampled = auto_pending || choices.paths;
         if sampled {
             sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
             *plan = sample_plan(heap, budget, concurrent)?;
@@ -179,9 +179,10 @@ unsafe fn resolve_options(
 /// Frees the sample and starts the scan of the heap.
 pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     _index: &HostRel,
-    sample_cx: *mut sift_abi::HostMemCtx,
+    sample_cx: sift_pg_base::pg::PgMemCtx<'_>,
     heap: &HostRel,
 ) -> Result<(), SiftError> {
+    let sample_cx = sample_cx.into_raw();
     Ok(guard(|| unsafe {
         (crate::host::bindings().crt.sift_mem_delete_release)(sample_cx);
         sift_bl_note_init_lsn(pg::GetXLogInsertRecPtr());
@@ -194,16 +195,15 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
 pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    res_in: *mut CIndexBuildResult,
+    info: &mut sift_pg_sys::pg::IndexInfo,
+    res_in: &CIndexBuildResult,
     start: i64,
-    choices: *const [u8; 3],
+    choices: SiftF2Choices,
     tiny: bool,
     fused: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let info: *mut pg::IndexInfo = info.cast();
-        let (scoped, standby_blocks) = build_scopes(heap, index, (*info).ii_Concurrent, fused)?;
+        let (scoped, standby_blocks) = build_scopes(heap, index, info.ii_Concurrent, fused)?;
         sift_fsm_mark_clean_init(index);
         if tiny || scoped {
             let _ = sift_compact_pack_tails(index.as_ptr());
@@ -212,8 +212,8 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
             reclaim_rel(index, false, false)?;
         }
         tail_shrink(index, false)?;
-        finish_index(heap, index, (*info).ii_Concurrent, res_in, start, choices.cast())?;
-        if !(*info).ii_Concurrent {
+        finish_index(heap, index, info.ii_Concurrent, res_in, start, choices)?;
+        if !info.ii_Concurrent {
             request_derived(index, BaseChange::REBUILT)?;
         }
         Ok(())
@@ -253,18 +253,17 @@ unsafe fn finish_index(
     heap: &HostRel,
     index: &HostRel,
     concurrent: bool,
-    result: *const CIndexBuildResult,
+    result: &CIndexBuildResult,
     start: i64,
-    choices: *const SiftF2Choices,
+    choices: SiftF2Choices,
 ) -> Result<(), SiftError> {
     guard(|| unsafe {
-        let choices = choices.read();
         (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(index.as_ptr(), false, false);
         if concurrent {
             let mode = pg::ShareRowExclusiveLock as pg::LOCKMODE;
             sift_bl_note_cic_tail(pg::CheckRelationLockedByMe(heap.as_ptr().cast(), mode, true));
         }
-        sift_f2_say_build(heap, index, start, (*result).index_tuples as u64, choices);
+        sift_f2_say_build(heap, index, start, result.index_tuples as u64, choices);
     })?;
     call_host(|err| unsafe { sift_bl_build_gate_try(err) })?;
     Ok(guard(|| unsafe {

@@ -82,11 +82,11 @@ pub(crate) fn slab_flush_rows() -> u32 {
 }
 
 pub use crate::f2::storage::l0::ops::pg::calls::sift_r3_l0_phase_visit;
-pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
+pub(crate) fn sift_r3_l0_bound_set_tid(buf: &mut sift_f2_manifest::BoundBytes, tid: u64) {
     let mut sb = sift_pg_core::sys::root::range::SiftBound::default();
     unsafe {
-        if sift_pg_core::sys::root::range::sift_bound_unpack(buf, &mut sb) && sb.set_tid(tid) {
-            sift_pg_core::sys::root::range::sift_bound_pack(&sb, buf);
+        if sift_pg_core::sys::root::range::sift_bound_unpack(buf.as_ptr(), &mut sb) && sb.set_tid(tid) {
+            sift_pg_core::sys::root::range::sift_bound_pack(&sb, buf.as_mut_ptr());
         }
     }
 }

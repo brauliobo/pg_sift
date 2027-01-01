@@ -223,7 +223,15 @@ pub(super) unsafe fn row_key(
     let tid64 = (blk << 16) | u64::from(item.ip_posid);
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::rowbuf::api::sift_row_key(spec.cast(), cells_ptr.cast(), tid64, key_ptr.cast());
+            let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
+            sift_pg_base::guard::write_slice(
+                key_ptr.cast(),
+                &crate::storage::l0::rowbuf::api::sift_row_key(
+                    spec,
+                    sift_pg_base::guard::opt_slice(cells_ptr.cast(), spec.ncols as usize),
+                    tid64,
+                ),
+            );
         })
     }
 }
@@ -392,7 +400,15 @@ pub(super) unsafe fn slab_rows_within_budget(
             let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
             (super::types::sift_store_snapshot(), budget)
         })?;
-        slab::read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, Some(&mut rows))?;
+        slab::read_slab(
+            rel,
+            part_id,
+            head,
+            spec,
+            snap.as_ref(),
+            &Pick { tid: None, cols: Some(want) },
+            Some(&mut rows),
+        )?;
         Ok((rows.mem_bytes() <= budget).then_some(rows))
     }
 }

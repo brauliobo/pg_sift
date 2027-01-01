@@ -21,104 +21,28 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_l0_slab_is_dir: crate::f2::storage::l0::ops::l0_api::sift_l0_slab_is_dir,
     sift_l0_slab_rows: crate::f2::storage::l0::ops::slab::sift_l0_slab_rows,
     sift_part_spec_stamp: crate::f2::storage::l0::ops::stage::stage_exports::sift_part_spec_stamp,
-    sift_pdel_idx_free: |px| unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast()) },
+    sift_pdel_idx_free: |px| unsafe {
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(core::ptr::NonNull::new(px.cast()))
+    },
     sift_pend_del_stamp: crate::f2::storage::l0::del::sift_pend_del_stamp,
-    sift_r3_del_manifest_find_entry_try: |rel, part_id, key_lo, out, found_out, err| unsafe {
-        crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try(
-            rel,
-            part_id,
-            key_lo,
-            out.cast(),
-            found_out,
-            err,
-        )
-    },
+    sift_r3_del_manifest_find_entry_try: crate::f2::storage::l0::del::pg_hooks::del_manifest_find_entry,
     sift_r3_dv_refresh_desc: crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc,
-    sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| unsafe {
-        crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(crate::f2::storage::l0::gbuf::gbuf::SiftR3GbufCellArgs {
-            rel: rel.as_ptr(),
-            gb_p,
-            phys,
-            kind,
-            row,
-            cell: cell.cast(),
-            out_decoded,
-            err,
-        })
-    },
+    sift_r3_gbuf_cell: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell,
     sift_r3_gbuf_decode: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_decode,
     sift_r3_gbuf_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_tids,
-    sift_r3_l0_pace_pay_try: crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_pace_pay_try,
+    l0_pace_pay: crate::f2::storage::l0::ops::pg::l0::pace_pay,
     slab_tids: crate::f2::storage::l0::ops::slab::slab_tids,
-    sift_r3_pdel_idx_build: |tids, n, out| unsafe {
-        crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
-    },
-    sift_r3_pend_del_read_chain: |rel,
-                                  part_id,
-                                  head,
-                                  settled,
-                                  n_out,
-                                  pages_out,
-                                  npages_out,
-                                  snap,
-                                  do_trim,
-                                  released,
-                                  nreleased,
-                                  out,
-                                  err| {
-        unsafe {
-            crate::f2::storage::l0::del::pend::stamp::sift_r3_pend_del_read_chain(
-                rel,
-                part_id,
-                head,
-                settled,
-                n_out,
-                pages_out,
-                crate::f2::storage::l0::del::pend::stamp::SiftR3PendDelReadChainArgs {
-                    npages_out,
-                    snap: snap.map_or(core::ptr::null_mut(), |s| s.as_ptr()).cast(),
-                    do_trim,
-                    released,
-                    nreleased,
-                    out,
-                    err,
-                },
-            )
-        }
+    sift_r3_pdel_idx_build: |tids| crate::f2::storage::l0::del::pend::sift_r3_pdel_idx_build(tids).map(|p| p.cast()),
+    sift_r3_pend_del_read_chain: |rel, part_id, head| {
+        use crate::f2::storage::l0::del;
+        let chain = del::pend::read_chain(rel, part_id, head, del::SIFT_PD_CHAIN_ALL)?;
+        Ok((chain.records, chain.pages))
     },
     sift_r3_pin_dv_granule: crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule,
     sift_r3_pin_granule_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids,
     sift_r3_pin_open: crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open,
     sift_r3_pin_tidx: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx,
-    sift_r3_stage_add: |rel, st, key, tid, by, cells, elem, err| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
-            crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
-                rel: rel.as_ptr(),
-                st,
-                key,
-                tid,
-                by,
-                cells,
-                elem,
-                err,
-            },
-        )
-    },
-    sift_r3_stage_add_batch: |rel, st, n, keys, tids, by, cells, elem, err| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_add_batch(
-            crate::f2::storage::l0::ops::stage::stage_exports::tail::SiftR3StageAddBatchArgs {
-                rel: rel.as_ptr(),
-                st,
-                n,
-                keys,
-                tids,
-                by,
-                cells,
-                elem,
-                err,
-            },
-        )
-    },
+    sift_r3_stage_add: crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add,
     sift_r3_stage_cancel_tid: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_cancel_tid,
     sift_r3_stage_delete: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_delete,
     sift_r3_stage_delete_spec_abort:
@@ -138,7 +62,6 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_stage_rows_among: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_rows_among,
     sift_stage_bulk_budget: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_bulk_budget,
     sift_r3_stage_conflict_in: crate::f2::storage::l0::ops::stage::flush::sift_r3_stage_conflict_in,
-    sift_stage_delete_sub: crate::f2::storage::l0::ops::stage::del::sift_stage_delete_sub,
     sift_stage_find_delete: crate::f2::storage::l0::ops::stage::del::sift_stage_find_delete,
     sift_stage_has_pending: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_has_pending,
     sift_stage_host_dropped: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_host_dropped,

@@ -156,10 +156,16 @@ pub unsafe fn sift_rs_granule_open(
     rec: &[u8],
     desc: Option<&CGranuleDesc>,
 ) -> Result<CGranuleView, sift_host::SiftError> {
+    unsafe { open_granule_header(rec, rec.len() as u32, desc) }
+}
+unsafe fn open_granule_header(
+    rec: &[u8],
+    len: u32,
+    desc: Option<&CGranuleDesc>,
+) -> Result<CGranuleView, sift_host::SiftError> {
     unsafe {
         let hdr_base = core::mem::size_of::<CGranuleHeader>() as u32;
-        let len = rec.len() as u32;
-        if len < hdr_base {
+        if rec.len() < hdr_base as usize {
             return Err(corrupt_err("A granule does not start with its header."));
         }
         let h = &*rec.as_ptr().cast::<CGranuleHeader>();
@@ -172,7 +178,7 @@ pub unsafe fn sift_rs_granule_open(
             return Err(corrupt_err("A granule does not start with its header."));
         }
         let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
-        if hdrlen > len {
+        if hdrlen as usize > rec.len() {
             return Err(corrupt_err("The header or the chunk table of a granule does not match its checksum."));
         }
         let header = &rec[..hdrlen as usize];
@@ -206,7 +212,15 @@ pub unsafe fn sift_rs_granule_open_part(
     rec: &[u8],
     desc: Option<&CGranuleDesc>,
 ) -> Result<CGranuleView, sift_host::SiftError> {
-    let mut view = unsafe { sift_rs_granule_open(rec, desc) }?;
+    unsafe { open_part_prefix(reader, rec, rec.len() as u32, desc) }
+}
+pub(crate) unsafe fn open_part_prefix(
+    reader: sift_pg_col::host::types::PartReader<'_>,
+    rec: &[u8],
+    len: u32,
+    desc: Option<&CGranuleDesc>,
+) -> Result<CGranuleView, sift_host::SiftError> {
+    let mut view = unsafe { open_granule_header(rec, len, desc) }?;
     view.dict_rel = core::ptr::from_ref(reader.rel).cast_mut().cast();
     view.dict_part = reader.part.raw().as_ptr().cast_const().cast();
     view.load_dict = unsafe { sift_f2d_gran_part_dict_load_fn() };

@@ -35,7 +35,7 @@ unsafe extern "C-unwind" fn leave_attached(_code: c_int, _arg: pg::Datum) {
     }
 }
 
-impl Build {
+impl Build<'_> {
     /// Notes a part of `range` for the commit; `ended` are its rows that the heap has deleted.
     pub fn record_part(&mut self, range: usize, desc: &CPartDesc, ended: &[CPendDelRec]) -> Result<(), SiftError> {
         let id = self.ranges[range].id;
@@ -73,7 +73,7 @@ impl Build {
         }
         if !edits.is_empty() {
             // SAFETY: the index is open, and the edits point to live parts.
-            unsafe { sift_r3_bs_manifest_commit_many_try(&*self.index, edits.as_ptr(), edits.len() as c_int)? };
+            unsafe { sift_r3_bs_manifest_commit_many_try(self.index, edits.as_ptr(), edits.len() as c_int)? };
         }
         let Some(mut outs) = self.outs.take() else {
             return Ok(());
@@ -83,7 +83,7 @@ impl Build {
             outs.clear(at)?;
         }
         // SAFETY: the index is open.
-        unsafe { sift_r3_bs_shred_reset_keys_try(&*self.index) }
+        unsafe { sift_r3_bs_shred_reset_keys_try(self.index) }
     }
 
     /// Gives back the parts that were not committed.
@@ -95,7 +95,7 @@ impl Build {
             if let Ok(parts) = outs.parts(at) {
                 // SAFETY: the index is open, and nobody else knows the parts.
                 unsafe {
-                    part_stream_release_parts_impl(&*self.index, range.id, parts.as_ptr(), parts.len() as c_int);
+                    part_stream_release_parts_impl(self.index, range.id, parts.as_ptr(), parts.len() as c_int);
                 }
             }
             // The error that ended the build is the one to report.
@@ -107,9 +107,9 @@ impl Build {
     pub fn fuse_begin(&mut self) -> Result<(), SiftError> {
         // SAFETY: the relations are open.
         unsafe {
-            if self.fuse.is_null() && sift_r3_bs_fuse_can_begin_try(&*self.index)? {
+            if self.fuse.is_null() && sift_r3_bs_fuse_can_begin_try(self.index)? {
                 let (ranges, participants) = (self.ranges.len() as c_int, self.participants.max(1));
-                self.fuse = sift_r3_bs_fuse_begin_try(&*self.heap, &*self.index, ranges, participants)?;
+                self.fuse = sift_r3_bs_fuse_begin_try(self.heap, self.index, ranges, participants)?;
             }
         }
         Ok(())
@@ -145,7 +145,7 @@ impl Build {
         who: c_int,
     ) -> Result<(), SiftError> {
         // SAFETY: the caller promises it, and the relations are open.
-        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(&*self.heap, &*self.index, area, chunk, files, who)? };
+        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(self.heap, self.index, area, chunk, files, who)? };
         ATTACHED.set(self.fuse);
         // SAFETY: the callback only ends summaries that are still attached.
         guard(|| unsafe { pg::before_shmem_exit(Some(leave_attached), pg::Datum::default()) })?;
@@ -183,7 +183,7 @@ impl Build {
         if let Some(stage) = self.stage.take() {
             stage.close();
             // SAFETY: `begin_stage` set the statistics, which the stage no longer counts in.
-            unsafe { sift_r3_st_stats_set_cur(ptr::null_mut()) };
+            unsafe { sift_r3_st_stats_set_cur(None) };
         }
     }
 }

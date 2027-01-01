@@ -377,7 +377,7 @@ pub(crate) unsafe fn pr_rows_try(
             }
             if !done {
                 if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                    unsafe { sift_r3_gbuf_decode(gb, ph, SIFT_CELL_STR as c_int) }?;
+                    sift_r3_gbuf_decode(gb, ph, SIFT_CELL_STR as c_int)?;
                 }
                 let tg = unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] };
                 if !tags_has_wide_blob(unsafe { sift_pg_base::guard::opt_slice(tg, nrows) }) {
@@ -416,7 +416,7 @@ pub(crate) unsafe fn pr_rows_try(
             }
         } else {
             if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                unsafe { sift_r3_gbuf_decode(gb, ph, kd as c_int) }?;
+                sift_r3_gbuf_decode(gb, ph, kd as c_int)?;
             }
             let v = CColView {
                 kind: kd,
@@ -457,8 +457,8 @@ unsafe extern "C" fn sp_flush_slab_cb(
             sift_l0_slab_flush(
                 sift_pg_base::pg::held(r.cast::<sift_abi::HostRel>()),
                 ent.part_id,
-                ent.key_lo.as_ptr(),
-                ptr::from_ref(&st.spec),
+                &ent.key_lo,
+                &st.spec,
             );
         }
         false

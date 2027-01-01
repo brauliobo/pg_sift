@@ -70,8 +70,8 @@ impl CSortCoordinateData {
         Self { is_worker: true, _pad: [0; 3], n_participants: -1, sharedsort }
     }
 
-    fn arg(&mut self) -> *mut c_void {
-        if self.sharedsort.is_null() { ptr::null_mut() } else { ptr::from_mut(self).cast() }
+    fn arg(&mut self) -> Option<&mut Self> {
+        (!self.sharedsort.is_null()).then_some(self)
     }
 }
 
@@ -144,7 +144,7 @@ struct BuildHeader {
     parts_written: AtomicU32,
     entity_batches: AtomicI32,
     phase: UnsafeCell<[u64; 7]>,
-    stats: UnsafeCell<[AtomicU64; 15]>,
+    stats: [AtomicU64; 15],
 }
 
 const fn bufferalign(bytes: usize) -> usize {
@@ -197,7 +197,7 @@ impl BuildSegment {
     /// Lets `build` stage its rows for the merge of all participants. `slots` has one for each of them.
     fn begin_stage(
         self,
-        build: &mut Build,
+        build: &mut Build<'_>,
         area: SharedArea,
         (slots, worker): (*const StageSlot, usize),
     ) -> Result<(), SiftError> {
@@ -208,14 +208,14 @@ impl BuildSegment {
             build.outs = Some(Outs::Shared { area, ranges: self.outs() });
             let slots = opt_slice(slots, self.participants as usize);
             let shared =
-                SharedStage { area, files: SharedFiles::new(header.files.get()), pool: &header.pool, slots, worker };
-            let stats = header.stats.get().cast();
+                SharedStage { area, files: SharedFiles::new(&header.files), pool: &header.pool, slots, worker };
+            let stats = &header.stats;
             build.begin_stage((self.spills_at_once, self.est_bytes), Some(shared), stats)
         }
     }
 
     /// Lets `build` leave its parts to the leader. `hands` has one for each participant.
-    fn begin_hand(self, build: &mut Build, (hands, worker): (*mut CBuildHand, usize)) {
+    fn begin_hand(self, build: &mut Build<'_>, (hands, worker): (*mut CBuildHand, usize)) {
         // SAFETY: as in `begin_stage`.
         unsafe {
             build.gens = Some(&(*self.0).gens);
@@ -225,12 +225,12 @@ impl BuildSegment {
     }
 
     /// Looks for equal keys in the staged rows, and returns whether their order tells.
-    fn check_staged_keys(self, build: &mut Build) -> Result<bool, SiftError> {
+    fn check_staged_keys(self, build: &mut Build<'_>) -> Result<bool, SiftError> {
         let checked = build.with_stage(|stage, build| stage.check_unique(build, Some(&self.unique_next)))?;
         Ok(checked.unwrap_or(false))
     }
 
-    fn merge(self, build: &mut Build) -> Result<(), SiftError> {
+    fn merge(self, build: &mut Build<'_>) -> Result<(), SiftError> {
         build.with_stage(|stage, build| stage.merge(build, Some(&self.board)))?;
         build.fuse_flush()?;
         if build.tiny {
@@ -251,7 +251,10 @@ impl BuildSegment {
 ///
 /// # Safety
 /// `heap` must be open, and `info` that of an index of it.
-pub unsafe fn sift_r3_f2_build_workers(heap: &HostRel, info: *mut PgIndexInfo) -> Result<c_int, SiftError> {
+pub unsafe fn sift_r3_f2_build_workers(
+    heap: &HostRel,
+    info: &mut sift_pg_sys::pg::IndexInfo,
+) -> Result<c_int, SiftError> {
     let (mut asked, mut blocks, mut rows) = (0, 0, 0.0);
     // SAFETY: the caller promises it.
     unsafe { sift_r3_par_workers_info_try(heap, info, &mut asked, &mut blocks, &mut rows)? };
@@ -267,8 +270,8 @@ pub unsafe fn sift_r3_f2_build_workers(heap: &HostRel, info: *mut PgIndexInfo) -
 /// # Safety
 /// `info` must be that of the index.
 pub unsafe fn build_parallel(
-    build: &mut Build,
-    info: *mut PgIndexInfo,
+    build: &mut Build<'_>,
+    info: &mut sift_pg_sys::pg::IndexInfo,
 ) -> Result<Option<CIndexBuildResult>, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
@@ -317,8 +320,8 @@ impl Leader {
 
     unsafe fn run(
         &mut self,
-        build: &mut Build,
-        (info, flags): (*mut PgIndexInfo, BuildInfo),
+        build: &mut Build<'_>,
+        (info, flags): (&mut sift_pg_sys::pg::IndexInfo, BuildInfo),
         is_staged: bool,
     ) -> Result<Option<CIndexBuildResult>, SiftError> {
         // SAFETY: the caller hands over the description of the index, and the leader is live until `end`.
@@ -339,7 +342,7 @@ impl Leader {
                 (crate::host::bindings().crt.sift_par_barrier_finish)(&mut self.phase);
             }
             sift_r3_par_set_col_workers(launched);
-            let scan = shared.begin_scan(&*build.heap)?;
+            let scan = shared.begin_scan(build.heap)?;
             let heap_rows = build.scan(info, scan, true, self.sort.arg())?;
             if let Some(area) = self.area {
                 self.merge(build, shared, area, (flags, launched + 1))?;
@@ -368,7 +371,7 @@ impl Leader {
             (crate::host::bindings().crt.sift_progress_build_unit)();
             sift_r3_par_merge_worker_batches(shared.entity_batches.load(Ordering::Relaxed));
             let parts = shared.parts_written.load(Ordering::Relaxed) as c_int + build.parts_written;
-            sift_r3_bld_stats_set(shared.stats.get().cast(), shared.range_count as c_int, parts, launched);
+            sift_r3_bld_stats_set(&shared.stats, shared.range_count as c_int, parts, launched);
             Ok(Some(CIndexBuildResult {
                 heap_tuples: heap_rows + shared.heap_rows.load(Ordering::Relaxed) as f64,
                 index_tuples: shared.index_rows.load(Ordering::Relaxed) as f64,
@@ -379,7 +382,7 @@ impl Leader {
     /// Starts the workers, or returns `None` when there are none to be had.
     unsafe fn launch(
         &mut self,
-        build: &Build,
+        build: &Build<'_>,
         flags: BuildInfo,
         is_staged: bool,
     ) -> Result<Option<BuildSegment>, SiftError> {
@@ -405,7 +408,7 @@ impl Leader {
                 leader.pcxt,
             );
             (self.is_live, self.is_entered) = (false, false);
-            sift_r3_par_launch_try(self.at, &*build.index, flags.workers, &mut self.phase, &mut self.is_live)?;
+            sift_r3_par_launch_try(self.at, build.index, flags.workers, &mut self.phase, &mut self.is_live)?;
             self.is_entered = self.is_live;
             Ok(self.is_live.then_some(shared))
         }
@@ -414,7 +417,7 @@ impl Leader {
     /// Fills the shared memory of a new parallel context.
     unsafe fn share(
         &mut self,
-        build: &Build,
+        build: &Build<'_>,
         places: Places,
         flags: BuildInfo,
         is_staged: bool,
@@ -426,9 +429,9 @@ impl Leader {
             let (common, participants, derived) = (BuildSegment(at), flags.workers + 1, &*build.derived);
             let header = &mut *at;
             let head = header.common.get_mut().as_mut_ptr().cast();
-            sift_r3_par_common_init(head, &*build.heap, &*build.index, flags.is_concurrent);
+            sift_r3_par_common_init(head, build.heap, build.index, flags.is_concurrent);
             header.participants = participants;
-            header.has_private_file = sift_r3_par_bulk_file_private(&*build.index);
+            header.has_private_file = sift_r3_par_bulk_file_private(build.index);
             header.places = places;
             header.range_count = build.ranges.len();
             header.is_staged = is_staged;
@@ -438,18 +441,18 @@ impl Leader {
                 let budget = build_budget(participants, if places.sort != 0 { 2 } else { 1 });
                 let pool = shared_pool_memory(budget, participants as usize);
                 let gens = build.ranges.len() as u64;
-                let first = sift_r3_bld_manifest_new_gen_try(&*build.index, gens as c_int)?;
+                let first = sift_r3_bld_manifest_new_gen_try(build.index, gens as c_int)?;
                 header.spills_at_once = spills_at_once(build.est_bytes, pool);
                 header.est_bytes = build.est_bytes as usize;
                 header.gens = CBuildGens { first, end: first + gens, next: AtomicU64::new(first + gens) };
                 header.pool = SharedBudget::new(if header.spills_at_once { 0 } else { pool });
                 header.area_tranche = sift_r3_par_stage_dsa_tranche_try()?;
-                let (files, tranche) = (header.files.get(), header.area_tranche);
+                let (files, tranche) = (&header.files, header.area_tranche);
                 common.at::<CBuildRange>(places.ranges).copy_from_nonoverlapping(build.ranges.as_ptr(), gens as usize);
                 common.outs().write_bytes(0, gens as usize);
                 let first_segment = pool_memory(budget).clamp(SEGMENT_MIN, SEGMENT_FIRST);
                 guard(|| {
-                    pg::SharedFileSetInit(files, segment.cast());
+                    pg::SharedFileSetInit(files.get(), segment.cast());
                     pg::dsa_detach(pg::dsa_create_in_place_ext(
                         common.at(places.area),
                         places.area_bytes,
@@ -461,7 +464,7 @@ impl Leader {
                 })?;
             } else {
                 let gens = GENS_PER_PARTICIPANT * participants;
-                let first = sift_r3_bld_manifest_new_gen_try(&*build.index, gens)?;
+                let first = sift_r3_bld_manifest_new_gen_try(build.index, gens)?;
                 header.gens = CBuildGens { first: 0, end: first + gens as u64, next: AtomicU64::new(first) };
                 header.commit_tranche = sift_r3_par_commit_tranche_try()?;
                 if let Some(lock) = LwLock::from_ptr(header.commit_lock.get().cast()) {
@@ -474,7 +477,7 @@ impl Leader {
             } else {
                 header.places.probe = 0;
             }
-            sift_r3_par_init_scan_try(&*build.heap, common.table_scan(), (*self.at).snapshot)?;
+            sift_r3_par_init_scan_try(build.heap, common.table_scan(), (*self.at).snapshot)?;
             if places.sort != 0 {
                 self.sort.sharedsort = common.at(places.sort);
                 sift_r3_par_tuplesort_init_try(self.sort.sharedsort, participants, segment)?;
@@ -486,7 +489,7 @@ impl Leader {
     /// Merges what all participants staged, together with the workers.
     unsafe fn merge(
         &mut self,
-        build: &mut Build,
+        build: &mut Build<'_>,
         shared: BuildSegment,
         area: SharedArea,
         (flags, participants): (BuildInfo, c_int),
@@ -522,7 +525,7 @@ impl Leader {
     /// Chooses the codecs of all parts from what the participants saw, and lets the workers have them.
     unsafe fn publish_codecs(
         &self,
-        build: &mut Build,
+        build: &mut Build<'_>,
         shared: BuildSegment,
         area: SharedArea,
         participants: c_int,
@@ -540,7 +543,7 @@ impl Leader {
                         workers.push(WorkerSummary::Serialized(area.bytes(blob, len)?));
                     }
                 }
-                let codecs = sift_r3_p1_build_shared_codecs(&*build.f(), SIFT_TIER_COLD_L2, workers)?;
+                let codecs = sift_r3_p1_build_shared_codecs(build.f(), SIFT_TIER_COLD_L2, workers)?;
                 stage.set_codecs(codecs);
                 for slot in slots {
                     let blob = slot.summary.swap(0, Ordering::Relaxed);
@@ -575,17 +578,17 @@ impl Leader {
     }
 
     /// Looks for equal keys in the sort of all participants, if there is one.
-    unsafe fn check_sorted_keys(&mut self, build: &Build, participants: c_int) -> Result<(), SiftError> {
+    unsafe fn check_sorted_keys(&mut self, build: &Build<'_>, participants: c_int) -> Result<(), SiftError> {
         if self.sort.sharedsort.is_null() {
             return Ok(());
         }
         (self.sort.is_worker, self.sort.n_participants) = (false, participants);
         // SAFETY: the relations are open, and the participants have sorted their keys.
-        let sorted = unsafe { KeySort::new(&*build.heap, &*build.index, 1, self.sort.arg())? };
+        let sorted = unsafe { KeySort::new(build.heap, build.index, 1, self.sort.arg())? };
         sorted.map_or(Ok(()), |keys| keys.finish(false))
     }
 
-    unsafe fn end(&mut self, build: &mut Build, unwind: bool) {
+    unsafe fn end(&mut self, build: &mut Build<'_>, unwind: bool) {
         // SAFETY: the workers stop before what they share goes away, and nothing is used after it is freed.
         unsafe {
             if self.is_live {
@@ -613,7 +616,7 @@ impl Leader {
 
 impl Places {
     unsafe fn new(
-        build: &Build,
+        build: &Build<'_>,
         snapshot: *mut HostSnap,
         participants: c_int,
         is_staged: bool,
@@ -621,7 +624,7 @@ impl Places {
         // SAFETY: the relations are open, and the snapshot is that of the leader.
         unsafe {
             let ranges = if is_staged { build.ranges.len() } else { 0 };
-            let scan_bytes = sift_r3_par_scan_est_try(&*build.heap, snapshot)?;
+            let scan_bytes = sift_r3_par_scan_est_try(build.heap, snapshot)?;
             let scan_end = bufferalign(bufferalign(size_of::<BuildHeader>()) + scan_bytes);
             let sort_bytes = if build.needs_unique_sort()? { sift_r3_par_tuplesort_est(participants)? } else { 0 };
             let first = maxalign(scan_end + sort_bytes);

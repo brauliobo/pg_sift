@@ -38,7 +38,13 @@ impl<'a, T> PgRef<'a, T> {
     /// NULL, or a complete `T` that stays readable for `'a`, and with it every node, list, set and string its fields point to.
     #[inline(always)]
     pub unsafe fn from_raw(ptr: *const T) -> Option<Self> {
-        NonNull::new(ptr.cast_mut()).map(|ptr| Self { ptr, borrow: PhantomData })
+        NonNull::new(ptr.cast_mut()).map(|ptr| unsafe { Self::from_non_null(ptr) })
+    }
+
+    /// # Safety
+    /// The object and its fields must stay readable for `'a`, as for [`Self::from_raw`].
+    pub unsafe fn from_non_null(ptr: NonNull<T>) -> Self {
+        Self { ptr, borrow: PhantomData }
     }
 
     /// # Safety

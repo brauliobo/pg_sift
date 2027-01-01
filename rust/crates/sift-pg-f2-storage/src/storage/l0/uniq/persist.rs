@@ -4,10 +4,8 @@ use crate::f2::storage::l0::uniq::{CRelFileLocator, CUniqPartId, sift_fmix64, si
 use crate::host::segment::{SegmentKind, SharedState, attach};
 use core::cell::Cell;
 use core::mem::size_of;
-use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::lwlock::{LwLock, Tranche};
 use sift_pg_base::pg::{McxtRef, PgSlice, PgVec};
 const UNIQ_PERSIST_SHARDS: usize = 16;
@@ -113,12 +111,6 @@ pub(super) fn uniq_persist_store(loc: &CRelFileLocator, id: &CUniqPartId, blocks
     Ok(())
 }
 /// How many filters the shared pool has taken and handed out.
-///
-/// # Safety
-/// Called from C, with room for a number at both addresses.
-pub unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
-    let counts = |p: &UniqBloomPool| (p.stores.load(Ordering::Relaxed), p.hits.load(Ordering::Relaxed));
-    let read = |out: &mut (u64, u64)| Ok(*out = pool()?.map_or((0, 0), counts));
-    // SAFETY: the caller upholds the contract.
-    unsafe { (*stores, *hits) = pg_result_out(ptr::null_mut(), (0, 0), read) }
+pub fn sift_uniq_persist_stats() -> Result<(u64, u64), SiftError> {
+    Ok(pool()?.map_or((0, 0), |p| (p.stores.load(Ordering::Relaxed), p.hits.load(Ordering::Relaxed))))
 }

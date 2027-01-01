@@ -97,17 +97,13 @@ impl<'a> VmHostCtx<'a> {
                     store
                 }
             };
-            let mut cur = SiftPartitionEntry::default();
+            let cur: SiftPartitionEntry;
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             let mut parts = {
                 let _lock = PartLock::Change.of(rel, ent.part_id).hold(LockMode::SHARE)?;
-                sift_r3_del_manifest_find_entry_try(
-                    rel,
-                    ent.part_id,
-                    ent.key_lo.as_ptr(),
-                    (&raw mut cur).cast(),
-                    &mut out.found,
-                )?;
+                let (found, entry) = sift_r3_del_manifest_find_entry_try(rel, ent.part_id, Some(&ent.key_lo))?;
+                out.found = found;
+                cur = ptr::read(ptr::from_ref(&entry).cast());
                 if !out.found {
                     return Ok(out);
                 }
@@ -131,37 +127,11 @@ impl<'a> VmHostCtx<'a> {
                 out.l0_tids = tids?;
             }
             if tv.pd_head != INVALID_BLOCK_NUMBER {
-                let mut nr: c_int = 0;
-                let mut recs = ptr::null_mut();
-                let mut pgs = ptr::null_mut();
-                let mut npg: c_int = 0;
-                sift_r3_pend_del_read_chain(
-                    rel,
-                    cur.part_id,
-                    tv.pd_head,
-                    ptr::null_mut(),
-                    &mut nr,
-                    &mut pgs,
-                    &mut npg,
-                    None,
-                    false,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut recs,
-                )?;
-                if nr > 0 && !recs.is_null() {
-                    out.pd_tids = sift_pg_base::guard::opt_slice(recs, nr as usize).iter().map(|r| r.tid).collect();
-                }
-                if !recs.is_null() {
-                    crate::host::pg_free(recs.cast());
-                }
-                if !pgs.is_null() {
-                    crate::host::pg_free(pgs.cast());
-                }
+                let (recs, _) = sift_r3_pend_del_read_chain(rel, cur.part_id, tv.pd_head)?;
+                out.pd_tids = recs.iter().map(|r| r.tid).collect();
             }
             for d in &mut parts {
-                let mut out_len = 0u32;
-                sift_r3_dv_refresh_desc(rel, ptr::from_mut(d).cast(), &mut out_len)?;
+                sift_r3_dv_refresh_desc(rel, &mut *ptr::from_mut(d).cast())?;
             }
             for (i, d) in parts.iter().enumerate() {
                 out.parts.push(VmPartDescInfo {
@@ -191,10 +161,14 @@ impl<'a> VmHostCtx<'a> {
     ) -> Result<(), SiftError> {
         unsafe {
             let desc = self.plan_parts.get(handle).ok_or_else(|| SiftError::invariant("invalid VM part handle"))?;
-            let mut pin_raw = ptr::null_mut();
             let store = self.store.ok_or_else(|| SiftError::invariant("missing sweep store"))?;
-            sift_r3_pin_open(rel, store.as_ptr(), ptr::from_ref(desc).cast(), part_id, false, &mut pin_raw)?;
-            let held = PgRef::from_raw(pin_raw.cast()).ok_or_else(|| SiftError::invariant("missing sweep pin"))?;
+            let held = PgRef::from_non_null(sift_r3_pin_open(
+                rel,
+                &*store.as_ptr(),
+                &*ptr::from_ref(desc).cast(),
+                part_id,
+                false,
+            )?);
             hold(Hold::Pin(held))?;
             let res = (|| -> Result<(), SiftError> {
                 let pin = &*held.as_ptr();
@@ -211,7 +185,7 @@ impl<'a> VmHostCtx<'a> {
                 }
                 Ok(())
             })();
-            sift_f2_pin_unhold(pin_raw.cast());
+            sift_f2_pin_unhold(held.as_ptr().cast());
             res
         }
     }

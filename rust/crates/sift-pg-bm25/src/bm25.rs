@@ -365,7 +365,7 @@ rs_safe fn sift_quarantine_require(index: &sift_abi::HostRel, what: &core::ffi::
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_window_finish_tlist(plan: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64);
+rs_safe fn sift_uniq_persist_stats() -> Result<(u64,u64),SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_register(kind: *const sift_pg_base::abi::shared_types::CCacheKind);
 #[cfg(feature = "host-pg")]

@@ -99,8 +99,8 @@ pub(super) unsafe fn release_pending(
     unsafe {
         pg_try(move || {
             crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
-                index.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
-                parent.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                core::ptr::NonNull::new(index.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
+                core::ptr::NonNull::new(parent.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
             );
         })
     }
@@ -212,7 +212,7 @@ pub(super) unsafe fn open_buffer(
 pub(super) unsafe fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(buffer.as_ptr().cast());
+            crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*buffer.as_ptr().cast());
         })
     }
 }
@@ -443,7 +443,10 @@ pub(super) unsafe fn release_indexes(
         let staged = staged.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
         pg_try(move || {
             for i in 0..n {
-                crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release((*ptrs.add(i)).cast(), staged);
+                crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
+                    core::ptr::NonNull::new((*ptrs.add(i)).cast()),
+                    core::ptr::NonNull::new(staged),
+                );
             }
         })
     }

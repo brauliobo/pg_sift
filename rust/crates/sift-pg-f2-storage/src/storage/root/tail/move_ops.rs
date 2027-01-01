@@ -10,7 +10,7 @@ use crate::f2::manifest::fsm::rt::alloc_below;
 use crate::f2::manifest::fsm::rt_release::release;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::manifest::fsm::tree::release_quiet;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::check_eb;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
@@ -107,14 +107,8 @@ fn release_extents(rel: &HostRel, extents: &[CExtent]) -> Result<(), SiftError> 
 }
 fn move_dv(rel: &HostRel, planned: &CSiftPartDesc, cut: u32) -> Result<Option<TailDvMove>, SiftError> {
     unsafe {
-        let mut from_ptr = ptr::null_mut();
-        let mut nfrom: c_int = 0;
-        sift_r3_dv_extents(rel, planned, &mut from_ptr, &mut nfrom)?;
-        let nf = usize::try_from(nfrom).unwrap_or(0);
-        let from = opt_slice(from_ptr, nf).to_vec();
-        if !from_ptr.is_null() {
-            pg_free(from_ptr);
-        }
+        let from = sift_r3_dv_extents(rel, planned)?;
+        let nf = from.len();
         let stamp = dv_stamp_try(rel, planned.dv_blk)?;
         let mut to = Vec::with_capacity(nf);
         for ex in &from {
@@ -245,13 +239,7 @@ unsafe fn move_pieces_locked(
                 return Ok(PIECES_NO_ROOM);
             }
             if planned.dv_blk != INVALID_BLOCK_NUMBER {
-                let mut dvp = ptr::null_mut();
-                let mut ndv: c_int = 0;
-                sift_r3_dv_extents(rel, &planned, &mut dvp, &mut ndv)?;
-                let dv_blocks = tail_blocks_from(opt_slice(dvp.cast(), usize::try_from(ndv).unwrap_or(0)), below);
-                if !dvp.is_null() {
-                    pg_free(dvp);
-                }
+                let dv_blocks = tail_blocks_from(&sift_r3_dv_extents(rel, &planned)?, below);
                 if dv_blocks > 0 {
                     let Some(moved_dv) = move_dv(rel, &planned, below)? else {
                         release_extents(rel, &to)?;

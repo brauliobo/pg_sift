@@ -132,6 +132,9 @@ impl UniqueKey {
         Ok(Self { columns, nulls_not_distinct: shape.nulls_not_distinct })
     }
 
+    pub(super) fn values_are_free(&self, nulls: &[bool]) -> bool {
+        !self.nulls_not_distinct && nulls.contains(&true)
+    }
     pub(super) const fn len(&self) -> usize {
         self.columns.len()
     }
@@ -148,11 +151,8 @@ impl UniqueKey {
     /// # Safety
     /// Both arrays have an entry for each column of the key. A value that is not null is of the type of its
     /// column and lives for `'a`.
-    pub(super) unsafe fn values<'a>(&'a self, values: *const Datum, nulls: *const bool) -> UniqueKeyValues<'a> {
-        // SAFETY: the caller vouches for the arrays.
-        unsafe {
-            UniqueKeyValues { key: self, values: opt_slice(values, self.len()), nulls: opt_slice(nulls, self.len()) }
-        }
+    pub(super) unsafe fn values<'a>(&'a self, values: &'a [Datum], nulls: &'a [bool]) -> UniqueKeyValues<'a> {
+        UniqueKeyValues { key: self, values: &values[..self.len()], nulls: &nulls[..self.len()] }
     }
 }
 
@@ -167,7 +167,7 @@ impl<'a> UniqueKeyValues<'a> {
 
     /// Whether a null in the key makes it differ from every other one.
     pub(super) fn is_free(&self) -> bool {
-        !self.key.nulls_not_distinct && self.nulls.contains(&true)
+        self.key.values_are_free(self.nulls)
     }
 
     fn columns(&self) -> impl Iterator<Item = (&'a UniqueColumn, Option<&'a Datum>)> + use<'a> {

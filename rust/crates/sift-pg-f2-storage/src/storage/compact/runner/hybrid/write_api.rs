@@ -227,13 +227,13 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
             sift_r3_rowbuf_add_granule_ex(
                 &mut *rb,
                 &v,
-                ptr::null(),
-                core::ptr::from_ref(h.spec).cast(),
                 &[],
-                ptr::null(),
+                &*core::ptr::from_ref(h.spec).cast(),
+                &[],
+                None,
                 0,
                 c_int::from(gd.nrows),
-                want,
+                Some(sift_pg_base::guard::opt_slice(want, sp.ncols as usize)),
             )
         });
         let key = |r| {
@@ -253,7 +253,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
             lo = lo.min(key);
             hi = hi.max(key);
         }
-        sift_rowbuf_free(rb.cast());
+        sift_rowbuf_free(core::ptr::NonNull::new(rb.cast()));
         pg_free(want);
         pg_free(rec);
         (lo, hi)

@@ -103,7 +103,11 @@ pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: &mut [u16; PRE
         let (mut dv, mut pending) = ([0u16; PREAGG_DEAD_MAX], [0u16; PREAGG_DEAD_MAX]);
         let cap = PREAGG_DEAD_MAX as u16;
         let deleted = if info.has_dead {
-            crate::host::sift_dv_visible_rows((*o).dead.cast(), (*o).snap, dv.as_mut_ptr(), cap)
+            crate::host::sift_dv_visible_rows(
+                &*(*o).dead.cast(),
+                (*o).snap.as_ref(),
+                sift_pg_base::guard::opt_slice_mut(dv.as_mut_ptr().cast(), dv.len()),
+            )
         } else {
             0
         };

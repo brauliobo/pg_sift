@@ -134,12 +134,9 @@ fn leaves_of_granule(
     let mut mask = [0u64; F2T_DV_MASK_WORDS];
     let mut any_dv = false;
     if !dv.is_null() {
-        let dg = unsafe { sift_dv_granule(dv, g) };
+        let dg = unsafe { sift_dv_granule(&*dv, g) };
         if !dg.is_null() {
-            let mut nd = 0u16;
-            crate::guard::call_host(|eb| unsafe {
-                sift_r3_dv_mask64(dg, snap.as_ref(), mask.as_mut_ptr(), &mut nd, eb)
-            })?;
+            let nd = unsafe { sift_r3_dv_mask64(&*dg, snap.as_ref(), &mut mask) };
             any_dv = nd > 0;
         }
     }
@@ -277,14 +274,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 let mut dv = ptr::null_mut();
                 if pd.dv_blk != INVALID_BLOCK_NUMBER {
                     let rows = dir_rows_vec(rel.host(), p)?;
-                    let mut slen = 0u32;
-                    sift_r3_dv_read_stream(
-                        &*rel.raw(),
-                        (&raw const *pd).cast::<CPartDesc>(),
-                        rows.as_ptr(),
-                        &mut slen,
-                        &mut dv,
-                    )?;
+                    dv = sift_r3_dv_read_stream(&*rel.raw(), &*(&raw const *pd).cast::<CPartDesc>(), &rows, &mut 0)?;
                 }
                 let ng = (*p).hdr().ngranules;
                 for g in 0..ng {

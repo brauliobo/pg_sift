@@ -286,7 +286,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
             b.h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
             b.dependent = host_alloc_bytes(dep_bytes(ng) as usize, true);
             let rdep_cap = (8u64 << 20).min(cap / 4) * 2;
-            sift_rdep_builder_init(&raw mut b.rdep, cx.cast::<sift_abi::HostMemCtx>().as_ref(), rdep_cap);
+            b.rdep = sift_rdep_builder_init(cx.cast::<sift_abi::HostMemCtx>().as_ref(), rdep_cap);
             if emit_raw_cube {
                 b.raw_plan = plan;
                 b.raw_ng = ng;

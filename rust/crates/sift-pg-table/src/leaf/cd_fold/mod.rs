@@ -26,11 +26,10 @@ use crate::common::pg_alloc_in;
 use crate::common::{INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SNAPSHOT_MVCC};
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
-    pg_mcxt_reset, place_hashed_rows, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
-    sift_cdi_walk_group, sift_col_delta_patches_of, sift_f2_fold_due, sift_f2d_read_next_fxid,
+    l0_pace_pay, pg_mcxt_reset, place_hashed_rows, sift_cache_commit, sift_cache_register, sift_cache_tick,
+    sift_cache_used_in_xact, sift_cdi_walk_group, sift_col_delta_patches_of, sift_f2_fold_due, sift_f2d_read_next_fxid,
     sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta, sift_part_open,
-    sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_xid_horizon_init,
-    store_open_impl,
+    sift_part_read_section, sift_part_section, sift_r3_mcxt_current, sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -175,7 +174,7 @@ unsafe extern "C" fn cd_fo_grp_cb(
 pub fn cd_fo_pace() -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_vac_delay_point_try()) }?;
     sift_f2_pace_pages(1);
-    unsafe { sift_r3_l0_pace_pay_try() }
+    l0_pace_pay()
 }
 pub unsafe fn cd_fo_mark_leaves(
     store: &crate::types::CSiftF2Store,

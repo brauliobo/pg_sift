@@ -98,27 +98,19 @@ pub(crate) fn pending_deletes(
     if head == INVALID_BLOCK_NUMBER {
         return Ok((0, None));
     }
-    unsafe {
-        let mut n = 0;
-        let recs = pg_try_call(|| crate::storage::l0::del::sift_pend_del_read_live(rel, part_id, head, &mut n))?;
-        let summary = pending_range(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize).iter().map(|r| r.tid));
-        pfree(recs.cast());
-        Ok(summary)
-    }
+    let chain = crate::storage::l0::del::pend::read_chain(
+        rel,
+        part_id,
+        head,
+        crate::storage::l0::del::SIFT_PD_CHAIN_UNSETTLED,
+    )?;
+    Ok(pending_range(chain.records.iter().map(|r| r.tid)))
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_pend_del_pages_try(rel: &HostRel, part_id: u64, pd_head: u32) -> Result<c_int, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            let (mut n, mut np, mut pages) = (0, 0, ptr::null_mut());
-            let recs = crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read(
-                rel, part_id, pd_head, &mut n, &mut pages, &mut np,
-            );
-            pfree(recs.cast());
-            pfree(pages.cast());
-            np
-        })
-    }
+    Ok(crate::storage::l0::del::pend::read_chain(rel, part_id, pd_head, crate::storage::l0::del::SIFT_PD_CHAIN_ALL)?
+        .pages
+        .len() as i32)
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
@@ -167,10 +159,10 @@ unsafe fn part_dirty_granules_rs(
             return sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
                     rel,
-                    ptr::from_ref(d).cast(),
-                    ptr::null(),
+                    &*ptr::from_ref(d).cast(),
+                    &[],
                     ng,
-                    ptr::null_mut(),
+                    None,
                 )
             });
         };
@@ -189,10 +181,10 @@ unsafe fn part_dirty_granules_rs(
             sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
                     rel,
-                    ptr::from_ref(d).cast(),
-                    grows_ptr,
+                    &*ptr::from_ref(d).cast(),
+                    sift_pg_base::guard::opt_slice(grows_ptr, ng as usize),
                     ng,
-                    bits_ptr,
+                    Some(sift_pg_base::guard::opt_slice_mut(bits_ptr, ng.div_ceil(64) as usize)),
                 )
             })?;
         }

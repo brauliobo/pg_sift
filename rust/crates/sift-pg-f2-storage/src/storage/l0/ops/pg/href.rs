@@ -53,11 +53,11 @@ sift_pg_base::pg_status! {
 
 /// Which rows a cursor finds.
 #[derive(Copy, Clone)]
-enum Visible {
+enum Visible<'a> {
     /// Those of the running transaction.
     Own,
     /// Those the snapshot sees, or without one all that are not aborted.
-    To(*mut HostSnap),
+    To(Option<&'a HostSnap>),
 }
 
 /// A row that a cursor is at.
@@ -155,7 +155,7 @@ fn wanted_columns(index: &HostRel, cols: &[bool]) -> Result<Option<[bool; pg::IN
 /// Opens a cursor for `blocks`, or without any for rows anywhere.
 unsafe fn open_cursor<'a>(
     index: &'a HostRel,
-    visible: Visible,
+    visible: Visible<'_>,
     cols: Option<&[bool]>,
     mut blocks: Vec<u32>,
 ) -> Result<HeapRowProjector<'a>, SiftError> {
@@ -169,7 +169,7 @@ unsafe fn open_cursor<'a>(
         let want = want.as_ref().map_or(ptr::null(), |want| want.as_ptr());
         let (snap, any) = match visible {
             Visible::Own => (ptr::null_mut(), true),
-            Visible::To(snap) => (snap, false),
+            Visible::To(snap) => (snap.map_or(ptr::null_mut(), HostSnap::as_ptr), false),
         };
         let nblks = blocks.len() as u32;
         let blks = if blocks.is_empty() { ptr::null_mut() } else { blocks.as_mut_ptr() };
@@ -241,13 +241,12 @@ pub unsafe fn stage_values(
 /// deleted ones of `deleted`. `cols` says which columns are read. Returns whether rows of an earlier flush are gone.
 ///
 /// # Safety
-/// `index` must be open and `spec` that of its parts, which has as many columns as `cols`; `snap` and `deleted` must be
-/// live or null.
+/// `index` must be open and `spec` that of its parts, which has as many columns as `cols`.
 pub unsafe fn href_rows(
     index: &HostRel,
     spec: &CSiftPartSpec,
-    snap: *mut HostSnap,
-    deleted: *const CPendDelIndex,
+    snap: Option<&HostSnap>,
+    deleted: Option<&CPendDelIndex>,
     refs: &mut [CL0HeapRef],
     cols: Option<&[bool]>,
     mut rows: Option<&mut Rows>,
@@ -255,7 +254,7 @@ pub unsafe fn href_rows(
     // SAFETY: the caller promises it; the cursor stays open until the last row is projected.
     unsafe {
         let refs = visible_refs(snap, deleted, refs)?;
-        let gone = snap.is_null() && !deleted.is_null();
+        let gone = snap.is_none() && deleted.is_some();
         if refs.is_empty() {
             return Ok((gone, 0));
         }
@@ -280,31 +279,31 @@ pub unsafe fn href_rows(
             }
             Ok(found)
         })?;
-        Ok((gone || snap.is_null() && found < refs.len(), found as u64))
+        Ok((gone || snap.is_none() && found < refs.len(), found as u64))
     }
 }
 
 /// The references whose rows are to be fetched, in the order of the heap and one for each address.
-unsafe fn visible_refs(
-    snap: *mut HostSnap,
-    deleted: *const CPendDelIndex,
-    refs: &mut [CL0HeapRef],
-) -> Result<&mut [CL0HeapRef], SiftError> {
+unsafe fn visible_refs<'a>(
+    snap: Option<&HostSnap>,
+    deleted: Option<&CPendDelIndex>,
+    refs: &'a mut [CL0HeapRef],
+) -> Result<&'a mut [CL0HeapRef], SiftError> {
     // SAFETY: the caller of `href_rows` promises live arguments, and each cache is set up before it is asked.
     unsafe {
-        let mvcc = !snap.is_null() && {
-            let mut kind = StorageMetadata::new(4, 0, snap);
+        let mvcc = snap.filter(|snap| {
+            let mut kind = StorageMetadata::new(4, 0, snap.as_ptr());
             kind.inspect();
             kind.mode == SNAPSHOT_MVCC
-        };
+        });
         let (mut seen, mut horizon) = (CXidCache::new_zeroed(), CXidHorizonCache::new_zeroed());
-        if mvcc {
-            (crate::host::bindings().crt.sift_xid_cache_init)(&mut seen, snap);
+        if let Some(snap) = mvcc {
+            (crate::host::bindings().crt.sift_xid_cache_init)(&mut seen, snap.as_ptr());
         } else {
             (crate::host::bindings().crt.sift_xid_horizon_init)(&mut horizon, CFullTransactionId { value: 0 });
         }
         let mut is_there = |xid| {
-            if mvcc {
+            if mvcc.is_some() {
                 !matches!(
                     (crate::host::bindings().crt.sift_xid_cache_status)(&mut seen, xid),
                     XACT_ABORTED | SIFT_XSTAT_NOT_SEEN
@@ -317,7 +316,7 @@ unsafe fn visible_refs(
         for at in 0..refs.len() {
             let href = refs[at];
             let there = !xid_is_normal(href.xmin) || is_there(href.xmin);
-            if there && (deleted.is_null() || !sift_f2d_pdel_idx_has(deleted.cast(), href.ctid.to_u64())) {
+            if there && deleted.is_none_or(|px| !sift_f2d_pdel_idx_has(ptr::from_ref(px).cast(), href.ctid.to_u64())) {
                 refs[count] = href;
                 count += 1;
             }

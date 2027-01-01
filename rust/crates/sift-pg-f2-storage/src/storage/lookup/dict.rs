@@ -30,10 +30,10 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
         let nr = usize::try_from(nrows).unwrap_or(0);
         let (fsl, fnl, fl_nl, fl_tg, sel, dst) = (
             opt_slice(fks, nr),
-            (!fk_nulls.is_null()).then(|| opt_slice(fk_nulls, nr)),
-            (!flag_nulls.is_null()).then(|| opt_slice(flag_nulls, nr)),
-            (!flag_tags.is_null()).then(|| opt_slice(flag_tags, nr)),
-            (!selected.is_null()).then(|| opt_slice(selected, nr)),
+            sift_pg_base::guard::some_slice(fk_nulls, nr),
+            sift_pg_base::guard::some_slice(flag_nulls, nr),
+            sift_pg_base::guard::some_slice(flag_tags, nr),
+            sift_pg_base::guard::some_slice(selected, nr),
             opt_slice_mut(out_fks, nr),
         );
         let collected = collect_granule_prefetch_fks(fsl, fnl, has_flag, fl_nl, fl_tg, sel);

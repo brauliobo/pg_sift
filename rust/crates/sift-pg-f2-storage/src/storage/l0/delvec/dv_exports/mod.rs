@@ -13,11 +13,11 @@ use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gra
 use crate::storage::l0::delvec::dv::*;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::xact;
-pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
+pub unsafe fn sift_dv_granule(dv: &CDv, granule: u32) -> *const CDvGran {
     unsafe {
         let dv = &*dv;
         let grans = sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize);
@@ -27,25 +27,7 @@ pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
         }
     }
 }
-pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
-    unsafe {
-        let a = if !left.is_null() { sift_dv_granule(left, lg) } else { ptr::null() };
-        let b = if !right.is_null() { sift_dv_granule(right, rg) } else { ptr::null() };
-        if a == b {
-            return true;
-        }
-        if a.is_null() || b.is_null() {
-            return false;
-        }
-        let (ar, br) = (&*a, &*b);
-        if ar.ndead != br.ndead {
-            return false;
-        }
-        let n = ar.ndead as usize;
-        sift_pg_base::guard::opt_slice(ar.rows, n) == sift_pg_base::guard::opt_slice(br.rows, n)
-    }
-}
-pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
+pub unsafe fn sift_dv_ndead(dv: &CDv) -> u64 {
     unsafe {
         let (dv, mut n) = (&*dv, 0u64);
         for i in 0..dv.ndirty as usize {
@@ -54,121 +36,73 @@ pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
         n
     }
 }
-pub unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry {
-    unsafe {
-        let g = &*g;
-        let rows = sift_pg_base::guard::opt_slice(g.rows, g.ndead.max(0) as usize);
-        if let Ok(idx) = rows.binary_search(&row) {
-            *dead = true;
-            return if g.xmax.is_null() { ptr::null() } else { g.xmax.add(idx) };
-        }
-        *dead = false;
-        ptr::null()
-    }
+pub unsafe fn sift_dv_find(g: &CDvGran, row: u16) -> Option<CDvXmaxEntry> {
+    let rows = unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead.max(0) as usize) };
+    let i = rows.binary_search(&row).ok()?;
+    Some(if g.xmax.is_null() { CDvXmaxEntry { xmax: 0, cmax: 0 } } else { unsafe { *g.xmax.add(i) } })
 }
-pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
-    let d = unsafe { &*d };
+pub fn sift_dv_settle_due(d: &CPartDesc, horizon: u64) -> bool {
     let (dv_blk, flags, dv_max_xid) = (d.dv_blk, d.flags, d.dv_max_xid);
     dv_blk != INVALID_BLOCK_NUMBER
         && (fxid_is_valid(dv_max_xid) || (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0)
         && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
 }
-pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
+pub unsafe fn sift_dv_gran_free(g: &mut CDvGran) {
     unsafe {
         let g = &*g;
         scope_free(g.rows);
         scope_free(g.xmax);
     }
 }
-pub unsafe fn sift_r3_dv_row_deleted(
-    g: *const CDvGran,
-    row: u16,
-    xc: *mut CXidCacheBuf,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut dead = false;
-        let x = sift_dv_find(g, row, &mut dead);
-        let res = if !dead {
-            false
-        } else if xc.is_null() || (*g).xmax.is_null() {
-            true
-        } else {
-            let mut seen = false;
-            let xv = *x;
-            sift_pg_base::host_result!(sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen))?;
-            seen
-        };
-        *out = res;
-        Ok(())
-    }
+pub unsafe fn sift_dv_row_deleted(g: &CDvGran, row: u16, xc: Option<&mut CXidCacheBuf>) -> bool {
+    let Some(x) = (unsafe { sift_dv_find(g, row) }) else {
+        return false;
+    };
+    let Some(xc) = xc else {
+        return true;
+    };
+    g.xmax.is_null()
+        || unsafe { crate::storage::part::vis::sift_vis_deleted_cached(ptr::from_mut(xc).cast(), x.xmax, x.cmax) }
 }
-pub unsafe fn sift_r3_dv_mask64(
-    g: *const CDvGran,
+pub unsafe fn visit_deleted(g: &CDvGran, snap: Option<&HostSnap>, mut visit: impl FnMut(usize, u16)) -> u16 {
+    let mut xc = CXidCacheBuf([0; 536]);
+    if snap.is_some() && !g.xmax.is_null() {
+        unsafe { sift_r3_dv_xid_cache_init(&mut xc, snap) };
+    }
+    let mut count = 0;
+    for (i, &row) in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) }.iter().enumerate() {
+        if dv_row_seen(g, i, snap, &mut xc) {
+            visit(count, row);
+            count += 1;
+        }
+    }
+    count as u16
+}
+pub unsafe fn sift_r3_dv_mask64(g: &CDvGran, snap: Option<&HostSnap>, words: &mut [u64; SIFT_DV_MASK_WORDS]) -> u16 {
+    words.fill(0);
+    if snap.is_some_and(|s| unsafe { *s.as_ptr().cast::<c_int>() == SNAPSHOT_ANY }) {
+        return 0;
+    }
+    unsafe { visit_deleted(g, snap, |_, r| words[(r >> 6) as usize] |= 1u64 << (r & 63)) }
+}
+pub unsafe fn sift_dv_visible_rows(
+    g: &CDvGran,
     snap: Option<&HostSnap>,
-    words128: *mut u64,
-    out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    rows: &mut [core::mem::MaybeUninit<u16>],
+) -> u16 {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let snap = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
-            sift_pg_base::guard::opt_slice_mut(words128, SIFT_DV_MASK_WORDS)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {
-                *out = 0;
-                return Ok(());
+        visit_deleted(g, snap, |i, r| {
+            if let Some(slot) = rows.get_mut(i) {
+                slot.write(r);
             }
-            let g = &*g;
-            let mut xc = CXidCacheBuf([0; 536]);
-            if !snap.is_null() && !g.xmax.is_null() {
-                sift_r3_dv_xid_cache_init(&mut xc, snap);
-            }
-            let mut n = 0u16;
-            for i in 0..g.ndead as usize {
-                if dv_row_seen(g, i, snap, &mut xc)? {
-                    let r = *g.rows.add(i);
-                    *words128.add((r >> 6) as usize) |= 1u64 << (r & 63);
-                    n += 1;
-                }
-            }
-            *out = n;
-            Ok(())
         })
     }
 }
-pub unsafe fn sift_r3_dv_visible_rows(
-    g: *const CDvGran,
-    snap: *mut HostSnap,
-    out_rows: *mut u16,
-    max: u16,
-    out: *mut u16,
-) -> Result<(), SiftError> {
-    unsafe {
-        let g = &*g;
-        let mut xc = CXidCacheBuf([0; 536]);
-        if !snap.is_null() && !g.xmax.is_null() {
-            sift_r3_dv_xid_cache_init(&mut xc, snap);
-        }
-        let mut n = 0u16;
-        for i in 0..g.ndead as usize {
-            if dv_row_seen(g, i, snap, &mut xc)? {
-                if n < max {
-                    *out_rows.add(n as usize) = *g.rows.add(i);
-                }
-                n += 1;
-            }
-        }
-        *out = n;
-        Ok(())
-    }
+pub unsafe fn sift_dv_conflict_out(g: &CDvGran, rel: &HostRel, snap: Option<&HostSnap>) {
+    unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_conflict_out(g, rel, snap)) }
 }
-pub unsafe fn sift_dv_conflict_out(p_0: *const CDvGran, p_1: &sift_abi::HostRel, p_2: *mut HostSnap) {
-    unsafe { pg_result(p_1.as_ptr().cast(), || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
-}
-pub unsafe fn sift_r3_dv_conflict_out(g: *const CDvGran, rel: &HostRel, snap: *mut HostSnap) -> Result<(), SiftError> {
+unsafe fn sift_r3_dv_conflict_out(g: &CDvGran, rel: &HostRel, snap: Option<&HostSnap>) -> Result<(), SiftError> {
     unsafe {
-        let g = &*g;
         if g.xmax.is_null() {
             return Ok(());
         }
@@ -177,7 +111,7 @@ pub unsafe fn sift_r3_dv_conflict_out(g: *const CDvGran, rel: &HostRel, snap: *m
         let mut last = 0u32;
         for i in 0..g.ndead as usize {
             let xmax = (*g.xmax.add(i)).xmax;
-            if xmax == last || !xid_is_normal(xmax) || dv_row_seen(g, i, snap, &mut xc)? || xact::xid_is_current(xmax) {
+            if xmax == last || !xid_is_normal(xmax) || dv_row_seen(g, i, snap, &mut xc) || xact::xid_is_current(xmax) {
                 continue;
             }
             sift_r3_dv_conflict_out_try(rel, xmax, snap)?;
@@ -186,12 +120,7 @@ pub unsafe fn sift_r3_dv_conflict_out(g: *const CDvGran, rel: &HostRel, snap: *m
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_settle(
-    dv: *const CDv,
-    horizon: u64,
-    stripped: &mut u64,
-    out_dv: *mut *mut CDv,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_dv_settle(dv: &CDv, horizon: u64, stripped: &mut u64) -> Result<*mut CDv, SiftError> {
     unsafe {
         let dv = &*dv;
         let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
@@ -232,22 +161,21 @@ pub unsafe fn sift_r3_dv_settle(
             }
         }
         *stripped = strip;
-        *out_dv = out;
-        Ok(())
+        Ok(out)
     }
 }
 pub unsafe fn sift_r3_dv_write(
     rel: &HostRel,
-    dv: *const CDv,
+    dv: &CDv,
     part_id: u32,
-    desc: *mut CPartDesc,
+    desc: &mut CPartDesc,
     out_ext: &mut CExtent,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hz = dv_horizon_open()?;
         let (bytes, len32) = serialize_dv(&*dv, &[], &hz.ops)?;
         let stream = CDvStream { bytes, len: len32, _pad: 0, dv_gen: { (*dv).dv_gen } };
-        let desc = &mut *desc.cast::<sift_pg_base::abi::CSiftPartDesc>();
+        let desc = &mut *ptr::from_mut(desc).cast::<sift_pg_base::abi::CSiftPartDesc>();
         let res = sift_r3_dv_write_streams_try(rel, part_id, &[stream], &mut [desc], None);
         scope_free(bytes);
         res?;

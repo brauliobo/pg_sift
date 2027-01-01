@@ -12,7 +12,7 @@ pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut sift_abi::HostSlot) {
     unsafe { sift_rs_owned_drop(slot.cast()) };
 }
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
-    unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast())) };
 }
 pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(spec: *const CSiftPartSpec) -> Result<(), sift_host::SiftError> {

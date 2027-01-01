@@ -382,7 +382,8 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                         )
                     })?;
                     let mut bloom = want_bloom;
-                    let desc_ptr = &raw const (*pin.as_ptr()).desc;
+                    let desc = pin.as_ref().desc.get();
+                    let desc_ptr = core::ptr::from_ref(&desc);
                     pg_try(|eb| {
                         crate::leaf::pg_req::scan::sift_pg_f2scan_col_delta_part_att_bloom(
                             rel.as_ptr(),

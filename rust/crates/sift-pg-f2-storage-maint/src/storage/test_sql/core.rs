@@ -386,7 +386,7 @@ fn write_rows(
             cells[3].i = dv;
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(k, tid);
-            sift_r3_rowbuf_add(&mut rb, tid, xmin, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null())?;
+            sift_r3_rowbuf_add(&mut rb, tid, xmin, 0, 0, Some(&key), &cells, &[])?;
         }
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.as_ptr().cast(), (&raw const spec).cast());
         let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();

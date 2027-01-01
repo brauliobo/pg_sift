@@ -26,7 +26,7 @@ use crate::source::pred::CColView;
 pub use crate::source::store_plan::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_SLAB};
+use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_agg_exec::f2_proj::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -349,43 +349,25 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         })?;
         let dir = gdr_ptr2.cast::<CGranuleDesc>();
         let ngran = part.hdr().ngranules;
-        let mut grows: Vec<u16> = sift_pg_base::guard::opt_slice(dir, ngran as usize).iter().map(|g| g.nrows).collect();
-        let mut dvr_ptr3: *mut u8 = core::ptr::null_mut();
-        pg_try(|eb| {
-            scan::sift_pg_f2scan_dv_read(
-                h.rel.cast(),
-                d.cast(),
-                grows.as_mut_ptr().cast(),
-                (&raw mut dvr_ptr3).cast(),
-                pid,
-                eb,
-            )
-        })?;
-        let dv = dvr_ptr3;
-        let ndead = sift_dv_ndead(dv.cast()).max(1) as usize;
-        let dead = alloc_typed::<u64>(ndead, false)?;
-        let mut rows = [0u16; SIFT_GRANULE_ROWS];
-        let mut n = 0usize;
-        let dv_ref = &*dv.cast::<sift_pg_f2_storage::storage::l0::delvec::CDv>();
+        let grows: Vec<u16> = sift_pg_base::guard::opt_slice(dir, ngran as usize).iter().map(|g| g.nrows).collect();
+        use sift_pg_f2_storage::storage::l0::{
+            del::pend::sift_r3_pdel_idx_build,
+            delvec::{sift_r3_dv_read_stream, visit_deleted},
+        };
+        let dv = sift_r3_dv_read_stream(&*h.rel.cast(), &*d.cast(), &grows, &mut 0)?;
+        let dv_ref = &*dv;
+        let mut dead = Vec::with_capacity(sift_dv_ndead(dv_ref) as usize);
+        let mut rows = Vec::new();
         for k in 0..dv_ref.ndirty.max(0) as usize {
             let dg = dv_ref.gran.add(k);
             let dg_ref = &*dg;
             if !ssi.is_null() {
                 pg_try(|eb| scan::sift_pg_f2scan_dv_conflict_out(dg.cast(), ssi.cast(), h.snap.cast(), eb))?;
             }
-            let mut vr_oid0: u32 = Default::default();
-            pg_try(|eb| {
-                scan::sift_pg_f2scan_dv_visible_rows(
-                    dg.cast(),
-                    h.snap.cast(),
-                    (rows.as_mut_ptr()).cast(),
-                    &raw mut vr_oid0,
-                    SIFT_GRANULE_ROWS as u32,
-                    eb,
-                )
-            })?;
+            rows.clear();
+            visit_deleted(dg_ref, h.snap.as_ref(), |_, row| rows.push(row));
             pg_try(|eb| sift_f2as_interrupts(eb))?;
-            if vr_oid0 > 0 {
+            if !rows.is_empty() {
                 let mut tr_ptr3: *mut u8 = core::ptr::null_mut();
                 pg_try(|eb| {
                     scan::sift_pg_f2scan_part_read_tids(
@@ -398,19 +380,16 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
                     )
                 })?;
                 let tids = tr_ptr3.cast::<u64>();
-                for &row in &rows[..vr_oid0 as usize] {
-                    *dead.add(n) = *tids.add(usize::from(row));
-                    n += 1;
+                for &row in &rows {
+                    dead.push(*tids.add(usize::from(row)));
                 }
                 pfree(tids.cast());
             }
         }
-        if n == 0 {
+        if dead.is_empty() {
             return Ok(ptr::null_mut());
         }
-        let mut pbr_ptr1: *mut u8 = core::ptr::null_mut();
-        pg_try(|eb| scan::sift_pg_f2scan_pdel_idx_build(dead.cast(), (&raw mut pbr_ptr1).cast(), n as c_int, eb))?;
-        Ok(pbr_ptr1.cast())
+        Ok(sift_r3_pdel_idx_build(&dead)?.cast())
     }
 }
 #[repr(C)]

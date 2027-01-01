@@ -397,7 +397,7 @@ pub(super) fn scan_pin_is_cached(rel: &HostRel, desc: &CSiftPartDesc) -> Result<
     unsafe {
         pg_try(move || {
             let st = crate::f2::storage::store::sift_f2_store_open(rel.as_ptr());
-            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_is_cached(rel, st, from_ref(desc).cast())
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_is_cached(rel, st.as_ref(), &*from_ref(desc).cast())
         })
     }
 }
@@ -617,11 +617,10 @@ pub(super) fn scan_slab_rows<'a>(
     cols: Option<&[bool]>,
 ) -> Result<LentRows<'a, Rows>, SiftError> {
     let mut rows = new_rows(&f.spec)?;
-    let snap_ptr = opt_snap(snap);
     // SAFETY: the scan has the relation, the entry and the snapshot open.
     unsafe {
         let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel, e))? } else { l0_head };
-        read_slab(rel, e.part_id, head, &f.spec, snap_ptr, &Pick { tid: None, cols }, Some(&mut rows))?;
+        read_slab(rel, e.part_id, head, &f.spec, snap, &Pick { tid: None, cols }, Some(&mut rows))?;
     }
     lend(rows, &f.spec)
 }

@@ -122,7 +122,7 @@ pub(crate) unsafe fn cc_cd_fits_read_try(
 /* ---- GCache (Granule / Frame / Row-Pack) host hooks ---- */
 pub(crate) fn gc_g_key(rel: &HostRel, pin: &CSiftF2PartPin, granule_id: u32, schema_hash: u32) -> (GKey, u32) {
     let (locator, hash) = cache_relation(rel);
-    (GKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.header_blk, granule_id, schema_hash }, hash)
+    (GKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.get().header_blk, granule_id, schema_hash }, hash)
 }
 use sift_pg_base::pg::dlist;
 use sift_pg_sys::pg::{dlist_head, dlist_node};
@@ -177,7 +177,7 @@ pub(crate) unsafe fn gc_g_drop_entry(HostGSlot { c_entry: e_raw, gb, .. }: HostG
         g.on_idle = None;
         g.cache_entry = ptr::null_mut();
         g.cached = false;
-        sift_f2_gbuf_unref(gb.cast());
+        sift_f2_gbuf_unref(&*gb.cast());
         sift_host_free(e_raw);
         sift_mem_trim_if_free(256 * 1024);
     }
@@ -224,7 +224,7 @@ pub(crate) unsafe fn gc_g_load_lazy_try<'a>(
 pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), SiftError> {
     let gb = buffer.as_ptr();
     unsafe {
-        sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx()?.as_ptr().cast());
+        sift_cache_adopt_in_raw(&*(*gb).cx.cast(), &*sift_f2_pg_top_xact_cx()?.as_ptr().cast());
         sift_f2_gbuf_track_xact(&*gb.cast());
     }
     Ok(())
@@ -243,7 +243,7 @@ pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
         }
         let e = &mut *raw.cast::<CF2GcEntry>();
         e.key = k;
-        sift_cache_adopt_in_raw((*gb).cx.cast(), gcx);
+        sift_cache_adopt_in_raw(&*(*gb).cx.cast(), &*gcx);
         sift_f2_gbuf_untrack_xact(&*gb.cast());
         (*gb).cached = true;
         sift_f2_gbuf_ref(&*gb);
@@ -376,7 +376,7 @@ pub(crate) unsafe fn gc_f_copy_keep_try(cx: McxtRef<'_>, slot: HostFSlot) -> Res
 }
 pub(crate) fn gc_b_key(rel: &HostRel, pin: &CSiftF2PartPin, blk: u32) -> (BKey, bool, u32) {
     let (locator, hash) = cache_relation(rel);
-    (BKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.header_blk, blk }, pin.uncached.get(), hash)
+    (BKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.get().header_blk, blk }, pin.uncached.get(), hash)
 }
 pub unsafe fn gc_b_drop_unkept() {
     unsafe {

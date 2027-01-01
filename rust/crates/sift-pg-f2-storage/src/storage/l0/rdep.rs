@@ -24,7 +24,7 @@ pub struct SiftRdepRec {
 }
 /// C-ABI mirror of `SiftRdepBuilder` in `src/col/f2/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 pub struct SiftRdepBuilder {
     pub cx: *mut HostMemCtx,
     pub recs: *mut SiftRdepRec,
@@ -54,81 +54,19 @@ pub(crate) fn cmp_rdep_tuple(a: (u8, u64, u64, u16, &[u8]), b: (u8, u64, u64, u1
         .then_with(|| a.3.cmp(&b.3))
         .then_with(|| if a.3 > 0 { a.4.cmp(b.4) } else { Ordering::Equal })
 }
-#[inline]
-unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
-    if p.is_null() { None } else { Some(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) }) }
+pub fn sift_rdep_builder_init(cx: Option<&HostMemCtx>, max_bytes: u64) -> SiftRdepBuilder {
+    SiftRdepBuilder { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), max_bytes, ..Default::default() }
 }
-#[derive(Debug)]
-pub struct SiftRdepEncodeCompositeArgs {
-    pub p0: *const c_char,
-    pub len0: u32,
-    pub p1: *const c_char,
-    pub len1: u32,
-    pub p2: *const c_char,
-    pub len2: u32,
-    pub dst: *mut c_char,
-    pub dst_cap: u32,
-}
-pub unsafe fn sift_rdep_encode_composite(
-    SiftRdepEncodeCompositeArgs { p0, len0, p1, len1, p2, len2, dst, dst_cap }: SiftRdepEncodeCompositeArgs,
-) -> u32 {
+pub unsafe fn sift_rdep_builder_free(builder: &mut SiftRdepBuilder) {
     unsafe {
-        if dst.is_null() {
-            return 0;
-        }
-        let (s0, s1, s2) = (opt_c_bytes(p0, len0), opt_c_bytes(p1, len1), opt_c_bytes(p2, len2));
-        let Ok(encoded) = encode_composite_key(s0, s1, s2) else {
-            return 0;
-        };
-        if encoded.len() > dst_cap as usize || encoded.len() > RDEP_MAX_CANON_KEY {
-            return 0;
-        }
-        sift_pg_base::guard::write_slice(dst.cast::<u8>(), encoded.as_ref());
-        encoded.len() as u32
-    }
-}
-pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: Option<&HostMemCtx>, max_bytes: u64) {
-    if b.is_null() {
-        return;
-    }
-    unsafe {
-        b.write(SiftRdepBuilder {
-            cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
-            recs: ptr::null_mut(),
-            nrecs: 0,
-            rcap: 0,
-            keys: ptr::null_mut(),
-            keys_len: 0,
-            keys_cap: 0,
-            max_bytes,
-            overflow: false,
-        });
-    }
-}
-pub unsafe fn sift_rdep_builder_free(b: *mut SiftRdepBuilder) {
-    unsafe {
-        if b.is_null() {
-            return;
-        }
-        let builder = &mut *b;
         if !builder.recs.is_null() {
             sift_host_free(builder.recs);
         }
         if !builder.keys.is_null() {
             sift_host_free(builder.keys);
         }
-        *builder = SiftRdepBuilder {
-            cx: ptr::null_mut(),
-            recs: ptr::null_mut(),
-            nrecs: 0,
-            rcap: 0,
-            keys: ptr::null_mut(),
-            keys_len: 0,
-            keys_cap: 0,
-            max_bytes: 0,
-            overflow: false,
-        };
     }
+    *builder = Default::default();
 }
 fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     if b.nrecs < b.rcap {
@@ -176,36 +114,18 @@ pub unsafe fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, bin
 }
 
 pub unsafe fn sift_rdep_add_composite(
-    b: *mut SiftRdepBuilder,
+    builder: &mut SiftRdepBuilder,
     domain: u8,
     binding_id: u64,
     key_hash: u64,
-    p0: *const c_char,
-    len0: u32,
-    p1: *const c_char,
-    len1: u32,
-    p2: *const c_char,
-    len2: u32,
+    parts: [Option<&[u8]>; 3],
     slice_id: u32,
 ) {
     unsafe {
-        if b.is_null() {
-            return;
-        }
-        let builder = &mut *b;
         if builder.overflow {
             return;
         }
-        let mut need = 12u64;
-        if !p0.is_null() {
-            need += u64::from(len0);
-        }
-        if !p1.is_null() {
-            need += u64::from(len1);
-        }
-        if !p2.is_null() {
-            need += u64::from(len2);
-        }
+        let need = 12 + parts.iter().flatten().map(|p| p.len() as u64).sum::<u64>();
         let rec_sz = core::mem::size_of::<SiftRdepRec>() as u64;
         if need > RDEP_MAX_CANON_KEY as u64
             || builder.keys_len + need > u64::from(u32::MAX)
@@ -231,16 +151,12 @@ pub unsafe fn sift_rdep_add_composite(
             builder.keys_cap = next;
         }
         let off = builder.keys_len as u32;
-        let _ = sift_rdep_encode_composite(SiftRdepEncodeCompositeArgs {
-            p0,
-            len0,
-            p1,
-            len1,
-            p2,
-            len2,
-            dst: builder.keys.add(off as usize),
-            dst_cap: need as u32,
-        });
+        let [a, b, c] = parts;
+        let Ok(bytes) = encode_composite_key(a, b, c) else {
+            builder.overflow = true;
+            return;
+        };
+        sift_pg_base::guard::write_slice(builder.keys.add(off as usize).cast(), &bytes);
         builder.keys_len += need;
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
@@ -321,13 +237,9 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-pub unsafe fn sift_rdep_builder_finish(b: *mut SiftRdepBuilder, max_slice: u32, len_out: &mut u64) -> *mut u8 {
+pub unsafe fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice: u32, len_out: &mut u64) -> *mut u8 {
     unsafe {
         *len_out = 0;
-        if b.is_null() {
-            return ptr::null_mut();
-        }
-        let builder = &mut *b;
         if builder.overflow || builder.nrecs == 0 || builder.recs.is_null() {
             return ptr::null_mut();
         }

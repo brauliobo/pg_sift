@@ -2,26 +2,8 @@ use super::*;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_r3_dv_extents(
-    rel: &HostRel,
-    d: &CSiftPartDesc,
-    out: *mut *mut CExtent,
-    out_n: &mut c_int,
-) -> Result<(), SiftError> {
-    with_dv_extents(rel, d, |exts| {
-        let buf = if exts.is_empty() {
-            ptr::null_mut()
-        } else {
-            unsafe {
-                let buf = scope_alloc(core::mem::size_of_val(exts), false)?.cast::<CExtent>();
-                sift_pg_base::guard::write_slice(buf, exts);
-                buf
-            }
-        };
-        unsafe { out.write(buf) };
-        *out_n = exts.len() as c_int;
-        Ok(())
-    })
+pub fn sift_r3_dv_extents(rel: &HostRel, d: &CSiftPartDesc) -> Result<Vec<CExtent>, SiftError> {
+    with_dv_extents(rel, d, |exts| Ok(exts.to_vec()))
 }
 pub fn sift_r3_dv_release(rel: &HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     with_dv_extents(rel, d, |exts| {
@@ -31,34 +13,23 @@ pub fn sift_r3_dv_release(rel: &HostRel, d: &CSiftPartDesc) -> Result<(), SiftEr
         sift_r3_dv_fsm_release_try(rel, exts)
     })
 }
-pub unsafe fn sift_r3_dv_extents_push(
+pub fn sift_r3_dv_extents_push(
     rel: &HostRel,
     d: &CSiftPartDesc,
-    v: *mut *mut CExtent,
-    n: *mut c_int,
+    mut release: sift_pg_core::sys::root::extent::ReleaseExtents<'_>,
 ) -> Result<(), SiftError> {
-    with_dv_extents(rel, d, |exts| {
-        unsafe {
-            if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(v.cast(), n) {
-                dst.append_parts(exts.as_ptr().cast(), exts.len() as c_int)?;
-            }
-        };
-        Ok(())
-    })
+    with_dv_extents(rel, d, |exts| release.append(exts))
 }
 pub use crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl;
 pub unsafe fn sift_r3_dv_read_stream(
-    rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    granule_rows: *const u16,
-    stream_len: *mut u32,
-    out: *mut *mut CDv,
-) -> Result<(), sift_host::SiftError> {
-    let dv = unsafe { dv_read_stream_impl(rel, &*desc.cast::<CSiftPartDesc>(), granule_rows, stream_len)? };
-    unsafe { *out = dv };
-    Ok(())
+    rel: &HostRel,
+    desc: &CPartDesc,
+    granule_rows: &[u16],
+    stream_len: &mut u32,
+) -> Result<*mut CDv, SiftError> {
+    unsafe { dv_read_stream_impl(rel, &*ptr::from_ref(desc).cast(), granule_rows, stream_len) }
 }
-pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<*mut u64, SiftError> {
     unsafe {
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
@@ -66,56 +37,33 @@ pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<()
         for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
             *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
         }
-        *out = bits;
-        Ok(())
+        Ok(bits)
     }
 }
 pub unsafe fn sift_r3_dv_read_masks(
     rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    dir: *const CGranuleDesc,
-    ngranules: u32,
-    out: &mut *mut CDvMask,
-) -> Result<(), sift_host::SiftError> {
+    desc: &CPartDesc,
+    dir: &[CGranuleDesc],
+) -> Result<*mut CDvMask, SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let scratch = sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr())?;
-        let masks = scope_alloc((ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(), true)?.cast::<CDvMask>();
-        let caller = sift_pg_base::pg::mcxt_current();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
-        let res = (|| -> Result<(), SiftError> {
-            let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
-            for i in 0..ngranules as usize {
-                let nr = dir.byte_add(i * 64 + 12).cast::<u16>().read_unaligned();
-                *rows.add(i) = nr;
+        let masks = scope_alloc(dir.len().max(1) * core::mem::size_of::<CDvMask>(), true)?.cast::<CDvMask>();
+        let _scratch = super::super::consolidate::ScratchCxGuard::enter(c"sift vacuum dv walk")?;
+        let rows: Vec<_> = dir.iter().map(|gd| gd.nrows).collect();
+        let mut hc = CXidHorizonCacheBuf([0; 528]);
+        sift_r3_dv_horizon_init_try(&mut hc, 0)?;
+        let mut walk = DvWalk::begin(rel, &*ptr::from_ref(desc).cast(), &rows)?;
+        let mut g = <CDvGran as FromZeros>::new_zeroed();
+        while walk.next(&mut g)? {
+            let _ = gran_unabort(&mut g, &mut hc)?;
+            if g.ndead > 0 {
+                let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
+                let bits = sift_r3_dv_gran_bits(&g)?;
+                *masks.add(g.granule_id as usize) = CDvMask { bits, ndead: g.ndead, _pad: 0 };
             }
-            let mut hc = CXidHorizonCacheBuf([0; 528]);
-            sift_r3_dv_horizon_init_try(&mut hc, 0)?;
-            let rows = opt_slice(rows, ngranules as usize);
-            let mut walk = DvWalk::begin(rel, &*desc.cast::<CSiftPartDesc>(), rows)?;
-            let mut g = <CDvGran as FromZeros>::new_zeroed();
-            while walk.next(&mut g)? {
-                let _ = gran_unabort(&mut g, &mut hc)?;
-                if g.ndead > 0 {
-                    let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
-                    let words = (g.granule_rows as usize).div_ceil(64);
-                    let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-                    for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
-                        *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
-                    }
-                    *masks.add(g.granule_id as usize) = CDvMask { bits, ndead: g.ndead, _pad: 0 };
-                }
-                sift_dv_gran_free(&mut g);
-            }
-            Ok(())
-        })();
-        {
-            drop(_mcxt);
-            sift_r3_dv_delete_release_cx(scratch.cast());
+            sift_dv_gran_free(&mut g);
         }
-        res?;
-        *out = masks;
-        Ok(())
+        Ok(masks)
     }
 }
 pub fn with_dv_image<T>(

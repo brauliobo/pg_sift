@@ -84,17 +84,6 @@ fn leaf_type(d: &SiftColDef) -> u8 {
     }
 }
 #[inline]
-unsafe fn col_def_shape_lane(d: *const SiftColDef, want_shape: i32) -> bool {
-    unsafe {
-        let def = &*d;
-        if def.lane == 0 || (def.flags & SIFT_COLD_SHAPE) == 0 {
-            return false;
-        }
-        let head = &*d.sub(usize::from(def.lane));
-        head.shape() == want_shape
-    }
-}
-#[inline]
 fn card_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane == 1 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
@@ -203,12 +192,18 @@ fn set_covers_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let need = (span as usize) + 1;
     idx + need <= sorted.len() && sorted[idx] == lo && sorted[idx + need - 1] == hi
 }
-fn int_in_verdict(p: &SiftColPred, zmin: i64, zmax: i64, every: bool, ps: *const SiftPredSetPrefix) -> ZoneVerdict {
+fn int_in_verdict(
+    p: &SiftColPred,
+    zmin: i64,
+    zmax: i64,
+    every: bool,
+    ps: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftPredSetPrefix>>,
+) -> ZoneVerdict {
     unsafe {
-        if !ps.is_null() {
+        if let Some(ps) = ps {
             let mut n = 0u32;
             let ivals = (crate::host::bindings().agg.sift_f2_pred_i64_set)(
-                crate::host::input_ptr(ps),
+                crate::host::input_ptr(ps.as_ptr()),
                 p as *const SiftColPred,
                 &mut n,
             );
@@ -227,7 +222,7 @@ fn int_in_verdict(p: &SiftColPred, zmin: i64, zmax: i64, every: bool, ps: *const
         }
         let vals = pred_vals(p);
         let mut any = false;
-        let check_cover = every && !ps.is_null() && zmin < zmax;
+        let check_cover = every && ps.is_some() && zmin < zmax;
         let span = (zmax as u64).wrapping_sub(zmin as u64);
         let can_cover = check_cover && span < vals.len() as u64;
         if can_cover {
@@ -268,7 +263,12 @@ fn int_in_verdict(p: &SiftColPred, zmin: i64, zmax: i64, every: bool, ps: *const
         }
     }
 }
-fn int_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, ps: *const SiftPredSetPrefix) -> ZoneVerdict {
+fn int_verdict(
+    d: &SiftColDef,
+    p: &SiftColPred,
+    z: &SiftZone,
+    ps: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftPredSetPrefix>>,
+) -> ZoneVerdict {
     if (z.flags & SIFT_ZONE_NONE) != 0 {
         return if p.op != SIFT_COL_CMP_ISNULL { ZoneVerdict::ZNone } else { ZoneVerdict::ZMaybe };
     }
@@ -414,7 +414,9 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 float_verdict(def, pred, zone, nrows)
             };
         }
-        let allowed_lane = def.lane == 0 || card_lane(def) || col_def_shape_lane(d, 2) || col_def_shape_lane(d, 1);
+        let allowed_lane = def.lane == 0
+            || card_lane(def)
+            || (def.flags & SIFT_COLD_SHAPE != 0 && matches!((*d.sub(usize::from(def.lane))).shape(), 1 | 2));
         if def.col_type == SIFT_COLT_OTHER
             || def.store != SIFT_COLS_INT
             || is_wide
@@ -424,6 +426,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         {
             return ZoneVerdict::ZMaybe;
         }
-        int_verdict(def, pred, zone, ps)
+        int_verdict(def, pred, zone, sift_pg_base::pg::borrow::PgRef::from_raw(ps))
     }
 }

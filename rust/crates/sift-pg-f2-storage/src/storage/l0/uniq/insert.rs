@@ -27,8 +27,8 @@ fn key_lock(index: &HostRel, hash: u32) -> HeavyLock {
 /// A row that the executor adds. Its values and nulls have an entry for each column of the index.
 struct NewRow<'a> {
     index: &'a HostRel,
-    values: *const Datum,
-    nulls: *const bool,
+    values: &'a [Datum],
+    nulls: &'a [bool],
     tid: CItemPointerData,
 }
 
@@ -41,8 +41,8 @@ impl NewRow<'_> {
             let (cid, sub) = (pg::GetCurrentCommandId(true), pg::GetCurrentSubTransactionId());
             sift_f2_stage_row(
                 index.as_ptr(),
-                values.cast(),
-                nulls,
+                values.as_ptr().cast(),
+                nulls.as_ptr(),
                 tid,
                 CStageBy { xid, cid, sub, ..Default::default() },
             );
@@ -54,13 +54,13 @@ impl NewRow<'_> {
 ///
 /// # Safety
 /// `info` is what the executor uses for this index in the running statement, and nobody else borrows it.
-unsafe fn reader_of<'a>(index: &HostRel, info: *mut PgIndexInfo) -> Result<&'a KeyReader, SiftError> {
-    let kept = info.cast::<IndexInfo>();
+unsafe fn reader_of<'a>(index: &HostRel, info: &'a mut PgIndexInfo) -> Result<&'a KeyReader, SiftError> {
+    let kept = ptr::from_mut(info).cast::<IndexInfo>();
     // SAFETY: the caller vouches for the info. What it keeps for us lives in the context of the statement.
     unsafe {
         if (*kept).ii_AmCache.is_null() {
             let memory = McxtRef::from_raw((*kept).ii_Context.cast());
-            (*kept).ii_AmCache = memory.own(KeyReader::new(index, &*info, memory)?)?.as_opaque();
+            (*kept).ii_AmCache = memory.own(KeyReader::new(index, info, memory)?)?.as_opaque();
         }
         let reader = PgOwned::<KeyReader>::from_opaque((*kept).ii_AmCache)?.into_mut();
         reader.map(|reader| &*reader).ok_or_else(|| SiftError::invariant("a statement lost the reader of its keys"))
@@ -150,8 +150,13 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
     // SAFETY: the caller upholds the contract: both relations are open, and the row is complete.
     unsafe {
         pg_result_out(index, false, |unique| {
-            let reader = reader_of(&*index, info)?;
-            let row = NewRow { index: &*index, values: values.cast_const(), nulls, tid: *tid };
+            let reader = reader_of(&*index, &mut *info)?;
+            let row = NewRow {
+                index: &*index,
+                values: sift_pg_base::guard::opt_slice(values, reader.key.len()),
+                nulls: sift_pg_base::guard::opt_slice(nulls, reader.key.len()),
+                tid: *tid,
+            };
             *unique = insert(&row, &*table, reader, check)?;
             Ok(())
         })

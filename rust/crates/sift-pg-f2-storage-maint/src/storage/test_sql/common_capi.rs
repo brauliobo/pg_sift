@@ -126,16 +126,11 @@ pub unsafe extern "C" fn f2t_find_gen(parts: *mut CSiftPartDesc, n: c_int, pgen:
         })
     }
 }
-pub unsafe fn f2t_dir_rows(rel: &sift_abi::HostRel, p: *const CSiftPart) -> *mut u16 {
+pub unsafe fn f2t_dir_rows(rel: &sift_abi::HostRel, part: &CSiftPart) -> Vec<u16> {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                let rows = dir_rows_vec(rel, p)?;
-                let mem = pg_alloc(None, rows.len().max(1) * core::mem::size_of::<u16>(), false).cast::<u16>();
-                sift_pg_base::guard::write_slice(mem, rows.as_ref());
-                *out = mem;
-                Ok(())
-            })
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), Vec::new(), |rows| {
+            *rows = dir_rows_vec(rel, part)?;
+            Ok(())
         })
     }
 }

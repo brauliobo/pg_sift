@@ -1,7 +1,5 @@
 //! Writes the slab of a partition as a part, and keeps what the manifest knows of the keys and times of a slab.
 
-use core::ptr;
-
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::rows::batch::Pick;
@@ -25,31 +23,25 @@ use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
 use crate::f2::storage::l0::ops::slab::{read_slab, slab_publish};
 use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1,
-    SIFT_L0B_NONEMPTY, sift_f2_spec_key_sig, sift_r3_l0_bound_set_tid,
+    CL0Bounds, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
+    sift_f2_spec_key_sig, sift_r3_l0_bound_set_tid,
 };
 
-pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *const u8, hi: *const u8) {
-    unsafe {
-        b.flags |= SIFT_L0B_HAS_KEYS;
-        b.key_sig = key_sig;
-        sift_pg_base::guard::copy_opt(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
-        sift_pg_base::guard::copy_opt(hi, b.key_hi.as_mut_ptr(), SIFT_BOUND_BYTES);
-        sift_r3_l0_bound_set_tid(b.key_lo.as_mut_ptr(), 0);
-        sift_r3_l0_bound_set_tid(b.key_hi.as_mut_ptr(), SIFT_BOUND_TID_MAX);
-    }
+pub fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, key: &BoundBytes) {
+    b.flags |= SIFT_L0B_HAS_KEYS;
+    b.key_sig = key_sig;
+    b.key_lo = *key;
+    b.key_hi = *key;
+    sift_r3_l0_bound_set_tid(&mut b.key_lo, 0);
+    sift_r3_l0_bound_set_tid(&mut b.key_hi, SIFT_BOUND_TID_MAX);
 }
-pub unsafe fn sift_l0_bounds_empty_known(spec: *const sift_pg_base::abi::CSiftPartSpec) -> CL0Bounds {
+pub unsafe fn sift_l0_bounds_empty_known(spec: &CSiftPartSpec) -> CL0Bounds {
     let mut b = CL0Bounds::ZERO;
-    if spec.is_null() {
-        return b;
-    }
-    let sp = unsafe { &*spec };
-    if sp.nsort > 0 {
+    if spec.nsort > 0 {
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = unsafe { sift_f2_spec_key_sig(spec) };
     }
-    let tc = sp.time_cols;
+    let tc = spec.time_cols;
     for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
         if tc[s] > 0 {
             b.flags |= bit;
@@ -59,31 +51,22 @@ pub unsafe fn sift_l0_bounds_empty_known(spec: *const sift_pg_base::abi::CSiftPa
     }
     b
 }
-pub unsafe fn sift_l0_bounds_from_cells(
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    key: *const u8,
-    cells: *const u8,
-) -> CL0Bounds {
+pub unsafe fn sift_l0_bounds_from_cells(spec: &CSiftPartSpec, key: &BoundBytes, cells: &[CSiftCell]) -> CL0Bounds {
     unsafe {
         let mut b = CL0Bounds::ZERO;
-        if spec.is_null() || cells.is_null() {
-            return b;
-        }
         b.flags = SIFT_L0B_NONEMPTY;
-        let sp = &*spec;
-        if sp.nsort > 0 && !key.is_null() {
-            sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key, key);
+        if spec.nsort > 0 {
+            sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key);
         }
-        let nc = sp.ncols;
-        let kinds = sp.kinds;
-        let tc = sp.time_cols;
-        let cells = cells.cast::<CSiftCell>();
+        let nc = spec.ncols;
+        let kinds = spec.kinds;
+        let tc = spec.time_cols;
         for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
             let c = tc[s] - 1;
             if c < 0 || c >= nc || *kinds.add(c as usize) != (SIFT_CELL_INT as i32) {
                 continue;
             }
-            let cell = &*cells.add(c as usize);
+            let cell = &cells[c as usize];
             if cell.tag != 0 {
                 continue;
             }
@@ -118,9 +101,9 @@ pub(crate) fn flush_cold(
 ) -> Result<bool, SiftError> {
     // SAFETY: the relation is open and `spec` that of its parts.
     unsafe {
-        let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift l0 slab flush".as_ptr())?;
+        let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current().as_ref(), c"sift l0 slab flush")?;
         let mut rows = new_rows(spec)?;
-        let read = read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
+        let read = read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))?;
         slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
     }
 }

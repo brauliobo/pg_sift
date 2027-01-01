@@ -13,8 +13,7 @@ use crate::f2::storage::l0::del::bulk::{
 };
 use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{
-    CPendDelSnap, SiftR3PendDelReadChainArgs, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable,
-    sift_r3_pend_del_stamp, sift_r3_pend_del_trim_settled,
+    PendingChain, pend_del_stamp_impl, read_chain, sift_r3_pend_del_settleable, trim_settled_impl,
 };
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
@@ -38,7 +37,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, PartLock};
 use std::collections::HashSet;
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
-use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL};
+use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL, SIFT_PD_CHAIN_UNSETTLED};
 pub(super) unsafe fn build_remapped_set(rm: Option<&CSiftCdRemapMap>) -> HashSet<u64> {
     unsafe {
         let mut set = HashSet::new();
@@ -58,16 +57,12 @@ pub(super) unsafe fn del_entry_tail(
     tv: &mut CPartTailViewBuf,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let found = del_manifest_find_entry(
-            rel,
-            part_id,
-            key_lo.as_ptr(),
-            core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
-        )?;
+        let (found, entry) = del_manifest_find_entry(rel, part_id, Some(key_lo))?;
+        *e = entry;
         if !found {
             return Ok(false);
         }
-        sift_r3_del_part_tail_read_try(rel, core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(), tv)?;
+        sift_r3_del_part_tail_read_try(rel, &*core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(), tv)?;
         Ok(true)
     }
 }
@@ -96,49 +91,24 @@ pub(super) unsafe fn write_merged_dv(
         Ok(next)
     }
 }
-pub(super) unsafe fn compute_pend_settleable(
+fn compute_pend_settleable(
     rel: &HostRel,
     part_id: u64,
-    pend_pages: *const u32,
-    check_np: c_int,
+    pages: &[u32],
     nsettle: c_int,
     settled: u32,
-) -> Result<(c_int, c_int, u32), SiftError> {
-    unsafe {
-        let (mut nin_recs, mut npin) = (0, 0);
-        (sift_r3_pend_del_settleable(rel, part_id, pend_pages, check_np, nsettle, &mut nin_recs, &mut npin))?;
-        let pend_base = if npin > 0 { *pend_pages.add((npin - 1) as usize) } else { settled };
-        Ok((nin_recs, npin, pend_base))
-    }
+) -> Result<(c_int, usize, u32), SiftError> {
+    let (n, k) = sift_r3_pend_del_settleable(rel, part_id, pages, nsettle)?;
+    Ok((n, k, pages[..k].last().copied().unwrap_or(settled)))
 }
-pub(super) unsafe fn append_pend_release_extents(
-    rel_ext: &mut *mut CExtent,
-    nrel: &mut c_int,
-    pend_pages: *const u32,
-    npin: c_int,
-    npend_pages: c_int,
-    settled_pages: &[u32],
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut init_exts = Vec::new();
-        for i in npin..npend_pages {
-            init_exts.push(CExtent { start: *pend_pages.add(i as usize), nblocks: 1 });
-        }
-        for &start in settled_pages {
-            init_exts.push(CExtent { start, nblocks: 1 });
-        }
-        if !init_exts.is_empty() {
-            if let Some(mut dst) =
-                sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext as *mut *mut CExtent, nrel)
-            {
-                dst.append(&init_exts)?;
-            }
-        }
-    }
-    Ok(())
+use sift_pg_core::sys::root::extent::SiftExtVec;
+fn pending_extents(pages: &[u32], settled: &[u32]) -> Result<SiftExtVec, SiftError> {
+    let mut release = SiftExtVec::default();
+    let blocks: Vec<_> = pages.iter().chain(settled).map(|&start| CExtent { start, nblocks: 1 }).collect();
+    unsafe { release.release_list() }.append(&blocks)?;
+    Ok(release)
 }
-
-unsafe fn stage_fold_pend(
+fn stage_fold_pend(
     rel: &HostRel,
     part_id: u64,
     tv: &CPartTailViewBuf,
@@ -151,29 +121,26 @@ unsafe fn stage_fold_pend(
     suffix_wait: u16,
     pend_head_out: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut blk = sift_r3_del_pend_settle_try(rel, part_id, pend_base, keep)?;
+    let mut blk = sift_r3_del_pend_settle_try(rel, part_id, pend_base, keep)?;
+    ed.new_pend_del_blk = blk;
+    *pend_head_out = blk;
+    if !waiting.is_empty() {
+        blk = sift_r3_del_pend_chain_try(rel, part_id, blk, waiting, wait)?;
         ed.new_pend_del_blk = blk;
         *pend_head_out = blk;
-        if !waiting.is_empty() {
-            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, waiting, wait)?;
-            ed.new_pend_del_blk = blk;
-            *pend_head_out = blk;
-        }
-        if !suffix.is_empty() {
-            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, suffix, suffix_wait)?;
-            ed.new_pend_del_blk = blk;
-            *pend_head_out = blk;
-        }
-        ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
-        if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
-            let mut pst = CChainStamp::default();
-            sift_r3_pend_del_stamp(rel, part_id, ed.new_pend_del_blk, SIFT_PD_CHAIN_ALL, &mut pst)?;
-            ed.new_pend_del_pages = pst.pages;
-            ed.new_pend_del_recs = pst.count;
-        }
-        Ok(())
     }
+    if !suffix.is_empty() {
+        blk = sift_r3_del_pend_chain_try(rel, part_id, blk, suffix, suffix_wait)?;
+        ed.new_pend_del_blk = blk;
+        *pend_head_out = blk;
+    }
+    ed.set_pend_del = ed.new_pend_del_blk != tv.pd_head();
+    if ed.set_pend_del && ed.new_pend_del_blk != INVALID_BLOCK_NUMBER {
+        let pst = pend_del_stamp_impl(rel, part_id, ed.new_pend_del_blk, SIFT_PD_CHAIN_ALL)?;
+        ed.new_pend_del_pages = pst.pages;
+        ed.new_pend_del_recs = pst.count;
+    }
+    Ok(())
 }
 unsafe fn commit_edit_and_disarm(
     rel: &HostRel,
@@ -211,28 +178,26 @@ unsafe fn build_stage_and_commit(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
-    entry: &CSiftPartitionEntry,
-    tv: &CPartTailViewBuf,
+    current: (&CSiftPartitionEntry, &CPartTailViewBuf),
     updated: &[CSiftPartDesc],
-    rel_ext: *const CExtent,
-    nrel: c_int,
+    release: &SiftExtVec,
     fold: bool,
     keep: &[CPendDelRec],
     waiting: &[CPendDelRec],
     wait: u16,
-    suffix: &[CPendDelRec],
-    tail_wait: u16,
+    tail: (&[CPendDelRec], u16),
     guard: &mut BulkDeleteGuard,
     pend_rb: &mut PendRollbackGuard<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
+        let (entry, tv) = current;
         let mut ed = CDelCommitEdit {
             part_id,
             key_lo: key_lo.as_ptr(),
             update_parts: updated.as_ptr(),
             nupdate: updated.len() as c_int,
-            release: rel_ext,
-            nrelease: nrel,
+            release: release.ext,
+            nrelease: release.n,
             set_pend_del: false,
             new_pend_del_blk: INVALID_BLOCK_NUMBER,
             new_pend_del_pages: 0,
@@ -248,8 +213,8 @@ unsafe fn build_stage_and_commit(
                 keep,
                 waiting,
                 wait,
-                suffix,
-                tail_wait,
+                tail.0,
+                tail.1,
                 &mut pend_rb.pend_head,
             )?;
         }
@@ -277,12 +242,12 @@ pub(super) unsafe fn try_prepare_dv_delta(
             return Ok(ptr::null_mut());
         }
         let image = hit.dead_rows.ok_or_else(|| SiftError::invariant("deletion vector missing for delta"))?;
-        sift_r3_dv_prepare_delta(d, image, &hit.marks, dst_cx.as_ptr())
+        sift_r3_dv_prepare_delta(d, image, &hit.marks, dst_cx)
     }
 }
 unsafe fn scan_parts_until_budget<F>(
     args: &mut PartScanArgs<'_>,
-    cx_name: *const core::ffi::c_char,
+    cx_name: &core::ffi::CStr,
     mut on_hit: F,
 ) -> Result<(), SiftError>
 where
@@ -372,7 +337,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 }
                 let mut range_changed = false;
                 let ok = {
-                    let _acx = CxScopeGuard::enter(c"sift del bulk attempt".as_ptr())?;
+                    let _acx = CxScopeGuard::enter(c"sift del bulk attempt")?;
                     crate::storage::l0::del::bulk_orch::lf::lf_attempt(
                         rel,
                         part_id,
@@ -399,7 +364,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
         for tries in 0..=max_retries {
             let allow_flush = !nested && key_hi.is_none() && tries < max_retries;
             let result = {
-                let _lcx = CxScopeGuard::enter(c"sift del bulk locked".as_ptr())?;
+                let _lcx = CxScopeGuard::enter(c"sift del bulk locked")?;
                 locked::del_bulk_locked(rel, part_id, key_lo, key_hi, recs_in, fold, spec, &mut mem, allow_flush)?
             };
             match result {

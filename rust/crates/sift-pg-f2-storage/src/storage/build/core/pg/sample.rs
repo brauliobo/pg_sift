@@ -25,9 +25,9 @@ use sift_pg_sys::pg;
 pub unsafe fn sift_r3_bld_table_index_scan_try(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &mut sift_pg_sys::pg::IndexInfo,
     progress: bool,
-    build: &mut Build,
+    build: &mut Build<'_>,
     scan: *mut sift_abi::HostIndexScan,
 ) -> Result<f64, SiftError> {
     Ok(guard(|| unsafe {
@@ -35,7 +35,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
         pg::table_index_build_scan(
             heap,
             index,
-            info.cast(),
+            ptr::from_mut(info),
             progress,
             Some(build_tuple),
             ptr::from_mut(build).cast(),
@@ -53,7 +53,7 @@ unsafe extern "C-unwind" fn build_tuple(
     build: *mut c_void,
 ) {
     unsafe {
-        let build = &mut *build.cast::<Build>();
+        let build = &mut *build.cast::<Build<'_>>();
         let n = (*build.index).column_count();
         let row = ScanRow {
             tid: &*tid.cast(),
@@ -86,9 +86,9 @@ pub unsafe fn sift_r3_bld_sample_plan_try(
     })?)
 }
 
-struct SampleContext<'a, 'b> {
-    sample: &'a mut BuildSample<'b>,
-    info: *mut pg::IndexInfo,
+struct SampleContext<'a, 'b, 'r> {
+    sample: &'a mut BuildSample<'b, 'r>,
+    info: &'a mut pg::IndexInfo,
     estate: *mut pg::EState,
     econtext: *mut pg::ExprContext,
     predicate: *mut pg::ExprState,
@@ -96,28 +96,32 @@ struct SampleContext<'a, 'b> {
 
 pub unsafe fn sift_r3_bld_sample_visit_try(
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    plan: *const CColSample,
-    sample: &mut BuildSample<'_>,
-    sample_cx: *mut sift_abi::HostMemCtx,
+    info: &mut sift_pg_sys::pg::IndexInfo,
+    plan: &CColSample,
+    sample: &mut BuildSample<'_, '_>,
+    sample_cx: &sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
-        let info: *mut pg::IndexInfo = info.cast();
         let estate = pg::CreateExecutorState();
         let econtext = pg::GetPerTupleExprContext(estate);
         let predicate = pg::ExecPrepareQual((*info).ii_Predicate, estate);
         let mut context = SampleContext { sample, info, estate, econtext, predicate };
-        sift_col_sample_visit(heap.as_ptr(), plan.cast(), sample_slot, ptr::from_mut(&mut context).cast());
+        sift_col_sample_visit(
+            heap.as_ptr(),
+            ptr::from_ref(plan).cast(),
+            sample_slot,
+            ptr::from_mut(&mut context).cast(),
+        );
         pg::FreeExecutorState(estate);
         (*info).ii_ExpressionsState = ptr::null_mut();
-        sift_bl_note_sample_bytes(sample_cx);
+        sift_bl_note_sample_bytes(sample_cx.as_ptr());
     })?)
 }
 
 /// Adds the key of a row of the sample; says whether the row is one of the index.
 unsafe extern "C" fn sample_slot(slot: *mut c_void, range: c_int, context: *mut c_void) -> bool {
     unsafe {
-        let context = &mut *context.cast::<SampleContext<'_, '_>>();
+        let context = &mut *context.cast::<SampleContext<'_, '_, '_>>();
         let slot: *mut pg::TupleTableSlot = slot.cast();
         let mut values: [pg::Datum; pg::INDEX_MAX_KEYS as usize] = [0; pg::INDEX_MAX_KEYS as usize];
         let mut isnull = [false; pg::INDEX_MAX_KEYS as usize];

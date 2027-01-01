@@ -341,16 +341,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let dir = part_granule_dir_rs(rel.host(), part)?;
                     let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
                         let rows = dir_rows_vec(rel.host(), part)?;
-                        let mut dv_out = ptr::null_mut();
-                        let mut slen = 0u32;
-                        sift_r3_dv_read_stream(
-                            &*rel.raw(),
-                            (&raw const *d).cast::<CPartDesc>(),
-                            rows.as_ptr(),
-                            &mut slen,
-                            &mut dv_out,
-                        )?;
-                        dv_out
+                        sift_r3_dv_read_stream(&*rel.raw(), &*(&raw const *d).cast::<CPartDesc>(), &rows, &mut 0)?
                     } else {
                         ptr::null_mut()
                     };
@@ -365,17 +356,14 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     for g in 0..ng {
                         let tids = part_read_tids_rs(rel.host(), part, dir, g)?;
                         let nrows = (*dir.add(g as usize)).nrows;
-                        let dg = if !dv.is_null() && !stale { sift_dv_granule(dv, g) } else { ptr::null() };
+                        let dg = if !dv.is_null() && !stale { sift_dv_granule(&*dv, g) } else { ptr::null() };
                         let mut sel = [0u64; F2T_DV_MASK_WORDS];
                         for r in 0..nrows as usize {
                             sel[r >> 6] |= 1u64 << (r & 63);
                         }
                         if !dg.is_null() {
                             let mut dead = [0u64; F2T_DV_MASK_WORDS];
-                            let mut nd = 0u16;
-                            crate::guard::call_host(|eb| {
-                                sift_r3_dv_mask64(dg, snap.as_ref(), dead.as_mut_ptr(), &mut nd, eb)
-                            })?;
+                            let nd = sift_r3_dv_mask64(&*dg, snap.as_ref(), &mut dead);
                             if nd > 0 {
                                 for w in 0..F2T_DV_MASK_WORDS {
                                     sel[w] &= !dead[w];

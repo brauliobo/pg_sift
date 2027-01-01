@@ -487,21 +487,14 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_2: *const CDvOps,
     p_3: *mut u64,
 ) -> *mut c_char {
-    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_dvd_serialize(&*p_0, p_1, &*p_2, p_3, out)) }
-}
-pub unsafe fn sift_r3_dvd_serialize(
-    dv: &CDv,
-    dir: *const CGranuleDesc,
-    ops: &CDvOps,
-    len_out: *mut u64,
-    out: *mut *mut c_char,
-) -> Result<(), SiftError> {
     unsafe {
-        let dir = if dir.is_null() { &[] } else { sift_pg_base::guard::opt_slice(dir, dv.ngranules as usize) };
-        let (p, l) = serialize_dv(dv, dir, ops)?;
-        *len_out = l as u64;
-        *out = p;
-        Ok(())
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            let dir = sift_pg_base::guard::opt_slice(p_1, (*p_0).ngranules as usize);
+            let (bytes, len) = serialize_dv(&*p_0, dir, &*p_2)?;
+            *p_3 = u64::from(len);
+            *out = bytes;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_dv_write_streams_body(

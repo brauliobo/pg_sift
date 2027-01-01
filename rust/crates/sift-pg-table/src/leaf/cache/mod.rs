@@ -342,14 +342,14 @@ pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), Sift
     unsafe {
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
         cx.on_reset(cb, ptr::null_mut())?;
-        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx()?.as_ptr().cast());
+        sift_cache_adopt_in_raw(&*cx.as_ptr(), &*sift_f2_pg_top_xact_cx()?.as_ptr().cast());
         Ok(())
     }
 }
 pub unsafe fn cc_adopt_cached(cx: McxtRef<'_>) {
     let parent = CACHE_CX.get().cc_cx;
     unsafe {
-        sift_cache_adopt_in_raw(cx.as_ptr(), parent);
+        sift_cache_adopt_in_raw(&*cx.as_ptr(), &*parent);
         sift_cache_resync_context(cx.as_ptr());
     }
 }
@@ -485,28 +485,9 @@ pub(crate) unsafe fn cc_pd_load_try(
                 let _mcxt_guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 for tr in 1..=4 {
                     crate::leaf::check_interrupts()?;
-                    let mut n: c_int = 0;
-                    let mut pgs = ptr::null_mut();
-                    let mut np: c_int = 0;
-                    let mut recs = ptr::null_mut();
-                    sift_r3_pend_del_read_chain(
-                        rel,
-                        e.part_id,
-                        head,
-                        ptr::null_mut(),
-                        &mut n,
-                        &mut pgs,
-                        &mut np,
-                        None,
-                        false,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut recs,
-                    )?;
-                    let last_blk = if np > 0 && !pgs.is_null() { *pgs.add((np - 1) as usize) } else { head };
-                    if !pgs.is_null() {
-                        crate::host::pg_free(pgs.cast());
-                    }
+                    let (recs, pages) = sift_r3_pend_del_read_chain(rel, e.part_id, head)?;
+                    let last_blk = pages.last().copied().unwrap_or(head);
+                    let n = recs.len() as i32;
                     let mut buf = 0i32;
                     let mut page = ptr::null_mut();
                     sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
@@ -516,11 +497,9 @@ pub(crate) unsafe fn cc_pd_load_try(
                     is_stable = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
-                        log.deletes = recs;
+                        use sift_pg_base::pg::McxtOps as _;
+                        log.deletes = sift_pg_base::pg::context(cx).alloc_slice(&recs)?.as_mut_ptr();
                         break;
-                    }
-                    if !recs.is_null() {
-                        crate::host::pg_free(recs.cast());
                     }
                 }
                 let count = log.n.max(0) as usize;

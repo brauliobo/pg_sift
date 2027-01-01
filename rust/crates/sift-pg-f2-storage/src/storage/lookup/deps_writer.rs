@@ -110,7 +110,14 @@ unsafe fn deps_replay_refs(
                 (crate::host::bindings().preagg.sift_map_key_hash)(spec_sig, attr_data, attr_len, k0, kl0, k1, kl1);
             (crate::host::bindings().preagg.sift_gran_deps_add_map)(gbuf, mh as i64);
             let domain = SIFT_RDEP_DOMAIN_LOOKUP_MAP;
-            sift_rdep_add_composite(rdep, domain, spec64, mh, attr_data, attr_len, k0, kl0, k1, kl1, dst_slot);
+            sift_rdep_add_composite(
+                rdep,
+                domain,
+                spec64,
+                mh,
+                composite_parts([(attr_data, attr_len), (k0, kl0), (k1, kl1)]),
+                dst_slot,
+            );
         }
     }
     true
@@ -343,7 +350,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
             let data_bytes = sift_spool_len(spool.cast());
             let mut rdep_len = 0u64;
             let rdep_buf = if !rdep.is_null() {
-                let p = sift_rdep_builder_finish(rdep, ng, &mut rdep_len);
+                let p = sift_rdep_builder_finish(&mut *rdep, ng, &mut rdep_len);
                 if !p.is_null() {
                     #[cfg(feature = "testing")]
                     {
@@ -420,4 +427,8 @@ pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
             sift_spool_close(sp.cast());
         }
     }
+}
+
+pub(super) unsafe fn composite_parts<'a>(parts: [(*const core::ffi::c_char, u32); 3]) -> [Option<&'a [u8]>; 3] {
+    parts.map(|(p, n)| unsafe { sift_pg_base::guard::some_slice(p.cast(), n as usize) })
 }

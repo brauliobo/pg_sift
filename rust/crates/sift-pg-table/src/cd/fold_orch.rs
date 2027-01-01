@@ -137,7 +137,7 @@ impl Trail {
                 let (handle, why) = sift_rs_trail_open(
                     pid,
                     &a,
-                    (!ent.is_null()).then(|| sift_pg_base::guard::opt_slice(ent, a.npages as usize)),
+                    sift_pg_base::guard::some_slice(ent, a.npages as usize),
                     blks_slice,
                     pre_rs,
                     &t.reader,

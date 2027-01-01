@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_r3_pin_hold_gone_cb(pin: *mut SiftF2PartPin) {
 pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
     unsafe {
         (*gb.cast::<GbufFull>()).ext_holds -= 1;
-        sift_f2_gbuf_unref(gb);
+        sift_f2_gbuf_unref(&*gb.cast());
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_hold(pin: &SiftF2PartPin) -> *mut SiftF2PartPin {
@@ -225,7 +225,7 @@ pub unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
     unsafe {
         (*gb.as_ptr().cast::<GbufFull>()).ext_holds -= 1;
         Resource::Buffer(gb).owner_op(1);
-        sift_f2_gbuf_unref(gb.as_ptr().cast());
+        sift_f2_gbuf_unref(&*gb.as_ptr().cast());
     }
 }
 pub unsafe extern "C" fn sift_r3_gbuf_on_xact_end() {
@@ -403,7 +403,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             }
             pin.tid_min = tmin;
             pin.tid_max = tmax;
-            pin.desc = *d;
+            pin.desc.set(*d);
             pin.dv_blk.set(INVALID_BLOCK_NUMBER);
             Ok(pin_ptr)
         })();
@@ -441,9 +441,10 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         pin.lru_tick.set((crate::host::bindings().crt.sift_cache_tick)());
         pin.cx = pin_cx;
         stor_mcxt_reg_cb(pin_cx.as_ref(), sift_r3_pin_gone_cb, pin_ptr.cast(), (&raw mut pin.gone).cast())?;
-        pin.desc.header_blk = l0_head;
-        (*(&raw mut pin.desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ext_flags = SIFT_PART_EXT_SLAB;
-        pin.desc.dv_blk = INVALID_BLOCK_NUMBER;
+        let desc = pin.desc.get_mut();
+        desc.header_blk = l0_head;
+        desc.ext_flags = SIFT_PART_EXT_SLAB;
+        desc.dv_blk = INVALID_BLOCK_NUMBER;
         pin.dv_blk.set(INVALID_BLOCK_NUMBER);
         pin.dv_current.set(true);
         pin.tid_min = tid;
@@ -502,6 +503,9 @@ unsafe fn gbuf_make_inner(
             gb.store = store.map_or(ptr::null_mut(), |s| crate::host::input_ptr(s));
             pin_slot_attach(handle, &mut gb.pin_slot, Some(&mut gb.pin));
             let pin = &mut *handle.as_ptr().cast::<CSiftF2PartPin>();
+            if !lazy {
+                sift_f2_pin_mark_scan(pin);
+            }
             pin.refcnt.set(pin.refcnt.get() + 1);
             pin.ext_holds += 1;
             stor_mcxt_reg_cb(cx.as_ref(), sift_r3_gbuf_gone_cb, gb_ptr.cast(), ptr::null_mut())?;
@@ -528,7 +532,7 @@ unsafe fn gbuf_make_inner(
                 )?;
             } else {
                 gb.gdesc = gdir[g as usize];
-                sift_f2_gbuf_init_sliced(rel, gb_ptr.cast(), ptr::null(), load_chunks);
+                sift_f2_gbuf_init_sliced(rel, &mut *gb_ptr.cast(), load_chunks)?;
             }
             let gdesc = gb.gdesc;
             let ncols = part_ncols(&*part);

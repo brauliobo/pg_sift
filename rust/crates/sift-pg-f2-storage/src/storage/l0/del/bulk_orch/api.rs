@@ -8,7 +8,7 @@ use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
 use crate::manifest::fsm::release_guard::UncommittedGuard;
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -28,9 +28,9 @@ pub(crate) struct CDelCommitEdit {
     pub new_pend_del_recs: u64,
 }
 pub(super) use crate::f2::storage::l0::del::pg::{
-    sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
-    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_lf_snapshot_try, sift_r3_del_pend_chain_try,
-    sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try, sift_r3_del_rel_is_index_appends,
+    sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try, sift_r3_del_derived_req_try, sift_r3_del_gate_try,
+    sift_r3_del_lf_snapshot_try, sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try,
+    sift_r3_del_pend_settle_try, sift_r3_del_rel_is_index_appends,
 };
 #[inline]
 pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
@@ -49,14 +49,14 @@ pub(super) struct CxScopeGuard {
     pub cx: *mut sift_abi::HostMemCtx,
 }
 impl CxScopeGuard {
-    pub(super) unsafe fn enter(name: *const c_char) -> Result<Self, SiftError> {
+    pub(super) unsafe fn enter(name: &CStr) -> Result<Self, SiftError> {
         let g = unsafe { Self::create_inactive(name)? };
         unsafe { g.switch() };
         Ok(g)
     }
-    pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
+    pub(super) unsafe fn create_inactive(name: &CStr) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
-        let cx = unsafe { sift_f2d_mcxt_create(old.as_ref(), crate::storage::root::required_cstr(name)?)?.into_raw() };
+        let cx = unsafe { sift_f2d_mcxt_create(old.as_ref(), name)?.into_raw() };
         Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
     pub(super) unsafe fn switch(&self) {
@@ -126,7 +126,7 @@ pub(super) struct RemapGuard(pub *mut CSiftCdRemapMap);
 impl Drop for RemapGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { sift_r3_del_cdi_remap_free(self.0) };
+            unsafe { crate::manifest::col_delta_idx::remap::sift_cd_remap_free(self.0) };
             self.0 = ptr::null_mut();
         }
     }
@@ -138,7 +138,7 @@ pub(super) struct PendRollbackGuard<'a> {
     pub pend_head: u32,
     pub pend_base: u32,
     pub settled: u32,
-    pub settled_pages: &'a [u32],
+    pub settled_pages: Vec<u32>,
     pub active: bool,
 }
 impl Drop for PendRollbackGuard<'_> {
@@ -150,7 +150,7 @@ impl Drop for PendRollbackGuard<'_> {
                 self.part_id,
                 self.key_lo,
                 self.settled,
-                self.settled_pages,
+                &self.settled_pages,
                 true,
             );
         }

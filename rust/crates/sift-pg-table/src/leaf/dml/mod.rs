@@ -1,6 +1,6 @@
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
 use crate::rows::row_key;
-use sift_pg_base::host_result;
+
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::zero::FromZeros;
 mod ops;
@@ -15,12 +15,12 @@ use crate::f2::engines::sift_rs_f2_dml_coalesce_tids;
 use crate::f2::slot_fetch::{sift_rs_tbl_f2_store_locked_row, sift_rs_tbl_f2_tuple_fetch_row_version};
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_batch_flush_rows, sift_batch_route, sift_batch_row_bytes, sift_batch_vblocks,
-    sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush, sift_r3_mcxt_current,
-    sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort,
-    sift_r3_stage_delete_update, sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
-    sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows, sift_stage_set_bulk,
-    sift_subxact_callback, sift_tbl_vm_active, sift_tbl_vm_lease_open, sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake,
-    sift_xact_callback, store_open_impl,
+    sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush, sift_r3_mcxt_current, sift_r3_stage_add,
+    sift_r3_stage_cancel_tid, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update,
+    sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_r3_stage_get,
+    sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows, sift_stage_set_bulk, sift_subxact_callback,
+    sift_tbl_vm_active, sift_tbl_vm_lease_open, sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake, sift_xact_callback,
+    store_open_impl,
 };
 use crate::leaf::cd_exec::{cdi_plan_try, cdi_stage_plan_try};
 pub use crate::leaf::dml::ops::*;
@@ -140,11 +140,10 @@ pub(super) unsafe fn bi_stage_bulk_try<'a>(
     s: &CSiftF2Store,
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'a, crate::types::CTxnStage>, SiftError> {
     unsafe {
-        let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts)?;
+        let ts = sift_r3_stage_get(rel, &s.spec)?.as_ptr();
         let b = sift_stage_bulk_budget();
         let rows = sift_batch_flush_rows(b, bi_rbytes(s));
-        sift_stage_set_bulk(ts, rows, b);
+        sift_stage_set_bulk(&mut *ts, rows, b);
         sift_pg_base::pg::borrow::PgRef::from_raw(ts).ok_or_else(|| SiftError::invariant("missing bulk stage"))
     }
 }
@@ -211,16 +210,21 @@ unsafe fn bi_bulk_insert_try(
                     *b.tids.add(i) = packed;
                     slot_set_tid(slot, packed, allocator.relid);
                 }
-                host_result!(sift_r3_stage_add_batch(
-                    rel,
-                    ts.as_ptr(),
-                    batch.len() as i32,
-                    b.keys,
-                    b.tids,
-                    by,
-                    b.cells.cast(),
-                    b.elem.cast()
-                ))?;
+                let cells = sift_pg_base::guard::opt_slice(b.cells, batch.len() * ncols);
+                let elems = sift_pg_base::guard::opt_slice(b.elem.cast(), batch.len() * ncols);
+                for i in 0..batch.len() {
+                    let range = i * ncols..(i + 1) * ncols;
+                    let groups = if elems.is_empty() { &[] } else { &elems[range.clone()] };
+                    sift_r3_stage_add(
+                        rel,
+                        &mut *ts.as_ptr(),
+                        &*b.keys.add(i),
+                        *b.tids.add(i),
+                        by,
+                        &cells[range],
+                        groups,
+                    )?;
+                }
                 pg_mcxt_reset(b.batch_cx);
                 sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT)?;
                 crate::leaf::check_interrupts()?;
@@ -387,8 +391,7 @@ pub(super) fn dml_stage_ver(
                 key.as_mut_ptr(),
             );
         }
-        let mut ts = ptr::null_mut();
-        unsafe { sift_r3_stage_get(sift_pg_base::pg::held(rel_p), ptr::from_ref(&s.spec).cast(), &mut ts) }?;
+        let ts = unsafe { sift_r3_stage_get(sift_pg_base::pg::held(rel_p), &s.spec) }?.as_ptr();
         unsafe { crate::leaf::stage_add_packed(rel, &mut *ts, key, pk, by, &cells, &elems) }
     })();
     unsafe { pg_mcxt_reset(s.row_cx) };

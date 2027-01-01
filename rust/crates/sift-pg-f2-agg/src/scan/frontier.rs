@@ -329,7 +329,7 @@ pub unsafe fn scan_point(
         }
         let (router, part) = (state.router.get(), pin.as_ref().part_ptr());
         if !router.is_null()
-            && sift_scope_router_sparse(router.cast(), pin.as_ref().desc.part_gen, (&*part).hdr().ngranules)
+            && sift_scope_router_sparse(router.cast(), pin.as_ref().desc.get().part_gen, (&*part).hdr().ngranules)
         {
             return Ok(false);
         }
@@ -546,7 +546,10 @@ pub unsafe fn walk_units_frontier(
             })?;
             let result = emit(&CF2Unit { e, d: d.cast(), px: px.cast(), tv, manifest_ver: mver });
             if !px.is_null() {
-                sift_pdel_idx_release(px.cast(), wv.staged_px.cast());
+                sift_pdel_idx_release(
+                    core::ptr::NonNull::new(px.cast()),
+                    core::ptr::NonNull::new(wv.staged_px.cast_mut().cast()),
+                );
             }
             result?;
         }

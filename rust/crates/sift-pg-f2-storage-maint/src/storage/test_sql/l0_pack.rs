@@ -17,7 +17,6 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::staged::PartRange;
@@ -114,9 +113,7 @@ pub fn sql_spec_owns_declarations(fcinfo: *mut sift_abi::HostCallInfo) -> Result
     sc.kind = 1;
     sc.call()?;
     let f2rel = sc.store.cast::<CSiftF2Rel>();
-    let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_stage_get(&*rel.raw(), (&raw const (*f2rel).spec).cast(), out, eb)
-    })?;
+    let stage_ptr = unsafe { sift_r3_stage_get(&*rel.raw(), &(*f2rel).spec) }?.as_ptr();
     let (store_spec, store_cx, stage_spec, stage_cx) = unsafe {
         let sp = &*stage_ptr;
         ((*store).spec, (*store).cx.cast::<u8>(), sp.spec, sp.cx)
@@ -128,15 +125,13 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
-        let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_stage_get(&*rel.raw(), (&raw const spec).cast(), out, eb)
-        })?;
+        let stage_ptr = sift_r3_stage_get(&*rel.raw(), &spec)?.as_ptr();
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
         for i in 0..n {
             let tid = make_tid(tid_base, i);
             let key = encode_row_key(i64::from(i), tid);
-            sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), tid)?;
+            sift_r3_stage_delete_spec_abort(&mut *stage_ptr, &key, tid)?;
         }
         sift_r3_stage_flush(&*rel.raw())?;
         Ok(SqlRet::Void)

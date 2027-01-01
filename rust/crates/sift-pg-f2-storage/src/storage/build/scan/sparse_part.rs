@@ -520,7 +520,7 @@ pub(crate) fn sparse_part_scan_impl(
                 dv = super::op_dispatch_ops::scan_read_part_dv(rel, part, d, e.part_id as u32)?.cast();
                 dv_loaded = true;
             }
-            let dg = if dv.is_null() { None } else { sift_dv_granule(dv.cast(), g).cast::<CDvGran>().as_ref() };
+            let dg = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), g).cast::<CDvGran>().as_ref() };
             if mask.is_none() && info.flag(FLG_HAS_GRAN_SINK) && info.bridge.is_null() {
                 for k in 0..info.npreds.max(0) as usize {
                     if !has_pred_z[i * np + k] {

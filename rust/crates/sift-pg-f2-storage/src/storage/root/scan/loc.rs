@@ -101,7 +101,7 @@ impl Drop for LocOuterGuard<'_> {
         unsafe {
             if !self.done {
                 if !(*self.loc).gb.is_null() {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*self.loc).gb);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*(*self.loc).gb.cast());
                 }
                 *self.loc = sift_pg_base::zero::FromZeros::new_zeroed();
             }
@@ -150,9 +150,8 @@ pub(super) unsafe fn loc_cb_inner(
                         super::PointLookup::Validation(state) => Some(state.borrow_mut()),
                         _ => None,
                     };
-                    let xc =
-                        validation.as_mut().map_or(ptr::null_mut(), |state| ptr::from_mut(state.xid_cache()).cast());
-                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(dg, r as u16, xc, &mut dead)?;
+                    let xc = validation.as_mut().map(|state| &mut *ptr::from_mut(state.xid_cache()).cast());
+                    dead = crate::storage::l0::delvec::dv_exports::sift_dv_row_deleted(&*dg, r as u16, xc);
                 }
                 if !dead {
                     let ok = match &a.lookup {
@@ -422,7 +421,7 @@ pub(super) unsafe fn loc_point_rs(
                     break;
                 }
                 if !(*loc_ptr).gb.is_null() {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*loc_ptr).gb);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*(*loc_ptr).gb.cast());
                 }
                 *loc_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
                 found = false;

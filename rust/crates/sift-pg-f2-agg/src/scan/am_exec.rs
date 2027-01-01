@@ -359,7 +359,7 @@ pub unsafe fn pa_prefetch_window_impl(
             }
             let mut has_mask = false;
             if !state.row_mask.get().is_null() {
-                let pgen = pin.as_ref().desc.part_gen;
+                let pgen = pin.as_ref().desc.get().part_gen;
                 let nrows = c_int::from(gdir[g as usize].nrows);
                 let empty = call_eb(|eb| {
                     sift_f2as_pg_row_mask_empty(state.row_mask.get().cast(), pgen, g, nrows, &mut has_mask, eb)
@@ -478,13 +478,14 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
     has_pending: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let desc_r = &*(&raw const (*pin.as_ptr()).desc).cast::<CSiftPartDesc>();
+        let desc = pin.as_ref().desc.get();
+        let desc_r = &*core::ptr::from_ref(&desc).cast::<CSiftPartDesc>();
         if state.part_dict_sink.get().is_null()
             || state.sink_dict.get().is_null()
             || !scan_whole_parts(state)
             || has_pending
             || has_col_delta
-            || pin.as_ref().desc.dv_blk != u32::MAX
+            || desc.dv_blk != u32::MAX
             || desc_r.ndead != 0
         {
             return Ok(false);
@@ -505,7 +506,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         call_eb(|eb| {
             crate::leaf::pg::sift_f2as_pg_pa_call_part_dict_sink(
                 state.host().as_ptr().cast(),
-                (&raw const (*pin.as_ptr()).desc).cast(),
+                core::ptr::from_ref(&desc).cast(),
                 &dicts,
                 eb,
             )

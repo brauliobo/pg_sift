@@ -347,7 +347,14 @@ pub unsafe fn list_cube_overlay(
                                 false
                             } else {
                                 let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
-                                if show_heap_rows(p.relation(), &p.store().spec, p.snap, &want_tids, rb.cast()).is_err()
+                                if show_heap_rows(
+                                    p.relation(),
+                                    &p.store().spec,
+                                    p.snap.as_ref(),
+                                    &want_tids,
+                                    &mut *rb.cast(),
+                                )
+                                .is_err()
                                 {
                                     false
                                 } else {
@@ -374,8 +381,17 @@ pub unsafe fn list_cube_overlay(
                             }
                         } else {
                             let spec = &p.store().spec;
-                            show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())
-                                .is_ok()
+                            show_slab(
+                                p.relation(),
+                                sref.part_id,
+                                sref.slab_blk,
+                                spec,
+                                p.snap.as_ref(),
+                                None,
+                                false,
+                                &mut *rb.cast(),
+                            )
+                            .is_ok()
                                 && items.iter().all(|&(idx, m, tb)| {
                                     extract_and_add_rowbuf(
                                         &*p_ptr,
@@ -391,7 +407,7 @@ pub unsafe fn list_cube_overlay(
                                     )
                                 })
                         };
-                        let _ = sift_pg_w5a_rowbuf_free(rb);
+                        let _ = sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
                         inner_ok
                     })();
                     drop(_mcxt);

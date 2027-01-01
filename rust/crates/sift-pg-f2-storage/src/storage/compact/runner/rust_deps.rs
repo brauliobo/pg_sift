@@ -68,6 +68,6 @@ pub unsafe fn sift_l0_slab_due(
     e: &CSiftPartitionEntry,
     horizon: u64,
 ) -> crate::f2::storage::compact::runner::vac::run_types::CSiftSlabDue {
-    unsafe { crate::storage::l0::del::sift_l0_slab_due(rel, core::ptr::from_ref(e).cast(), horizon) }
+    unsafe { crate::storage::l0::del::sift_l0_slab_due(rel, &*core::ptr::from_ref(e).cast(), horizon) }
 }
 pub use crate::f2::storage::l0::del::sift_pend_del_worker_ready;

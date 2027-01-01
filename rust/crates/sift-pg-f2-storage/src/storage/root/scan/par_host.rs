@@ -29,6 +29,7 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntr
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftParPartHdr;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -183,7 +184,7 @@ where
         if !in_rec && sift_stage_has_pending(rel.as_ptr()) {
             sift_r3_stage_flush(rel)?;
         }
-        sift_r3_stage_stream_dead(rel, snap.map_or(ptr::null_mut(), HostSnap::as_ptr), |ids| {
+        sift_r3_stage_stream_dead(rel, snap, |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
@@ -519,25 +520,25 @@ pub(super) unsafe fn par_plan_build_rs(
         if !recovery && sift_stage_has_pending(irel.cast()) {
             sift_r3_stage_flush(sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()))?;
         }
-        let mut ns: c_int = 0;
-        let mut staged = ptr::null_mut();
-        sift_r3_stage_dead(sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()), snap, &mut ns, &mut staged)?;
+        let mut staged = sift_r3_stage_dead(
+            sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()),
+            snap.as_ref(),
+            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()),
+        )?;
         let mut units: Vec<CollectedUnit> = Vec::new();
         let mut shared_si = ptr::null_mut();
         let wr = host_result!(f2e_parallel_units(
             irel.cast(),
             scan_s.cast(),
             snap,
-            staged,
-            ns,
+            if staged.is_empty() { ptr::null_mut() } else { staged.as_mut_ptr() },
+            staged.len() as c_int,
             collect_unit_cb,
             (&raw mut units).cast(),
             SIFT_PAR_VIEW_MAGIC,
             &mut shared_si
         ));
-        if !staged.is_null() {
-            pg_free(staged);
-        }
+        drop(staged);
         wr?;
         let mut acc = prepared.accumulator(units.len().max(16));
         acc.shared_si = shared_si;

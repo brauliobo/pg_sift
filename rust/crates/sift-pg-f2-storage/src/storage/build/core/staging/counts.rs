@@ -25,14 +25,11 @@ pub const COUNTS: usize = 15;
 
 /// The statistics of a build for tests, which its workers share, or none of them.
 #[derive(Copy, Clone, Debug)]
-pub struct StageCounts(Option<&'static [AtomicU64; COUNTS]>);
+pub struct StageCounts<'r>(Option<&'r [AtomicU64; COUNTS]>);
 
-impl StageCounts {
-    /// # Safety
-    /// `at` must be null or the statistics of a build that outlives every use of this value.
-    pub unsafe fn new(at: *mut u8) -> Self {
-        // SAFETY: the caller promises it.
-        Self(if cfg!(feature = "testing") { unsafe { at.cast::<[AtomicU64; COUNTS]>().as_ref() } } else { None })
+impl<'r> StageCounts<'r> {
+    pub fn new(stats: &'r [AtomicU64; COUNTS]) -> Self {
+        Self(cfg!(feature = "testing").then_some(stats))
     }
 
     pub fn add(self, which: Count, count: usize) {

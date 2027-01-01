@@ -289,7 +289,7 @@ unsafe fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> boo
         if d.dv_blk == INVALID_BLOCK_NUMBER {
             return true;
         }
-        let _ = sift_dv_refresh_desc(rel, (&raw mut d).cast());
+        let _ = sift_dv_refresh_desc(rel, &mut *((&raw mut d).cast()));
         d.dv_blk == INVALID_BLOCK_NUMBER
             || if d.dv_max_xid != 0 {
                 d.dv_max_xid < horizon

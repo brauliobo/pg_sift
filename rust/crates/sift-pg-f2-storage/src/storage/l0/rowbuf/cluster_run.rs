@@ -111,7 +111,7 @@ fn gate_note(gate: Option<&mut ClusterGate>, trial: bool, moved: bool) -> bool {
     }
     moved
 }
-fn cluster_internal(
+pub fn sift_r3_rowbuf_cluster_ex(
     rb: &mut CRowBuf,
     spec: &CSiftPartSpec,
     tier: c_int,
@@ -227,23 +227,6 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
     }
 }
 
-pub unsafe fn sift_r3_rowbuf_cluster_ex(
-    rb: &mut CRowBuf,
-    spec: &CSiftPartSpec,
-    tier: c_int,
-    gate: Option<&mut ClusterGate>,
-    orig_kinds: *const c_int,
-    allow_morton: bool,
-    cross_out: Option<&mut bool>,
-    moved_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let orig = (!orig_kinds.is_null()).then(|| sift_pg_base::guard::opt_slice(orig_kinds, rb.columns()));
-        let moved = cluster_internal(rb, spec, tier, gate, orig, allow_morton, cross_out)?;
-        *moved_out = moved;
-        Ok(())
-    }
-}
 pub fn sift_r3_granule_key_range(
     spec: &CSiftPartSpec,
     v: &CGranuleView,

@@ -1,9 +1,9 @@
 pub mod tail;
 pub use self::tail::{
-    SiftR3StageAddBatchArgs, sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_dead,
-    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update, sift_r3_stage_find_insert,
-    sift_r3_stage_flush, sift_r3_stage_flush_all, sift_r3_stage_flush_host_pending, sift_r3_stage_flush_with_deletes,
-    sift_r3_stage_holds_in, sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
+    sift_r3_stage_cancel_tid, sift_r3_stage_dead, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort,
+    sift_r3_stage_delete_update, sift_r3_stage_find_insert, sift_r3_stage_flush, sift_r3_stage_flush_all,
+    sift_r3_stage_flush_host_pending, sift_r3_stage_flush_with_deletes, sift_r3_stage_holds_in,
+    sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
 use core::ffi::c_void;
@@ -20,11 +20,11 @@ pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::Sift
     unsafe { (*spec.cast::<sift_pg_base::abi::CSiftPartSpec>()).r#gen = g };
 }
 pub use crate::storage::l0::ops::stage::sift_r3_stg_bulk_budget as sift_stage_bulk_budget;
-pub unsafe fn sift_stage_host_dropped(st: *mut CTxnStage, bytes: u64) {
-    unsafe { host_mem_set(&mut *st, bytes) };
+pub unsafe fn sift_stage_host_dropped(st: &mut CTxnStage, bytes: u64) {
+    host_mem_set(st, bytes);
 }
-pub unsafe fn sift_stage_set_bulk(st: *mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
-    unsafe { ((*st).bulk_rows, (*st).bulk_budget) = (flush_rows, budget_bytes) };
+pub unsafe fn sift_stage_set_bulk(st: &mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
+    (st.bulk_rows, st.bulk_budget) = (flush_rows, budget_bytes);
 }
 pub unsafe fn sift_stage_peek(rel: &HostRel) -> *const CTxnStage {
     unsafe { stage_of(rel) }
@@ -37,12 +37,13 @@ pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
 }
 /// Writes what all stages hold back, before the transaction ends.
 unsafe fn write_all_at_end() -> Result<(), SiftError> {
-    for st in stages() {
+    for stage in stages() {
+        let st = stage.as_ptr();
         // SAFETY: the stages live until the end of the transaction.
         unsafe {
             let drain = || sift_r3_stage_drain_updates(None, &mut *st);
             if stage_holds(&*st) {
-                with_stage_rel(st, |rel| flush_rows_and_deletes_impl(rel, &mut *st, true, true), drain)?;
+                with_stage_rel(stage, |rel| flush_rows_and_deletes_impl(rel, &mut *st, true, true), drain)?;
             } else {
                 drain()?;
             }
@@ -59,7 +60,8 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
             return pop_snapshot().and(written);
         }
         XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT => {
-            for st in stages() {
+            for stage in stages() {
+                let st = stage.as_ptr();
                 // SAFETY: the stage lives until its context goes, after this call.
                 unsafe {
                     if (*st).rows.parts().iter().any(|part| has_wide(&part.rows)) {
@@ -72,7 +74,7 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
         _ => return Ok(()),
     }
     // SAFETY: as above.
-    stages().into_iter().for_each(|st| unsafe { host_mem_set(&mut *st, 0) });
+    stages().into_iter().for_each(|mut st| unsafe { host_mem_set(st.as_mut(), 0) });
     STAGES.with_data(|s| s.clear());
     updates::reset_pool();
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -81,7 +83,8 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
 unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
     // SAFETY: the stages live until the end of the transaction.
     unsafe {
-        for st in stages() {
+        for stage in stages() {
+            let st = stage.as_ptr();
             if (*st).sub_max >= sub {
                 note_sub_scan();
                 let staged = &mut (*st).rows;
@@ -119,73 +122,53 @@ unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut 
 }
 pub unsafe fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-    let st = stage_find(&loc);
-    if !st.is_null() {
+    if let Some(st) = stage_find(&loc) {
         unsafe { drop_stage(st)? };
     }
     Ok(())
 }
 pub unsafe fn sift_r3_stage_get(
     rel: &HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    out: *mut *mut CTxnStage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    spec: &CSiftPartSpec,
+) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let st = stage_of(rel);
-            let sgen = (*spec.cast::<sift_pg_base::abi::CSiftPartSpec>()).r#gen;
-            if !st.is_null() {
-                let cur_gen = (*st).spec.r#gen;
-                if sgen != 0 && cur_gen == sgen {
-                    *out = st;
-                    return Ok(());
-                }
-                if same_part_spec(&(*st).spec, spec.cast()) {
-                    (*st).spec.r#gen = sgen;
-                    *out = st;
-                    return Ok(());
-                }
-                flush_rows_and_deletes_impl(rel, &mut *st, false, true)?;
-                drop_stage(st)?;
+        if let Some(mut stage) = core::ptr::NonNull::new(stage_of(rel)) {
+            let st = stage.as_mut();
+            if (spec.r#gen != 0 && st.spec.r#gen == spec.r#gen) || same_part_spec(&st.spec, spec) {
+                st.spec.r#gen = spec.r#gen;
+                return Ok(stage);
             }
-            STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
-            let nst = sift_r3_stg_alloc_new_try(&*rel, spec.cast())?;
-            STAGES.with_data(|s| s.push(nst));
-            STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
-            *out = nst;
-            Ok(())
-        })
+            flush_rows_and_deletes_impl(rel, st, false, true)?;
+            drop_stage(stage)?;
+        }
+        STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
+        let stage = sift_r3_stg_alloc_new_try(rel, spec)?;
+        STAGES.with_data(|s| s.push(stage));
+        STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
+        Ok(stage)
     }
 }
-pub unsafe fn sift_r3_stage_host_staged(st: *mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_host_staged(st: &mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
     unsafe {
-        host_mem_set(&mut *st, bytes);
-        bound_stages(st)
+        host_mem_set(st, bytes);
+        bound_stages(Some(st))
     }
-}
-#[derive(Debug)]
-pub struct SiftR3StageAddArgs {
-    pub rel: *mut HostRel,
-    pub st: *mut CTxnStage,
-    pub key: *const u8,
-    pub tid: u64,
-    pub by: CStageBy,
-    pub cells: *const u8,
-    pub elem: *const *const u8,
-    pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_stage_add(
-    SiftR3StageAddArgs { rel, st, key, tid, by, cells, elem, err }: SiftR3StageAddArgs,
-) -> SiftStatus {
+    rel: &HostRel,
+    st: &mut CTxnStage,
+    key: &RowKey,
+    tid: u64,
+    by: CStageBy,
+    cells: &[CSiftCell],
+    elems: &[Option<NonNull<CSiftCell>>],
+) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            if by.provisional && (*st).row_source == SIFT_STAGE_HEAP_REFS {
-                return sift_r3_stage_queue_update(&mut *st, tid, by);
-            }
-            let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
-            stage_row_impl(&*rel, &mut *st, &*key.cast(), head, cells.cast(), elem.cast(), by.row_bounds)?;
-            bound_stages(ptr::null())
-        })
+        if by.provisional && st.row_source == SIFT_STAGE_HEAP_REFS {
+            return sift_r3_stage_queue_update(st, tid, by);
+        }
+        let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
+        stage_row_impl(rel, st, key, head, cells, elems, by.row_bounds.as_ref())?;
+        bound_stages(None)
     }
 }

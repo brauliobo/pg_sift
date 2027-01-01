@@ -28,7 +28,6 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -45,9 +44,7 @@ pub(crate) unsafe fn read_dv_mask64(
     snap: Option<&sift_abi::HostSnap>,
     out: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, SiftError> {
-    let mut n = 0u16;
-    pg_try(|eb| unsafe { sift_r3_dv_mask64(dv, snap, out.as_mut_ptr(), &mut n, eb) })?;
-    Ok(n)
+    Ok(unsafe { sift_r3_dv_mask64(dv, snap, out) })
 }
 use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_pg_f2_scope::preagg::api::cd_stamp::{sift_preagg_cd_granule_digest, stamp_at};

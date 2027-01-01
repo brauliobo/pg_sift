@@ -185,7 +185,15 @@ fn later_rows(
     // SAFETY: a transaction reads the slab, with its snapshot when it has one.
     unsafe {
         let snapshot = if pg::ActiveSnapshotSet() { pg::GetActiveSnapshot() } else { core::ptr::null_mut() };
-        read_slab(index, part_id, head.blk, spec, snapshot.cast(), &pick, Some(&mut rows))?;
+        read_slab(
+            index,
+            part_id,
+            head.blk,
+            spec,
+            snapshot.cast::<sift_abi::HostSnap>().as_ref(),
+            &pick,
+            Some(&mut rows),
+        )?;
     }
     let from = known.map(|old| old.count).filter(|&count| count <= rows.len());
     let seen = SlabSeen { count: rows.len(), stamp, ..SlabSeen::nothing(head) };

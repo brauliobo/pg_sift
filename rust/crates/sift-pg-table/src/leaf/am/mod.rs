@@ -1,5 +1,4 @@
 use sift_pg_base::pg::{LockMode, PartLock};
-use sift_pg_base::zero::FromZeros;
 mod ops;
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
 use crate::am::wal::check_publication_res;
@@ -20,7 +19,7 @@ use crate::leaf::{
 };
 use crate::lock::tier1::sift_tbl_rowlock_forget_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
-use crate::types::{CPendDelRec, CSiftPartitionEntry};
+use crate::types::CPendDelRec;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
@@ -180,14 +179,12 @@ fn rw_write_dels(r: &mut RewriteState<'_>) -> Result<(), SiftError> {
             let split = if m + 1 < mr.len() { rest.partition_point(|d| d.key < mr[m + 1].key_lo) } else { rest.len() };
             recs.clear();
             recs.extend(rest[..split].iter().map(|d| d.rec));
-            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-            let next_lo = if m + 1 < mr.len() { mr[m + 1].key_lo.as_ptr() } else { ptr::null() };
-            let _ok =
-                sift_l0_lock_range(&*rel, mr[m].part_id, mr[m].key_lo.as_ptr(), next_lo, ptr::from_mut(&mut e).cast());
+            let next_lo = mr.get(m + 1).map(|entry| &entry.key_lo);
+            let e = sift_l0_lock_range(r.rel, mr[m].part_id, &mr[m].key_lo, next_lo)?;
             let spec = ptr::from_ref(&r.store.spec);
-            let bsl = sift_del_route(&*rel, e.part_id, e.key_lo.as_ptr(), recs.as_ptr(), recs.len() as i32, spec);
+            let bsl = sift_del_route(&*rel, e.part_id, &e.key_lo, &recs, &*spec);
             PartLock::Change.of(r.rel, e.part_id).release(LockMode::EXCLUSIVE);
-            sift_del_route_finish(&*rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
+            sift_del_route_finish(&*rel, e.part_id, &e.key_lo, &*spec, bsl);
             rest = &rest[split..];
         }
         r.counts.recently_dead += r.dead.len() as f64;

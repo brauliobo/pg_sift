@@ -631,7 +631,7 @@ pub(crate) unsafe fn part_open_slot_impl(
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);
             return Ok(false);
         }
-        let desc = pin.desc;
+        let desc = pin.desc.get();
         super::op_dispatch_ops::scan_stride_begin_and_seed(rel, s, pin, part_ref, &desc, &mut cx.pp)?;
         let info = CScanPgInfo::load(s);
         price_filter(rel, s, pin, &cx.pp, schema)?;

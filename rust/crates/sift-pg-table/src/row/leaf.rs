@@ -82,25 +82,22 @@ unsafe fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut S
         }
         let pin = gb.pin;
         if !pin.is_null() {
-            let d = &(*pin).desc;
+            let d = &(*pin).desc.get();
             if d.dv_blk != INVALID_BLOCK_NUMBER
                 && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
                 && u64::from_ne_bytes(d._rest[0..8].try_into().unwrap_or([0; 8])) > 0
             {
                 (*pin).dv_current.set(false);
             }
-            let mut dvg = ptr::null();
-            sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id, &mut dvg)?;
+            let dvg = sift_r3_pin_dv_granule(rel, &*pin.cast(), gb.granule_id)?;
             if !dvg.is_null() {
-                let mut dead = false;
-                let e = sift_dv_find(dvg, loc.row, &mut dead);
-                if dead {
-                    let dv_xmax = (*e).xmax;
+                if let Some(e) = sift_dv_find(&*dvg, loc.row) {
+                    let dv_xmax = e.xmax;
                     if dv_xmax == 0 {
                         rs.xmax = FROZEN_XID;
                     } else if newer_deleter(dv_xmax) {
                         rs.xmax = dv_xmax;
-                        rs.cmax = (*e).cmax;
+                        rs.cmax = e.cmax;
                     }
                 }
             }
@@ -114,12 +111,11 @@ unsafe fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut S
             rs.has_succ = r.successor.is_some();
             rs.succ = r.successor.unwrap_or_default();
         }
-        let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-        if sift_stage_find_delete(rel, tid, &mut sxm, &mut scm, &mut hs, &mut sc) {
-            rs.xmax = sxm;
-            rs.cmax = scm;
-            rs.has_succ = hs;
-            rs.succ = sc;
+        if let Some(del) = sift_stage_find_delete(rel, tid) {
+            rs.xmax = del.xmax;
+            rs.cmax = del.cmax;
+            rs.has_succ = del.is_update;
+            rs.succ = del.succ_tid;
         }
     }
     Ok(())
@@ -196,7 +192,7 @@ unsafe fn check_locked(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, r: &mut Locked
 struct LocatedRow(CSiftF2Loc);
 impl Drop for LocatedRow {
     fn drop(&mut self) {
-        unsafe { sift_f2_gbuf_unref(self.0.gb) };
+        unsafe { sift_f2_gbuf_unref(&*self.0.gb.cast()) };
     }
 }
 impl LocatedRow {
@@ -300,30 +296,17 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     ctx.locker = peek.locker;
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();
-                    let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
-                    sift_r3_stage_find_insert(
-                        &*io.p0.cast::<sift_abi::HostRel>(),
-                        io.u64_0,
-                        &mut xn,
-                        &mut cn,
-                        &mut found,
-                    )?;
-                    ctx.state.found = found;
-                    ctx.state.xmin = xn;
-                    ctx.state.cmin = cn;
-                    let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-                    if sift_stage_find_delete(
-                        &*io.p0.cast::<sift_abi::HostRel>(),
-                        io.u64_0,
-                        &mut sxm,
-                        &mut scm,
-                        &mut hs,
-                        &mut sc,
-                    ) {
-                        ctx.state.xmax = sxm;
-                        ctx.state.cmax = scm;
-                        ctx.state.has_succ = hs;
-                        ctx.state.succ = sc;
+                    let rel = &*io.p0.cast::<sift_abi::HostRel>();
+                    if let Some((xmin, cmin)) = sift_r3_stage_find_insert(rel, io.u64_0)? {
+                        ctx.state.found = true;
+                        ctx.state.xmin = xmin;
+                        ctx.state.cmin = cmin;
+                    }
+                    if let Some(del) = sift_stage_find_delete(rel, io.u64_0) {
+                        ctx.state.xmax = del.xmax;
+                        ctx.state.cmax = del.cmax;
+                        ctx.state.has_succ = del.is_update;
+                        ctx.state.succ = del.succ_tid;
                     }
                 }
             }
@@ -404,8 +387,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(
 
     for i in 0..ndeltids {
         let item = unsafe { crate::f2::leaf_fast::delete_item_meta(i, delstate) }?;
-        let mut held = false;
-        unsafe { sift_r3_stage_holds_in(rel, item.tid, item.tid, &mut held) }?;
+        let held = unsafe { sift_r3_stage_holds_in(rel, item.tid, item.tid) }?;
         tids.push(item.tid);
         already.push(item.known);
         fspace.push(item.freespace);

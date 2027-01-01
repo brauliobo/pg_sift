@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
                     static ALL: [u64; 1024] = [u64::MAX; 1024];
                     let mask = &ALL[..usize::from(buf.nrows).div_ceil(512) * 8];
                     reclaim(rel, store, (&raw const buf.view).cast(), mask.as_ptr().cast(), v.cast());
-                    sift_f2_gbuf_unref(gb.cast());
+                    sift_f2_gbuf_unref(&*gb.cast());
                 }
             })
         });
@@ -145,7 +145,7 @@ unsafe fn commit_partition(
         let parts = owned.as_deref_mut().unwrap_or_default();
         for d in parts.iter_mut() {
             if sift_ttl_classify(d, slot, cutoff) == SIFT_TTL_EXPIRED {
-                sift_dv_refresh_desc(rel, ptr::from_mut(d).cast());
+                sift_dv_refresh_desc(rel, &mut *(ptr::from_mut(d).cast()));
             }
         }
         let plan = sift_drop_plan(parts, slot, cutoff, horizon, dirty, res);

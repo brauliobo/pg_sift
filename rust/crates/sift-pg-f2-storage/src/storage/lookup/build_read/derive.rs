@@ -50,9 +50,8 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
         let o1 = entry.filter(|_| n_out >= 2).map_or(ptr::null(), |e| e.out[1]);
         let used = sift_deps_writer_used_bytes(b.deps_writer.as_ref());
         let max_b = sift_deps_writer_max_bytes(b.deps_writer.as_ref());
-        let opt_c = |p: *const c_char, l: u32| -> Option<&[u8]> {
-            (!p.is_null()).then(|| opt_slice(p.cast::<u8>(), l as usize))
-        };
+        let opt_c =
+            |p: *const c_char, l: u32| -> Option<&[u8]> { sift_pg_base::guard::some_slice(p.cast::<u8>(), l as usize) };
         let opt_s = |s: *const DerivedStrHdr| -> Option<&[u8]> {
             s.as_ref().map(|hdr| opt_slice(s.add(1).cast::<u8>(), hdr.len as usize))
         };
@@ -84,16 +83,15 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
             );
             (crate::host::bindings().preagg.sift_gran_deps_add_map)(&raw mut refs.deps, mh as i64);
             sift_rdep_add_composite(
-                &raw mut b.rdep,
+                &mut b.rdep,
                 SIFT_RDEP_DOMAIN_LOOKUP_MAP,
                 b.spec64,
                 mh,
-                key.attribute,
-                key.attribute_len,
-                key.keys[0],
-                key.lengths[0],
-                key.keys[1],
-                key.lengths[1],
+                crate::storage::lookup::deps_writer::composite_parts([
+                    (key.attribute, key.attribute_len),
+                    (key.keys[0], key.lengths[0]),
+                    (key.keys[1], key.lengths[1]),
+                ]),
                 g,
             );
         }
@@ -257,11 +255,11 @@ pub(super) unsafe fn derive_granule_ok(
         let nelems = eoff.get(nr).copied().unwrap_or(0).saturating_sub(eoff.first().copied().unwrap_or(0)) as usize;
         let row_tag = |idx: c_int| -> Option<&[u8]> {
             let tp = usize::try_from(idx).ok().and_then(|i| cols.get(i))?.tag;
-            (!tp.is_null()).then(|| opt_slice(tp, nr))
+            sift_pg_base::guard::some_slice(tp, nr)
         };
         let elem_tag = |idx: c_int| -> Option<&[u8]> {
             let tp = usize::try_from(idx).ok().and_then(|i| cols.get(i))?.tag;
-            (!tp.is_null()).then(|| opt_slice(tp, nelems))
+            sift_pg_base::guard::some_slice(tp, nelems)
         };
         let t_arr =
             [row_tag(meta.fk), row_tag(meta.group), row_tag(meta.bypass), elem_tag(meta.raw[0]), elem_tag(meta.raw[1])];

@@ -25,20 +25,17 @@ pub use self::outs::Outs;
 pub(super) use self::run::ScanRow;
 pub(super) use self::sample::BuildSample;
 pub use self::sample::{CColSample, sample_plan};
-use super::pg::build::{
-    sift_r3_bld_derived_view_end, sift_r3_bld_f2_rel_try, sift_r3_bld_manifest_commit_try,
-    sift_r3_bld_manifest_new_gen_try,
-};
+use super::pg::build::{sift_r3_bld_manifest_commit_try, sift_r3_bld_manifest_new_gen_try};
 use super::pg::par::sift_r3_st_stats_set_cur;
 use super::staging::{BuildStage, SharedStage, StagePlan};
-use super::{CBuildRange, CManifestEdit, bs_allocset_create};
+use super::{CBuildRange, CManifestEdit};
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::{CF2Rel, sift_r3_p1_ctx_mem_allocated};
-use crate::f2::storage::common::{corrupt_err, pg_mcxt_delete};
-use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::del::route_slab::route_deletes;
 use crate::f2::storage::l0::rowbuf::SIFT_BOUND_BYTES;
 use crate::f2::storage::l0::uniq::build::{KeySort, order_is_unique};
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
@@ -80,19 +77,19 @@ pub fn build_budget(participants: c_int, sorts: c_int) -> usize {
 
 /// A build in one participant.
 #[derive(Debug)]
-pub struct Build {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub rel: &'static CSiftF2Rel,
+pub struct Build<'r> {
+    pub heap: &'r HostRel,
+    pub index: &'r HostRel,
+    pub rel: &'r CSiftF2Rel,
     /// What the lists derived from the parts are made of.
-    pub derived: *mut CDerivedListBuildView,
+    pub derived: Box<CDerivedListBuildView>,
     rows: Rows,
     cells: Vec<CSiftCell>,
     elems: Vec<*mut CSiftCell>,
-    pub cx: *mut HostMemCtx,
+    pub cx: &'r HostMemCtx,
     /// What writing a run or merging a part allocates.
-    pub run_cx: *mut HostMemCtx,
-    row_cx: *mut HostMemCtx,
+    pub run_cx: sift_pg_base::pg::PgMemCtx<'r>,
+    row_cx: sift_pg_base::pg::PgMemCtx<'r>,
     /// The rows of the run that the heap has deleted but a snapshot may still see.
     ended: BudgetVec<CPendDelRec>,
     /// The parts that are not committed yet, at most `SIFT_PARTLIST_CAP`.
@@ -101,7 +98,7 @@ pub struct Build {
     pub count: u64,
     tick: crate::manifest::prog_vm_rt::CSiftF2RowTicker,
     pub participants: c_int,
-    unique: Option<KeySort<'static>>,
+    unique: Option<KeySort<'r>>,
     pub hand: Option<Hand>,
     pub gens: Option<&'static CBuildGens>,
     /// The ranges whose first part took the generation reserved for it.
@@ -110,35 +107,31 @@ pub struct Build {
     /// The parts of each range, once the build is staged and until it is committed.
     pub outs: Option<Outs>,
     pub est_bytes: f64,
-    pub stage: Option<BuildStage>,
+    pub stage: Option<BuildStage<'r>>,
     /// Whether a part is small enough to be packed with others.
     pub tiny: bool,
     pub fuse: *mut sift_abi::handles::SiftF2ScopeFuse,
     pub scopes_fused: u32,
     pub parts_written: c_int,
-    pub stats: Box<[AtomicU64; 15]>,
+
     _rows_budget: Budget,
 }
 
-impl Build {
+impl<'r> Build<'r> {
     /// # Safety
     /// The relations must be open for as long as the build, in whose current memory context it allocates.
-    pub unsafe fn begin(heap: &HostRel, index: &HostRel, participants: c_int) -> Result<Self, SiftError> {
+    pub unsafe fn begin(heap: &'r HostRel, index: &'r HostRel, participants: c_int) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it.
-        let (cx, rel): (_, &'static CSiftF2Rel) =
-            unsafe { (sift_r3_mcxt_current(), &*sift_r3_bld_f2_rel_try(index).cast()) };
+        let cx = unsafe { sift_pg_base::pg::context(sift_r3_mcxt_current()) };
+        let rel = unsafe { &*crate::storage::root::rel::rel::sift_f2_rel(index.as_ptr()).cast::<CSiftF2Rel>() };
         let rows_budget = rows_budget()?;
-        let row_cx;
-        // SAFETY: the context is live.
-        let (derived, run_cx) = unsafe {
-            row_cx = sift_pg_base::pg::mcxt::mcxt_create_small(cx, c"sift f2 build row")?;
-            let derived = crate::f2::storage::common::scope_alloc(size_of::<CDerivedListBuildView>(), true)?;
-            (derived.cast(), bs_allocset_create(cx, c"sift f2 build run".as_ptr())?)
-        };
+        let row_cx = sift_pg_base::pg::PgMemCtx::small(cx, c"sift f2 build row")?;
+        let run_cx = unsafe { crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift f2 build run")? };
+        let derived = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let first = CBuildRange { lo: [0; SIFT_BOUND_BYTES], id: 1 };
         let mut build = Self {
-            heap: heap.as_ptr(),
-            index: index.as_ptr(),
+            heap,
+            index,
             rel,
             derived,
             rows: new_rows(&rel.spec)?,
@@ -165,21 +158,21 @@ impl Build {
             fuse: ptr::null_mut(),
             scopes_fused: 0,
             parts_written: 0,
-            stats: Box::default(),
+
             _rows_budget: rows_budget,
         };
         build.refresh_budget(participants)?;
         Ok(build)
     }
 
-    pub const fn f(&self) -> *const CF2Rel {
-        ptr::from_ref(self.rel).cast()
+    pub fn f(&self) -> &'r CF2Rel {
+        unsafe { &*ptr::from_ref(self.rel).cast::<CF2Rel>() }
     }
 
     /// Whether a sort has to find the rows with equal keys, because the order of the parts does not.
     pub fn needs_unique_sort(&self) -> Result<bool, SiftError> {
         // SAFETY: the index is open.
-        let index = unsafe { &*self.index };
+        let index = self.index;
         Ok(index.index().is_some_and(|shape| shape.unique) && !order_is_unique(index, self.rel)?)
     }
 
@@ -196,8 +189,8 @@ impl Build {
     pub unsafe fn begin_stage(
         &mut self,
         (spills_at_once, est_bytes): (bool, usize),
-        shared: Option<SharedStage>,
-        stats: *mut u8,
+        shared: Option<SharedStage<'r>>,
+        stats: &'r [AtomicU64; 15],
     ) -> Result<(), SiftError> {
         let plan = StagePlan {
             budget: self.budget,
@@ -210,16 +203,16 @@ impl Build {
             self.outs = Some(Outs::own(self.ranges.len())?);
         }
         // SAFETY: the relation is open for as long as the build, which owns the context; the caller promises the rest.
-        self.stage = Some(unsafe { BuildStage::new((&*self.index, self.f()), plan, shared, stats, self.cx)? });
+        self.stage = Some(unsafe { BuildStage::new((self.index, self.rel), plan, shared, stats, self.cx)? });
         // SAFETY: `close` takes them back.
-        unsafe { sift_r3_st_stats_set_cur(stats.cast()) };
+        unsafe { sift_r3_st_stats_set_cur(Some(stats)) };
         Ok(())
     }
 
     /// Runs `work` with the stage, which itself works on the build. Returns `None` when there is no stage.
     pub fn with_stage<T>(
         &mut self,
-        work: impl FnOnce(&mut BuildStage, &mut Self) -> Result<T, SiftError>,
+        work: impl FnOnce(&mut BuildStage<'r>, &mut Self) -> Result<T, SiftError>,
     ) -> Result<Option<T>, SiftError> {
         let Some(mut stage) = self.stage.take() else {
             return Ok(None);
@@ -241,7 +234,7 @@ impl Build {
             }
         }
         // SAFETY: the index is open.
-        unsafe { sift_r3_bld_manifest_new_gen_try(&*self.index, 1) }
+        unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) }
     }
 
     /// The generation for the next part of `range`.
@@ -252,7 +245,7 @@ impl Build {
         self.gens_taken.resize(self.ranges.len(), false);
         if core::mem::replace(&mut self.gens_taken[range], true) {
             // SAFETY: the index is open.
-            return unsafe { sift_r3_bld_manifest_new_gen_try(&*self.index, 1) };
+            return unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) };
         }
         Ok(gens.first + range as u64)
     }
@@ -270,7 +263,7 @@ impl Build {
             ..CManifestEdit::new_zeroed()
         };
         // SAFETY: the index is open, and the edit points to live parts.
-        unsafe { sift_r3_bld_manifest_commit_try(&*self.index, &edit) }
+        unsafe { sift_r3_bld_manifest_commit_try(self.index, &edit) }
     }
 
     /// Marks rows of the parts of `range` as deleted.
@@ -278,10 +271,7 @@ impl Build {
         if ended.is_empty() {
             return Ok(());
         }
-        let (count, spec) = (ended.len() as c_int, &self.rel.spec);
-        let mut blk = 0;
-        // SAFETY: the index is open.
-        unsafe { sift_r3_del_route(&*self.index, range.id, range.lo.as_ptr(), ended.as_ptr(), count, spec, &mut blk) }
+        route_deletes(self.index, range.id, &range.lo, ended, Some(&self.rel.spec)).map(|_| ())
     }
 
     /// Commits the parts written so far, and what the heap has deleted from them when the run is complete.
@@ -321,13 +311,11 @@ impl Build {
     }
 
     /// Frees what PostgreSQL would keep until the end of the statement.
-    pub fn end(self) {
+    pub fn end(mut self) {
         // SAFETY: nobody uses the contexts of the build any more.
         unsafe {
-            sift_r3_bld_derived_view_end(self.derived.cast());
-            let held = self.budget + self.rows.mem_bytes() + sift_r3_p1_ctx_mem_allocated(&*self.run_cx);
-            pg_mcxt_delete(self.run_cx);
-            pg_mcxt_delete(self.row_cx);
+            (crate::host::bindings().preagg.sift_derived_list_view_end)(ptr::from_mut(&mut *self.derived).cast());
+            let held = self.budget + self.rows.mem_bytes() + sift_r3_p1_ctx_mem_allocated(self.run_cx.mcxt());
             drop(self);
             (crate::host::bindings().crt.sift_mem_release_os)(held);
         }

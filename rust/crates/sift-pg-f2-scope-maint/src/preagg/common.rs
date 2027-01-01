@@ -121,14 +121,21 @@ pub(crate) unsafe fn sift_part_open_desc(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
 }
+#[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
-    desc: *const crate::shared::SiftPartDesc,
+pub(crate) unsafe fn part_deletes(
+    rel: &sift_abi::HostRel,
+    desc: &crate::shared::SiftPartDesc,
     part_id: u32,
-    grows: *const u16,
+    part: &sift_pg_col::host::types::CSiftPart,
 ) -> *mut crate::shared::CDv {
-    unsafe { crate::host::sift_dv_read(&*rel, desc.cast(), part_id, grows) }
+    if desc.dv_blk == sift_abi::pg::INVALID_BLOCK_NUMBER {
+        return core::ptr::null_mut();
+    }
+    unsafe {
+        let rows = crate::host::f2t_dir_rows(rel, part);
+        crate::host::sift_dv_read(rel, &*core::ptr::from_ref(desc).cast(), part_id, &rows)
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_begin_raw(

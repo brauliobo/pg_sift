@@ -83,7 +83,7 @@ unsafe fn cdf_relocate_stale(
                 } else {
                     it.manifest_gen = loc.entry.manifest_gen;
                 }
-                sift_f2_gbuf_unref(loc.gb);
+                sift_f2_gbuf_unref(&*loc.gb.cast());
             }
             Ok(moved)
         })();
@@ -148,8 +148,7 @@ fn cdf_table_fallback(
 ) -> Result<(), SiftError> {
     let store_p = ptr::from_ref(store).cast_mut();
     unsafe {
-        let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
+        let ts = sift_r3_stage_get(rel, &store.spec)?.as_ptr();
         let cur = sift_r3_mcxt_current();
         let mut rcx = sift_pg_base::pg::PgMemCtx::growing(&*cur, c"sift col_delta fallback row")?;
         let bag = crate::leaf::FlushBag::open(rel)?;
@@ -252,7 +251,7 @@ fn cdf_table_fallback(
                     nk.as_mut_ptr(),
                 );
                 crate::leaf::stage_add_packed(rel, &mut *ts, &nk, nt, by, &cells, &elem)?;
-                sift_r3_stage_delete_update(ts, ok.as_ptr(), ct, nt, by)?;
+                sift_r3_stage_delete_update(&mut *ts, &ok, ct, nt, by)?;
                 sift_tbl_f2_record_update(rel, ct, nt, by.xid, by.cid);
                 crate::leaf::dml::dml_publish_staged_try(rel, store, nt, &by, 0)?;
                 slot_set_tid(vs, nt, allocator.relid);
@@ -277,14 +276,8 @@ fn cdf_run_stable(
     preads: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut found = false;
-        (sift_r3_del_manifest_find_entry_try(
-            rel,
-            e.part_id,
-            e.key_lo.as_ptr(),
-            ptr::from_mut(locked).cast(),
-            &mut found,
-        ))?;
+        let (found, entry) = sift_r3_del_manifest_find_entry_try(rel, e.part_id, Some(&e.key_lo))?;
+        *locked = entry;
         if !found {
             return Ok(false);
         }
@@ -337,7 +330,7 @@ pub unsafe fn cdf_flush_part_try(
             let mut locked: CSiftPartitionEntry = FromZeros::new_zeroed();
             let mut found = false;
             if attempt == 0 {
-                sift_r3_del_manifest_find_entry_try(rel, pid, klo.as_ptr(), ptr::from_mut(&mut e).cast(), &mut found)?;
+                (found, e) = sift_r3_del_manifest_find_entry_try(rel, pid, Some(&klo))?;
             }
             let fast = attempt == 0 && found && sift_rs_cdf_run_fast_check(cd, &ord[lo as usize..], e.manifest_gen);
             if fast {
@@ -346,13 +339,7 @@ pub unsafe fn cdf_flush_part_try(
                 *pr += 1;
                 let parts_opt = {
                     let _g = StructReadGuard::begin(rel)?;
-                    sift_r3_del_manifest_find_entry_try(
-                        rel,
-                        pid,
-                        klo.as_ptr(),
-                        ptr::from_mut(&mut e).cast(),
-                        &mut found,
-                    )?;
+                    (found, e) = sift_r3_del_manifest_find_entry_try(rel, pid, Some(&klo))?;
                     if found {
                         read_parts_vec(rel, &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(), None, None, None, None)?
                     } else {

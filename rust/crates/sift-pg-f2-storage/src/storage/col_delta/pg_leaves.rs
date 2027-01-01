@@ -240,7 +240,11 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
             );
             let dg = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(index.as_ptr(), pin, g);
             let deleted = !dg.is_null()
-                && crate::f2::storage::l0::delvec::api::sift_dv_row_deleted(dg, row, ptr::from_mut(xc).cast());
+                && crate::f2::storage::l0::delvec::api::sift_dv_row_deleted(
+                    &*dg,
+                    row,
+                    Some(&mut *ptr::from_mut(xc).cast()),
+                );
             sift_f2_pin_unhold(pin);
             deleted
         })

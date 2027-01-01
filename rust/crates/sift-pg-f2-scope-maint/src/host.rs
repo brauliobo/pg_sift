@@ -93,10 +93,10 @@ pub use sift_pg_f2_storage::storage::granule::vec::layout::{
 pub use sift_pg_f2_storage::storage::l0::del::pend::stamp::{sift_pdel_idx_build, sift_pdel_idx_chain};
 pub use sift_pg_f2_storage::storage::l0::del::sift_pend_del_stamp;
 pub use sift_pg_f2_storage::storage::l0::delvec::api::{
-    sift_dv_dirty_granules, sift_dv_extents, sift_dv_mask64, sift_dv_read, sift_dv_read_stream, sift_dv_refresh_desc,
-    sift_dv_stamp, sift_dv_stream_len, sift_dv_visible_rows,
+    sift_dv_dirty_granules, sift_dv_mask64, sift_dv_read, sift_dv_read_stream, sift_dv_refresh_desc, sift_dv_stamp,
+    sift_dv_stream_len, sift_dv_visible_rows,
 };
-pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_dv_granule_equal};
+pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 pub use sift_pg_f2_storage::storage::l0::delvec::fxid_precedes;
 pub use sift_pg_f2_storage::storage::l0::ops::slab::{show_heap_rows, show_slab, sift_l0_slab_stamp};
 pub use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;

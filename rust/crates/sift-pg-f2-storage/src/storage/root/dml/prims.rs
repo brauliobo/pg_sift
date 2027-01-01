@@ -50,27 +50,18 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
             let key_lo = &*(&raw const e.key_lo).cast();
             flush_slab(rel, e.part_id, key_lo, spec, sift_abi::pg::INVALID_BLOCK_NUMBER)
         } else if action == 1 {
-            let mut n = 0;
-            crate::f2::storage::l0::del::sift_r3_del_bulk_try(
+            let n = crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
                 rel,
                 e.part_id,
-                e.key_lo.as_ptr(),
-                core::ptr::null(),
-                core::ptr::null(),
-                0,
+                &e.key_lo,
+                None,
+                &[],
                 true,
-                spec,
-                &mut n,
+                Some(spec),
             )?;
             Ok(n > 0)
         } else {
-            let mut total = 0;
-            crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
-                rel,
-                e.part_id,
-                e.key_lo.as_ptr(),
-                &mut total,
-            )?;
+            let total = crate::storage::l0::delvec::sift_r3_dv_consolidate_try(rel, e.part_id, &e.key_lo)?;
             Ok(total > 0)
         }
     }
@@ -83,17 +74,14 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     recs: &[PendDelRecC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut r = 0;
-        crate::f2::storage::l0::del::sift_r3_del_bulk_try(
+        let r = crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
             rel,
             e.part_id,
-            e.key_lo.as_ptr(),
-            core::ptr::null(),
-            recs.as_ptr().cast(),
-            recs.len() as c_int,
+            &e.key_lo,
+            None,
+            sift_pg_base::guard::opt_slice(recs.as_ptr().cast(), recs.len()),
             false,
-            spec,
-            &mut r,
+            Some(spec),
         )?;
         stats.remove(r);
         Ok(())

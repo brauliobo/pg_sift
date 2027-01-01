@@ -319,7 +319,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
         if !store_init_point_cands(p, n as i32, &mut candidates)? {
             return Ok(false);
         }
-        let row_mask = (!r.row_mask.is_null()).then(|| crate::guard::opt_slice(r.row_mask, nw));
+        let row_mask = sift_pg_base::guard::some_slice(r.row_mask, nw);
         scan_mask_intersect(row_mask, &mut candidates, n);
         if scan_mask_empty(&candidates, n) {
             return Ok(false);
@@ -419,7 +419,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
                 store_ensure_want_chunks(p, None, true)?;
             }
             r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)? };
-            let scores_s = (!bscores.is_null()).then(|| crate::guard::opt_slice(bscores, n));
+            let scores_s = sift_pg_base::guard::some_slice(bscores, n);
             write_batch(b, p, r, scores_s, n, true);
             return Ok(true);
         }
@@ -429,7 +429,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
         r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)? };
         store_scan_load_views(p, want, &keep, any)?;
         store_scan_refuse_unsure(p)?;
-        let scores_s = (!bscores.is_null()).then(|| crate::guard::opt_slice(bscores, n));
+        let scores_s = sift_pg_base::guard::some_slice(bscores, n);
         write_batch(b, p, r, scores_s, n, false);
         Ok(true)
     }
@@ -453,7 +453,7 @@ pub(crate) unsafe fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), S
                 pr.nspans.max(0) as usize,
             )
         };
-        let phys_s = (!phys.is_null()).then(|| crate::guard::opt_slice(phys, ncols));
+        let phys_s = sift_pg_base::guard::some_slice(phys, ncols);
         let (_, zones) = pg_pin_zones_for_phys(&*rel, &mut *pin, phys_s, bleaf)?;
         let mut ranks = vec![i64::MIN; ng as usize];
         for g in 0..ng {

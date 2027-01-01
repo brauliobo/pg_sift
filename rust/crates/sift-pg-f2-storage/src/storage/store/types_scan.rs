@@ -259,7 +259,7 @@ impl CSiftStoreScan {
                 kinds: crate::guard::opt_slice(store.kinds, nc),
                 parent: crate::guard::opt_slice(store.parent, nc),
                 leaf_attno: crate::guard::opt_slice(store.leaf_attno, nc),
-                dict_leaves: (!opts.dict_leaves.is_null()).then(|| crate::guard::opt_slice(opts.dict_leaves, nc)),
+                dict_leaves: sift_pg_base::guard::some_slice(opts.dict_leaves, nc),
                 dyn_preds: crate::guard::opt_slice(opts.dyn_preds, opts.ndyn_preds.max(0) as usize),
                 delta: self.delta.cast::<sift_abi::handles::SiftColDeltaScan>().as_ref(),
                 staged_px: self.staged_px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref(),
@@ -379,7 +379,7 @@ impl CSiftPartRead {
                 cf: crate::guard::opt_slice(self.cf, np),
                 decided: crate::guard::opt_slice(self.decided, np),
                 leaves: crate::guard::opt_slice(self.leaves, np),
-                phys: (!self.phys.is_null()).then(|| crate::guard::opt_slice(self.phys, nc)),
+                phys: sift_pg_base::guard::some_slice(self.phys, nc),
                 views: crate::guard::opt_slice(self.views, nc),
                 tids: crate::guard::opt_slice(self.tids, nrows),
             }

@@ -10,7 +10,7 @@ use crate::c::sift_host_free as host_free;
 use crate::f2::consts::{SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE, SIFT_TSTRIDE_ROWS};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
-use crate::f2::preagg::common::{sift_dv_read, sift_part_open_desc};
+use crate::f2::preagg::common::{part_deletes, sift_part_open_desc};
 use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
 use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::f2::preagg::pdl::test_sql::{
@@ -28,7 +28,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PCUBE_ELEM_ENUM};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN};
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 use sift_pg_base::guard::opt_slice;
@@ -379,12 +378,8 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         *o = CTestPreaggRunOut::default();
         let p = (crate::host::sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id)).cast::<CPart>();
         let pp = sift_preagg_part_open(rel.as_ptr(), p.cast());
-        let dv = if d_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel.as_ptr(), d, part_id, crate::host::f2t_dir_rows(rel, p.cast()))
-        } else {
-            ptr::null_mut()
-        };
-        let dg = if !dv.is_null() { sift_dv_granule(dv, g) } else { ptr::null() };
+        let dv = part_deletes(rel, d_ref, part_id, &*p);
+        let dg = if !dv.is_null() { sift_dv_granule(&*dv, g) } else { ptr::null() };
         let mut gd = CSiftGranuleDesc::default();
         let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast());
         let v = sift_granule_open_part(Some(rel), p, rec, gd.data_len, &gd);

@@ -8,16 +8,16 @@ use crate::f2::storage::build::bl::{
     sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set,
 };
 use crate::f2::storage::build::core::CManifestEdit;
-use crate::f2::storage::codec::p1::CF2Rel;
+
 use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
 use crate::f2::storage::l0::rowbuf::CRows;
 use crate::f2::storage::root::dml::heap_probe::sift_heap_probe_ended;
-use crate::f2::storage::root::rel::rel::sift_f2_rel;
+
 use crate::guard::call_host;
 pub use crate::storage::build::core::pg::ambuild::*;
 pub use crate::storage::build::core::pg::sample::*;
 pub use crate::storage::build::core::pg::stream::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
@@ -28,21 +28,18 @@ use sift_pg_base::pg::guard;
 
 use sift_pg_sys::pg;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
-pub unsafe fn sift_r3_bld_f2_rel_try(index: &HostRel) -> *const CF2Rel {
-    unsafe { sift_f2_rel(index.as_ptr()).cast() }
-}
-pub unsafe fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: *const CManifestEdit) -> Result<(), SiftError> {
-    unsafe { manifest_commit_inner(index, &*edit.cast()).map(|_| ()) }
+
+pub unsafe fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: &CManifestEdit) -> Result<(), SiftError> {
+    unsafe { manifest_commit_inner(index, &*ptr::from_ref(edit).cast()).map(|_| ()) }
 }
 pub unsafe fn sift_r3_bld_manifest_new_gen_try(index: &HostRel, n: c_int) -> Result<u64, SiftError> {
     new_gen_inner(index, n as u32)
 }
-pub unsafe fn sift_r3_bld_manifest_split_empty_try(
+pub fn sift_r3_bld_manifest_split_empty_try(
     index: &HostRel,
-    bounds: *const [u8; SIFT_BOUND_BYTES],
-    nbounds: c_int,
+    bounds: &[[u8; SIFT_BOUND_BYTES]],
 ) -> Result<u64, SiftError> {
-    unsafe { split_empty_inner(index, sift_pg_base::guard::opt_slice(bounds, nbounds.max(0) as usize)) }
+    split_empty_inner(index, bounds)
 }
 pub unsafe fn sift_r3_bld_part_write_rows_try(
     index: &HostRel,
@@ -50,11 +47,11 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
     pgen: u64,
     level: u16,
     tier: c_int,
-    rows: *const CRows,
+    rows: &CRows,
     out: &mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        *out = sift_r3_part_write_rows(&*index, pid, pgen, level, tier, &*rows.cast(), None)?;
+        *out = sift_r3_part_write_rows(&*index, pid, pgen, level, tier, &*ptr::from_ref(rows).cast(), None)?;
         Ok(())
     }
 }
@@ -113,19 +110,16 @@ unsafe fn read_ended_heap(
     }
 }
 
-pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
-    unsafe { (crate::host::bindings().preagg.sift_derived_list_view_end)(view.cast()) };
-}
 pub unsafe fn sift_r3_bld_stats_monotonic() {
     unsafe { sift_bl_stats_monotonic() };
 }
 pub unsafe fn sift_r3_bld_stats_set(
-    stats: *const sift_abi::handles::SiftAggScanStats,
+    stats: &[core::sync::atomic::AtomicU64; 15],
     ranges: i32,
     parts_written: i32,
     workers: i32,
 ) {
-    unsafe { sift_bl_stats_set(stats, ranges, parts_written, workers) };
+    unsafe { sift_bl_stats_set(stats.as_ptr().cast(), ranges, parts_written, workers) };
 }
 pub unsafe fn sift_r3_bld_stats_on_error() {
     unsafe { sift_bl_stats_on_error() };
@@ -142,8 +136,7 @@ pub struct BuildInfo {
     pub is_concurrent: bool,
     pub workers: c_int,
 }
-pub unsafe fn sift_r3_bld_info_flags(info: *const sift_abi::PgIndexInfo) -> BuildInfo {
-    let info = unsafe { &*info.cast::<sift_pg_sys::pg::IndexInfo>() };
+pub fn sift_r3_bld_info_flags(info: &sift_pg_sys::pg::IndexInfo) -> BuildInfo {
     BuildInfo { is_unique: info.ii_Unique, is_concurrent: info.ii_Concurrent, workers: info.ii_ParallelWorkers }
 }
 pub unsafe fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {

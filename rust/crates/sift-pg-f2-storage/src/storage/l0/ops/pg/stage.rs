@@ -37,9 +37,8 @@ const SKIP_WRITE: u32 = 0;
 ///
 /// # Safety
 /// `st` is a live stage.
-pub unsafe fn open_stage_rel(st: *mut CTxnStage) -> Result<Option<OpenRel>, SiftError> {
-    // SAFETY: as the caller promises.
-    let (relid, locator) = unsafe { ((*st).relid, (*st).locator) };
+pub fn open_stage_rel(st: &mut CTxnStage) -> Result<Option<OpenRel>, SiftError> {
+    let (relid, locator) = (st.relid, st.locator);
     let open = |relid| -> Result<Option<OpenRel>, SiftError> {
         Ok(OpenRel::<HostRel>::existing(relid, LockMode::ROW_EXCLUSIVE)?.filter(|rel| rel.locator() == locator))
     };
@@ -48,8 +47,7 @@ pub unsafe fn open_stage_rel(st: *mut CTxnStage) -> Result<Option<OpenRel>, Sift
     }
     // SAFETY: reads the catalog on the backend thread.
     let relid = guard(|| unsafe { pg::RelidByRelfilenumber(locator.spc_oid, locator.rel_number) })?;
-    // SAFETY: as above.
-    unsafe { (*st).relid = relid };
+    st.relid = relid;
     open(relid)
 }
 /// Lets `write` write what a stage holds, or `drop` drop it when the relation is gone or takes no writes.
@@ -57,12 +55,12 @@ pub unsafe fn open_stage_rel(st: *mut CTxnStage) -> Result<Option<OpenRel>, Sift
 /// # Safety
 /// `st` is a live stage.
 pub unsafe fn with_stage_rel(
-    st: *mut CTxnStage,
+    mut st: core::ptr::NonNull<CTxnStage>,
     write: impl FnOnce(&HostRel) -> Result<(), SiftError>,
     drop: impl FnOnce() -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
-    let Some(rel) = (unsafe { open_stage_rel(st) })? else {
+    let Some(rel) = open_stage_rel(unsafe { st.as_mut() })? else {
         return drop();
     };
     let done = if is_quarantined(&rel)? { drop() } else { write(&rel) };
@@ -102,42 +100,41 @@ pub unsafe fn sift_r3_stg_host_event_try(
 ///
 /// # Safety
 /// `st` is a live stage.
-pub unsafe fn sift_r3_stg_host_holds_in(st: *const CTxnStage, lo: u64, hi: u64) -> bool {
+pub unsafe fn sift_r3_stg_host_holds_in(st: &CTxnStage, lo: u64, hi: u64) -> bool {
     // SAFETY: as the caller promises, and the function takes what the table staged.
-    unsafe { (*st).host_holds_in.is_none_or(|holds| holds((*st).host_stage.cast(), lo, hi)) }
+    unsafe { st.host_holds_in.is_none_or(|holds| holds(st.host_stage.cast(), lo, hi)) }
 }
-unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, SiftError> {
-    if src.is_null() || n == 0 {
+fn clone_opt_slice<T: Copy>(cx: McxtRef<'_>, values: &[T]) -> Result<*const T, SiftError> {
+    if values.is_empty() {
         return Ok(ptr::null());
     }
-    let p = scope_alloc(n * size_of::<T>(), false)?.cast::<T>();
-    unsafe { sift_pg_base::guard::copy_opt(src, p, n) };
-    Ok(p)
+    Ok(cx.copy_slice(values)?.into_raw().cast())
 }
 /// An empty stage for a relation, in a context of its own that ends with the transaction.
 pub unsafe fn sift_r3_stg_alloc_new_try(
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
-) -> Result<*mut CTxnStage, SiftError> {
+    spec: &CSiftPartSpec,
+) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
     unsafe {
         let cx = stor_mcxt_create(xact::top_context().as_ref(), c"sift stage", 0)?.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let row_source = stage_row_source(rel)?;
         let mut copy = guard(|| sift_part_spec_clone_options(spec, cx))?;
-        let (from, to) = (&*spec, &mut copy);
+        let (from, to) = (spec, &mut copy);
+        let memory = McxtRef::from_raw(cx);
         let (ncols, nsort) = (from.ncols.max(0) as usize, from.nsort.max(0) as usize);
-        to.kinds = clone_opt_slice(from.kinds, ncols)?;
+        to.kinds = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.kinds, ncols))?;
         to.sort_cols = if nsort > 0 {
-            clone_opt_slice(from.sort_cols, nsort)?
+            clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.sort_cols, nsort))?
         } else {
             scope_alloc(size_of::<u16>(), true)?.cast::<u16>()
         };
-        to.hints = clone_opt_slice(from.hints, ncols)?;
-        to.scales = clone_opt_slice(from.scales, ncols)?;
-        to.key_leaf = clone_opt_slice(from.key_leaf, ncols)?;
-        to.parent = clone_opt_slice(from.parent, ncols)?;
+        to.hints = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.hints, ncols))?;
+        to.scales = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.scales, ncols))?;
+        to.key_leaf = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.key_leaf, ncols))?;
+        to.parent = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.parent, ncols))?;
         let budget = rows_budget()?;
-        let mut owned = McxtRef::from_raw(cx).own(CTxnStage {
+        let mut owned = memory.own(CTxnStage {
             cx,
             relid: rel.oid(),
             locator: rel.locator(),
@@ -159,7 +156,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         })?;
         let st = owned.get().ok_or_else(|| SiftError::invariant("A new stage is gone."))?;
         sift_route_stats.stages += 1;
-        Ok(st)
+        Ok(core::ptr::NonNull::from(st))
     }
 }
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: &HostRel, st: &mut CTxnStage) -> Result<(), SiftError> {
@@ -204,7 +201,7 @@ pub unsafe fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, u
     // SAFETY: as the caller promises.
     unsafe {
         let (store, host) = host_of(rel)?;
-        guard(|| (host.reset_shred_keys)(rel.as_ptr(), store))?;
+        guard(|| (host.reset_shred_keys)(rel.as_ptr(), ptr::from_ref(store).cast_mut()))?;
         queue_derived(rel, if compressed { BaseChange::COMPRESSED } else { BaseChange::ROWS }, runs)
     }
 }

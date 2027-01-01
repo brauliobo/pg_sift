@@ -8,7 +8,7 @@ use crate::f2::consts::{
 };
 use crate::f2::consts::{SIFT_PAG_DIST_LIST_MAX, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::common::sift_dv_read;
+use crate::f2::preagg::common::part_deletes;
 use crate::f2::preagg::common::{
     SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
     SIFT_PREAGG_MAX_MEAS,
@@ -28,7 +28,6 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
     SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_NULLFLAG,
 };
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_f2_storage::host::SiftPartDictC;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
 const ORACLE_MAX_GROUPS: usize = 8192;
@@ -526,7 +525,7 @@ fn dim_cube(pp: Option<&CPreaggPart>, dim: c_int) -> c_int {
 fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
     unsafe {
         let Some(dv) = dv else { return &[] };
-        let Some(gran) = sift_dv_granule(dv, g).as_ref() else {
+        let Some(gran) = sift_dv_granule(&*dv, g).as_ref() else {
             return &[];
         };
         sift_pg_base::guard::opt_slice(gran.rows, gran.ndead.max(0) as usize)
@@ -547,11 +546,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
         let pd_ref = &*pd;
         let a = &mut *arg;
         let p = (crate::host::sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32)).cast::<CPart>();
-        let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel, pd, part_id as u32, crate::host::f2t_dir_rows(&*rel, p.cast()))
-        } else {
-            ptr::null_mut()
-        };
+        let dv = part_deletes(&*rel, pd_ref, part_id as u32, &*p.cast());
         let pp = sift_preagg_part_open(rel, p.cast());
         let reads = all_reads();
         if !pp.is_null() {
@@ -605,11 +600,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
         let a = &mut *arg;
         let p = (crate::host::sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32)).cast::<CPart>();
         let dir = sift_part_granule_dir(&*rel, &*p.cast());
-        let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel, pd, part_id as u32, crate::host::f2t_dir_rows(&*rel, p.cast()))
-        } else {
-            ptr::null_mut()
-        };
+        let dv = part_deletes(&*rel, pd_ref, part_id as u32, &*p.cast());
         let pp = sift_preagg_part_open(rel, p.cast());
         let reads = all_reads();
         if pp.is_null() {

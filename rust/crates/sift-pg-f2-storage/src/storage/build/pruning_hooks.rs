@@ -48,7 +48,13 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     key: *const u8,
     out_entry: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key, out_entry.cast()) }
+    unsafe {
+        out_entry.cast::<CSiftPartitionEntry>().write(crate::storage::l0::del::sift_r3_del_manifest_find_key_try(
+            rel,
+            key.cast::<sift_f2_manifest::BoundBytes>().as_ref(),
+        )?)
+    };
+    Ok(())
 }
 #[inline]
 pub fn sift_f2d_limit_defaults_attnum() -> i64 {
@@ -99,7 +105,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
+            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*entry.cast(), &mut tv)?;
             *head_out = tv.pd_head();
             Ok(())
         })
@@ -137,43 +143,28 @@ pub unsafe fn sift_f2d_check_l0_try(
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check l0".as_ptr())?;
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*entry.cast(), &mut tv)?;
         let part_id = (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id;
         if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            let (spec, snap) = (&*spec, ptr::null_mut());
+            let spec = &*spec;
             let mut rows = sift_pg_table::rows::new_rows(spec)?;
             crate::f2::storage::l0::ops::slab::read_slab(
                 rel,
                 part_id,
                 tv.l0_head(),
                 spec,
-                snap,
+                None,
                 &sift_f2_l0::rows::batch::Pick::default(),
                 Some(&mut rows),
             )?;
         }
         if tv.pd_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            let mut n = 0;
-            let mut recs = ptr::null_mut();
-            sift_pg_base::guard::call_host(|err| {
-                crate::f2::storage::l0::del::pend::sift_r3_pend_del_read_chain(
-                    rel,
-                    part_id,
-                    tv.pd_head(),
-                    ptr::null_mut(),
-                    &mut n,
-                    ptr::null_mut(),
-                    crate::f2::storage::l0::del::pend::SiftR3PendDelReadChainArgs {
-                        npages_out: ptr::null_mut(),
-                        snap: ptr::null_mut(),
-                        do_trim: false,
-                        released: ptr::null_mut(),
-                        nreleased: ptr::null_mut(),
-                        out: &mut recs,
-                        err,
-                    },
-                )
-            })?;
+            crate::storage::l0::del::pend::read_chain(
+                rel,
+                part_id,
+                tv.pd_head(),
+                crate::storage::l0::del::SIFT_PD_CHAIN_ALL,
+            )?;
         }
         Ok(())
     }

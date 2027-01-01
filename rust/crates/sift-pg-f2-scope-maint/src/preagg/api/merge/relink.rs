@@ -554,7 +554,7 @@ impl<'a> Relink<'_, 'a> {
         // SAFETY: the first call fills the builder, and the writer lives until its section is closed.
         unsafe {
             let cx = McxtRef::from_raw(ptr::null_mut());
-            sift_rdep_builder_init(rdep, Some(cx), (8_u64 << 20).min(self.budget / 4) * 2);
+            rdep.write(sift_rdep_builder_init(Some(cx), (8_u64 << 20).min(self.budget / 4) * 2));
             let w = sift_deps_writer_begin(ngranules, hdr, self.budget);
             if let Some(w) = w.as_mut() {
                 for (run, &src) in runs.iter().zip(lists) {
@@ -578,7 +578,7 @@ impl<'a> Relink<'_, 'a> {
                 }
             }
             sift_deps_writer_finish(w, ngranules, rdep, &mut deps, &mut has_refs);
-            sift_rdep_builder_free(rdep);
+            sift_rdep_builder_free(&mut *rdep);
             (PayloadSection::from_input(deps), has_refs)
         }
     }

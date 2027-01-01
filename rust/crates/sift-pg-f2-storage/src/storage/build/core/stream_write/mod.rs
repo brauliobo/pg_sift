@@ -287,15 +287,8 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                     crate::host::sift_f2_kll_add_col(w.kll.cast(), s, gcols.add(col_i).cast(), cnt as u32);
                 }
             }
-            if !w.uniq_filter.is_null() {
-                {
-                    crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_add_cols(
-                        w.uniq_filter,
-                        gcols.cast(),
-                        nc,
-                        cnt as u32,
-                    )
-                }?;
+            if let Some(filter) = &mut w.uniq_filter {
+                filter.add_cols(sift_pg_base::guard::opt_slice(gcols.cast(), nc as usize), cnt as u32)?;
             }
             w.ngranules += 1;
             w.total_rows += cnt as u64;

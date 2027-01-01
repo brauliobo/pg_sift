@@ -8,7 +8,7 @@ use crate::f2::storage::l0::uniq::row::{ExecutorSlot, keep};
 use crate::f2::storage::l0::uniq::sift_r3_uniq_key_exact;
 use crate::f2::storage::l0::uniq::violation::violation;
 use crate::f2::storage::root::stor::compact_prune::schema_of;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgError, RelFields as _, SqlState, guard};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::{self, Datum, Tuplesortstate};
+use sift_pg_sys::pg::{self, Tuplesortstate};
 
 const HINT: &str = "The key of a unique index is made of smallint, integer, bigint, boolean, date, timestamp, timestamptz, numeric, uuid, text and varchar (deterministic collation) columns; put other columns in INCLUDE.";
 
@@ -68,7 +68,7 @@ impl<'a> KeySort<'a> {
         table: &'a HostRel,
         index: &'a HostRel,
         participants: c_int,
-        coordinate: *mut c_void,
+        coordinate: Option<&mut crate::storage::build::core::par::CSortCoordinateData>,
     ) -> Result<Option<Self>, SiftError> {
         let Some(shape) = index.index().filter(|shape| shape.unique) else { return Ok(None) };
         check_types(index, shape.keys)?;
@@ -89,7 +89,8 @@ impl<'a> KeySort<'a> {
                         pg::TupleDescCopyEntry(columns, at, described, at);
                     }
                 });
-                let (memory, coordinate) = (budget as c_int, coordinate.cast());
+                let (memory, coordinate) =
+                    (budget as c_int, coordinate.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast()));
                 let sort = pg::tuplesort_begin_heap(
                     columns,
                     count,
@@ -103,7 +104,9 @@ impl<'a> KeySort<'a> {
                 );
                 (columns, sort)
             })?;
-            let row = ExecutorSlot::new(|| pg::MakeSingleTupleTableSlot(columns, &raw const pg::TTSOpsVirtual))?;
+            let row = ExecutorSlot::new(NonNull::new(guard(|| {
+                pg::MakeSingleTupleTableSlot(columns, &raw const pg::TTSOpsVirtual)
+            })?))?;
             let sort = NonNull::new(sort).ok_or_else(|| SiftError::invariant("PostgreSQL made no sort"))?;
             Ok(Some(Self { index, table, key, sort, row, columns }))
         }
@@ -113,18 +116,20 @@ impl<'a> KeySort<'a> {
     ///
     /// # Safety
     /// As [`UniqueKey::values`].
-    pub unsafe fn add(&mut self, values: *const Datum, nulls: *const bool) -> Result<(), SiftError> {
+    pub unsafe fn add(&mut self, values: &[core::mem::MaybeUninit<u64>], nulls: &[bool]) -> Result<(), SiftError> {
         // SAFETY: the caller vouches for the arrays.
-        let key = unsafe { self.key.values(values, nulls) };
-        if key.is_free() {
+        let n = self.key.len();
+        let values = &values[..n];
+        let nulls = &nulls[..n];
+        if self.key.values_are_free(nulls) {
             return Ok(());
         }
         let (sort, row) = (self.sort.as_ptr(), self.row.as_ptr());
         // SAFETY: the slot has room for each key, and the sort copies the row.
         Ok(guard(|| unsafe {
             pg::ExecClearTuple(row);
-            (*row).tts_values.copy_from_nonoverlapping(key.values().as_ptr(), key.values().len());
-            (*row).tts_isnull.copy_from_nonoverlapping(key.nulls().as_ptr(), key.nulls().len());
+            (*row).tts_values.cast::<core::mem::MaybeUninit<u64>>().copy_from_nonoverlapping(values.as_ptr(), n);
+            (*row).tts_isnull.copy_from_nonoverlapping(nulls.as_ptr(), n);
             pg::ExecStoreVirtualTuple(row);
             pg::tuplesort_puttupleslot(sort, row);
         })?)
@@ -132,7 +137,11 @@ impl<'a> KeySort<'a> {
 
     fn sorted_slot(&self) -> Result<ExecutorSlot, SiftError> {
         // SAFETY: the descriptor lives as long as the sort.
-        unsafe { ExecutorSlot::new(|| pg::MakeSingleTupleTableSlot(self.columns, &raw const pg::TTSOpsMinimalTuple)) }
+        unsafe {
+            ExecutorSlot::new(NonNull::new(guard(|| {
+                pg::MakeSingleTupleTableSlot(self.columns, &raw const pg::TTSOpsMinimalTuple)
+            })?))
+        }
     }
 
     fn next(&self, into: &ExecutorSlot) -> Result<Option<UniqueKeyValues<'_>>, SiftError> {
@@ -146,7 +155,12 @@ impl<'a> KeySort<'a> {
                 }
                 found
             })?;
-            Ok(found.then(|| self.key.values((*slot).tts_values, (*slot).tts_isnull)))
+            Ok(found.then(|| {
+                self.key.values(
+                    sift_pg_base::guard::opt_slice((*slot).tts_values, self.key.len()),
+                    sift_pg_base::guard::opt_slice((*slot).tts_isnull, self.key.len()),
+                )
+            }))
         }
     }
 
@@ -260,5 +274,5 @@ fn decoded<R>(
         })?);
     }
     // SAFETY: the values were made for this key.
-    Ok(read(&unsafe { key.values(values.as_ptr(), nulls.as_ptr()) }))
+    Ok(read(&unsafe { key.values(&values, &nulls) }))
 }

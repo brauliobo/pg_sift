@@ -575,7 +575,7 @@ pub struct CSiftF2PartPin {
     pub gone: [*mut c_void; 3],
     pub holds: [*mut c_void; 2],
     part: *mut CSiftPart,
-    pub desc: CPartDesc,
+    pub desc: core::cell::Cell<CPartDesc>,
     gdir: *mut CGranuleDesc,
     pub tidx: core::cell::Cell<*mut c_void>,
     pub tid_hash: [u32; 4],

@@ -81,6 +81,7 @@ pub(crate) struct UniqFilterPgCtx {
     fmgr_buf: *mut c_void,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub(crate) struct UniqFilterPgInfo {
     pub(crate) nkey_cols: c_int,
     pub(crate) nulls_not_distinct: bool,

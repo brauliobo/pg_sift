@@ -181,7 +181,7 @@ pub(crate) struct StreamWriter<'a> {
     pub(super) kll: *mut c_void,
     pub(super) kll_cols: [u32; SIFT_KLL_COLS_SIZE / 4],
     pub(super) has_kll: bool,
-    pub(super) uniq_filter: *mut c_void,
+    pub(super) uniq_filter: Option<Box<crate::storage::build::granule_hooks::UniqFilterBuild<'a>>>,
     pub(super) kmin: [u8; SIFT_BOUND_BYTES],
     pub(super) kmax: [u8; SIFT_BOUND_BYTES],
     pub(super) has_kmin: bool,

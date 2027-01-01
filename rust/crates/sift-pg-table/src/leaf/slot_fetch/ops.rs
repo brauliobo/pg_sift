@@ -256,7 +256,7 @@ pub unsafe fn sl_store_source_try(
             Ok(())
         })();
         if cur_gb.cast::<u8>() != gb.cast::<u8>() && !cur_gb.is_null() {
-            unsafe { sift_f2_gbuf_unref(cur_gb.cast()) };
+            unsafe { sift_f2_gbuf_unref(&*cur_gb.cast()) };
         }
         drop(_old_mcxt);
         res?;

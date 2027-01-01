@@ -86,8 +86,7 @@ pg_try_status_fns! {
             sift_pg_f2_storage::storage::root::entry::sift_f2_pending_index_head(p_0, u64_0, u32_0, p_1, p_2.cast()).cast()
         };
     };
-    pub(crate) sift_pg_f2scan_pdel_idx_build(p_0: *mut u64, p_1: *mut *mut sift_abi::handles::SiftPendDelIndex, i32_1: i32) => *p_1 = sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_build(p_0, i32_1).cast();
-    pub(crate) sift_pg_f2scan_pdel_idx_release(p_0: *mut sift_abi::handles::SiftPendDelIndex, p_1: *mut sift_abi::handles::SiftPendDelIndex) => sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_release(p_0.cast(), p_1.cast());
+    pub(crate) sift_pg_f2scan_pdel_idx_release(p_0: *mut sift_abi::handles::SiftPendDelIndex, p_1: *mut sift_abi::handles::SiftPendDelIndex) => sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_release(core::ptr::NonNull::new(p_0.cast()),core::ptr::NonNull::new(p_1.cast()));
     pub(crate) sift_pg_f2scan_f2_scan_pin(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftF2PartPin, b_0: bool, b_1: bool, u32_0: u32) => {
         let p = if b_0 {
             sift_pg_f2_storage::storage::root::trampolines::sift_f2_scan_pin(p_0, p_1.cast(), u32_0)

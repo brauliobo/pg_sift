@@ -32,13 +32,13 @@ fn cached_tranche(slot: &AtomicI32, name: &core::ffi::CStr) -> Result<c_int, Sif
 /* ---- `build_ffi/par/mod.rs` hooks ---- */
 pub unsafe fn sift_r3_par_workers_info_try(
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &mut sift_pg_sys::pg::IndexInfo,
     req_out: &mut c_int,
     blocks_out: &mut u32,
     tuples_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::call_host(|err| unsafe {
-        sift_bl_par_workers_info(heap.as_ptr(), info, req_out, blocks_out, tuples_out, err)
+        sift_bl_par_workers_info(heap.as_ptr(), core::ptr::from_ref(info).cast(), req_out, blocks_out, tuples_out, err)
     })
 }
 pub unsafe fn sift_r3_par_worker_number() -> c_int {
@@ -266,7 +266,7 @@ pub unsafe fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
     }
 }
 /* ---- `build_ffi/stage_abi.rs` hooks ---- */
-pub unsafe fn sift_r3_st_stats_set_cur(stats: *mut sift_abi::handles::SiftAggScanStats) {
-    unsafe { sift_bl_stage_stats_set_cur(stats) };
+pub unsafe fn sift_r3_st_stats_set_cur(stats: Option<&[core::sync::atomic::AtomicU64; 15]>) {
+    unsafe { sift_bl_stage_stats_set_cur(stats.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut().cast())) };
 }
 pub use crate::f2::storage::build::core::pg::build::sift_r3_bld_gate_write_try as sift_r3_st_gate_build_write_try;

@@ -114,12 +114,12 @@ pub struct StageSlot {
 
 /// What the workers of a build share while they stage rows.
 #[derive(Copy, Clone, Debug)]
-pub struct SharedStage {
+pub struct SharedStage<'r> {
     pub area: SharedArea,
     pub files: SharedFiles,
-    pub pool: &'static SharedBudget,
+    pub pool: &'r SharedBudget,
     /// A slot for each worker.
-    pub slots: &'static [StageSlot],
+    pub slots: &'r [StageSlot],
     pub worker: usize,
 }
 
@@ -219,15 +219,15 @@ enum Memory {
 
 /// The files with the slices that this worker spilled, one for each bucket of parts.
 #[derive(Debug)]
-struct Spills {
+struct Spills<'r> {
     files: Vec<Option<StageFile>>,
     slices: u64,
-    cx: *mut HostMemCtx,
+    cx: &'r HostMemCtx,
     shared: Option<(SharedFiles, usize)>,
-    counts: StageCounts,
+    counts: StageCounts<'r>,
 }
 
-impl Spills {
+impl<'r> Spills<'r> {
     const fn bucket_of(&self, part: usize) -> usize {
         part % self.files.len()
     }
@@ -275,14 +275,14 @@ fn write_slice(file: &mut StageFile, before: u64, stored: SliceSizes, data: &[u8
 
 /// Keeps the slices of all parts of a build.
 #[derive(Debug)]
-pub struct SlicePool {
+pub struct SlicePool<'r> {
     heads: BudgetVec<PartSlices>,
     memory: Memory,
     limit: usize,
     held: usize,
-    spills: Spills,
-    shared: Option<SharedStage>,
-    counts: StageCounts,
+    spills: Spills<'r>,
+    shared: Option<SharedStage<'r>>,
+    counts: StageCounts<'r>,
     build_budget: usize,
     budget: Budget,
 }
@@ -297,14 +297,14 @@ pub struct PoolShape {
     pub build_budget: usize,
 }
 
-impl SlicePool {
+impl<'r> SlicePool<'r> {
     /// # Safety
     /// `cx` must live as long as the pool, and what is `shared` must stay attached for that long.
     pub unsafe fn new(
         shape: PoolShape,
-        shared: Option<SharedStage>,
-        cx: *mut HostMemCtx,
-        counts: StageCounts,
+        shared: Option<SharedStage<'r>>,
+        cx: &'r HostMemCtx,
+        counts: StageCounts<'r>,
     ) -> Result<Self, SiftError> {
         let budget = backend_budget(usize::MAX, 0)?;
         let memory = match &shared {
@@ -324,11 +324,11 @@ impl SlicePool {
         self.heads.len()
     }
 
-    pub const fn counts(&self) -> StageCounts {
+    pub const fn counts(&self) -> StageCounts<'r> {
         self.counts
     }
 
-    pub const fn shared(&self) -> Option<&SharedStage> {
+    pub const fn shared(&self) -> Option<&SharedStage<'r>> {
         self.shared.as_ref()
     }
 
@@ -526,7 +526,7 @@ impl SlicePool {
         self.spills.files[bucket].as_mut().ok_or_else(|| corrupt_err("sift: staged build spill truncated"))
     }
 
-    pub const fn context(&self) -> *mut HostMemCtx {
+    pub const fn context(&self) -> &'r HostMemCtx {
         self.spills.cx
     }
 }
@@ -559,7 +559,7 @@ impl RunWalk {
         self.file.take().map_or(Ok(()), StageFile::close)
     }
 
-    pub fn next(&mut self, pool: &mut SlicePool) -> Result<Option<StagedRun>, SiftError> {
+    pub fn next(&mut self, pool: &mut SlicePool<'_>) -> Result<Option<StagedRun>, SiftError> {
         while self.head.held == 0 && self.head.spilled == 0 {
             self.close()?;
             if self.worker == pool.workers() {

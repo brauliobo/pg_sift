@@ -414,7 +414,7 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
                 released.release_list().append(&blocks)?;
             }
             if dropped {
-                { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), &mut released.ext, &mut released.n) }?;
+                { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), released.release_list()) }?;
             }
             Ok(())
         })()

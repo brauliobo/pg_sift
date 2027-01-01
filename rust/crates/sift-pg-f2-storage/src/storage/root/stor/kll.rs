@@ -11,7 +11,7 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::build::du::{reset_mcxt, unit_to_status};
-use crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read;
+
 use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
@@ -370,15 +370,27 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                 // SAFETY: the relation and the snapshot stay until the walk is done.
                 chain += unsafe {
                     let pick = Pick { tid: None, cols: Some(&[]) };
-                    read_slab(idx, e.part_id, tv.l0_head, &(*f).spec, snap.cast(), &pick, None)?.count
+                    read_slab(
+                        idx,
+                        e.part_id,
+                        tv.l0_head,
+                        &(*f).spec,
+                        snap.cast::<sift_abi::HostSnap>().as_ref(),
+                        &pick,
+                        None,
+                    )?
+                    .count
                 };
             }
             if tv.pd_head != INVALID_BLOCK_NUMBER {
-                let mut ndel: c_int = 0;
-                let _ = unsafe {
-                    sift_pend_del_read(idx, e.part_id, tv.pd_head, &mut ndel, ptr::null_mut(), ptr::null_mut())
-                };
-                chain += ndel.max(0) as u64;
+                chain += crate::storage::l0::del::pend::read_chain(
+                    idx,
+                    e.part_id,
+                    tv.pd_head,
+                    crate::storage::l0::del::SIFT_PD_CHAIN_ALL,
+                )?
+                .records
+                .len() as u64;
             }
             rows_total += e.total_rows + chain;
             dirty_total += e.total_dead + chain;

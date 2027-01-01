@@ -120,7 +120,7 @@ unsafe fn slab_desc_read_impl(
         if rows.is_empty() {
             return Ok(false);
         }
-        let _scratch = ScratchTopCx::enter(ptr::null_mut(), c"sift f2 slab view".as_ptr())?;
+        let _scratch = ScratchTopCx::enter(None, c"sift f2 slab view")?;
         *d = slab_part(rel, store, e.part_id, &rows)?.1;
         keep_rows(slab_key(rel, e.part_id, l0_head, rows.len() as u64), rows, mcxt)?;
         d.header_blk = l0_head;

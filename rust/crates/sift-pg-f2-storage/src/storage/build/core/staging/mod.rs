@@ -197,7 +197,7 @@ fn find_deleted(
 
 /// Collects the rows of a build and merges them into its parts.
 #[derive(Debug)]
-pub struct BuildStage {
+pub struct BuildStage<'r> {
     layout: Rc<Layout>,
     order: Order,
     cols: Vec<usize>,
@@ -205,7 +205,7 @@ pub struct BuildStage {
     epochs: Option<EpochCut>,
     epoch_rows: usize,
     plan: StagePlan,
-    pool: SlicePool,
+    pool: SlicePool<'r>,
     reduced: [Option<Reduced>; 2],
     writer: Writer,
     summary: *mut CP1WorkerSummary,
@@ -213,19 +213,18 @@ pub struct BuildStage {
     scratch: Budget,
 }
 
-impl BuildStage {
+impl<'r> BuildStage<'r> {
     /// # Safety
-    /// `index` and `f` must be open for as long as the stage, `cx` must live as long, `stats` must be null or the
-    /// statistics of the build, and what is `shared` must stay attached.
+    /// Shared memory must stay attached through the merge.
     pub unsafe fn new(
-        (index, f): (&HostRel, *const CF2Rel),
+        (index, rel): (&'r HostRel, &'r CSiftF2Rel),
         plan: StagePlan,
-        shared: Option<SharedStage>,
-        stats: *mut u8,
-        cx: *mut HostMemCtx,
+        shared: Option<SharedStage<'r>>,
+        stats: &'r [core::sync::atomic::AtomicU64; counts::COUNTS],
+        cx: &'r HostMemCtx,
     ) -> Result<Self, SiftError> {
-        // SAFETY: the caller promises it.
-        let (rel, counts) = unsafe { (&*f.cast::<CSiftF2Rel>(), StageCounts::new(stats)) };
+        let counts = StageCounts::new(stats);
+        let f = unsafe { &*ptr::from_ref(rel).cast::<CF2Rel>() };
         let layout = Rc::new(layout_of(&rel.spec));
         let shape =
             PoolShape { parts: plan.parts, buckets: plan.buckets(), limit: plan.pool(), build_budget: plan.budget };
@@ -235,7 +234,7 @@ impl BuildStage {
         let scratch = rows_budget()?;
         // SAFETY: the relation is open.
         let (summary, keys) =
-            unsafe { (sift_r3_p1_summary_begin(&*f, plan.budget, seed)?, UniqueKeys::new(index, rel, &layout)?) };
+            unsafe { (sift_r3_p1_summary_begin(f, plan.budget, seed)?, UniqueKeys::new(index, rel, &layout)?) };
         Ok(Self {
             order: Order { has_tid: true, is_in_keys: keys_cover_order(&rel.spec, &layout) },
             cols: (0..layout.ncols()).collect(),

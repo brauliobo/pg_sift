@@ -29,14 +29,16 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
             for g in 0..ngranules as usize {
                 *rows.add(g) = (*dir.add(g)).nrows;
             }
-            dv = sift_dv_read(rel, d.cast(), part_id as u32, rows).cast();
+            dv =
+                sift_dv_read(rel, &*d.cast(), part_id as u32, sift_pg_base::guard::opt_slice(rows, ngranules as usize))
+                    .cast();
         }
         for g in 0..ngranules {
             let gd = &*dir.add(g as usize);
             let dead = if dv.is_null() {
                 0
             } else {
-                let dg = sift_dv_granule(dv.cast(), g);
+                let dg = sift_dv_granule(&*dv.cast(), g);
                 dg.as_ref().map_or(0, |d| d.ndead)
             };
             use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};

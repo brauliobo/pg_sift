@@ -125,17 +125,7 @@ pub(crate) unsafe fn pg_gbuf_ensure_chunks(
     gb: &mut CSiftF2GranuleBuf,
     chunks: &[c_int],
 ) -> Result<u64, SiftError> {
-    let gb = ptr::from_mut(gb).cast();
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_ensure_chunks(
-                rel,
-                gb,
-                chunks.as_ptr(),
-                chunks.len() as i32,
-            )
-        })
-    }
+    crate::storage::l0::gbuf::slice::ensure_chunks(rel, gb, chunks)
 }
 pub(crate) unsafe fn pg_gbuf_tids(gb: &mut CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
     unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_tids(gb)) }

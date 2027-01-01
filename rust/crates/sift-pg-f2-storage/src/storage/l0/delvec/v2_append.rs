@@ -1,5 +1,5 @@
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::delvec::{
@@ -8,14 +8,14 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_FLAG_DELTA_TAIL,
     SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_MAGIC, SIFT_FSM_MAX_EXTENT, SIFT_PAGE_PAYLOAD, dv_hdr_is_v2, dv_hdr_ver_ok,
     payload_bytes, payload_page, read_dv_page, sift_r3_dv_phase_visit, sift_r3_dv_stream_untailed_try,
-    sift_r3_dv_write_delta_try, sift_r3_dv_xid_fxid_at,
+    sift_r3_dv_xid_fxid_at,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::ops::pg::calls::next_fxid;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::xid::fxid_older;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 fn read_cov_pages(rel: &HostRel, first_blk: u32, dv_gen: u64, dst: &mut [u8]) -> Result<(), SiftError> {
@@ -271,7 +271,7 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     d: &CSiftPartDesc,
     img: &CDvImage<'_>,
     marks: &[CDvMark],
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
     unsafe {
         sift_r3_dv_phase_visit(3);
@@ -333,7 +333,7 @@ pub unsafe fn sift_r3_dv_prepare_delta(
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let app = sift_f2d_alloc_huge(cx.as_ref(), hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
+        let app = sift_f2d_alloc_huge(Some(cx), hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
         let app_hdr = CDvAppend { header: h, cov, oldlen, has_cov: is_v2, _pad: [0; 3], cov_bytes: cov_bytes as u32 };
         {
             sift_pg_base::guard::copy_opt((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
@@ -348,15 +348,8 @@ pub unsafe fn sift_r3_dv_prepare_delta(
         Ok(app)
     }
 }
-pub unsafe fn sift_r3_dv_write_delta(
-    rel: &HostRel,
-    d: *const CPartDesc,
-    append: *const CDvAppend,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(rel, d, append)) }
-}
-pub unsafe fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: *mut u32) -> bool {
+pub use super::pg::sift_r3_dv_write_delta_try as sift_r3_dv_write_delta;
+pub unsafe fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: &mut u32) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), false, |out, eb| {
             crate::guard::run_ffi(eb, || {

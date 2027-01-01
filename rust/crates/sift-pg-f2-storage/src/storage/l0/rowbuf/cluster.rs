@@ -450,7 +450,7 @@ pub(super) fn measure_cols(
                 *slot = tids[r];
             }
             let mut rf = CChunkRef::default();
-            sift_r3_rb_chunk_put_tids_try(&mut s, tid.as_ptr(), n as i32, &mut rf, &opt)?;
+            sift_r3_rb_chunk_put_tids_try(&mut s, &tid[..n as usize], &mut rf, &opt)?;
             let mut iv = vec![0i64; n];
             let mut fv = vec![0.0f64; n];
             let mut sv = vec![ptr::null::<c_char>(); n];

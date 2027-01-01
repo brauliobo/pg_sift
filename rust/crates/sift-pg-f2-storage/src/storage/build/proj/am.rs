@@ -42,7 +42,19 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     key: *const u8,
     cells: *const CSiftCell,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(rb, tid, xmin, 0, 0, key, cells, ptr::null()) }
+    unsafe {
+        let nc = (*rb).columns();
+        crate::storage::l0::rowbuf::sift_r3_rowbuf_add(
+            rb,
+            tid,
+            xmin,
+            0,
+            0,
+            key.cast::<[u8; sift_abi::format::SIFT_BOUND_BYTES]>().as_ref(),
+            sift_pg_base::guard::opt_slice(cells.cast(), nc),
+            &[],
+        )
+    }
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
     (crate::host::bindings().crt.sift_mem_release_os)(bytes as usize);

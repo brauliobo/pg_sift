@@ -110,10 +110,9 @@ impl<'a> SplitSourcePart<'a> {
         for (rows, granule) in rows.iter_mut().zip(self.granules) {
             *rows = granule.nrows;
         }
-        let rows = rows.as_ptr();
         // SAFETY: as in `open`; there is a count of rows for each granule of the part.
         Ok(cx.switch(|| {
-            guard(|| unsafe { sift_dv_read(base, (&raw const source.part).cast(), source.part_id, rows).as_ref() })
+            guard(|| unsafe { sift_dv_read(base, &*(&raw const source.part).cast(), source.part_id, rows).as_ref() })
         })?)
     }
 }

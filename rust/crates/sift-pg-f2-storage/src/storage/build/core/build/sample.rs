@@ -3,8 +3,8 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, PgIndexInfo};
 use sift_alloc::{Budget, BudgetVec};
 use sift_f2_l0::rows::{Kind, RowHead, RowKey, Rows};
 use sift_f2_l0::stage::Encoder;
@@ -81,14 +81,14 @@ pub unsafe fn sample_plan(heap: &HostRel, budget: usize, is_concurrent: bool) ->
 }
 
 /// Whether the first sort column of a part has integers, by which its rows can be split.
-pub fn has_int_key(build: &Build) -> bool {
+pub fn has_int_key(build: &Build<'_>) -> bool {
     build.rows.layout().sort().first().is_some_and(|key| build.rows.layout().kinds()[key.col] == Kind::Int)
 }
 
 /// Rows from all over the heap.
 #[derive(Debug)]
-pub struct BuildSample<'a> {
-    build: &'a mut Build,
+pub struct BuildSample<'a, 'r> {
+    build: &'a mut Build<'r>,
     /// The first sort column of each row.
     keys: BudgetVec<RowKey>,
     /// As many whole rows as the memory takes.
@@ -109,8 +109,8 @@ struct RowBytes {
     packed: f64,
 }
 
-impl<'a> BuildSample<'a> {
-    fn new(build: &'a mut Build, plan: &CColSample) -> Result<Self, SiftError> {
+impl<'a, 'r> BuildSample<'a, 'r> {
+    fn new(build: &'a mut Build<'r>, plan: &CColSample) -> Result<Self, SiftError> {
         let budget = rows_budget()?;
         Ok(Self {
             keys: BudgetVec::new(&budget)?,
@@ -128,7 +128,7 @@ impl<'a> BuildSample<'a> {
 
     pub(in crate::storage::build::core) fn width(&self) -> usize {
         use sift_pg_base::pg::RelFields as _;
-        unsafe { (*self.build.index).column_count() }
+        self.build.index.column_count()
     }
     /// Takes a row from the `range`th range of blocks.
     pub fn add(&mut self, row: ScanRow<'_>, range: usize) -> Result<(), SiftError> {
@@ -177,13 +177,13 @@ impl<'a> BuildSample<'a> {
     }
 }
 
-impl Build {
+impl Build<'_> {
     fn read_key(&mut self, row: ScanRow<'_>) -> Result<RowKey, SiftError> {
         let mut key = [0; SIFT_BOUND_BYTES];
-        let f = self.f().cast();
+        let f = core::ptr::from_ref(self.f()).cast();
         // SAFETY: the scan hands over a live row and the build has a cell for each column.
         sift_pg_base::pg::guard(|| unsafe {
-            let columns = sift_pg_col::am::index_api::sift_col_rel(self.index).cast_const().cast();
+            let columns = sift_pg_col::am::index_api::sift_col_rel(self.index.as_ptr()).cast_const().cast();
             crate::storage::root::rel::rel::sift_f2_key_of(
                 columns,
                 f,
@@ -221,13 +221,17 @@ impl Build {
     ///
     /// # Safety
     /// `info` must be that of the index.
-    unsafe fn sample_bounds(&mut self, info: *mut PgIndexInfo, plan: &CColSample) -> Result<Vec<RowKey>, SiftError> {
+    unsafe fn sample_bounds(
+        &mut self,
+        info: &mut sift_pg_sys::pg::IndexInfo,
+        plan: &CColSample,
+    ) -> Result<Vec<RowKey>, SiftError> {
         let (heap, index) = (self.heap, self.index);
         let mut sample = BuildSample::new(self, plan)?;
         // SAFETY: the relations are open, and nothing else uses the sample while the scan hands it rows.
         unsafe {
             let cx = sift_r3_mcxt_current();
-            sift_r3_bld_sample_visit_try(sift_pg_base::pg::held(heap), info, plan, &mut sample, cx)?;
+            sift_r3_bld_sample_visit_try(heap, info, plan, &mut sample, &*cx)?;
         }
         (crate::host::bindings().crt.sift_progress_build_count)(sample.keys.len() as u64, plan.capacity as u64);
         let row = sample.row_bytes()?;
@@ -265,14 +269,14 @@ impl Build {
     ///
     /// # Safety
     /// `info` must be that of the index.
-    pub unsafe fn split(&mut self, info: *mut PgIndexInfo, plan: &CColSample) -> Result<(), SiftError> {
+    pub unsafe fn split(&mut self, info: &mut sift_pg_sys::pg::IndexInfo, plan: &CColSample) -> Result<(), SiftError> {
         if !has_int_key(self) || plan.pages == 0 || plan.tuples < 2.0 {
             return Ok(());
         }
         // SAFETY: the index is open, and nothing uses the context of the sample when it is deleted.
         let (bounds, first) = unsafe {
             sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-            let cx = bs_allocset_create(self.cx, c"sift f2 build sample".as_ptr())?;
+            let cx = bs_allocset_create(self.cx.as_ptr(), c"sift f2 build sample".as_ptr())?;
             let in_sample = PgMcxtGuard::switch(cx);
             let bounds = self.sample_bounds(info, plan)?;
             if bounds.is_empty() {
@@ -280,7 +284,7 @@ impl Build {
                 pg_mcxt_delete(cx);
                 return Ok(());
             }
-            let first = sift_r3_bld_manifest_split_empty_try(&*self.index, bounds.as_ptr(), bounds.len() as c_int)?;
+            let first = sift_r3_bld_manifest_split_empty_try(self.index, &bounds)?;
             drop(in_sample);
             pg_mcxt_delete(cx);
             (bounds, first)
