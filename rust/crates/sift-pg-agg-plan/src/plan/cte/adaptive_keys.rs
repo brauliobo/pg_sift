@@ -25,7 +25,7 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use crate::plan::join::pg::u64_p;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::Ordering;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
@@ -508,8 +508,7 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
         st.active = true;
         st.prev_hook = prev;
         st.mcxt = mcxt;
-        st.subquery_vardata = StatsSlot::NONE;
-        st.subquery_root = ptr::null_mut();
+        st.subquery = None;
         st.probed.clear();
     });
     Ok(true)
@@ -525,8 +524,7 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         st.active = false;
         st.prev_hook = ptr::null_mut();
         st.mcxt = ptr::null_mut();
-        st.subquery_vardata = StatsSlot::NONE;
-        st.subquery_root = ptr::null_mut();
+        st.subquery = None;
         st.probed.clear();
         Some(ph)
     });
@@ -605,7 +603,7 @@ fn shadow_rel_for_rs(
     Ok(sh)
 }
 
-pub fn probe_once_stats_hook_rs(
+pub(super) fn probe_once_stats_hook_rs(
     root: Option<PgRef<'_, pg_sys::PlannerInfo>>,
     rte: Option<PgRef<'_, pg_sys::RangeTblEntry>>,
     attnum: i16,
@@ -614,65 +612,25 @@ pub fn probe_once_stats_hook_rs(
     let Some(rte) = rte else {
         return Ok(false);
     };
-    if stats.is_none() {
-        return Ok(false);
-    }
-    let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+    let root_id = root.and_then(|r| NonNull::new(r.as_ptr()));
     let rte_p: *mut PgNode = rte.as_ptr().cast();
     let rk = read::rte_kind(rte_p);
     let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte_p) == 0)
         || (rk == PG_RTE_CTE && read::rte_self_reference(rte_p) == 0);
-    enum Action {
-        Prev(*mut PgNode),
-        Done,
-        Proceed(*mut PgNode),
+    let prev = PROBE_ONCE.with(|p| p.borrow().prev_hook);
+    if !prev.is_null() && stats.ask(PgPtr::new(prev), root, rte, attnum)? {
+        return Ok(true);
     }
-    let action = PROBE_ONCE.with(|p| {
+    let mcxt = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
-        if !st.prev_hook.is_null() {
-            return Action::Prev(st.prev_hook);
-        }
         if is_subq_or_cte {
-            st.subquery_vardata = stats;
-            st.subquery_root = root_p;
-            return Action::Done;
+            st.subquery = Some((stats.identity(), root_id));
+            return None;
         }
-        let from_subq = stats == st.subquery_vardata && root_p != st.subquery_root;
-        st.subquery_vardata = StatsSlot::NONE;
-        st.subquery_root = ptr::null_mut();
-        if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
-            return Action::Done;
-        }
-        Action::Proceed(st.mcxt)
+        let from_subq = st.subquery.take().is_some_and(|(slot, parent)| slot == stats.identity() && root_id != parent);
+        (!from_subq && rk == PG_RTE_RELATION && attnum > 0).then_some(st.mcxt)
     });
-    let mcxt = match action {
-        Action::Prev(prev) => {
-            if stats.ask(PgPtr::new(prev), root, rte, attnum)? {
-                return Ok(true);
-            }
-            if is_subq_or_cte {
-                PROBE_ONCE.with(|p| {
-                    let mut st = p.borrow_mut();
-                    st.subquery_vardata = stats;
-                    st.subquery_root = root_p;
-                });
-                return Ok(false);
-            }
-            let (from_subq, mcxt) = PROBE_ONCE.with(|p| {
-                let mut st = p.borrow_mut();
-                let fs = stats == st.subquery_vardata && root_p != st.subquery_root;
-                st.subquery_vardata = StatsSlot::NONE;
-                st.subquery_root = ptr::null_mut();
-                (fs, st.mcxt)
-            });
-            if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
-                return Ok(false);
-            }
-            mcxt
-        }
-        Action::Done => return Ok(false),
-        Action::Proceed(mcxt) => mcxt,
-    };
+    let Some(mcxt) = mcxt else { return Ok(false) };
     let Some(root) = root else {
         return Ok(false);
     };

@@ -4,7 +4,8 @@ use crate::plan::cte::leaf::{FD_VSD_REL, fd_set_ptr};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::pb::exports::planner_entry;
-use core::ptr;
+use core::mem::MaybeUninit;
+use core::ptr::{self, NonNull};
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -12,14 +13,12 @@ use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::pg_ast::PgPtr;
 
 /// Where a statistics hook puts its answer. PostgreSQL may pass it uninitialized (BRIN costs do), so it cannot be read.
-#[derive(Clone, Copy, Eq, PartialEq, Debug)]
-pub struct StatsSlot(*mut PgNode);
+#[derive(Debug)]
+pub(super) struct StatsSlot(NonNull<MaybeUninit<pg_sys::VariableStatData>>);
 
 impl StatsSlot {
-    pub const NONE: Self = Self(ptr::null_mut());
-
-    pub fn is_none(self) -> bool {
-        self.0.is_null()
+    pub(super) fn identity(&self) -> NonNull<MaybeUninit<pg_sys::VariableStatData>> {
+        self.0
     }
 
     /// Answers with the statistics of a column, for the planner relation `rel`.
@@ -29,21 +28,28 @@ impl StatsSlot {
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<(), SiftError> {
-        fd_set_ptr(self.0, FD_VSD_REL, rel.node());
-        pg::attribute_statistics(rte.as_ptr().cast(), self.0, i64::from(attnum))
+        let out = self.0.as_ptr().cast::<PgNode>();
+        fd_set_ptr(out, FD_VSD_REL, rel.node());
+        pg::attribute_statistics(rte.as_ptr().cast(), out, i64::from(attnum))
     }
 
     /// Lets an earlier hook answer first.
     pub(crate) fn ask(
-        self,
+        &self,
         hook: PgPtr,
         root: Option<PgRef<'_, pg_sys::PlannerInfo>>,
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<bool, SiftError> {
         let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
-        expressions::relation_stats(hook.node(), root_p, rte.as_ptr().cast(), i64::from(attnum) as u64, self.0)
-            .map(|answered| answered != 0)
+        expressions::relation_stats(
+            hook.node(),
+            root_p,
+            rte.as_ptr().cast(),
+            i64::from(attnum) as u64,
+            self.0.as_ptr().cast(),
+        )
+        .map(|answered| answered != 0)
     }
 }
 
@@ -62,7 +68,8 @@ pub unsafe extern "C" fn probe_once_relation_stats(
     let answered = planner_entry(|| {
         // SAFETY: PostgreSQL passes live `PlannerInfo` and `RangeTblEntry` pointers to `get_relation_stats_hook`.
         let (root_r, rte_r) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rte.cast())) };
-        probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(stats))
+        let Some(out) = NonNull::new(stats.cast()) else { return Ok(false) };
+        probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(out))
     });
     #[cfg(feature = "testing")]
     if !answered {

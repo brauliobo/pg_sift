@@ -5,14 +5,16 @@
 pub use sift_plan_ir::cte_leaf_consts::*;
 
 use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::cte::stats_slot::StatsSlot;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
 use core::cell::RefCell;
 use core::ffi::c_char;
+use core::mem::MaybeUninit;
 use core::ptr;
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
+use sift_pg_sys::pg::{PlannerInfo, VariableStatData};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 
@@ -169,21 +171,13 @@ pub struct ProbeOnceState {
     pub active: bool,
     pub prev_hook: *mut PgNode,
     pub mcxt: *mut PgNode,
-    pub subquery_vardata: StatsSlot,
-    pub subquery_root: *mut PgNode,
+    pub subquery: Option<(NonNull<MaybeUninit<VariableStatData>>, Option<NonNull<PlannerInfo>>)>,
     pub probed: Vec<(u32, ProbedRelRs)>,
 }
 
 impl Default for ProbeOnceState {
     fn default() -> Self {
-        Self {
-            active: false,
-            prev_hook: ptr::null_mut(),
-            mcxt: ptr::null_mut(),
-            subquery_vardata: StatsSlot::NONE,
-            subquery_root: ptr::null_mut(),
-            probed: Vec::new(),
-        }
+        Self { active: false, prev_hook: ptr::null_mut(), mcxt: ptr::null_mut(), subquery: None, probed: Vec::new() }
     }
 }
 
