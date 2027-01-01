@@ -55,7 +55,7 @@
 6	fn	decode_int_keys
 7	fn	decode_leaf_entries
 7	fn	destroy_snapshot_entry
-16	fn	find_key_at_with
+16	fn	find_key_at
 26	fn	format_partlist_checkpoint_page
 3	fn	int_search
 4	fn	is_sane

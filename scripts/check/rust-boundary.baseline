@@ -5,11 +5,11 @@ sift-pg-agg-plan	519	174
 sift-pg-agg-plan-cold	0	2
 sift-pg-base	4	2
 sift-pg-bm25	33	122
-sift-pg-col	35	27
+sift-pg-col	32	27
 sift-pg-core	15	54
 sift-pg-f1	156	194
 sift-pg-f2-agg	16	94
-sift-pg-f2-scope	11	28
+sift-pg-f2-scope	10	28
 sift-pg-f2-scope-maint	111	186
 sift-pg-f2-storage	109	196
 sift-pg-f2-storage-maint	81	12

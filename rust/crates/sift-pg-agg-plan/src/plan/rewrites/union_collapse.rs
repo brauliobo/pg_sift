@@ -29,7 +29,7 @@ use core::{mem, ptr};
 use sift_abi::pg::{DATEOID, INTERVALOID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_plan_ir::union_collapse::{
@@ -560,7 +560,7 @@ impl UnionCollapseHost for PlIrHost {
 fn check_unsafe_union_scan(
     p_r: Option<PgRef<'_, sys::Node>>,
     rtable: PgListRef<'_, sys::Node>,
-    relations: PgListRef<'_, sys::Node>,
+    relations: PgOidList<'_>,
     baseline: bool,
 ) -> Result<bool, SiftError> {
     let Some(p_r) = p_r else {
@@ -620,11 +620,7 @@ pub fn union_cte_collapse(
     let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(parse))?;
     Ok((changed, rels.cast(), exact))
 }
-pub fn sift_agg_union_scans_safe(
-    stmt: Option<PgRef<'_, sys::Node>>,
-    relations: PgListRef<'_, sys::Node>,
-    baseline: bool,
-) -> bool {
+pub fn sift_agg_union_scans_safe(stmt: Option<PgRef<'_, sys::Node>>, relations: PgOidList<'_>, baseline: bool) -> bool {
     let Some(stmt) = stmt else {
         return true;
     };

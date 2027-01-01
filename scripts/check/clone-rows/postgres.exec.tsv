@@ -26,7 +26,6 @@
 6	struct	CStoreAttrPackInfo
 8	struct	CTwoDisjointCell
 12	struct	CohortPrepReq
-5	struct	F2sVarFind
 8	struct	FuseCtx
 6	struct	IleMutCtx
 4	struct	LocateUsage

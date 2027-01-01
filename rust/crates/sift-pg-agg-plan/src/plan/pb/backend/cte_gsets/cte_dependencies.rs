@@ -120,7 +120,7 @@ pub(crate) fn union_safe(query: *mut sift_abi::PgNode, walk: *mut sift_abi::PgNo
     let (qr, rels) = unsafe {
         (
             sift_pg_base::pg::borrow::PgRef::from_raw(query.cast()),
-            sift_pg_base::pg::borrow::PgListRef::from_raw(fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS).cast()),
+            sift_pg_base::pg::borrow::PgOidList::from_raw(fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS).cast()),
         )
     };
     crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(qr, rels, plain)

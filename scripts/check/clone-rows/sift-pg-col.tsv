@@ -20,8 +20,8 @@
 11	fn	blob_enc
 4	fn	btree_unique
 13	fn	capture_derived
-10	fn	check_dup_hop_err
-16	fn	check_same_type
+8	fn	check_dup_hop_err
+14	fn	check_select
 2	fn	col_mode
 4	fn	copy_why
 3	fn	default
@@ -31,8 +31,8 @@
 2	fn	fmt
 14	fn	from
 2	fn	hist_fences
-11	fn	journal_make_lock_check
 12	fn	next
+7	fn	no_recorded_err
 8	fn	notice_err
 6	fn	pairs_multiset_index
 5	fn	palloc_array
@@ -40,7 +40,6 @@
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique
-8	fn	scope_spec_count
 11	fn	scope_users_vec
 6	fn	shred_scalar_target
 8	fn	sift_col_key_preds
@@ -143,7 +142,6 @@
 8	struct	KsRelation
 8	struct	NameChange
 7	struct	OwnedScopeRel
-7	struct	PairBtreeCand
 5	struct	SiftBoundC
 8	struct	SiftCPaggDimC
 7	struct	SiftCPaggRollupC

@@ -38,6 +38,7 @@
 5	fn	pg_try_eb_or
 7	fn	shape
 6	fn	wide
+2	fn	write_error
 19	fn	zstd_dctx_get
 5	struct	CAtomicSiftCpu
 9	struct	CCacheKind

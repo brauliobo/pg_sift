@@ -191,7 +191,6 @@
 9	fn	sift_f2e_pg_pin_zones
 5	fn	sift_f2e_pg_syn_can_refresh
 7	fn	sift_f2e_pg_syn_plan_info
-3	fn	sift_f2e_pg_two_star_read_view
 3	fn	sift_f2e_pg_vis_ask_index
 6	fn	sift_f2e_pg_vis_fence
 6	fn	sift_f2e_pg_vis_part_settled

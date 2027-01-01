@@ -46,7 +46,6 @@
 12	struct	SiftDirChain
 16	struct	SiftDvDeltaKey
 9	struct	SiftDvGran
-14	struct	SiftF2MemberRead
 57	struct	SiftF2PartPin
 40	struct	SiftF2PullPrune
 21	struct	SiftF2Rel

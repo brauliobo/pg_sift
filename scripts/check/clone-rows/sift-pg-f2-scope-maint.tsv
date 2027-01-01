@@ -141,7 +141,6 @@
 4	fn	f8_nan_kept
 22	fn	ffi_to_dim_col
 5	fn	fill
-3	fn	flat_need
 4	fn	floor_div
 7	fn	fmix64
 7	fn	fmix64
@@ -448,7 +447,6 @@
 7	struct	CScopeStorageFull
 8	struct	CScopeSubLruSlot
 6	struct	CSiftDerivedBase
-5	struct	CSiftF2MemberRow
 9	struct	CSiftF2ScopeCell
 27	struct	CSiftF2ScopeLayout
 5	struct	CSiftHandoffLen
@@ -472,7 +470,6 @@
 9	struct	CacheKind
 5	struct	DerivedRepackSet
 5	struct	KeyExclAccC
-6	struct	ManifestReadC
 32	struct	RustRefreshJob
 8	struct	ScopeAggAccC
 7	struct	ScopeRelFull

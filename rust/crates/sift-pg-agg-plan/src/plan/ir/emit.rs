@@ -14,7 +14,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
@@ -470,7 +470,7 @@ pub fn plan_statement_impl(
                         && (kept_done
                             || !sift_agg_union_scans_safe(
                                 PgRef::from_raw(plain.cast()),
-                                PgListRef::from_raw(dw.union_raising_rels.cast()),
+                                PgOidList::from_raw(dw.union_raising_rels.cast()),
                                 true,
                             ))
                     {

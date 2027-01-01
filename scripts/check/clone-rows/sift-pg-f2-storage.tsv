@@ -307,13 +307,13 @@
 3	fn	load_be64
 3	fn	lowest_class
 19	fn	maint_read_ranges
-9	fn	manifest_pack_due_inner
 6	fn	mark_swept
 12	fn	merge_rows
 4	fn	meta_pool_drain
 8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
+1	fn	new
 7	fn	new
 11	fn	next_run
 7	fn	note_min
@@ -406,6 +406,7 @@
 13	fn	sift_f2_check_part
 3	fn	sift_f2_entry_meets_time
 9	fn	sift_f2_exc_blocks_pred
+8	fn	sift_f2_first_reaching
 8	fn	sift_f2_gbuf_hold
 10	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
