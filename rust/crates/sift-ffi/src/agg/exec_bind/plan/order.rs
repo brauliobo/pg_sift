@@ -71,26 +71,9 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_tourn_progress: crate::agg::plan::order::tournament_abi::sift_rs_tourn_progress,
     #[cfg(feature = "host-pg")]
-    sift_rs_tourn_push: |t, kind, part_slot, local_g, part_idx, k0, k1, shared_theta, accepted_out, tokens_out| unsafe {
-        crate::agg::plan::order::tournament_abi::sift_rs_tourn_push(
-            crate::agg::plan::order::tournament_abi::SiftRsTournPushArgs {
-                t,
-                kind,
-                part_slot,
-                local_g,
-                part_idx,
-                k0,
-                k1,
-                shared_theta,
-                accepted_out,
-                tokens_out,
-            },
-        )
-    },
+    sift_rs_tourn_push: crate::agg::plan::order::tournament_abi::sift_rs_tourn_push,
     #[cfg(feature = "host-pg")]
     sift_rs_tourn_rewind: crate::agg::plan::order::tournament_abi::sift_rs_tourn_rewind,
-    #[cfg(feature = "host-pg")]
-    sift_rs_tourn_stats: crate::agg::plan::order::tournament_abi::sift_rs_tourn_stats,
     #[cfg(feature = "host-pg")]
     sift_rs_tourn_theta: crate::agg::plan::order::tournament_abi::sift_rs_tourn_theta,
     #[cfg(feature = "host-pg")]

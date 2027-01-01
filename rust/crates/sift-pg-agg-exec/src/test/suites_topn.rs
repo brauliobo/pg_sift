@@ -1,7 +1,7 @@
 use crate::abi::spec::CSiftAggExplainStats;
 use crate::host::{
-    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish, sift_rs_tourn_merge,
-    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_stats,
+    sift_rs_tourn_create, sift_rs_tourn_expand_end, sift_rs_tourn_finish, sift_rs_tourn_merge, sift_rs_tourn_next,
+    sift_rs_tourn_offer, sift_rs_tourn_pop_step, sift_rs_tourn_push,
 };
 use crate::shared::plan::order_tournament::SiftRsTournament;
 use crate::test::leaves::check_explain;
@@ -10,7 +10,6 @@ use crate::test::pg::{
     read_i64_arr, srf_put, str_to_text_datum,
 };
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
-use core::ptr;
 use sift_agg_exec::topn::tourn::{TournUnitKind, f64_order_i64};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::tourn_sched::{
@@ -141,146 +140,110 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
     let part_span = gran_rows * g_per_part;
     let partn_span = part_span * p_per_partn;
     let mut st = SiftTournStats::default();
-    unsafe {
-        for _ in 0..workers {
-            let mut t = ptr::null_mut();
-            crate::guard::call_host(|err| sift_rs_tourn_create(&spec, budget, &mut t, err))?;
-            pool.push(Worker(t));
-        }
-        let push = |t, kind: TournUnitKind, slot: usize, g: usize, from: usize, to: usize, bound| {
-            let b0 = range_bound(&keys, 0, from, to.min(unit_rows));
-            let b1 = (keys.len() > 1).then(|| range_bound(&keys, 1, from, to.min(unit_rows)));
-            sift_rs_tourn_push(
-                t,
-                kind as u8,
-                slot as u32,
-                g as u32,
-                0,
-                &b0,
-                b1.as_ref().map_or(ptr::null(), ptr::from_ref),
-                bound,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
-        for p in 0..unit_rows.div_ceil(partn_span) {
-            push(pool[p % workers].0, TournUnitKind::Partition, p, 0, p * partn_span, (p + 1) * partn_span, theta)?;
-        }
-        let leader = pool[0].0;
-        if unit_rows < nrows {
-            sift_rs_tourn_push(
-                leader,
-                TournUnitKind::L0Slab as u8,
-                0,
-                0,
-                0,
-                ptr::null(),
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
-        }
-        loop {
-            let mut active = false;
-            for worker in &pool {
-                let t = worker.0;
-                let mut tok = SiftTopNSchedTok::default();
-                let mut base = 0;
-                let action = sift_rs_tourn_pop_step(t, theta, &mut tok, &mut base);
-                if action == 0 {
-                    continue;
-                }
-                active = true;
-                if action == 1 {
-                    continue;
-                }
-                let slot = tok.part_slot as usize;
-                let g = tok.local_g as usize;
-                let first = slot * g_per_part;
-                let end = (first + g_per_part).min(unit_rows.div_ceil(gran_rows));
-                let push_gran = |k, g| push(t, k, slot, g, g * gran_rows, (g + 1) * gran_rows, theta);
-                if action == 2 {
-                    if tok.kind == TournUnitKind::Partition as u8 {
-                        for part in slot * p_per_partn..((slot + 1) * p_per_partn).min(unit_rows.div_ceil(part_span)) {
-                            push(t, TournUnitKind::Part, part, 0, part * part_span, (part + 1) * part_span, theta)?;
-                        }
-                    } else if frontier {
-                        push_gran(TournUnitKind::KeyFrontier, if descs[0] { end - 1 } else { first })?;
-                    } else {
-                        for gran in first..end {
-                            push_gran(TournUnitKind::Granule, gran)?;
-                        }
+    for _ in 0..workers {
+        pool.push(sift_rs_tourn_create(&spec, budget)?);
+    }
+    let push = |t: &mut SiftRsTournament, kind: TournUnitKind, slot: usize, g: usize, from: usize, to: usize, bound| {
+        let b0 = range_bound(&keys, 0, from, to.min(unit_rows));
+        let b1 = (keys.len() > 1).then(|| range_bound(&keys, 1, from, to.min(unit_rows)));
+        sift_rs_tourn_push(t, kind as u8, slot as u32, g as u32, 0, Some(&b0), b1.as_ref(), bound).map(drop)
+    };
+    for p in 0..unit_rows.div_ceil(partn_span) {
+        push(&mut pool[p % workers], TournUnitKind::Partition, p, 0, p * partn_span, (p + 1) * partn_span, theta)?;
+    }
+    if unit_rows < nrows {
+        sift_rs_tourn_push(&mut pool[0], TournUnitKind::L0Slab as u8, 0, 0, 0, None, None, 0)?;
+    }
+    loop {
+        let mut active = false;
+        for t in &mut pool {
+            let mut tok = SiftTopNSchedTok::default();
+            let mut base = 0;
+            let action = sift_rs_tourn_pop_step(t, theta, &mut tok, &mut base);
+            if action == 0 {
+                continue;
+            }
+            active = true;
+            if action == 1 {
+                continue;
+            }
+            let slot = tok.part_slot as usize;
+            let g = tok.local_g as usize;
+            let first = slot * g_per_part;
+            let end = (first + g_per_part).min(unit_rows.div_ceil(gran_rows));
+            let mut push_gran = |k, g| push(t, k, slot, g, g * gran_rows, (g + 1) * gran_rows, theta);
+            if action == 2 {
+                if tok.kind == TournUnitKind::Partition as u8 {
+                    for part in slot * p_per_partn..((slot + 1) * p_per_partn).min(unit_rows.div_ceil(part_span)) {
+                        push(t, TournUnitKind::Part, part, 0, part * part_span, (part + 1) * part_span, theta)?;
                     }
-                    sift_rs_tourn_expand_end(t, base);
-                    continue;
-                }
-                if action == 3 {
-                    let next = if descs[0] { g.checked_sub(1) } else { Some(g + 1) };
-                    if let Some(next) = next.filter(|n| (first..end).contains(n)) {
-                        push_gran(TournUnitKind::KeyFrontier, next)?;
-                    }
-                }
-                let rows = if tok.kind == TournUnitKind::L0Slab as u8 {
-                    unit_rows..nrows
+                } else if frontier {
+                    push_gran(TournUnitKind::KeyFrontier, if descs[0] { end - 1 } else { first })?;
                 } else {
-                    g * gran_rows..((g + 1) * gran_rows).min(unit_rows)
-                };
-                for r in rows {
-                    if !keep[r] {
-                        continue;
-                    }
-                    let mut row = SiftTopNWinRow { tid: r as u64, ..Default::default() };
-                    for (j, (vals, nulls)) in keys.iter().enumerate() {
-                        if nulls[r] {
-                            row.nulls |= 1 << j;
-                        } else {
-                            row.key[j] = vals[r];
-                        }
-                    }
-                    let mut update = 0;
-                    sift_rs_tourn_offer(t, &row, ptr::null_mut(), &mut update, ptr::null_mut())?;
-                    if workers > 1 {
-                        theta = theta.max(update);
+                    for gran in first..end {
+                        push_gran(TournUnitKind::Granule, gran)?;
                     }
                 }
+                sift_rs_tourn_expand_end(t, base);
+                continue;
             }
-            if !active {
-                break;
+            if action == 3 {
+                let next = if descs[0] { g.checked_sub(1) } else { Some(g + 1) };
+                if let Some(next) = next.filter(|n| (first..end).contains(n)) {
+                    push_gran(TournUnitKind::KeyFrontier, next)?;
+                }
+            }
+            let rows = if tok.kind == TournUnitKind::L0Slab as u8 {
+                unit_rows..nrows
+            } else {
+                g * gran_rows..((g + 1) * gran_rows).min(unit_rows)
+            };
+            for r in rows {
+                if !keep[r] {
+                    continue;
+                }
+                let mut row = SiftTopNWinRow { tid: r as u64, ..Default::default() };
+                for (j, (vals, nulls)) in keys.iter().enumerate() {
+                    if nulls[r] {
+                        row.nulls |= 1 << j;
+                    } else {
+                        row.key[j] = vals[r];
+                    }
+                }
+                let (_, update, _) = sift_rs_tourn_offer(t, &row)?;
+                if workers > 1 {
+                    theta = theta.max(update);
+                }
             }
         }
-        for worker in &pool {
-            if worker.0 != leader {
-                crate::guard::call_host(|err| sift_rs_tourn_merge(leader, worker.0, ptr::null_mut(), err))?;
-            }
-            let stats = &*sift_rs_tourn_stats(worker.0);
-            st.partitions_pruned += stats.partitions_pruned;
-            st.parts_pruned += stats.parts_pruned;
-            st.granules_pruned += stats.granules_pruned;
-            st.granules_scanned += stats.granules_scanned;
-            st.early_terminated |= stats.early_terminated;
+        if !active {
+            break;
         }
-        sift_rs_tourn_finish(leader)?;
-        for i in 1.. {
-            let mut w = SiftTopNWinRow::default();
-            let mut has = false;
-            sift_rs_tourn_next(leader, &mut w, &mut has)?;
-            if !has {
-                break;
-            }
-            srf_put(rsi.cast(), &[i, w.tid + 1], &[false, false])?;
-        }
+    }
+    for worker in &pool {
+        let stats = &worker.core.st;
+        st.partitions_pruned += stats.partitions_pruned;
+        st.parts_pruned += stats.parts_pruned;
+        st.granules_pruned += stats.granules_pruned;
+        st.granules_scanned += stats.granules_scanned;
+        st.early_terminated |= stats.early_terminated;
+    }
+    let (leader, others) = pool.split_at_mut(1);
+    let leader = &mut leader[0];
+    for worker in others.iter() {
+        sift_rs_tourn_merge(leader, worker)?;
+    }
+    sift_rs_tourn_finish(leader)?;
+    for i in 1.. {
+        let Some(w) = sift_rs_tourn_next(leader)? else {
+            break;
+        };
+        srf_put(rsi.cast(), &[i, w.tid + 1], &[false, false])?;
     }
     if let Ok(mut guard) = LAST_TOPN_STATS.lock() {
         *guard = Some(st);
     }
     Ok((0, false))
-}
-struct Worker(*mut SiftRsTournament);
-impl Drop for Worker {
-    fn drop(&mut self) {
-        unsafe { sift_rs_tourn_drop(self.0.cast()) }
-    }
 }
 fn range_bound(keys: &[(Vec<i64>, Vec<bool>)], col: usize, from: usize, to: usize) -> SiftTournBound {
     let mut b = SiftTournBound { min: i64::MAX, max: i64::MIN, has_null: false, all_null: true, known: true };

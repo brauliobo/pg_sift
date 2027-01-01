@@ -45,9 +45,9 @@ use sift_pg_agg_plan::plan::order::tournament::{
 };
 #[cfg(feature = "host-pg")]
 use sift_pg_agg_plan::plan::order::tournament_abi::{
-    SiftRsTournPushArgs, sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish, sift_rs_tourn_merge,
-    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_push,
-    sift_rs_tourn_rewind, sift_rs_tourn_stats, sift_rs_tourn_theta, sift_tourn_fits,
+    sift_rs_tourn_create, sift_rs_tourn_finish, sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer,
+    sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_theta,
+    sift_tourn_fits,
 };
 use sift_pg_agg_plan::plan::qual::adaptive::{
     SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order,
@@ -433,7 +433,7 @@ fn raw_keys_keep_codes_until_reset() -> Result<(), sift_host::SiftError> {
 
 #[cfg(feature = "host-pg")]
 #[test]
-fn test_topn_tournament_ffi() {
+fn test_topn_tournament() -> Result<(), sift_host::SiftError> {
     assert!(sift_tourn_fits(100, 1024 * 1024));
     let spec = SiftTournSpec {
         nkeys: 1,
@@ -447,61 +447,29 @@ fn test_topn_tournament_ffi() {
         limit: 2,
         with_ties: true,
     };
-    let mut eb = SiftErrBuf::default();
-    let mut t1 = ptr::null_mut();
-    let mut t2 = ptr::null_mut();
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        assert_eq!(sift_rs_tourn_create(&spec, 4096, &mut t1, &mut eb), SiftStatus::Ok);
-        assert_eq!(sift_rs_tourn_create(&spec, 4096, &mut t2, &mut eb), SiftStatus::Ok);
-        assert!(sift_rs_tourn_page_frontier(t1, 16).is_ok());
-
-        let b = SiftTournBound { known: true, has_null: false, all_null: false, min: 1, max: 100 };
-        let (mut acc, mut toks) = (false, 0u32);
-        assert!(
-            sift_rs_tourn_push(SiftRsTournPushArgs {
-                t: t1,
-                kind: 3,
-                part_slot: 0,
-                local_g: 0,
-                part_idx: 0,
-                k0: &b,
-                k1: ptr::null(),
-                shared_theta: 0,
-                accepted_out: &mut acc,
-                tokens_out: &mut toks
-            })
-            .is_ok()
-        );
-        assert!(acc && toks > 0);
-        let mut tok = SiftTopNSchedTok::default();
-        let mut sb = 0u32;
-        assert_eq!(sift_rs_tourn_pop_step(t1, 0, &mut tok, &mut sb), TOURN_STEP_SCAN);
-        assert_eq!(sift_rs_tourn_pop_step(t1, 0, &mut tok, &mut sb), TOURN_STEP_STOP);
-
-        for (tid, k) in [(1, 50), (2, 10), (3, 30), (4, 30), (5, 20)] {
-            let row = SiftTopNWinRow { key: [k, 0, 0, 0], tid, ..SiftTopNWinRow::default() };
-            let (mut a, mut th, mut wa) = (false, 0u64, false);
-            assert!(sift_rs_tourn_offer(t1, &row, &mut a, &mut th, &mut wa).is_ok());
-        }
-        let mut th = 0u64;
-        assert_eq!(sift_rs_tourn_merge(t2, t1, &mut th, &mut eb), SiftStatus::Ok);
-        let (mut k0, mut n0) = (0i64, false);
-        assert!(sift_rs_tourn_theta(t2, &mut k0, &mut n0));
-        assert_eq!(k0, 30);
-
-        assert!(sift_rs_tourn_finish(t2).is_ok());
-        let mut out = Vec::new();
-        let mut row = SiftTopNWinRow::default();
-        let mut has = false;
-        while sift_rs_tourn_next(t2, &mut row, &mut has).is_ok() && has {
-            out.push(row.key[0]);
-        }
-        // Sorted keys: 10, 20, 30, 30 -> offset 1 yields 20, 30, 30 (with ties)
-        assert_eq!(out, vec![20, 30, 30]);
-        assert!(sift_rs_tourn_rewind(t2, 0).is_ok());
-        assert!(!sift_rs_tourn_stats(t2).is_null());
-        sift_rs_tourn_drop(t1.cast());
-        sift_rs_tourn_drop(t2.cast());
+    let mut t1 = sift_rs_tourn_create(&spec, 4096)?;
+    let mut t2 = sift_rs_tourn_create(&spec, 4096)?;
+    sift_rs_tourn_page_frontier(&mut t1, 16)?;
+    let b = SiftTournBound { known: true, has_null: false, all_null: false, min: 1, max: 100 };
+    assert!(sift_rs_tourn_push(&mut t1, 3, 0, 0, 0, Some(&b), None, 0)?.is_some_and(|n| n > 0));
+    let mut tok = SiftTopNSchedTok::default();
+    let mut sb = 0;
+    assert_eq!(sift_rs_tourn_pop_step(&mut t1, 0, &mut tok, &mut sb), TOURN_STEP_SCAN);
+    assert_eq!(sift_rs_tourn_pop_step(&mut t1, 0, &mut tok, &mut sb), TOURN_STEP_STOP);
+    for (tid, k) in [(1, 50), (2, 10), (3, 30), (4, 30), (5, 20)] {
+        let row = SiftTopNWinRow { key: [k, 0, 0, 0], tid, ..Default::default() };
+        let (_, _, added) = sift_rs_tourn_offer(&mut t1, &row)?;
+        assert_eq!(added, tid <= 3);
     }
+    sift_rs_tourn_merge(&mut t2, &t1)?;
+    assert_eq!(sift_rs_tourn_theta(&t2), Some((30, false)));
+    sift_rs_tourn_finish(&mut t2)?;
+    let mut out = Vec::new();
+    while let Some(row) = sift_rs_tourn_next(&mut t2)? {
+        out.push(row.key[0]);
+    }
+    assert_eq!(out, vec![20, 30, 30]);
+    sift_rs_tourn_rewind(&mut t2, 0)?;
+    assert_eq!(sift_rs_tourn_next(&mut t2)?.map(|r| r.key[0]), Some(20));
+    Ok(())
 }
