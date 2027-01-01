@@ -2,8 +2,8 @@ use super::backend;
 use super::backend::query;
 use super::cte::{
     CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, copy_node, cte_inline_ctes_rs, cte_plan_plain_in_rs,
-    plan_in_cx, plan_postgres_rs, plan_with_fences, prepare_fences, save_arms_ref, stmt_total_cost, trial_discard,
-    trial_refresh, trial_reset_arms,
+    plan_in_cx, plan_postgres_rs, plan_with_fences, save_arms_ref, stmt_total_cost, trial_discard, trial_refresh,
+    trial_reset_arms,
 };
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::rules_cte::cte_rewrite_rs;
@@ -83,7 +83,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
     postgres: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, SiftError> {
     let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
-    let (alt, fences) = prepare_fences(alt_orig, w)?;
+    let (alt, fences) = backend::cte_gsets::cte_dependencies::deferred_fences(alt_orig, w)?;
     let mut plain = *plain_out;
     let mut trial = CteTrial { cx, ..Default::default() };
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
@@ -110,7 +110,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
         plan_with_fences(
             PlannerParams { parse: alt, ..pp },
             alt_orig,
-            fences,
+            &fences,
             w,
             &mut rewrites,
             &mut trial,
@@ -159,7 +159,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         alt_orig,
-        fences,
+        &fences,
         w,
         &mut rewrites,
         &mut trial,
@@ -177,7 +177,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
             let retry_res = plan_with_fences(
                 PlannerParams { parse: alt_retry, ..pp },
                 alt_orig,
-                fences,
+                &fences,
                 w,
                 &mut rewrites,
                 &mut trial,
@@ -215,7 +215,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
         *best_cx = trial.cx;
         return Ok(trial.stmt);
     }
-    let adaptive_ok = union_collapsed && fences.is_none() && !full_join_order && raising_empty && !agg_force;
+    let adaptive_ok = union_collapsed && fences.is_empty() && !full_join_order && raising_empty && !agg_force;
     if order_ok && adaptive_ok && (!rewrites.3 || trial.has_scope) {
         // SAFETY: `trial.stmt` is null or a live `PlannedStmt`.
         let rewritten = unsafe { PgRef::from_raw(ptr_of(trial.stmt).cast()) };
@@ -261,7 +261,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
     // SAFETY: `mcxt_current` returns the live current PostgreSQL memory context.
     let caller: CxOpt<'a> = unsafe { PgRef::from_raw(sift_pg_base::pg::mcxt_current()) };
     let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
-    let (alt, fences) = prepare_fences(pp.parse, w)?;
+    let (alt, fences) = backend::cte_gsets::cte_dependencies::deferred_fences(pp.parse, w)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
     let full_join_order = (wi.flags & 4) != 0;
@@ -282,7 +282,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         pp.parse,
-        fences,
+        &fences,
         w,
         &mut rewrites,
         &mut trial,
@@ -346,7 +346,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
     {
         trial.stmt
     } else {
-        let adaptive_ok = union_collapsed && fences.is_none() && !full_join_order && raising_empty && !agg_force;
+        let adaptive_ok = union_collapsed && fences.is_empty() && !full_join_order && raising_empty && !agg_force;
         let routed = if safe && adaptive_ok {
             // SAFETY: `trial.stmt` is null or a live `PlannedStmt`.
             let rewritten = unsafe { PgRef::from_raw(ptr_of(trial.stmt).cast()) };
@@ -396,14 +396,14 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
         trial_discard(&mut trial, None, 0, 0.0)?;
         return Ok(best);
     }
-    let (alt, fences) = prepare_fences(lat, lw)?;
+    let (alt, fences) = backend::cte_gsets::cte_dependencies::deferred_fences(lat, lw)?;
     let mut rewrites = cte_rewrite_rs(ptr_of(alt), wi.fences as i32, wi.skipped as i32, false)?;
     drop(_trial_guard);
     let best_cost = stmt_total_cost(best);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         lat,
-        fences,
+        &fences,
         lw,
         &mut rewrites,
         &mut trial,

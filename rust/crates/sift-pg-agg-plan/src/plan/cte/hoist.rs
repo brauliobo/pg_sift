@@ -10,9 +10,8 @@ use crate::plan::cte::leaf::{
     FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
     FD_SL_TYPE, FD_TE_RESNAME, NK_AGGREF, NK_FUNC, NK_GF, NK_PHV, NK_QUERY, NK_RTE, NK_SUBLINK, NK_VAR,
     PG_CTE_MAT_ALWAYS, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ANY, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_string, deferred_fence_new, deferred_fence_ref, fd_get,
-    fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice,
-    with_cstr,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_string, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags,
+    p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
@@ -337,31 +336,12 @@ impl CteHoistHost for PgCteHost {
         }
         Ok(None)
     }
-    fn make_deferred_fence(
-        &mut self,
-        fence_rtes: &[PgPtr],
-        func_exprs: &[PgPtr],
-        orig_locs: &[i32],
-    ) -> Result<PgPtr, SiftError> {
-        let rl = pg_list_from(fence_rtes.iter().copied())?.node();
-        let fl = pg_list_from(func_exprs.iter().copied())?.node();
-        let mut ll = ptr::null_mut::<PgNode>();
-        for &loc in orig_locs {
-            ll = expressions::append_int(PgPtr::new(ll), loc as i64 as u64)?.node();
-        }
-        deferred_fence_new(PgPtr::new(rl), PgPtr::new(fl), PgPtr::new(ll))
-    }
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32) {
         client::fd_set(fe.cast(), FD_FE_LOC, loc as i64 as u64);
     }
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
         let parse = client::fd_ptr(root.cast(), FD_PINFO_PARSE);
         PgPtr::new(read::query_rtable(parse))
-    }
-    fn deferred_fence_parts(&self, df: PgPtr) -> (PgPtr, PgPtr, PgPtr) {
-        deferred_fence_ref(df).map_or((PgPtr::default(), PgPtr::default(), PgPtr::default()), |d| {
-            (d.fence_rtes, d.func_exprs, d.orig_locs)
-        })
     }
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)

@@ -7,6 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
+use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
@@ -54,17 +55,17 @@ pub(crate) fn deferred_hit<'a>(query: NodeOpt<'a>, count: i32) -> Result<(NodeOp
     Ok((unsafe { PgRef::from_raw(h) }, n))
 }
 pub(crate) fn deferred_wrap<'a>(
-    query: NodeOpt<'a>,
+    fences: &[DeferredFence],
     walk: NodeOpt<'a>,
     predicates: NodeOpt<'a>,
     partial: bool,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let mut pq = ptr_of(predicates);
-    sift_cte_wrap_deferred_fences(query, walk)?;
+    sift_cte_wrap_deferred_fences(fences, walk)?;
     if partial {
-        sift_cte_tag_deferred_fences(query, walk);
+        sift_cte_tag_deferred_fences(fences, walk);
         pq = pg::ast_copy(pq)?;
-        sift_cte_restore_deferred_fences(query);
+        sift_cte_restore_deferred_fences(fences);
     }
     let _ = pg::bms_free(ptr_of(walk))?;
     // SAFETY: `pq` is null or a live copied `Query`.
@@ -73,24 +74,23 @@ pub(crate) fn deferred_wrap<'a>(
 pub(crate) fn deferred_fences<'a>(
     query: NodeOpt<'a>,
     walk: NodeOpt<'a>,
-) -> Result<(NodeOpt<'a>, NodeOpt<'a>), sift_host::SiftError> {
+) -> Result<(NodeOpt<'a>, Vec<DeferredFence>), sift_host::SiftError> {
     let walk_p = ptr_of(walk);
     let df = fd_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES);
-    // SAFETY: `df` is null or a live PG node list from `walk`, and `fn_` / `cp` are live PG nodes.
+    // SAFETY: `df` is null or a live PG node list from `walk`.
     unsafe {
-        let fn_ = sift_cte_collect_deferred_fences(query, PgRef::from_raw(df))?;
+        let fences = sift_cte_collect_deferred_fences(query, PgRef::from_raw(df))?;
         let _ = pg::free_list(df)?;
         fd_set_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES, ptr::null_mut::<PgNode>());
-        let fn_r = PgRef::from_raw(fn_);
-        let q = if fn_r.is_some() {
-            sift_cte_tag_deferred_fences(fn_r, None);
+        let q = if !fences.is_empty() {
+            sift_cte_tag_deferred_fences(&fences, None);
             let cp = pg::ast_copy(ptr_of(query))?;
-            sift_cte_restore_deferred_fences(fn_r);
+            sift_cte_restore_deferred_fences(&fences);
             PgRef::from_raw(cp)
         } else {
             query
         };
-        Ok((q, fn_r))
+        Ok((q, fences))
     }
 }
 pub(crate) fn join_order(

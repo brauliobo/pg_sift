@@ -63,13 +63,6 @@ pub trait CteHoistHost: PgAstRead {
     fn insert_ctes_before(&mut self, owner: PgPtr, target: PgPtr, added: &[PgPtr]) -> Result<(), Self::Error>;
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), Self::Error>;
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, Self::Error>;
-    fn make_deferred_fence(
-        &mut self,
-        fence_rtes: &[PgPtr],
-        func_exprs: &[PgPtr],
-        orig_locs: &[i32],
-    ) -> Result<PgPtr, Self::Error>;
-    fn deferred_fence_parts(&self, df: PgPtr) -> (PgPtr, PgPtr, PgPtr);
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32);
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr;
     fn collect_stmt_fn_scans(&mut self, stmt: PgPtr) -> Result<Vec<DeferredScanHit>, Self::Error>;

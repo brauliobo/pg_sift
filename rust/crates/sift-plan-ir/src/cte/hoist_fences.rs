@@ -6,13 +6,18 @@ use crate::cte::hoist::deferred_fence_tag_loc;
 use crate::cte::hoist_driver::CteHoistHost;
 use crate::pg_ast::{PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries, list_ptrs};
 
+#[derive(Debug)]
+pub struct DeferredFence {
+    rtes: Vec<PgPtr>,
+    functions: Vec<(PgPtr, i32)>,
+}
+
 fn collect_srf_exprs<H: CteHoistHost>(
     host: &mut H,
     q: PgPtr,
     fence_rtes: &[PgPtr],
     depth: i32,
-    fes: &mut Vec<PgPtr>,
-    locs: &mut Vec<i32>,
+    functions: &mut Vec<(PgPtr, i32)>,
 ) -> Result<(), H::Error> {
     if q.is_none() || depth > 4 {
         return Ok(());
@@ -22,16 +27,15 @@ fn collect_srf_exprs<H: CteHoistHost>(
         let lateral = (rte.flags & PG_RTE_LATERAL) != 0;
         if rte.kind == PG_RTE_FUNCTION && (depth >= 0 || lateral) {
             for fn_ptr in list_ptrs(host, rte.aux) {
-                if let Some((fe, loc)) = host.rtf_jsonb_funcexpr(fn_ptr)? {
-                    fes.push(fe);
-                    locs.push(loc);
+                if let Some(function) = host.rtf_jsonb_funcexpr(fn_ptr)? {
+                    functions.push(function);
                 }
             }
         } else if rte.kind == PG_RTE_SUBQUERY
             && rte.subquery.is_some()
             && (depth >= 0 || lateral || fence_rtes.contains(&rte_ptr))
         {
-            collect_srf_exprs(host, rte.subquery, fence_rtes, depth + 1, fes, locs)?;
+            collect_srf_exprs(host, rte.subquery, fence_rtes, depth + 1, functions)?;
         }
     }
     Ok(())
@@ -42,31 +46,29 @@ fn collect_deferred_walk<H: CteHoistHost>(
     q: PgPtr,
     deferred_set: &HashSet<PgPtr>,
     seen: &mut HashSet<PgPtr>,
-    mut fences: PgPtr,
-) -> Result<PgPtr, H::Error> {
+    fences: &mut Vec<DeferredFence>,
+) -> Result<(), H::Error> {
     if q.is_none() || !seen.insert(q) {
-        return Ok(fences);
+        return Ok(());
     }
     host.check_stack_and_int()?;
     let f_rtes: Vec<PgPtr> =
         list_ptrs(host, host.query_info(q).rtable).into_iter().filter(|rte| deferred_set.contains(rte)).collect();
     if !f_rtes.is_empty() {
-        let mut fes = Vec::new();
-        let mut locs = Vec::new();
-        collect_srf_exprs(host, q, &f_rtes, -1, &mut fes, &mut locs)?;
-        if fes.is_empty() {
+        let mut functions = Vec::new();
+        collect_srf_exprs(host, q, &f_rtes, -1, &mut functions)?;
+        if functions.is_empty() {
             for r in f_rtes {
                 host.wrap_rte_offset_zero(r)?;
             }
         } else {
-            let df = host.make_deferred_fence(&f_rtes, &fes, &locs)?;
-            fences = host.list_append(fences, df)?;
+            fences.push(DeferredFence { rtes: f_rtes, functions });
         }
     }
     for child in collect_child_queries(host, q, true)? {
-        fences = collect_deferred_walk(host, child, deferred_set, seen, fences)?;
+        collect_deferred_walk(host, child, deferred_set, seen, fences)?;
     }
-    Ok(fences)
+    Ok(())
 }
 
 /// Runs `sift_cte_collect_deferred_fences`.
@@ -74,35 +76,35 @@ pub fn run_collect_deferred_fences<H: CteHoistHost>(
     host: &mut H,
     root: PgPtr,
     deferred_fence_rtes: PgPtr,
-) -> Result<PgPtr, H::Error> {
+) -> Result<Vec<DeferredFence>, H::Error> {
     let n = host.list_len(deferred_fence_rtes);
     if root.is_none() || n == 0 {
-        return Ok(PgPtr::default());
+        return Ok(Vec::new());
     }
     let set: HashSet<PgPtr> = host.list_items(deferred_fence_rtes).into_iter().collect();
     let mut seen = HashSet::new();
-    collect_deferred_walk(host, root, &set, &mut seen, PgPtr::default())
+    let mut fences = Vec::new();
+    collect_deferred_walk(host, root, &set, &mut seen, &mut fences)?;
+    Ok(fences)
 }
 
 /// Runs `sift_cte_tag_deferred_fences`.
-pub fn run_tag_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr, skip: PgPtr) {
-    for (idx, fence) in host.list_items(fences).into_iter().enumerate() {
+pub fn run_tag_deferred_fences<H: CteHoistHost>(host: &mut H, fences: &[DeferredFence], skip: PgPtr) {
+    for (idx, fence) in fences.iter().enumerate() {
         if host.bms_member(skip, idx as i32) {
             continue;
         }
-        let (_, fes, _) = host.deferred_fence_parts(fence);
         let loc = deferred_fence_tag_loc(idx as i32);
-        for item in host.list_items(fes) {
+        for &(item, _) in &fence.functions {
             host.set_funcexpr_loc(item, loc);
         }
     }
 }
 
 /// Runs `sift_cte_restore_deferred_fences`.
-pub fn run_restore_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr) {
-    for item in host.list_items(fences) {
-        let (_, fes, locs) = host.deferred_fence_parts(item);
-        for (fe, loc) in host.list_items(fes).into_iter().zip(host.list_ints(locs)) {
+pub fn run_restore_deferred_fences<H: CteHoistHost>(host: &mut H, fences: &[DeferredFence]) {
+    for fence in fences {
+        for &(fe, loc) in &fence.functions {
             host.set_funcexpr_loc(fe, loc);
         }
     }
@@ -127,13 +129,16 @@ pub fn run_join_needs_deferred_fence<H: CteHoistHost>(host: &mut H, root: PgPtr)
 }
 
 /// Runs `sift_cte_wrap_deferred_fences`.
-pub fn run_wrap_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr, which: PgPtr) -> Result<(), H::Error> {
-    for (idx, fence) in host.list_items(fences).into_iter().enumerate() {
+pub fn run_wrap_deferred_fences<H: CteHoistHost>(
+    host: &mut H,
+    fences: &[DeferredFence],
+    which: PgPtr,
+) -> Result<(), H::Error> {
+    for (idx, fence) in fences.iter().enumerate() {
         if !host.bms_member(which, idx as i32) {
             continue;
         }
-        let (rtes, _, _) = host.deferred_fence_parts(fence);
-        for item in host.list_items(rtes) {
+        for &item in &fence.rtes {
             host.wrap_rte_offset_zero(item)?;
         }
     }

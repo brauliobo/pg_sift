@@ -2,7 +2,7 @@ use super::backend;
 use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
-use super::{list_len, pg_copy_object, pg_mcxt_delete};
+use super::{pg_copy_object, pg_mcxt_delete};
 use crate::plan::host::{invoke, pg};
 use core::ffi::CStr;
 use core::ptr;
@@ -10,6 +10,7 @@ use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
+use sift_plan_ir::cte::hoist_fences::DeferredFence;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 
 type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
@@ -153,7 +154,7 @@ pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: NodeOpt<'a>) -> Resu
 pub fn plan_with_fences<'a>(
     pp: PlannerParams<'a>,
     alt_orig: NodeOpt<'a>,
-    fences: NodeOpt<'a>,
+    fences: &[DeferredFence],
     w: NodeOpt<'a>,
     rewrites: &mut (bool, bool, bool, bool, bool),
     trial: &mut CteTrial<'a>,
@@ -161,7 +162,7 @@ pub fn plan_with_fences<'a>(
     plain_cost: f64,
     save_arms: bool,
 ) -> Result<(), SiftError> {
-    let n = list_len(ptr_of(fences).cast_const());
+    let n = fences.len() as i32;
     if save_arms {
         trial.saved = save_arms_ref();
     }
@@ -169,7 +170,7 @@ pub fn plan_with_fences<'a>(
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
         let mut rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, pp.parse, w)?;
         for pass in 0..2 {
-            if fences.is_none() {
+            if fences.is_empty() {
                 break;
             }
             let (hit_q, hit_n) = backend::cte_gsets::cte_dependencies::deferred_hit(rewritten, n)?;
@@ -191,9 +192,6 @@ pub fn plan_with_fences<'a>(
         rewritten
     };
     trial_refresh(trial, rewritten)
-}
-pub fn prepare_fences<'a>(alt: NodeOpt<'a>, w: NodeOpt<'a>) -> Result<(NodeOpt<'a>, NodeOpt<'a>), SiftError> {
-    backend::cte_gsets::cte_dependencies::deferred_fences(alt, w)
 }
 pub fn alternative_order_ok(w: NodeOpt<'_>, plain: NodeOpt<'_>, trial: &CteTrial<'_>) -> Result<bool, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);

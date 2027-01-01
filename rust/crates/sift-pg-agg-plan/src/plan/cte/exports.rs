@@ -35,6 +35,7 @@ use sift_plan_ir::cte::hoist_driver::{
     run_collect_deferred_fences, run_hoist_in_body_and_deps, run_join_needs_deferred_fence, run_needs_materialization,
     run_prepare_safe_queries, run_restore_deferred_fences, run_tag_deferred_fences, run_wrap_deferred_fences,
 };
+use sift_plan_ir::cte::hoist_fences::DeferredFence;
 use sift_plan_ir::cte::join_order_driver::run_test_unmapped_cte_scan;
 use sift_plan_ir::cte::join_pin_driver::{run_mark_join_origins, run_restore_join_origins, run_tag_join_inputs};
 use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
@@ -120,8 +121,8 @@ pub unsafe extern "C" fn sift_agg_prune_grouping_sets(q: *mut sift_abi::PgNode) 
 pub fn sift_cte_collect_deferred_fences(
     r: Option<PgRef<'_, PgNode>>,
     d: Option<PgRef<'_, PgNode>>,
-) -> Result<*mut PgNode, SiftError> {
-    run_collect_deferred_fences(&mut PgCteHost, opt_pg(r), opt_pg(d)).map(to_ptr)
+) -> Result<Vec<DeferredFence>, SiftError> {
+    run_collect_deferred_fences(&mut PgCteHost, opt_pg(r), opt_pg(d))
 }
 pub fn sift_cte_cols_read(
     q: Option<PgRef<'_, PgNode>>,
@@ -262,8 +263,8 @@ pub fn sift_cte_resolve_rte_values_rows(
     let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(q, r, &outer, d)?);
     Ok((!rows.is_null()).then_some(rows))
 }
-pub fn sift_cte_restore_deferred_fences(f: Option<PgRef<'_, PgNode>>) {
-    run_restore_deferred_fences(&mut PgCteHost, opt_pg(f));
+pub fn sift_cte_restore_deferred_fences(f: &[DeferredFence]) {
+    run_restore_deferred_fences(&mut PgCteHost, f);
 }
 pub unsafe extern "C" fn sift_cte_restore_join_origins(s: *mut sift_abi::PgNode, o: *mut sift_abi::PgNode) {
     planner_entry(|| run_restore_join_origins(&mut PgCteHost, from_ptr(s), from_ptr(o)))
@@ -277,17 +278,14 @@ pub fn sift_cte_scope_key(
 ) -> Result<bool, SiftError> {
     run_cte_scope_key(&mut PgCteHost, opt_pg(c), opt_pg(ow), opt_pg(t), opt_pg(sq), opt_pg(fc))
 }
-pub fn sift_cte_tag_deferred_fences(f: Option<PgRef<'_, PgNode>>, s: Option<PgRef<'_, PgNode>>) {
-    run_tag_deferred_fences(&mut PgCteHost, opt_pg(f), opt_pg(s));
+pub fn sift_cte_tag_deferred_fences(f: &[DeferredFence], s: Option<PgRef<'_, PgNode>>) {
+    run_tag_deferred_fences(&mut PgCteHost, f, opt_pg(s));
 }
 pub fn sift_cte_tag_join_inputs(q: Option<PgRef<'_, PgNode>>, o: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     run_tag_join_inputs(&mut PgCteHost, opt_pg(q), opt_pg(o))
 }
-pub fn sift_cte_wrap_deferred_fences(
-    f: Option<PgRef<'_, PgNode>>,
-    w: Option<PgRef<'_, PgNode>>,
-) -> Result<(), SiftError> {
-    run_wrap_deferred_fences(&mut PgCteHost, opt_pg(f), opt_pg(w))
+pub fn sift_cte_wrap_deferred_fences(f: &[DeferredFence], w: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
+    run_wrap_deferred_fences(&mut PgCteHost, f, opt_pg(w))
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_5_exports: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

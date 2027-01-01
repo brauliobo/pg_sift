@@ -159,21 +159,6 @@ pub fn with_join_origins_mut<R>(ptr: PgPtr, f: impl FnOnce(&mut JoinOriginsRs) -
 }
 
 #[derive(Debug)]
-pub struct DeferredFenceRs {
-    pub fence_rtes: PgPtr,
-    pub func_exprs: PgPtr,
-    pub orig_locs: PgPtr,
-}
-
-pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
-    if ptr.is_null() {
-        return None;
-    }
-    // SAFETY: `ptr` was created by `deferred_fence_new` in the active PG memory context.
-    unsafe { (ptr.cast::<DeferredFenceRs>().cast_const()).as_ref() }
-}
-
-#[derive(Debug)]
 pub struct ProbedRelRs {
     pub first_rel: *mut PgNode,
     pub shadows: Vec<(*mut PgNode, *mut PgNode, *mut PgNode)>, // (root, rel, shadow)
@@ -266,9 +251,6 @@ pub fn folded_cache_new() -> Result<PgPtr, SiftError> {
 }
 pub fn join_origins_new() -> Result<PgPtr, SiftError> {
     own_in_pg_mcxt(JoinOriginsRs::default())
-}
-pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr, SiftError> {
-    own_in_pg_mcxt(DeferredFenceRs { fence_rtes: rtes, func_exprs: fes, orig_locs: locs })
 }
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
