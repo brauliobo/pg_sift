@@ -35,7 +35,7 @@ impl CteProjectionHost for PgCteHost {
         ProjTleInfo {
             resno: read::tle_resno(p) as i16,
             resjunk: read::tle_resjunk(p) != 0,
-            ressortgroupref: fd_get(p, FD_TE_SGREF) as u32,
+            ressortgroupref: fd_get(p.cast(), FD_TE_SGREF) as u32,
             is_const: node_tags(expr.cast()).1 == NK_CONST,
             expr: PgPtr::new(expr),
         }
@@ -50,15 +50,15 @@ impl CteProjectionHost for PgCteHost {
         let p = rte.cast::<c_void>();
         let rk = read::rte_kind(p);
         let g = if pg_is_18_plus() && rk == PG_RTE_GROUP {
-            fd_ptr(p, FD_RTE_GROUPEXPRS).cast::<PgNode>()
+            fd_ptr(p.cast(), FD_RTE_GROUPEXPRS).cast::<PgNode>()
         } else {
             ptr::null_mut::<PgNode>()
         };
         let is_other = matches!(rk, PG_RTE_TABLEFUNC | PG_RTE_RESULT | PG_RTE_NAMEDTUPLESTORE);
         (
-            PgPtr::new(fd_ptr(p, FD_RTE_FUNCS).cast::<PgNode>()),
-            PgPtr::new(fd_ptr(p, FD_RTE_VALUES).cast::<PgNode>()),
-            PgPtr::new(fd_ptr(p, FD_RTE_TABLEFUNC).cast::<PgNode>()),
+            PgPtr::new(fd_ptr(p.cast(), FD_RTE_FUNCS).cast::<PgNode>()),
+            PgPtr::new(fd_ptr(p.cast(), FD_RTE_VALUES).cast::<PgNode>()),
+            PgPtr::new(fd_ptr(p.cast(), FD_RTE_TABLEFUNC).cast::<PgNode>()),
             PgPtr::new(g),
             is_other,
         )

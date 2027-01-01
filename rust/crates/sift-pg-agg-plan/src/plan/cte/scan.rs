@@ -51,7 +51,7 @@ pub fn plan_has_repeated_lateral_work_rs(
     stmt: PgRef<'_, sift_pg_sys::pg::PlannedStmt>,
     memo: PgRef<'_, crate::plan::ir::emit::CScanMemo>,
 ) -> Result<bool, SiftError> {
-    let rtable = fd_ptr(stmt.as_ptr(), FD_PSTMT_RTABLE);
+    let rtable = fd_ptr(stmt.as_ptr().cast(), FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut events = Vec::new();
     stmt_walk(stmt.as_ptr().cast(), &mut |p, in_nl_inner| {

@@ -158,7 +158,9 @@ impl CteJoinPinHost for PgCteHost {
             },
             eref_aliasname: if !eref.is_null() {
                 // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
-                cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(eref, FD_ALIAS_NAME).cast()) })
+                cstr_string(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(eref.cast(), FD_ALIAS_NAME).cast())
+                })
             } else {
                 String::new()
             },

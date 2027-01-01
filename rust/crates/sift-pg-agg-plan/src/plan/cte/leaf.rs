@@ -19,25 +19,7 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::host::client as ap_host;
 
-#[inline]
-pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut sift_abi::PgNode {
-    ap_host::fd_ptr(p.cast(), id)
-}
-
-#[inline]
-pub fn fd_set_ptr<T, U>(p: *mut T, id: u16, v: *mut U) {
-    ap_host::fd_set_ptr(p.cast(), id, v);
-}
-
-#[inline]
-pub fn fd_get<T>(p: *const T, id: u16) -> u64 {
-    ap_host::fd_get(p.cast(), id)
-}
-
-#[inline]
-pub fn fd_set<T>(p: *mut T, id: u16, v: u64) {
-    ap_host::fd_set(p.cast(), id, v);
-}
+pub use ap_host::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]

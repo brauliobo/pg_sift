@@ -180,7 +180,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn rte_has_top_jsonb_srf(&mut self, rte: Self::Node) -> Result<bool, SiftError> {
         let rtf = p_list_nth(client::fd_ptr(rte.as_ptr(), FD_RTE_FUNCS), 0).cast::<c_void>();
-        let fe = fd_ptr(rtf, FD_RTF_EXPR);
+        let fe = fd_ptr(rtf.cast(), FD_RTF_EXPR);
         if node_tags(fe).1 != NK_FUNC {
             return Ok(false);
         }

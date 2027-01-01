@@ -100,7 +100,7 @@ pub fn query_flags(q: PgPtr) -> u32 {
         | b(read::query_has_distinct_on(p) != 0, 5)
         | b(read::query_has_modifying_cte(p) != 0, 6)
         | b(read::query_has_row_security(p) != 0, 7)
-        | b(fd_get(p, FD_Q_HAS_GROUP_RTE) != 0, 8)
+        | b(fd_get(p.cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
         | b(!read::query_grouping_sets(p).is_null(), 9)
         | b(!read::query_group_clause(p).is_null(), 10)
         | b(!read::query_distinct_clause(p).is_null(), 11)
@@ -153,10 +153,12 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
             out.quals = read::join_quals(p).cast::<PgList>();
         }
         NK_SETOP => {
-            out.jtype =
-                u8::from(fd_get(p, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION && fd_get(p, FD_SET_COMBINE_ALL) != 0);
-            out.a = fd_ptr(p, FD_SET_COMBINE_LARG);
-            out.b = fd_ptr(p, FD_SET_COMBINE_RARG);
+            out.jtype = u8::from(
+                fd_get(p.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+                    && fd_get(p.cast(), FD_SET_COMBINE_ALL) != 0,
+            );
+            out.a = fd_ptr(p.cast(), FD_SET_COMBINE_LARG);
+            out.b = fd_ptr(p.cast(), FD_SET_COMBINE_RARG);
         }
         _ => {}
     }
@@ -201,7 +203,7 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
         return SiftPgCteInfo::default();
     }
     let p = cte.cast::<c_void>();
-    let m = fd_get(p, FD_CTE_MAT);
+    let m = fd_get(p.cast(), FD_CTE_MAT);
     SiftPgCteInfo {
         mat: if m == PG_CTE_MAT_ALWAYS {
             1
@@ -210,10 +212,10 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
         } else {
             0
         },
-        recursive: fd_get(p, FD_CTE_REC) != 0,
-        refcount: fd_get(p, FD_CTE_REFCOUNT) as i32,
-        ctequery: fd_ptr(p, FD_CTE_QUERY),
-        name: fd_ptr(p, FD_CTE_NAME).cast(),
+        recursive: fd_get(p.cast(), FD_CTE_REC) != 0,
+        refcount: fd_get(p.cast(), FD_CTE_REFCOUNT) as i32,
+        ctequery: fd_ptr(p.cast(), FD_CTE_QUERY),
+        name: fd_ptr(p.cast(), FD_CTE_NAME).cast(),
     }
 }
 pub fn var_fields(var: PgPtr) -> PgVarInfo {

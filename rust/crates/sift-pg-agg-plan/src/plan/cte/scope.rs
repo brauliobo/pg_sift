@@ -40,17 +40,17 @@ fn leader_only_expr_walk(node: PgPtr) -> Result<bool, SiftError> {
 impl CteScopeHost for PgCteHost {
     fn plain_scope_rel(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
         let r = rte.cast::<c_void>();
-        if fd_get(r, FD_RTE_RELKIND) != PG_RELKIND_RELATION
-            || !fd_ptr(r, FD_RTE_TABLESAMPLE).is_null()
-            || fd_get(r, FD_RTE_SEC_QUALS) != 0
-            || fd_get(r, FD_RTE_LATERAL) != 0
+        if fd_get(r.cast(), FD_RTE_RELKIND) != PG_RELKIND_RELATION
+            || !fd_ptr(r.cast(), FD_RTE_TABLESAMPLE).is_null()
+            || fd_get(r.cast(), FD_RTE_SEC_QUALS) != 0
+            || fd_get(r.cast(), FD_RTE_LATERAL) != 0
         {
             return Ok(false);
         }
         let relid = read::rte_relid(r);
         let has_sub = pg::has_subclass(relid)? != 0;
         let has_rls = safety::relid_has_rls_impl(relid as u32)?;
-        Ok(!(fd_get(r, FD_RTE_INH) != 0 && has_sub) && !has_rls)
+        Ok(!(fd_get(r.cast(), FD_RTE_INH) != 0 && has_sub) && !has_rls)
     }
     fn sublink_info(&self, sl: PgPtr) -> ScopeSublinkInfo {
         if sl.is_null() {

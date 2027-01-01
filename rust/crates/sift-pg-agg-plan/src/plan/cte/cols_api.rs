@@ -190,28 +190,25 @@ pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftE
         let na = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_MAXATT) as i32;
         let att_sz = expressions::store_sizes()? & 0xffff;
         let as_ptr = if own_atts != 0 { u64_p(expressions::alloc_zero((na.max(1) as u64) * att_sz)?) } else { 0 };
-        let (pf, pnl, pof) = unsafe {
-            let n = usize::try_from(na).unwrap_or(0);
-            let own_n = usize::try_from(own_natts).unwrap_or(0);
-            let tab_ptr: *const i16 = tab_att.cast();
-            let first_ptr: *const core::ffi::c_int = own_first.cast();
-            let nleaves_ptr: *const core::ffi::c_int = own_nleaves.cast();
-            let opfam_ptr: *const u32 = own_opfam.cast();
-            remap_parent_schema_rs(
-                crate::guard::opt_slice(tab_ptr, n),
-                crate::guard::opt_slice(first_ptr, own_n + 1),
-                crate::guard::opt_slice(nleaves_ptr, own_n + 1),
-                crate::guard::opt_slice(opfam_ptr, own_n + 1),
+        let n = na.max(0) as usize;
+        let slots = own_natts.max(0) as usize + 1;
+        // The table map has one entry per parent column. Schema arrays also include slot zero.
+        let (map, first, leaves, families) = unsafe {
+            (
+                crate::guard::opt_slice(tab_att.cast(), n),
+                crate::guard::opt_slice(own_first.cast(), slots),
+                crate::guard::opt_slice(own_nleaves.cast(), slots),
+                crate::guard::opt_slice(own_opfam.cast(), slots),
             )
         };
-        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>());
-        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>());
-        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.cast::<c_void>());
+        let (pf, pnl, pof) = remap_parent_schema_rs(map, first, leaves, families);
+        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf);
+        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl);
+        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof);
         if as_ptr != 0 {
-            for i in 1..=na {
-                let ta = arr_get(tab_att, 2, (i - 1) as u64, true) as i32;
+            for (i, &ta) in map.iter().enumerate() {
                 if ta > 0 {
-                    cte::columns(&[8, u64_p(p), 2, as_ptr, own_atts, (i - 1) as u64, (ta - 1) as u64, 0])?;
+                    cte::columns(&[8, u64_p(p), 2, as_ptr, own_atts, i as u64, (ta - 1) as u64, 0])?;
                 }
             }
         }
