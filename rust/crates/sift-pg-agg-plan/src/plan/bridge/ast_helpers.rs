@@ -393,11 +393,11 @@ where
         crate::plan::cte::tree::walk_expr(n, false, &mut visit)
     }
 }
-pub unsafe fn group_exprs_ptr(q: *const sift_pg_sys::Query) -> *mut *mut sift_pg_sys::List {
+pub fn group_exprs_ptr(q: PgRef<'_, sys::Query>) -> *mut *mut sift_pg_sys::List {
     use crate::plan::host::fields::FD_RANGETBLENTRY_GROUPEXPRS;
     use sift_pg_sys as pg;
     unsafe {
-        let table = pg::pg_query_rtable(q);
+        let table = pg::pg_query_rtable(q.as_ptr().cast());
         for rte in sift_pg_base::pg::ast::list_iter_ptr::<pg::RangeTblEntry>(table) {
             if pg::pg_rte_kind(rte) == pg::pg_layout().sift_rte_group {
                 return pg::pg_ap_field(FD_RANGETBLENTRY_GROUPEXPRS).addr(rte.cast()).cast();
@@ -637,12 +637,9 @@ pub fn collect_sublinks_impl(n: *mut sift_abi::PgNode, mode: i32) -> Result<*mut
     Ok(out.cast())
 }
 
-pub unsafe fn sift_agg_query_has_or(q: *const sift_abi::PgNode) -> bool {
-    if q.is_null() {
-        return false;
-    }
+pub fn sift_agg_query_has_or(q: PgRef<'_, sift_abi::PgNode>) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || tree_any(q.cast_mut(), 0, &|n, t| t == TAG_BOOL_EXPR && nodes::boolean(n)[0] == 1)) }
+    unsafe { run_pg(false, || tree_any(q.as_ptr().cast(), 0, &|n, t| t == TAG_BOOL_EXPR && nodes::boolean(n)[0] == 1)) }
 }
 
 pub unsafe fn sift_agg_col_only_elem_slot0(

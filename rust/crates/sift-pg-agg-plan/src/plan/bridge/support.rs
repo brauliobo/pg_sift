@@ -90,24 +90,17 @@ pub struct CCardStatsView {
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
-pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
-    unsafe {
-        let p = tid.cast::<u16>();
-        let words = sift_pg_base::guard::opt_slice(p, 3);
-        let blk = (u32::from(words[0]) << 16) | u32::from(words[1]);
-        let off = u64::from(words[2]);
-        (u64::from(blk) << 16) | off
-    }
+pub fn sift_f2_tid(tid: &sift_abi::ffi::CItemPointerData) -> u64 {
+    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+    (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
     add_statistic(stat, delta);
 }
 #[inline]
-pub fn sift_plan_disabled_rs(plan: *const sift_abi::PgNode) -> (i32, f64) {
-    let mut out = [0u64; 2];
-    let _ = plan_disabled_cost(plan, out.as_mut_ptr().cast());
-    (out[0] as i64 as i32, f64::from_bits(out[1]))
+pub fn sift_plan_disabled_rs(plan: PgRef<'_, pg_sys::Plan>) -> (i32, f64) {
+    plan_disabled_cost(plan)
 }
 #[inline]
 pub fn sift_agg_key_bin(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {

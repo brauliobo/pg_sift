@@ -215,8 +215,10 @@ pub(crate) fn join_dsm_add_worker(dsm: PgRef<'_, SiftJoinParDsm>) {
         let _ = sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9(dsm.as_ptr().cast());
     }
 }
-pub(crate) fn plan_disabled_cost(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_plan_read_plan_disabled(p0.cast(), p1.cast()) }
+pub(crate) fn plan_disabled_cost(plan: PgRef<'_, pg_sys::Plan>) -> (i32, f64) {
+    let mut out = [0u64; 2];
+    let _ = unsafe { sift_pg_plan_read_plan_disabled(plan.as_ptr().cast(), out.as_mut_ptr().cast()) };
+    (out[0] as i64 as i32, f64::from_bits(out[1]))
 }
 pub(crate) fn bin_fields(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {
     let mut out = [0u64; 4];
