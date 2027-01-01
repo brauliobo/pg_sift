@@ -13,11 +13,11 @@ use crate::topn::topk_run::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SAGG_SRC_DIM;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::check_interrupts;
 use sift_pg_core::sys::runtime::shm_par::{CAtomicBound, sift_bound_i64, sift_bound_key_i64};
 use sift_vec::VEC_WORDS;
@@ -55,12 +55,6 @@ struct RowCand {
     keyvec: *const *mut CSiftVec,
     row: u16,
     sbuf: [u8; SHORT_TEXT_MAX + 1],
-}
-#[repr(C)]
-struct DatumCand {
-    r: *const CSiftAggRows,
-    values: *const u64,
-    isnull: *const bool,
 }
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
@@ -101,9 +95,8 @@ unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
             && sift_r3_ps_collate_is_c(tk0.collid)
     }
 }
-pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool {
+pub unsafe fn sift_agg_rows_code_key(spec: &CSiftAggSpec, k: i32) -> bool {
     unsafe {
-        let spec = &*spec;
         if !spec.rows || !by_code(spec) {
             return false;
         }
@@ -111,11 +104,9 @@ pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool 
         agg_col_same(&spec.keys[k as usize], &spec.keys[tk0.pos as usize])
     }
 }
-pub unsafe fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound {
-    unsafe {
-        let r = &*r;
-        if r.bounded { &r.bound } else { ptr::null() }
-    }
+pub fn sift_agg_rows_bound(rows: Option<PgRef<'_, CSiftAggRows>>) -> Option<PgRef<'_, CSiftF2Bound>> {
+    let r = rows?.as_ptr();
+    unsafe { PgRef::from_raw(&raw const (*r).bound).filter(|_| (*r).bounded) }
 }
 impl CSiftAggRows {
     /// Rows that their encoded sort key kept out.
@@ -157,18 +148,10 @@ impl CSiftAggRows {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(ctx: *mut c_void, item: i32, isnull: *mut bool) -> u64 {
-    crate::common::pg_run(0, || unsafe {
-        let c = &*ctx.cast::<DatumCand>();
-        let pos = (*(*c.r).spec).topk_item[item as usize].pos as usize;
-        *isnull = *c.isnull.add(pos);
-        Ok(*c.values.add(pos))
-    })
-}
 unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     unsafe {
         if r.sort.is_null() {
-            return sift_rs_topk_run_put(&mut *r.run, r.values.as_ptr(), r.isnull.as_ptr());
+            return sift_rs_topk_run_put(&mut *r.run, &r.values, &r.isnull);
         }
         sift_r3_rows_sort_put(r)
     }
@@ -177,15 +160,13 @@ unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
 pub unsafe fn rows_worst(r: &CSiftAggRows, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
     r.sort.is_null() && unsafe { sift_agg_topk_run_worst(&*r.run, item, value, isnull) }
 }
-pub unsafe fn sift_rs_agg_rows_new(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-) -> Result<*mut CSiftAggRows, SiftError> {
+pub unsafe fn sift_rs_agg_rows_new<'a>(
+    cx: &'a HostMemCtx,
+    spec_ref: &CSiftAggSpec,
+) -> Result<PgRef<'a, CSiftAggRows>, SiftError> {
     unsafe {
-        let r_ptr = pg_alloc_bytes(cx, size_of::<CSiftAggRows>(), 8, true)?.cast::<CSiftAggRows>();
-        let r = &mut *r_ptr;
-        let spec_ref = &*spec;
-        r.spec = spec;
+        let r = &mut *pg_alloc_bytes(cx.as_ptr(), size_of::<CSiftAggRows>(), 8, true)?.cast::<CSiftAggRows>();
+        r.spec = spec_ref;
         let tk0 = spec_ref.topk_item[0];
         let key0 = &spec_ref.keys[tk0.pos as usize];
         r.bounded = !spec_ref.rows_unbounded
@@ -194,9 +175,10 @@ pub unsafe fn sift_rs_agg_rows_new(
             && key0.jmember == 0
             && bound_type(key0.typid);
         r.by_code = by_code(spec_ref);
-        let tupdesc = sift_r3_rows_init_pg(&*cx, r)?;
+        let tupdesc = sift_r3_rows_init_pg(cx, r)?;
         if spec_ref.topk != SIFT_AGG_ROWS_ALL {
-            r.run = sift_rs_topk_run_new(cx, spec, tupdesc.map_or(ptr::null_mut(), |desc| desc.as_ptr()))?;
+            let desc = tupdesc.ok_or_else(|| SiftError::invariant("missing row sort descriptor"))?;
+            r.run = sift_rs_topk_run_new(cx, spec_ref, &*desc.as_ptr())?.as_ptr();
         }
         if r.bounded || r.by_code {
             r.bound = CSiftF2Bound {
@@ -209,54 +191,53 @@ pub unsafe fn sift_rs_agg_rows_new(
                 value: 0,
             };
         }
-        Ok(r_ptr)
+        sift_pg_base::pg::planner::live(r)
     }
 }
 pub unsafe fn sift_rs_agg_rows_put(
-    r_ptr: *mut CSiftAggRows,
-    values: *const u64,
-    isnull: *const bool,
+    r: &mut CSiftAggRows,
+    values: &[u64],
+    isnull: &[bool],
     tid: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if (*r_ptr).sort.is_null() {
-            let mut c = DatumCand { r: r_ptr, values, isnull };
-            if !sift_rs_topk_run_wants(&mut *(*r_ptr).run, sift_rs_rows_datum_value_cb, (&raw mut c).cast())? {
-                return Ok(());
-            }
+        if r.sort.is_null() && !sift_rs_topk_run_wants(&mut *r.run, values, isnull)? {
+            return Ok(());
         }
-        let r = &mut *r_ptr;
-        let nkeys = (&*r.spec).keys.len();
-        sift_pg_base::guard::copy_opt(values, r.values.as_mut_ptr(), nkeys);
-        sift_pg_base::guard::copy_opt(isnull, r.isnull.as_mut_ptr(), nkeys);
+        let nkeys = values.len();
+        r.values[..nkeys].copy_from_slice(values);
+        r.isnull[..nkeys].copy_from_slice(isnull);
         r.values[nkeys] = tid | r.source;
         r.isnull[nkeys] = false;
         rows_keep(r)
     }
 }
 pub unsafe fn sift_rs_agg_rows_update(
-    r_ptr: *mut CSiftAggRows,
-    bs_ptr: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    tid: *const u64,
+    r: &mut CSiftAggRows,
+    bs: &CSiftBatchSel,
+    columns: &[Option<&CSiftVec>],
+    tids: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let bs = &*bs_ptr;
         let sel = crate::views::SelView::new(bs);
         let n_raw = sel.n_raw();
-        let nkeys = (&*(*r_ptr).spec).keys.len();
-        let kvecs = crate::guard::opt_slice(keyvec, nkeys);
-        let tids = crate::guard::opt_slice(tid, n_raw);
-        let tk0 = (*(*r_ptr).spec).topk_item[0];
-        let k0 = &*kvecs[tk0.pos as usize];
+        let nkeys = columns.len();
+        let tk0 = (*r.spec).topk_item[0];
+        let missing = || SiftError::invariant("missing row sort key");
+        let k0 = columns[tk0.pos as usize].ok_or_else(missing)?;
+        let mut keys = [k0; SIFT_AGG_MAX_KEYS];
+        let kvecs = &mut keys[..nkeys];
+        for (key, column) in kvecs.iter_mut().zip(columns) {
+            *key = column.ok_or_else(missing)?;
+        }
         let k0_view = crate::views::VecView::with_len(k0, n_raw);
-        let coded = (*r_ptr).by_code && k0.ty() == SVEC_DICT32;
-        let tmp = (*r_ptr).tmp;
+        let coded = r.by_code && k0.ty() == SVEC_DICT32;
+        let tmp = r.tmp;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<(), SiftError> {
-            let (mut lo, mut hi) = if coded { code_range(&mut *r_ptr, &k0_view)? } else { (0, u32::MAX) };
+            let (mut lo, mut hi) = if coded { code_range(r, &k0_view)? } else { (0, u32::MAX) };
             let mut cand_buf = [0u64; VEC_WORDS];
-            let use_cand = simd_filter_key0(&mut *r_ptr, bs, k0, coded, lo, hi, &mut cand_buf);
+            let use_cand = simd_filter_key0(r, bs, k0, coded, lo, hi, &mut cand_buf);
             let mask_slice = if use_cand { &cand_buf[..sel.words()] } else { sel.mask() };
             let cmp_fn = sift_r3_rows_cand_compare_fn();
             for (w, &word) in mask_slice.iter().enumerate() {
@@ -268,20 +249,19 @@ pub unsafe fn sift_rs_agg_rows_update(
                     if coded && k0_view.is_valid(row_u) {
                         let code = k0_view.u32s()[row_u];
                         if code > hi || code < lo {
-                            (*r_ptr).coded_out += 1;
+                            r.coded_out += 1;
                             continue;
                         }
                     }
-                    if !(*r_ptr).run.is_null() {
-                        let mut c = RowCand { r: r_ptr, keyvec, row, sbuf: [0u8; SHORT_TEXT_MAX + 1] };
-                        if !sift_rs_topk_run_wants_compare(&mut *(*r_ptr).run, cmp_fn, (&raw mut c).cast())? {
+                    if !r.run.is_null() {
+                        let mut c = RowCand { r, keyvec: kvecs.as_ptr().cast(), row, sbuf: [0u8; SHORT_TEXT_MAX + 1] };
+                        if !sift_rs_topk_run_wants_compare(&mut *r.run, cmp_fn, &mut c)? {
                             continue;
                         }
                     }
-                    let r = &mut *r_ptr;
                     for (i, &kv) in kvecs.iter().enumerate() {
                         (r.values[i], r.isnull[i]) =
-                            sift_r3_rows_key_datum(&*r.spec, r.base_typid[i], i as i32, &*kv, row, &mut r.sbuf[i])?;
+                            sift_r3_rows_key_datum(&*r.spec, r.base_typid[i], i as i32, kv, row, &mut r.sbuf[i])?;
                     }
                     r.values[nkeys] = tids[row_u] | r.source;
                     r.isnull[nkeys] = false;
@@ -296,9 +276,8 @@ pub unsafe fn sift_rs_agg_rows_update(
         drop(_old_mcxt);
         sift_r3_mcxt_reset(tmp);
         res?;
-        if (*r_ptr).bounded {
+        if r.bounded {
             {
-                let r = &mut *r_ptr;
                 let (mut worst, mut worst_null) = (0u64, false);
                 let has_w = rows_worst(r, 0, &mut worst, &mut worst_null);
                 r.bound.active = has_w && (!worst_null || r.bound.nulls_first);
@@ -308,60 +287,44 @@ pub unsafe fn sift_rs_agg_rows_update(
                     r.bound.value = bound_value(typid, worst);
                 }
             }
-            (*r_ptr).sync_bound();
+            r.sync_bound();
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_agg_rows_put_raw(
-    r_ptr: *mut CSiftAggRows,
-    ival: *const i64,
-    str_p: *const *const u8,
-    slen: *const u32,
-    isnull: *const bool,
+pub unsafe fn sift_rs_agg_rows_put_raw<'a>(
+    r: &mut CSiftAggRows,
+    integer: impl Fn(usize) -> i64,
+    text: Option<impl Fn(usize) -> &'a [u8]>,
+    nulls: &[bool],
     tid: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let tmp = (*r_ptr).tmp;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
-        let (nkeys, keys) = ((&*(*r_ptr).spec).keys.len(), (*(*r_ptr).spec).keys.as_ptr());
-        let keys_s = crate::guard::opt_slice(keys, nkeys);
-        let isnull_s = crate::guard::opt_slice(isnull, nkeys);
-        let str_s = crate::guard::opt_slice(str_p, nkeys);
-        let slen_s = crate::guard::opt_slice(slen, nkeys);
-        let ival_s = crate::guard::opt_slice(ival, nkeys);
-        let res = (|| -> Result<(), SiftError> {
-            {
-                let r = &mut *r_ptr;
-                for i in 0..nkeys {
-                    let isn = isnull_s[i];
-                    r.isnull[i] = isn;
-                    if isn {
-                        r.values[i] = 0;
-                    } else {
-                        let typid = keys_s[i].typid;
-                        if text_type(typid) {
-                            r.values[i] = sift_r3_rows_text_datum(
-                                crate::guard::opt_slice(str_s[i], slen_s[i] as usize),
-                                &mut r.sbuf[i],
-                            )?;
-                        } else {
-                            r.values[i] = sift_r3_rows_int_key_datum(typid, ival_s[i]);
-                        }
-                    }
-                }
-                r.values[nkeys] = tid | r.source;
-                r.isnull[nkeys] = false;
+        let tmp = r.tmp;
+        let old = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
+        let keys = &(*r.spec).keys;
+        let res = (|| {
+            for (i, key) in keys.iter().enumerate() {
+                r.isnull[i] = nulls[i];
+                r.values[i] = if nulls[i] {
+                    0
+                } else if text_type(key.typid) {
+                    sift_r3_rows_text_datum(
+                        text.as_ref().ok_or_else(|| SiftError::invariant("missing row text columns"))?(i),
+                        &mut r.sbuf[i],
+                    )?
+                } else {
+                    sift_r3_rows_int_key_datum(key.typid, integer(i))
+                };
             }
-            if (*r_ptr).sort.is_null() {
-                let mut c = DatumCand { r: r_ptr, values: (*r_ptr).values.as_ptr(), isnull: (*r_ptr).isnull.as_ptr() };
-                if !sift_rs_topk_run_wants(&mut *(*r_ptr).run, sift_rs_rows_datum_value_cb, (&raw mut c).cast())? {
-                    return Ok(());
-                }
+            r.values[keys.len()] = tid | r.source;
+            r.isnull[keys.len()] = false;
+            if r.sort.is_null() && !sift_rs_topk_run_wants(&mut *r.run, &r.values, &r.isnull)? {
+                return Ok(());
             }
-            rows_keep(&mut *r_ptr)
+            rows_keep(r)
         })();
-        drop(_old_mcxt);
+        drop(old);
         sift_r3_mcxt_reset(tmp);
         res
     }
@@ -369,9 +332,8 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
 pub unsafe fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     unsafe { if !r.sort.is_null() { sift_r3_rows_sort_finish(r) } else { sift_rs_topk_run_finish(&mut *r.run) } }
 }
-pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
+pub unsafe fn sift_agg_rows_end(r: &mut CSiftAggRows) {
     unsafe {
-        let r = &mut *r_ptr;
         if !r.run.is_null() {
             sift_agg_topk_run_end(&mut *r.run);
             return;
@@ -382,21 +344,18 @@ pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
         sift_r3_rows_sort_end(r);
     }
 }
-pub unsafe fn sift_rs_agg_rows_next(r: &mut CSiftAggRows, source: *mut u32, tid: *mut u64) -> Result<bool, SiftError> {
+pub unsafe fn sift_rs_agg_rows_next(r: &mut CSiftAggRows) -> Result<Option<(u32, u64)>, SiftError> {
     unsafe {
         let nkeys = (&*r.spec).keys.len();
-        let got = if r.sort.is_null() {
-            sift_rs_topk_run_next(&mut *r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())?
-        } else {
-            sift_r3_rows_sort_next(r)?
-        };
-        if !got {
-            return Ok(false);
+        if r.sort.is_null() {
+            let Some((values, nulls)) = sift_rs_topk_run_next(&mut *r.run)? else { return Ok(None) };
+            r.values[..values.len()].copy_from_slice(values);
+            r.isnull[..nulls.len()].copy_from_slice(nulls);
+        } else if !sift_r3_rows_sort_next(r)? {
+            return Ok(None);
         }
         let addr = r.values[nkeys];
-        *source = (addr >> SIFT_AGG_ROWS_ADDR_BITS) as u32;
-        *tid = addr & ((1u64 << SIFT_AGG_ROWS_ADDR_BITS) - 1);
-        Ok(true)
+        Ok(Some(((addr >> SIFT_AGG_ROWS_ADDR_BITS) as u32, addr & ((1u64 << SIFT_AGG_ROWS_ADDR_BITS) - 1))))
     }
 }
 pub unsafe fn sift_rs_agg_rows_skip(r: &mut CSiftAggRows, mut n: i64) -> Result<(), SiftError> {
@@ -406,7 +365,7 @@ pub unsafe fn sift_rs_agg_rows_skip(r: &mut CSiftAggRows, mut n: i64) -> Result<
         }
         while n > 0 {
             n -= 1;
-            if !sift_rs_topk_run_next(&mut *r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())? {
+            if sift_rs_topk_run_next(&mut *r.run)?.is_none() {
                 return Ok(());
             }
             check_interrupts()?;

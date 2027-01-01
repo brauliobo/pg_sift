@@ -1,6 +1,6 @@
 //! `EXPLAIN` output for the Top-N scan node.
 
-use crate::abi::pg_leaves::{fast_phase, pwt_pg_entry};
+use crate::abi::pg_leaves::fast_phase;
 use crate::abi::win_topn::CSiftAggTopNSpec;
 use crate::gpu::query_api::sift_agg_gpu_explain;
 use crate::host::{
@@ -8,7 +8,7 @@ use crate::host::{
     sift_progress_explain,
 };
 use crate::topn::node::TopNRun;
-use crate::topn::plan::{topn_bound, topn_explain};
+use crate::topn::plan::{sift_agg_topn_explain, topn_bound};
 use crate::topn::won::WonRows;
 use core::ffi::CStr;
 use core::ptr;
@@ -16,7 +16,7 @@ use sift_abi::PgExplainState;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::ExplainLine;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::{PgError, guard};
 
@@ -31,7 +31,7 @@ pub(super) fn explain_node(
     // SAFETY: the plan keeps `limit` and `offset`.
     let bound = unsafe { topn_bound(PgRef::from_raw(spec.limit.cast()), PgRef::from_raw(spec.offset.cast())) };
     // SAFETY: `es` is live and `spec.desc` came from `topn_desc`.
-    unsafe { topn_explain(es, spec.desc, bound, false, spec.with_ties)? };
+    unsafe { sift_agg_topn_explain(out, PgListRef::from_raw(spec.desc.cast()), bound, false, spec.with_ties)? };
     if verbose && !spec.serial_because.is_null() {
         // SAFETY: `serial_because` is a static C string or allocated in the plan's memory.
         out.text(c"Parallel Restriction", unsafe { CStr::from_ptr(spec.serial_because) })?;
@@ -50,8 +50,7 @@ pub(super) fn explain_node(
             out.text(c"Read Order", c"Global index order")?;
         }
         if analyze && let Some(fetches) = won.source().fetches()? {
-            // SAFETY: `es` is live.
-            unsafe { explain_fetches(es, fetches)? };
+            sift_agg_topn_explain_fetches(out, fetches)?;
         }
         explain_tournament(out, spec.rows, won, verbose)?;
     }
@@ -96,18 +95,11 @@ fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: b
     count(c"Granules Pruned", stats.granules_pruned + skips.granules)
 }
 
-unsafe fn explain_fetches(es: *mut PgExplainState, n: u64) -> Result<(), SiftError> {
+pub fn sift_agg_topn_explain_fetches(es: &PgExplainState, n: u64) -> Result<(), SiftError> {
     // SAFETY: `es` is live for the duration of EXPLAIN.
     Ok(guard(|| unsafe {
-        let es = &*es;
         let mut ln = ExplainLine::new(c"Ordered Read");
         sift_explain_int(es, &mut ln, c"Heap Fetches", None, Some(c"heap fetches"), n as i64, SIFT_XI_KEEP);
         sift_explain_end(es, ln);
     })?)
-}
-
-pub unsafe fn sift_agg_topn_explain_fetches(es: *mut PgExplainState, n: u64) {
-    unsafe {
-        pwt_pg_entry(|| explain_fetches(es, n));
-    }
 }

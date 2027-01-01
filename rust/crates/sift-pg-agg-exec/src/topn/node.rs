@@ -37,39 +37,37 @@ pub static sift_agg_topn_plan_methods: NodeScanMethods = NodeScanMethods::new::<
 pub static sift_agg_topn_path_methods: PathMethods = PathMethods::new::<TopNState>(TOPN_NODE_NAME);
 
 /// The lists that the planner leaves in `custom_private`: the packed query, the columns to return and the filter.
-struct PlanLists {
-    query: *mut List,
-    columns: *mut List,
-    quals: *mut List,
+struct PlanLists<'a> {
+    query: PgListRef<'a, pg::Node>,
+    columns: PgListRef<'a, pg::TargetEntry>,
+    quals: PgListRef<'a, pg::Node>,
 }
 
-impl PlanLists {
-    /// # Safety
-    /// `private` must be the list that `topn_add_path` made.
-    unsafe fn of(private: *mut List) -> Self {
-        let nth = |index| unsafe { pg::lfirst::<List>(pg::list_nth_cell(private, index)) };
-        Self { query: nth(0), columns: nth(1), quals: nth(2) }
-    }
-
-    fn unpack(&self) -> Result<NonNull<CSiftAggTopNSpec>, PgError> {
-        // SAFETY: the planner packed the list, and the guard catches an error.
-        let spec = guard(|| unsafe { sift_agg_topn_spec_unpack(self.query.cast()) })?;
-        NonNull::new(spec).ok_or_else(|| SiftError::invariant("a Top-N plan without its query").into())
+impl<'a> PlanLists<'a> {
+    unsafe fn of(private: PgListRef<'a, List>) -> Self {
+        let nth = |index| private.get(index).map_or(ptr::null_mut(), PgRef::as_ptr);
+        unsafe {
+            Self {
+                query: PgListRef::from_raw(nth(0)),
+                columns: PgListRef::from_raw(nth(1)),
+                quals: PgListRef::from_raw(nth(2)),
+            }
+        }
     }
 }
 
 impl PlanPath for TopNState {
     fn plan<'a>(path: &ChosenPath<'a>) -> Result<&'a mut CustomScan, PgError> {
         // SAFETY: the path has the private data of `topn_add_path`.
-        let lists = unsafe { PlanLists::of(path.path().custom_private) };
+        let lists = unsafe { PlanLists::of(PgListRef::from_raw(path.path().custom_private)) };
         // SAFETY: a new copy that only this function uses.
-        let spec = unsafe { lists.unpack()?.as_ref() };
+        let spec = unsafe { sift_agg_topn_spec_unpack(lists.query)? };
         let scan = path.scan(&sift_agg_topn_plan_methods)?;
-        scan.custom_scan_tlist = lists.columns;
+        scan.custom_scan_tlist = lists.columns.as_ptr();
         path.depends_on(spec.indexoid)?;
         // SAFETY: the planner passed a live root, and the guard catches an error.
         guard(|| unsafe { sift_agg_arm_used((*path.root()).query_level as i32, c"topn".as_ptr().cast_mut()) })?;
-        for expr in [spec.limit, spec.offset, lists.quals.cast()] {
+        for expr in [spec.limit, spec.offset, lists.quals.as_ptr().cast()] {
             // SAFETY: the chosen path owns the expressions and the scan list for this planner call.
             unsafe {
                 sift_agg_collect_params(PgRef::from_raw(expr.cast()), &mut |param| {
@@ -192,28 +190,39 @@ impl TopNState {
             compiled,
             &format!("the quals of the Top-N scan of relation {} are not compiled", spec.indexoid),
         )?;
-        let qptr = if self.quals.is_null() { ptr::null() } else { quals_buf.as_ptr().cast::<c_void>() };
-        let open_fn = if !tournament_keys_ok(spec) {
-            None
-        } else if spec.is_table {
-            Some(sift_agg_topn_table_open as _)
-        } else if !order.is_null() {
-            // SAFETY: `order` is a static ops table.
-            unsafe { (*order).topn_open }
-        } else {
-            None
-        };
+        let quals =
+            (!self.quals.is_null()).then(|| unsafe { &*quals_buf.as_ptr().cast::<sift_abi::handles::SiftAggVexpr>() });
+        let open_fn = unsafe { order.as_ref() }.and_then(|ops| ops.topn_open);
         // SAFETY: `work_mem` is a PostgreSQL GUC integer in KiB.
         let budget = unsafe { work_mem as u64 } * 1024;
-        let opened = if let Some(open_fn) = open_fn {
+        let opened = if tournament_keys_ok(spec) && (spec.is_table || open_fn.is_some()) {
             if let Some(rows) = tournament_rows(executor, spec, budget / 4)? {
                 spec.rows = rows;
                 // SAFETY: `open_fn` fills `CSiftAggTopNSource` with valid callbacks when it returns true.
                 unsafe {
                     TopNSource::open(spec.indexoid, |dst| {
-                        Ok(guard(|| {
-                            open_fn(executor.as_ptr(), self.spec.as_ptr(), &raw const inp, qptr, self.quals, dst)
-                        })?)
+                        if spec.is_table {
+                            sift_agg_topn_table_open(
+                                executor,
+                                spec,
+                                &inp,
+                                quals,
+                                PgListRef::from_raw(self.quals.cast()),
+                                dst,
+                            )
+                        } else {
+                            let open = sift_pg_base::guard::require_cb(open_fn, "topn_open")?;
+                            Ok(guard(|| {
+                                open(
+                                    executor.as_ptr(),
+                                    spec,
+                                    &inp,
+                                    quals.map_or(ptr::null(), |q| ptr::from_ref(q).cast()),
+                                    self.quals,
+                                    dst,
+                                )
+                            })?)
+                        }
                     })?
                 }
             } else {
@@ -225,9 +234,8 @@ impl TopNState {
         let Some(won_source) = opened else {
             // SAFETY: `source` was opened above; close it with NoLock.
             guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
-            // SAFETY: `qptr` is null or the compiled filter for `inp`.
-            let mut sorted =
-                unsafe { SortedRows::read(memory, spec, executor, &inp, qptr.cast(), &self.attnos, budget)? };
+            // SAFETY: `quals` is absent or the compiled filter for `inp`.
+            let mut sorted = unsafe { SortedRows::read(memory, spec, executor, &inp, quals, &self.attnos, budget)? };
             sorted.skip(skip)?;
             return Ok(TopNRun {
                 memory,
@@ -297,8 +305,8 @@ impl CustomNode for TopNState {
         // SAFETY: test wait hook.
         guard(|| unsafe { crate::abi::pg_leaves::sift_agg_test_wait() })?;
         // SAFETY: the plan has the private data of `topn_add_path`.
-        let lists = unsafe { PlanLists::of(node.plan().custom_private) };
-        let spec = lists.unpack()?;
+        let lists = unsafe { PlanLists::of(PgListRef::from_raw(node.plan().custom_private)) };
+        let spec = NonNull::from(unsafe { sift_agg_topn_spec_unpack(lists.query)? });
         // SAFETY: `node` is a live `CustomScanState`.
         let parent = unsafe { &raw mut (*node.as_ptr().cast::<pg::CustomScanState>()).ss.ps };
         // SAFETY: `spec` is live and `offset` is a planned expression or null.
@@ -307,11 +315,18 @@ impl CustomNode for TopNState {
         } else {
             ptr::null_mut()
         };
-        // SAFETY: the planner put one column of the relation in each entry.
-        let attnos = unsafe {
-            pg::foreach::<pg::TargetEntry>(lists.columns).map(|te| (*(*te).expr.cast::<pg::Var>()).varattno).collect()
-        };
-        Ok(Self { spec, attnos, quals: lists.quals.cast(), offset, run: None })
+        let attnos = lists
+            .columns
+            .iter()
+            .map(|entry| {
+                entry
+                    .and_then(|te| te.expr())
+                    .and_then(PgRef::cast::<pg::Var>)
+                    .map(|var| var.varattno())
+                    .ok_or_else(|| sift_host::SiftError::invariant("a Top-N target has no column"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { spec, attnos, quals: lists.quals.as_ptr().cast(), offset, run: None })
     }
 
     fn next<'n>(&'n mut self, node: &'n PgCustomScanState) -> Result<Option<&'n HostSlot>, PgError> {

@@ -1,5 +1,5 @@
+use super::rows::sift_rs_agg_rows_next;
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;
-use crate::abi::entry::sift_agg_rows_next;
 use crate::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP};
 use crate::abi::pg_leaves::{
     ExecDropSingleTupleTableSlot, c_try, datum_copy_try, exprType, invariant_check, list_iter_ptr, node_fields,
@@ -169,8 +169,9 @@ unsafe fn fill_dim_batch(
     n: usize,
     tids: &[u64; SIFT_WIN_BATCH_CAP],
     nulls: &[bool; SIFT_WIN_BATCH_CAP],
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostSnap>>,
 ) -> Result<(), SiftError> {
+    let snap = snap.map_or(core::ptr::null_mut(), |s| s.as_ptr());
     let mut dord = [WinOrdItem::default(); SIFT_WIN_BATCH_CAP];
     let mut dn = 0usize;
     for p in 0..n {
@@ -214,14 +215,13 @@ unsafe fn fill_dim_batch(
         res
     }
 }
-unsafe fn fill_row_batch(
+unsafe fn fill_row_batch<'a>(
     b: &mut CSiftAggRowBatch,
-    rows: *mut CSiftAggRows,
-    spec: *const CSiftAggSpec,
-    sources: *mut CSiftAggScanSrc,
-    totals: *const u64,
-    totals_null: *const bool,
-    snap: *mut sift_abi::HostSnap,
+    rows: &mut CSiftAggRows,
+    spec: &CSiftAggSpec,
+    sources: impl Fn(usize) -> &'a CSiftAggScanSrc,
+    total: impl Fn(usize) -> (u64, bool),
+    snap: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostSnap>>,
     stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -235,16 +235,15 @@ unsafe fn fill_row_batch(
             let mut dim_nulls = [[true; SIFT_WIN_BATCH_CAP]; SIFT_STAR_MAX_DIMS];
             let mut n = 0usize;
             for idx in 0..SIFT_WIN_BATCH_CAP {
-                let (mut source, mut addr) = (0u32, 0u64);
-                if !c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut addr))? {
+                let Some((source, addr)) = sift_rs_agg_rows_next(rows)? else {
                     b.eof = true;
                     break;
-                }
+                };
                 fact_ord[idx] = WinOrdItem { src: source, tid: addr, pos: idx as i32 };
                 for i in 0..b.nout {
-                    let out = &*(*spec).out.add(i);
+                    let out = &*spec.out.add(i);
                     if out.from == SAGG_OUT_KEY {
-                        let (d, isnull) = (*rows).key(out.at);
+                        let (d, isnull) = rows.key(out.at);
                         b.nulls[idx][i] = isnull;
                         b.vals[idx][i] = if isnull {
                             0
@@ -254,8 +253,7 @@ unsafe fn fill_row_batch(
                             datum_copy_try(d, bv, tl)?
                         };
                     } else if out.from == SAGG_OUT_TOTAL {
-                        b.vals[idx][i] = *totals.add(out.at as usize);
-                        b.nulls[idx][i] = *totals_null.add(out.at as usize);
+                        (b.vals[idx][i], b.nulls[idx][i]) = total(out.at as usize);
                     } else {
                         b.vals[idx][i] = 0;
                         b.nulls[idx][i] = true;
@@ -263,7 +261,7 @@ unsafe fn fill_row_batch(
                 }
                 for d in 0..b.ndims {
                     if !b.dims[d].heap.is_null() {
-                        let (v, isnull) = (*rows).key(b.dims[d].key_idx);
+                        let (v, isnull) = rows.key(b.dims[d].key_idx);
                         dim_nulls[d][idx] = isnull;
                         dim_tids[d][idx] = if isnull { 0 } else { v };
                     }
@@ -277,17 +275,24 @@ unsafe fn fill_row_batch(
                 sift_rs_topn_sort_win_ord(&mut fact_ord[..n]);
                 for item in fact_ord.iter().take(n) {
                     let (p, source) = (item.pos as usize, item.src);
-                    let src = &*sources.add(source as usize);
+                    let src = sources(source as usize);
                     if !src.fetch.is_null() {
-                        let ok = c_try(|| sift_pwt_index_fetch(src.fetch.cast(), src.fetch_slot, item.tid, snap))?;
+                        let ok = c_try(|| {
+                            sift_pwt_index_fetch(
+                                src.fetch.cast(),
+                                src.fetch_slot,
+                                item.tid,
+                                snap.map_or(core::ptr::null_mut(), |s| s.as_ptr()),
+                            )
+                        })?;
                         invariant_check(ok, "a row the scan kept is not in the heap")?;
                         if stats.global_order_reads > 0 {
                             stats.global_order_fetches += 1;
                         }
                     }
                     for i in 0..b.nout {
-                        if (*(*spec).out.add(i)).from == SAGG_OUT_HEAP {
-                            let att = (*spec).source_attno(source as usize, b.attno[i]);
+                        if (*spec.out.add(i)).from == SAGG_OUT_HEAP {
+                            let att = spec.source_attno(source as usize, b.attno[i]);
                             copy_slot_attr(b, p, i, &*src.fetch_slot, att)?;
                         }
                     }
@@ -326,7 +331,15 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                 if bx.eof {
                     return Ok(false);
                 }
-                fill_row_batch(bx, rows.cast(), spec, sources, totals, totals_null, snap, &mut *(stats))?;
+                fill_row_batch(
+                    bx,
+                    &mut *rows.cast(),
+                    &*spec,
+                    |i| &*sources.add(i),
+                    |i| (*totals.add(i), *totals_null.add(i)),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(snap),
+                    &mut *stats,
+                )?;
                 if bx.count == 0 {
                     return Ok(false);
                 }

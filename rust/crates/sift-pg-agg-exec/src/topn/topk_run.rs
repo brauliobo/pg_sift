@@ -7,7 +7,7 @@ use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact_emit::compact_states;
 use crate::group::topk::{
     CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish, sift_rs_gtopk_new,
-    sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants, sift_rs_gtopk_wants_compare, wants_candidate,
+    sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants_compare, wants_candidate,
 };
 use crate::leaf::grp_rec_out::agg_datum;
 use crate::leaf::{sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release};
@@ -70,7 +70,7 @@ struct OfferedGroups<'a> {
 
 struct Cand<'a> {
     groups: &'a OfferedGroups<'a>,
-    slot: *const CSiftAggSlot64,
+    slot: Option<&'a CSiftAggSlot64>,
     cslot: Option<usize>,
     acc: &'a [Acc],
     values: &'a mut [u64],
@@ -79,7 +79,6 @@ struct Cand<'a> {
     aggs_done: u64,
 }
 
-type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 
 impl Cand<'_> {
@@ -88,7 +87,7 @@ impl Cand<'_> {
             sift_r3_topk_cand_keys(
                 self.groups.group,
                 self.groups.set,
-                self.slot.as_ref(),
+                self.slot,
                 self.cslot,
                 self.values,
                 self.isnull,
@@ -189,7 +188,7 @@ impl GroupOffer<'_> {
         &mut self,
         r: &mut CSiftAggTopKRun,
         groups: &OfferedGroups<'_>,
-        slot: *const CSiftAggSlot64,
+        slot: Option<&CSiftAggSlot64>,
         cslot: Option<usize>,
         acc: &[Acc],
     ) -> Result<(), SiftError> {
@@ -247,7 +246,7 @@ impl GroupOffer<'_> {
                     continue;
                 }
                 compact_states(c, calls, slot, acc);
-                self.group(r, groups, ptr::null(), Some(slot), acc)?;
+                self.group(r, groups, None, Some(slot), acc)?;
             }
         }
         Ok(())
@@ -288,7 +287,7 @@ impl GroupOffer<'_> {
                             return Err(SiftError::invariant("invalid aggregate state layout"));
                         }
                         let acc = &states[..naggs];
-                        self.group(r, &groups, slot, None, acc)?;
+                        self.group(r, &groups, Some(slot), None, acc)?;
                     }
                 }
             }
@@ -297,14 +296,13 @@ impl GroupOffer<'_> {
     }
 }
 
-pub unsafe fn sift_rs_topk_run_new(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-    desc: *mut sift_abi::PgTupleDesc,
-) -> Result<*mut CSiftAggTopKRun, SiftError> {
+pub unsafe fn sift_rs_topk_run_new<'a>(
+    cx: &'a HostMemCtx,
+    spec_ref: &CSiftAggSpec,
+    desc: &sift_abi::PgTupleDesc,
+) -> Result<PgRef<'a, CSiftAggTopKRun>, SiftError> {
     unsafe {
-        let spec_ref = &*spec;
-        let (natts, tmp) = sift_r3_topk_run_init_pg(&*cx, &*desc)?;
+        let (natts, tmp) = sift_r3_topk_run_init_pg(cx, desc)?;
         let (mut count_agg, mut count_desc, mut rows_bound) = (-1, false, false);
         let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.keys.count());
         let tk0 = spec_ref.topk_item[0];
@@ -317,7 +315,14 @@ pub unsafe fn sift_rs_topk_run_new(
                 rows_bound = count_desc || kind == SAGG_COUNT_STAR;
             }
         }
-        let heap = sift_rs_gtopk_new(cx, spec_ref.topk, desc, ntopk, spec_ref.topk_item.as_ptr(), spec_ref.topk_ties)?;
+        let heap = sift_rs_gtopk_new(
+            cx.as_ptr(),
+            spec_ref.topk,
+            desc.as_ptr(),
+            ntopk,
+            spec_ref.topk_item.as_ptr(),
+            spec_ref.topk_ties,
+        )?;
         let n = natts.max(1) as usize;
         let run = CSiftAggTopKRun {
             single_key_without_ties: ntopk == 1 && !spec_ref.topk_ties,
@@ -333,8 +338,8 @@ pub unsafe fn sift_rs_topk_run_new(
             refused: 0,
             put: 0,
         };
-        let (r_ptr, _) = pg_own_box(cx, run)?;
-        Ok(r_ptr)
+        let (r_ptr, _) = pg_own_box(cx.as_ptr(), run)?;
+        sift_pg_base::pg::planner::live(r_ptr)
     }
 }
 
@@ -356,18 +361,11 @@ pub unsafe fn sift_agg_topk_run_worst(r: &CSiftAggTopKRun, item: i32, value: &mu
     unsafe { sift_gtopk_worst(r.heap.get(), item, value, isnull) }
 }
 
-pub unsafe fn sift_rs_topk_run_next(
-    r: &mut CSiftAggTopKRun,
-    values: *mut u64,
-    isnull: *mut bool,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_rs_topk_run_next(r: &mut CSiftAggTopKRun) -> Result<Option<(&[u64], &[bool])>, SiftError> {
     unsafe {
-        let Some((v, n)) = sift_rs_gtopk_next(r.heap.get_mut())? else {
-            return Ok(false);
-        };
-        sift_pg_base::guard::copy_opt(v, values, r.natts.max(0) as usize);
-        sift_pg_base::guard::copy_opt(n, isnull, r.natts.max(0) as usize);
-        Ok(true)
+        let n = r.natts as usize;
+        Ok(sift_rs_gtopk_next(r.heap.get_mut())?
+            .map(|(values, nulls)| (crate::guard::opt_slice(values, n), crate::guard::opt_slice(nulls, n))))
     }
 }
 
@@ -382,28 +380,24 @@ fn run_wants_with(
     Ok(wants)
 }
 
-pub unsafe fn sift_rs_topk_run_wants(
-    r_ptr: &mut CSiftAggTopKRun,
-    value: TopKValueFn,
-    ctx: *mut c_void,
+pub(super) fn sift_rs_topk_run_wants(
+    run: &mut CSiftAggTopKRun,
+    values: &[u64],
+    nulls: &[bool],
 ) -> Result<bool, SiftError> {
-    unsafe { run_wants_with(r_ptr, |h| sift_rs_gtopk_wants(h, value, ctx)) }
+    run_wants_with(run, |heap| wants_candidate(heap, |pos| Ok((values[pos], nulls[pos]))))
 }
 
-pub unsafe fn sift_rs_topk_run_wants_compare(
-    r_ptr: &mut CSiftAggTopKRun,
+pub(super) unsafe fn sift_rs_topk_run_wants_compare<T>(
+    run: &mut CSiftAggTopKRun,
     compare: TopKCompareFn,
-    ctx: *mut c_void,
+    ctx: &mut T,
 ) -> Result<bool, SiftError> {
-    unsafe { run_wants_with(r_ptr, |h| sift_rs_gtopk_wants_compare(h, compare, ctx)) }
+    unsafe { run_wants_with(run, |h| sift_rs_gtopk_wants_compare(h, compare, ptr::from_mut(ctx).cast())) }
 }
 
-pub unsafe fn sift_rs_topk_run_put(
-    r: &mut CSiftAggTopKRun,
-    values: *const u64,
-    isnull: *const bool,
-) -> Result<(), SiftError> {
-    unsafe { sift_rs_gtopk_put(r.heap.get_mut(), values, isnull)? };
+pub unsafe fn sift_rs_topk_run_put(r: &mut CSiftAggTopKRun, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
+    unsafe { sift_rs_gtopk_put(r.heap.get_mut(), values.as_ptr(), isnull.as_ptr())? };
     r.put += 1;
     Ok(())
 }

@@ -49,8 +49,8 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
         sift_host_free(t);
     }
 }
-pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> *mut SiftTournStats {
-    unsafe { &raw mut (*t.rs.as_ptr()).core.st }
+pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> ptr::NonNull<SiftTournStats> {
+    unsafe { ptr::NonNull::from(&mut (*t.rs.as_ptr()).core.st) }
 }
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {
     unsafe {
@@ -88,15 +88,10 @@ pub unsafe extern "C" fn sift_tourn_offer(t: &CSiftTournament, row: *const SiftT
         Ok(accepted)
     })
 }
-pub unsafe fn sift_tourn_theta(t: &CSiftTournament, key0: *mut i64, null0: *mut bool) -> bool {
-    unsafe {
-        let (Some(key), Some(null), Some(theta)) = (key0.as_mut(), null0.as_mut(), sift_rs_tourn_theta(t.rs.as_ref()))
-        else {
-            return false;
-        };
-        (*key, *null) = theta;
-        true
-    }
+pub unsafe fn sift_tourn_theta(t: &CSiftTournament, key0: &mut i64, null0: &mut bool) -> bool {
+    let Some(theta) = sift_rs_tourn_theta(unsafe { t.rs.as_ref() }) else { return false };
+    (*key0, *null0) = theta;
+    true
 }
 pub unsafe fn sift_tourn_rewind(t: &CSiftTournament, skip: u64) {
     unsafe { pg_global::result(|| sift_rs_tourn_rewind(&mut *t.rs.as_ptr(), skip)) };
@@ -116,49 +111,45 @@ pub unsafe extern "C" fn sift_tourn_next(t: &CSiftTournament, row: *mut SiftTopN
         Ok(true)
     })
 }
-unsafe fn tourn_step_inner(t: &CSiftTournament, ops: &CSiftTournOps, src: *mut u8) -> Result<bool, SiftError> {
-    unsafe {
-        let mut tok = SiftTopNSchedTok {
-            best_val: 0,
-            best_tie: 0,
-            part_slot: 0,
-            local_g: 0,
-            part_idx: 0,
-            kind: 0,
-            null_prio: 0,
-            tie_prio: 0,
-            pad: 0,
-        };
-        let mut saved_base = 0u32;
-        let act = sift_rs_tourn_pop_step(&mut *t.rs.as_ptr(), 0, &mut tok, &mut saved_base);
-        let call = |callback: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>| {
-            if let Some(f) = callback {
-                c_try(|| f(src.cast(), ptr::from_ref(t).cast_mut().cast(), ptr::from_ref(&tok).cast()))?;
-            }
-            Ok::<_, SiftError>(())
-        };
-        match act {
-            0 => return Ok(false),
-            1 => (),
-            2 => {
-                call(ops.expand)?;
-                sift_rs_tourn_expand_end(&mut *t.rs.as_ptr(), saved_base);
-            }
-            _ => {
-                if act == 3 {
-                    call(ops.frontier_next)?;
-                }
-                call(ops.scan)?;
-            }
-        }
-        Ok(true)
-    }
-}
 pub unsafe extern "C" fn sift_tourn_run(t: &CSiftTournament, ops: &CSiftTournOps, src: *mut u8) {
     pg_run_void(|| unsafe {
         let (_, winners) = sift_rs_tourn_progress(t.rs.as_ref());
         sift_tourn_note_winners(u64::from(winners));
-        while tourn_step_inner(t, ops, src)? {
+        loop {
+            let mut tok = SiftTopNSchedTok {
+                best_val: 0,
+                best_tie: 0,
+                part_slot: 0,
+                local_g: 0,
+                part_idx: 0,
+                kind: 0,
+                null_prio: 0,
+                tie_prio: 0,
+                pad: 0,
+            };
+            let mut saved_base = 0u32;
+            let act = sift_rs_tourn_pop_step(&mut *t.rs.as_ptr(), 0, &mut tok, &mut saved_base);
+            let call = |callback: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>| {
+                if let Some(f) = callback {
+                    c_try(|| f(src.cast(), ptr::from_ref(t).cast_mut().cast(), ptr::from_ref(&tok).cast()))?;
+                }
+                Ok::<_, SiftError>(())
+            };
+            match act {
+                0 => break,
+                1 => (),
+                2 => {
+                    call(ops.expand)?;
+                    sift_rs_tourn_expand_end(&mut *t.rs.as_ptr(), saved_base);
+                }
+                _ => {
+                    if act == 3 {
+                        call(ops.frontier_next)?;
+                    }
+                    call(ops.scan)?;
+                }
+            }
+
             let (tokens, winners) = sift_rs_tourn_progress(t.rs.as_ref());
             sift_tourn_note_finish(u64::from(tokens), u64::from(winners));
         }

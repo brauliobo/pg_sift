@@ -24,10 +24,6 @@ use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, Datum, ExprState, FmgrInfo};
 
-fn made<T>(raw: *mut T, what: &str) -> Result<NonNull<T>, SiftError> {
-    NonNull::new(raw).ok_or_else(|| SiftError::invariant(format!("a Top-N sort has no {what}")))
-}
-
 #[derive(Clone, Copy, Debug)]
 struct SortColumn {
     attno: i16,
@@ -57,7 +53,7 @@ fn describe(columns: &[SortColumn]) -> Result<NonNull<PgTupleDesc>, SiftError> {
         sift_pwt_finalize(desc.cast());
         desc
     })?;
-    made(desc.cast(), "column descriptor")
+    NonNull::new(desc.cast()).ok_or_else(|| SiftError::invariant("a Top-N sort has no column descriptor"))
 }
 
 /// An empty slot for rows of these columns.
@@ -177,19 +173,20 @@ impl SortKeyReader {
             } else {
                 let place = place_column as *const ();
                 // SAFETY: the plan keeps the expression, and `columns` is not used elsewhere during the call.
-                Key::Computed(made(
-                    guard(|| unsafe {
+                Key::Computed(
+                    NonNull::new(guard(|| unsafe {
                         let expr = sift_plan_row(expr.cast(), place.cast_mut().cast(), (&raw mut columns).cast());
                         pg::ExecInitExpr(expr.cast(), ptr::null_mut())
-                    })?,
-                    "key expression",
-                )?)
+                    })?)
+                    .ok_or_else(|| SiftError::invariant("a Top-N sort has no key expression"))?,
+                )
             });
         }
         let slot = slot_of(memory, describe(&columns)?, SlotKind::Virtual)?;
         // SAFETY: the query is live, and the expressions read the columns of this slot.
         let scope = guard(|| unsafe { pg::CreateExprContext(executor.as_ptr().cast()) })?;
-        let scope = made(scope.cast::<PgExprContext>(), "expression memory")?;
+        let scope = NonNull::new(scope.cast::<PgExprContext>())
+            .ok_or_else(|| SiftError::invariant("a Top-N sort has no expression memory"))?;
         // SAFETY: the context is new, and the slot lives in this value until `end` frees the context.
         unsafe { scope.as_ref().set_scan_row(&slot) };
         Ok(Self { columns: columns.into_iter().map(|column| column.attno).collect(), slot, keys, scope })
@@ -299,21 +296,25 @@ impl SortedRows {
     /// Reads and sorts the rows. What the sort needs lives in `memory`.
     ///
     /// # Safety
-    /// `quals` must be null or the compiled filter for `input`, which fits the relation of `spec`.
+    /// `quals` must be absent or the compiled filter for `input`, which fits the relation of `spec`.
     pub(super) unsafe fn read(
         memory: McxtRef<'static>,
         spec: &CSiftAggTopNSpec,
         executor: &PgExecutorState,
         input: &CSiftAggInput,
-        quals: *const SiftAggVexpr,
+        quals: Option<&SiftAggVexpr>,
         columns: &[i16],
         budget: u64,
     ) -> Result<Self, SiftError> {
         memory.switch(|| {
             let source: *const CSiftAggInput = input;
             // SAFETY: the caller vouches for the filter, and the guard catches an error.
-            let opened = guard(|| unsafe { sift_agg_rel_open(executor.as_ptr(), source.cast(), quals, false) })?;
-            let relation = Relation(made(opened.cast(), "source")?);
+            let opened = guard(|| unsafe {
+                sift_agg_rel_open(executor.as_ptr(), source.cast(), quals.map_or(ptr::null(), ptr::from_ref), false)
+            })?;
+            let relation = Relation(
+                NonNull::new(opened.cast()).ok_or_else(|| SiftError::invariant("a Top-N sort has no source"))?,
+            );
             let attno = |at: usize| match spec.keyexpr[at].is_null() {
                 // SAFETY: the input is live.
                 true => unsafe { sift_agg_input_attno(source, i32::from(spec.key[at].attno)) as i16 },
@@ -361,7 +362,7 @@ impl SortedRows {
             })?;
             let mut rows = Self {
                 relation,
-                sort: made(sort, "state")?,
+                sort: NonNull::new(sort).ok_or_else(|| SiftError::invariant("a Top-N sort has no state"))?,
                 keys,
                 current: slot_of(memory, carried, SlotKind::Minimal)?,
                 last: slot_of(memory, carried, SlotKind::Minimal)?,
