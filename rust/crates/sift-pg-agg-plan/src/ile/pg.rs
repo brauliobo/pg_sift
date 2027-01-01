@@ -317,3 +317,8 @@ pub fn add_named_target(targets: &mut *mut PgNode, expr: *mut PgNode, name: &str
     let name = guard(|| unsafe { sys::pnstrdup(name.as_ptr().cast(), name.len()) })?;
     add_target(targets, expr, name.cast())
 }
+
+/// Erase an optional backend handle only when calling an ILE leaf.
+pub(super) fn leaf_ptr<T>(handle: Option<core::ptr::NonNull<T>>) -> *mut PgNode {
+    handle.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())
+}
