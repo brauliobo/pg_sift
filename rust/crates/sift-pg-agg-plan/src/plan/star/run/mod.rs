@@ -382,8 +382,8 @@ fn star_load_radix(r: &mut CSiftAggStarRun, d: usize, budget: u64, pass: u32) ->
     }
 }
 fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {
-    if !r.keyed_read.is_null() {
-        unsafe { crate::plan::dim::keyed_open::dimcache_keyed_close(r.keyed_read.cast()) }?;
+    if let Some(reader) = core::ptr::NonNull::new(r.keyed_read) {
+        unsafe { crate::plan::dim::keyed_open::dimcache_keyed_close(reader.cast()) }?;
         r.keyed_read = ptr::null_mut();
     }
     if is_shared {

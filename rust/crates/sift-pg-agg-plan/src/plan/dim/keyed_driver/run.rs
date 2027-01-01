@@ -163,7 +163,7 @@ pub fn keyed_close_run(k: &mut RsKeyedDim<'_>) -> Result<(), SiftError> {
 pub fn keyed_next_run(
     k: &RsKeyedDim<'_>,
     mut local_cache: Option<&mut KeyedLocalCache>,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<Option<core::ptr::NonNull<sift_abi::HostSlot>>, SiftError> {
     keyed_next_start(k)?;
     let mut inner_slot: Option<PgRef<'_, PgNode>> = None;
     while let Some((outer, empty_slot)) = keyed_next_outer(k)? {

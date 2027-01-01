@@ -16,7 +16,7 @@ use crate::plan::node::{SIFT_FIB64, pg_mcxt_register};
 use core::ffi::c_void;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
     ConnStamp, KEYED_SCOPE_WAYS, KeyedLocalCache, ScopeKey, ScopeSlot, ScopeUpsertPlan, apply_scope_install,
     find_scope, plan_scope_upsert,
@@ -246,7 +246,7 @@ pub fn keyed_shm_find(
         (generation, CSiftConnStamp { lineage: stamp.lineage, xmin: stamp.xmin, reserved: stamp.reserved })
     }))
 }
-pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim<'_>, outer: PgRef<'_, PgNode>) -> Result<&'a [u8], SiftError> {
+pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim<'_>, outer: PgRef<'_, sift_abi::PgNode>) -> Result<&'a [u8], SiftError> {
     let exec = k.executor()?;
     let (mut ptr, mut len) = (ptr::null(), 0u32);
     // SAFETY: `k` holds live PG executor handles and `outer` is a live outer tuple slot.
@@ -339,7 +339,9 @@ pub fn keyed_next_start(k: &RsKeyedDim<'_>) -> Result<(), SiftError> {
         host_result!(sift_keyed_start(exec.loop_ps.as_ptr().cast(), exec.wrappers.as_ptr().cast(), exec.wrappers.len()))
     }
 }
-pub fn keyed_next_outer<'a>(k: &'a RsKeyedDim<'_>) -> Result<Option<(PgRef<'a, PgNode>, NodeOpt<'a>)>, SiftError> {
+pub fn keyed_next_outer<'a>(
+    k: &'a RsKeyedDim<'_>,
+) -> Result<Option<(PgRef<'a, sift_abi::PgNode>, NodeOpt<'a>)>, SiftError> {
     let exec = k.executor()?;
     let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
     // SAFETY: `exec.loop_ps` and `exec.hit_slot` are live PG executor pointers.
@@ -356,7 +358,10 @@ pub fn keyed_next_outer<'a>(k: &'a RsKeyedDim<'_>) -> Result<Option<(PgRef<'a, P
         Ok(PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))))
     }
 }
-pub fn keyed_next_finish(k: &RsKeyedDim<'_>, inner_slot: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn keyed_next_finish(
+    k: &RsKeyedDim<'_>,
+    inner_slot: NodeOpt<'_>,
+) -> Result<Option<core::ptr::NonNull<sift_abi::HostSlot>>, SiftError> {
     let exec = k.executor()?;
     let mut slot: *mut c_void = inner_slot.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
     // SAFETY: `exec.loop_ps`, `exec.wrappers`, and `inner_slot` are live PG executor pointers.
@@ -368,7 +373,7 @@ pub fn keyed_next_finish(k: &RsKeyedDim<'_>, inner_slot: NodeOpt<'_>) -> Result<
             &mut slot
         ))
     }?;
-    Ok(slot.cast())
+    Ok(NonNull::new(slot.cast()))
 }
 pub fn keyed_readable(k: &RsKeyedDim<'_>, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
     dimcache_readable(&k.t, stamp)

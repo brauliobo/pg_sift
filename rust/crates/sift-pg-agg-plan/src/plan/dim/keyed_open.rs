@@ -12,7 +12,7 @@ use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create};
 use core::ffi::{CStr, c_char};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, PgNode};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
@@ -307,21 +307,21 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
 }
 pub(crate) unsafe fn dimcache_keyed_open<'a>(
     ps: Option<PgRef<'a, PlanState>>,
-    parent: *mut sift_abi::HostMemCtx,
-) -> Result<*mut RsKeyedDim<'a>, SiftError> {
+    parent: Option<PgRef<'a, sift_abi::HostMemCtx>>,
+) -> Result<Option<NonNull<RsKeyedDim<'a>>>, SiftError> {
     unsafe {
         let gucs = pg_gucs()?;
         if !gucs.flag1 || sift_cache_limit_bytes() == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let Some(ps) = ps else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let b = snapshot::scan_state(ps.as_ptr().cast(), ptr::null_mut())?;
         if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
+        let cx = pg_mcxt_create(5, parent.map_or(ptr::null_mut(), PgRef::as_ptr), c"sift keyed dimension read")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut t = SiftDimTry::new(Some(sift_pg_base::pg::McxtRef::from_raw(cx)), None);
         t.type_sensitive = true;
@@ -344,10 +344,10 @@ pub(crate) unsafe fn dimcache_keyed_open<'a>(
         let open_res = keyed_open_inner(ps, &mut *k);
         drop(_old_mcxt);
         match open_res {
-            Ok(true) => Ok(k),
+            Ok(true) => Ok(NonNull::new(k)),
             Ok(false) => {
                 sift_cache_delete_context(cx);
-                Ok(ptr::null_mut())
+                Ok(None)
             }
             Err(e) => {
                 sift_cache_delete_context(cx);
@@ -356,18 +356,16 @@ pub(crate) unsafe fn dimcache_keyed_open<'a>(
         }
     }
 }
-pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim<'_>) -> Result<*mut PgNode, SiftError> {
-    // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` from `dimcache_keyed_open`.
-    let k = unsafe { &mut *k_ptr };
+pub(crate) fn keyed_next(k: &mut RsKeyedDim<'_>) -> Result<Option<NonNull<sift_abi::HostSlot>>, SiftError> {
     let mut cache = k.local_cache.take();
     let result = keyed_next_run(k, cache.as_deref_mut());
     k.local_cache = cache;
     result
 }
-pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim<'_>) -> Result<(), SiftError> {
+pub(crate) unsafe fn dimcache_keyed_close(mut k_ptr: NonNull<RsKeyedDim<'_>>) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` being closed.
     unsafe {
-        let k = &mut *k_ptr;
+        let k = k_ptr.as_mut();
         let mcx = cache_ptr(k.t.mcx);
         let exec = k.executor()?;
         crate::plan::host::pg::drop_slot(exec.hit_slot.as_ptr().cast())?;

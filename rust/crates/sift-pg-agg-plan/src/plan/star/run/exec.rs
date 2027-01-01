@@ -53,7 +53,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     let prefer_lazy = r.deferred == crate::plan::star::run_exports::STAR_DEFERRED_PREFER_LAZY;
     if pass == 0 && !prefer_lazy && r.leaves[d].is_null() {
         r.keyed_read =
-            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), r.qcx.cast()) }?.cast();
+            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), PgRef::from_raw(r.qcx.cast())) }?
+                .map_or(ptr::null_mut(), |reader| reader.as_ptr().cast());
     }
     if pass == 0
         && r.keyed_read.is_null()
@@ -124,7 +125,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     r.nulls[d] = 0;
     if r.leaves[d].is_null() && r.keyed_read.is_null() {
         r.keyed_read =
-            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), r.qcx.cast()) }?.cast();
+            unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), PgRef::from_raw(r.qcx.cast())) }?
+                .map_or(ptr::null_mut(), |reader| reader.as_ptr().cast());
     }
     let mut rd_buf = [0u64; 256];
     // SAFETY: the buffer is larger than the record, and zero bytes are a valid one.
@@ -144,7 +146,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     loop {
         let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.qcx.cast()) };
         let next = if !r.keyed_read.is_null() {
-            unsafe { keyed_next(r.keyed_read.cast()) }
+            keyed_next(unsafe { &mut *r.keyed_read.cast() })
+                .map(|slot| slot.map_or(ptr::null_mut(), |s| s.as_ptr().cast()))
         } else if let Some(lv) = r.leaves_mut(d) {
             dim_leaves_next(lv)
         } else {
@@ -209,8 +212,8 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             break;
         }
     }
-    if !r.keyed_read.is_null() {
-        unsafe { keyed_open::dimcache_keyed_close(r.keyed_read.cast()) }?;
+    if let Some(reader) = core::ptr::NonNull::new(r.keyed_read) {
+        unsafe { keyed_open::dimcache_keyed_close(reader.cast()) }?;
         r.keyed_read = ptr::null_mut();
     }
     drop(dim_mcxt);
