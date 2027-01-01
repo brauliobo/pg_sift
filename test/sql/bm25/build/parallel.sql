@@ -14,7 +14,9 @@ SELECT current_setting('sift.test_par_workers')::int > 0 AS parallel_build;
 INSERT INTO unique_docs VALUES ('item token2');
 DROP INDEX unique_docs_idx;
 INSERT INTO unique_docs VALUES ('item token2');
+\set SHOW_CONTEXT never
 CREATE UNIQUE INDEX unique_docs_par ON unique_docs USING sift (body);
+\set SHOW_CONTEXT errors
 SET max_parallel_maintenance_workers = 0;
 CREATE UNIQUE INDEX unique_docs_serial ON unique_docs USING sift (body);
 DROP TABLE unique_docs;
