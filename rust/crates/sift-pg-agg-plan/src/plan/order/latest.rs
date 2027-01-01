@@ -3,7 +3,7 @@ use crate::hooks::{pg_children_iter, pg_fields};
 use crate::plan::consts::{F_ARRAY_AGG_ANYNONARRAY, PG_CATALOG_NAMESPACE};
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::ca::{self, GroupTargetOp, WindowClauseOp};
-use crate::plan::node::explain::cstr_owned;
+
 use crate::plan::node::{
     INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat, pg_list_copy,
     pg_list_len,
@@ -45,7 +45,7 @@ fn row_bound_res(qual: PgRef<'_, Node>, rti: u32) -> Result<Option<(i16, i64)>, 
     if ns_a.oid2 != PG_CATALOG_NAMESPACE || ns_a.arg2.is_null() {
         return Ok(None);
     }
-    let op_name = cstr_owned(ns_a.arg2.cast::<c_char>());
+    let op_name = unsafe { sift_pg_base::cstr::cstr_lossy(ns_a.arg2.cast::<c_char>()) }.into_owned();
     let (Some(a0), Some(a1)) = (args.get(0), args.get(1)) else {
         return Ok(None);
     };

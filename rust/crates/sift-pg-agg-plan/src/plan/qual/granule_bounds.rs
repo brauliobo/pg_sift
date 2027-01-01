@@ -1,7 +1,7 @@
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, RewriteSrc};
-use crate::plan::node::explain::cstr_owned;
+
 use crate::plan::node::{
     SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_make2, pg_list_nth, rs_out,
     rs_void,
@@ -178,7 +178,8 @@ fn bound_add(
 
 fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
     let a = ca::column_op(1, 0, opno, 0, 0, 0)?;
-    let name = (!a.arg2.is_null()).then(|| cstr_owned(a.arg2.cast::<c_char>()));
+    let name =
+        (!a.arg2.is_null()).then(|| unsafe { sift_pg_base::cstr::cstr_lossy(a.arg2.cast::<c_char>()) }.into_owned());
     let b = ca::column_op(1, 0, 0, 0, a.oid1, 0)?;
     Ok((name, b.oid2))
 }

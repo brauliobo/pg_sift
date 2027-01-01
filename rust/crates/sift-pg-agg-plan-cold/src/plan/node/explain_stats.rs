@@ -1,4 +1,4 @@
-use super::explain::{Explain, cstr_owned, explain_col_name, explain_meta};
+use super::explain::{Explain, explain_col_name, explain_meta, rel_name_opt};
 use super::{DEFAULT_COLLATION_OID, rs_void};
 use crate::guard::opt_slice;
 use crate::plan::group::root::cstr_opt;
@@ -7,7 +7,7 @@ use crate::plan::node::explain_parallel::{ExplainStrings, build_explain_ops_from
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_vexpr::explain::{ExplainFlags, VET_NWHY, build_heap_checks_ops, format_topn_key_label};
-use sift_host::SiftError;
+
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggSpec};
 use sift_pg_base::{require_ref, slice_i32};
 #[unsafe(no_mangle)]
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 };
                 let coll = if item.collid != 0 && item.collid != DEFAULT_COLLATION_OID && item.collid != col.collid {
                     let ra = ca::Column { oid0: 1, oid3: item.collid, ..Default::default() }.run()?;
-                    Some(cstr_owned(ra.arg0.cast::<c_char>()))
+                    Some(sift_pg_base::cstr::cstr_lossy(ra.arg0.cast::<c_char>()).into_owned())
                 } else {
                     None
                 };
@@ -84,13 +84,6 @@ pub unsafe extern "C" fn sift_agg_explain_heap_checks(
         let ops = build_heap_checks_ops(is_text, blocks, dead, &w);
         Explain(&*es).emit(&ops)
     });
-}
-fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
-    if oid == 0 {
-        return Ok(None);
-    }
-    let a = ca::Column { oid0: 1, oid1: oid, ..Default::default() }.run()?;
-    if a.arg0.is_null() { Ok(None) } else { Ok(Some(cstr_owned(a.arg0.cast::<c_char>()))) }
 }
 pub unsafe extern "C" fn sift_agg_explain(
     es: *mut sift_abi::PgExplainState,

@@ -3,7 +3,7 @@ use super::{
     rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
-use crate::hooks::{pg_children_iter, pg_fields, sift_agg_spec_fold_set};
+use crate::hooks::{pg_fields, sift_agg_spec_fold_set};
 use crate::plan::consts::{RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT};
 use crate::plan::node::ca::{self, DeparseContext, Request, RewriteSrc};
 use crate::plan::node::snapshot;
@@ -19,13 +19,9 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::tree::{any_child, finds};
 use sift_pg_sys::pg::{Node, PlanState};
-pub fn cstr_owned(p: *const c_char) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
-}
+use sift_pg_sys::pg::{NodeTag, Var};
 pub fn explain_meta(es: &PgExplainState) -> Result<(bool, bool, bool, bool), SiftError> {
     ca::explain_flags(es)
 }
@@ -110,28 +106,33 @@ impl<'a> Explain<'a> {
         Ok(())
     }
 }
-fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
-        return Ok(false);
-    }
-    let mut stack = vec![node.cast_mut()];
+type Expr<'a> = PgRef<'a, Node>;
+fn reads_json_type(node: Expr<'_>) -> Result<bool, SiftError> {
+    let mut stack = vec![node];
     while let Some(cur) = stack.pop() {
-        if cur.is_null() {
-            continue;
-        }
-        if pg_fields::tag(cur as *const _) == 1 {
-            let vp = pg_fields::var_info(cur as *const _);
-            let attno = ((vp >> 16) & 0xffff) as i16;
-            if attno >= SIFT_AGG_JTYPE_VATT {
+        if let Some(var) = cur.cast::<Var>() {
+            if var.varattno() >= SIFT_AGG_JTYPE_VATT {
                 return Ok(true);
             }
-            continue;
-        }
-        for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(crate::pg::node_ptr(ch));
+        } else {
+            any_child(cur, |child| {
+                stack.push(child);
+                Ok(false)
+            })?;
         }
     }
     Ok(false)
+}
+pub fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
+    if oid == 0 {
+        return Ok(None);
+    }
+    let a = ca::column_op(1, oid, 0, 0, 0, 0)?;
+    if a.arg0.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some(unsafe { sift_pg_base::cstr::cstr_lossy(a.arg0.cast::<c_char>()) }.into_owned()))
+    }
 }
 pub fn explain_col_name(
     relid: u32,
@@ -152,7 +153,11 @@ pub fn explain_col_name(
     }
     .run()?;
     let ptr = if quoted { a.arg1 } else { a.arg0 };
-    if ptr.is_null() { Ok(None) } else { Ok(Some(cstr_owned(ptr.cast::<c_char>()))) }
+    if ptr.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some(unsafe { sift_pg_base::cstr::cstr_lossy(ptr.cast::<c_char>()) }.into_owned()))
+    }
 }
 fn deparse_expr(
     node: PgRef<'_, Node>,
@@ -165,11 +170,15 @@ fn deparse_expr(
         None => (false, 0, RewriteSrc::None),
     };
     let out = ca::rewrite(forceprefix, f1, false, false, node, dpctx, src, o1, 0)?;
-    Ok(cstr_owned(out.cast::<c_char>()))
+    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(out.cast::<c_char>()) }.into_owned())
 }
 fn explain_computed_key(e: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Result<String, SiftError> {
     let (step, first_var, label) = ca::step(false, e)?;
-    let step_txt = if step > 0 && !label.is_null() { cstr_owned(label) } else { String::new() };
+    let step_txt = if step > 0 && !label.is_null() {
+        unsafe { sift_pg_base::cstr::cstr_lossy(label) }.into_owned()
+    } else {
+        String::new()
+    };
     let expr_s = deparse_expr(e, dpctx, true, None)?;
     if let Some(fv) = first_var {
         let var_s = deparse_expr(fv, dpctx, false, None)?;
@@ -215,13 +224,17 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             let mut buf = String::new();
             for (list, is_vqual) in [(spec.indexqual, false), (spec.vqual, true)] {
                 for q_ref in PgListRef::<Node>::from_raw(list.cast()).iter().flatten() {
-                    let q = q_ref.as_ptr().cast();
-                    if reads_json_type(q)? || (!mqual.is_null() && q == mqual.cast()) {
+                    let q = q_ref.as_ptr().cast::<c_void>();
+                    if reads_json_type(q_ref)? || (!mqual.is_null() && q == mqual) {
                         continue;
                     }
                     let step_txt = if is_vqual {
                         let (step, _, label) = ca::step(true, q_ref)?;
-                        if step > 0 && !label.is_null() { cstr_owned(label) } else { String::new() }
+                        if step > 0 && !label.is_null() {
+                            sift_pg_base::cstr::cstr_lossy(label).into_owned()
+                        } else {
+                            String::new()
+                        }
                     } else {
                         String::new()
                     };
@@ -229,7 +242,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                         buf.push_str(" AND ");
                     }
                     let out = ca::rewrite(false, true, false, false, q_ref, dpctx, RewriteSrc::Index(idx_ref), 1, 0)?;
-                    buf.push_str(&cstr_owned(out.cast::<c_char>()));
+                    buf.push_str(&sift_pg_base::cstr::cstr_lossy(out.cast::<c_char>()));
                     buf.push_str(&step_txt);
                 }
             }
@@ -239,7 +252,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             super::direct::explain_marker(spec.marker.cast(), spec.route.cast(), es.cast(), spec.relid)?;
             if spec.text_indexoid != 0 {
                 let ra = ca::column_op(1, spec.text_indexoid, 0, 0, 0, 0)?;
-                let idx = cstr_owned(ra.arg0.cast::<c_char>());
+                let idx = sift_pg_base::cstr::cstr_lossy(ra.arg0.cast::<c_char>()).into_owned();
                 let arms = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.text_queries.cast());
                 let nested = arms.len() > 1;
                 let mut sb = String::new();
@@ -281,7 +294,7 @@ fn dimension_names(
     let tag = explain_join_tag(mode);
     for rti in crate::plan::node::pg_bms_members(rels.cast()) {
         let (alias_p, rtekind) = ca::alias_info(7, rti, es)?;
-        let alias = cstr_owned(alias_p);
+        let alias = unsafe { sift_pg_base::cstr::cstr_lossy(alias_p) }.into_owned();
         let label = match rtekind {
             RTE_FUNCTION => format!("{alias} (function){tag}"),
             RTE_SUBQUERY => format!("{alias} (subquery){tag}"),
@@ -372,7 +385,14 @@ fn explain_grouping_res(
     let (is_text, _, _, _) = explain_meta(es)?;
     let nsets = spec.sets.len();
     if is_text {
-        let kstrs: Vec<String> = keys.iter().flatten().map(|p| cstr_owned(p.as_ptr().cast())).collect();
+        let kstrs: Vec<String> = keys
+            .iter()
+            .map(|p| {
+                p.map_or_else(String::new, |p| {
+                    unsafe { sift_pg_base::cstr::cstr_lossy(p.as_ptr().cast()) }.into_owned()
+                })
+            })
+            .collect();
         let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
         let txt = format_grouping_sets_text(&krefs, &spec.sets[..nsets]);
         return Explain(es).text("Grouping Sets", &txt);
@@ -380,9 +400,9 @@ fn explain_grouping_res(
     Explain(es).group(c"Grouping Sets", false, true)?;
     for &mask in &spec.sets[..nsets] {
         let mut set = ptr::null_mut::<PgList>();
-        for (j, key) in keys.iter().flatten().enumerate() {
+        for (j, key) in keys.iter().enumerate() {
             if (mask & (1u32 << j)) != 0 {
-                set = pg_lappend(set, key.as_ptr().cast())?.cast();
+                set = pg_lappend(set, key.map_or(ptr::null_mut(), |p| p.as_ptr().cast()))?.cast();
             }
         }
         Explain(es).list(c"Grouping Set", unsafe { PgListRef::from_raw(set.cast()) }, true)?;
@@ -529,12 +549,16 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
             let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
             let (rewritten, _, _) = snapshot::custom_scan(css_ref)?;
             let mut aggs = Vec::new();
-            collect_aggs_preorder(rewritten, &mut aggs)?;
-            let mut labels = ptr::null_mut::<PgList>();
-            for a_ptr in aggs {
-                if let Some(a_ref) = PgRef::<Node>::from_raw(a_ptr.cast()) {
-                    labels = pg_lappend(labels, ca::cut_agg(a_ref, dpctx)?.cast())?.cast();
+            finds(PgRef::from_raw(rewritten.cast()), false, &mut |node| {
+                if node.tag() == NodeTag::T_Aggref {
+                    aggs.push(node);
+                    return Ok(Some(false));
                 }
+                Ok(None)
+            })?;
+            let mut labels = ptr::null_mut::<PgList>();
+            for agg in aggs {
+                labels = pg_lappend(labels, ca::cut_agg(agg, dpctx)?.cast())?.cast();
             }
             if !labels.is_null() {
                 Explain(&*es).list(c"Aggregates", PgListRef::from_raw(labels.cast()), false)?;
@@ -542,18 +566,4 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
             Ok(())
         });
     }
-}
-fn collect_aggs_preorder(node: *mut sift_abi::PgNode, out: &mut Vec<*mut sift_abi::PgNode>) -> Result<(), SiftError> {
-    if node.is_null() {
-        return Ok(());
-    }
-    let tag = pg_fields::tag(node as *const _);
-    if tag == 12 {
-        out.push(node);
-        return Ok(());
-    }
-    for ch in pg_children_iter(node as usize as u64, 0, 0, false)? {
-        collect_aggs_preorder(crate::pg::node_ptr(ch), out)?;
-    }
-    Ok(())
 }
