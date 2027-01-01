@@ -313,7 +313,7 @@ unsafe fn build_end_emit(
                     }
                     final_blk = None;
                     let part_local = pc_folded && !sp.partial && !sp.legacy_f2 && (&*v.end_time_order).n == 0;
-                    sift_rs_f2a_sbld_time_cut(b, k, true)?;
+                    sift_rs_f2a_sbld_time_cut(&mut *b, k, true)?;
 
                     rec.root.scope_key = k.scope_key;
                     rec.root.key_epoch = sp.meta_epoch;
@@ -384,7 +384,7 @@ unsafe fn build_end_emit(
                         ring_res?;
                     }
                     if (&*v.end_time_order).n > 0 {
-                        sift_rs_f2a_sbld_time_emit(b, st.cast::<c_void>(), k, rec)?;
+                        sift_rs_f2a_sbld_time_emit(&mut *b, st.cast::<c_void>(), k, rec)?;
                     }
                     if mmap_stored(&k.mmap, final_g, u32::from(rec.root.nmonths)) {
                         let ranges = sift_rs_f2a_scsort_finish(&mut *remap)?;

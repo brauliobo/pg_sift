@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             }
             sift_pg_base::pg::check_interrupts()?;
             unspill_months(&v, &sp, k)?;
-            sift_rs_f2a_sbld_time_cut(b, k, false)?;
+            sift_rs_f2a_sbld_time_cut(&mut *b, k, false)?;
         }
         let spill_arr = k.spill_arrival;
         for j in 0..nnodes {
@@ -36,7 +36,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             sift_pg_base::pg::check_interrupts()?;
             let excl_days = k.excl.as_mut().map(|excl| &mut excl.days);
             read_spill_node_days(sec, &node, &mut k.l2_days, excl_days)?;
-            sift_rs_f2a_sbld_time_cut(b, k, false)?;
+            sift_rs_f2a_sbld_time_cut(&mut *b, k, false)?;
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ unsafe fn spill_l2_months(
     status
 }
 unsafe fn drop_l2(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -202,7 +202,7 @@ unsafe fn drop_largest_l2(
         let Some(mut k) = take_evict_key(v, idx, did_out)? else {
             return Ok(());
         };
-        drop_l2(b, v, sp, k.as_mut())?;
+        drop_l2(&mut *b, v, sp, k.as_mut())?;
         *did_out = true;
         Ok(())
     }

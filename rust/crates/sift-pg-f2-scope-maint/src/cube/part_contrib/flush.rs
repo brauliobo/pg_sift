@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

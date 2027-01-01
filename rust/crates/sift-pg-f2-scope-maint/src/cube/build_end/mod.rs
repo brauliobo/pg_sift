@@ -347,7 +347,7 @@ unsafe fn fold_coalesced_to_l2(
                 }
             }
         }
-        sift_rs_f2a_sbld_time_cut(b, k, false)
+        sift_rs_f2a_sbld_time_cut(&mut *b, k, false)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             let block = end_node_section(l1r, &node)?;
             sift_pg_base::pg::error::check_interrupts()?;
             decode_end_block(&sp, &node.d, block, None, &mut k.l2_months, &mut k.l2_days, &mut k.excl)?;
-            sift_rs_f2a_sbld_time_cut(b, k, false)?;
+            sift_rs_f2a_sbld_time_cut(&mut *b, k, false)?;
         }
         k.l2_from_l1 = false;
         Ok(())

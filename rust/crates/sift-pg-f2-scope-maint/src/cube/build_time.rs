@@ -123,7 +123,7 @@ unsafe fn save_time(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_time_cut(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     finish: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -379,7 +379,7 @@ unsafe fn merge_time(
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_time_emit(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     st_stream: *mut c_void,
     k: &mut KeyAccC,
     rec: &mut SiftKeyRecC,

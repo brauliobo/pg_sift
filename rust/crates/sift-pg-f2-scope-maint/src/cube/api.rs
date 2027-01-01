@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
 pub(crate) unsafe fn sift_scope_build_end(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe { rs_void(|| crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, stats)) };

@@ -542,7 +542,7 @@ pub(super) unsafe fn participate(
             {
                 let mut stats: super::stats_test::CScopeBuildStatsIn = FromZeros::new_zeroed();
                 (*pcb).build = ptr::null_mut();
-                sift_scope_build_end(b, (&raw mut stats).cast());
+                sift_scope_build_end(&mut *b, (&raw mut stats).cast());
                 super::pg_leaf::debug1_str(&format!(
                     "sift scope participant={who} pre_evict={} runs={} spills={}",
                     stats.before_evict, stats.runs, stats.l2_spills

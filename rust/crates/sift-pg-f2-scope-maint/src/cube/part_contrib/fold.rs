@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
         }
         sift_f2a_sbld_pcontrib_set_ready(&mut *b, true, false, false);
         sift_rs_f2a_sbld_flush_l1(b, k, false)?;
-        sift_rs_f2a_sbld_pcontrib_flush_key(b, k)?;
+        sift_rs_f2a_sbld_pcontrib_flush_key(&mut *b, k)?;
         k.open_part_id = cur_part_id;
         Ok(())
     }
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
                         break;
                     }
                 }
-                status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k);
+                status = sift_rs_f2a_sbld_pcontrib_flush_key(&mut *b, k);
                 if !status.is_ok() {
                     break;
                 }

@@ -355,7 +355,7 @@ pub(super) unsafe fn fold_key_body(
     }
 }
 pub(super) unsafe fn fold_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,

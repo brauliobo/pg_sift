@@ -549,7 +549,7 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
             if (*scan.cfg).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
-            sift_scope_build_end(b, sift_pg_w6b_build_stats_ptr());
+            sift_scope_build_end(&mut *b, sift_pg_w6b_build_stats_ptr());
         }
         sift_pg_w6b_mem_end(&mut mem);
     }

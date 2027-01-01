@@ -360,7 +360,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         );
                     }
                     if status.is_ok() {
-                        status = sift_rs_f2a_sbld_time_cut(b, k, false);
+                        status = sift_rs_f2a_sbld_time_cut(&mut *b, k, false);
                     }
                 }
                 item.node = nj.d;

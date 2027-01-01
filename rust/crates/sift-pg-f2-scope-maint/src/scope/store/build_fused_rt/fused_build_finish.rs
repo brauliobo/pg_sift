@@ -176,7 +176,7 @@ unsafe fn end_build<F: Borrow<SpillFile> + 'static>(
         let wb = &mut *fz.wb.add(s as usize);
         let build = wb.b.cast::<crate::cube::abi::RustScopeBuild>();
         (*build).spec.output = OutRef::new(&mut spill);
-        sift_rs_f2a_scope_build_end(build, ptr::null_mut())?;
+        sift_rs_f2a_scope_build_end(&mut *build, ptr::null_mut())?;
         wb.b = ptr::null_mut();
         spill.finish()
     }

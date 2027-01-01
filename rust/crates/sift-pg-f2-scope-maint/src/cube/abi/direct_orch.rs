@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         }
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(&mut *b, mask);
         crate::cube::build::pass::build_pass_common(b, src, Some((j.pass, j.npass)))?;
-        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, stats)?;
+        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats)?;
         if !stats.is_null() {
             sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
         }
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             }
         }
         { crate::cube::build::pass::build_pass_common(b, &src, None) }?;
-        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, stats);
+        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats);
         if !mat.is_null() {
             let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat);
         }

@@ -308,7 +308,7 @@ pub unsafe fn sift_f2a_bld_base_bins_of(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_stats_copy(vb: *const RustScopeBuild, stats: *mut sift_abi::HostScopeBuildStats) {
+pub unsafe fn sift_f2a_bld_stats_copy(vb: &RustScopeBuild, stats: *mut sift_abi::HostScopeBuildStats) {
     if stats.is_null() {
         return;
     }

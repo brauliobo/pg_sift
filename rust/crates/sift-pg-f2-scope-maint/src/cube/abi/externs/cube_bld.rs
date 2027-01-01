@@ -97,7 +97,7 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScop
     }
 }
 pub unsafe fn sift_f2a_sbld_preagg_info(
-    b_v: *mut RustScopeBuild,
+    b_v: &mut RustScopeBuild,
     src_v: Option<&SiftScopeGranSourceC>,
     has_part_preagg: &mut bool,
     flags: &mut u32,

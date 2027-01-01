@@ -19,7 +19,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(b: &mut crate::cube::abi::RustScopeBuild) ->
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_end(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

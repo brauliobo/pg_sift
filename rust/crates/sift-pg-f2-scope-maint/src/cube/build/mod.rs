@@ -222,13 +222,13 @@ pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(b: &mut crate::cube::a
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    mut b: Option<&mut crate::cube::abi::RustScopeBuild>,
     data: *const c_char,
     len: u64,
     mdata: *const c_char,
     mlen: u64,
 ) {
-    if !b.is_null() {
+    if let Some(b) = b.as_deref_mut() {
         unsafe {
             let v = bld_view(&mut *b);
             for (field, p, n) in [(v.list_cube, data, len), (v.member_list_cube, mdata, mlen)] {
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_ring_order(b: *mut crate::cube::abi::RustScopeBuild, order: *const c_void) {
+pub unsafe fn sift_rs_f2a_scope_build_ring_order(b: &mut crate::cube::abi::RustScopeBuild, order: *const c_void) {
     unsafe {
         let v = bld_view(&mut *b);
         *v.ring_order_ptr = order;

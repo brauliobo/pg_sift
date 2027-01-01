@@ -278,7 +278,7 @@ unsafe fn add_preagg_cell(ctx: &mut PreaggPartCtx, cr: &SiftScopePreaggCellC) ->
                 }
             }
             let k = (*ctx.b).key_ptr(id).as_mut();
-            sift_f2a_sbld_preagg_fold_key(ctx.b, k, &gc, cr.member, !k.members_unknown)?;
+            sift_f2a_sbld_preagg_fold_key(&mut *ctx.b, k, &gc, cr.member, !k.members_unknown)?;
             if ctx.has_time {
                 if cr.has_time {
                     let months = &mut ctx.touched[tk_idx].months;
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut nrings, mut pm, mut acc_cx) = (1u32, ptr::null(), ptr::null_mut());
         let (mut gran_cx, mut dset_filter_meas, mut em_live) = (ptr::null_mut(), -1i32, false);
         sift_f2a_sbld_preagg_info(
-            b,
+            &mut *b,
             src.as_ref(),
             &mut has_part_preagg,
             &mut flags,

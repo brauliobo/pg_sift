@@ -133,7 +133,7 @@ fn offer_run_topk(
     }
 }
 unsafe fn fold_member_cube(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     mf: &mut SiftMemberFoldC,
     excl: bool,
@@ -165,7 +165,7 @@ unsafe fn fold_member_cube(
     }
 }
 unsafe fn cut_apply_excl_run(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -485,7 +485,7 @@ pub(super) unsafe fn granule_cut(
                     }
                     for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
                         let rn = sel_run_at(runs, s, 1);
-                        status = cut_apply_excl_run(b, v, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
+                        status = cut_apply_excl_run(&mut *b, v, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
                         if !status.is_ok() {
                             break;
                         }
@@ -543,7 +543,7 @@ pub(super) unsafe fn granule_cut(
                             seen[uid] = pgen;
                             let mf = folds.add(uid);
                             status = fold_member_cube(
-                                b,
+                                &mut *b,
                                 k,
                                 &mut *mf,
                                 false,

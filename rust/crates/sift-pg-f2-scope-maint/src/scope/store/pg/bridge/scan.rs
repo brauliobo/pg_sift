@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_pg_build_set_list_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b, data, len, mdata, mlen);
+            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b.as_mut(), data, len, mdata, mlen);
         })
     }
 }
