@@ -66,6 +66,13 @@ pub struct Spill<F = SpillFile> {
 // `None` is all zeros for both files.
 sift_pg_base::from_zeros!(Spill, Spill<SharedSpill<'static>>);
 
+struct EncodedBlock {
+    start: u64,
+    span: usize,
+    raw: usize,
+    packed: bool,
+}
+
 fn damaged(msg: &str) -> Result<(), SiftError> {
     let (msg, hint) = (cstring_lossy(msg), c"Retry the scope build and check temporary storage.");
     unsafe { sift_pg_damage_other_data(msg.as_ptr(), hint.as_ptr()) }
@@ -433,8 +440,13 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     }
     unsafe fn read_block(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(2);
-        if !encoded.packed {
-            return unsafe { self.read_encoded(&encoded, dst) };
+        let encoded = self.locate(block)?;
+        unsafe { self.decode(encoded, dst) }
+    }
+    unsafe fn decode(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
+        let EncodedBlock { start, span, raw, packed } = encoded;
+        if !packed {
+            return unsafe { self.read_encoded(start, dst, raw) };
         }
         let mut encoded = vec![0; span];
         unsafe { self.read_encoded(start, encoded.as_mut_ptr(), span)? };
@@ -484,19 +496,21 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         unsafe { copy_opt(self.pending, bytes.as_mut_ptr(), tail) };
         each(&bytes[..tail])
     }
-    /// Copies a whole block of `from`, which has the same block size, without decompressing it.
     pub(crate) fn append_block<G: Borrow<SpillFile>>(
         &mut self,
         from: &mut Spill<G>,
         block: u32,
         buf: &mut Vec<u8>,
     ) -> Result<(), SiftError> {
-        let raw = from.block;
-        let (start, span, packed) = from.locate(block, raw as usize)?;
-        buf.resize(raw as usize, 0);
-        unsafe { from.read_encoded(start, buf.as_mut_ptr(), span) }?;
-        self.store_block(&buf[..span], packed)?;
-        self.raw_len += u64::from(raw);
+        let encoded = from.locate(block)?;
+        buf.resize(encoded.raw, 0);
+        if encoded.raw != self.block as usize || self.pending_len != 0 {
+            unsafe { from.decode(encoded, buf.as_mut_ptr()) }?;
+            return self.append(buf);
+        }
+        unsafe { from.read_encoded(encoded.start, buf.as_mut_ptr(), encoded.span) }?;
+        self.store_block(&buf[..encoded.span], encoded.packed)?;
+        self.raw_len += encoded.raw as u64;
         Ok(())
     }
     pub(crate) fn seal(&mut self) -> Result<(), SiftError> {
