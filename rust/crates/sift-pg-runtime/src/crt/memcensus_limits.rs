@@ -218,7 +218,7 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
             &mut kept,
             &mut cache,
             &mut pid,
-            if fill_db { &mut db_ptr } else { core::ptr::null_mut() },
+            fill_db.then_some(&mut db_ptr),
         );
         let db = if !db_ptr.is_null() { Some(cstr_or_empty(db_ptr).to_owned()) } else { None };
         let mark = CensusMark { anon_kb: read_anon_kb(), hwm_kb: hwm, top, kept, cache, at: sift_r3_host_now_us() };

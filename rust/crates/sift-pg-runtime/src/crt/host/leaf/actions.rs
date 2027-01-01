@@ -1,7 +1,7 @@
 use crate::bm25::SiftAnalyzerConfig;
 use crate::bm25::analyze::RsAnalyzer;
 use crate::bm25::entry::misc_api::index_analyzer_config;
-use crate::crt::host::leaf::{op, q_rt};
+use crate::crt::host::leaf::op;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, NO_LOCK, relation_close};
 use crate::crt::host::{ERRCODE_TRIGGER_VIOLATED, pg_err};
@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::SqlCall;
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
-        let heap = q_rt::heap_of_rel(a_u0 as u32);
+        let heap = crate::crt::host::sql_inspect::heap_of_rel(a_u0 as u32);
         let ok = pg::sift_crt_pg_acl_mask(u64::from(heap), a_u1)?;
         if ok == 0 {
             pg::sift_crt_pg_access_denied(a_u0)?;

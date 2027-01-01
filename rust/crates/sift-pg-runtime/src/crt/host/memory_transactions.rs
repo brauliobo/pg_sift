@@ -14,19 +14,20 @@ use crate::crt::pg_rs_call;
 use crate::crt::test::mem_leak;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_sys::pg::{ProcDiePending, QueryCancelPending};
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! {
-    pub fn sift_r3_host_maint_is_autovacuum() -> bool => crate::crt::host::leaf::q_rt::maint_autovac() != 0;
+    pub fn sift_r3_host_maint_is_autovacuum() -> bool => is_autovacuum_with_own_memory();
     pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => unsafe { super::pg_syms::maintenance_work_mem };
     pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => unsafe { super::pg_syms::autovacuum_work_mem };
     pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => unsafe { super::pg_syms::sift_maintenance_work_mem };
     pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => unsafe { super::pg_syms::sift_max_server_memory_usage };
     pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => unsafe { (sift_pg_sys::pg::get_hash_memory_limit() as u64) as usize };
-    pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => crate::crt::host::leaf::q_rt::heap_free_bytes() as usize;
-    pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => crate::crt::host::leaf::q_rt::have_mallinfo2() != 0;
+    pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => heap_free_bytes();
+    pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => cfg!(all(target_os = "linux", target_env = "gnu"));
 }
 super::host_fns! { unsafe
     pub fn sift_r3_host_guc_work_mem() -> i32 => super::pg_syms::work_mem;
@@ -51,7 +52,28 @@ pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize
     #[cfg(not(feature = "testing"))]
     let _ = (t, used);
 }
-pub(crate) use crate::crt::host::leaf::q_rt::malloc_trim as sift_r3_host_malloc_trim;
+fn is_autovacuum_with_own_memory() -> bool {
+    // SAFETY: only this backend writes its type and settings.
+    unsafe {
+        sift_pg_sys::pg::MyBackendType == sift_pg_sys::pg::BackendType::B_AUTOVAC_WORKER
+            && super::pg_syms::autovacuum_work_mem != -1
+    }
+}
+fn heap_free_bytes() -> usize {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: glibc `mallinfo2()` takes no arguments and returns by value.
+    let free = unsafe { super::pg_syms::mallinfo2().fordblks };
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let free = 0;
+    free as usize
+}
+pub(crate) fn sift_r3_host_malloc_trim() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: glibc `malloc_trim(0)` is safe to call from any thread.
+    unsafe {
+        let _ = super::pg_syms::malloc_trim(0);
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
@@ -108,15 +130,35 @@ pub unsafe extern "C" fn sift_mem_alloc(
 pub(crate) fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
     unsafe { (super::pg_syms::error_context_stack).cast() }
 }
-#[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_stack_set(top: *mut CErrorContextCallback) {
-    unsafe { crate::crt::host::leaf::q_rt::errctx_set(top.cast()) };
+    // SAFETY: the caller keeps the entry until it puts the one before back.
+    unsafe { super::pg_syms::error_context_stack = top.cast() };
 }
 #[inline]
 pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
     unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
 }
-pub(crate) use crate::crt::host::leaf::q_rt::sift_r3_host_errctx_lookup_name;
+/// Writes `schema.name` of `relid` into `buf`, and its kind; `false` when the catalog has neither.
+pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
+    // SAFETY: the caller is in a state that may read the catalog, and the names are palloc'd copies.
+    unsafe {
+        let name = super::pg_syms::get_rel_name(relid);
+        *out_kind = super::pg_syms::get_rel_relkind(relid);
+        if name.is_null() {
+            return false;
+        }
+        let schema = sift_pg_sys::pg::get_namespace_name(sift_pg_sys::pg::get_rel_namespace(relid));
+        if schema.is_null() {
+            super::pg_syms::pfree(name.cast());
+            return false;
+        }
+        let full = format!("{}.{}", sift_pg_base::cstr::cstr_lossy(schema), sift_pg_base::cstr::cstr_lossy(name));
+        crate::crt::copy_cstr(buf, &full);
+        super::pg_syms::pfree(name.cast());
+        super::pg_syms::pfree(schema.cast());
+        true
+    }
+}
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
     match unsafe { pg::sift_crt_pg_strdup(s) } {
         Ok(p) => p,
@@ -146,7 +188,8 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
-        if crate::crt::host::leaf::q_rt::test_disk_check(i64::from(nblocks)) != 0 {
+        let limit = super::pg_syms::sift_test_disk_blocks;
+        if limit > 0 && nblocks > limit as u32 {
             pg_global::result(|| pg::sift_crt_pg_disk_limit(u64::from(nblocks)));
         }
     }
@@ -196,18 +239,24 @@ pub unsafe extern "C" fn sift_extend_zeroed_locked_to(rel: *mut HostRel, eof: u3
         })
     }
 }
-#[inline]
 pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
-    crate::crt::host::leaf::q_rt::check_is_prob(i64::from(sqlerrcode)) != 0
+    [b"XX001", b"XX002"].into_iter().any(|state| sqlerrcode == crate::crt::host::pg_sqlstate(state) as c_int)
+}
+/// Whether an error must reach the top: a cancel or a shutdown that waits, or an error of one of these.
+fn must_rethrow(edata: Option<&super::pg_syms::CErrorDataHead>) -> bool {
+    // SAFETY: only this backend and its signal handlers write these flags.
+    let pending = unsafe { QueryCancelPending != 0 || ProcDiePending != 0 };
+    let state = |state: &[u8; 5]| crate::crt::host::pg_sqlstate(state) as c_int;
+    pending || edata.is_some_and(|e| e.sqlerrcode & 0x0FFF == state(b"57000") || e.sqlerrcode == state(b"53200"))
 }
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
-    unsafe { crate::crt::host::leaf::q_rt::subxact_must_rethrow(e) != 0 }
+    must_rethrow(unsafe { e.cast::<super::pg_syms::CErrorDataHead>().as_ref() })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
         pg_global::result(|| {
-            if crate::crt::host::leaf::q_rt::subxact_must_rethrow(ptr::null()) != 0 {
+            if must_rethrow(None) {
                 sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
             }
             sift_r3_host_check_rethrow_edata(e)

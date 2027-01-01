@@ -22,7 +22,7 @@ pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
     cat.map_or(0, |c| if is_table { c.tbl_am } else { c.col_am })
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
-    let lbl = unsafe { cstr_or_empty(crate::crt::host::leaf::q_rt::rel_name(relid)) };
+    let lbl = unsafe { cstr_or_empty(crate::crt::host::pg_syms::get_rel_name(relid)) };
     let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
     pg_err(
         ERRCODE_OBJECT_NOT_IN_PREREQ as u32,

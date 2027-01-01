@@ -13,12 +13,48 @@ use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 super::host_fns! { unsafe
     pub fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.cast()) != 0;
-    pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 => crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), i64::from(xid) | (i64::from(has_own_xid) << 32)) as i32;
+    pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 => xid_mvcc_status(xid, snap, has_own_xid);
     pub(crate) fn sift_r3_host_part_stripes() -> Result<*mut u8, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_stripes();
     pub(crate) fn sift_r3_host_part_append_slots() -> Result<*mut CAppendSlot, sift_host::SiftError> => crate::crt::host::leaf::op_rt::part_appends().map(|v| v.cast());
 }
 super::host_fns! {
-    pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 => crate::crt::host::leaf::q_rt::xid_foreign_stat(i64::from(xid)) as i32;
+    pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 => xid_foreign_status(xid);
+}
+// What a snapshot sees of a transaction, as the SIFT_XSTAT_ values of C.
+const XSTAT_COMMITTED: i32 = 1;
+const XSTAT_NOT_SEEN: i32 = 2;
+const XSTAT_ABORTED: i32 = 3;
+const XSTAT_SELF: i32 = 4;
+const XSTAT_RUNNING: i32 = 5;
+unsafe fn xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 {
+    // SAFETY: the caller holds the snapshot.
+    unsafe {
+        if has_own_xid && super::pg_syms::TransactionIdIsCurrentTransactionId(xid) {
+            XSTAT_SELF
+        } else if super::pg_syms::XidInMVCCSnapshot(xid, snap.cast()) {
+            XSTAT_NOT_SEEN
+        } else if super::pg_syms::TransactionIdDidCommit(xid) {
+            XSTAT_COMMITTED
+        } else {
+            XSTAT_ABORTED
+        }
+    }
+}
+fn xid_foreign_status(xid: u32) -> i32 {
+    // SAFETY: lookups by a transaction id.
+    unsafe {
+        if super::pg_syms::TransactionIdIsInProgress(xid) {
+            XSTAT_RUNNING
+        } else if super::pg_syms::TransactionIdDidCommit(xid) {
+            XSTAT_COMMITTED
+        } else {
+            XSTAT_ABORTED
+        }
+    }
+}
+pub(crate) fn prng_range(lo: u64, hi: u64) -> u64 {
+    // SAFETY: only this backend thread uses the generator state.
+    unsafe { super::pg_syms::pg_prng_uint64_range((&raw mut super::pg_syms::pg_global_prng_state).cast(), lo, hi) }
 }
 #[repr(C)]
 struct CMcLayout {

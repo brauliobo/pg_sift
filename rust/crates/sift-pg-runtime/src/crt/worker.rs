@@ -128,14 +128,7 @@ fn slot_lapsed(word: u64, now: i64) -> bool {
     word != 0 && (word & SLOT_STARTED) == 0 && (now - (word >> 1) as i64) > start_lease_us()
 }
 fn slots_taken() -> i32 {
-    let base = sift_r3_host_worker_slots();
-    let mut n = 0i32;
-    for i in 0..SIFT_MAINT_MAX_WORKERS {
-        if unsafe { (*base.add(i)).load(Ordering::Relaxed) } != 0 {
-            n += 1;
-        }
-    }
-    n
+    sift_r3_host_worker_slots().iter().filter(|slot| slot.load(Ordering::Relaxed) != 0).count() as i32
 }
 fn workers_cap(tier: i32) -> i32 {
     let mut cap =
@@ -152,7 +145,7 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
     unsafe {
         let (base, now) = (sift_r3_host_worker_slots(), sift_r3_host_now_us());
         let cap = workers_cap(tier);
-        for slot in sift_pg_base::guard::opt_slice(base, SIFT_MAINT_MAX_WORKERS) {
+        for slot in base {
             let seen = slot.load(Ordering::Relaxed);
             if slot_lapsed(seen, now) {
                 let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
@@ -162,9 +155,7 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
             return None;
         }
         let claim = (now as u64) << 1;
-        for (i, slot) in
-            sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS)).iter().enumerate()
-        {
+        for (i, slot) in base.iter().take(cap as usize).enumerate() {
             let mut seen = slot.load(Ordering::Relaxed);
             if slot_lapsed(seen, now) && slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 seen = 0;
@@ -184,7 +175,7 @@ fn slot_give_back(slot_idx: i32, claim: u64) {
     if slot_idx < 0 || (slot_idx as usize) >= SIFT_MAINT_MAX_WORKERS {
         return;
     }
-    let slot = unsafe { &*sift_r3_host_worker_slots().add(slot_idx as usize) };
+    let slot = &sift_r3_host_worker_slots()[slot_idx as usize];
     let seen = slot.load(Ordering::Relaxed);
     if (seen >> 1) == (claim >> 1) {
         let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
@@ -199,7 +190,7 @@ pub(crate) fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: i32) {
     });
     sift_r3_host_worker_register_held_exit();
     if slot >= 0 && (slot as usize) < SIFT_MAINT_MAX_WORKERS {
-        let s = unsafe { &*sift_r3_host_worker_slots().add(slot as usize) };
+        let s = &sift_r3_host_worker_slots()[slot as usize];
         let _ = s.compare_exchange(claim, claim | SLOT_STARTED, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
@@ -216,7 +207,7 @@ fn emit_refused(job: i32, subject: Option<&core::ffi::CStr>) {
         let is_log = {
             let arr = sift_r3_host_worker_refused();
             let now = sift_r3_host_now_us() as u64;
-            let cell = &*arr.add(job as usize);
+            let cell = &arr[job as usize];
             let seen = cell.load(Ordering::Relaxed);
             now.wrapping_sub(seen) >= REFUSED_LOG_INTERVAL
                 && cell.compare_exchange(seen, now, Ordering::AcqRel, Ordering::Relaxed).is_ok()

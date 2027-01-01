@@ -33,7 +33,7 @@ impl<T> ShmSlot<T> {
     }
 }
 
-pub(super) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
+pub(in crate::crt::host) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the new shared memory has room for a `T` after the first aligned address.
     unsafe { sift_pg_base::zero::zero_slice(type_align(ALIGN, ptr.cast()).cast::<T>(), 1) };
 }

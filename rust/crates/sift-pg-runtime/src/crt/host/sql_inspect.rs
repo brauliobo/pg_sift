@@ -26,7 +26,7 @@ pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
     may_inspect_as_inner(unsafe { sift_pg_sys::pg::GetUserId() }, heap)
 }
 pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
-    may_inspect_inner(crate::crt::host::leaf::q_rt::heap_of_rel(rel))
+    may_inspect_inner(heap_of_rel(rel))
 }
 pub(crate) unsafe fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -52,6 +52,16 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
             *out = may_inspect_as_inner(user, heap)?;
             Ok(())
         })
+    }
+}
+/// The table of an index; any other relation stands for itself.
+pub(crate) fn heap_of_rel(relid: u32) -> u32 {
+    // SAFETY: lookups by an object id.
+    unsafe {
+        match crate::crt::host::pg_syms::get_rel_relkind(relid) as u8 {
+            b'i' | b'I' => sift_pg_sys::pg::IndexGetRelation(relid, true),
+            _ => relid,
+        }
     }
 }
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
@@ -129,7 +139,7 @@ pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
 }
 pub(crate) unsafe fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
-        let rel_name = |oid: u32| cstr_or_empty(crate::crt::host::leaf::q_rt::rel_name(oid));
+        let rel_name = |oid: u32| cstr_or_empty(crate::crt::host::pg_syms::get_rel_name(oid));
         let (rname, hname) = (rel_name(relid), rel_name(heap));
         let kind = if heap == relid { "table" } else { "index" };
         let msg = format!("permission denied for {kind} \"{rname}\"");
@@ -152,7 +162,7 @@ pub unsafe fn require_inspect_access(relid: u32) {
 }
 pub(crate) unsafe fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
     unsafe {
-        let heap = crate::crt::host::leaf::q_rt::heap_of_rel(relid);
+        let heap = heap_of_rel(relid);
         if may_inspect_inner(heap)? { Ok(()) } else { Err(rel_priv_denied_err(relid, heap, false)) }
     }
 }

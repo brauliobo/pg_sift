@@ -1,4 +1,4 @@
-use crate::crt::host::leaf::q_rt::prng_range;
+use crate::crt::host::runtime::prng_range;
 use crate::crt::host::runtime::sift_r3_host_reads_meta_update;
 use crate::pg::externs::sift_r3_host_recovery_in_progress;
 use core::cell::RefCell;
