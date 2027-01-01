@@ -59,10 +59,10 @@ sift-mariadb raw_ptr 11
 sift-pg-agg-abi many_args 5
 sift-pg-agg-abi out_param 2
 sift-pg-agg-abi raw_ptr 19
-sift-pg-agg-exec extern_c 442
+sift-pg-agg-exec extern_c 441
 sift-pg-agg-exec many_args 128
 sift-pg-agg-exec out_param 216
-sift-pg-agg-exec raw_ptr 2005
+sift-pg-agg-exec raw_ptr 2004
 sift-pg-agg-plan extern_c 666
 sift-pg-agg-plan many_args 209
 sift-pg-agg-plan out_param 294

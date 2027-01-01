@@ -51,7 +51,6 @@ use crate::par::radix_io::{
 use crate::par::shared::ParCoord;
 use sift_host::SiftError;
 use sift_shm::morsel::Morsel;
-unsafe extern "C" fn noop_radix_consume(_: *mut c_void, _: *const c_void, _: u32) {}
 #[inline]
 unsafe fn sift_rec_merge(m: *mut CRecMerge, rec: *const u8) {
     unsafe { crate::vexpr::host::sift_rec_merge(m.cast(), rec) }
@@ -278,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
                 radix_scan_morsels(c, &sh, &p);
                 radix_scan_done(c)?;
             }
-            let sink = sift_radix_sink_new(mqh, noop_radix_consume, ptr::null_mut());
+            let sink = sift_radix_sink_new(mqh, None, ptr::null_mut());
             radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
             radix_leave(c)?;
@@ -336,8 +335,11 @@ pub fn run_radix_par(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                 radix_scan_morsels(c, &sh, &p);
                 radix_scan_done(c)?;
             }
-            let sink =
-                sift_radix_sink_new(ptr::null_mut(), collect_out_rec_cb, (&mut got as *mut Vec<CRadixOutRec>).cast());
+            let sink = sift_radix_sink_new(
+                ptr::null_mut(),
+                Some(collect_out_rec_cb),
+                (&mut got as *mut Vec<CRadixOutRec>).cast(),
+            );
             radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
             radix_leave(c)?;

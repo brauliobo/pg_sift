@@ -404,7 +404,7 @@ pub unsafe fn radix_scan_part_inner(
 #[derive(Debug)]
 pub struct CSiftRadixSink {
     mqh: *mut sift_abi::handles::ShmMqHandle,
-    consume: SiftRadixConsumeFn,
+    consume: Option<SiftRadixConsumeFn>,
     arg: *mut c_void,
     rs: *mut RadixSinkBuf,
     own: *mut c_void,
@@ -418,7 +418,7 @@ unsafe fn sink_send(mqh: *mut sift_abi::handles::ShmMqHandle, d: &[u8]) -> Resul
 }
 pub unsafe extern "C" fn sift_radix_sink_new(
     mqh: *mut sift_abi::handles::ShmMqHandle,
-    consume: SiftRadixConsumeFn,
+    consume: Option<SiftRadixConsumeFn>,
     arg: *mut c_void,
 ) -> *mut CSiftRadixSink {
     unsafe {
@@ -442,7 +442,8 @@ pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const
         pwt_pg_entry(|| {
             let s = &*s;
             if s.mqh.is_null() {
-                c_try(|| (s.consume)(s.arg, rec, len))
+                let consume = s.consume.ok_or_else(|| ereport_err(2, "missing local radix consumer", None, None))?;
+                c_try(|| consume(s.arg, rec, len))
             } else {
                 let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
                 (&mut *s.rs).put(bytes, |chunk| sink_send(s.mqh, chunk))
