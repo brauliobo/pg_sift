@@ -1,11 +1,10 @@
 use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
 use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_leaf_name};
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
-use crate::root::choices_cube_exports::sift_rs_ch_kind_bit;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::fmt::Write;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -40,9 +39,7 @@ pub struct SiftCcScanTermsC {
     pub benefit: f64,
     pub cost: f64,
 }
-fn cstr(p: *const c_char) -> &'static str {
-    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
-}
+use sift_pg_base::guard::cstr_or_empty;
 fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
     unsafe {
         let n = s.len();
@@ -54,44 +51,24 @@ fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
         dst.cast::<c_char>()
     }
 }
-pub(crate) unsafe fn sift_rs_ch_find_msg_row(
-    rows: *const SiftMsgRowC,
-    nrows: c_int,
-    id: *const c_char,
-) -> *const SiftMsgRowC {
-    unsafe {
-        let want = cstr(id);
-        for i in 0..(nrows.max(0) as usize) {
-            let r = rows.add(i);
-            if cstr((*r).id) == want {
-                return r;
-            }
-        }
-        ptr::null()
-    }
+pub(crate) struct OrderChoice {
+    pub value: String,
+    pub cost: Option<String>,
+    pub minor: c_int,
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
-    mcxt: *mut HostMemCtx,
+pub(crate) unsafe fn order_arrays(
     index: &HostRel,
     heap: Option<&HostRel>,
-    defs: *const SiftColDef,
-    ncols: c_int,
-    ls: *const SiftColLeafStatsC,
-    al: bool,
-    ga: bool,
-    gl_raw: *const c_char,
-    out_val: &mut *mut c_char,
-    out_cost: &mut *mut c_char,
-    out_minor: &mut c_int,
-) -> bool {
+    defs: &[SiftColDef],
+    stats: &[SiftColLeafStatsC],
+    group: Option<&str>,
+) -> Option<OrderChoice> {
     unsafe {
-        let nc = ncols.max(0) as usize;
         let mut nm = String::new();
         let (mut rows, mut bytes) = (0.0f64, 0.0f64);
         let (mut n, mut ne) = (0usize, 0usize);
         let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
-        for (c, s) in opt_slice(ls, nc).iter().enumerate() {
+        for (c, s) in stats.iter().enumerate() {
             if s.gord_rows > 0.0 {
                 rows += s.gord_rows;
                 bytes += s.gord_bytes;
@@ -101,7 +78,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
                 if !nm.is_empty() {
                     nm.push_str(", ");
                 }
-                let lname = cstr(sift_cpg_ch_leaf_name(index, defs.add(c)));
+                let lname = cstr_or_empty(sift_cpg_ch_leaf_name(index, &defs[c]));
                 nm.push_str(lname);
                 if s.gord_rows <= s.gord_grp_rows {
                     if s.gord_ends_rows > 0.0 {
@@ -121,55 +98,39 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
             has_compact |= s.gord_compact_blocks > 0.0;
         }
         if n + ne == 0 {
-            return false;
+            return None;
         }
         let minor = sift_f1_col::choices_logic::select_order_minor(has_seek, has_perm, has_compact, ne > 0);
-        let gl = cstr(gl_raw).trim_start_matches(' ');
-        if ga && !gl.is_empty() {
+        if let Some(gl) = group.map(|s| s.trim_start_matches(' ')).filter(|s| !s.is_empty()) {
             let tok = gl.split([',', ';']).next().unwrap_or("");
             let reason = if let Some(heap) = heap {
                 let mut cbuf = Vec::with_capacity(tok.len() + 1);
                 cbuf.extend_from_slice(tok.as_bytes());
                 cbuf.push(0);
-                cstr(sift_cpg_ch_grp_reason(heap, index, cbuf.as_ptr().cast::<c_char>()))
+                cstr_or_empty(sift_cpg_ch_grp_reason(heap, index, cbuf.as_ptr().cast::<c_char>()))
             } else {
                 "hint"
             };
             let _ = write!(nm, " (second order by {tok}: {reason})");
         }
-        let cost_p = if n > 0 {
-            let cs = format!("{:.1} bytes a row, {:.1} MB together", bytes / rows, bytes / (1024.0 * 1024.0));
-            alloc_cstr(mcxt, &cs)
-        } else {
-            ptr::null_mut()
-        };
-        let _ = al;
-        *out_val = alloc_cstr(mcxt, &nm);
-        *out_cost = cost_p;
-        *out_minor = minor;
-        true
+        let cost =
+            (n > 0).then(|| format!("{:.1} bytes a row, {:.1} MB together", bytes / rows, bytes / (1024.0 * 1024.0)));
+        Some(OrderChoice { value: nm, cost, minor })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
-    mcxt: *mut HostMemCtx,
+pub(crate) unsafe fn order_layout(
     index: &HostRel,
-    defs: *const SiftColDef,
-    ncols: c_int,
-    ls: *const SiftColLeafStatsC,
+    defs: &[SiftColDef],
+    stats: &[SiftColLeafStatsC],
     explicit_opt: bool,
-    out_val: &mut *mut c_char,
-    out_cost: &mut *mut c_char,
-    out_minor: &mut c_int,
-) -> bool {
+) -> Option<OrderChoice> {
     unsafe {
-        let nc = ncols.max(0) as usize;
         let (mut out, mut cost, mut any) = (String::new(), String::new(), false);
-        for (c, s) in opt_slice(ls, nc).iter().enumerate() {
+        for (c, s) in stats.iter().enumerate() {
             if s.gord_rows <= 0.0 {
                 continue;
             }
-            let nm = cstr(sift_cpg_ch_leaf_name(index, defs.add(c)));
+            let nm = cstr_or_empty(sift_cpg_ch_leaf_name(index, &defs[c]));
             if !out.is_empty() {
                 out.push_str(", ");
             }
@@ -186,47 +147,34 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
             let _ = write!(cost, "{nm} {:.1} bytes a row", s.gord_bytes / s.gord_rows);
         }
         if out.is_empty() || !(any || explicit_opt) {
-            return false;
+            return None;
         }
-        *out_val = alloc_cstr(mcxt, &out);
-        *out_cost = alloc_cstr(mcxt, &cost);
-        *out_minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
-        true
+        let minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
+        Some(OrderChoice { value: out, cost: Some(cost), minor })
     }
 }
-pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
-    mcxt: *mut HostMemCtx,
-    defs: *const SiftColDef,
-    ncols: c_int,
-    ls: *const SiftColLeafStatsC,
-    out_val: &mut *mut c_char,
-) -> bool {
+pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStatsC]) -> Option<String> {
     unsafe {
-        let nc = ncols.max(0) as usize;
         let mut nm = String::new();
-        for (c, d) in opt_slice(defs, nc).iter().enumerate() {
+        for (d, stat) in defs.iter().zip(stats) {
             if d.parent < 0 {
                 continue;
             }
-            let p = cstr(d.path);
+            let p = cstr_or_empty(d.path);
             let Some(stem) = p.strip_suffix("#key") else {
                 continue;
             };
             if stem.is_empty() {
                 continue;
             }
-            if (*ls.add(c)).novf > 0.0 {
+            if stat.novf > 0.0 {
                 if !nm.is_empty() {
                     nm.push_str(", ");
                 }
                 nm.push_str(stem);
             }
         }
-        if nm.is_empty() {
-            return false;
-        }
-        *out_val = alloc_cstr(mcxt, &nm);
-        true
+        (!nm.is_empty()).then_some(nm)
     }
 }
 pub(crate) unsafe fn sift_rs_ch_help_run(
@@ -245,13 +193,13 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     put_row_cb: unsafe fn(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
-        let want = cstr(slug);
+        let want = cstr_or_empty(slug);
         let mut found = all;
         for r in opt_slice(rows, nrows.max(0) as usize) {
-            if !all && cstr(r.id) != want {
+            if !all && cstr_or_empty(r.id) != want {
                 continue;
             }
-            let off_s = cstr(r.off);
+            let off_s = cstr_or_empty(r.off);
             let off_replaced = if off_s.is_empty() {
                 String::new()
             } else {
@@ -273,7 +221,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
                     break;
                 }
                 i += 1;
-                if cstr(rslug) != want {
+                if cstr_or_empty(rslug) != want {
                     continue;
                 }
                 let why = if limit {
@@ -300,7 +248,6 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         if !found {
             return Err(SiftError::host_sqlstate(crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE, format!("no message, choice or refusal \"{want}\"")).with_hint("SELECT id FROM sift.help() lists the messages and choices, SELECT slug FROM sift.refusal_slugs() the refusals."));
         }
-        let _ = sift_rs_ch_kind_bit;
         Ok(())
     }
 }
@@ -354,7 +301,7 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
                 }
                 dict |= kind == 0 && lz4.n > 0;
                 any = true;
-                let name = cstr(leaf_name_cb(ctx, leaf as i32));
+                let name = cstr_or_empty(leaf_name_cb(ctx, leaf as i32));
                 let kname = if kind == 0 { "dictionary" } else { "long strings" };
                 let status = if lz4.n == 0 {
                     "zstd kept".to_string()

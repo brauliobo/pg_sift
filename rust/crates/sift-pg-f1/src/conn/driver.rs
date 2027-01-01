@@ -9,7 +9,7 @@ use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::SiftColDef;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -24,9 +24,7 @@ const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'3' as u32 - 48) & 0x3F) << 24);
 use crate::conn::pg::cpg;
 use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
-fn cstr(p: *const c_char) -> &'static str {
-    if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
-}
+use sift_pg_base::guard::cstr_or_empty;
 fn conn_specs(index: &HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
     crate::conn::pg::io::conn_specs_impl(index)
 }
@@ -84,7 +82,7 @@ pub unsafe fn sift_rs_conn_leaves(
         let fk_cs = if sp.fk.is_null() { c"" } else { unsafe { CStr::from_ptr(sp.fk) } };
         let (fk, path) = cpg::check_index(index, fk_cs)?;
         if fk == 0 {
-            let fks = cstr(sp.fk);
+            let fks = fk_cs.to_str().unwrap_or("");
             return Err(SiftError::host_sqlstate(
                 SQLSTATE_UNDEFINED_COLUMN,
                 format!("connect: \"{fks}\" is not a column of this index"),
@@ -165,17 +163,20 @@ pub(crate) fn sift_rs_conn_auto(heap: &HostRel, index: &HostRel) -> Result<(), S
         if used.contains(&one.fkatt) {
             continue;
         }
-        if !one.ok {
-            cpg::log_connection(index, cstr(one.conname), cstr(one.spec_or_why.cast()), one.say)?;
-            continue;
+        unsafe {
+            let name = cstr_or_empty(one.conname);
+            if !one.ok {
+                cpg::log_connection(index, name, cstr_or_empty(one.spec_or_why.cast()), one.say)?;
+                continue;
+            }
+            used.push(one.fkatt);
+            if n > 0 {
+                text.push_str("; ");
+            }
+            text.push_str(cstr_or_empty(one.text));
+            n += 1;
+            cpg::explain_connection(index, name, &*one.spec_or_why.cast())?;
         }
-        used.push(one.fkatt);
-        if n > 0 {
-            text.push_str("; ");
-        }
-        text.push_str(cstr(one.text));
-        n += 1;
-        cpg::explain_connection(index, cstr(one.conname), unsafe { &*one.spec_or_why.cast() })?;
     }
     if n > 0 {
         let full = CString::new(format!("auto: {text}")).unwrap_or_default();

@@ -24,9 +24,7 @@ use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
 use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::pagg::opt::sift_cpagg_auto_list;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, cstr_of, cur_mcxt, opt_str, pg_notice, pstrdup, rel_meta_info, table_open,
-};
+use crate::root::pg_callbacks::{ACCESS_SHARE_LOCK, cstr_of, opt_str, pg_notice, pstrdup, rel_meta_info, table_open};
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::root::rel_cache_api::col_gorder_chunks_impl;
 use crate::root::rowkey::{row_key_on_impl, row_key_why_impl, sift_col_track_on};
@@ -86,8 +84,8 @@ pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_cha
     out
 }
 
-pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: &HostRel, def: *const SiftColDef) -> *const c_char {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx.as_ptr(), p2: def.cast_mut());
+pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: &HostRel, def: &SiftColDef) -> *const c_char {
+    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx.as_ptr(), p2: ptr::from_ref(def).cast_mut());
     // SAFETY: calls `sift_col_leaf_name` via `f1_pg_root_hooks.c` op 2, k=6.
     unsafe {
         let _ = r.try_call();
@@ -226,10 +224,10 @@ pub(crate) fn say_same_layout(heap: &HostRel, index: &HostRel) -> Result<(), Sif
 
 pub(crate) fn read_choices_init(
     index: &HostRel,
-) -> Result<(*mut sift_abi::HostMemCtx, *const SiftMsgRowC, c_int, *const SiftColDef, c_int), SiftError> {
+) -> Result<(*const SiftMsgRowC, c_int, *const SiftColDef, c_int), SiftError> {
     let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()? };
     let rm = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1).try_run()? };
-    Ok((unsafe { cur_mcxt() }, rm.p1.cast(), rm.i32s_3, rd.p1.cast(), rd.i32s_3))
+    Ok((rm.p1.cast(), rm.i32s_3, rd.p1.cast(), rd.i32s_3))
 }
 pub(crate) fn invalidate_and_stats(index: &HostRel) -> Result<*const crate::seg::SiftColLeafStatsC, SiftError> {
     let _ = unsafe { pg::invalidate(index.as_ptr()) };
