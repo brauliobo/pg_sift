@@ -6,9 +6,11 @@
 //! [`PgBackendCell`] and [`PgBackendLazy`] store backend state in direct static
 //! memory, eliminating dynamic TLS descriptor lookups, lazy TLS destructors,
 //! and `LocalKey::with` monomorphizations. Under `testing` or
-//! non-`host-pg` (`host-embed`), [`crate::pg_backend_local!`] expands to
-//! [`PgBackendTls`], so multi-threaded unit tests and TSan stay race-free and a
-//! pool worker that uses backend state fails.
+//! non-`host-pg` (`host-embed`) or debug assertions, [`crate::pg_backend_local!`]
+//! expands to [`PgBackendTls`], so multi-threaded unit tests and TSan stay
+//! race-free and a pool worker that uses backend state fails. Debug assertions
+//! cover the unit tests, which get `host-pg` without `testing` when crates build
+//! together.
 
 use core::cell::{Cell, OnceCell, RefCell, UnsafeCell};
 use core::convert::Infallible;
@@ -20,8 +22,8 @@ use std::thread::LocalKey;
 #[repr(transparent)]
 pub struct PgBackendCell<T>(T);
 
-// SAFETY: Production PostgreSQL backends are single-threaded; `testing`
-// and `host-embed` builds expand `pg_backend_local!` to `std::thread_local!`.
+// SAFETY: Production PostgreSQL backends are single-threaded; `testing`,
+// `host-embed` and debug builds expand `pg_backend_local!` to `std::thread_local!`.
 unsafe impl<T> Sync for PgBackendCell<T> {}
 
 impl<T> PgBackendCell<T> {
@@ -135,8 +137,8 @@ pub struct PgBackendLazy<T> {
     init: fn() -> T,
 }
 
-// SAFETY: Production PostgreSQL backends are single-threaded; `testing`
-// and `host-embed` builds expand `pg_backend_local!` to `std::thread_local!`.
+// SAFETY: Production PostgreSQL backends are single-threaded; `testing`,
+// `host-embed` and debug builds expand `pg_backend_local!` to `std::thread_local!`.
 unsafe impl<T> Sync for PgBackendLazy<T> {}
 
 impl<T> PgBackendLazy<T> {
@@ -333,17 +335,17 @@ impl<T> fmt::Debug for PgBackendTls<T> {
 
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
 /// for `const`-initialized entries (for helpers that accept `&'static` handles).
-#[cfg(all(feature = "host-pg", not(feature = "testing")))]
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(debug_assertions)))]
 pub type PgBackendStatic<T> = PgBackendCell<T>;
 
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
-/// for `const`-initialized entries under `testing` or `host-embed`.
-#[cfg(any(not(feature = "host-pg"), feature = "testing"))]
+/// for `const`-initialized entries under `testing`, `host-embed` or debug assertions.
+#[cfg(any(not(feature = "host-pg"), feature = "testing", debug_assertions))]
 pub type PgBackendStatic<T> = PgBackendTls<T>;
 
 /// Declares single-threaded PostgreSQL backend statics without TLS overhead in
 /// production `host-pg` builds, while falling back to `std::thread_local!` in
-/// `testing` and `host-embed` builds.
+/// `testing`, `host-embed` and debug builds.
 ///
 /// Only use for state strictly accessed on the PostgreSQL backend main thread;
 /// never use for state reachable from `sift_par_pool` worker pthreads, the
@@ -356,11 +358,11 @@ macro_rules! pg_backend_local {
         $vis:vis static $name:ident : $ty:ty = const { $init:expr };
         $($rest:tt)*
     ) => {
-        #[cfg(all(feature = "host-pg", not(feature = "testing")))]
+        #[cfg(all(feature = "host-pg", not(feature = "testing"), not(debug_assertions)))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendCell<$ty> =
             $crate::backend_cell::PgBackendCell::new($init);
-        #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
+        #[cfg(any(not(feature = "host-pg"), feature = "testing", debug_assertions))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
             ::std::thread_local! { static SLOT: $ty = const { $init }; }
@@ -382,11 +384,11 @@ macro_rules! pg_backend_local {
         $vis:vis static $name:ident : $ty:ty = $init:expr;
         $($rest:tt)*
     ) => {
-        #[cfg(all(feature = "host-pg", not(feature = "testing")))]
+        #[cfg(all(feature = "host-pg", not(feature = "testing"), not(debug_assertions)))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendLazy<$ty> =
             $crate::backend_cell::PgBackendLazy::new(|| $init);
-        #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
+        #[cfg(any(not(feature = "host-pg"), feature = "testing", debug_assertions))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
             ::std::thread_local! { static SLOT: $ty = $init; }
