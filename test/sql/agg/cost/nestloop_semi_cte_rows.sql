@@ -27,18 +27,18 @@ CREATE TABLE facts (
     ts        date NOT NULL,
     doc       jsonb NOT NULL,
     pad       text NOT NULL
-);
+) WITH (fillfactor = 12);
 
 INSERT INTO ents SELECT e, 'lbl_' || (e % 5) FROM generate_series(1, 1000) AS e;
 INSERT INTO maps SELECT s, k, 'cat_' || left(k, 1) FROM generate_series(1, 4) AS s, unnest(ARRAY['a_1', 'b_1']) AS k;
 INSERT INTO members
 SELECT CASE WHEN g <= 2000 THEN 1 ELSE 2 + g % 50 END, g FROM generate_series(1, 40000) AS g;
 INSERT INTO facts
-SELECT g, 1 + ((g - 1) % 1000), 1 + ((g - 1) % 4), DATE '2016-01-01' + (((g - 1) / 1000) * 3650 / 200),
+SELECT g, 1 + ((g - 1) % 1000), 1 + ((g - 1) % 4), DATE '2016-01-01' + (((g - 1) / 1000) * 3650 / 40),
        jsonb_build_object('a_1', round((5.0 + ((g * 7) % 50) / 10.0)::numeric, 1),
                           'b_1', round((5.0 + ((g * 11) % 50) / 10.0)::numeric, 1)),
        repeat('x', 280)
-FROM generate_series(1, 200000) AS g;
+FROM generate_series(1, 40000) AS g;
 
 CREATE INDEX facts_entity_id_idx ON facts (entity_id);
 CREATE INDEX members_tag_idx ON members (tag);
