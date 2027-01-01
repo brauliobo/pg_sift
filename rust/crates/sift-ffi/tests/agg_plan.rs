@@ -42,6 +42,9 @@ pub extern "C" fn sift_host_check_interrupts(_err: *mut SiftErrBuf) -> SiftStatu
     SiftStatus::Ok
 }
 
+#[unsafe(no_mangle)]
+static mut MyProcPid: i32 = 1;
+
 std::thread_local! {
     static OUT_OF_MEMORY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }

@@ -95,6 +95,16 @@ extern "C" fn MemoryContextAllocExtended(_cx: *mut c_void, bytes: usize, _flags:
 #[unsafe(no_mangle)]
 extern "C" fn pfree(_ptr: *mut c_void) {}
 #[unsafe(no_mangle)]
+static mut MyProcPid: i32 = 1;
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_interrupt_pending() -> bool {
+    false
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_check_interrupts() -> u32 {
+    0
+}
+#[unsafe(no_mangle)]
 extern "C" fn sift_ffi_frame_push() {}
 #[unsafe(no_mangle)]
 extern "C" fn sift_ffi_frame_pop() {}

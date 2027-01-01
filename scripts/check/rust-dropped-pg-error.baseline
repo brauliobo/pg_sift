@@ -11,7 +11,7 @@ sift-f2-wire	5
 sift-ffi	1
 sift-granule	4
 sift-pg-agg-exec	80
-sift-pg-agg-plan	94
+sift-pg-agg-plan	76
 sift-pg-base	4
 sift-pg-bm25	8
 sift-pg-col	21
@@ -19,10 +19,10 @@ sift-pg-core	7
 sift-pg-f1	246
 sift-pg-f2-agg	42
 sift-pg-f2-scope	21
-sift-pg-f2-scope-maint	155
+sift-pg-f2-scope-maint	153
 sift-pg-f2-storage	143
 sift-pg-f2-storage-maint	22
 sift-pg-runtime	41
-sift-pg-table	84
+sift-pg-table	82
 sift-sketches	1
 sift-table-f2	1

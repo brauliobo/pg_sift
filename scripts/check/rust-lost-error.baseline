@@ -1,5 +1,4 @@
 # Error buffers written and never read, and nulls made into references, per function: only remove.
-rust/crates/sift-pg-agg-exec/src/abi/vec.rs	host_alloc_in	1
 rust/crates/sift-pg-agg-plan/src/plan/abi/scope.rs	pg_regrow_array	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	deparse_quals	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/win_scope/scope_summary.rs	marker_flags	1
@@ -45,8 +44,6 @@ rust/crates/sift-pg-f1/src/seg/dict.rs	dict_load	1
 rust/crates/sift-pg-f1/src/seg_write/points.rs	blob_write	1
 rust/crates/sift-pg-f1/src/store/dirchain_memo.rs	sift_cache_room	1
 rust/crates/sift-pg-f1/src/store/store.rs	sift_cache_room	1
-rust/crates/sift-pg-f2-agg/src/common.rs	host_alloc_in	1
-rust/crates/sift-pg-f2-agg/src/common.rs	host_realloc_ptr	1
 rust/crates/sift-pg-f2-agg/src/leaf/index_access.rs	sift_f2as_pg_scan_errctx	1
 rust/crates/sift-pg-f2-agg/src/leaf/index_access.rs	sift_f2as_pg_tupdesc_byval	1
 rust/crates/sift-pg-f2-agg/src/leaf/pg_context.rs	sift_f2as_pg_rel_kind	1
@@ -112,7 +109,6 @@ rust/crates/sift-pg-table/src/leaf/cache/gcache.rs	gc_f_key	1
 rust/crates/sift-pg-table/src/leaf/cache/mod.rs	init_cache_kind	1
 rust/crates/sift-pg-table/src/leaf/cd_disk/mod.rs	cdc_run_new	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	cd_hc_new_on_stack	1
-rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	cd_test_classify_bytes	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/mod.rs	cd_fo_env_open	1
 rust/crates/sift-pg-table/src/leaf/cd_maint/mod.rs	cdf_stage_rs	1
 rust/crates/sift-pg-table/src/leaf/scan/window.rs	sc_pf_want_cb	1

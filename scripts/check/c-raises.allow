@@ -51,7 +51,6 @@ SplitIdentifierString
 SysCacheGetAttr
 TupleDescInitEntry
 WaitLatch
-add_partial_path
 attribute_info
 bm25_budget_check
 bm25_pg_start_xact_cmd
@@ -64,9 +63,7 @@ bm25a_csc_verify_kept
 bm25a_rel_must_exist
 bm25a_relid_is_sift_table
 bm25a_ts_register_hooks
-bms_add_range
 bms_del_members
-bms_make_singleton
 build_reloptions
 check_stack_depth
 cm_rel_info
@@ -113,14 +110,12 @@ get_rel_name
 get_rel_relkind
 get_sortgroupclause_expr
 get_typlenbyvalalign
-has_subclass
 hash_search
 heap_form_tuple
 index_getnext_slot
 index_open
 initStringInfo
 int64_to_numeric
-is_parallel_safe
 lappend
 lappend_oid
 list_delete_ptr
@@ -132,7 +127,6 @@ makeVar
 make_andclause
 make_ands_explicit
 make_opclause
-numeric_out
 op_strict
 palloc
 pdl_preagg_reloptions
@@ -141,7 +135,6 @@ pg_class_aclmask
 pg_detoast_datum_packed
 predicate_implied_by
 pull_varattnos
-pull_varnos
 relation_open
 rs_drop_handle_now
 rs_register_drop
