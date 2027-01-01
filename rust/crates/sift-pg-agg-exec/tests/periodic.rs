@@ -1,3 +1,5 @@
+#![cfg(feature = "host-pg")]
+
 use sift_host::SiftError;
 use sift_pg_agg_exec::periodic::sift_rs_periodic_windows_ranges;
 
