@@ -37,8 +37,6 @@ use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLTAG_JNULL};
 use sift_abi::handles::SiftCheck;
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_col::host::types::SiftColValueC;
 use sift_table_f1::wbuf::{page_nrows, path_zones_key};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -661,30 +659,13 @@ pub(crate) fn path_stats_rs(
                 seg.gen_id,
                 vblock,
                 |row| {
-                    // SAFETY: `row.val` and `row.elem` hold `nc` entries matching `lcols`.
-                    let (vals, elems) = unsafe {
-                        let vp: *const SiftColValueC = row.val.cast();
-                        let ep: *const *const SiftColValueC = row.elem.cast();
-                        (opt_slice(vp, nc), opt_slice(ep, nc))
-                    };
                     for (c, cd) in lcols.iter().enumerate() {
-                        // SAFETY: `cd.path` is null or a C string in the schema.
-                        if cd.attno == 0 || cd.path.is_null() || unsafe { *cd.path == 0 } {
+                        if cd.attno == 0 || view.schema.path(c).is_none() {
                             continue;
                         }
-                        if cd.parent < 0 {
-                            let v = &vals[c];
+                        for v in row.column(c) {
                             povf[c] |= v.overflow;
                             pjnull[c] |= v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL;
-                        } else {
-                            let pv = &vals[cd.parent as usize];
-                            let cnt = if pv.isnull { 0 } else { pv.v };
-                            // SAFETY: `elems[c]` holds `cnt` element values for this array column.
-                            let arr = unsafe { opt_slice(elems[c], cnt) };
-                            for ev in arr {
-                                povf[c] |= ev.overflow;
-                                pjnull[c] |= ev.isnull && !ev.overflow && ev.tag == SIFT_COLTAG_JNULL;
-                            }
                         }
                     }
                     Ok(())

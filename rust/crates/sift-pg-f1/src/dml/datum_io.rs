@@ -232,12 +232,38 @@ impl<'a> Decoded<'a> {
         }
     }
 }
-pub(crate) fn row_in_rs(
+pub(super) struct ShreddedRow<'a> {
+    tid: CItemPointerData,
+    schema: crate::abi::F1SchemaView<'a>,
+    values: &'a mut [SiftColValueC],
+    elements: &'a mut [*mut SiftColValueC],
+}
+impl ShreddedRow<'_> {
+    pub(super) fn as_c(&mut self) -> SiftColRowC {
+        SiftColRowC {
+            tid: self.tid,
+            ncols: self.values.len() as c_int,
+            val: self.values.as_mut_ptr(),
+            elem: self.elements.as_mut_ptr(),
+        }
+    }
+    pub(super) fn column(&self, col: usize) -> &[SiftColValueC] {
+        let parent = self.schema.cols()[col].parent;
+        if parent < 0 {
+            return core::slice::from_ref(&self.values[col]);
+        }
+        let count = &self.values[parent as usize];
+        // SAFETY: shred_row populated each child from this same schema and parent in the row context.
+        unsafe { opt_slice(self.elements[col], if count.isnull { 0 } else { count.v }) }
+    }
+}
+pub(super) fn row_in_rs(
     lr: LayoutView<'_>,
     desc: &sift_abi::PgTupleDesc,
     tid: CItemPointerData,
     datums: RowDatums<'_>,
-) -> Result<SiftColRowC, SiftError> {
+    each: impl FnOnce(&mut ShreddedRow<'_>) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     let (values, isnull) = datums.slices();
     let sv = lr.schema;
     let schema = sv.raw();
@@ -245,7 +271,7 @@ pub(crate) fn row_in_rs(
     let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
     let elem_arr =
         pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?.cast::<*mut SiftColValueC>();
-    let mut row = SiftColRowC { tid, ncols: schema.ncols_raw(), val: val_arr, elem: elem_arr };
+
     let na = lr.leaf.len() - 1;
     // SAFETY: the new allocation contains nc zeroed column values.
     let val_sl = unsafe { opt_slice_mut(val_arr, nc) };
@@ -319,16 +345,19 @@ pub(crate) fn row_in_rs(
             exc.extend_from_slice(image);
         }
     }
+    // SAFETY: the element table was allocated for the same nc columns as val_sl.
+    let elements = unsafe { opt_slice_mut(elem_arr, nc) };
+    let mut row = ShreddedRow { tid, schema: sv, values: val_sl, elements };
     if let Some(adapter) = lr.shred {
         crate::table::f2::pg::shred_row(
             ptr::from_ref(adapter).cast_mut(),
             values.as_ptr().cast::<u64>().cast_mut(),
             isnull.as_ptr().cast_mut(),
-            (&raw mut row).cast(),
+            ptr::from_mut(&mut row.as_c()).cast(),
             lr.first.as_ptr().cast_mut(),
         )?;
     }
-    let exc_v = &mut val_sl[lr.exc];
+    let exc_v = &mut row.values[lr.exc];
     if exc.is_empty() {
         exc_v.isnull = true;
     } else {
@@ -338,5 +367,5 @@ pub(crate) fn row_in_rs(
         exc_v.v = ep as usize;
         exc_v.len = exc.len() as u32;
     }
-    Ok(row)
+    each(&mut row)
 }

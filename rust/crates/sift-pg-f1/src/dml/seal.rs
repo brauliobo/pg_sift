@@ -62,13 +62,13 @@ impl RowShredder {
         Ok(Self { cx: small_mcxt(c"sift_table row")?, values: vec![0; natts.max(1)], nulls: vec![false; natts.max(1)] })
     }
     /// Shows the row `tid` to `each`. What it points to is gone when this returns.
-    pub(crate) fn with_row(
+    pub(super) fn with_row(
         &mut self,
         layout: &TableLayout,
         desc: &PgTupleDesc,
         tid: CItemPointerData,
         source: RowSource<'_>,
-        each: impl FnOnce(&mut SiftColRowC) -> Result<(), SiftError>,
+        each: impl FnOnce(&mut super::datum_io::ShreddedRow<'_>) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         let shown = self.show(layout, desc, tid, source, each);
         self.cx.reset()?;
@@ -80,7 +80,7 @@ impl RowShredder {
         desc: &PgTupleDesc,
         tid: CItemPointerData,
         source: RowSource<'_>,
-        each: impl FnOnce(&mut SiftColRowC) -> Result<(), SiftError>,
+        each: impl FnOnce(&mut super::datum_io::ShreddedRow<'_>) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         // SAFETY: the context lives as long as its parent, which outlives this value.
         let _cx = unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) };
@@ -104,7 +104,7 @@ impl RowShredder {
             RowSource::Values(row) => row,
             _ => RowDatums { values: &self.values, nulls: &self.nulls },
         };
-        each(&mut row_in_rs(layout.view(), desc, tid, row)?)
+        row_in_rs(layout.view(), desc, tid, row, each)
     }
 }
 /// What a [`Sealer`] writes.
@@ -226,7 +226,7 @@ impl<'a> Sealer<'a> {
         // SAFETY: the batch is disjoint from the row scratch space.
         let batch = unsafe { self.batch.as_mut() };
         self.pending = true;
-        self.rows.with_row(layout, descriptor(rel), tid, source, |row| push(batch, row, version))
+        self.rows.with_row(layout, descriptor(rel), tid, source, |row| push(batch, &mut row.as_c(), version))
     }
     pub(crate) fn add_row(&mut self, row: &mut SiftColRowC) -> Result<(), SiftError> {
         self.pending = true;

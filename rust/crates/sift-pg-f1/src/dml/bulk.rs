@@ -188,7 +188,7 @@ pub(crate) fn seg_page_rs(
     read_wbuf_page_copy_rs(pages, blk, seg.gen_id, copy)
 }
 /// Shows the live rows of a data page to `on_row`, as rows of a column batch.
-pub(crate) fn scan_wbuf_page_rows(
+pub(super) fn scan_wbuf_page_rows(
     rows: &mut RowShredder,
     layout: &crate::dml::seg_layout::TableLayout,
     desc: &sift_abi::PgTupleDesc,
@@ -196,7 +196,7 @@ pub(crate) fn scan_wbuf_page_rows(
     page: &PageBytes,
     generation: u64,
     vblock: u32,
-    mut on_row: impl FnMut(&mut SiftColRowC) -> Result<(), SiftError>,
+    mut on_row: impl FnMut(&mut super::datum_io::ShreddedRow<'_>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     for rec in page_recs(page, generation) {
         let rec = rec?;
@@ -243,7 +243,7 @@ pub(crate) fn wbuf_batch<'a>(
                     &copy,
                     seg.gen_id,
                     vblock,
-                    |row| host::batch_add(batch.cast(), ptr::from_mut(row).cast()),
+                    |row| host::batch_add(batch.cast(), ptr::from_mut(&mut row.as_c()).cast()),
                 )?;
             }
         }
