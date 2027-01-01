@@ -492,6 +492,9 @@ pub fn sift_int_key(ty: u64, v: u64) -> i64 {
     }
 }
 pub fn sift_plan_disabled(plan: *const sift_abi::PgNode) -> (i64, f64) {
+    let Some(plan) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(plan.cast_mut().cast()) }) else {
+        return (0, 0.0);
+    };
     let (dis, cost) = support::sift_plan_disabled_rs(plan);
     (i64::from(dis), cost)
 }

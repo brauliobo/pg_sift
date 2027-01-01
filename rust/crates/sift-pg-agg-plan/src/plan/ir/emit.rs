@@ -250,7 +250,7 @@ pub fn plan_statement_impl(
                         }
                     }
                     if !may_factor {
-                        let has_or = sift_agg_query_has_or(parse.as_ptr());
+                        let has_or = sift_agg_query_has_or(parse);
                         let has_func = tlist_has_func_expr(tlist);
                         if (has_or || has_func) && rel_scannable_impl(relid)? {
                             if has_or {

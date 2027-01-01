@@ -395,7 +395,8 @@ fn lp_ext_dispatch(
                 let rte = rt_fetch(rti, rt.cast())?.cast::<c_void>();
                 let jrti = (nodes::join(join)[0] >> 32) as u32;
                 let jrte = rt_fetch(jrti, rt.cast())?.cast::<c_void>();
-                let gep = unsafe { group_exprs_ptr(ap.cast()) };
+                let gep = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap.cast()) }
+                    .map_or(core::ptr::null_mut(), group_exprs_ptr);
                 if !gep.is_null() {
                     let ge = PgPtr::new(unsafe { (*gep).cast::<PgNode>() });
                     let nge = crate::pg::node_ptr(lp_mut(ge, 0, 2, &gm_from, &gm_to, PgPtr::default())?);

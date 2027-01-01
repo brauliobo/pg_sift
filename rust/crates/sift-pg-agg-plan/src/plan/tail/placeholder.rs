@@ -201,7 +201,8 @@ fn up_ext_dispatch(
             let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
             out[1] = to_comb_mut(PgPtr::new(crate::pg::node_ptr(q0[3])), b as u32, &keys, &aggs, &combs, &mut ok)?;
             out[2] = to_comb_mut(PgPtr::new(crate::pg::node_ptr(q1[2])), b as u32, &keys, &aggs, &combs, &mut ok)?;
-            let gep = unsafe { group_exprs_ptr(ap.cast()) };
+            let gep = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap.cast()) }
+                .map_or(core::ptr::null_mut(), group_exprs_ptr);
             if !gep.is_null() {
                 let ge = PgPtr::new(unsafe { (*gep).cast::<PgNode>() });
                 out[3] = to_comb_mut(ge, b as u32, &keys, &aggs, &combs, &mut ok)?;
@@ -340,7 +341,8 @@ fn up_ext_dispatch(
             set::target_list(ap, crate::pg::node_ptr(in_u64[6]));
             set::having(a, in_u64[7]);
             set::query_quals(ap, 0);
-            let gep = unsafe { group_exprs_ptr(ap.cast()) };
+            let gep = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap.cast()) }
+                .map_or(core::ptr::null_mut(), group_exprs_ptr);
             if !gep.is_null() {
                 unsafe { *gep = in_u64[8] as *mut sift_pg_sys::List };
             }

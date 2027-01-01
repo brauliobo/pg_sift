@@ -352,7 +352,8 @@ fn pk_ext_dispatch(
                 let scope = QueryLevel::new(PgListRef::from_raw(read::query_rtable(a_p).cast()), None);
                 let mut attno = 0i16;
                 let mut ok = true;
-                let gep = group_exprs_ptr(a_p.cast());
+                let gep = sift_pg_base::pg::borrow::PgRef::from_raw(a_p.cast())
+                    .map_or(core::ptr::null_mut(), group_exprs_ptr);
                 let ge = if !gep.is_null() { (*gep).cast::<sift_abi::PgNode>() } else { ptr::null_mut() };
                 if !ge.is_null() && col_use_walk(PgRef::from_raw(ge.cast()), &scope, b as u32, &mut attno, &mut ok)? {
                     ok = false;
@@ -482,7 +483,8 @@ fn pk_ext_dispatch(
                         }
                     }
                 }
-                let gep = group_exprs_ptr(a_p.cast());
+                let gep = sift_pg_base::pg::borrow::PgRef::from_raw(a_p.cast())
+                    .map_or(core::ptr::null_mut(), group_exprs_ptr);
                 if !gep.is_null() {
                     let ge = (*gep).cast::<sift_abi::PgNode>();
                     if !ge.is_null() {

@@ -737,7 +737,8 @@ impl FlatRewriteHost for PlIrHost {
         let mut d = DecorState { q: query, changed: false, here: true, in_where: false, done: Vec::new() };
         // SAFETY: the optional RTE_GROUP slot stays writable across the expression rewrite.
         unsafe {
-            let slot = group_exprs_ptr(qu.cast());
+            let slot =
+                sift_pg_base::pg::borrow::PgRef::from_raw(qu.cast()).map_or(core::ptr::null_mut(), group_exprs_ptr);
             if !slot.is_null() {
                 let expr = PgRef::from_raw((*slot).cast());
                 *slot = crate::pg::node_ptr(decor_mutator(expr, &mut d)?).cast();

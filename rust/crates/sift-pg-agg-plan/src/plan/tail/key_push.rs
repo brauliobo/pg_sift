@@ -636,7 +636,9 @@ pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_hos
     Ok(crate::pg::node_ptr(out[0]).cast())
 }
 pub unsafe fn sift_agg_normalize_or_membership(q: *mut c_void) {
-    if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q.cast_const().cast()) } {
+    if !unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()) }
+        .is_some_and(crate::plan::bridge::ast_helpers::sift_agg_query_has_or)
+    {
         return;
     }
     unsafe {

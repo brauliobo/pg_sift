@@ -548,7 +548,8 @@ pub unsafe fn star_take_row(
         if (xd.prow_ref & (1u32 << c)) != 0 {
             rw.pay_null[c] = isnull;
             // SAFETY: a column that refers to a row holds a tuple id.
-            rw.pay_i[c] = if isnull { 0 } else { unsafe { sift_f2_tid(v as *const sift_abi::PgNode) as i64 } };
+            rw.pay_i[c] =
+                if isnull { 0 } else { unsafe { sift_f2_tid(&*(v as *const sift_abi::ffi::CItemPointerData)) as i64 } };
             continue;
         }
         put_cell_impl(
