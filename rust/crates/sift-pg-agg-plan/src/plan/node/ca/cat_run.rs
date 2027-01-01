@@ -3,7 +3,6 @@ use core::ffi::c_char;
 use sift_abi::PgNode;
 sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_catalogs(index0: *mut i32, index1: *mut i32, index2: *mut i32, index3: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: *mut u32, oid4: *mut u32) -> SiftStatus;
-    pub(super) fn sift_ca_explain(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode) -> SiftStatus;
     pub(super) fn sift_ca_budgets(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, flag4: *mut bool, cost0: *mut f64, cost1: *mut f64, cost2: *mut f64, cost3: *mut f64, index0: *mut i32, index1: *mut i32, value0: *mut u64, value1: *mut u64, value2: *mut u64, value3: *mut u64, value4: *mut u64, value5: *mut u64) -> SiftStatus;
     pub(super) fn sift_ca_stats(arg0: *mut PgNode) -> SiftStatus;
     pub(super) fn sift_ca_alias(arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, index0: i32, oid0: *mut u32, oid1: *mut u32) -> SiftStatus;

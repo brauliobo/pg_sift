@@ -10,6 +10,7 @@ use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::explain::Explain as _;
 use sift_pg_sys::pg::{Node, Param, ParamListInfoData, PlanState, PlannerInfo, SortSupportData, Var};
 
 #[derive(Debug)]
@@ -333,12 +334,9 @@ request!(
 );
 
 pub fn explain_flags(es: &PgExplainState) -> Result<(bool, bool, bool, bool), SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut es_p, mut a1, mut a2) =
-        (false, false, false, false, es.as_ptr().cast(), NULL, NULL);
-    call_host(|_| unsafe {
-        sift_ca_explain(&raw mut f0, &raw mut f1, &raw mut f2, &raw mut f3, &raw mut es_p, &raw mut a1, &raw mut a2)
-    })?;
-    Ok((f0, f1, f2, f3))
+    // SAFETY: the state is the live one of this EXPLAIN.
+    let wanted = unsafe { crate::hooks::sift_explain_wanted(es.as_ptr()) };
+    Ok((es.is_text(), es.verbose(), es.analyze(), wanted))
 }
 
 request!(
