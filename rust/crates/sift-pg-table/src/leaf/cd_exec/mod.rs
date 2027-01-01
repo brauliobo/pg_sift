@@ -201,10 +201,7 @@ pub fn cdp_page_link_try(rel: &HostRel, blk: u32, depth: u32, page: &PageCopy) -
     Ok(link)
 }
 pub(crate) unsafe fn cdp_visible_try(ops: &CSiftColDeltaOps, xmin: u32, cid: u32) -> Result<bool, SiftError> {
-    let p1 = ops.visible as *mut c_void;
-    let mut io = crate::leaf::CSiftF2PgIo { a: 1, p1, p2: ops.ctx, b: xmin, c: cid, ..Default::default() };
-    crate::leaf::cd_callback_op(&mut io)?;
-    Ok(io.b0)
+    crate::f2::pg::cd_visible(ops.visible, ops.ctx, xmin, cid)
 }
 pub(crate) unsafe fn cdp_visit_page_try(
     page: &PageCopy,

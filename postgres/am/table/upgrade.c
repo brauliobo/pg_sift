@@ -48,14 +48,6 @@ extern const struct {
 #define sift_rs_epq_reg_mt_enter (sift_fn_tbl_11_scan_prune.sift_rs_epq_reg_mt_enter)
 #define sift_rs_epq_reg_left_clear (sift_fn_tbl_11_scan_prune.sift_rs_epq_reg_left_clear)
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params
-typedef struct SiftF2PgIo {
-	void *p0, *p1, *p2, *p3, *p4;
-	const void *cp0, *cp1;
-	uint64 u0, u1, u2;
-	int64 i0, i1;
-	uint32 a, b, c;
-	bool b0, b1, b2;
-} SiftF2PgIo;
 typedef struct F2SlotShell {
 	VirtualTupleTableSlot base;
 	void *rs;
@@ -605,168 +597,197 @@ static dsa_area *ovf_area_try(pg_atomic_uint32 *handle, int tranche, bool make, 
 	}
 	return a;
 }
-F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *err)) {
-	SiftStatus st;
-	if (op == 1 || op == 2) {
-		BufFile *volatile bf = NULL;
-		ResourceOwner volatile oo = CurrentResourceOwner;
-		MemoryContext volatile oc = CurrentMemoryContext;
-		SIFT_HOST_TRY(err, st) {
-			if (!spill_exit_hooked) {
-				sift_shm_register_before_exit(spill_exit_cb, (Datum) 0);
-				spill_exit_hooked = true;
-			}
-			if (!spill_cx)
-				spill_cx = sift_shm_create_context("sift rowlock spill");
-			if (!spill_resowner)
-				spill_resowner = ResourceOwnerCreate(NULL, "sift rowlock spill");
-			oc = MemoryContextSwitchTo(spill_cx);
-			CurrentResourceOwner = spill_resowner;
-			if (op == 1)
-				io->p1 = bf = BufFileCreateTemp(false);
-			else if (!*(void **) io->p1)
-				*(void **) io->p1 = BufFileCreateTemp(false);
-			BufFileWrite((BufFile *) (op == 1 ? io->p1 : *(void **) io->p1), io->cp0, (Size) io->u0);
-		}
-		SIFT_HOST_CATCH();
-		if (st != SIFT_STATUS_OK && op == 1 && bf) {
-			CurrentResourceOwner = spill_resowner;
-			BufFileClose(bf);
-		}
-		CurrentResourceOwner = oo;
-		MemoryContextSwitchTo(oc);
-		return st;
+static void spill_host_enter(ResourceOwner *oo, MemoryContext *oc) {
+	if (!spill_exit_hooked) {
+		sift_shm_register_before_exit(spill_exit_cb, (Datum) 0);
+		spill_exit_hooked = true;
 	}
+	if (!spill_cx)
+		spill_cx = sift_shm_create_context("sift rowlock spill");
+	if (!spill_resowner)
+		spill_resowner = ResourceOwnerCreate(NULL, "sift rowlock spill");
+	*oc = MemoryContextSwitchTo(spill_cx);
+	*oo = CurrentResourceOwner;
+	CurrentResourceOwner = spill_resowner;
+}
+F2_LEAF(SiftStatus, sift_table_pg_spill_create, (const void *in_rows, uint64 in_bytes, BufFile **out_value, SiftErrBuf *err)) {
+	SiftStatus st;
+	BufFile *volatile bf = NULL;
+	ResourceOwner volatile oo = CurrentResourceOwner;
+	MemoryContext volatile oc = CurrentMemoryContext;
 	SIFT_HOST_TRY(err, st) {
-		if (op == 3) {
-			if (BufFileSeek((BufFile *) io->p1, 0, 0, SEEK_SET) != 0) {
-				if (io->b0) {
-					elog(LOG, "sift: could not rewind rowlock spill run during abort; falling back to stripe sweep");
-					io->b1 = false;
-				} else
-					ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind rowlock spill run")));
-			}
-		} else if (op == 4)
-			io->u1 = BufFileReadMaybeEOF((BufFile *) io->p1, io->p2, (Size) io->u0, true);
-		else if (op == 5) {
-			ResourceOwner volatile oo = CurrentResourceOwner;
-			PG_TRY();
-			{
-				if (spill_resowner)
-					CurrentResourceOwner = spill_resowner;
-				BufFileClose((BufFile *) io->p1);
-			}
-			PG_FINALLY();
-			{
-				CurrentResourceOwner = oo;
-			}
-			PG_END_TRY();
-		} else if (op == 6) {
-			if (spill_resowner) {
-				ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_BEFORE_LOCKS, false, true);
-				ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_LOCKS, false, true);
-				ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_AFTER_LOCKS, false, true);
-				ResourceOwnerDelete(spill_resowner);
-				spill_resowner = NULL;
-			}
-			sift_shm_drop_context(&spill_cx);
-		} else if (op == 8) {
-			if (io->a <= 2)
-				io->u0 = U64FromFullTransactionId(io->a == 0 ? GetCurrentFullTransactionId() : io->a == 1 ? GetTopFullTransactionId() : GetTopFullTransactionIdIfAny());
-			else if (io->a == 3)
-				io->b = TransactionXmin;
-			else if (io->a == 4)
-				io->b0 = IsolationUsesXactSnapshot();
-			else if (io->a == 5)
-				io->p1 = GetLatestSnapshot();
-		} else if (op == 9) {
-			LOCKTAG tag;
-			if (io->a == 0 || io->a == 2)
-				SET_LOCKTAG_TUPLE(tag, io->b, io->c, (BlockNumber) (io->u0 >> 16), (OffsetNumber) (io->u0 & 0xFFFF));
-			else
-				SET_LOCKTAG_PAGE(tag, io->b, io->c, io->a == 1 ? SIFT_F2_ROW_2PC_LOCK_BLKNO : (BlockNumber) io->u0);
-			if (io->a == 0) {
-				(void) LockAcquire(&tag, (LOCKMODE) io->i0, false, false);
-				if (io->b0) {
-					SET_LOCKTAG_PAGE(tag, io->b, io->c, SIFT_F2_ROW_2PC_LOCK_BLKNO);
-					(void) LockAcquire(&tag, RowShareLock, false, false);
-				}
-			} else if (io->a == 1 || io->a == 2) {
-				int n = 0;
-				TransactionId prep = InvalidTransactionId;
-				VirtualTransactionId *h = GetLockConflicts(&tag, io->a == 1 ? ExclusiveLock : (LOCKMODE) io->i0, &n);
-				if (io->a == 2) {
-					for (int i = 0; i < n && !TransactionIdIsValid(prep); i++) {
-						bool more;
-						prep = TwoPhaseGetXidByVirtualXID(h[i], &more);
-					}
-					((TM_FailureData *) io->p1)->xmax = prep;
-					io->u1 = prep;
-				}
-				pfree(h);
-				io->b0 = n > 0;
-			} else if (io->a == 3) {
-				ResourceOwner cur = CurrentResourceOwner;
-				if (io->b2)
-					CurrentResourceOwner = TopTransactionResourceOwner;
-				io->b1 = LockAcquire(&tag, (LOCKMODE) io->i0, false, io->b0) != LOCKACQUIRE_NOT_AVAIL;
-				CurrentResourceOwner = cur;
-			} else if (io->a == 4)
-				(void) LockRelease(&tag, (LOCKMODE) io->i0, false);
-		} else if (op == 10) {
-			if (io->a == 0)
-				io->i0 = GetMultiXactIdMembers(io->b, (MultiXactMember **) io->p1, false, false);
-			else if (io->a == 2) {
-				MultiXactIdSetOldestMember();
-				io->u1 =
-					MultiXactIdIsValid(io->b)
-						? MultiXactIdExpand(io->b, GetCurrentTransactionId(), (MultiXactStatus) (io->u0 & 0xFF))
-						: MultiXactIdCreate(io->c, (MultiXactStatus) (io->u0 >> 32), GetCurrentTransactionId(),
-											(MultiXactStatus) (io->u0 & 0xFF));
-			}
-		} else if (op == 11) {
-			ItemPointerData wf;
-			sift_tbl_tid_unpack(&wf, io->u0);
-			XactLockTableWait(io->a, io->b0 ? (Relation) io->p0 : NULL, io->b0 ? &wf : NULL, io->b0 ? XLTW_Lock : XLTW_None);
-		} else if (op == 12 && io->a == 14) {
-			if (esc_buckets_cfg == 0)
-				esc_buckets_cfg = (uint32) Max(SIFT_ESC_BUCKETS, MaxBackends + max_prepared_xacts);
-#ifdef SIFT_TESTING
-			io->u0 = (uint64) esc_buckets_cfg | ((uint64) (uint32) sift_test_esc_buckets << 32);
-#else
-			io->u0 = (uint64) esc_buckets_cfg;
-#endif
-			io->u1 = (uint64) (uint32) (MaxBackends + NUM_AUXILIARY_PROCS);
-			io->c = (uint32) MyProcNumber;
-			io->u2 = (uint64) (uint32) max_prepared_xacts | ((uint64) (uint32) max_locks_per_xact << 32);
-			io->i0 = (int64) ((uint64) (uint32) sift_backend_cache_kb | ((uint64) (uint32) temp_file_limit << 32));
-		} else if (op == 14)
-			io->p2 = ovf_area_try((pg_atomic_uint32 *) io->p1, (int) io->a, io->b0, io->b1);
-		else if (op == 15) {
-			if (io->a == 0)
-				io->cp1 = ((const char *(*) (void *, BlockNumber, char *)) io->p1)(io->p2, io->b, (char *) io->p3);
-			else if (io->a == 1 || io->a == 2)
-				io->b0 = io->a == 1 ? ((bool (*) (void *, TransactionId, CommandId)) io->p1)(io->p2, io->b, io->c) : ((bool (*) (void *, BlockNumber, const char *, uint32)) io->p1)(io->p2, io->b, (const char *) io->cp0, io->c);
-			else if (io->a == 3)
-				((void (*) (void *, const char *, int)) io->p1)(io->p2, (const char *) io->cp0, (int) io->i0);
-			else if (io->a == 4)
-				io->cp1 = ((const char *(*) (void *, int, uint32 *, uint32 *)) io->p1)(io->p2, (int) io->i0, &io->b, &io->c);
-			else if (io->a == 5)
-				io->cp1 = ((const char *(*) (void *, int, uint32 *)) io->p1)(io->p2, (int) io->i0, &io->b);
-			else if (io->a == 6)
-				((void (*) (void *, void *)) io->p1)(io->p2, io->p3);
-			else if (io->a == 7)
-				io->cp1 = ((const char *(*) (void *, int, const void *)) io->p1)(io->p2, (int) io->i0, io->cp0);
-		} else
-			SIFT_INVARIANT(op == 12, "sift table: unknown lock operation %d", op);
+		spill_host_enter((ResourceOwner *) &oo, (MemoryContext *) &oc);
+		*out_value = bf = BufFileCreateTemp(false);
+		BufFileWrite(bf, in_rows, (Size) in_bytes);
 	}
 	SIFT_HOST_CATCH();
-	if (st != SIFT_STATUS_OK && (op == 3 || op == 4) && io->b0) {
+	if (st != SIFT_STATUS_OK && bf) {
+		CurrentResourceOwner = spill_resowner;
+		BufFileClose(bf);
+		*out_value = NULL;
+	}
+	CurrentResourceOwner = oo;
+	MemoryContextSwitchTo(oc);
+	return st;
+}
+F2_LEAF(SiftStatus, sift_table_pg_spill_append, (BufFile **in_slot, const void *in_rows, uint64 in_bytes, SiftErrBuf *err)) {
+	SiftStatus st;
+	ResourceOwner volatile oo = CurrentResourceOwner;
+	MemoryContext volatile oc = CurrentMemoryContext;
+	SIFT_HOST_TRY(err, st) {
+		spill_host_enter((ResourceOwner *) &oo, (MemoryContext *) &oc);
+		if (!*in_slot)
+			*in_slot = BufFileCreateTemp(false);
+		BufFileWrite(*in_slot, in_rows, (Size) in_bytes);
+	}
+	SIFT_HOST_CATCH();
+	CurrentResourceOwner = oo;
+	MemoryContextSwitchTo(oc);
+	return st;
+}
+F2_LEAF(SiftStatus, sift_table_pg_spill_rewind, (BufFile *in_file, bool in_aborting, bool *out_value, SiftErrBuf *err)) {
+	SiftStatus st;
+	*out_value = true;
+	SIFT_HOST_TRY(err, st) {
+		if (BufFileSeek(in_file, 0, 0, SEEK_SET) != 0) {
+			if (in_aborting) {
+				elog(LOG, "sift: could not rewind rowlock spill run during abort; falling back to stripe sweep");
+				*out_value = false;
+			} else
+				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind rowlock spill run")));
+		}
+	}
+	SIFT_HOST_CATCH();
+	if (st != SIFT_STATUS_OK && in_aborting) {
 		elog(LOG, "sift: rowlock spill read failed during abort; falling back to stripe sweep");
-		io->b1 = false;
+		*out_value = false;
+		return SIFT_STATUS_OK;
 	}
 	return st;
 }
+F2_LEAF(SiftStatus, sift_table_pg_spill_read, (BufFile *in_file, void *in_dst, uint64 in_bytes, bool in_aborting, uint64 *out_value, SiftErrBuf *err)) {
+	SiftStatus st;
+	*out_value = 0;
+	SIFT_HOST_TRY(err, st) {
+		*out_value = BufFileReadMaybeEOF(in_file, in_dst, (Size) in_bytes, true);
+	}
+	SIFT_HOST_CATCH();
+	if (st != SIFT_STATUS_OK && in_aborting) {
+		elog(LOG, "sift: rowlock spill read failed during abort; falling back to stripe sweep");
+		*out_value = 0;
+		return SIFT_STATUS_OK;
+	}
+	return st;
+}
+F2_LEAF(SiftStatus, sift_table_pg_spill_close, (BufFile *in_file, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		ResourceOwner volatile oo = CurrentResourceOwner;
+		PG_TRY();
+		{
+			if (spill_resowner)
+				CurrentResourceOwner = spill_resowner;
+			BufFileClose(in_file);
+		}
+		PG_FINALLY();
+		{
+			CurrentResourceOwner = oo;
+		}
+		PG_END_TRY();
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_spill_reset, (SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (spill_resowner) {
+			ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_BEFORE_LOCKS, false, true);
+			ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_LOCKS, false, true);
+			ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_AFTER_LOCKS, false, true);
+			ResourceOwnerDelete(spill_resowner);
+			spill_resowner = NULL;
+		}
+		sift_shm_drop_context(&spill_cx);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cur_fxid, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetCurrentFullTransactionId())); }
+F2_LEAF(SiftStatus, sift_table_pg_top_fxid, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetTopFullTransactionId())); }
+F2_LEAF(SiftStatus, sift_table_pg_top_fxid_if_assigned, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetTopFullTransactionIdIfAny())); }
+F2_LEAF(SiftStatus, sift_table_pg_xact_xmin, (uint32 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TransactionXmin); }
+F2_LEAF(SiftStatus, sift_table_pg_isolation_xact_snap, (bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = IsolationUsesXactSnapshot()); }
+F2_LEAF(SiftStatus, sift_table_pg_latest_snap, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GetLatestSnapshot()); }
+F2_LEAF(SiftStatus, sift_table_pg_lock_2pc_acquire, (uint32 in_dbid, uint32 in_relid, uint64 in_tid, int in_mode, bool in_first, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		SET_LOCKTAG_TUPLE(tag, in_dbid, in_relid, (BlockNumber) (in_tid >> 16), (OffsetNumber) (in_tid & 0xFFFF));
+		(void) LockAcquire(&tag, (LOCKMODE) in_mode, false, false);
+		if (in_first) {
+			SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, SIFT_F2_ROW_2PC_LOCK_BLKNO);
+			(void) LockAcquire(&tag, RowShareLock, false, false);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_lock_2pc_present, (uint32 in_dbid, uint32 in_relid, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		int n = 0;
+		SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, SIFT_F2_ROW_2PC_LOCK_BLKNO);
+		pfree(GetLockConflicts(&tag, ExclusiveLock, &n));
+		*out_value = n > 0;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_lock_2pc_probe, (uint32 in_dbid, uint32 in_relid, uint64 in_tid, int in_mode, TM_FailureData *in_tmfd, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		int n = 0;
+		TransactionId prep = InvalidTransactionId;
+		VirtualTransactionId *h;
+		SET_LOCKTAG_TUPLE(tag, in_dbid, in_relid, (BlockNumber) (in_tid >> 16), (OffsetNumber) (in_tid & 0xFFFF));
+		h = GetLockConflicts(&tag, (LOCKMODE) in_mode, &n);
+		for (int i = 0; i < n && !TransactionIdIsValid(prep); i++) {
+			bool more;
+			prep = TwoPhaseGetXidByVirtualXID(h[i], &more);
+		}
+		in_tmfd->xmax = prep;
+		pfree(h);
+		*out_value = prep != InvalidTransactionId;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_lock_page_acquire, (uint32 in_dbid, uint32 in_relid, uint32 in_blk, int in_mode, bool in_dontwait, bool in_top, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		ResourceOwner cur = CurrentResourceOwner;
+		SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, (BlockNumber) in_blk);
+		if (in_top)
+			CurrentResourceOwner = TopTransactionResourceOwner;
+		*out_value = LockAcquire(&tag, (LOCKMODE) in_mode, false, in_dontwait) != LOCKACQUIRE_NOT_AVAIL;
+		CurrentResourceOwner = cur;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_lock_page_release, (uint32 in_dbid, uint32 in_relid, uint32 in_blk, int in_mode, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, (BlockNumber) in_blk);
+		(void) LockRelease(&tag, (LOCKMODE) in_mode, false);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_mx_read, (uint32 in_mx, MultiXactMember **in_members, int *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GetMultiXactIdMembers(in_mx, in_members, false, false)); }
+F2_LEAF(SiftStatus, sift_table_pg_mx_grow, (uint32 in_base, uint32 in_first, uint32 in_first_st, uint32 in_st, uint32 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		MultiXactIdSetOldestMember();
+		*out_value = MultiXactIdIsValid(in_base)
+			? MultiXactIdExpand(in_base, GetCurrentTransactionId(), (MultiXactStatus) in_st)
+			: MultiXactIdCreate(in_first, (MultiXactStatus) in_first_st, GetCurrentTransactionId(), (MultiXactStatus) in_st);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_xact_wait, (uint32 in_xid, SiftErrBuf *err)) { SIFT_LEAF_TRY(XactLockTableWait(in_xid, NULL, NULL, XLTW_None)); }
+F2_LEAF(SiftStatus, sift_table_pg_xact_wait_tuple, (Relation in_rel, uint32 in_xmax, uint64 in_tid, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		ItemPointerData wf;
+		sift_tbl_tid_unpack(&wf, in_tid);
+		XactLockTableWait(in_xmax, in_rel, &wf, XLTW_Lock);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_rowlock_gucs, (uint64 *out_buckets, uint64 *out_backends, uint32 *out_proc, uint64 *out_prepared, int64 *out_cache, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (esc_buckets_cfg == 0)
+			esc_buckets_cfg = (uint32) Max(SIFT_ESC_BUCKETS, MaxBackends + max_prepared_xacts);
+#ifdef SIFT_TESTING
+		*out_buckets = (uint64) esc_buckets_cfg | ((uint64) (uint32) sift_test_esc_buckets << 32);
+#else
+		*out_buckets = (uint64) esc_buckets_cfg;
+#endif
+		*out_backends = (uint64) (uint32) (MaxBackends + NUM_AUXILIARY_PROCS);
+		*out_proc = (uint32) MyProcNumber;
+		*out_prepared = (uint64) (uint32) max_prepared_xacts | ((uint64) (uint32) max_locks_per_xact << 32);
+		*out_cache = (int64) ((uint64) (uint32) sift_backend_cache_kb | ((uint64) (uint32) temp_file_limit << 32));
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_ovf_dsa_area, (pg_atomic_uint32 *in_handle, int in_tranche, bool in_init, bool in_create, dsa_area **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = ovf_area_try(in_handle, in_tranche, in_init, in_create)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_read_page, (const char *(*in_read) (void *, BlockNumber, char *), void *in_ctx, uint32 in_blk, char *in_dst, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_read(in_ctx, in_blk, in_dst)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_visible, (bool (*in_visible) (void *, TransactionId, CommandId), void *in_ctx, uint32 in_xmin, uint32 in_cid, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_visible(in_ctx, in_xmin, in_cid)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_watch, (bool (*in_call) (void *, BlockNumber, const char *, uint32), void *in_state, uint32 in_blk, const char *in_page, uint32 in_from, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_call(in_state, in_blk, in_page, in_from)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_reverse, (void (*in_call) (void *, const char *, int), void *in_state, const char *in_page, int in_depth, SiftErrBuf *err)) { SIFT_LEAF_TRY(in_call(in_state, in_page, in_depth)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_trail_page, (const char *(*in_call) (void *, int, uint32 *, uint32 *), void *in_trail, int in_i, uint32 *out_first, uint32 *out_nrec, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_call(in_trail, in_i, out_first, out_nrec)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_page_src, (const char *(*in_page) (void *, int, uint32 *), void *in_ctx, int in_idx, uint32 *out_nrec, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_page(in_ctx, in_idx, out_nrec)); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_chain_out, (void (*in_call) (void *, void *), void *in_state, void *in_batch, SiftErrBuf *err)) { SIFT_LEAF_TRY(in_call(in_state, in_batch)); }
 static void f2_cdxl_wal_finish(Buffer b0, uint8 f0, Buffer b1, uint8 info) {
 	XLogRecPtr lsn;
 	XLogRegisterBuffer(0, b0, f0);

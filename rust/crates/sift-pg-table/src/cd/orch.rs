@@ -25,9 +25,7 @@ unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBa
 }
 impl CarryPages {
     fn emit(&mut self, p: &mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError> {
-        let (p1, p3) = (chain_out_page_cb as *mut c_void, ptr::from_mut(p).cast());
-        let p2 = ptr::from_mut(self).cast();
-        crate::leaf::cd_callback_op(&mut crate::leaf::CSiftF2PgIo { a: 6, p1, p2, p3, ..Default::default() })
+        crate::f2::pg::cd_chain_out(chain_out_page_cb, ptr::from_mut(self).cast(), p)
     }
 }
 pub struct CarryChain {

@@ -34,7 +34,6 @@ use crate::host::{
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
-use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
     CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_corrupt_raise, fold_value,
     sift_col_delta_horizon_status,

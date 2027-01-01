@@ -2,7 +2,6 @@ use crate::am::opts::sift_tbl_f2_load_options;
 use crate::types::CSiftColDeltaPartMap;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_base::zero::FromZeros;
 pub mod am;
 pub mod aux;
 pub mod cache;
@@ -38,7 +37,7 @@ use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::partlist_stream::EntryVisitor;
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -115,34 +114,6 @@ pub fn dvd_part_takes(d: &sift_pg_base::abi::sift_types::CSiftPartDesc) -> bool 
     d.dv_blk != crate::common::INVALID_BLOCK_NUMBER
         && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
         && d.ndead > 0
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PgIo {
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub p2: *mut c_void,
-    pub p3: *mut c_void,
-    pub p4: *mut c_void,
-    pub cp0: *const c_void,
-    pub cp1: *const c_void,
-    pub u0: u64,
-    pub u1: u64,
-    pub u2: u64,
-    pub i0: i64,
-    pub i1: i64,
-    pub a: u32,
-    pub b: u32,
-    pub c: u32,
-    pub b0: bool,
-    pub b1: bool,
-    pub b2: bool,
-}
-sift_pg_base::from_zeros!(CSiftF2PgIo);
-impl Default for CSiftF2PgIo {
-    fn default() -> Self {
-        FromZeros::new_zeroed()
-    }
 }
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
@@ -318,10 +289,6 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     reset_shred_keys: tbl_reset_shred_keys_rs,
     key_leaf: Some(crate::f2::api_ddl::sift_tbl_f2_key_leaf_c),
 };
-#[inline]
-pub fn cd_callback_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_f2_pg_lock_op_try(15, io)) }
-}
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]
 pub fn sift_f2_pg_point(name: &core::ffi::CStr) {
@@ -414,8 +381,5 @@ pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
             | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)
             | (u8::from(sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) << 2)
     }
-}
-sift_pg_base::pg_status! {
-    pub fn sift_f2_pg_lock_op_try(op: c_int, io: &mut CSiftF2PgIo);
 }
 use crate::host::sift_r3_lru_hold;

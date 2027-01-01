@@ -247,26 +247,19 @@ impl<'a, F: Copy> PageVisit<'a, F> {
 }
 impl PageVisit<'_, WatchVisitFn> {
     pub fn visit(&self, blk: u32, page: &[u8], from_used: u32) -> Result<bool, SiftError> {
-        let (p1, cp0) = (self.call as *mut c_void, page.as_ptr().cast());
-        let mut io = CSiftF2PgIo { a: 2, p1, p2: self.state, cp0, b: blk, c: from_used, ..Default::default() };
-        crate::leaf::cd_callback_op(&mut io)?;
-        Ok(io.b0)
+        crate::f2::pg::cd_watch(self.call, self.state, blk, page.as_ptr().cast(), from_used)
     }
 }
 impl PageVisit<'_, ReverseVisitFn> {
     pub fn visit(&self, page: &[u8], depth: c_int) -> Result<(), SiftError> {
-        let (p1, cp0) = (self.call as *mut c_void, page.as_ptr().cast());
-        let i0 = i64::from(depth);
-        crate::leaf::cd_callback_op(&mut CSiftF2PgIo { a: 3, p1, p2: self.state, cp0, i0, ..Default::default() })
+        crate::f2::pg::cd_reverse(self.call, self.state, page.as_ptr().cast(), depth)
     }
 }
 /// Page `i` of a trail: the sequence of its first record, how many records it holds, and its bytes.
 #[cfg(feature = "testing")]
 pub fn cd_trail_page(trail: &mut Trail, i: c_int) -> Result<(u32, u32, &[u8]), SiftError> {
-    let (p1, p2) = (trail_page_at_cb as *mut c_void, ptr::from_mut(trail).cast());
-    let mut io = CSiftF2PgIo { a: 4, p1, p2, i0: i64::from(i), ..Default::default() };
-    crate::leaf::cd_callback_op(&mut io)?;
-    Ok((io.b, io.c, unsafe { opt_slice(io.cp1.cast::<u8>(), BLCKSZ) }))
+    let got = crate::f2::pg::cd_trail_page(trail_page_at_cb, ptr::from_mut(trail).cast(), i)?;
+    Ok((got.first, got.nrec, unsafe { opt_slice(got.page.cast::<u8>(), BLCKSZ) }))
 }
 pub fn cd_foreign_env(
     rel: Option<&HostRel>,

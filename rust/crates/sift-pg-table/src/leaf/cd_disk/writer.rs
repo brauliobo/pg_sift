@@ -1,5 +1,4 @@
 use crate::cd::dir_cov_pg::CSiftColDeltaPageReader;
-use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::*;
 use crate::leaf::dispatch::cd::*;
 use core::ffi::CStr;
@@ -18,10 +17,8 @@ impl CSiftColDeltaPageReader {
     ) -> Result<Option<&'static CStr>, SiftError> {
         assert!(page.len() >= BLCKSZ, "a delta page does not fit the buffer");
         let read = if directory { self.read_dir } else { self.read };
-        let (p1, p3) = (read as *mut c_void, page.as_mut_ptr().cast());
-        let mut io = CSiftF2PgIo { a: 0, p1, p2: self.ctx, p3, b: blk, ..Default::default() };
-        crate::leaf::cd_callback_op(&mut io)?;
-        Ok((!io.cp1.is_null()).then(|| unsafe { CStr::from_ptr(io.cp1.cast()) }))
+        let why = crate::f2::pg::cd_read_page(read, self.ctx, blk, page.as_mut_ptr().cast())?;
+        Ok((!why.is_null()).then(|| unsafe { CStr::from_ptr(why) }))
     }
 }
 pub unsafe fn cdd_extract_blk_try(

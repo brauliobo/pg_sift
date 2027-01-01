@@ -36,7 +36,6 @@ use crate::host::{
     sift_manifest_read_col_delta, sift_mem_budget_bytes, sift_part_tail_commit_heads, sift_part_tail_page_check,
     sift_part_tail_read_current, sift_xid_horizon_status,
 };
-use crate::leaf::CSiftF2PgIo;
 pub use crate::leaf::cd_disk::cb::*;
 pub use crate::leaf::cd_disk::writer::*;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
@@ -167,12 +166,10 @@ pub unsafe fn cdc_page_recs_begin_try(
     src: &CSiftColDeltaPageSource,
     idx: c_int,
 ) -> Result<crate::cd::exec::PageRecords, SiftError> {
-    let mut io =
-        CSiftF2PgIo { a: 5, p1: (src.page as *mut u8).cast(), p2: src.ctx, i0: i64::from(idx), ..Default::default() };
-    crate::leaf::cd_callback_op(&mut io)?;
-    let page = unsafe { io.cp1.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_ref() }
+    let got = crate::f2::pg::cd_page_src(src.page, src.ctx, idx)?;
+    let page = unsafe { got.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_ref() }
         .ok_or_else(|| SiftError::corrupt_data("null column delta page"))?;
-    unsafe { sift_rs_cdc_page_recs_extract(page, idx, src.skip, io.b) }
+    unsafe { sift_rs_cdc_page_recs_extract(page, idx, src.skip, got.nrec) }
 }
 pub unsafe fn cdc_decode_move_tid(
     buf: &[u8; crate::common::SIFT_COL_DELTA_MAX_REC_BYTES],

@@ -1,7 +1,7 @@
 use super::*;
 use sift_pg_base::pg::RelFields;
 /* ---- Fast-intent host hooks ---- */
-fn fi_gucs() -> CSiftF2PgIo {
+fn fi_gucs() -> crate::leaf::RowlockGucs {
     crate::leaf::lock_rowlock_gucs()
 }
 pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
@@ -196,16 +196,16 @@ pub fn esc_rel_ids(rel: &sift_abi::HostRel) -> (RelFileLocator, u32, u32) {
     (RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number }, lr.dbId, lr.relId)
 }
 pub fn esc_max_prepared() -> c_int {
-    fi_gucs().u2 as c_int
+    fi_gucs().prepared as c_int
 }
 pub fn esc_max_locks_per_xact() -> c_int {
-    (fi_gucs().u2 >> 32) as c_int
+    (fi_gucs().prepared >> 32) as c_int
 }
 pub fn esc_backend_cache_kb() -> c_int {
-    fi_gucs().i0 as c_int
+    fi_gucs().cache as c_int
 }
 pub fn esc_temp_file_limit() -> c_int {
-    (fi_gucs().i0 >> 32) as c_int
+    (fi_gucs().cache >> 32) as c_int
 }
 pub fn esc_page_lock_try(
     db: u32,

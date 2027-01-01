@@ -12,10 +12,10 @@ pub struct RowLockShm {
     entries: &'static [UnsafeCell<PartEscEntry>],
 }
 fn backends() -> usize {
-    (crate::leaf::lock_rowlock_gucs().u1 as i32).max(0) as usize
+    (crate::leaf::lock_rowlock_gucs().backends as i32).max(0) as usize
 }
 fn configured_buckets() -> u32 {
-    crate::leaf::lock_rowlock_gucs().u0 as u32
+    crate::leaf::lock_rowlock_gucs().buckets as u32
 }
 fn table_bytes() -> usize {
     let n = backends();
@@ -94,7 +94,7 @@ impl RowLockShm {
                 procs: sift_pg_base::guard::opt_slice(procs, n),
                 active: sift_pg_base::guard::opt_slice(active, active_words(n)),
                 counts: &layout.fast,
-                me: crate::leaf::lock_rowlock_gucs().c as usize,
+                me: crate::leaf::lock_rowlock_gucs().proc as usize,
                 stripe_of: intent_stripe,
             };
             let entries = sift_pg_base::guard::opt_slice(entries, SIFT_ESC_STRIPES * layout.buckets as usize);
@@ -130,7 +130,7 @@ impl RowLockShm {
         entries.filter(|e| holds(e)).map(|e| e.top_xid).collect()
     }
     fn directory_cap(self) -> u32 {
-        let test_cap = (crate::leaf::lock_rowlock_gucs().u0 >> 32) as i32;
+        let test_cap = (crate::leaf::lock_rowlock_gucs().buckets >> 32) as i32;
         if test_cap > 0 { self.layout.buckets.min(test_cap as u32) } else { self.layout.buckets }
     }
     /// Changes the entry of this transaction in the directory; false when it has none, or no new one fits.
