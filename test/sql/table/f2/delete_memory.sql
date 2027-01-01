@@ -30,4 +30,4 @@ SELECT :few_peak > 0 AS measured, :many_peak - :few_peak AS more_bytes_with_more
 SELECT count(*), min(id) FILTER (WHERE id > 100), sum(v) = 540000::int8 * 540001 / 2 - 4901::int8 * 5100 / 2 AS other_rows_kept FROM many_parts;
 
 DROP TABLE few_parts, many_parts;
-DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift_test, pg_sift;
