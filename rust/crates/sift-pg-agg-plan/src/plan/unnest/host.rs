@@ -46,7 +46,6 @@ impl Default for SiftUnPgNode {
     }
 }
 pub(crate) mod requests {
-    use sift_abi::{HostPlannerInfo, PgNode};
 
     macro_rules! request {
     ($name:ident { $($field:ident: $ty:ty),* }) => {

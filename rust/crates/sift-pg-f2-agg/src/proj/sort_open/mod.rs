@@ -359,7 +359,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
             let output = sift_pg_base::guard::opt_slice_mut(pv, copies as usize);
             for (val, one) in vals.iter().zip(output.chunks_exact_mut(s.hv.preds.len())) {
                 let prepared = sift_agg_in_seek_preds(&s.hv.preds, idx, val, one);
-                preds_vec.push(CountedArray::from_slice(prepared)?);
+                preds_vec.push(CountedArray::from_raw(prepared.as_ptr(), prepared.len())?);
             }
         } else {
             preds_vec.push(s.hv.preds);

@@ -1,7 +1,6 @@
 use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftParMemBudget, PG_DEBUG1, PG_LOG, SAGG_P_ROWS,
 };
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check, is_parallel_worker,
     my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_par_budget_close,

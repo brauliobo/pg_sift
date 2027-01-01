@@ -272,7 +272,7 @@ pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
 }
 pub fn array_sort_keys(elem: u64, datum: u64) -> Result<sift_host::StackVec<i64, 64>, SiftError> {
     let array = pg::array_info(datum)?;
-    let data = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.array)?)?;
+    let data = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(array.array)? })?;
     let n = data.count as usize;
     let nulls = unsafe { guard::opt_slice(data.nulls.cast::<bool>(), n) };
     let mut keys = sift_host::StackVec::with_capacity(n);

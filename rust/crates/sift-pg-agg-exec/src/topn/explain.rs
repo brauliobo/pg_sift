@@ -96,8 +96,7 @@ fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: b
 }
 
 pub fn sift_agg_topn_explain_fetches(es: &PgExplainState, n: u64) -> Result<(), SiftError> {
-    // SAFETY: `es` is live for the duration of EXPLAIN.
-    Ok(guard(|| unsafe {
+    Ok(guard(|| {
         let mut ln = ExplainLine::new(c"Ordered Read");
         sift_explain_int(es, &mut ln, c"Heap Fetches", None, Some(c"heap fetches"), n as i64, SIFT_XI_KEEP);
         sift_explain_end(es, ln);

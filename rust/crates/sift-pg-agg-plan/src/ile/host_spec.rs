@@ -584,7 +584,8 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(spec: *const CSiftAggSpec, sour
                 });
                 own.keys = CountedArray::from_raw(keys.as_ptr(), keys.len())?;
                 own.calls = CountedArray::from_raw(calls.as_ptr(), calls.len())?;
-                own.indexqual = mutate_src_vars(PgRef::from_raw(own.indexqual.cast()), sp, source, table, index_var)?.cast();
+                own.indexqual =
+                    mutate_src_vars(PgRef::from_raw(own.indexqual.cast()), sp, source, table, index_var)?.cast();
                 own.filter = mutate_src_vars(PgRef::from_raw(own.filter.cast()), sp, source, table, index_var)?.cast();
                 let mut pgx: *mut PgList = ptr::null_mut();
                 for item in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(own.pgexpr.cast()) {

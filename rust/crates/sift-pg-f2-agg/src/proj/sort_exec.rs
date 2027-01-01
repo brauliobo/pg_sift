@@ -295,7 +295,7 @@ impl SortScan {
                 let kept = preds.iter().filter(on_key);
                 let kept = kept.copied().collect::<Vec<_>>();
                 let kept = McxtRef::from_raw(ptr::null_mut()).alloc_slice(&kept)?;
-                own_preds = CountedArray::from_slice(kept)?;
+                own_preds = CountedArray::from_raw(kept.as_ptr(), kept.len())?;
             }
             let (cursor, seeked) = sift_r3_pg_sort_cursor_on_seek(read, self.pps, self.sv.spec, &preds, self.seek_cx)?;
             self.stats.nseeked += c_int::from(seeked);

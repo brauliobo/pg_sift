@@ -111,7 +111,7 @@ fn exec_agg_path_avgs_ok_inner(run: AggScanRun<'_>, snap: &HostSnap) -> Result<b
             continue;
         }
         let (mut probe, calls) = sift_rs_exec_path_avg_probe(sp);
-        probe.calls = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&calls)?.into_raw();
+        probe.calls = unsafe { sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&calls)?.into_raw() };
         let n = probe.calls.count();
         let nu = calls.len();
         let mut nulls = vec![false; nu.max(1)];

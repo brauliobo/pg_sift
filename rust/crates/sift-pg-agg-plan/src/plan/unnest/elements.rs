@@ -21,9 +21,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     cb_finish, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode,
-    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, make_const,
-    make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
-    text_datum_to_cstr,
+    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, make_const, make_string_cstr, make_var,
+    mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::agg_node_may_raise;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;

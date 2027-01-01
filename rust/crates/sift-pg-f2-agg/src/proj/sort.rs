@@ -105,12 +105,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(host: *const CSiftAggProjHost) ->
         rel: h.rel,
         store: h.store,
         heap: h.heap,
-        preds: unsafe {
-            sift_pg_base::abi::counted::CountedArray::from_slice(sift_pg_base::guard::opt_slice(
-                h.preds.cast(),
-                h.npreds.max(0) as usize,
-            ))?
-        },
+        preds: unsafe { sift_pg_base::abi::counted::CountedArray::from_raw(h.preds.cast(), h.npreds.max(0) as usize)? },
         store_ncols: store.ncols,
         time_cols: store.spec.time_cols.map(|col| col as i16),
     })
