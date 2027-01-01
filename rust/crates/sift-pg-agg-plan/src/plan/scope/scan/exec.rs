@@ -121,20 +121,6 @@ impl SourcePlan {
     }
 }
 
-#[cfg(test)]
-fn router_counts([kept, total, parts, _]: [u64; 4]) -> (i64, i64, u32) {
-    (kept as i64, total as i64, parts as u32)
-}
-
-#[test]
-fn routed_scan_charges_each_partition() {
-    let (kept, total, parts) = router_counts([4, 8, 3, 0]);
-    let price = source_scan_price(
-        1, true, kept, total, parts, 12.0, 0.0, 1.0, 20.0, 5.0, 0.0, false, 0, false, false, false, 0.0,
-    );
-    assert_eq!(price, 26.0);
-}
-
 /// A source with its relations open and the conditions of the query on it.
 #[derive(Clone, Copy, Debug)]
 struct ScopeScanSource {

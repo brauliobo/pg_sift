@@ -3,6 +3,14 @@ use sift_scope_plan::route_plan::{
     rank_and_combine_routes, route_cand_better,
 };
 
+use sift_scope_plan::scan::source_scan_price;
+
+#[test]
+fn routed_scan_charges_each_partition() {
+    let price = source_scan_price(1, true, 4, 8, 3, 12.0, 0.0, 1.0, 20.0, 5.0, 0.0, false, 0, false, false, false, 0.0);
+    assert_eq!(price, 26.0);
+}
+
 #[test]
 fn card_route_share_yao_and_refusals() {
     assert_eq!(card_route_share(false, 100, 100_000, 0.2, 0.05), (1.0, RouteWhyCode::NoCardStats));
