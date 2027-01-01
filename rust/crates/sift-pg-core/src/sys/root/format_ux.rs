@@ -124,21 +124,37 @@ pub extern "C" fn sift_ux_should_emit_build(
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-macro_rules! ux_lines {
-    ($($name:ident => $format:ident),* $(,)?) => {$(
-        pub unsafe extern "C" fn $name(buf:*mut c_char,len:usize,op:*const SiftUxOp)->*const c_char{
-            unsafe {
-                let text=op.as_ref().map(|op|$format(&op_view(op),quiet_build_notice())).unwrap_or_default();
-                write_cstr_buf(opt_slice_mut(buf.cast(),len),text.as_bytes());
-            }
-            buf
-        }
-    )*};
+fn summary_line(dst: &mut [u8], op: Option<UxOpView<'_>>, format: fn(&UxOpView<'_>, bool) -> String) {
+    let text = op.map(|op| format(&op, quiet_build_notice())).unwrap_or_default();
+    write_cstr_buf(dst, text.as_bytes());
 }
-ux_lines! {
-    sift_ux_build_line => format_build_line,
-    sift_ux_vacuum_line => format_vacuum_line,
-    sift_ux_maintain_line => format_maintain_line,
-    sift_ux_upgrade_line => format_upgrade_line,
-    sift_ux_check_line => format_check_line,
+pub unsafe extern "C" fn sift_ux_build_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
+    unsafe {
+        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_build_line);
+    }
+    buf
+}
+pub unsafe extern "C" fn sift_ux_vacuum_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
+    unsafe {
+        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_vacuum_line);
+    }
+    buf
+}
+pub unsafe extern "C" fn sift_ux_maintain_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
+    unsafe {
+        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_maintain_line);
+    }
+    buf
+}
+pub unsafe extern "C" fn sift_ux_upgrade_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
+    unsafe {
+        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_upgrade_line);
+    }
+    buf
+}
+pub unsafe extern "C" fn sift_ux_check_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
+    unsafe {
+        summary_line(opt_slice_mut(buf.cast(), len), op.as_ref().map(|op| op_view(op)), format_check_line);
+    }
+    buf
 }

@@ -143,11 +143,11 @@ pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const
     }
 }
 #[derive(Debug)]
-pub struct FilterView<'a> {
+pub struct FilterRows<'a> {
     sbs: &'a [SiftFilterSB],
     rows: &'a [[u64; SIFT_OFFMASK_WORDS]],
 }
-impl<'a> FilterView<'a> {
+impl<'a> FilterRows<'a> {
     /// # Safety
     /// Both arrays are initialized and remain readable for the borrow.
     pub unsafe fn borrow(f: &'a SiftFilter) -> Self {

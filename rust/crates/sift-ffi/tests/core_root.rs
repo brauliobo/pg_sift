@@ -5,7 +5,7 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_runtime::root::extent::{ReleaseExtents, SiftExtVec, SiftExtent};
 use sift_pg_runtime::root::filter::{
-    FilterView, sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_sb,
+    FilterRows, sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_sb,
 };
 use sift_pg_runtime::root::format_ux::sift_rs_span_fail_msg;
 use sift_pg_runtime::root::format_ux::{
@@ -286,7 +286,7 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
         offmask[0] = (1u64 << 0) | (1u64 << 5);
         sift_filter_add_page(f, 3, offmask.as_ptr());
-        let view = FilterView::borrow(&*f);
+        let view = FilterRows::borrow(&*f);
         assert!(view.has((3u64 << 16) | 1));
         assert!(view.has((3u64 << 16) | 6));
         assert!(!view.has((3u64 << 16) | 2));

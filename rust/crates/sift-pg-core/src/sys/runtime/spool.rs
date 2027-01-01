@@ -4,7 +4,7 @@ use crate::sys::runtime::arena::{
     StackFmt, sift_util_current_mcxt, sift_util_raise, sift_util_spool_arena_data_off, sift_util_spool_arena_next_off,
     sift_util_spool_spin_acquire, sift_util_spool_spin_init, sift_util_spool_spin_release,
 };
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::mem::MaybeUninit;
@@ -73,8 +73,8 @@ impl CSiftSpool<'_> {
 }
 
 #[repr(C)]
-struct Block {
-    next: UnsafeCell<MaybeUninit<usize>>,
+struct SpoolBlock {
+    next: Cell<usize>,
     data: UnsafeCell<[MaybeUninit<u8>; SPOOL_BLOCK_DATA]>,
 }
 
@@ -82,7 +82,7 @@ struct Block {
 pub struct SpoolArena<'a> {
     lock: NonNull<SiftSpoolArena>,
     tail: &'a SpoolArenaTail,
-    blocks: &'a [Block],
+    blocks: &'a [UnsafeCell<MaybeUninit<SpoolBlock>>],
 }
 impl core::fmt::Debug for SpoolArena<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -96,17 +96,17 @@ impl<'a> SpoolArena<'a> {
         let lock = NonNull::new(arena)?;
         unsafe {
             let tail = &*arena.byte_add(sift_util_spool_arena_next_off()).cast::<SpoolArenaTail>();
-            let data = arena.byte_add(sift_util_spool_arena_data_off()).cast::<Block>();
+            let data = arena.byte_add(sift_util_spool_arena_data_off()).cast::<UnsafeCell<MaybeUninit<SpoolBlock>>>();
             let blocks = sift_pg_base::guard::opt_slice(data, tail.nblocks);
             Some(Self { lock, tail, blocks })
         }
     }
-    fn block(self, id: usize) -> &'a Block {
-        &self.blocks[id - 1]
+    fn block(self, id: usize) -> &'a SpoolBlock {
+        // Only linked blocks are reachable. take initializes the link before publication.
+        unsafe { &*self.blocks[id - 1].get().cast::<SpoolBlock>() }
     }
     fn next_of(self, id: usize) -> usize {
-        // SAFETY: a block in a chain has its link written before the chain is read.
-        unsafe { (*self.block(id).next.get()).assume_init() }
+        self.block(id).next.get()
     }
     fn used(self) -> usize {
         self.tail.live.load(Ordering::Acquire) as usize
@@ -124,10 +124,10 @@ impl<'a> SpoolArena<'a> {
             last = next;
             n += 1;
         }
+        let link = &self.block(last).next;
         unsafe {
-            let link = self.block(last).next.get();
             sift_util_spool_spin_acquire(self.lock.as_ptr());
-            (*link).write(*self.tail.free.get());
+            link.set(*self.tail.free.get());
             *self.tail.free.get() = first;
             self.tail.live.fetch_sub(n * SPOOL_BLOCK_BYTES as u64, Ordering::SeqCst);
             sift_util_spool_spin_release(self.lock.as_ptr());
@@ -140,10 +140,12 @@ impl<'a> SpoolArena<'a> {
             let next = &mut *self.tail.next.get();
             let mut id = *free;
             if id != 0 {
-                *free = (*self.block(id).next.get()).assume_init();
+                *free = self.block(id).next.get();
             } else if *next < self.blocks.len() {
                 *next += 1;
                 id = *next;
+                let block = self.blocks[id - 1].get().cast::<SpoolBlock>();
+                (&raw mut (*block).next).write(Cell::new(0));
             }
             if id != 0 {
                 self.tail.live.fetch_add(SPOOL_BLOCK_BYTES as u64, Ordering::SeqCst);
@@ -165,12 +167,12 @@ impl<'a> SpoolArena<'a> {
                     break;
                 }
                 if sp.last != 0 {
-                    unsafe { (*self.block(sp.last).next.get()).write(next) };
+                    self.block(sp.last).next.set(next);
                 } else {
                     sp.sref.first = next;
                 }
                 sp.last = next;
-                unsafe { (*self.block(next).next.get()).write(0) };
+                self.block(next).next.set(0);
             }
             let src = &data[written..written + step.chunk_len];
             unsafe {
