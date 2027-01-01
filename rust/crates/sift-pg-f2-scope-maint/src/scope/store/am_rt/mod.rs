@@ -444,7 +444,7 @@ pub(super) unsafe fn checkpoint_pairs_changed(
     }
 }
 pub(super) unsafe fn deltas_unread(
-    base: *mut u8,
+    base: &sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     previous: &CDerivedLedger,
     for_refresh: bool,
@@ -461,7 +461,8 @@ pub(super) unsafe fn deltas_unread(
     };
     let (mut meta, plan) = unsafe { open_summary_plan(base, index, &*previous.records) };
     unsafe {
-        let unread = sift_f2s_plan_deltas_unread(base, index, (&raw const meta), plan.cast(), min_absorb.into());
+        let unread =
+            sift_f2s_plan_deltas_unread(base.as_ptr().cast(), index, (&raw const meta), plan.cast(), min_absorb.into());
         sift_scope_meta_close(&mut meta);
         unread
     }
@@ -518,14 +519,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
     if unsafe {
         scope_pairs_refresh_needed(index, previous, for_refresh, true)
             || !sift_scope_am_links_base_rows(index)
-            || deltas_unread(base.cast(), index, prev, for_refresh)
+            || deltas_unread(&*base, index, prev, for_refresh)
     } {
         return true;
     }
     prev.n > 0 && unsafe { sift_scope_cow_needs_repack(index, (&raw const (*prev.records).part).cast()) }
 }
 pub(super) unsafe fn open_summary_plan(
-    base: *mut u8,
+    base: &sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     root: &CDerivedRecord,
 ) -> (SiftScopeMetaC, *const CPlanSnapshot) {
@@ -539,7 +540,7 @@ pub(super) unsafe fn open_summary_plan(
             (&raw mut meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
         );
-        crate::pg_result(base.cast(), || sift_pg_w4_plan_cache_get(base.cast(), &mut plan));
+        crate::pg_result(base.as_ptr(), || sift_pg_w4_plan_cache_get(base.as_ptr(), &mut plan));
     }
     (meta, plan)
 }

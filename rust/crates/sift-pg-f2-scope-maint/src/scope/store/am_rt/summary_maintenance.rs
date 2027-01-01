@@ -30,7 +30,7 @@ pub(super) unsafe fn track_scope_record(
 }
 pub(super) unsafe fn link_covered_rows(
     index: *mut sift_abi::HostRel,
-    base: *mut u8,
+    base: &sift_abi::HostRel,
     root: &CDerivedRecord,
     build: &mut CDerivedBuild,
 ) {
@@ -39,7 +39,7 @@ pub(super) unsafe fn link_covered_rows(
     }
     let (mut meta, plan) = unsafe { super::open_summary_plan(base, index, root) };
     unsafe {
-        build.ledger.header.total_linked_rows = sift_f2s_named_rows(&*(*base.cast::<CDerivedBase>()).rel, plan, &meta);
+        build.ledger.header.total_linked_rows = sift_f2s_named_rows(base, plan, &meta);
         build.ledger.links_base_rows = true;
         build.ledger.scope_absorbed = meta.absorbed.len > 0;
         sift_scope_meta_close(&mut meta);
@@ -273,11 +273,11 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 build_ptr.cast(),
             );
             crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, &staging));
-            link_covered_rows(index, base.rel.cast(), &record, build);
+            link_covered_rows(index, &*base.rel, &record, build);
             return SIFT_MSTEP_MORE;
         }
         track_scope_record(index, build, &mut record);
-        append_and_link_record(index, base.rel.cast(), build_ptr, build, &record);
+        append_and_link_record(index, &*base.rel, build_ptr, build, &record);
         if result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER {
             SIFT_MSTEP_MORE
         } else {
@@ -379,13 +379,13 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         build.ledger.n = 0;
         build.ledger.header.total_derived_bytes = 0;
         build.ledger.total_slack_bytes = 0;
-        append_and_link_record(index, base.rel.cast(), build_ptr, build, &root);
+        append_and_link_record(index, &*base.rel, build_ptr, build, &root);
         true
     }
 }
 unsafe fn append_and_link_record(
     index: *mut sift_abi::HostRel,
-    base_rel: *mut u8,
+    base_rel: &sift_abi::HostRel,
     build_ptr: *mut CDerivedBuild,
     build: &mut CDerivedBuild,
     rec: &CDerivedRecord,
