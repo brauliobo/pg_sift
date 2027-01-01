@@ -284,55 +284,54 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
         Ok(())
     }
 }
-fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_void, SiftError> {
+fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<Option<&[u8]>, SiftError> {
     unsafe {
         let l = &*s.col_leaf[i];
         let doc = match fetch_doc(s, tag, l.attno)? {
             Document::Missing => {
                 return Err(SiftError::invariant("a row the aggregate scan keeps is there when its document is read"));
             }
-            Document::Null => return Ok(ptr::null()),
+            Document::Null => return Ok(None),
             Document::Value(doc) => doc,
         };
-        if list_len(l.path.cast()) == 1 {
-            let rm =
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path).try_run()?;
-            return Ok(rm.p1);
+        let member = if list_len(l.path.cast()) == 1 {
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path).try_run()?.p1
+        } else {
+            let rp =
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 3, u64s_0: doc as u64, p0: l.path, p1: s.batch_cx)
+                    .try_run()?;
+            if !rp.b0 {
+                return Ok(None);
+            }
+            rp.p2
+        };
+        if member.is_null() {
+            return Ok(None);
         }
-        let rp =
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 3, u64s_0: doc as u64, p0: l.path, p1: s.batch_cx)
-                .try_run()?;
-        Ok(if rp.b0 { rp.p2 } else { ptr::null() })
+        let len = ptr::read_unaligned(member.cast::<u32>()) >> 2;
+        Ok(Some(opt_slice(member.cast(), len as usize)))
     }
 }
 #[inline]
 fn exception_type(s: &SiftF1SrcC, i: usize) -> u32 {
     if s.r#in.col[i].r#type == SVEC_STRVIEW as c_int { TEXTOID } else { s.r#in.col[i].typid }
 }
-#[inline]
-unsafe fn varlena_size(p: *const c_void) -> u32 {
-    let hdr = unsafe { ptr::read_unaligned(p.cast::<u32>()) };
-    (hdr >> 2) & 0x3FFF_FFFF
-}
-unsafe fn put_exception(
-    s: &mut SiftF1SrcC,
-    i: usize,
-    r: usize,
-    m: *const sift_pg_base::sys::pg::Jsonb,
-) -> Result<(), SiftError> {
+unsafe fn put_exception(s: &mut SiftF1SrcC, i: usize, r: usize) -> Result<(), SiftError> {
     unsafe {
         let typid = exception_type(s, i);
-        let mlen = varlena_size(m.cast());
         let col = &s.r#in.col[i];
-        if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
-            if let Some(held) = crate::col::shred::exports::kept_jsonb_int(m.cast(), mlen)? {
+        let (kind, jint, cast, cx) = (col.r#type, col.jint, col.jsonb_cast, s.batch_cx);
+        let Some(member) = exception_member(s, i, s.tag[r])? else { return Ok(()) };
+        if kind == SVEC_I64 as c_int && !jint && !cast && typid == INT8OID {
+            if let Some(held) = crate::col::shred::exports::kept_jsonb_int(member.as_ptr().cast(), member.len() as u32)?
+            {
                 ptr::write_unaligned(s.data[i].cast::<i64>().add(r), held);
                 opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
             }
             return Ok(());
         }
         let mut v = SiftAggJsonValueC { text: ptr::null(), tlen: 0, value: 0 };
-        let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast).try_run()?;
+        let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: member.len() as u32, p1: member.as_ptr().cast_mut(), p2: cx, p3: ptr::from_mut(&mut v), b0: false, b1: cast).try_run()?;
         let x = rr.i32s_3;
         let raises = x == JSON_EXTRACT_RAISES as c_int;
         opt_slice_mut(s.raises[i], (r >> 6) + 1)[r >> 6] |= u64::from(raises) << (r & 63);
@@ -341,9 +340,9 @@ unsafe fn put_exception(
             return Ok(());
         }
         {
-            if col.r#type == SVEC_F64 as c_int {
+            if kind == SVEC_F64 as c_int {
                 ptr::write_unaligned(s.data[i].cast::<f64>().add(r), f64::from_bits(v.value as u64));
-            } else if col.r#type == SVEC_I64 as c_int {
+            } else if kind == SVEC_I64 as c_int {
                 ptr::write_unaligned(s.data[i].cast::<i64>().add(r), sift_f1_datum_int(typid, v.value));
             } else {
                 let sv_ptr: *mut SiftStrViewC = s.data[i].cast();
@@ -418,10 +417,9 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAgg
                     sift_rs_f1_member_raise(&*s.col_mem[c], doc, McxtRef::from_raw(s.batch_cx))?;
                 }
             } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
-                let m = exception_member(s, c, tag)?;
-                if !m.is_null() {
-                    let mlen = varlena_size(m);
-                    let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: exception_type(s, c), u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, b0: true, b1: s.r#in.col[c].jsonb_cast).try_run()?;
+                let (typid, cx, cast) = (exception_type(s, c), s.batch_cx, s.r#in.col[c].jsonb_cast);
+                if let Some(m) = exception_member(s, c, tag)? {
+                    let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: m.len() as u32, p1: m.as_ptr().cast_mut(), p2: cx, b0: true, b1: cast).try_run()?;
                 }
             }
             Err(SiftError::invariant(format!(
@@ -466,10 +464,9 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     }
                     s.reread[r >> 6] |= 1u64 << (r & 63);
                     if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
-                        let m = exception_member(s, i, s.tag[r])?;
-                        if !m.is_null() {
-                            let mlen = varlena_size(m);
-                            let v = sift_f1_num_match_payload(s.r#in.col[i].numeric_match, m.cast(), mlen)?;
+                        let wanted = s.r#in.col[i].numeric_match;
+                        if let Some(m) = exception_member(s, i, s.tag[r])? {
+                            let v = sift_f1_num_match_payload(wanted, m.as_ptr().cast(), m.len() as u32)?;
                             ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
                             opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }
@@ -492,10 +489,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                             ptr::write_unaligned(s.data[i].cast::<usize>().add(r), d);
                         }
                     } else {
-                        let m = exception_member(s, i, s.tag[r])?;
-                        if !m.is_null() {
-                            put_exception(s, i, r, m.cast())?;
-                        }
+                        put_exception(s, i, r)?;
                     }
                 }
             }
