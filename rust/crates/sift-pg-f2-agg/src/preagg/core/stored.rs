@@ -69,11 +69,7 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_attach(
-    pa: *mut CSiftAggPreagg,
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-) {
+pub unsafe extern "C" fn sift_agg_preagg_attach(pa: *mut CSiftAggPreagg, heap: &HostRel, base: &HostRel) {
     unsafe {
         run_pg_res((), || {
             let Some(par) = pa.as_mut() else {
@@ -83,8 +79,8 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
             if sr.derived_preagg == 0 {
                 return Ok(());
             }
-            if stored_open_inner(&mut par.stored, &*heap, &*base, sr.derived_preagg, sr.fact_quals, -1)? {
-                par.base = base.cast();
+            if stored_open_inner(&mut par.stored, heap, base, sr.derived_preagg, sr.fact_quals, -1)? {
+                par.base = base.as_ptr().cast();
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = &*stored_residual_inner(&par.stored, par.spec)?;
                     let nq = pg_list_len(res.vqual.cast::<sift_abi::PgList>().as_ref());

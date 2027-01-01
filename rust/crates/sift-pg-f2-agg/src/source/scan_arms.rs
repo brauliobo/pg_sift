@@ -262,7 +262,7 @@ unsafe fn gate_pred_to_col(
 unsafe fn arms_zones(
     a: &ArmsCtx<'_>,
     arms: *const CSiftAggScanArm,
-    host: &mut HostRel,
+    host: &HostRel,
     schema: &CSiftColSchema,
     first: *const c_int,
     nzones: &mut c_int,
@@ -275,7 +275,7 @@ unsafe fn arms_zones(
             return call_eb(|eb| {
                 sift_f2as_pg_agg_zone_tests(
                     core::ptr::from_ref(s0.spec).cast(),
-                    host,
+                    host.as_ptr(),
                     (*agg_scan_arm).star.cast(),
                     nzones,
                     s0.stats_ptr().cast(),
@@ -290,7 +290,7 @@ unsafe fn arms_zones(
             let az = call_eb(|eb| {
                 sift_f2as_pg_agg_zone_tests(
                     core::ptr::from_ref(si.spec).cast(),
-                    host,
+                    host.as_ptr(),
                     arm_i.star.cast(),
                     &mut nz,
                     si.stats_ptr().cast(),
@@ -388,8 +388,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
     unsafe {
         let heap = rows_rel.map_or(ptr::null_mut(), HostRel::as_ptr);
         let is_table = index.is_null();
-        let host = if is_table { heap } else { index };
-        let store = call_eb(|eb| sift_f2as_pg_store_open(host, eb))?;
+        let host =
+            index.as_ref().or(rows_rel).ok_or_else(|| SiftError::invariant("missing fused aggregate relation"))?;
+        let store = call_eb(|eb| sift_f2as_pg_store_open(host.as_ptr(), eb))?;
         if store.is_null() {
             return Ok(());
         }
@@ -407,7 +408,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             state.gate = arm_i.gate.cast::<CSiftClause>().as_ref();
             state.shared_batch = narms > 1;
             state.is_table = is_table;
-            state.host = host.cast::<sift_abi::HostRel>().as_ref();
+            state.host = Some(host);
             state.rows_rel = rows_rel;
             state.rows_snap = snap;
             scan_setup_impl(&mut *state, ScanSchema::new(schema.cast()), first, arm_i.star.cast())?;
@@ -450,7 +451,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
             if sq.possible {
                 let mut nzones = 0i32;
-                let zones = arms_zones(&a, arms.cast(), &mut *heap.cast(), &*schema, first, &mut nzones)?;
+                let zones = arms_zones(&a, arms.cast(), host, &*schema, first, &mut nzones)?;
                 let want_dict = opt_slice(scans, narms).iter().any(|scan| scan.rows.is_some() || scan.members);
                 let mut tdict = Vec::new();
                 if want_dict {
@@ -488,7 +489,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let router = call_eb(|eb| sift_f2as_pg_agg_scope_router(spec0, eb))?;
             (*lead).router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
             let mut nzones = 0i32;
-            let zones = arms_zones(&a, arms.cast(), &mut *index.cast(), &*schema, first, &mut nzones)?;
+            let zones = arms_zones(&a, arms.cast(), host, &*schema, first, &mut nzones)?;
             call_eb(|eb| {
                 sift_f2as_pg_agg_arms_scan_run(
                     lead.cast(),

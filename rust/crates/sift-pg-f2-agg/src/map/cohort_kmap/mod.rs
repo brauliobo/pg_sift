@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
     unsafe {
         run_ffi(err, || {
             let days = match spec.as_ref() {
-                Some(sp) => spec_range_days(root, rel, &*heap, &*index, sp, full_days, window_days, span_days)?,
+                Some(sp) => spec_range_days(root, rel, &*heap, index.as_ref(), sp, full_days, window_days, span_days)?,
                 None => false,
             };
             sift_pg_base::guard::write_opt(out, days);
@@ -107,7 +107,7 @@ unsafe fn spec_range_days(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     heap: &HostRel,
-    index: &HostRel,
+    index: Option<&HostRel>,
     sp: &CSiftAggSpec,
     full_days: *mut f64,
     window_days: *mut f64,
@@ -115,12 +115,13 @@ unsafe fn spec_range_days(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (_, _, index_var) = pg_special_vars();
+        let index = index.map_or(ptr::null_mut(), HostRel::as_ptr);
 
         Ok(sift_f2pg_two_qual_range_days(
             ptr::null_mut(),
             ptr::null_mut(),
             heap.as_ptr(),
-            index.as_ptr(),
+            index,
             ptr::null(),
             sp.fact_quals.cast_const().cast(),
             1,
@@ -131,7 +132,7 @@ unsafe fn spec_range_days(
             ptr::null_mut(),
             ptr::null_mut(),
             heap.as_ptr(),
-            index.as_ptr(),
+            index,
             ptr::null(),
             sp.indexqual.cast_const().cast(),
             index_var,
@@ -143,7 +144,7 @@ unsafe fn spec_range_days(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 heap.as_ptr(),
-                index.as_ptr(),
+                index,
                 ptr::null(),
                 (&*sp.ext).r#where.cast_const().cast(),
                 index_var,
@@ -155,7 +156,7 @@ unsafe fn spec_range_days(
                 root,
                 rel,
                 heap.as_ptr(),
-                index.as_ptr(),
+                index,
                 sp,
                 ptr::null(),
                 0,
@@ -356,14 +357,14 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     h
                 };
                 let body_res = (|| -> Result<(), sift_host::SiftError> {
-                    let index = if s0.is_table { ptr::null_mut() } else { base };
+                    let index = (!s0.is_table).then_some(&*base);
                     let base_rows = sift_f2pg_two_rel_tuples(heap).max(1.0);
                     let (mut full_days, mut window_days, mut span_days) = (0.0, 0.0, 0.0);
                     let has_range = spec_range_days(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         &*heap,
-                        &*index,
+                        index,
                         s0,
                         &mut full_days,
                         &mut window_days,
@@ -383,13 +384,12 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     let stream_star_sel = cohort_star_sel_with_route_share(star_sel, route_share);
                     let (mut pages, mut decode_work, mut n_unserved) = (0.0, 0.0, 0);
                     let mut n_month_only = 0;
-                    let target_base = if !index.is_null() { index } else { heap };
                     for &sp_ptr in sift_pg_base::guard::opt_slice(specs, nspecs as usize) {
                         let (mut arm_work, mut arm_pages) = (0.0, 0.0);
                         let mut arm_month_only = false;
                         if cohort_eval_arm(
                             &*heap,
-                            target_base.cast(),
+                            base.cast(),
                             &*sp_ptr,
                             stream_star_sel,
                             month_share,
@@ -414,12 +414,12 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     // range cannot prune below the scope-kept granule share.
                     let block_share =
                         if route_share > 0.0 && route_share < 1.0 { range_share.max(route_share) } else { range_share };
-                    let mut stream_blocks = (sift_f2pg_two_rel_nblocks(target_base)? * block_share).max(1.0);
-                    if !index.is_null() {
+                    let mut stream_blocks = (sift_f2pg_two_rel_nblocks(base)? * block_share).max(1.0);
+                    if let Some(index) = index {
                         let mut meta = [0u8; 432];
                         let (mut btotal, mut slab_end) = (0.0f64, 0.0f64);
                         sift_f2pg_two_derived_meta(
-                            index.cast(),
+                            index.as_ptr().cast(),
                             meta.as_mut_ptr().cast(),
                             ptr::null_mut(),
                             ptr::null_mut(),

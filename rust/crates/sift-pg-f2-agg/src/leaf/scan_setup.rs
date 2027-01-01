@@ -295,7 +295,7 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
             crate::preagg::core::sift_agg_preagg_set_star(pa, star.cast());
         }
         if let Some(open) = rel.as_ref() {
-            if scan::sift_pg_f2scan_agg_preagg_attach(pa.cast(), rel.cast(), rel.cast(), err) != SiftStatus::Ok {
+            if scan::sift_pg_f2scan_agg_preagg_attach(pa.cast(), open, open, err) != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             if cover && (star.is_null() || sift_agg_preagg_star_ok(spec.cast())) {
