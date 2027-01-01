@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_pg_f2_storage::manifest::col_delta::sift_col_delta_encode;
+use sift_pg_f2_storage::manifest::col_delta::{CSiftCdPartBytes, sift_col_delta_encode};
 use sift_pg_f2_storage::manifest::col_delta_coalesce::sift_col_delta_stage_coalesce;
 use sift_pg_f2_storage::manifest::fm_entry::sift_col_delta_stage_book;
 use sift_pg_table::am::col_opts::{
@@ -566,6 +566,9 @@ fn a_merged_record_that_cannot_be_allocated_fails_the_coalesce() {
         .collect();
     let mut stage: CSiftColDeltaStage = unsafe { common::zeroed() };
     (stage.items, stage.n) = (items.as_mut_ptr(), 2);
+    let mut parts: [CSiftCdPartBytes; 2] = unsafe { common::zeroed() };
+    stage.part_bytes_tab = parts.as_mut_ptr().cast();
+    stage.part_bytes_cap = parts.len() as u32;
     for item in &items {
         let bytes = unsafe { item.rec.cast::<SiftColDeltaEntryHdr>().read_unaligned() }.rec_bytes;
         unsafe { sift_col_delta_stage_book(&raw mut stage, item, bytes.into(), 0) };
