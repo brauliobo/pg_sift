@@ -57,6 +57,7 @@ struct IleLatHost<'a> {
     ndims: i32,
     sp: Expr<'a>,
     lrte: PgRef<'a, sys::RangeTblEntry>,
+    index: Option<PgRef<'a, sys::IndexOptInfo>>,
     source_oid: u32,
     t: Ties<'a>,
     krels: Vec<Rel<'a>>,
@@ -386,11 +387,14 @@ impl LatPlanHost for IleLatHost<'_> {
         }
         let tie_attnos =
             self.t.keys.iter().filter_map(|tie| tie.key.cast::<sys::Var>()).take(8).map(|var| var.varattno()).collect();
+        self.index = None;
         let (idx_nk, idx_keys, rev_sort, nulls_first, has_sortop) = if !ix.is_null() {
             let ix5 = native::index_facts_raw(ix)?;
             let sfw = native::make_raw(12, ix, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let n = ix5[1] as usize;
+            // SAFETY: the scan path owns its index metadata and key arrays for this planning run.
             unsafe {
+                self.index = PgRef::from_raw(ix.cast());
                 (
                     n as i32,
                     index_opt_keys(ix5[7], n).to_vec(),
@@ -429,31 +433,17 @@ impl LatPlanHost for IleLatHost<'_> {
             rev_sort,
             nulls_first,
             tie_attnos,
-            cand_ix: LatPtr(u64_p(ix)),
         })
     }
-    fn build_unkeyed_dim(
-        &mut self,
-        strat: u8,
-        unread: bool,
-        from: i64,
-        to: i64,
-        ix: LatPtr,
-    ) -> Result<bool, SiftError> {
-        let subq = pg_fields::subquery(self.lrte.as_ptr().cast());
-        let ix_p = u64_ptr::<c_void>(ix.0);
+    fn build_unkeyed_dim(&mut self, strat: u8, unread: bool, from: i64, to: i64) -> Result<bool, SiftError> {
+        let sub = self.lrte.subquery().ok_or_else(|| SiftError::invariant("missing lateral subquery"))?;
+        let subq = sub.as_ptr().cast();
+        let ix = self.index.filter(|_| strat == sift_ht::lateral_plan::LAT_STRAT_DISTINCT_IDX);
         let mut r = CSiftAggLatLevels::default();
         let dq = if strat == 1 {
             ranked_query(self.attrs.as_ptr().cast(), subq, &self.t, from, to, &mut r, self.fl_low)?
         } else {
-            dimension_query(
-                self.attrs.as_ptr().cast(),
-                subq,
-                &self.t,
-                strat == 2,
-                ix_p.cast_const().cast(),
-                self.fl_low,
-            )?
+            dimension_query(self.attrs.as_ptr().cast(), subq, &self.t, strat == 2, ix, self.fl_low)?
         };
         if strat != 1 && !dq.is_null() {
             if unread {
@@ -465,17 +455,12 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut plan = CLatDimPlan::default();
         let mut ok = false;
         if !dq.is_null() && !r.up1 && !r.up2 && !r.deeper {
-            let ix_oid = if ix_p.is_null() { 0 } else { native::index_info_raw(ix_p as *mut _)?[1] as u32 };
-            let mut sup = SupArg {
-                sub: subq,
-                map: None,
-                keys: ptr::null_mut(),
-                t: &self.t,
-                cols: PgListRef::NIL,
-                ix: ix_p.cast_const().cast(),
-                unique: strat == 2,
-                fl_low: self.fl_low,
+            let ix_oid = if let Some(index) = ix {
+                native::index_info_raw(index.as_ptr().cast::<PgNode>())?[1] as u32
+            } else {
+                0
             };
+            let mut sup = DimSup { sub, t: &self.t, ix, unique: strat == 2, fl_low: self.fl_low };
             if let Some((hit_ok, hit_plan)) = lateral_memo_find_dim_impl(
                 raw_root(self.root),
                 dq,
@@ -505,7 +490,7 @@ impl LatPlanHost for IleLatHost<'_> {
                 plan.sub = planned.as_ptr().cast();
                 let cheap: *mut c_void =
                     planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
-                if ix_p.is_null() {
+                if ix.is_none() {
                     plan.subpath = cheap;
                 } else {
                     let brel = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[5];
@@ -594,8 +579,8 @@ impl LatPlanHost for IleLatHost<'_> {
         if (ffl & 0xff) as u32 != RTE_RELATION || ((ffl >> 20) & 1) != 0 {
             return Ok(None);
         }
-        let subq = pg_fields::subquery(self.lrte.as_ptr().cast());
-        let sub = ungated_sub(subq, &self.t, self.attrs.as_ptr().cast(), self.map, self.fl_low)?;
+        let subq = self.lrte.subquery().ok_or_else(|| SiftError::invariant("missing lateral subquery"))?;
+        let sub = ungated_sub(subq.as_ptr().cast(), &self.t, self.attrs.as_ptr().cast(), self.map, self.fl_low)?;
         if sub.is_null() {
             return Ok(None);
         }
@@ -623,28 +608,18 @@ impl LatPlanHost for IleLatHost<'_> {
                 kquals = native::change_ptr(kquals, 7, riw[0], 0)?.cast();
             }
         }
-        let keys = keys_query(root, &among, kquals, columns)?;
-        if keys.is_null() {
+        let Some(keys) = keys_query(root, &among, kquals, columns)? else {
             return Ok(None);
-        }
-        if !self.sh.elem.is_null() {
-            keys_order(keys, columns, &self.t.keys, native_scan(self.lateral.as_ptr().cast())?)?;
-        }
-        let kq = keyed_query(self.attrs, query, keys, &self.t, columns, self.fl_low)?;
-        let mut sup = SupArg {
-            sub: subq,
-            map: self.map,
-            keys,
-            t: &self.t,
-            cols: columns,
-            ix: ptr::null(),
-            unique: false,
-            fl_low: self.fl_low,
         };
+        if !self.sh.elem.is_null() {
+            keys_order(keys.as_ptr().cast(), columns, &self.t.keys, native_scan(self.lateral.as_ptr().cast())?)?;
+        }
+        let kq = keyed_query(self.attrs.as_ptr().cast(), sub, keys.as_ptr().cast(), &self.t, columns, self.fl_low)?;
+        let mut sup = KeyedSup { sub: subq, map: self.map, keys, t: &self.t, cols: columns, fl_low: self.fl_low };
         let Some(kp) = lateral_memo_plan_keyed_impl(
             raw_root(self.root),
             kq,
-            keys,
+            keys.as_ptr().cast(),
             self.attrs.as_ptr().cast(),
             self.lrte.as_ptr().cast(),
             keyed_sup_cb as *const () as *const PgNode,
@@ -772,6 +747,7 @@ pub fn lateral_join_dim_impl(
         ndims,
         sp: sp.as_ptr(),
         lrte,
+        index: None,
         source_oid: 0,
         t: Ties { keys: Vec::new(), rest: PgListRef::NIL, gates: PgListRef::NIL, gate_quals: PgListRef::NIL },
         krels: Vec::new(),

@@ -36,7 +36,7 @@ use sift_pg_base::pg::{
     exprs, planner,
 };
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::Node;
+use sift_pg_sys::pg::{IndexOptInfo, Node, Query};
 const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
 #[derive(Clone, Copy, Debug)]
 pub struct Tie<'a> {
@@ -169,7 +169,7 @@ pub fn dimension_query(
     sub: *const PgNode,
     t: &Ties<'_>,
     unique: bool,
-    ix: *const PgNode,
+    ix: Option<PgRef<'_, IndexOptInfo>>,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
     let (q, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
@@ -180,23 +180,8 @@ pub fn dimension_query(
         tl = list_concat(tl.cast(), junk)?.cast();
         fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
         let mut order = ptr::null_mut();
-        if ix.is_null() {
-            let tid = make_tid_te()?;
-            tl = list_append(tl.cast(), tid)?.cast();
-            fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
-            for &key in &keys {
-                if !add_sort_clause(q, key, &mut order)? {
-                    return Ok(ptr::null_mut());
-                }
-            }
-            fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, list_copy(order)?.cast::<PgNode>());
-            let mut sc = list_concat(order, pg_fields::sort(q.cast()))?;
-            if !add_sort_clause(q, tid, &mut sc)? {
-                return Ok(ptr::null_mut());
-            }
-            fd_set_ptr(q, FD_QUERY_SORTCLAUSE, sc.cast::<PgNode>());
-        } else {
-            let ix5 = native::index_facts_raw(ix.cast_mut())?;
+        if let Some(ix) = ix {
+            let ix5 = native::index_facts_raw(ix.as_ptr())?;
             let nk = ix5[1] as usize;
             let iks = unsafe { index_opt_keys(ix5[7], nk) };
             let r1 = pg_fields::rte(q.cast(), 1);
@@ -228,6 +213,21 @@ pub fn dimension_query(
             let dcl = native::operand_ptr(6, order, keys.len() as u64, 0, ptr::null_mut())?;
             fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, dcl);
             fd_set_ptr(q, FD_QUERY_SORTCLAUSE, order.cast::<PgNode>());
+        } else {
+            let tid = make_tid_te()?;
+            tl = list_append(tl.cast(), tid)?.cast();
+            fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
+            for &key in &keys {
+                if !add_sort_clause(q, key, &mut order)? {
+                    return Ok(ptr::null_mut());
+                }
+            }
+            fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, list_copy(order)?.cast::<PgNode>());
+            let mut sc = list_concat(order, pg_fields::sort(q.cast()))?;
+            if !add_sort_clause(q, tid, &mut sc)? {
+                return Ok(ptr::null_mut());
+            }
+            fd_set_ptr(q, FD_QUERY_SORTCLAUSE, sc.cast::<PgNode>());
         }
         fd_set(q, FD_QUERY_HASDISTINCTON, 1);
     }
@@ -471,20 +471,26 @@ pub fn ungated_sub(
     map.map_or(Ok(q), |map| lift_outer_cols_impl(q, map))
 }
 #[derive(Debug)]
-pub struct SupArg<'a> {
-    pub sub: *const PgNode,
+pub struct DimSup<'a> {
+    pub sub: PgRef<'a, Query>,
+    pub t: &'a Ties<'a>,
+    pub ix: Option<PgRef<'a, IndexOptInfo>>,
+    pub unique: bool,
+    pub fl_low: i32,
+}
+#[derive(Debug)]
+pub struct KeyedSup<'a> {
+    pub sub: PgRef<'a, Query>,
     pub map: Option<&'a [u32]>,
-    pub keys: *mut PgNode,
+    pub keys: PgRef<'a, Query>,
     pub t: &'a Ties<'a>,
     pub cols: PgListRef<'a, Node>,
-    pub ix: *const PgNode,
-    pub unique: bool,
     pub fl_low: i32,
 }
 pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
     ile_pg_entry!(ptr::null_mut(), {
-        let c = unsafe { &*arg.cast::<SupArg<'_>>() };
-        let dq = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)?;
+        let c = unsafe { &*arg.cast::<DimSup<'_>>() };
+        let dq = dimension_query(attrs, c.sub.as_ptr().cast(), c.t, c.unique, c.ix, c.fl_low)?;
         if dq.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -495,14 +501,13 @@ pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *
 }
 pub unsafe extern "C" fn keyed_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
     ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: `keyed_sup_cb` is invoked with `&SupArg` holding a live `cols` PG list.
-        let c = unsafe { &*arg.cast::<SupArg<'_>>() };
-        let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
+        // SAFETY: `keyed_sup_cb` is invoked with `&KeyedSup` holding a live `cols` PG list.
+        let c = unsafe { &*arg.cast::<KeyedSup<'_>>() };
+        let sub = ungated_sub(c.sub.as_ptr().cast(), c.t, attrs, c.map, c.fl_low)?;
         if sub.is_null() {
             return Ok(ptr::null_mut());
         }
-        // SAFETY: ungated_sub returned a live query for the callback.
-        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys, c.t, c.cols, c.fl_low)
+        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys.as_ptr().cast(), c.t, c.cols, c.fl_low)
     })
 }
 pub use super::lat_run::*;

@@ -585,11 +585,11 @@ pub(super) fn key_map(root: Root<'_>, among: &[Rel<'_>]) -> Vec<u32> {
     }
     map
 }
-pub fn keys_query(
-    root: Root<'_>,
+pub fn keys_query<'a>(
+    root: Root<'a>,
     among: &[Rel<'_>],
     quals: *mut PgList,
     columns: PgListRef<'_, Node>,
-) -> Result<*mut PgNode, SiftError> {
-    keys_query_build(unsafe { PgRef::from_raw(raw_root(root)) }, among, quals, columns, &key_map(root, among))
+) -> Result<Option<PgRef<'a, sys::Query>>, SiftError> {
+    keys_query_build(root, among, quals, columns, &key_map(root, among))
 }

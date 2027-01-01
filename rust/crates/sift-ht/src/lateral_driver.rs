@@ -6,10 +6,10 @@ use sift_host::SiftError;
 
 use crate::lateral_plan::{
     LAT_PICK_PROBED, LAT_PICK_REJECT, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0, LAT_Q_TIE_1, LAT_ROLE_FACT,
-    LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs,
-    LatQualIr, LatShapeIn, LatUnreadLeftArgs, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load,
-    lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize,
-    lat_unread_left, lat_validate_dim_keys,
+    LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs, LatQualIr, LatShapeIn,
+    LatUnreadLeftArgs, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load, lat_dim_strategy,
+    lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize, lat_unread_left,
+    lat_validate_dim_keys,
 };
 
 /// Opaque PG pointer handle (`0` = null).
@@ -59,7 +59,6 @@ pub struct LatDimProbeMeta {
     pub rev_sort: Vec<bool>,
     pub nulls_first: Vec<bool>,
     pub tie_attnos: Vec<i16>,
-    pub cand_ix: LatPtr,
 }
 
 /// Unread-left check metadata.
@@ -98,8 +97,7 @@ pub trait LatPlanHost {
     ) -> Result<(), SiftError>;
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError>;
     fn dim_probe_meta(&mut self) -> Result<LatDimProbeMeta, SiftError>;
-    fn build_unkeyed_dim(&mut self, strat: u8, unread: bool, from: i64, to: i64, ix: LatPtr)
-    -> Result<bool, SiftError>;
+    fn build_unkeyed_dim(&mut self, strat: u8, unread: bool, from: i64, to: i64) -> Result<bool, SiftError>;
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError>;
     fn dim_load_inputs(&mut self, keyed: bool) -> Result<LatLoadInputs, SiftError>;
     fn build_keyed_dim(&mut self, is_ranked: bool) -> Result<Option<(f64, f64, f64, f64, f64)>, SiftError>;
@@ -177,8 +175,7 @@ pub fn lat_run_join_dim<H: LatPlanHost>(h: &mut H, at: i32, check_raise: bool) -
     if strat == LAT_STRAT_REJECT {
         return Ok(false);
     }
-    let ix = if strat == LAT_STRAT_DISTINCT_IDX { dm.cand_ix } else { LatPtr(0) };
-    if !h.build_unkeyed_dim(strat, unread, sh_out.from, sh_out.to, ix)? {
+    if !h.build_unkeyed_dim(strat, unread, sh_out.from, sh_out.to)? {
         return Ok(false);
     }
     let ld_ok = h.dim_rel_ok(false)?;

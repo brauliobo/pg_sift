@@ -1,4 +1,4 @@
-use super::key_rels::{Rel, clauses};
+use super::key_rels::{Rel, Root, clauses, raw_root};
 use super::lat_plan::Tie;
 use super::native;
 use super::safety::{agg_node_alone, outer_refs_node_impl};
@@ -13,7 +13,7 @@ use crate::ile::pg::{
     list_append, list_copy, list_len, list_nth, node_tag, opexpr_binary, raise_cte_level, remap_var, tree_mutate,
     u64_ptr,
 };
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::NodeOpt;
 use crate::plan::bridge::ast_helpers::{make_query_impl, sort_clause_impl};
 use crate::plan::host::client::{fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
@@ -213,8 +213,13 @@ pub fn classify_expr_kind(n: NodeOpt<'_>) -> Result<u64, SiftError> {
         _ => 0,
     })
 }
-fn keys_rte(root: PlanRootOpt<'_>, q: NodeOpt<'_>, rti: u32, map: &[u32]) -> Result<*mut PgNode, SiftError> {
-    let rte = copy_object(native::rte_ptr(root.as_ptr() as *mut _, u64::from(rti))?)?;
+fn keys_rte(
+    root: *mut sift_abi::HostPlannerInfo,
+    q: *mut PgNode,
+    rti: u32,
+    map: &[u32],
+) -> Result<*mut PgNode, SiftError> {
+    let rte = copy_object(native::rte_ptr(root as *mut _, u64::from(rti))?)?;
     let rw = fields::rte((rte).cast());
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
@@ -246,12 +251,12 @@ fn keys_rte(root: PlanRootOpt<'_>, q: NodeOpt<'_>, rti: u32, map: &[u32]) -> Res
         return Ok(ptr::null_mut());
     }
     if rw[3] != 0 {
-        let rparse = fields::planner((root.as_ptr()).cast())[1];
+        let rparse = fields::planner((root).cast())[1];
         let rperms = u64_ptr::<c_void>(fields::query(crate::pg::u64_const::<PgNode>(rparse).cast())[2]);
         let perm = copy_object(list_nth(rperms.cast_const().cast(), (rw[3] as i32) - 1))?;
-        let mut qperms = u64_ptr::<PgNode>(fields::query((q.as_ptr()).cast())[2]);
+        let mut qperms = u64_ptr::<PgNode>(fields::query((q).cast())[2]);
         qperms = list_append(qperms.cast(), perm)?.cast();
-        fd_set_ptr(q.as_ptr(), FD_QUERY_RTEPERMINFOS, qperms);
+        fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
         fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, list_len(qperms.cast_const().cast()) as u64);
     }
     fd_set_ptr(rte, FD_RANGETBLENTRY_SECURITYQUALS, ptr::null_mut::<PgNode>());
@@ -259,21 +264,21 @@ fn keys_rte(root: PlanRootOpt<'_>, q: NodeOpt<'_>, rti: u32, map: &[u32]) -> Res
     fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, fns);
     Ok(if ok { rte } else { ptr::null_mut() })
 }
-pub fn keys_query_build(
-    root: PlanRootOpt<'_>,
+pub fn keys_query_build<'a>(
+    root: Root<'a>,
     among: &[Rel<'_>],
     quals_in: *mut PgList,
     cols: PgListRef<'_, Node>,
     map: &[u32],
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Query>>, SiftError> {
     let mut quals = list_copy(quals_in)?;
     let q = make_query_impl(ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut())?;
     let mut rtable: *mut PgList = ptr::null_mut();
     let mut from: *mut PgList = ptr::null_mut();
     for rel in among {
-        let rte = keys_rte(root, unsafe { PgRef::from_raw(q) }, rel.relid(), map)?;
+        let rte = keys_rte(raw_root(root), q, rel.relid(), map)?;
         if rte.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         rtable = list_append(rtable, rte)?;
         let rtr = planner::range_ref(list_len(rtable.cast()) as u32)?;
@@ -284,7 +289,9 @@ pub fn keys_query_build(
     }
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
     let mut conds: *mut PgList = ptr::null_mut();
-    for item in crate::plan::host::client::list_ptrs(quals.cast()) {
+    // SAFETY: the new query and the list of clauses live in the planner context.
+    let (query, items) = unsafe { (planner::live(q)?, list_iter_ptr::<PgNode>(quals.cast())) };
+    for item in items {
         let (r, ok) = remap_columns_impl(item, map)?;
         if ok {
             conds = list_append(conds, r)?;
@@ -314,12 +321,12 @@ pub fn keys_query_build(
         fd_set_ptr(q, FD_QUERY_TARGETLIST, tlist.cast::<c_void>());
         let sgc = sort_clause_impl(q, te)?;
         if sgc.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         dcl = list_append(dcl, sgc)?;
     }
     fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, dcl.cast::<c_void>());
-    Ok(q)
+    Ok(Some(query))
 }
 pub fn keys_order(
     q: *mut PgNode,
