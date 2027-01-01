@@ -454,35 +454,32 @@ pub unsafe fn month_window(
         }
         w.ranged = true;
         let (lower, upper) = spec.bounds();
-        for (i, &strat) in lower.iter().enumerate() {
-            let mut v = 0i64;
-            let at = period * lower.len() + i;
-            let Some(expr) = (*st.lo.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
+        for (is_upper, strategies, states, types) in
+            [(false, lower, st.lo, st.lo_type), (true, upper, st.hi, st.hi_type)]
+        {
+            if strategies.is_empty() {
+                continue;
+            }
             let Some(cx) = ec else { return Ok(false) };
-            let bv = eval_bound(cx, spec.time_type, expr, *st.lo_type.add(at), strat, false, &mut v, None)?;
-            if bv == BOUND_FALLBACK {
-                return Ok(false);
-            }
-            if bv == BOUND_EMPTY {
-                w.empty = true;
-            } else {
-                w.lo = w.lo.max(v);
-            }
-        }
-        for (i, &strat) in upper.iter().enumerate() {
-            let (mut v, mut hm) = (0i64, false);
-            let at = period * upper.len() + i;
-            let Some(expr) = (*st.hi.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
-            let Some(cx) = ec else { return Ok(false) };
-            let bv = eval_bound(cx, spec.time_type, expr, *st.hi_type.add(at), strat, true, &mut v, Some(&mut hm))?;
-            if bv == BOUND_FALLBACK {
-                return Ok(false);
-            }
-            if bv == BOUND_EMPTY {
-                w.empty = true;
-            } else if !hm {
-                w.hi = if w.hi_max { v } else { w.hi.min(v) };
-                w.hi_max = false;
+            let n = strategies.len();
+            let start = period * n;
+            let exprs = crate::guard::opt_slice(states, start + n);
+            let oids = crate::guard::opt_slice(types, start + n);
+            let (Some(exprs), Some(oids)) = (exprs.get(start..), oids.get(start..)) else { return Ok(false) };
+            for ((&state, &oid), &strategy) in exprs.iter().zip(oids).zip(strategies) {
+                let Some(expr) = state.cast::<ExprState>().as_mut() else { return Ok(false) };
+                let (mut value, mut hi_max) = (0, false);
+                let max = is_upper.then_some(&mut hi_max);
+                match eval_bound(cx, spec.time_type, expr, oid, strategy, is_upper, &mut value, max)? {
+                    BOUND_FALLBACK => return Ok(false),
+                    BOUND_EMPTY => w.empty = true,
+                    _ if !is_upper => w.lo = w.lo.max(value),
+                    _ if !hi_max => {
+                        w.hi = if w.hi_max { value } else { w.hi.min(value) };
+                        w.hi_max = false;
+                    }
+                    _ => {}
+                }
             }
         }
         if w.empty || (!w.hi_max && w.lo >= w.hi) {
