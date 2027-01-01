@@ -33,7 +33,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
@@ -363,7 +363,9 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                         break;
                     }
                 }
-                let gens = (0..m.hdr.nparts).map(|i| Ok(part_at(&m, i)?.part_gen)).collect::<Result<Vec<_>, _>>();
+                let gens = status.and_then(|()| {
+                    (0..m.hdr.nparts).map(|i| Ok(part_at(&m, i)?.part_gen)).collect::<Result<Vec<_>, _>>()
+                });
                 status = gens.as_ref().map(drop).map_err(Clone::clone);
                 if let Ok(mg) = &gens {
                     let mut ret = vec![0u64; m.hdr.nparts as usize];
