@@ -84,11 +84,10 @@ pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_vo
         return s.px.get();
     }
     let p = p_ptr;
-    let entries = p.mr.entries;
     let px_part = p_ptr.px_part;
     let px_built = p_ptr.px_built;
-    for k in 0..p.mr.n.max(0) as usize {
-        if unsafe { (*entries.add(k)).part_id } != s.part_id {
+    for (k, entry) in unsafe { p.mr.entries() }.iter().enumerate() {
+        if entry.part_id != s.part_id {
             continue;
         }
         if !unsafe { *px_built.add(k) } {
@@ -407,7 +406,7 @@ pub(crate) unsafe fn key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Re
             opt_slice(a.key_run, nkr as usize),
             opt_slice(a.member, a.n as usize),
             opt_slice(a.run_first, if a.nruns == 0 { 0 } else { a.nruns as usize + 1 }),
-            opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize),
+            &*p.pair_changed,
             key,
             |member| crate::scope::store::entity::ScopeEntity::new(p).owns(member, key),
         )

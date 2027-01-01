@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_keyset(
         let (time_leaf, time_unit, member_leaf, added_span) =
             (sc.time_leaf, sc.time_unit, sc.member_leaf, p.added_span);
         let can_member_prune =
-            nkey > 0 && key_col0 == member_leaf && !p.keys.is_empty() && p.nchanged == 0 && sc.mem.is_null();
+            nkey > 0 && key_col0 == member_leaf && !p.keys.is_empty() && p.changed.is_empty() && sc.mem.is_null();
         if nkey == 0 {
             return Ok(false);
         }
@@ -153,7 +153,7 @@ pub fn added_keys(sc: &ScopeHandle) -> Vec<i64> {
     // SAFETY: the parts of an open scope list their edited and added keys; each key that was added has a pair of offsets.
     let mut keys: Vec<i64> = unsafe {
         let p = sc.parts();
-        let edits = crate::guard::opt_slice(p.key_edits, p.nkey_edits as usize);
+        let edits = &p.key_edits;
         let mut keys: Vec<_> = edits.iter().map(|e| e.key).collect();
         if let Some(a) = p.added.get().as_ref() {
             let n = a.nkeys as usize;

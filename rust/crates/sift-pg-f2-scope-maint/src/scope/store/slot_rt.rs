@@ -90,7 +90,7 @@ impl CGenMap {
         Ok(map)
     }
     pub(crate) unsafe fn from_manifest(mr: &super::types::CManifestRead) -> Result<Self, SiftError> {
-        let entries = unsafe { opt_slice(mr.entries, mr.n.max(0) as usize) };
+        let entries = unsafe { mr.entries() };
         let mut map = Self::new(entries.len() as u32)?;
         for (k, entry) in entries.iter().enumerate() {
             map.insert(entry.part_id + 1, k as u32);

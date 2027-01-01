@@ -579,7 +579,7 @@ pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
         p.added.get().is_null()
             && !p.any_dirty
             && !p.has_replacements.get()
-            && p.nkey_edits == 0
+            && p.key_edits.is_empty()
             && !(p.meta_dual_excl && !p.meta_excl_covered)
     }
 }

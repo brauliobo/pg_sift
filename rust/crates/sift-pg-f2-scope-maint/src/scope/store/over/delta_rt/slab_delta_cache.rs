@@ -117,9 +117,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     let mut mask = SiftScopeReadMaskC::default();
     if !p.meta.is_null() {
         unsafe {
-            crate::pg_result(p.relation().as_ptr(), || {
-                sift_pg_w5a_read_mask(p_ptr, p.meta, &scope_key, 1, p.changed, p.nchanged, &span, &mut mask)
-            });
+            crate::pg_result(p.relation().as_ptr(), || sift_pg_w5a_read_mask(p, &[scope_key], &span, &mut mask));
         }
     }
     let free_mask = |m: &SiftScopeReadMaskC| {
@@ -276,10 +274,15 @@ fn mix_sig_u64(h: u64, v: u64) -> u64 {
 }
 pub(crate) unsafe fn ensure_live_sig(p: &CScopeParts) -> bool {
     unsafe {
-        if p.nchanged != 0 || p.need_summary_excl {
-            note_bypass(if p.nchanged != 0 { c"changed_pairs" } else { c"null_filter" });
+        if !p.changed.is_empty() || p.need_summary_excl {
+            note_bypass(if !p.changed.is_empty() { c"changed_pairs" } else { c"null_filter" });
         }
-        if !p.any_dirty || p.pair_gen == 0 || p.nchanged != 0 || p.need_summary_excl || !sift_f2s_snap_cacheable(p) {
+        if !p.any_dirty
+            || p.pair_gen == 0
+            || !p.changed.is_empty()
+            || p.need_summary_excl
+            || !sift_f2s_snap_cacheable(p)
+        {
             return false;
         }
         let ready = p.live_sig_ready.as_ptr();

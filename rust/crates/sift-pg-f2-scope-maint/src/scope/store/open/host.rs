@@ -57,8 +57,7 @@ impl Opener<'_, '_> {
             self.sc.changed = codes.keys;
             self.sc.nchanged = codes.n;
             let p = self.parts()?;
-            p.changed = codes.keys;
-            p.nchanged = codes.n;
+            p.changed.set(codes.keys, codes.n);
             Ok(Some(codes.n))
         }
     }
@@ -262,8 +261,9 @@ impl ScopeOpenHost for Opener<'_, '_> {
         self.edits = unsafe { sift_pg_base::guard::opt_slice(changed, n as usize) };
         let has_codes = !self.cfg.mem.is_null();
         let parts = self.parts()?;
-        parts.changed = changed;
-        parts.nchanged = n;
+        unsafe {
+            parts.changed.set(changed, n);
+        }
         Ok(has_codes)
     }
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, SiftError> {
@@ -316,15 +316,18 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn drop_edits(&mut self) -> Result<(), SiftError> {
         self.sc.nchanged = 0;
-        self.parts()?.nchanged = 0;
+        self.parts()?.changed.clear();
         Ok(())
     }
     fn dirty_keys(&mut self) -> Result<(), SiftError> {
         let (sc, parts) = (&*self.sc, self.p.as_deref_mut().ok_or_else(unopened)?);
-        let (pm, edits) = (parts.pm.get(), &raw mut parts.key_edits);
+        let pm = parts.pm.get();
+        let mut edits = ptr::null_mut();
         // SAFETY: `load_edit_pairs` set the pairs of the edited members.
-        parts.nkey_edits =
-            unsafe { pg_try_copy(|| sift_scope_dirty_fast(&sc.meta, pm, sc.changed, sc.nchanged, edits))? };
+        unsafe {
+            let n = pg_try_copy(|| sift_scope_dirty_fast(&sc.meta, pm, sc.changed, sc.nchanged, &mut edits))?;
+            parts.key_edits.set(edits, n);
+        }
         Ok(())
     }
     fn open_overlay(&mut self) -> Result<bool, SiftError> {

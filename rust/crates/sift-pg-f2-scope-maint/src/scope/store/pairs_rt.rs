@@ -89,14 +89,13 @@ use crate::host::sift_keymap_transient_n;
 /* ---- 1. pairs.c hooks ---- */
 unsafe fn patch_with(
     o: &SiftScopePairMapC,
-    ch: *const i64,
-    nch: u32,
+    ch: &[i64],
     nw: &mut [SiftScopeMemberKeyC],
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let u = sift_rs_f2b_sort_dedup_mkeys(opt_slice_mut(nw.as_mut_ptr().cast(), nw.len()), nw.len() as u32);
         let mut pm = ptr::null_mut();
-        sift_rs_f2a_spm_patched(o, ch, nch, nw.as_ptr(), u, &mut pm)?;
+        sift_rs_f2a_spm_patched(o, ch.as_ptr(), ch.len() as u32, nw.as_ptr(), u, &mut pm)?;
         Ok(pm)
     }
 }
@@ -105,7 +104,6 @@ unsafe fn obj_from_meta(
     live: *const SiftScopePairMapC,
     probed: bool,
     ch: &[i64],
-    nch: u32,
     exact: &mut bool,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
@@ -113,7 +111,7 @@ unsafe fn obj_from_meta(
         let ow = p.owner().as_ptr();
         let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast());
         *exact = false;
-        if nch == 0 {
+        if ch.is_empty() {
             *exact = true;
             return Ok(live.cast_mut());
         }
@@ -201,17 +199,14 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
         let mut pr = false;
         let pm: *mut SiftScopePairMapC = if let Some((cpm, cunk, cnunk)) = hit {
             p.pm_object.set(cpm.cast());
-            p.pair_unknown.set(cunk);
-            p.npair_unknown.set(cnunk);
-            p.pair_changed.set(p.changed);
-            p.npair_changed.set(p.nchanged);
-            if cnunk > 0 {
-                let merged =
-                    merge_unique_i64(opt_slice(cunk, cnunk as usize), opt_slice(p.changed, p.nchanged as usize));
-                p.pair_changed.set(super::state::alloc_copy_min1(&merged)?);
-                p.npair_changed.set(merged.len() as u32);
+            p.pair_unknown.set(cunk, cnunk);
+            if p.pair_unknown.is_empty() {
+                p.pair_changed.set(p.changed.raw(), p.changed.count());
+            } else {
+                let merged = merge_unique_i64(&p.pair_unknown, &p.changed);
+                p.pair_changed.set(super::state::alloc_copy_min1(&merged)?, merged.len() as u32);
             }
-            if p.npair_changed.get() == 0 {
+            if p.pair_changed.is_empty() {
                 cpm
             } else if p.keys.is_empty() || sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
@@ -224,7 +219,7 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                     lv = read_pairs(p, &mut pr)?;
                 }
                 let mut nw: Vec<SiftScopeMemberKeyC> = Vec::new();
-                for &m in opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize) {
+                for &m in p.pair_changed.iter() {
                     let mut it = SiftScopeOwnersC::default();
                     sift_rs_f2a_spm_owners(&*lv, m, &mut it)?;
                     loop {
@@ -241,44 +236,42 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                     }
                 }
                 let _ = sift_rs_f2a_spm_free(lv);
-                patch_with(&*cpm, p.pair_changed.get(), p.npair_changed.get(), &mut nw)?
+                patch_with(&*cpm, &p.pair_changed, &mut nw)?
             }
-        } else if p.nchanged == 0 && p.keys.is_empty() && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len() > 0 && {
-            let mut ex_ok = false;
-            sift_rs_f2a_pck2_exact((*p.meta).pair_ckpt_v2.get(), &mut ex_ok)?;
-            ex_ok
-        } {
-            p.pair_changed.set(ptr::null());
-            p.npair_changed.set(0);
-            p.pair_unknown.set(ptr::null());
-            p.npair_unknown.set(0);
+        } else if p.changed.is_empty()
+            && p.keys.is_empty()
+            && !p.meta.is_null()
+            && (*p.meta).pair_ckpt_v2.len() > 0
+            && {
+                let mut ex_ok = false;
+                sift_rs_f2a_pck2_exact((*p.meta).pair_ckpt_v2.get(), &mut ex_ok)?;
+                ex_ok
+            }
+        {
+            p.pair_changed.clear();
+            p.pair_unknown.clear();
             let ov_pm = sift_pg_pck2_overlay_pm((&raw const (*p.meta).pair_ckpt_v2).cast(), (*p.meta).hdr.nkeys)?;
             p.pm_object.set(ov_pm.cast());
             ov_pm
         } else {
             let mut ex = false;
             let pm_live = read_pairs(p, &mut pr)?;
-            p.pair_changed.set(p.changed);
-            p.npair_changed.set(p.nchanged);
-            let opm = obj_from_meta(
-                p,
-                pm_live,
-                pr,
-                sift_pg_base::guard::opt_slice(p.changed, (p.nchanged) as usize),
-                p.nchanged,
-                &mut ex,
-            )?;
+            p.pair_changed.set(p.changed.raw(), p.changed.count());
+            let opm = obj_from_meta(p, pm_live, pr, &p.changed, &mut ex)?;
             p.pm_object.set(opm.cast());
-            p.pair_unknown.set(if ex { ptr::null() } else { p.changed });
-            p.npair_unknown.set(if ex { 0 } else { p.nchanged });
+            if ex {
+                p.pair_unknown.clear();
+            } else {
+                p.pair_unknown.set(p.changed.raw(), p.changed.count());
+            }
             let live_has_probe = !(*pm_live).probe.is_null();
             let skip_cache = (live_has_probe && (pr || p.keys.is_empty()))
                 || sift_f2s_mem_transient(sc.mem.cast())
                 || (!p.km.is_null() && sift_keymap_transient_n(&*p.km) > 0);
             if !skip_cache {
                 let mut ach = ptr::null_mut();
-                let mut unk = if ex { ptr::null() } else { p.changed };
-                let mut nunk = if ex { 0 } else { p.nchanged };
+                let mut unk = p.pair_unknown.raw();
+                let mut nunk = p.pair_unknown.count();
                 let mut nk = if pr { p.keys.count() } else { 0 };
                 let mut spm: *const SiftScopePairMapC = if pr { opm } else { pm_live };
                 let mut reb: *mut SiftScopePairMapC = ptr::null_mut();
@@ -297,7 +290,6 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                                 spm,
                                 false,
                                 sift_pg_base::guard::opt_slice(ach, nunk as usize),
-                                nunk,
                                 &mut rex,
                             )?;
                             if rex {
@@ -357,8 +349,8 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                             sift_host_free(fl_raw);
                             spm = reb;
                             nk = p.keys.count();
-                            unk = if ex { ptr::null() } else { p.changed };
-                            nunk = if ex { 0 } else { p.nchanged };
+                            unk = p.pair_unknown.raw();
+                            nunk = p.pair_unknown.count();
                         }
                     }
                 }

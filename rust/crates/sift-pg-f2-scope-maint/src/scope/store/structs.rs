@@ -111,22 +111,29 @@ pub(crate) struct CScopeSpanMask {
     pub span: CSiftScopeSpan,
     pub mask: SiftScopeReadMaskC,
 }
-/// The keys that parts are read for, none for every key: a copy that lives as long as the parts.
-#[derive(Debug)]
-pub(crate) struct ScopeKeys {
-    at: *const i64,
-    n: u32,
-}
-impl ScopeKeys {
-    pub(crate) const fn count(&self) -> u32 {
-        self.n
+#[derive(Debug, Default)]
+pub(crate) struct ScopeSlice<T>(Cell<Option<NonNull<[T]>>>);
+impl<T> ScopeSlice<T> {
+    pub(crate) fn count(&self) -> u32 {
+        self.len() as u32
+    }
+    pub(crate) fn clear(&self) {
+        self.0.set(None)
+    }
+    /// # Safety
+    /// Both the new slice and any previous slice must stay readable until the scope closes.
+    pub(crate) unsafe fn set(&self, at: *const T, n: u32) {
+        self.0.set(NonNull::new(at.cast_mut()).map(|p| NonNull::slice_from_raw_parts(p, n as usize)));
+    }
+    pub(crate) fn raw(&self) -> *const T {
+        self.0.get().map_or(core::ptr::null(), |s| s.as_ptr().cast::<T>())
     }
 }
-impl core::ops::Deref for ScopeKeys {
-    type Target = [i64];
-    fn deref(&self) -> &[i64] {
-        // SAFETY: only `CScopeParts::read_keys` sets the keys, to a slice in the context of the parts.
-        unsafe { sift_pg_base::guard::opt_slice(self.at, self.n as usize) }
+impl<T> core::ops::Deref for ScopeSlice<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        // SAFETY: the scope holds every slice installed by set.
+        self.0.get().map_or(&[], |s| unsafe { s.as_ref() })
     }
 }
 /// The parts of one scope that a statement reads, with what it has read of them.
@@ -158,20 +165,16 @@ pub struct CScopeParts {
     pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(crate) pm: Cell<*mut crate::cube::abi::SiftScopePairMapC>,
     pub(crate) pm_object: Cell<*mut c_void>,
-    pub(crate) pair_unknown: Cell<*const i64>,
-    pub(crate) npair_unknown: Cell<u32>,
-    pub(crate) pair_changed: Cell<*const i64>,
-    pub(crate) npair_changed: Cell<u32>,
+    pub(crate) pair_unknown: ScopeSlice<i64>,
+    pub(crate) pair_changed: ScopeSlice<i64>,
     pub(crate) meta: *const SiftScopeMetaC,
     pub(crate) absorbed: *mut c_void,
     pub(crate) absorbed_old: Option<NonNull<crate::cube::abi::SiftScopeAbsorbedC>>,
     pub(crate) view: Cell<i32>,
     pub(crate) dim_plan: Cell<*const super::abi::CScopeDimPlan>,
-    pub(crate) keys: ScopeKeys,
-    pub(crate) changed: *const i64,
-    pub(crate) nchanged: u32,
-    pub(crate) key_edits: *mut crate::cube::abi::SiftScopeDirtyC,
-    pub(crate) nkey_edits: u32,
+    pub(crate) keys: ScopeSlice<i64>,
+    pub(crate) changed: ScopeSlice<i64>,
+    pub(crate) key_edits: ScopeSlice<crate::cube::abi::SiftScopeDirtyC>,
     pub(crate) membership_epoch: u64,
     pub(crate) pair_gen: u64,
     pub(crate) all: Cell<SiftScopeCubeAccC>,
@@ -312,7 +315,7 @@ impl CScopeParts {
     pub(crate) fn read_keys(&mut self, keys: &[i64]) -> Result<(), sift_host::SiftError> {
         // SAFETY: the parts were allocated in `cx`, so they do not outlive it.
         let keys = unsafe { McxtRef::from_raw(self.cx) }.alloc_slice(keys)?;
-        self.keys = ScopeKeys { at: keys.as_ptr(), n: keys.len() as u32 };
+        self.keys.0.set(Some(NonNull::from(keys)));
         Ok(())
     }
     /// The emptied context for what is read of one granule at a time.

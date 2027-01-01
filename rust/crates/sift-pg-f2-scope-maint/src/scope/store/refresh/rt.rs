@@ -205,7 +205,7 @@ pub(crate) unsafe fn diff_parts(
     unsafe {
         let mut d = CSiftF2PartDiff { no_v3_skip: !allow_v3_skip, ..Default::default() };
         let scan = v3_scan(old, mr, allow_v3_skip, &[])?;
-        let entries = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
+        let entries = mr.entries();
         let (nman, nold) = if let Some(scan) = &scan {
             d.kept_rows += scan.plan.skipped_rows;
             d.nkept += scan.plan.skipped_nparts as u32;
@@ -252,15 +252,13 @@ pub(crate) unsafe fn diff_parts(
                 continue;
             }
             let pid = e.part_id;
-            let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-            sift_pg_manifest_read_parts(rel.cast::<sift_abi::HostRel>().as_ref(), e, &mut parts, &mut np)?;
+            let parts = sift_pg_manifest_read_parts(rel.cast::<sift_abi::HostRel>().as_ref(), e)?;
             Phase::DiffPartitionParts.visit();
             #[cfg(feature = "testing")]
             {
                 dirty += 1;
             }
-            for j in 0..np.max(0) as usize {
-                let pd = &*parts.add(j);
+            for pd in parts.as_deref().unwrap_or_default() {
                 if pd.part_gen != 0 {
                     live.insert(pd.part_gen);
                 }
@@ -270,17 +268,13 @@ pub(crate) unsafe fn diff_parts(
                     continue;
                 }
                 let (mut ng, mut nr) = (0u32, 0u64);
-                let rs = sift_f2b_hook_part_shape_run(
+                sift_f2b_hook_part_shape_run(
                     rel.cast::<sift_abi::HostRel>().as_ref(),
                     &*core::ptr::from_ref(pd).cast(),
                     pid as u32,
                     &mut ng,
                     &mut nr,
-                );
-                if let Err(e) = rs {
-                    sift_pg_base::guard::free_opt(parts);
-                    return Err(e);
-                }
+                )?;
                 if ng == 0 {
                     continue;
                 }
@@ -314,7 +308,6 @@ pub(crate) unsafe fn diff_parts(
                     d.added_rows += nr;
                 }
             }
-            sift_pg_base::guard::free_opt(parts);
         }
         for e in 0..nold {
             let gen_id =

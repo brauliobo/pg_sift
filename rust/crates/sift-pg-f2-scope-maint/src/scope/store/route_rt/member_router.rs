@@ -234,7 +234,14 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                     let Some((p, _fact)) = named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, &*snap) else {
                         return false;
                     };
-                    sift_f2s_read_mask(&*p, &*m, keys, nkeys, changed, nchanged, span, mask);
+                    sift_f2s_read_mask(
+                        &*p,
+                        &*m,
+                        opt_slice(keys, nkeys as usize),
+                        opt_slice(changed, nchanged as usize),
+                        &*span,
+                        mask,
+                    );
                 }
                 sift_rs_f2b_route_mask_worth(mask.kept, mask.n)
             },
@@ -340,8 +347,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 else {
                     return;
                 };
-                (*p).pair_changed.set(changed);
-                (*p).npair_changed.set(nchanged);
+                (*p).pair_changed.set(changed, nchanged);
                 edits = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
                     (*p).read_keys(opt_slice(keys, nkeys as usize))?;
                     probe_edited(&*p)

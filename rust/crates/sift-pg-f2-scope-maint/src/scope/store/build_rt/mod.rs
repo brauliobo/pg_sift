@@ -416,8 +416,8 @@ impl ScopeBuild<'_> {
                 if input.as_ref().is_some_and(|i| i.has_l0) {
                     return false;
                 }
-                for i in 0..mr.n.max(0) as usize {
-                    if sift_pg_w5b_part_l0_head(rel.cast::<sift_abi::HostRel>().as_ref(), mr.entries.add(i).cast())
+                for e in mr.entries() {
+                    if sift_pg_w5b_part_l0_head(rel.cast::<sift_abi::HostRel>().as_ref(), core::ptr::from_ref(e).cast())
                         != INVALID_BLOCK_NUMBER
                     {
                         return false;

@@ -544,12 +544,10 @@ impl PairJournal<'_> {
                     sift_pg_base::guard::free_opt(codes);
                     return Err(c"coded_member_unmapped");
                 }
-                p.pair_changed.set(codes);
-                p.npair_changed.set(ncodes);
+                p.pair_changed.set(codes, ncodes);
             } else {
                 ch.n = sift_f2s_sorted_members(opt_slice_mut(ch.keys, ch.n as usize), ch.n);
-                p.pair_changed.set(ch.keys);
-                p.npair_changed.set(ch.n);
+                p.pair_changed.set(ch.keys, ch.n);
             }
             p.bind_cfg(&cfg);
             let edits = crate::pg_result_val(None, || probe_edited(&p));

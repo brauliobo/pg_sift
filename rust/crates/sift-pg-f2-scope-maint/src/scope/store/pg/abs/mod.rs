@@ -95,14 +95,11 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
 ) -> bool {
     unsafe {
         let c = &*(arg.cast::<AbsFindCtx>());
-        let (mut parts, mut np) = (ptr::null_mut(), 0i32);
+        let parts = crate::pg_result_val(base.as_ref(), || sift_pg_manifest_read_parts(base.as_ref(), &*entry));
         {
-            crate::pg_result(base.cast(), || {
-                sift_pg_manifest_read_parts(base.cast::<sift_abi::HostRel>().as_ref(), entry, &mut parts, &mut np)
-            });
             sift_f2s_phase_visit(116);
             let pid = (*entry).part_id as u32;
-            for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+            for &pj in parts.as_deref().unwrap_or_default() {
                 let gens_s = sift_pg_base::guard::opt_slice(c.gens, c.n as usize);
                 let descs_s = sift_pg_base::guard::opt_slice_mut(c.descs, c.n as usize);
                 let pids_s = sift_pg_base::guard::opt_slice_mut(c.pids, c.n as usize);
@@ -115,7 +112,6 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
                     }
                 }
             }
-            sift_pg_base::guard::free_opt(parts);
         }
         false
     }

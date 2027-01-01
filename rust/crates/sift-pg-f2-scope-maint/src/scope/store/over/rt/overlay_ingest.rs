@@ -198,7 +198,7 @@ unsafe fn overlay_open_inner(
         let mut ks_empty = false;
         let use_ks = sift_rs_f2b_added_keyset(p, &mr, &f_buf, &mut ks, &mut ks_empty)?;
         let have_mask =
-            !p.keys.is_empty() && p.nchanged == 0 && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p, &mr));
+            !p.keys.is_empty() && p.changed.is_empty() && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p, &mr));
         let mr_n = mr.n.max(0) as usize;
         let mut wanted = vec![!have_mask; mr_n.max(1)];
 
@@ -232,7 +232,7 @@ unsafe fn overlay_open_inner(
         let px_built = (*p_ptr).px_built;
         let (mut npend, mut eligible, mut rows, mut ok) = (u64::from(p.bridge_rows), 0u64, 0u64, true);
         let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n);
-        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
+        let entries_s = mr.entries();
         let read_slab_s = sift_pg_base::guard::opt_slice_mut(read_slab, mr_n);
         let px_part_s = sift_pg_base::guard::opt_slice_mut(px_part, mr_n);
         let px_built_s = sift_pg_base::guard::opt_slice_mut(px_built, mr_n);
@@ -477,8 +477,8 @@ unsafe fn overlay_open_inner(
             aok = sift_f2s_added_slab_cached(
                 &mut a,
                 &*p_ptr,
-                mr.entries.add(k),
-                p.tails.add(k),
+                &entries_s[k],
+                &tails_s[k],
                 px_part_s[k],
                 sift_pg_base::pg::context(p_cx),
                 &mut rows,

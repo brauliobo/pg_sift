@@ -11,10 +11,10 @@ use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 
 pub(crate) use crate::scope::store::pg::{
     sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_owns_any_fkeys,
-    sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows,
-    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl,
-    sift_pg_over_slot_gdir, sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule,
-    sift_pg_preagg_gran_step, sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
+    sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
+    sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
+    sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step,
+    sift_pg_preagg_ngranules, sift_pg_w5a_read_mask, sift_pg_xs_add_gone,
 };
 use core::cell::Cell;
 use core::ptr;
@@ -66,7 +66,7 @@ pub(crate) fn string_bucket(key: &[u8]) -> usize {
     (hash_bytes(key) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(p: &crate::scope::store::structs::CScopeParts) -> bool {
-    unsafe { p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p) }
+    unsafe { p.pair_gen != 0 && p.changed.is_empty() && sift_pg_over_snap_cacheable(p) }
 }
 pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(p: &CScopeParts, mr: &super::types::CManifestRead) -> bool {
     unsafe {
@@ -107,7 +107,7 @@ impl CScopeParts {
                 sift_host_free(old.mask.want);
             }
             let _cx = sift_pg_base::pg::PgMcxtGuard::switch(self.cx);
-            sift_pg_over_read_mask(self, span, &mut mask)?;
+            sift_pg_w5a_read_mask(self, &self.keys, span, &mut mask)?;
         }
         slot.set(CScopeSpanMask { span: *span, mask });
         Ok(mask)

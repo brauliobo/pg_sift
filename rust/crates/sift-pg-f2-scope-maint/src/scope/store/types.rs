@@ -90,6 +90,14 @@ pub(crate) struct CManifestRead {
     pub version: u64,
     pub _rest: u64,
 }
+impl CManifestRead {
+    pub(crate) unsafe fn entries(&self) -> &[CSiftPartitionEntry] {
+        unsafe { sift_pg_base::guard::opt_slice(self.entries, self.n.max(0) as usize) }
+    }
+    pub(crate) unsafe fn part_count(&self) -> u32 {
+        unsafe { self.entries() }.iter().map(|e| e.nparts).sum()
+    }
+}
 /// Exact C ABI mirror of `SiftSourcePage` (5000 bytes).
 #[repr(C)]
 #[derive(Debug)]

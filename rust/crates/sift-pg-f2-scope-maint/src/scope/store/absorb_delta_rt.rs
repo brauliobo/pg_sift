@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     Phase::ReadPart.visit();
                     sift_pg_slot_phys_direct(p, s, sc.member_leaf, false, &mut dummy_phys)?;
                     Phase::SlotEntry.visit();
-                    let entries = opt_slice(p.mr.entries, p.mr.n.max(0) as usize);
+                    let entries = p.mr.entries();
                     let Some(entry) = entries.iter().find(|entry| entry.part_id == s.part_id) else {
                         return sift_pg_seg_corrupt(
                             p.relation().as_ptr(),
@@ -332,7 +332,7 @@ pub(crate) unsafe fn diff_deltas(
         }
         .cast::<u64>();
         d.absorbing = arr;
-        for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
+        for e in mr.entries() {
             let mut unread = false;
             sift_pg_deltas_unread_part(rel, e, mr.version, a.seen, hz, bloom, &mut unread)?;
             if unread {

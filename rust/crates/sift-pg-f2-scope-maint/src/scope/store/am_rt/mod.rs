@@ -12,7 +12,6 @@ pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create};
 pub(super) use super::slot_abi::CPlanSnapshot;
-pub(super) use super::slot_meta_rt::sift_f2s_parts_in_manifest;
 pub(super) use super::storage_api::sift_scope_storage_open;
 pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;

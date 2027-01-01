@@ -247,28 +247,24 @@ pub(crate) unsafe fn sift_pg_w5a_part_set_read_page(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_manifest_new_gen(rel: *mut HostRel, count: u64, out: &mut u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_manifest_new_gen(rel.cast(), count, out, err) });
 }
-pub(crate) unsafe fn sift_pg_manifest_read_parts(
+pub(crate) unsafe fn sift_pg_manifest_read_parts<'a>(
     rel: Option<&HostRel>,
-    e: *const CSiftPartitionEntry,
-    parts_out: &mut *mut CSiftPartDesc,
-    np_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_i0: i64 = 0;
-        let mut a_p2 = core::ptr::null_mut();
-        unsafe {
-            let st = access::sift_f2s_pg_manifest_read_parts(
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                e.cast(),
-                &raw mut a_i0,
-                &raw mut a_p2,
-                err,
-            );
-            *parts_out = a_p2.cast();
-            *np_out = a_i0 as i32;
-            st
-        }
-    })
+    entry: &'a CSiftPartitionEntry,
+) -> Result<Option<sift_pg_base::pg::PgSlice<'a, CSiftPartDesc>>, sift_host::SiftError> {
+    let mut count = 0;
+    let mut parts = ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_manifest_read_parts(
+            rel.map_or(ptr::null_mut(), |r| r.as_ptr()).cast(),
+            ptr::from_ref(entry).cast(),
+            &mut count,
+            &mut parts,
+            err,
+        )
+    })?;
+    let raw = ptr::slice_from_raw_parts_mut(parts.cast(), count as usize);
+    // SAFETY: the manifest reader returns a fresh palloc chunk or null for an empty partition.
+    Ok(unsafe { sift_pg_base::pg::PgSlice::from_raw(raw) })
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_manifest_read_range(rel: *mut HostRel, mr_out: *mut CManifestRead) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_manifest_read_range(rel.cast(), mr_out.cast(), err) });

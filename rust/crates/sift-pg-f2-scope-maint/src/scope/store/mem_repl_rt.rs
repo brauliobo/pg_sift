@@ -249,7 +249,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             let tracker = &raw mut mt;
             let deltas = part_deltas(
                 p.relation(),
-                &*p.mr.entries.add(k as usize),
+                &p.mr.entries()[k as usize],
                 p.tails.add(k as usize).as_ref(),
                 p.mr.version,
                 &*part,

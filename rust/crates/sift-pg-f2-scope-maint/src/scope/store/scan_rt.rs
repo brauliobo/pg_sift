@@ -168,7 +168,7 @@ impl CScopeCursor {
             Phase::Capture.visit();
             let scan = self;
             let mut out = InputWriter::new()?;
-            for entry in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
+            for entry in mr.entries() {
                 capture_entry(scan, &mut out, entry, flags)?;
             }
             scan.input = out.finish()?;

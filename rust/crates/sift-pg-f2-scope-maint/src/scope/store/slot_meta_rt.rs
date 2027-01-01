@@ -34,7 +34,6 @@ use sift_pg_base::pg::alloc_typed_in;
 use super::common::union_u16;
 use crate::cube::api_io::{sift_sday_merge_cube, sift_smonth_merge_cube};
 use sift_f2_scope_store::dims_slot_ent_exec::check_single_day_time_zone;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
@@ -530,7 +529,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot,
                         let part = slot_part_open(p, s);
                         *cd_p = part_deltas(
                             p.relation(),
-                            &*p.mr.entries.add(k as usize),
+                            &p.mr.entries()[k as usize],
                             p.tails.add(k as usize).as_ref(),
                             p.mr.version,
                             &*part,
@@ -573,21 +572,14 @@ pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s: &CScopeSlot, g: u3
         sift_pg_w5a_dv_granule(s.dv.get(), g)
     }
 }
-pub(crate) unsafe fn sift_f2s_parts_in_manifest(mr_ptr: &CManifestRead) -> i32 {
-    unsafe {
-        let mr = mr_ptr;
-        (0..mr.n.max(0) as usize).map(|i| (*mr.entries.add(i)).nparts as i32).sum()
-    }
-}
 pub(crate) unsafe fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManifestRead, flags: u32) {
     unsafe {
         let mr = mr_ptr;
         let mut base = 0u32;
         crate::pg_try_fn(p.relation().as_ptr(), || {
-            for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
-                let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-                sift_pg_manifest_read_parts(p.base_relation(), e, &mut parts, &mut np)?;
-                for pd in opt_slice(parts, np.max(0) as usize) {
+            for e in mr.entries() {
+                let parts = sift_pg_manifest_read_parts(p.base_relation(), e)?;
+                for pd in parts.as_deref().unwrap_or_default() {
                     let at_wm = (flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                     if !at_wm {
                         continue;

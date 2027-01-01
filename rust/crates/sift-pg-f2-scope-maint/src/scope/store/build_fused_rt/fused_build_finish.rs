@@ -8,7 +8,7 @@ use super::super::pack_open::CSiftManifestScopeRef;
 use super::super::pairs_probe::FuseParts;
 use super::super::pg_leaf::enter_temp_mcxt;
 use super::super::pg_leaf::sift_pg_mcxt_create;
-use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
+use super::super::slot_meta_rt::sift_f2s_parts_of_manifest;
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
 use crate::cube::abi::Section;
@@ -355,7 +355,7 @@ pub(super) unsafe fn manifest_parts(
         *pm = fuse_pm_view(fz.h, fs);
         pm.from_btree &= (flags & SIFT_SCOPEREF_PREBUILT) == 0;
         sift_f2s_fuse_cfg(&*fz.index, store, &*fs, &fs.maps, cfg);
-        let n = sift_f2s_parts_in_manifest(mr);
+        let n = mr.part_count() as i32;
         let p = parts_new(
             &*fz.index,
             &mut *core::ptr::from_mut(store).cast(),

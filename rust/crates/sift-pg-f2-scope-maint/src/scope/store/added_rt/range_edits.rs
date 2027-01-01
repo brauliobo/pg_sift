@@ -70,22 +70,20 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
     unsafe {
         *ed_out = SiftScopeEditC::default();
         *can_range = true;
-        let p = sc.parts();
-        let (mut ch, mut nch): (*const i64, u32) = (sc.changed.cast_const(), sc.nchanged);
-        if !p.key_edits.is_null() && p.nkey_edits > 0 {
-            let edits = opt_slice(p.key_edits, p.nkey_edits as usize);
-            if let Ok(idx) = edits.binary_search_by_key(&key, |e| e.key) {
-                ch = edits[idx].members;
-                nch = edits[idx].nmembers;
-            } else {
-                return Ok(());
-            }
-        }
-        if nch == 0 {
+        let changed = super::changed_members(sc, key);
+        if changed.is_empty() {
             return Ok(());
         }
-        let r_ptr = if found_root { rb } else { ptr::null() };
-        sift_rs_f2a_scope_overlay_classify(&sc.meta, r_ptr.as_ref(), key, sc.entity(), ch, ptr::null(), nch, ed_out)?;
+        sift_rs_f2a_scope_overlay_classify(
+            &sc.meta,
+            found_root.then_some(rb),
+            key,
+            sc.entity(),
+            changed.as_ptr(),
+            ptr::null(),
+            changed.len() as u32,
+            ed_out,
+        )?;
         let ed = &*ed_out;
         let nedit = ed.nadded + ed.nremoved;
         if nedit == 0 {

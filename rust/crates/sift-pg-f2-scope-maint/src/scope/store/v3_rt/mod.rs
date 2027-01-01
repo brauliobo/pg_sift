@@ -9,7 +9,6 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::types::{CGenMap, CManifestRead};
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{V3ManifestItem, V3ScanPlan, plan_v3_partition_scan};
 use sift_host::SiftError;
 pub(crate) mod lazy_run_index;
@@ -45,7 +44,7 @@ pub(super) unsafe fn v3_can_skip(
             return Ok(false);
         }
         let p0: ScopePartitionV3C = old.part_dir.get().read(old.root_v3.directory_off)?;
-        let single_zero = p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
+        let single_zero = p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && mr.entries()[0].part_id != 0));
         Ok(!single_zero)
     }
 }
@@ -75,14 +74,13 @@ pub(super) unsafe fn v3_scan(
         old.part_dir.get().read_slice(old.root_v3.directory_off, &mut pd)?;
         let mr_n = mr.n.max(0) as usize;
         let mut mi = Vec::with_capacity(mr_n.max(1));
-        for k in 0..mr_n {
-            let e = &*mr.entries.add(k);
+        for e in mr.entries() {
             mi.push(V3ManifestItem {
                 part_id: e.part_id,
                 manifest_gen: e.manifest_gen,
                 total_rows: e.total_rows,
                 nparts: e.nparts,
-                at_watermark: sift_pg_partentry_at_watermark(mr.entries.add(k).cast()),
+                at_watermark: sift_pg_partentry_at_watermark(core::ptr::from_ref(e).cast()),
             });
         }
         let plan =
@@ -140,13 +138,11 @@ pub(crate) unsafe fn load_partition(
             return Err(sift_host::SiftError::invariant("lazy v3 scope partition already loaded"));
         }
         *p.lazy_loaded.add(mri as usize) = true;
-        let (mut pts, mut np) = (ptr::null_mut(), 0i32);
-        let entry = p.mr.entries.add(mri as usize);
-        sift_pg_manifest_read_parts(p.base_relation(), entry, &mut pts, &mut np)?;
-        let mut pdm = CGenMap::new(np.max(1) as u32)?;
-        let pts_s = sift_pg_base::guard::opt_slice(pts, np.max(0) as usize);
-        for j in 0..np.max(0) as usize {
-            let pg = pts_s[j].part_gen;
+        let pts = sift_pg_manifest_read_parts(p.base_relation(), &p.mr.entries()[mri as usize])?;
+        let pts_s = pts.as_deref().unwrap_or_default();
+        let mut pdm = CGenMap::new(pts_s.len().max(1) as u32)?;
+        for (j, pd) in pts_s.iter().enumerate() {
+            let pg = pd.part_gen;
             if pg != 0 {
                 pdm.insert(pg, j as u32);
             }
@@ -171,7 +167,7 @@ pub(crate) unsafe fn load_partition(
             }
         }
         pdm.release();
-        sift_pg_base::guard::free_opt(pts);
+
         rs
     }
 }

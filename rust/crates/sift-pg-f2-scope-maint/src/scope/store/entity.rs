@@ -267,9 +267,7 @@ impl<'a> ScopeEntity<'a> {
     pub fn old_owns(self, member: i64, key: i64) -> Result<Option<bool>, SiftError> {
         let p = self.parts;
         let pairs = p.pm_object.get();
-        // SAFETY: the pairs hold `npair_unknown` members they do not know.
-        let unknown = unsafe { opt_slice(p.pair_unknown.get(), p.npair_unknown.get() as usize) };
-        if pairs.is_null() || unknown.binary_search(&member).is_ok() {
+        if pairs.is_null() || p.pair_unknown.binary_search(&member).is_ok() {
             return Ok(None);
         }
         let mut owns = false;

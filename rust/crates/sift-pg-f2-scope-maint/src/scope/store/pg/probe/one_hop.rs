@@ -7,7 +7,6 @@ use crate::scope::store::mem_replace::sift_f2s_mem_map;
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::structs::CScopeParts;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 
 /// The pair map `old` with the pairs of the changed members as they are now, for the keys of the read.
 ///
@@ -21,7 +20,7 @@ pub(crate) unsafe fn reread_changed(
     let (heap, owner, sc, snap, changed, wanted) = unsafe {
         let sc = p.cfg();
         let owner = p.owner();
-        let changed = opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize);
+        let changed = &*p.pair_changed;
         (&*p.heap, owner, sc, &*p.snap, changed, &*p.keys)
     };
     // SAFETY: as above, for the key maps and the declaration.

@@ -338,18 +338,20 @@ static TIMED_ZONES: SourceOps = zones_only(timed_head);
 pub(crate) unsafe fn sift_f2s_read_mask(
     p: &CScopeParts,
     m: &SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    span: *const CSiftScopeSpan,
+    keys: &[i64],
+    changed: &[i64],
+    span: &CSiftScopeSpan,
     mask: &mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        let src = SiftScopeGranSourceC::new(p, if (*span).all { &MEMBER_ZONES } else { &TIMED_ZONES });
-        let keys = sift_pg_base::guard::opt_slice(keys, nkeys as usize);
-        let changed = sift_pg_base::guard::opt_slice(changed, nchanged as usize);
-        sift_scope_rmask_build(m, keys, (!changed.is_empty()).then_some((changed, &src)), span.cast(), mask);
+        let src = SiftScopeGranSourceC::new(p, if span.all { &MEMBER_ZONES } else { &TIMED_ZONES });
+        sift_scope_rmask_build(
+            m,
+            keys,
+            (!changed.is_empty()).then_some((changed, &src)),
+            core::ptr::from_ref(span).cast(),
+            mask,
+        );
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }

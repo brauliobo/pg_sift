@@ -66,7 +66,7 @@ fn merge_added_cube(
 pub(crate) fn changed_members(sc: &ScopeHandle, key: i64) -> &[i64] {
     let p = sc.parts();
     unsafe {
-        let edits = sift_pg_base::guard::opt_slice(p.key_edits, p.nkey_edits as usize);
+        let edits = &p.key_edits;
         if edits.is_empty() {
             return sc.changed();
         }

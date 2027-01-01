@@ -1,6 +1,6 @@
 pub mod scan;
 pub mod v3;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeReadMaskC};
+use crate::f2::cube::abi::{SiftScopePairMapC, SiftScopeReadMaskC};
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::ent_rt::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, decode_sel};
@@ -197,27 +197,15 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_over_pairs_get(p: &crate::scope::store::structs::CScopeParts, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::ent_rt::parts_pairs(p) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_over_read_mask(
-    p: &CScopeParts,
-    sp: &CSiftScopeSpan,
-    mask_out: &mut SiftScopeReadMaskC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_w5a_read_mask(p, p.meta, p.keys.as_ptr(), p.keys.count(), p.changed, p.nchanged, sp, mask_out) }
-}
-#[inline]
 pub(crate) unsafe fn sift_pg_w5a_read_mask(
     p: &CScopeParts,
-    m: *const SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    span: *const CSiftScopeSpan,
-    mask: *mut SiftScopeReadMaskC,
+    keys: &[i64],
+    span: &CSiftScopeSpan,
+    mask: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::route_rt::sift_f2s_read_mask(p, &*m, keys, nkeys, changed, nchanged, span, &mut *mask);
+            crate::scope::store::route_rt::sift_f2s_read_mask(p, &*p.meta, keys, &p.changed, span, mask);
         })
     }
 }

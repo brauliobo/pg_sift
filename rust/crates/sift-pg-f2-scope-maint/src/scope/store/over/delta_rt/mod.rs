@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             && s.d.col_delta_blk == INVALID_BLOCK_NUMBER
             && !has_tail_cd
             && s.nreplaced.get() == 0
-            && p.nchanged == 0
+            && p.changed.is_empty()
             && p.keys.len() <= 1
             && p.added_span.all
             && !list_meas.any()
@@ -408,15 +408,15 @@ fn partition_array<T>(p: &CScopeParts) -> Result<*mut T, SiftError> {
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
     a_ptr: &mut *mut CScopeRowSet,
     p: &CScopeParts,
-    e_ptr: *const CSiftPartitionEntry,
-    tv_ptr: *const CSiftPartTailView,
+    e: &CSiftPartitionEntry,
+    tv: &CSiftPartTailView,
     px: *const c_void,
     cx: &sift_abi::HostMemCtx,
     rows: &mut u64,
     max_rows: u64,
 ) -> bool {
     unsafe {
-        let (sc, e, tv, list_meas) = (p.cfg(), &*e_ptr, &*tv_ptr, p.list_meas);
+        let (sc, list_meas) = (p.cfg(), p.list_meas);
         let can_cache = sift_f2s_snap_cacheable(p) && !p.map_meas.any() && !list_meas.any();
         let snap_xmin = if can_cache { sift_pg_vis_snap_xmin(p.snap) } else { 0 };
         let mut key = CSiftSlabCacheKey::default();

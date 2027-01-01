@@ -52,7 +52,7 @@ pub(crate) unsafe fn refresh_parts<'a>(
         );
         let cx = crate::f2::scope::store::common::mcxt_create_child(c"scope refresh parts", false)?;
         let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mr_parts: u32 = (0..mr.n.max(0) as usize).map(|k| (*mr.entries.add(k)).nparts).sum();
+        let mr_parts: u32 = mr.part_count();
         let nadded = df.nadded;
         let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
         let p_ptr = crate::scope::store::structs::CScopeParts::allocate(
@@ -131,20 +131,18 @@ pub(crate) unsafe fn refresh_parts<'a>(
         Phase::RefreshParts.visit();
         #[cfg(feature = "testing")]
         let (mut descriptors, mut visits) = (0, 0);
-        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
-        for k in 0..mr.n.max(0) as usize {
+        for (k, e) in mr.entries().iter().enumerate() {
             if plan.as_ref().is_some_and(|plan| !plan.mr_dirty[k]) {
                 continue;
             }
-            let e = &entries_s[k];
-            let (mut pts, mut np) = (ptr::null_mut(), 0i32);
-            sift_pg_manifest_read_parts(rel.cast::<sift_abi::HostRel>().as_ref(), e, &mut pts, &mut np)?;
+            let pts = sift_pg_manifest_read_parts(rel.cast::<sift_abi::HostRel>().as_ref(), e)?;
+            let parts = pts.as_deref().unwrap_or_default();
             Phase::RefreshManifestPart.visit();
             #[cfg(feature = "testing")]
             {
-                descriptors += np;
+                descriptors += parts.len() as i32;
             }
-            for pd in sift_pg_base::guard::opt_slice(pts, np.max(0) as usize) {
+            for pd in parts {
                 let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                 if !at_wm {
                     continue;
@@ -189,7 +187,6 @@ pub(crate) unsafe fn refresh_parts<'a>(
                     }
                 }
             }
-            sift_pg_base::guard::free_opt(pts);
         }
         if p.n.get() > 1 {
             let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n.get().max(0) as usize);

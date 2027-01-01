@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 } else if !saved_state.is_null() {
                     u64::from((*saved_state.cast::<CScopeInput>()).nparts())
                 } else {
-                    sift_f2s_parts_in_manifest(&parts).max(0) as u64
+                    u64::from(parts.part_count())
                 };
                 sift_pg_w6a_progress_build_inputs(
                     if partial_build { u64::from(slice_nparts) } else { total_in },
