@@ -99,20 +99,16 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
         (form, s as u8)
     }
 }
-pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
-    let s = match typid {
+pub fn sift_col_leaf_store(typid: u32) -> Option<c_int> {
+    Some(match typid {
         INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID => {
             SIFT_COLS_INT as i32
         }
         FLOAT4OID => SIFT_COLS_F4 as i32,
         FLOAT8OID => SIFT_COLS_F8 as i32,
         TEXTOID | VARCHAROID => SIFT_COLS_STR as i32,
-        _ => return false,
-    };
-    if let Some(sp) = unsafe { store.as_mut() } {
-        *sp = s;
-    }
-    true
+        _ => return None,
+    })
 }
 pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool {
     let val = match typid {
@@ -214,9 +210,8 @@ pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut 
 pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
     unsafe { sift_flip7_types_is_array(typid) }
 }
-unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usize) -> c_int {
+unsafe fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_int {
     unsafe {
-        let name_str = if attname.is_null() { "" } else { CStr::from_ptr(attname).to_str().unwrap_or("") };
         let head_type = defs[0].col_type;
         let head_scale = defs[0].scale;
         let head_flags = defs[0].flags;
@@ -234,7 +229,7 @@ unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usi
             if k == 0 {
                 d.path = c"".as_ptr();
             } else {
-                let p = format!("{name_str}#{k}");
+                let p = format!("{attname}#{k}");
                 d.path = host_strdup_bytes(ptr::null_mut(), p.as_bytes());
             }
         }
@@ -248,6 +243,8 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         }
         let (mut typid, mut typmod) = (0u32, -1i32);
         let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
+        // SAFETY: null, or the name in the attribute that the caller passed.
+        let attname = attname.as_ref().map(|first| CStr::from_ptr(first).to_str().unwrap_or("")).unwrap_or("");
         sift_pg_base::zero::zero_slice(defs, SIFT_COL_MAX_LANES);
         let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);
@@ -273,14 +270,11 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
             }
             _ => {}
         }
-        let mut store: c_int = SIFT_COLS_INT as i32;
-        let has_store = if typid == BPCHAROID || typid == NAMEOID {
-            store = SIFT_COLS_STR as i32;
-            true
-        } else {
-            sift_col_leaf_store(typid, &mut store)
+        let store = match typid {
+            BPCHAROID | NAMEOID => Some(SIFT_COLS_STR as c_int),
+            _ => sift_col_leaf_store(typid),
         };
-        if has_store {
+        if let Some(store) = store {
             slice[0].store = store as u8;
             slice[0].flags = if typid == BPCHAROID && typmod < 0 { SIFT_COLD_LOSSY } else { 0 };
             return make_lanes(attname, slice, 1);
@@ -310,15 +304,13 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         make_lanes(attname, slice, 1)
     }
 }
-pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i64) -> bool {
+pub fn sift_col_numeric_key_exact(scale: c_int, value: usize) -> Option<i64> {
+    // SAFETY: the payload is read within its length.
     unsafe {
-        if key.is_null() {
-            return false;
-        }
         let mut len = 0u32;
         let ptr = sift_flip7_types_varlena_payload(value, &mut len);
         if ptr.is_null() || len < 2 {
-            return false;
+            return None;
         }
         let bytes = sift_pg_base::guard::opt_slice(ptr, len as usize);
         let hdr = u16::from_ne_bytes([bytes[0], bytes[1]]);
@@ -328,7 +320,7 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
             (neg, w, &bytes[2..])
         } else {
             if (hdr & 0xC000) == 0xC000 || bytes.len() < 4 {
-                return false;
+                return None;
             }
             let neg = (hdr & 0xC000) == 0x4000;
             let w = i16::from_ne_bytes([bytes[2], bytes[3]]) as i32;
@@ -336,7 +328,7 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
         };
         let nd = digit_bytes.len() / 2;
         if nd > 5 {
-            return false;
+            return None;
         }
         let mut d = 0u128;
         for i in 0..nd {
@@ -344,8 +336,7 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
             d = d * 10_000 + (digit as u128);
         }
         if d == 0 {
-            *key = 0;
-            return true;
+            return Some(0);
         }
         let mut e = 4 * (weight - (nd as i32 - 1)) + scale;
         while e.is_negative() && d.is_multiple_of(10) {
@@ -353,18 +344,17 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
             e += 1;
         }
         if !(0..=18).contains(&e) {
-            return false;
+            return None;
         }
         for _ in 0..e {
             d *= 10;
         }
         let limit = (i64::MAX as u128) + u128::from(neg);
         if d > limit {
-            return false;
+            return None;
         }
         let res = if neg { -((d - 1) as i64) - 1 } else { d as i64 };
-        *key = res;
-        true
+        Some(res)
     }
 }
 #[unsafe(no_mangle)]
@@ -379,26 +369,28 @@ pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool 
 pub unsafe extern "C" fn sift_col_numeric_leaf_key(scale: c_int, value: usize, key: *mut i64) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = numeric_leaf_key(scale, value, key)?;
+            if let Some(found) = numeric_leaf_key(scale, value)? {
+                *key = found;
+                *out = true;
+            }
             Ok(())
         })
     }
 }
-unsafe fn numeric_leaf_key(scale: c_int, value: usize, key: *mut i64) -> Result<bool, SiftError> {
+fn numeric_leaf_key(scale: c_int, value: usize) -> Result<Option<i64>, SiftError> {
+    const LIM: i64 = 1_000_000_000_000_000_000;
+    // SAFETY: the value is a numeric of the leaf.
     unsafe {
-        const LIM: i64 = 1_000_000_000_000_000_000;
         if sift_flip7_types_numeric_is_special_or_scale(value, scale)? {
-            return Ok(false);
+            return Ok(None);
         }
-        if sift_col_numeric_key_exact(scale, value, key) {
-            let v = *key;
-            return Ok(v > -LIM && v < LIM);
+        if let Some(key) = sift_col_numeric_key_exact(scale, value) {
+            return Ok((key > -LIM && key < LIM).then_some(key));
         }
         if !sift_flip7_types_numeric_fits(scale, value)? {
-            return Ok(false);
+            return Ok(None);
         }
-        *key = sift_flip7_types_numeric_key_slow(scale, value, 0)?;
-        Ok(true)
+        Ok(Some(sift_flip7_types_numeric_key_slow(scale, value, 0)?))
     }
 }
 pub extern "C" fn sift_col_key_numeric(scale: c_int, key: i64) -> usize {
@@ -556,12 +548,11 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                         vals[1].v.i = dscale as i64;
                         true
                     } else if lanes == 1 {
-                        let mut key = 0i64;
-                        let fits = numeric_leaf_key(dref.scale as i32, nd, &mut key)?;
-                        if fits {
+                        let key = numeric_leaf_key(dref.scale as i32, nd)?;
+                        if let Some(key) = key {
                             vals[0].v.i = key;
                         }
-                        fits
+                        key.is_some()
                     } else {
                         let (mut hi, mut lo) = (0i64, 0i64);
                         let fits = sift_flip7_types_numeric_wide_datum(nd, dref.scale as i32, &mut hi, &mut lo)?;

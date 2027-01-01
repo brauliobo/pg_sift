@@ -239,8 +239,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
 pub unsafe extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round: c_int) -> i64 {
     // SAFETY: C caller guarantees `value` is a valid `Numeric` datum with no Rust `Drop` frames on the stack.
     unsafe {
-        let mut key = 0i64;
-        if round == 0 && sift_col_numeric_key_exact(scale, value, &mut key) {
+        if let Some(key) = (round == 0).then(|| sift_col_numeric_key_exact(scale, value)).flatten() {
             return key;
         }
         pg_global::call_out(0i64, |out, eb| {

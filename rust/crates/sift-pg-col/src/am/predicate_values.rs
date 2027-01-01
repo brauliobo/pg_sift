@@ -86,8 +86,8 @@ pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<
 }
 pub unsafe fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_int) -> Result<i64, SiftError> {
     unsafe {
-        let mut key = 0i64;
-        if round == 0 && crate::host::sys::sift_col_numeric_key_exact(scale, val, &mut key) {
+        let exact = (round == 0).then(|| crate::host::sys::sift_col_numeric_key_exact(scale, val)).flatten();
+        if let Some(key) = exact {
             return Ok(key);
         }
         host_out(0i64, |o, eb| {

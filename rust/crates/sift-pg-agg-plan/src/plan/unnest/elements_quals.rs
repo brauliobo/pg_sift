@@ -105,13 +105,10 @@ unsafe fn each_numeric_qual(
         {
             return Ok(ptr::null_mut());
         }
-        let mut ival = 0i64;
-        if !sift_col_numeric_key_exact(0, cn.u64s[0] as usize, &mut ival)
-            || ival <= -(1i64 << 52)
-            || ival >= (1i64 << 52)
-        {
+        let exact = sift_col_numeric_key_exact(0, cn.u64s[0] as usize);
+        let Some(ival) = exact.filter(|&key| key > -(1i64 << 52) && key < (1i64 << 52)) else {
             return Ok(ptr::null_mut());
-        }
+        };
         el.vread = SAGG_V_NUMERIC;
         unnest_cmp_pred_inner(1, FLOAT8OID, cmp as i32, (ival as f64).to_bits()).map(|p| p.cast())
     }

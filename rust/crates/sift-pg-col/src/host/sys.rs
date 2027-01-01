@@ -152,7 +152,7 @@ host_group! { sys: SysHost {
         arr: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw sift_col_numeric_key_exact(scale: i32, value: usize, key: *mut i64) -> bool;
+    raw sift_col_numeric_key_exact(scale: i32, value: usize) -> Option<i64>;
     #[cfg(feature = "host-pg")]
     safe_c sift_col_type_of_oid(typid: u32) -> u8;
     raw_c sift_shred_spec_parse(text: *const c_char) -> *mut crate::host::types::CSiftShredSpec;

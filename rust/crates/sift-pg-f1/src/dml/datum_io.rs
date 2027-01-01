@@ -78,9 +78,7 @@ pub(crate) fn att_store_rs(
     if base_typid == BPCHAROID || base_typid == UUIDOID {
         return (SIFT_COLS_STR, 0);
     }
-    let mut store: c_int = 0;
-    // SAFETY: pure OID lookup.
-    if unsafe { sift_col_leaf_store(base_typid, &mut store) } {
+    if let Some(store) = sift_col_leaf_store(base_typid) {
         return (store as u8, 0);
     }
     let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) { SIFT_COLS_INT } else { SIFT_COLS_VAR };

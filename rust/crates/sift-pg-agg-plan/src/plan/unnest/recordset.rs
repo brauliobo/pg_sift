@@ -735,9 +735,8 @@ unsafe fn each_value(
                 fr.i32s[0] = 3;
                 fr.arg0 = num_ptr;
                 let mut fv = fr.execute()?.f64s[0];
-                let mut iv = 0i64;
                 if sift_rs_un_numeric_f8_needs_tiebreak(fv)
-                    && !sift_col_numeric_key_exact(0, num_datum as usize, &mut iv)
+                    && sift_col_numeric_key_exact(0, num_datum as usize).is_none()
                 {
                     let mut cr = requests::Array::default();
                     cr.i32s[0] = 4;

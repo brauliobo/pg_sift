@@ -91,9 +91,8 @@ impl<'a> JbNumeric<'a> {
 
     #[inline]
     pub(crate) fn exact_i64(self, scale: c_int) -> Option<i64> {
-        let mut v = 0i64;
         // SAFETY: `self.0` is an aligned PostgreSQL Numeric varlena from a detoasted JSONB.
-        unsafe { sift_col_numeric_key_exact(scale, self.as_ptr() as usize, &mut v) }.then_some(v)
+        unsafe { sift_col_numeric_key_exact(scale, self.as_ptr() as usize) }
     }
 
     pub(crate) fn to_f64(self) -> Result<f64, SiftError> {

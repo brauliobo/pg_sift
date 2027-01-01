@@ -339,7 +339,7 @@ c_unsafe fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, def: *const S
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_col_leaf_store(typid: u32, store: *mut i32) -> bool;
+rs_safe fn sift_col_leaf_store(typid: u32) -> Option<i32>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_numeric_scale(att: *const core::ffi::c_void, scale: *mut u8) -> bool;
 #[cfg(feature = "host-pg")]
