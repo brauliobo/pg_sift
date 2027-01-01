@@ -79,6 +79,8 @@ use sift_table_f2::lock::{
 };
 
 mod common;
+#[path = "common/frame.rs"]
+mod frame;
 #[path = "common/try_call.rs"]
 mod try_call;
 
@@ -108,10 +110,6 @@ extern "C" fn sift_host_check_interrupts() -> u32 {
 extern "C" fn sift_ffi_frame_push() {}
 #[unsafe(no_mangle)]
 extern "C" fn sift_ffi_frame_pop() {}
-#[unsafe(no_mangle)]
-extern "C" fn sift_pg_raise_status() {
-    std::process::abort()
-}
 
 std::thread_local! {
     static OUT_OF_MEMORY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
