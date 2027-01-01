@@ -10,7 +10,7 @@ use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::HostMemCtx;
 pub use sift_col_am::dictcache::{AskEnt, DictCacheState, DictKey, RelLoc};
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 #[derive(Clone, Copy)]
@@ -136,7 +136,7 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
     let Some((cx, size)) = cache().by_id.get(&id).filter(|e| !e.stale && e.cx != 0).map(|e| (e.cx, e.size)) else {
         return;
     };
-    let now = unsafe { sift_flip7_dc_mem_allocated(cx as *mut HostMemCtx) };
+    let now = unsafe { sift_flip7_dc_mem_allocated(McxtRef::from_raw(cx as *mut HostMemCtx)) };
     settle_growth(id, now.saturating_sub(size));
 }
 pub(super) fn ensure_init() -> *mut HostMemCtx {
@@ -155,7 +155,7 @@ pub(super) fn find_and_pin(key: &DictKey, mcxt: Option<McxtRef<'_>>) -> Option<C
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     let (id, obj) = found?;
     let mcxt_ptr = mcxt.map_or(core::ptr::null_mut(), |m| m.as_ptr());
-    unsafe { sift_flip7_dc_pin_register(mcxt_ptr, id, on_unpin) };
+    unsafe { sift_flip7_dc_pin_register(McxtRef::from_raw(mcxt_ptr), id, on_unpin) };
     CachedObj::from_raw(obj as *mut c_void)
 }
 /// Drops the entry of `key`. False when it is in use.
@@ -195,7 +195,7 @@ pub(super) fn insert_entry(
             return None;
         }
         if let Some(m) = mcxt {
-            sift_flip7_dc_pin_register(m.as_ptr(), id, on_unpin);
+            sift_flip7_dc_pin_register(m, id, on_unpin);
             return Some(id);
         }
     }

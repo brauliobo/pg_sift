@@ -3,7 +3,7 @@ use crate::am::relation_access::{
 };
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
 use crate::leaves::{access, values};
-use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec};
+use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_mcxt_mem_alloc_rec};
 use crate::types::{RETIRE_RING_CUR, SiftCLensC};
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
@@ -21,8 +21,8 @@ use sift_abi::pg::{NAMEDATALEN, NAMEOID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_col_am::dictcache::DictKey;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, copy_opt, host_out, opt_slice, opt_slice_mut};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::guard::{call_host, copy_opt, host_out, opt_slice};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
@@ -121,15 +121,15 @@ pub unsafe fn sift_flip7_dc_register(
     .cast()
 }
 
-pub unsafe fn sift_flip7_dc_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    // SAFETY: caller guarantees `cx` is a valid `MemoryContext`.
-    unsafe { sift_cpg_mcxt_mem_alloc_rec(cx, true) }
+pub fn sift_flip7_dc_mem_allocated(cx: McxtRef<'_>) -> usize {
+    // SAFETY: the borrow keeps the context live for the measurement.
+    unsafe { sift_cpg_mcxt_mem_alloc_rec(cx.as_ptr(), true) }
 }
 
-pub unsafe fn sift_flip7_dc_pin_register(mcxt: *mut HostMemCtx, ent_id: u64, unpin_cb: unsafe extern "C" fn(u64)) {
-    // SAFETY: caller guarantees `mcxt` is valid and `unpin_cb` is a static callback.
+pub unsafe fn sift_flip7_dc_pin_register(mcxt: McxtRef<'_>, ent_id: u64, unpin_cb: unsafe extern "C" fn(u64)) {
+    // SAFETY: the callback accepts this entry id when the pin context resets.
     let _ = call_host(|eb| unsafe {
-        values::sift_cm_dc_pin_register(mcxt.cast(), ent_id, (unpin_cb as *mut u8).cast(), eb)
+        values::sift_cm_dc_pin_register(mcxt.as_ptr().cast(), ent_id, (unpin_cb as *mut u8).cast(), eb)
     });
 }
 
@@ -175,80 +175,75 @@ pub unsafe fn sift_flip7_dc_dict_set_built(
     unsafe { values::sift_cm_dc_dict_set_built(d, (cb as *mut u8).cast(), arg) };
 }
 
-unsafe fn dc_alloc_subcx(
-    parent: *mut HostMemCtx,
-    name: &CStr,
-    sz: usize,
-    zero: bool,
-    cx_out: &mut *mut HostMemCtx,
-) -> (*mut HostMemCtx, *mut c_void) {
+struct CacheChunk<'a> {
+    context: PgMemCtx<'a>,
+    data: ptr::NonNull<c_void>,
+}
+impl<'a> CacheChunk<'a> {
+    fn new(parent: McxtRef<'a>, name: &'static CStr, size: usize, zero: bool) -> Option<Self> {
+        let context = PgMemCtx::small(parent, name).ok()?;
+        // SAFETY: the new context owns this allocation until publication.
+        let data = unsafe { crate::pg_prim::palloc_in_res(context.mcxt().as_ptr(), size, zero) }.ok()?;
+        Some(Self { context, data: ptr::NonNull::new(data)? })
+    }
+
+    fn publish(self, cx_out: &mut *mut HostMemCtx) -> *mut c_void {
+        *cx_out = self.context.into_raw();
+        self.data.as_ptr()
+    }
+}
+
+pub fn sift_flip7_dc_alloc_bisect(seg_mcxt: McxtRef<'_>, cx_out: &mut *mut HostMemCtx) -> *mut c_void {
     *cx_out = ptr::null_mut();
-    // SAFETY: caller guarantees `parent` is a valid `MemoryContext`.
-    unsafe {
-        let Ok(cx) = host_out(ptr::null_mut(), |out, eb| sift_cpg_mcxt_create(parent, name.as_ptr(), true, out, eb))
-        else {
-            return (ptr::null_mut(), ptr::null_mut());
-        };
-        let Ok(p) = crate::pg_prim::palloc_in_res(cx.cast(), sz, zero) else {
-            return (ptr::null_mut(), ptr::null_mut());
-        };
-        (cx, p)
-    }
+    CacheChunk::new(seg_mcxt, c"sift cache segment bisection", size_of::<SiftCBisectC>(), true)
+        .map_or(ptr::null_mut(), |chunk| chunk.publish(cx_out))
 }
 
-pub unsafe fn sift_flip7_dc_alloc_bisect(seg_mcxt: *mut HostMemCtx, cx_out: &mut *mut HostMemCtx) -> *mut c_void {
-    // SAFETY: caller guarantees `seg_mcxt` is a valid `MemoryContext`.
-    let (cx, p) = unsafe {
-        dc_alloc_subcx(seg_mcxt, c"sift cache segment bisection", core::mem::size_of::<SiftCBisectC>(), true, cx_out)
-    };
-    if !p.is_null() {
-        *cx_out = cx;
-    }
-    p
-}
-
-pub unsafe fn sift_flip7_dc_alloc_bisect_slots(
-    seg_mcxt: *mut HostMemCtx,
+pub fn sift_flip7_dc_alloc_bisect_slots(
+    seg_mcxt: McxtRef<'_>,
     slots: u32,
     cx_out: &mut *mut HostMemCtx,
 ) -> *mut c_void {
-    let sz = core::mem::size_of::<SiftCBisectSlotsC>() + (slots as usize) * core::mem::size_of::<BisectSlotC>();
-    // SAFETY: caller guarantees `seg_mcxt` is valid; `p` has room for `SiftCBisectSlotsC`.
-    unsafe {
-        let (cx, p) = dc_alloc_subcx(seg_mcxt, c"sift cache segment bisection slots", sz, true, cx_out);
-        if !p.is_null() {
-            (*p.cast::<SiftCBisectSlotsC>()).mask = slots.wrapping_sub(1);
-            *cx_out = cx;
-        }
-        p
-    }
+    *cx_out = ptr::null_mut();
+    let Some(sz) = (slots as usize)
+        .checked_mul(size_of::<BisectSlotC>())
+        .and_then(|n| n.checked_add(size_of::<SiftCBisectSlotsC>()))
+    else {
+        return ptr::null_mut();
+    };
+    let Some(chunk) = CacheChunk::new(seg_mcxt, c"sift cache segment bisection slots", sz, true) else {
+        return ptr::null_mut();
+    };
+    // SAFETY: the zeroed chunk starts with the slot header.
+    unsafe { (*chunk.data.as_ptr().cast::<SiftCBisectSlotsC>()).mask = slots.wrapping_sub(1) };
+    chunk.publish(cx_out)
 }
 
-pub unsafe fn sift_flip7_dc_alloc_lens(
-    n: u32,
-    counts: *const u32,
+pub fn sift_flip7_dc_alloc_lens(
+    counts: &[u32],
     nelems: u32,
     cx_out: &mut *mut HostMemCtx,
     size_out: &mut usize,
 ) -> *mut c_void {
+    *cx_out = ptr::null_mut();
     *size_out = 0;
-    let sz = core::mem::size_of::<SiftCLensC>() + (n as usize) * core::mem::size_of::<u16>();
-    // SAFETY: caller guarantees `counts` has `n` readable entries.
+    let sz = size_of::<SiftCLensC>() + counts.len() * size_of::<u16>();
+    // SAFETY: the current context stays active until the cache takes over the child.
+    let parent = unsafe { McxtRef::from_raw(sift_cpg_mcxt_current()) };
+    let Some(chunk) = CacheChunk::new(parent, c"sift cache segment lengths", sz, false) else {
+        return ptr::null_mut();
+    };
+    // SAFETY: the header and its trailing counts occupy the whole private chunk.
     unsafe {
-        let (cx, p) = dc_alloc_subcx(sift_cpg_mcxt_current(), c"sift cache segment lengths", sz, false, cx_out);
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        let l = p.cast::<SiftCLensC>();
+        let l = chunk.data.as_ptr().cast::<SiftCLensC>();
         let kept = l.add(1).cast::<u16>();
-        for (dst, &count) in opt_slice_mut(kept, n as usize).iter_mut().zip(opt_slice(counts, n as usize)) {
-            *dst = count as u16;
+        for (i, &count) in counts.iter().enumerate() {
+            kept.add(i).write(count as u16);
         }
         l.write(SiftCLensC { nelems, counts: kept });
-        *cx_out = cx;
-        *size_out = sz;
-        p
     }
+    *size_out = sz;
+    chunk.publish(cx_out)
 }
 
 pub unsafe fn sift_flip7_col_emit_cluster_row(

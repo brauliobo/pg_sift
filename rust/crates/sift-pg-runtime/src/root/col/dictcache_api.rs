@@ -63,7 +63,7 @@ impl<'a> SegmentSlot<'a> {
         find_and_pin(&self.key, self.mcxt)
     }
     fn keep(self, cx: McxtRef<'_>, obj: CachedObj) {
-        let size = unsafe { sift_flip7_dc_mem_allocated(cx.as_ptr()) };
+        let size = sift_flip7_dc_mem_allocated(cx);
         let _ = ensure_init();
         if vacate_key(&self.key) && has_room(size) {
             let _ = insert_entry(self.key, cx, obj, size, self.mcxt);
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_cseg_dict_keep(
         let slot = SegmentSlot::of(&*seg.cast::<SiftColSegment>(), col, u32::MAX);
         let (mut n, mut needs_built_cb) = (0u32, false);
         sift_flip7_dc_dict_meta(d.cast(), &mut n, &mut needs_built_cb);
-        let size = sift_flip7_dc_mem_allocated(cx) + (n as usize) * CDICT_SLOT_BYTES;
+        let size = sift_flip7_dc_mem_allocated(McxtRef::from_raw(cx)) + (n as usize) * CDICT_SLOT_BYTES;
         (slot, n, needs_built_cb, size, McxtRef::from_raw(cx))
     };
     let _ = n;
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_cseg_bisect(
     col: c_int,
 ) -> *mut sift_abi::handles::SiftCBisect {
     let slot = SegmentSlot::of(unsafe { &*seg }, col, BISECT_UNIT);
-    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect(mcxt, cx) }).cast()
+    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect(McxtRef::from_raw(mcxt), cx) }).cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_bisect_slots(
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
 ) -> *mut sift_abi::handles::SiftCBisectSlots {
     let slot = SegmentSlot::of(unsafe { &*seg }, col, SLOTS_UNIT);
     let slots = (n / 4).checked_next_power_of_two().unwrap_or(BISECT_SLOTS_MAX).clamp(256, BISECT_SLOTS_MAX);
-    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect_slots(mcxt, slots, cx) }).cast()
+    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect_slots(McxtRef::from_raw(mcxt), slots, cx) }).cast()
 }
 pub unsafe fn sift_cseg_lens_find(
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
@@ -405,7 +405,9 @@ pub unsafe fn sift_cseg_lens_keep(
         return;
     }
     let (mut cx, mut size) = (ptr::null_mut(), 0usize);
-    let lens = unsafe { sift_flip7_dc_alloc_lens(n, counts, nelems, &mut cx, &mut size) };
+    let lens = unsafe {
+        sift_flip7_dc_alloc_lens(sift_pg_base::guard::opt_slice(counts, n as usize), nelems, &mut cx, &mut size)
+    };
     if let Some(obj) = CachedObj::from_raw(lens)
         && !cx.is_null()
     {
