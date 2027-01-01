@@ -2,7 +2,7 @@ use crate::hooks::{
     SiftRsUnPairsCostArgs, SiftRsUnRereadCostArgs, agg_col_same, sift_agg_unnest_group_of, sift_rs_un_key_leaf,
     sift_rs_un_native_map_cost, sift_rs_un_pairs_cost, sift_rs_un_reread_cost,
 };
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -25,7 +25,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{borrow::PgSet, planner::live};
@@ -163,10 +163,10 @@ pub unsafe fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> Resul
     let go = gr.execute()?;
     Ok((go.f64s[0] / tuples.max(1.0)).min(1.0).min(go.f64s[1]))
 }
-pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, input_rel: PlanRelOpt<'_>) -> Result<f64, SiftError> {
+pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> Result<f64, SiftError> {
     unsafe {
         let rel_i = crate::plan::unnest::host::rel_paths(p.rel.cast())?;
-        let in_rows = crate::plan::unnest::host::rel_paths(input_rel.as_ptr() as *mut PgNode)?.f64s[0];
+
         let guess = crate::plan::host::pg::clauselist_selectivity(
             p.root.cast(),
             quals_of(PgRef::from_raw(rel_i.arg3), true)?,
@@ -309,8 +309,8 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
 }
 unsafe fn try_fact(
     root: PlanRootOpt<'_>,
-    input_rel: PlanRelOpt<'_>,
-    output_rel: PlanRelOpt<'_>,
+    input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     fact: NodeOpt<'_>,
     elem_rel: NodeOpt<'_>,
     extra: NodeOpt<'_>,
@@ -349,7 +349,7 @@ unsafe fn try_fact(
                         ..Default::default()
                     };
                     if cr.execute(18)?.u64s[0] != 0 && unnest_ready_inner(p)? {
-                        let pc = unnest_pairs_cost_inner(p, input_rel)?;
+                        let pc = unnest_pairs_cost_inner(p, in_rows)?;
                         plan_add_path(p, group_exprs, PgRef::from_raw(having), 0.0, pc, in_rows)?;
                     }
                 }
@@ -360,7 +360,7 @@ unsafe fn try_fact(
 }
 pub unsafe fn sift_agg_unnest_apply_rel(
     root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte_ptr: *mut sift_pg_sys::pg::RangeTblEntry,
 ) {
     unsafe {
@@ -446,8 +446,8 @@ pub unsafe fn sift_agg_unnest_apply_rel(
 }
 pub(crate) unsafe fn unnest_upper_paths_impl(
     root: PlanRootOpt<'_>,
-    input_rel: PlanRelOpt<'_>,
-    output_rel: PlanRelOpt<'_>,
+    input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     extra: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     let qr =

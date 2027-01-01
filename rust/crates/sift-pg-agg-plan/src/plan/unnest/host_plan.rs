@@ -258,15 +258,11 @@ pub fn pgexpr_info(
     let out = r.execute()?;
     Ok((out.i32s[0], out.arg0.cast(), out.arg1.cast()))
 }
-pub fn clause_bind(
-    cx: *mut sift_abi::HostMemCtx,
-    quals: *const sift_abi::PgList,
-    spec: &CSiftAggSpec,
-) -> Result<Option<CSiftClause>, SiftError> {
+pub fn clause_bind(quals: *const sift_abi::PgList, spec: &CSiftAggSpec) -> Result<Option<CSiftClause>, SiftError> {
     let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
-    r.arg0 = cx.cast();
+    r.arg0 = super::host::mcxt_current()?.cast();
     r.arg1 = quals as *mut PgNode;
     r.arg2 = core::ptr::from_ref(spec).cast_mut().cast();
     r.arg3 = (&raw mut clause).cast();

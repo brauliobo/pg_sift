@@ -652,14 +652,7 @@ fn outer_cmp(
     Ok(true)
 }
 fn elem_clause_ok(q: *mut sift_pg_sys::pg::Expr) -> Result<bool, SiftError> {
-    Ok(unnest_elem_clause_exec_inner(
-        mcxt_current()?,
-        list_make1(q.cast())?.cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        true,
-    )?
-    .is_some())
+    Ok(unnest_elem_clause_exec_inner(None, list_make1(q.cast())?.cast(), ptr::null_mut(), None, true)?.is_some())
 }
 
 fn add_cmp(p: &mut CAggPlan, b: &mut TestBuilt, clause: NodeOpt<'_>, group: c_int) -> Result<bool, SiftError> {

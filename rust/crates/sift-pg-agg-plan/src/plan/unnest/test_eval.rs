@@ -193,10 +193,10 @@ fn elem_eval_open_exec(
             st.pg = pgexpr_open(cx, list_first(q.cast())?, &pin[..nin as usize])?.cast();
         } else {
             let Some((clause, cols, nvec)) = unnest_elem_clause_exec_inner(
-                cx.as_ptr(),
+                Some(cx),
                 list_make1(q)?.cast(),
                 params.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
-                estate.map_or(ptr::null_mut(), PgRef::as_ptr),
+                estate,
                 false,
             )?
             else {

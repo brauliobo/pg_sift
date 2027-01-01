@@ -620,8 +620,8 @@ pub fn upper_paths_impl(
                 unsafe {
                     unnest_upper_paths_impl(
                         PgRef::from_raw(root.cast()),
-                        PgRef::from_raw(input_rel.cast()),
-                        PgRef::from_raw(output_rel.cast()),
+                        input_rel_r,
+                        output_rel_r,
                         PgRef::from_raw(extra),
                     )?
                 };

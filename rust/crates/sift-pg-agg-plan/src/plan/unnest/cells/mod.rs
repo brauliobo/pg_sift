@@ -21,7 +21,7 @@ pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_o
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy,
-    list_free, list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse, node_children, node_inspect,
+    list_free, list_member_int, list_nth, make_bool_const, mutator_recurse, node_children, node_inspect,
     pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars};
@@ -78,8 +78,7 @@ pub unsafe fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> Re
         return Ok(-1);
     }
 
-    let cx = mcxt_current()?;
-    let Some(cl) = clause_bind(cx, list_nth(spec.filter.cast(), fclause - 1)?.cast(), spec)? else {
+    let Some(cl) = clause_bind(list_nth(spec.filter.cast(), fclause - 1)?.cast(), spec)? else {
         return Ok(-1);
     };
     if cl.npred != 1 || cl.pred[0].op != SPO_NOT_NULL {
@@ -94,11 +93,10 @@ pub unsafe fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> Re
 pub unsafe fn filter_cols(spec: &CSiftAggSpec, skip_dist_nn: bool) -> Result<u64, SiftError> {
     unsafe {
         let mut cols = 0u64;
-        let cx = mcxt_current()?;
         for (f, filt) in
             crate::plan::unnest::host::list_ptrs(spec.filter.cast()).take(spec.nfilters.max(0) as usize).enumerate()
         {
-            let bound = clause_bind(cx, filt.cast(), spec)?;
+            let bound = clause_bind(filt.cast(), spec)?;
             if skip_dist_nn && filter_dist_only_notnull(spec, f as c_int)? {
                 continue;
             }
