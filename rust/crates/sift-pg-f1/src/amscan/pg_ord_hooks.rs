@@ -437,7 +437,7 @@ unsafe fn plain_index_for_rows_only(
         {
             return Ok(());
         }
-        let _ = unsafe { pg::index_info(node, true, true) };
+        unsafe { pg::index_info(node, true, true) };
         return Ok(());
     }
     if engine != SIFT_FORMAT2_MAJOR as u32 || !env.enable_agg || !agg_query || query.subquery_or_rls {
@@ -453,7 +453,7 @@ unsafe fn plain_index_for_rows_only(
         && !raises(query.targets.as_ptr().cast())?
         && index_holds_columns_read(query, index, rel.relid)?
     {
-        let _ = unsafe { pg::index_info(node, true, false) };
+        unsafe { pg::index_info(node, true, false) };
     }
     Ok(())
 }
@@ -484,7 +484,7 @@ pub(crate) unsafe fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) 
             }
             unsafe { plain_index_for_rows_only(root, &query, &index, &plan, &env)? };
             if !env.enable_col_scan {
-                let _ = unsafe { pg::index_info(node.as_ptr().cast(), true, true) };
+                unsafe { pg::index_info(node.as_ptr().cast(), true, true) };
             }
         }
         i += 1;
