@@ -122,7 +122,13 @@ impl RsKeyStore {
         };
         unsafe { &*dict }
     }
-    pub(crate) unsafe fn put_cached(&mut self, key: RunKey, dict: &SiftCDictC, dict_mcxt: &HostMemCtx, admitted: bool) -> Result<(), sift_host::SiftError> {
+    pub(crate) unsafe fn put_cached(
+        &mut self,
+        key: RunKey,
+        dict: &SiftCDictC,
+        dict_mcxt: &HostMemCtx,
+        admitted: bool,
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
             sift_ks_visit(KS_VISIT_KVIEW_PUT);
             if admitted {

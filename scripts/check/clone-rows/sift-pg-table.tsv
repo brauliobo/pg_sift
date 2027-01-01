@@ -117,6 +117,7 @@
 9	fn	sift_cgord_ends
 7	fn	sift_cgord_pos_decode
 8	fn	sift_col_delta_load_chain
+14	fn	sift_col_delta_read_captured_chain
 10	fn	sift_col_delta_scan_begin
 15	fn	sift_cpoint_build_tids
 4	fn	sift_cset_pres_leaf_ok
@@ -142,6 +143,7 @@
 6	fn	sift_rs_util_reindex_track
 3	fn	sift_rs_util_val_forget
 23	fn	sift_tbl_cd_fo_prepare
+12	fn	sift_tbl_f2_fetch_row_scoped
 8	fn	sift_tbl_f2_scan_analyze_next_block
 8	fn	sift_tbl_f2_scan_getnextslot
 16	fn	sift_tbl_reset_option_rs

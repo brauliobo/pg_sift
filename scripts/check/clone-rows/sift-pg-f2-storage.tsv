@@ -233,6 +233,7 @@
 5	enum	ColSlice
 6	enum	SiftCfResult
 5	enum	SortCol
+5	fn	add_piece
 3	fn	address
 9	fn	agg_class
 5	fn	alloc_in
@@ -386,6 +387,7 @@
 10	fn	sift_compact_open_input
 18	fn	sift_compact_plan_cut
 13	fn	sift_compact_ranges_begin
+16	fn	sift_compact_read_inputs
 6	fn	sift_daymask_verify
 16	fn	sift_del_bulk_range
 13	fn	sift_del_locate
@@ -393,6 +395,7 @@
 2	fn	sift_derived_list_used
 11	fn	sift_dv_dirty_granules
 12	fn	sift_dv_image_read
+13	fn	sift_dv_read_stream
 15	fn	sift_dvd_deserialize_packed
 5	fn	sift_dyn_builder_put_bool
 5	fn	sift_dyn_builder_put_f64
@@ -414,7 +417,6 @@
 13	fn	sift_f2_part_cfilt
 13	fn	sift_f2_pending_dead_head
 11	fn	sift_f2_pending_index_head
-10	fn	sift_f2_pin_dv_granule
 11	fn	sift_f2_pin_range_zone
 12	fn	sift_f2_pin_track_xact
 10	fn	sift_f2_pin_untrack_xact
@@ -515,6 +517,7 @@
 10	fn	sift_rs_plan_cache_replace_card
 17	fn	sift_rs_plan_cache_retire
 24	fn	sift_rs_preagg_v2_put_granule_cells
+15	fn	sift_rs_proj_merge_part_cb
 8	fn	sift_rs_rcache_bytes
 8	fn	sift_rs_rcache_evict_one
 14	fn	sift_rs_rcache_lookup_fast

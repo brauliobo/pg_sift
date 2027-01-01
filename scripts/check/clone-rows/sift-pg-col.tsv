@@ -42,7 +42,7 @@
 10	fn	reserve_elems
 11	fn	scope_users_vec
 5	fn	set_list_slot
-7	fn	sift_col_hear_may_make
+8	fn	sift_col_hear_may_make
 8	fn	sift_col_key_preds
 8	fn	sift_col_swap_origin
 10	fn	sift_conn_parents
@@ -54,10 +54,13 @@
 18	fn	sift_jrnl_inserted_rows
 10	fn	sift_jrnl_take
 12	fn	sift_jrnl_unchanged
+12	fn	sift_keystore_intern
 10	fn	sift_lazy_granule_load
+15	fn	sift_lazy_granule_load_framed
 12	fn	sift_part_dict_load
 9	fn	sift_part_granule_dir
 13	fn	sift_part_read_granule_cols
+14	fn	sift_part_read_nonnull_rows
 10	fn	sift_part_read_tids
 12	fn	sift_part_read_tstride
 12	fn	sift_part_read_vers

@@ -127,7 +127,6 @@
 4	fn	dims
 4	fn	dims
 4	fn	dims_mut
-8	fn	dirty_has_cb
 9	fn	drop
 6	fn	drop_if_unchanged
 3	fn	em_mem_used

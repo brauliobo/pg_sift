@@ -713,7 +713,6 @@ smgr_bulk_get_buf
 smgr_bulk_start_rel
 st_proj_options
 table_open
-text_to_cstring
 tuplesort_begin_heap
 tuplesort_gettupleslot
 tuplesort_performsort

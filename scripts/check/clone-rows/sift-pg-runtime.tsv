@@ -51,7 +51,6 @@
 5	fn	init_shm_budget
 4	fn	insert
 3	fn	is_mvcc_snap
-1	fn	keep_datum_result
 1	fn	lease_pages_take
 3	fn	locator
 9	fn	max_extents
@@ -60,7 +59,6 @@
 2	fn	note_no_room
 3	fn	open_index_lock
 5	fn	open_table
-2	fn	owned
 2	fn	part_shard_hash
 3	fn	pieces
 3	fn	prog_xact_cb
@@ -114,7 +112,7 @@
 7	fn	sift_rs_r3_meta_resolve_minor
 2	fn	sift_rs_r3_progress_set_waiting
 3	fn	sift_rs_r3_worker_get_main
-4	fn	sift_rs_store_table_operand_exact
+5	fn	sift_rs_store_table_operand_exact
 3	fn	sift_shm_dhash_delete
 4	fn	sift_shm_dhash_lookup_copy
 4	fn	sift_store_host_raise_no_owner
@@ -124,12 +122,10 @@
 9	fn	sift_try_open_listed
 12	fn	sift_undepend
 4	fn	sift_verify
-12	fn	sift_vis_filter_mask
 3	fn	slot_disc_val
 3	fn	table_const_type
-6	fn	tid_dynamic
 10	fn	with_scan_leader
-6	fn	write_out_res
+5	fn	write_out_res
 1	sql	Drop it with RESET (%) in an ALTER INDEX statement of the in
 6	struct	CApiRel
 8	struct	CBulkDelete
@@ -165,8 +161,10 @@
 1	text	Make room for dynamic shared memory (dynamic_shared_memory_t
 1	text	Raise sift.max_server_memory_usage or reduce concurrent quer
 1	text	Read of % bytes at offset % is past the end of segment %.
+1	text	Restart PostgreSQL after installing or upgrading pg_sift.
 1	text	Segment % has an invalid extent %+%.
 1	text	Segment % spans % pages.
+1	text	The file of the pg_sift library was replaced while the serve
 1	text	Use \"%\"; the older name keeps working.
 1	text	Use id=value, separated by commas.
 1	text	Use the index of one of its partitions.
@@ -177,6 +175,7 @@
 1	text	eloption \"%\" is the older name of \"%\
 1	text	invalid item \"%\" in sift.test_limits
 1	text	invalid value \"%\" for limit \"%\
+1	text	pg_sift build % of this worker differs from build % of the p
 1	text	sift index \"%\" cannot grow past % blocks
 1	text	sift maintenance launche
 1	text	sift maintenance launche
