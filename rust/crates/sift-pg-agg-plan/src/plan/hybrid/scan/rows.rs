@@ -1,5 +1,6 @@
 use super::*;
 use crate::plan::host::pg;
+use crate::plan::hybrid::state::scan_ptr;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
@@ -22,8 +23,8 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
         let ts = exec::begin_or_rows(unsafe { PgRef::from_raw(sh_ptr) })?;
         sh.with_state_mut(|st| {
             st.vis_open = true;
-            st.or_rows = ts.0;
-            st.or_slot = ts.1;
+            st.or_rows = core::ptr::NonNull::new(ts.0.cast());
+            st.or_slot = core::ptr::NonNull::new(ts.1.cast());
             st.or_taken_max = hyb_or_taken_max(wm_kb);
             st.or_taken.clear();
             st.scan_columns = covered;
@@ -138,7 +139,7 @@ pub fn store_row(
             let (d, nl) = (st.chunk_buf.vals[va + c], st.chunk_buf.nulls[va + c]);
             let _ = executor::set_slot_value(slot_p, c as u64, d as u64, nl)?;
         } else {
-            let got = executor::slot_value(st.heapslot, i64::from(col.attno))?;
+            let got = executor::slot_value(scan_ptr(st.heapslot), i64::from(col.attno))?;
             let _ = executor::set_slot_value(slot_p, c as u64, got.0, got.1 != 0)?;
         }
     }
@@ -169,7 +170,17 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
     check_interrupts()?;
     let (empty, dir, has_rank, has_it, point, ranked, or_matches, or_rows, or_slot) = sh.with_state(|st| {
         let has_it = st.has_matches();
-        (st.empty, st.dir, st.rank != 0, has_it, st.point, st.ranked, st.or_matches, st.or_rows, st.or_slot)
+        (
+            st.empty,
+            st.dir,
+            st.rank != 0,
+            has_it,
+            st.point,
+            st.ranked,
+            st.or_matches,
+            scan_ptr(st.or_rows),
+            scan_ptr(st.or_slot),
+        )
     })?;
     if empty {
         return Ok(core::ptr::null_mut());

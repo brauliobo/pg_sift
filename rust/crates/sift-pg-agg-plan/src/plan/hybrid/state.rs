@@ -1,11 +1,15 @@
 use crate::hooks;
 use crate::pg::NodeOpt;
+use sift_abi::{HostMemCtx, HostSlot, HostSnap, PgList, PgNode, handles};
+use sift_pg_sys::pg;
+pub(super) fn scan_ptr<T>(p: Option<NonNull<T>>) -> *mut PgNode {
+    p.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast())
+}
 use crate::plan::hybrid::bitmask::{CHybridParHdr, CHybridParTotals, CSiftMatchKeys};
 use crate::plan::hybrid::exec::{HybridChunkBuf, POINT_BATCH};
 use crate::plan::s1::hybrid::exec;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
 pub use sift_pg_agg_exec::abi::spec::{CSiftAggFoldCol, CSiftHybridScan};
@@ -51,7 +55,7 @@ pub struct PointColBuf {
 }
 #[derive(Default, Debug)]
 pub struct RustHybPar {
-    pub hdr: *mut CHybridParHdr,
+    pub hdr: Option<NonNull<CHybridParHdr>>,
     pub agg_hdr: u64,
     pub run: u64,
     pub dir_buf: u64,
@@ -72,14 +76,14 @@ pub struct RustHybPar {
 pub struct RustHybState {
     pub cs: u64,
     pub estate: u64,
-    pub snap: *mut PgNode,
-    pub es_query_cxt: *mut PgNode,
-    pub vis_ptr: *mut PgNode,
+    pub snap: Option<NonNull<HostSnap>>,
+    pub es_query_cxt: Option<NonNull<HostMemCtx>>,
+    pub vis_ptr: Option<NonNull<handles::SiftVis>>,
     pub par_ptr: u64,
     matches: Option<NonNull<CSiftMatchKeys>>,
     pub out_tid_ptr: u64,
-    pub scan_slot: *mut PgNode,
-    pub tuple_cx: *mut PgNode,
+    pub scan_slot: Option<NonNull<HostSlot>>,
+    pub tuple_cx: Option<NonNull<HostMemCtx>>,
     pub scanrelid: u32,
     pub dir: u32,
     pub host: u32,
@@ -99,23 +103,23 @@ pub struct RustHybState {
     pub text_index: u64,
     pub store_index: u64,
     pub ops: u64,
-    pub tsch_att_first: *const c_int,
-    pub queries: Vec<*mut PgNode>,
+    pub tsch_att_first: Option<NonNull<c_int>>,
+    pub queries: Vec<Option<NonNull<pg::ExprState>>>,
     pub pushed_quals: u64,
-    pub priced_quals: *mut PgNode,
-    pub scan_tlist: *mut PgNode,
-    pub heap_quals: *mut PgNode,
+    pub priced_quals: Option<NonNull<PgList>>,
+    pub scan_tlist: Option<NonNull<PgList>>,
+    pub heap_quals: Option<NonNull<pg::ExprState>>,
     pub residual_state: u64,
     pub exists_state: u64,
     pub nexists: i32,
     pub hints_taken: i32,
     pub hints_exact: bool,
-    pub qual_econtext: *mut PgNode,
-    pub rt_econtext: *mut PgNode,
-    pub heapslot: *mut PgNode,
+    pub qual_econtext: Option<NonNull<pg::ExprContext>>,
+    pub rt_econtext: Option<NonNull<pg::ExprContext>>,
+    pub heapslot: Option<NonNull<HostSlot>>,
     pub cxt: u64,
-    pub chunk_cxt: *mut PgNode,
-    pub table_quals: *mut PgNode,
+    pub chunk_cxt: Option<NonNull<HostMemCtx>>,
+    pub table_quals: Option<NonNull<handles::SiftStoreQuals>>,
     pub keys: u64,
     pub rtkeys: u64,
     pub nkeys: i32,
@@ -126,7 +130,7 @@ pub struct RustHybState {
     pub nhint: i32,
     pub nhrt: i32,
     pub hint_caps: Vec<i32>,
-    pub scan_keys: *mut PgNode,
+    pub scan_keys: Option<NonNull<pg::ScanKeyData>>,
     pub nscan: i32,
     pub key_scale: f64,
     pub exts: Vec<Box<RustHybExt>>,
@@ -145,8 +149,8 @@ pub struct RustHybState {
     pub has_par_scan: bool,
     pub par_b_only: bool,
     pub shared_dir: u64,
-    pub ist: *mut PgNode,
-    pub bound_queries: Vec<*mut PgNode>,
+    pub ist: Option<NonNull<handles::SiftIndexState>>,
+    pub bound_queries: Vec<Option<NonNull<handles::SiftQuery>>>,
     pub plan: u64,
     pub rank: u64,
     pub run: u64,
@@ -157,8 +161,8 @@ pub struct RustHybState {
     pub parts_skipped: u64,
     pub point_verifies: u64,
     pub stats: CSiftHybridStats,
-    pub or_rows: *mut PgNode,
-    pub or_slot: *mut PgNode,
+    pub or_rows: Option<NonNull<pg::Tuplestorestate>>,
+    pub or_slot: Option<NonNull<HostSlot>>,
     pub or_taken: HashSet<u64>,
     pub or_taken_max: usize,
     pub or_overflow: bool,
@@ -168,9 +172,9 @@ pub struct RustHybState {
     pub spec: u64,
     pub group_desc: u64,
     pub ngroup: i32,
-    pub gcx: *mut PgNode,
-    pub batch_cx: *mut PgNode,
-    pub group: *mut PgNode,
+    pub gcx: Option<NonNull<HostMemCtx>>,
+    pub batch_cx: Option<NonNull<HostMemCtx>>,
+    pub group: Option<NonNull<sift_pg_agg_abi::group::CSiftAggGroup>>,
     pub fold: u64,
     pub ran: bool,
     pub reads_score: bool,
@@ -191,14 +195,14 @@ impl Default for RustHybState {
         Self {
             cs: 0,
             estate: 0,
-            snap: core::ptr::null_mut(),
-            es_query_cxt: core::ptr::null_mut(),
-            vis_ptr: core::ptr::null_mut(),
+            snap: None,
+            es_query_cxt: None,
+            vis_ptr: None,
             par_ptr: 0,
             matches: None,
             out_tid_ptr: 0,
-            scan_slot: core::ptr::null_mut(),
-            tuple_cx: core::ptr::null_mut(),
+            scan_slot: None,
+            tuple_cx: None,
             scanrelid: 0,
             dir: 0,
             host: 0,
@@ -218,23 +222,23 @@ impl Default for RustHybState {
             text_index: 0,
             store_index: 0,
             ops: 0,
-            tsch_att_first: core::ptr::null(),
+            tsch_att_first: None,
             queries: Vec::new(),
             pushed_quals: 0,
-            priced_quals: core::ptr::null_mut(),
-            scan_tlist: core::ptr::null_mut(),
-            heap_quals: core::ptr::null_mut(),
+            priced_quals: None,
+            scan_tlist: None,
+            heap_quals: None,
             residual_state: 0,
             exists_state: 0,
             nexists: 0,
             hints_taken: 0,
             hints_exact: false,
-            qual_econtext: core::ptr::null_mut(),
-            rt_econtext: core::ptr::null_mut(),
-            heapslot: core::ptr::null_mut(),
+            qual_econtext: None,
+            rt_econtext: None,
+            heapslot: None,
             cxt: 0,
-            chunk_cxt: core::ptr::null_mut(),
-            table_quals: core::ptr::null_mut(),
+            chunk_cxt: None,
+            table_quals: None,
             keys: 0,
             rtkeys: 0,
             nkeys: 0,
@@ -245,7 +249,7 @@ impl Default for RustHybState {
             nhint: 0,
             nhrt: 0,
             hint_caps: Vec::new(),
-            scan_keys: core::ptr::null_mut(),
+            scan_keys: None,
             nscan: 0,
             key_scale: 1.0,
             exts: Vec::new(),
@@ -264,7 +268,7 @@ impl Default for RustHybState {
             has_par_scan: false,
             par_b_only: false,
             shared_dir: 0,
-            ist: core::ptr::null_mut(),
+            ist: None,
             bound_queries: Vec::new(),
             plan: 0,
             rank: 0,
@@ -276,8 +280,8 @@ impl Default for RustHybState {
             parts_skipped: 0,
             point_verifies: 0,
             stats: CSiftHybridStats::default(),
-            or_rows: core::ptr::null_mut(),
-            or_slot: core::ptr::null_mut(),
+            or_rows: None,
+            or_slot: None,
             or_taken: HashSet::new(),
             or_taken_max: 0,
             or_overflow: false,
@@ -287,9 +291,9 @@ impl Default for RustHybState {
             spec: 0,
             group_desc: 0,
             ngroup: 0,
-            gcx: core::ptr::null_mut(),
-            batch_cx: core::ptr::null_mut(),
-            group: core::ptr::null_mut(),
+            gcx: None,
+            batch_cx: None,
+            group: None,
             fold: 0,
             ran: false,
             reads_score: false,
@@ -462,14 +466,14 @@ impl HybShell {
         let mut st = RustHybState::default();
         st.cs = p[1];
         st.estate = p[3];
-        st.es_query_cxt = crate::pg::node_ptr(p[7]);
-        st.vis_ptr = crate::pg::node_ptr(p[8]);
+        st.es_query_cxt = core::ptr::NonNull::new(crate::pg::node_ptr(p[7]).cast());
+        st.vis_ptr = core::ptr::NonNull::new(crate::pg::node_ptr(p[8]).cast());
         st.par_ptr = p[9];
         st.matches = NonNull::new(crate::pg::u64_ptr::<CSiftMatchKeys>(p[10]));
         st.out_tid_ptr = p[13];
-        st.scan_slot = crate::pg::node_ptr(p[14]);
-        st.tuple_cx = crate::pg::node_ptr(p[18]);
-        st.snap = crate::pg::node_ptr(p[22]);
+        st.scan_slot = core::ptr::NonNull::new(crate::pg::node_ptr(p[14]).cast());
+        st.tuple_cx = core::ptr::NonNull::new(crate::pg::node_ptr(p[18]).cast());
+        st.snap = core::ptr::NonNull::new(crate::pg::node_ptr(p[22]).cast());
         st.scanrelid = (p[23] & 0xffff_ffff) as u32;
         let raw = Box::into_raw(Box::new(Rc::new(HybridScanState {
             state: Cell::new(Some(Rc::new(st))),

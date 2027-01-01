@@ -5,6 +5,7 @@
 use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
 use crate::pg::NodeOpt;
 use crate::plan::cte::tree;
+use crate::plan::hybrid::state::{HybShell, RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE, scan_ptr};
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{executor, star_leaves};
@@ -30,7 +31,6 @@ use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColVal
 
 use crate::plan::hybrid::bitmask::{hybrid_eval_string_core, hybrid_iin_elem_class_core};
 use crate::plan::hybrid::semi::{commuted_fold_collation, int_op_strat};
-use crate::plan::hybrid::state::{HybShell, RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE};
 
 use crate::plan::consts::{
     PARAM_EXTERN_WORD as PARAM_EXTERN, SHQ_EXISTS, SHQ_RESIDUAL, SIFT_ARR_INT4_WORD as SIFT_ARR_INT4,
@@ -444,7 +444,7 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let mut queries = Vec::with_capacity(nqueries.max(0) as usize);
     for i in 0..nqueries {
         let qe = pg_fields::nth(cexprs.cast_const(), i64::from(i));
-        queries.push(crate::plan::host::pg::init_expr(qe, sh_ptr)?);
+        queries.push(core::ptr::NonNull::new(crate::plan::host::pg::init_expr(qe, sh_ptr)?.cast()));
     }
     let text_index = exec::index_open(u64::from(text_oid))?;
     let heap_relid = star_leaves::relation_info(heap)?;
@@ -599,23 +599,23 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         st.est = est;
         st.heap = (heap) as usize as u64;
         st.heap_decide = true;
-        st.scan_tlist = scan_tlist.cast();
+        st.scan_tlist = core::ptr::NonNull::new(scan_tlist.cast());
         st.text_index = u64_p(text_index);
         st.store_index = u64_p(store_index);
         st.ops = u64_p(ops);
-        st.tsch_att_first = tsch_att_first;
+        st.tsch_att_first = core::ptr::NonNull::new(tsch_att_first.cast());
         st.queries = queries;
         st.pushed_quals = pushed_l;
-        st.priced_quals = if has_ep { crate::pg::node_ptr(rl) } else { ptr::null_mut() };
-        st.heap_quals = heap_quals;
+        st.priced_quals = core::ptr::NonNull::new(crate::pg::u64_ptr(rl)).filter(|_| has_ep);
+        st.heap_quals = core::ptr::NonNull::new(heap_quals.cast());
         st.residual_state = u64_p(residual_state);
         st.exists_state = u64_p(exists_state);
         st.nexists = ex_forms.len() as i32;
-        st.qual_econtext = qual_econtext;
-        st.rt_econtext = rt_econtext;
-        st.heapslot = heapslot;
+        st.qual_econtext = core::ptr::NonNull::new(qual_econtext.cast());
+        st.rt_econtext = core::ptr::NonNull::new(rt_econtext.cast());
+        st.heapslot = core::ptr::NonNull::new(heapslot.cast());
         st.cxt = u64_p(cxt);
-        st.table_quals = crate::pg::node_ptr(table_quals);
+        st.table_quals = core::ptr::NonNull::new(crate::pg::node_ptr(table_quals).cast());
         st.keys = keys;
         st.rtkeys = rtkeys;
         st.nkeys = nkeys;
@@ -633,7 +633,7 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
 pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {
     let sh_ptr = sh.as_ptr();
     let (rt_ec, cxt_ptr, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
-        st.rt_econtext,
+        scan_ptr(st.rt_econtext),
         crate::pg::node_ptr(st.cxt),
         crate::pg::node_ptr(st.store_index),
         st.keys,
@@ -657,7 +657,7 @@ pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Resu
 
     st.exact_quals = true;
     st.ext_preds.clear();
-    st.scan_keys = scan_keys;
+    st.scan_keys = core::ptr::NonNull::new(scan_keys.cast());
     st.nscan = 0;
     st.key_scale = 1.0;
 

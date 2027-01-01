@@ -12,7 +12,7 @@ use crate::plan::hybrid::quals::hybrid_open;
 use crate::plan::hybrid::state::{
     CSiftHybridBatch, HC_CTID, HC_SCORE, HC_VAR, HybShell, HybridCol, RustHybState, SIFT_HYB_ADAPTIVE,
     SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_int, hyb_or_taken_max,
-    hyb_plan_docs, hyb_plan_recheck_needed, hyb_run_stats, hyb_start_or_tail,
+    hyb_plan_docs, hyb_plan_recheck_needed, hyb_run_stats, hyb_start_or_tail, scan_ptr,
 };
 use crate::plan::hybrid::store::{
     hybrid_bind, hybrid_bind_candidates, hybrid_close, hybrid_explain_strategy, hybrid_finish, hybrid_heap_check,
@@ -38,10 +38,10 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
     // SAFETY: `st` fields point to live PG catalog/tlist/schema arrays owned by this scan.
     unsafe {
         let (tlist, is_table, store_index, tsch_att_first, scanrelid) = (
-            st.scan_tlist.cast::<sift_abi::PgList>(),
+            scan_ptr(st.scan_tlist).cast::<sift_abi::PgList>(),
             st.is_table,
             crate::pg::node_ptr(st.store_index),
-            st.tsch_att_first,
+            scan_ptr(st.tsch_att_first).cast::<c_int>(),
             st.scanrelid,
         );
         let ncols = pg_fields::length(tlist.cast_const()) as usize;
@@ -185,7 +185,7 @@ fn keep_row(
         return Ok(());
     };
     // SAFETY: `st.chunk_cxt` is a live PostgreSQL `MemoryContext`.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.chunk_cxt.cast()) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scan_ptr(st.chunk_cxt).cast()) };
     let mut all_ok = true;
     for c in 0..ncols {
         let col = st.cols[c];
@@ -223,7 +223,7 @@ fn row_sink(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
         let maybe = (!b.maybe.is_null()).then(|| opt_slice(b.maybe, words));
         let views = ColViews(b.cols.cast::<CColView>());
         sh.with_state_mut(|st| {
-            let (fetch_heap, chunk_cxt) = (st.fetch_heap, st.chunk_cxt);
+            let (fetch_heap, chunk_cxt) = (st.fetch_heap, scan_ptr(st.chunk_cxt));
             if sel_kind == Some(GSEL_SPARSE_SEL) {
                 let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
                 st.chunk_buf.sync_mem(used, budget);
@@ -255,13 +255,13 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
         let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols) =
             sh.with_state(|st| {
                 (
-                    st.scan_slot,
-                    st.chunk_cxt,
+                    scan_ptr(st.scan_slot),
+                    scan_ptr(st.chunk_cxt),
                     st.covered,
                     st.exact_quals,
                     crate::pg::node_ptr(st.heap),
-                    st.heapslot,
-                    st.or_rows,
+                    scan_ptr(st.heapslot),
+                    scan_ptr(st.or_rows),
                     st.out_tid_ptr,
                     st.cols.len(),
                 )
@@ -370,7 +370,7 @@ fn fill_chunk(sh: HybShell, ranked: bool) -> Result<(), SiftError> {
     let rows_budget = (wm * 1024 / 2).max(64 * 1024);
     let (chunk_cxt, run, plan, scored, rank, k) = sh.with_state_mut(|st| {
         st.chunk_buf.reset(rows_budget, false);
-        (st.chunk_cxt, st.run, st.plan, st.scored, st.rank, st.k)
+        (scan_ptr(st.chunk_cxt), st.run, st.plan, st.scored, st.rank, st.k)
     })?;
     let _ = crate::plan::host::pg::reset_context(chunk_cxt)?;
     loop {

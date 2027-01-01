@@ -1,6 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::host::pg;
+use crate::plan::hybrid::state::scan_ptr;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
@@ -10,14 +11,14 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::hybrid_scan::HybridParChunkBudgetArgs;
 fn release_groups(sh: HybShell) -> Result<(), SiftError> {
     let (group, context) = sh.with_state_mut(|st| {
-        st.batch_cx = ptr::null_mut();
-        (core::mem::take(&mut st.group), core::mem::take(&mut st.gcx))
+        st.batch_cx = None;
+        (st.group.take(), st.gcx.take())
     })?;
-    if !group.is_null() {
-        exec::group_free(u64_p(group))?;
+    if let Some(group) = group {
+        exec::group_free(u64_p(group.as_ptr()))?;
     }
-    if !context.is_null() {
-        pg::delete_context(context)?;
+    if let Some(context) = context {
+        pg::delete_context(context.as_ptr().cast())?;
     }
     Ok(())
 }
@@ -84,9 +85,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let pi = st
                         .agg_par
                         .as_ref()
-                        .filter(|par| !par.hdr.is_null() && par.agg_hdr != 0)
+                        .filter(|par| par.hdr.is_some() && par.agg_hdr != 0)
                         .map(|par| (par.agg_hdr, par.run, par.mcx));
-                    (pi.is_some(), pi, st.ran, st.ngroup, st.spec, st.group_desc, st.tuple_cx)
+                    (pi.is_some(), pi, st.ran, st.ngroup, st.spec, st.group_desc, scan_ptr(st.tuple_cx))
                 })?;
                 if par_attached {
                     let (agg_hdr, par_run, mcx) =
@@ -119,8 +120,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 if !ran {
-                    let (es_query_cxt, ops, heap, store_index, reads_score) =
-                        sh.with_state(|st| (st.es_query_cxt, st.ops, st.heap, st.store_index, st.reads_score))?;
+                    let (es_query_cxt, ops, heap, store_index, reads_score) = sh.with_state(|st| {
+                        (scan_ptr(st.es_query_cxt), st.ops, st.heap, st.store_index, st.reads_score)
+                    })?;
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     let gcx = pg::create_context(es_query_cxt, c"sift hybrid agg groups".as_ptr().cast())?;
                     let batch_cx = pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
@@ -143,10 +145,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     };
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
                     sh.with_state_mut(|st| {
-                        st.gcx = gcx;
-                        st.batch_cx = batch_cx;
+                        st.gcx = core::ptr::NonNull::new(gcx.cast());
+                        st.batch_cx = core::ptr::NonNull::new(batch_cx.cast());
                         st.ran = true;
-                        st.group = group;
+                        st.group = core::ptr::NonNull::new(group.cast());
                         st.fold = fold;
                         st.scored = reads_score;
                         st.leaves = leaves;
@@ -161,7 +163,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tuple_cx.cast());
-                let group = sh.with_state(|st| st.group)?;
+                let group = sh.with_state(|st| scan_ptr(st.group))?;
                 let cells = pg::slot_info(slot, 0)?;
                 if crate::plan::group::driver::lifecycle::group_next_run(
                     group.cast(),
@@ -256,7 +258,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         fs.1,
                         st.recheck_all,
                         st.point_rows,
-                        st.group,
+                        scan_ptr(st.group),
                         ps,
                     )
                 })?;
@@ -386,7 +388,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         };
                         sh.with_state_mut(|st| {
                             if let Some(par) = st.agg_par.as_mut() {
-                                par.hdr = wa.0.cast();
+                                par.hdr = core::ptr::NonNull::new(wa.0.cast());
                                 par.agg_hdr = u64_p(wa.1);
                                 par.published = false;
                             }
@@ -417,11 +419,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         cxt,
                     ) = sh.with_state(|st| {
                         let par = st.agg_par.as_ref().ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
+                        let hdr = par.hdr.ok_or_else(|| SiftError::invariant("missing parallel aggregate header"))?;
                         Ok::<_, SiftError>((
-                            (*par.hdr).n_units,
-                            (*par.hdr).blk_step,
-                            st.es_query_cxt,
-                            st.gcx,
+                            (*hdr.as_ptr()).n_units,
+                            (*hdr.as_ptr()).blk_step,
+                            scan_ptr(st.es_query_cxt),
+                            scan_ptr(st.gcx),
                             st.par_bound,
                             st.par_empty,
                             st.spec,
@@ -435,7 +438,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     if gcx.is_null() {
                         gcx = pg::create_context(es_query_cxt, c"sift hybrid agg par fold".as_ptr().cast())?;
-                        sh.with_state_mut(|st| st.gcx = gcx)?;
+                        sh.with_state_mut(|st| st.gcx = core::ptr::NonNull::new(gcx.cast()))?;
                     }
                     if !par_bound {
                         sh.with_state_mut(|st| {

@@ -1,6 +1,6 @@
 use crate::guard::opt_slice;
 use crate::plan::hybrid::bitmask::{CHybridRow, sift_hybrid_tid_of_core};
-use crate::plan::hybrid::state::{CSiftAggFoldCol, CSiftHybridBatch, HybShell, PointColBuf, RustHybState};
+use crate::plan::hybrid::state::{CSiftAggFoldCol, CSiftHybridBatch, HybShell, PointColBuf, RustHybState, scan_ptr};
 use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_recheck_tid, hybrid_rest_row,
 };
@@ -270,7 +270,7 @@ fn pull_or_match_row(sh: HybShell) -> Result<Option<u64>, SiftError> {
     }
 }
 fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
-    let (batch_cx, heapslot) = (st.batch_cx, st.heapslot);
+    let (batch_cx, heapslot) = (scan_ptr(st.batch_cx), scan_ptr(st.heapslot));
     // SAFETY: `batch_cx` is a live PostgreSQL `MemoryContext` owned by `st`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()) };
     for c in &mut st.point_cols {
@@ -334,7 +334,8 @@ fn flush_point_batch(
     live: &[u64; POINT_BATCH / 64],
     n: usize,
 ) -> Result<(), SiftError> {
-    let (ops, fold, batch_cx, views_p) = (st.ops, st.fold, st.batch_cx, st.point_views.as_ptr() as usize as i64);
+    let (ops, fold, batch_cx, views_p) =
+        (st.ops, st.fold, scan_ptr(st.batch_cx), st.point_views.as_ptr() as usize as i64);
     let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
     exec::fold_scored(
         sh.as_ptr(),

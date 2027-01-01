@@ -175,11 +175,11 @@ fn fold_rows(sh: HybShell, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
 fn agg_par_publish(sh: HybShell) -> Result<(), SiftError> {
     let Some((hdr, run, stats, gs, gsk)) = sh.with_state_mut(|st| {
         let par = st.agg_par.as_mut()?;
-        if par.hdr.is_null() || par.published {
+        if par.hdr.is_none() || par.published {
             return None;
         }
         par.published = true;
-        Some((par.hdr, st.run, st.stats, st.granules_seen, st.granules_skipped))
+        Some((par.hdr?.as_ptr(), st.run, st.stats, st.granules_seen, st.granules_skipped))
     })?
     else {
         return Ok(());
@@ -200,7 +200,7 @@ fn agg_par_shutdown(sh: HybShell, is_rescan: bool) -> Result<(), SiftError> {
         Some((
             par.run,
             crate::pg::node_ptr(par.agg_hdr),
-            par.hdr,
+            par.hdr.map_or(ptr::null_mut(), |h| h.as_ptr()),
             par.have_total,
             par.dir_dp,
             crate::pg::node_ptr(par.dir_buf),
@@ -227,7 +227,7 @@ fn agg_par_shutdown(sh: HybShell, is_rescan: bool) -> Result<(), SiftError> {
                     par.escalated = escalated;
                 }
                 par.have_total = true;
-                par.hdr = ptr::null_mut();
+                par.hdr = None;
                 par.agg_hdr = 0;
             }
         }
@@ -352,7 +352,7 @@ fn agg_par_init_or_reinit(
     hybrid_par_hdr_init_core(hdr);
     sh.with_state_mut(|st| {
         if let Some(par) = st.agg_par.as_mut() {
-            par.hdr = hdr_p;
+            par.hdr = core::ptr::NonNull::new(hdr_p);
             par.agg_hdr = agg_hdr;
             par.published = false;
             par.have_total = false;
