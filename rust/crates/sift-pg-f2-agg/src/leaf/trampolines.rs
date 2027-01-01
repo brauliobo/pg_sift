@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
                 &mut *rel,
                 base,
                 &mut *spec,
-                &*scan,
+                scan.as_ref(),
                 groups,
                 input_rows,
                 &mut *path.cast(),

@@ -146,13 +146,13 @@ pub unsafe fn sift_preagg_stored_ensure_ledger(stored: Option<&mut CSiftPreaggSt
 }
 unsafe fn stored_cov_misses(
     s: &CSiftPreaggStored,
-    base: *mut u8,
+    base: Option<&HostRel>,
     schema: Option<&SiftColSchema>,
     col_types: &[u8],
-    req: *const CSiftPreaggCovReq,
+    rr: &CSiftPreaggCovReq,
 ) -> Result<(c_int, u8), SiftError> {
     unsafe {
-        let (Some(rr), Some(sc)) = (req.as_ref(), schema) else {
+        let (Some(sc), Some(base)) = (schema, base) else {
             return Ok((0, 255));
         };
         if s.plan_layout.ncubes <= 0 {
@@ -163,7 +163,7 @@ unsafe fn stored_cov_misses(
         if rr.npred > 0 {
             implied = sift_r3_pg_preagg_stored_implied_preds(
                 ptr::from_ref(s).cast(),
-                base.cast(),
+                base.as_ptr().cast(),
                 sc.cols(),
                 sift_pg_base::guard::opt_slice(rr.preds, rr.npred as usize),
             )?;
@@ -259,7 +259,7 @@ pub(crate) unsafe fn stored_sort(
         for (i, s_ptr) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).take(nu).enumerate()
         {
             let s = &*s_ptr;
-            let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema.as_ref(), &col_types, req)?;
+            let (cov_miss, grain) = stored_cov_misses(s, base.as_ref(), schema.as_ref(), &col_types, req)?;
             let oid = rel_info(s.index.as_ref(), false)?.oid;
             orig.push(s_ptr);
             arr.push(StoredRankKey {

@@ -241,7 +241,7 @@ pub struct AggHost {
     pub sift_agg_colstat_forget: sift_pg_base::host_type!(c_unsafe, (*const sift_abi::ffi::CRelFileLocator), ()),
     pub sift_f2_call_part_sink: sift_pg_base::host_type!(
         c_unsafe,
-        (*mut sift_abi::HostF2Scan, *const sift_pg_base::abi::sift_types::CSiftPartDesc, bool, *mut bool),
+        (&sift_abi::HostF2Scan, *const sift_pg_base::abi::sift_types::CSiftPartDesc, bool, *mut bool),
         bool
     ),
     pub sift_f2_call_sink: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostF2Scan, *const CF2Batch), ()),

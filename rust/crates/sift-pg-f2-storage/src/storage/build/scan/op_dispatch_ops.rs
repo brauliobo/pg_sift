@@ -239,8 +239,7 @@ pub(super) fn scan_call_part_sink(
     unsafe {
         pg_try(move || {
             let mut tids_unneeded = CScanPgInfo::load(s).flag(FLG_TIDS_UNNEEDED);
-            let r =
-                (crate::host::bindings().agg.sift_f2_call_part_sink)(s.as_ptr(), desc_ptr, clean, &mut tids_unneeded);
+            let r = (crate::host::bindings().agg.sift_f2_call_part_sink)(s, desc_ptr, clean, &mut tids_unneeded);
             sift_scan_pg_set(s.as_ptr(), 1, usize::from(tids_unneeded));
             r
         })

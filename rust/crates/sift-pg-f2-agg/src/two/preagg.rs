@@ -64,13 +64,13 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
 ) -> Result<*const c_void, SiftError> {
     let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
-        let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
         *skip_out = ptr::null();
         *nskip_out = 0;
 
         if stored.is_null() {
             return Ok(ptr::null());
         }
+        let heap = heap.ok_or_else(|| SiftError::invariant("missing preaggregate heap"))?;
         let mut snr = expr::F2AsSnapshot { snapshot: snapshot.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_snapshot(&mut snr, eb))?;
         if snr.serializable || !snr.mvcc {
@@ -96,7 +96,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         let mut pgr_ptr3 = core::ptr::null_mut();
         pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
         let mut plan = pgr_ptr3;
-        let store = if heap == base.cast() {
+        let store = if heap.as_ptr() == base.cast() {
             let opened = sift_pg_f2_storage::storage::store::store_open_impl(base.cast())?;
             let store = opened.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate table store"))?;
             let mut svr_ptr3 = core::ptr::null_mut();
@@ -118,7 +118,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         };
         let vp = pg_try_call(|| {
             crate::preagg::core::source::sift_agg_preagg_visible_parts(
-                &*heap,
+                heap,
                 &*base.cast(),
                 snapshot,
                 (&raw mut plan).cast(),
