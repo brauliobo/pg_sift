@@ -186,7 +186,10 @@ pub unsafe fn remap_dict_chunk(
         sift_chunk_open(core::ptr::from_ref(v).cast(), k, &mut ch);
         let nnonnull = ch.nnonnull;
         let codes = pg_alloc(ptr::null_mut(), (nnonnull.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
-        sift_cc_blob_ints(ch.body, ch.body_len, nnonnull, 0, nnonnull as c_int, codes);
+        sift_pg_col::gran::tramps::gran_result(None, || {
+            let n = nnonnull as c_int;
+            crate::storage::granule::dec::exports::sift_r3_cc_blob_ints(ch.body, ch.body_len, nnonnull, 0, n, codes)
+        });
         map(opt_slice_mut(codes, nnonnull as usize));
         head.extend_from_slice(opt_slice(ch.raw.cast(), ch.body.offset_from_unsigned(ch.raw)));
         let mut len = 0u64;
