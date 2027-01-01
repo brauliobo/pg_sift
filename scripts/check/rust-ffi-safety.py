@@ -30,11 +30,12 @@ Hard ratchet gates (default mode exits 1 on any violation):
             Only the spelled-out constructors are seen: a value that a called function returns is not.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest]
-       python3 -I scripts/check/rust-ffi-safety.py --update-{cvoid,opt-slice,unsafe}-baseline
+       python3 -I scripts/check/rust-ffi-safety.py --update-{cvoid,opt-slice,unsafe,lost-error}-baseline
 """
 
 import argparse
 import json
+import shutil
 import os
 import sys
 import tempfile
@@ -52,6 +53,7 @@ from rust_ffi_safety_lib import (
     UNSAFE_BASELINE_REL,
     check_ratchets,
     scan_rust_safety,
+    write_lost_error_baseline,
 )
 
 
@@ -61,6 +63,8 @@ def print_audit(gates, audit, elapsed):
         ("transmute", "(a) transmute / transmute_copy"),
         ("raw_read_write_at", "(b) raw pointer read_at / write_at"),
         ("dropped_pg_error", "(at) dropped PostgreSQL errors over crate baseline"),
+        ("lost_error", "(au) error buffers written and never read, outside the baseline"),
+        ("null_ref", "(av) null turned into a reference"),
         ("offset_helper", "(b2) raw offset helpers"),
         ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
@@ -189,12 +193,65 @@ def run_selftest():
                 os.environ["SIFT_LINT_CACHE"] = old_cache
 
 
+def _error_and_null_cases(root):
+    src = root / "rust/crates/sift-err/src"
+    src.mkdir(parents=True)
+    lib, c_file = src / "lib.rs", root / "postgres/err.c"
+
+    def found(rust, c=""):
+        lib.write_text(rust, encoding="utf-8")
+        c_file.write_text(c, encoding="utf-8")
+        gates, _ = scan_rust_safety(root)
+        return [(key, Path(v["file"]).suffix, v["line"]) for key in ("lost_error", "null_ref") for v in gates[key]]
+
+    lost = ("fn alloc(cx: Cx) -> *mut u8 {\n    let mut eb = SiftErrBuf::default();\n"
+            "    unsafe { host_alloc(cx, &mut eb) }\n}\n")
+    assert found(lost) == [("lost_error", ".rs", 2)], found(lost)
+    temporary = "fn run() { let _ = unsafe { op.call(&mut SiftErrBuf::default()) }; }\n"
+    assert found(temporary) == [("lost_error", ".rs", 1)], found(temporary)
+    for read in ("fn a() -> R { let mut eb = SiftErrBuf::default(); let st = f(&mut eb); check(st, &eb) }",
+                 "fn b() { let mut b = SiftErrBufUninit::new(); let e = b.as_mut_ptr(); run(e); report(&*e); }",
+                 "fn c() { let mut buf = SiftErrBufUninit::new(); let st = f(&mut buf); settle(st, &mut buf) }"):
+        assert not found(read), (read, found(read))
+    write_lost_error_baseline(root, [{"file": "rust/crates/sift-err/src/lib.rs", "fn": "alloc"}])
+    assert not found(lost)
+    assert found(lost + lost.replace("alloc(cx: Cx)", "other(cx: Cx)")) == [("lost_error", ".rs", 6)]
+    shutil.rmtree(root / "scripts")
+
+    callee = ("unsafe fn create(rel: *mut Rel, n: u32) { unsafe { init(&*rel, n) } }\n"
+              "fn on() { unsafe { create(ptr::null_mut(), 0) } }\n")
+    assert found(callee) == [("null_ref", ".rs", 2)], found(callee)
+    assert not found(callee.replace("init(&*rel, n)", "init(rel.as_ref(), n)"))
+    op = ("unsafe fn op(n: u32, p: *mut Rel) { match n { 1 => init(&*p), _ => {} } }\n"
+          "fn on() { unsafe { op(2, ptr::null_mut()) } }\n")
+    assert not found(op) and found(op.replace("op(2,", "op(1,")) == [("null_ref", ".rs", 2)]
+    field = ("unsafe fn open(rel: *mut Rel) { unsafe { init(&mut *rel) } }\n"
+             "fn on() { let io = Io { rel: ptr::null_mut() }; unsafe { open(io.rel) } }\n")
+    assert found(field) == [("null_ref", ".rs", 2)], found(field)
+    hook = '''pub type EventFn = unsafe extern "C" fn(*mut Rel, u32);
+pub struct Stage { event: Option<EventFn> }
+unsafe extern "C" fn on_event(r: *mut Rel, ev: u32) { unsafe { apply(&*r, ev) } }
+unsafe fn tell(st: &Stage, rel: Option<&Rel>) -> Result<(), Error> {
+    let call = st.event.ok_or_else(missing)?;
+    guard(|| unsafe { call(rel.map_or(core::ptr::null_mut(), Rel::as_ptr), 1) })
+}
+'''
+    assert found(hook) == [("null_ref", ".rs", 6)], found(hook)
+    assert not found(hook.replace("apply(&*r, ev)", "apply(r.as_ref(), ev)"))
+    entry = 'pub unsafe extern "C" fn sift_open(r: *mut Rel) { unsafe { apply(&*r) } }\n'
+    assert found(entry, "void f(void) { sift_open(NULL); }\n") == [("null_ref", ".c", 1)]
+    assert not found(entry, "void f(void *rel) { sift_open(rel); }\n")
+    lib.unlink()
+    c_file.unlink()
+
+
 def _run_selftest_cases(root):
     if True:
         ratchet_selftest(root)
         (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
         (root / "rust/crates/sift-core/src").mkdir(parents=True)
         (root / "postgres").mkdir(parents=True)
+        _error_and_null_cases(root)
 
         # Clean baseline: extern "C" { static mut }, safe read_at(&self), guarded C hook, guarded export
         (root / "postgres/host.c").write_text(
@@ -774,6 +831,7 @@ def main():
     ap.add_argument("--update-opt-slice-baseline", action="store_true")
     ap.add_argument("--update-cvoid-baseline", action="store_true")
     ap.add_argument("--update-unsafe-baseline", action="store_true")
+    ap.add_argument("--update-lost-error-baseline", action="store_true")
     ap.add_argument("--root", default=None)
     args = ap.parse_args()
     if args.selftest:
@@ -806,6 +864,9 @@ def main():
             return 1
         print(f"Updated {UNSAFE_BASELINE_REL}: {audit['unsafe_blocks_total']} unsafe blocks, {audit['unsafe_fns_total']} unsafe fns across {len(set(columns[0]) | set(columns[1]))} crates ({len(audit['forbid_unsafe_crates'])} forbid crates)")
         return 0
+    if args.update_lost_error_baseline:
+        write_lost_error_baseline(root, audit["lost_error"] + audit["null_ref"])
+        return 0
     ratchet_errs, elapsed = check_ratchets(root, audit), time.monotonic() - t0
     if args.json:
         print(json.dumps({"gates": gates, "audit": audit, "ratchet_violations": ratchet_errs, "elapsed": round(elapsed, 3)}, indent=2))
@@ -824,7 +885,7 @@ def main():
             "transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot",
             "c_void_ratchet", "opt_slice_ratchet", "unsafe_ratchet", "forbid_unsafe_floor",
         )]
-        + [f"at_dropped={len(audit['dropped_pg_error'])}", f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
+        + [f"at_dropped={len(audit['dropped_pg_error'])}", f"au_lost={len(audit['lost_error'])}", f"av_null={len(audit['null_ref'])}", f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
         + [f"{lbl}={len(audit[k])}/{RATCHET_CEILINGS[k]}" for k, lbl in (
             ("from_raw_parts_unguarded", "e1_raw_parts"), ("c_hooks_direct_err", "e2_direct"),
             ("c_hooks_pg_throw", "e2_throw"), ("unguarded_exports_panic_ops", "e3_panic"),

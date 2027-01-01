@@ -13,12 +13,17 @@ from rust_ffi_safety_ub import (
     check_unsafe_baseline,
     count_unsafe_in_prod,
     check_dropped_pg_errors,
+    check_lost_errors_and_nulls,
     scan_dropped_pg_errors,
+    scan_lost_errors,
+    scan_null_refs,
+    write_lost_error_baseline,
     scan_guards,
     scan_shared_cells,
     scan_frozen_handles,
     scan_c_memory_safety_text,
     scan_c_stats_hook_uninit_text,
+    scan_c_null_args,
     scan_rs_extra_ub,
 )
 
@@ -484,7 +489,8 @@ def scan_one_c_file(rel, raw_bytes):
             end = find_balanced(clean, m.end() - 1)
             if end > 0:
                 add_def(name, m.start(), m.end(), end)
-    return (rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, macro_defs, c_defs)
+    null_args = scan_c_null_args(clean, rel, line_of) if is_pg else []
+    return (rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, macro_defs, c_defs, null_args)
 
 
 def scan_one_rs_file(rel, raw_bytes):
@@ -669,6 +675,8 @@ def scan_one_rs_file(rel, raw_bytes):
     # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
     scan_rs_extra_ub(prod, rel, crate, line_of, audit)
     scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
+    scan_lost_errors(prod, rel, crate, line_of, audit)
+    scan_null_refs(prod, rel, crate, line_of, audit)
     scan_guards(prod, rel, crate, line_of, audit)
     scan_shared_cells(prod, rel, crate, line_of, audit)
     scan_frozen_handles(prod, rel, crate, line_of, audit)
@@ -766,6 +774,8 @@ def scan_rust_safety(root, use_cache=True):
     gates = {
         "offset_helper": [],
         "dropped_pg_error": [],
+        "lost_error": [],
+        "null_ref": [],
         "transmute": [],
         "raw_read_write_at": [],
         "static_mut_ret": [],
@@ -830,6 +840,11 @@ def scan_rust_safety(root, use_cache=True):
         "pg_readers": [],
         "pg_signatures": [],
         "pg_candidates": [],
+        "lost_error": [],
+        "ref_params": [],
+        "null_args": [],
+        "hook_types": [],
+        "hook_fields": [],
         "old_guard": [],
         "guard_owned_local": [],
         "shared_cell": [],
@@ -847,9 +862,10 @@ def scan_rust_safety(root, use_cache=True):
 
     macro_bodies = defaultdict(list)
     c_defs = defaultdict(list)
-    for rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, mdefs, fdefs in map_files(
+    for rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, mdefs, fdefs, c_nulls in map_files(
         "rust-ffi-safety-c", TOOL_FILES, c_items, scan_one_c_file, use_cache=use_cache, pool_min=128
     ):
+        audit["null_args"].extend(c_nulls)
         if raw_mul:
             audit["c_raw_mul_alloc"].extend(raw_mul)
         if unsafe_api:
@@ -907,6 +923,7 @@ def scan_rust_safety(root, use_cache=True):
             forbid_crates.add(crate)
 
     check_dropped_pg_errors(root, audit, gates)
+    check_lost_errors_and_nulls(root, audit, gates)
 
     # (e2) C functions imported by FFI crates whose C definition throws without SIFT_HOST_TRY / PG_TRY
     if pg_dir.is_dir() and imported_c_syms:

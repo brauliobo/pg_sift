@@ -1,5 +1,6 @@
 """Additional avoidable-unsafe & memory-safety UB gates (aa)-(ay) for rust-ffi-safety.py."""
 
+from collections import Counter
 import re
 
 from rust_ratchet import growth, read_rows
@@ -292,6 +293,295 @@ def check_dropped_pg_errors(root, audit, gates):
                 if counts[crate] > limits.get(crate, (0,))[0]:
                     gates["dropped_pg_error"].append(item)
             break
+
+
+ERR_BUF_NEW = re.compile(
+    r"\blet\s+(?:mut\s+)?(\w+)\s*(?::\s*(?:\w+::)*SiftErrBuf\w*\s*)?=\s*(?:\w+::)*SiftErrBuf(?:Uninit)?::\w+\(\)\s*;")
+ERR_BUF_TEMP = re.compile(r"&mut\s+(?:\w+::)*SiftErrBuf(?:Uninit)?::\w+\(\)")
+ERR_BUF_OUT = re.compile(r"(?:&mut|&raw\s+mut|addr_of_mut!\s*\()\s*$")
+# A pointer kept for later, or a buffer handed over with the status it belongs to, is read there.
+ERR_BUF_KEPT = re.compile(r"\blet\s+\w+\s*=\s*$")
+ERR_BUF_SETTLED = re.compile(r"\(\s*(?:st|status)\w*\s*,\s*&mut\s*$")
+LOST_ERROR_BASELINE = "scripts/check/rust-lost-error.baseline"  # lost errors, and known nulls as `null:callee`
+LOST_ERROR_DETAIL = ("the host call reports its error into `{}` and nothing reads it: return Result and pass the error up "
+                     "with `?`")
+NULL_VALUE = r"(?:(?:core::|std::)?(?:ptr::)?null(?:_mut)?(?:::<[^()]*>)?\(\)|0\s+as\s+\*(?:const|mut)\s+[\w:]+)"
+NULL_ARG = re.compile(rf"{NULL_VALUE}(?:\.cast(?:_mut|_const)?(?:::<[^()]*>)?\(\))*$")
+NULL_LET = re.compile(rf"\blet\s+(\w+)\s*(?::[^=;]+)?=\s*{NULL_VALUE}\s*;")
+STRUCT_LET = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*(?:\w+::)*[A-Z]\w*\s*\{")
+RAW_PARAM = re.compile(r"^\s*(?:mut\s+)?(\w+)\s*:\s*\*(?:const|mut)\b")
+FREE_CALL = re.compile(r"(?<![\w.!:])(?:(?:(\w+)|<[^<>]*>)::)*([a-z_]\w*)\s*(?:::<[^;(){}]*>)?\(")
+MAYBE_NULL_ARG = re.compile(rf"\.(?:map_or|unwrap_or)\(\s*{NULL_VALUE}|\belse\s*\{{\s*{NULL_VALUE}\s*\}}$")
+EXTERN_BEFORE = re.compile(r'\bextern\s+"[^"\n]*"\s*$')
+HOOK_ALIAS = re.compile(r'\btype\s+(\w+)\s*=\s*(?:Option<\s*)?(?:unsafe\s+)?extern\s+"[^"\n]*"\s*fn\s*\(')
+HOOK_FIELD = re.compile(r":\s*(?:Option<\s*(?:\w+::)*([A-Z]\w*)\s*>|(?:\w+::)*([A-Z]\w*Fn)\b)")
+FIELD_NAME = re.compile(r"\b(\w+)\s*$")
+HOOK_LOCAL = re.compile(r"\blet\s+(?:Some\s*\(\s*)?(?:mut\s+)?(\w+)\s*\)?\s*=\s*(?:unsafe\s*\{\s*)?[&*()\w]*\.\s*(\w+)\b"
+                        r"(?=\s*(?:\?|;|\}|else\b|\{|\)|\.\s*(?:ok_or|ok_or_else|expect|unwrap)\b))")
+C_CALL = re.compile(r"\b(sift_\w+)\s*\(")
+C_NULL_ARG = re.compile(r"(?:\([\w\s*]+\)\s*)?NULL$|\?[^?]*:\s*(?:\([\w\s*]+\)\s*)?NULL$")
+NULL_REF_DETAIL = ("null reaches `{}`, which makes a reference of it: take Option<&T> there, or give the case without a "
+                   "value its own type")
+
+
+BODY_OR_END = re.compile(r"[{;]")
+
+
+def _brackets(prod):
+    """{open: close} of every bracket, in one pass: far cheaper than matching them one by one."""
+    pairs, stack = {}, []
+    for m in re.finditer(r"[(){}\[\]]", prod):
+        if m[0] in "([{":
+            stack.append(m.start())
+        elif stack:
+            pairs[stack.pop()] = m.start()
+    return pairs
+
+
+def _function_bodies(prod, pairs):
+    for m in FN_HEADER_UB_RE.finditer(prod):
+        lp = m.end() - 1
+        if prod[lp] == "<":
+            lp = prod.find("(", _find_balanced(prod, lp, "<", ">") + 1)
+        rp = pairs.get(lp)
+        stop = BODY_OR_END.search(prod, rp + 1) if rp else None
+        if stop and stop[0] == "{" and stop.start() in pairs:
+            yield m, prod[lp + 1:rp], stop.start(), prod[stop.start():pairs[stop.start()]]
+
+
+def _split_args(text):
+    parts, depth, last = [], 0, 0
+    for i, c in enumerate(text):
+        if c in "([{<":
+            depth += 1
+        elif c in ")]}" or c == ">" and text[i - 1:i] not in ("-", "="):
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(text[last:i].strip())
+            last = i + 1
+    parts.append(text[last:].strip())
+    return parts if parts[-1] else parts[:-1]
+
+
+def scan_lost_errors(prod, rel, crate, line_of, audit):
+    """(au) Record error buffers that a call writes and nobody reads."""
+    if "SiftErrBuf" not in prod:
+        return
+    names = [(m.start(), m[1]) for m, _, _, _ in _function_bodies(prod, _brackets(prod))]
+
+    def record(at, var):
+        fn = next((name for start, name in reversed(names) if start < at), "")
+        audit["lost_error"].append({"file": rel, "crate": crate, "line": line_of(at), "fn": fn,
+                                    "detail": LOST_ERROR_DETAIL.format(var)})
+
+    for m in ERR_BUF_TEMP.finditer(prod):
+        record(m.start(), "a temporary")
+    for m in ERR_BUF_NEW.finditer(prod):
+        depth, end = 0, len(prod)
+        for brace in re.finditer(r"[{}]", prod[m.end():]):
+            depth += 1 if brace[0] == "{" else -1
+            if depth < 0:
+                end = m.end() + brace.start()
+                break
+        scope = re.split(rf"\blet\s+(?:mut\s+)?{m[1]}\b", prod[m.end():end])[0]
+        uses = [u.start() for u in re.finditer(rf"(?<![\w.]){m[1]}\b(?!\s*:[^:])", scope)]
+        written = [u for u in uses
+                   if not ERR_BUF_SETTLED.search(scope, max(0, u - 60), u)
+                   and (ERR_BUF_OUT.search(scope, max(0, u - 30), u)
+                        or re.compile(r"\w+\.as_mut_ptr\(\)").match(scope, u)
+                        and not ERR_BUF_KEPT.search(scope, max(0, u - 60), u))]
+        if written and len(written) == len(uses):
+            record(m.start(), m[1])
+
+
+def _types(params):
+    return tuple(re.sub(r"(?:\w+::)+|\s+", "", p.split(":", 1)[-1] if re.match(r"\s*(?:mut\s+)?\w+\s*:(?!:)", p) else p)
+                 for p in _split_args(params))
+
+
+def _is_null(arg):
+    return bool(NULL_ARG.match(arg) or MAYBE_NULL_ARG.search(arg))
+
+
+BRANCH_HEAD = re.compile(r"\b(?:if|match|else|while|for)\b|=>")
+MATCH_ARM = re.compile(r"(?m)(?:^|(?<=[{,}]))\s*([\w:]+(?:\s*\|\s*[\w:]+)*)\s*=>")
+
+
+MAKES_REF = re.compile(r"&\s*(?:mut\s+)?(?:\(\s*)?\*\s*(\w+)\b(?!\s*\.\s*add\b)|\bnew_unchecked\(\s*(\w+)\b")
+NULL_TEST = re.compile(r"\b(\w+)\s*(?:\.\s*(?:is_null|as_ref|as_mut)\b|(?:==|!=)\s*(?:\w+::)*null)|"
+                       r"\b(?:NonNull::new\(|match)\s*(\w+)\b")
+
+
+def _arms(body):
+    """(constant, start, end) of the numbered or named arms of each `match` in a body."""
+    for match in re.finditer(r"\bmatch\b[^{};]*\{", body):
+        close = _find_balanced(body, match.end() - 1)
+        arms, depth, at = [], 0, match.end()
+        for hit in MATCH_ARM.finditer(body, match.end(), close):
+            depth += sum(1 if c in "{([" else -1 for c in body[at:hit.start(1)] if c in "{}()[]")
+            at = hit.start(1)
+            if depth == 0:
+                arms.append(hit)
+        for arm, after in zip(arms, [*arms[1:], None]):
+            for name in arm[1].split("|"):
+                yield name.strip().split("::")[-1], arm.end(), after.start() if after else close
+
+
+def _branch(body, pos):
+    """Whether only some paths through a function body reach `pos`."""
+    depth, mark = 0, pos
+    for i in range(pos - 1, 0, -1):
+        c = body[i]
+        if c in ")]}":
+            if c == "}" and depth == 0 and BRANCH_HEAD.search(body, i, mark):
+                return True
+            depth += 1
+        elif c in "([{":
+            if depth:
+                depth -= 1
+                continue
+            if BRANCH_HEAD.search(body, i, mark):
+                return True
+            if c == "{":
+                head = max(body.rfind(ch, 0, i) for ch in ";{}")
+                if BRANCH_HEAD.search(body, head + 1, i):
+                    return True
+            mark = i
+        elif c == ";" and depth == 0:
+            if BRANCH_HEAD.search(body, i, mark):
+                return True
+            mark = i
+    return False
+
+
+def scan_c_null_args(clean, rel, line_of):
+    """(av) The NULLs that C passes to functions of the library, some of them written in Rust."""
+    found = []
+    for call in C_CALL.finditer(clean):
+        close = _find_balanced(clean, call.end() - 1, "(", ")")
+        args = clean[call.end():close]
+        if "NULL" in args:
+            found += [(rel, "", line_of(call.start()), call[1], i)
+                      for i, arg in enumerate(_split_args(args)) if C_NULL_ARG.search(arg)]
+    return found
+
+
+def scan_null_refs(prod, rel, crate, line_of, audit):
+    """(av) Collect raw parameters that become references, and the nulls handed to functions and hooks."""
+    for alias in HOOK_ALIAS.finditer(prod):
+        close = _find_balanced(prod, alias.end() - 1, "(", ")")
+        audit["hook_types"].append((alias[1], _types(prod[alias.end():close])))
+    for field in HOOK_FIELD.finditer(prod):
+        if name := FIELD_NAME.search(prod, max(0, field.start() - 60), field.start()):
+            audit["hook_fields"].append((name[1], field[1] or field[2]))
+    pairs = _brackets(prod)
+    for m, params, start, body in _function_bodies(prod, pairs):
+        raw = {hit[1]: i for i, p in enumerate(_split_args(params)) if (hit := RAW_PARAM.match(p))} if "*" in params else {}
+        extern = EXTERN_BEFORE.search(prod, max(0, m.start() - 40), m.start())
+        if not raw and not extern and "null" not in body:
+            continue
+        checked = {a or b for a, b in NULL_TEST.findall(body)} if raw else set()
+        referenced, selected, arms = set(), [], None
+        for ref in MAKES_REF.finditer(body) if raw else ():
+            name = ref[1] or ref[2]
+            if name not in raw or name in checked:
+                continue
+            arms = list(_arms(body)) if arms is None else arms
+            chosen = [arm for arm, a, b in arms if a <= ref.start() < b]
+            selected += [(arm, raw[name]) for arm in chosen]
+            if not chosen and not _branch(body, ref.start()):
+                referenced.add(raw[name])
+        nulls = set(NULL_LET.findall(body))
+        hooks = dict(HOOK_LOCAL.findall(body))
+        for made in STRUCT_LET.finditer(body):
+            fields = body[made.end():_find_balanced(body, made.end() - 1)]
+            nulls |= {f"{made[1]}.{f}" for f, v in re.findall(r"(\w+)\s*:\s*([^,{}]+)", fields)
+                      if NULL_ARG.match(v.strip()) and not re.search(rf"\b{made[1]}\.{f}\s*=[^=]", body)}
+        passed = []
+        wanted = re.compile("|".join(["null", *map(re.escape, [*nulls, *raw])]))
+        for call in FREE_CALL.finditer(body):
+            close = pairs.get(start + call.end() - 1, start) - start
+            if not wanted.search(body, call.end(), max(close, call.end())):
+                continue
+            for i, arg in enumerate(_split_args(body[call.end():close])):
+                if _is_null(arg) or arg in nulls:
+                    at = line_of(start + call.start())
+                    callee = "." + hooks[call[2]] if call[2] in hooks else f"{call[1] or ''}::{call[2]}"
+                    op = _split_args(body[call.end():close])[0].split("::")[-1]
+                    audit["null_args"].append((rel, crate, at, callee, i, op))
+                elif (name := arg.split(".cast")[0]) in raw and name not in checked and not _branch(body, call.start()):
+                    passed.append((raw[name], f"{call[1] or ''}::{call[2]}", i))
+        if raw or extern:
+            sig = _types(params) if extern else None
+            audit["ref_params"].append((rel, crate, m[1], tuple(sorted(referenced)), tuple(passed), sig,
+                                        tuple(selected)))
+
+
+def write_lost_error_baseline(root, items):
+    rows = Counter((item["file"], item["fn"]) for item in items)
+    text = "# Error buffers written and never read, and nulls made into references, per function: only remove.\n"
+    (root / LOST_ERROR_BASELINE).parent.mkdir(parents=True, exist_ok=True)
+    (root / LOST_ERROR_BASELINE).write_text(text + "".join(f"{f}\t{fn}\t{n}\n" for (f, fn), n in sorted(rows.items())),
+                                            encoding="utf-8")
+
+
+def check_lost_errors_and_nulls(root, audit, gates):
+    """Fail on lost errors outside the baseline, and on every null that a callee turns into a reference."""
+    path = root / LOST_ERROR_BASELINE
+    known = {}
+    if path.is_file():
+        for row in path.read_text(encoding="utf-8").splitlines():
+            if row and not row.startswith("#"):
+                file, fn, count = row.split("\t")
+                known[file, fn] = int(count)
+    def unknown(item):
+        key = item["file"], item["fn"]
+        known[key] = known.get(key, 0) - 1
+        return known[key] < 0
+
+    gates["lost_error"].extend(item for item in audit["lost_error"] if unknown(item))
+
+    defs, externs = {}, {}
+    for rel, crate, name, referenced, passed, sig, selected in audit.pop("ref_params"):
+        for scope in (rel, crate, None):
+            defs.setdefault((scope, name), []).append((rel, crate, set(referenced), passed, selected))
+        if sig is not None:
+            externs.setdefault(sig, []).append((rel, crate, name))
+    types = dict(audit.pop("hook_types"))
+    hooks = {}
+    for field, alias in audit.pop("hook_fields"):
+        if alias in types:
+            hooks.setdefault("." + field, set()).add(types[alias])
+
+    def resolve(rel, crate, path):
+        module, _, name = path.rpartition("::")
+        if module and module not in ("self", "Self"):
+            within = [d for d in defs.get((None, name), []) if d[0].endswith((f"/{module}.rs", f"/{module}/mod.rs"))]
+            if within:
+                return within
+        return next((defs[scope, name] for scope in (rel, crate, None) if (scope, name) in defs), [])
+
+    def makes_reference(rel, crate, name, i, seen, op=""):
+        found = resolve(rel, crate, name)
+        if not found or (name, i) in seen:
+            return False
+        seen = seen | {(name, i)}
+        return all(i in referenced or (op, i) in selected or any(makes_reference(r, c, callee, j, seen)
+                                                                 for own, callee, j in passed if own == i)
+                   for r, c, referenced, passed, selected in found)
+
+    audit["null_ref"] = []
+    for rel, crate, line, name, i, *op in sorted(set(audit.pop("null_args"))):
+        targets = [t for sig in hooks.get(name, ()) for t in externs.get(sig, ())] or [(rel, crate, name)]
+        for target in sorted(set(targets)):
+            if makes_reference(*target, i, frozenset(), *op):
+                callee = target[2].rpartition("::")[2]
+                item = {"file": rel, "crate": crate or "postgres", "line": line, "fn": f"null:{callee}",
+                        "detail": NULL_REF_DETAIL.format(callee)}
+                audit["null_ref"].append(item)
+                if unknown(item):
+                    gates["null_ref"].append(item)
+                break
 
 
 def scan_guards(prod, rel, crate, line_of, audit):
