@@ -21,7 +21,10 @@ $primary->safe_psql('postgres', "SELECT pg_create_physical_replication_slot('sta
 $primary->backup('base');
 my $standby = PostgreSQL::Test::Cluster->new('standby');
 $standby->init_from_backup($primary, 'base', has_streaming => 1);
-$standby->append_conf('postgresql.conf', "hot_standby_feedback = off\nmax_standby_streaming_delay = 2s\nprimary_slot_name = 'standby'");
+# agree() tokenizes every standby row through sift_ref.tokens and can run longer than a short
+# conflict delay; wait for replay instead of canceling that check. The open-scan subtest still
+# accepts either a completed snapshot or a recovery conflict.
+$standby->append_conf('postgresql.conf', "hot_standby_feedback = off\nmax_standby_streaming_delay = -1\nprimary_slot_name = 'standby'");
 $standby->start;
 
 for my $am (ams())
