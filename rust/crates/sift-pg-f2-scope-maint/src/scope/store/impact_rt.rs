@@ -15,42 +15,18 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
-use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::shared::CSiftPartitionEntry;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::ffi::CRelFileLocator;
-use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList as CPlanPartList};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use std::collections::HashSet;
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};
-#[repr(C)]
-struct PlanTailStatsC {
-    addr_frac: f64,
-    has_l0: bool,
-    pad: [u8; 7],
-}
-#[repr(C)]
-struct PlanSnapshotPrefixC {
-    locator: CRelFileLocator,
-    pad0: u32,
-    manifest_version: u64,
-    scope_dir_gen: u64,
-    total_rows: u64,
-    total_dead: u64,
-    total_bytes: u64,
-    tail_appends: u64,
-    tail_stats: PlanTailStatsC,
-    tail_stats_cached: bool,
-    pad1: [u8; 3],
-    npartitions: i32,
-    partitions: *const CSiftPartitionEntry,
-    partlists: *const CPlanPartList,
-    tails: *const CSiftPartTailView,
-}
+use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapshotPrefixC;
 #[repr(C)]
 struct ManifestReadC {
     entries: *const CSiftPartitionEntry,
@@ -133,9 +109,8 @@ unsafe fn plan_base_impact(
         };
         let mut any_cd = false;
         let mut pinfos: Vec<ImpactPartInfoC> = Vec::new();
-        let nparts = plan.npartitions.max(0) as usize;
+        let nparts = plan.npartitions();
         let partitions_s = sift_pg_base::guard::opt_slice(plan.partitions, nparts);
-        let partlists_s = sift_pg_base::guard::opt_slice(plan.partlists, nparts);
         for i in 0..nparts {
             let has_cd = !plan.tails.is_null() && (*plan.tails.add(i)).has_col_delta;
             any_cd |= has_cd;
@@ -143,9 +118,19 @@ unsafe fn plan_base_impact(
             if pe.total_dead == 0 && pe.manifest_gen <= meta.hdr.max_part_gen && !dirty_part_ids.contains(&pe.part_id) {
                 continue;
             }
-            let pl = &partlists_s[i];
-            for j in 0..(pl.nparts.max(0) as usize) {
-                let mut pd = *pl.parts.add(j);
+            let pvec = match plan.parts_vec(&*base.cast::<sift_abi::HostRel>(), i) {
+                Ok(v) => v,
+                Err(e) => {
+                    if !diff.retired.is_null() {
+                        sift_host_free(diff.retired);
+                    }
+                    if !diff.added.is_null() {
+                        sift_host_free(diff.added);
+                    }
+                    return Err(e);
+                }
+            };
+            for mut pd in pvec {
                 let ng = pd.ngranules.max(1);
                 if !part_at_watermark(&pd, meta.hdr.flags) {
                     continue;

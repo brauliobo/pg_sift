@@ -26,7 +26,6 @@ use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
-use crate::shared::CSiftPartitionEntry;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -370,18 +369,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
         Ok(())
     }
 }
-use super::slot_abi::CPlanPartList;
-#[repr(C)]
-pub(crate) struct PlanSnapAbsPrefix {
-    _pad0: [u8; 16],
-    manifest_version: u64,
-    _pad1: [u8; 16],
-    total_dead: u64,
-    _pad2: [u8; 36],
-    npartitions: i32,
-    partitions: *const CSiftPartitionEntry,
-    partlists: *const CPlanPartList,
-}
+pub(crate) use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapAbsPrefix;
 pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     base: *mut sift_abi::HostRel,
     index: *mut HostRel,
@@ -421,30 +409,28 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             }?;
         }
     }
-    if !unread && min_absorb > 0 && plan.total_dead > 0 && !plan.partlists.is_null() {
+    if !unread && min_absorb > 0 && plan.total_dead > 0 && plan.npartitions() > 0 {
         let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         let mut hn = false;
         let mut ab = 0u64;
-        for i in 0..plan.npartitions.max(0) as usize {
+        for i in 0..plan.npartitions() {
             if ab >= min_absorb {
                 break;
             }
             if unsafe { (*plan.partitions.add(i)).total_dead } == 0 {
                 continue;
             }
-            let pl = unsafe { &*plan.partlists.add(i) };
-            for j in 0..pl.nparts.max(0) as usize {
+            let _ = plan.try_visit_parts(unsafe { &*base }, i, |d| {
                 if ab >= min_absorb {
-                    break;
+                    return Ok(core::ops::ControlFlow::Break(()));
                 }
-                let d = unsafe { &*pl.parts.add(j) };
                 if !part_at_wm(d, meta.hdr.flags) {
-                    continue;
+                    return Ok(core::ops::ControlFlow::Continue(()));
                 }
                 let r =
                     unsafe { sift_f2b_hook_absorbable_rows(&*(d as *const CSiftPartDesc), (&raw const a).cast(), hz) };
                 if r == 0 {
-                    continue;
+                    return Ok(core::ops::ControlFlow::Continue(()));
                 }
                 if !hn {
                     unsafe { sift_pg_meta_map(meta_ptr, &mut named) }?;
@@ -454,7 +440,8 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                 if unsafe { sift_pg_gen_map_find((&raw const named).cast(), d.part_gen, &mut at) } {
                     ab += r;
                 }
-            }
+                Ok(core::ops::ControlFlow::Continue(()))
+            })?;
         }
         if hn {
             unsafe {

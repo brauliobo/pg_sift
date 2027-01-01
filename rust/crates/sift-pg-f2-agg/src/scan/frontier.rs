@@ -1,10 +1,9 @@
 use super::layout::ScanState;
 use crate::common::host_free_ptr;
 use crate::leaf::pg::{
-    CSiftPlanPartList, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks,
-    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
-    sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add,
-    sift_f2as_pg_stride_read_tstride,
+    sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks, sift_f2as_pg_pending_head,
+    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
+    sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride,
 };
 use crate::proj::ord_frontier::{sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin};
 use core::ffi::{c_int, c_void};
@@ -59,7 +58,7 @@ pub(crate) struct CFrontierWalkView {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CFrontierPartInfo {
-    pub(crate) desc: *const CSiftPartDesc,
+    pub(crate) desc: CSiftPartDesc,
     pub(crate) has_col_delta: bool,
     pub(crate) cd_flags: u16,
     pub(crate) wanted: bool,
@@ -139,14 +138,10 @@ pub(crate) unsafe fn frontier_note_pruned(s: *mut c_void, n: u32) {
     }
 }
 #[inline]
-unsafe fn frontier_part_ngranules(plan: *const sift_pg_sys::pg::Plan, pi: c_int, pj: c_int) -> u32 {
+unsafe fn frontier_part_ngranules(rel: &HostRel, plan: *const sift_pg_sys::pg::Plan, pi: c_int, pj: c_int) -> u32 {
     unsafe {
         let plan_r = &*plan.cast::<sift_pg_table::types::CPlanSnapshot>();
-        let lists: *const CSiftPlanPartList = plan_r.partlists.cast();
-        opt_slice(lists, (pi as usize) + 1)
-            .last()
-            .and_then(|l| opt_slice(l.parts, (pj as usize) + 1).last())
-            .map_or(0, |d| d.ngranules)
+        plan_r.part_at(rel, pi as usize, pj as usize).ok().flatten().map_or(0, |d| d.ngranules)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_scan_survey(
@@ -380,7 +375,7 @@ fn part_desc_bound(
     info: &CFrontierPartInfo,
     b: FrontierBound,
 ) -> Option<i64> {
-    let d = unsafe { &*info.desc };
+    let d = &info.desc;
     if lead_key {
         if let (Some(lo), Some(hi)) =
             (bound_lead_int(d.key_lo.as_ptr(), sort_flag0), bound_lead_int(d.key_hi.as_ptr(), sort_flag0))
@@ -474,7 +469,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                     continue;
                 }
                 let b = read_bound();
-                let desc = &*info.desc;
+                let desc = &info.desc;
                 let bound_val = part_desc_bound(wv.lead_key, wv.sort_flag0, wv.time_slot, info, b);
                 if let Some(best_val) = bound_val {
                     if b.excludes_val(best_val) {
@@ -499,14 +494,17 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                             return false;
                         };
                         let pi = cand.pi as usize;
-                        let (Some(e_ref), Some(tv_ref), Some(d_ref)) =
-                            (plan.partition(pi), plan.tail(pi), plan.part_descs(pi).get(cand.pj as usize))
+                        let (Some(e_ref), Some(tv_ref)) = (plan.partition(pi), plan.tail(pi)) else {
+                            return false;
+                        };
+                        let Some(mut d_val) =
+                            crate::common::or_err(err, plan.part_at(&*rel, pi, cand.pj as usize), None)
                         else {
                             return false;
                         };
                         let e = core::ptr::from_ref(e_ref);
                         let tv = core::ptr::from_ref(tv_ref);
-                        let d = core::ptr::from_ref(d_ref).cast_mut();
+                        let d = &raw mut d_val;
                         if tv_ref.has_col_delta {
                             if wv.bleaf < 0 || snap.is_null() {
                                 return false;
@@ -598,7 +596,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             let b = read_bound();
             if cands[k].known && b.excludes_val(cands[k].best_val) {
                 for rest in &cands[k..] {
-                    let ng = frontier_part_ngranules(wv.plan_hydrated.cast(), rest.pi, rest.pj);
+                    let ng = frontier_part_ngranules(&*rel, wv.plan_hydrated.cast(), rest.pi, rest.pj);
                     frontier_note_pruned(s, ng);
                 }
                 break;
@@ -607,13 +605,16 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 continue;
             };
             let pi = cands[k].pi as usize;
-            let (Some(e_ref), Some(d_ref)) = (plan.partition(pi), plan.part_descs(pi).get(cands[k].pj as usize)) else {
+            let Some(e_ref) = plan.partition(pi) else {
                 continue;
+            };
+            let Some(d_val) = crate::common::or_err(err, plan.part_at(&*rel, pi, cands[k].pj as usize), None) else {
+                return err_status(err);
             };
             let e = core::ptr::from_ref(e_ref);
             let tv = wv.tails.cast::<CSiftPartTailView>().add(pi);
             let tv_ref = &*tv;
-            let d = core::ptr::from_ref(d_ref);
+            let d = &raw const d_val;
             let mver = plan.manifest_version();
             let px = sift_f2as_pg_pending_head(rel, e_ref.part_id, tv_ref.pd_head, snap, wv.staged_px, err);
             if err_failed(err) {

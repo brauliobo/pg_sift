@@ -582,26 +582,7 @@ pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef>
 }
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 /// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`, 608 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CPlanSnap {
-    pub _locator: [u32; 3],
-    pub _pad0: u32,
-    pub manifest_version: u64,
-    pub _scope_dir_gen: u64,
-    pub total_rows: u64,
-    pub _total_dead: u64,
-    pub _total_bytes: u64,
-    pub _tail_appends: u64,
-    pub _tail_stats: [u64; 2],
-    pub _tail_stats_cached: bool,
-    pub _pad1: [u8; 3],
-    pub npartitions: c_int,
-    pub partitions: *const CSiftPartitionEntry,
-    pub partlists: *const CPlanPartList,
-    pub tails: *const c_void,
-    pub _rest: [u8; 496],
-}
+pub use sift_pg_table::types::CSiftPlanSnapshot as CPlanSnap;
 pub fn pend_del_read_chain_rs(
     rel: *mut HostRel,
     part_id: u64,

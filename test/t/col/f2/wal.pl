@@ -275,6 +275,28 @@ subtest 'reclaiming extents logs the snapshot conflict a standby replays' => sub
 	$standby->safe_psql('postgres', "ALTER SYSTEM SET hot_standby_feedback = on; SELECT pg_reload_conf()");
 };
 
+subtest 'multi-page part list checkpoint replays on standby and after crash' => sub {
+	my $state = sub {
+		my ($node) = @_;
+		return $node->safe_psql('postgres', q{
+			SELECT sift._test_f2_check('pl_idx') || E'\n'
+			  || (SELECT count(*) || ':' || min(part_gen) || ':' || max(part_gen) FROM sift._test_f2_parts('pl_idx', 1, NULL)) });
+	};
+	$primary->safe_psql('postgres', q{
+		CREATE TABLE pl (v int);
+		CREATE INDEX pl_idx ON pl USING sift_store_test (v);
+		SELECT sift._test_f2_init('pl_idx');
+		SELECT count(sift._test_f2_add_part('pl_idx', 1, NULL, 10, i * 100, i * 100 + 99, 0, 1))
+		FROM generate_series(1, 160) i });
+	my $want = settled($state);
+	is($state->($standby), $want, 'standby replays a 7-page part list checkpoint (>4 pages per WAL record)');
+	like($want, qr/^parts=\d+ .*\n160:/, 'all 160 parts present and manifest check passes');
+	kill9_wait($primary);
+	$primary->start;
+	is($state->($primary), $want, 'kill -9: recovery keeps the multi-page part list checkpoint');
+	is($state->($standby), $want, 'standby stays in sync after recovery');
+};
+
 subtest 'crash recovery' => sub {
 	my ($id, $lo) = split /\|/, $primary->safe_psql('postgres', "SELECT part_id, key_lo FROM sift._test_f2_partitions('$idx') WHERE key_hi IS NULL");
 	is($primary->safe_psql('postgres', "SELECT sift._test_f2_slab_flush('$idx', $id, $lo)"), 't', 'the slab of the last partition is flushed into parts: only a settled partition splits');

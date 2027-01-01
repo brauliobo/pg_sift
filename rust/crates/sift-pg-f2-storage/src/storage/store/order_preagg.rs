@@ -533,17 +533,18 @@ unsafe fn preagg_answered_impl(
         let co_op_only = spec.count_only()?;
         let count_only = sp.count_only_base && quals.is_null() && co_op_only;
         let gran_rows = u64::from(crate::storage::store::op_dispatch::sift_pg_map_granule_rows());
-        let mut cands: Vec<(&CSiftPartDesc, u64)> = Vec::new();
+        let mut cands: Vec<(CSiftPartDesc, u64)> = Vec::new();
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
-        let np = pl.npartitions.max(0) as usize;
-        for plist in sift_pg_base::guard::opt_slice(pl.partlists, np) {
-            for d in crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
-                if (d.ext_flags & SIFT_PART_EXT_PREAGG) == 0 || d.nrows == 0 || d.col_delta_blk != PG_INVALID_BLOCK {
-                    continue;
+        let np = pl.npartitions();
+        for i in 0..np {
+            let pid = (*pl.partitions.add(i)).part_id;
+            let _ = pl.visit_parts(&rel, i, |&d| {
+                if (d.ext_flags & SIFT_PART_EXT_PREAGG) != 0 && d.nrows != 0 && d.col_delta_blk == PG_INVALID_BLOCK {
+                    cands.push((d, pid));
+                    rows_vec.push(PreaggPartRows { nrows: d.nrows, ndead: d.ndead });
                 }
-                cands.push((d, plist.part_id));
-                rows_vec.push(PreaggPartRows { nrows: d.nrows, ndead: d.ndead });
-            }
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
         let mut coverage = PreaggPlan {
@@ -558,7 +559,7 @@ unsafe fn preagg_answered_impl(
             fonly,
         };
         let share = preagg_answered(query, &rows_vec, |idx, put| {
-            let (d, pid) = cands[idx];
+            let (ref d, pid) = cands[idx];
             coverage.part_coverage(d, pid, put)
         })?;
         Ok(share * vis)

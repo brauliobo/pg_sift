@@ -3,12 +3,13 @@ use crate::f2::storage::l0::del::bulk::{sift_rs_del_apply_dv_delta, sift_rs_del_
 use crate::f2::storage::l0::del::pend::sift_r3_pend_del_tail_suffix;
 use crate::f2::storage::l0::del::route_slab::sift_pend_del_wait_reason;
 use crate::f2::storage::l0::delvec::{CDvAppend, sift_r3_dv_extents_push, sift_r3_dv_image_header};
-use crate::f2::storage::root::pg_prims::{VacReadGuard, mf_read_parts};
+use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
 use sift_pg_base::pg::{LockMode, PartLock};
 struct LfWork {
-    out: CPartDesc,
+    desc: CPartDesc,
+    merged: Option<CPartDesc>,
     append: *mut CDvAppend,
     orig_stream_len: u32,
     marks: c_int,
@@ -88,24 +89,15 @@ pub(super) unsafe fn lf_attempt(
         let comb = combine_recs(pend, npend, recs_in, n_in)?;
         let rm_ptr = sift_r3_del_cdi_remap_load_try(&*rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
-        let (parts, nparts) = mf_read_parts(&*rel, &entry)?;
         let remapped = build_remapped_set(rm_ptr);
         let mut done = vec![false; comb.n.max(1) as usize];
-        let mut work: Vec<LfWork> = (0..nparts.max(0))
-            .map(|_| LfWork {
-                out: sift_pg_base::zero::FromZeros::new_zeroed(),
-                append: ptr::null_mut(),
-                orig_stream_len: 0,
-                marks: 0,
-            })
-            .collect();
+        let mut work = Vec::new();
         let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
         let (mut resolved, mut dv_gen_cur, mut gen_end) = (0, 0u64, 0u64);
         let mut scan = PartScanArgs {
             rel,
             part_id,
-            parts,
-            nparts,
+            entry: &entry,
             comb: &comb,
             done: &mut done,
             remapped: &remapped,
@@ -113,17 +105,15 @@ pub(super) unsafe fn lf_attempt(
             budgeted,
             remaining: comb.n,
         };
-        scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |p, d, hit, pcx| {
+        scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |left, d, hit, pcx| {
             if hit.nm > 0 {
-                let w = &mut work[p];
-                w.marks = hit.nm;
+                let append = try_prepare_dv_delta(d, &hit, pcx.old)?;
+                let mut w = LfWork { desc: *d, merged: None, append, orig_stream_len: 0, marks: hit.nm };
                 if !hit.dead_rows.is_null() {
                     w.orig_stream_len = (*sift_r3_dv_image_header(hit.dead_rows.cast())).stream_len;
                 }
-                w.append = try_prepare_dv_delta(d, &hit, pcx.old)?;
                 if w.append.is_null() {
-                    let rem = (nparts as usize - p) as u64;
-                    write_merged_dv(
+                    w.merged = Some(write_merged_dv(
                         &*rel,
                         part_id as u32,
                         d,
@@ -134,11 +124,11 @@ pub(super) unsafe fn lf_attempt(
                         hit.grows,
                         &mut dv_gen_cur,
                         &mut gen_end,
-                        rem,
+                        left,
                         guard.ptr.cast(),
-                        &mut w.out,
-                    )?;
+                    )?);
                 }
+                work.push(w);
                 resolved += hit.nm;
             }
             pcx.restore();
@@ -191,14 +181,14 @@ pub(super) unsafe fn lf_attempt(
                 &mut raced,
             )?;
         }
-        for p in 0..nparts.max(0) as usize {
+        for w in &work {
             if raced {
                 break;
             }
-            if work[p].orig_stream_len != 0 {
+            if w.orig_stream_len != 0 {
                 let mut st_dv = CChainStamp::default();
-                sift_r3_dv_stamp(&*rel, (*parts.add(p)).dv_blk, &mut st_dv)?;
-                if st_dv.pages != work[p].orig_stream_len {
+                sift_r3_dv_stamp(&*rel, w.desc.dv_blk, &mut st_dv)?;
+                if st_dv.pages != w.orig_stream_len {
                     raced = true;
                 }
             }
@@ -252,8 +242,8 @@ pub(super) unsafe fn lf_attempt(
             npin = np;
             pend_rb.pend_base = pb;
         }
-        let mut updated: Vec<CPartDesc> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
-        let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
+        let mut updated = Vec::with_capacity(work.len());
+        let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
         if fold_pd {
             append_pend_release_extents(
                 &mut rel_ext,
@@ -265,19 +255,13 @@ pub(super) unsafe fn lf_attempt(
                 nsettled_pages,
             );
         }
-        for p in 0..nparts.max(0) as usize {
-            let w = &work[p];
-            if w.marks == 0 {
-                continue;
-            }
-            let d = parts.add(p);
-            sift_r3_del_derived_req_try(&*rel, pd_level(d) > 0, w.marks)?;
-            if !w.append.is_null() {
-                sift_rs_del_apply_dv_delta(&*rel, d, w.append, updated.as_mut_ptr(), &mut nupdated)?;
+        for w in &work {
+            sift_r3_del_derived_req_try(&*rel, pd_level(&w.desc) > 0, w.marks)?;
+            if let Some(merged) = w.merged {
+                updated.push(merged);
+                sift_r3_dv_extents_push(&*rel, &w.desc, &mut rel_ext, &mut nrel)?;
             } else {
-                updated[nupdated as usize] = w.out;
-                nupdated += 1;
-                sift_r3_dv_extents_push(&*rel, d, &mut rel_ext, &mut nrel)?;
+                sift_rs_del_apply_dv_delta(&*rel, &w.desc, w.append, &mut updated)?;
             }
         }
         build_stage_and_commit(
@@ -287,7 +271,6 @@ pub(super) unsafe fn lf_attempt(
             &now_entry,
             &now_tv,
             &updated,
-            nupdated,
             rel_ext,
             nrel,
             fold_pd,

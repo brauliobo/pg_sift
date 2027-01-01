@@ -1,5 +1,5 @@
 use crate::types::{
-    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, CSiftTidBridge,
+    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftTidBridge,
     CXidCache, SIFT_F2_MAX_RANGES,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -129,25 +129,7 @@ pub struct CSiftPendDelIndex {
     pub parent: *const CSiftPendDelIndex,
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPendDelIndex>() == 64);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanSnapshot {
-    pub _pad0: [u8; 16],
-    pub manifest_version: u64,
-    pub _pad1: [u8; 8],
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub _pad2: [u8; 28],
-    pub npartitions: c_int,
-    pub partitions: *const CSiftPartitionEntry,
-    pub partlists: *const crate::types::CStorePlanPartList,
-    pub tails: *const CSiftPartTailView,
-    pub _pad3: [u8; 400],
-    pub slabs_in_memory: bool,
-    pub _pad4: [u8; 95],
-}
-sift_pg_base::from_zeros!(CPlanSnapshot);
+pub use crate::types::CSiftPlanSnapshot as CPlanSnapshot;
 const _: () = assert!(core::mem::size_of::<crate::types::CPlanSnapshot>() == 608);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, manifest_version) == 16);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_rows) == 32);
@@ -155,7 +137,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_d
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_bytes) == 48);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, npartitions) == 84);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partitions) == 88);
-const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partlists) == 96);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, tails) == 104);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, slabs_in_memory) == 512);
 #[repr(C)]

@@ -189,7 +189,7 @@ unsafe fn overlay_open_inner(
     unsafe {
         let plan = &*plan_ptr;
         let mr = CManifestRead {
-            entries: plan.partitions.cast_mut(),
+            entries: plan.partitions,
             n: plan.npartitions,
             _pad: 0,
             version: plan.manifest_version,
@@ -203,14 +203,15 @@ unsafe fn overlay_open_inner(
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
         let bridge = crate::scope::store::open::BridgeRead::of(&*p_ptr);
-        for (k, pl) in plan_v.partlists().iter().enumerate() {
-            let pid = partitions[k].part_id;
-            for pd in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(pl) {
+        for (k, pe) in partitions.iter().enumerate() {
+            let pid = pe.part_id;
+            let _ = plan_v.visit_parts(&*(*p_ptr).rel, k, |pd| {
                 let mut at = 0u32;
                 if !sift_f2s_gen_map_find(&named, pd.part_gen, &mut at) && !bridge.is_replacement(pd.part_gen) {
                     add_unnamed_slot(p_ptr, pd, pid, ptr::null());
                 }
-            }
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         for b in bridge.unnamed() {
             if !bridge.is_replacement(b.desc.part_gen) {

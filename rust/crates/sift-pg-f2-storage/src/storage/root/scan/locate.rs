@@ -198,12 +198,12 @@ unsafe fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<Ti
             sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
             let e = &*v.partitions.add(i);
             partitions.push((e.part_id, e.manifest_gen));
-            let pl = &*v.partlists.add(i);
-            let nparts = usize::try_from(pl.nparts).unwrap_or(0);
-            // SAFETY: `pl.parts` covers the input range.
-            for (j, d) in { sift_pg_base::guard::opt_slice(pl.parts, nparts) }.iter().enumerate() {
-                raw.push(TidSlotC { tid_min: d.tid_min, tid_max: d.tid_max, partition: i as i32, part: j as i32 });
-            }
+            let mut j = 0i32;
+            let _ = v.visit_parts(rel, i, |d| {
+                raw.push(TidSlotC { tid_min: d.tid_min, tid_max: d.tid_max, partition: i as i32, part: j });
+                j += 1;
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         let mut slots = vec![TidSlotC { tid_min: 0, tid_max: 0, partition: 0, part: 0 }; raw.len()];
         let mut loose = slots.clone();

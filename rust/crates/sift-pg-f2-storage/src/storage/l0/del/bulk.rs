@@ -137,8 +137,7 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     rel: &HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
-    updated: *mut CPartDesc,
-    nupdated: &mut c_int,
+    updated: &mut Vec<CPartDesc>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), d, append))?;
@@ -146,11 +145,9 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
         {
             let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
             if let Some(next_flags) = dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into()) {
-                let idx = *nupdated as usize;
-                let dst = updated.add(idx);
-                sift_pg_base::guard::copy_opt(d.cast::<u8>(), dst.cast::<u8>(), 312);
-                *desc_u32_mut(dst, DESC_SEC_FLAGS_OFF) = next_flags;
-                *nupdated = (idx + 1) as i32;
+                let mut next = *d;
+                *desc_u32_mut(&mut next, DESC_SEC_FLAGS_OFF) = next_flags;
+                updated.push(next);
             }
         }
         Ok(())

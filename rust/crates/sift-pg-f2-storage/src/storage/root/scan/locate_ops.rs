@@ -311,16 +311,20 @@ pub unsafe fn tid_scan_visit_res(
             let mut err_res = Ok(());
             let _ = ix.visit(lo, hi, |slot| {
                 let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                let (entry, desc, tail) = (
-                    &*view.partitions.add(pi),
-                    &*(*view.partlists.add(pi)).parts.add(pj),
-                    sift_f2s3_loc_tail_at(sc.view, slot.partition),
-                );
+                let desc = match view.part_at(&*sc.rel, pi, pj) {
+                    Ok(Some(d)) => d,
+                    Ok(None) => return false,
+                    Err(e) => {
+                        err_res = Err(e);
+                        return true;
+                    }
+                };
+                let (entry, tail) = (&*view.partitions.add(pi), sift_f2s3_loc_tail_at(sc.view, slot.partition));
                 match visit_desc(
                     &*sc.rel,
                     sc.store.cast(),
                     entry,
-                    desc,
+                    &desc,
                     tail,
                     lo,
                     hi,
@@ -397,8 +401,15 @@ pub unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut sift_pg_table:
                     let _ = ix.visit(tid, tid, |slot| {
                         let (pi, pj) = (slot.partition as usize, slot.part as usize);
                         let entry = &*view.partitions.add(pi);
-                        let desc = &*(*view.partlists.add(pi)).parts.add(pj);
-                        let pin = match sift_f2s3_loc_pin_open_try(&*rel, store, desc, entry.part_id as u32) {
+                        let desc = match view.part_at(&*rel, pi, pj) {
+                            Ok(Some(d)) => d,
+                            Ok(None) => return false,
+                            Err(e) => {
+                                err_res = Err(e);
+                                return true;
+                            }
+                        };
+                        let pin = match sift_f2s3_loc_pin_open_try(&*rel, store, &desc, entry.part_id as u32) {
                             Ok(p) => p,
                             Err(e) => {
                                 err_res = Err(e);
@@ -479,31 +490,27 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 && let Some((hpi, hpj)) = ix.last_slot
             {
                 let (pi, pj) = (hpi as usize, hpj as usize);
-                if pi < usize::try_from(view.npartitions).unwrap_or(0) {
-                    let pl = &*view.partlists.add(pi);
-                    if pj < usize::try_from(pl.nparts).unwrap_or(0) {
-                        let desc = &*pl.parts.add(pj);
-                        if desc.tid_max == 0 || (desc.tid_min <= tid && desc.tid_max >= tid) {
-                            hint = Some((hpi, hpj));
-                            let entry = &*view.partitions.add(pi);
-                            let tail = sift_f2s3_loc_tail_at(v, hpi);
-                            found = visit_desc(
-                                rel,
-                                store,
-                                entry,
-                                desc,
-                                tail,
-                                tid,
-                                tid,
-                                true,
-                                load_fn,
-                                visitor,
-                                ptr::null(),
-                                packed_fn,
-                                packed_arg,
-                            )?;
-                        }
-                    }
+                if let Some(desc) = view.part_at(rel, pi, pj)?
+                    && (desc.tid_max == 0 || (desc.tid_min <= tid && desc.tid_max >= tid))
+                {
+                    hint = Some((hpi, hpj));
+                    let entry = &*view.partitions.add(pi);
+                    let tail = sift_f2s3_loc_tail_at(v, hpi);
+                    found = visit_desc(
+                        rel,
+                        store,
+                        entry,
+                        &desc,
+                        tail,
+                        tid,
+                        tid,
+                        true,
+                        load_fn,
+                        visitor,
+                        ptr::null(),
+                        packed_fn,
+                        packed_arg,
+                    )?;
                 }
             }
             if !found {
@@ -513,13 +520,20 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     }
                     let (pi, pj) = (slot.partition as usize, slot.part as usize);
                     let entry = &*view.partitions.add(pi);
-                    let desc = &*(*view.partlists.add(pi)).parts.add(pj);
+                    let desc = match view.part_at(rel, pi, pj) {
+                        Ok(Some(d)) => d,
+                        Ok(None) => return false,
+                        Err(e) => {
+                            err_res = Err(e);
+                            return true;
+                        }
+                    };
                     let tail = sift_f2s3_loc_tail_at(v, slot.partition);
                     match visit_desc(
                         rel,
                         store,
                         entry,
-                        desc,
+                        &desc,
                         tail,
                         tid,
                         tid,
@@ -547,13 +561,11 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 }
             }
         } else {
-            let np = usize::try_from(view.npartitions).unwrap_or(0);
+            let np = view.npartitions();
             'cand: for i in 0..np {
                 sift_pg_base::pg::check_interrupts()?;
-                let list = &*view.partlists.add(i);
                 let entry = &*view.partitions.add(i);
-                for j in 0..usize::try_from(list.nparts).unwrap_or(0) {
-                    let d = &*list.parts.add(j);
+                let hit = view.try_visit_parts(rel, i, |d| {
                     if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
                         if visit_desc(
                             rel,
@@ -570,10 +582,14 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                             packed_fn,
                             packed_arg,
                         )? {
-                            found = true;
-                            break 'cand;
+                            return Ok(core::ops::ControlFlow::Break(()));
                         }
                     }
+                    Ok(core::ops::ControlFlow::Continue(()))
+                })?;
+                if hit.is_break() {
+                    found = true;
+                    break 'cand;
                 }
             }
         }

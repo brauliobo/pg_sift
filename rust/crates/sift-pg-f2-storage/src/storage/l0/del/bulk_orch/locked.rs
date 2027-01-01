@@ -4,7 +4,6 @@ use crate::f2::storage::l0::del::bulk::sift_rs_del_apply_dv_delta;
 use crate::f2::storage::l0::del::route_slab::{sift_pend_del_wait_reason, sift_r3_del_slab_flush};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents_push;
 use crate::f2::storage::l0::ops::hot::lock_range;
-use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
 use sift_f2_l0::staged::PartRange;
@@ -146,9 +145,8 @@ pub(super) unsafe fn del_bulk_locked(
         }
         let rm_ptr = sift_r3_del_cdi_remap_load_try(&*rel, &entry, &tv, 0)?;
         let rm_guard = RemapGuard(rm_ptr);
-        let (parts, nparts) = mf_read_parts(&*rel, &entry)?;
-        let mut updated: Vec<CPartDesc> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
-        let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
+        let mut updated = Vec::new();
+        let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
         append_pend_release_extents(
             &mut rel_ext,
             &mut nrel,
@@ -165,8 +163,7 @@ pub(super) unsafe fn del_bulk_locked(
         let mut scan = PartScanArgs {
             rel,
             part_id,
-            parts,
-            nparts,
+            entry: &entry,
             comb: &comb,
             done: &mut done,
             remapped: &remapped,
@@ -174,13 +171,13 @@ pub(super) unsafe fn del_bulk_locked(
             budgeted,
             remaining,
         };
-        scan_parts_until_budget(&mut scan, c"sift del bulk part".as_ptr(), |p, d, hit, pcx| {
+        scan_parts_until_budget(&mut scan, c"sift del bulk part".as_ptr(), |left, d, hit, pcx| {
             let mut push_ext = false;
             let app = try_prepare_dv_delta(d, &hit, pcx.cx)?;
             if !app.is_null() {
-                sift_rs_del_apply_dv_delta(&*rel, d, app, updated.as_mut_ptr(), &mut nupdated)?;
+                sift_rs_del_apply_dv_delta(&*rel, d, app, &mut updated)?;
             } else if hit.nm > 0 {
-                write_merged_dv(
+                updated.push(write_merged_dv(
                     &*rel,
                     part_id as u32,
                     d,
@@ -191,11 +188,9 @@ pub(super) unsafe fn del_bulk_locked(
                     hit.grows,
                     &mut dv_gen_cur,
                     &mut gen_end,
-                    (nparts as usize - p) as u64,
+                    left,
                     guard.ptr.cast(),
-                    updated.as_mut_ptr().add(nupdated as usize),
-                )?;
-                nupdated += 1;
+                )?);
                 push_ext = true;
             }
             if hit.nm > 0 {
@@ -221,7 +216,6 @@ pub(super) unsafe fn del_bulk_locked(
             &entry,
             &tv,
             &updated,
-            nupdated,
             rel_ext,
             nrel,
             fold,
@@ -242,7 +236,6 @@ pub(super) unsafe fn del_bulk_locked(
             append_pd_recs(&*rel, part_id, key_lo, waiting, nwaiting, wait)?;
         }
         sift_r3_del_mem_used(mem);
-        sift_pg_base::guard::free_opt(parts);
         Ok(resolved)
     }
 }

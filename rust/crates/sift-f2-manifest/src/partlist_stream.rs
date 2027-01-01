@@ -3,6 +3,7 @@
 //! replacing C state machines in `src/core/f2/manifest/{log,partlist,tree_io,manifest,part_edit}.c`.
 
 use core::cmp::Ordering;
+use core::ops::ControlFlow;
 use std::collections::{HashMap, HashSet};
 
 use sift_f2_wire::caps::{
@@ -30,11 +31,13 @@ use crate::wire::{
 pub(crate) type PageReadFn<'a> =
     &'a mut dyn FnMut(BlockNo, SiftPageType, u32, u64, u32, &mut [u8; BLCKSZ]) -> Result<(), SiftError>;
 
-/// Result of reading a partition's `PartList` (checkpoint + optional delta chain).
+/// Gets the parts of a list one after another; `Break` ends the read.
+pub type PartVisitFn<'a> = &'a mut dyn FnMut(&SiftPartDesc) -> Result<ControlFlow<()>, SiftError>;
+
+/// The pages of a partition's `PartList` that a read went through, and what their headers say.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct BoundedPartListRead {
+pub struct PartListPages {
     pub exhausted: bool,
-    pub parts: Vec<SiftPartDesc>,
     pub anchor: SiftColDeltaAnchor,
     pub blocks: Vec<BlockNo>,
     pub delta_depth: u16,
@@ -139,15 +142,50 @@ pub fn collect_partlist_blocks_with(
     Ok((blocks, descriptors))
 }
 
-/// Reads and materializes a partition's `PartList` (checkpoint + optional delta chain)
-/// with optional page budget (`sift_mf_read_parts` + `sift_mf_read_delta_chain`).
-pub fn read_partlist_with(
+/// What the delta pages newer than a part's own page say about it: its last version, or that it is gone.
+type Fates = HashMap<u64, Option<SiftPartDesc>>;
+
+fn unknown_part(part_id: u64, verb: &str, generation: u64) -> SiftError {
+    SiftError::corrupt_index(format!("The delta manifest of partition {part_id} {verb} unknown part {generation}."))
+}
+
+fn latest(fates: &mut Fates, part: SiftPartDesc) -> Option<SiftPartDesc> {
+    fates.remove(&part.part_gen).unwrap_or(Some(part))
+}
+
+/// Takes one delta page, newest page first; `added` gets the last version of the parts it adds, newest first.
+fn absorb_delta(
+    part_id: u64,
+    (drops, adds, updates): DeltaSections,
+    fates: &mut Fates,
+    added: &mut Vec<SiftPartDesc>,
+) -> Result<(), SiftError> {
+    added.extend(adds.into_iter().rev().filter_map(|part| latest(fates, part)));
+    for update in updates.into_iter().rev() {
+        fates.entry(update.part_gen).or_insert(Some(update));
+    }
+    for generation in drops {
+        match fates.insert(generation, None) {
+            Some(Some(_)) => return Err(unknown_part(part_id, "updates", generation)),
+            Some(None) => return Err(unknown_part(part_id, "drops", generation)),
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Visits the parts of a partition (checkpoint pages, then the parts its delta pages added) in list order.
+///
+/// Memory is bounded by the depth of the delta chain, not by the number of parts. The visitor may stop early;
+/// the pages it did not need are then neither read nor checked.
+pub fn visit_partlist_with(
     entry: &SiftPartitionEntry,
     rel_nblocks: u32,
     mut page_budget: Option<usize>,
     read_page: PageReadFn<'_>,
-) -> Result<BoundedPartListRead, SiftError> {
-    let mut out = BoundedPartListRead::default();
+    visit: PartVisitFn<'_>,
+) -> Result<PartListPages, SiftError> {
+    let mut out = PartListPages::default();
     if entry.nparts > i32::MAX as u32
         || (entry.nparts as usize > SIFT_PARTLIST_CAP * 64
             && (entry.nparts as usize) / SIFT_PARTLIST_CAP >= rel_nblocks as usize)
@@ -166,10 +204,13 @@ pub fn read_partlist_with(
 
     let mut blk = BlockNo::new(entry.manifest_blk);
     let mut expect_gen = entry.manifest_gen;
-    let mut deltas: Vec<(Vec<u64>, Vec<SiftPartDesc>, Vec<SiftPartDesc>)> = Vec::new();
-    let mut parts: Vec<SiftPartDesc> = Vec::with_capacity((entry.nparts as usize).min(4096));
+    let (mut fates, mut added) = (Fates::new(), Vec::new());
     let mut visited = HashSet::new();
-    let mut in_checkpoint = false;
+    let (mut in_checkpoint, mut ndeltas, mut nlisted, mut nparts) = (false, 0usize, 0usize, 0u32);
+    let mut give = |part: &SiftPartDesc| {
+        nparts += 1;
+        if nparts > entry.nparts { Ok(ControlFlow::Continue(())) } else { visit(part) }
+    };
     let mut page = [0u8; BLCKSZ];
     let limit = (rel_nblocks as usize).max(SIFT_PARTLIST_DELTA_MAX_DEPTH + 16);
 
@@ -196,22 +237,21 @@ pub fn read_partlist_with(
         if out.pages_read == 1 {
             out.anchor = decode_partlist_anchor(&hdr, payload)?;
         }
-        let is_delta = (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0;
-        if is_delta {
-            if in_checkpoint || deltas.len() >= SIFT_PARTLIST_DELTA_MAX_DEPTH + 4 {
+        out.blocks.push(blk);
+        if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
+            if in_checkpoint || ndeltas >= SIFT_PARTLIST_DELTA_MAX_DEPTH + 4 {
                 return Err(SiftError::corrupt_index(format!(
                     "The delta manifest chain of partition {} exceeds the maximum depth.",
                     entry.part_id
                 )));
             }
             let dh = decode_delta_hdr(&hdr, payload)?;
-            if deltas.is_empty() {
+            if ndeltas == 0 {
                 out.delta_depth = dh.delta_depth;
             }
-            deltas.push(decode_delta_sections(payload, &dh)?);
-            out.blocks.push(blk);
+            ndeltas += 1;
+            absorb_delta(entry.part_id, decode_delta_sections(payload, &dh)?, &mut fates, &mut added)?;
             expect_gen = dh.prev_gen;
-            blk = BlockNo::new(hdr.next_blk);
         } else {
             in_checkpoint = true;
             if hdr.nparts == 0 {
@@ -221,8 +261,9 @@ pub fn read_partlist_with(
                     entry.part_id
                 )));
             }
-            let page_parts = decode_checkpoint_parts_from_page(&page)?;
-            if deltas.is_empty() && parts.len() + page_parts.len() > entry.nparts as usize {
+            let listed = decode_checkpoint_parts_from_page(&page)?;
+            nlisted += listed.len();
+            if ndeltas == 0 && nlisted > entry.nparts as usize {
                 return Err(SiftError::corrupt_index(format!(
                     "Block {}: the part list of partition {} holds {} parts, the directory says {} in all.",
                     blk.as_u32(),
@@ -231,70 +272,28 @@ pub fn read_partlist_with(
                     entry.nparts
                 )));
             }
-            parts.extend_from_slice(&page_parts);
-            out.blocks.push(blk);
-            blk = BlockNo::new(hdr.next_blk);
+            for part in listed.into_iter().filter_map(|part| latest(&mut fates, part)) {
+                if give(&part)?.is_break() {
+                    return Ok(out);
+                }
+            }
+        }
+        blk = BlockNo::new(hdr.next_blk);
+    }
+    if let Some((generation, fate)) = fates.into_iter().next() {
+        return Err(unknown_part(entry.part_id, if fate.is_some() { "updates" } else { "drops" }, generation));
+    }
+    for part in added.iter().rev() {
+        if give(part)?.is_break() {
+            return Ok(out);
         }
     }
-
-    if !deltas.is_empty() {
-        let mut dead = vec![false; parts.len()];
-        let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
-        for (i, p) in parts.iter().enumerate() {
-            gen_idx.insert(p.part_gen, i);
-        }
-        for (drops, adds, updates) in deltas.into_iter().rev() {
-            for g in drops {
-                let Some(&at) = gen_idx.get(&g) else {
-                    return Err(SiftError::corrupt_index(format!(
-                        "The delta manifest of partition {} drops unknown part {g}.",
-                        entry.part_id
-                    )));
-                };
-                if dead[at] {
-                    return Err(SiftError::corrupt_index(format!(
-                        "The delta manifest of partition {} drops unknown part {g}.",
-                        entry.part_id
-                    )));
-                }
-                dead[at] = true;
-            }
-            for u in updates {
-                let Some(&at) = gen_idx.get(&u.part_gen) else {
-                    return Err(SiftError::corrupt_index(format!(
-                        "The delta manifest of partition {} updates unknown part {}.",
-                        entry.part_id, u.part_gen
-                    )));
-                };
-                if dead[at] {
-                    return Err(SiftError::corrupt_index(format!(
-                        "The delta manifest of partition {} updates unknown part {}.",
-                        entry.part_id, u.part_gen
-                    )));
-                }
-                parts[at] = u;
-            }
-            for a in adds {
-                let idx = parts.len();
-                parts.push(a);
-                dead.push(false);
-                gen_idx.insert(a.part_gen, idx);
-            }
-        }
-        let kept: Vec<_> =
-            (parts.into_iter().enumerate()).into_iter().filter_map(|(i, p)| (!dead[i]).then(|| p)).collect();
-        parts = kept;
-    }
-
-    if parts.len() != entry.nparts as usize {
+    if nparts != entry.nparts {
         return Err(SiftError::corrupt_index(format!(
-            "The part list of partition {} holds {} parts, the directory says {}.",
-            entry.part_id,
-            parts.len(),
-            entry.nparts
+            "The part list of partition {} holds {nparts} parts, the directory says {}.",
+            entry.part_id, entry.nparts
         )));
     }
-    out.parts = parts;
     Ok(out)
 }
 

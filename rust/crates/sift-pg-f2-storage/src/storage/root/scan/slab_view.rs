@@ -187,19 +187,22 @@ unsafe fn slab_view_impl(
                 *view = *sr;
                 let mut plp = ptr::null_mut();
                 sift_f2s3_tail_mcxt_alloc_in_try(mcxt, npart.max(1) * size_of::<CPlanPartList>(), false, &mut plp)?;
-                sift_pg_base::guard::copy_opt(sr.partlists, plp.cast::<CPlanPartList>(), npart);
+                sift_pg_base::guard::copy_opt(sr.raw_partlists(), plp.cast::<CPlanPartList>(), npart);
                 (*view).fingerprinted = false;
-                (*view).partlists = plp.cast();
+                (*view).set_raw_partlists(plp.cast());
                 (*view).slabs_in_memory = true;
             }
-            let list = &mut *(*view).partlists.add(i);
+            let list = &mut *(*view).raw_partlists().add(i);
             let old_n = usize::try_from(list.nparts).unwrap_or(0);
             let mut pp = ptr::null_mut();
             sift_f2s3_tail_mcxt_alloc_in_try(mcxt, (old_n + 1) * size_of::<CSiftPartDesc>(), false, &mut pp)?;
             let parts = pp.cast::<CSiftPartDesc>();
-            if old_n > 0 {
-                sift_pg_base::guard::copy_opt(list.parts, parts, old_n);
-            }
+            let mut at = 0;
+            let _ = sr.visit_parts(rel, i, |part| {
+                parts.add(at).write(*part);
+                at += 1;
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
             *parts.add(old_n) = d;
             list.parts = parts;
             list.nparts += 1;

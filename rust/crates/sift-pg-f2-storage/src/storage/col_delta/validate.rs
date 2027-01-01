@@ -5,7 +5,7 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs}
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::pg_leaves::visit_slab_tids;
 use crate::f2::storage::col_delta::{
-    CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard, cd_anchor_of, cd_corrupt,
+    CCdAnchor, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard, cd_anchor_of, cd_corrupt,
     check_interrupts, run_pg_out, sift_cd_pg_chunk_space, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
     sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_store_spec_try,
     sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
@@ -144,15 +144,15 @@ impl Drop for RemapPages {
         self.close();
     }
 }
-struct PartMoves {
+struct PartMoves<'a> {
     pages: RemapPages,
     capacity: u64,
     xc: *mut CXidCache,
-    parts: *const CPlanPartList,
+    parts: &'a [sift_pg_base::abi::sift_types::CSiftPartDesc],
     records: u64,
     err: Option<SiftError>,
 }
-impl PartMoves {
+impl PartMoves<'_> {
     fn slot_pos(&mut self, gen_id: u64, row: u64) -> Result<u64, SiftError> {
         let mask = self.capacity - 1;
         let mut i = move_slot_hash(gen_id, row, mask);
@@ -176,10 +176,8 @@ impl PartMoves {
         Ok(found)
     }
     fn start_live(&mut self) -> Result<(), SiftError> {
-        let np = unsafe { (*self.parts).nparts }.max(0) as usize;
-        for p in 0..np {
-            let pgen = unsafe { (*(*self.parts).parts.add(p)).part_gen };
-            self.slot_find(MoveSlot { gen_id: pgen, row: LIVE_GENERATION, tid: p as u64, seq: 0 }, true)?;
+        for (p, part) in self.parts.iter().enumerate() {
+            self.slot_find(MoveSlot { gen_id: part.part_gen, row: LIVE_GENERATION, tid: p as u64, seq: 0 }, true)?;
         }
         Ok(())
     }
@@ -204,7 +202,7 @@ unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, 
 unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, depth: c_int) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
-            let moves = &mut *arg.cast::<PartMoves>();
+            let moves = &mut *arg.cast::<PartMoves<'_>>();
             if moves.err.is_some() {
                 return;
             }
@@ -341,13 +339,13 @@ unsafe fn collect_part(
     index: &HostRel,
     entry: &CSiftPartitionEntry,
     anchor: &CCdAnchor,
-    moves: &mut PartMoves,
+    moves: &mut PartMoves<'_>,
     tids: &mut RemapPages,
     max_heap_tuples: u64,
     version: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut bound = { (*moves.parts).nparts }.max(0) as u64;
+        let mut bound = moves.parts.len() as u64;
         let why = sift_cd_pg_walk_reverse_try(
             index.as_ptr(),
             entry.part_id as u32,
@@ -401,7 +399,7 @@ unsafe fn collect_part(
             }
             let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
             let p = { (*moves.pages.at(live_pos, false)?.cast::<MoveSlot>()).tid } as usize;
-            let part_desc = (*moves.parts).parts.add(p);
+            let part_desc = &moves.parts[p] as *const sift_pg_base::abi::sift_types::CSiftPartDesc;
             let mut deleted = false;
             {
                 sift_cd_pg_move_deleted_try(
@@ -436,19 +434,26 @@ unsafe fn build_membership(
         let mut chains = 0i32;
         let mut spilled = 0i32;
         let mut records = 0u64;
-        for i in 0..view.npartitions.max(0) as usize {
+        for i in 0..view.npartitions() {
             check_interrupts()?;
-            let (entry, parts) = (&*view.partitions.add(i), view.partlists.add(i));
+            let entry = &*view.partitions.add(i);
             let mut tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
 
             sift_cd_pg_part_tail_read_captured_try(index.as_ptr(), entry, view.manifest_version, &mut tv)?;
             collect_slab(&mut reader, entry.part_id, &tv)?;
-            if { (*parts).nparts } == 0 || !tv.has_col_delta {
+            if view.partition_nparts(i) == 0 || !tv.has_col_delta {
                 continue;
             }
+            let parts_vec = view.parts_vec(index, i)?;
             let anchor = cd_anchor_of(&tv);
-            let mut moves =
-                PartMoves { pages: RemapPages::new(0), capacity: 0, xc: &raw mut c.xc, parts, records: 0, err: None };
+            let mut moves = PartMoves {
+                pages: RemapPages::new(0),
+                capacity: 0,
+                xc: &raw mut c.xc,
+                parts: &parts_vec,
+                records: 0,
+                err: None,
+            };
 
             collect_part(index, entry, &anchor, &mut moves, &mut c.tids, c.max_heap_tuples, view.manifest_version)?;
 

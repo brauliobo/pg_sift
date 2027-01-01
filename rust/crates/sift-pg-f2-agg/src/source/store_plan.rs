@@ -295,7 +295,6 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
         if possible
             && let Some(plan) = crate::views::PlanView::from_raw(view.cast())
             && !plan.partitions().is_empty()
-            && !plan.partlists().is_empty()
             && plan.has_tails()
         {
             let mver = plan.manifest_version();
@@ -309,7 +308,11 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                 let mut cd_view_off = 0u32;
                 let hcd = tv_ref.has_col_delta;
                 let ncd: c_int = tv_ref.ncd_entries;
-                for lp_ref in plan.part_descs(i) {
+                let parts_vec = crate::common::or_err(err, plan.parts_vec(&*rel, i), Vec::new());
+                if crate::common::err_failed(err) {
+                    return;
+                }
+                for lp_ref in &parts_vec {
                     let lp = ptr::from_ref(lp_ref);
                     if sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) {
                         if cd_view_off == 0 && ncd > 0 {

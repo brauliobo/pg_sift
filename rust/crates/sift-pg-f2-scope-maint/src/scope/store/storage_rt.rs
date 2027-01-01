@@ -351,12 +351,15 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         let mut status = sift_rs_f2b_scope_open_ref(sum.cast(), &sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
         if status.is_ok() {
             if m.hdr.nparts > 0 {
-                let nparts_base = pl.npartitions.max(0) as usize;
+                let nparts_base = pl.npartitions();
                 let mut lg = Vec::new();
-                for list in opt_slice(pl.partlists, nparts_base) {
-                    let parts_s = sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize);
-                    for j in 0..(list.nparts.max(0) as usize) {
-                        lg.push(parts_s[j].part_gen);
+                for i in 0..nparts_base {
+                    if let Err(e) = pl.visit_parts(&*base, i, |d| {
+                        lg.push(d.part_gen);
+                        core::ops::ControlFlow::Continue::<()>(())
+                    }) {
+                        status = Err(e);
+                        break;
                     }
                 }
                 let mut mg = Vec::with_capacity(m.hdr.nparts as usize);

@@ -39,6 +39,7 @@ const _: () = {
 };
 #[repr(C)]
 pub(super) struct TopPart {
+    pub desc: sift_pg_base::abi::sift_types::CSiftPartDesc,
     pub part: *mut CF2AggPart,
     pub keyz: [*mut SiftZone; 2],
     pub boundz: [*mut SiftZone; F2_MAX_SCAN_BOUNDS],

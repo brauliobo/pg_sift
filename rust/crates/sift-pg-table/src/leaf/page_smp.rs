@@ -260,10 +260,8 @@ pub unsafe fn smp_collect_parts_try(
         let (mut ow, mut v_ptr) = (ptr::null_mut(), ptr::null());
         sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr)?;
         let v = &*v_ptr.cast::<CSiftPlanSnapshot>();
-        let mut tot = 0usize;
-        for i in 0..v.npartitions.max(0) as usize {
-            tot += (*v.partlists.add(i)).nparts.max(0) as usize;
-        }
+        let rel_ptr = scan_rel(scan);
+        let tot = v.total_nparts();
         let arr = if tot > 0 {
             let cur = sift_r3_mcxt_current();
             let mut eb = SiftErrBuf::default();
@@ -272,19 +270,19 @@ pub unsafe fn smp_collect_parts_try(
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
             let mut at = 0usize;
-            for (i, pl) in sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize).iter().enumerate()
-            {
+            for i in 0..v.npartitions() {
                 let pid = (*v.partitions.add(i)).part_id as u32;
-                for d in sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) {
+                let _ = v.visit_parts(&*rel_ptr.cast::<HostRel>(), i, |&d| {
                     *p.cast::<CSamplePartInfo>().add(at) = CSamplePartInfo {
                         part_id: pid,
-                        part_ptr: ptr::from_ref(d).cast(),
+                        desc: d,
                         nrows: d.nrows,
                         tid_min: d.tid_min,
                         tid_max: d.tid_max,
                     };
                     at += 1;
-                }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })?;
             }
             p.cast()
         } else {
@@ -292,7 +290,7 @@ pub unsafe fn smp_collect_parts_try(
         };
         let mut st_ptr = ptr::null_mut();
         sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr)?;
-        *ro = scan_rel(scan).cast();
+        *ro = rel_ptr.cast();
         *so = st_ptr;
         *po = arr;
         *np = tot as c_int;

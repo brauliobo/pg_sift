@@ -531,14 +531,17 @@ pub unsafe fn sp_freeze_required_try(
         Ok(())
     }
 }
-pub unsafe fn sp_freeze_parts(par_raw: *mut CSiftTblF2Parallel, view_raw: *const CSiftPlanSnapshot, mut end: usize) {
+pub unsafe fn sp_freeze_parts(
+    rel: &HostRel,
+    par_raw: *mut CSiftTblF2Parallel,
+    v: &CSiftPlanSnapshot,
+    mut end: usize,
+) -> Result<(), sift_host::SiftError> {
     let par = unsafe { &mut *par_raw };
-    let v = unsafe { &*view_raw };
     par.root.version = v.manifest_version;
     par.root.block = INVALID_BLOCK_NUMBER;
-    let nparts = v.npartitions.max(0) as usize;
+    let nparts = v.npartitions();
     let tails = unsafe { sift_pg_base::guard::opt_slice(v.tails, nparts) };
-    let partlists = unsafe { sift_pg_base::guard::opt_slice(v.partlists, nparts) };
     let partitions = unsafe { sift_pg_base::guard::opt_slice(v.partitions, nparts) };
     for i in 0..nparts {
         let mut tv = tails[i];
@@ -550,9 +553,8 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut CSiftTblF2Parallel, view_raw: *const
             }
             tv.cd_entries = ptr::null_mut();
         }
-        let (pl, ent) = (&partlists[i], partitions[i]);
-        let parts = unsafe { sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) };
-        for &desc in parts {
+        let ent = partitions[i];
+        let _ = v.visit_parts(rel, i, |&desc| {
             let idx = par.nfrozen as usize;
             par.nfrozen += 1;
             unsafe {
@@ -564,8 +566,10 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut CSiftTblF2Parallel, view_raw: *const
                     cd_off: if bytes > 0 { end } else { 0 },
                 };
             }
-        }
+            core::ops::ControlFlow::Continue::<()>(())
+        })?;
     }
+    Ok(())
 }
 pub unsafe fn sp_read_root_try(rel: *mut HostRel, o: &mut CScanRoot) -> Result<(), sift_host::SiftError> {
     let m = crate::leaf::read_col_meta(rel)?;
@@ -575,8 +579,7 @@ pub unsafe fn sp_read_root_try(rel: *mut HostRel, o: &mut CScanRoot) -> Result<(
     }
     Ok(())
 }
-pub unsafe fn sp_reinit(p_raw: *mut CSiftTblF2Parallel) {
-    let par = unsafe { &mut *p_raw };
+pub fn sp_reinit(par: &mut CSiftTblF2Parallel) {
     par.cursor = FromZeros::new_zeroed();
     par.has_image = false;
     par.window.n = 0;

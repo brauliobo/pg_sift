@@ -3,3 +3,4 @@
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
 +5	bug fix: the spill pool of a scope build is charged to its budget
++57	bug fix: load plan part lists within the backend cache budget

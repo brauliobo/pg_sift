@@ -221,7 +221,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
     plan: *const sift_pg_sys::pg::Plan,
     has_l0: bool,
     out: &mut CCardShmKey,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut slabs_in_mem = false;
         let mut ncols: c_int = 0;
@@ -248,14 +248,14 @@ pub(crate) unsafe fn card_shm_make_key_impl(
             &mut first_gen,
             &mut first_blk,
             &mut total_parts,
-        );
+        )?;
         if slabs_in_mem
             || ncols <= 0
             || (ncols as usize) > CARD_SHM_MAX_COLS
             || npartitions < 0
             || (npartitions as usize) > CARD_SHM_MAX_PARTS
         {
-            return false;
+            return Ok(false);
         }
         sift_pg_base::guard::opt_slice_mut((&raw mut *out).cast::<u8>(), size_of::<CCardShmKey>()).fill(0);
         *out = CCardShmKey {
@@ -274,7 +274,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
             has_l0,
             pad: 0,
         };
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn card_shm_load_impl(

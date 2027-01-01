@@ -346,22 +346,25 @@ impl PathCoverage for SealedHost<'_> {
         Ok(Some(res?))
     }
     fn nparts(&mut self, partition: usize) -> Result<usize, SiftError> {
-        Ok(unsafe { (*(*self.plan).partlists.add(partition)).nparts.max(0) as usize })
+        Ok(unsafe { (*self.plan).partition_nparts(partition) })
     }
     fn part(&mut self, partition: usize, part: usize) -> Result<bool, SiftError> {
-        let (e, tv, d, mver) = unsafe {
+        let (e, tv, d_val, mver) = unsafe {
             let pl = &*self.plan;
             let ep = pl.partitions.add(partition);
             let tp = pl.tails.add(partition);
-            let dp = (*pl.partlists.add(partition)).parts.add(part);
-            (ep, tp, dp, pl.manifest_version)
+            let Some(d) = pl.part_at(&*self.rel, partition, part)? else {
+                return Ok(true);
+            };
+            (ep, tp, d, pl.manifest_version)
         };
+        let d = &d_val as *const CSiftPartDesc;
         let cx = self.cx.as_mut().ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
         let res = cx.mcxt().switch(|| unsafe {
             if (*d).col_delta_blk != PG_INVALID_BLOCK || (*tv).has_col_delta {
                 let bl_bits = super::op_dispatch::att_bloom(
                     self.rel.as_ptr(),
-                    e.cast_mut().cast(),
+                    e.cast(),
                     tv.cast_mut().cast(),
                     d.cast_mut().cast(),
                     mver,

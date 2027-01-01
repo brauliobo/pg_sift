@@ -1,7 +1,10 @@
 use crate::types::{CChainStamp, CSiftPartitionEntry};
 use core::ffi::{c_int, c_void};
+use core::ops::ControlFlow;
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -53,7 +56,7 @@ pub struct CSiftPlanSnapshot {
     pub tail_stats_cached: bool,
     pub npartitions: c_int,
     pub partitions: *mut CSiftPartitionEntry,
-    pub partlists: *mut sift_pg_base::abi::sift_types::SiftPlanPartList,
+    partlists: *mut SiftPlanPartList,
     pub tails: *const crate::types::CSiftPartTailView,
     pub part_id_ht: *mut u32,
     pub part_id_mask: u32,
@@ -88,6 +91,161 @@ pub struct CSiftPlanSnapshot {
     pub visibility_fp: u64,
 }
 sift_pg_base::from_zeros!(CSiftPlanSnapshot);
+pub type PlanPartListVisitFn = fn(
+    snap: &CSiftPlanSnapshot,
+    rel: &HostRel,
+    pi: usize,
+    visit: &mut dyn FnMut(&CSiftPartDesc) -> ControlFlow<()>,
+) -> Result<ControlFlow<()>, SiftError>;
+
+static PLAN_PARTLIST_VISITOR: std::sync::OnceLock<PlanPartListVisitFn> = std::sync::OnceLock::new();
+
+/// Registers the lazy part-list visitor implementation (called by `sift-pg-f2-storage`).
+pub fn register_plan_partlist_visitor(f: PlanPartListVisitFn) {
+    let _ = PLAN_PARTLIST_VISITOR.set(f);
+}
+
+impl CSiftPlanSnapshot {
+    /// Number of partitions in this snapshot.
+    #[inline]
+    pub fn npartitions(&self) -> usize {
+        self.npartitions.max(0) as usize
+    }
+
+    fn list(&self, pi: usize) -> Option<SiftPlanPartList> {
+        if pi >= self.npartitions() || self.partlists.is_null() {
+            return None;
+        }
+        Some(unsafe { *self.partlists.add(pi) })
+    }
+
+    fn cached(&self, pi: usize) -> Option<&[CSiftPartDesc]> {
+        let list = self.list(pi)?;
+        if list.parts.is_null() {
+            return None;
+        }
+        Some(unsafe { sift_pg_base::guard::opt_slice(list.parts, list.nparts as usize) })
+    }
+
+    pub fn partition_nparts(&self, pi: usize) -> usize {
+        self.list(pi).map_or(0, |list| list.nparts as usize)
+    }
+
+    /// Total number of parts across all partitions (no I/O).
+    #[inline]
+    pub fn total_nparts(&self) -> usize {
+        (0..self.npartitions()).map(|i| self.partition_nparts(i)).sum()
+    }
+
+    /// Manifest generation recorded for partition `pi` (no I/O).
+    #[inline]
+    pub fn partition_manifest_gen(&self, pi: usize) -> u64 {
+        self.list(pi).map_or(0, |list| list.manifest_gen)
+    }
+
+    /// Visits the part descriptors of partition `pi` in order.
+    #[inline]
+    pub fn visit_parts<T>(
+        &self,
+        rel: &HostRel,
+        pi: usize,
+        mut f: impl FnMut(&CSiftPartDesc) -> ControlFlow<T>,
+    ) -> Result<ControlFlow<T>, SiftError> {
+        if self.partition_nparts(pi) == 0 {
+            return Ok(ControlFlow::Continue(()));
+        }
+        if let Some(parts) = self.cached(pi) {
+            return Ok(parts.iter().try_for_each(f));
+        }
+        let Some(&visitor) = PLAN_PARTLIST_VISITOR.get() else {
+            return Err(SiftError::invariant("plan snapshot lazy partlist visitor not registered"));
+        };
+        let mut out: Option<T> = None;
+        let _ = visitor(self, rel, pi, &mut |desc| match f(desc) {
+            ControlFlow::Continue(()) => ControlFlow::Continue(()),
+            ControlFlow::Break(v) => {
+                out = Some(v);
+                ControlFlow::Break(())
+            }
+        })?;
+        Ok(match out {
+            Some(v) => ControlFlow::Break(v),
+            None => ControlFlow::Continue(()),
+        })
+    }
+
+    /// Visits the part descriptors of partition `pi` with a fallible callback.
+    #[inline]
+    pub fn try_visit_parts<T>(
+        &self,
+        rel: &HostRel,
+        pi: usize,
+        mut f: impl FnMut(&CSiftPartDesc) -> Result<ControlFlow<T>, SiftError>,
+    ) -> Result<ControlFlow<T>, SiftError> {
+        let mut err: Option<SiftError> = None;
+        let flow = self.visit_parts(rel, pi, |desc| match f(desc) {
+            Ok(ControlFlow::Continue(())) => ControlFlow::Continue(()),
+            Ok(ControlFlow::Break(v)) => ControlFlow::Break(Some(v)),
+            Err(e) => {
+                err = Some(e);
+                ControlFlow::Break(None)
+            }
+        })?;
+        if let Some(e) = err {
+            return Err(e);
+        }
+        match flow {
+            ControlFlow::Break(Some(v)) => Ok(ControlFlow::Break(v)),
+            _ => Ok(ControlFlow::Continue(())),
+        }
+    }
+
+    /// Returns the `pj`-th part descriptor of partition `pi`, if present.
+    #[inline]
+    pub fn part_at(&self, rel: &HostRel, pi: usize, pj: usize) -> Result<Option<CSiftPartDesc>, SiftError> {
+        if pj >= self.partition_nparts(pi) {
+            return Ok(None);
+        }
+        if let Some(parts) = self.cached(pi) {
+            return Ok(parts.get(pj).copied());
+        }
+        let mut idx = 0usize;
+        match self.visit_parts(rel, pi, |desc| {
+            if idx == pj {
+                return ControlFlow::Break(*desc);
+            }
+            idx += 1;
+            ControlFlow::Continue(())
+        })? {
+            ControlFlow::Break(d) => Ok(Some(d)),
+            ControlFlow::Continue(()) => Ok(None),
+        }
+    }
+
+    /// Collects all part descriptors of partition `pi` into a `Vec`.
+    #[inline]
+    pub fn parts_vec(&self, rel: &HostRel, pi: usize) -> Result<Vec<CSiftPartDesc>, SiftError> {
+        let mut out = Vec::with_capacity(self.partition_nparts(pi));
+        let _ = self.visit_parts(rel, pi, |desc| {
+            out.push(*desc);
+            ControlFlow::Continue::<()>(())
+        })?;
+        Ok(out)
+    }
+
+    /// Cache-internal backing array pointer (only for snapshot loader/slab_view).
+    #[inline]
+    pub fn raw_partlists(&self) -> *mut SiftPlanPartList {
+        self.partlists
+    }
+
+    /// # Safety
+    /// The array and its initialized descriptors must outlive the snapshot and all its views.
+    #[inline]
+    pub unsafe fn set_raw_partlists(&mut self, ptr: *mut SiftPlanPartList) {
+        self.partlists = ptr;
+    }
+}
 unsafe extern "C" {
     pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
 }

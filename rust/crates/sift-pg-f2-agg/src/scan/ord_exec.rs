@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::consts::{SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -351,7 +352,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             return Ok(());
         };
         let iu = idx as usize;
-        let (Some(e_ref), Some(list), Some(tv_ref)) = (plan.partition(iu), plan.partlist(iu), plan.tail(iu)) else {
+        let (Some(e_ref), Some(tv_ref)) = (plan.partition(iu), plan.tail(iu)) else {
             return Ok(());
         };
         let (part_id, pd_head, l0_head) = (e_ref.part_id, tv_ref.pd_head, tv_ref.l0_head);
@@ -385,8 +386,25 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 (*cursor).l0_head = l0_head;
                 (*ordered).ncur = ncur + 1;
             }
+            let count = (end - first) as usize;
+            let descs_ptr =
+                host_alloc_in(pcx, count.max(1) * size_of::<CSiftPartDesc>(), 8, false).cast::<CSiftPartDesc>();
+            let mut at = 0;
+            let _ = plan.visit_parts(&*rel.cast::<sift_abi::HostRel>(), iu, |d| {
+                if at >= end {
+                    return core::ops::ControlFlow::Break(());
+                }
+                if at >= first {
+                    descs_ptr.add((at - first) as usize).write(*d);
+                }
+                at += 1;
+                core::ops::ControlFlow::Continue(())
+            })?;
+            if at < end {
+                return Err(SiftError::invariant("ordered scan exceeds partition part count"));
+            }
             for p in first..end {
-                let d = list.parts.add(p as usize);
+                let d = descs_ptr.add((p - first) as usize);
                 if !in_window
                     || !sift_f2_part_overlaps(d.cast(), keys.cast())
                     || !sift_f2_part_meets_time(d.cast(), &win)

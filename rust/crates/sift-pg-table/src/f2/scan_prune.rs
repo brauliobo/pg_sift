@@ -8,7 +8,7 @@ pub struct CScanRoot {
     pub version: u64,
 }
 use crate::leaf::scan_prune::pr_rows_try as sift_r3_pr_rows_try;
-use crate::leaf::scan_prune::{pr_granule_try, pr_init_hook, pr_part, pr_slab, sp_freeze_parts, sp_reinit};
+use crate::leaf::scan_prune::{pr_granule_try, pr_init_hook, pr_part, pr_slab, sp_reinit};
 pub unsafe fn sift_rs_tbl_f2_prune_part(p: *const c_void, has_col_delta: bool, d: *const c_void) -> bool {
     if p.is_null() {
         return false;
@@ -45,9 +45,6 @@ pub unsafe fn sift_rs_tbl_f2_prune_rows(
 pub fn sift_rs_tbl_f2_prune_init() {
     unsafe { pr_init_hook() };
 }
-pub unsafe fn sift_rs_scan_freeze_parts(par: *mut c_void, view: *const c_void, end: usize) {
-    unsafe { sp_freeze_parts(par.cast(), view.cast(), end) };
-}
 pub unsafe fn sift_rs_tbl_f2_parallelscan_reinitialize(pscan: *mut c_void) {
-    unsafe { sp_reinit(pscan.cast()) };
+    unsafe { sp_reinit(&mut *pscan.cast()) };
 }

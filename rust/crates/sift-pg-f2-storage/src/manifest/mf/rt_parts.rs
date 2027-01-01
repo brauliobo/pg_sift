@@ -20,9 +20,10 @@ use crate::manifest::ops::sift_rs_mf_partlist_anchor;
 use crate::manifest::owners_batch::{CRsSourceState, sift_rs_mf_source_next};
 use crate::manifest::pg_io::{pg_call_res, rel_nblocks, sift_f2_pg_note_block0_x};
 use core::ffi::c_int;
+use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_manifest::partlist_stream::{peek_partlist_head_with, read_partlist_with};
+use sift_f2_manifest::partlist_stream::{PartListPages, PartVisitFn, peek_partlist_head_with, visit_partlist_with};
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry, SiftTierPartRef,
 };
@@ -32,6 +33,35 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 const SIFT_B0_COUNTER: c_int = 0;
+pub(crate) fn visit_list(
+    rel: &sift_abi::HostRel,
+    entry: &SiftPartitionEntry,
+    page_budget: Option<usize>,
+    visit: PartVisitFn<'_>,
+) -> Result<PartListPages, SiftError> {
+    unsafe {
+        #[cfg(feature = "testing")]
+        if entry.manifest_blk != INVALID_BLOCK_NUMBER {
+            sift_test_manifest_partlist_reads += 1;
+        }
+        let nb = rel_nblocks(rel)?;
+        let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
+            read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
+        };
+        let res = visit_partlist_with(entry, nb, page_budget, &mut reader, visit)?;
+        sift_owner_stats.list_pages += res.pages_read as u64;
+        sift_owner_stats.descriptors += res.descriptors_read;
+        Ok(res)
+    }
+}
+/// Visits the parts of a partition one page of the list at a time.
+pub fn visit_parts(
+    rel: &sift_abi::HostRel,
+    entry: &SiftPartitionEntry,
+    visit: PartVisitFn<'_>,
+) -> Result<(), SiftError> {
+    visit_list(rel, entry, None, visit).map(drop)
+}
 pub fn read_parts_vec(
     rel: &sift_abi::HostRel,
     entry: &SiftPartitionEntry,
@@ -40,35 +70,27 @@ pub fn read_parts_vec(
     out_pages: Option<&mut i32>,
     out_anchor: Option<&mut SiftColDeltaAnchor>,
 ) -> Result<Option<Vec<SiftPartDesc>>, SiftError> {
-    unsafe {
-        #[cfg(feature = "testing")]
-        if entry.manifest_blk != INVALID_BLOCK_NUMBER {
-            sift_test_manifest_partlist_reads += 1;
-        }
-        let nb = rel_nblocks(rel)?;
-        let budget = left.as_ref().map(|l| (**l).max(0) as usize);
-        let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-            read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-        };
-        let res = read_partlist_with(entry, nb, budget, &mut reader)?;
-        sift_owner_stats.list_pages += res.pages_read as u64;
-        sift_owner_stats.descriptors += res.descriptors_read;
-        if let Some(p) = out_pages {
-            *p += res.pages_read as i32;
-        }
-        if let Some(a) = out_anchor {
-            *a = res.anchor;
-        }
-        if let Some(l) = left {
-            *l = if res.exhausted { 0 } else { (*l).saturating_sub(res.pages_read as i32) };
-        }
-        if let Some(blks) = out_blocks {
-            for b in res.blocks {
-                blks.push(b.as_u32());
-            }
-        }
-        if res.exhausted { Ok(None) } else { Ok(Some(res.parts)) }
+    let budget = left.as_ref().map(|l| (**l).max(0) as usize);
+    let mut parts = Vec::with_capacity((entry.nparts as usize).min(4096));
+    let res = visit_list(rel, entry, budget, &mut |part| {
+        parts.push(*part);
+        Ok(ControlFlow::Continue(()))
+    })?;
+    if let Some(p) = out_pages {
+        *p += res.pages_read as i32;
     }
+    if let Some(a) = out_anchor {
+        *a = res.anchor;
+    }
+    if let Some(l) = left {
+        *l = if res.exhausted { 0 } else { (*l).saturating_sub(res.pages_read as i32) };
+    }
+    if let Some(blks) = out_blocks {
+        for b in res.blocks {
+            blks.push(b.as_u32());
+        }
+    }
+    Ok((!res.exhausted).then_some(parts))
 }
 pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
     rel: *mut sift_abi::HostRel,

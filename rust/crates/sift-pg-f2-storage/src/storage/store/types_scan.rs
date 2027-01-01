@@ -201,7 +201,6 @@ pub struct CMorselPart {
     pub cdview_arg: *mut c_void,
     pub cdview_buf: *mut c_void,
     pub e: CSiftPartitionEntry,
-    pub d: CSiftPartDesc,
     pub px: *mut sift_abi::HostPendingIndex,
     pub have_px: bool,
 }

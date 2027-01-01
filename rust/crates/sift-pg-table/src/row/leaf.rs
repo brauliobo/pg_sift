@@ -484,11 +484,9 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
             let mut out = String::new();
             let res: Result<(), SiftError> = (|| {
                 let v = &*sift_plan_cache_get(rel, cx);
-                for p in 0..(v.npartitions.max(0) as usize) {
-                    let pl = &*v.partlists.add(p);
+                for p in 0..v.npartitions() {
                     let pid = (*v.partitions.add(p)).part_id as u32;
-                    for k in 0..(pl.nparts.max(0) as usize) {
-                        let d = &*pl.parts.add(k);
+                    let _ = v.try_visit_parts(&*rel, p, |d| {
                         let part = host_out(ptr::null_mut(), |o, eb| {
                             sift_r3_part_open(rel, d.header_blk, d.part_gen, pid, o, eb)
                         })?;
@@ -505,7 +503,8 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                             if st.is_null() { 0 } else { (*st).len },
                             if sp.is_null() { 0 } else { (*sp).len },
                         );
-                    }
+                        Ok(core::ops::ControlFlow::Continue::<()>(()))
+                    })?;
                 }
                 Ok(())
             })();

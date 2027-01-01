@@ -165,7 +165,7 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
         while s.pi < nparts {
             let pi = s.pi as usize;
             s.pi += 1;
-            let (Some(e_ref), Some(list), Some(tv_ref)) = (plan.partition(pi), plan.partlist(pi), plan.tail(pi)) else {
+            let (Some(e_ref), Some(tv_ref)) = (plan.partition(pi), plan.tail(pi)) else {
                 continue;
             };
             let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
@@ -189,9 +189,23 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
             s.heap_ready = false;
             {
                 let _old_mcxt = PgMcxtGuard::switch(s.part_cx);
-                let cap = (list.nparts.max(0) as usize) + 1;
+                let pvec = plan.parts_vec(&*(&*s.c).index, pi)?;
+                let cap = pvec.len() + 1;
                 s.runs = host_alloc_in(s.part_cx, cap * size_of::<F2Run>(), 8, true).cast();
                 s.heap = host_alloc_in(s.part_cx, cap * size_of::<c_int>(), 4, false).cast();
+                let descs_ptr: *mut sift_pg_base::abi::sift_types::CSiftPartDesc = if pvec.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    let p = host_alloc_in(
+                        s.part_cx,
+                        pvec.len() * size_of::<sift_pg_base::abi::sift_types::CSiftPartDesc>(),
+                        8,
+                        false,
+                    )
+                    .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>();
+                    sift_pg_base::guard::copy_opt(pvec.as_ptr(), p, pvec.len());
+                    p
+                };
                 let px = sift_r3_rs_f2agg_pending(&*s.c, e_ref.part_id, tv_ref.pd_head)?;
                 let runs = opt_slice_mut(s.runs, cap);
                 if slab_ok && let Some(r0) = runs.get_mut(s.nruns as usize) {
@@ -201,7 +215,7 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                     r0.l0_head = tv_ref.l0_head;
                     s.nruns += 1;
                 }
-                for dj_ref in opt_slice_mut(list.parts, list.nparts.max(0) as usize) {
+                for dj_ref in opt_slice_mut(descs_ptr, pvec.len()) {
                     let dj = ptr::from_mut(dj_ref);
 
                     let pm = sift_r3_rs_f2agg_part_meets_time(&*s.c, e, dj, (&raw const s.win).cast())?;

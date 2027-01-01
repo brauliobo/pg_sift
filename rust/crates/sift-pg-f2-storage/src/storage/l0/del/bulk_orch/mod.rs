@@ -26,8 +26,10 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent};
+use crate::manifest::mf::rt_parts::visit_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::c_int;
+use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -145,8 +147,7 @@ pub(super) unsafe fn write_merged_dv(
     gen_end: &mut u64,
     nwant: u64,
     guard: *mut u8,
-    outp: *mut CPartDesc,
-) -> Result<(), SiftError> {
+) -> Result<CPartDesc, SiftError> {
     unsafe {
         if *dv_gen_cur == *gen_end {
             let g0 = sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), nwant as c_int)?;
@@ -158,10 +159,11 @@ pub(super) unsafe fn write_merged_dv(
         let (mut bytes, mut len) = (ptr::null_mut(), 0u32);
         sift_r3_dv_image_merge(img, v, nm, (*d).part_gen, dv_gen, ngranules, grows, &mut len, &mut bytes)?;
         let stream = CDvStream { dv_gen, bytes, len, _pad: 0 };
-        *outp = *d;
-        (*outp).dv_blk = INVALID_BLOCK_NUMBER;
-        let mut descs_arr = [outp];
-        sift_r3_dv_write_streams_try(rel, part_id, &stream, descs_arr.as_mut_ptr(), 1, guard.cast())
+        let mut next = *d;
+        next.dv_blk = INVALID_BLOCK_NUMBER;
+        let mut descs_arr = [&raw mut next];
+        sift_r3_dv_write_streams_try(rel, part_id, &stream, descs_arr.as_mut_ptr(), 1, guard.cast())?;
+        Ok(next)
     }
 }
 pub(super) unsafe fn compute_pend_settleable(
@@ -317,7 +319,6 @@ unsafe fn build_stage_and_commit(
     entry: &CSiftPartitionEntry,
     tv: &CPartTailViewBuf,
     updated: &[CPartDesc],
-    nupdated: c_int,
     rel_ext: *const CExtent,
     nrel: c_int,
     fold: bool,
@@ -338,7 +339,7 @@ unsafe fn build_stage_and_commit(
             part_id,
             key_lo,
             update_parts: updated.as_ptr(),
-            nupdate: nupdated,
+            nupdate: updated.len() as c_int,
             release: rel_ext,
             nrelease: nrel,
             set_pend_del: false,
@@ -371,8 +372,7 @@ unsafe fn build_stage_and_commit(
 pub(super) struct PartScanArgs<'a> {
     pub rel: *mut HostRel,
     pub part_id: u64,
-    pub parts: *const CPartDesc,
-    pub nparts: c_int,
+    pub entry: &'a CSiftPartitionEntry,
     pub comb: &'a CombinedRecs,
     pub done: &'a mut [bool],
     pub remapped: &'a HashSet<u64>,
@@ -400,33 +400,25 @@ unsafe fn scan_parts_until_budget<F>(
     mut on_hit: F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(usize, *const CPartDesc, PartLocateHit, &CxScopeGuard) -> Result<c_int, SiftError>,
+    F: FnMut(u64, *const CPartDesc, PartLocateHit, &CxScopeGuard) -> Result<c_int, SiftError>,
 {
     unsafe {
         let pcx = CxScopeGuard::create_inactive(cx_name)?;
         let cs = CandSet::build(sift_pg_base::guard::opt_slice(args.comb.recs, args.comb.n.max(0) as usize));
-        for p in 0..args.nparts.max(0) as usize {
+        let mut left = u64::from(args.entry.nparts);
+        visit_parts(&*args.rel, &*ptr::from_ref(args.entry).cast(), &mut |part| {
             if args.remaining <= 0 || (args.budgeted && sift_f2_pg_maint_step_budget_spent()) {
-                break;
+                return Ok(ControlFlow::Break(()));
             }
-            let d = args.parts.add(p);
-            let Some(hit) = locate_part_if_candidate(
-                &*args.rel,
-                d,
-                args.part_id,
-                &cs,
-                args.done,
-                args.remapped,
-                args.rm_ptr,
-                &pcx,
-            )?
-            else {
-                continue;
-            };
-            let dec = on_hit(p, d, hit, &pcx)?;
-            args.remaining -= dec;
-        }
-        Ok(())
+            let d = ptr::from_ref(part).cast();
+            if let Some(hit) =
+                locate_part_if_candidate(&*args.rel, d, args.part_id, &cs, args.done, args.remapped, args.rm_ptr, &pcx)?
+            {
+                args.remaining -= on_hit(left, d, hit, &pcx)?;
+            }
+            left -= 1;
+            Ok(ControlFlow::Continue(()))
+        })
     }
 }
 

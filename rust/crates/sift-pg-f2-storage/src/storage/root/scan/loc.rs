@@ -314,9 +314,9 @@ pub(super) unsafe fn loc_point_rs(
                         }
                         sift_pg_base::pg::check_interrupts()?;
                         let entry = (*v).partitions.add(pi);
-                        let pl = &*(*v).partlists.add(pi);
-                        let parts = pl.parts;
-                        let np = pl.nparts.max(0) as usize;
+                        let parts_vec = (*v).parts_vec(&*rel, pi)?;
+                        let parts = parts_vec.as_ptr();
+                        let np = parts_vec.len();
                         let hint_gen = LAST_LOC_PART_GEN.with(Cell::get);
                         let hint_j = if np > 1 && hint_gen != 0 {
                             (0..np).find(|&j| (*parts.add(j)).part_gen == hint_gen)

@@ -76,7 +76,6 @@ const _: () = assert!(offset_of!(CPlanSnapshot, manifest_version) == 16);
 const _: () = assert!(offset_of!(CPlanSnapshot, total_rows) == 32);
 const _: () = assert!(offset_of!(CPlanSnapshot, npartitions) == 84);
 const _: () = assert!(offset_of!(CPlanSnapshot, partitions) == 88);
-const _: () = assert!(offset_of!(CPlanSnapshot, partlists) == 96);
 const _: () = assert!(offset_of!(CPlanSnapshot, tails) == 104);
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -196,26 +195,29 @@ pub(crate) unsafe fn sift_derived_sources(
         let mut vis = [0u64; 73];
         att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
         let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
-        for (i, list) in pv.partlists().iter().enumerate() {
-            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
-                if part.level > 0 {
-                    let mut src = sift_derived_source_part(
-                        base,
-                        plan.cast(),
-                        i as c_int,
-                        core::ptr::from_ref(part).cast(),
-                        att_bloom,
-                        vis.as_mut_ptr().cast(),
-                    );
-                    src.unchanged = !unchanged.is_null() && sift_u64set_has(unchanged.cast(), part.part_gen);
-                    sift_bsort_put_raw(
-                        parts.cast(),
-                        part.part_gen,
-                        (&raw const src).cast(),
-                        size_of::<SiftDerivedSourcePart>() as u32,
-                    );
-                }
-            }
+        for i in 0..pv.npartitions() {
+            let _ = crate::pg_result_val(base, || {
+                pv.visit_parts(&*base, i, |part| {
+                    if part.level > 0 {
+                        let mut src = sift_derived_source_part(
+                            base,
+                            plan.cast(),
+                            i as c_int,
+                            core::ptr::from_ref(part).cast(),
+                            att_bloom,
+                            vis.as_mut_ptr().cast(),
+                        );
+                        src.unchanged = !unchanged.is_null() && sift_u64set_has(unchanged.cast(), part.part_gen);
+                        sift_bsort_put_raw(
+                            parts.cast(),
+                            part.part_gen,
+                            (&raw const src).cast(),
+                            size_of::<SiftDerivedSourcePart>() as u32,
+                        );
+                    }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
         sift_bsort_finish(parts.cast());
         parts
@@ -266,21 +268,29 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
         let mut arr: *mut SiftDerivedSourcePart = ptr::null_mut();
         let mut n: c_int = 0;
         let mut cap: c_int = 0;
-        for i in 0..(*plan).npartitions {
-            let list = &*(*plan).partlists.add(i as usize);
-            for j in 0..(list.nparts as usize) {
-                let part = list.parts.add(j);
-                if (*part).level == 0 {
-                    continue;
-                }
-                if n == cap {
-                    cap = (cap * 2).max(16);
-                    arr = sift_host_derived_repalloc_sources(arr, cap);
-                }
-                *arr.add(n as usize) =
-                    sift_derived_source_part(base_rel.cast(), plan, i, part.cast(), att_bloom, vis.as_mut_ptr().cast());
-                n += 1;
-            }
+        for i in 0..(*plan).npartitions() {
+            let ic = i as c_int;
+            let _ = crate::pg_result_val(base_rel, || {
+                (*plan).visit_parts(&*base_rel, i, |part| {
+                    if part.level == 0 {
+                        return core::ops::ControlFlow::Continue(());
+                    }
+                    if n == cap {
+                        cap = (cap * 2).max(16);
+                        arr = sift_host_derived_repalloc_sources(arr, cap);
+                    }
+                    *arr.add(n as usize) = sift_derived_source_part(
+                        base_rel.cast(),
+                        plan,
+                        ic,
+                        core::ptr::from_ref(part).cast(),
+                        att_bloom,
+                        vis.as_mut_ptr().cast(),
+                    );
+                    n += 1;
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
         *n_out = n;
         arr
@@ -377,15 +387,15 @@ unsafe fn add_base_parts_leaf(
     unsafe {
         crate::host::sift_plan_ensure_inputs(&*base, (&raw mut *plan).cast(), sift_f2c_current_mem_ctx().cast(), 0);
         let pl = &*(*plan);
-        let partlists_s = sift_pg_base::guard::opt_slice(pl.partlists, (pl.npartitions) as usize);
-        for i in 0..pl.npartitions {
-            let list = &partlists_s[i as usize];
-            for j in 0..(list.nparts as usize) {
-                let p = &*list.parts.add(j);
-                if !sealed_only || p.level == 0 {
-                    (*dirty).add_part(p.ngranules, p.nrows, p.nbytes);
-                }
-            }
+        for i in 0..pl.npartitions() {
+            let _ = crate::pg_result_val(base, || {
+                pl.visit_parts(&*base, i, |p| {
+                    if !sealed_only || p.level == 0 {
+                        (*dirty).add_part(p.ngranules, p.nrows, p.nbytes);
+                    }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
     }
 }
@@ -596,7 +606,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
     unsafe {
         let ledger = &mut *ledger;
         let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
-        let cap: usize = pv.partlists().iter().map(|list| list.nparts.max(0) as usize).sum();
+        let cap: usize = pv.total_nparts();
         ledger.validated.version = pv.raw().manifest_version;
         ledger.validated.count = 0;
         ledger.has_dv = false;
@@ -604,15 +614,21 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
             return;
         }
         ledger.epochs = host_alloc_array::<SiftDerivedEpoch>(cap, false);
-        for (pe, list) in pv.partitions().iter().zip(pv.partlists().iter()) {
+        for (i, pe) in pv.partitions().iter().enumerate() {
             let pid = pe.part_id as u32;
-            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
-                if part.level > 0 {
-                    let p_ptr = core::ptr::from_ref(part);
-                    crate::host::sift_dv_refresh_desc(&*base_rel.cast::<sift_abi::HostRel>(), p_ptr as *mut _);
-                    derived_epoch_add(&mut *ledger, pid, p_ptr.cast());
-                }
-            }
+            let _ = crate::pg_result_val(base_rel, || {
+                pv.visit_parts(&*base_rel, i, |part| {
+                    if part.level > 0 {
+                        let mut copy = *part;
+                        crate::host::sift_dv_refresh_desc(
+                            &*base_rel.cast::<sift_abi::HostRel>(),
+                            (&raw mut copy).cast(),
+                        );
+                        derived_epoch_add(&mut *ledger, pid, (&raw const copy).cast());
+                    }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
         sort_epochs(ledger);
     }

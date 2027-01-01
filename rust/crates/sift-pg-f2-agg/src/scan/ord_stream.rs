@@ -51,7 +51,7 @@ unsafe fn ord_plan_nparts(os: *const c_void, part_idx: c_int) -> c_int {
         let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan.cast()) else {
             return 0;
         };
-        plan.partlist(part_idx as usize).map_or(0, |pl| pl.nparts)
+        plan.partition_nparts(part_idx as usize) as c_int
     }
 }
 #[inline]

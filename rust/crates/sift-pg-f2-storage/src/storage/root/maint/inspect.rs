@@ -418,10 +418,7 @@ pub unsafe fn sift_f2_index_stats(index: &HostRel, st: *mut CSiftIndexStats) {
         let cx = sift_f2s3_tail_mcxt_current();
         let v: *const CSiftPlanSnapshot = sift_plan_cache_get(index.as_ptr(), cx);
         let (vr, sr) = (&*v, &mut *st);
-        let np = usize::try_from(vr.npartitions).unwrap_or(0);
-        for pl in sift_pg_base::guard::opt_slice(vr.partlists, np) {
-            sr.segments += i64::from(pl.nparts);
-        }
+        sr.segments += vr.total_nparts() as i64;
         sr.rows = vr.total_rows as i64;
         sr.dead_rows = vr.total_dead as i64;
     }

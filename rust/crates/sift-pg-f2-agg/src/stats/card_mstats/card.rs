@@ -68,7 +68,7 @@ sift_pg_base::pg_backend_local! {
 #[derive(Copy, Clone)]
 pub(super) struct CardPart {
     pub pi: c_int,
-    pub d: *const CSiftPartDesc,
+    pub d: CSiftPartDesc,
     pub part_id: u64,
     pub part: *mut c_void,
     pub dir: *mut CSiftGranuleDesc,
@@ -93,7 +93,7 @@ impl Default for CardPart {
         let (cs, ms) = empty_stats();
         Self {
             pi: 0,
-            d: ptr::null(),
+            d: sift_pg_base::zero::FromZeros::new_zeroed(),
             part_id: 0,
             part: ptr::null_mut(),
             dir: ptr::null_mut(),
@@ -234,9 +234,10 @@ pub(super) unsafe fn choose_parts(
     unsafe {
         let mut nrows = Vec::with_capacity(total as usize);
         for i in 0..plan.npartitions() {
-            for desc in plan.part_descs(i) {
+            let _ = plan.visit_parts(&*index, i, |desc| {
                 nrows.push(desc.nrows);
-            }
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         let mut picks = [StratifiedPartPick::default(); SIFT_AGG_CARD_PARTS];
         let n = choose_stratified_parts(&nrows, SIFT_AGG_CARD_PARTS, SIFT_GRANULE_ROWS as u64, &mut picks);
@@ -245,13 +246,13 @@ pub(super) unsafe fn choose_parts(
             if k >= n {
                 break;
             }
-            for desc in plan.part_descs(i) {
+            let _ = plan.visit_parts(&*index, i, |desc| {
                 if k >= n {
-                    break;
+                    return core::ops::ControlFlow::Break(());
                 }
                 if seq == picks[k].part_seq {
                     out[k].pi = i as c_int;
-                    out[k].d = ptr::from_ref(desc);
+                    out[k].d = *desc;
                     out[k].part_id = part_e.part_id;
                     out[k].parts = picks[k].parts_in_stratum;
                     out[k].rows = picks[k].rows;
@@ -259,11 +260,12 @@ pub(super) unsafe fn choose_parts(
                     k += 1;
                 }
                 seq += 1;
-            }
+                core::ops::ControlFlow::Continue(())
+            })?;
         }
         *read_rows = 0;
         for p in out.iter_mut().take(n) {
-            let desc = &*p.d;
+            let desc = &p.d;
             p.part = card_open_part(index, locator, desc, p.part_id as u32)?;
             let (ncols, ng) = part_hdr_dims(p.part.cast());
             p.ng = ng;
@@ -312,7 +314,7 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
             if !cube.is_null() {
                 cubes += (sec_len(cube.cast()) as f64) * f64::from(ch.parts);
             }
-            let d = &*ch.d;
+            let d = &ch.d;
             bytes += (d.nbytes as f64) * f64::from(ch.parts);
         }
     }
@@ -339,7 +341,7 @@ unsafe fn build_view(
             *nsampled = nchosen as c_int;
             let (mut represented_rows, mut granules, mut full_granules) = (0u64, 0u64, 0u64);
             for (k, p) in chosen.iter_mut().take(nchosen).enumerate() {
-                let d = &*p.d;
+                let d = &p.d;
                 let min_g = d.nrows.div_ceil(SIFT_GRANULE_ROWS as u64);
                 let extra = u64::from(p.ng).saturating_sub(min_g);
                 let estimate = p.min_granules + extra * u64::from(p.parts);
@@ -429,7 +431,7 @@ unsafe fn build_view(
                 phys: ptr::null(),
             }; SIFT_AGG_CARD_PARTS];
             for (k, ch) in chosen.iter().take(nchosen).enumerate() {
-                let pr = (*ch.d).nrows;
+                let pr = ch.d.nrows;
                 msrcs[k] = CF2CardMStatsSrc {
                     cs: ch.cs,
                     has_cs: ch.has_cs,
@@ -601,7 +603,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                             plan_ptr.cast(),
                             has_l0,
                             &mut shm_key,
-                        );
+                        )?;
                         let mut cc = leaf::primitives::CacheCreateContextIn {
                             arg1: c"sift cache card stats".as_ptr().cast_mut(),
                             ..Default::default()

@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                     sift_f2_scope_open_ref(rel, sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
                     ok = sift_f2s_schema_matches(store, &m)
                         && cuts_as_declared(&cfg, &*store, &m)
-                        && parts_match(&*plan_raw.cast::<CPlanSnapshot>(), &m, snap, false)
+                        && parts_match(&*rel, &*plan_raw.cast::<CPlanSnapshot>(), &m, snap, false)
                         && sift_f2s_pairs_unchanged(rel, ord, &m, snap);
                     sift_scope_meta_close(&mut m);
                 }

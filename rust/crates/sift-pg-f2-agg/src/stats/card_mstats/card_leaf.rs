@@ -69,7 +69,7 @@ pub(super) unsafe fn sample_unheld(
                 leaf::preaggregate::LazyGranuleOpenDesc::new(s.g, index, p.part, p.dir.add(s.g as usize).cast());
             sift_pg_base::pg::error::pg_try(|eb| lg.call(eb))?;
             let hdr = lg.arg1;
-            let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
+            let scale = (p.rows as f64) / (p.d.nrows.max(1) as f64);
             for ((&col, &leaf), &nent) in matched_cols.iter().zip(matched_leaves.iter()).zip(matched_entries.iter()) {
                 let mut ov = leaf::preaggregate::Chunks::new(i32::from(col), hdr.cast());
                 sift_pg_base::pg::error::pg_try(|eb| ov.call(eb))?;
@@ -314,7 +314,7 @@ pub(super) unsafe fn copy_chosen_parts(fv: &mut CF2CardView, chosen: &[CardPart]
         let (cx, mut granules) = (fv.cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
             let fp = &mut fv.chosen[k];
-            fp.d = *ch.d;
+            fp.d = ch.d;
             fp.part_id = ch.part_id;
             fp.rows = ch.rows;
             fp.ng = ch.ng;
@@ -340,7 +340,7 @@ pub(super) unsafe fn count_and_choose_parts(
     need_stats: bool,
 ) -> Result<(u32, usize, u64), sift_host::SiftError> {
     unsafe {
-        let total_parts: u32 = plan.partlists().iter().map(|pl| pl.nparts.max(0) as u32).sum();
+        let total_parts: u32 = plan.total_nparts() as u32;
         let mut read_rows = 0u64;
         let nchosen = choose_parts(rel, locator, store, plan, chosen, total_parts, &mut read_rows, need_stats)?;
         Ok((total_parts, nchosen, read_rows))

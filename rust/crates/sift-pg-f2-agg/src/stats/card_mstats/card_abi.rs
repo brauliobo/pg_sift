@@ -69,7 +69,6 @@ const _: () = {
     assert!(size_of::<CSiftPlanSnapshot>() == 608);
     assert!(offset_of!(CSiftPlanSnapshot, npartitions) == 84);
     assert!(offset_of!(CSiftPlanSnapshot, partitions) == 88);
-    assert!(offset_of!(CSiftPlanSnapshot, partlists) == 96);
     assert!(offset_of!(CSiftPlanSnapshot, tails) == 104);
     assert!(offset_of!(CSiftPlanSnapshot, checked_plan) == 504);
     assert!(size_of::<CSiftVariantExcSummary>() == 16);

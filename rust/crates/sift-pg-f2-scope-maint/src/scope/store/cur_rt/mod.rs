@@ -121,6 +121,7 @@ pub(crate) unsafe fn sift_f2s_meta_map(m: *const SiftScopeMetaC, gm: *mut CGenMa
     }
 }
 pub(super) unsafe fn parts_match(
+    rel: &HostRel,
     plan: &CPlanSnapshot,
     m: &SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
@@ -136,8 +137,7 @@ pub(super) unsafe fn parts_match(
             (0..=gm.mask as usize).filter(|&i| { *gm.gen_arr.add(i) } != 0).count() as u32
         };
         let mut found = 0u32;
-        let partlists_s = sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
-        for k in 0..plan.npartitions.max(0) as usize {
+        for k in 0..plan.npartitions() {
             if settled {
                 if plan.tails.is_null() {
                     return false;
@@ -147,39 +147,46 @@ pub(super) unsafe fn parts_match(
                     return false;
                 }
             }
-            let pl = &partlists_s[k];
-            for j in 0..pl.nparts.max(0) as usize {
-                let pd = &*pl.parts.add(j);
+            let Ok(flow) = plan.visit_parts(rel, k, |pd| {
                 let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                 if !settled && !at_wm {
-                    continue;
+                    return core::ops::ControlFlow::Continue(());
                 }
                 let mut at = 0u32;
                 if !(sift_f2s_gen_map_find(&gm, pd.part_gen, &mut at)) {
-                    return false;
+                    return core::ops::ControlFlow::Break(());
                 }
-                if settled && !sift_pg_vis_part_inserts_settled(pl.parts.add(j).cast(), xmin) {
-                    return false;
+                if settled && !sift_pg_vis_part_inserts_settled(core::ptr::from_ref(pd).cast(), xmin) {
+                    return core::ops::ControlFlow::Break(());
                 }
                 found += 1;
+                core::ops::ControlFlow::Continue(())
+            }) else {
+                return false;
+            };
+            if flow.is_break() {
+                return false;
             }
         }
         found == named
     }
 }
-pub(crate) unsafe fn sift_f2s_named_rows(plan_ptr: *const CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {
+pub(crate) unsafe fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: *const CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {
     unsafe {
         let plan = &*plan_ptr;
         let mut gm = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         sift_f2s_meta_map(m, &mut gm);
         let mut rows = 0u64;
-        for pl in opt_slice(plan.partlists, plan.npartitions.max(0) as usize) {
-            for pd in opt_slice(pl.parts, pl.nparts.max(0) as usize) {
-                let mut at = 0u32;
-                if sift_f2s_gen_map_find(&gm, pd.part_gen, &mut at) {
-                    rows += pd.nrows;
-                }
-            }
+        for k in 0..plan.npartitions() {
+            let _ = crate::pg_result_val(rel.as_ptr(), || {
+                plan.visit_parts(rel, k, |pd| {
+                    let mut at = 0u32;
+                    if sift_f2s_gen_map_find(&gm, pd.part_gen, &mut at) {
+                        rows += pd.nrows;
+                    }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
         rows
     }
@@ -291,16 +298,24 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     };
     let pl = unsafe { &*plan };
     let mut deltas = false;
-    for i in 0..pl.npartitions.max(0) as usize {
+    for i in 0..pl.npartitions() {
         deltas |= unsafe { (*pl.tails.add(i)).has_col_delta };
-        let list = unsafe { &*pl.partlists.add(i) };
-        for j in 0..list.nparts.max(0) as usize {
-            if unsafe { (*list.parts.add(j)).dv_blk } != INVALID_BLOCK_NUMBER {
-                return false;
+        let Ok(flow) = pl.visit_parts(unsafe { &*base }, i, |d| {
+            if d.dv_blk != INVALID_BLOCK_NUMBER {
+                core::ops::ControlFlow::Break(())
+            } else {
+                core::ops::ControlFlow::Continue(())
             }
+        }) else {
+            return false;
+        };
+        if flow.is_break() {
+            return false;
         }
     }
-    if !deltas || (!meta.is_null() && !snap.is_some_and(|snap| unsafe { parts_match(pl, &*meta, snap.as_ptr(), true) }))
+    if !deltas
+        || (!meta.is_null()
+            && !snap.is_some_and(|snap| unsafe { parts_match(&*base, pl, &*meta, snap.as_ptr(), true) }))
     {
         return false;
     }

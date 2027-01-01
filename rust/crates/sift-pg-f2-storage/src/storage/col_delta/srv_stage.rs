@@ -185,9 +185,9 @@ unsafe fn locate_remapped_cb(
             let first = sift_f2_key_partitions(view.partitions.cast(), view.npartitions, cur.range, &mut end);
             for i in first..end {
                 check_interrupts()?;
-                let entry = *view.partitions.add(i as usize);
-                let list = &*view.partlists.add(i as usize);
-                if list.nparts == 0
+                let iu = i as usize;
+                let entry = *view.partitions.add(iu);
+                if view.partition_nparts(iu) == 0
                     || ((entry.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 && entry.pend_del_blk == INVALID_BLK)
                 {
                     continue;
@@ -203,7 +203,8 @@ unsafe fn locate_remapped_cb(
                     continue;
                 }
                 sift_cd_pg_misc_hook(1, 1, ptr::null());
-                for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize) {
+                let mut matched = false;
+                let _ = view.try_visit_parts(&*cur.index, iu, |d| {
                     if d.part_gen == hit.part_gen {
                         let mut ok = false;
                         sift_cd_pg_locate_ord_try(
@@ -220,9 +221,14 @@ unsafe fn locate_remapped_cb(
                             if !cur.tail.is_null() {
                                 *cur.tail = tv;
                             }
-                            return Ok(true);
+                            matched = true;
+                            return Ok(core::ops::ControlFlow::Break(()));
                         }
                     }
+                    Ok(core::ops::ControlFlow::Continue(()))
+                })?;
+                if matched {
+                    return Ok(true);
                 }
             }
             Ok(false)

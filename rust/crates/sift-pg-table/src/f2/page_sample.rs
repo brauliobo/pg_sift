@@ -7,10 +7,10 @@ use sift_table_am::page_sample::{
     part_needs_sparse_refine,
 };
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSamplePartInfo {
     pub part_id: u32,
-    pub part_ptr: *const c_void,
+    pub desc: sift_pg_base::abi::sift_types::CSiftPartDesc,
     pub nrows: u64,
     pub tid_min: u64,
     pub tid_max: u64,
@@ -251,7 +251,7 @@ fn sample_init_rs(scan: *mut sift_abi::HostScan, sm: &mut SiftTblF2SampleRs) -> 
                     rel,
                     store,
                     d.part_id,
-                    d.part_ptr,
+                    core::ptr::from_ref(&d.desc).cast(),
                     (lo as u32, hi as u32),
                     (&raw mut col).cast(),
                     sample_span_push_cb,

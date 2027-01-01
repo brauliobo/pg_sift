@@ -441,7 +441,6 @@ const _: () = {
     assert!(offset_of!(CSiftPlanSnapshot, manifest_version) == 16);
     assert!(offset_of!(CSiftPlanSnapshot, npartitions) == 84);
     assert!(offset_of!(CSiftPlanSnapshot, partitions) == 88);
-    assert!(offset_of!(CSiftPlanSnapshot, partlists) == 96);
     assert!(offset_of!(CSiftPlanSnapshot, tails) == 104);
     assert!(offset_of!(CSiftPlanSnapshot, slabs_in_memory) == 512);
     use sift_pg_col::am::index_options::CSiftColRel;

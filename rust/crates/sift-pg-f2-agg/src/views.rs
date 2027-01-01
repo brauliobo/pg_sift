@@ -15,7 +15,6 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
-use sift_pg_base::abi::sift_types::SiftPlanPartList;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::CSiftPart;
 use sift_pg_f2_storage::host::{CF2Batch, CSiftPartDescHead};
@@ -30,7 +29,6 @@ use sift_pg_table::col::api::SiftColSchema;
 pub struct F2PlanView<'a> {
     raw: &'a CSiftPlanSnapshot,
     partitions: &'a [CSiftPartitionEntry],
-    partlists: &'a [SiftPlanPartList],
     tails: &'a [CSiftPartTailView],
 }
 
@@ -51,20 +49,14 @@ impl<'a> F2PlanView<'a> {
     /// Parses a `CSiftPlanSnapshot` reference into a borrowed `PlanView`.
     ///
     /// # Safety
-    /// Non-null `partitions`, `partlists`, and `tails` pointers in `plan` must point
+    /// Non-null `partitions` and `tails` pointers in `plan` must point
     /// to at least `plan.npartitions.max(0)` valid elements for `'a`.
     #[inline]
     pub unsafe fn from_ref(plan: &'a CSiftPlanSnapshot) -> Self {
-        let n = plan.npartitions.max(0) as usize;
+        let n = plan.npartitions();
         // SAFETY: caller guarantees each non-null pointer has `n` valid elements for `'a`.
-        let (partitions, partlists, tails) = unsafe {
-            (
-                opt_slice(plan.partitions.cast_const(), n),
-                opt_slice(plan.partlists.cast_const(), n),
-                opt_slice(plan.tails, n),
-            )
-        };
-        Self { raw: plan, partitions, partlists, tails }
+        let (partitions, tails) = unsafe { (opt_slice(plan.partitions.cast_const(), n), opt_slice(plan.tails, n)) };
+        Self { raw: plan, partitions, tails }
     }
 
     #[inline]
@@ -98,8 +90,13 @@ impl<'a> F2PlanView<'a> {
     }
 
     #[inline]
-    pub const fn partlists(&self) -> &'a [SiftPlanPartList] {
-        self.partlists
+    pub fn partition_nparts(&self, seg: usize) -> usize {
+        self.raw.partition_nparts(seg)
+    }
+
+    #[inline]
+    pub fn total_nparts(&self) -> usize {
+        self.raw.total_nparts()
     }
 
     #[inline]
@@ -118,25 +115,38 @@ impl<'a> F2PlanView<'a> {
     }
 
     #[inline]
-    pub fn partlist(&self, seg: usize) -> Option<&'a SiftPlanPartList> {
-        self.partlists.get(seg)
-    }
-
-    #[inline]
     pub fn tail(&self, seg: usize) -> Option<&'a CSiftPartTailView> {
         self.tails.get(seg)
     }
 
-    /// Returns the slice of `SiftPartDesc` entries for partition `seg`, or `&[]` if absent.
-    ///
-    /// # Safety
-    /// The `parts` pointer inside `partlists[seg]` must be valid for `nparts` elements for `'a`.
     #[inline]
-    pub unsafe fn part_descs(&self, seg: usize) -> &'a [CSiftPartDesc] {
-        let Some(pl) = self.partlists.get(seg) else {
-            return &[];
-        };
-        unsafe { opt_slice(pl.parts.cast_const(), pl.nparts.max(0) as usize) }
+    pub fn visit_parts<T>(
+        &self,
+        rel: &HostRel,
+        seg: usize,
+        f: impl FnMut(&CSiftPartDesc) -> core::ops::ControlFlow<T>,
+    ) -> Result<core::ops::ControlFlow<T>, sift_host::SiftError> {
+        self.raw.visit_parts(rel, seg, f)
+    }
+
+    #[inline]
+    pub fn try_visit_parts<T>(
+        &self,
+        rel: &HostRel,
+        seg: usize,
+        f: impl FnMut(&CSiftPartDesc) -> Result<core::ops::ControlFlow<T>, sift_host::SiftError>,
+    ) -> Result<core::ops::ControlFlow<T>, sift_host::SiftError> {
+        self.raw.try_visit_parts(rel, seg, f)
+    }
+
+    #[inline]
+    pub fn part_at(&self, rel: &HostRel, seg: usize, pj: usize) -> Result<Option<CSiftPartDesc>, sift_host::SiftError> {
+        self.raw.part_at(rel, seg, pj)
+    }
+
+    #[inline]
+    pub fn parts_vec(&self, rel: &HostRel, seg: usize) -> Result<Vec<CSiftPartDesc>, sift_host::SiftError> {
+        self.raw.parts_vec(rel, seg)
     }
 }
 

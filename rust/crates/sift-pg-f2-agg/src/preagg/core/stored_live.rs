@@ -190,14 +190,14 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
         let Some(plan) = crate::views::PlanView::from_raw(plan_ptr) else {
             return Ok(ptr::null_mut());
         };
-        if !plan.has_tails() || plan.partlists().is_empty() || plan.partitions().is_empty() {
+        if !plan.has_tails() || plan.partitions().is_empty() {
             return Ok(ptr::null_mut());
         }
         for (k, (tail, part_e)) in plan.tails().iter().zip(plan.partitions().iter()).enumerate() {
             if !tail.has_col_delta {
                 continue;
             }
-            for lp in plan.part_descs(k) {
+            if let core::ops::ControlFlow::Break(ptr) = plan.try_visit_parts(&*offer.rel(), k, |lp| {
                 if lp.part_gen == desc.part_gen {
                     let dg = [
                         applied[0],
@@ -209,15 +209,18 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
                         ptr::from_ref(part_e).cast::<c_void>() as usize as u64,
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(offer.g());
-                    return Ok(pp_preagg_cd_prior_granule(
+                    let p = pp_preagg_cd_prior_granule(
                         offer.rel().cast(),
                         stored.cast(),
                         dg.as_ptr().cast(),
                         ptr::from_ref(tail).cast::<c_void>() as usize as u64,
                         u1,
-                    )?
-                    .cast());
+                    )?;
+                    return Ok(core::ops::ControlFlow::Break(p.cast()));
                 }
+                Ok(core::ops::ControlFlow::Continue(()))
+            })? {
+                return Ok(ptr);
             }
         }
         Ok(ptr::null_mut())

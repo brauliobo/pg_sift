@@ -91,15 +91,18 @@ pub(super) unsafe fn router_of(
         sift_rs_f2b_route_sort_parts(r.parts, r.nparts);
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
-        for (i, list) in plan_v.partlists().iter().enumerate() {
-            if sift_pg_w5b_part_l0_head(rel, core::ptr::from_ref(&partitions[i]).cast()) != INVALID_BLOCK_NUMBER {
+        for (i, pe) in partitions.iter().enumerate() {
+            if sift_pg_w5b_part_l0_head(rel, core::ptr::from_ref(pe).cast()) != INVALID_BLOCK_NUMBER {
                 r.parts_touched += 1;
             }
-            for pd in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
-                if sift_scope_router_wants_part(r_ptr.cast(), pd.part_gen) {
-                    r.parts_touched += 1;
-                }
-            }
+            let _ = crate::pg_result_val(rel, || {
+                plan_v.visit_parts(&*rel, i, |pd| {
+                    if sift_scope_router_wants_part(r_ptr.cast(), pd.part_gen) {
+                        r.parts_touched += 1;
+                    }
+                    core::ops::ControlFlow::Continue::<()>(())
+                })
+            });
         }
     }
     r_ptr

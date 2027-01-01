@@ -165,26 +165,28 @@ fn sc_cur_take(
         vp.next += 1;
         return Ok(Some(CScanPartRef {
             entry: unsafe { *v.partitions.add(item.partition) },
-            desc: unsafe { *item.desc },
+            desc: item.desc,
             tail: unsafe { *v.tails.add(item.partition) },
             manifest_ver: v.manifest_version,
             cd_off: 0,
         }));
     }
-    while (c.frozen as i32) < v.npartitions && c.index == unsafe { (*v.partlists.add(c.frozen as usize)).nparts } as u32
-    {
+    while (c.frozen as usize) < v.npartitions() && (c.index as usize) >= v.partition_nparts(c.frozen as usize) {
         c.frozen += 1;
         c.index = 0;
     }
-    if (c.frozen as i32) == v.npartitions {
+    if (c.frozen as usize) >= v.npartitions() {
         return Ok(None);
     }
     let fz = c.frozen as usize;
     let ix = c.index as usize;
     c.index += 1;
+    let Some(desc) = v.part_at(unsafe { &*s.rel }, fz, ix)? else {
+        return Ok(None);
+    };
     Ok(Some(CScanPartRef {
         entry: unsafe { *v.partitions.add(fz) },
-        desc: unsafe { *(*v.partlists.add(fz)).parts.add(ix) },
+        desc,
         tail: unsafe { *v.tails.add(fz) },
         manifest_ver: v.manifest_version,
         cd_off: 0,

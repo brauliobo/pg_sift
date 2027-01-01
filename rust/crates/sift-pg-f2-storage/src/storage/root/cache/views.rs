@@ -43,11 +43,7 @@ pub unsafe fn sift_plan_card_put(
         sr.card_schema_hash = schema_hash;
         sr.card_version = sr.manifest_version;
         sr.card_live_rows = sr.total_rows.saturating_sub(sr.total_dead);
-        let mut nparts = 0u32;
-        for i in 0..usize::try_from(sr.npartitions).unwrap_or(0) {
-            nparts += (*sr.partlists.add(i)).nparts.max(0) as u32;
-        }
-        sr.card_nparts = nparts;
+        sr.card_nparts = sr.total_nparts() as u32;
         let ns = nsampled.clamp(0, sr.card_sampled.len() as c_int) as usize;
         sr.card_nsampled = ns as c_int;
         if ns > 0 && !sampled.is_null() {

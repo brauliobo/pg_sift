@@ -11,7 +11,6 @@ use crate::f2::cube::api_build::sift_scope_rmask_build;
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::f2::preagg::views::PlanSnapshotView;
-use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
 use core::ptr;
 use sift_f2_scope_store::named_parts::{
@@ -55,7 +54,7 @@ pub(crate) unsafe fn add_named_parts(
         mask: None,
         pinned: false,
     };
-    let gens = resolver.plan_parts().map(|d| d.part_gen).collect::<Vec<_>>();
+    let gens = resolver.plan_part_gens()?;
     let named =
         (0..meta.hdr.nparts).map(|entry| Ok(resolver.entry(entry)?.part_gen)).collect::<Result<Vec<_>, SiftError>>()?;
     let found = resolve_named_parts(&mut resolver, &partitions(plan), &gens, &named)?;
@@ -63,19 +62,27 @@ pub(crate) unsafe fn add_named_parts(
     Ok(found)
 }
 fn partitions(plan: PlanSnapshotView<'_>) -> Vec<PlanPartition> {
-    let lists = plan.partitions().iter().zip(plan.partlists());
-    lists
+    plan.partitions()
+        .iter()
         .enumerate()
-        .map(|(k, (partition, list))| PlanPartition {
+        .map(|(k, partition)| PlanPartition {
             part_id: partition.part_id,
-            nparts: PlanSnapshotView::partlist_parts(list).len() as u32,
+            nparts: plan.partition_nparts(k) as u32,
             has_col_delta: plan.tails().get(k).is_some_and(|tail| tail.has_col_delta),
         })
         .collect()
 }
 impl<'a> Resolver<'a> {
-    fn plan_parts(&self) -> impl Iterator<Item = &'a CSiftPartDesc> {
-        self.plan.partlists().iter().flat_map(PlanSnapshotView::partlist_parts)
+    fn plan_part_gens(&self) -> Result<Vec<u64>, SiftError> {
+        let mut gens = Vec::with_capacity(self.plan.total_nparts());
+        let rel = unsafe { &*(*self.p).rel };
+        for i in 0..self.plan.npartitions() {
+            let _ = self.plan.visit_parts(rel, i, |d| {
+                gens.push(d.part_gen);
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
+        }
+        Ok(gens)
     }
     fn entry(&self, entry: u32) -> Result<SiftScopePartMapEntryC, SiftError> {
         let mut e = SiftScopePartMapEntryC::default();
@@ -83,13 +90,18 @@ impl<'a> Resolver<'a> {
         unsafe { sift_f2a_scope_part_at(self.meta, entry, &mut e) }?;
         Ok(e)
     }
-    fn desc(&self, source: PartSource) -> *const SiftPartDesc {
+    fn desc(&self, source: PartSource) -> Result<CSiftPartDesc, SiftError> {
         match source {
             PartSource::Live { partition, index } => {
-                let list = &self.plan.partlists()[partition as usize];
-                ptr::from_ref(&PlanSnapshotView::partlist_parts(list)[index as usize]).cast()
+                let rel = unsafe { &*(*self.p).rel };
+                self.plan
+                    .part_at(rel, partition as usize, index as usize)?
+                    .ok_or_else(|| SiftError::invariant("named part index out of range"))
             }
-            PartSource::Retired(handle) => ptr::from_ref(self.retired[handle as usize].desc()),
+            PartSource::Retired(handle) => {
+                // SAFETY: `PartDesc` and `CSiftPartDesc` are identical C-ABI mirrors of `SiftPartDesc`.
+                Ok(unsafe { *ptr::from_ref(self.retired[handle as usize].desc()).cast::<CSiftPartDesc>() })
+            }
         }
     }
     fn dead_index(&self, dead: Option<u32>) -> *const c_void {
@@ -179,11 +191,11 @@ impl NamedPartsHost for Resolver<'_> {
         }))
     }
     fn deletes(&mut self, source: PartSource, part_id: u64, sig: u64) -> Result<bool, SiftError> {
-        let (desc, dead) = (self.desc(source), &raw mut self.dead);
+        let (desc, dead) = (self.desc(source)?, &raw mut self.dead);
         // SAFETY: `desc` is a part of the plan or of a bridge record held by `self`.
         unsafe {
             let (rel, snap) = ((*self.p).rel, (*self.p).snap);
-            pg_try_copy(|| sift_f2s_bridge_deletes(rel, snap, desc, part_id, sig, dead))
+            pg_try_copy(|| sift_f2s_bridge_deletes(rel, snap, (&raw const desc).cast(), part_id, sig, dead))
         }
     }
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), SiftError> {
@@ -224,12 +236,12 @@ impl NamedPartsHost for Resolver<'_> {
     }
     fn add(&mut self, entry: u32, source: PartSource, part_id: u64, dead: Option<u32>) -> Result<(), SiftError> {
         let e = self.entry(entry)?;
-        let (desc, dead) = (self.desc(source), self.dead_index(dead));
+        let (desc, dead) = (self.desc(source)?, self.dead_index(dead));
         // SAFETY: `desc` is live and copied into the slot that `p` returns.
         unsafe {
             pg_try_copy(|| {
                 let (base, n) = (e.base_granule_idx, e.ngranules);
-                let slot = sift_f2s_parts_add(&*self.p, desc.cast(), part_id, base, n);
+                let slot = sift_f2s_parts_add(&*self.p, (&raw const desc).cast(), part_id, base, n);
                 (*slot).bridge_dead = dead;
                 (*slot).phys_first = sift_v3_part_phys_first_at(self.meta, entry);
             })

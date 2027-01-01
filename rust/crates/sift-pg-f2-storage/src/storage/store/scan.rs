@@ -69,7 +69,6 @@ unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), Si
         let (i, n) = (idx as usize, v.npartitions as usize);
         let e = &crate::guard::opt_slice(v.partitions, n)[i];
         let tv = &crate::guard::opt_slice(v.tails, n)[i];
-        let plist = &crate::guard::opt_slice(v.partlists, n)[i];
         let mut dirty = [false; 2];
         store_partition_dirty_impl(tv, &mut dirty);
         if !store_partition_in_window_impl(sr, tv, e, &dirty) {
@@ -77,13 +76,13 @@ unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), Si
         }
         let px = pending_index(sr, e.part_id, tv.pd_head)?;
         (*s).pxs = super::op_dispatch_scan::append((*s).pxs, px)?;
-        let parts = crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize);
-        for d in parts {
+        let _ = v.try_visit_parts(&*(*sr.o).rel, i, |d| {
             if store_part_wanted_impl(&*s, tv.has_col_delta, d, &dirty)? {
                 let p = part_new(s, e, d, px)?;
                 (*s).run = super::op_dispatch_scan::append((*s).run, p.cast())?;
             }
-        }
+            Ok(core::ops::ControlFlow::Continue::<()>(()))
+        })?;
         Ok(())
     }
 }
@@ -204,7 +203,7 @@ unsafe fn morsel_part(s: *mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<
         let m = &mut *(*s).morsel;
         if !m.part.is_null()
             && !(*m.part).r.is_null()
-            && m.d.part_gen == refp.desc.part_gen
+            && (*(*m.part).d).part_gen == refp.desc.part_gen
             && m.e.part_id == refp.part_id
         {
             return Ok(m.part);
@@ -256,15 +255,17 @@ unsafe fn morsel_part(s: *mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<
             m.px = pending_index(&*s, refp.part_id, refp.pd_head)?;
             m.have_px = true;
         }
-        m.d = *(&raw const refp.desc).cast();
+        let desc = &*(&raw const refp.desc).cast::<CSiftPartDesc>();
         if m.part.is_null() {
-            m.part = part_new(s, &raw const m.e, &raw const m.d, m.px)?;
+            m.part = part_new(s, &raw const m.e, desc, m.px)?;
+        } else {
+            (*m.part).d.cast_mut().write(*desc);
         }
         (*m.part).px = m.px;
         (*m.part).has_col_delta = (m.e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
         part_read_begin(m.part)?;
         let (rel, store, has_gsink) = ((*(*s).o).rel, (*s).store, !(*(*s).o).gran_sink.is_null());
-        let pin = pg_pin_open_and_attach(m.part, &*rel, store, &raw const m.d, m.e.part_id as u32)?;
+        let pin = pg_pin_open_and_attach(m.part, &*rel, store, (*m.part).d, m.e.part_id as u32)?;
         if has_gsink {
             pg_pin_ensure_read_page(pin)?;
         }

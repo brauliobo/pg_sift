@@ -2,72 +2,106 @@ use crate::f2::manifest::tierdir::build_tier_inner;
 use crate::guard::opt_slice;
 use crate::manifest::CSiftPartTailView;
 use crate::manifest::aux::{sift_rs_scopedir_format_page, sift_rs_scopedir_merge, sift_rs_scopedir_read};
-use crate::manifest::core::sift_rs_partlist_format_page;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_F2_FMT_2_1, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_SCOPE_ORD_MAX, disk_tail_blk, encode_tail, free_opt, is_tail_backed,
     rel_name_str, sift_mf_pg_phase_visit, write_image_inner, write_pages_inner,
 };
-use crate::manifest::mf::rt_parts::{bump_counter_inner, new_gen_inner, peek_head_inner, read_parts_vec};
+use crate::manifest::mf::rt_parts::{bump_counter_inner, new_gen_inner, peek_head_inner, read_parts_vec, visit_list};
 use crate::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::manifest::mf::rt_write::{find_entry_idx, find_leaf, read_leaves, run_change_inner};
 use crate::manifest::ops::{
     sift_mf_fold_entry, sift_rs_mf_format_delta_page, sift_rs_mf_merge_bounds, sift_rs_mf_split_entry,
 };
 use crate::manifest::owners_batch::sift_rs_mf_split_empty;
-use crate::manifest::pg_io::{pg_call_res, sift_f2_pg_rel_is_index};
+use crate::manifest::pg_io::{XLOG_PAGE_LIMIT, pg_call_res, sift_f2_pg_rel_is_index};
 use core::ffi::c_int;
+use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::bounds::BoundBytes;
-use sift_f2_manifest::edit::{apply_fast_add_fold, apply_full_partlist_edit};
+use sift_f2_manifest::edit::{EditedList, PartListEdit, apply_fast_add_fold};
+use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::tree_tail::{eval_fast_add_path, plan_tail_edit};
 use sift_f2_manifest::wire::{
     SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_f2_wire::page::BLCKSZ;
-use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-fn write_partlist_inner(
-    rel: &sift_abi::HostRel,
+use sift_host::{BlockNo, SiftError};
+/// Writes a new part list; it holds one page of parts and the page images of one log record.
+struct PartListWriter<'a> {
+    rel: &'a sift_abi::HostRel,
     part_id: u64,
     generation: u64,
-    parts: &[SiftPartDesc],
-    created: &mut MfCreated,
-    anchor: Option<&SiftColDeltaAnchor>,
-) -> Result<u32, SiftError> {
-    if parts.is_empty() {
-        return Ok(INVALID_BLOCK_NUMBER);
+    anchor: Option<&'a SiftColDeltaAnchor>,
+    blks: Vec<u32>,
+    written: usize,
+    imgs: Vec<[u8; BLCKSZ]>,
+    parts: Vec<SiftPartDesc>,
+}
+
+impl<'a> PartListWriter<'a> {
+    fn new(
+        rel: &'a sift_abi::HostRel,
+        ent: &SiftPartitionEntry,
+        created: &mut MfCreated,
+        anchor: Option<&'a SiftColDeltaAnchor>,
+    ) -> Result<Self, SiftError> {
+        let npages = (ent.nparts as usize).div_ceil(SIFT_PARTLIST_CAP);
+        Ok(Self {
+            rel,
+            part_id: ent.part_id,
+            generation: ent.manifest_gen,
+            anchor,
+            blks: (0..npages).map(|_| created.alloc_page(rel)).collect::<Result<_, _>>()?,
+            written: 0,
+            imgs: Vec::with_capacity(npages.min(XLOG_PAGE_LIMIT as usize)),
+            parts: Vec::with_capacity(SIFT_PARTLIST_CAP),
+        })
     }
-    let npages = parts.len().div_ceil(SIFT_PARTLIST_CAP);
-    let mut blks = Vec::with_capacity(npages);
-    for _ in 0..npages {
-        blks.push(created.alloc_page(rel)?);
+
+    fn push(&mut self, part: &SiftPartDesc) -> Result<(), SiftError> {
+        if self.parts.len() == SIFT_PARTLIST_CAP {
+            self.end_page()?;
+        }
+        self.parts.push(*part);
+        Ok(())
     }
-    let mut imgs = vec![0u8; npages * BLCKSZ];
-    for p in 0..npages {
-        let from = p * SIFT_PARTLIST_CAP;
-        let cnt = SIFT_PARTLIST_CAP.min(parts.len() - from);
-        let next = if p + 1 < npages { blks[p + 1] } else { INVALID_BLOCK_NUMBER };
-        let anc_ptr = if from == 0 {
-            anchor.filter(|a| a.delta_head_blkno != INVALID_BLOCK_NUMBER).map_or(ptr::null(), |a| a as *const _)
-        } else {
-            ptr::null()
-        };
-        unsafe {
-            sift_rs_partlist_format_page(
-                imgs.as_mut_ptr().add(p * BLCKSZ),
-                part_id,
-                generation,
-                next,
-                parts.as_ptr().add(from),
-                cnt as i32,
-                anc_ptr,
-            )
-        }?;
+
+    fn end_page(&mut self) -> Result<(), SiftError> {
+        let at = self.written + self.imgs.len();
+        let next = self.blks.get(at + 1).copied().unwrap_or(INVALID_BLOCK_NUMBER);
+        let anchor = self.anchor.filter(|_| at == 0);
+        let mut img = [0u8; BLCKSZ];
+        format_partlist_checkpoint_page(
+            &mut img,
+            self.part_id,
+            self.generation,
+            &self.parts,
+            BlockNo::new(next),
+            anchor,
+        )?;
+        self.parts.clear();
+        self.imgs.push(img);
+        if self.imgs.len() == XLOG_PAGE_LIMIT as usize { self.write() } else { Ok(()) }
     }
-    write_pages_inner(rel, &blks, &imgs)?;
-    Ok(blks[0])
+
+    fn write(&mut self) -> Result<(), SiftError> {
+        let end = self.written + self.imgs.len();
+        write_pages_inner(self.rel, &self.blks[self.written..end], self.imgs.as_flattened())?;
+        self.written = end;
+        self.imgs.clear();
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<u32, SiftError> {
+        if !self.parts.is_empty() {
+            self.end_page()?;
+        }
+        self.write()?;
+        Ok(self.blks.first().copied().unwrap_or(INVALID_BLOCK_NUMBER))
+    }
 }
 
 fn write_delta_inner(
@@ -321,12 +355,10 @@ pub(crate) fn apply_edit_inner(
                 &[]
             };
             let mut prev_depth = 0u16;
-            let mut cur_anchor = SiftColDeltaAnchor::none();
             let (prev_blk, prev_gen, mut did_fast) = (ent.manifest_blk, ent.manifest_gen, false);
             if f21 && !e.relist && ent.manifest_blk != INVALID_BLOCK_NUMBER {
-                let (pd, anc, peek_pages) = peek_head_inner(rel, &ent)?;
+                let (pd, cur_anchor, peek_pages) = peek_head_inner(rel, &ent)?;
                 prev_depth = pd;
-                cur_anchor = anc;
                 if eval_fast_add_path(
                     f21,
                     &ent,
@@ -363,33 +395,25 @@ pub(crate) fn apply_edit_inner(
                 }
             }
             if !did_fast {
-                let mut old_blks = Vec::new();
-                let cur_parts = read_parts_vec(
-                    rel,
-                    &ent,
-                    None,
-                    Some(&mut old_blks),
-                    Some(&mut t.state.pages_read),
-                    Some(&mut cur_anchor),
-                )?
-                .unwrap_or_default();
+                let old = ent;
                 let drops = opt_slice(e.drop_gens, e.ndrop.max(0) as usize);
                 let updates = opt_slice(e.update_parts, e.nupdate.max(0) as usize);
                 let expects = (!e.expect_parts.is_null()).then(|| opt_slice(e.expect_parts, e.nupdate.max(0) as usize));
-                let res = apply_full_partlist_edit(
-                    f21,
-                    e.relist,
-                    &mut ent,
-                    cur_parts,
-                    drops,
-                    updates,
-                    expects,
-                    add_s,
-                    e.set_col_delta,
-                    e.new_col_delta,
-                    cur_anchor,
-                    prev_depth,
-                )?;
+                let edit = PartListEdit::new(&old, drops, updates, expects, add_s)?;
+                let mut edited = EditedList::new(&edit, &old);
+                let mut small =
+                    ((old.nparts as usize) <= SIFT_PARTLIST_CAP).then(|| Vec::with_capacity(old.nparts as usize));
+                let read = visit_list(&*rel, &old, None, &mut |part| {
+                    if let Some(buf) = &mut small {
+                        buf.push(*part);
+                    }
+                    edited.take(part)?;
+                    Ok(ControlFlow::Continue(()))
+                })?;
+                t.state.pages_read += read.pages_read as i32;
+                let new_anchor = e.set_col_delta.then_some(e.new_col_delta);
+                let res = edited.finish(f21 && !e.relist, new_anchor, read.anchor, prev_depth)?;
+                ent = res.entry;
                 for d in &res.dropped {
                     if (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
                         sift_mf_pg_phase_visit(19);
@@ -426,15 +450,25 @@ pub(crate) fn apply_edit_inner(
                         res.has_anchor.then_some(&res.anchor),
                     )?;
                 } else {
-                    ch.old.extend_from_slice(&old_blks);
-                    ent.manifest_blk = write_partlist_inner(
-                        rel,
-                        ent.part_id,
-                        ent.manifest_gen,
-                        &res.parts,
-                        created,
-                        res.has_anchor.then_some(&res.anchor),
-                    )?;
+                    ch.old.extend(read.blocks.iter().map(|b| b.as_u32()));
+                    let mut list = PartListWriter::new(&*rel, &ent, created, res.has_anchor.then_some(&res.anchor))?;
+                    if let Some(buf) = small {
+                        for part in &buf {
+                            if let Some(part) = edit.next_version(part, |_, _| {})? {
+                                list.push(&part)?;
+                            }
+                        }
+                    } else {
+                        let again = visit_list(&*rel, &old, None, &mut |part| {
+                            if let Some(part) = edit.next_version(part, |_, _| {})? {
+                                list.push(&part)?;
+                            }
+                            Ok(ControlFlow::Continue(()))
+                        })?;
+                        t.state.pages_read += again.pages_read as i32;
+                    }
+                    add_s.iter().try_for_each(|part| list.push(part))?;
+                    ent.manifest_blk = list.finish()?;
                 }
             }
         } else {
@@ -617,8 +651,9 @@ pub unsafe extern "C" fn sift_manifest_merge(
                         parts.len() as i32,
                     );
                     ch.ents[ki].manifest_gen = new_gen_inner(rel, 1)?;
-                    ch.ents[ki].manifest_blk =
-                        write_partlist_inner(rel, ch.ents[ki].part_id, ch.ents[ki].manifest_gen, &parts, cr, None)?;
+                    let mut list = PartListWriter::new(rel, &ch.ents[ki], cr, None)?;
+                    parts.iter().try_for_each(|part| list.push(part))?;
+                    ch.ents[ki].manifest_blk = list.finish()?;
                     let after_k = ch.ents[ki];
                     ch.account(&before_k, &after_k);
                 }

@@ -32,7 +32,6 @@ use pg_op::{
     sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
     sift_cd_pg_xid_status,
 };
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -97,27 +96,8 @@ pub struct CCdScanInfo {
 sift_pg_base::from_zeros!(CCdScanInfo);
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
-/// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanSnapshotPrefix {
-    pub locator: CRelFileLocator,
-    pub _pad0: u32,
-    pub manifest_version: u64,
-    pub scope_dir_gen: u64,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub tail_appends: u64,
-    pub tail_addr_frac: f64,
-    pub tail_has_l0: bool,
-    pub _pad1: [u8; 7],
-    pub tail_stats_cached: bool,
-    pub _pad2: [u8; 3],
-    pub npartitions: c_int,
-    pub partitions: *mut CSiftPartitionEntry,
-    pub partlists: *mut CPlanPartList,
-}
+/// Alias of `CSiftPlanSnapshot` (`src/col/f2/meta.h`).
+pub use sift_pg_table::types::CSiftPlanSnapshot as CPlanSnapshotPrefix;
 pub use sift_pg_table::types::CSiftF2Loc;
 /// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/part/ffi.h`).
 #[repr(C)]

@@ -398,9 +398,10 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 let mut bg = 0u32;
                 if let Some(plan_view) = crate::views::PlanView::from_raw(bp) {
                     for p in 0..plan_view.npartitions() {
-                        for pd in plan_view.part_descs(p) {
+                        let _ = plan_view.visit_parts(&*ctx.base.cast::<sift_abi::HostRel>(), p, |pd| {
                             bg = bg.wrapping_add(pd.ngranules);
-                        }
+                            core::ops::ControlFlow::Continue::<()>(())
+                        })?;
                     }
                 }
                 let mut gdb = 0u64;

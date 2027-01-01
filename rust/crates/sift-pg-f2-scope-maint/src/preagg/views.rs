@@ -7,7 +7,7 @@ use crate::shared::CPlanSnapshot;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::CColSchema;
-use sift_pg_table::types::{CColDef, CSiftPartTailView, CSiftPartitionEntry, CStorePlanPartList};
+use sift_pg_table::types::{CColDef, CSiftPartTailView, CSiftPartitionEntry};
 
 /// Borrowed view over a `CColSchema` (`SiftColSchema`) column table.
 #[derive(Copy, Clone, Debug)]
@@ -91,17 +91,46 @@ impl<'a> PlanSnapshotView<'a> {
     }
 
     #[inline]
-    pub fn partlists(&self) -> &'a [CStorePlanPartList] {
-        unsafe { opt_slice(self.0.partlists, self.npartitions()) }
+    pub fn partition_nparts(&self, pi: usize) -> usize {
+        self.0.partition_nparts(pi)
+    }
+
+    #[inline]
+    pub fn total_nparts(&self) -> usize {
+        self.0.total_nparts()
+    }
+
+    #[inline]
+    pub fn visit_parts<T>(
+        &self,
+        rel: &sift_abi::HostRel,
+        pi: usize,
+        f: impl FnMut(&CSiftPartDesc) -> core::ops::ControlFlow<T>,
+    ) -> Result<core::ops::ControlFlow<T>, sift_host::SiftError> {
+        self.0.visit_parts(rel, pi, f)
+    }
+
+    #[inline]
+    pub fn part_at(
+        &self,
+        rel: &sift_abi::HostRel,
+        pi: usize,
+        pj: usize,
+    ) -> Result<Option<CSiftPartDesc>, sift_host::SiftError> {
+        self.0.part_at(rel, pi, pj)
+    }
+
+    #[inline]
+    pub fn parts_vec(
+        &self,
+        rel: &sift_abi::HostRel,
+        pi: usize,
+    ) -> Result<Vec<CSiftPartDesc>, sift_host::SiftError> {
+        self.0.parts_vec(rel, pi)
     }
 
     #[inline]
     pub fn tails(&self) -> &'a [CSiftPartTailView] {
         unsafe { opt_slice(self.0.tails, self.npartitions()) }
-    }
-
-    #[inline]
-    pub fn partlist_parts(list: &'a CStorePlanPartList) -> &'a [CSiftPartDesc] {
-        unsafe { opt_slice(list.parts, list.nparts.max(0) as usize) }
     }
 }

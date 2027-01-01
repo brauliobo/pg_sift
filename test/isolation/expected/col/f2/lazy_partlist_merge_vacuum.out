@@ -1,0 +1,64 @@
+Parsed test spec with 2 sessions
+
+starting permutation: start_scan inspect merge_parts vacuum_parts finish_scan check_parts
+_test_f2_slab_flush
+-------------------
+t                  
+t                  
+t                  
+t                  
+t                  
+t                  
+t                  
+t                  
+(8 rows)
+
+step start_scan: 
+	BEGIN ISOLATION LEVEL REPEATABLE READ;
+	EXPLAIN (COSTS OFF) SELECT id FROM lpm WHERE id > 0;
+	DECLARE lpm_cur CURSOR FOR SELECT id FROM lpm WHERE id > 0;
+	CREATE TEMP TABLE seen AS SELECT unnest(lpm_fetch(10)) AS id;
+
+QUERY PLAN                     
+-------------------------------
+Index Scan using lpm_idx on lpm
+  Index Cond: (id > 0)         
+(2 rows)
+
+step inspect: SELECT part_id,key_lo,nparts FROM sift._test_f2_partitions('lpm_idx');
+part_id|key_lo|nparts
+-------+------+------
+      1|      |     1
+      2|  1000|     1
+      3|  2000|     1
+      4|  3000|     1
+      5|  4000|     1
+      6|  5000|     1
+      7|  6000|     1
+      8|  7000|     1
+(8 rows)
+
+step merge_parts: SELECT sift._test_f2_merge('lpm_idx', 7, 6000, 8, 7000);
+_test_f2_merge
+--------------
+              
+(1 row)
+
+step vacuum_parts: VACUUM lpm;
+step finish_scan: 
+	INSERT INTO seen SELECT unnest(lpm_fetch(10000));
+	SELECT array_agg(id ORDER BY id) = ARRAY(SELECT generate_series(1, 8000)) AS same_rows FROM seen;
+	CLOSE lpm_cur;
+	COMMIT;
+
+same_rows
+---------
+t        
+(1 row)
+
+step check_parts: SELECT count(*) AS problems FROM sift.check('lpm_idx', true);
+problems
+--------
+       0
+(1 row)
+

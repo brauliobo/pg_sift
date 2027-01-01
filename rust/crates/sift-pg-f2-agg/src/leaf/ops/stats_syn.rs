@@ -44,27 +44,37 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     fgen: &mut u64,
     fblk: &mut u32,
     tparts: &mut u32,
-) {
+) -> Result<(), SiftError> {
     let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
     let ca = unsafe {
         leaf::preaggregate::AggCardLeaf { oid0: 15, flag0: true, arg0: cr.cast_mut(), ..Default::default() }.query()
     };
-    let plan_m = plan.cast_mut();
-    let pa = unsafe { leaf::preaggregate::Partitions::new(plan_m.cast()).query() };
-    let an = unsafe { leaf::preaggregate::PlanPartAnchor::new(14, plan_m.cast()).query() };
-    *slabs = pa.flag0;
+    let plan_ref = unsafe { &*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>() };
+    let mut fg = 0u64;
+    let mut fb = sift_abi::pg::INVALID_BLOCK_NUMBER;
+    for i in 0..plan_ref.npartitions() {
+        if let core::ops::ControlFlow::Break((g, b)) = plan_ref.visit_parts(unsafe { &*rel }, i, |d| {
+            core::ops::ControlFlow::Break((d.part_gen, d.header_blk))
+        })? {
+            fg = g;
+            fb = b;
+            break;
+        }
+    }
+    *slabs = plan_ref.slabs_in_memory;
     *ncols = ca.index0;
     *timed = ca.flag0;
     *shash = ca.oid0;
-    *nparts = pa.index0;
+    *nparts = plan_ref.npartitions;
     *loc = CRelFileLocator { spc_oid: ra.oid3, db_oid: ra.oid4, rel_number: ra.oid5 };
-    *mver = pa.value0;
-    *trows = pa.value1;
-    *tdead = pa.value2;
-    *tbytes = pa.value3;
-    *fgen = an.value0;
-    *fblk = an.oid0;
-    *tparts = an.oid1;
+    *mver = plan_ref.manifest_version;
+    *trows = plan_ref.total_rows;
+    *tdead = plan_ref.total_dead;
+    *tbytes = plan_ref.total_bytes;
+    *fgen = fg;
+    *fblk = fb;
+    *tparts = plan_ref.total_nparts() as u32;
+    Ok(())
 }
 
 pub(super) unsafe fn alloc_card_view(

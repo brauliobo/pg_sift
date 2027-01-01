@@ -164,8 +164,13 @@ pub fn sql_plan_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let cx = pg_xact_ctx(0)?.cur_cx;
     let c = requests::PlanCache { relation: (rel.raw()).cast(), context: (cx).cast(), ..Default::default() }.run()?;
     let snap = unsafe { &*c.plan.cast::<CPlanSnap>() };
-    let lists = unsafe { crate::guard::opt_slice(snap.partlists, snap.npartitions as usize) };
-    let nparts = lists.iter().map(|list| i64::from(list.nparts)).sum();
+    let mut nparts = 0i64;
+    for pi in 0..snap.npartitions() {
+        let _ = snap.visit_parts(unsafe { &*rel.raw() }, pi, |_| {
+            nparts += 1;
+            core::ops::ControlFlow::Continue::<()>(())
+        })?;
+    }
     let v =
         [d_i32(snap.npartitions), d_i64(nparts), d_i64(snap.total_rows as i64), d_i64(snap.manifest_version as i64)];
     srf_put(rsi.cast(), &v, &[false; 4])?;

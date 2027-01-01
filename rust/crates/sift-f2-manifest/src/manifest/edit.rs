@@ -1,8 +1,7 @@
-//! Pure manifest edit validation, part-list drop/update application, and
+//! Pure manifest edit validation and
 //! partition split/merge transformations (`src/core/f2/manifest/{part_edit.c,split.c}`).
 
 use core::cmp::Ordering;
-use std::collections::HashMap;
 
 use sift_host::{BlockNo, SiftError};
 
@@ -60,93 +59,11 @@ pub fn merge_preserved_part_flags(prev: &SiftPartDesc, mut upd: SiftPartDesc) ->
     upd
 }
 
-/// Outcome of dropping `drop_gens` from a partition's part slice (`sift_mf_drop_parts`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct DropPartsOutcome {
-    pub kept: Vec<SiftPartDesc>,
-    pub dropped: Vec<SiftPartDesc>,
-    pub expired_remote: Vec<u64>,
-}
-
-/// Drops `drop_gens` from `parts`, preserving relative order of surviving parts
-/// and collecting dropped descriptors + remote generations to expire (`sift_mf_drop_parts`).
-pub fn drop_parts_from_slice(
-    parts: &[SiftPartDesc],
-    drop_gens: &[u64],
-    part_id: u64,
-) -> Result<DropPartsOutcome, SiftError> {
-    if drop_gens.is_empty() {
-        return Ok(DropPartsOutcome { kept: parts.to_vec(), dropped: Vec::new(), expired_remote: Vec::new() });
-    }
-    let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
-    for (i, p) in parts.iter().enumerate() {
-        gen_idx.insert(p.part_gen, i);
-    }
-    let mut gone = vec![false; parts.len()];
-    let mut dropped = Vec::with_capacity(drop_gens.len());
-    let mut expired_remote = Vec::new();
-    for &g in drop_gens {
-        let Some(&at) = gen_idx.get(&g) else {
-            return Err(SiftError::invalid(format!("partition {part_id} has no part of generation {g}")));
-        };
-        if gone[at] {
-            return Err(SiftError::invalid(format!("partition {part_id} has no part of generation {g}")));
-        }
-        gone[at] = true;
-        dropped.push(parts[at]);
-        if (parts[at].ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-            expired_remote.push(g);
-        }
-    }
-    let kept: Vec<_> = (parts.iter().enumerate()).into_iter().filter_map(|(i, &p)| (!gone[i]).then(|| p)).collect();
-    Ok(DropPartsOutcome { kept, dropped, expired_remote })
-}
-
 /// One applied part update (`prev -> updated`) returned for packed-owner bookkeeping.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct AppliedPartUpdate {
     pub prev: SiftPartDesc,
     pub updated: SiftPartDesc,
-}
-
-/// Applies `updates` (with optional CAS `expects`) in-place onto `parts`
-/// (`sift_mf_apply_updates` in `part_edit.c`).
-pub fn apply_part_updates_in_place(
-    ent: &SiftPartitionEntry,
-    parts: &mut [SiftPartDesc],
-    updates: &[SiftPartDesc],
-    expects: Option<&[SiftPartDesc]>,
-) -> Result<Vec<AppliedPartUpdate>, SiftError> {
-    if updates.is_empty() {
-        return Ok(Vec::new());
-    }
-    if let Some(exp) = expects
-        && exp.len() != updates.len()
-    {
-        return Err(SiftError::invalid("expect_parts length must match update_parts length"));
-    }
-    let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
-    for (i, p) in parts.iter().enumerate() {
-        gen_idx.insert(p.part_gen, i);
-    }
-    let mut applied = Vec::with_capacity(updates.len());
-    for (i, upd_in) in updates.iter().enumerate() {
-        let Some(&at) = gen_idx.get(&upd_in.part_gen) else {
-            return Err(SiftError::invalid(format!(
-                "partition {} has no part of generation {} to update",
-                ent.part_id, upd_in.part_gen
-            )));
-        };
-        check_part_in_partition(ent, upd_in)?;
-        if let Some(exp) = expects {
-            check_expected_part(&parts[at], &exp[i])?;
-        }
-        let prev = parts[at];
-        let upd = merge_preserved_part_flags(&prev, *upd_in);
-        parts[at] = upd;
-        applied.push(AppliedPartUpdate { prev, updated: upd });
-    }
-    Ok(applied)
 }
 
 /// Validates a partition split key against `ent` and its `parts`, mutates `ent`

@@ -148,11 +148,12 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
         let Some(part_e) = plan.partition(pi as usize) else {
             return Ok(&raw mut s.current);
         };
-        let Some(part_d) = plan.part_descs(pi as usize).get(pj as usize) else {
+        let Some(part_d) = plan.part_at(&*c.index, pi as usize, pj as usize)? else {
             return Ok(&raw mut s.current);
         };
         let _old_mcxt = PgMcxtGuard::switch(s.pcx);
-        s.current.part = sift_r3_rs_f2agg_part_open(s.c, ptr::from_ref(part_e), ptr::from_ref(part_d), s.px)?;
+        s.current.desc = part_d;
+        s.current.part = sift_r3_rs_f2agg_part_open(s.c, ptr::from_ref(part_e), &raw const s.current.desc, s.px)?;
         for k in 0..(s.spec.nkeys.min(2).max(0) as usize) {
             let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, s.key_leaf[k])?;
             s.current.keyz[k] = zout.cast();
@@ -257,11 +258,14 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
         };
         let mut parts = Vec::with_capacity(s.dev.nskip.max(1) as usize);
         for i in 0..plan.npartitions() {
-            for (j, desc) in plan.part_descs(i).iter().enumerate() {
+            let mut j = 0u32;
+            let _ = plan.visit_parts(&*(&*s.c).index, i, |desc| {
                 if sift_store_gen_skipped(s.dev.skip, s.dev.nskip, desc.part_gen) {
-                    parts.push(TopNDevPart { gen_id: desc.part_gen, slot: i as u32, idx: j as u32 });
+                    parts.push(TopNDevPart { gen_id: desc.part_gen, slot: i as u32, idx: j });
                 }
-            }
+                j += 1;
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         sort_dev_parts(&mut parts);
         let cands = opt_slice(s.dev.cand, ncand);
@@ -363,7 +367,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 }
                 tourn_run(t, src)?;
                 for i in 0..nparts {
-                    let (Some(part_e), Some(list)) = (plan.partition(i), plan.partlist(i)) else {
+                    let Some(part_e) = plan.partition(i) else {
                         continue;
                     };
                     let e = ptr::from_ref(part_e);
@@ -378,12 +382,13 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                         (&mut *s.ev).skips.partitions += 1;
                         continue;
                     }
-                    if list.nparts == 0 {
+                    if plan.partition_nparts(i) == 0 {
                         flags = 0;
                     } else if s.time_slot[0] >= 0 || (s.spec.nkeys > 1 && s.time_slot[1] >= 0) {
-                        for d in opt_slice(list.parts, list.nparts.max(0) as usize) {
+                        let _ = plan.visit_parts(&*(&*s.c).index, i, |d| {
                             flags &= u32::from(d.flags);
-                        }
+                            core::ops::ControlFlow::Continue::<()>(())
+                        })?;
                     }
                     let mut k0 = lead_bound(s, 0, &part_e.key_lo, &part_e.key_hi);
                     if !k0.known {
@@ -417,12 +422,12 @@ pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: *mut c_void, pi: u32) -
         let Some(plan) = crate::views::PlanView::from_raw((&*s.c).plan) else {
             return Ok(());
         };
-        let (Some(list), Some(part_e)) = (plan.partlist(pi as usize), plan.partition(pi as usize)) else {
+        let Some(part_e) = plan.partition(pi as usize) else {
             return Ok(());
         };
         let e = ptr::from_ref(part_e);
         let clean = time_flags(s, e)?;
-        let nparts = list.nparts.max(0) as u32;
+        let nparts = plan.partition_nparts(pi as usize) as u32;
         let order_parts = nparts > s.part_page && (s.lead_key || s.time_slot[0] >= 0);
         let mut ord = Vec::with_capacity(nparts as usize);
         let o0 = s.spec.order[0];
@@ -430,7 +435,7 @@ pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: *mut c_void, pi: u32) -
             let _old_mcxt = PgMcxtGuard::switch(s.pcx);
             s.px = pending(s, pi as usize)?;
         }
-        let parts = opt_slice(list.parts, nparts as usize);
+        let parts = plan.parts_vec(&*(&*s.c).index, pi as usize)?;
         let ev_win = ptr::from_ref(&(&*s.ev).win);
         for (ju, d) in parts.iter().enumerate() {
             let j = ju as u32;

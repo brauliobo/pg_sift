@@ -461,7 +461,7 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
         let s = arg.cast::<CSiftStoreScan>();
         let _ = run_store(ptr::null_mut(), (), || {
             let desc = (&raw const (*pin).desc).cast::<CSiftPartDesc>();
-            let p = part_new(s, host.cast(), desc, ptr::null())?;
+            let p = part_new(s, host.cast(), &*desc, ptr::null())?;
             part_read_begin(p)?;
             let (rel, store, part_id) = ((*(*s).o).rel, (*s).store, (*pin).part_id);
             let _ = pg_pin_open_and_attach(p, &*rel, store, desc, part_id)?;
@@ -681,15 +681,22 @@ pub(crate) unsafe fn dlist_foreach_parts(s: *mut CSiftStoreScan, mut f: impl FnM
 pub(crate) unsafe extern "C" fn scan_pins_gone_cb(arg: *mut c_void) {
     unsafe { dlist_foreach_parts(arg.cast::<CSiftStoreScan>(), |p| part_give_back_pin(p)) };
 }
+#[repr(C)]
+struct OwnedStorePart {
+    part: CSiftStorePart,
+    desc: CSiftPartDesc,
+}
 pub(crate) unsafe fn part_new(
     s: *mut CSiftStoreScan,
     e: *const CSiftPartitionEntry,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     px: *const sift_abi::HostPendingIndex,
 ) -> Result<*mut CSiftStorePart, SiftError> {
     unsafe {
         let (scx, view, rel) = ((*s).cx, (*s).view, (*(*s).o).rel);
-        let p = pg_alloc0(scx, size_of::<CSiftStorePart>())?.cast::<CSiftStorePart>();
+        let owned = pg_alloc0(scx, size_of::<OwnedStorePart>())?.cast::<OwnedStorePart>();
+        (*owned).desc = *d;
+        let p = &raw mut (*owned).part;
         let tv_op_tail = super::op_dispatch_scan::delta_tail(view.cast_mut().cast(), e.cast_mut().cast())?;
         let has_cd = if !tv_op_tail.is_null() {
             (*tv_op_tail.cast::<CSiftPartTailView>()).has_col_delta
@@ -701,7 +708,7 @@ pub(crate) unsafe fn part_new(
         };
         (*p).s = s;
         (*p).e = e;
-        (*p).d = d;
+        (*p).d = &raw mut (*owned).desc;
         (*p).px = px;
         (*p).has_col_delta = has_cd;
         dlist_push_head(&raw mut (*s).live, &raw mut (*p).node);

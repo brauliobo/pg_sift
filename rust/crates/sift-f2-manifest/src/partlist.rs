@@ -4,6 +4,7 @@
 //!
 //! Mirrors `src/core/f2/manifest/{partlist.c,log.c,part_edit.c}`.
 
+use core::ops::ControlFlow;
 use sift_abi::xid::fxid_older;
 use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
@@ -11,7 +12,7 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
 use crate::io::read_checked_page;
 use crate::le;
-use crate::partlist_stream::read_partlist_with;
+use crate::partlist_stream::visit_partlist_with;
 use crate::wire::{
     SIFT_COL_DELTA_ANCHOR_SIZE, SIFT_MANIFEST_TIME_COLS, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_BUILT,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_HOT, SIFT_PARTDESC_SIZE, SIFT_PARTENTRY_HAS_TIME0,
@@ -131,9 +132,13 @@ pub fn read_partlist<H: Host>(
         *buf = read_checked_page(host, rel, blk, pt, magic, g, pid)?;
         Ok(())
     };
-    let res = read_partlist_with(entry, max_pages.min(u32::MAX as usize) as u32, None, &mut reader)?;
+    let mut parts = Vec::new();
+    let res = visit_partlist_with(entry, max_pages.min(u32::MAX as usize) as u32, None, &mut reader, &mut |part| {
+        parts.push(*part);
+        Ok(ControlFlow::Continue(()))
+    })?;
     Ok(PartListRead {
-        parts: res.parts,
+        parts,
         anchor: res.anchor,
         blocks: res.blocks,
         delta_depth: res.delta_depth,

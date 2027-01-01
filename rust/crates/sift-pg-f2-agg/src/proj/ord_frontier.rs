@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
@@ -58,14 +58,13 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         let snapshot = &*plan.cast::<CPlanSnapshot>();
         let npart = snapshot.npartitions;
         let parts: *const CSiftPartitionEntry = snapshot.partitions;
-        let plists = snapshot.partlists;
         let mut total = 0;
         for i in first.max(0)..npart {
             let pe = &*parts.add(i as usize);
             if !sift_manifest_overlaps(pe.key_lo.as_ptr(), pe.key_hi.as_ptr(), ptr::null(), hi) {
                 break;
             }
-            total += (*plists.add(i as usize)).nparts;
+            total += snapshot.partition_nparts(i as usize) as c_int;
         }
         let mut str_ptr1: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_f2_staged_index(staged.cast_mut(), (&raw mut str_ptr1).cast(), nstaged, err)
@@ -118,9 +117,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let e_ref = &*e;
         let tv = tails.add(pi as usize);
         let tv_ref = &*tv;
-        let list = &*snapshot.partlists.add(pi as usize);
-        let nparts: c_int = list.nparts;
-        let lparts: *const CSiftPartDesc = list.parts;
+        let nparts: c_int = snapshot.partition_nparts(pi as usize) as c_int;
         let hi = if state.keys.hull.has_hi { (&raw mut state.keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
         if !sift_manifest_overlaps(e_ref.key_lo.as_ptr(), e_ref.key_hi.as_ptr(), ptr::null(), hi) {
             return -1;
@@ -220,8 +217,9 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let hcd = tv_ref.has_col_delta;
         let cd_flags = tv_ref.col_delta.flags;
         let entries = crate::guard::opt_slice_mut(arr, nparts as usize);
-        for (p, entry) in entries.iter_mut().enumerate() {
-            let d = lparts.add(p);
+        let mut at = 0;
+        let result = snapshot.visit_parts(&*rel, pi as usize, |desc| {
+            let d = ptr::from_ref(desc);
             let mut pwr = expr::F2AsPartWanted {
                 part: s.cast(),
                 keys: sel.view,
@@ -229,7 +227,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 ..Default::default()
             };
             if sift_f2as_part_wanted(&mut pwr, err) != SiftStatus::Ok {
-                return 0;
+                return core::ops::ControlFlow::Break(());
             }
             let wanted = pwr.wanted;
             let mut in_t = false;
@@ -243,7 +241,12 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 let mut st1 = expr::F2AsScanStat { statistic: 3, amount: 1 };
                 let _ = sift_f2as_scan_stat(&mut st1, err);
             }
-            entry.write(CFrontierPartInfo { desc: d, has_col_delta: hcd, cd_flags, wanted, in_time: in_t });
+            entries[at].write(CFrontierPartInfo { desc: *desc, has_col_delta: hcd, cd_flags, wanted, in_time: in_t });
+            at += 1;
+            core::ops::ControlFlow::Continue(())
+        });
+        if crate::common::or_err(err, result, core::ops::ControlFlow::Break(())).is_break() {
+            return 0;
         }
         *pinfo_out = arr.cast();
         *nparts_out = nparts;

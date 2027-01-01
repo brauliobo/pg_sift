@@ -44,6 +44,7 @@ TESTING_REGRESS += table/f2/col_delta_vacuum
 TESTING_REGRESS += table/f2/compact_frozen_l1
 TESTING_REGRESS += table/f2/copy_schema_evol
 TESTING_REGRESS += table/f2/cursor_release_order
+TESTING_REGRESS += table/f2/delete_memory
 TESTING_REGRESS += table/f2/delta_maintenance
 TESTING_REGRESS += table/f2/dml_error_release
 TESTING_REGRESS += table/f2/drop_in_txn

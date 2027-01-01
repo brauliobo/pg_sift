@@ -277,12 +277,30 @@ pub(crate) unsafe fn pull_begin_entry(
     unsafe {
         let ecx = pf::<*mut HostMemCtx>(p, OFF_ECX);
         host_mcxt_reset(ecx)?;
-        let (parts_arr, tails_arr, lists_arr) = (
+        let (parts_arr, tails_arr) = (
             plan.partitions.cast::<CSiftPartitionEntry>(),
             plan.tails.cast::<CSiftPartTailView>(),
-            plan.partlists.cast::<CSiftPlanPartList>(),
         );
-        let (mver, e, tv, list) = (plan.manifest_version, parts_arr.add(ent), tails_arr.add(ent), lists_arr.add(ent));
+        let index = pf::<*mut HostRel>(p, OFF_INDEX);
+        let pvec = plan.parts_vec(&*index, ent)?;
+        let list_ptr =
+            crate::common::host_alloc_in(ecx, size_of::<CSiftPlanPartList>(), 8, true).cast::<CSiftPlanPartList>();
+        let parts_buf = if pvec.is_empty() {
+            ptr::null_mut()
+        } else {
+            let buf = crate::common::host_alloc_in(ecx, pvec.len() * size_of::<CSiftPartDesc>(), 8, false)
+                .cast::<CSiftPartDesc>();
+            sift_pg_base::guard::copy_opt(pvec.as_ptr(), buf, pvec.len());
+            buf
+        };
+        let (mver, e, tv) = (plan.manifest_version, parts_arr.add(ent), tails_arr.add(ent));
+        *list_ptr = CSiftPlanPartList {
+            part_id: (*e).part_id,
+            manifest_gen: (*e).manifest_gen,
+            nparts: pvec.len() as c_int,
+            parts: parts_buf,
+        };
+        let list: *const CSiftPlanPartList = list_ptr;
         let (e_ref, tv_ref) = (&*e, &*tv);
         let l0_head = tv_ref.l0_head;
         let spec = pspec(p);

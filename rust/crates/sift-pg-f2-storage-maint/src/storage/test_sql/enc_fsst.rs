@@ -384,9 +384,9 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut cnt = 0i32;
-        for i in 0..plan.npartitions as usize {
-            let (part_id, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
+        for i in 0..plan.npartitions() {
+            let part_id = (*plan.partitions.add(i)).part_id;
+            for d in plan.parts_vec(&*rel.raw(), i)? {
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
                 let dicts = part_dicts_rs(rel.raw(), part)?;
                 if !dicts.is_null() {
@@ -411,9 +411,9 @@ pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         let mut bytes = [[0i64; 32]; 64];
         let mut nrows = [[0i64; 32]; 64];
         let mut nchunks = 0usize;
-        for i in 0..plan.npartitions as usize {
-            let (part_id, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
+        for i in 0..plan.npartitions() {
+            let part_id = (*plan.partitions.add(i)).part_id;
+            for d in plan.parts_vec(&*rel.raw(), i)? {
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
                 let ng = (*part).hdr().ngranules;
                 for g in 0..ng {

@@ -15,8 +15,8 @@ use crate::f2::engines::{sift_rs_f2_analyze_blk_range, sift_rs_f2_scan_next_sel}
 use crate::f2::mvcc::{sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule, sift_rs_tbl_f2_vis_scan_dirty_row};
 use crate::f2::page_sample::{sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
 use crate::f2::scan_prune::{
-    CScanRoot, sift_rs_scan_freeze_parts, sift_rs_tbl_f2_parallelscan_reinitialize, sift_rs_tbl_f2_prune_granule,
-    sift_rs_tbl_f2_prune_part, sift_rs_tbl_f2_prune_rows, sift_rs_tbl_f2_prune_slab,
+    CScanRoot, sift_rs_tbl_f2_parallelscan_reinitialize, sift_rs_tbl_f2_prune_granule, sift_rs_tbl_f2_prune_part,
+    sift_rs_tbl_f2_prune_rows, sift_rs_tbl_f2_prune_slab,
 };
 use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
 use crate::f2::vac_dml_scan::{
@@ -125,7 +125,7 @@ struct ParImage {
 }
 #[derive(Copy, Clone)]
 struct ValidatePart {
-    desc: *const CSiftPartDesc,
+    desc: CSiftPartDesc,
     partition: usize,
 }
 struct ValidateParts {
@@ -241,8 +241,8 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
         if fr {
             view = unsafe { sift_f2_parallel_view(rel, store, cx.cast()) };
             let v = unsafe { &*view };
-            for i in 0..v.npartitions.max(0) as usize {
-                let np = unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
+            for i in 0..v.npartitions() {
+                let np = v.partition_nparts(i);
                 let ncd = unsafe { (*v.tails.add(i)).ncd_entries } as usize;
                 bytes = bytes
                     .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
@@ -285,7 +285,7 @@ pub unsafe fn sc_par_init_try(
     };
     d_op(15, &mut CSiftF2PgIo { p0: rel.cast(), p1: pscan.cast(), a: 0, ..Default::default() })?;
     if !im.view.is_null() {
-        unsafe { sift_rs_scan_freeze_parts(pscan.cast(), im.view.cast(), im.bytes) };
+        unsafe { crate::leaf::scan_prune::sp_freeze_parts(&*rel, pscan.cast(), &*im.view.cast(), im.bytes) }?;
     } else {
         let cur = unsafe { crate::host::sift_r3_mcxt_current() };
         let _ = d_op(22, &mut CSiftF2PgIo { p0: rel.cast(), p1: cur.cast(), ..Default::default() })?;
@@ -329,17 +329,13 @@ pub unsafe fn sc_validate_window_try(
                 s.view = view_matching_res(s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)?;
             }
             let (v, mut parts) = (&*s.view, Vec::new());
-            for (p, pl) in
-                (sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize)).iter().enumerate()
-            {
-                for i in 0..pl.nparts.max(0) as usize {
-                    parts.push(ValidatePart { desc: pl.parts.add(i), partition: p });
-                }
+            for p in 0..v.npartitions() {
+                let _ = v.visit_parts(&*s.rel, p, |&desc| {
+                    parts.push(ValidatePart { desc, partition: p });
+                    core::ops::ControlFlow::Continue::<()>(())
+                })?;
             }
-            sift_host::sort::sort_by_key(&mut parts[..], |vp| {
-                let d = &*vp.desc;
-                if d.tid_max != 0 { d.tid_min } else { 0 }
-            });
+            sift_host::sort::sort_by_key(&mut parts[..], |vp| if vp.desc.tid_max != 0 { vp.desc.tid_min } else { 0 });
             s.validate_parts = Some(ValidateParts { parts, begin: 0, end: 0, next: 0 });
         }
         let vp = s
@@ -349,7 +345,7 @@ pub unsafe fn sc_validate_window_try(
         let mut keep = vp.end;
         for i in (vp.begin..vp.end).rev() {
             let p = vp.parts[i];
-            if !part_tid_excludes(&*p.desc, s.mintid, s.maxtid) {
+            if !part_tid_excludes(&p.desc, s.mintid, s.maxtid) {
                 keep -= 1;
                 vp.parts[keep] = p;
             }
@@ -357,7 +353,7 @@ pub unsafe fn sc_validate_window_try(
         vp.begin = keep;
         vp.next = keep;
         for p in &vp.parts[vp.end..] {
-            let d = &*p.desc;
+            let d = &p.desc;
             let k = if d.tid_max != 0 { d.tid_min } else { 0 };
             if k > s.maxtid {
                 break;

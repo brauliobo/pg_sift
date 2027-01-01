@@ -56,11 +56,12 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         bloom = open_cd_vis(base_rel.cast(), bloom, vis.as_mut_ptr().cast());
         let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
         let mut count: c_int = 0;
-        for (i, list) in pv.partlists().iter().enumerate() {
-            let i = i as c_int;
-            for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
+        let mut current = true;
+        for i in 0..pv.npartitions() {
+            let ic = i as c_int;
+            let Ok(flow) = pv.visit_parts(&*base_rel, i, |part| {
                 if part.level == 0 {
-                    continue;
+                    return core::ops::ControlFlow::Continue(());
                 }
                 #[cfg(feature = "testing")]
                 {
@@ -68,16 +69,17 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                 }
                 count += 1;
                 if !unchanged.is_null() && sift_u64set_has(unchanged.cast(), part.part_gen) {
-                    continue;
+                    return core::ops::ControlFlow::Continue(());
                 }
                 let old = sift_derived_record(ledger, part.part_gen);
                 if old.is_null() {
-                    return false;
+                    current = false;
+                    return core::ops::ControlFlow::Break(());
                 }
                 let src = sift_derived_source_part(
                     base_rel.cast(),
                     plan.cast(),
-                    i,
+                    ic,
                     core::ptr::from_ref(part).cast(),
                     bloom,
                     vis.as_mut_ptr().cast(),
@@ -93,8 +95,15 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     plan.cast(),
                     spec,
                 ) {
-                    return false;
+                    current = false;
+                    return core::ops::ControlFlow::Break(());
                 }
+                core::ops::ControlFlow::Continue(())
+            }) else {
+                return false;
+            };
+            if flow.is_break() || !current {
+                return false;
             }
         }
         count == prev_gens

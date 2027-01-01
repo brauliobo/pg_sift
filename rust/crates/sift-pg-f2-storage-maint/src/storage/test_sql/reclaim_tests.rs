@@ -384,12 +384,11 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let res = (|| -> Result<u32, SiftError> {
             let mut nparts = 0u32;
             let mut lazy = true;
-            let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
-            let plan_lists = sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
-            for (part_ent, plist) in plan_parts.iter().zip(plan_lists) {
+            let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions());
+            for (pi, part_ent) in plan_parts.iter().enumerate() {
                 let pid = part_ent.part_id;
-                let pdescs = sift_pg_base::guard::opt_slice_mut(plist.parts, plist.nparts.max(0) as usize);
-                for pd in pdescs {
+                let mut pdescs = plan.parts_vec(&*rel.raw(), pi)?;
+                for pd in &mut pdescs {
                     let pin = pin_part(&rel, store, pd, pid)?;
                     let pin_ref = &*pin;
                     let is_lazy = pin_ref.tidx.get().is_null()
@@ -448,15 +447,14 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let store = sc.store.cast::<CSiftF2Store>();
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut tested = false;
-        let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
-        let plan_lists = sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
-        for (part_ent, plist) in plan_parts.iter().zip(plan_lists) {
+        let plan_parts = sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions());
+        for (pi, part_ent) in plan_parts.iter().enumerate() {
             if tested {
                 break;
             }
             let pid = part_ent.part_id;
-            let pdescs = sift_pg_base::guard::opt_slice_mut(plist.parts, plist.nparts.max(0) as usize);
-            for pd in pdescs {
+            let mut pdescs = plan.parts_vec(&*rel.raw(), pi)?;
+            for pd in &mut pdescs {
                 if tested {
                     break;
                 }

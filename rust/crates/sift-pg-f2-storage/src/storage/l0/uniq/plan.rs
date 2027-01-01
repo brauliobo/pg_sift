@@ -31,11 +31,6 @@ pub struct UniquePlan<'a>(&'a CSiftPlanSnapshot);
 pub(super) struct PartList<'a>(SiftPlanPartList, PhantomData<&'a [CSiftPartDesc]>);
 
 impl<'a> PartList<'a> {
-    pub(super) fn parts(&self) -> &'a [CSiftPartDesc] {
-        // SAFETY: the list was made from a slice of this length, or belongs to a plan.
-        unsafe { opt_slice(self.0.parts, self.0.nparts as usize) }
-    }
-
     /// The same partition with other parts.
     pub(super) const fn with_parts(self, parts: &'a [CSiftPartDesc]) -> Self {
         Self(SiftPlanPartList { nparts: parts.len() as i32, parts: parts.as_ptr().cast_mut(), ..self.0 }, PhantomData)
@@ -118,9 +113,35 @@ impl<'a> UniquePlan<'a> {
         unsafe { opt_slice(self.0.partitions, self.len()) }
     }
 
-    pub(super) fn lists(self) -> &'a [PartList<'a>] {
-        // SAFETY: as above, and each list belongs to the plan.
-        unsafe { opt_slice(self.0.partlists.cast(), self.len()) }
+    pub(super) fn visit_parts<T>(
+        self,
+        rel: &HostRel,
+        partition: usize,
+        f: impl FnMut(&CSiftPartDesc) -> core::ops::ControlFlow<T>,
+    ) -> Result<core::ops::ControlFlow<T>, SiftError> {
+        self.0.visit_parts(rel, partition, f)
+    }
+
+    pub(super) fn part_at(
+        self,
+        rel: &HostRel,
+        partition: usize,
+        at: usize,
+    ) -> Result<Option<CSiftPartDesc>, SiftError> {
+        self.0.part_at(rel, partition, at)
+    }
+
+    pub(super) fn list_stub(self, partition: usize) -> PartList<'a> {
+        let ent = &self.partitions()[partition];
+        PartList(
+            sift_pg_base::abi::sift_types::SiftPlanPartList {
+                part_id: ent.part_id,
+                manifest_gen: ent.manifest_gen,
+                nparts: 0,
+                parts: ptr::null_mut(),
+            },
+            core::marker::PhantomData,
+        )
     }
 
     fn tails(self) -> Option<&'a [CSiftPartTailView]> {
@@ -136,7 +157,7 @@ impl<'a> UniquePlan<'a> {
     }
 
     pub(super) fn is_empty(self) -> bool {
-        self.slabs().all(|slab| slab == INVALID_BLOCK_NUMBER) && self.lists().iter().all(|list| list.parts().is_empty())
+        self.slabs().all(|slab| slab == INVALID_BLOCK_NUMBER) && self.0.total_nparts() == 0
     }
 
     pub(super) fn reach(self, range: &CF2KeyRange) -> KeyReach {
@@ -161,19 +182,18 @@ impl<'a> UniquePlan<'a> {
         if partitions.len() != lists.len() {
             return Err(SiftError::invariant("a plan needs one list of parts for each partition"));
         }
-        Ok(Self(memory.alloc(CSiftPlanSnapshot {
-            npartitions: lists.len() as i32,
-            partitions: partitions.as_ptr().cast_mut(),
-            partlists: lists.as_ptr().cast_mut().cast(),
-            tails: tails.map_or(ptr::null(), <[_]>::as_ptr),
-            part_id_ht: ptr::null_mut(),
-            part_id_mask: 0,
-            nscopes: 0,
-            scopes: ptr::null_mut(),
-            card_view: ptr::null_mut(),
-            fingerprinted: false,
-            ..*self.0
-        })?))
+        let mut next = *self.0;
+        next.npartitions = lists.len() as i32;
+        next.partitions = partitions.as_ptr().cast_mut();
+        unsafe { next.set_raw_partlists(lists.as_ptr().cast_mut().cast()) };
+        next.tails = tails.map_or(ptr::null(), <[_]>::as_ptr);
+        next.part_id_ht = ptr::null_mut();
+        next.part_id_mask = 0;
+        next.nscopes = 0;
+        next.scopes = ptr::null_mut();
+        next.card_view = ptr::null_mut();
+        next.fingerprinted = false;
+        Ok(Self(memory.alloc(next)?))
     }
 
     /// The plan without the slabs of these partitions.
@@ -186,8 +206,10 @@ impl<'a> UniquePlan<'a> {
             partitions[at].l0_slab_blk = INVALID_BLOCK_NUMBER;
             tails[at].l0_head = INVALID_BLOCK_NUMBER;
         }
-        let (partitions, tails) = (partitions.as_mut_ptr(), tails.as_ptr());
-        Ok(Self(memory.alloc(CSiftPlanSnapshot { partitions, tails, ..*self.0 })?))
+        let mut next = *self.0;
+        next.partitions = partitions.as_mut_ptr();
+        next.tails = tails.as_ptr();
+        Ok(Self(memory.alloc(next)?))
     }
 
     pub(super) const fn has_slabs(self) -> bool {

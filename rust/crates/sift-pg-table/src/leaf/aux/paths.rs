@@ -241,16 +241,16 @@ pub unsafe fn pth_ready_try(
         }
         let s = &*snap;
         let mut all_ok = true;
-        for i in 0..s.npartitions.max(0) as usize {
+        for i in 0..s.npartitions() {
             if !all_ok {
                 break;
             }
-            let (pl, pid) = (&*s.partlists.add(i), (*s.partitions.add(i)).part_id as u32);
-            for k in 0..pl.nparts.max(0) as usize {
+            let pid = (*s.partitions.add(i)).part_id as u32;
+            let parts = s.parts_vec(&*rel, i)?;
+            for d in &parts {
                 if !all_ok {
                     break;
                 }
-                let d = &*pl.parts.add(k);
                 if sift_rs_f2_path_ready_has(store_p, d.part_gen) {
                     continue;
                 }

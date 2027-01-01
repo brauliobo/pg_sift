@@ -339,7 +339,7 @@ pub(crate) unsafe fn walk_units_impl(
             return super::op_dispatch_ops::scan_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn_cb, arg);
         }
         let staged_px = if want_px { sift_f2_staged_index(staged, nstaged) } else { ptr::null_mut() };
-        let tails_field = { *plan.byte_add(size_of::<CPlanSnapshotPrefix>()).cast::<*const CSiftPartTailView>() };
+        let tails_field = (*plan).tails;
         let tails = if !tails_field.is_null() {
             tails_field
         } else {
@@ -350,9 +350,9 @@ pub(crate) unsafe fn walk_units_impl(
         let nparts_total = (*plan).npartitions;
         for i in first..nparts_total {
             check_interrupts()?;
-            let e = (*plan).partitions.add(i as usize);
-            let list = &*(*plan).partlists.add(i as usize);
-            let tv = tails.add(i as usize);
+            let iu = i as usize;
+            let e = (*plan).partitions.add(iu);
+            let tv = tails.add(iu);
             if !sift_manifest_overlaps((*e).key_lo.as_ptr(), (*e).key_hi.as_ptr(), ptr::null(), info.keys_hi) {
                 break;
             }
@@ -366,7 +366,7 @@ pub(crate) unsafe fn walk_units_impl(
                 && sift_f2_l0_bounds_wanted(tv.cast(), info.keys_ptr.cast(), info.time_ptr.cast(), key_sig);
             if !in_window && !slab_ok {
                 sift_scan_pg_stat(STAT_PARTITIONS_TIME_SKIPPED, 1);
-                sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, list.nparts.max(0) as u64);
+                sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, (*plan).partition_nparts(iu) as u64);
                 continue;
             }
             let mut px: *mut HostPendingIndex = ptr::null_mut();
@@ -380,18 +380,7 @@ pub(crate) unsafe fn walk_units_impl(
                 }
             }
             let mut pxg = PxGuard(ptr::null_mut(), staged_px);
-            for p in 0..=list.nparts {
-                let d = if p < list.nparts { list.parts.add(p as usize) } else { ptr::null() };
-                if d.is_null() {
-                    if !slab_ok || !slab_wanted_impl(rel, s, e, tv)? {
-                        continue;
-                    }
-                } else if !sift_f2_part_wanted(s.as_ptr(), tv, d) {
-                    continue;
-                } else if !in_window || !sift_f2_part_meets_time(d.cast(), &win as *const CF2TimeWin) {
-                    sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, 1);
-                    continue;
-                }
+            let mut invoke_unit = |d: *const CSiftPartDesc| -> Result<(), SiftError> {
                 if want_px && !loaded {
                     px = super::op_dispatch_ops::scan_pending_index_head(
                         rel,
@@ -404,7 +393,22 @@ pub(crate) unsafe fn walk_units_impl(
                     loaded = true;
                 }
                 let unit = CF2Unit { e, d, px, tv, manifest_ver: (*plan).manifest_version };
-                super::op_dispatch_ops::scan_invoke_unit_cb(rel, s, fn_cb, &raw const unit, arg)?;
+                super::op_dispatch_ops::scan_invoke_unit_cb(rel, s, fn_cb, &raw const unit, arg)
+            };
+            let _ = (*plan).try_visit_parts(rel, iu, |d| {
+                let dp: *const CSiftPartDesc = d;
+                if !sift_f2_part_wanted(s.as_ptr(), tv, dp) {
+                    return Ok(core::ops::ControlFlow::Continue(()));
+                }
+                if !in_window || !sift_f2_part_meets_time(dp.cast(), &win as *const CF2TimeWin) {
+                    sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, 1);
+                    return Ok(core::ops::ControlFlow::Continue(()));
+                }
+                invoke_unit(dp)?;
+                Ok(core::ops::ControlFlow::Continue::<()>(()))
+            })?;
+            if slab_ok && slab_wanted_impl(rel, s, e, tv)? {
+                invoke_unit(ptr::null())?;
             }
             drop(pxg);
         }

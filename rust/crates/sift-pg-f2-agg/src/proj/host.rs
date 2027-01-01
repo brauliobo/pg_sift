@@ -211,7 +211,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
             };
             let nseg: c_int = plan_view.npartitions() as c_int;
             let mver: u64 = plan_view.manifest_version();
-            let total: usize = plan_view.partlists().iter().map(|pl| pl.nparts.max(0) as usize).sum();
+            let total: usize = plan_view.total_nparts();
             let cap = total.max(1);
             let nseg_u = plan_view.npartitions();
             {
@@ -252,7 +252,6 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     continue;
                 };
                 let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
-                let lparts = plan_view.part_descs(i);
                 let mut win = [0u8; 40];
 
                 *b_ref.seg_start.add(i) = b_ref.n;
@@ -276,7 +275,11 @@ pub unsafe fn sift_r3_pg_host_base_build(
                         Ok(true) => {}
                     }
                 }
-                for lp_ref in lparts {
+                let lparts = crate::common::or_err(err, plan_view.parts_vec(&*h.rel, i), Vec::new());
+                if crate::common::err_failed(err) {
+                    return;
+                }
+                for lp_ref in &lparts {
                     let lp = ptr::from_ref(lp_ref);
                     if !h.filter.is_null() {
                         let matches = expr::part_matches(

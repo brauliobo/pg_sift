@@ -242,19 +242,25 @@ impl<'c> PartsFilter<'c> {
     ) -> Result<(), SiftError> {
         self.torn = true;
         let (mut kept, mut small_rows, mut missing) = (Vec::new(), 0, Vec::new());
-        for (partition, list) in plan.lists().iter().enumerate() {
-            for (at, part) in list.parts().iter().enumerate().filter(|(_, part)| part.nrows <= PART_ROWS_MAX) {
-                if part.nrows <= COMMON_ROWS_MAX {
-                    small_rows += part.nrows;
-                }
-                match self.find(&part_id(part)) {
-                    Some(known) => kept.push((known, partition, at)),
-                    None if cover && reach.partitions.contains(&partition) && reach.meets(part) => {
-                        missing.push((partition, at));
+        for partition in 0..plan.len() {
+            let mut at = 0usize;
+            let _ = plan.visit_parts(rows.index, partition, |part| {
+                let idx = at;
+                at += 1;
+                if part.nrows <= PART_ROWS_MAX {
+                    if part.nrows <= COMMON_ROWS_MAX {
+                        small_rows += part.nrows;
                     }
-                    None => {}
+                    match self.find(&part_id(part)) {
+                        Some(known) => kept.push((known, partition, idx)),
+                        None if cover && reach.partitions.contains(&partition) && reach.meets(part) => {
+                            missing.push((partition, idx, *part));
+                        }
+                        None => {}
+                    }
                 }
-            }
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
         }
         kept.truncate(COVERED_MAX);
         let mut before = core::mem::replace(&mut self.covered, PgVec::new_in(memory))
@@ -269,13 +275,12 @@ impl<'c> PartsFilter<'c> {
         drop(before);
         let taken = self.fit_common(small_rows, &now, memory)?;
         now.truncate(taken);
-        for (partition, at) in missing {
+        for (partition, at, part) in missing {
             if self.full || now.len() >= COVERED_MAX {
                 break;
             }
-            let part = &plan.lists()[partition].parts()[at];
-            match self.cover(rows, plan.partitions()[partition].part_id, part, memory)? {
-                Some((bloom, tags)) => now.push(Covered { id: part_id(part), partition, part: at, bloom, tags }),
+            match self.cover(rows, plan.partitions()[partition].part_id, &part, memory)? {
+                Some((bloom, tags)) => now.push(Covered { id: part_id(&part), partition, part: at, bloom, tags }),
                 None => self.full = true,
             }
         }
@@ -284,33 +289,52 @@ impl<'c> PartsFilter<'c> {
         for covered in now {
             self.covered.push(covered)?;
         }
-        self.list_others(plan, memory)?;
+        self.list_others(rows.index, plan, memory)?;
         self.parts_print = Some(plan.parts_print());
         self.torn = false;
         Ok(())
     }
 
     /// Lists the parts that have no filter.
-    fn list_others(&mut self, plan: UniquePlan<'_>, memory: McxtRef<'c>) -> Result<(), SiftError> {
-        let parts =
-            plan.lists().iter().enumerate().flat_map(|(at, list)| list.parts().iter().map(move |part| (at, part)));
-        let others: Vec<_> = parts.filter(|(_, part)| self.find(&part_id(part)).is_none()).collect();
+    fn list_others(
+        &mut self,
+        index: &sift_abi::HostRel,
+        plan: UniquePlan<'_>,
+        memory: McxtRef<'c>,
+    ) -> Result<(), SiftError> {
+        let mut others = Vec::new();
+        for at in 0..plan.len() {
+            let _ = plan.visit_parts(index, at, |part| {
+                if self.find(&part_id(part)).is_none() {
+                    others.push((at, *part));
+                }
+                core::ops::ControlFlow::Continue::<()>(())
+            })?;
+        }
         let mut list = PgVec::with_capacity_in(memory, others.len())?;
         for (partition, part) in others {
-            list.push((partition, *part))?;
+            list.push((partition, part))?;
         }
         (self.others, self.visibility_print) = (list, plan.visibility_print());
         Ok(())
     }
 
     /// The parts of the plan that can hold the key.
-    fn candidates<'p>(&'p self, plan: UniquePlan<'p>, tag: u32) -> Vec<(usize, &'p CSiftPartDesc)> {
-        let mut found: Vec<_> = self.others.iter().map(|(partition, part)| (*partition, part)).collect();
+    fn candidates(
+        &self,
+        index: &sift_abi::HostRel,
+        plan: UniquePlan<'_>,
+        tag: u32,
+    ) -> Result<Vec<(usize, CSiftPartDesc)>, SiftError> {
+        let mut found: Vec<_> = self.others.iter().map(|&(partition, part)| (partition, part)).collect();
         let common = self.common.as_ref().is_some_and(|common| common.can_hold(tag));
         let holds = |part: &&Covered<'_>| (common || part.tags.is_none()) && bloom::has_tag(&part.bloom, tag);
-        let hits = self.covered.iter().filter(holds);
-        found.extend(hits.map(|hit| (hit.partition, &plan.lists()[hit.partition].parts()[hit.part])));
-        found
+        for hit in self.covered.iter().filter(holds) {
+            if let Some(part) = plan.part_at(index, hit.partition, hit.part)? {
+                found.push((hit.partition, part));
+            }
+        }
+        Ok(found)
     }
 }
 
@@ -318,20 +342,20 @@ impl<'c> PartsFilter<'c> {
 fn narrowed<'a>(
     plan: UniquePlan<'a>,
     reach: &KeyReach,
-    mut parts: Vec<(usize, &CSiftPartDesc)>,
+    mut parts: Vec<(usize, CSiftPartDesc)>,
     memory: McxtRef<'a>,
 ) -> Result<UniquePlan<'a>, SiftError> {
     parts.retain(|(at, part)| reach.partitions.contains(at) && (!reach.bounded || reach.meets(part)));
     sort_by_key(&mut parts[..], |(at, _)| *at);
     let mut copies = PgVec::with_capacity_in(memory, parts.len())?;
     for (_, part) in &parts {
-        copies.push(**part)?;
+        copies.push(*part)?;
     }
     let mut copies: &'a [CSiftPartDesc] = copies.into_slice()?.leak();
     let mut lists = Vec::with_capacity(reach.partitions.len());
     for at in reach.partitions.clone() {
         let (own, rest) = copies.split_at(parts.iter().filter(|(of, _)| *of == at).count());
-        lists.push(plan.lists()[at].with_parts(own));
+        lists.push(plan.list_stub(at).with_parts(own));
         copies = rest;
     }
     plan.with_parts(reach.partitions.clone(), memory.alloc_slice(&lists)?, memory)
@@ -365,7 +389,7 @@ fn ready(
         if changed {
             filter.refresh(rows, plan, reach, cover, memory)?;
         } else if !filter.others.is_empty() && filter.visibility_print != plan.visibility_print() {
-            filter.list_others(plan, memory)?;
+            filter.list_others(rows.index, plan, memory)?;
         }
         Ok::<_, SiftError>(changed)
     })?;
@@ -402,12 +426,21 @@ pub(super) fn without_parts<'a>(
         && ready(&mut filter, rows, plan, reach, cover)?
     {
         sift_r3_uniq_phase_visit(1);
-        return filter.with(|_, filter| narrowed(plan, reach, filter.candidates(plan, bloom::tag(key)), memory));
+        return filter.with(|_, filter| {
+            let cands = filter.candidates(rows.index, plan, bloom::tag(key))?;
+            narrowed(plan, reach, cands, memory)
+        });
     }
     sift_r3_uniq_phase_visit(1);
     if !reach.bounded {
         return Ok(plan);
     }
-    let parts = |at: usize| plan.lists()[at].parts().iter().map(move |part| (at, part));
-    narrowed(plan, reach, reach.partitions.clone().flat_map(parts).collect(), memory)
+    let mut all = Vec::new();
+    for at in reach.partitions.clone() {
+        let _ = plan.visit_parts(rows.index, at, |part| {
+            all.push((at, *part));
+            core::ops::ControlFlow::Continue::<()>(())
+        })?;
+    }
+    narrowed(plan, reach, all, memory)
 }

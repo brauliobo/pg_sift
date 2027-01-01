@@ -314,34 +314,35 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     break;
                 }
                 let part_id = part_e.part_id;
-                for desc in unsafe { plan.part_descs(p) } {
+                let _ = plan.try_visit_parts(unsafe { &*base.cast::<sift_abi::HostRel>() }, p, |desc| {
                     if sampled >= 64 {
-                        break;
+                        return Ok(core::ops::ControlFlow::Break(()));
                     }
                     if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
-                        continue;
+                        return Ok(core::ops::ControlFlow::Continue(()));
                     }
+                    let mut desc_copy = *desc;
                     let mut po = leaf::preaggregate::F2ViewPartOpen::new(
                         part_id as i32,
                         base.cast(),
                         store_m.cast(),
-                        ptr::from_ref(desc).cast_mut(),
+                        &raw mut desc_copy,
                     );
                     pg_try(|eb| unsafe { po.call(eb) })?;
                     let part = po.arg0;
                     if part.is_null() {
-                        continue;
+                        return Ok(core::ops::ControlFlow::Continue(()));
                     }
                     let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
                     pg_try(|eb| unsafe { sa.call(eb) })?;
                     if sa.arg0.is_null() {
-                        continue;
+                        return Ok(core::ops::ControlFlow::Continue(()));
                     }
                     let zs = sa.arg0;
                     let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
                     pg_try(|eb| unsafe { gd.call(eb) })?;
                     if gd.arg0.is_null() {
-                        continue;
+                        return Ok(core::ops::ControlFlow::Continue(()));
                     }
                     let ng = desc.ngranules;
                     let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
@@ -369,7 +370,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                             residual += 1;
                         }
                     }
-                }
+                    Ok(core::ops::ControlFlow::Continue(()))
+                })?;
             }
         }
         Ok((sampled, residual))

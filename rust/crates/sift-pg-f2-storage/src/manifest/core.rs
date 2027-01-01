@@ -1,13 +1,10 @@
-use super::{page_mut, require_rel};
+use super::require_rel;
 use crate::c::CAbiHost;
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use sift_abi::HostRel;
 use sift_f2_manifest::bounds::{BoundBytes, SIFT_BOUND_BYTES, bound_contains, bound_overlaps};
 use sift_f2_manifest::check::check_manifest_directory_with_meta;
 use sift_f2_manifest::meta::MetaPage;
-use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
-use sift_host::BlockNo;
 pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u8) -> bool {
     if lo.is_null() || hi.is_null() || key.is_null() {
         return false;
@@ -45,26 +42,6 @@ pub unsafe fn sift_rs_manifest_check(
             *out_owner_visits.add(2) = report.owner_slots_visited;
         }
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_partlist_format_page(
-    img: *mut u8,
-    part_id: u64,
-    generation: u64,
-    next_blk: u32,
-    parts: *const SiftPartDesc,
-    nparts: i32,
-    anchor: *const SiftColDeltaAnchor,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let page = page_mut(img, "sift_rs_partlist_format_page")?;
-        let slice = if nparts <= 0 || parts.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(parts, nparts.max(0) as usize)
-        };
-        let anc = anchor.as_ref();
-        format_partlist_checkpoint_page(page, part_id, generation, slice, BlockNo::new(next_blk), anc)
     }
 }
 const _: () = assert!(SIFT_BOUND_BYTES == 40);
