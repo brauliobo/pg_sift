@@ -395,23 +395,19 @@ pub unsafe fn sift_r3_pin_granule_tids(
     out: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let (part, gd) = (pin.part_ptr().cast_const(), core::ptr::from_ref(&pin.granules()[g as usize]));
+        let gd = &pin.granules()[g as usize];
+        let tids =
+            out.get_mut(..usize::from(gd.nrows)).ok_or_else(|| SiftError::invariant("short pinned TID buffer"))?;
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, pin.part_ptr())?;
         let mut lg: CLazyGranule = FromZeros::new_zeroed();
-        sift_r3_lazy_granule_open_desc(
-            sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?,
-            g,
-            &*gd,
-            &mut lg,
-        )?;
+        sift_r3_lazy_granule_open_desc(reader, g, gd, &mut lg)?;
         let _record = PgFreePtr(lg.rec.cast());
-        let tid_chunk: c_int = 0;
-        sift_r3_lazy_granule_load(&*rel, &mut lg, &[tid_chunk])?;
+        sift_r3_lazy_granule_load(rel, &mut lg, &[0])?;
         let view = sift_r3_gb_granule_open_part_try(
-            sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?,
+            reader,
             sift_pg_base::guard::opt_slice(lg.rec.cast::<u8>(), lg.gd.data_len as usize),
             Some(&lg.gd),
         )?;
-        sift_rs_granule_tids_head(&view, out)?;
-        Ok(())
+        sift_rs_granule_tids_head(&view, tids)
     }
 }
