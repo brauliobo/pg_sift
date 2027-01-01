@@ -24,13 +24,12 @@ const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
 const F_SCALARGESEL: u64 = 337;
 const SIFT_AGG_LIFT_GROUPS: f64 = 1000.0;
-pub(super) fn index_view(ix: PlanIndexOpt<'_>) -> Result<Option<CardStatsView<'_>>, SiftError> {
-    let Some(index) = sys_ref(ix).filter(|index| !index.hypothetical()) else {
-        return Ok(None);
-    };
-    let va = backend::sift_range::relation_cardinality(index.indexoid().into(), 0)?;
-    // SAFETY: the view is NULL or stays in the planner's cache while the index is planned.
-    Ok(unsafe { CardStatsView::from_raw(va.cast()) })
+pub(crate) fn with_index_view<R>(
+    ix: PlanIndexOpt<'_>,
+    read: impl FnOnce(Option<CardStatsView<'_>>) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
+    let Some(index) = sys_ref(ix).filter(|index| !index.hypothetical()) else { return read(None) };
+    crate::ile::util::with_card_view(index.indexoid(), false, read)
 }
 fn var_correlation(root: PlanRootOpt<'_>, var: Expr<'_>, lead_att: i16, strict_lead: bool) -> Result<f64, SiftError> {
     if lead_att > 0 && var.and_then(|v| v.cast::<sys::Var>()).is_some_and(|v| v.varattno() == lead_att) {
@@ -321,9 +320,7 @@ pub(crate) fn table_prune_rs(
     let share = if !bounded {
         clauses_prune(root, rel, clauses, lead_att, false)?
     } else {
-        let va = backend::sift_range::relation_cardinality(reloid.into(), 1)?;
-        // SAFETY: the view is NULL or stays in the planner's cache while the relation is planned.
-        let ts = tid_share(unsafe { CardStatsView::from_raw(va.cast()) }, lo, hi);
+        let ts = crate::ile::util::with_card_view(reloid, true, |view| Ok(tid_share(view, lo, hi)))?;
         let base_sh = if ts >= 0.0 { ts } else { block_share(reloid, lo, hi, lead_att)? };
         base_sh * clauses_prune(root, rel, rest, lead_att, false)?
     };
@@ -411,16 +408,17 @@ pub fn index_prune_rs(
     ix: PlanIndexOpt<'_>,
     clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
-    let view = index_view(ix)?;
-    let granules = match view {
-        Some(sv) => sv.get().total_granules.max(1) as f64,
-        None => {
-            let tuples = sys_ref(rel).map_or(0.0, |rel| rel.tuples());
-            (tuples.max(1.0) / (query::guc_costs().granule_rows as f64)).ceil().max(1.0)
-        }
-    };
-    let lead = lead_heap_att_rs(ix)?;
-    f_prune(root, rel, ix, view, granules, lead, clauses)
+    with_index_view(ix, |view| {
+        let granules = match view {
+            Some(sv) => sv.get().total_granules.max(1) as f64,
+            None => {
+                let tuples = sys_ref(rel).map_or(0.0, |rel| rel.tuples());
+                (tuples.max(1.0) / (query::guc_costs().granule_rows as f64)).ceil().max(1.0)
+            }
+        };
+        let lead = lead_heap_att_rs(ix)?;
+        f_prune(root, rel, ix, view, granules, lead, clauses)
+    })
 }
 pub(crate) fn parts_open_cost_rs(
     base: f64,
@@ -428,10 +426,12 @@ pub(crate) fn parts_open_cost_rs(
     ix: PlanIndexOpt<'_>,
     parts: f64,
 ) -> Result<f64, SiftError> {
-    let rows = match index_view(ix)? {
-        Some(sv) => sv.get().total_live_rows.max(1) as f64,
-        None => sys_ref(rel).map_or(0.0, |rel| rel.tuples()).max(1.0),
-    };
+    let rows = with_index_view(ix, |view| {
+        Ok(match view {
+            Some(sv) => sv.get().total_live_rows.max(1) as f64,
+            None => sys_ref(rel).map_or(0.0, |rel| rel.tuples()).max(1.0),
+        })
+    })?;
     let gc = query::guc_costs();
     Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }

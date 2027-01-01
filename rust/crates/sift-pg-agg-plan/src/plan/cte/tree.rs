@@ -320,7 +320,8 @@ struct PlannerReplacesVisitor;
 
 impl WalkVisitor for PlannerReplacesVisitor {
     #[inline(always)]
-    fn visit(&mut self, x: *mut PgNode) -> Result<WalkCtrl, SiftError> {
+    fn visit(&mut self, x: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+        let x = x.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
         let (_, k, _) = node_tags(x);
         Ok(if k == NK_PARAM || k == NK_SUBLINK { WalkCtrl::Stop } else { WalkCtrl::Recurse })
     }

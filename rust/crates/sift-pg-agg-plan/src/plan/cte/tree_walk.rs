@@ -23,10 +23,10 @@ pub enum WalkCtrl {
 
 /// Visitor trait for monomorphized hot tree walks (zero `&mut dyn FnMut` dispatch).
 pub(crate) trait WalkVisitor {
-    fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError>;
+    fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError>;
 
     #[inline(always)]
-    fn visit_tagged(&mut self, node: *mut PgNode, _ast: u8) -> Result<WalkCtrl, SiftError> {
+    fn visit_tagged(&mut self, node: crate::pg::NodeOpt<'_>, _ast: u8) -> Result<WalkCtrl, SiftError> {
         self.visit(node)
     }
 }
@@ -38,8 +38,8 @@ where
     F: FnMut(*mut PgNode) -> Result<WalkCtrl, SiftError>,
 {
     #[inline(always)]
-    fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
-        (self.0)(node)
+    fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+        (self.0)(node.node())
     }
 }
 
@@ -119,7 +119,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
         u64::from(if code == 0 { 99 } else { code }) == cx.target
     };
     if should_visit {
-        match cx.v.visit_tagged(node.node(), ast) {
+        match cx.v.visit_tagged(node, ast) {
             Ok(WalkCtrl::Stop) => return true,
             Ok(WalkCtrl::Skip) => return false,
             Ok(WalkCtrl::Recurse) => {}
@@ -139,7 +139,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
             return hit;
         }
     }
-    let mut cb = |n: *mut PgNode| cx.v.visit(n);
+    let mut cb = |n: *mut PgNode| cx.v.visit(unsafe { borrow_node(n) });
     deep_expr_fallback(node, cx.skip_const_list, cx.target, &mut cb, &mut cx.err)
 }
 
@@ -193,7 +193,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
                 continue;
             }
             if (flags & QTW_EXAMINE_RTES_BEFORE) != 0 {
-                match cx.v.visit(rte) {
+                match cx.v.visit(unsafe { borrow_node(rte) }) {
                     Ok(WalkCtrl::Stop) => return Some(true),
                     Ok(_) => {}
                     Err(e) => {
@@ -226,7 +226,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
             }
             walk!(read::rte_security_quals(crate::pg::planner_node(&rte)));
             if (flags & QTW_EXAMINE_RTES_AFTER) != 0 {
-                match cx.v.visit(rte) {
+                match cx.v.visit(unsafe { borrow_node(rte) }) {
                     Ok(WalkCtrl::Stop) => return Some(true),
                     Ok(_) => {}
                     Err(e) => {
@@ -300,7 +300,7 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
             None => Ok(hit),
         };
     }
-    let mut cb = |n: *mut PgNode| cx.v.visit(n);
+    let mut cb = |n: *mut PgNode| cx.v.visit(unsafe { borrow_node(n) });
     deep_query_fallback(node_p, flags, target, skip_const_list, &mut cb)
 }
 

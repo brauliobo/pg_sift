@@ -13,10 +13,10 @@ use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_ptrs, list_replace, read};
 use crate::plan::host::fields::{FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_VAR_VARNULLINGRELS};
 use crate::plan::host::{inlines, pg};
+use crate::plan::ir::shape_refuse::{sift_rs_freg_count, sift_rs_freg_truncate};
 use crate::plan::join::search::exports::{join_in_target, join_pair_expr};
 use crate::plan::node::datum::{type_generic, type_native};
 use crate::plan::pb::backend::jstar_fuse::series_column;
-use crate::plan::pb::core::{freg_count, freg_truncate};
 use crate::plan::s1::ast;
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::tail::rows_out::placeholder_above_join;
@@ -369,7 +369,7 @@ impl CSiftAggCompileSnap {
         s.nfcols = p.spec.nfcols;
         s.nfilters = p.spec.nfilters;
         // SAFETY: `freg` is null or the plan's live filter registry.
-        s.nfreg = unsafe { freg_count(p.freg.cast()) };
+        s.nfreg = sift_rs_freg_count(unsafe { p.freg.as_ref() });
         s.npgexpr = len(p.spec.pgexpr.cast());
         s.njmembers = len(p.spec.jmembers.cast());
         s.jexpr_last_order = p.jexpr_last_order;
@@ -397,7 +397,7 @@ impl CSiftAggCompileSnap {
     pub(crate) fn restore(&self, p: &mut CAggPlan) -> Result<(), SiftError> {
         p.spec.filter = shorten(p.spec.filter, self.nfilters)?;
         // SAFETY: `freg` is null or the plan's live filter registry.
-        unsafe { freg_truncate(p.freg.cast(), self.nfreg) };
+        sift_rs_freg_truncate(unsafe { p.freg.as_mut() }, self.nfreg);
         p.spec.pgexpr = shorten(p.spec.pgexpr, self.npgexpr)?;
         p.spec.jmembers = shorten(p.spec.jmembers, self.njmembers)?;
         p.spec.nderive = self.nderive;

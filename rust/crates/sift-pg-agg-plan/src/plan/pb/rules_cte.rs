@@ -162,7 +162,7 @@ pub fn cte_rewrite_rs(
             let hit = match pass_id {
                 13 => super::gsets::factor_constants_rs(q)?,
                 21 => super::range_win::scope_rewrite_rs(q)?,
-                _ => backend::run::path_properties::rewrite_pass(pass_id as u64, q.as_ptr().cast())?,
+                _ => backend::run::path_properties::rewrite_pass(pass_id as u64, q)?,
             };
             if !hit {
                 continue;
@@ -185,7 +185,7 @@ pub fn cte_rewrite_rs(
         }
     }
     if dirty || (feats.base & (1 << 7)) != 0 {
-        if backend::run::path_properties::rewrite_pass(99, q.as_ptr().cast())? {
+        if backend::run::path_properties::rewrite_pass(99, q)? {
             priced = true;
         }
     }
@@ -441,36 +441,26 @@ fn rel_att_notnull(rte: Option<PgRef<'_, sys::RangeTblEntry>>, att: i16) -> Resu
     Ok(true)
 }
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    let (rel, att_ok, indexes) = backend::run::not_null_indexes(relid as u64, attno as i64)?;
-    let mut ok = false;
-    let mut loop_err = Ok(());
-    if att_ok {
-        for idxoid in list_oids(indexes) {
-            match pg::lookup_index(u64::from(idxoid), i64::from(attno)) {
-                Ok(index) => {
-                    if index.found != 0
-                        && index.flags & 1 != 0
-                        && index.flags & 4 != 0
-                        && index.keys == 1
-                        && index.first == i64::from(attno)
-                        && index.flags & 16 != 0
-                        && index.flags & 32 != 0
-                    {
-                        ok = true;
-                        break;
-                    }
-                }
-                Err(e) => {
-                    loop_err = Err(e);
-                    break;
-                }
-            }
-        }
+    use sift_pg_base::pg::{LockMode, OpenRel, RelFields, TableRel};
+    let table = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?;
+    let att = i64::from(attno);
+    if attno <= 0
+        || attno as usize > table.column_count()
+        || crate::plan::host::inspect::relation_attr(table.as_ptr().cast(), att).flags & 2 == 0
+        || pg::lookup_not_null(relid.into(), att)? == 0
+    {
+        return Ok(false);
     }
-    pg::free_list(indexes)?;
-    pg::table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    loop_err?;
-    Ok(ok)
+    backend::run::any_index(&table, |oid| {
+        let index = pg::lookup_index(oid.into(), att)?;
+        Ok(index.found != 0
+            && index.flags & 1 != 0
+            && index.flags & 4 != 0
+            && index.keys == 1
+            && index.first == att
+            && index.flags & 16 != 0
+            && index.flags & 32 != 0)
+    })
 }
 pub fn shared_reduce_ext(op: u32, a: u64, b: u64, c: u64, d: i32, u: &[u64], i: &[i32]) -> Result<[u64; 4], SiftError> {
     let flag = match op {

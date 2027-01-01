@@ -40,9 +40,7 @@ pub unsafe extern "C" fn sift_card_estimate(s: *mut PgNode, q: *mut PgNode, o: *
 }
 pub unsafe extern "C" fn sift_freg_create(cx: *mut PgNode) -> *mut PgNode {
     planner_entry(|| {
-        crate::plan::pb::core::freg_create_rs(unsafe {
-            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast())
-        })
+        crate::plan::pb::core::freg_create_rs(unsafe { sift_pg_base::pg::context(cx.cast()) }).map(ptr::from_mut)
     })
     .cast()
 }
@@ -59,9 +57,14 @@ pub unsafe extern "C" fn sift_scope_parse(t: *mut PgNode, e: *mut PgNode) -> *mu
         if t.is_null() {
             return Ok(ptr::null_mut());
         }
-        match crate::plan::pb::core::scope_parse_rs(unsafe { core::ffi::CStr::from_ptr(t.cast()) })? {
-            Ok(specs) => Ok(specs),
+        match crate::plan::pb::core::scope_parse_rs(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, unsafe {
+            core::ffi::CStr::from_ptr(t.cast())
+        })? {
+            Ok(specs) => Ok(specs.as_ptr()),
             Err(msg) => {
+                let msg = sift_pg_base::pg::gateway::pstrdup_checked(
+                    msg.to_str().map_err(|_| SiftError::invariant("invalid scope error text"))?,
+                )?;
                 unsafe { guard::write_opt(e.cast::<*const core::ffi::c_char>(), msg) };
                 Ok(ptr::null_mut())
             }
@@ -70,11 +73,12 @@ pub unsafe extern "C" fn sift_scope_parse(t: *mut PgNode, e: *mut PgNode) -> *mu
     .cast()
 }
 pub unsafe extern "C" fn sift_scope_specs(ix: *mut PgNode) -> *mut PgNode {
-    planner_entry(|| crate::plan::pb::core::scope_specs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() })).cast()
+    planner_entry(|| crate::plan::pb::core::scope_specs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() })).as_ptr().cast()
 }
 pub unsafe extern "C" fn sift_scope_legs(ix: *mut PgNode, sc: c_int, l: *mut PgNode) -> c_int {
     (planner_entry(|| {
-        crate::plan::pb::core::scope_legs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() }, sc, l.cast()).map(i64::from)
+        crate::plan::pb::core::scope_legs_rs(unsafe { &*ix.cast::<sift_abi::HostRel>() }, sc, unsafe { &mut *l.cast() })
+            .map(i64::from)
     })) as c_int
 }
 pub unsafe extern "C" fn agg_explain_begin() {

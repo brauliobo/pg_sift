@@ -47,12 +47,9 @@ pub fn scope_shape_why_rs(
             if relam != col_am && (relam != scope_am || !ix.pred_ok()) {
                 continue;
             }
-            let (valid, raw_legs) = backend::win_scope::scope_summary::index_legs(u64::from(ix.indexoid()))?;
+            let valid = backend::win_scope::scope_summary::index_legs(u64::from(ix.indexoid()), &mut legs)?;
             if valid && !facts.contains(&r) {
                 facts.push(r);
-            }
-            for [lr, vr, key] in raw_legs {
-                legs.push((lr as u32, vr as u32, key as i16));
             }
         }
     }

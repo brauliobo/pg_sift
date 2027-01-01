@@ -1,5 +1,5 @@
 use crate::pg::{NodeOpt, PlanIndexOpt};
-use crate::plan::host::inlines::host_op;
+
 use crate::plan::host::{inspect, pg};
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
@@ -80,7 +80,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_ap_release_plan(cached: *mut c_void, estate: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
-pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &ScopeRelDecl) -> Result<(), SiftError> {
+fn fill_scope_rel(dst: PgRef<'_, PgNode>, v: &ScopeRelDecl) -> Result<(), SiftError> {
+    let dst = dst.as_ptr();
     use sift_pg_base::pg::gateway::pstrdup_checked;
     let optional = |s: Option<&str>| {
         s.map(pstrdup_checked).transpose().map(|p| p.unwrap_or(ptr::null_mut()).cast::<sift_abi::PgNode>())
@@ -244,20 +245,16 @@ pub(crate) fn array_column_stats(ix: PlanIndexOpt<'_>, index: i64) -> Result<Opt
     let stats = pg::lookup_column_stats(table, att, 0)?;
     Ok((stats.found != 0).then_some(stats))
 }
-pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut PgNode, u32, *mut PgNode), SiftError> {
-    let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
-    host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
-    Ok((rel, ra.action as u32, pg::relation_indexes(rel)?))
-}
-pub(crate) fn not_null_indexes(oid: u64, att: i64) -> Result<(*mut PgNode, bool, *mut PgNode), SiftError> {
-    let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let valid = att > 0
-        && att <= inspect::relation_info(rel).natts as i64
-        && inspect::relation_attr(rel, att).flags & 2 != 0
-        && pg::lookup_not_null(oid, att)? != 0;
-    let indexes = if valid { pg::relation_indexes(rel)? } else { ptr::null_mut() };
-    Ok((rel, valid, indexes))
+pub(crate) fn any_index(
+    table: &sift_abi::HostRel,
+    mut matches: impl FnMut(u32) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    let indexes = pg::relation_indexes(table.as_ptr().cast())?;
+    let found = unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(indexes.cast()) }
+        .iter()
+        .try_fold(false, |found, oid| Ok::<_, SiftError>(found || matches(oid)?));
+    pg::free_list(indexes)?;
+    found
 }
 pub(crate) fn literal_bytes<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,

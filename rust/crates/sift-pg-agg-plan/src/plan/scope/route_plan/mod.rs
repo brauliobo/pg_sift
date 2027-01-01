@@ -564,8 +564,7 @@ fn collect_statement_scope_rels(statement: PgRef<'_, PlannedStmt>) -> Result<Vec
         }
         let oid = tail::relation_must_exist(u64::from(rte.relid()))?;
         let heap = cat::relation_open(oid)?;
-        let ixs = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-        for j_item in crate::plan::host::client::list_oids(crate::pg::u64_const(ixs)) {
+        for j_item in crate::plan::pb::range_win::scope_read_indexes_rs(unsafe { &*heap.cast() })? {
             let ix = cat::index_open(u64::from(j_item))?;
             rels = collect_index_scope_rels(ix, rels.cast())?.cast();
             let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
@@ -674,8 +673,7 @@ fn joins_scope_of(index: u32, table: u64, relations: &[u64]) -> Result<bool, Sif
 }
 /// The first index of `heap` that holds a scope of another table of the statement.
 fn index_with_scope_of(heap: *mut PgNode, table: u64, relations: &[u64]) -> Result<Option<u32>, SiftError> {
-    let indexes = crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-    for index in list_oids(indexes) {
+    for index in crate::plan::pb::range_win::scope_read_indexes_rs(unsafe { &*heap.cast() })? {
         if joins_scope_of(index, table, relations)? {
             return Ok(Some(index));
         }

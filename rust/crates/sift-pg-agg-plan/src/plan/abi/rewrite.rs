@@ -88,7 +88,7 @@ pub struct CAggPlan {
     pub scan_lookup: *mut sift_pg_sys::pg::HTAB,
     pub generated: *mut PgList,
     pub generated_loaded: bool,
-    pub freg: *mut c_void,
+    pub freg: *mut crate::plan::ir::shape_refuse::SiftRsFilterReg,
     pub in_filter: bool,
     pub in_filter_case: bool,
     pub pg_derive: bool,
@@ -461,10 +461,7 @@ impl CAggPlan {
     }
     pub(crate) fn reset_registry(&mut self) -> Result<(), SiftError> {
         let cx = crate::plan::host::snapshot::planner_settings().current_context;
-        self.freg = crate::plan::pb::core::freg_create_rs(unsafe {
-            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast())
-        })?
-        .cast();
+        self.freg = crate::plan::pb::core::freg_create_rs(unsafe { sift_pg_base::pg::context(cx.cast()) })?;
         self.clear_refusal();
         Ok(())
     }

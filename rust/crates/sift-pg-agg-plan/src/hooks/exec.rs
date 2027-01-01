@@ -27,9 +27,6 @@ pub use sift_pg_agg_exec::compat::execution_kernels::open_scan_ffi::{sift_agg_op
 pub use sift_pg_agg_exec::compat::execution_kernels::pipe_payload::{
     pipe_level, sift_agg_pipe_gather_payload, sift_agg_pipe_null_payload, sift_agg_pipe_pairs_batch,
 };
-pub use sift_pg_agg_exec::compat::execution_kernels::star_lazy_index_ffi::{
-    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
-};
 pub use sift_pg_agg_exec::compat::execution_kernels::two_direct::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
 pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
     SiftRsTwoCoversAllArgs, sift_rs_two_bin_op_of, sift_rs_two_covers_all, sift_rs_two_elem_cols_ok,

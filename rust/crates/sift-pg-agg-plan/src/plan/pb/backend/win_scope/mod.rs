@@ -1,6 +1,6 @@
 use crate::pg::NodeOpt;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
+
 #[cfg(feature = "host-pg")]
 pub mod range_win;
 #[cfg(feature = "host-pg")]
@@ -11,8 +11,8 @@ use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, list_length, li
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::node::explain::sift_agg_deparse_planning;
-use crate::plan::pb::exports::join::sift_scope_read_indexes;
-use crate::plan::pb::exports::{sift_scope_legs, sift_scope_specs};
+
+use crate::plan::pb::core::{scope_legs_rs, scope_specs_rs};
 use crate::plan::scope::dim_map::pack_dimensions;
 use core::ffi::{CStr, c_void};
 use core::ptr;
@@ -66,30 +66,14 @@ pub unsafe extern "C" fn holds_marker_walk(
         hit
     }
 }
-pub fn collect_legs_buf(ix: NodeOpt<'_>, out: &mut [[u64; 3]], cnt: &mut usize) -> Result<bool, SiftError> {
-    let ix = ix.as_ptr();
-    let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<PgNode>()) }?;
-    if ss.is_null() {
-        return Ok(false);
-    }
-    let nsp = fd_get(ss, FD_SIFTSCOPESPECS_N) as i64;
-    let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
-    for o in 0..nsp {
-        unsafe {
-            let n = pg_try_call(|| sift_scope_legs(ix.cast(), o as i32, leg_buf.as_mut_ptr().cast()) as i64)?;
-            for l in 0..n {
-                if *cnt >= out.len() {
-                    break;
-                }
-                let lg = leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48).cast::<PgNode>();
-                out[*cnt] = [
-                    fd_get(lg, FD_SIFTSCOPELEG_REL),
-                    fd_get(lg, FD_SIFTSCOPELEG_VIA_REL),
-                    fd_get(lg, FD_SIFTSCOPELEG_KEY),
-                ];
-                *cnt += 1;
-            }
-        }
+fn collect_legs(index: &sift_abi::HostRel, out: &mut Vec<(u32, u32, i16)>) -> Result<bool, SiftError> {
+    use sift_pg_base::zero::FromZeros;
+    let Some(specs) = scope_specs_rs(index)? else { return Ok(false) };
+    let count = fd_get(specs.as_ptr().cast(), FD_SIFTSCOPESPECS_N) as i32;
+    for ord in 0..count {
+        let mut legs = FromZeros::new_zeroed();
+        let n = scope_legs_rs(index, ord, &mut legs)?;
+        out.extend(legs.iter().take(n as usize).map(|leg| (leg.rel, leg.via_rel, leg.key)));
     }
     Ok(true)
 }

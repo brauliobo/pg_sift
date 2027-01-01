@@ -1,10 +1,7 @@
 use super::backend::query;
 use super::{Expr, backend, pg_copy_ref, pg_expr_mut};
-use crate::hooks::{
-    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
-};
+use crate::pg::NodeOpt;
 use crate::pg::planner_node;
-use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
 };
@@ -18,6 +15,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_agg_exec::star_lazy_index::{lazy_const_op_matches, match_index_keys_at};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
@@ -252,12 +250,8 @@ pub(super) fn semi_paths_rs(
     backend::jstar_fuse::semi_join(root, joinrel, other, rel, extra, jointype)
 }
 pub(super) use super::join_safety::join_rel_raises_impl as join_rel_raises_rs;
-pub(super) fn join_eclasses_raise_typed(root: RootOpt<'_>, rels: PgSet<'_>) -> Result<bool, SiftError> {
+pub(crate) fn join_eclasses_raise_typed(root: RootOpt<'_>, rels: PgSet<'_>) -> Result<bool, SiftError> {
     backend::jstar_fuse::equivalences(root, rels)
-}
-pub fn join_eclasses_raise_rs(root: PlanRootOpt<'_>, rels: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
-    // SAFETY: `root` and `rels` are live planner objects.
-    unsafe { join_eclasses_raise_typed(PgRef::from_raw(root.as_ptr().cast()), PgSet::from_raw(rels.cast())) }
 }
 pub(crate) fn join_dim_quals_raise_rs(
     root_r: PgRef<'_, sys::PlannerInfo>,
@@ -400,7 +394,7 @@ pub(crate) fn star_lazy_match_const_col_rs(
             let opno = if side == 0 { oi.opno() } else { pg::operator_info(u64::from(oi.opno()))?.commutator as u32 };
             let strat = if opno != 0 { pg::operator_strategy(u64::from(opno), u64::from(opfamily))? as i32 } else { 0 };
             let proc = if opno != 0 { pg::operator_info(u64::from(opno))?.function as u32 } else { 0 };
-            if !sift_rs_star_lazy_const_op_ok(opno, strat, BT_EQUAL_STRAT, indcoll, oi.inputcollid(), proc) {
+            if !lazy_const_op_matches(opno, strat, BT_EQUAL_STRAT, indcoll, oi.inputcollid(), proc) {
                 continue;
             }
             if let Some(skey) = skey_out {
@@ -417,11 +411,11 @@ pub(crate) fn star_lazy_match_const_col_rs(
     }
     Ok(false)
 }
-unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typid: u32) -> u32 {
+fn resolve_eq(ctx: NodeOpt<'_>, ic: usize, key_typid: u32) -> u32 {
     use crate::plan::host::client::arr_rw;
     use crate::plan::host::fields::descriptors::{FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY};
-    let opf = arr_rw(fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPFAMILY), 4, ic as u64, false, 0);
-    let opc = arr_rw(fd_ptr(ctx.cast(), FD_RELATIONDATA_RD_OPCINTYPE), 4, ic as u64, false, 0);
+    let opf = arr_rw(fd_ptr(ctx.as_ptr(), FD_RELATIONDATA_RD_OPFAMILY), 4, ic as u64, false, 0);
+    let opc = arr_rw(fd_ptr(ctx.as_ptr(), FD_RELATIONDATA_RD_OPCINTYPE), 4, ic as u64, false, 0);
     let ty = u64::from(key_typid);
     let Ok(mut eq) = pg::family_member(opf, opc, ty, 3) else {
         return 0;
@@ -448,23 +442,26 @@ pub(crate) fn export_star_lazy_match_keys(
     nk: c_int,
 ) -> Result<bool, SiftError> {
     let (indnkeyatts, indkey, indcollation) = backend::jstar_fuse::join_inputs::index_metadata(ix)?;
-    let ok = unsafe {
-        sift_rs_star_lazy_match_index_keys_at(SiftRsStarLazyMatchIndexKeysAtArgs {
-            indnkeyatts,
-            offset: of,
-            nkeys: nk,
-            indkey: indkey.as_ptr().cast(),
-            indcollation: indcollation.as_ptr().cast(),
-            key_attnum: ka.as_ptr().cast(),
-            key_typid: kt.as_ptr().cast(),
-            key_coll: kc.as_ptr().cast(),
-            idx_col_out: ic.as_ptr().cast(),
-            eq_proc_out: ep.as_ptr().cast(),
-            resolve_eq_cb: Some(pb_lazy_resolve_eq_cb),
-            cb_ctx: ix.as_ptr().cast(),
-        })
-    };
-    Ok(ok)
+
+    use crate::guard::{opt_slice, opt_slice_mut};
+    if indnkeyatts < 0 || of < 0 || nk < 0 {
+        return Ok(false);
+    }
+    let (na, nk) = (indnkeyatts as usize, nk as usize);
+    unsafe {
+        Ok(match_index_keys_at(
+            na,
+            of as usize,
+            opt_slice(indkey.as_ptr().cast(), na),
+            opt_slice(indcollation.as_ptr().cast(), na),
+            opt_slice(ka.as_ptr().cast(), nk),
+            opt_slice(kt.as_ptr().cast(), nk),
+            opt_slice(kc.as_ptr().cast(), nk),
+            opt_slice_mut(ic.as_ptr().cast(), nk),
+            opt_slice_mut(ep.as_ptr().cast(), nk),
+            |col, ty| resolve_eq(ix, col, ty),
+        ))
+    }
 }
 fn int_key_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)

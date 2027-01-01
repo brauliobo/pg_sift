@@ -612,9 +612,9 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 } else if c == -3 {
                     exports::join_refuse_unread_lookup()?;
                 } else if c == -1 {
-                    out[0] = u64::from(crate::plan::pb::join_star::join_eclasses_raise_rs(
+                    out[0] = u64::from(crate::plan::pb::join_star::join_eclasses_raise_typed(
                         PgRef::from_raw(a.cast()),
-                        p_u64(b),
+                        sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(b)),
                     )?);
                 } else if crate::plan::pb::join_safety::join_rel_raises_impl(
                     sift_pg_base::pg::planner::live(a)?,

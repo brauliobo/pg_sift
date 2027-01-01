@@ -9,25 +9,29 @@ use crate::hooks::{
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::CScopeSpec;
+use crate::plan::abi::scope::{CScopeKeyGroup, CScopeLookupGroup, CScopeLookupJoin};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::host::client::list_oids;
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
+use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef, build::PgListBuf};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::root::col::abi::PgInterval;
 use sift_pg_sys::pg::{self as sys, NodeTag};
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
@@ -284,29 +288,34 @@ pub fn win_compat_order_rs(
     }
     Ok(Some(best))
 }
-fn scope_i32_to_list(v: &[i32]) -> Result<*mut PgNode, SiftError> {
-    let mut l: *mut PgNode = ptr::null_mut();
-    for &x in v {
-        l = pg::append_int(l, x as i64)?;
-    }
-    Ok(l)
-}
 fn scope_list_to_i32(list: Option<PgRef<'_, sys::Node>>) -> Vec<i32> {
     list.and_then(|node| node.cells::<i32>()).unwrap_or_default().iter().collect()
 }
-pub(crate) fn scope_spec_pack(spec: &CScopeSpec) -> Result<*mut PgNode, SiftError> {
-    let ints = scope_i32_to_list(&scope_spec_ints(spec))?;
-    let extra = scope_i32_to_list(&scope_spec_extra_ints(spec))?;
-    backend::win_scope::range_win::periods(spec, ints, extra)
+pub(crate) fn scope_spec_pack<'a>(cx: McxtRef<'a>, spec: &CScopeSpec) -> Result<PgListRef<'a, sys::Node>, SiftError> {
+    let ints = PgListBuf::<i32>::list_in(cx, &scope_spec_ints(spec))?;
+    let extra = PgListBuf::<i32>::list_in(cx, &scope_spec_extra_ints(spec))?;
+    cx.switch(|| backend::win_scope::range_win::periods(spec, ints, extra))
 }
-fn scope_array<T>(count: i32, zero: bool) -> Result<*mut T, SiftError> {
+fn scope_array<T>(
+    cx: McxtRef<'_>,
+    count: i32,
+    zero: bool,
+) -> Result<Option<&mut [core::mem::MaybeUninit<T>]>, SiftError> {
     if count == 0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    sift_pg_base::pg::mem::alloc_typed(count as usize, zero)
+    let len = count as usize;
+    let data = sift_pg_base::pg::mem::alloc_typed_in(cx.as_ptr(), len, zero)?;
+    Ok(Some(unsafe { crate::guard::opt_slice_mut(data, len) }))
 }
 pub(crate) fn scope_spec_unpack_rs(packed: PgListRef<'_, sys::Node>) -> Result<CScopeSpec, SiftError> {
     unsafe {
+        let cx = sift_pg_base::pg::context(core::ptr::null_mut());
+        macro_rules! buffer {
+            ($ty:ty,$count:expr,$zero:expr) => {
+                scope_array::<$ty>(cx, $count, $zero)?.map_or(core::ptr::null_mut(), |items| items.as_mut_ptr().cast())
+            };
+        }
         let v = scope_list_to_i32(packed.get(0));
         let mut counts = [0; 3];
         let mut s = CScopeSpec::new_zeroed();
@@ -337,11 +346,11 @@ pub(crate) fn scope_spec_unpack_rs(packed: PgListRef<'_, sys::Node>) -> Result<C
                     super::cstr_opt(eerr).unwrap_or("scope spec extra unpack error").to_string(),
                 ));
             }
-            s.key_rel_groups = scope_array(ec[0], false)?;
-            s.topk_dims = scope_array(ec[1], false)?;
-            s.period_shift = scope_array(ec[2], false)?;
-            s.lookups = scope_array(ec[3], true)?;
-            s.lookup_groups = scope_array(ec[4], true)?;
+            s.key_rel_groups = buffer!(CScopeKeyGroup, ec[0], false);
+            s.topk_dims = buffer!(CScopeTopkDim, ec[1], false);
+            s.period_shift = buffer!(PgInterval, ec[2], false);
+            s.lookups = buffer!(CScopeLookupJoin, ec[3], true);
+            s.lookup_groups = buffer!(CScopeLookupGroup, ec[4], true);
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as i32,
@@ -358,29 +367,26 @@ pub(crate) fn scope_spec_unpack_rs(packed: PgListRef<'_, sys::Node>) -> Result<C
                 dim.quals = qual.as_ptr().cast();
             }
         }
-        s.col = scope_array(counts[0], false)?;
-        s.bound_strat = scope_array(counts[1], false)?;
-        s.agg = scope_array(counts[2].max(1), false)?;
+        s.col = buffer!(c_int, counts[0], false);
+        s.bound_strat = buffer!(c_int, counts[1], false);
+        s.agg = buffer!(CSiftAggCall, counts[2].max(1), false);
         sift_rs_scope_spec_unpack_prim_body(v.as_ptr(), v.len() as i32, s.col, s.bound_strat, s.agg);
         Ok(s)
     }
 }
-pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<*mut PgNode, SiftError> {
+pub fn scope_read_indexes_rs(heap: &sift_abi::HostRel) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
-        return Ok(ptr::null_mut());
+        return Ok(Default::default());
     }
-    backend::win_scope::range_win::find_indexes(heap.as_ptr().cast(), cat.col_am, cat.scope_am)
+    backend::win_scope::range_win::find_indexes(heap, cat.col_am, cat.scope_am)
 }
 fn scope_rw_see_table(relid: u32, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<(), SiftError> {
     if !seen.insert(relid) {
         return Ok(());
     }
-    let (buf_p, n) = backend::win_scope::range_win::range_relation(relid as u64)?;
-    let buf = buf_p.cast::<u64>();
-    for i in 0..n {
-        let (lr, vr, lk) = unsafe { (*buf.add(i * 3) as u32, *buf.add(i * 3 + 1) as u32, *buf.add(i * 3 + 2) as i32) };
-        keys.columns.push((lr, lk));
+    for (lr, vr, lk) in backend::win_scope::range_win::range_relation(relid as u64)? {
+        keys.columns.push((lr, i32::from(lk)));
         keys.relations.insert(lr);
         if vr != 0 {
             keys.relations.insert(vr);
@@ -443,10 +449,22 @@ impl ScopeRewrite for PgOnlyHost {
         })
     }
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(backend::win_scope::range_win::window_target(clause as *mut _, target as *mut _)?))
+        Ok(u64_p(
+            backend::win_scope::range_win::window_target(
+                crate::pg::required_node(&crate::pg::node_ptr(clause))?,
+                crate::pg::required_node(&crate::pg::node_ptr(target))?,
+            )?
+            .as_ptr(),
+        ))
     }
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(backend::win_scope::range_win::window_expr(clause as *mut _, var as *mut _)?))
+        Ok(u64_p(
+            backend::win_scope::range_win::window_expr(
+                crate::pg::required_node(&crate::pg::node_ptr(clause))?,
+                crate::pg::required_node(&crate::pg::node_ptr(var))?,
+            )?
+            .as_ptr(),
+        ))
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
         if let Some(tree) = planner_node(&crate::pg::node_ptr(jointree)) {

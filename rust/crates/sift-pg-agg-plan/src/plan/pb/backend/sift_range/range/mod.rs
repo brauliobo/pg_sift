@@ -440,19 +440,19 @@ pub(crate) fn range_index(
     let rt = rt.as_ptr().cast::<PgNode>();
     let rl = rl.as_ptr().cast::<PgNode>();
     let xd = ptr::from_ref(xd).cast_mut().cast::<PgNode>();
-    let vw = vw.as_ptr().cast::<PgNode>();
+    let Some(vw) = vw else { return Ok(RangeIndexHit::None) };
     let ix = ix.as_ptr().cast::<PgNode>();
     let la = if !ix.is_null() && granules > 1.0 {
         unsafe { sift_agg_lead_heap_att(PgRef::from_raw(ix.cast())) }? as i64
     } else {
         0
     };
-    if la <= 0 || vw.is_null() {
+    if la <= 0 {
         return Ok(RangeIndexHit::None);
     }
-    let nsamp = fd_get(vw, FD_SIFTCARDSTATSVIEW_N_SAMPLE);
-    let tgran = fd_get(vw, FD_SIFTCARDSTATSVIEW_TOTAL_GRANULES);
-    let vw_ncols = fd_get(vw, FD_SIFTCARDSTATSVIEW_NCOLS);
+    let nsamp = vw.get().n_sample;
+    let tgran = vw.get().total_granules;
+    let vw_ncols = u64::from(vw.get().ncols);
     if nsamp == 0 && tgran == 0 {
         return Ok(RangeIndexHit::None);
     }
@@ -644,7 +644,9 @@ pub(crate) fn range_index(
                 if nsamp > 0 {
                     return Ok(RangeIndexHit::Sample { leaf: lf as u32, lo: fl, hi: fh });
                 }
-                if let Some((cflags, _, _, mn, mx, _, ov_raw)) = card_col_stats(vw, lf as u32 as u64)? {
+                if let Some(column) = vw.leaf_stats(lf as i32)? {
+                    let (cflags, mn, mx, ov_raw) =
+                        (column.flags, column.min_i64, column.max_i64, column.zone_overlap_ratio);
                     if (cflags & 1) != 0 && mx >= mn {
                         let sp = (mx as f64) - (mn as f64);
                         let c0 = (fl as f64).max(mn as f64);

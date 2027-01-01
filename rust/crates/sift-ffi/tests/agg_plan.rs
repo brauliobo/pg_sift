@@ -22,9 +22,9 @@ use sift_pg_agg_plan::plan::hybrid::chooser::{
 };
 use sift_pg_agg_plan::plan::ir::shape_refuse::{
     SiftAsofShape, SiftAsofSpec, SiftDateBin, SiftDateBinShape, SiftInterval16, SiftJoinShape, SiftWinShapeFunc,
-    sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
-    sift_rs_freg_truncate, sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes, sift_shape_datebin,
-    sift_shape_join, sift_shape_winx,
+    sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_truncate,
+    sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes, sift_shape_datebin, sift_shape_join,
+    sift_shape_winx,
 };
 use sift_pg_col::scope_options::checked_scope;
 
@@ -397,13 +397,12 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert_eq!(parsed[0].max_multiplicity, Some(50.0));
 
         // Shape & Refusal registry
-        let freg = sift_rs_freg_create(4);
+        let mut freg = Some(sift_rs_freg_create(4));
         assert_eq!(sift_rs_freg_add(freg.as_mut(), b"a=1"), 0);
         assert_eq!(sift_rs_freg_add(freg.as_mut(), b"a=1"), 0);
         assert_eq!(sift_rs_freg_count(freg.as_ref()), 1);
         sift_rs_freg_truncate(freg.as_mut(), 0);
         assert_eq!(sift_rs_freg_count(freg.as_ref()), 0);
-        sift_rs_freg_drop(freg.cast());
 
         assert!(sift_shape_build_bytes(100.0, 24.0) == 6400);
         let mut jt = -1;

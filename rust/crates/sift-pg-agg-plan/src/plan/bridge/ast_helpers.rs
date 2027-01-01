@@ -172,7 +172,8 @@ pub fn has_outer_vars_impl(n: *mut PgNode, allowed: i32) -> Result<bool, SiftErr
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for OuterVarsVisitor {
         #[inline(always)]
-        fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
+        fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+            let node = node.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
             let found = match tag_of(crate::pg::planner_node(&node)) {
                 TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > self.depth,
                 TAG_AGGREF => {
@@ -461,7 +462,8 @@ pub(super) fn collect_node_tag(
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for TagCollector<'_> {
         #[inline(always)]
-        fn visit(&mut self, node: *mut PgNode) -> Result<WalkCtrl, SiftError> {
+        fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+            let node = node.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
             let tag = tag_of(crate::pg::planner_node(&node));
             if tag == self.target {
                 *self.out = lappend(*self.out, crate::plan::join::pg::u64_p(node))?;
@@ -471,7 +473,8 @@ pub(super) fn collect_node_tag(
         }
 
         #[inline(always)]
-        fn visit_tagged(&mut self, node: *mut PgNode, ast: u8) -> Result<WalkCtrl, SiftError> {
+        fn visit_tagged(&mut self, node: crate::pg::NodeOpt<'_>, ast: u8) -> Result<WalkCtrl, SiftError> {
+            let node = node.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
             let hit = match self.target {
                 TAG_QUERY => ast == 1,
                 TAG_VAR => ast == 6,

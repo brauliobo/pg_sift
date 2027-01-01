@@ -16,10 +16,9 @@ use crate::hooks::{
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::unique_key::unique_row_bound;
-use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
+use crate::ile::util::{sift_agg_index_addr_frac, with_card_view};
 use crate::ile::{host_spec, safety};
 use crate::plan::bridge::pt;
-use crate::plan::cost::model::sift_card_mean;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node, list_ptr, node_tags,
     read,
@@ -27,6 +26,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
+use crate::plan::pb::core::CardStatsExt;
 use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_lead_heap_att};
 use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
 use crate::plan::qual::exports::sift_agg_json_member;
@@ -39,20 +39,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_vis_nblocks;
 unsafe extern "C" {
     pub fn pull_paramids(expr: *mut c_void) -> *mut c_void;
-}
-pub fn card_col_stats(vw: *mut PgNode, col: u64) -> Result<Option<(u64, u64, u64, i64, i64, f64, f64)>, SiftError> {
-    let cs = crate::plan::host::inlines::sift_card_col(vw, col)?;
-    if cs.is_null() {
-        return Ok(None);
-    }
-    let fl = fd_get(cs, FD_SIFTCOLCARDSTATS_FLAGS);
-    let tot = fd_get(cs, FD_SIFTCOLCARDSTATS_TOTAL_ROWS);
-    let nl = fd_get(cs, FD_SIFTCOLCARDSTATS_NULL_ROWS);
-    let mn = fd_get(cs, FD_SIFTCOLCARDSTATS_MIN_I64);
-    let mx = fd_get(cs, FD_SIFTCOLCARDSTATS_MAX_I64);
-    let ov = fd_get(cs, FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO);
-    let mean = if tot > 0 { unsafe { sift_card_mean(cs.cast()) } } else { 0.0 };
-    Ok(Some((fl, tot, nl, mn as i64, mx as i64, mean, f64::from_bits(ov))))
 }
 pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
     let tc = pg::type_cache(u64::from(ty), 0x200)?;
@@ -132,14 +118,16 @@ pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
             let gl = fd_get(ext, FD_SIFTAGGEXT_ELEM_GROUP_LEAF);
             let img = fd_get(ext, FD_SIFTAGGEXT_ELEM_IMAGE);
             if un != 0 && (gl as i64) >= 0 && img == 0 {
-                let vw = unsafe { pg_try_call(|| sift_agg_rel_card_view(rid as u32, it != 0) as *mut PgNode) }?;
-                if !vw.is_null() {
-                    if let Some((_, tot, nl, _, _, mean, _)) = card_col_stats(vw, gl as u32 as u64)? {
-                        if tot > 0 {
-                            f = mean * (1.0 - (nl as f64) / (tot as f64));
-                        }
+                f = with_card_view(rid as u32, it != 0, |view| {
+                    if let Some(v) = view
+                        && let Some(c) = v.leaf_stats(gl as i32)?
+                        && c.total_rows > 0
+                    {
+                        return Ok(sift_cost::card_stats::card_mean(c).unwrap_or(-1.0)
+                            * (1.0 - c.null_rows as f64 / c.total_rows as f64));
                     }
-                }
+                    Ok(-1.0)
+                })?;
             }
         }
         crate::plan::host::inlines::sift_agg_spec_free(sp.cast())?;
@@ -282,23 +270,21 @@ pub fn hashed_column(
     } else {
         -1
     };
-    let hyp = fd_get(ix.cast(), FD_INDEXOPTINFO_HYPOTHETICAL);
-    let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
-    let vw = if hyp == 0 && lf >= 0 {
-        unsafe { pg_try_call(|| sift_agg_rel_card_view(ioid as u32, false) as *mut PgNode) }?
-    } else {
-        ptr::null_mut()
-    };
-    if !vw.is_null() {
-        if let Some((fl, _, _, _, _, _, _)) = card_col_stats(vw, lf as u32 as u64)? {
-            let cnl = fd_get(expr, FD_CONST_CONSTISNULL);
-            let cty = fd_get(expr, FD_CONST_CONSTTYPE);
-            let cv = fd_get(expr, FD_CONST_CONSTVALUE);
-            if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
-                let dt = pg::packed_bytes(cv)?;
-                let h = unsafe { sift_mstats_hash_bytes(dt.data.cast(), dt.len as u32) };
-                return Ok(HashedColumnResult { matched: 1, hash: h, leaf: lf });
-            }
+    if lf >= 0
+        && crate::plan::pb::price::with_index_view(index, |view| {
+            Ok(match view {
+                Some(v) => v.leaf_stats(lf as i32)?.is_some_and(|c| c.flags & 512 != 0),
+                None => false,
+            })
+        })?
+    {
+        let cnl = fd_get(expr, FD_CONST_CONSTISNULL);
+        let cty = fd_get(expr, FD_CONST_CONSTTYPE);
+        let cv = fd_get(expr, FD_CONST_CONSTVALUE);
+        if cnl == 0 && (cty == 25 || cty == 1043) {
+            let dt = pg::packed_bytes(cv)?;
+            let h = unsafe { sift_mstats_hash_bytes(dt.data.cast(), dt.len as u32) };
+            return Ok(HashedColumnResult { matched: 1, hash: h, leaf: lf });
         }
     }
     Ok(HashedColumnResult::default())
@@ -396,9 +382,6 @@ pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
 }
 pub fn participants(workers: i64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(unsafe { pg_try_call(|| (sift_agg_par_participants((workers as u64) as i32)).to_bits()) }?))
-}
-pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_agg_rel_card_view(relid as u32, is_table != 0) as *mut PgNode) }
 }
 pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<u64, SiftError> {
     sift_agg_nulled_placeholder(placeholder, root).map(u64::from)

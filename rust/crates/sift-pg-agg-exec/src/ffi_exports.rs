@@ -76,7 +76,6 @@ pub mod execution_kernels {
     pub use crate::pipe::gate as pipe_gate;
     pub use crate::pipe::payload as pipe_payload;
     pub use crate::scan::open as open_scan_ffi;
-    pub use crate::scan::star_index as star_lazy_index_ffi;
     pub use crate::scan::stats as explain_stats;
     pub use crate::scan::vet;
     pub use crate::spill::group_abi as group_spill_abi;

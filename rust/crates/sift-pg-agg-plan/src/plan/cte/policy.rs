@@ -81,9 +81,9 @@ impl CtePolicyHost for PlannerTree<'_> {
         struct CollectVars<'a>(&'a mut Vec<PgVarInfo>);
         impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
             #[inline(always)]
-            fn visit(&mut self, n: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
-                if node_tags(n).1 == NK_VAR
-                    && let Some(n) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) }
+            fn visit(&mut self, n: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+                if let Some(n) = n
+                    && node_tags(n.as_ptr()).1 == NK_VAR
                 {
                     self.0.push(crate::plan::bridge::pg_ast::var_snapshot(n));
                     return Ok(WalkCtrl::Skip);

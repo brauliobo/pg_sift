@@ -7,24 +7,22 @@ use crate::plan::cost::model::{
 };
 use crate::plan::host::inlines::stored_relation;
 use crate::plan::host::pg;
-use crate::plan::ir::shape_refuse::{
-    SiftRsFilterReg, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
-    sift_rs_freg_truncate,
-};
+use crate::plan::ir::shape_refuse::{SiftRsFilterReg, sift_rs_freg_add, sift_rs_freg_create};
 use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::gsets::reads_other_score_rs;
-use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend, pg_lappend_ref, pg_list_make3, sys_ref};
+use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend_ref, pg_list_make3, sys_ref};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
+use sift_abi::handles::SiftScopeSpecs;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
-use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::gateway::pstrdup_checked;
+use sift_pg_base::pg::{McxtOps, McxtRef, build::PgListBuf, exprs};
 use sift_pg_col::scope_options::checked_scope;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, NodeTag};
@@ -76,12 +74,6 @@ impl<'a> AggSpecExt<'a> for AggSpecRef<'a> {
         // SAFETY: `AggSpecRef` guarantees `ext` is null or readable for `'a`.
         unsafe { self.get().ext.as_ref() }
     }
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftFilterReg {
-    pub own: *mut c_void,
-    pub rs: *mut SiftRsFilterReg,
 }
 pub fn snapshot_cost_params() -> SiftRsPbCostParams {
     query::guc_snapshot()
@@ -207,34 +199,11 @@ pub(super) fn card_sample_kept_buf(
     unsafe { sift_rs_card_sample_kept(sv.as_ptr(), &q, kept.as_mut_ptr()) };
     Ok(())
 }
-pub(crate) fn freg_create_rs(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
-    let lim = query::pivot_filters() as u32;
-    let rs = sift_rs_freg_create(lim);
-    backend::run::path_properties::freg_own(cx.as_ptr().cast(), rs.cast(), sift_rs_freg_drop)
-        .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
+pub(crate) fn freg_create_rs(cx: McxtRef<'_>) -> Result<&mut SiftRsFilterReg, SiftError> {
+    cx.hold(sift_rs_freg_create(query::pivot_filters() as u32))
 }
-pub unsafe extern "C" fn sift_freg_add(r: *mut CSiftFilterReg, canon: *const c_void, len: u32) -> c_int {
-    unsafe {
-        let Some(reg) = r.as_ref() else {
-            return -1;
-        };
-        sift_rs_freg_add(reg.rs.as_mut(), crate::guard::opt_slice(canon.cast(), len as usize))
-    }
-}
-pub(crate) unsafe fn freg_count(r: *const CSiftFilterReg) -> c_int {
-    unsafe {
-        let Some(reg) = r.as_ref() else {
-            return 0;
-        };
-        sift_rs_freg_count(reg.rs.as_ref())
-    }
-}
-pub(crate) unsafe fn freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
-    unsafe {
-        if let Some(reg) = r.as_ref() {
-            sift_rs_freg_truncate(reg.rs.as_mut(), n);
-        }
-    }
+pub unsafe extern "C" fn sift_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, len: u32) -> c_int {
+    unsafe { sift_rs_freg_add(r.as_mut(), crate::guard::opt_slice(canon.cast(), len as usize)) }
 }
 pub fn plan_query_ok_rs(root: PlanRootOpt<'_>, output_rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     let g = query::guc_flags();
@@ -387,22 +356,31 @@ pub fn group_exprs_of_rs<'a>(root: PlanRootOpt<'a>) -> Result<PgListRef<'a, Node
     }
     Ok(keys)
 }
-pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *const c_char>, SiftError> {
+pub(super) fn scope_parse_rs<'a>(
+    cx: McxtRef<'a>,
+    text: &CStr,
+) -> Result<Result<PgRef<'a, SiftScopeSpecs>, std::ffi::CString>, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();
     let Some(parsed) = checked_scope(Some(text), &mut eb) else {
         let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
         let msg = if msg.is_empty() { "invalid scope option" } else { msg };
-        return Ok(Err(pstrdup_checked(msg)?));
+        return Ok(Err(std::ffi::CString::new(msg).map_err(|_| SiftError::invariant("invalid scope error text"))?));
     };
-    let all = backend::run::path_properties::new_specs()?;
-    for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
-        let mut columns = ptr::null_mut();
-        for col in &spec.cols {
-            columns = pg_lappend(columns, pstrdup_checked(col)?.cast())?;
+    cx.switch(|| {
+        let all = unsafe {
+            sift_pg_base::pg::planner::live(crate::plan::host::pg::alloc_zero(
+                crate::plan::host::client::struct_size(crate::plan::host::fields::SZ_SIFTSCOPESPECS),
+            )?)?
+        };
+        for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
+            let mut columns = PgListBuf::<PgRef<'_, c_char>>::new_in(cx);
+            for col in &spec.cols {
+                columns.push(unsafe { PgRef::from_raw(pstrdup_checked(col)?) })?;
+            }
+            backend::run::path_properties::materialize_scope(all, spec, columns.into_list())?;
         }
-        backend::run::path_properties::materialize_scope(all, spec, columns)?;
-    }
-    Ok(Ok(all))
+        Ok(Ok(all))
+    })
 }
 #[derive(Default)]
 struct ScopeMemoState {
@@ -412,7 +390,7 @@ struct ScopeMemoState {
 sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
-pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftError> {
+pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<Option<PgRef<'_, SiftScopeSpecs>>, SiftError> {
     use backend::run::path_properties::{ScopeText, scope_text};
     query::node_fields::count_specs();
     let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
@@ -428,7 +406,7 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftErro
     let message;
     let text = if relam == scope_am {
         let Some(pairs) = scope_text(index, ScopeText::ScopeIndex)?.filter(|_| member_att > 0) else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let attname = pg::attribute_name(indrelid as u64, member_att as i64, 1)?;
         let qid = pg::quote_name(attname.cast())?;
@@ -444,46 +422,36 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftErro
     } else {
         None
     };
-    let Some(text_cstr) = text else { return Ok(ptr::null_mut()) };
-    let text_ptr = text_cstr.as_ptr();
+    let Some(text_cstr) = text else { return Ok(None) };
     let text_str = text_cstr.to_str().unwrap_or("");
     if text_str.is_empty() || text_str == "off" {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    let cached = backend::run::memos::cached_specs(relid, unsafe { PgRef::from_raw(text_ptr as *mut PgNode) })?;
-    if !cached.is_null() {
-        return Ok(cached);
+    if let Some(cached) = backend::run::memos::cached_specs(index, text_cstr)? {
+        return Ok(Some(cached));
     }
-    let cx = backend::run::memos::specs_context()?;
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let specs = match scope_parse_rs(text_cstr)? {
-        Ok(s) => s,
-        Err(parse_err) => {
-            drop(_mcxt);
-            // SAFETY: a failed parse gives the problem as a string.
-            backend::run::scope_error(text_cstr, unsafe { CStr::from_ptr(parse_err) })?;
-            return Ok(ptr::null_mut());
+    let cx = backend::run::memos::specs_context(unsafe { sift_pg_base::pg::context(ptr::null_mut()) })?;
+    let specs = match scope_parse_rs(cx, text_cstr)? {
+        Ok(specs) => specs,
+        Err(msg) => {
+            backend::run::scope_error(text_cstr, &msg)?;
+            return Ok(None);
         }
     };
-    let kept_text = pstrdup_checked(text_str)?;
-    drop(_mcxt);
-    backend::run::memos::publish_specs(
-        relid,
-        unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()) },
-        kept_text.cast(),
-        specs,
-    )?;
+    backend::run::memos::publish_specs(relid, cx, text_str, specs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().specs_registered = true;
     });
-    Ok(specs)
+    Ok(Some(specs))
 }
-pub fn scope_legs_rs(index: &sift_abi::HostRel, scope: c_int, legs: *mut PgNode) -> Result<c_int, SiftError> {
+pub fn scope_legs_rs(
+    index: &sift_abi::HostRel,
+    scope: c_int,
+    legs: &mut [crate::plan::abi::scope::CSiftScopeLeg; 2],
+) -> Result<c_int, SiftError> {
     query::node_fields::count_legs();
     let rmeta = crate::plan::host::inspect::index_relation(index.as_ptr().cast());
     let relid = rmeta.oid;
-    // SAFETY: the caller gives room for two legs.
-    let legs = unsafe { &mut *legs.cast::<[crate::plan::abi::scope::CSiftScopeLeg; 2]>() };
     let (cached, memo_gen) = backend::run::memos::cached_legs(relid, scope, legs)?;
     if let Some(n) = cached {
         return Ok(n);

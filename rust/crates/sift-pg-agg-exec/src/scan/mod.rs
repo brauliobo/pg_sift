@@ -12,7 +12,6 @@ pub mod open;
 #[cfg(feature = "host-pg")]
 pub mod prune;
 #[cfg(feature = "host-pg")]
-pub mod star_index;
 #[cfg(feature = "host-pg")]
 pub mod stats;
 #[cfg(feature = "host-pg")]

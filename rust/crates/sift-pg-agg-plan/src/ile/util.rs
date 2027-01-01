@@ -52,11 +52,7 @@ pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>,
     }
     ile_pg_entry!((), {
         let flags = if outer {
-            sift_rs_live_outer_flags(
-                native::store_bool(0)?,
-                native::store_bool(1)?,
-                stage == UPPERREL_GROUP_AGG,
-            )
+            sift_rs_live_outer_flags(native::store_bool(0)?, native::store_bool(1)?, stage == UPPERREL_GROUP_AGG)
         } else {
             1
         };
@@ -111,16 +107,21 @@ pub unsafe extern "C" fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts
         rel_sorted_by_impl(relid, is_table, unsafe { crate::guard::opt_slice(atts, n.max(0) as usize) })
     })
 }
-pub(crate) fn rel_card_view_impl(reloid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
+pub(crate) fn with_card_view<R>(
+    reloid: u32,
+    is_table: bool,
+    read: impl FnOnce(Option<crate::plan::pb::core::CardStatsView<'_>>) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
     let ops = crate::hooks::store_ops_for_oid(reloid, is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
-        return Ok(ptr::null());
+        return read(None);
     }
-    Ok(native::store_stats_ptr(2, ops, u64::from(reloid), u64::from(is_table), 0, 0, 0)?.cast_const().cast())
+    let view = native::store_stats_ptr(2, ops, u64::from(reloid), u64::from(is_table), 0, 0, 0)?;
+    read(unsafe { PgRef::from_raw(view.cast()) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const SiftCardStatsView {
-    ile_pg_entry!(ptr::null(), { rel_card_view_impl(reloid, is_table) })
+    ile_pg_entry!(ptr::null(), { with_card_view(reloid, is_table, |view| Ok(view.as_ptr().cast_const().cast())) })
 }
 pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {
     let ops = crate::hooks::store_ops_for_oid(indexoid, false)?.cast_mut().cast::<PgNode>();

@@ -174,14 +174,14 @@ struct CteReadVisitor<'a> {
 
 impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
-    fn visit(&mut self, p: *mut PgNode) -> Result<WalkCtrl, SiftError> {
-        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+    fn visit(&mut self, p: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
+        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p.as_ptr()) as i32)[0];
         self.visit_tagged(p, ast)
     }
 
     #[inline(always)]
-    fn visit_tagged(&mut self, p: *mut PgNode, ast: u8) -> Result<WalkCtrl, SiftError> {
-        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, self.name, self.scope, self.read, self.all)
+    fn visit_tagged(&mut self, p: crate::pg::NodeOpt<'_>, ast: u8) -> Result<WalkCtrl, SiftError> {
+        cte_read_visit(crate::pg::tagged(p), ast, self.name, self.scope, self.read, self.all)
     }
 }
 

@@ -14,6 +14,7 @@ use crate::plan::host::scope::run::sift_scope_legs_find;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::handles::SiftScopeSpecs;
 use sift_abi::{HostRel, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
@@ -97,18 +98,23 @@ fn tick() -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| sift_cache_tick() as u64) }
 }
 
-fn cache_context(name: &core::ffi::CStr) -> Result<*mut PgNode, SiftError> {
-    let parent = snapshot::planner_settings().current_context;
-    // SAFETY: the current context is live, and the name is static.
-    unsafe { pg_try_call(|| sift_cache_create_context_in(parent.cast(), name.as_ptr().cast_mut()).cast()) }
+fn cache_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<McxtRef<'a>, SiftError> {
+    let created =
+        unsafe { pg_try_call(|| sift_cache_create_context_in(parent.as_ptr().cast(), name.as_ptr().cast_mut())) }?;
+    unsafe { created.cast::<sift_abi::HostMemCtx>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("cache context missing"))
 }
 
 /// The kept specs of the relation `rel` with the option `text`, or null.
-pub(crate) fn cached_specs(rel: u32, text: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn cached_specs<'a>(
+    index: &'a HostRel,
+    text: &core::ffi::CStr,
+) -> Result<Option<PgRef<'a, SiftScopeSpecs>>, SiftError> {
     let slots = sift_ap_specs_memo().cast::<SpecsMemoSlot>();
     // SAFETY: the option is a string, and the memo has eight slots whose texts live in their memory.
     unsafe {
-        let target = sift_pg_base::cstr::cstr_bytes(text.as_ptr().cast());
+        let target = text.to_bytes();
+        let rel = crate::plan::host::inspect::index_relation(index.as_ptr().cast()).oid;
         for i in 0..8 {
             let s = &mut *slots.add(i);
             if !s.cx.is_null()
@@ -117,25 +123,26 @@ pub(crate) fn cached_specs(rel: u32, text: NodeOpt<'_>) -> Result<*mut PgNode, S
                 && sift_pg_base::cstr::cstr_bytes(s.text.cast()) == target
             {
                 s.used = tick()?;
-                return Ok(s.specs.cast());
+                return Ok(PgRef::from_raw(s.specs.cast()));
             }
         }
     }
-    Ok(ptr::null_mut())
+    Ok(None)
 }
 
 /// The memory for specs that `publish_specs` will keep.
-pub(crate) fn specs_context() -> Result<*mut PgNode, SiftError> {
+pub(crate) fn specs_context(parent: McxtRef<'_>) -> Result<McxtRef<'_>, SiftError> {
     sift_ap_specs_memo_register();
-    cache_context(c"sift cache scope specs")
+    cache_context(parent, c"sift cache scope specs")
 }
 
-pub(crate) fn publish_specs(
+pub(crate) fn publish_specs<'a>(
     rel: u32,
-    context: McxtRef<'_>,
-    text: *mut PgNode,
-    specs: *mut PgNode,
+    context: McxtRef<'a>,
+    text: &str,
+    specs: PgRef<'a, SiftScopeSpecs>,
 ) -> Result<(), SiftError> {
+    let text = context.switch(|| sift_pg_base::pg::gateway::pstrdup_checked(text))?;
     let mut slot = 0 as c_int;
     call_host(|err| sift_ap_specs_memo_next(&mut slot, err))?;
     // SAFETY: C gives the number of one of its slots.
@@ -145,7 +152,7 @@ pub(crate) fn publish_specs(
         (s, memo)
     };
     if memo_publish(memo, context)? {
-        (s.index, s.text, s.specs) = (rel, text.cast(), specs.cast());
+        (s.index, s.text, s.specs) = (rel, text.cast(), specs.as_ptr().cast());
     } else {
         (s.index, s.text, s.specs) = (0, ptr::null_mut(), ptr::null_mut());
     }
@@ -200,9 +207,9 @@ pub(crate) fn publish_legs(
     call_host(|err| sift_ap_legs_memo_next(&mut slot, err))?;
     // SAFETY: C gives the number of one of its slots.
     let slot = sift_ap_legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
-    let context = cache_context(c"sift cache scope legs")?;
+    let context = cache_context(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, c"sift cache scope legs")?;
     // SAFETY: the context was just made.
-    let switched = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
+    let switched = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr()) };
     let mut copies = *legs;
     for leg in copies.iter_mut().take(count.max(0) as usize) {
         leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
@@ -210,7 +217,7 @@ pub(crate) fn publish_legs(
     }
     drop(switched);
     // SAFETY: the slot is static, and the context was just made.
-    let published = unsafe { memo_publish(PgRef::from_raw(slot.cast()), McxtRef::from_raw(context.cast()))? };
+    let published = unsafe { memo_publish(PgRef::from_raw(slot.cast()), context)? };
     // SAFETY: the ring selected this slot and publication has finished.
     let s = unsafe { &mut *slot };
     if published {

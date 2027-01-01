@@ -6,7 +6,7 @@ use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{RELOPT_BASEREL, RELOPT_JOINREL, SIFT_CSTAT_HAS_NDV};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
-use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
+use crate::plan::pb::core::{CardStatsExt, snapshot_cost_params};
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
@@ -57,8 +57,8 @@ pub fn card_group_estimate_rs(
     group_exprs: PgListRef<'_, Node>,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    let view = super::price::index_view(ix)?;
-    let groups = card_groups_rs(root, rel, ix, view, group_exprs, rows.max(1.0))?;
+    let groups =
+        super::price::with_index_view(ix, |view| card_groups_rs(root, rel, ix, view, group_exprs, rows.max(1.0)))?;
     if groups >= 1.0 {
         return Ok(groups);
     }
@@ -72,53 +72,54 @@ pub fn group_spill_cost_rs(spec: &CSiftAggSpec, groups: f64, rows: f64) -> Resul
     let (relid, is_table) = (spec.relid, spec.is_table);
     let (budget, mut eff) = (pg::hash_limit()? as f64, groups);
     if nkeys > 1 && relid != 0 {
-        let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
-        let view = unsafe { CardStatsView::from_raw(va.cast()) };
-        let total = view.map_or(rows.max(1.0), |sv| (sv.get().total_live_rows as f64).max(1.0));
-        let mut ndvs = Vec::with_capacity(nkeys as usize);
-        let mut all_ok = true;
-        for &k in &*spec.keys {
-            if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
-                all_ok = false;
-                break;
-            }
-            let is_col = k.attno > 0;
-            let (attno, jleaf) = (k.attno, k.jleaf);
-            let leaf = if view.is_none() {
-                -1
-            } else if jleaf > 0 {
-                jleaf - 1
-            } else if is_col {
-                if is_table {
-                    attno - 1
-                } else {
-                    let cl = backend::sift_range::index_paths::cardinality_leaf((attno - 1) as i64, relid as u64)?;
-                    cl as i32
+        crate::ile::util::with_card_view(relid, is_table, |view| {
+            let total = view.map_or(rows.max(1.0), |sv| (sv.get().total_live_rows as f64).max(1.0));
+            let mut ndvs = Vec::with_capacity(nkeys as usize);
+            let mut all_ok = true;
+            for &k in &*spec.keys {
+                if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
+                    all_ok = false;
+                    break;
                 }
-            } else {
-                -1
-            };
-            let mut ndv = 0.0;
-            if leaf >= 0
-                && let Some(sv) = view
-                && let Some(cs) = sv.leaf_stats(leaf)?
-                && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
-                && cs.ndv_est > 0.0
-            {
-                ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
+                let is_col = k.attno > 0;
+                let (attno, jleaf) = (k.attno, k.jleaf);
+                let leaf = if view.is_none() {
+                    -1
+                } else if jleaf > 0 {
+                    jleaf - 1
+                } else if is_col {
+                    if is_table {
+                        attno - 1
+                    } else {
+                        let cl = backend::sift_range::index_paths::cardinality_leaf((attno - 1) as i64, relid as u64)?;
+                        cl as i32
+                    }
+                } else {
+                    -1
+                };
+                let mut ndv = 0.0;
+                if leaf >= 0
+                    && let Some(sv) = view
+                    && let Some(cs) = sv.leaf_stats(leaf)?
+                    && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
+                    && cs.ndv_est > 0.0
+                {
+                    ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
+                }
+                if ndv <= 0.0 && is_col && jleaf == 0 {
+                    ndv = key_pg_ndv_rs(relid, is_table, attno, rows.max(1.0))?;
+                }
+                if ndv <= 0.0 {
+                    all_ok = false;
+                    break;
+                }
+                ndvs.push(ndv);
             }
-            if ndv <= 0.0 && is_col && jleaf == 0 {
-                ndv = key_pg_ndv_rs(relid, is_table, attno, rows.max(1.0))?;
+            if all_ok {
+                eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
             }
-            if ndv <= 0.0 {
-                all_ok = false;
-                break;
-            }
-            ndvs.push(ndv);
-        }
-        if all_ok {
-            eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
-        }
+            Ok(())
+        })?;
     }
     Ok(group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p))
 }

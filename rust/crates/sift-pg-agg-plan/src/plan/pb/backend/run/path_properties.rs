@@ -1,5 +1,4 @@
 use crate::ile::bounds::Facts;
-use crate::ile::pg::list_append;
 use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::{fd_addr, struct_size};
@@ -8,6 +7,7 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::pg;
 use crate::plan::host::pg::RelationPaths;
+use crate::plan::pb::Expr;
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use core::ffi::CStr;
@@ -227,26 +227,27 @@ pub(crate) fn clear_memo(slot: &mut [core::mem::MaybeUninit<u8>]) -> Result<(), 
     Ok(())
 }
 pub(crate) fn materialize_scope(
-    all: *mut sift_abi::PgNode,
+    all: PgRef<'_, sift_abi::handles::SiftScopeSpecs>,
     vw: &ScopeDecl,
-    columns: *mut sift_abi::PgNode,
+    columns: PgListRef<'_, c_char>,
 ) -> Result<(), SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
+    let all = all.as_ptr().cast::<PgNode>();
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
     let kn = pstrdup_checked(&vw.key_name)?.cast::<sift_abi::PgNode>();
     let fk = pstrdup_checked(&vw.fk)?.cast::<sift_abi::PgNode>();
     let txt = pstrdup_checked(&vw.raw_text)?.cast::<sift_abi::PgNode>();
-    fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
+    fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(fd_addr(sp, FD_SIFTSCOPESPEC_REL))? }, &vw.rel)?;
     let jn = if let Some(rel) = &vw.joined {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(r, rel)?;
+        fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(r)? }, rel)?;
         r
     } else {
         core::ptr::null_mut()
     };
     let via = if let Some(rel) = &vw.via {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(r, rel)?;
+        fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(r)? }, rel)?;
         r
     } else {
         core::ptr::null_mut()
@@ -255,7 +256,7 @@ pub(crate) fn materialize_scope(
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_FK, fk);
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_JOINED, jn);
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_VIA, via);
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_COLS, columns);
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_COLS, columns.as_ptr());
     fd_set(sp, FD_SIFTSCOPESPEC_MAX_MULTIPLICITY, vw.max_multiplicity.unwrap_or_default().to_bits());
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_TEXT, txt);
     let n = fd_get(all, FD_SIFTSCOPESPECS_N);
@@ -291,12 +292,12 @@ pub(crate) fn partial_path(
     sift_pg_base::pg::planner::set_costs(candidate.path(), startup, total);
     candidate.parallelism(true, true, workers).publish(lists)
 }
-pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
+pub fn rewrite_pass(pass: u64, query: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
-    let q = query;
-    let (borrowed, query) = unsafe { (PgRef::from_raw(q), PgRef::from_raw(q.cast::<sys::Query>())) };
+    let q = query.as_ptr().cast();
+    let borrowed = crate::pg::opt_abi(query);
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
@@ -348,10 +349,10 @@ pub(crate) fn window_target<'p>(
         expr: unsafe { PgRef::from_raw(fd_ptr(te, FD_TARGETENTRY_EXPR)) }?,
     })
 }
-pub(crate) fn shift_plan(p: *const PgNode) -> Result<[u64; 4], SiftError> {
-    let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
-    let rl = fd_ptr(p, FD_AGGPLAN_REL);
-    let out = fd_ptr(p, FD_AGGPLAN_OUT);
+pub(crate) fn shift_plan(p: &crate::plan::abi::rewrite::CAggPlan) -> Result<[u64; 4], SiftError> {
+    let rt = p.root.cast();
+    let rl = p.rel.cast();
+    let out = p.out.cast::<PgNode>();
     let parse = fd_get(rt, FD_PLANNERINFO_PARSE);
     let pr = fd_ptr(rt, FD_PLANNERINFO_PARENT_ROOT);
     let bri = fd_get(rl, FD_RELOPTINFO_BASERESTRICTINFO);
@@ -404,20 +405,6 @@ pub(crate) fn shift_date<'a>(base: NodeOpt<'a>, shift: NodeOpt<'a>) -> Result<No
     let expr = pg::make_op(op, 1082, 0, base.as_ptr(), shift.as_ptr(), 0, 0, 1)?;
     Ok(unsafe { PgRef::from_raw(expr) })
 }
-pub(crate) fn freg_own(
-    context: *mut PgNode,
-    registry: *mut PgNode,
-    drop_fn: sift_pg_base::callback::HostCallback,
-) -> Result<*mut PgNode, SiftError> {
-    let owner = pg::context_zero(context, 16)?;
-    let owned = pg::register_drop(context, registry, drop_fn)?;
-    // SAFETY: the new memory holds the two pointers.
-    unsafe {
-        let cells = owner.cast::<*mut PgNode>();
-        (*cells, *cells.add(1)) = (owned, registry);
-    }
-    Ok(owner)
-}
 pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftError> {
     let stats = stats.as_ptr();
     // SAFETY: `stats` is the live view of the statistics.
@@ -457,9 +444,6 @@ pub(crate) fn extra_children(plan: PgRef<'_, sys::Plan>) -> Result<PgListRef<'_,
 pub(crate) fn tuple_count(store: PgRef<'_, sys::Tuplestorestate>) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| tuplestore_tuple_count(store.as_ptr()) as u64) }
 }
-pub(crate) fn new_specs() -> Result<*mut PgNode, SiftError> {
-    pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
-}
 #[derive(Clone, Copy)]
 pub(crate) enum ScopeText {
     ScopeIndex,
@@ -495,23 +479,21 @@ pub(crate) fn has_score(root: NodeOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, 
     Ok(!unsafe { pg_try_call(|| (score_exprs(root.as_ptr().cast(), rel.as_ptr().cast())).cast::<PgNode>()) }?.is_null())
 }
 pub(crate) fn in_date_range(
-    value: *mut PgNode,
+    date: Expr<'_>,
     bounds: &[i32],
-    low: *mut PgNode,
-    high: *mut PgNode,
+    quals: Expr<'_>,
+    entries: PgListRef<'_, sys::Node>,
 ) -> Result<u64, SiftError> {
-    // SAFETY: the expression, the conditions and the range table belong to the query, which is live.
-    let (date, facts) = unsafe {
-        let [date, quals] = [value, low].map(|node| PgRef::from_raw(node.cast_const().cast()));
-        (date, Facts { quals, entries: PgListRef::from_raw(high.cast_const().cast()), queries: PgListRef::NIL })
-    };
+    let facts = Facts { quals, entries, queries: PgListRef::NIL };
     Ok(facts.has_date_in(date, Range::new(bounds[0].into(), bounds[1].into()), false)?.into())
 }
-pub(crate) fn append_quals(left: *mut PgNode, right: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn append_quals<'a>(
+    left: PgListRef<'a, sys::Node>,
+    right: Expr<'a>,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let mut items = Vec::new();
-    // SAFETY: the conditions belong to the query, which is live.
-    exprs::conjuncts(unsafe { PgRef::from_raw(right.cast_const().cast()) }, &mut items);
-    items.into_iter().try_fold(left, |list, item| Ok(list_append(list.cast(), item.as_ptr().cast())?.cast()))
+    exprs::conjuncts(right, &mut items);
+    items.into_iter().try_fold(left, |list, item| crate::plan::pb::pg_lappend_ref(list, Some(item)))
 }
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
     call_host(|err| sift_ap_define_refusal_gucs(err))

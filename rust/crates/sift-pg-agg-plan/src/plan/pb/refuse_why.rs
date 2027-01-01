@@ -138,25 +138,11 @@ fn tables_have_source(stmt: PgRef<'_, sys::PlannedStmt>, amoid: u32) -> Result<b
         if rte.rtekind() != sys::RTEKind::RTE_RELATION {
             continue;
         }
-        let (rel, rel_am, idx_list) = backend::run::relation_indexes(rte.relid().into())?;
-        let mut found = rel_am == tbl_am;
-        let mut close_err = Ok(());
-        for ix in crate::plan::host::client::list_oids((idx_list).cast()) {
-            match pg::relation_am(ix as u64) {
-                Ok(am) => {
-                    if am as u32 == amoid {
-                        found = true;
-                    }
-                }
-                Err(e) => {
-                    close_err = Err(e);
-                    break;
-                }
-            }
-        }
-        crate::plan::host::pg::table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        close_err?;
-        if found {
+        use sift_pg_base::pg::{LockMode, OpenRel, RelFields, TableRel};
+        let table = OpenRel::<TableRel>::open(rte.relid(), LockMode::ACCESS_SHARE)?;
+        if table.access_method() == tbl_am
+            || backend::run::any_index(&table, |oid| Ok(pg::relation_am(oid.into())? as u32 == amoid))?
+        {
             return Ok(true);
         }
     }

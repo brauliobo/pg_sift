@@ -8,9 +8,14 @@ use crate::plan::abi::scope::CScopeSpec;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-pub(crate) fn periods(s: &CScopeSpec, keys: *mut PgNode, extra: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn periods<'a>(
+    s: &CScopeSpec,
+    keys: sift_pg_base::pg::borrow::PgIntList<'a>,
+    extra: sift_pg_base::pg::borrow::PgIntList<'a>,
+) -> Result<sift_pg_base::pg::borrow::PgListRef<'a, sys::Node>, SiftError> {
     let mut ex = ptr::null_mut();
-    if !extra.is_null() {
+    if !extra.is_empty() {
+        let extra = extra.as_ptr().cast();
         let mut qs = ptr::null_mut();
         for dim in s.topk_dims() {
             qs = pg::append(qs, dim.quals.cast())?;
@@ -23,45 +28,52 @@ pub(crate) fn periods(s: &CScopeSpec, keys: *mut PgNode, extra: *mut PgNode) -> 
         };
         ex = if s.list_cube { pg::append(items, s.lc_filter_vals.cast())? } else { items };
     }
-    pg::list5(keys, s.map_meas.cast(), pack_dimensions(s)?, s.period_labels.cast(), ex)
+    let list = pg::list5(keys.as_ptr().cast(), s.map_meas.cast(), pack_dimensions(s)?, s.period_labels.cast(), ex)?;
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
 }
-pub(crate) fn find_indexes(relation: *mut PgNode, first_am: u64, second_am: u64) -> Result<*mut PgNode, SiftError> {
-    let il = pg::relation_indexes(relation)?;
-    let mut ixs = ptr::null_mut();
+pub(crate) fn find_indexes(
+    relation: &sift_abi::HostRel,
+    first_am: u64,
+    second_am: u64,
+) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
+    let il = pg::relation_indexes(relation.as_ptr().cast())?;
+    let mut ixs =
+        sift_pg_base::pg::build::PgListBuf::<sys::Oid>::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
     for ix in list_oids(il) {
         let ix = u64::from(ix);
         let am = pg::relation_am(ix)?;
         if am == first_am || am == second_am {
             let sy = pg::lookup_index(ix, 0)?;
             if sy.found != 0 && (sy.flags & 12) == 12 {
-                ixs = pg::append_oid(ixs, ix)?;
+                ixs.push(ix as u32)?;
             }
         }
     }
-    Ok(ixs)
+    Ok(ixs.into_list())
 }
 pub(crate) fn compare_type(operator: u64, type_id: u64) -> Result<i64, SiftError> {
     let tc = pg::type_cache(type_id, 0x200)?;
     if tc.btree_family != 0 { Ok(pg::operator_strategy(operator, tc.btree_family)? as i64) } else { Ok(0) }
 }
-pub(crate) fn range_relation(oid: u64) -> Result<(*mut PgNode, usize), SiftError> {
-    let hp = pg::relation_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
-    let ixs = unsafe { sift_scope_read_indexes(&*hp.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<PgNode>())?;
-    let buf = pg::alloc(192 * 8)?;
-    let out_p: *mut [u64; 3] = buf.cast();
-    let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };
-    let mut cnt = 0usize;
-    for ix_oid in list_oids(ixs) {
-        let ir_a = pg::relation_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE, 1)?;
-        if !ir_a.is_null() {
-            let _ = collect_legs_buf(unsafe { PgRef::from_raw(ir_a) }, out, &mut cnt)?;
-            pg::relation_close(ir_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+pub(crate) fn range_relation(oid: u64) -> Result<Vec<(u32, u32, i16)>, SiftError> {
+    use sift_pg_base::pg::LockMode;
+    let heap = pg::relation_open(oid, LockMode::ACCESS_SHARE, 0)?;
+    let mut legs = Vec::new();
+    for oid in crate::plan::pb::range_win::scope_read_indexes_rs(unsafe { &*heap.cast() })? {
+        let index = pg::relation_open(u64::from(oid), LockMode::ACCESS_SHARE, 1)?;
+        if let Some(rel) = unsafe { index.cast::<sift_abi::HostRel>().as_ref() } {
+            collect_legs(rel, &mut legs)?;
+            pg::relation_close(index, LockMode::ACCESS_SHARE)?;
         }
     }
-    pg::relation_close(hp, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    Ok((buf, cnt))
+    pg::relation_close(heap, LockMode::ACCESS_SHARE)?;
+    Ok(legs)
 }
-pub(crate) fn window_target(sa: *mut PgNode, te: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn window_target<'a>(
+    sa: PgRef<'a, sys::ScalarArrayOpExpr>,
+    te: PgRef<'a, sys::TargetEntry>,
+) -> Result<PgRef<'a, sys::SubLink>, SiftError> {
+    let (sa, te) = (sa.as_ptr().cast::<PgNode>(), te.as_ptr().cast::<PgNode>());
     let te_ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
     let rno = fd_get(te, FD_TARGETENTRY_RESNO);
     let et = pg::expression_info(te_ex)?;
@@ -86,9 +98,13 @@ pub(crate) fn window_target(sa: *mut PgNode, te: *mut PgNode) -> Result<*mut PgN
     fd_set_ptr(inn, FD_SUBLINK_SUBSELECT, sub2);
     fd_set_ptr(inn, FD_SUBLINK_TESTEXPR, oe);
     fd_set(inn, FD_SUBLINK_LOCATION, (-1i64) as u64);
-    Ok(inn)
+    unsafe { sift_pg_base::pg::planner::live(inn) }
 }
-pub(crate) fn window_expr(inn: *mut PgNode, lhs: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn window_expr<'a>(
+    inn: PgRef<'a, sys::SubLink>,
+    lhs: PgRef<'a, sys::Node>,
+) -> Result<PgRef<'a, sys::ScalarArrayOpExpr>, SiftError> {
+    let (inn, lhs) = (inn.as_ptr().cast::<PgNode>(), lhs.as_ptr().cast::<PgNode>());
     let te = fd_ptr(inn, FD_SUBLINK_TESTEXPR);
     let ss = fd_get(inn, FD_SUBLINK_SUBSELECT);
     let opno = fd_get(te, FD_OPEXPR_OPNO);
@@ -108,7 +124,7 @@ pub(crate) fn window_expr(inn: *mut PgNode, lhs: *mut PgNode) -> Result<*mut PgN
     )?;
     fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, pg::list2(cp, ar)?);
     fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
-    Ok(sa)
+    unsafe { sift_pg_base::pg::planner::live(sa) }
 }
 pub(crate) fn datum_layout(datum: u64, type_id: u64) -> Result<u64, SiftError> {
     let (mut ln, mut bv) = (-1i64, 0i64);

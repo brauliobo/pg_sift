@@ -5,7 +5,7 @@ use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
 use sift_abi::{PgExecutorState, PgExplainState, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
-use sift_pg_base::pg::pg_try_call;
+
 use sift_pg_sys::pg as sys;
 
 pub(crate) fn marker_flags(clause: NodeOpt<'_>) -> Result<(bool, bool), SiftError> {
@@ -102,7 +102,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
     if !pg::scope_readable(sc_ops, ir)? {
         ord = -2;
     } else {
-        let ss = unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<PgNode>()) }?;
+        let ss = scope_specs_rs(unsafe { &*ir.cast() })?.as_ptr().cast::<PgNode>();
         let ta = pg::text_to_cstring(read::const_value(planner_node(&a1)))?;
         let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
         let nsp = if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) as i64 };
@@ -219,7 +219,7 @@ pub(crate) fn explain_scope_marker(
         };
         operations::scope_catalog(&mut rn)?;
         let (rns, kns) = unsafe {
-            let ss = pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<PgNode>())?;
+            let ss = scope_specs_rs(&*ix.cast())?.as_ptr().cast::<PgNode>();
             let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
             let rns = sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()).to_owned();
             let kns =
@@ -249,14 +249,11 @@ pub(crate) fn explain_scope_marker(
     }
     Ok(())
 }
-pub(crate) fn index_legs(oid: u64) -> Result<(bool, Vec<[u64; 3]>), SiftError> {
-    let io_a = pg::index_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    let mut buf = [[0u64; 3]; 64];
-    let mut cnt = 0usize;
-    // SAFETY: `io_a` is a live opened index relation.
-    let has_ss = collect_legs_buf(unsafe { PgRef::from_raw(io_a) }, &mut buf, &mut cnt)?;
-    pg::index_close(io_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    Ok((has_ss, buf[..cnt].to_vec()))
+pub(crate) fn index_legs(oid: u64, out: &mut Vec<(u32, u32, i16)>) -> Result<bool, SiftError> {
+    let index = pg::index_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+    let valid = collect_legs(unsafe { &*index.cast() }, out)?;
+    pg::index_close(index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+    Ok(valid)
 }
 pub(crate) fn has_subclass(oid: u64) -> Result<bool, SiftError> {
     Ok(pg::has_subclass(oid)? != 0)

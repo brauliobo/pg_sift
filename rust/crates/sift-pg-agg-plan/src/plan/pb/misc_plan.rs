@@ -211,20 +211,26 @@ pub(crate) fn place_date_shift_key_rs(
         return Ok(false);
     }
     let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| match op {
-        1 => backend::run::path_properties::shift_plan(core::ptr::from_ref(&**context.borrow()).cast()),
+        1 => backend::run::path_properties::shift_plan(&context.borrow()),
         2 => Ok([
             backend::run::path_properties::in_date_range(
-                crate::pg::node_ptr(a),
+                crate::pg::planner_node(&crate::pg::node_ptr(a)),
                 ints,
-                crate::pg::node_ptr(b),
-                crate::pg::node_ptr(c),
+                crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                crate::pg::planner_list(&crate::pg::node_ptr(c)),
             )?,
             0,
             0,
             0,
         ]),
         3 => Ok([
-            u64_p(backend::run::path_properties::append_quals(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?),
+            u64_p(
+                backend::run::path_properties::append_quals(
+                    crate::pg::planner_list(&crate::pg::node_ptr(a)),
+                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                )?
+                .as_ptr(),
+            ),
             0,
             0,
             0,

@@ -15,7 +15,6 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::pb::core::group_exprs_of_rs;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -570,22 +569,21 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for OtherScoreVisitor {
         #[inline(always)]
-        fn visit(&mut self, p: *mut PgNode) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
-            let ast = sift_pg_sys::pg_ap_tags(crate::plan::host::client::read::node_tag(p) as i32)[0];
+        fn visit(&mut self, p: crate::pg::NodeOpt<'_>) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
+            let ast = sift_pg_sys::pg_ap_tags(crate::plan::host::client::read::node_tag(p.as_ptr()) as i32)[0];
             self.visit_tagged(p, ast)
         }
 
         #[inline(always)]
         fn visit_tagged(
             &mut self,
-            p: *mut PgNode,
+            p: crate::pg::NodeOpt<'_>,
             ast: u8,
         ) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
             if ast == 10 {
-                let fid = crate::plan::host::client::read::func_id(planner_node(&p));
+                let fid = crate::plan::host::client::read::func_id(crate::pg::tagged(p).and_then(PgRef::cast));
                 if fid == self.score_fn || fid == self.max_score_fn {
-                    // SAFETY: `p` is a live `FuncExpr` visited by `deep_walk_with`.
-                    let is_sc = group::is_score(unsafe { PgRef::from_raw(p) }, u64::from(self.relid))?;
+                    let is_sc = group::is_score(p, u64::from(self.relid))?;
                     return Ok(if !is_sc {
                         crate::plan::cte::tree_walk::WalkCtrl::Stop
                     } else {

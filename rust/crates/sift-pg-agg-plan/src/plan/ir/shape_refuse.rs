@@ -12,9 +12,6 @@ use sift_plan_ir::types::JoinType;
 pub struct SiftRsFilterReg {
     inner: FilterReg,
 }
-pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut core::ffi::c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(r.cast::<SiftRsFilterReg>()) };
-}
 pub fn sift_rs_freg_add(r: Option<&mut SiftRsFilterReg>, bytes: &[u8]) -> c_int {
     r.and_then(|reg| reg.inner.add(bytes).ok()).map_or(-1, |idx| idx as i32)
 }
@@ -412,8 +409,8 @@ pub fn sift_rs_refuse_candidate_label(arm: &CStr) -> &CStr {
         _ => arm,
     }
 }
-pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
-    Box::into_raw(Box::new(SiftRsFilterReg { inner: FilterReg::with_limit(max_filters as usize) }))
+pub fn sift_rs_freg_create(max_filters: u32) -> SiftRsFilterReg {
+    SiftRsFilterReg { inner: FilterReg::with_limit(max_filters as usize) }
 }
 pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
     shape_build_bytes(rows, width)

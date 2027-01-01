@@ -24,11 +24,8 @@ pub fn open_probe(scope_ix: u32, scope_ord: i32, target_key: i64) -> Result<Opti
         return Ok(None);
     }
     let mut p = CSiftScopeUnionProbe { scope_ix, scope_ord, target_key, ..Default::default() };
-    let count = crate::plan::pb::core::scope_legs_rs(
-        unsafe { &*index.cast::<sift_abi::HostRel>() },
-        scope_ord,
-        p.legs.as_mut_ptr().cast(),
-    )?;
+    let count =
+        crate::plan::pb::core::scope_legs_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }, scope_ord, &mut p.legs)?;
     index_close(index.cast(), PG_LOCK_ACCESS_SHARE)?;
     let [direct, via] = p.legs;
     if count != 2 || direct.btree == 0 || via.btree == 0 || via.via_rel == 0 {

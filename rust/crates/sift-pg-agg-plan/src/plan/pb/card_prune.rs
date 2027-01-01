@@ -307,10 +307,9 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
         let mut cq = build_card_query(clauses, relation.relid(), ix)?;
         let mut applied = false;
         if cq.npreds > 0 || partial || ri.tuples == 0.0 {
-            let va = backend::sift_range::relation_cardinality(index.indexoid().into(), 0)?;
-            if let Some(sv) = unsafe { CardStatsView::from_raw(va.cast()) } {
-                applied = card_rel_apply(root, rel, sv, &mut cq)?;
-            }
+            applied = super::price::with_index_view(ix, |view| {
+                view.map_or(Ok(false), |sv| card_rel_apply(root, rel, sv, &mut cq))
+            })?;
         }
         let _ = pg_list_free(cq.rest);
         if applied {

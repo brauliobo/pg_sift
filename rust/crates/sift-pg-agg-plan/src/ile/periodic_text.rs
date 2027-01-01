@@ -1,5 +1,5 @@
 use super::native;
-use super::util::{rel_card_leaf_impl, rel_card_view_impl};
+use super::util::{rel_card_leaf_impl, with_card_view};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, RELKIND_INDEX};
 use crate::hooks::{
     sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page, sift_rs_text_union_pick,
@@ -218,15 +218,17 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if is_table {
                 return Ok(false);
             }
-            let view = rel_card_view_impl(indexoid, false)?;
-            if view.is_null() {
+            let Some(cw) = with_card_view(indexoid, false, |view| {
+                let Some(view) = view else { return Ok(None) };
+                let leaf = rel_card_leaf_impl(indexoid, c_int::from(col_attno) - 1)?;
+                if leaf < 0 {
+                    return Ok(None);
+                }
+                native::card_raw(view.as_ptr().cast(), leaf as u64).map(Some)
+            })?
+            else {
                 return Ok(false);
-            }
-            let leaf = rel_card_leaf_impl(indexoid, c_int::from(col_attno) - 1)?;
-            if leaf < 0 {
-                return Ok(false);
-            }
-            let cw = native::card_raw(view as *mut _, leaf as u64)?;
+            };
             if cw[0] == 0 {
                 return Ok(false);
             }

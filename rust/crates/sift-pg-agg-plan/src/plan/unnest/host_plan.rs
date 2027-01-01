@@ -1,6 +1,6 @@
 use crate::ile::keys_src::{rel_sources, sift_agg_plan_bind};
 use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
-use crate::ile::util::rel_card_view_impl;
+use crate::ile::util::with_card_view;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
@@ -263,7 +263,7 @@ pub fn clause_bind(quals: PgListRef<'_, PgNode>, spec: &CSiftAggSpec) -> Result<
     crate::plan::qual::clause::bind_existing(cx, quals, spec)
 }
 pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
-    Ok(rel_card_view_impl(relid, is_table)?.cast())
+    with_card_view(relid, is_table, |view| Ok(view.map_or(core::ptr::null(), |v| v.as_ptr().cast_const())))
 }
 pub fn star_dim(star: NodeOpt<'_>, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
     let mut r = requests::PipeExec::default();

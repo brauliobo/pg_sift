@@ -73,7 +73,7 @@ rust/crates/sift-pg-agg-plan/src/plan/join/lookup_found.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/push/exec.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/order/jsonb.rs	11
-rust/crates/sift-pg-agg-plan/src/plan/order/latest.rs	13
+rust/crates/sift-pg-agg-plan/src/plan/order/latest.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/jstar_fuse/fuse.rs	4
@@ -90,7 +90,7 @@ rust/crates/sift-pg-agg-plan/src/plan/qual/clause.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/qual/contains.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/qual/exports.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/qual/filter.rs	5
-rust/crates/sift-pg-agg-plan/src/plan/qual/index_quals.rs	17
+rust/crates/sift-pg-agg-plan/src/plan/qual/index_quals.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/eval.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/flat.rs	10
@@ -140,7 +140,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/plan_driver.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/emit.rs	30
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/mod.rs	29
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/path.rs	17
-rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/mod.rs	15
+rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/mod.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/plan.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan/exec.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan/mod.rs	3

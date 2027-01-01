@@ -9,9 +9,7 @@ use crate::plan::join::pg::p_u64;
 use crate::plan::pb::exports::card::{
     sift_agg_card_group_estimate, sift_agg_scope_index_advice, sift_agg_scope_join_cost,
 };
-use crate::plan::pb::exports::join::{
-    sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_union_key_col, sift_scope_read_indexes,
-};
+use crate::plan::pb::exports::join::{sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_union_key_col};
 
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
@@ -24,11 +22,15 @@ unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
 pub fn spec_count(target: *mut PgNode) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?).cast::<PgNode>();
+    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
+        .as_ptr()
+        .cast::<PgNode>();
     Ok(if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) })
 }
 pub fn spec_key_name(target: *mut PgNode, value0: u64) -> Result<*const core::ffi::c_char, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?).cast::<PgNode>();
+    let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?)
+        .as_ptr()
+        .cast::<PgNode>();
     let sp = p_u64::<c_void>(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
     Ok(crate::plan::host::client::fd_ptr(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME).cast())
 }
@@ -54,11 +56,9 @@ pub fn why_subselect() -> &'static str {
     unsafe { crate::guard::cstr_or_empty(sift_agg_scope_why_subselect) }
 }
 pub fn scope_legs(target: *mut PgNode, value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(crate::plan::pb::core::scope_legs_rs(
-        unsafe { &*target.cast::<sift_abi::HostRel>() },
-        value0 as i32,
-        value1.cast(),
-    )? as i64 as u64)
+    Ok(crate::plan::pb::core::scope_legs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() }, value0 as i32, unsafe {
+        &mut *value1.cast()
+    })? as i64 as u64)
 }
 pub fn scope_union_key_col(target: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { sift_agg_scope_union_key_col(PgRef::from_raw(target.cast()), PgRef::from_raw(value0.cast())) }
@@ -127,9 +127,6 @@ pub fn top_attno_of(target: *mut PgNode, value0: *mut PgNode, value1: u64, value
 pub fn scope_index_advice(target: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64, value2: u64) -> Result<(), SiftError> {
     unsafe { sift_agg_scope_index_advice(target, value0, (value1) as i16, (value2) as i16) }?;
     Ok(())
-}
-pub fn scope_read_indexes(target: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe { sift_scope_read_indexes(&*target.cast::<sift_abi::HostRel>()) }.map(|p| p.cast::<PgNode>())
 }
 pub fn scope_fact_oid(target: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| (sift_scope_fact_oid(target.cast())) as u64) }

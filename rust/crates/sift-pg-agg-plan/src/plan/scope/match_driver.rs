@@ -50,7 +50,7 @@ fn refuse_form(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, legs: i32) -> Resu
 /// The two ends of scope `ord` that `plan` has open, and how many it has.
 pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
     let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
-    let count = scope_legs_rs(plan.owner()?, ord, legs.as_mut_ptr().cast())?;
+    let count = scope_legs_rs(plan.owner()?, ord, &mut legs)?;
     Ok((legs, count))
 }
 pub fn single_pairs(plan: &ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {

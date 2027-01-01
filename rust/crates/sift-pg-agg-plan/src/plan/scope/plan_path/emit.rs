@@ -213,7 +213,12 @@ pub(crate) fn with_summary_paths_detached(
                 let packed = item.list().ok_or_else(|| SiftError::invariant("missing scope spec"))?;
                 let mut spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
                 spec.fallback_final = true;
-                scopes = crate::plan::host::pg::append(scopes, summary::scope_spec_pack(&spec)?)?;
+                scopes = crate::plan::host::pg::append(
+                    scopes,
+                    summary::scope_spec_pack(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, &spec)?
+                        .as_ptr()
+                        .cast(),
+                )?;
             }
             crate::plan::host::client::list_replace(custom.custom_private().as_ptr().cast(), 0, scopes);
         }
@@ -437,7 +442,11 @@ pub fn add_path_parts(
         let scan = p.spec.scan;
         for (i, part) in parts.iter_mut().enumerate() {
             part.spec.once = part.once;
-            scopes = lappend(scopes, summary::scope_spec_pack(&part.spec)? as usize as u64)?;
+            scopes = lappend(
+                scopes,
+                summary::scope_spec_pack(sift_pg_base::pg::context(ptr::null_mut()), &part.spec)?.as_ptr() as usize
+                    as u64,
+            )?;
             if scan {
                 let is_tab = part.index.is_none();
                 let memb =

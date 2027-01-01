@@ -102,7 +102,8 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
             call.arg.attno = 0;
         }
         spec.agg = calls.as_mut_ptr();
-        summary::scope_spec_pack(&spec)
+        summary::scope_spec_pack(unsafe { sift_pg_base::pg::context(core::ptr::null_mut()) }, &spec)
+            .map(|list| list.as_ptr().cast())
     }
     fn scan_shape(plan: &ScopePlan<'_>) -> Result<*mut PgNode, SiftError> {
         let spec = Box::new(CSiftAggSpec { relid: 0, is_table: false, ..plan.scan_top });
