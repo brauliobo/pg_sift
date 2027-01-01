@@ -55,8 +55,13 @@ pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool 
 pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g: c_int, parent: *mut u32) {
     // SAFETY: C caller guarantees `doc` is valid and `parent` has room for group `g`'s elements.
     unsafe {
-        if let Some(doc) = doc.as_ref() {
-            doc.expand_parents_raw(g, parent);
+        if let Some(doc) = doc.as_ref()
+            && g >= 0
+            && !parent.is_null()
+        {
+            let ends = doc.parent_ends(g as usize);
+            let rows = ends.last().copied().unwrap_or(0) as usize;
+            CSiftShredDoc::expand_parents(ends, sift_pg_base::guard::opt_slice_mut(parent, rows));
         }
     }
 }

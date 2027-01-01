@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_test_shred(
             let n = gv.n as usize;
             let mut parents = vec![0u32; n + 16];
             if cd.group != 0 {
-                sh.doc().expand_parents(g, &mut parents);
+                crate::shred::abi::CSiftShredDoc::expand_parents(sh.group(g).ends, &mut parents);
             }
             let path = sift_pg_base::guard::cstr_or_empty(cd.name);
             let is_map = sp_ref.groups[g].kind == SIFT_SHRED_MAP;

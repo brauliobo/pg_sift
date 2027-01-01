@@ -2,6 +2,8 @@
 //!
 //! Compiled under both `host-pg` and `host-embed`. On PostgreSQL, fallible entry
 //! points are invoked through thin `SIFT_RS_CALL` trampolines so `ereport(ERROR)` never unwinds across Rust.
+mod buffer;
+use buffer::ShredBuffer;
 pub use sift_shred::shred_abi_consts::*;
 
 use crate::host::table::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
@@ -17,7 +19,7 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{copy_opt, err_from_buf, opt_slice, opt_slice_mut};
-use sift_pg_core::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use sift_pg_core::c::{sift_host_alloc, sift_host_free};
 use sift_shred::hash::sift_fib64;
 
 pub use crate::abi::consts::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE};
@@ -53,23 +55,23 @@ impl core::fmt::Debug for CSiftShredVal {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftShredCol {
-    state: *mut u8,
-    val: *mut CSiftShredVal,
-    tag: *mut u8,
+    state: ShredBuffer<u8>,
+    val: ShredBuffer<CSiftShredVal>,
+    tag: ShredBuffer<u8>,
     ovf: u32,
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftShredGroup {
     n: u32,
     pn: u32,
-    end: *mut u32,
-    lstate: *mut u8,
-    ltag: *mut u8,
-    keyid: *mut u32,
+    end: ShredBuffer<u32>,
+    lstate: ShredBuffer<u8>,
+    ltag: ShredBuffer<u8>,
+    keyid: ShredBuffer<u32>,
     cap: u32,
     pcap: u32,
 }
@@ -87,20 +89,20 @@ pub struct CSiftShredPay {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftShredDoc {
     col: *mut CSiftShredCol,
     grp: *mut CSiftShredGroup,
-    text: *mut c_char,
+    text: ShredBuffer<u8>,
     pub(super) ntext: u32,
     textcap: u32,
     pub(super) nelems: u32,
-    pay: *mut CSiftShredPay,
+    pay: ShredBuffer<CSiftShredPay>,
     npay: u32,
     paycap: u32,
-    pay_ht: *mut u32,
+    pay_ht: ShredBuffer<u32>,
     pay_ht_cap: u32,
-    paytext: *mut c_char,
+    paytext: ShredBuffer<u8>,
     npaytext: u32,
     paytextcap: u32,
     pay_own_bytes: u64,
@@ -276,22 +278,6 @@ impl ShredContext {
         let q = unsafe { sift_host_alloc(self.0.as_ptr(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
         if q.is_null() { Err(err_from_buf(SiftStatus::from_u32(eb.status), &eb)) } else { Ok(q.cast()) }
     }
-
-    unsafe fn regrow<T>(&self, buf: &mut *mut T, count: usize) -> Result<(), SiftError> {
-        if buf.is_null() {
-            *buf = self.alloc(count, false)?;
-        } else {
-            let bytes = count.checked_mul(size_of::<T>()).ok_or_else(pay_limit_err)?;
-            let mut eb = SiftErrBuf::default();
-            // SAFETY: the caller owns the allocation and passes its only live pointer.
-            let q = unsafe { sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes.max(1), &mut eb) };
-            if q.is_null() {
-                return Err(err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-            }
-            *buf = q.cast();
-        }
-        Ok(())
-    }
 }
 
 impl Drop for ShredContext {
@@ -363,26 +349,14 @@ fn pay_capacity<T>(cap: u32, min: usize, need: usize) -> Result<usize, SiftError
     Ok(min.max((cap as usize) * 2).max(need).min(limit))
 }
 
-fn release_buf<T>(buf: &mut *mut T, cap: &mut u32, retain: u32) {
-    if *cap <= retain {
-        return;
-    }
-    if !buf.is_null() {
-        // SAFETY: buffer was allocated in `mcxt` via `sift_host_alloc`/`realloc`.
-        unsafe { sift_host_free(*buf) };
-    }
-    *buf = ptr::null_mut();
-    *cap = 0;
-}
-
 impl CSiftShredDoc {
     pub fn find_pay(&self, key: i32, slot: u32) -> Option<(&[u8], u8)> {
         // SAFETY: `pay`, `pay_ht`, and `paytext` are maintained exclusively by `CSiftShred`.
         unsafe {
-            let pays = opt_slice(self.pay, self.npay as usize);
+            let pays = self.pay.slice(self.npay as usize);
             let mut found = self.npay;
             if !self.pay_ht.is_null() {
-                let ht = opt_slice(self.pay_ht, self.pay_ht_cap as usize);
+                let ht = self.pay_ht.slice(self.pay_ht_cap as usize);
                 let mask = self.pay_ht_cap - 1;
                 let mut at = pay_hash(key, slot) & mask;
                 while ht[at as usize] != 0 {
@@ -401,21 +375,23 @@ impl CSiftShredDoc {
             let bytes = if !p.ptr.is_null() {
                 opt_slice(p.ptr.cast::<u8>(), p.len as usize)
             } else {
-                opt_slice(self.paytext.cast::<u8>(), self.npaytext as usize)
-                    .get(p.off as usize..p.off as usize + p.len as usize)?
+                self.paytext.slice(self.npaytext as usize).get(p.off as usize..p.off as usize + p.len as usize)?
             };
             Some((bytes, p.tag))
         }
     }
 
-    pub fn expand_parents(&self, g: usize, parent: &mut [u32]) {
-        // SAFETY: `self.grp` and `gr.end` cover `g + 1` groups and `gr.pn` parent ranges.
-        let ends = unsafe {
-            let Some(gr) = opt_slice(self.grp, g + 1).get(g) else {
-                return;
+    /// The caller must pass a group from this document's spec.
+    pub(super) unsafe fn parent_ends(&self, group: usize) -> &[u32] {
+        unsafe {
+            let Some(gr) = opt_slice(self.grp, group + 1).get(group) else {
+                return &[];
             };
-            opt_slice(gr.end, gr.pn as usize)
-        };
+            gr.end.slice(gr.pn as usize)
+        }
+    }
+
+    pub fn expand_parents(ends: &[u32], parent: &mut [u32]) {
         let mut from = 0usize;
         for (p, &end) in ends.iter().enumerate() {
             let to = (end as usize).min(parent.len());
@@ -426,27 +402,11 @@ impl CSiftShredDoc {
         }
     }
 
-    pub(super) unsafe fn expand_parents_raw(&self, g: c_int, parent: *mut u32) {
-        if g < 0 || parent.is_null() {
-            return;
-        }
-        // SAFETY: C caller guarantees `g < ngroups` and `parent` has room for `grp[g].n` entries.
-        unsafe {
-            let gu = g as usize;
-            let Some(gr) = opt_slice(self.grp, gu + 1).get(gu) else {
-                return;
-            };
-            let ends = opt_slice(gr.end, gr.pn as usize);
-            let rows = ends.last().map_or(0, |&end| end as usize);
-            self.expand_parents(gu, opt_slice_mut(parent, rows));
-        }
-    }
-
     fn pay_ht_insert(&mut self, idx: u32) {
         // SAFETY: `pay_ht` is a power-of-two array of `pay_ht_cap` entries; `idx < npay`.
         unsafe {
-            let pays = opt_slice_mut(self.pay, self.npay as usize);
-            let ht = opt_slice_mut(self.pay_ht, self.pay_ht_cap as usize);
+            let pays = self.pay.slice_mut(self.npay as usize);
+            let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
             let (pkey, pslot) = (pays[idx as usize].key, pays[idx as usize].slot);
             let mask = self.pay_ht_cap - 1;
             let mut at = pay_hash(pkey, pslot) & mask;
@@ -469,11 +429,11 @@ impl CSiftShredDoc {
         // SAFETY: `pay_ht` was allocated via `regrow` and `pay[i].hslot < pay_ht_cap`.
         unsafe {
             if self.pay_ht_cap > SIFT_SHRED_RETAIN {
-                sift_host_free(self.pay_ht);
-                (self.pay_ht, self.pay_ht_cap) = (ptr::null_mut(), 0);
+                self.pay_ht.release();
+                self.pay_ht_cap = 0;
             } else {
-                let ht = opt_slice_mut(self.pay_ht, self.pay_ht_cap as usize);
-                for p in opt_slice(self.pay, self.npay as usize) {
+                let ht = self.pay_ht.slice_mut(self.pay_ht_cap as usize);
+                for p in self.pay.slice(self.npay as usize) {
                     ht[p.hslot as usize] = 0;
                 }
             }
@@ -532,7 +492,7 @@ impl CSiftShred {
     }
     pub fn text_bytes(&self) -> &[u8] {
         // SAFETY: `self.doc.text` has `self.doc.ntext` initialized bytes.
-        unsafe { opt_slice(self.doc.text.cast::<u8>(), self.doc.ntext as usize) }
+        unsafe { self.doc.text.slice(self.doc.ntext as usize) }
     }
     pub fn text_slice(&self, s: CSiftShredStr) -> &[u8] {
         self.text_bytes().get(s.off as usize..s.off as usize + s.len as usize).unwrap_or(&[])
@@ -546,10 +506,10 @@ impl CSiftShred {
             };
             ShredGroupView {
                 n: g.n,
-                ends: opt_slice(g.end, g.pn as usize),
-                lstate: opt_slice(g.lstate, g.pn as usize),
-                ltag: opt_slice(g.ltag, g.pn as usize),
-                keyids: opt_slice(g.keyid, g.n as usize),
+                ends: g.end.slice(g.pn as usize),
+                lstate: g.lstate.slice(g.pn as usize),
+                ltag: g.ltag.slice(g.pn as usize),
+                keyids: g.keyid.slice(g.n as usize),
             }
         }
     }
@@ -560,19 +520,16 @@ impl CSiftShred {
             let Some(c) = opt_slice(self.doc.col, self.spec().cols.len()).get(col) else {
                 return ShredColView { state: &[], tag: &[], val: &[], ovf: 0 };
             };
-            ShredColView {
-                state: opt_slice(c.state, n),
-                tag: opt_slice(c.tag, n),
-                val: opt_slice(c.val, n),
-                ovf: c.ovf,
-            }
+            let group = self.spec().cols[col].group as usize;
+            let n = n.min(opt_slice(self.doc.grp, self.spec().groups.len())[group].n as usize);
+            ShredColView { state: c.state.slice(n), tag: c.tag.slice(n), val: c.val.slice(n), ovf: c.ovf }
         }
     }
 
     #[inline]
     pub fn doc_pays(&self) -> &[CSiftShredPay] {
         // SAFETY: `self.doc.pay` has `self.doc.npay` entries.
-        unsafe { opt_slice(self.doc.pay, self.doc.npay as usize) }
+        unsafe { self.doc.pay.slice(self.doc.npay as usize) }
     }
 
     pub fn dict_key(&self, id: u32) -> Option<&[u8]> {
@@ -594,7 +551,7 @@ impl CSiftShred {
         };
         // SAFETY: frees standalone pay buffers before resetting pay_ht and large buffers.
         unsafe {
-            for pay in opt_slice(self.doc.pay, self.doc.npay as usize) {
+            for pay in self.doc.pay.slice(self.doc.npay as usize) {
                 if !pay.ptr.is_null() {
                     sift_host_free(pay.ptr.cast_mut());
                 }
@@ -665,7 +622,7 @@ impl CSiftShred {
                 if let Some(pg) = grps.get(node.pgroup as usize) {
                     let p = (pg.n - 1) as usize;
                     if let Some(gr) = grps.get_mut(node.group as usize)
-                        && let Some(end_slot) = opt_slice_mut(gr.end, p + 1).get_mut(p)
+                        && let Some(end_slot) = gr.end.slice_mut(p + 1).get_mut(p)
                     {
                         *end_slot = gr.n;
                     }
@@ -694,10 +651,10 @@ impl CSiftShred {
             let c = &mut cols[col];
             let i = (grps[group].n - 1) as usize;
             if let Some(v) = val {
-                opt_slice_mut(c.val, i + 1)[i] = v;
+                c.val.write(i, v);
             }
-            opt_slice_mut(c.state, i + 1)[i] = st;
-            opt_slice_mut(c.tag, i + 1)[i] = tag;
+            c.state.write(i, st);
+            c.tag.write(i, tag);
             c.ovf |= reason;
         }
     }
@@ -710,8 +667,8 @@ impl CSiftShred {
             let p = grps[pgroup].n - 1;
             let pu = p as usize;
             let gr = &mut grps[group];
-            opt_slice_mut(gr.lstate, pu + 1)[pu] = st;
-            opt_slice_mut(gr.ltag, pu + 1)[pu] = tag;
+            gr.lstate.write(pu, st);
+            gr.ltag.write(pu, tag);
             p
         }
     }
@@ -728,14 +685,13 @@ impl CSiftShred {
         if self.doc.text.is_null() || need > u64::from(self.doc.textcap) {
             let cap =
                 4096u64.max(u64::from(self.doc.textcap) * 2).min(u64::from(self.limits.max_bytes)).max(need) as u32;
-            unsafe { self.mcxt.regrow(&mut self.doc.text, cap as usize)? };
+            self.doc.text.grow(&self.mcxt, cap as usize)?;
             self.doc.textcap = cap;
         }
         let off = self.doc.ntext;
         if ulen > 0 {
             // SAFETY: `self.doc.text` has capacity `self.doc.textcap >= off + ulen`.
-            let dst = unsafe { opt_slice_mut(self.doc.text.cast::<u8>(), self.doc.textcap as usize) };
-            dst[off as usize..off as usize + bytes.len()].copy_from_slice(bytes);
+            unsafe { self.doc.text.copy_at(off as usize, bytes) };
         }
         self.doc.ntext += ulen;
         Ok(CSiftShredStr { off, len: ulen })
@@ -783,13 +739,13 @@ impl CSiftShred {
             let doc_cols = opt_slice_mut(self.doc.col, sp.cols.len());
             for &ci in sp.group_cols(g) {
                 let col = &mut doc_cols[ci as usize];
-                self.mcxt.regrow(&mut col.state, cap_sz)?;
-                self.mcxt.regrow(&mut col.tag, cap_sz)?;
-                self.mcxt.regrow(&mut col.val, cap_sz)?;
+                col.state.grow(&self.mcxt, cap_sz)?;
+                col.tag.grow(&self.mcxt, cap_sz)?;
+                col.val.grow(&self.mcxt, cap_sz)?;
             }
             let gr = &mut opt_slice_mut(self.doc.grp, sp.groups.len())[g];
             if sp.groups[g].kind == SIFT_SHRED_MAP {
-                self.mcxt.regrow(&mut gr.keyid, cap_sz)?;
+                gr.keyid.grow(&self.mcxt, cap_sz)?;
             }
             gr.cap = cap;
         }
@@ -806,9 +762,9 @@ impl CSiftShred {
             }
             let cap = grown_cap(gr.pcap, need);
             let cap_sz = cap as usize;
-            self.mcxt.regrow(&mut gr.end, cap_sz)?;
-            self.mcxt.regrow(&mut gr.lstate, cap_sz)?;
-            self.mcxt.regrow(&mut gr.ltag, cap_sz)?;
+            gr.end.grow(&self.mcxt, cap_sz)?;
+            gr.lstate.grow(&self.mcxt, cap_sz)?;
+            gr.ltag.grow(&self.mcxt, cap_sz)?;
             gr.pcap = cap;
         }
         Ok(())
@@ -826,22 +782,22 @@ impl CSiftShred {
             let cols = opt_slice_mut(self.doc.col, ncols);
             for &ci in sp.group_cols(g) {
                 let col = &mut cols[ci as usize];
-                opt_slice_mut(col.state, idx + 1)[idx] = SIFT_SHRED_ABSENT;
-                opt_slice_mut(col.tag, idx + 1)[idx] = SIFT_COLTAG_UNKNOWN;
-                opt_slice_mut(col.val, idx + 1)[idx].i = 0;
+                col.state.write(idx, SIFT_SHRED_ABSENT);
+                col.tag.write(idx, SIFT_COLTAG_UNKNOWN);
+                col.val.write(idx, CSiftShredVal { i: 0 });
             }
             let gr = &mut opt_slice_mut(self.doc.grp, ngroups)[g];
             if sp.groups[g].kind == SIFT_SHRED_MAP {
-                opt_slice_mut(gr.keyid, idx + 1)[idx] = keyid;
+                gr.keyid.write(idx, keyid);
             }
             gr.n = i + 1;
             for &ch_i32 in sp.group_children(g) {
                 let ch_idx = ch_i32 as usize;
                 self.reserve_parents(ch_idx, i + 1)?;
                 let ch = &mut opt_slice_mut(self.doc.grp, ngroups)[ch_idx];
-                opt_slice_mut(ch.end, idx + 1)[idx] = ch.n;
-                opt_slice_mut(ch.lstate, idx + 1)[idx] = SIFT_SHRED_ABSENT;
-                opt_slice_mut(ch.ltag, idx + 1)[idx] = SIFT_COLTAG_UNKNOWN;
+                ch.end.write(idx, ch.n);
+                ch.lstate.write(idx, SIFT_SHRED_ABSENT);
+                ch.ltag.write(idx, SIFT_COLTAG_UNKNOWN);
                 ch.pn = i + 1;
             }
         }
@@ -859,27 +815,24 @@ impl CSiftShred {
                 if gr.cap > SIFT_SHRED_RETAIN {
                     for &ci in sp.group_cols(g) {
                         let col = &mut doc_cols[ci as usize];
-                        sift_host_free(col.state);
-                        sift_host_free(col.tag);
-                        sift_host_free(col.val);
-                        (col.state, col.tag, col.val) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+                        col.state.release();
+                        col.tag.release();
+                        col.val.release();
                     }
-                    if !gr.keyid.is_null() {
-                        sift_host_free(gr.keyid);
-                    }
-                    (gr.keyid, gr.cap) = (ptr::null_mut(), 0);
+                    gr.keyid.release();
+                    gr.cap = 0;
                 }
                 if gr.pcap > SIFT_SHRED_RETAIN {
-                    sift_host_free(gr.end);
-                    sift_host_free(gr.lstate);
-                    sift_host_free(gr.ltag);
-                    (gr.end, gr.lstate, gr.ltag, gr.pcap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0);
+                    gr.end.release();
+                    gr.lstate.release();
+                    gr.ltag.release();
+                    gr.pcap = 0;
                 }
             }
         }
-        release_buf(&mut self.doc.text, &mut self.doc.textcap, SIFT_SHRED_RETAIN * 16);
-        release_buf(&mut self.doc.pay, &mut self.doc.paycap, SIFT_SHRED_RETAIN);
-        release_buf(&mut self.doc.paytext, &mut self.doc.paytextcap, SIFT_SHRED_RETAIN * 16);
+        self.doc.text.release_large(&mut self.doc.textcap, SIFT_SHRED_RETAIN * 16);
+        self.doc.pay.release_large(&mut self.doc.paycap, SIFT_SHRED_RETAIN);
+        self.doc.paytext.release_large(&mut self.doc.paytextcap, SIFT_SHRED_RETAIN * 16);
     }
 
     fn pay_ht_grow(&mut self) -> Result<(), SiftError> {
@@ -887,8 +840,8 @@ impl CSiftShred {
         let need = self.doc.npay.saturating_mul(2);
         let cap = if need <= base { base } else { base.saturating_mul(need.div_ceil(base).next_power_of_two()) };
         unsafe {
-            self.mcxt.regrow(&mut self.doc.pay_ht, cap as usize)?;
-            opt_slice_mut(self.doc.pay_ht, cap as usize).fill(0);
+            self.doc.pay_ht.grow(&self.mcxt, cap as usize)?;
+            self.doc.pay_ht.clear_slots(cap as usize);
         }
         self.doc.pay_ht_cap = cap;
         for i in 0..self.doc.npay {
@@ -920,7 +873,7 @@ impl CSiftShred {
         }
         if self.doc.npay == self.doc.paycap {
             let cap = pay_capacity::<CSiftShredPay>(self.doc.paycap, 16, self.doc.npay as usize + 1)?;
-            unsafe { self.mcxt.regrow(&mut self.doc.pay, cap)? };
+            self.doc.pay.grow(&self.mcxt, cap)?;
             self.doc.paycap = cap as u32;
         }
         if len >= PAY_STANDALONE_MIN {
@@ -928,27 +881,28 @@ impl CSiftShred {
             // SAFETY: `bytes` and `copy` are non-overlapping buffers of `len` bytes.
             unsafe {
                 copy_opt(bytes, copy, len as usize);
-                opt_slice_mut(self.doc.pay, self.doc.paycap as usize)[self.doc.npay as usize] =
-                    CSiftShredPay { key, slot, off: 0, len, tag, hslot: 0, ptr: copy };
+                self.doc
+                    .pay
+                    .write(self.doc.npay as usize, CSiftShredPay { key, slot, off: 0, len, tag, hslot: 0, ptr: copy });
             }
             self.doc.npay += 1;
             self.doc.pay_own_bytes += u64::from(len);
         } else {
             let need_text = self.doc.npaytext as usize + len as usize;
             if need_text > self.doc.paytextcap as usize {
-                let cap = pay_capacity::<c_char>(self.doc.paytextcap, 256, need_text)?;
-                unsafe { self.mcxt.regrow(&mut self.doc.paytext, cap)? };
+                let cap = pay_capacity::<u8>(self.doc.paytextcap, 256, need_text)?;
+                self.doc.paytext.grow(&self.mcxt, cap)?;
                 self.doc.paytextcap = cap as u32;
             }
             // SAFETY: `paytext` has room for `need_text` and `pay` has room for `npay + 1`.
             unsafe {
                 if len > 0 {
-                    let dst = opt_slice_mut(self.doc.paytext.cast::<u8>(), self.doc.paytextcap as usize);
-                    dst[self.doc.npaytext as usize..need_text]
-                        .copy_from_slice(opt_slice(bytes.cast::<u8>(), len as usize));
+                    self.doc.paytext.copy_at(self.doc.npaytext as usize, opt_slice(bytes.cast(), len as usize));
                 }
-                opt_slice_mut(self.doc.pay, self.doc.paycap as usize)[self.doc.npay as usize] =
-                    CSiftShredPay { key, slot, off: self.doc.npaytext, len, tag, hslot: 0, ptr: ptr::null() };
+                self.doc.pay.write(
+                    self.doc.npay as usize,
+                    CSiftShredPay { key, slot, off: self.doc.npaytext, len, tag, hslot: 0, ptr: ptr::null() },
+                );
             }
             self.doc.npay += 1;
             self.doc.npaytext += len;
