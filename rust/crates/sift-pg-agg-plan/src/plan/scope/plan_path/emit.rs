@@ -158,7 +158,7 @@ pub(super) fn take_child(out: PgRef<'_, sys::RelOptInfo>, limit: f64) -> Result<
             best_cost = cost;
         }
     }
-    best.map(PathCandidate::detach).transpose()
+    best.map(|path| PathCandidate::detach(out, path)).transpose()
 }
 pub(crate) fn with_summary_paths_detached(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -179,7 +179,7 @@ pub(crate) fn with_summary_paths_detached(
             to_detach.push(path);
         }
     }
-    let detached = to_detach.into_iter().map(PathCandidate::detach).collect::<Result<Vec<_>, _>>()?;
+    let detached = to_detach.into_iter().map(|path| PathCandidate::detach(rel, path)).collect::<Result<Vec<_>, _>>()?;
     plan_others()?;
     let root = planner.as_ptr().cast();
     let nan_float_sum = !detached.is_empty() && summary::scope_out_float_sum_has_nan(root, out)? != 0;

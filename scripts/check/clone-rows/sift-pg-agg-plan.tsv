@@ -120,6 +120,7 @@
 11	fn	aggregate_final_info
 4	fn	aggregate_kind
 11	fn	ap_pb_mut_tramp
+8	fn	append_json_scan_key
 4	fn	appendrelinfo_parent_relid_fields
 4	fn	arm_conjuncts
 7	fn	arm_cost_note_rs
@@ -148,7 +149,6 @@
 9	fn	case_expr
 8	fn	cast_slice_mut
 18	fn	cells_jexpr_inputs_ok_inner
-4	fn	clause_bind
 5	fn	clause_list_selectivity
 4	fn	coerce_via_io_fields
 3	fn	cohort_info
@@ -182,7 +182,7 @@
 8	fn	dimcache_journal_stamp
 12	fn	dimension_cache_find
 9	fn	dir_to_u32
-7	fn	dist_notnull_elem_inner
+8	fn	dist_notnull_elem_inner
 4	fn	dlen
 3	fn	drop_restated
 15	fn	elem_cols_mut_cb
@@ -191,7 +191,6 @@
 5	fn	equivalence_class
 2	fn	eval_rows_mask
 7	fn	evaluate
-5	fn	exec_qual
 4	fn	export_arm_cand_priced
 4	fn	export_arm_refused_by
 10	fn	export_explain_begin
@@ -242,7 +241,6 @@
 3	fn	iter_begin
 11	fn	jo_jtype
 11	fn	jpar_build_fn
-9	fn	json_cast_error
 6	fn	json_path_leaf
 3	fn	jsonb_equal
 11	fn	jt_has_var
@@ -304,7 +302,7 @@
 10	fn	pgexpr_open
 6	fn	pgexpr_renumber
 6	fn	pgexpr_vars
-3	fn	pipe_column
+2	fn	pipe_column
 9	fn	pipe_run
 3	fn	piped
 12	fn	placeholder_key_impl
@@ -395,7 +393,6 @@
 7	fn	sift_agg_pgexpr_open
 8	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
-7	fn	sift_agg_recfn_free
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
 15	fn	sift_agg_scope_add_lookup_out_exprs
@@ -428,7 +425,6 @@
 3	fn	single_refused
 4	fn	size_hint
 12	fn	snapshot_is_mvcc
-4	fn	spec_column
 3	fn	special_join
 12	fn	special_varnos
 8	fn	split_machine_clause
@@ -442,7 +438,6 @@
 2	fn	subplan_ok_impl
 4	fn	table_quals
 15	fn	take
-8	fn	td_init_entry
 10	fn	text_in_fn
 2	fn	text_query_given
 7	fn	throw_errdata
@@ -643,6 +638,8 @@
 1	text	missing unnest expression
 1	text	missing unnest expression
 1	text	missing unnest expression
+1	text	missing unnest relation
+1	text	missing unnest relation
 1	text	mode state already freed
 1	text	mode state already freed
 1	text	no sift_col index or sift_table covers the table
