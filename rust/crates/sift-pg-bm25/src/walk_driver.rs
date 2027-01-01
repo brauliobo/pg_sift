@@ -1,9 +1,6 @@
 use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
-use sift_bm25::walk_driver::{
-    DirtySb, FieldDlHost, LiveBoundsHost, collect_dirty_sbs, compute_dead_field_sums, tighten_term_bounds,
-    verify_segment_fields,
-};
+use sift_bm25::walk_driver::{DirtySb, LiveBoundsHost, collect_dirty_sbs, tighten_term_bounds};
 use sift_bm25::walk_verify::{BoundHeap, CLive2BoundEntry};
 use sift_host::SiftError;
 
@@ -55,27 +52,4 @@ pub unsafe fn sift_rs_lb_drain(sess: &mut RsBoundSession, out: *mut CLive2BoundE
     let dst = unsafe { opt_slice_mut(out, sorted.len()) };
     dst.copy_from_slice(&sorted);
     sorted.len() as u32
-}
-
-pub fn sift_rs_fdl_dead_sums(
-    host: &mut impl FieldDlHost,
-    nf: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    dead_out: &mut [u64],
-) -> Result<(), SiftError> {
-    compute_dead_field_sums(host, nf.max(0) as usize, sb_lo, sb_hi, dead_out)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_fdl_verify(
-    host: &mut impl FieldDlHost,
-    nf: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    want: &[u16],
-    stored: &[u64],
-    stored_nz: &[u64],
-) -> Result<(), SiftError> {
-    verify_segment_fields(host, nf.max(0) as usize, sb_lo, sb_hi, want, stored, stored_nz)
 }

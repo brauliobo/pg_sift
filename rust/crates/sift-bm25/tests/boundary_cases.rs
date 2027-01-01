@@ -22,3 +22,21 @@ fn overlong_posting_values_do_not_alias_zero() {
         assert_eq!(get_varint_u32(&bytes), None);
     }
 }
+
+#[test]
+fn field_lengths_end_at_the_last_present_slot() {
+    use sift_bm25::walk_driver::field_dl_block;
+    let mut offsets = [0; 32];
+    let mut lengths = [0; 32];
+    offsets[31] = 4096;
+    for len in 1..=sift_bm25::abi_consts::SIFT_MAX_OFFSET as u16 {
+        lengths[31] = len;
+        let mut values = vec![0; 4096 + usize::from(len)];
+        values[4096] = 7;
+        let rows = field_dl_block::<16>(&values, &offsets, &lengths, &[1 << 31], 1, u32::MAX);
+        assert_eq!(rows[15], Some(&values[4096..]));
+        assert!(rows[..15].iter().all(Option::is_none));
+        let skipped = field_dl_block::<16>(&values, &offsets, &lengths, &[1 << 31], 1, 0);
+        assert!(skipped.iter().all(Option::is_none));
+    }
+}

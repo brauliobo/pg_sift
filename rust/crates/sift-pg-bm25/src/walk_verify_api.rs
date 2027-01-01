@@ -6,9 +6,9 @@ use crate::livebounds_walk::{SiftLive2BoundEntry, sift_rs_verify_live2_bounds};
 use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
 use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
-use crate::segment::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
+use crate::segment::{dl_row_rs, docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 use crate::walk_api::{
-    CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty,
+    CSiftLiveHeaderData, Walk, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty,
     seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
 use core::ffi::c_int;
@@ -112,11 +112,9 @@ pub(super) fn verify_live2(w: &mut Walk) {
                     continue;
                 }
                 let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
-                let dl = dl_row_of(dm, p as i32);
+                let dl = unwrap_or_raise(dl_row_rs(dm, p));
                 let live_row = &rows_off[k * rw..(k + 1) * rw];
-                if let Err(bad_wd) =
-                    verify_live2_page(&*om.cast(), live_row, opt_slice(dl, 512), &mut sbdead, &mut dead_dl)
-                {
+                if let Err(bad_wd) = verify_live2_page(&*om.cast(), live_row, dl, &mut sbdead, &mut dead_dl) {
                     walk_corrupt_fmt(
                         seg,
                         format_args!(

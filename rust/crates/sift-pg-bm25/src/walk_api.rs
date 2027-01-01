@@ -22,10 +22,10 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocCache, CDocMap, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
+    CDocCache, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
     SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
-use crate::segment::{docmap_rs, expand_row_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs};
+use crate::segment::{dl_row_rs, docmap_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -106,18 +106,6 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
 pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
     unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }
 }
-pub(super) unsafe fn dl_row_of(dm: &mut CDocMap, page: c_int) -> *const u16 {
-    unsafe {
-        let p = page as usize;
-        if dm.dlcode == 0 {
-            return (&*dm.ix).rows[p].cast::<u16>();
-        }
-        if ((dm.xdone[p >> 6] >> (p & 63)) & 1) == 0 {
-            unwrap_or_raise(expand_row_rs(dm, p));
-        }
-        dm.xdl.add((&*dm.ix).xoff[p] as usize)
-    }
-}
 pub(super) struct Walk {
     pub(super) seg: *mut CSiftSegment,
     pub(super) ref_s: CSiftScoreRef,
@@ -147,16 +135,15 @@ fn walk_docs(w: &mut Walk) {
             st.parts.docmap_presence += dm.reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*dm.ix;
-                let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
                 let blk = dm.current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
-                let rowlen = ix.rowlen[p];
-                let has_row = !ix.rows[p].is_null();
-                let row = if has_row { dl_row_of(dm, p as i32) } else { ptr::null() };
-                if !row.is_null() {
-                    let rb = sift_bm25::segment::dl_row_bytes(dm.dlcode, rowlen as usize) as u64;
+                if !ix.rows[p].is_null() {
+                    let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
+                    let code = dm.dlcode;
+                    let row = unwrap_or_raise(dl_row_rs(dm, p));
+                    let rb = sift_bm25::segment::dl_row_bytes(code, row.len()) as u64;
                     st.parts.docmap_dl += rb;
                     st.parts.docmap_presence -= rb;
-                    let (offsets, row) = (&*om.cast(), opt_slice(row, usize::from(rowlen)));
+                    let offsets = &*om.cast();
                     if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
                         walk_corrupt_fmt(seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
                     }

@@ -221,7 +221,7 @@ pub(crate) unsafe fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Re
     }
     unsafe {
         if dm.ix.is_null() {
-            dm.ix = alloc_typed::<CDocIndex>(dm.mcxt.as_ref(), 1, false, false)?;
+            dm.ix = alloc_typed::<CDocIndex>(dm.mcxt.as_ref(), 1, true, false)?;
         }
         let ix = &mut *dm.ix;
         let mut row = dm.row0;

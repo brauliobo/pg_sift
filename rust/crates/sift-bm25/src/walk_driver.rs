@@ -7,7 +7,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::walk_verify::{BoundHeap, CLive2BoundEntry, grp_block_bases, grp_block_mask, sum_masked_dl};
-use crate::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
+use crate::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_PAGEMASK_WORDS};
 
 #[inline]
 fn row_any_words(row: &[u64; SIFT_OFFMASK_WORDS]) -> u64 {
@@ -205,19 +205,38 @@ pub fn tighten_term_bounds<H: LiveBoundsHost>(
     Ok(())
 }
 
+/// Borrows only the indexed slots of each requested page, excluding alignment padding.
+pub fn field_dl_block<'a, const PAGES: usize>(
+    values: &'a [u16],
+    offsets: &[u32],
+    lengths: &[u16],
+    present: &[u64],
+    block: usize,
+    want: u32,
+) -> [Option<&'a [u16]>; PAGES] {
+    core::array::from_fn(|pg| {
+        let page = block * PAGES + pg;
+        if want & (1 << pg) == 0 || present[page / 64] & (1 << (page % 64)) == 0 {
+            return None;
+        }
+        let start = offsets[page] as usize;
+        Some(&values[start..start + usize::from(lengths[page])])
+    })
+}
+
 /// Host callbacks for `dead_field_sums` and `sift_seg_verify_fields`.
-pub trait FieldDlHost {
+pub trait FieldDlHost<const PAGES: usize> {
+    const SUPERBLOCK_PAGES: usize;
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError>;
     fn page_present(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>;
     fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError>;
-    fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError>;
-    fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]>;
+    fn field_block(&mut self, block: usize, want: u32, field: usize) -> Result<[Option<&[u16]>; PAGES], SiftError>;
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError>;
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError>;
 }
 
 /// Computes dead field length sums across dirty chunks (`dead_field_sums`).
-pub fn compute_dead_field_sums<H: FieldDlHost>(
+pub fn compute_dead_field_sums<const PAGES: usize, H: FieldDlHost<PAGES>>(
     host: &mut H,
     nf: usize,
     sb_lo: u32,
@@ -234,11 +253,11 @@ pub fn compute_dead_field_sums<H: FieldDlHost>(
         if !is_dirty {
             continue;
         }
-        for b in 0..SIFT_BLKS_PER_SB {
-            let mut masks = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+        for b in 0..H::SUPERBLOCK_PAGES / PAGES {
+            let mut masks = [[0u64; SIFT_OFFMASK_WORDS]; PAGES];
             let mut want = 0u32;
             for (pg, mrow) in masks.iter_mut().enumerate() {
-                let p = (b * SIFT_BLK_PAGES + pg) as i32;
+                let p = (b * PAGES + pg) as i32;
                 if !host.page_present(p, mrow)? {
                     continue;
                 }
@@ -255,9 +274,9 @@ pub fn compute_dead_field_sums<H: FieldDlHost>(
                 continue;
             }
             for (f, dead_slot) in dead.iter_mut().enumerate().take(nf) {
-                host.load_block_field_dl(b as i32, want, f as i32)?;
-                for (pg, mrow) in masks.iter().enumerate() {
-                    if let Some(drow) = host.block_field_dl_row(pg) {
+                let rows = host.field_block(b, want, f)?;
+                for (mrow, row) in masks.iter().zip(rows) {
+                    if let Some(drow) = row {
                         *dead_slot += sum_masked_dl(mrow, drow);
                     }
                 }
@@ -268,7 +287,7 @@ pub fn compute_dead_field_sums<H: FieldDlHost>(
 }
 
 /// Verifies stored field lengths against legacy-recomputed `want` table (`sift_seg_verify_fields`).
-pub fn verify_segment_fields<H: FieldDlHost>(
+pub fn verify_segment_fields<const PAGES: usize, H: FieldDlHost<PAGES>>(
     host: &mut H,
     nf: usize,
     sb_lo: u32,
@@ -285,7 +304,7 @@ pub fn verify_segment_fields<H: FieldDlHost>(
         let Some((cur_sb, _)) = host.docs_next(sb)? else {
             break;
         };
-        for p in 0..SIFT_SB_PAGES as i32 {
+        for p in 0..H::SUPERBLOCK_PAGES as i32 {
             let mut present = [0u64; SIFT_OFFMASK_WORDS];
             if !host.page_present(p, &mut present)? {
                 continue;
@@ -299,7 +318,7 @@ pub fn verify_segment_fields<H: FieldDlHost>(
                     for f in 0..nf {
                         let exp = want[rank * nf + f];
                         if got[f] != exp {
-                            let blk = cur_sb * (SIFT_SB_PAGES as u32) + (p as u32);
+                            let blk = cur_sb * (H::SUPERBLOCK_PAGES as u32) + (p as u32);
                             return Err(SiftError::corrupt_index(format!(
                                 "Doc ({blk},{}) has length {} in field {}, the tf of its words there add up to {exp}.",
                                 o + 1,
