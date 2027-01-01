@@ -10,7 +10,6 @@ use crate::plan::join::pg::{
     pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string, pg_var_info, u64_p,
 };
 use crate::plan::star::exec::sift_star_dim_view;
-use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::fmt::Write as _;
 use core::mem::size_of;
@@ -19,6 +18,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{self as sys, PlanState};
 use sift_planner::join::shared_dim::{
@@ -54,7 +54,7 @@ impl SharedDimStore {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static SHARED_DIMS: RefCell<SharedDimStore> = const { RefCell::new(SharedDimStore::new()) };
+    static SHARED_DIMS: StateCell<SharedDimStore> = const { StateCell::new(SharedDimStore::new()) };
 }
 fn shape_from_c(sh: &CSiftStarShape) -> SharedDimShape {
     let mut kcls = [0u32; SHARED_DIM_MAX_KEYS];
@@ -86,7 +86,7 @@ pub struct CSiftAggSharedDim {
 unsafe extern "C" fn shared_dim_forget(arg: *mut core::ffi::c_void) {
     let id = unsafe { (*arg.cast::<CSiftAggSharedDim>()).id };
     if id != 0 {
-        SHARED_DIMS.with(|cell| cell.borrow_mut().remove(id));
+        SHARED_DIMS.with_data(|store| store.remove(id));
     }
 }
 #[repr(C)]
@@ -827,8 +827,7 @@ pub fn sift_agg_shared_dim_open(
         let pay_refs: Vec<&str> = pay_owned.iter().map(String::as_str).collect();
         let shape = shape_from_c(sh);
         let (mut out_id, mut is_hit) = (0u64, false);
-        SHARED_DIMS.with(|cell| {
-            let mut store = cell.borrow_mut();
+        SHARED_DIMS.with_data(|store| {
             match store.cache.open(estate as usize, relid, sig_opt.as_deref(), &qual_s, &key_s, &pay_refs, shape) {
                 SharedDimOpenResult::NotShareable => {}
                 SharedDimOpenResult::Hit { id, pay_of } => {
@@ -865,8 +864,7 @@ pub fn sift_agg_shared_dim_cx(h: &CSiftAggSharedDim) -> *mut sift_abi::HostMemCt
 pub fn sift_agg_shared_dim_publish(h: &CSiftAggSharedDim, dim: &CSiftStarDim) {
     let (id, d) = (h.id, *dim);
     if id != 0 {
-        SHARED_DIMS.with(|cell| {
-            let mut store = cell.borrow_mut();
+        SHARED_DIMS.with_data(|store| {
             if store.cache.publish(id, d.bytes) {
                 store.set_dim(id, d);
             }

@@ -1,4 +1,4 @@
-56981
+56982
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
@@ -7,3 +7,4 @@
 +38	bm25: use parallel build memory before spilling and enforce dictionary block limits
 +2	bm25: use parallel build memory before spilling and enforce dictionary block limits
 +2	plan: prepare path candidates before adding them to relations
++1	lint: keep join registries free of cleanup-callback borrows

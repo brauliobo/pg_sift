@@ -5,7 +5,6 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     CSiftBatchFilter, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_node_tag, pg_var_info, u64_p,
 };
-use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -15,6 +14,7 @@ use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::pg as sys;
@@ -83,7 +83,7 @@ struct EstateReg {
     prods: Vec<Box<CSiftBatchProducer>>,
 }
 sift_pg_base::pg_backend_local! {
-    static BATCH_REGS: RefCell<Vec<EstateReg>> = const { RefCell::new(Vec::new()) };
+    static BATCH_REGS: StateCell<Vec<EstateReg>> = const { StateCell::new(Vec::new()) };
 }
 fn batch_reg_insert(
     estate: PgRef<'_, sift_abi::PgExecutorState>,
@@ -100,8 +100,7 @@ fn batch_reg_insert(
         source,
         ctx: ctx.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
     };
-    BATCH_REGS.with(|regs| {
-        let mut regs = regs.borrow_mut();
+    BATCH_REGS.with_data(|regs| {
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
             if let Some(existing) = entry.prods.iter_mut().find(|p| p.ps == ps_p) {
                 **existing = prod;
@@ -117,9 +116,7 @@ fn batch_reg_insert(
 }
 extern "C" fn batch_reg_forget(estate: *mut c_void) {
     let key = estate as usize;
-    BATCH_REGS.with(|regs| {
-        regs.borrow_mut().retain(|e| e.estate != key);
-    });
+    BATCH_REGS.with_data(|regs| regs.retain(|e| e.estate != key));
 }
 fn batch_reg_lookup(
     estate: PgRef<'_, sift_abi::PgExecutorState>,
@@ -127,8 +124,7 @@ fn batch_reg_lookup(
 ) -> *const CSiftBatchProducer {
     let key = estate.as_ptr() as usize;
     let target_p: *mut c_void = target_ps.as_ptr().cast();
-    BATCH_REGS.with(|regs| {
-        let regs = regs.borrow();
+    BATCH_REGS.with_data(|regs| {
         let Some(entry) = regs.iter().find(|e| e.estate == key) else {
             return ptr::null();
         };
@@ -193,8 +189,7 @@ pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>
     };
     let key = estate.as_ptr() as usize;
     let ps_p: *mut c_void = ps.as_ptr().cast();
-    BATCH_REGS.with(|regs| {
-        let mut regs = regs.borrow_mut();
+    BATCH_REGS.with_data(|regs| {
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
             entry.prods.retain(|p| p.ps != ps_p);
         }

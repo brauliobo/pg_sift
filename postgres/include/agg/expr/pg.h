@@ -48,7 +48,6 @@ typedef struct SiftAsofHit
 	uint64		tag;
 	int64		ts;
 } SiftAsofHit;
-typedef struct SiftAsofStream SiftAsofStream;
 typedef struct SiftGraceStats
 {
 	uint64		build_rows;

@@ -445,7 +445,6 @@ extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, Memo
 #include "executor/executor.h"
 #include "access/genam.h"
 #include "utils/sortsupport.h"
-typedef void (*SiftStarUnmatchedFn) (void *ctx, int d, const SiftStarDim *batch);
 extern bool sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out);
 extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out);
 struct SiftStarDim;

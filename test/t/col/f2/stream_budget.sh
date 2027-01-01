@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Measure memory, spill, disk and statement work at three sizes. A 128MB build writes one
 # compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
 # independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. These

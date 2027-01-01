@@ -1,4 +1,5 @@
 pub use crate::bitmap_abi::SiftBm25;
+#[cfg(not(feature = "simd-none"))]
 use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::ptr;
