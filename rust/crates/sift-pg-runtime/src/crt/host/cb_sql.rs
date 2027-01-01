@@ -63,7 +63,7 @@ fn rescan_one(relid: u32, is_derived: &mut bool) -> Result<(), SiftError> {
     let index = rel.as_ptr().cast();
     // SAFETY: the relation stays open until `rel` is dropped.
     unsafe {
-        if sift_quarantine_needs_mark(index) {
+        if sift_quarantine_needs_mark(&*index) {
             crate::maint::runtime::enqueue(&CMaintReq {
                 db: crate::maint::my_db_id(),
                 rel: relid,
