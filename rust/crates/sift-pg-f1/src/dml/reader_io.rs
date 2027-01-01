@@ -379,7 +379,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
                 *known = crate::dml::stor_direct::srcsel_filter_types(
                     i64::from(col),
                     &mut t.sel,
-                    &p.src,
                     &mut p.unit,
                     opt_slice_mut(bits, crate::seg::net::col_nwords(u.nrow as u32)),
                     u64::from(lf.typid),

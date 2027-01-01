@@ -724,7 +724,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_vet(
             let p = &mut *u.priv_ptr.cast::<TblPartRs<'_>>();
             crate::dml::stor_direct::srcsel_vet(
                 &mut t.sel,
-                &p.src,
                 &mut p.unit,
                 opt_slice_mut(bits, crate::seg::net::col_nwords(u.nrow as u32)),
             )?;

@@ -34,9 +34,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
             let read_res = srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v);
             sift_col_unit_lazy_dict(&r.unit, false);
             read_res?;
-            srcsel_fill_impl(&r.sel, &*(*r.lay).leaf.add(idx), &v, &buf, r.dict.add(idx), &mut *vec)?;
+            srcsel_fill_impl(&r.sel, &*(*r.lay).leaf.add(idx), &v, &buf, &mut *r.dict.add(idx), &mut *vec)?;
         } else {
-            srcsel_read_lane_impl(&r.sel, &r.unit, leaf, &*(*r.lay).leaf.add(idx), &buf, r.dict.add(idx), &mut *vec)?;
+            srcsel_read_lane_impl(
+                &r.sel,
+                &r.unit,
+                leaf,
+                &*(*r.lay).leaf.add(idx),
+                &buf,
+                &mut *r.dict.add(idx),
+                &mut *vec,
+            )?;
         }
         Ok(())
     }
@@ -90,7 +98,15 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     unsafe {
         let r = &*impl_ptr;
         let l = &*(*r.lay).leaf.add(leaf as usize);
-        *known = srcsel_filter_types_impl(&r.sel, r.cs, &r.unit, leaf, l.typid, l.astext, types, bits)?;
+        *known = srcsel_filter_types_impl(
+            &r.sel,
+            &r.unit,
+            leaf,
+            l.typid,
+            l.astext,
+            types,
+            sift_pg_base::guard::opt_slice_mut(bits, selection_len(&r.sel, &r.unit)),
+        )?;
         Ok(sift_srcsel_rows_left(bits, (*unit).nrow as u32))
     }
 }

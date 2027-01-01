@@ -14,7 +14,7 @@ use crate::scan::{
     filter_run_window_try, filter_tids_pg_try, host_fail, pred_is_bound, set_ones, status_out, tidbridge_probe_sb,
     unit_group_pg_try, vet_pg_try,
 };
-use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
+use crate::store_run::widescan::{colw_filter_impl, sift_colw_is_wide_pred};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::SiftSegEntryC;
@@ -154,9 +154,7 @@ pub(crate) unsafe fn filter_impl(
                 }));
             }
             if sift_colw_is_wide_pred(def, &*pi) {
-                let mut kept = false;
-                sift_rs_colw_filter(unit, &*pi, sel, &mut kept)?;
-                if !kept {
+                if !colw_filter_impl(&*unit, pi, &mut *sel)? {
                     return Ok(false);
                 }
                 continue;

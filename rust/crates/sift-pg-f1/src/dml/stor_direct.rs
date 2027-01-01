@@ -44,8 +44,8 @@ use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
-    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_live, sift_rs_srcsel_ords, sift_rs_srcsel_read,
-    sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
+    sift_srcsel_init, srcsel_fill_impl, srcsel_filter_types_impl, srcsel_live_impl, srcsel_ords, srcsel_read_impl,
+    srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -236,29 +236,25 @@ stor_fns! {
         if tids.len() < rows.len() {
             return Err(SiftError::invariant("short row TID buffer"));
         }
-        let ords = sift_rs_srcsel_ords(a, rows.as_ptr(), rows.len() as c_int)?;
-        let res = sift_rs_col_row_tids(unit, ords, rows.len() as u32, tids.as_mut_ptr());
-        crate::table::f2::leaf::pfree(ords.cast());
-        res
+        let ords = srcsel_ords(a, rows)?;
+        sift_rs_col_row_tids(unit, ords.as_ptr(), rows.len() as u32, tids.as_mut_ptr())
     };
     pub(super) srcsel_live(
         a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
-        bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?.as_mut_ptr().cast(),
-    ) -> () => sift_rs_srcsel_live(a, cu, bits);
+        bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?,
+    ) -> () => srcsel_live_impl(a, cu, bits);
     pub(super) srcsel_vet(
-        a: &mut SiftSrcSelC, src: &F1Source<'_> => src.as_ptr(), cu: &mut SiftColUnitC,
-        bits: &mut [u64] => selection_words(bits, a, cu)?.as_mut_ptr(),
-    ) -> () => sift_rs_srcsel_vet(a, src, cu, bits);
+        a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
+        bits: &mut [u64] => selection_words(bits, a, cu)?,
+    ) -> () => srcsel_vet_impl(a, cu, bits);
     pub(super) srcsel_filter_types(
-        col: i64, a: &mut SiftSrcSelC, cs: &F1Source<'_> => cs.as_ptr(), cu: &mut SiftColUnitC,
-        bits: &mut [u64] => selection_words(bits, a, cu)?.as_mut_ptr(), typid: u64, astext: u64, types: u64,
+        col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
+        bits: &mut [u64] => selection_words(bits, a, cu)?, typid: u64, astext: u64, types: u64,
     ) -> bool => {
-        result_out(false, |out| {
-            sift_rs_srcsel_filter_types(a, cs, cu, col as c_int, typid as u32, astext != 0, types as u32, bits, out)
-        })
+        srcsel_filter_types_impl(a, cu, col as c_int, typid as u32, astext != 0, types as u32, bits)
     };
     pub(super) srcsel_read(col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC, vec: &mut SiftColVecC) -> () =>
-        sift_rs_srcsel_read(a, cu, col as c_int, vec);
+        srcsel_read_impl(a, cu, col as c_int, vec);
     pub(super) f1_unit_head(
         col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
     ) -> bool => {
@@ -332,17 +328,17 @@ stor_fns! {
         Ok(())
     };
     pub(super) srcsel_read_lane(
-        col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC => ptr::from_ref(buf),
+        col: i64, a: &mut SiftSrcSelC, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC,
         dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
-    ) -> () => sift_rs_srcsel_read_lane(a, cu, col as c_int, l, buf.cast(), dict, vec);
+    ) -> () => srcsel_read_lane_impl(a, cu, col as c_int, l, buf, dict, vec);
     pub(super) srcsel_fill(
-        a: &mut SiftSrcSelC, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC => ptr::from_ref(buf),
+        a: &mut SiftSrcSelC, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC,
         dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
-    ) -> () => sift_rs_srcsel_fill(a, l, v, buf.cast(), dict, vec);
+    ) -> () => srcsel_fill_impl(a, l, v, buf, dict, vec);
     pub(super) col_lane_n(col: i64, unit: &SiftColUnitC) -> u64 =>
         host_out(0u32, |output, err| sift_rs_col_lane_n(unit, col as c_int, output, err)).map(u64::from);
     pub(super) srcsel_vet_needed(cu: &SiftColUnitC) -> bool =>
-        result_out(false, |out| sift_rs_srcsel_vet_needed(cu, out));
+        srcsel_vet_needed_impl(cu);
     pub(super) cbatch_reset(b: &mut SiftColBatchC, sb: u64) -> () => {
         sift_cbatch_reset(b, sb as u32);
         Ok(())
@@ -378,8 +374,5 @@ pub(super) fn zone_point(c: i64, segs: &[Segment<'_>], units: u64) -> Result<Opt
 }
 
 pub fn selection_unit(a: &mut SiftSrcSelC, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {
-    let (mut nrow, mut ok) = (0u32, false);
-    // SAFETY: `a` and `cu` are live references.
-    unsafe { sift_rs_srcsel_unit(a, cu, &mut nrow, &mut ok)? };
-    Ok(ok.then_some(nrow))
+    unsafe { srcsel_unit_impl(a, cu) }
 }

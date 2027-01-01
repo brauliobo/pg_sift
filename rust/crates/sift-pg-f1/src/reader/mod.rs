@@ -24,9 +24,9 @@ use crate::reader::unit::{
     f1_unit_rollup_impl, f1_unit_rows_impl,
 };
 use crate::store_run::sel::{
-    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl, srcsel_leaf_buf_impl,
-    srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl,
-    srcsel_vet_needed_impl,
+    selection_len, sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl,
+    srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_ords, srcsel_read_impl, srcsel_read_lane_impl, srcsel_unit_impl,
+    srcsel_vet_impl, srcsel_vet_needed_impl,
 };
 use crate::store_run::wide::srcwide_build_impl;
 use crate::table::col::dict::SiftColValueC;
@@ -241,11 +241,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
                 return Ok(());
             }
             r.ugen += 1;
-            let mut nr = r.unit.nrows;
+            let nr = r.unit.nrows;
             if r.sel.keep.is_null() {
                 break nr;
             }
-            if srcsel_unit_impl(&mut r.sel, &r.unit, &mut nr)? {
+            if let Some(nr) = srcsel_unit_impl(&mut r.sel, &r.unit)? {
                 break nr;
             }
         };
@@ -264,7 +264,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_live(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        srcsel_live_impl(&r.sel, &r.unit, bits)
+        srcsel_live_impl(
+            &r.sel,
+            &r.unit,
+            sift_pg_base::guard::opt_slice_mut(bits.cast(), selection_len(&r.sel, &r.unit)),
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_vet(
@@ -274,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_vet(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        srcsel_vet_impl(&r.sel, r.cs, &r.unit, bits)
+        srcsel_vet_impl(&r.sel, &r.unit, sift_pg_base::guard::opt_slice_mut(bits, selection_len(&r.sel, &r.unit)))
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(
@@ -300,8 +304,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_tids(
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let cnt = n.max(0) as usize;
         if r.sel.compact {
-            let ords: Vec<_> =
-                crate::guard::opt_slice(rows, cnt).iter().map(|&row| r.sel.idx.add(row as usize).read()).collect();
+            let ords = srcsel_ords(&r.sel, crate::guard::opt_slice(rows, cnt))?;
             sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids)?;
         } else {
             sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)?;

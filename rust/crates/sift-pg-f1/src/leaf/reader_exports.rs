@@ -13,7 +13,7 @@ use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
 use crate::store_run::prune::sift_rs_f1_source_range;
-use crate::store_run::widescan::{sift_rs_colw_ovf_rows, sift_rs_colw_sel_copy};
+use crate::store_run::widescan::{colw_ovf_rows_impl, sift_rs_colw_sel_copy};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -24,7 +24,11 @@ pub unsafe fn sift_colw_sel_copy(unit: *const SiftColUnitC, base: *const SiftCol
     unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_colw_sel_copy(&*unit, &*base, o)) }
 }
 pub unsafe fn sift_colw_ovf_rows(unit: *const SiftColUnitC, col: c_int, sel: *const SiftColSelC, out: *mut u64) {
-    unsafe { pg_global::result(|| sift_rs_colw_ovf_rows(unit, col, &*sel, out)) };
+    unsafe {
+        let nw = (*sel).nwords as usize;
+        sift_pg_base::zero::zero_slice(out, nw);
+        pg_global::result(|| colw_ovf_rows_impl(&*unit, col, &*sel, sift_pg_base::guard::opt_slice_mut(out, nw)))
+    };
 }
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
