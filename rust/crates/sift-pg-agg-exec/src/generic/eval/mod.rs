@@ -1,10 +1,12 @@
-use crate::abi::pg_leaves::void_ptr;
+use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_sys::BufFileWrite;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::generic::agg::{gen_carries_value, gen_sort_share_kb, gen_tmp_reset_thresh, gen_unbounded_builtin};
 use crate::generic::exports::{gen_agg_new, gen_attr_step, gen_can_spill_impl, gen_mem_bytes_impl};
 use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
 use sift_abi::acc::Acc;
+use sift_pg_sys::pg::BufFileTell;
 
 pub use crate::shared::plan::consts::TAG_VAR;
 use crate::shared::plan::consts::{TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_WINDOWFUNC};
@@ -303,13 +305,14 @@ pub fn gen_keep_result(
                     }
                     ag.results = rf;
                 }
-                let pos = crate::host::s1_spill_tell(rf)?;
-                let _ = crate::host::s1_spill_write(rf, void_ptr(&raw const n), size_of::<usize>() as u64)?;
-                let _ = crate::host::s1_spill_write(rf, crate::abi::pg_leaves::u64_p(flat), n as u64)?;
+                let (mut part, mut offset) = (0i32, 0i64);
+                c_try(|| BufFileTell(rf.cast(), &raw mut part, &raw mut offset))?;
+                c_try(|| BufFileWrite(rf.cast(), (&raw const n).cast(), size_of::<usize>()))?;
+                c_try(|| BufFileWrite(rf.cast(), crate::abi::pg_leaves::u64_p(flat), n))?;
                 if exp {
                     let _ = crate::host::s1_free(crate::abi::pg_leaves::u64_p(flat))?;
                 }
-                value = (pos.0 << 32) | (pos.1 & 0xffff_ffff);
+                value = ((part as u64) << 32) | (offset as u64 & 0xffff_ffff);
             } else {
                 value = crate::host::s1_copy_datum(
                     value,

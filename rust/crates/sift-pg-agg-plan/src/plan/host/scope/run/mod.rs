@@ -582,10 +582,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                     let ops = fd_ptr(f, FD_AGGPLAN_OPS);
                     let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
                     let ur = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_RUN);
-                    if bound
-                        && ur != 0
-                        && unsafe { unnest_exists_seed_inner(&mut *f.cast(), in_u(0).cast()) }?
-                    {
+                    if bound && ur != 0 && unsafe { unnest_exists_seed_inner(&mut *f.cast(), in_u(0).cast()) }? {
                         let ext = fd_ptr(fd_addr(f, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
                         let ti = fd_get(ext, FD_SIFTAGGEXT_TEST_INITS);
                         if ti == 0 {

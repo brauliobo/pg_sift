@@ -17,21 +17,12 @@ use crate::plan::order::bsort::{
 use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl, bsort_skip_impl};
 use crate::plan::pb::exports::join::sift_agg_step_open;
 use crate::plan::s1::op_e;
-use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
-    BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite, FreeExprContext,
-    FunctionCall2Coll, TupleDescInitEntry, TupleDescInitEntryCollation, fmgr_info_cxt,
+    BufFileCreateTemp, FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, fmgr_info_cxt,
 };
 use sift_pg_base::pg::pg_try_call;
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn spill_tell(file: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let (mut segment, mut offset): (c_int, i64) = (0, 0);
-    unsafe { pg_try_call(|| BufFileTell(file.cast(), (&raw mut segment).cast(), (&raw mut offset).cast())) }?;
-    Ok((segment as u32 as u64, offset as u64))
-}
 pub fn slot_value(slot: *mut sift_abi::PgNode, att: i64) -> Result<(u64, u64), SiftError> {
     let cell = pg::slot_attr(slot, att)?;
     Ok((cell.value, cell.is_null))
@@ -138,37 +129,6 @@ pub fn numeric_nan() -> Result<u64, SiftError> {
 }
 /// # Safety
 /// The pointers are live objects of the server.
-pub unsafe fn spill_close(file: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| BufFileClose(file.cast())) }?;
-    Ok(())
-}
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn spill_seek(file: *mut sift_abi::PgNode, segment: u64, offset: u64) -> Result<bool, SiftError> {
-    Ok((unsafe { pg_try_call(|| BufFileSeek(file.cast(), segment as i32, offset as i64, 0)) }? as i64 as u64) != 0)
-}
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn spill_write(
-    file: *mut sift_abi::PgNode,
-    data: *mut sift_abi::PgNode,
-    bytes: u64,
-) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| BufFileWrite(file.cast(), data.cast(), bytes as usize)) }?;
-    Ok(())
-}
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn spill_read(
-    file: *mut sift_abi::PgNode,
-    data: *mut sift_abi::PgNode,
-    bytes: u64,
-) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| BufFileReadExact(file.cast(), data.cast(), bytes as usize)) }?;
-    Ok(())
-}
-/// # Safety
-/// The pointers are live objects of the server.
 pub unsafe fn init_attribute(
     desc: *mut sift_abi::PgNode,
     att: u64,
@@ -179,12 +139,6 @@ pub unsafe fn init_attribute(
     unsafe {
         pg_try_call(|| TupleDescInitEntry(desc.cast(), att as i16, name.cast(), typid as u32, typmod as i32, 0))
     }?;
-    Ok(())
-}
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn init_attribute_collation(desc: *mut sift_abi::PgNode, att: u64, collation: u64) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| TupleDescInitEntryCollation(desc.cast(), att as i16, collation as u32)) }?;
     Ok(())
 }
 pub fn finish_tuple_desc(desc: *mut sift_abi::PgNode) -> Result<(), SiftError> {

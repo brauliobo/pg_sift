@@ -15,9 +15,7 @@ pub use sift_pg_agg_exec::gen_exports::{
     agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound, sift_agg_gen_compile,
     sift_agg_gen_fits,
 };
-pub use sift_pg_agg_exec::gj_bits::{
-    sift_rs_gj_bits_drop, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
-};
+pub use sift_pg_agg_exec::gj_bits::sift_rs_gj_bits_open;
 pub use sift_pg_agg_exec::group_lock::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 pub use sift_pg_agg_exec::ht::sift_ht_destroy;
 pub use sift_pg_agg_exec::ht_rec::sift_rec_order_key;

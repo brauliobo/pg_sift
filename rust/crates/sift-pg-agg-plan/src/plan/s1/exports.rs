@@ -18,7 +18,16 @@ pub fn clause_make(
     c: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        s1_filter::bind_clause(s1_filter::ParamSource::None, cx, q, &mut *s.cast(), &mut *o.cast(), c, ptr::null_mut(), false)
+        s1_filter::bind_clause(
+            s1_filter::ParamSource::None,
+            cx,
+            q,
+            &mut *s.cast(),
+            &mut *o.cast(),
+            c,
+            ptr::null_mut(),
+            false,
+        )
     }
 }
 unsafe fn bind_clause_c(

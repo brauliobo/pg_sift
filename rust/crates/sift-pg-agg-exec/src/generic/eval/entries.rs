@@ -1,5 +1,8 @@
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{list_iter_ptr, p_u64, u64_p};
+use crate::abi::pg_sys::{
+    BufFileClose, BufFileReadExact, BufFileSeek, FreeExprContext, TupleDescInitEntry, TupleDescInitEntryCollation,
+};
 use crate::generic::eval::*;
 use core::ffi::c_void;
 use sift_abi::acc::Acc;
@@ -191,8 +194,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let desc = crate::host::s1_template_desc(ag.natts as u64 as i64)?;
             for i in 1..=ag.natts {
-                let _ =
-                    crate::host::s1_init_attribute(desc, i as u64, void_ptr(c"a".as_ptr()), u64::from(INT4OID), -1)?;
+                c_try(|| TupleDescInitEntry(desc.cast(), i as i16, c"a".as_ptr(), INT4OID, -1, 0))?;
             }
             for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
                 if !ga.is_null() {
@@ -207,9 +209,11 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
                             let vt = native_ast::var_type(v.cast_const());
                             let vm = native_ast::typmod(v.cast_const())? as i64;
                             let vc = native_ast::var_collation(v.cast_const());
-                            let _ = crate::host::s1_init_attribute(desc, att, void_ptr(c"a".as_ptr()), vt, vm)?;
+                            c_try(|| {
+                                TupleDescInitEntry(desc.cast(), att as i16, c"a".as_ptr(), vt as u32, vm as i32, 0)
+                            })?;
                             if vc != 0 {
-                                let _ = crate::host::s1_init_attribute_collation(desc, att, vc)?;
+                                c_try(|| TupleDescInitEntryCollation(desc.cast(), att as i16, vc as u32))?;
                             }
                         }
                     }
@@ -234,16 +238,16 @@ pub fn agg_gen_free_entry(r: &mut S1Io) -> Result<(), SiftError> {
         for &ga in guard::opt_slice(ag.agg, naggs.max(0) as usize) {
             if !ga.is_null() {
                 end_inputs(ga.cast())?;
-                let _ = crate::host::s1_free_expression_context((*ga).cx)?;
+                c_try(|| FreeExprContext((*ga).cx.cast(), true))?;
             }
         }
         if !ag.slot.is_null() {
             let _ = crate::host::s1_drop_slot(ag.slot.cast())?;
         }
-        let _ = crate::host::s1_free_expression_context(ag.tmp.cast())?;
+        c_try(|| FreeExprContext(ag.tmp.cast(), true))?;
         let _ = crate::host::s1_delete_context(ag.res.cast())?;
         if !ag.results.is_null() {
-            let _ = crate::host::s1_spill_close(ag.results.cast())?;
+            c_try(|| BufFileClose(ag.results.cast()))?;
             ag.results = ptr::null_mut();
         }
     }
@@ -303,7 +307,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let (mut act, mut sid0, mut sort_p) = (0u8, 0u32, 0u64);
             if !ga.sorted {
                 act = 1;
-            } else if !ga.ordered || crate::host::s1_osa_takes(ga_u64, nulls.as_mut_ptr().cast::<c_void>())? != 0 {
+            } else if !ga.ordered || crate::host::s1_osa_takes(ga_u64.cast(), nulls.as_mut_ptr().cast())? != 0 {
                 let ac = &mut *acc;
                 if ac.v1 == 0 {
                     let cur_nsid = crate::host::s1_aggregate_transition_state(ga_u64)?.1 as u32 + 1;
@@ -353,17 +357,17 @@ pub fn agg_gen_datum_entry(r: &mut S1Io) -> Result<(), SiftError> {
             if (acc.n & AGGGEN_FILE) == 0 {
                 r.out[0] = acc.v0;
             } else {
-                let rf = ag.results;
-                if u64::from(crate::host::s1_spill_seek(rf, acc.v0 >> 32, acc.v0 & 0xffff_ffff)?) != 0 {
+                let rf = ag.results.cast();
+                if c_try(|| BufFileSeek(rf, (acc.v0 >> 32) as i32, (acc.v0 & 0xffff_ffff) as i64, 0))? != 0 {
                     return Err(SiftError::prereq(
                         "could not seek in the results file of an aggregate",
                         "Check the free space of the temporary tablespace.",
                     ));
                 }
                 let mut n = 0usize;
-                let _ = crate::host::s1_spill_read(rf, (&raw mut n).cast(), size_of::<usize>() as u64)?;
+                c_try(|| BufFileReadExact(rf, (&raw mut n).cast(), size_of::<usize>()))?;
                 let p = crate::host::s1_context_alloc(core::ptr::null_mut(), n as u64)?;
-                let _ = crate::host::s1_spill_read(rf, p, n as u64)?;
+                c_try(|| BufFileReadExact(rf, p.cast(), n))?;
                 r.out[0] = p_u64(p);
             }
         } else {
@@ -513,7 +517,7 @@ pub fn agg_gen_restart_entry(r: &mut S1Io) -> Result<(), SiftError> {
         };
         let _ = crate::host::s1_reset_context(res_cx)?;
         if !results_p.is_null() {
-            let _ = crate::host::s1_spill_close(results_p.cast())?;
+            c_try(|| BufFileClose(results_p.cast()))?;
         }
         gen_release(ag_u64.cast())?;
         let spec = &*spec_p;

@@ -114,7 +114,7 @@ fn eval_const_arg(expr: *mut u8, cx: *mut u8, typid: u32) -> Result<(u64, bool),
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
         d = crate::host::s1_copy_datum(d, i64::from(u64::from(bv) != 0), i64::from(u64::from(len) as i16))?;
     }
-    let _ = crate::host::s1_free_expression_context(ec)?;
+    unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::FreeExprContext(ec.cast(), true)) }?;
     Ok((d, nl))
 }
 fn var_attno(var: *mut sift_abi::PgNode) -> c_int {
@@ -209,7 +209,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
                 }
             }
         }
-        let _ = crate::host::s1_approx_vec_ok(ga_u64)?;
+        let _ = crate::host::s1_approx_vec_ok(ga_u64.cast())?;
         Ok(ga_u64.cast())
     }
 }

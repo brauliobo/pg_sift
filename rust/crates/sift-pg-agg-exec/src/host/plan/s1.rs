@@ -25,7 +25,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn s1_aggregate_properties(a0: *mut core::ffi::c_void) -> Result<(u64, u64, u64, u64), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_aggregate_transition_state(a0: *mut core::ffi::c_void) -> Result<(u64, u64, u64), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_allocated(context: *mut core::ffi::c_void, recurse: u64) -> Result<u64, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_approx_vec_ok(a0: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn s1_approx_vec_ok(a0: *mut sift_abi::PgNode) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_ast_type_layout(a0: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_ast_volatile(a0: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_begin_final_call(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64) -> Result<(u64, u64, u64), sift_host::SiftError>;
@@ -49,12 +49,9 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn s1_finish_tuple_desc(desc: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_fold_approx_row(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64, a3: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_free(value: *mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_free_expression_context(context: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_generated_variables(a0: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_grouping_set_count(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_grouping_set_info(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64) -> Result<(u64, u64, u64, u64), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_init_attribute(desc: *mut core::ffi::c_void, att: u64, name: *mut core::ffi::c_void, typid: u64, typmod: i64) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_init_attribute_collation(desc: *mut core::ffi::c_void, att: u64, collation: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_init_expr(expr:*mut core::ffi::c_void, state:*mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_make_variable(a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_memory_settings() -> Result<(u64, u64, u64, u64), sift_host::SiftError>;
@@ -66,7 +63,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn s1_osa_hold(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_osa_put(a1: *mut core::ffi::c_void, a2: u64, a3: u64, a4: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_osa_release(a0: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_osa_takes(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void) -> Result<u64, sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn s1_osa_takes(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_record_function_dependency(a0: u64, a1: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_reset_context(context: *mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
@@ -86,12 +83,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn s1_single_slot(desc:*mut core::ffi::c_void, minimal:i64) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_small_context(context: *mut core::ffi::c_void, label: *mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_sort_comparator(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64) -> Result<(u64, u64), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_spill_close(file: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_spill_create() -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_spill_read(file: *mut core::ffi::c_void, data: *mut core::ffi::c_void, bytes: u64) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_spill_seek(file: *mut core::ffi::c_void, segment: u64, offset: u64) -> Result<bool, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_spill_tell(file: *mut core::ffi::c_void) -> Result<(u64, u64), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn s1_spill_write(file: *mut core::ffi::c_void, data: *mut core::ffi::c_void, bytes: u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_store_virtual(slot:*mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn s1_take_ordered_state(a0: *mut core::ffi::c_void, a1: *mut core::ffi::c_void, a2: u64, a3: u64) -> Result<u64, sift_host::SiftError>;

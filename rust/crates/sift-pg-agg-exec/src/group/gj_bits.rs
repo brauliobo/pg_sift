@@ -1,4 +1,3 @@
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::{SpillFile, SpillPos};
 
@@ -15,6 +14,20 @@ pub struct RsGjBits {
 }
 
 impl RsGjBits {
+    pub fn get(&mut self, ord: u64) -> Result<bool, SiftError> {
+        self.select_window(ord)?;
+        let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
+        Ok(self.window[idx] & (1 << (ord & 7)) != 0)
+    }
+
+    pub fn set(&mut self, ord: u64) -> Result<(), SiftError> {
+        self.select_window(ord)?;
+        let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
+        self.window[idx] |= 1 << (ord & 7);
+        self.dirty = true;
+        Ok(())
+    }
+
     fn flush(&mut self) -> Result<(), SiftError> {
         if !self.dirty {
             return Ok(());
@@ -46,35 +59,4 @@ impl RsGjBits {
 pub fn sift_rs_gj_bits_open() -> Result<Box<RsGjBits>, SiftError> {
     let file = SpillFile::for_query()?;
     Ok(Box::new(RsGjBits { file, window: vec![0u8; GB_WINDOW_BYTES], cur: 0, nflushed: 0, dirty: false }))
-}
-
-pub unsafe fn sift_rs_gj_bits_get(b: *mut RsGjBits, ord: u64, val_out: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let gb = &mut *b;
-        crate::common::status(
-            gb.select_window(ord).map(|()| {
-                let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
-                *val_out = ((gb.window[idx] >> (ord & 7)) & 1) != 0;
-            }),
-            err,
-        )
-    }
-}
-
-pub unsafe fn sift_rs_gj_bits_set(b: *mut RsGjBits, ord: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    let gb = unsafe { &mut *b };
-    unsafe {
-        crate::common::status(
-            gb.select_window(ord).map(|()| {
-                let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
-                gb.window[idx] |= 1u8 << (ord & 7);
-                gb.dirty = true;
-            }),
-            err,
-        )
-    }
-}
-
-pub unsafe extern "C" fn sift_rs_gj_bits_drop(b: *mut RsGjBits) {
-    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }

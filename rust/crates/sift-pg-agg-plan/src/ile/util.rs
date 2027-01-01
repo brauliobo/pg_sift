@@ -1,8 +1,8 @@
 use super::native;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{
-    pg_fields, sift_agg_forced, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
-    sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
+    pg_fields, sift_agg_forced, sift_rs_gj_bits_open, sift_rs_hash_combine64, sift_rs_live_outer_flags,
+    sift_rs_store_attno,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -21,7 +21,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
-use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
@@ -43,7 +42,7 @@ pub unsafe fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
         ile_pg_entry!(false, {
             let mut owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
             let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
-            guard::host_out(false, |output, eb| sift_rs_gj_bits_get(ptr::from_mut(gb.as_mut()), ord, output, eb))
+            gb.get(ord)
         })
     }
 }
@@ -53,7 +52,7 @@ pub unsafe fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
         ile_pg_entry!((), {
             let mut owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
             let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
-            host_result!(sift_rs_gj_bits_set(ptr::from_mut(gb.as_mut()), ord))
+            gb.set(ord)
         })
     }
 }

@@ -51,7 +51,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_allocated: |a0, a1| exec::executor::allocated(a0.cast(), a1),
     #[cfg(feature = "host-pg")]
-    s1_approx_vec_ok: |a0| unsafe { exec::approx_vec_ok(a0.cast()) },
+    s1_approx_vec_ok: exec::approx_vec_ok,
     #[cfg(feature = "host-pg")]
     s1_ast_type_layout: ast::ast_type_layout,
     #[cfg(feature = "host-pg")]
@@ -99,17 +99,11 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_free: |a0| exec::executor::free(a0.cast()).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
-    s1_free_expression_context: |a0| unsafe { exec::executor::free_expression_context(a0.cast()) },
-    #[cfg(feature = "host-pg")]
     s1_generated_variables: ast::generated_variables,
     #[cfg(feature = "host-pg")]
     s1_grouping_set_count: |a0, a1| exec::grouping_set_count(a0.cast(), a1.cast()),
     #[cfg(feature = "host-pg")]
     s1_grouping_set_info: |a0, a1, a2| exec::grouping_set_info(a0.cast(), a1.cast(), a2),
-    #[cfg(feature = "host-pg")]
-    s1_init_attribute: |a0, a1, a2, a3, a4| unsafe { exec::executor::init_attribute(a0.cast(), a1, a2.cast(), a3, a4) },
-    #[cfg(feature = "host-pg")]
-    s1_init_attribute_collation: |a0, a1, a2| unsafe { exec::executor::init_attribute_collation(a0.cast(), a1, a2) },
     #[cfg(feature = "host-pg")]
     s1_init_expr: |a0, a1| exec::executor::init_expr(a0.cast(), a1.cast()).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
@@ -133,7 +127,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_osa_release: |a0| exec::osa_release(a0.cast()),
     #[cfg(feature = "host-pg")]
-    s1_osa_takes: |a0, a1| unsafe { exec::osa_takes(a0.cast(), a1.cast()) },
+    s1_osa_takes: exec::osa_takes,
     #[cfg(feature = "host-pg")]
     s1_plan_read_column: ast::plan_read_column,
     #[cfg(feature = "host-pg")]
@@ -173,17 +167,7 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     s1_sort_comparator: |a0, a1, a2| exec::sort_comparator(a0.cast(), a1.cast(), a2),
     #[cfg(feature = "host-pg")]
-    s1_spill_close: |a0| unsafe { exec::executor::spill_close(a0.cast()) },
-    #[cfg(feature = "host-pg")]
     s1_spill_create: || exec::executor::spill_create().map(|p| p.cast()),
-    #[cfg(feature = "host-pg")]
-    s1_spill_read: |a0, a1, a2| unsafe { exec::executor::spill_read(a0.cast(), a1.cast(), a2) },
-    #[cfg(feature = "host-pg")]
-    s1_spill_seek: |a0, a1, a2| unsafe { exec::executor::spill_seek(a0.cast(), a1, a2) },
-    #[cfg(feature = "host-pg")]
-    s1_spill_tell: |a0| unsafe { exec::executor::spill_tell(a0.cast()) },
-    #[cfg(feature = "host-pg")]
-    s1_spill_write: |a0, a1, a2| unsafe { exec::executor::spill_write(a0.cast(), a1.cast(), a2) },
     #[cfg(feature = "host-pg")]
     s1_store_virtual: |a0| exec::executor::store_virtual(a0.cast()).map(|p| p.cast()),
     #[cfg(feature = "host-pg")]
