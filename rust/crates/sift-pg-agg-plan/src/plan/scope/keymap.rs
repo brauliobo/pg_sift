@@ -18,7 +18,7 @@ use sift_pg_sys::pg as pg_sys;
 use sift_pg_table::col::dict::{SiftCDictC, cdict_slice, sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use sift_pg_table::col::dict_order::sift_cdict_str;
 /* ---- 3. Col Scope Keys Catalog / Keystore Glue ---- */
-pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
+pub use sift_pg_base::abi::engine::CSiftKeyMap;
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
     let mut res = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
@@ -392,46 +392,29 @@ pub unsafe extern "C" fn sift_keymap_find_bytes(
         found.is_some()
     }
 }
-pub unsafe extern "C" fn sift_keymap_batch_codes(
-    m: *mut CSiftKeyMap,
-    dict: *const CSiftCDictHead,
-    key: *const i64,
-    nulls: *const u64,
-    nrows: u32,
-    intern: bool,
-    out: *mut i64,
-) {
-    unsafe {
-        crate::plan::bridge::support::pg_call(|| {
-            let dn = (&*dict).n as usize;
-            let rows = nrows as usize;
-            let codes = crate::guard::opt_slice(key, rows);
-            let output = crate::guard::opt_slice_mut(out, rows);
-            let null_words = crate::guard::opt_slice(nulls, rows.div_ceil(64));
-            let none = i64::MIN + 1;
-            let mut memo = vec![none; dn.max(1)];
-            for (r, result) in output.iter_mut().enumerate() {
-                *result = i64::MIN;
-                if !nulls.is_null() {
-                    let w = null_words[r >> 6];
-                    if ((w >> (r & 63)) & 1) != 0 {
-                        continue;
-                    }
-                }
-                let k = codes[r] as usize;
-                if memo[k] == none {
-                    let bytes = cdict_slice(&*dict.cast(), k as u32);
-                    memo[k] = if intern {
-                        km_code_bytes(&mut *m, bytes)?
-                    } else {
-                        find_bytes(&*m, bytes).unwrap_or(i64::MIN)
-                    };
-                }
-                *result = memo[k];
-            }
-            Ok(())
-        });
+pub unsafe fn sift_keymap_batch_codes(
+    m: &mut CSiftKeyMap,
+    dict: &SiftCDictC,
+    codes: &[i64],
+    nulls: Option<&[u64]>,
+    output: &mut [i64],
+) -> Result<(), SiftError> {
+    let none = i64::MIN + 1;
+    let mut memo = vec![none; (dict.n as usize).max(1)];
+    for (r, result) in output.iter_mut().enumerate() {
+        if nulls.is_some_and(|words| sift_abi::bits::bit_test(words, r)) {
+            *result = i64::MIN;
+            continue;
+        }
+        let k = codes[r] as usize;
+        if memo[k] == none {
+            // SAFETY: the batch dictionary contains each non-null code.
+            let bytes = unsafe { cdict_slice(dict, k as u32) };
+            memo[k] = km_code_bytes(m, bytes)?;
+        }
+        *result = memo[k];
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_scope_keystore_needs(
     mut keys: *mut c_void,
@@ -498,7 +481,7 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
     let _ = sift_agg_type_native;
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
     (sift_member_hash as *const PgNode).cast(),
     (sift_keymap_open as *const PgNode).cast(),
     (sift_keymap_collation as *const PgNode).cast(),
@@ -507,5 +490,4 @@ pub static sift_fn_tbl_3_keymap: sift_pg_base::FnTable<9> = sift_pg_base::FnTabl
     (sift_keymap_collect_end as *const PgNode).cast(),
     (sift_keymap_code as *const PgNode).cast(),
     (sift_keymap_datum as *const PgNode).cast(),
-    (sift_keymap_batch_codes as *const PgNode).cast(),
 ]);

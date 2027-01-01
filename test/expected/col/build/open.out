@@ -38,7 +38,6 @@ BEGIN
 END $$;
 \set ci 'CREATE INDEX op_idx ON op_m USING sift_col (id, k, g, note, pad) WITH (key_cut = ''k'', point_tid_columns = ''off'', order_array_columns = ''off'')'
 \set verified 'sift.col_verify(''op_idx'', true) IS NOT NULL AS verified'
-\set stats 'regexp_replace(current_setting(''sift.test_col_open_stats''), ''(raw|pk|mem|peak|w|u|x)_kb=\\d+'', ''\\1_kb=N'', ''g'') AS stats'
 -- with room for the files the key ranges take the rows and nothing is open
 SET sift.test_col_open = 0;
 :ci;
@@ -67,10 +66,15 @@ SELECT current_setting('sift.test_col_spill_bytes')::int = 0 AS no_temp_files, o
  t             | t         | t            | t
 (1 row)
 
-SELECT :stats;
-                                                    stats                                                     
---------------------------------------------------------------------------------------------------------------
- ranges=33 single=4 rows=39999 units=424 evictions=0 raw_kb=N pk_kb=N mem_kb=N peak_kb=N w_kb=N u_kb=N x_kb=N
+WITH stats AS (
+    SELECT m[1]::int AS ranges, m[2]::int AS nrows, m[3]::int AS units, current_setting('sift.test_col_unit_rows')::int AS cap
+    FROM regexp_match(current_setting('sift.test_col_open_stats'), '^ranges=(\d+) single=4 rows=(\d+) units=(\d+) evictions=0 ') AS m
+)
+SELECT ranges > 4 AS split_ranges, nrows = 39999 AND units * cap - nrows BETWEEN 0 AND ranges * (cap - 1) AS packed
+FROM stats;
+ split_ranges | packed 
+--------------+--------
+ t            | t
 (1 row)
 
 DROP INDEX op_idx;

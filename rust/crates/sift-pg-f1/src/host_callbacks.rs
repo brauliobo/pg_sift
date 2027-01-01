@@ -7,7 +7,7 @@ pub static sift_vtbl_f1_wide: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     crate::core::wide::sift_col_w128_to_decimal as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host: sift_pg_base::FnTable<38> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
     crate::core::unit_find::sift_addr_idx_make as *const (),
     crate::core::batch::sift_cbatch_create as *const (),
     crate::core::batch_dead::sift_cbatch_mark_dead as *const (),
@@ -30,7 +30,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<38> = sift_pg_base::FnTable(
     crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows as *const (),
     crate::core::batch_copy::sift_rs_cbatch_add_ver as *const (),
     crate::core::batch_copy::sift_rs_cbatch_merge as *const (),
-    crate::core::batch_copy::sift_rs_cfound_put as *const (),
+    crate::core::xstamp::sift_xstamp_union as *const (),
     crate::core::batch_unit::sift_rs_cunit_decode as *const (),
     crate::core::enc::sift_rs_cunit_encode as *const (),
     crate::core::unit::sift_rs_cunit_keyed_load as *const (),
@@ -45,7 +45,6 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<38> = sift_pg_base::FnTable(
     crate::core::misc_state::sift_rs_f1_set_made_ring_fn as *const (),
     crate::core::src_zone::sift_srczone_preds as *const (),
     crate::core::xstamp::sift_xstamp_pack as *const (),
-    crate::core::xstamp::sift_xstamp_union as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
@@ -159,7 +158,7 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<105> = sift_pg_base::FnTa
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg_testing: sift_pg_base::FnTable<16> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg_testing: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
     crate::root::test_scope_sql::sift_rs_test_scope_entries as *const (),
     crate::store::directory_exports::sift_store_dir_test_chain_point as *const (),
     crate::store::directory_exports::sift_store_dir_test_leave as *const (),
@@ -176,4 +175,5 @@ pub static sift_vtbl_f1_host_pg_testing: sift_pg_base::FnTable<16> = sift_pg_bas
     crate::core::chunk_test::sift_test_chunk_intern as *const (),
     crate::core::chunk_test::sift_test_chunk_select as *const (),
     crate::core::chunk_test::sift_test_unit_chunk as *const (),
+    crate::core::chunk_test::sift_test_batch_column as *const (),
 ]);

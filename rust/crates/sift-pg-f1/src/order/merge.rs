@@ -64,14 +64,15 @@ pub(super) struct MergeSrc<'c> {
     tracker: *mut SiftMemTrackerC,
 }
 impl MergeSrc<'_> {
-    fn chunk_free(&mut self, i: usize) {
+    fn chunk_free(&mut self, i: usize) -> Result<(), SiftError> {
         let ch = &mut self.chunks[i];
         if ch.pins != 0 || ch.held || ch.on_free {
-            return;
+            return Ok(());
         }
-        unsafe { sift_cbatch_release(ch.b.as_mut()) };
+        unsafe { sift_cbatch_release(ch.b.as_mut())? };
         ch.on_free = true;
         self.free_list.push(i);
+        Ok(())
     }
     fn chunk_get(&mut self) -> usize {
         if let Some(i) = self.free_list.pop() {
@@ -114,7 +115,7 @@ impl MergeSrc<'_> {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
                             let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
-                            sift_cbatch_reserve(b.as_mut(), nr);
+                            sift_cbatch_reserve(b.as_mut(), nr)?;
                             decode_unit(Segment::from_ref(&*inp.seg), u, &mut *b, None, self.freeze)?;
                         }
                     } else {
@@ -122,7 +123,7 @@ impl MergeSrc<'_> {
                         (*b).keyed = true;
                         (*b).unsorted = true;
                         let live_rows = live_rows(Segment::from_ref(&*inp.seg))?;
-                        sift_cbatch_reserve(b.as_mut(), live_rows as u32);
+                        sift_cbatch_reserve(b.as_mut(), live_rows as u32)?;
                         let nsb = (*inp.seg).nsb;
                         while inp.next_unit < nsb {
                             let u = inp.next_unit;
@@ -178,10 +179,10 @@ impl MergeSrc<'_> {
                     }
                 }
                 self.chunks[cur].held = !self.inputs_vec[idx].done;
-                self.chunk_free(cur);
+                self.chunk_free(cur)?;
                 if let Some(pidx) = prev {
                     self.chunks[pidx].held = false;
-                    self.chunk_free(pidx);
+                    self.chunk_free(pidx)?;
                 }
                 if let Some(ref lo) = self.lo
                     && self.inputs_vec[idx].bounded
@@ -369,7 +370,7 @@ impl MergeSrc<'_> {
                 }
                 if let Some(ch) = self.inputs_vec[bidx].chunk {
                     self.chunks[ch].held = false;
-                    self.chunk_free(ch);
+                    self.chunk_free(ch)?;
                 }
                 cseg_dict_release(Segment::from_ref(&*self.inputs_vec[bidx].seg))?;
                 self.inputs_vec[bidx].done = true;
@@ -393,12 +394,13 @@ impl MergeSrc<'_> {
             Ok(Some(r))
         }
     }
-    pub(super) fn done_rows(&mut self, refs: &[RowRefC]) {
+    pub(super) fn done_rows(&mut self, refs: &[RowRefC]) -> Result<(), SiftError> {
         for r in refs {
             let ci = r.chunk as usize;
             self.chunks[ci].pins -= 1;
-            self.chunk_free(ci);
+            self.chunk_free(ci)?;
         }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]

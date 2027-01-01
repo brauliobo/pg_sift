@@ -24,7 +24,6 @@ use sift_pg_base::host_result;
 pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_VERS) != 0
 }
-pub(super) use crate::common::bit_test;
 pub(crate) type Freeze<'a> = Option<&'a dyn Fn(u32, u32) -> Result<bool, SiftError>>;
 pub(crate) unsafe fn decode_unit(
     seg: Segment<'_>,
@@ -118,7 +117,7 @@ pub(super) unsafe fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
     };
     let cols = bv.cols();
     for (c, v) in cols.iter().enumerate() {
-        if v.ovf.is_null() {
+        if v.ovf.is_absent() {
             continue;
         }
         let parent = sv.col(c).map_or(-1, |d| d.parent);
@@ -131,8 +130,7 @@ pub(super) unsafe fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
             (eoff[r as usize], eoff[r as usize + 1])
         };
         for i in lo..hi {
-            // SAFETY: `v.ovf` is non-null and valid for all row/element indices in the batch.
-            if unsafe { bit_test(v.ovf, i) } {
+            if v.ovf.get(i) {
                 return true;
             }
         }

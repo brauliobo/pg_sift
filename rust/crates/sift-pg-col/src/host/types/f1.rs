@@ -444,15 +444,13 @@ pub struct SiftColImageC {
     pub len: usize,
     pub zones: *mut SiftCZoneC,
 }
-/// C-ABI mirror of `SiftCVals` in `src/col/f1/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftCValsC {
     pub n: u32,
     pub cap: u32,
     pub key: *mut i64,
-    pub nulls: *mut u64,
-    pub ovf: *mut u64,
+    pub nulls: super::BatchMask,
+    pub ovf: super::BatchMask,
     pub otag: *mut u8,
     pub eoff: *mut u32,
     pub voff: *mut u32,

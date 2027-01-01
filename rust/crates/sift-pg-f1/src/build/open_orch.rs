@@ -74,8 +74,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: &SiftColValueC
 pub(crate) unsafe fn sift_rs_colb_range_of_row(gr: &ColRangesC, batch: &SiftColBatchC, r: u32) -> c_int {
     unsafe {
         let kv = &*batch.col.add(gr.leaf as usize);
-        let bit = |p: *const u64| -> bool { !p.is_null() && ((*p.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 };
-        if bit(kv.nulls) || bit(kv.ovf) {
+        if kv.nulls.get(r) || kv.ovf.get(r) {
             gr.n - 1
         } else {
             let (d, k) = (&*gr.def.cast::<SiftColDef>(), *kv.key.add(r as usize));
@@ -610,7 +609,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
                     let row = RowBatch::of(&*ba).read(r, &mut values);
                     open_take_inner(e, or, row.raw())?;
                 }
-                sift_cbatch_release(ba.as_mut());
+                sift_cbatch_release(ba.as_mut())?;
             }
             Ok(())
         })();

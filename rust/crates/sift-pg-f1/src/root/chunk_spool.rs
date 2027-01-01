@@ -169,7 +169,7 @@ impl SpoolIo<'_> {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data);
             let b = sift_cbatch_create(self.0.data, p.sc);
             (&mut *b).keyed = true;
-            sift_cbatch_reserve(b.as_mut(), rows);
+            sift_cbatch_reserve(b.as_mut(), rows)?;
             self.0.batch = b;
             self.0.rd = vec![ptr::null_mut(); ncols];
             for (c, &is_str) in p.str_cols.iter().enumerate() {
@@ -276,7 +276,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
     }
     fn release_batch(&mut self) -> Result<(), SiftError> {
         unsafe {
-            sift_cbatch_release(self.0.batch.as_mut());
+            sift_cbatch_release(self.0.batch.as_mut())?;
             (&mut *self.0.batch).keyed = true;
         }
         Ok(())
@@ -439,7 +439,7 @@ impl ColSpoolHost for PlanHostDirect {
                 let s = &mut *sp;
                 SpoolIo(s).open_batch_raw(0)?;
                 let base = MemoryContextMemAllocated(s.data, false);
-                sift_cbatch_reserve(s.batch.as_mut(), probe_n);
+                sift_cbatch_reserve(s.batch.as_mut(), probe_n)?;
                 sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                     s.batch,
                     self.rref,

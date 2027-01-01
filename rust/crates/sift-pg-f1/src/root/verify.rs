@@ -126,24 +126,18 @@ pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, parti
         if ((er.kovf >> idx) & 1) != 0 { er.krest[idx] == sr.rest } else { er.khash[idx] == sr.hash }
     }
 }
-pub(crate) unsafe fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, bcols: &[crate::core::SiftCValsC], r: u32) -> c_int {
-    unsafe {
-        let word = (r >> 6) as usize;
-        let bit = 1u64 << (r & 63);
-        let mut leaf: c_int = -1;
-        for (c, def) in sc.cols().iter().enumerate() {
-            if (def.flags & SIFT_COLD_SCOPE) == 0 {
-                continue;
-            }
-            let nptr = bcols[c].nulls;
-            let is_null = !nptr.is_null() && ((*nptr.add(word)) & bit) != 0;
-            if !is_null {
-                if leaf >= 0 {
-                    return -2;
-                }
-                leaf = c as i32;
-            }
+pub(crate) fn vfy_scope_leaf_of_impl(sc: &SiftColSchema, bcols: &[crate::core::SiftCValsC], r: u32) -> c_int {
+    let mut leaf: c_int = -1;
+    for (c, def) in sc.cols().iter().enumerate() {
+        if (def.flags & SIFT_COLD_SCOPE) == 0 {
+            continue;
         }
-        leaf
+        if !bcols[c].nulls.get(r) {
+            if leaf >= 0 {
+                return -2;
+            }
+            leaf = c as i32;
+        }
     }
+    leaf
 }

@@ -22,7 +22,6 @@ extern const struct {
 	uint32 * (*sift_keymap_collect_end)(SiftKeyMap *m, bool keep_codes);
 	bool (*sift_keymap_code)(SiftKeyMap *m, Datum d, int64 *code);
 	Datum (*sift_keymap_datum)(SiftKeyMap *m, int64 code);
-	void (*sift_keymap_batch_codes)(SiftKeyMap *m, const struct SiftCDict *dict, const int64 *key, const uint64 *nulls, uint32 nrows, bool intern, int64 *out);
 } sift_fn_tbl_3_keymap;
 #define sift_member_hash (sift_fn_tbl_3_keymap.sift_member_hash)
 #define sift_keymap_open (sift_fn_tbl_3_keymap.sift_keymap_open)
@@ -32,11 +31,6 @@ extern const struct {
 #define sift_keymap_collect_end (sift_fn_tbl_3_keymap.sift_keymap_collect_end)
 #define sift_keymap_code (sift_fn_tbl_3_keymap.sift_keymap_code)
 #define sift_keymap_datum (sift_fn_tbl_3_keymap.sift_keymap_datum)
-#define sift_keymap_batch_codes (sift_fn_tbl_3_keymap.sift_keymap_batch_codes)
-static inline void sift_cfound_put(SiftColBatch *view, int leaf, const SiftColValue *v) {
-	SiftErrBuf	eb = {0};
-	sift_f1_enc_raise(sift_rs_cfound_put(view, leaf, v, &eb), &eb);
-}
 #ifdef SIFT_TESTING
 int64		sift_test_cut_probes = 0;
 bool		sift_test_col_loose_inputs = false, sift_test_col_merge_eager = false;
@@ -339,12 +333,6 @@ SiftStatus sift_pg_f1_scope_index_error(void *ptr, SiftErrBuf *err) {
 SiftStatus sift_pg_f1_keymap_collect_begin(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_keymap_collect_begin(ptr)); }
 SiftStatus sift_pg_f1_keymap_collect_end(void *ptr, SiftErrBuf *err) { CF_TRY(err, (void) sift_keymap_collect_end(ptr, false)); }
 SiftStatus sift_pg_f1_keymap_code(void *km, uint64 datum, uint64 *out_result, int64 *out_num, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_keymap_code(km, (Datum) datum, out_num)); }
-SiftStatus sift_pg_f1_keymap_batch_codes(void *kma, void *ptr, int64 fk_leaf, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, sift_keymap_batch_codes(kma, ((const SiftColBatch *) ptr)->dict[fk_leaf],
-										((const SiftColBatch *) ptr)->col[fk_leaf].key,
-										((const SiftColBatch *) ptr)->col[fk_leaf].nulls,
-										((const SiftColBatch *) ptr)->nrows, true, ptr2));
-}
 void sift_pg_f1_keymap_typid(void *km, uint64 *out_result) { *out_result = sift_keymap_typid(km); }
 void sift_pg_f1_keymap_collation(void *pr, uint64 *out_result) { *out_result = sift_keymap_collation(pr); }
 SiftStatus sift_pg_f1_keymap_datum(void *ptr, int64 num, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_keymap_datum(ptr, num)); }
@@ -444,7 +432,6 @@ SiftStatus sift_pg_f1_conn_index_column(void *ptr, void *ptr2, void *rel_p, void
 	*out_num3 = get_attnum(RelationGetRelid(parent), s->parent_key), *out_value = sift_conn_rows_of(parent);
 	*out_result = pidx);
 }
-SiftStatus sift_pg_f1_cfound_put(void *view, int64 fc, bool flag, SiftErrBuf *err) { CF_TRY(err, sift_cfound_put(view, (int) fc, &(SiftColValue){.isnull = flag, .tag = SIFT_COLTAG_UNKNOWN, .v.i = 1})); }
 SiftStatus sift_pg_f1_conn_route_serving(void *ptr, void *heap, void *specs, int64 num, void *snap, uint64 *out_result, void **out_ptr2, void **out_ptr3, uint64 *out_value, uint64 *out_value2, double *out_value3, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) { {
 			Relation	index = ptr, parent = NULL;

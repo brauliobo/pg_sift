@@ -99,6 +99,8 @@ rs_safe fn sift_member_hash_bytes(s: &[u8]) -> u64;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_keymap_column_refusal(typid: u32, collation: u32) -> Option<&'static CStr>;
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_keymap_batch_codes(m: &mut CSiftKeyMap, dict: &SiftCDictC, codes: &[i64], nulls: Option<&[u64]>, output: &mut [i64]) -> Result<(), SiftError>;
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_keymap_hold(m: &mut CSiftKeyMap);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64;

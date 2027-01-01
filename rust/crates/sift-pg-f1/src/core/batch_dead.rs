@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_cfound_view<'a>(cr: &'a mut SiftColFoundViewC, sr: &Si
             if let Some(dict) = od.as_mut() {
                 crate::table::col::dict::cdict_reset(dict);
             }
-            *cr.vcol.add(i) = *v;
+            ptr::swap(cr.vcol.add(i), v);
             *cr.vdict.add(i) = od;
         }
         &mut cr.view
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_cfound_view<'a>(cr: &'a mut SiftColFoundViewC, sr: &Si
 pub(crate) unsafe fn sift_cfound_done(cr: &mut SiftColFoundViewC) {
     unsafe {
         for i in (cr.first as usize)..(cr.end as usize) {
-            *(*cr.own).col.add(i) = *cr.vcol.add(i);
+            ptr::swap((*cr.own).col.add(i), cr.vcol.add(i));
         }
     }
 }

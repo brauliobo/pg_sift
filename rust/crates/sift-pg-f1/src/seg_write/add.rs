@@ -452,8 +452,8 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
             let (def, is_inl) = (&scols[c], inl[c]);
             let mut col = SiftCPaggColC {
                 key: v.key,
-                nulls: v.nulls,
-                ovf: v.ovf,
+                nulls: v.nulls.words(v.n).map_or(ptr::null(), <[u64]>::as_ptr),
+                ovf: v.ovf.words(v.n).map_or(ptr::null(), <[u64]>::as_ptr),
                 n: v.n,
                 ready: def.store != SIFT_COLS_VAR && !is_inl,
                 ranged: false,
@@ -471,7 +471,7 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
                 let dmap = dictmaps[c];
                 let vkeys = opt_slice(v.key, v.n as usize);
                 for (i, &vk) in vkeys.iter().enumerate() {
-                    remapped[i] = if bit_test(v.nulls, i as u32) {
+                    remapped[i] = if v.nulls.get(i as u32) {
                         0
                     } else {
                         i64::from(opt_slice(dmap, vk as usize + 1)[vk as usize])

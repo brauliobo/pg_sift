@@ -14,7 +14,7 @@ pub struct SiftRsScopeFillExpandArgs<'a> {
     pub st: &'a mut ScopeFillState,
     pub scope: c_int,
     pub fk: *const i64,
-    pub nulls: *const u64,
+    pub nulls: Option<&'a [u64]>,
     pub nrows: u32,
     pub row_out: *mut *mut u32,
     pub key_out: *mut *mut i64,
@@ -142,10 +142,9 @@ pub unsafe fn sift_rs_scope_fill_expand(
     unsafe {
         let nr = nrows as usize;
         let fk_sl = opt_slice(fk, nr);
-        let null_sl = (!nulls.is_null()).then(|| opt_slice(nulls, nr.div_ceil(64)));
         let max_entries = sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) as u32;
         let mut n = 0u32;
-        expand_scope_pairs(st, scope as usize, fk_sl, null_sl, |r, k| {
+        expand_scope_pairs(st, scope as usize, fk_sl, nulls, |r, k| {
             let mut cap = *cap_io;
             if n == cap {
                 if cap >= max_entries {

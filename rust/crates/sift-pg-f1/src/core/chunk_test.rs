@@ -106,3 +106,23 @@ pub(crate) fn sift_test_unit_chunk(view: &[SiftCUnitViewC], col: i32) -> Result<
     // SAFETY: the C test passes a parsed view of a whole record.
     Ok(unsafe { unit_chunk(&view[0], col as usize) }?.is_some())
 }
+
+#[repr(C)]
+pub(crate) struct SiftTestBatchColumn {
+    n: u32,
+    key: *mut i64,
+    eoff: *const u32,
+}
+
+#[pg_entry(slice(batch, nbatch), slice(out, nout))]
+pub(crate) fn sift_test_batch_column(
+    batch: &[crate::core::SiftColBatchC],
+    leaf: i32,
+    out: &mut [SiftTestBatchColumn],
+) -> Result<(), SiftError> {
+    // SAFETY: the test holds the batch and its columns for the duration of the call.
+    let view = unsafe { crate::abi::F1BatchView::from_ref(&batch[0]) };
+    let col = &view.cols()[leaf as usize];
+    out[0] = SiftTestBatchColumn { n: col.n, key: col.key, eoff: col.eoff };
+    Ok(())
+}

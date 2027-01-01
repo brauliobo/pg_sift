@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
         for s in 0..(r.info.nscope.max(0) as usize) {
             let fkl = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*r.sf.cast()), s as c_int) as usize;
             let fk = &*b.col.add(fkl);
-            let nulls = if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((from / 64) as usize) };
+            let nulls = fk.nulls.words(b.nrows).map(|words| &words[(from / 64) as usize..]);
             let mut n = 0u32;
             {
                 let _old_mcxt = PgMcxtGuard::switch(r.slice_raw);

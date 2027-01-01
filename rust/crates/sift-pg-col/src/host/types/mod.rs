@@ -1,3 +1,5 @@
+mod batch_mask;
+pub use batch_mask::BatchMask;
 pub mod agg;
 pub mod card;
 mod f1;

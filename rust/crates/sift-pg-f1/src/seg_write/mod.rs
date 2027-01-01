@@ -17,7 +17,6 @@ use crate::abi::bm::{
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32, zero_si};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
 use crate::core::batch_dead::{sift_cfound_done, sift_cfound_view};
-use crate::core::bit_test;
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::f1_limit;
 use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound};
@@ -212,7 +211,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
                 continue;
             }
             let (v, dptr, is_inl) = (&bcols[c], dicts[c], inl[c]);
-            if dptr.is_null() || is_inl || !v.ovf.is_null() || v.n != b.nrows {
+            if dptr.is_null() || is_inl || !v.ovf.is_absent() || v.n != b.nrows {
                 a.bad = true;
                 continue;
             }
@@ -231,7 +230,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
             let vkeys = opt_slice(v.key, v.n as usize);
             let rows = opt_slice_mut(a.rows, a.cap as usize);
             for (i, &vk) in vkeys.iter().enumerate() {
-                if !bit_test(v.nulls, i as u32) {
+                if !v.nulls.get(i as u32) {
                     let code = opt_slice(dmap, vk as usize + 1)[vk as usize] as usize;
                     rows[code] += 1;
                 }

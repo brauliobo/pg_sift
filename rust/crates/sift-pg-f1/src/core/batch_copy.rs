@@ -1,10 +1,10 @@
+use crate::core::SiftColBatchC;
 use crate::core::batch::{
     BitmapField, SiftColRowC, SiftColRowRefC, batch_check_key_inner, batch_check_keys_inner, batch_group_end_inner,
     batch_reserve_rows_inner, batch_row_begin_inner, bitmap_set_inner, bitmap_set_range, intern_checked,
     leaf_fits_inner, put_value_inner, sift_cbatch_set_ver, str_record_inner, tid_to_key, vals_put_inner,
     vals_reserve_inner,
 };
-use crate::core::{SiftColBatchC, bit_test};
 use crate::table::col::dict::{SiftColValueC, cdict_len};
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::host_alloc;
@@ -20,22 +20,6 @@ use sift_codec::f8_from_key;
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub unsafe extern "C" fn sift_rs_cfound_put(
-    view: *mut SiftColBatchC,
-    leaf: c_int,
-    v: *const SiftColValueC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if view.is_null() || v.is_null() || leaf < 0 {
-                return Ok(());
-            }
-            put_value_inner(&mut *view, leaf as usize, &*v)
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
 pub unsafe fn sift_cbatch_kinds_exact(batch: Option<&SiftColBatchC>) -> bool {
     unsafe {
         let Some(br) = batch else {
@@ -126,8 +110,8 @@ pub unsafe extern "C" fn sift_cbatch_value(b: *const SiftColBatchC, col: c_int, 
         let si = slot as usize;
         let vals = &opt_slice(br.col, ci + 1)[ci];
         let (key, vr) = (opt_slice(vals.key, si + 1)[si], &mut *v);
-        vr.isnull = bit_test(vals.nulls, slot);
-        vr.overflow = bit_test(vals.ovf, slot);
+        vr.isnull = vals.nulls.get(slot);
+        vr.overflow = vals.ovf.get(slot);
         vr.tag = if !vals.otag.is_null() { opt_slice(vals.otag, si + 1)[si] } else { SIFT_COLTAG_UNKNOWN };
         if vr.isnull {
             return;
@@ -156,13 +140,13 @@ fn copy_slot_inner(dst: &mut SiftColBatchC, src: &SiftColBatchC, id: usize, slot
         if matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8) {
             let si = slot as usize;
             let sv = &opt_slice(src.col, id + 1)[id];
-            let ovf = bit_test(sv.ovf, slot);
-            let isnull = ovf || bit_test(sv.nulls, slot);
+            let ovf = sv.ovf.get(slot);
+            let isnull = ovf || sv.nulls.get(slot);
             let tag = if !sv.otag.is_null() { opt_slice(sv.otag, si + 1)[si] } else { SIFT_COLTAG_UNKNOWN };
             let key = opt_slice(sv.key, si + 1)[si];
             let mcxt = dst.mcxt.as_ref();
             let dv = &mut opt_slice_mut(dst.col, id + 1)[id];
-            vals_put_inner(mcxt, dv, key, isnull, ovf, tag);
+            vals_put_inner(mcxt, dv, key, isnull, ovf, tag)?;
             Ok(())
         } else {
             let mut val = SiftColValueC {
@@ -190,7 +174,7 @@ fn copy_str_rows(
         let n = rows.len() as u32;
         let mut maps: HashMap<usize, Vec<i64>> = HashMap::new();
         let mcxt = dst.mcxt.as_ref();
-        vals_reserve_inner(mcxt, &mut opt_slice_mut(dst.col, id + 1)[id], n);
+        vals_reserve_inner(mcxt, &mut opt_slice_mut(dst.col, id + 1)[id], n)?;
         let ddict = opt_slice(dst.dict, id + 1)[id];
         let dict_bytes_lim = SIFT_COL_DICT_MAX_BYTES as u64;
         for rr in rows {
@@ -198,8 +182,8 @@ fn copy_str_rows(
             let sv = &opt_slice(src.col, id + 1)[id];
             let r = rr.row;
             let ri = r as usize;
-            let mut ovf = bit_test(sv.ovf, r);
-            let mut isnull = ovf || bit_test(sv.nulls, r);
+            let mut ovf = sv.ovf.get(r);
+            let mut isnull = ovf || sv.nulls.get(r);
             let mut tag = if !sv.otag.is_null() { opt_slice(sv.otag, ri + 1)[ri] } else { SIFT_COLTAG_UNKNOWN };
             let mut key = 0i64;
             if !isnull {
@@ -238,7 +222,7 @@ fn copy_str_rows(
             }
             let dv = &mut opt_slice_mut(dst.col, id + 1)[id];
             if isnull || ovf || tag != SIFT_COLTAG_UNKNOWN {
-                vals_put_inner(mcxt, dv, key, isnull, ovf, tag);
+                vals_put_inner(mcxt, dv, key, isnull, ovf, tag)?;
             } else {
                 let dn = dv.n as usize;
                 opt_slice_mut(dv.key, dv.cap as usize)[dn] = key;
@@ -277,11 +261,11 @@ fn batch_copy_rows_inner(
             let scoped = id as i32 == scope_leaf;
             if scoped || (!is_kept && cdef.kind != SIFT_COLK_GROUP && cdef.store != SIFT_COLS_VAR) {
                 let dv = &mut opt_slice_mut(dst.col, ncols)[id];
-                vals_reserve_inner(mcxt, dv, n);
+                vals_reserve_inner(mcxt, dv, n)?;
                 let keys = opt_slice_mut(dv.key.add(dv.n as usize).cast::<MaybeUninit<i64>>(), rows.len());
                 keys.fill(MaybeUninit::new(if scoped { scope_key } else { 0 }));
                 if !scoped {
-                    bitmap_set_range(mcxt, dv, BitmapField::Nulls, dv.n, n);
+                    bitmap_set_range(mcxt, dv, BitmapField::Nulls, dv.n, n)?;
                 }
                 dv.n += n;
             } else if is_kept
@@ -289,7 +273,7 @@ fn batch_copy_rows_inner(
                 && matches!(cdef.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8)
             {
                 let dv = &mut opt_slice_mut(dst.col, ncols)[id];
-                vals_reserve_inner(mcxt, dv, n);
+                vals_reserve_inner(mcxt, dv, n)?;
                 let dkeys = opt_slice_mut(dv.key, dv.cap as usize);
                 for (i, rr) in rows.clone().enumerate() {
                     let src = &*rr.b;
@@ -297,15 +281,15 @@ fn batch_copy_rows_inner(
                     let (r, di) = (rr.row, dv.n + (i as u32));
                     let ri = r as usize;
                     dkeys[di as usize] = opt_slice(sv.key, ri + 1)[ri];
-                    if sv.nulls.is_null() && sv.ovf.is_null() && sv.otag.is_null() {
+                    if sv.nulls.is_absent() && sv.ovf.is_absent() && sv.otag.is_null() {
                         continue;
                     }
-                    let ovf = bit_test(sv.ovf, r);
-                    if ovf || bit_test(sv.nulls, r) {
-                        bitmap_set_inner(mcxt, dv, BitmapField::Nulls, di);
+                    let ovf = sv.ovf.get(r);
+                    if ovf || sv.nulls.get(r) {
+                        bitmap_set_inner(mcxt, dv, BitmapField::Nulls, di)?;
                     }
                     if ovf {
-                        bitmap_set_inner(mcxt, dv, BitmapField::Ovf, di);
+                        bitmap_set_inner(mcxt, dv, BitmapField::Ovf, di)?;
                     }
                     if !sv.otag.is_null() {
                         let t = opt_slice(sv.otag, ri + 1)[ri];
@@ -406,17 +390,17 @@ fn batch_copy_run(dst: &mut SiftColBatchC, src: &SiftColBatchC, r: u32, len: u32
         let ncols = (*dst.schema).ncols();
         let (source, target) = (opt_slice(src.col, ncols), opt_slice_mut(dst.col, ncols));
         for (sv, dv) in source.iter().zip(target) {
-            vals_reserve_inner(mcxt, dv, len);
+            vals_reserve_inner(mcxt, dv, len)?;
             let values = crate::guard::opt_slice(sv.key.add(r as usize), len as usize);
             sift_pg_base::guard::write_slice(dv.key.add(dv.n as usize), values);
             let sv_otag = opt_slice(sv.otag, (r + len) as usize);
             for k in 0..len {
-                let ovf = bit_test(sv.ovf, r + k);
-                if ovf || bit_test(sv.nulls, r + k) {
-                    bitmap_set_inner(mcxt, dv, BitmapField::Nulls, dv.n + k);
+                let ovf = sv.ovf.get(r + k);
+                if ovf || sv.nulls.get(r + k) {
+                    bitmap_set_inner(mcxt, dv, BitmapField::Nulls, dv.n + k)?;
                 }
                 if ovf {
-                    bitmap_set_inner(mcxt, dv, BitmapField::Ovf, dv.n + k);
+                    bitmap_set_inner(mcxt, dv, BitmapField::Ovf, dv.n + k)?;
                 }
                 if !sv_otag.is_empty() {
                     let t = sv_otag[(r + k) as usize];

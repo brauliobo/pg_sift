@@ -1,6 +1,6 @@
 use crate::core::{
     MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_DICT_MAX_ENTRY, SIFT_SB_PAGES, SiftCValsC, SiftColBatchC, f1_limit,
-    f1_log_string_overflow, words_of,
+    f1_log_string_overflow,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{
@@ -133,16 +133,12 @@ pub(crate) fn batch_resize_rows_inner(b: &mut SiftColBatchC, rowcap: u32) {
         }
     }
 }
-fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) {
+fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) -> Result<(), SiftError> {
     let c = cap as usize;
     unsafe {
         v.key = host_realloc(v.key.cast(), c * size_of::<i64>()).cast::<i64>();
-        if !v.nulls.is_null() {
-            v.nulls = host_realloc(v.nulls.cast(), words_of(cap) * size_of::<u64>()).cast::<u64>();
-        }
-        if !v.ovf.is_null() {
-            v.ovf = host_realloc(v.ovf.cast(), words_of(cap) * size_of::<u64>()).cast::<u64>();
-        }
+        v.nulls.resize(cap)?;
+        v.ovf.resize(cap)?;
         if !v.otag.is_null() {
             v.otag = host_realloc(v.otag.cast(), c).cast::<u8>();
         }
@@ -153,11 +149,12 @@ fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) {
         }
     }
     v.cap = cap;
+    Ok(())
 }
-pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) {
+pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
     unsafe {
         let Some(br) = batch else {
-            return;
+            return Ok(());
         };
         sift_cbatch_reset(br, br.sb);
         if br.rowcap > 256 {
@@ -169,10 +166,11 @@ pub unsafe fn sift_cbatch_release(batch: Option<&mut SiftColBatchC>) {
                 cdict_release(dict);
             }
             if !v.key.is_null() && v.cap > 64 {
-                cvals_shrink(v, 64, 1024);
+                cvals_shrink(v, 64, 1024)?;
             }
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
     unsafe {
@@ -184,21 +182,21 @@ pub unsafe fn sift_cbatch_bytes(batch: Option<&SiftColBatchC>) -> usize {
         let ncols = ((*br.schema).ncols_raw()).max(0) as usize;
         for v in sift_pg_base::guard::opt_slice(br.col, ncols) {
             m += (v.cap as usize) * (size_of::<i64>() + usize::from(!v.otag.is_null()))
-                + usize::from(!v.nulls.is_null()) * words_of(v.cap) * size_of::<u64>()
-                + usize::from(!v.ovf.is_null()) * words_of(v.cap) * size_of::<u64>()
+                + v.nulls.bytes()
+                + v.ovf.bytes()
                 + if !v.eoff.is_null() { ((br.rowcap as usize) + 1) * size_of::<u32>() } else { 0 }
                 + if !v.voff.is_null() { v.vcap + ((v.cap as usize) + 1) * size_of::<u32>() } else { 0 };
         }
         m
     }
 }
-pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) {
+pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) -> Result<(), SiftError> {
     unsafe {
         let Some(br) = batch else {
-            return;
+            return Ok(());
         };
         if br.nrows == 0 {
-            return;
+            return Ok(());
         }
         if br.rowcap > br.nrows {
             batch_resize_rows_inner(br, br.nrows);
@@ -210,35 +208,44 @@ pub unsafe fn sift_cbatch_trim(batch: Option<&mut SiftColBatchC>) {
             }
             let vcap =
                 if !v.voff.is_null() { (opt_slice(v.voff, v.n as usize + 1)[v.n as usize] as usize).max(1) } else { 0 };
-            cvals_shrink(v, v.n, vcap);
+            cvals_shrink(v, v.n, vcap)?;
         }
     }
+    Ok(())
 }
 #[derive(Copy, Clone)]
 pub(crate) enum BitmapField {
     Nulls,
     Ovf,
 }
-fn ensure_bitmap<'a>(mcxt: Option<&HostMemCtx>, v: &'a mut SiftCValsC, which: BitmapField) -> &'a mut [u64] {
-    let cap = v.cap;
+fn ensure_bitmap<'a>(
+    mcxt: Option<&HostMemCtx>,
+    v: &'a mut SiftCValsC,
+    which: BitmapField,
+) -> Result<sift_abi::bits::RowMask<'a>, SiftError> {
     let slot = match which {
         BitmapField::Nulls => &mut v.nulls,
         BitmapField::Ovf => &mut v.ovf,
     };
-    unsafe {
-        if slot.is_null() {
-            *slot =
-                host_alloc(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr), words_of(cap) * size_of::<u64>(), 8, true)
-                    .cast::<u64>();
-        }
-        opt_slice_mut(*slot, words_of(cap))
-    }
+    slot.ensure(mcxt, v.cap)
 }
-pub(crate) fn bitmap_set_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, which: BitmapField, i: u32) {
-    ensure_bitmap(mcxt, v, which)[(i >> 6) as usize] |= 1u64 << (i & 63);
+pub(crate) fn bitmap_set_inner(
+    mcxt: Option<&HostMemCtx>,
+    v: &mut SiftCValsC,
+    which: BitmapField,
+    i: u32,
+) -> Result<(), SiftError> {
+    sift_abi::bits::bit_set(&mut ensure_bitmap(mcxt, v, which)?, i as usize);
+    Ok(())
 }
-pub(crate) fn bitmap_set_range(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, which: BitmapField, i: u32, n: u32) {
-    let words = ensure_bitmap(mcxt, v, which);
+pub(crate) fn bitmap_set_range(
+    mcxt: Option<&HostMemCtx>,
+    v: &mut SiftCValsC,
+    which: BitmapField,
+    i: u32,
+    n: u32,
+) -> Result<(), SiftError> {
+    let mut words = ensure_bitmap(mcxt, v, which)?;
     let end = i + n;
     for word in (i >> 6)..end.div_ceil(64) {
         let lo = i.max(word << 6);
@@ -247,8 +254,9 @@ pub(crate) fn bitmap_set_range(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, wh
         let mask = (if len == 64 { u64::MAX } else { (1u64 << len) - 1 }) << (lo & 63);
         words[word as usize] |= mask;
     }
+    Ok(())
 }
-pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, cap: u32) {
+pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let (old_cap, c) = (v.cap, cap as usize);
         let bytes = c * size_of::<i64>();
@@ -258,22 +266,8 @@ pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, c
             host_realloc(v.key.cast(), bytes)
         }
         .cast();
-        if !v.nulls.is_null() {
-            let old_w = words_of(old_cap);
-            let new_w = words_of(cap);
-            v.nulls = host_realloc(v.nulls.cast(), new_w * size_of::<u64>()).cast::<u64>();
-            if new_w > old_w {
-                sift_pg_base::zero::zero_slice(v.nulls.add(old_w), new_w - old_w);
-            }
-        }
-        if !v.ovf.is_null() {
-            let old_w = words_of(old_cap);
-            let new_w = words_of(cap);
-            v.ovf = host_realloc(v.ovf.cast(), new_w * size_of::<u64>()).cast::<u64>();
-            if new_w > old_w {
-                sift_pg_base::zero::zero_slice(v.ovf.add(old_w), new_w - old_w);
-            }
-        }
+        v.nulls.resize(cap)?;
+        v.ovf.resize(cap)?;
         if !v.otag.is_null() {
             v.otag = host_realloc(v.otag.cast(), c).cast::<u8>();
             if cap > old_cap {
@@ -285,16 +279,17 @@ pub(crate) fn vals_resize_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, c
         }
         v.cap = cap;
     }
+    Ok(())
 }
-pub(crate) fn vals_reserve_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, extra: u32) {
+pub(crate) fn vals_reserve_inner(mcxt: Option<&HostMemCtx>, v: &mut SiftCValsC, extra: u32) -> Result<(), SiftError> {
     let mut cap = v.cap;
     if v.n + extra <= cap {
-        return;
+        return Ok(());
     }
     while v.n + extra > cap {
         cap = (cap * 2).max(64);
     }
-    vals_resize_inner(mcxt, v, cap);
+    vals_resize_inner(mcxt, v, cap)
 }
 pub(crate) fn vals_put_inner(
     mcxt: Option<&HostMemCtx>,
@@ -303,18 +298,18 @@ pub(crate) fn vals_put_inner(
     isnull: bool,
     ovf: bool,
     tag: u8,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if v.n == v.cap {
-            vals_reserve_inner(mcxt, v, 1);
+            vals_reserve_inner(mcxt, v, 1)?;
         }
         let idx = v.n;
         opt_slice_mut(v.key, v.cap as usize)[idx as usize] = if isnull { 0 } else { key };
         if isnull {
-            bitmap_set_inner(mcxt, v, BitmapField::Nulls, idx);
+            bitmap_set_inner(mcxt, v, BitmapField::Nulls, idx)?;
         }
         if ovf {
-            bitmap_set_inner(mcxt, v, BitmapField::Ovf, idx);
+            bitmap_set_inner(mcxt, v, BitmapField::Ovf, idx)?;
         }
         if tag != SIFT_COLTAG_UNKNOWN {
             if v.otag.is_null() {
@@ -325,6 +320,7 @@ pub(crate) fn vals_put_inner(
         }
         v.n += 1;
     }
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vals_put_var_inner(
@@ -361,7 +357,7 @@ pub(crate) fn vals_put_var_inner(
             let next_cap = (v.cap * 2).max(64);
             v.voff = host_realloc(v.voff.cast(), ((next_cap as usize) + 1) * size_of::<u32>()).cast::<u32>();
         }
-        vals_put_inner(mcxt, v, i64::from(len), isnull, ovf, tag);
+        vals_put_inner(mcxt, v, i64::from(len), isnull, ovf, tag)?;
         let need = (start as usize) + bytes.len();
         if v.vb.is_null() || need > v.vcap {
             v.vcap = (v.vcap * 2).max(1024).max(need);
@@ -582,7 +578,7 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
             }
         };
         let cv = &mut opt_slice_mut(b.col, id + 1)[id];
-        vals_put_inner(mcxt, cv, key, isnull, v.overflow, v.tag);
+        vals_put_inner(mcxt, cv, key, isnull, v.overflow, v.tag)?;
         Ok(())
     }
 }

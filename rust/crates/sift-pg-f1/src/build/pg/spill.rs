@@ -306,7 +306,7 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     if unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
     }
-    unsafe { sift_cbatch_trim(b.batch.as_mut()) };
+    unsafe { sift_cbatch_trim(b.batch.as_mut())? };
     b.held.clear();
     b.held.push(b.batch);
     b.held_rows = u64::from(unsafe { (*b.batch).nrows });
@@ -454,7 +454,7 @@ impl BuildRows for SampleState {
                                 st: ScopeFillState::borrow_mut(&mut *b.sfill),
                                 scope: k.scope,
                                 fk: &m,
-                                nulls: ptr::null(),
+                                nulls: None,
                                 nrows: 1,
                                 row_out: &mut sm.row,
                                 key_out: &mut sm.key,

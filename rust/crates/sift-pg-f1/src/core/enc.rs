@@ -3,7 +3,7 @@ use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF,
     SIFT_COLC_TAGS, SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK,
     SIFT_COLENC_STRS, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCValsC, SiftCZoneC, SiftColBatchC,
-    bit_test, str_prefix, words_of,
+    str_prefix, words_of,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
@@ -112,7 +112,7 @@ fn codec_choose(span: u64, n: u32) -> (u8, u8) {
 }
 fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
     unsafe {
-        let ovf = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, words_of(vals.n)));
+        let ovf = vals.ovf.words(vals.n);
         let otag = (!vals.otag.is_null()).then(|| crate::guard::opt_slice(vals.otag, vals.n as usize));
         let others = ovf.map_or(0, |ovf| bitmap_count_words(ovf, vals.n));
         put_tags_slice(out, ovf, otag, tags_bytes(others as usize));
@@ -126,7 +126,7 @@ fn kinds_mask(vals: &SiftCValsC) -> u32 {
         let otag = crate::guard::opt_slice(vals.otag, vals.n as usize);
         let mut mask = 0u32;
         for (i, &t) in otag.iter().enumerate() {
-            if !(bit_test(vals.ovf, i as u32)) {
+            if !vals.ovf.get(i as u32) {
                 mask |= 1u32 << t;
             }
         }
@@ -145,7 +145,7 @@ fn put_kinds(out: &mut Vec<u8>, vals: &SiftCValsC, mask: u32) {
             }
             bits.fill(0);
             for (i, &t) in otag.iter().enumerate() {
-                if t == tag && !(bit_test(vals.ovf, i as u32)) {
+                if t == tag && !vals.ovf.get(i as u32) {
                     bits[i / 64] |= 1u64 << (i % 64);
                 }
             }
@@ -202,9 +202,8 @@ fn chunk_encode_vec(
 ) -> Result<SiftCZoneC, SiftError> {
     unsafe {
         let n = vals.n;
-        let nw = words_of(n);
-        let nulls_opt = (!vals.nulls.is_null()).then(|| crate::guard::opt_slice(vals.nulls, nw));
-        let ovf_opt = (!vals.ovf.is_null()).then(|| crate::guard::opt_slice(vals.ovf, nw));
+        let nulls_opt = vals.nulls.words(vals.n);
+        let ovf_opt = vals.ovf.words(vals.n);
         let kmask = if tags { kinds_mask(vals) } else { 0 };
         let mut z = zone_keys_inner(key, nulls_opt, ovf_opt, n, store);
         z.flags |= zone_jnull(kmask);
@@ -245,7 +244,7 @@ fn chunk_encode_vec(
         } else if enc != SIFT_COLENC_CONST {
             let mut u = vec![0u64; (n as usize).max(1)];
             for i in 0..(n as usize) {
-                u[i] = if bit_test(vals.nulls, i as u32) { 0 } else { (key[i] as u64).wrapping_sub(z.min as u64) };
+                u[i] = if vals.nulls.get(i as u32) { 0 } else { (key[i] as u64).wrapping_sub(z.min as u64) };
             }
             put_codec_payload(out, enc, bits, &u, n);
         }
@@ -263,9 +262,8 @@ fn chunk_encode_istr_vec(
 ) -> Result<SiftCZoneC, SiftError> {
     unsafe {
         let n = v.n as usize;
-        let nw = words_of(v.n);
-        let nulls_opt = (!v.nulls.is_null()).then(|| crate::guard::opt_slice(v.nulls, nw));
-        let ovf_opt = (!v.ovf.is_null()).then(|| crate::guard::opt_slice(v.ovf, nw));
+        let nulls_opt = v.nulls.words(v.n);
+        let ovf_opt = v.ovf.words(v.n);
         let kmask = if tags { kinds_mask(v) } else { 0 };
         let mut off = Vec::with_capacity(n + 1);
         let mut bytes = Vec::new();
@@ -273,7 +271,7 @@ fn chunk_encode_istr_vec(
         let vkeys = opt_slice(v.key, n);
         let bd_off = opt_slice(bd.off, (bd.n as usize) + 1);
         for (i, &k) in vkeys.iter().enumerate() {
-            if !bit_test(v.nulls, i as u32) {
+            if !v.nulls.get(i as u32) {
                 let code = k as u32 as usize;
                 let s0 = bd_off[code] as usize;
                 let s1 = bd_off[code + 1] as usize;
@@ -508,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     mapped.clear();
                     mapped.resize(v.n as usize, 0);
                     for i in 0..(v.n as usize) {
-                        let is_null = bit_test(v.nulls, i as u32);
+                        let is_null = v.nulls.get(i as u32);
                         mapped[i] = if is_null { 0 } else { i64::from(dm_sl[vkeys[i] as usize]) };
                     }
                     &mapped

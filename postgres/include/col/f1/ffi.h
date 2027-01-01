@@ -162,7 +162,7 @@ sift_seg_xstamp(const SiftSegEntry *e, TransactionId *xid)
 	return true;
 }
 #define sift_xstamp_pack ((SiftXStamp (*)(TransactionId top, const TransactionId *xid, int n)) sift_vtbl_f1_host[36])
-#define sift_xstamp_union ((bool (*)(SiftXStamp *a, const SiftXStamp *b)) sift_vtbl_f1_host[37])
+#define sift_xstamp_union ((bool (*)(SiftXStamp *a, const SiftXStamp *b)) sift_vtbl_f1_host[22])
 typedef struct SiftSrcZoneTests SiftSrcZoneTests;
 typedef struct SiftSrcConst SiftSrcConst;
 #define sift_srczone_preds ((int (*)(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrcConst *absent, const SiftSrcPrune *prune, int nprune, SiftColPred *out)) sift_vtbl_f1_host[35])

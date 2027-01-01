@@ -56,7 +56,7 @@ pub(crate) fn ref_null(x: &RowRefC, leaf: c_int) -> bool {
     unsafe {
         let li = leaf as usize;
         let v = &opt_slice((*x.b).col, li + 1)[li];
-        crate::common::bit_test(v.nulls, x.r)
+        v.nulls.get(x.r)
     }
 }
 #[inline]
@@ -385,7 +385,7 @@ unsafe fn cut_rows(
             }
             sift_colb_peak_note();
             sift_cbatch_reset(out, num);
-            sift_cbatch_reserve(out.as_mut(), end as u32);
+            sift_cbatch_reserve(out.as_mut(), end as u32)?;
             (*out).keyed = true;
             seq += 1;
             sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(&mut *out, &rows[..end]))?;
@@ -396,7 +396,7 @@ unsafe fn cut_rows(
             sift_r3_ord_colw_add(w, &*out)?;
             open = open_after;
             if let CutInput::Merge(source) = &mut input {
-                source.done_rows(&win[whead..whead + end]);
+                source.done_rows(&win[whead..whead + end])?;
                 whead += end;
             } else {
                 pos += end;

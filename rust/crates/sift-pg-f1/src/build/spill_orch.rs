@@ -514,7 +514,7 @@ need / 1_048_576.0
         if !plan.is_null() {
             unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), &*scx, b1)) }?;
         }
-        unsafe { sift_cbatch_release(ba.as_mut()) };
+        unsafe { sift_cbatch_release(ba.as_mut())? };
     }
     heldcxt.reset()?;
     #[cfg(feature = "testing")]

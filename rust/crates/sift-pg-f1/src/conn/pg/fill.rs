@@ -30,7 +30,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(f: &mut SiftConnFillC, view: &mut SiftCo
                 probe_batch(
                     probe,
                     crate::guard::opt_slice(kv.key, nrows),
-                    crate::guard::opt_slice(kv.nulls, nrows.div_ceil(64)),
+                    kv.nulls.words(view.nrows).unwrap_or_default(),
                     &mut one,
                 )?
             };
@@ -40,7 +40,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(f: &mut SiftConnFillC, view: &mut SiftCo
     for row in 0..nrows {
         for (fc, answers) in connections.iter_mut().zip(&answers) {
             let kv = unsafe { &*view.col.add(fc.fk_leaf as usize) };
-            let null = !kv.nulls.is_null() && unsafe { (*kv.nulls.add(row / 64) >> (row % 64)) & 1 != 0 };
+            let null = kv.nulls.get(row as u32);
             let mut one = false;
             if !null && !fc.keys.is_null() {
                 one = unsafe { (&*fc.keys).has_one(*kv.key.add(row)) };
@@ -49,7 +49,8 @@ pub(crate) unsafe fn conn_fill_batch_rs(f: &mut SiftConnFillC, view: &mut SiftCo
                 one = answers[row];
                 fc.orphans |= !one;
             }
-            pg::run(|err| unsafe { pg::raw::cfound_put(ptr::from_mut(view).cast(), i64::from(fc.found), !one, err) })?;
+            let value = crate::table::col::dict::SiftColValueC { v: 1, isnull: !one, ..crate::core::rows::NULL_VALUE };
+            crate::core::batch::put_value_inner(view, fc.found as usize, &value)?;
         }
     }
     Ok(())

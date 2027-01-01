@@ -129,7 +129,6 @@ leaves! {
     status keymap_collect_begin = sift_pg_f1_keymap_collect_begin(ptr: *mut CSiftKeyMap) -> ();
     status keymap_collect_end = sift_pg_f1_keymap_collect_end(ptr: *mut CSiftKeyMap) -> ();
     status keymap_code = sift_pg_f1_keymap_code(km: *mut CSiftKeyMap, datum: u64) -> (out_result: u64, out_num: i64);
-    result keymap_batch_codes = sift_pg_f1_keymap_batch_codes(kma: *mut CSiftKeyMap, ptr: *const SiftColBatch, fk_leaf: i64, ptr2: *mut i64) -> ();
     status keymap_datum = sift_pg_f1_keymap_datum(ptr: *mut CSiftKeyMap, num: i64) -> (out_result: u64);
     result lower_directory = sift_pg_f1_lower_directory(ptr: *mut HostRel, mine: *const c_void) -> ();
     result put_directory = sift_pg_f1_put_directory(ptr: *mut HostRel, fs: *const c_void) -> ();
@@ -143,7 +142,6 @@ leaves! {
     status free_executor_state = sift_pg_f1_free_executor_state(ptr: *mut SiftConnPred) -> ();
     status col_is_index = sift_pg_f1_col_is_index(ptr: *mut HostRel, mcxt: *mut HostMemCtx) -> (out_result: u64, out_ptr2: *mut SiftColRel, out_ptr3: *mut SiftConnSpecs, out_value: u64);
     status conn_index_column = sift_pg_f1_conn_index_column(ptr: *mut HostRel, ptr2: *mut HostRel, rel_p: *mut SiftColRel, specs: *mut SiftConnSpecs, num: i64) -> (out_result: u64, out_ptr3: *mut HostRel, out_num2: i64, out_num: i64, out_num3: i64, out_value: f64);
-    status cfound_put = sift_pg_f1_cfound_put(view: *mut SiftColBatch, fc: i64, flag: bool) -> ();
     status conn_route_serving = sift_pg_f1_conn_route_serving(ptr: *mut HostRel, heap: *mut HostRel, specs: *mut SiftConnSpecs, num: i64, snap: *mut HostSnap) -> (out_result: u64, out_ptr2: *mut HostRel, out_ptr3: *mut HostRel, out_value: u64, out_value2: u64, out_value3: f64);
     status col_test_inval = sift_pg_f1_col_test_inval(ptr: *mut HostRel) -> (out_result: u64);
     result damage_index = sift_pg_f1_damage_index(ptr: *mut SiftColSegment, detail: *const c_char) -> ();

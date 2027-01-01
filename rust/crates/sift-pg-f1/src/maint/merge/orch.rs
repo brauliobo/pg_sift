@@ -558,8 +558,7 @@ pub(crate) fn maint_scope_refill_pass(
                         let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
                         for s in 0..ns {
                             let fk = &bcols[spec.fk_leaves[s] as usize];
-                            let nulls_p =
-                                if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((fr / 64) as usize) };
+                            let nulls_p = fk.nulls.words(nrows).map(|words| &words[(fr / 64) as usize..]);
                             let mut nn = 0u32;
                             {
                                 let _o2 = PgMcxtGuard::switch(spec.slice_cx.as_ptr());

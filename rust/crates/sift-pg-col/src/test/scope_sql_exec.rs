@@ -125,7 +125,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         f,
                         0,
                         fk.as_ptr(),
-                        nulls.as_ptr(),
+                        Some(&nulls),
                         nu as u32,
                         &mut row,
                         &mut kv,

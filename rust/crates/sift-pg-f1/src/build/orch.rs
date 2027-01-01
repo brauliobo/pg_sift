@@ -60,7 +60,7 @@ fn range_of_row(g: &ColRangesC, b: &SiftColBatchC, r: u32) -> usize {
     unsafe {
         let leaf = g.leaf as usize;
         let kv = &opt_slice(b.col, leaf + 1)[leaf];
-        if crate::common::bit_test(kv.nulls, r) || crate::common::bit_test(kv.ovf, r) {
+        if kv.nulls.get(r) || kv.ovf.get(r) {
             (g.n - 1).max(0) as usize
         } else {
             let def = &*g.def.cast::<SiftColDef>();

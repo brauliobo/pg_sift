@@ -292,7 +292,7 @@ host_group! { f1: F1Host {
         f: *mut crate::host::types::SiftScopeFillHeadC,
         scope: i32,
         fk: *const i64,
-        nulls: *const u64,
+        nulls: Option<&[u64]>,
         nrows: u32,
         row_out: *mut *mut u32,
         key_out: *mut *mut i64,

@@ -117,7 +117,8 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: &SiftColBatchC) -> Result<(), S
                 &mut eb,
             );
             check_host_st(st1, &eb)?;
-            let (nulls, nrows) = ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows);
+            let nrows = src.nrows;
+            let nulls = (*src.col.add(fk_leaf)).nulls.words(nrows);
             let mut n = 0u32;
             let st2 = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
@@ -168,7 +169,7 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     if b.r.key_cut {
         let bef = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64 } as usize;
-        unsafe { sift_cbatch_trim(b.batch.as_mut()) };
+        unsafe { sift_cbatch_trim(b.batch.as_mut())? };
         let held = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_ptr(), true) as i64 } as usize;
         b.trimmed += bef.saturating_sub(held);
         b.held.push(b.batch);

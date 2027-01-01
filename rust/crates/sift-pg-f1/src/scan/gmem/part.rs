@@ -200,10 +200,10 @@ unsafe fn gpart_fill(
                 if cbatch_dead(b, r) {
                     continue;
                 }
-                if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF || bit_test(gv.ovf, r) {
+                if v.ovf.get(r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF || gv.ovf.get(r) {
                     return Ok(None);
                 }
-                if bit_test(gv.nulls, r) {
+                if gv.nulls.get(r) {
                     continue;
                 }
                 let gkey = *gv.key.add(r as usize);
@@ -215,7 +215,7 @@ unsafe fn gpart_fill(
                 }
                 let group = gid[s] - 1;
                 row[at - 1] = group;
-                if bit_test(v.nulls, r) {
+                if v.nulls.get(r) {
                     nulls[group as usize] += 1;
                 } else {
                     values[group as usize] += 1;
@@ -244,7 +244,7 @@ unsafe fn gpart_fill(
                 if group == u32::MAX {
                     continue;
                 }
-                if bit_test(v.nulls, r) {
+                if v.nulls.get(r) {
                     let dst = &mut nulls[group as usize];
                     pn[*dst as usize] = kr;
                     *dst += 1;

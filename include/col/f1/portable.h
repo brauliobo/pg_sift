@@ -32,22 +32,7 @@ sift_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("%s", eb.msg), errhint("%s", eb.hint)));
 	return d;
 }
-typedef struct SiftCVals
-{
-	uint32		n;				/* values: rows, or the elements of all rows for a child leaf */
-	uint32		cap;
-	int64	   *key;
-	uint64	   *nulls;			/* NULL until the first NULL; bit set = NULL; capacity cap bits */
-	uint64	   *ovf;			/* NULL until the first overflow value; bit set = overflow (also set in nulls) */
-	uint8	   *otag;			/* NULL until the first slot with a tag: its SIFT_COLTAG_* (an overflow value's type, a kind, 0 elsewhere), cap bytes */
-	uint32	   *eoff;			/* GROUP leaves: element offset of each row, nrows + 1 entries */
-	uint32	   *voff;			/* n + 1 entries once a value was added */
-	char	   *vb;
-	Size		vcap;
-	uint64		str_bytes;		/* STR leaves: total non-null string bytes in this batch */
-	bool		str_long;		/* STR leaves: some value exceeds SIFT_COL_DICT_MAX_ENTRY (encoded inline) */
-	bool		noted;			/* the leaf went past the unit's byte budget and the NOTICE was raised for this batch */
-} SiftCVals;
+typedef struct SiftCVals SiftCVals;
 typedef struct SiftColImage SiftColImage;
 typedef struct SiftColBatch
 {
@@ -76,7 +61,6 @@ typedef struct SiftColRowRef
 	const SiftColBatch *b;
 	uint32		row;
 } SiftColRowRef;
-#define sift_rs_cfound_put ((SiftStatus (*)(SiftColBatch *view, int leaf, const SiftColValue *v, SiftErrBuf *err)) sift_vtbl_f1_host[22])
 #define sift_rs_cbatch_add_ver ((SiftStatus (*)(SiftColBatch *b, const SiftColRow *row, uint32 xmin, uint32 cmin, SiftErrBuf *err)) sift_vtbl_f1_host[20])
 #define sift_rs_cbatch_add_scoped_rows ((SiftStatus (*)(SiftColBatch *dst, const SiftColRowRef *ref, Size stride, uint32 n, int scope_leaf, int64 scope_key, const bool *kept, SiftErrBuf *err)) sift_vtbl_f1_host[19])
 #define sift_rs_cbatch_merge ((SiftStatus (*)(SiftColBatch *dst, SiftColBatch *const *src, int nsrc, SiftErrBuf *err)) sift_vtbl_f1_host[21])
@@ -532,6 +516,13 @@ typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
 #define sift_cseg_verify ((uint64 (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[18])
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
 #ifdef SIFT_TESTING
+typedef struct SiftTestBatchColumn
+{
+	uint32 n;
+	int64 *key;
+	const uint32 *eoff;
+} SiftTestBatchColumn;
+
 typedef struct SiftTestDamage SiftTestDamage;
 #define sift_test_cube_damage ((void (*)(const SiftColSchema *sc, const SiftCPaggSpec *spec, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen, MemoryContext cx, SiftTestDamage *r)) sift_vtbl_f1_host_pg_testing[4])
 #define sift_test_chunk_valid ((bool (*)(const uint8 *raw, int32 len)) sift_vtbl_f1_host_pg_testing[6])
@@ -544,6 +535,7 @@ typedef struct SiftTestDamage SiftTestDamage;
 #define sift_test_chunk_intern ((void (*)(const uint8 *raw, int32 len, MemoryContext arena, SiftCDict **dict, int32 ndicts, uint32 **codes, int32 narrays)) sift_vtbl_f1_host_pg_testing[13])
 #define sift_test_chunk_select ((void (*)(const uint8 *raw, int32 len, const uint32 *codes, int32 ncodes, const SiftCTest *test, int32 ntests, uint64 *bits, int32 nbits)) sift_vtbl_f1_host_pg_testing[14])
 #define sift_test_unit_chunk ((bool (*)(const SiftCUnitView *view, int32 nviews, int32 col)) sift_vtbl_f1_host_pg_testing[15])
+#define sift_test_batch_column ((void (*)(const SiftColBatch *batch, int32 nbatch, int32 leaf, SiftTestBatchColumn *out, int32 nout)) sift_vtbl_f1_host_pg_testing[16])
 #endif
 static inline bool
 sift_cseg_keyed(const SiftSegEntry *e)

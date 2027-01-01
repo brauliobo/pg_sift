@@ -10,7 +10,7 @@ use crate::scan::gorder::{ColGOrdMemC, MemKey, ctx_slice, gorder_cx_impl};
 use crate::scan::source::seg_nsb;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
-    ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, bit_test, cbatch_dead, cgord_free_cap,
+    ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, cbatch_dead, cgord_free_cap,
     cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_has, cseg_gorder_info_try,
     cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_try, cseg_unit_fill_try, cseg_unit_view_try, gkept_stat_bump,
     host_fail,
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_rs_col_gorder_groups_open<'a>(
             let b = bv.raw();
             let gv = &bv.cols()[gcol as usize];
             for r in 0..(bv.rows() as u32) {
-                if !cbatch_dead(b, r) && (bit_test(gv.ovf, r) || bit_test(gv.nulls, r)) {
+                if !cbatch_dead(b, r) && (gv.ovf.get(r) || gv.nulls.get(r)) {
                     return Ok(None);
                 }
             }

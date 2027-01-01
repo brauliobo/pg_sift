@@ -74,7 +74,7 @@ read_row(const SiftColBatch *b, uint32 r, SiftColRow *row)
 			sift_cbatch_value(b, id, r, &row->val[id]);
 			continue;
 		}
-		eoff = b->col[s->cols[id].parent].eoff + r;
+		eoff = test_batch_column(b, s->cols[id].parent).eoff + r;
 		n = eoff[1] - eoff[0];
 		row->elem[id] = palloc(Max(n, 1) * sizeof(SiftColValue));
 		for (uint32 j = 0; j < n; j++)

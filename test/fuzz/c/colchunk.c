@@ -553,9 +553,11 @@ gen_units(const char *dir)
 		}
 		if (k == 9)
 		{
-			b->col[3].key[0] = (int64) 0xFFFFFFF0;
-			b->col[3].key[1] = 0x20;
-			b->col[3].key[2] = b->col[3].key[3] = 0;
+			int64 *key = test_batch_column(b, 3).key;
+
+			key[0] = (int64) 0xFFFFFFF0;
+			key[1] = 0x20;
+			key[2] = key[3] = 0;
 		}
 		for (int c = 0; c < (int) lengthof(defs); c++)
 			sift_cc_policy_parse(seed_policies[(k + c) % 6], &pol[c]);

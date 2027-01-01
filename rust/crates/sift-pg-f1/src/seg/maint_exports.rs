@@ -60,8 +60,7 @@ pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
                         decoded = true;
                     }
                     let col = &opt_slice((&*live).col, ncols)[c];
-                    stale = col.ovf.is_null()
-                        || opt_slice(col.ovf, (col.n as usize).div_ceil(64)).iter().all(|&word| word == 0);
+                    stale = col.ovf.words(col.n).is_none_or(|words| words.iter().all(|&word| word == 0));
                 }
             }
             Ok(stale)

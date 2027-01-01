@@ -117,12 +117,8 @@ pub(crate) fn swar_popcount64(mut x: u64) -> u32 {
 #[inline]
 pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bool, clear_noted: bool) {
     unsafe {
-        if !v.nulls.is_null() {
-            sift_pg_base::zero::zero_slice(v.nulls, words_of(count));
-        }
-        if !v.ovf.is_null() {
-            sift_pg_base::zero::zero_slice(v.ovf, words_of(count));
-        }
+        v.nulls.clear(count);
+        v.ovf.clear(count);
         if !v.otag.is_null() {
             sift_pg_base::zero::zero_slice(v.otag, count as usize);
         }

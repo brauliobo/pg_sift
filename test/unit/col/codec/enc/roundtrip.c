@@ -6,6 +6,39 @@ extern void kt_cpu_init(void);
 extern void kt_cpu_level(SiftSimdLevel level);
 
 static void
+check_batch_masks(void)
+{
+	const SiftColDef leaf = {0, -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, 0, 1, SIFT_COLT_INT8, "value"};
+	SiftColSchema *schema = sift_cschema_create(CurrentMemoryContext, &leaf, 1);
+	SiftColBatch *batch = sift_cbatch_create(CurrentMemoryContext, schema);
+	SiftColValue value = {0};
+	SiftColRow row = {.ncols = 1, .val = &value};
+
+	for (int pass = 0; pass < 2; pass++)
+	{
+		sift_cbatch_reset(batch, 0);
+		for (uint32 r = 0; r < 513; r++)
+		{
+			ItemPointerSet(&row.tid, r / MaxHeapTuplesPerPage, 1 + r % MaxHeapTuplesPerPage);
+			value.isnull = pass == 0 && (r == 0 || r == 511);
+			value.overflow = pass == 0 && (r == 63 || r == 512);
+			value.v.i = r;
+			sift_cbatch_add(batch, &row);
+		}
+		for (uint32 r = 0; r < 513; r++)
+		{
+			SiftColValue got;
+
+			sift_cbatch_value(batch, 0, r, &got);
+			SIFT_CHECK(got.overflow == (pass == 0 && (r == 63 || r == 512)));
+			SIFT_CHECK(got.isnull == (pass == 0 && (r == 0 || r == 63 || r == 511 || r == 512)));
+			SIFT_CHECK(got.isnull || got.v.i == r);
+		}
+	}
+	pgshim_reset();
+}
+
+static void
 run_round(TCtx *t, uint32 nrows)
 {
 	Case	   *c = gen_case(t);
@@ -28,7 +61,7 @@ run_round(TCtx *t, uint32 nrows)
 	check_unit(t, c, b, rows, n, random_policy(t, c->schema->ncols));
 
 	sift_cbatch_reset(b, c->sb + 1);
-	CHECK(t, b->nrows == 0 && b->col[0].n == 0, "reset leaves rows");
+	CHECK(t, b->nrows == 0 && test_batch_column(b, 0).n == 0, "reset leaves rows");
 	check_merge(t, c, keys, n);
 	check_errors(t, c, rows, n);
 	check_vers(t, c, rows, n);
@@ -57,6 +90,7 @@ main(void)
 	TCtx		t;
 
 	kt_cpu_init();
+	check_batch_masks();
 	for (int seed = 1; seed <= 10; seed++)
 	{
 		t = roundtrip(seed, 300, 3);

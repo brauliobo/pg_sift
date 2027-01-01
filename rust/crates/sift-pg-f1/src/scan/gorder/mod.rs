@@ -6,8 +6,8 @@ use crate::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
     COLO_TABLE, ColCursorC, GOrdPairC, SIFT_COLO_NOWBUF, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, SiftCGOrdCutsC,
-    SiftCGOrdWantC, bit_test, cbatch_dead, collate_is_c, cseg_gorder_collation, cseg_gorder_group,
-    cseg_gorder_grouped_by, cseg_gorder_has, cseg_gorder_slot,
+    SiftCGOrdWantC, cbatch_dead, collate_is_c, cseg_gorder_collation, cseg_gorder_group, cseg_gorder_grouped_by,
+    cseg_gorder_has, cseg_gorder_slot,
 };
 use crate::seg::gorder::{core_exports, scan};
 use crate::seg::seg_checked;
@@ -50,10 +50,10 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 if cbatch_dead(b, r) {
                     continue;
                 }
-                if bit_test(col_v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
+                if col_v.ovf.get(r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                     return Ok(false);
                 }
-                if bit_test(col_v.nulls, r) {
+                if col_v.nulls.get(r) {
                     nulls.push(kr)?;
                     continue;
                 }

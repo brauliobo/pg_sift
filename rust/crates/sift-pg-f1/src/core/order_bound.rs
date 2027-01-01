@@ -1,4 +1,4 @@
-use crate::core::{SiftColBatchC, bit_test};
+use crate::core::SiftColBatchC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -78,8 +78,8 @@ fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) ->
         for &leaf_i in opt_slice(ctx.leaf, nb) {
             let leaf = leaf_i as usize;
             let cv = &cols[leaf];
-            let nx = bit_test(cv.nulls, x);
-            let ny = bit_test(cv.nulls, y);
+            let nx = cv.nulls.get(x);
+            let ny = cv.nulls.get(y);
             if nx || ny {
                 if nx != ny {
                     return if nx { Ordering::Greater } else { Ordering::Less };
@@ -134,7 +134,7 @@ pub unsafe fn sift_colk_batch_bound(
         for &leaf_i in opt_slice(cr.leaf, nb) {
             let leaf = leaf_i as usize;
             let cv = &bcols[leaf];
-            if bit_test(cv.nulls, best) {
+            if cv.nulls.get(best) {
                 let _ = sb.push_null();
             } else {
                 let k = crun_key(&sv.cols()[leaf], opt_slice(cv.key, nrows)[best as usize]);
@@ -159,7 +159,7 @@ pub unsafe fn sift_colk_bound_cmp(cr: &OrderCtxC, br: &SiftColBatchC, r: u32, bk
         for (t, &leaf_i) in opt_slice(cr.leaf, nb).iter().enumerate() {
             let leaf = leaf_i as usize;
             let cv = &bcols[leaf];
-            let nr = bit_test(cv.nulls, r);
+            let nr = cv.nulls.get(r);
             if nr || bkr.nul[t] {
                 if nr != bkr.nul[t] {
                     return if nr { 1 } else { -1 };

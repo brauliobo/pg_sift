@@ -7,7 +7,7 @@ use crate::host::sift_cache_adopt_in;
 use crate::leaf::pg;
 use crate::scan::gorder::{MemKey, ctx_slice, gord_mem_text_impl, gorder_cx_impl};
 use crate::scan::{
-    ColGOrdMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, bit_test, cbatch_dead, cgord_mem_cap, collate_is_c,
+    ColGOrdMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, cbatch_dead, cgord_mem_cap, collate_is_c,
     gkept_fail_hook_try, gkept_register, gkept_stat_bump,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
@@ -126,19 +126,19 @@ unsafe fn gord_collect(
                     continue;
                 }
                 let kr = tids[r as usize];
-                if bit_test(v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
+                if v.ovf.get(r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
                     return Ok(false);
                 }
                 if of.gleaf >= 0 {
                     let gv = &bcols[of.gleaf as usize];
-                    if bit_test(gv.ovf, r) {
+                    if gv.ovf.get(r) {
                         return Ok(false);
                     }
-                    if bit_test(gv.nulls, r) || *gv.key.add(r as usize) != of.gval {
+                    if gv.nulls.get(r) || *gv.key.add(r as usize) != of.gval {
                         continue;
                     }
                 }
-                if bit_test(v.nulls, r) {
+                if v.nulls.get(r) {
                     nulls.push(kr)?;
                 } else {
                     values.push(GOrdPairC { key: *v.key.add(r as usize), tid: kr })?;

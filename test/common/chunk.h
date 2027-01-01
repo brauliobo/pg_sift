@@ -9,6 +9,15 @@
 #define CHUNK_NULLS	0x1
 #define CHUNK_OVF	0x2
 
+static inline SiftTestBatchColumn
+test_batch_column(const SiftColBatch *batch, int leaf)
+{
+	SiftTestBatchColumn out;
+
+	sift_test_batch_column(batch, 1, leaf, &out, 1);
+	return out;
+}
+
 typedef struct TestChunk
 {
 	const uint8 *raw;

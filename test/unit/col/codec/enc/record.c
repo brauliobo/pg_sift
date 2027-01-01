@@ -275,7 +275,7 @@ check_unit(TCtx *t, const Case *c, const SiftColBatch *b0, const SiftColRow *row
 	for (int col = 0; col < s->ncols; col++)
 	{
 		inl[col] = b->dict[col] != NULL && (sift_cbatch_str_inline(b, col, dicts[col], SIFT_COL_DICT_MAX_BYTES) || RAND(t, 3) == 0);
-		if (b->dict[col] != NULL && b->col[col].n > 0)
+		if (b->dict[col] != NULL && test_batch_column(b, col).n > 0)
 			check_inline_rule(t, b, col, dicts[col]);
 	}
 	kb.keyed = RAND(t, 3) == 0;

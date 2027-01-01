@@ -254,7 +254,7 @@ impl TidMergeRs<'_, '_> {
                 }
                 if t.next >= (*seg).nsb {
                     if let Some(buf) = t.buf.take() {
-                        sift_rs_mw_discard(&mut *win.cast(), &mut *buf.as_ptr());
+                        sift_rs_mw_discard(&mut *win.cast(), &mut *buf.as_ptr())?;
                     }
                     return Ok(u32::MAX);
                 }
@@ -268,7 +268,7 @@ impl TidMergeRs<'_, '_> {
                 };
                 sift_cbatch_reset(bp, 0);
                 let nr = (*(*seg).sbdir.add(t.next as usize)).nrows;
-                sift_cbatch_reserve(bp.as_mut(), nr);
+                sift_cbatch_reserve(bp.as_mut(), nr)?;
                 let u = t.next;
                 t.next += 1;
                 decode_unit(Segment::from_ref(&*seg), u, &mut *bp, None, self.freeze)?;
@@ -320,7 +320,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 let u = self.cur[i];
                 self.cur[i] += 1;
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
-                sift_cbatch_reserve(b.as_mut(), nr);
+                sift_cbatch_reserve(b.as_mut(), nr)?;
                 decode_unit(Segment::from_ref(&*seg), u, &mut *b, None, self.freeze)?;
                 if self.cur[i] >= (*seg).nsb {
                     crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_ref(&*seg))?;
@@ -329,7 +329,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
             if (*b).nrows > 0 {
                 sift_rs_mw_add(&mut *self.win.cast(), &mut *b, sb)
             } else {
-                sift_rs_mw_discard(&mut *self.win.cast(), &mut *b);
+                sift_rs_mw_discard(&mut *self.win.cast(), &mut *b)?;
                 Ok(())
             }
         }
@@ -345,7 +345,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 let peak = sift_rs_mw_peak(&*self.win.cast());
                 sift_rs_colw_add(self.o.next_writer(false)?, &*rows)?;
                 self.o.held = peak;
-                sift_rs_mw_written(&mut *self.win.cast());
+                sift_rs_mw_written(&mut *self.win.cast())?;
                 check_interrupts()?;
             }
             Ok(())

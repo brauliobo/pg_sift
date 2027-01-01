@@ -45,10 +45,11 @@ impl MergeWindowRs {
         }
         Ok(unsafe { sift_cbatch_create(self.cx, self.schema) })
     }
-    fn give(&mut self, b: &mut SiftColBatchC) {
+    fn give(&mut self, b: &mut SiftColBatchC) -> Result<(), SiftError> {
         let bp: *mut SiftColBatchC = b;
-        unsafe { sift_cbatch_release(Some(b)) };
+        unsafe { sift_cbatch_release(Some(b))? };
         self.idle.push(bp);
+        Ok(())
     }
     fn bytes(&self) -> usize {
         self.used.iter().map(|&b| unsafe { sift_cbatch_bytes(b.as_ref()) }).sum()
@@ -58,7 +59,7 @@ impl MergeWindowRs {
         let rows: u32 = self.used.iter().map(|&b| unsafe { (&*b).nrows }).sum();
         unsafe {
             sift_cbatch_reset(done, sb);
-            sift_cbatch_reserve(done.as_mut(), rows);
+            sift_cbatch_reserve(done.as_mut(), rows)?;
         }
         let n = self.used.len() as i32;
         unsafe { host_result!(sift_rs_cbatch_merge(done, self.used.as_ptr(), n)) }?;
@@ -68,7 +69,7 @@ impl MergeWindowRs {
         }
         let old = core::mem::take(&mut self.used);
         for b in old {
-            self.give(unsafe { &mut *b });
+            self.give(unsafe { &mut *b })?;
         }
         self.used.push(done);
         Ok(())
@@ -113,15 +114,16 @@ pub(crate) fn sift_rs_mw_rows(wr: &mut MergeWindowRs, sb: u32) -> Result<*mut Si
     }
     Ok(if wr.used.len() == 1 { wr.used[0] } else { ptr::null_mut() })
 }
-pub(crate) fn sift_rs_mw_written(wr: &mut MergeWindowRs) {
+pub(crate) fn sift_rs_mw_written(wr: &mut MergeWindowRs) -> Result<(), SiftError> {
     wr.peak = wr.peak.max(wr.bytes());
     let old = core::mem::take(&mut wr.used);
     for b in old {
-        wr.give(unsafe { &mut *b });
+        wr.give(unsafe { &mut *b })?;
     }
+    Ok(())
 }
-pub(crate) fn sift_rs_mw_discard(wr: &mut MergeWindowRs, b: &mut SiftColBatchC) {
-    wr.give(b);
+pub(crate) fn sift_rs_mw_discard(wr: &mut MergeWindowRs, b: &mut SiftColBatchC) -> Result<(), SiftError> {
+    wr.give(b)
 }
 pub(crate) fn sift_rs_mw_peak(wr: &MergeWindowRs) -> usize {
     wr.peak

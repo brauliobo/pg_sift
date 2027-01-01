@@ -57,9 +57,8 @@ pub struct ScopeFillState {
 use crate::conn::pg::dispatch::sift_r3_scope_snap_xmin;
 use crate::conn::pg::dispatch::{
     sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info, sift_r3_scope_fill_init_hook,
-    sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes, sift_r3_scope_maint_work_mem_kb,
-    sift_r3_scope_open_all, sift_r3_scope_parent_rows, sift_r3_scope_probe_begin, sift_r3_scope_probe_key,
-    sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin,
+    sift_r3_scope_fill_member_pg, sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
+    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin,
 };
 pub(super) use crate::conn::pg::dispatch::{
     sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
@@ -449,16 +448,23 @@ pub unsafe fn sift_rs_scope_fill_members(
     unsafe {
         crate::guard::run_ffi(err, || {
             let m = &mut st.maps[scope as usize];
-            let Some(kma) = PgRef::from_raw(m.kma) else {
-                let cols = crate::guard::opt_slice(b.col, (m.fk_leaf as usize) + 1);
-                *out = cols[m.fk_leaf as usize].key;
+            let leaf = m.fk_leaf as usize;
+            let col = &*b.col.add(leaf);
+            let Some(kma) = m.kma.as_mut() else {
+                *out = col.key;
                 return Ok(());
             };
             let nrows = b.nrows as usize;
             if m.ids.len() < nrows {
                 m.ids.resize(nrows, 0);
             }
-            sift_r3_scope_keymap_batch_codes(kma, b, m.fk_leaf, &mut m.ids)?;
+            crate::host::sift_keymap_batch_codes(
+                kma,
+                &**b.dict.add(leaf),
+                crate::guard::opt_slice(col.key, nrows),
+                col.nulls.words(b.nrows),
+                &mut m.ids[..nrows],
+            )?;
             *out = m.ids.as_ptr();
             Ok(())
         })

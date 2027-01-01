@@ -3,7 +3,6 @@ use sift_abi::handles::{SiftColRel, SiftMetaPageData};
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, borrow::PgRef};
 
-use crate::core::SiftColBatchC;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::maintenance_work_mem;
 use crate::scope::SiftScopeStampsC;
@@ -300,16 +299,6 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
         *out = unsafe { pg::datum_get_int16(u64::from(ty), datum as u64) as i64 };
     }
     Ok(())
-}
-pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
-    kma: PgRef<'_, CSiftKeyMap>,
-    b: &SiftColBatchC,
-    fk_leaf: c_int,
-    out: &mut [i64],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::keymap_batch_codes(kma.as_ptr(), ptr::from_ref(b).cast(), i64::from(fk_leaf), out.as_mut_ptr().cast())
-    }
 }
 pub(crate) unsafe fn sift_r3_meta_floor_get(
     meta: &SiftMetaPageData,

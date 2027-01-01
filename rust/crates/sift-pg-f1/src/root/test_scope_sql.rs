@@ -107,7 +107,7 @@ fn scope_entries(
                                 continue;
                             }
                             let col = &*b.col.add(c);
-                            let is_null = !col.nulls.is_null() && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
+                            let is_null = col.nulls.get(r as u32);
                             if !is_null {
                                 let td = sift_cpg_tid_datum(blk, tid.ip_posid)?;
                                 let kv = *col.key.add(r);
