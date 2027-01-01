@@ -122,6 +122,7 @@
 8	fn	sift_try_open_index_under
 12	fn	sift_try_open_listed
 12	fn	sift_undepend
+4	fn	sift_verify
 12	fn	sift_vis_filter_mask
 3	fn	slot_disc_val
 3	fn	table_const_type

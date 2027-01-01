@@ -105,7 +105,6 @@
 3	fn	bit_get
 9	fn	block_end
 4	fn	bridge_reap_dead_builds
-17	fn	build_all
 9	fn	c_layout_to_rust
 4	fn	call_name
 6	fn	ci128_add_i64

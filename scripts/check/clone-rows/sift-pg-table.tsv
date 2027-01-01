@@ -73,7 +73,6 @@
 5	fn	drop_sort
 3	fn	dvd_part_takes
 12	fn	empty_col_value
-5	fn	esc_eff_caps_local
 2	fn	exact_at
 5	fn	f1_opt_int_rs
 9	fn	fi_coarse_conflicts
@@ -97,7 +96,7 @@
 5	fn	lock_top_xid
 8	fn	new
 22	fn	next_patch_from_iter
-11	fn	orphan_attach
+8	fn	orphan_attach
 2	fn	orphan_clear
 4	fn	part_change_held
 3	fn	part_dict_load_str
@@ -128,7 +127,7 @@
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup
 16	fn	sift_rs_conn_serving_index
-4	fn	sift_rs_dml_tid_exit
+2	fn	sift_rs_dml_tid_exit
 10	fn	sift_rs_f2_gcache_forget
 6	fn	sift_rs_fold_apply_row_tids
 2	fn	sift_rs_fold_idx_gran_patches
@@ -167,7 +166,7 @@
 6	fn	view
 7	fn	vm_orphan_shm_init
 6	fn	vmc_lock_stripe_try
-8	fn	vmo_ensure
+7	fn	vmo_ensure
 11	fn	width_log2
 11	fn	width_of
 6	fn	write

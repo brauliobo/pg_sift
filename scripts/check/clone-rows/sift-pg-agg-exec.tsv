@@ -114,7 +114,6 @@
 10	fn	comp_bool
 18	fn	comp_bool_case
 3	fn	const_fields
-3	fn	cstr_to_str
 4	fn	ctrl_mut
 18	fn	datum_column
 16	fn	derive_row_step

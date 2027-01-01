@@ -336,7 +336,6 @@
 9	fn	pull_vec_cell_size
 4	fn	put
 9	fn	roll_up
-3	fn	same
 4	fn	same_spec
 3	fn	sort_ios_type_ok
 5	fn	spine_key_hash

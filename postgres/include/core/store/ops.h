@@ -233,12 +233,6 @@ typedef enum SiftScopeReadiness
 	SIFT_SCOPE_SNAPSHOT,
 	SIFT_SCOPE_STAGED
 } SiftScopeReadiness;
-typedef struct ScopeKeyStats
-{
-	uint64		rows;
-	uint64		members;
-	uint64		granules;
-} ScopeKeyStats;
 typedef struct SiftScopeOps
 {
 	bool		(*readable) (Relation rel);
@@ -257,7 +251,7 @@ typedef struct SiftScopeOps
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
 	bool		(*route_member) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
-	bool		(*key_rows) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, ScopeKeyStats *stats);
+	bool		(*key_rows) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows);
 	bool		(*topk_window_in_reach) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, int64 hi, int want);
 	bool		(*members_covered) (Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 	bool		(*key_summary_state) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,

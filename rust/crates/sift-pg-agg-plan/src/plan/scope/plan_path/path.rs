@@ -5,7 +5,6 @@ use crate::plan::scope::facts::compile_facts;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::raw;
-use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_sys::pg::{Param, ParamKind};
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn scan_price(
@@ -324,30 +323,7 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
         })
     }
 }
-fn fact_ndv(p: &ScopePlan<'_>, col: i32) -> Result<f64, SiftError> {
-    let att = if col <= 0 {
-        return Ok(1.0);
-    } else if p.index.is_some() {
-        fact_attno(p, col)?
-    } else {
-        col as i16
-    };
-    if att <= 0 {
-        return Ok(1.0);
-    }
-    let fid = scope_pg::relation_base(p.fact.as_ptr().cast())?.0 as u32;
-    let oid = scope_pg::range_relation(rte_fetch(p.root.as_ptr().cast(), fid)?)?.0;
-    let ty = cat::tail::attribute_type(oid, att as u64)?[0];
-    let var = cat::make_var(u64::from(fid), ty, u64::MAX, 0, att as u64)?;
-    let rows = scope_pg::relation_size(p.fact.as_ptr().cast())?[0];
-    Ok(f64::from_bits(cat::tail::estimate_groups(p.root.as_ptr().cast(), list_make1(p2u(var))?, rows)?)
-        .max(1.0)
-        .round())
-}
 pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
-    price_with_stats(p, emit::key_stats(p)?)
-}
-pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) -> Result<(f64, f64), SiftError> {
     let index = p.summary_index.or(p.index);
     let src_pages = u64::from(index.map_or(0, index_pages));
     let view_nscope = if let Some(src) = index.filter(|src| p.summary_index.is_none() && !src.hypothetical()) {
@@ -386,7 +362,21 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
         && p.spec.key_given
         && key_state(p, &mut published, &mut dirty_members, &mut dirty_lookup_pages)?;
     if has_ks && dirty_members > 0 {
-        member_ndv = fact_ndv(p, p.layout.member_col)?;
+        let matt = if p.index.is_some() { fact_attno(p, p.layout.member_col)? } else { p.layout.member_col as i16 };
+        if matt > 0 {
+            let fid = scope_pg::relation_base(p.fact.as_ptr().cast())?.0 as u32;
+            let f_oid = scope_pg::range_relation(rte_fetch(p.root.as_ptr().cast(), fid)?)?.0;
+            let mty = cat::tail::attribute_type(f_oid, matt as u64)?[0];
+            let mv = cat::make_var(u64::from(fid), mty, u64::MAX, 0, matt as u64)?;
+            let frows = scope_pg::relation_size(p.fact.as_ptr().cast())?[0];
+            member_ndv = f64::from_bits(cat::tail::estimate_groups(
+                p.root.as_ptr().cast(),
+                list_make1((mv) as usize as u64)?,
+                frows,
+            )?)
+            .max(1.0)
+            .round();
+        }
     }
     let cold_pgs = if index.is_some() {
         src_pages
@@ -404,38 +394,25 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     } else {
         0.0
     };
+    // Only member COUNT(DISTINCT) (not fact-PK count folded to COUNT(*) or dim distinct)
+    // triggers `range_fill_dsets`, and only for windows with partial calendar-month bounds.
     let has_member_distinct =
         p.spec.aggs().iter().any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
-    let months = if has_member_distinct && p.spec.ranged {
-        unsafe { crate::plan::scope::window::scope_month_reads(p) }
+    let dist_day_periods = if has_member_distinct && p.spec.ranged {
+        unsafe { crate::plan::scope::window::sift_agg_scope_partial_month_periods(p) }
     } else {
-        Default::default()
+        0
     };
-    let want_dist_days = has_member_distinct && months.partial > 0;
-    let map_slots = if p.spec.map_each { p.spec.nmap_active.max(1) } else { 1 };
-    let mask_granules =
-        if p.spec.has_member_rel || p.pairs_member_att != 0 { stats.map_or(0, |s| s.granules) } else { 0 };
-    let rows = f64::from_bits(scope_pg::relation_paths(p.fact.as_ptr().cast())?.3).max(1.0);
-    let share = stats.map_or(1.0, |s| (s.rows as f64 / rows).min(1.0));
-    let dist_day_members = if let Some(s) = stats.filter(|s| s.members > 0) {
-        s.members as f64
-    } else if mask_granules > 0 {
-        (fact_ndv(p, p.layout.member_col)? * share).ceil()
-    } else if !want_dist_days {
-        0.0
-    } else if p.pairs.is_some() {
-        f64::from_bits(scope_pg::relation_size(raw(p.pairs))?[0]).max(1.0) / nkeys.max(1.0)
-    } else {
-        fact_ndv(p, p.layout.member_col)?
-    };
-    let mut dimension_bins = 0.0;
-    if p.spec.map_each && mask_granules > 0 {
-        for dim in p.layout.dims.iter().take(p.layout.ndims.max(0) as usize) {
-            dimension_bins += fact_ndv(p, dim.col)?;
+    let want_dist_days = dist_day_periods > 0;
+    let dist_day_members = if want_dist_days {
+        if p.pairs.is_some() {
+            f64::from_bits(scope_pg::relation_size(raw(p.pairs))?[0]).max(1.0) / nkeys.max(1.0)
+        } else {
+            member_ndv
         }
-    }
-    let section_pages =
-        if p.spec.map_each && has_member_distinct { f64::from(p.layout.entity_month_pages) * share } else { 0.0 };
+    } else {
+        0.0
+    };
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     Ok(read_price_compute(ReadPriceIn {
         cold,
@@ -455,11 +432,6 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
         topk: p.spec.topk,
         want_dist_days,
         dist_day_members,
-        dist_day_periods: months.partial as i32,
-        map_slots,
-        mask_granules,
-        dimension_bins,
-        section_pages,
-        whole_months: months.whole as i32,
+        dist_day_periods,
     }))
 }

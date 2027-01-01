@@ -533,7 +533,6 @@
 13	fn	sift_skip_query
 3	fn	sift_store_mvcc
 9	fn	sift_store_open_meta
-7	fn	sift_tail_slab_run_start
 14	fn	sift_tid_hash_find
 10	fn	sift_tier_obj_parse_header
 9	fn	sift_tier_obj_parse_tail

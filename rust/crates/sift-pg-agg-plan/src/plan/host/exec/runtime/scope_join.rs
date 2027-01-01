@@ -192,16 +192,14 @@ fn scope_exec_store_ops(a: &mut ApScopeExec, b: u64, p0: *mut u8, p1: *mut u8) -
     } else if b == 5 {
         let scp = if in_u(5) != 0 { in_u(5) } else { sc };
         let kr = fd_ptr(u2p(scp), FD_SIFTSCOPEOPS_KEY_ROWS);
-        let mut stats = sift_f2_wire::store_abi_types::ScopeKeyStats::default();
+        let mut rw = 0u64;
         a.action = if !kr.is_null() {
             let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
-            invoke::bool_u32_u32_int_ptr_int_ptr(kr, a0, a1, a2, crate::pg::node_ptr(a3), a4, (&raw mut stats).cast())?
+            invoke::bool_u32_u32_int_ptr_int_ptr(kr, a0, a1, a2, crate::pg::node_ptr(a3), a4, (&raw mut rw).cast())?
         } else {
             0
         };
-        a.mode = stats.rows;
-        a.flags = stats.members;
-        a.count = stats.granules;
+        a.mode = rw;
     } else if b == 6 {
         let rse = fd_ptr(u2p(sc), FD_SIFTSCOPEOPS_ROUTE_SHARE_EST);
         let mut ex = 1.0f64;

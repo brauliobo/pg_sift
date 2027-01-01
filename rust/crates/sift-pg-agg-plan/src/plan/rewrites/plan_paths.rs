@@ -238,19 +238,23 @@ pub fn add_join_path_impl(
             if !scan.is_null() { single_prune_share_ppm(f64::from_bits(nodes::range_prune(scan)[0])) } else { 0 };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        agg_rows = pg_try_call(|| {
-            sift_agg_price_preagg(
-                root.cast(),
-                rel.cast(),
-                ap.relid,
-                (&raw mut ap.spec).cast(),
-                scan.cast(),
-                groups,
-                agg_rows,
-                cp.cast(),
-                (&raw mut preagg_scale).cast(),
-            )
-        })?;
+        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)?
+            || arms_noted
+        {
+            agg_rows = pg_try_call(|| {
+                sift_agg_price_preagg(
+                    root.cast(),
+                    rel.cast(),
+                    ap.relid,
+                    (&raw mut ap.spec).cast(),
+                    scan.cast(),
+                    groups,
+                    agg_rows,
+                    cp.cast(),
+                    (&raw mut preagg_scale).cast(),
+                )
+            })?;
+        }
         extra_total = scale_preagg_extra_total(
             ap.spec.derived_preagg != 0,
             has_element,

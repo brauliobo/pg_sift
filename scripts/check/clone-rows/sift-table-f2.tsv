@@ -86,7 +86,6 @@
 3	fn	decode_cd_page_link
 3	fn	decode_le
 6	fn	encode_le
-8	fn	esc_coarse_modes
 11	fn	find_and_bump
 9	fn	from_u8
 3	fn	hash_move

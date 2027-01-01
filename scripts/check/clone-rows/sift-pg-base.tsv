@@ -22,6 +22,7 @@
 1	const	SIFT_VEXPR_MAX_ARGS
 1	const	SIFT_VEXPR_MAX_MASKS
 1	const	SIFT_VEXPR_MAX_OPS
+1	const	SORT_VARLENA_HEADER
 1	const	STWO_KEY_CONST
 1	const	SW_BATCH_PAGES
 5	enum	SiftTidProbe
@@ -85,5 +86,7 @@
 1	text	PostgreSQL made no node
 1	text	Reduce requested element count.
 1	text	Reduce requested element count.
+1	text	array too long for its count
+1	text	array too long for its count
 1	text	array too long for its count
 1	text	elation with OID % does not exist

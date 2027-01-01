@@ -187,7 +187,6 @@
 6	fn	probe
 7	fn	push_head
 9	fn	push_tail
-7	fn	put_uvarint
 7	fn	sorted_i64_overlaps_range
 13	fn	take_skip_ident
 5	fn	touch

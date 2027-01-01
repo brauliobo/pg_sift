@@ -14,43 +14,43 @@ use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::PgList;
-use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::Node;
+use sift_pg_sys::pg::Const;
 use sift_pg_sys::pg::{CustomScan, PlanState};
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
-pub(super) fn key_stats(p: &ScopePlan<'_>) -> Result<Option<ScopeKeyStats>, SiftError> {
-    if p.summary_index.is_none()
-        || !p.spec.key_given
-        || !(p.spec.has_member_rel || p.spec.map_each || p.pairs_member_att != 0)
-    {
-        return Ok(None);
-    }
-    let Some(key) = p.key_expr.and_then(|k| k.cast::<sift_pg_sys::pg::Const>()) else { return Ok(None) };
-    let keys = exprs::integer_keys(key)?;
-    if keys.is_empty() {
-        return Ok(None);
-    }
-    let [ok, rows, members, granules] = exec::host_operation(
-        exec::HostOperation::Store,
-        core::ptr::null_mut(),
-        5,
-        [
-            u64::from(p.spec.relid),
-            u64::from(p.spec.summary_oid),
-            p.spec.ord as u64,
-            p2u(keys.as_ptr()),
-            keys.len() as u64,
-            p2u(ptr::from_ref(p.scope)),
-        ],
-    )?;
-    Ok((ok != 0).then_some(ScopeKeyStats { rows, members, granules }))
-}
 pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
-    let stats = key_stats(pl)?;
-    let (_, price_tot) = path::price_with_stats(pl, stats)?;
+    let (_, price_tot) = read_price(pl)?;
+    let (mut rows, mut has_rows) = (0u64, false);
+    if pl.spec.has_member_rel
+        && !pl.spec.has_member_subset
+        && pl.spec.key_given
+        && !pl.spec.key_array
+        && let Some(key) = pl.key_expr.and_then(|key| key.cast::<Const>())
+    {
+        let keys = exprs::integer_keys(key)?;
+        if keys.len() == 1 {
+            let kr = exec::host_operation(
+                exec::HostOperation::Store,
+                core::ptr::null_mut(),
+                5,
+                [
+                    u64::from(pl.spec.relid),
+                    u64::from(pl.spec.summary_oid),
+                    pl.spec.ord as u64,
+                    p2u(keys.as_ptr()),
+                    1,
+                    p2u(ptr::from_ref(pl.scope)),
+                ],
+            )?;
+            if kr[0] != 0 {
+                has_rows = true;
+                rows = kr[1];
+            }
+        }
+    }
     let pages = if let Some(index) = pl.summary_index.or(pl.index) {
         f64::from(index_pages(index))
     } else if pl.leaf.is_some() {
@@ -58,12 +58,7 @@ pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     } else {
         scope_pg::relation_size(pl.fact.as_ptr().cast())?[1] as f64
     };
-    Ok(candidate_cost_total(
-        price_tot,
-        pages,
-        pl.spec.has_member_rel && !pl.spec.has_member_subset && stats.is_some(),
-        stats.map_or(0, |s| s.rows),
-    ))
+    Ok(candidate_cost_total(price_tot, pages, has_rows, rows))
 }
 pub fn out_price_delta_for(p: &ScopePlan<'_>, rows: f64) -> Result<(f64, f64), SiftError> {
     unsafe {
@@ -102,19 +97,30 @@ pub fn out_price_delta_for(p: &ScopePlan<'_>, rows: f64) -> Result<(f64, f64), S
         }))
     }
 }
-fn unpack_summary_path(path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn unpack_summary_path(path: *mut sift_abi::PgNode, check_skip: bool) -> Result<(bool, bool), SiftError> {
     let cpriv = nodes::custompath_custom_paths_fields(path)?.1;
     if cpriv == 0 {
-        return Ok(false);
+        return Ok((false, false));
     }
     let scopes = list_first(cpriv)?;
     if scopes == 0 {
-        return Ok(false);
+        return Ok((false, false));
     }
     let sp_ptr = summary::scope_spec_unpack(crate::pg::node_ptr(list_first(scopes)?))?;
     // SAFETY: `scope_spec_unpack` returns a live `CScopeSpec`.
     let sp = unsafe { &*sp_ptr.cast::<CScopeSpec>() };
-    Ok(!sp.scan)
+    if sp.scan {
+        return Ok((false, false));
+    }
+    let skip_ok = if check_skip {
+        let keys_bound = sp.key_given || sp.key_rel;
+        let sexprs = crate::pg::node_ptr(list_nth(cpriv, 3)?);
+        let has_p = nodes::has_param(sexprs.cast())? != 0;
+        !sp.has_member_subset && keys_bound && !has_p
+    } else {
+        false
+    };
+    Ok((true, skip_ok))
 }
 
 fn scope_sift_fallback(
@@ -196,19 +202,46 @@ pub(super) fn take_child(
     }
     Ok(best)
 }
+pub(crate) fn out_has_summary_path_impl(
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    max_total: f64,
+) -> Result<bool, SiftError> {
+    let Some(rel) = rel else { return Ok(false) };
+    let (cur, cur_cost) = DETACHED_SKIP_PREAGG.with(Cell::get);
+    if ptr::eq(cur, rel.as_ptr()) {
+        return Ok(cur_cost < max_total);
+    }
+    let normal = f64::from_bits(summary::normal_cost(rel.as_ptr().cast())?);
+    for path in relation_paths(rel).iter().flatten() {
+        let total = path.total_cost();
+        if !nodes::is_scope_path(path) || total >= max_total || (normal >= 0.0 && total >= normal) {
+            continue;
+        }
+        if unpack_summary_path(path.as_ptr().cast(), false)?.0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 pub(crate) fn with_summary_paths_detached(
     planner: PgRef<'_, sys::PlannerInfo>,
     rel: PgRef<'_, sys::RelOptInfo>,
     plan_others: impl FnOnce() -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let out = rel.as_ptr().cast();
+    let normal = f64::from_bits(summary::normal_cost(out)?);
     let mut to_detach = Vec::new();
-
+    let mut best_skip_cost = f64::INFINITY;
     for path in relation_paths(rel).iter().flatten() {
         if !nodes::is_scope_path(path) {
             continue;
         }
-        if unpack_summary_path(path.as_ptr().cast())? {
+        let total = path.total_cost();
+        let (is_summary, skip_ok) = unpack_summary_path(path.as_ptr().cast(), true)?;
+        if is_summary {
+            if skip_ok && (normal < 0.0 || total < normal) {
+                best_skip_cost = best_skip_cost.min(total);
+            }
             to_detach.push(path);
         }
     }
@@ -216,7 +249,11 @@ pub(crate) fn with_summary_paths_detached(
         let remaining = list_delete_ptr(rel.pathlist().as_ptr().cast(), path.as_ptr().cast())?;
         cat::set_reloptinfo_pathlist(out, remaining)?;
     }
-    plan_others()?;
+    let current = if best_skip_cost.is_finite() { rel.as_ptr().cast_const() } else { ptr::null() };
+    let previous = DETACHED_SKIP_PREAGG.with(|cell| cell.replace((current, best_skip_cost)));
+    let result = plan_others();
+    DETACHED_SKIP_PREAGG.with(|cell| cell.set(previous));
+    result?;
     let root = planner.as_ptr().cast();
     let nan_float_sum = !to_detach.is_empty() && summary::scope_out_float_sum_has_nan(root, out)? != 0;
     for path in to_detach {

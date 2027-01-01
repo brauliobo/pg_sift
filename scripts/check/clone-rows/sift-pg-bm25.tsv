@@ -89,9 +89,9 @@
 2	fn	rank_note_stream
 6	fn	res_out_to_status
 6	fn	run_open_read_res
-5	fn	seg_bad_format_err
+6	fn	seg_bad_format_err
 11	fn	seg_call_attr_fetch
-3	fn	seg_corrupt_msg
+5	fn	seg_corrupt_msg
 5	fn	seg_live_of
 6	fn	seg_live_of
 8	fn	seg_live_rows_rs
@@ -124,7 +124,7 @@
 10	fn	sift_rs_query_leaf_match
 14	fn	sift_rs_r3_plan_widen
 14	fn	sift_seg_doc_field_dl
-9	fn	sift_seg_open_once
+5	fn	sift_seg_open
 12	fn	sift_segs_write_range
 4	fn	sift_set_isa
 9	fn	sift_state_open_shared

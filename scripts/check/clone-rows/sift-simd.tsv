@@ -38,8 +38,7 @@
 5	fn	hll_merge_packed6_neon
 11	fn	hll_pack_6bit_neon
 5	fn	hpack_range_avx2
-2	fn	ht_match16_avx2
-11	fn	ht_next_occupied_avx512
+8	fn	ht_next_occupied_avx512
 7	fn	in_set_i64_avx512
 3	fn	lut_hit
 12	fn	map_chunks

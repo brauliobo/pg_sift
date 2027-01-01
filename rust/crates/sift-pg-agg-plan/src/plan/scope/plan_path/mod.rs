@@ -45,6 +45,7 @@ use crate::plan::scope::pg_leaf::{
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
+use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -61,6 +62,9 @@ use sift_vec::scope_plan::spec_codec::{InputLayoutError, InputLayoutParams, comp
 const TOPK_LIMIT: f64 = spec::SCOPE_TOPK_MAX as f64;
 use crate::abi::consts::BTREE_AM_OID;
 use crate::plan::consts::{SCOPE_TOPK_MAX_KEYS, SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS};
+sift_pg_base::pg_backend_local! {
+    static DETACHED_SKIP_PREAGG: Cell<(*const sys::RelOptInfo, f64)> = const { Cell::new((ptr::null(), f64::INFINITY)) };
+}
 /// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -1,5 +1,6 @@
 8	block	collect_plan
 9	block	eval_affine_256
+12	block	memo_plan_keyed
 1	const	DATEBIN_MONTH
 1	const	DATEBIN_QUARTER
 1	const	DATEBIN_WEEK
@@ -72,14 +73,11 @@
 10	fn	group_sum_f64_exact_batch
 4	fn	int
 4	fn	is_float_widen_cast
-2	fn	keyed_of
 4	fn	lookup_extract_field
-23	fn	memo_find_dim
 4	fn	murmurhash64
 2	fn	needs_rollup_advice
 13	fn	query_has_jsonb_srf
 10	fn	record_index_advice
-3	fn	remove_glob
 3	fn	row_wanted
 24	fn	srf_arg_checked_for
 5	fn	text

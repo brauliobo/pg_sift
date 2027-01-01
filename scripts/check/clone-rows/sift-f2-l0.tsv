@@ -40,5 +40,4 @@
 16	struct	DvHeader
 13	struct	L0ShardDirData
 8	struct	SiftVersV2Hdr
-1	text	sift: a compact slab batch holds a cell of state %
 1	text	the page is not laid out as a page of the index

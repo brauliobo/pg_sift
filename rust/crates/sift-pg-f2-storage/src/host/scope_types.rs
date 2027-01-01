@@ -276,7 +276,7 @@ pub struct CScopeLayoutFull {
     pub meas_col: [i32; SIFT_SCOPE_MEAS_CAP],
     pub meas_path: [i32; SIFT_SCOPE_MEAS_CAP],
     pub meas_key: [[u8; 64]; SIFT_SCOPE_MEAS_CAP],
-    pub entity_month_pages: u32,
+    pub _pad1: u32,
     pub float_meas: CSiftMeasMask,
     pub bin_meas: CSiftMeasMask,
     pub complete_map_meas: CSiftMeasMask,

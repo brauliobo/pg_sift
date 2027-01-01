@@ -1,6 +1,7 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-f2-storage` (`#![forbid(unsafe_code)]`).
 
 use core::ffi::c_int;
+use core::mem::size_of;
 
 pub const SOURCE_ELEMENT: u8 = 2;
 
@@ -57,10 +58,14 @@ pub struct CSpecColInfo {
     pub origin: i64,
 }
 
+/// Mirror of `SiftScopePlanSynopsisKey` (24 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ScopeKeyStats {
-    pub rows: u64,
-    pub members: u64,
-    pub granules: u64,
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftScopePlanSynopsisKey {
+    pub key: i64,
+    pub row_count: u64,
+    pub granule_count: u32,
+    pub _pad: u32,
 }
+
+const _: () = assert!(size_of::<CSiftScopePlanSynopsisKey>() == 24);

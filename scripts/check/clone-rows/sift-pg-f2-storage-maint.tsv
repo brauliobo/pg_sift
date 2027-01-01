@@ -33,7 +33,6 @@
 4	fn	lock
 5	fn	lock_compact
 8	fn	pack_tails
-8	fn	part_open_view_rs
 10	fn	part_read_tids_rs
 3	fn	partition_dead_due
 3	fn	pend_del_ready

@@ -8,7 +8,8 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::host::{SiftScopeL2RootC, SiftScopeMetaC};
 pub(crate) use crate::storage::store::types::sift_store_mvcc;
 use crate::storage::store::types::{
-    CSiftColDeltaGranMap, CSiftDynZone, CSiftF2GranuleBuf, CSiftScopePlanSynopsis, CSiftStorePart,
+    CSiftColDeltaGranMap, CSiftDynZone, CSiftF2GranuleBuf, CSiftScopePlanSynopsis, CSiftScopePlanSynopsisKey,
+    CSiftStorePart,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -239,7 +240,7 @@ pub unsafe fn pg_list_ptrs<T>(list: *mut sift_abi::PgList) -> Result<Vec<*mut T>
 pub(crate) fn pg_synopsis_find_key(
     syn: &mut CSiftScopePlanSynopsis,
     key: i64,
-) -> Result<*const sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey, SiftError> {
+) -> Result<*const CSiftScopePlanSynopsisKey, SiftError> {
     let syn = core::ptr::from_mut(syn).cast();
     unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_find_key(syn, key).cast()) }
 }
@@ -247,19 +248,12 @@ pub(crate) fn pg_synopsis_may_have_key(syn: &mut CSiftScopePlanSynopsis, key: i6
     let syn = core::ptr::from_mut(syn).cast();
     unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_may_have_key(syn, key)) }
 }
-pub(crate) unsafe fn pg_scope_l2_find(
-    meta: *const SiftScopeMetaC,
-    key: i64,
-) -> Result<Option<sift_f2_wire::store_abi_types::ScopeKeyStats>, SiftError> {
+pub(crate) unsafe fn pg_scope_l2_find(meta: *const SiftScopeMetaC, key: i64) -> Result<Option<u64>, SiftError> {
     let mut scratch = SiftScopeL2RootC::new_zeroed();
     let scratch_p = ptr::from_mut(&mut scratch);
     unsafe {
         let found = pg_try(move || crate::host::sift_scope_l2_find(meta, key, scratch_p))?;
-        Ok(found.as_ref().map(|root| sift_f2_wire::store_abi_types::ScopeKeyStats {
-            rows: root.row_count,
-            members: root.member_count.into(),
-            granules: root.l1_count.into(),
-        }))
+        Ok(found.as_ref().map(|root| root.row_count))
     }
 }
 pub(crate) fn pg_fresh_snap() -> Result<*mut sift_abi::HostSnap, SiftError> {

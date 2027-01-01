@@ -1,4 +1,3 @@
-10	block	sbbf_probe_word_neon
 9	block	sift_rs_crash_reap_leftovers
 1	const	BUDGET_MAINT_MEM
 1	const	SIFT_COL_ARR_NOIMAGE
@@ -29,8 +28,6 @@
 7	fn	sift_fmix64
 19	fn	sift_like_find_neon
 11	fn	sift_rs_crash_end
-7	fn	sift_sbbf_insert_scalar
-12	fn	sift_sbbf_probe_all_at
 6	fn	sift_tidbridge_probe_tid
 8	fn	wide_and_count_k
 7	struct	CPaceLoad

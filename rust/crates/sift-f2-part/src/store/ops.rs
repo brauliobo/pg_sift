@@ -253,7 +253,7 @@ pub(crate) struct ScopeKeyRowsVal {
     pub inval: u64,
     pub cid: u32,
     pub ok: bool,
-    pub rows: sift_f2_wire::store_abi_types::ScopeKeyStats,
+    pub rows: u64,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -280,13 +280,7 @@ impl ScopePlanMemo {
         Self::default()
     }
 
-    pub fn lookup_rows(
-        &mut self,
-        epoch: u64,
-        key: &ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-    ) -> Option<(bool, sift_f2_wire::store_abi_types::ScopeKeyStats)> {
+    pub fn lookup_rows(&mut self, epoch: u64, key: &ScopeMemoKey, inval: u64, cid: u32) -> Option<(bool, u64)> {
         if self.rows_epoch != epoch {
             self.rows_map.clear();
             self.rows_epoch = epoch;
@@ -296,15 +290,7 @@ impl ScopePlanMemo {
         (v.inval == inval && v.cid == cid).then_some((v.ok, v.rows))
     }
 
-    pub fn store_rows(
-        &mut self,
-        epoch: u64,
-        key: ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-        ok: bool,
-        rows: sift_f2_wire::store_abi_types::ScopeKeyStats,
-    ) {
+    pub fn store_rows(&mut self, epoch: u64, key: ScopeMemoKey, inval: u64, cid: u32, ok: bool, rows: u64) {
         if self.rows_epoch != epoch {
             self.rows_map.clear();
             self.rows_epoch = epoch;
