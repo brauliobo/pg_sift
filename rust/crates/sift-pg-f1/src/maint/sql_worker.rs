@@ -351,7 +351,8 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
     }
 }
 pub(crate) fn build_merge_impl(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
-    let res = unsafe { worker::build_merge(&*index.as_ptr(), gap, gapn, workers) };
+    let res = unsafe { sift_pg_base::pg::pg_try_call(|| worker::build_merge(&*index.as_ptr(), gap, gapn, workers)) }
+        .flatten();
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res

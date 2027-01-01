@@ -15,7 +15,6 @@ use crate::scope::store::pg::{
 };
 use crate::scope::store::types::CGenMap;
 use crate::shared::SiftPartDesc;
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -23,6 +22,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub mod bridge_lifecycle;
@@ -105,9 +105,6 @@ impl Default for BridgeInputs {
             named: false,
         }
     }
-}
-sift_pg_base::pg_backend_local! {
-    static BRIDGE_SKIP_LINEAGE: Cell<bool> = const { Cell::new(false) };
 }
 #[inline]
 pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
@@ -502,7 +499,10 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
     })
 }
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
-    let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);
+    bridge_prune(unsafe { &*rel }, true);
+}
+pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
+    let rel = host.as_ptr();
     let s = bridge_get(false);
     if s.is_null() {
         if prune_lineage {
@@ -510,7 +510,7 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
         }
         return;
     }
-    let loc = unsafe { sift_pg_rel_locator(rel) };
+    let loc = host.locator();
     let si = unsafe { sift_pg_w6a_bridge_stripe(&loc) };
     let mut inputs = [BridgeInputs::default(); SIFT_BRIDGE_STRIPE_SLOTS];
     let mut have = false;

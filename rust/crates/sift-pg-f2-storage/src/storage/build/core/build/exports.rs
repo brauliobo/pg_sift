@@ -204,7 +204,7 @@ pub unsafe fn sift_r3_f2_ambuild(
         let mut choices = [0u8; 3];
         sift_r3_bld_ambuild_prelude_try(heap, index, info, &mut outer, &mut start, &mut choices)?;
         let mut bs_raw = ptr::null_mut();
-        let body_res = (|| -> Result<(), SiftError> {
+        let body_res = sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
             let mut is_uniq = false;
             let mut is_conc = false;
             let mut workers = 0;
@@ -273,7 +273,8 @@ pub unsafe fn sift_r3_f2_ambuild(
             }
             sift_r3_bld_progress_build_phase(c"publish".as_ptr(), 0);
             Ok(())
-        })();
+        })
+        .flatten();
         if let Err(e) = body_res {
             sift_r3_bld_stats_on_error();
             serial_end(bs_raw.cast(), outer, true);

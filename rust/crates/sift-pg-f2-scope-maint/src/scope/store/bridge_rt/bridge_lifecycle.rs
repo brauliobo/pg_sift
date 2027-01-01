@@ -23,15 +23,7 @@ use sift_f2_scope_store::cur_twohop_exec::{BridgeLookupRec, walk_bridge_coverage
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
-    let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
-    struct Reset(bool);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            BRIDGE_SKIP_LINEAGE.with(|c| c.set(self.0));
-        }
-    }
-    let _guard = Reset(prev);
-    unsafe { sift_f2s_bridge_prune(rel) };
+    bridge_prune(unsafe { &*rel }, false);
 }
 /// A retired part with the compaction that replaced it.
 pub(crate) struct BridgedPart {

@@ -422,7 +422,8 @@ pub unsafe extern "C" fn sift_col_ambuild(
 
         pg_global::call(|eb| {
             let st = crate::guard::run_ffi(eb, || {
-                out = crate::build::driver::ambuild_impl(&*heap, &*index, &*info)?;
+                out = sift_pg_base::pg::pg_try_call(|| crate::build::driver::ambuild_impl(&*heap, &*index, &*info))
+                    .flatten()?;
                 Ok(())
             });
 

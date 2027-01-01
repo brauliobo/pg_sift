@@ -267,7 +267,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         recs.truncate(n);
         let mut flushed = 0i32;
         let mut eb = SiftErrBuf::default();
-        let flush_res = (|| -> Result<(), SiftError> {
+        let flush_res = sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
             for grp in recs.chunk_by(|a, b| a.index == b.index) {
                 let idx_oid = grp[0].index;
                 let rel = sift_jrnl_index_open(idx_oid)?;
@@ -302,7 +302,8 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                 }
             }
             Ok(())
-        })();
+        })
+        .flatten();
         let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
         recs.drain(0..done);
         HELD.with(|cell| {
