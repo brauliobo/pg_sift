@@ -13,7 +13,6 @@ use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin,
 };
-use sift_pg_agg_plan::plan::views::ScopeSpecView;
 
 use crate::f2::scope::common::{ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
@@ -65,19 +64,19 @@ impl<'a> ExecScopeSpecView<'a> {
 
     #[inline]
     pub(crate) fn output(&self) -> (&'a [c_int], &'a [CSiftAggCall]) {
-        let plan = ScopeSpecView::new(self.raw);
+        let plan = self.raw;
         (plan.cols(), plan.aggs())
     }
 
     #[inline]
     pub(crate) fn dimensions(&self) -> SpecDimensions<'a> {
-        let plan = ScopeSpecView::new(self.raw);
+        let plan = self.raw;
         SpecDimensions { filters: plan.dim_filters(), groups: plan.dim_groups(), joins: plan.dim_joins() }
     }
 
     #[inline]
     pub(crate) fn lookup_plan(&self) -> SpecLookups<'a> {
-        let plan = ScopeSpecView::new(self.raw);
+        let plan = self.raw;
         SpecLookups { joins: plan.lookups(), groups: plan.lookup_groups() }
     }
 
@@ -88,7 +87,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn topk_dims(&self) -> &'a [super::run::abi::CScopeTopkDim] {
-        ScopeSpecView::new(self.raw).topk_dims()
+        self.raw.topk_dims()
     }
 
     pub(crate) unsafe fn lists(&self) -> SpecLists<'a> {
