@@ -5,7 +5,7 @@ pub use sift_pg_agg_exec::abi::agg as acc;
 pub use sift_pg_agg_exec::group::fast as acc_group_fast;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::par::derive as acc_par_derive;
-pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg};
+pub use sift_pg_base::{abi, c, guard, pg};
 #[cfg(feature = "host-pg")]
 pub mod acc_par_wordsink;
 #[cfg(feature = "host-pg")]
@@ -96,7 +96,6 @@ pub use sift_pg_agg_exec::shared::sys::crt_expr_eval;
 pub use sift_pg_base::abi::shared_types as sys_shm_shm_dhash;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types as sys_crt_cachebudget;
-pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::common as sys_common;
 #[cfg(feature = "host-pg")]

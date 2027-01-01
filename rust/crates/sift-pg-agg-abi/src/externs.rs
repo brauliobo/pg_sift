@@ -23,16 +23,14 @@ sift_pg_base::pg_status! {
 }
 pub use sift_pg_agg_exec::abi::externs::{sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own};
 pub use sift_pg_agg_exec::abi::pg_sys::{
-    DirectFunctionCall1Coll, ExecInitExpr, ExecStoreMinimalTuple, ExplainPropertyUInteger, FunctionCall1Coll,
-    FunctionCall2Coll, TupleDescInitEntryCollation, create_gather_path, datum_copy_try, datumEstimateSpace,
-    datumGetSize, datumRestore, datumSerialize, dsm_find_mapping, float_overflow_error, get_attname, getBaseType,
-    numeric_int8, sift_pwt_try_call,
+    DirectFunctionCall1Coll, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll,
+    TupleDescInitEntryCollation, create_gather_path, datum_copy_try, datumEstimateSpace, datumGetSize, datumRestore,
+    datumSerialize, dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8,
 };
-pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;
 pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use sift_pg_agg_exec::shared::externs::{sift_apc_rank_cxt_new, sift_gpu_pg_cursor};
-pub use sift_pg_agg_exec::two::ops::{ExecStoreAllNullTuple, get_collation_isdeterministic};
-pub use sift_pg_agg_exec::two::ops_exec::{ExecGetResultType, ExecIndexEvalRuntimeKeys, TupleDescCopyEntry};
+pub use sift_pg_agg_exec::two::ops::get_collation_isdeterministic;
+pub use sift_pg_agg_exec::two::ops_exec::{ExecIndexEvalRuntimeKeys, TupleDescCopyEntry};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, index_close,
@@ -50,7 +48,7 @@ pub use sift_pg_base::pg::server::{
     tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
     tuplestore_puttupleslot, tuplestore_putvalues,
 };
-pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
+pub use sift_pg_col::pg_prim::sift_cpg_mcxt_current;
 sift_pg_base::pg_status! {
     pub fn sift_row_arithmetic(ctx: *mut sift_abi::HostMemCtx, code: u32, x: usize, y: usize, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
     pub fn sift_row_int4(ctx: *mut sift_abi::HostMemCtx, value: i32, result: *mut usize, failure: *mut *mut sift_abi::PgErrorData);
