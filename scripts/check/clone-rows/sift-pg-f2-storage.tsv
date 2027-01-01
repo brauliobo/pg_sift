@@ -628,7 +628,6 @@
 12	struct	CPreaggSplitOut
 6	struct	CRawCubeMap
 55	struct	CRows
-28	struct	CScopeLayoutFull
 7	struct	CScopeMapMeasures
 13	struct	CSiftAlpRd
 10	struct	CSiftAuxBudget

@@ -92,7 +92,6 @@
 6	fn	res_out_to_status
 6	fn	run_open_read_res
 6	fn	seg_bad_format_err
-11	fn	seg_call_attr_fetch
 5	fn	seg_corrupt_msg
 5	fn	seg_live_of
 6	fn	seg_live_of

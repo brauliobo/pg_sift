@@ -355,7 +355,6 @@
 7	struct	RootTakeTid
 6	struct	ScanCost
 22	struct	ScanCostIn
-5	struct	ScopeKeyStats
 5	struct	SiftCfBounds
 7	struct	SiftDaymaskGran
 9	struct	SiftDaymaskHdr

@@ -15,8 +15,6 @@
 1	const	SIFT_AGG_RESID_COLS
 1	const	SIFT_AGG_XCMPS
 1	const	SIFT_F4_PAYLOAD_SHIFT
-1	const	SIFT_GPU_DICT_CMPS
-1	const	SIFT_GPU_ZONE_TESTS
 1	const	SIFT_PAGEMASK_WORDS
 1	const	SIFT_SEL_SLACK
 1	const	SIFT_VEXPR_MAX_ARGS
@@ -64,7 +62,6 @@
 9	struct	CSiftColSample
 9	struct	CSiftF2Bound
 5	struct	CSiftFfiFrame
-5	struct	CSiftGpuDictQual
 7	struct	CSiftMaintInputs
 7	struct	CSiftPageMatch
 34	struct	CSiftPartDesc
@@ -90,3 +87,4 @@
 1	text	array too long for its count
 1	text	array too long for its count
 1	text	elation with OID % does not exist
+1	text	the planner has no such object
