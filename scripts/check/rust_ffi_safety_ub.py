@@ -412,6 +412,36 @@ NULL_TEST = re.compile(r"\b(\w+)\s*(?:\.\s*(?:is_null|as_ref|as_mut)\b|(?:==|!=)
                        r"\b(?:NonNull::new\(|match)\s*(\w+)\b")
 
 
+EAGER_CALL = re.compile(r"\.(unwrap_or|map_or|then_some|or)\(")
+EAGER_REF = re.compile(r"&\s*(?:mut\s+)?\*\s*((?:\w+\.)*\w+)(\(\))?")
+STRUCT_BODY = re.compile(r"\bstruct\s+\w+[^;{()]*\{")
+FIELD_DECL = re.compile(r"\b(\w+)\s*:\s*([^,\n]+)")
+DEREF_TYPE = re.compile(r"&|(?:\w+::)*(?:Box|Vec|String|CString|Rc|Arc|Cow|ManuallyDrop)\b")
+RAW_BINDING = re.compile(r"\b(\w+)\s*:\s*\*(?:const|mut)\b|\blet\s+(?:mut\s+)?(\w+)\s*=[^;]*\bas\s+\*(?:const|mut)\b")
+RAW_METHOD = re.compile(r"\bfn\s+(\w+)\s*\(\s*&[^;{]*?\)\s*->\s*\*(?:const|mut)\b")
+EAGER_DETAIL = ("`&*{}` is an eager argument: the raw pointer is dereferenced even when the fallback is not taken; "
+                "use unwrap_or_else, map_or_else, then or or_else")
+
+
+def scan_eager_refs(prod, rel, crate, line_of, audit, pairs):
+    """(av) Collect references made from a dereference that `unwrap_or` and its like evaluate on every path."""
+    structs = [prod[m.end():pairs.get(m.end() - 1, m.end())] for m in STRUCT_BODY.finditer(prod)]
+    audit["ref_fields"].extend(
+        (rel, crate, name, kind.startswith("*"), bool(DEREF_TYPE.match(kind)))
+        for body in structs for name, kind in FIELD_DECL.findall(body))
+    audit["raw_methods"].extend((crate, name) for name in RAW_METHOD.findall(prod))
+    raw = {a or b for a, b in RAW_BINDING.findall(prod)}
+    for call in EAGER_CALL.finditer(prod):
+        close = pairs.get(call.end() - 1)
+        args = _split_args(prod[call.end():close]) if close else []
+        if not args or args[0].startswith("|"):
+            continue
+        if ref := EAGER_REF.match(args[0].removeprefix("Some(")):
+            path = ref[1].split(".")
+            audit["eager_refs"].append((rel, crate, line_of(call.start()), ref[1] + (ref[2] or ""), path[-1],
+                                        bool(ref[2]), len(path) == 1 and ref[1] in raw))
+
+
 def _arms(body):
     """(constant, start, end) of the numbered or named arms of each `match` in a body."""
     for match in re.finditer(r"\bmatch\b[^{};]*\{", body):
@@ -475,6 +505,7 @@ def scan_null_refs(prod, rel, crate, line_of, audit):
         if name := FIELD_NAME.search(prod, max(0, field.start() - 60), field.start()):
             audit["hook_fields"].append((name[1], field[1] or field[2]))
     pairs = _brackets(prod)
+    scan_eager_refs(prod, rel, crate, line_of, audit, pairs)
     for m, params, start, body in _function_bodies(prod, pairs):
         raw = {hit[1]: i for i, p in enumerate(_split_args(params)) if (hit := RAW_PARAM.match(p))} if "*" in params else {}
         extern = EXTERN_BEFORE.search(prod, max(0, m.start() - 40), m.start())
@@ -582,6 +613,21 @@ def check_lost_errors_and_nulls(root, audit, gates):
                 if unknown(item):
                     gates["null_ref"].append(item)
                 break
+
+    fields = {}
+    for rel, crate, name, raw, derefs in audit.pop("ref_fields"):
+        for scope in (rel, crate):
+            fields.setdefault((scope, name), set()).add((raw, derefs))
+    methods = set(audit.pop("raw_methods"))
+    for rel, crate, line, expr, name, called, local_raw in audit.pop("eager_refs"):
+        kinds = fields.get((rel, name)) or fields.get((crate, name)) or set()
+        field_raw = any(raw for raw, _ in kinds) and not any(derefs for _, derefs in kinds)
+        if local_raw or (called and (crate, name) in methods) or (not called and "." in expr and field_raw):
+            item = {"file": rel, "crate": crate, "line": line, "fn": f"eager:{expr}",
+                    "detail": EAGER_DETAIL.format(expr)}
+            audit["null_ref"].append(item)
+            if unknown(item):
+                gates["null_ref"].append(item)
 
 
 def scan_guards(prod, rel, crate, line_of, audit):

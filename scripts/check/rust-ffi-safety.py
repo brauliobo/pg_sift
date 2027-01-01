@@ -241,6 +241,11 @@ unsafe fn tell(st: &Stage, rel: Option<&Rel>) -> Result<(), Error> {
     entry = 'pub unsafe extern "C" fn sift_open(r: *mut Rel) { unsafe { apply(&*r) } }\n'
     assert found(entry, "void f(void) { sift_open(NULL); }\n") == [("null_ref", ".c", 1)]
     assert not found(entry, "void f(void *rel) { sift_open(rel); }\n")
+    eager = ("struct Info { schema: *const Schema, name: CString }\n"
+             "fn pick(o: Option<&Schema>, info: Info) { o.unwrap_or(&*info.schema); }\n")
+    assert found(eager) == [("null_ref", ".rs", 2)], found(eager)
+    assert not found(eager.replace("unwrap_or(&*info.schema)", "unwrap_or_else(|| &*info.schema)"))
+    assert not found(eager.replace("&*info.schema", "&*info.name"))
     lib.unlink()
     c_file.unlink()
 
