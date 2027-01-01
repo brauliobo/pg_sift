@@ -6,6 +6,7 @@ use crate::distinct::sorted::{GroupedOrder, SortedRecords};
 use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::SpillPartitions;
+use core::cell::Cell;
 use core::mem::size_of;
 use core::num::NonZeroU32;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
@@ -48,6 +49,11 @@ pub struct RsDistinct {
     pack_tmp: Vec<u8>,
     rec_tmp: Vec<u8>,
 }
+pub(crate) enum DistinctOutput<'a> {
+    Group(&'a [u8], u64),
+    Value(&'a [u8]),
+}
+
 impl RsDistinct {
     /// Counts per slot, or per group and slot when the keys start with a group.
     pub fn new(cx: McxtRef<'static>, keys: GroupKeys, budget: u64, has_emit: bool) -> Self {
@@ -380,10 +386,9 @@ impl RsDistinct {
         }
         Ok(())
     }
-    fn emit_in_memory<FG, FV>(&mut self, on_group: &mut FG, on_value: &mut FV) -> Result<(), SiftError>
+    fn emit_in_memory<F>(&mut self, emit: &mut F) -> Result<(), SiftError>
     where
-        FG: FnMut(u32, &[u8], u64) -> Result<(), SiftError>,
-        FV: FnMut(u32, &[u8]) -> Result<(), SiftError>,
+        F: FnMut(u32, DistinctOutput<'_>) -> Result<(), SiftError>,
     {
         if self.has_emit && self.nent > 0 {
             // (gh, slot, pfx_off, pfx_len, count) referencing self.arena directly.
@@ -426,30 +431,30 @@ impl RsDistinct {
                 }
             }
             for (_, slot, poff, plen, count) in gmap {
-                on_group(slot, &self.arena[poff..poff + plen], count)?;
+                emit(slot, DistinctOutput::Group(&self.arena[poff..poff + plen], count))?;
             }
         }
         if self.has_value_visit && !self.value_slots.is_empty() {
             for e in self.tab.iter().flatten() {
                 if self.slot_is_valued(e.slot) {
-                    on_value(e.slot, self.entry_key(e))?;
+                    emit(e.slot, DistinctOutput::Value(self.entry_key(e)))?;
                 }
             }
         }
         Ok(())
     }
-    fn flush_sorted_block<FG>(
+    fn flush_sorted_block<F>(
         &mut self,
         slot0: u32,
         block_groups: &mut Vec<(Vec<u8>, u64, u64)>,
-        on_group: &mut FG,
+        emit: &mut F,
     ) -> Result<(), SiftError>
     where
-        FG: FnMut(u32, &[u8], u64) -> Result<(), SiftError>,
+        F: FnMut(u32, DistinctOutput<'_>) -> Result<(), SiftError>,
     {
         for (g_bytes, cnt, _) in block_groups.drain(..) {
             if self.has_emit {
-                on_group(slot0, &g_bytes[4..], cnt)?;
+                emit(slot0, DistinctOutput::Group(&g_bytes[4..], cnt))?;
             } else {
                 let su = slot0 as usize;
                 if su >= self.count.len() {
@@ -460,17 +465,15 @@ impl RsDistinct {
         }
         Ok(())
     }
-    fn finish_sorted_partition<FG, FV>(
+    fn finish_sorted_partition<F>(
         &mut self,
         spill: &mut SpillPartitions,
         p: u32,
         child_budget: u64,
-        on_group: &mut FG,
-        on_value: &mut FV,
+        emit: &mut F,
     ) -> Result<(), SiftError>
     where
-        FG: FnMut(u32, &[u8], u64) -> Result<(), SiftError>,
-        FV: FnMut(u32, &[u8]) -> Result<(), SiftError>,
+        F: FnMut(u32, DistinctOutput<'_>) -> Result<(), SiftError>,
     {
         let order = GroupedOrder { keys: self.keys, has_group: self.has_emit };
         let mut sort = SortedRecords::begin(self.cx, child_budget.max(DIST_MIN_BUDGET), Some(&order))?;
@@ -496,7 +499,7 @@ impl RsDistinct {
             let gh = self.keys.hash(g_bytes);
             if cur_head != Some((slot, gh)) {
                 if let Some((slot0, _)) = cur_head {
-                    self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
+                    self.flush_sorted_block(slot0, &mut block_groups, emit)?;
                 }
                 cur_head = Some((slot, gh));
                 has_val = false;
@@ -528,27 +531,27 @@ impl RsDistinct {
                     val_tmp.clear();
                     val_tmp.extend_from_slice(&block_groups[gi].0);
                     val_tmp.extend_from_slice(v_bytes);
-                    on_value(slot, &val_tmp)?;
+                    emit(slot, DistinctOutput::Value(&val_tmp))?;
                 }
             }
         }
         if let Some((slot0, _)) = cur_head {
-            self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
+            self.flush_sorted_block(slot0, &mut block_groups, emit)?;
         }
         self.st.spilled_bytes += sort.spilled_bytes();
         self.st.passes += 1;
         Ok(())
     }
-    pub fn finish_all<FG, FV>(&mut self, on_group: &mut FG, on_value: &mut FV) -> Result<(), SiftError>
+    pub(crate) fn finish_all<F>(&mut self, charge: &Cell<Option<u64>>, emit: &mut F) -> Result<(), SiftError>
     where
-        FG: FnMut(u32, &[u8], u64) -> Result<(), SiftError>,
-        FV: FnMut(u32, &[u8]) -> Result<(), SiftError>,
+        F: FnMut(u32, DistinctOutput<'_>) -> Result<(), SiftError>,
     {
         if self.finished {
             return Ok(());
         }
         self.finished = true;
-        self.emit_in_memory(on_group, on_value)?;
+        charge.set(Some(self.bytes_used()));
+        self.emit_in_memory(emit)?;
         let Some(mut spill) = self.spill.take() else { return Ok(()) };
         self.tab = Vec::new();
         self.nent = 0;
@@ -570,12 +573,13 @@ impl RsDistinct {
             let child_budget =
                 if self.budget > open_bufs + DIST_MIN_BUDGET { self.budget - open_bufs } else { DIST_MIN_BUDGET };
             let part_need = records.saturating_mul(24).saturating_add(pbytes);
+            charge.set(Some(self.bytes_used()));
             spill.read(p)?;
             if self.level >= SIFT_DISTINCT_MAX_LEVEL - 1
                 || part_need > child_budget
                 || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
             {
-                self.finish_sorted_partition(&mut spill, p, child_budget, on_group, on_value)?;
+                self.finish_sorted_partition(&mut spill, p, child_budget, emit)?;
                 continue;
             }
             let mut child = Self::at_level(self.cx, self.keys, self.level + 1, child_budget, self.has_emit);
@@ -588,7 +592,7 @@ impl RsDistinct {
                 unsafe { child.add_key(slot, &k[4..]) }?;
             }
             spill.drop_part(p);
-            child.finish_all(on_group, on_value)?;
+            child.finish_all(&Cell::new(None), emit)?;
             for (s, &c_val) in child.count.iter().enumerate() {
                 if c_val == 0 {
                     continue;

@@ -1,6 +1,6 @@
 use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::pg_leaves::c_try;
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT};
 use crate::c::sift_host_check_interrupts;
 use crate::consts::AGG_RESET_RECYCLE;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
@@ -12,6 +12,31 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+/// Ordinal of a grouping set. Spill callbacks can revisit the other sets of the group.
+#[derive(Clone, Copy, Debug)]
+pub struct SetIndex(u32);
+
+impl SetIndex {
+    /// # Safety
+    /// The set belongs to this group. Use the index only with the same group.
+    pub(crate) unsafe fn of(g: &CSiftAggGroup, set: *const CAggSet) -> Self {
+        Self(unsafe { set.offset_from(g.set_ptr(0)) } as u32)
+    }
+
+    pub(crate) fn at(index: u32) -> Self {
+        Self(index)
+    }
+    pub(crate) fn ordinal(self) -> u32 {
+        self.0
+    }
+
+    /// # Safety
+    /// The same group is still open.
+    pub(crate) unsafe fn get(self, g: &CSiftAggGroup) -> &CAggSet {
+        unsafe { &*g.set_ptr(self.0 as usize) }
+    }
+}
+
 pub unsafe fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let chunk = batch_chunk_cap_impl(g) as u32;
@@ -67,14 +92,14 @@ pub unsafe fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
 }
 pub unsafe fn group_slot_keys(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     s: *const CSiftAggSlot64,
     key: *mut i64,
     str_in: *mut SiftAggStrIn,
     nulls: *mut u64,
 ) {
     unsafe {
-        let (set, s) = (&*set, &*s);
+        let s = &*s;
         *nulls = 0;
         let nk = set.nk.max(0) as usize;
         let kidx = &set.kidx[..nk];
@@ -118,16 +143,30 @@ pub unsafe fn group_slot_keys(
         }
     }
 }
-pub(crate) unsafe fn prepare_inline_key(g: &mut CSiftAggGroup, set: *const CAggSet, key: *const i64, nulls: u64) {
-    unsafe {
-        let set = &*set;
+#[derive(Clone, Copy)]
+pub(crate) struct SetKeys<'a> {
+    indices: &'a [i32],
+    pack: Option<&'a CSiftPackSpec>,
+    wide: bool,
+}
+
+impl<'a> SetKeys<'a> {
+    pub(crate) fn split(set: &'a mut CAggSet) -> (Self, &'a mut CSiftSaltedHT) {
         let indices = &set.kidx[..set.nk as usize];
-        if set.packed {
+        let pack = set.packed.then_some(&set.pack);
+        (Self { indices, pack, wide: set.wide }, &mut set.ht)
+    }
+}
+
+pub(crate) unsafe fn prepare_inline_key(g: &mut CSiftAggGroup, layout: SetKeys<'_>, key: *const i64, nulls: u64) {
+    unsafe {
+        let indices = layout.indices;
+        if let Some(pack) = layout.pack {
             let mut values = [0i64; SIFT_PACK_MAX_KEYS];
             for (dst, &k) in values.iter_mut().zip(indices) {
                 *dst = *key.add(k as usize);
             }
-            g.hash[0] = sift_pack_key(&set.pack, values.as_ptr(), nulls, &mut g.ikey[0]);
+            g.hash[0] = sift_pack_key(pack, values.as_ptr(), nulls, &mut g.ikey[0]);
         } else {
             let value = if nulls & 1 != 0 { 0 } else { *key.add(indices[0] as usize) as u64 };
             g.ikey[0].u64s = [value, nulls & 1];
@@ -151,17 +190,16 @@ pub(crate) fn insert_wide(
 }
 pub(crate) unsafe fn group_slot_of(
     g: &mut CSiftAggGroup,
-    set: *const CAggSet,
-    ht: *mut CSiftSaltedHT,
+    layout: SetKeys<'_>,
+    ht_r: &mut CSiftSaltedHT,
     key: *const i64,
     str_in: *const SiftAggStrIn,
     nulls: u64,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
     unsafe {
-        let (set_r, ht_r) = (&*set, &mut *ht);
         reserve(ht_r, 1)?;
-        let indices = &set_r.kidx[..set_r.nk as usize];
-        if set_r.wide && !set_r.packed {
+        let indices = layout.indices;
+        if layout.wide && layout.pack.is_none() {
             let buf = &raw mut g.kbuf;
             (*buf).len = 0;
             for (i, &k) in indices.iter().enumerate() {
@@ -178,14 +216,14 @@ pub(crate) unsafe fn group_slot_of(
             }
             return insert_wide(ht_r, &*buf, nulls);
         }
-        prepare_inline_key(g, set, key, nulls);
+        prepare_inline_key(g, layout, key, nulls);
         upsert_batch(ht_r, g.hash.as_ptr(), g.ikey.as_ptr().cast(), 1, g.slots.as_mut_ptr())?;
         Ok(g.slots[0])
     }
 }
 pub(crate) unsafe fn group_keys_put(
     gkeys: *mut c_void,
-    set: *const CAggSet,
+    set: &CAggSet,
     key: *const i64,
     str_in: *const crate::group::rec::CSiftAggStrIn,
     nulls: u64,
@@ -194,7 +232,6 @@ pub(crate) unsafe fn group_keys_put(
     use crate::leaf::append_bytes;
     unsafe {
         let mut hash = aggk_hash1(nulls);
-        let set = &*set;
         for (i, &k) in set.kidx[..set.nk as usize].iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
@@ -223,8 +260,8 @@ pub(crate) unsafe fn group_keys_put(
 }
 pub(crate) unsafe fn group_keys_take(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
-    ht: *mut CSiftSaltedHT,
+    layout: SetKeys<'_>,
+    ht: &mut CSiftSaltedHT,
     nulls: u64,
     p: *mut *const c_char,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
@@ -232,8 +269,7 @@ pub(crate) unsafe fn group_keys_take(
         let mut at = *p;
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut strings = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-        let set = &*set;
-        let indices = &(&set.kidx)[..set.nk as usize];
+        let indices = layout.indices;
         for (i, &k) in indices.iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
@@ -251,7 +287,7 @@ pub(crate) unsafe fn group_keys_take(
             }
         }
         *p = at;
-        group_slot_of(g, set, ht, key.as_ptr(), strings.as_ptr(), nulls)
+        group_slot_of(g, layout, ht, key.as_ptr(), strings.as_ptr(), nulls)
     }
 }
 unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
@@ -299,8 +335,8 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
     let ht = ht.cast::<CSiftSaltedHT>();
     let res = (|| -> Result<(), SiftError> {
         unsafe {
-            let set = set_from_shape(sh);
-            let owner = (*set).owner;
+            let set = &*set_from_shape(sh);
+            let owner = set.owner;
             let owner_r = &*owner;
             let (spec, stride) = (&*owner_r.spec, owner_r.stride);
             let agen = owner_r.r#gen;
@@ -384,8 +420,8 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         unsafe {
-            let set = set_from_shape(sh);
-            let owner = (*set).owner;
+            let set = &*set_from_shape(sh);
+            let owner = set.owner;
             let owner_r = &*owner;
             let (stride, agen) = (owner_r.stride, owner_r.r#gen);
             let calls_s = &*(*owner_r.spec).calls;
@@ -399,7 +435,12 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             }
             opt_slice_mut(ext_copy, stride as usize).copy_from_slice(opt_slice(rec.add(OWN_HDR), stride as usize));
             let mut at = rec.add(OWN_HDR + stride as usize).cast::<c_char>();
-            let slot = group_keys_take(&mut *owner, set, merge.ht, nulls, &mut at)?;
+            let layout = SetKeys {
+                indices: &set.kidx[..set.nk as usize],
+                pack: set.packed.then_some(&set.pack),
+                wide: set.wide,
+            };
+            let slot = group_keys_take(&mut *owner, layout, &mut *merge.ht, nulls, &mut at)?;
             let dst = (*merge.ht).state_ptr(slot);
             let first = at;
             for (j, call) in calls_s.iter().enumerate() {

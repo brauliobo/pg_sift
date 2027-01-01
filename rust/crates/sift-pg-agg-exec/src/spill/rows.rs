@@ -6,6 +6,7 @@ use crate::leaf::spill_stream::{
     sift_r3_rw_spec_nvec,
 };
 use crate::pipe::stream_exec::CSiftAggFifo;
+use crate::spill::group::SetIndex;
 use crate::spill::group_abi::{aggk_hash1, sift_agg_genkeys_is, sift_r3_sp_agg_class, states_spill_impl};
 use crate::spill::group_ops::sift_rs_group_spill_all;
 use crate::spill::key_sort::SpillKeySort;
@@ -321,7 +322,7 @@ pub(crate) unsafe fn native_group_freeze(g: &mut CSiftAggGroup) -> Result<(), Si
         for s in 0..g.nsets().max(0) as usize {
             let set = g.set_ptr(s);
             if (*set).nk > 0 {
-                crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
+                crate::leaf::grp_compact::native_group_compact_flush(g, SetIndex::at(s as u32), false)?;
                 (*set).frozen = true;
                 (*set).ht.set_lock_at((*set).ht.count().max(1));
             }

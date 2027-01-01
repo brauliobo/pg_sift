@@ -6,6 +6,7 @@ use crate::group::abi::{CAggFusedGroup, CAggSet, CSiftAggGroup, SIFT_FUSED_MAX_A
 pub use crate::group::summary::group_dist_note_peak;
 pub use crate::hash::fused::{sift_fused_bytes, sift_fused_free, sift_fused_set_budget};
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group::SetIndex;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -248,6 +249,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
     n: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         ensure_tiered_arrays(&mut *g, set)?;
         let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let v = &**argvec.add(j as usize);
@@ -295,7 +297,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 &mut added,
             )?;
             if !added {
-                sift_r3_dt_tiered_drain_slot(&mut *g, set, slot)?;
+                sift_r3_dt_tiered_drain_slot(&mut *g, set_index, slot)?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
                 return fallback_rows_to_dist(g, set, j, a, v, argvec, nu, k);
             }
@@ -314,6 +316,7 @@ unsafe fn fallback_rows_to_dist(
     start_k: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         for k in start_k..nu {
             let sl_k = (*g).slots[k];
             if !row_takes_value(g, set, a, v, k, j as usize) {
@@ -322,7 +325,7 @@ unsafe fn fallback_rows_to_dist(
                 }
                 continue;
             }
-            sift_r3_dt_row_to_dist(&mut *g, set, j, argvec, (*g).sel[k], sl_k)?;
+            sift_r3_dt_row_to_dist(&mut *g, set_index, j, argvec, (*g).sel[k], sl_k)?;
         }
     }
     Ok(())
@@ -332,6 +335,7 @@ pub(crate) unsafe fn group_dist_flush_set(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         if (*g).dist_done {
             return Ok(());
         }
@@ -343,7 +347,7 @@ pub(crate) unsafe fn group_dist_flush_set(
         let has_put = (*g).dist_put.is_some();
         for k in 0..nd {
             if dfused[k] < 0 && call_fusable(&aggs[daggs[k] as usize]) {
-                crate::leaf::dist_tiered::dt_tiered_drain_slot(&mut *g, set, k as u32)?;
+                crate::leaf::dist_tiered::dt_tiered_drain_slot(&mut *g, set_index, k as u32)?;
             }
             if has_put && !(*set).dstate.tier.is_null() {
                 *(*set).dstate.tier.add(k) = DIST_TIER_IDLE;
@@ -352,7 +356,7 @@ pub(crate) unsafe fn group_dist_flush_set(
         let nf = (*g).nfused().max(0) as usize;
         for f in 0..nf {
             if !(*set).dstate.fused.is_null() && !(*(*set).dstate.fused.add(f)).is_null() {
-                crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set, f as i32)?;
+                crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set_index, f as i32)?;
             }
             if has_put && !(*set).dstate.fused_moved.is_null() {
                 *(*set).dstate.fused_moved.add(f) = false;
@@ -376,13 +380,14 @@ pub(crate) unsafe fn group_dist_gflat_emit(
     by_gid_io: &mut *mut *const CSiftAggSlot64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         let gflat = (*set).dstate.gflat;
         if gflat.is_null() || (*gflat.add(k as usize)).is_null() {
             return Ok(());
         }
         let gf = *gflat.add(k as usize);
         let avail = avail_dist_budget(&*g, sift_du64g_bytes(gf));
-        crate::leaf::dist_tiered::dt_gflat_emit(&mut *g, set, k, by_gid_io, avail)?;
+        crate::leaf::dist_tiered::dt_gflat_emit(&mut *g, set_index, k, by_gid_io, avail)?;
         group_dist_note_peak(g.cast());
         sift_du64g_free(gf);
         *gflat.add(k as usize) = ptr::null_mut();
@@ -400,6 +405,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         if (*g).dist_put.is_some() {
             return Ok(());
         }
@@ -467,7 +473,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                 }
                 let avail = avail_dist_budget(&*g, sift_fused_bytes(fd.cast()));
                 if let Err(e) =
-                    crate::leaf::dist_tiered::dt_fused_finish_one(&mut *g, set, f as i32, &mut by_gid, avail)
+                    crate::leaf::dist_tiered::dt_fused_finish_one(&mut *g, set_index, f as i32, &mut by_gid, avail)
                 {
                     fail = Err(e);
                     break 'done;
@@ -487,7 +493,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                 }
                 let avail = avail_dist_budget(&*g, 0);
                 if let Err(e) =
-                    crate::leaf::dist_tiered::dt_fused_spill_finish(&mut *g, set, f as i32, fs.cast(), avail)
+                    crate::leaf::dist_tiered::dt_fused_spill_finish(&mut *g, set_index, f as i32, fs.cast(), avail)
                 {
                     fail = Err(e);
                     break 'done;

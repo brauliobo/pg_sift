@@ -22,7 +22,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::f2::scan_unit_zones::CSiftUnitZone;
 use crate::shared::plan::group_order::SWEEP_GROUP_BYTES;
 use crate::spill::group::{group_slot_keys, group_slot_of};
-use crate::spill::group_ops::spill_next;
+use crate::spill::group_ops::sift_rs_group_spill_next;
 use crate::sweep::state::{
     CSiftAggSweepLead, sift_agg_sweep_lead_col, sift_rs_sweep_advance_read, sift_rs_sweep_band_meta,
     sift_rs_sweep_dist_agg, sift_rs_sweep_info, sift_rs_sweep_next_unit, sift_rs_sweep_plan_drop,
@@ -80,27 +80,28 @@ unsafe fn merge_accumulators(group: *mut CSiftAggGroup, dst: *mut Acc, src: *con
 }
 unsafe fn rec_absorb_table(
     into: &mut CSiftAggGroup,
-    is: *mut CAggSet,
     from: &CSiftAggGroup,
-    fs: *const CAggSet,
+    fs: &CAggSet,
     ht: *const CSiftSaltedHT,
 ) -> Result<(), SiftError> {
     let mut key = [0i64; SIFT_AGG_MAX_KEYS];
     let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
     let mut nulls = 0u64;
     unsafe {
-        let (ht_r, is_r) = (&*ht, &mut *is);
+        let ht_r = &*ht;
+        let target = into.set_ptr(0);
         for s in ht_r.groups() {
-            group_slot_keys(from, fs.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &raw mut nulls);
+            group_slot_keys(from, fs, s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &raw mut nulls);
             let acc_ptr = (*ht).state_ptr(s).cast::<Acc>();
-            let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
-                if (*into.set_ptr(0)).nk > 0 {
-                    crate::group::cells::native_group_table_only(into, into.set_ptr(0))?;
+            let dst_ptr: *mut Acc = if !(*target).tlht.is_null() {
+                if (*target).nk > 0 {
+                    crate::group::cells::native_group_table_only(into, target)?;
                 }
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
-                let slot = group_slot_of(into, is_r, &raw mut is_r.ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
-                is_r.ht.state_ptr(slot).cast()
+                let (layout, ht) = crate::spill::group::SetKeys::split(&mut *target);
+                let slot = group_slot_of(into, layout, ht, key.as_ptr(), str_in.as_ptr().cast(), nulls)?;
+                ht.state_ptr(slot).cast()
             };
             merge_accumulators(into, dst_ptr, acc_ptr)?;
         }
@@ -140,19 +141,19 @@ unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGr
                     let tl = &*(*fs_ptr).tlht.cast::<CSiftTwoLevelHT>();
                     for b in 0..SIFT_TWOLEVEL_BUCKETS {
                         if tl.bucket_init[b] {
-                            rec_absorb_table(into, is_ptr, from, fs_ptr, &raw const tl.buckets[b])?;
+                            rec_absorb_table(into, from, &*fs_ptr, &raw const tl.buckets[b])?;
                         }
                     }
                 } else if !(*fs_ptr).it.is_null() {
                     loop {
-                        let ht = spill_next(&mut *fs_ptr)?;
+                        let ht = sift_rs_group_spill_next(&mut *fs_ptr)?;
                         if ht.is_null() {
                             break;
                         }
-                        rec_absorb_table(into, is_ptr, from, fs_ptr, ht)?;
+                        rec_absorb_table(into, from, &*fs_ptr, ht)?;
                     }
                 } else {
-                    rec_absorb_table(into, is_ptr, from, fs_ptr, &raw const (*fs_ptr).ht)?;
+                    rec_absorb_table(into, from, &*fs_ptr, &raw const (*fs_ptr).ht)?;
                 }
             }
             crate::spill::group_ops::sift_rs_group_spill_if_over(into)?;

@@ -578,9 +578,9 @@ pub unsafe fn sift_r3_topk_cand_keys(
 ) -> Result<(), SiftError> {
     unsafe {
         if let Some(cslot) = cslot {
-            group_compact_key_datums_rs(&*g, set, cslot, values, isnull, want)
+            group_compact_key_datums_rs(&*g, &*set, cslot, values, isnull, want)
         } else {
-            group_key_datums_rs(&*g, set, &(*set).ht, &*slot, values, isnull, want)
+            group_key_datums_rs(&*g, &*set, &(*set).ht, &*slot, values, isnull, want)
         }
     }
 }

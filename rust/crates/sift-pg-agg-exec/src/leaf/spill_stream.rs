@@ -213,11 +213,10 @@ pub unsafe fn sift_r3_sp_install_own_cbs(set: *mut u8) {
 }
 pub(crate) unsafe fn sift_r3_sp_tlht_promote(
     g: &CSiftAggGroup,
-    set: *mut crate::group::abi::CAggSet,
+    set: &mut crate::group::abi::CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            let set = &mut *set;
             crate::pg::externs::CurrentMemoryContext = g.cx;
             let tlht = crate::abi::pg_sys::MemoryContextAllocZero(
                 g.cx,
@@ -230,40 +229,36 @@ pub(crate) unsafe fn sift_r3_sp_tlht_promote(
 }
 pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
     g: &CSiftAggGroup,
-    set: *mut crate::group::abi::CAggSet,
+    set: &mut crate::group::abi::CAggSet,
     io_budget: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            let set = &mut *set;
             crate::pg::externs::CurrentMemoryContext = g.cx;
             set.spill = crate::host::sift_gspill_new(&raw const set.shape, io_budget).cast();
         })
     }
 }
 pub(crate) unsafe fn sift_r3_sp_tlht_evict(
-    set: *mut crate::group::abi::CAggSet,
+    set: &crate::group::abi::CAggSet,
     target: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            let set = &*set;
             let _ = crate::vexpr::host::sift_tlht_evict_coldest(set.tlht.cast(), set.spill.cast(), target);
         })
     }
 }
-pub(crate) unsafe fn sift_r3_sp_tlht_flush(set: *mut crate::group::abi::CAggSet) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_sp_tlht_flush(set: &crate::group::abi::CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            let set = &*set;
             crate::vexpr::host::sift_tlht_flush_to_spill(set.tlht.cast(), set.spill.cast(), false);
         })
     }
 }
-pub unsafe fn sift_r3_sp_tlht_free(set: *mut u8) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_sp_tlht_free(set: &mut crate::group::abi::CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
-            let set = &mut *set.cast::<crate::group::abi::CAggSet>();
             crate::hash::twolevel::sift_tlht_destroy(set.tlht.cast());
             crate::pg::externs::pfree(set.tlht.cast());
             set.tlht = ptr::null_mut();

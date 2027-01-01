@@ -32,7 +32,7 @@ use sift_pg_base::abi::consts::{
 };
 pub unsafe fn group_key_datums_rs(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     _ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     values: *mut u64,
@@ -43,7 +43,7 @@ pub unsafe fn group_key_datums_rs(
         let mut pg_cols: [CGroupKeyCol; SIFT_AGG_MAX_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let npg = sift_rs_group_decode_keys_direct(
             core::ptr::from_ref(g).cast(),
-            set.cast(),
+            set,
             s,
             want,
             values,
@@ -257,14 +257,14 @@ pub(crate) unsafe fn agg_datum(
 }
 pub unsafe fn sift_rs_group_tlht_next(
     g: &CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &mut CAggSet,
     values: *mut u64,
     isnull: *mut bool,
     acc_out: *mut *const Acc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut bht, mut s) = (ptr::null(), ptr::null());
-        if !sift_rs_group_tlht_next_slot(&mut *set, &mut bht, &mut s) {
+        if !sift_rs_group_tlht_next_slot(set, &mut bht, &mut s) {
             *acc_out = ptr::null();
             return Ok(());
         }
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_group_fold_rec(
 }
 pub unsafe fn sift_rs_group_key_datums(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     values: *mut u64,

@@ -1,5 +1,8 @@
-use crate::group::abi::CAggSet;
-use crate::group::dist::{DistKeyHdr, group_key_equal};
+use crate::common::agg_class_of_oid;
+use crate::consts::{SAGG_C_TEXT, SIFT_AGG_MAX_KEYS};
+use crate::group::abi::{CAggSet, CSiftAggGroup};
+use crate::group::dist::DistKeyHdr;
+use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr;
 use sift_host::SiftError;
@@ -7,31 +10,51 @@ use sift_pg_base::hash::hash_bytes_seeded;
 
 const HASH_AT: usize = offset_of!(DistKeyHdr, hash);
 
+#[derive(Copy, Clone, Debug)]
+enum Key {
+    Word,
+    Text,
+    Generic(u8),
+}
+
 /// How a distinct counter hashes and compares the group in front of its keys.
 #[derive(Copy, Clone, Debug)]
 pub struct GroupKeys {
-    set: *const CAggSet,
+    generic: *mut c_void,
+    kinds: [Key; SIFT_AGG_MAX_KEYS],
+    len: usize,
 }
 
 impl GroupKeys {
     /// Groups that are equal when their bytes are.
-    pub const BYTES: Self = Self { set: ptr::null() };
+    pub const BYTES: Self = Self { generic: ptr::null_mut(), kinds: [Key::Word; SIFT_AGG_MAX_KEYS], len: 0 };
 
-    /// Groups that the types of the keys of `set` compare. Their keys store a hash.
-    ///
     /// # Safety
-    /// `set` is an open set of groups and outlives each copy of the result.
-    pub const unsafe fn of_set(set: *const CAggSet) -> Self {
-        Self { set }
+    /// The generic datum comparator and its context must outlive the counters.
+    pub(crate) unsafe fn for_set(g: &CSiftAggGroup, set: &CAggSet) -> Self {
+        if set.nk == 0 || g.gkeys.is_null() {
+            return Self::BYTES;
+        }
+        let mut keys = Self { generic: g.gkeys, len: set.nk as usize, ..Self::BYTES };
+        for (kind, &k) in keys.kinds.iter_mut().zip(&set.kidx[..keys.len]) {
+            *kind = if unsafe { crate::host::genkeys_sift_agg_genkeys_is(g.gkeys, k) } {
+                Key::Generic(k as u8)
+            } else if agg_class_of_oid(unsafe { (&*g.spec).keys[k as usize].typid }) == SAGG_C_TEXT {
+                Key::Text
+            } else {
+                Key::Word
+            };
+        }
+        keys
     }
 
     #[inline]
-    pub const fn are_bytes(self) -> bool {
-        self.set.is_null()
+    pub const fn are_bytes(&self) -> bool {
+        self.len == 0
     }
 
     #[inline]
-    pub fn stored_hash(self, key: &[u8]) -> Option<u64> {
+    pub fn stored_hash(&self, key: &[u8]) -> Option<u64> {
         if self.are_bytes() {
             return None;
         }
@@ -41,7 +64,7 @@ impl GroupKeys {
     }
 
     #[inline]
-    pub fn hash(self, group: &[u8]) -> u64 {
+    pub fn hash(&self, group: &[u8]) -> u64 {
         self.stored_hash(group).unwrap_or_else(|| hash_bytes_seeded(group, 0))
     }
 
@@ -49,8 +72,54 @@ impl GroupKeys {
     ///
     /// # Safety
     /// Unless the groups are bytes, the set of groups wrote both keys.
-    pub unsafe fn equal(self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
-        // SAFETY: the set is open, and it wrote the keys.
-        unsafe { group_key_equal(self.set, a, b) }
+    pub unsafe fn equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
+        if a == b {
+            return Ok(true);
+        }
+        unsafe {
+            if self.are_bytes() {
+                return Ok(false);
+            }
+            let ha = a.as_ptr().cast::<DistKeyHdr>().read_unaligned();
+            let hb = b.as_ptr().cast::<DistKeyHdr>().read_unaligned();
+            if ha.nulls != hb.nulls || a[ha.plen as usize + 4..] != b[hb.plen as usize + 4..] {
+                return Ok(false);
+            }
+            let mut pa = a.as_ptr().add(size_of::<DistKeyHdr>());
+            let mut pb = b.as_ptr().add(size_of::<DistKeyHdr>());
+            for (i, &kind) in self.kinds[..self.len].iter().enumerate() {
+                if ha.nulls & (1 << i) != 0 {
+                    continue;
+                }
+                if let Key::Generic(k) = kind {
+                    if !crate::leaf::direct::try_pg(|| {
+                        crate::host::sift_agg_genkeys_equal(
+                            self.generic,
+                            i32::from(k),
+                            (&raw mut pa).cast(),
+                            (&raw mut pb).cast(),
+                        )
+                    })? {
+                        return Ok(false);
+                    }
+                    continue;
+                }
+                let len = if matches!(kind, Key::Text) {
+                    let len = pa.cast::<u32>().read_unaligned();
+                    if len != pb.cast::<u32>().read_unaligned() {
+                        return Ok(false);
+                    }
+                    4 + len as usize
+                } else {
+                    8
+                };
+                if crate::guard::opt_slice(pa, len) != crate::guard::opt_slice(pb, len) {
+                    return Ok(false);
+                }
+                pa = pa.add(len);
+                pb = pb.add(len);
+            }
+            Ok(true)
+        }
     }
 }

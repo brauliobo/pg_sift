@@ -174,11 +174,11 @@ pub(crate) unsafe fn tables_next_inner(
                 opt_slice_mut(values, nkeys).fill(0);
                 let acc_ptr: *const Acc = if st.is_compact() {
                     let mut acc = ptr::null();
-                    call_host(|eb| sift_rs_group_compact_next(grp, set_ptr.cast(), values, isnull, &raw mut acc, eb))?;
+                    call_host(|eb| sift_rs_group_compact_next(grp, st, values, isnull, &raw mut acc, eb))?;
                     acc.cast::<Acc>()
                 } else if !st.tlht.is_null() {
                     let mut acc = ptr::null();
-                    sift_rs_group_tlht_next(grp, set_ptr.cast(), values, isnull, &raw mut acc)?;
+                    sift_rs_group_tlht_next(grp, st, values, isnull, &raw mut acc)?;
                     acc.cast::<Acc>()
                 } else if st.nk == 0 {
                     if st.emitted || !st.plain_row {
@@ -200,8 +200,7 @@ pub(crate) unsafe fn tables_next_inner(
                             ht_ptr = ptr::null();
                             break;
                         }
-                        let next_ht = sift_rs_group_spill_next(set_ptr.cast())?;
-                        ht_ptr = next_ht.cast::<CSiftSaltedHT>();
+                        ht_ptr = sift_rs_group_spill_next(st)?;
                         if ht_ptr.is_null() {
                             break;
                         }
@@ -213,7 +212,7 @@ pub(crate) unsafe fn tables_next_inner(
                     };
                     {
                         st.emit_at += 1;
-                        sift_rs_group_key_datums(grp, set_ptr.cast(), ht_ptr.cast(), slot, values, isnull, u32::MAX)?;
+                        sift_rs_group_key_datums(grp, st, ht_ptr.cast(), slot, values, isnull, u32::MAX)?;
                         ht.state(slot).as_ptr().cast::<Acc>()
                     }
                 };

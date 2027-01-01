@@ -32,6 +32,7 @@ use crate::par::node::sift_agg_src_par;
 use crate::par::shared::ParHdr;
 use crate::par::units::{par_reader, par_reader_close};
 use crate::pg::externs::pfree;
+use crate::spill::group::SetIndex;
 use crate::spill::group::group_slot_keys;
 use crate::vexpr::host::{
     sift_ht_presize, sift_ht_shrink_to, sift_ht_upsert, sift_ht_upsert_batch, sift_ht_upsert_wide,
@@ -132,7 +133,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                     let dk = !(*g_ptr).gkeys.is_null();
                     let fixed = !dk && !(*set_ptr).wide && !has_tail && sink.room.is_some();
                     let has_cmp = (*set_ptr).is_compact();
-                    group_compact_flush(&mut *g_ptr, set_ptr)?;
+                    group_compact_flush(&mut *g_ptr, SetIndex::at(s as u32))?;
                     for slot in (*set_ptr).ht.groups() {
                         let (slot_hash, slot_key) = (slot.hash64, slot.key);
                         let mut h = CSiftAggRecHdr {
@@ -167,7 +168,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             let mut nl = 0u64;
                             group_slot_keys(
                                 &*g_ptr,
-                                set_ptr.cast(),
+                                &*set_ptr,
                                 slot,
                                 ky.as_mut_ptr(),
                                 st.as_mut_ptr().cast(),
@@ -176,7 +177,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             c_try(|| sift_hbytes_reset(&mut (*l_ptr).keys))?;
                             h.hash64 = group_keys_put(
                                 (*g_ptr).gkeys,
-                                set_ptr,
+                                &*set_ptr,
                                 ky.as_ptr(),
                                 st.as_ptr(),
                                 nl,
@@ -297,7 +298,8 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
         }
         let mut found = false;
         let slot = if (h.flags & AGGREC_DATUM_KEYS) != 0 {
-            group_keys_take(&mut *g, set, &raw mut set.ht, h.key.u64s[0], &raw mut tail)?
+            let (layout, ht) = crate::spill::group::SetKeys::split(set);
+            group_keys_take(&mut *g, layout, ht, h.key.u64s[0], &raw mut tail)?
         } else if (h.flags & AGGREC_WIDE) != 0 {
             let kl = h.key.u64s[1] as u32;
             tail = tail.add(kl as usize);
@@ -317,8 +319,8 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
             let g = l.g;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
             group_sets_unfold(&mut *g)?;
-            for set in (*g).sets_mut() {
-                group_compact_flush(&mut *g, set)?;
+            for i in 0..(*g).nsets() {
+                group_compact_flush(&mut *g, SetIndex::at(i as u32))?;
             }
             if merge_rec(l, rec)? {
                 group_spill_if_over(&mut *g)?;
@@ -383,8 +385,8 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             let mut b = MBatch::new();
             let mut grps = false;
             group_sets_unfold(&mut *g)?;
-            for set in (*g).sets_mut() {
-                group_compact_flush(&mut *g, set)?;
+            for i in 0..(*g).nsets() {
+                group_compact_flush(&mut *g, SetIndex::at(i as u32))?;
             }
             let mut rem = opt_slice(blk, len as usize);
             let special = AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT | AGGREC_DATUM_KEYS;
@@ -490,7 +492,7 @@ unsafe extern "C" fn par_ldcnt(loc: *const c_void, sl: u32) -> u64 {
             if !l.dist.is_null() {
                 c_try(|| sift_agg_par_dist_count(l.dist.cast(), sl))
             } else {
-                group_dist_count(&*l.g, sl)
+                group_dist_count(&mut *l.g, sl)
             }
         })
     }

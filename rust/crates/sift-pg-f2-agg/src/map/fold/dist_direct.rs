@@ -126,7 +126,7 @@ unsafe fn resolve_batch_slots(
         for chunk_rows in active_rows[..n_act].chunks(row_cap) {
             let chunk = chunk_rows.len();
             sift_pg_base::guard::copy_opt(chunk_rows.as_ptr(), (*g).sel.as_mut_ptr(), chunk);
-            let st = exec_status(sift_r3_cells_grouped_slots(&mut *g, set0, chunk as u16, keyvec), err);
+            let st = exec_status(sift_r3_cells_grouped_slots(&mut *g, &mut *set0, chunk as u16, keyvec), err);
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
                 return false;

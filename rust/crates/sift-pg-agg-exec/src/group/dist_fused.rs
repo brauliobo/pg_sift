@@ -7,11 +7,13 @@ use crate::group::dist_tiered::{
     sift_fused_set_budget, sift_r3_dt_fused_emit_mask_to_dist, sift_r3_fmasks_rows,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group::SetIndex;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 const FUSED_TILE_LEN: usize = 256;
 struct FusedTile {
+    index: SetIndex,
     gids: [u32; FUSED_TILE_LEN],
     vals: [u64; FUSED_TILE_LEN],
     masks: [u64; FUSED_TILE_LEN],
@@ -20,8 +22,9 @@ struct FusedTile {
 }
 impl FusedTile {
     #[inline]
-    fn new() -> Self {
+    fn new(index: SetIndex) -> Self {
         Self {
+            index,
             gids: [0; FUSED_TILE_LEN],
             vals: [0; FUSED_TILE_LEN],
             masks: [0; FUSED_TILE_LEN],
@@ -56,6 +59,7 @@ unsafe fn fused_try_add_batch(
         if fused_moved(&*set, f) {
             return Ok(0);
         }
+        let set_index = SetIndex::of(&*g, set);
         let ds = &(*set).dstate;
         let fd_slot = ds.fused.add(f as usize);
         let moved = ds.fused_moved.add(f as usize);
@@ -73,7 +77,7 @@ unsafe fn fused_try_add_batch(
         let mut done = 0;
         crate::leaf::dist_tiered::dt_fused_add_batch(*fd_slot, gids, vals, masks, n, &mut done)?;
         if done != n {
-            crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set, f)?;
+            crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set_index, f)?;
             *moved = true;
         }
         Ok(done)
@@ -93,7 +97,7 @@ unsafe fn fused_flush_tile(
         let grouped = (*set).nk > 0;
         for i in (done as usize)..t.m {
             let s = if grouped { (*g).slots[usize::from(t.sidx[i])].cast_const() } else { ptr::null() };
-            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, set, f, s, t.vals[i], t.masks[i])?;
+            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, t.index, f, s, t.vals[i], t.masks[i])?;
         }
     }
     Ok(())
@@ -135,6 +139,7 @@ pub unsafe fn sift_rs_group_dist_fused_direct_slice(
         return Ok(());
     }
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         ensure_fused_arrays(g, set)?;
         let done = fused_try_add_batch(g, set, f, gids, vals, masks, n)?;
         if done == n {
@@ -145,7 +150,7 @@ pub unsafe fn sift_rs_group_dist_fused_direct_slice(
         let (vals_s, masks_s, slots_s) = (opt_slice(vals, nu), opt_slice(masks, nu), opt_slice(slots, nu));
         for i in (done as usize)..nu {
             let s = if grouped { slots_s[i].cast_const() } else { ptr::null() };
-            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, set, f, s, vals_s[i], masks_s[i])?;
+            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, set_index, f, s, vals_s[i], masks_s[i])?;
         }
         Ok(())
     }
@@ -168,7 +173,7 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
             ptr::null()
         };
         let vref = &*v;
-        let mut t = FusedTile::new();
+        let mut t = FusedTile::new(SetIndex::of(&*g, set));
         for k in 0..(n as usize) {
             let r = (*g).sel[k];
             let mask = if frows.is_null() { arms } else { row_arm_mask(fg, frows, r) & arms };
@@ -206,7 +211,7 @@ unsafe fn fused_emit_or_push(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if fused_moved(&*set, f) {
-            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, set, f, slot, val, mask)
+            sift_r3_dt_fused_emit_mask_to_dist(&mut *g, t.index, f, slot, val, mask)
         } else {
             fused_tile_push(g, set, f, t, ext_idx, val, mask, row_tag)
         }
@@ -267,7 +272,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
         ensure_fused_arrays(g, set)?;
         let fg = &(*g).fused_groups()[f as usize];
         let (vref, bs_ref) = (&*v, &*bs);
-        let mut t = FusedTile::new();
+        let mut t = FusedTile::new(SetIndex::of(&*g, set));
         crate::group::dist_ops::for_each_mask_bit(&bs_ref.mask, usize::from(bs_ref.n_raw), |ru| {
             let r = ru as u16;
             let mask = if frows.is_null() { arms } else { row_arm_mask(fg, frows, r) & arms };
@@ -294,7 +299,7 @@ pub unsafe fn sift_rs_group_dist_fused_group(
                 let fg = &(*g).fused_groups()[f as usize];
                 if fg.multi_vec {
                     let (aggs, narms) = fused_prepare_multi(g, set, fg)?;
-                    let mut t = FusedTile::new();
+                    let mut t = FusedTile::new(SetIndex::of(&*g, set));
                     for k in 0..(n as usize) {
                         let r = (*g).sel[k];
                         let (mask, val) = multi_vec_row_mask_val(g, fg, aggs, argvec, narms, r);
@@ -329,7 +334,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
                 if fg.multi_vec {
                     let (aggs, narms) = fused_prepare_multi(g, set, fg)?;
                     let bs_ref = &*bs;
-                    let mut t = FusedTile::new();
+                    let mut t = FusedTile::new(SetIndex::of(&*g, set));
                     crate::group::dist_ops::for_each_mask_bit(&bs_ref.mask, usize::from(bs_ref.n_raw), |ru| {
                         let r = ru as u16;
                         let (mask, val) = multi_vec_row_mask_val(g, fg, aggs, argvec, narms, r);
@@ -367,7 +372,7 @@ pub unsafe fn sift_rs_group_dist_fused_single(
         let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let v = &**argvec.add(j as usize);
         ensure_fused_arrays(g, set)?;
-        let mut t = FusedTile::new();
+        let mut t = FusedTile::new(SetIndex::of(&*g, set));
         for k in 0..(n as usize) {
             let r = (*g).sel[k];
             if !row_takes_value(g, set, a, v, k, j as usize) {
@@ -402,12 +407,13 @@ pub(crate) unsafe fn group_dist_fused_merge_batch(
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         crate::group::dist_tiered::try_ensure_fused_arrays(g, set)?;
         let done = fused_try_add_batch(g, set, f, gids, vals, masks, n)?;
         if done < n {
             let avail = avail_dist_budget(&*g, 0);
             let mut fs = ptr::null_mut();
-            crate::leaf::dist_tiered::dt_fused_spill_of(&*g, set, f, avail, &mut fs)?;
+            crate::leaf::dist_tiered::dt_fused_spill_of(&*g, set_index, f, avail, &mut fs)?;
             let grouped = (*set).nk > 0;
             let nu = n as usize;
             let (vals_s, masks_s, offs_s, plens_s) =
@@ -415,7 +421,9 @@ pub(crate) unsafe fn group_dist_fused_merge_batch(
             for i in (done as usize)..nu {
                 let (pfx, plen) =
                     if grouped { (prefix_buf.add(offs_s[i] as usize), plens_s[i]) } else { (ptr::null(), 0) };
-                crate::leaf::dist_tiered::dt_fused_spill_put_pfx(&mut *g, set, fs, pfx, plen, vals_s[i], masks_s[i])?;
+                crate::leaf::dist_tiered::dt_fused_spill_put_pfx(
+                    &mut *g, set_index, fs, pfx, plen, vals_s[i], masks_s[i],
+                )?;
             }
         }
     }

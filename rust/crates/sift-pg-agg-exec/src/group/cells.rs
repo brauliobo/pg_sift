@@ -4,6 +4,7 @@
 //! All PG callbacks and potentially-throwing C helpers go through
 //! `SIFT_HOST_TRY` trampolines in `aex_shells_w2.c`.
 
+use crate::spill::group::SetIndex;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::acc::{Acc, AccOp};
@@ -72,10 +73,10 @@ pub(crate) unsafe fn native_group_table_only(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: updates `set->ht.lock_at()`, `set->cmp_off` and calls PG trampoline.
     unsafe {
-        let set = &mut *set;
-        set.ht.set_lock_at(0);
-        crate::leaf::first_cells::sift_r3_cells_table_only_pg(&mut *g, set)?;
-        set.cmp_off = true;
+        (*set).ht.set_lock_at(0);
+        let index = SetIndex::of(&*g, set);
+        crate::leaf::first_cells::sift_r3_cells_table_only_pg(&mut *g, index)?;
+        (*set).cmp_off = true;
     }
     Ok(())
 }
@@ -392,7 +393,7 @@ unsafe fn cells_for_chunks(
         }
         for off in (0..n).step_by(row_cap as usize) {
             let chunk = row_cap.min(n - off);
-            let ht_b = sift_r3_agg_set_bytes(set);
+            let ht_b = sift_r3_agg_set_bytes(&*set);
             let ht = &(*set).ht;
             let was_near = ht.count() + u32::from(row_cap) > ht.grow_at();
             if (*g).spilled && ht.count() + u32::from(chunk) > ht.grow_at() {
@@ -401,7 +402,7 @@ unsafe fn cells_for_chunks(
             if row_cap < n {
                 sift_pg_base::guard::copy_opt(saved.as_ptr().add(usize::from(off)), sel, usize::from(chunk));
             }
-            (sift_r3_cells_grouped_slots(&mut *g, set, chunk, keyvec))?;
+            (sift_r3_cells_grouped_slots(&mut *g, &mut *set, chunk, keyvec))?;
             match kind {
                 ChunkKind::Merge { bs: mbs, acc, filters, agg_mode, dist_aggs, dist_argvec } => {
                     cells_merge_chunk(g, set, *mbs, *acc, *filters, *agg_mode, chunk)?;
@@ -413,7 +414,7 @@ unsafe fn cells_for_chunks(
                     cells_dist_grouped(g, set, aggs, *argvec, chunk)?;
                 }
             }
-            if off + chunk < n && sift_r3_group_set_needs_check(&*g, set, ht_b, was_near, row_cap) {
+            if off + chunk < n && sift_r3_group_set_needs_check(&*g, &*set, ht_b, was_near, row_cap) {
                 crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)?;
             }
         }
@@ -514,7 +515,7 @@ unsafe fn cells_update_inner(
                 && s + 1 < nsets
                 && nk > 0
                 && ((!dist_aggs.is_empty() && only >= 0)
-                    || (only < 0 && sift_r3_group_set_needs_check(&*g, set, ht_b, was_near, chunk_cap)))
+                    || (only < 0 && sift_r3_group_set_needs_check(&*g, &*set, ht_b, was_near, chunk_cap)))
                 && let Err(e) = crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)
             {
                 (*g).codes_in_flight = false;

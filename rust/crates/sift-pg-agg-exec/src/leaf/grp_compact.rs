@@ -19,6 +19,7 @@ use crate::leaf::first_cells::{group_row_takes_c, sift_r3_agg_set_ext};
 use crate::leaf::grp_rec_out::{int_datum, text_datum};
 use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group::SetIndex;
 use crate::spill::group::{group_slot_keys, group_slot_of};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -32,7 +33,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 pub unsafe fn group_dist_dict_rows_rs(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     j: i32,
     argvec: *const *mut CSiftVec,
     n: u16,
@@ -42,7 +43,7 @@ pub unsafe fn group_dist_dict_rows_rs(
         let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
         let n_miss = sift_rs_group_dist_dict_filter(
             core::ptr::from_mut(g).cast(),
-            set.cast(),
+            g.set_ptr(set.ordinal() as usize).cast(),
             j,
             argvec,
             n,
@@ -55,15 +56,16 @@ pub unsafe fn group_dist_dict_rows_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*set).nk == 0 {
+        if set.get(g).nk == 0 {
             return Ok(());
         }
         crate::spill::group_ops::native_group_spill_set(g, set)?;
-        if !(*set).spill.is_null() {
+        let spill = set.get(g).spill;
+        if !spill.is_null() {
             return crate::leaf::direct::try_pg(|| {
-                crate::host::sift_gspill_flush((*set).spill.cast());
+                crate::host::sift_gspill_flush(spill.cast());
             });
         }
         Ok(())
@@ -71,24 +73,25 @@ pub(crate) unsafe fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: *mut CAggSet
 }
 pub(crate) unsafe fn sets_fold_into_rs(
     g: &mut CSiftAggGroup,
-    from: *const CAggSet,
+    from: &CAggSet,
     ht: *const CSiftSaltedHT,
-    to: *mut CAggSet,
+    target: SetIndex,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let to = g.set_ptr(target.ordinal() as usize);
         let arena_mark = g.tx.cap;
         let naggs = (&*g.spec).calls.len();
         let aggs = &(&*g.spec).calls[..naggs];
-        if (*from).nk == 0 {
-            let (dsts, srcs) = (opt_slice_mut((*to).plain, naggs), opt_slice((*from).plain, naggs));
+        if from.nk == 0 {
+            let (dsts, srcs) = (opt_slice_mut((*to).plain, naggs), opt_slice(from.plain, naggs));
             for j in 0..naggs {
                 host_result!(sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j]))?;
             }
             return Ok(());
         }
         let mut pos = [0i32; SIFT_AGG_MAX_KEYS];
-        sift_rs_group_sets_pos(&*from, &*to, &mut pos[..(*to).nk.max(0) as usize]);
+        sift_rs_group_sets_pos(from, &*to, &mut pos[..(*to).nk.max(0) as usize]);
         let h = &*ht;
         let to_nk = (*to).nk;
         let mut n = 0u32;
@@ -106,7 +109,8 @@ pub(crate) unsafe fn sets_fold_into_rs(
             let dst_ptr = if to_nk == 0 {
                 (*to).plain
             } else {
-                let slot = group_slot_of(g, to, &raw mut (*to).ht, key.as_ptr(), str_in.as_ptr().cast(), to_nulls)?;
+                let (layout, ht) = crate::spill::group::SetKeys::split(&mut *to);
+                let slot = group_slot_of(g, layout, ht, key.as_ptr(), str_in.as_ptr().cast(), to_nulls)?;
                 (*to).ht.state_ptr(slot).cast::<Acc>()
             };
             let dsts = opt_slice_mut(dst_ptr, naggs);
@@ -117,7 +121,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
             if (n & 31) == 0 {
                 crate::abi::pg_leaves::check_interrupts()?;
                 if to_nk > 0 && (*to).ht.bytes() + (g.tx.cap - g.tx.cap.min(arena_mark)) > limit {
-                    sets_fold_spill_rs(g, to)?;
+                    sets_fold_spill_rs(g, target)?;
                 }
             }
         }
@@ -152,8 +156,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
                 done[fold] = true;
                 for nk in (0..=(*fine).nk).rev() {
                     for t in 0..nsets {
-                        let to = g.set_ptr(t);
-                        if done[t] || (*to).nk != nk {
+                        if done[t] || g.sets()[t].nk != nk {
                             continue;
                         }
                         let parent = sift_rs_group_sets_parent(g, t as i32, &done[..nsets]);
@@ -163,13 +166,13 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
                             }));
                         }
                         let from = g.set_ptr(parent as usize);
-                        sets_fold_into_rs(g, from, &raw const (*from).ht, to, u64::MAX)?;
+                        sets_fold_into_rs(g, &*from, &raw const (*from).ht, SetIndex::at(t as u32), u64::MAX)?;
                         done[t] = true;
                     }
                 }
                 return Ok(());
             }
-            crate::spill::group_ops::native_group_spill_set(g, fine)?;
+            crate::spill::group_ops::native_group_spill_set(g, SetIndex::at(fold as u32))?;
             let budget = (g.budget - g.dist_budget) / 4 * 3;
             let it = try_pg(|| crate::host::sift_gspill_iter_begin((*fine).spill.cast(), budget, false))?;
             let result = (|| {
@@ -179,14 +182,13 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
                         return Ok(());
                     }
                     for t in 0..nsets {
-                        let target = g.set_ptr(t);
-                        if target == fine {
+                        if t == fold {
                             continue;
                         }
                         host_result!(crate::c::sift_host_check_interrupts())?;
-                        sets_fold_into_rs(g, fine, ht, target, limit)?;
+                        sets_fold_into_rs(g, &*fine, ht, SetIndex::at(t as u32), limit)?;
                         if g.own_recs {
-                            sets_fold_spill_rs(g, target)?;
+                            sets_fold_spill_rs(g, SetIndex::at(t as u32))?;
                         }
                     }
                 }
@@ -204,17 +206,18 @@ pub(crate) unsafe fn group_sets_unfold_rs(g: &mut CSiftAggGroup) -> Result<(), s
 }
 pub unsafe fn group_compact_flush_rs(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     spill: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { native_group_compact_flush(g, set, spill) }
 }
 pub(crate) unsafe fn native_group_compact_flush(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     spill: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set = g.set_ptr(set.ordinal() as usize);
         if !(*set).is_compact() {
             return Ok(());
         }
@@ -326,14 +329,14 @@ unsafe fn compact_gid_fold_rs(
 }
 pub unsafe fn group_compact_key_datums_rs(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     slot: usize,
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let set_r = &*set;
+        let set_r = set;
         let Some(c) = set_r.compact() else { return Ok(()) };
         let keys = &*(*g.spec).keys;
         for (i, &ki) in set_r.kidx[..set_r.nk as usize].iter().enumerate() {
@@ -357,25 +360,27 @@ pub unsafe fn group_compact_key_datums_rs(
 }
 pub(crate) unsafe fn sift_rs_group_compact_flush(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { native_group_compact_flush(g, set, false) }
 }
 pub unsafe fn sift_rs_group_compact_batch_run(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let index = set;
+        let set = g.set_ptr(index.ordinal() as usize);
         let mut slots = [0; VEC_LEN];
         let (n, action) = sift_rs_group_compact_batch(g, set, bs, keyvec, &mut slots)?;
         match action {
             0 => Ok(false),
             1 => Ok(true),
             2 | 3 => {
-                group_compact_flush_rs(g, set, action == 3)?;
+                group_compact_flush_rs(g, index, action == 3)?;
                 Ok(false)
             }
             4 => {
@@ -400,14 +405,14 @@ pub unsafe fn sift_rs_group_compact_batch_run(
 }
 pub unsafe fn sift_rs_group_gid_fold_slice_run(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &mut CAggSet,
     n: u16,
     argvec: *const *mut CSiftVec,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let naggs = (&*g.spec).calls.len().max(1);
         let mut fb = vec![CSliceFoldFallback { agg_idx: 0, kind: 0, fc: 0, vbits: ptr::null() }; naggs];
-        let n_fb = sift_rs_group_gid_fold_slice(g, &mut *set, n, argvec, &mut fb)?;
+        let n_fb = sift_rs_group_gid_fold_slice(g, set, n, argvec, &mut fb)?;
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
             let a = (*g.spec).calls.as_ptr().add(j);
@@ -417,7 +422,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = g.sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_r3_agg_set_ext(&*set, g.slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(set, g.slots[k]).add(off);
                         super::direct::try_pg(|| {
                             crate::generic::exports::agg_gen_fold(
                                 g.r#gen,
@@ -434,7 +439,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = g.sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_r3_agg_set_ext(&*set, g.slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(set, g.slots[k]).add(off);
                         crate::guard::call_host(|__eb| sift_rs_group_fold_row(g, a, acc.cast(), v, v2, r, __eb))?;
                     }
                 }
@@ -445,7 +450,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
 }
 pub unsafe fn sift_rs_group_compact_any(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     fn_cb: *mut c_void,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -472,7 +477,7 @@ pub unsafe fn sift_rs_group_compact_any(
 }
 pub unsafe fn sift_rs_group_compact_next(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &mut CAggSet,
     values: *mut u64,
     isnull: *mut bool,
     acc_out: *mut *const Acc,
@@ -482,11 +487,12 @@ pub unsafe fn sift_rs_group_compact_next(
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
                 *acc_out = ptr::null();
-                let Some(c) = (*set).compact_mut() else { return Ok(()) };
-                let Some(slot) = c.table.next_group((*set).emit_at as usize) else {
+                let emit_at = set.emit_at as usize;
+                let Some(c) = set.compact_mut() else { return Ok(()) };
+                let Some(slot) = c.table.next_group(emit_at) else {
                     return Ok(());
                 };
-                (*set).emit_at = (slot + c.table.layout.sw) as u64;
+                let next = (slot + c.table.layout.sw) as u64;
                 let calls = &*(*g.spec).calls;
                 if c.emitted.is_empty() && !c.emitted.reset(calls.len().max(1), Acc::default()) {
                     return Err(sift_host::SiftError::oom("out of memory for the states of a group", ""));
@@ -495,6 +501,7 @@ pub unsafe fn sift_rs_group_compact_next(
                 compact_states(c, calls, slot, &mut emitted);
                 c.emitted = emitted;
                 *acc_out = c.emitted.as_ptr();
+                set.emit_at = next;
                 group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;
                 Ok(())
             })(),

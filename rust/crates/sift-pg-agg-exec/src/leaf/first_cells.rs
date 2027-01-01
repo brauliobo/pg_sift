@@ -3,6 +3,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::first::exec::CSiftAggFirstKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
+use crate::spill::group::SetIndex;
 use sift_abi::acc::Acc;
 
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -238,18 +239,24 @@ pub unsafe fn group_filter_take_c(
 pub unsafe fn sift_r3_agg_set_ext(set: &CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
     unsafe { crate::group::gid_fold::set_slot_ext(set, slot) }
 }
-pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {
-    unsafe { super::direct::sift_leaf_bytes(set.cast()) }
+pub unsafe fn sift_r3_agg_set_bytes(set: &CAggSet) -> u64 {
+    unsafe { super::direct::sift_leaf_bytes(ptr::from_ref(set).cast()) }
 }
 pub unsafe fn sift_r3_group_set_needs_check(
     g: &CSiftAggGroup,
-    set: *const CAggSet,
+    set: &CAggSet,
     ht_bytes: u64,
     was_near: bool,
     row_cap: u16,
 ) -> bool {
     unsafe {
-        super::direct::sift_leaf_needs_check(core::ptr::from_ref(g).cast(), set.cast(), ht_bytes, was_near, row_cap)
+        super::direct::sift_leaf_needs_check(
+            core::ptr::from_ref(g).cast(),
+            ptr::from_ref(set).cast(),
+            ht_bytes,
+            was_near,
+            row_cap,
+        )
     }
 }
 pub unsafe fn sift_r3_fmasks_rows(fm: *const u8) -> *const u64 {
@@ -257,10 +264,11 @@ pub unsafe fn sift_r3_fmasks_rows(fm: *const u8) -> *const u64 {
 }
 pub(crate) unsafe fn sift_r3_cells_table_only_pg(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
+        let set = g.set_ptr(set.ordinal() as usize);
         if (*set).tlht.is_null() && (*set).ht.count() == 0 && !g.spilled {
             return crate::leaf::direct::try_pg(|| {
                 crate::host::group_presize_set(g, set);
@@ -310,7 +318,7 @@ pub unsafe fn sift_r3_cells_leave_pg(
 }
 pub unsafe fn sift_r3_cells_grouped_slots(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &mut CAggSet,
     chunk: u16,
     keyvec: *const *mut CSiftVec,
 ) -> Result<(), sift_host::SiftError> {

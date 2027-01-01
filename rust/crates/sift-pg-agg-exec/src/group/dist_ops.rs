@@ -5,9 +5,9 @@ use crate::group::abi::{CAggDistBatch, CAggSet, CSiftAggGroup, CSiftBytes, group
 use crate::group::dist::{
     dict_slot_of, dist_by_row, dist_set_budget, dist_valued, flat_add, sift_dictseen_free, sift_distinct_count,
     sift_distinct_free, sift_distinct_reset, sift_distinct_set_budget, sift_distinct_stats, sift_dkey_free,
-    sift_du64_count, sift_du64_free, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d,
-    sift_r3_dist_fold_value_pg, sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create, sift_r3_dist_gflat_move,
-    sift_r3_dist_row_to_dist_pg, sift_rs_group_dist_dict_drain,
+    sift_du64_count, sift_du64_free, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn, sift_r3_dist_fold_value_pg,
+    sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create, sift_r3_dist_gflat_move, sift_r3_dist_row_to_dist_pg,
+    sift_rs_group_dist_dict_drain,
 };
 use crate::group::dist_dict::group_dist_dict_pairs_free;
 use crate::group::dist_fused::sift_rs_group_dist_fused_single;
@@ -19,6 +19,7 @@ use crate::group::dist_tiered::{
 use crate::leaf::group_dist_put_slot_prefix;
 use crate::leaf::sift_r3_dist_dict_exact;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group::SetIndex;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -43,18 +44,18 @@ pub(crate) unsafe fn group_dist_gflat_flush(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let set_r = &mut *set;
-        if set_r.dstate.gflat.is_null() {
+        let set_index = SetIndex::of(&*g, set);
+        let ds = &(*set).dstate;
+        if ds.gflat.is_null() {
             return Ok(());
         }
         let nd = (*g).ndist().max(0) as usize;
-        let gflats = opt_slice(set_r.dstate.gflat, nd);
-        let tiers = opt_slice_mut(set_r.dstate.tier, nd);
+        let (gflats, tiers) = (ds.gflat, ds.tier);
         for k in 0..nd {
-            if !gflats[k].is_null() {
-                crate::leaf::dist_rows::dist_gflat_move(&mut *g, set, k as u32)?;
+            if !(*gflats.add(k)).is_null() {
+                crate::leaf::dist_rows::dist_gflat_move(&mut *g, set_index, k as u32)?;
             }
-            tiers[k] = DIST_TIER_MOVED;
+            *tiers.add(k) = DIST_TIER_MOVED;
         }
     }
     Ok(())
@@ -80,7 +81,7 @@ pub(crate) unsafe fn group_dist_note_group(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = &mut *g;
-        group_dist_put_slot_prefix(g, set, None, s)?;
+        group_dist_put_slot_prefix(g, &*set, None, s)?;
         let d = crate::group::dist::group_dist_dist_of(g, set)?;
         crate::leaf::dist::dist_add_dkey(d.cast(), g.ndist() as u32, &g.dkey)
     }
@@ -109,13 +110,14 @@ pub unsafe fn sift_rs_group_dist_group_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
+        let set_index = SetIndex::of(&*g, set);
         let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let nxcols = (*a).nxcols;
         let v = &**argvec.add(j as usize);
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
                 if nxcols == 0 && v.ty() == SVEC_DICT32 {
-                    return sift_r3_dist_dict_rows(&mut *g, set, j, argvec, n);
+                    return sift_r3_dist_dict_rows(&mut *g, set_index, j, argvec, n);
                 }
                 let flat = !dist_by_row(&*a);
                 let slot = *(*g).dslot.add(j as usize) as u32;
@@ -142,7 +144,7 @@ pub unsafe fn sift_rs_group_dist_group_rows(
                         continue;
                     }
                     if d.is_null() {
-                        sift_r3_dist_row_to_dist_pg(&mut *g, set, j, argvec, r, sl_k)?;
+                        sift_r3_dist_row_to_dist_pg(&mut *g, set_index, j, argvec, r, sl_k)?;
                         continue;
                     }
                     (*dbatch).gid[m] = (*sl_k).ext_idx;
@@ -158,10 +160,10 @@ pub unsafe fn sift_rs_group_dist_group_rows(
                 if (done as usize) == m {
                     return Ok(());
                 }
-                sift_r3_dist_gflat_move(&mut *g, set, slot)?;
+                sift_r3_dist_gflat_move(&mut *g, set_index, slot)?;
                 for i in (done as usize)..m {
                     let k = usize::from((*dbatch).row[i]);
-                    sift_r3_dist_row_to_dist_pg(&mut *g, set, j, argvec, (*g).sel[k], (*g).slots[k])?;
+                    sift_r3_dist_row_to_dist_pg(&mut *g, set_index, j, argvec, (*g).sel[k], (*g).slots[k])?;
                 }
                 Ok(())
             })(),
@@ -353,13 +355,13 @@ pub unsafe fn group_dist_recycle(g: &mut CSiftAggGroup) {
         }
     }
 }
-pub(crate) unsafe fn group_dist_count(g: &CSiftAggGroup, k: u32) -> Result<u64, sift_host::SiftError> {
+pub(crate) unsafe fn group_dist_count(g: &mut CSiftAggGroup, k: u32) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let dist = (*g.set_ptr(0)).dstate.dist;
         if dist.is_null() {
             return Ok(0);
         }
-        crate::leaf::dist::dist_finish_d(dist.cast())?;
+        crate::leaf::dist::dist_finish_d(g, SetIndex::at(0))?;
         Ok(sift_distinct_count(dist.cast_const().cast(), k))
     }
 }
@@ -407,7 +409,7 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErr
                     let dist = (*set).dstate.dist;
                     if !dist.is_null() {
                         sift_distinct_set_budget(dist.cast(), dist_set_budget(g, set));
-                        sift_r3_dist_finish_d(dist)?;
+                        crate::leaf::dist::dist_finish_d(&mut *g, SetIndex::at(s as u32))?;
                     }
                     if (*set).nk == 0 {
                         let dicts = opt_slice((*set).dstate.dict, nd);

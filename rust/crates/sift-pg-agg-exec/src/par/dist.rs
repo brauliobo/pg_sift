@@ -94,7 +94,7 @@ unsafe extern "C" fn fused_sink(arg: *mut c_void, si: u32, fidx: u32, s: *const 
             } else {
                 let g = o.g;
                 let g = &mut *g;
-                group_dist_put_slot_prefix(g, set, None, s)?;
+                group_dist_put_slot_prefix(g, &*set, None, s)?;
                 pl = g.dkey.len - 4;
                 pref_hash(set, g.dkey.buf.add(4), pl)
             };
@@ -465,7 +465,7 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
             if set.nk == 0 && !set.dstate.flat.is_null() && !(*set.dstate.flat.add(sl as usize)).is_null() {
                 return Ok(sift_du64_count((*set.dstate.flat.add(sl as usize)).cast()));
             }
-            group_dist_count(&*g_ptr, sl)
+            group_dist_count(&mut *g_ptr, sl)
         })
     }
 }

@@ -72,11 +72,12 @@ pub(crate) unsafe fn group_rec_state(
         }
         let tl = (*set).tlht.cast::<CSiftTwoLevelHT>();
         if tl.is_null() {
-            let ht = &raw mut (*set).ht;
-            let slot = group_slot_of(&mut *g, set, ht, key, strings.cast(), nulls)?;
+            let (layout, ht) = crate::spill::group::SetKeys::split(&mut *set);
+            let slot = group_slot_of(&mut *g, layout, ht, key, strings.cast(), nulls)?;
             return Ok((*ht).state_ptr(slot));
         }
-        prepare_inline_key(&mut *g, set, key, nulls);
+        let (layout, _) = crate::spill::group::SetKeys::split(&mut *set);
+        prepare_inline_key(&mut *g, layout, key, nulls);
         crate::hash::twolevel::upsert_batch(
             &mut *tl,
             (*g).hash.as_ptr(),

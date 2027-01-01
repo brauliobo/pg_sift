@@ -2,7 +2,7 @@ use crate::abi::par::SIFT_BUDGET_HASH_MEM;
 use crate::abi::spec::CSiftAggCall;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
-use crate::distinct::exact::{DistinctFullStats, RsDistinct};
+use crate::distinct::exact::{DistinctFullStats, DistinctOutput, RsDistinct};
 use crate::distinct::fused_spill::RsFusedSpill;
 use crate::distinct::group_keys::GroupKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
@@ -12,7 +12,9 @@ use crate::group::summary::group_dist_note_peak;
 use crate::host::sift_mem_raw_bytes;
 use crate::pg::externs::sift_rs_owned_drop;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group::SetIndex;
 use crate::spill::group::group_keys_take;
+use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -27,11 +29,10 @@ pub struct DistinctWrap {
     cx: McxtRef<'static>,
     own: *mut SiftRsOwned,
     rs: RsDistinct,
-    pub set: *mut CAggSet,
-    grouped: bool,
+    emitting_bytes: Cell<Option<u64>>,
 }
 pub unsafe fn sift_distinct_bytes(d: *const DistinctWrap) -> u64 {
-    unsafe { (*d).rs.bytes_used() }
+    unsafe { (*d).emitting_bytes.get().unwrap_or_else(|| (*d).rs.bytes_used()) }
 }
 pub unsafe fn sift_distinct_count(d: *const DistinctWrap, slot: u32) -> u64 {
     unsafe { (*d).rs.count_of(slot) }
@@ -93,10 +94,6 @@ pub unsafe fn sift_fused_spill_stats(
         *peak = stats.peak_bytes.max(*peak);
     }
 }
-/// How the counters of `set` compare its groups.
-pub(crate) unsafe fn group_keys_of(g: &CSiftAggGroup, set: *const CAggSet) -> GroupKeys {
-    unsafe { if (*set).nk > 0 && !g.gkeys.is_null() { GroupKeys::of_set(set) } else { GroupKeys::BYTES } }
-}
 #[inline]
 fn pack_hash(ik: &CSiftInlineKey16) -> u64 {
     sift_ht::hash1(ik.u64s[0] ^ sift_ht::hash1(ik.u64s[1]))
@@ -142,7 +139,7 @@ pub unsafe fn dkey_append_row(
 }
 pub unsafe fn call_dist_put(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     slot: u32,
     buf: *const u8,
     len: u32,
@@ -151,52 +148,49 @@ pub unsafe fn call_dist_put(
 }
 pub(crate) unsafe fn try_call_dist_put(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     slot: u32,
     buf: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if let Some(put_fn) = g.dist_put {
-            let set_idx = set.offset_from(g.set_ptr(0)) as u32;
+            let set_idx = set.ordinal();
             return super::direct::try_pg(|| {
                 put_fn(g.dist_arg, set_idx, slot, buf.cast(), len);
             });
         }
-        let d = group_dist_dist_of(g, set)?;
+        let d = group_dist_dist_of(g, g.set_ptr(set.ordinal() as usize))?;
         dist_add_raw(d.cast(), slot, buf.cast(), len)
     }
 }
 pub fn sift_r3_dist_hash_budget() -> u64 {
     sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64
 }
-pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {
-    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gkeys, k) }
-}
 pub(crate) unsafe fn dist_group_state(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &mut CAggSet,
     prefix: *const u8,
     plen: u32,
     out: &mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     use crate::hash::table::{InsertKey, ht_probe_insert, reserve, upsert_batch};
     unsafe {
-        let set = &mut *set;
         let nulls = prefix.cast::<u64>().read_unaligned();
-        let ht = &raw mut set.ht;
         let mut slot = ptr::null_mut();
         if !(*g).gkeys.is_null() {
             let mut keys = prefix.add(16).cast::<c_char>();
-            slot = group_keys_take(g, set, ht, nulls, &mut keys)?;
+            let (layout, table) = crate::spill::group::SetKeys::split(set);
+            slot = group_keys_take(g, layout, table, nulls, &mut keys)?;
         } else {
-            reserve(&mut *ht, 1)?;
+            let ht = &mut set.ht;
+            reserve(ht, 1)?;
             let data = prefix.add(8);
             if set.wide {
                 let len = plen - 8;
                 let hash = sift_ht::hash1(sift_ht::hash_bytes(crate::guard::opt_slice(data, len as usize)) ^ nulls);
                 let key = InsertKey::Wide(data, len, ptr::null(), 0, nulls);
-                (slot, _) = ht_probe_insert(&mut *ht, hash, key, false)?;
+                (slot, _) = ht_probe_insert(ht, hash, key, false)?;
             } else {
                 let (key, hash) = if set.packed {
                     let key = data.cast::<CSiftInlineKey16>().read_unaligned();
@@ -205,28 +199,29 @@ pub(crate) unsafe fn dist_group_state(
                     let value = data.cast::<u64>().read_unaligned();
                     ([value, nulls], sift_ht::hash1(value))
                 };
-                upsert_batch(&mut *ht, &hash, &key, 1, &mut slot)?;
+                upsert_batch(ht, &hash, &key, 1, &mut slot)?;
             }
         }
-        *out = (*ht).state_ptr(slot);
+        *out = set.ht.state_ptr(slot);
         Ok(())
     }
 }
 pub(crate) use crate::spill::group_ops::sift_rs_group_spill_if_over as dist_spill_if_over;
 pub(crate) unsafe fn dist_create_for_set(
     g: &CSiftAggGroup,
-    set: *mut CAggSet,
+    set: &CAggSet,
     budget: u64,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let grouped = (*set).nk > 0;
+        let grouped = set.nk > 0;
         let cx = McxtRef::from_raw(g.cx);
-        let mut rs = RsDistinct::new(cx, group_keys_of(g, set), budget, grouped);
+        let mut rs = RsDistinct::new(cx, GroupKeys::for_set(g, set), budget, grouped);
         if !g.dvalued.is_null() {
             rs.visit_values(opt_slice(g.dvalued, g.dvalued_words as usize));
         }
-        let (wrap, own) = pg_own_box(g.cx, DistinctWrap { cx, own: ptr::null_mut(), rs, set, grouped })?;
+        let (wrap, own) =
+            pg_own_box(g.cx, DistinctWrap { cx, own: ptr::null_mut(), rs, emitting_bytes: Cell::new(None) })?;
         (*wrap).own = own;
         *out = wrap.cast();
         Ok(())
@@ -268,44 +263,51 @@ pub(crate) unsafe fn dist_add_dkey(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { dist_add_raw(d.cast(), slot, (*k).buf.cast(), (*k).len) }
 }
-pub unsafe fn sift_r3_dist_finish_d(d: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_finish_d(d.cast()) }
-}
-pub(crate) unsafe fn dist_finish_d(d: *mut DistinctWrap) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn dist_finish_d(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let w = &mut *d;
-        let set = w.set;
-        let g = (*set).owner;
-        let grouped = w.grouped;
-        w.rs.finish_all(
-            &mut |slot, pfx, cnt| {
-                if !grouped || dist_valued(&*g, slot) {
+        let set = &*g.set_ptr(index.ordinal() as usize);
+        let grouped = set.nk > 0;
+        let d = set.dstate.dist.cast::<DistinctWrap>();
+        // The spill callback reads the charge while the counter is borrowed for emission.
+        let charge = &(*d).emitting_bytes;
+        let result = (*d).rs.finish_all(charge, &mut |slot, output| match output {
+            DistinctOutput::Group(pfx, cnt) => {
+                if !grouped || dist_valued(g, slot) {
                     return Ok(());
                 }
                 let mut state = ptr::null_mut();
-                dist_group_state(&mut *g, set, pfx.as_ptr(), pfx.len() as u32, &mut state)?;
-                if slot < (*g).ndist() as u32 {
-                    let agg_i = (*g).daggs()[slot as usize] as usize;
-                    let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<Acc>();
+                dist_group_state(
+                    g,
+                    &mut *g.set_ptr(index.ordinal() as usize),
+                    pfx.as_ptr(),
+                    pfx.len() as u32,
+                    &mut state,
+                )?;
+                if slot < g.ndist() as u32 {
+                    let agg_i = g.daggs()[slot as usize] as usize;
+                    let acc = state.add(*g.off.add(agg_i) as usize).cast::<Acc>();
                     (*acc).v0 = (*acc).v0.wrapping_add(cnt);
                 }
-                crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)
-            },
-            &mut |slot, key| try_value_visit_one(&mut *g, set, slot, key.as_ptr()),
-        )
+                crate::spill::group_ops::sift_rs_group_spill_if_over(g)
+            }
+            DistinctOutput::Value(key) => try_value_visit_one(g, index, slot, key.as_ptr()),
+        });
+        charge.set(None);
+        result
     }
 }
 unsafe fn try_value_visit_one(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    index: SetIndex,
     slot: u32,
     k: *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let set = &mut *g.set_ptr(index.ordinal() as usize);
         let agg_idx = g.daggs()[slot as usize] as usize;
         let a = (*g.spec).calls.as_ptr().add(agg_idx);
-        let (acc, valp) = if (*set).nk == 0 {
-            ((*set).plain.add(agg_idx), k)
+        let (acc, valp) = if set.nk == 0 {
+            (set.plain.add(agg_idx), k)
         } else {
             let mut plen = 0u32;
             sift_pg_base::guard::copy_opt(k, (&raw mut plen).cast::<u8>(), size_of::<u32>());
@@ -334,7 +336,7 @@ unsafe fn try_value_visit_one(
             (*acc).v1 = (sum >> 64) as i64;
         }
         (*acc).n += 1;
-        if (*set).nk > 0 {
+        if set.nk > 0 {
             return crate::spill::group_ops::sift_rs_group_spill_if_over(g);
         }
         Ok(())
@@ -382,13 +384,12 @@ unsafe extern "C" fn move_value_cb(arg: *mut c_void, v: u64) {
 }
 pub unsafe fn sift_r3_dist_flat_move(
     g: &mut CSiftAggGroup,
-    set: *mut CAggSet,
+    set: SetIndex,
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let d = group_dist_dist_of(g, set)?;
-        let set = &*set;
-        let flat_p = set.dstate.flat.add(slot as usize);
+        let d = group_dist_dist_of(g, g.set_ptr(set.ordinal() as usize))?;
+        let flat_p = set.get(g).dstate.flat.add(slot as usize);
         let mut ctx = FlatMoveCtx { d: d.cast(), slot, err: None };
         super::direct::try_pg(|| {
             crate::pipe::pg_exec::sift_du64_each(
@@ -405,7 +406,7 @@ pub unsafe fn sift_r3_dist_flat_move(
             crate::pipe::pg_exec::sift_du64_free((*flat_p).cast());
         });
         *flat_p = ptr::null_mut();
-        *set.dstate.flat_moved.add(slot as usize) = true;
+        *set.get(g).dstate.flat_moved.add(slot as usize) = true;
         res
     }
 }
