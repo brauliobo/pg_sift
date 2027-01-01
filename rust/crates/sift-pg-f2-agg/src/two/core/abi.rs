@@ -1,11 +1,13 @@
 use crate::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggFilterDim};
 use crate::preagg::elem::CSiftPreaggPredBind;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS};
+use crate::preagg::elem::range::MatchRows;
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, PgList};
+use sift_f2_agg::bound_agg::BoundAgg;
 pub use sift_f2_agg::two_abi_consts::*;
 pub use sift_f2_agg::two_abi_types::{
     CSiftPreaggElemEnum, CSiftPreaggFamilyCubeMeta, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr, CTwoUnCol,
@@ -17,6 +19,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAgg
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 pub use sift_pg_f2_scope::shared::CInterval;
@@ -24,8 +27,9 @@ pub use sift_pg_f2_scope::shared::TWO_MAX_KEYS;
 pub use sift_pg_f2_scope::shared::{
     TWO_MAX_AGGS, TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_STAR_MAX_PAY, TWO_XELEM_COLS,
 };
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,7 +101,6 @@ pub struct CTwoPartBind {
     pub mapped_zones_done: bool,
     pub enum_used: bool,
     pub _pad5: [u8; 6],
-    pub enum_hash: [u64; TWO_MAX_AGGS],
     pub comp_cube: c_int,
     pub comp_filter_dim: c_int,
     pub comp_nn_meas: c_int,
@@ -105,12 +108,8 @@ pub struct CTwoPartBind {
     pub comp_is_str: bool,
     pub _pad6: [u8; 3],
     pub filter_code: [i64; TWO_MAX_AGGS],
-    pub meas: [c_int; TWO_MAX_AGGS],
-    pub dist_mode: [u8; TWO_MAX_AGGS],
-    pub dist: [c_int; TWO_MAX_AGGS],
-    pub dist_str: [bool; TWO_MAX_AGGS],
-    pub bin_mask: [u8; TWO_MAX_AGGS],
-    pub dist_zones: [*const CSiftZone; TWO_MAX_AGGS],
+    pub aggs: [BoundAgg; TWO_MAX_AGGS],
+    pub dist_zones: [*const SiftZone; TWO_MAX_AGGS],
     pub dist_zones_done: [bool; TWO_MAX_AGGS],
     pub pbind: CSiftPreaggPredBind,
     pub eb: CSiftPreaggElemBind,
@@ -179,7 +178,7 @@ pub struct CTwoSpineState {
     pub _pad4: [u8; 8],
 }
 #[repr(C, align(16))]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CTwoPreaggCtx {
     pub served: *mut c_void,
     pub u: *mut CTwoUnRun,
@@ -214,9 +213,7 @@ pub struct CTwoPreaggCtx {
     pub rvec: [CSiftVec; TWO_MAX_KEYS],
     pub rvalid: [*mut u64; TWO_MAX_KEYS],
     pub psets: *mut c_void,
-    pub match_rows: *mut u32,
-    pub match_cap: u32,
-    pub _pad3: [u8; 4],
+    pub match_rows: MatchRows,
     pub ev: [CSiftVec; TWO_XELEM_COLS],
     pub kv_buf: [CSiftVec; TWO_MAX_KEYS],
     pub keyvec: [*mut CSiftVec; TWO_MAX_KEYS],
@@ -232,7 +229,7 @@ pub struct CTwoPreaggCtx {
     pub validation_mem: CSiftMemTracker,
     pub gcx: *mut HostMemCtx,
     pub gran_scratch_cx: *mut HostMemCtx,
-    pub star_in: *mut c_void,
+    pub star_in: *mut CTwoStarIn,
     pub batch: *mut c_void,
     pub shared: *mut c_void,
     pub part_gen: u64,
@@ -361,7 +358,7 @@ pub struct CTwoPullSpec {
     pub _pad1: [u8; 4],
     pub pred: *const SiftColPred,
     pub _pad2: [u8; 32],
-    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftF2GranOffer) -> bool>,
+    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, &GranuleOffer<'_>) -> bool>,
     pub gran_flush: Option<unsafe extern "C" fn(*mut c_void)>,
     pub gran_arg: *mut c_void,
     pub gran_bail: *mut bool,
@@ -412,6 +409,16 @@ pub struct CTwoUnRun {
     pub _pad13: [u8; 5784],
 }
 sift_pg_base::from_zeros!(CTwoUnRun);
+/// The sorted distinct values of one `IN` list, kept for the whole read.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CTwoStarIn {
+    pub src: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue,
+    pub nsrc: c_int,
+    pub vals: *const i64,
+    pub n: u16,
+}
+const _: () = assert!(size_of::<CTwoStarIn>() == 32);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPlanPrefix {
@@ -438,3 +445,19 @@ pub struct CSiftPreaggFamilyMeta {
 }
 sift_pg_base::from_zeros!(CSiftPreaggFamilyMeta);
 pub use super::abi_ops::*;
+impl CTwoPreaggCtx {
+    /// The payloads of the range table that the keys read, by key.
+    pub(crate) fn period_pays(&self) -> &[c_int] {
+        // SAFETY: an open run has its outer spec.
+        &self.rpay[..unsafe { (&*self.outer_spec).keys.count() }.max(0) as usize]
+    }
+    /// The range table of the run.
+    ///
+    /// # Safety
+    /// The run is open, and its range table stays as it is for `'a`.
+    pub(crate) unsafe fn range_table<'a>(&self) -> Option<StarDimView<'a>> {
+        let d = usize::try_from(self.range_dim).ok()?;
+        // SAFETY: the caller promises an open run, whose pipe has valid or null dimensions.
+        unsafe { StarDimView::from_raw((&(*(*self.u).pipe).dim)[d]) }
+    }
+}

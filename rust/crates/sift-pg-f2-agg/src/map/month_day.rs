@@ -1,16 +1,15 @@
-use sift_pg_base::pg::mem::palloc_aligned_in_checked;
-
-use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
+use crate::preagg::elem::range::whole_months;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
-    sift_agg_preagg_split_month_day,
+    CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, split_month_day,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
-use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
+use sift_pg_agg_plan::plan::views::StarDimView;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
 pub const MAP_RANGE_MD_PERIODS: usize = 16;
 pub const MAP_RANGE_MD_BOUNDARY: usize = 32;
@@ -58,65 +57,34 @@ pub fn sift_agg_map_month_day_split_ok(sp: &CSiftPreaggMonthDaySplit) -> bool {
     }
     true
 }
-pub(crate) unsafe fn sift_agg_map_split_range_dim(
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    out: &mut CMapRangeMonthDaySplit,
-) -> bool {
-    unsafe {
-        let mut res = CMapRangeMonthDaySplit::default();
-        if rdim.is_null() {
-            *out = res;
-            return false;
-        }
-        let nrng = crate::abi_readers::rdim_nrng(rdim);
-        let disjoint = crate::abi_readers::rdim_disjoint(&*rdim);
-        if nrng == 0 || (nrng as usize) > MAP_RANGE_MD_PERIODS || !disjoint {
-            *out = res;
-            return false;
-        }
-        if sift_agg_preagg_range_month_aligned(rdim) {
-            *out = res;
-            return false;
-        }
-        let (mut interior_days, mut boundary_days) = (0i64, 0i64);
-        for r in 0..nrng {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !sift_star_dim_range(rdim, r, &mut lo, &mut hi)
-                || lo < SIFT_PAG_MONTH_DAY_MIN
-                || hi > SIFT_PAG_MONTH_DAY_MAX
-            {
-                *out = res;
-                return false;
-            }
-            let mut ps = CSiftPreaggMonthDaySplit::default();
-            if !sift_agg_preagg_split_month_day(lo as i32, hi as i32, &mut ps) {
-                *out = res;
-                return false;
-            }
-            let ord = crate::abi_readers::rdim_ord(rdim, r);
-            if ps.has_interior {
-                let idx = res.ninterior as usize;
-                res.interior[idx] = CMapRangeSubSpan { lo: ps.interior_lo, hi: ps.interior_hi, row: ord };
-                res.ninterior += 1;
-                interior_days += i64::from(ps.interior_hi) - i64::from(ps.interior_lo) + 1;
-            }
-            for b in 0..ps.nboundary.min(2) as usize {
-                if (res.nboundary as usize) >= MAP_RANGE_MD_BOUNDARY {
-                    *out = res;
-                    return false;
-                }
-                let idx = res.nboundary as usize;
-                res.boundary[idx] = CMapRangeSubSpan { lo: ps.boundary[b].lo, hi: ps.boundary[b].hi, row: ord };
-                res.nboundary += 1;
-                boundary_days += i64::from(ps.boundary[b].hi) - i64::from(ps.boundary[b].lo) + 1;
-            }
-        }
-        *out = res;
-        res.ninterior > 0 && res.nboundary > 0 && interior_days > boundary_days
+/// Splits disjoint periods into whole months and the days around them; false when that does not pay.
+pub(crate) fn sift_agg_map_split_range_dim(rdim: StarDimView<'_>) -> Option<CMapRangeMonthDaySplit> {
+    let mut out = CMapRangeMonthDaySplit::default();
+    let n = rdim.nperiods();
+    if n == 0 || n > MAP_RANGE_MD_PERIODS || !rdim.as_raw().rng_disjoint || whole_months(rdim) {
+        return None;
     }
+    let (mut interior_days, mut boundary_days) = (0i64, 0i64);
+    for r in 0..n {
+        let p = rdim.period(r).filter(|p| p.lo >= SIFT_PAG_MONTH_DAY_MIN && p.hi <= SIFT_PAG_MONTH_DAY_MAX)?;
+        let ps = split_month_day(p.lo as i32, p.hi as i32)?;
+        if ps.has_interior {
+            out.interior[out.ninterior as usize] =
+                CMapRangeSubSpan { lo: ps.interior_lo, hi: ps.interior_hi, row: p.row };
+            out.ninterior += 1;
+            interior_days += i64::from(ps.interior_hi) - i64::from(ps.interior_lo) + 1;
+        }
+        for b in &ps.boundary[..ps.nboundary.clamp(0, 2) as usize] {
+            out.boundary[out.nboundary as usize] = CMapRangeSubSpan { lo: b.lo, hi: b.hi, row: p.row };
+            out.nboundary += 1;
+            boundary_days += i64::from(b.hi) - i64::from(b.lo) + 1;
+        }
+    }
+    (out.ninterior > 0 && out.nboundary > 0 && interior_days > boundary_days).then_some(out)
 }
+const _: () = assert!(MAP_RANGE_MD_BOUNDARY >= 2 * MAP_RANGE_MD_PERIODS);
 pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
-    orig: *const c_void,
+    orig: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     spans: *const CMapRangeSubSpan,
     nspans: c_int,
     sub_out: *mut c_void,
@@ -164,7 +132,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     }
 }
 pub(crate) unsafe fn sift_agg_map_classify_range_zone(
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    rdim: StarDimView<'_>,
     sp: &CMapRangeMonthDaySplit,
     rz: *const SiftZone,
     skip_month: &mut bool,
@@ -181,20 +149,8 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
         let zr = &*rz;
         let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
         if zr.nnull == 0 {
-            let (mut any_ov, mut straddle) = (false, false);
-            let nrng = crate::abi_readers::rdim_nrng(rdim);
-            for r in 0..nrng {
-                let (mut lo, mut hi) = (0i64, 0i64);
-                if !sift_star_dim_range(rdim, r, &mut lo, &mut hi) || zmax < lo || zmin > hi {
-                    continue;
-                }
-                any_ov = true;
-                if zmin < lo || zmax > hi {
-                    straddle = true;
-                    break;
-                }
-            }
-            if any_ov && !straddle {
+            let mut touching = rdim.periods().filter(|p| p.overlaps(zmin, zmax)).peekable();
+            if touching.peek().is_some() && touching.all(|p| p.covers(zmin, zmax)) {
                 *skip_month = false;
                 *prefer_month = true;
                 *try_combine = false;
@@ -221,7 +177,7 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
 }
 pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     cx: *mut HostMemCtx,
-    o: *const CSiftF2GranOffer,
+    or: &GranuleOffer<'_>,
     preds: *mut SiftColPred,
     npred: c_int,
     range_leaf: c_int,
@@ -229,19 +185,17 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     hull_hi: i64,
     tmp_lo: &mut SiftColValue,
     tmp_hi: &mut SiftColValue,
-    sub_o: &mut CSiftF2GranOffer,
+    decided: &mut Vec<bool>,
     orig_preds_out: &mut *mut SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe {
         *orig_preds_out = ptr::null_mut();
-        if preds.is_null() || npred <= 0 || o.is_null() {
+        if preds.is_null() || npred <= 0 {
             return Ok(false);
         }
         (*tmp_lo).v.i = hull_lo;
         (*tmp_hi).v.i = hull_hi;
-        let or = &*o;
         let mut orig_preds: *mut SiftColPred = ptr::null_mut();
-        let mut sub_decided: *mut bool = ptr::null_mut();
         let mut rewrote = false;
         for k in 0..npred as usize {
             let p = &mut *preds.add(k);
@@ -265,19 +219,17 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
             if !rewrote {
                 let pbytes = (npred as usize) * size_of::<SiftColPred>();
                 orig_preds = palloc_aligned_in_checked(cx, pbytes, 8, false)?.cast::<SiftColPred>();
+
                 sift_pg_base::guard::copy_opt(preds, orig_preds, npred as usize);
-                if or.npreds == npred && !or.decided.is_null() {
-                    sub_decided = palloc_aligned_in_checked(cx, npred as usize, 1, false)?.cast::<bool>();
-                    sift_pg_base::guard::copy_opt(or.decided, sub_decided, npred as usize);
-                    sub_o.decided = sub_decided;
+                if or.preds().len() == npred as usize {
+                    decided.extend_from_slice(or.decided());
                 }
-                sub_o.rows_pass = false;
                 rewrote = true;
             }
             p.op = if is_lo { SIFT_COL_CMP_GE } else { SIFT_COL_CMP_LE };
             p.vals = if is_lo { tmp_lo } else { tmp_hi };
-            if !sub_decided.is_null() {
-                *sub_decided.add(k) = false;
+            if let Some(d) = decided.get_mut(k) {
+                *d = false;
             }
         }
         *orig_preds_out = orig_preds;

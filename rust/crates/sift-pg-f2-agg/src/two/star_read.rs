@@ -1,67 +1,59 @@
-pub(crate) use crate::leaf::ops::{sift_f2e_pg_two_star_in_values, sift_f2e_pg_two_star_read_view};
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_INT64,
-    SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, calendar_date_timestamp, pag_date_month,
+    CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
+    SIFT_PREAGG_MAX_DIMS, calendar_date_timestamp, pag_date_month,
 };
-use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::{sift_agg_preagg_apply_pred_bound, sift_agg_preagg_tighten_bound};
+use crate::two::core::abi::CTwoStarIn;
 use crate::two::core::abi::{
-    CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY,
-    TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_XELEM_COLS,
+    CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_XELEM_COLS,
 };
 use crate::two::shared::cache::TwoSharedScanState;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
+use sift_abi::sorted::sort_dedup;
+use sift_f2_agg::bound_agg::DistSource;
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_agg_plan::plan::views::Period;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes_seeded;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_base::pg::error::pg_try;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDimBound;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-/// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/journal.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggDimBound {
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub require_nonnull: bool,
-    pub require_null: bool,
-    pub nspans: u16,
-    pub span_lo: *const i64,
-    pub span_hi: *const i64,
-}
-/// C-ABI mirror of `SiftPreaggReadSpec` (`src/col/f2/journal.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggReadSpec {
-    pub dim_mask: u16,
-    pub meas_mask: u16,
-    pub dist_mask: u64,
-    pub sketch_mask: u16,
-    pub need_bins: bool,
-    pub need_fact: bool,
-    pub soa_only: bool,
-    pub bound_mask: u16,
-    pub dim_bound: [CSiftPreaggDimBound; SIFT_PREAGG_MAX_DIMS],
-    pub max_stored_work: f64,
-    pub cell_work: f64,
-    pub budget_exceeded: *mut bool,
-    pub slice_wlen: *mut u64,
-    pub budget_work: *mut f64,
-    pub budget_all_blocks: *mut bool,
-}
-sift_pg_base::from_zeros!(CSiftPreaggReadSpec);
-#[derive(Copy, Clone, Debug)]
-pub struct CTwoStarReadView {
-    pub pred: *const SiftColPred,
-    pub npred: c_int,
-    pub pred_dim: *const c_int,
-    pub dict: *const CSiftKeyDict,
+/// The distinct values of `list`, the IN list of predicate `k`, in order, or `None` when the budget has no room for them.
+///
+/// # Safety
+/// `cr` is a prepared run and `list` lives as long as it.
+unsafe fn in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> {
+    unsafe {
+        if cr.star_in.is_null() {
+            let npred = (&*cr.u).ps.npred.max(1) as usize;
+            cr.star_in = sift_pg_base::pg::mem::alloc_typed_in(cr.gcx, npred, true)?;
+        }
+        let slot = &mut *cr.star_in.add(k);
+        if slot.src != list.as_ptr() || slot.nsrc as usize != list.len() {
+            let (mem, bytes) = ((&raw mut cr.validation_mem).cast(), (list.len() * size_of::<i64>()) as u64);
+            let mut full = leaf::primitives::MemWouldExceed::new(mem, bytes);
+            pg_try(|eb| full.call(eb))?;
+            if full.flag0 {
+                return Ok(None);
+            }
+            let mut room = leaf::primitives::MemAlloc::new(mem, bytes);
+            pg_try(|eb| room.call(eb))?;
+            let vals = room.arg0.cast::<i64>();
+            let sorted = opt_slice_mut(vals, list.len());
+            sorted.iter_mut().zip(list).for_each(|(to, from)| *to = from.v.i);
+            let n = sort_dedup(sorted) as u16;
+            *slot = CTwoStarIn { src: list.as_ptr(), nsrc: list.len() as c_int, vals, n };
+        }
+        Ok(Some(*slot))
+    }
 }
 #[derive(Default)]
 pub(crate) struct StarReadScratch {
@@ -88,7 +80,7 @@ impl ProjMasks {
         self.need_fact |= other.need_fact;
     }
     #[inline]
-    pub(crate) fn apply_to(self, spec: &mut CSiftPreaggReadSpec) {
+    pub(crate) fn apply_to(self, spec: &mut SiftPreaggReadSpec) {
         spec.dim_mask = self.dim_mask;
         spec.meas_mask = self.meas_mask;
         spec.dist_mask = self.dist_mask;
@@ -98,7 +90,7 @@ impl ProjMasks {
     }
 }
 const _: () = {
-    assert!(size_of::<CSiftPreaggDimBound>() == 48);
+    assert!(size_of::<SiftPreaggDimBound>() == 48);
 };
 #[inline]
 fn mark_dim(mask: &mut u16, d: c_int, ndims: usize) {
@@ -155,7 +147,7 @@ pub(crate) unsafe fn compute_arm_proj_masks(
             }
         }
         if !ctx.outer_spec.is_null() {
-            let nkeys = (*ctx.outer_spec).keys.count().clamp(0, TWO_MAX_KEYS as c_int) as usize;
+            let nkeys = (&*ctx.outer_spec).keys.count().clamp(0, TWO_MAX_KEYS as c_int) as usize;
             for i in 0..nkeys {
                 mark_dim(&mut m.dim_mask, ctx.pb.attr_dim[i], ndims);
             }
@@ -187,7 +179,7 @@ pub(crate) unsafe fn compute_arm_proj_masks(
         if !ctx.plan.is_null() {
             let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
             for j in 0..na {
-                let pm = ctx.pb.meas[j];
+                let pm = ctx.pb.aggs[j].meas;
                 if pm >= 0 && (pm as usize) < nmeas {
                     m.meas_mask |= 1u16 << (pm as u32);
                 }
@@ -195,13 +187,12 @@ pub(crate) unsafe fn compute_arm_proj_masks(
                 if (agg.src as u8) == STWO_AGG_BIN_COUNT || agg.has_bin {
                     m.need_bins = true;
                 }
-                let dm = ctx.pb.dist_mode[j];
-                let d = ctx.pb.dist[j];
-                if dm == TWO_DIST_SRC_DIM {
+                let bound = &ctx.pb.aggs[j];
+                if let DistSource::Dim(d) = bound.dist {
                     mark_dim(&mut m.dim_mask, d, ndims);
-                } else if dm == TWO_DIST_SRC_LIST && d >= 0 {
+                } else if let DistSource::List(d) = bound.dist {
                     if cd.bin_meas != 0 {
-                        let bm = ctx.pb.bin_mask[j];
+                        let bm = bound.bin_mask;
                         for b in 0..6usize {
                             if bm == 0 || ((bm >> b) & 1) != 0 {
                                 let slot = (d as usize) * 6 + b;
@@ -251,7 +242,7 @@ pub(crate) unsafe fn merge_shared_proj_masks(
 unsafe fn apply_range_dim_spans(
     ctx: &CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
-    spec: &mut CSiftPreaggReadSpec,
+    spec: &mut SiftPreaggReadSpec,
     scratch: &mut StarReadScratch,
 ) {
     if ctx.range_dim < 0 || ctx.pb.eb.range_month_dim < 0 || ctx.u.is_null() {
@@ -261,10 +252,9 @@ unsafe fn apply_range_dim_spans(
         if (*ctx.u).pipe.is_null() {
             return;
         }
-        let rdim = (*(*ctx.u).pipe).dim[ctx.range_dim as usize];
-        if rdim.is_null() {
+        let Some(rdim) = ctx.range_table() else {
             return;
-        }
+        };
         let rd = ctx.pb.eb.range_month_dim;
         let rdu = rd as usize;
         if rdu >= usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
@@ -274,17 +264,15 @@ unsafe fn apply_range_dim_spans(
         if kind != SIFT_PDIM_INT64 && kind != TWO_PDIM_DATE_DAY && kind != SIFT_PDIM_MONTH {
             return;
         }
-        let nrng = crate::abi_readers::rdim_nrng(rdim);
-        if nrng <= 0 {
+        if rdim.nperiods() == 0 {
             sift_agg_preagg_tighten_bound(spec, rd, false, true, true, 1, true, 0);
             return;
         }
-        let mut spans: Vec<(i64, i64)> = Vec::with_capacity(nrng as usize);
-        for r in 0..nrng {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !sift_star_dim_range(rdim, r, &mut lo, &mut hi) {
+        let mut spans: Vec<(i64, i64)> = Vec::with_capacity(rdim.nperiods());
+        for r in 0..rdim.nperiods() {
+            let Some(Period { lo, hi, .. }) = rdim.period(r) else {
                 return;
-            }
+            };
             let (klo, khi) = if kind == SIFT_PDIM_INT64 {
                 (lo, hi)
             } else if kind == TWO_PDIM_DATE_DAY {
@@ -336,7 +324,7 @@ unsafe fn apply_range_dim_spans(
         }
     }
 }
-pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
+pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &SiftPreaggReadSpec) -> u64 {
     unsafe {
         let proj: [u64; 7] = [
             u64::from(spec.dim_mask),
@@ -376,50 +364,43 @@ pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> 
 }
 pub(crate) unsafe fn two_preagg_star_read_spec(
     ctx: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
-    spec: *mut CSiftPreaggReadSpec,
+    spec: *mut SiftPreaggReadSpec,
     scratch: &mut StarReadScratch,
     key: &mut u64,
-) -> Result<*const CSiftPreaggReadSpec, SiftError> {
+) -> Result<*const SiftPreaggReadSpec, SiftError> {
     unsafe {
         *key = 0;
-        if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
+        if ctx.is_null() || cd.is_null() || spec.is_null() {
             return Ok(ptr::null());
         }
-        let ctxr = &*ctx.cast::<CTwoPreaggCtx>();
-        let rows_pass = (*o).rows_pass;
-        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>()).fill(0);
+        let ctx = &mut *ctx.cast::<CTwoPreaggCtx>();
+        let rows_pass = o.rows_pass();
+        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<SiftPreaggReadSpec>()).fill(0);
         let (cdr, spr) = (&*cd, &mut *spec);
-        if !rows_pass {
-            let mut sv = CTwoStarReadView { pred: ptr::null(), npred: 0, pred_dim: ptr::null(), dict: ptr::null() };
-            sift_f2e_pg_two_star_read_view(ctx, &mut sv);
-            if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
-                let preds = opt_slice(sv.pred, sv.npred as usize);
-                for (k, p) in preds.iter().enumerate() {
-                    let d = *sv.pred_dim.add(k);
-                    if d < 0 {
-                        continue;
-                    }
-                    sift_agg_preagg_apply_pred_bound(cd, sv.dict, d, p, spec);
-                    let du = d as usize;
-                    let b = &mut spr.dim_bound[du];
-                    if p.op == SIFT_COL_CMP_IN
-                        && cdr.dim_kind[du] == SIFT_PDIM_INT64
-                        && b.nspans == 0
-                        && p.nvals > 1
-                        && p.nvals <= c_int::from(u16::MAX)
-                    {
-                        let (vals, nsp) = sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals)?;
-                        if !vals.is_null() {
-                            b.nspans = nsp;
-                            b.span_lo = vals;
-                            b.span_hi = vals;
-                        }
-                    }
+        let ps = &(&*ctx.u).ps;
+        if !rows_pass && !ctx.pb.eb.pred_dim.is_null() {
+            for (k, p) in opt_slice(ps.pred, ps.npred.max(0) as usize).iter().enumerate() {
+                let d = *ctx.pb.eb.pred_dim.add(k);
+                if d < 0 {
+                    continue;
+                }
+                sift_agg_preagg_apply_pred_bound(cd, ctx.pb.dict.as_ptr(), d, p, spec);
+                let du = d as usize;
+                let b = &mut spr.dim_bound[du];
+                if p.op == SIFT_COL_CMP_IN
+                    && cdr.dim_kind[du] == SIFT_PDIM_INT64
+                    && b.nspans == 0
+                    && p.nvals > 1
+                    && p.nvals <= c_int::from(u16::MAX)
+                    && let Some(vals) = in_values(ctx, k, opt_slice(p.vals, p.nvals as usize))?
+                {
+                    (b.nspans, b.span_lo, b.span_hi) = (vals.n, vals.vals, vals.vals);
                 }
             }
         }
+        let ctxr = &*ctx;
         apply_range_dim_spans(ctxr, cdr, spr, scratch);
         let mut masks = compute_arm_proj_masks(ctxr, cdr, rows_pass);
         masks.dim_mask |= spr.bound_mask;

@@ -1,7 +1,7 @@
 use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
 use crate::common::{call_eb, closed};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS, TWO_MAX_AGGS,
     TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL, TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS,
@@ -22,14 +22,13 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::acc::Acc;
-use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::fold_error;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
     unsafe {
@@ -144,9 +143,12 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
         let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
         if ncells > batch.pass_cap {
             let ncap = ncells.max(batch.pass_cap.saturating_mul(2));
-            let nb = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx, ncap as usize, 0, false, eb))?.cast::<bool>();
-            let ns = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx, (ncap as usize) * size_of::<u32>(), 0, false, eb))?
-                .cast::<u32>();
+            let nb = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ctx.gcx.as_ref(), ncap as usize, 0, false, Some(eb)))?
+                .cast::<bool>();
+            let ns = call_eb(|eb| {
+                sift_f2pg_two_mcxt_alloc(ctx.gcx.as_ref(), (ncap as usize) * size_of::<u32>(), 0, false, Some(eb))
+            })?
+            .cast::<u32>();
             if !batch.pass_buf.is_null() {
                 sift_f2pg_two_pfree(batch.pass_buf.cast());
                 sift_f2pg_two_pfree(batch.sel_buf.cast());
@@ -282,7 +284,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
                     if has_dist {
                         let fr = &*f;
                         let cd = &(&*fr.bind.pp).cube[fr.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-                        let o = CSiftF2GranOffer { g: fr.g, gd: (&raw const fr.gd).cast(), ..Default::default() };
+                        let o = GranuleOffer::of_granule(fr.g, &fr.gd);
                         let res = {
                             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fr.cx);
                             sift_pg_base::pg::error::pg_try(|eb| {
@@ -377,7 +379,7 @@ unsafe fn batch_alloc<T>(n: usize) -> Result<*mut T, SiftError> {
 }
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
-    offer: &CSiftF2GranOffer,
+    offer: &GranuleOffer<'_>,
     gran: &CPreaggGran,
     nmatch: u32,
     pass: *mut bool,
@@ -391,11 +393,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             let b = &*batch_ptr;
             (b.threads < 2, b.budget, b.key_mask)
         };
-        let gd = if offer.gd.is_null() {
-            sift_pg_base::zero::FromZeros::new_zeroed()
-        } else {
-            *offer.gd.cast::<CSiftGranuleDesc>()
-        };
+        let gd = offer.gd().copied().unwrap_or_default();
         let mut f = Box::new(TwoFoldGran {
             cx: sift_f2pg_two_mcxt_current(),
             bind: ctx.pb,
@@ -404,7 +402,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             shared_sel,
             gran: *gran,
             gd,
-            g: offer.g,
+            g: offer.g(),
             nmatch,
             matches: ptr::null_mut(),
             use_month_cells: ctx.use_month_cells,
@@ -440,21 +438,17 @@ pub(crate) unsafe fn two_preagg_batch_add(
             shared_dist: [ptr::null_mut(); TWO_MAX_DIST * TWO_DIST_BINS],
         });
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let read_rel = if !gran.rel.is_null() { gran.rel } else { offer.rel };
-        let read_gen = f
-            .bind
-            .record
-            .as_ref()
-            .map_or_else(|| (&*offer.desc.cast::<CSiftPartDesc>()).part_gen, |r| r.link.derived_gen);
-        let read_slot = stored_slot(f.bind.record, offer.g);
+        let read_rel = if !gran.rel.is_null() { gran.rel } else { offer.rel() };
+        let read_gen = f.bind.record.as_ref().map_or_else(|| offer.read_gen(), |r| r.link.derived_gen);
+        let read_slot = stored_slot(f.bind.record.as_ref(), offer.g());
         let lookup = ctx.ext.as_ref().is_some_and(|e| e.lookup_dims != 0);
         if ctx.range_dim >= 0 && !ctx.use_month_cells {
             if sync_only {
-                f.matches = ctx.match_rows;
+                f.matches = ctx.match_rows.as_ptr();
             } else {
                 f.matches = batch_alloc::<u32>(nmatch as usize)?;
                 if nmatch > 0 {
-                    sift_pg_base::guard::copy_opt(ctx.match_rows, f.matches, nmatch as usize);
+                    sift_pg_base::guard::copy_opt(ctx.match_rows.as_ptr(), f.matches, nmatch as usize);
                 }
             }
         }
@@ -531,7 +525,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             preagg_span_ref(f.gran.span);
         } else if f.gran.borrowed && f.gran.ncells > 0 {
             let cell_bytes = (f.gran.ncells as usize) * (&*cd).cell_size();
-            let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb))?;
+            let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, cell_bytes, 0, false, Some(eb)))?;
             sift_pg_base::guard::copy_opt(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
             f.gran.cells = copy;
             f.gran.borrowed = false;
@@ -545,7 +539,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             } else if cg.borrowed && cg.ncells > 0 {
                 let cgran = batch_alloc::<CPreaggGran>(1)?;
                 let cell_bytes = (cg.ncells as usize) * (&*f.comp.cd).cell_size();
-                let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, eb))?;
+                let copy = call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, cell_bytes, 0, false, Some(eb)))?;
                 let cgr = &mut *cgran;
                 *cgr = *cg;
                 sift_pg_base::guard::copy_opt(cg.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);

@@ -20,13 +20,13 @@ pub(crate) fn sift_pg_pp_note_stat(which: c_int) {
             let mut a = leaf::primitives::LeafAPhaseVisit {
                 index0: which - 70, // 30..40 in unified phase_visit table
             };
-            a.call(ptr::null_mut());
+            a.invoke(None);
         } else if which == 6 {
             let mut a = leaf::primitives::Lengthof {
                 index0: 18, // stored_opens
                 value0: 1,
             };
-            a.call(ptr::null_mut());
+            a.invoke(None);
         } else if (0..=5).contains(&which) {
             if which == 0 {
                 leaf::primitives::pg_pp_note_stat_impl(which, ptr::null_mut());
@@ -62,9 +62,7 @@ pub(crate) unsafe fn copy_relname(name: *const c_char) -> Result<*mut c_char, Si
 }
 
 pub(crate) unsafe fn copy_predicate(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut copy = pred;
-    pg_try(|eb| unsafe { leaf::primitives::copy_object(&mut copy, eb) })?;
-    Ok(copy.cast())
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::copyObjectImpl(pred.cast()).cast()) }
 }
 
 pub(crate) unsafe fn veto_append(veto: *mut c_void, oid: u32, reason: *const c_char) -> Result<*mut c_void, SiftError> {
@@ -117,15 +115,15 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
 }
 
 pub(crate) fn pp_table_open(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
-    let mut relation = ptr::null_mut();
-    pg_try(|eb| unsafe { leaf::primitives::table_open(&mut relation, oid, lockmode, eb) })?;
-    Ok(relation.cast())
+    let mut request = leaf::primitives::TableOpen::new(oid, lockmode);
+    pg_try(|eb| unsafe { request.call(eb) })?;
+    Ok(request.arg0.cast())
 }
 
 pub(crate) fn pp_index_open(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
-    let mut relation = ptr::null_mut();
-    pg_try(|eb| unsafe { leaf::primitives::index_open(&mut relation, oid, lockmode, eb) })?;
-    Ok(relation.cast())
+    let mut request = leaf::primitives::IndexOpen::new(oid, lockmode);
+    pg_try(|eb| unsafe { request.call(eb) })?;
+    Ok(request.arg0.cast())
 }
 
 pub(crate) fn pp_try_index_open_nowait(oid: u32, lockmode: c_int) -> Result<*mut HostRel, SiftError> {
@@ -157,9 +155,9 @@ pub(crate) fn pp_relid_relam(oid: u32) -> Result<u32, SiftError> {
 }
 
 pub(crate) fn pp_get_rel_name(oid: u32) -> Result<*mut c_char, SiftError> {
-    let mut name = ptr::null_mut();
-    pg_try(|eb| unsafe { leaf::primitives::get_rel_name(&mut name, oid, eb) })?;
-    Ok(name.cast())
+    let mut request = leaf::primitives::GetRelName::new(oid);
+    pg_try(|eb| unsafe { request.call(eb) })?;
+    Ok(request.arg0.cast())
 }
 
 pub(crate) unsafe fn pp_rel_attno(rel: *mut HostRel, attno: c_int) -> Result<c_int, SiftError> {
@@ -302,14 +300,13 @@ pub(crate) unsafe fn pp_expr_array_values(
         let els_p: *const usize = da.arg0.cast();
         let els = opt_slice(els_p, n);
         let nls = opt_slice(da.arg1.cast::<bool>(), n);
-        let vs: *mut SiftColValue = crate::common::call_eb(|eb| {
-            pg_mcxt_alloc(ptr::null_mut(), n.max(1) * size_of::<SiftColValue>(), 0, true, eb)
-        })
-        .inspect_err(|_| {
-            pg_pfree(da.arg0.cast());
-            pg_pfree(da.arg1.cast());
-        })?
-        .cast();
+        let vs: *mut SiftColValue =
+            crate::common::call_eb(|eb| pg_mcxt_alloc(None, n.max(1) * size_of::<SiftColValue>(), 0, true, Some(eb)))
+                .inspect_err(|_| {
+                    pg_pfree(da.arg0.cast());
+                    pg_pfree(da.arg1.cast());
+                })?
+                .cast();
         if vs.is_null() {
             pg_pfree(da.arg0.cast());
             pg_pfree(da.arg1.cast());
@@ -324,8 +321,7 @@ pub(crate) unsafe fn pp_expr_array_values(
                     let vr = &mut vs_sl[nv];
                     *vr = sift_r3_pred_key_value_try(elem_type, -1, el)?;
                     if is_text && vr.len > 0 {
-                        let cp =
-                            crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), vr.len as usize, 0, false, eb))?;
+                        let cp = crate::common::call_eb(|eb| pg_mcxt_alloc(None, vr.len as usize, 0, false, Some(eb)))?;
                         if cp.is_null() {
                             return Ok(None);
                         }

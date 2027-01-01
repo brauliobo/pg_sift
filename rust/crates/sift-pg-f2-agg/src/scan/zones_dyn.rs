@@ -9,11 +9,11 @@ use crate::leaf::pg_req::{
     sift_f2as_eval_const, sift_f2as_json_member, sift_f2as_member_col, sift_f2as_node_info, sift_f2as_string_value,
     sift_f2as_type_oid,
 };
-use crate::source::qual_dim::sift_r3_rs_dyn_int_range;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::dyn_int_range;
 use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
 use sift_pg_table::types::CSiftDynPred;
 
@@ -439,10 +439,9 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     INT4OID => i64::from(ev.datum as i32),
                     _ => ev.datum as i64,
                 };
-                let (mut is_eq, mut lo, mut hi) = (false, 0i64, 0i64);
-                if !sift_r3_rs_dyn_int_range(sr_st, v, &mut is_eq, &mut lo, &mut hi) {
+                let Some((is_eq, lo, hi)) = dyn_int_range(sr_st, v) else {
                     continue;
-                }
+                };
                 let mut guarded = cg;
                 if !guarded {
                     for gc in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()) {

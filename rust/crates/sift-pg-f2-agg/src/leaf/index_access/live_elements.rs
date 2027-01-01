@@ -4,12 +4,13 @@ use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::mem::size_of;
 use sift_f2_preagg::wire::measure::PreaggMeasure;
+use sift_pg_f2_storage::host::GranuleOffer;
 pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const c_void) -> bool {
     let flags: u8 = unsafe { (*p.cast::<CSiftColDeltaPatch>()).flags }; // SiftColDeltaPatch.flags
     (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
 }
-pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: *const CSiftF2GranOffer) -> c_int {
-    let part = unsafe { (*o).part };
+pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
+    let part = o.part();
     unsafe { (*part).hdr().ncols as c_int }
 }
 pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
@@ -31,7 +32,7 @@ pub unsafe fn sift_r3_pg_live_elem_walk_group(
     };
 }
 pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     row: u16,
     cb: unsafe extern "C" fn(u16, u32, bool, u32, u32, *const sift_pg_agg_exec::f2_proj::CSiftCell, *mut c_void),
@@ -40,7 +41,7 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_col_delta_patches_all(
-            crate::common::host_arg((*o).patch),
+            o.patch_ptr::<c_void>().cast_mut().cast(),
             crate::common::host_arg(o),
             crate::common::host_arg(cd),
             crate::common::host_arg(cb as *const ()),

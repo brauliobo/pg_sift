@@ -1,23 +1,20 @@
 use crate::common::{call_eb, host_free_ptr};
-use crate::scan::fetch_part::{sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves};
 use crate::scan::fill::pg_scan::{mcxt_cur, sift_pg_scan_rel_meta};
 use crate::scan::fill::scan::run::scan_run;
 use crate::scan::fill::scan::setup::{scan_end_impl, scan_setup_impl, spec_distinct};
 use crate::scan::fill::scan::{
-    CSiftParPartRef, SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_L0_SLAB, attach_preagg_gran_sink, part_visible,
+    CSiftParPartRef, SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_L0_SLAB, attach_preagg_gran_sink,
 };
 use crate::scan::fill::{CAggScan, SIFT_VEC_ALIGN, sift_f2_agg_dict_leaves};
+use crate::scan::layout::scan_state;
 use crate::scan::zones::agg_zones::zone_tests_impl;
 use crate::scan::zones::ext_preds::scan_set_ext_impl;
-use crate::scan::zones::scan_set_zones_impl;
 use crate::source::datum_sink::{sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
 use crate::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
 use crate::source::table_arms::{
     sift_r3_rs_agg_scan_set_rows_bound, sift_r3_rs_agg_scan_table_morsels, sift_r3_rs_agg_scan_table_run,
 };
-use crate::stats::colstat::{
-    sift_agg_vis_ask_index_ver, sift_agg_vis_fence, sift_agg_vis_free, sift_agg_vis_init, sift_agg_vis_trusted,
-};
+use crate::stats::vis::{VisMap, ask_index_ver, part_visible, sift_agg_vis_trusted};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -25,6 +22,7 @@ use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
+use sift_pg_base::abi::CSiftPartDesc;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
@@ -53,7 +51,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
             s.group = g.cast();
             s.stats = stats;
             s.router = router.cast();
-            scan_run(s.as_mut(), heap, index, keys.cast(), nkeys, snap, skip, nskip, star.cast(), next_chunk, chunk_arg)
+            scan_run(&mut s, heap, index, keys.cast(), nkeys, snap, skip, nskip, star.cast(), next_chunk, chunk_arg)
         })
     }
 }
@@ -78,6 +76,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             (*spec).check_counts()?;
             let s = palloc_aligned_in_checked(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true)?
                 .cast::<CAggScan>();
+
             let sr = &mut *s;
             sr.spec = spec;
             sr.stats = stats;
@@ -91,7 +90,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             }
             sr.host = index.cast();
             let meta = sift_pg_scan_rel_meta(index, false)?;
-            scan_setup_impl(s, (&*meta.schema).cols_ptr(), meta.first, star)?;
+            scan_setup_impl(sr, meta.schema, meta.first, star)?;
             sr.leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!(sr.nleaves))?;
             pg_try(|eb| {
                 leaf::custom_scan::agg_vet_begin(ptr::addr_of_mut!(sr.vet).cast(), heap, snap, stats.cast(), eb)
@@ -99,9 +98,9 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             sr.rows_rel = heap.cast();
             sr.rows_snap = snap.cast();
             let cur_cx = mcxt_cur();
-            sift_agg_vis_init(ptr::addr_of_mut!(sr.vis).cast(), cur_cx);
-            let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!(sr.vet).cast(), index);
-            sift_agg_vis_fence(ptr::addr_of_mut!(sr.vis).cast(), index, snap, ver);
+            sr.vis = VisMap::new(cur_cx.cast());
+            let ver = ask_index_ver(&mut sr.vet, index)?;
+            sr.vis.fence(index, snap, ver);
             sift_agg_vet_fence(
                 &mut sr.vet,
                 Some(sift_agg_vis_trusted),
@@ -111,13 +110,16 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             pg_try(|eb| ib.call(eb))?;
             sr.scan = ib.arg0.cast();
             pg_try(|eb| leaf::preaggregate::index_rescan(sr.scan.cast(), keys, nkeys, eb))?;
-            sift_f2_scan_set_dict_leaves(sr.scan.cast(), sift_f2_agg_dict_leaves(s)?);
-            sift_f2_scan_set_deferred(sr.scan.cast(), true);
-            sift_f2_scan_count_granules(sr.scan.cast(), ptr::addr_of_mut!(sr.grans).cast());
+            let state = scan_state(sr.scan.cast());
+            state.sink_dict.set(sift_f2_agg_dict_leaves(s)?);
+            state.sink_deferred.set(true);
+            state.grans.set(&raw mut sr.grans);
             call_eb(|eb| sift_r3_rs_agg_scan_set_rows_bound(s.cast(), sr.scan.cast(), &mut *eb))?;
             let mut nzones: c_int = 0;
             let zones = zone_tests_impl(spec, index.cast(), star, &mut nzones, stats)?;
-            scan_set_zones_impl(sr.scan.cast(), zones, nzones);
+            let state = scan_state(sr.scan.cast());
+            state.zones.set(zones);
+            state.nzones.set(nzones);
             scan_set_ext_impl(sr.scan.cast(), spec, index)?;
             call_eb(|eb| sift_r3_rs_agg_scan_set_dyn(sr.scan.cast(), spec.cast(), index, &mut *eb))?;
             let spec_r = &*spec;
@@ -137,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 })?;
                 sr.preagg = preagg;
             }
-            attach_preagg_gran_sink(s, sr.scan.cast())?;
+            attach_preagg_gran_sink(sr, sr.scan.cast())?;
             *out = s;
             Ok(())
         })
@@ -162,44 +164,33 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
             if sr.scan.is_null() {
                 let mut sink_fn = ptr::null_mut();
                 pg_try(|eb| leaf::preaggregate::agg_preagg_try_granule(&mut sink_fn, 1, eb))?;
-                pg_try(|eb| {
-                    leaf::preaggregate::f2_store_scan_morsel(
-                        sr.store_scan,
-                        crate::common::host_arg(hdr),
-                        sink_fn.cast(),
-                        s.cast(),
+                sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
+                        sr.store_scan.cast(),
+                        hdr.cast(),
                         first,
                         n,
-                        eb,
+                        sink_fn.cast(),
+                        s.cast(),
                     )
                 })?;
                 sift_f2_agg_flush_grans(s.cast());
                 return Ok(());
             }
             if !sr.plan_fenced {
-                sift_agg_vis_fence(
-                    ptr::addr_of_mut!(sr.vis).cast(),
-                    sr.host.cast(),
-                    sr.rows_snap.cast(),
-                    pref.manifest_ver,
-                );
+                sr.vis.fence(sr.host, sr.rows_snap, pref.manifest_ver);
                 sr.plan_fenced = true;
             }
             sr.all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
-                || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0 && part_visible(s, ptr::addr_of!(pref.desc).cast()));
+                || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
+                    && part_visible(&mut sr.vis, &sr.vet, ptr::addr_of!(pref.desc).cast::<CSiftPartDesc>().as_ref())?);
             let tids_unneeded = sr.all_visible && sr.rows.is_null() && !sr.members && !(&*sr.spec).tid_range;
             sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_tids_unneeded(
                 &*sr.scan,
                 tids_unneeded,
             );
-            let res = pg_try(|eb| {
-                leaf::preaggregate::f2_scan_morsel(
-                    sr.scan.cast(),
-                    crate::common::host_arg(hdr),
-                    u64::from(first),
-                    n as c_int,
-                    eb,
-                )
+            let res = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel(&*sr.scan, pref, first, n)
             });
             if res.is_ok() {
                 sift_f2_agg_flush_grans(s.cast());
@@ -228,10 +219,10 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(s: *mut CAggScan, err: *mut SiftEr
                 pg_try(|eb| leaf::preaggregate::f2_store_scan_close(sr.store_scan, eb))?;
             } else {
                 pg_try(|eb| leaf::custom_scan::index_endscan(sr.scan.cast(), eb))?;
-                sift_agg_vis_free(ptr::addr_of_mut!(sr.vis).cast());
+                sr.vis.close()?;
                 pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
             }
-            scan_end_impl(s)?;
+            scan_end_impl(&mut *s)?;
             host_free_ptr(sr.leaves);
             host_free_ptr(s);
             Ok(())
@@ -286,7 +277,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
                 })
             } else {
                 scan_run(
-                    s.as_mut(),
+                    &mut s,
                     heap,
                     index,
                     keys.cast(),

@@ -1,9 +1,8 @@
 use super::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS, TWO_SVEC_STRVIEW,
 };
-use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
+use super::comp::{two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::cell::RefCell;
 use core::ptr;
@@ -11,7 +10,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::host::GranuleOffer;
 
 const JEXPR_MEMO_MAX_ROW: usize = 65_536;
 const LOOKUP_DEDUP_MAX_ROWS: usize = 65_536;
@@ -41,36 +40,21 @@ impl LookupDedupTable {
         if h == 0 || h >= self.done.len() || self.done[h] != 0 {
             return;
         }
-        unsafe {
-            let nx = opt_slice(dim.next, dim.nrows as usize);
-            let pm = self.pay_mask;
-            let mut chain: Vec<u32> = Vec::with_capacity(8);
-            let mut cur = head;
-            while cur != 0 && (cur as usize) < self.done.len() {
-                chain.push(cur);
-                cur = if dim.unique_keys || nx.is_empty() { 0 } else { nx[(cur - 1) as usize] };
+        let (rows, pay) = (unsafe { dim.rows() }, self.pay_mask);
+        let mut reps: Vec<u32> = Vec::with_capacity(8);
+        for row in rows.chain(head).take(if dim.unique_keys { 1 } else { usize::MAX }) {
+            let same = |&prev: &u32| rows.same_payload(prev as usize - 1, row as usize - 1, pay);
+            if let Some(prev) = reps.iter().copied().find(same) {
+                self.dedup_mult[prev as usize] += 1;
+            } else {
+                reps.push(row);
+                self.dedup_mult[row as usize] = 1;
+                self.dedup_next[row as usize] = 0;
             }
-            let mut reps: Vec<u32> = Vec::with_capacity(chain.len());
-            for &r in &chain {
-                let mut dup_of = None;
-                for &prev in &reps {
-                    if pm == 0 || sift_two_payload_equal(dim, prev - 1, r - 1, pm) {
-                        dup_of = Some(prev);
-                        break;
-                    }
-                }
-                if let Some(prev) = dup_of {
-                    self.dedup_mult[prev as usize] += 1;
-                } else {
-                    reps.push(r);
-                    self.dedup_mult[r as usize] = 1;
-                    self.dedup_next[r as usize] = 0;
-                }
-                self.done[r as usize] = 1;
-            }
-            for w in reps.windows(2) {
-                self.dedup_next[w[0] as usize] = w[1];
-            }
+            self.done[row as usize] = 1;
+        }
+        for w in reps.windows(2) {
+            self.dedup_next[w[0] as usize] = w[1];
         }
     }
 }
@@ -241,7 +225,7 @@ pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue)
 
 pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {
     pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
-    pub(crate) o: &'a1 CSiftF2GranOffer,
+    pub(crate) o: &'a1 GranuleOffer<'a1>,
     pub(crate) grp: &'a2 CSiftPreaggGroupHdr,
     pub(crate) key_idx: usize,
     pub(crate) jidx: usize,
@@ -439,23 +423,24 @@ impl PeriodRowCache {
         unsafe {
             let row = ctx.period_row;
             if row != self.cached_row {
-                let rdim = (*(*ctx.u).pipe).dim[ctx.range_dim as usize];
-                let dr = row + 1;
+                let Some(rdim) = ctx.range_table() else {
+                    return Ok(());
+                };
                 let mut valid = 0u32;
                 let mut m = self.rpay_mask;
                 while m != 0 {
                     let i = m.trailing_zeros() as usize;
                     m &= m - 1;
-                    let pay = ctx.rpay[i];
+                    let pay = ctx.rpay[i] as usize;
                     if ctx.rvec[i].ty() == TWO_SVEC_STRVIEW {
-                        if let Some(sv) = crate::preagg::elem_month::star_gather_str_one(rdim, pay, dr) {
+                        if let Some(sv) = crate::preagg::elem_month::pay_str(rdim, pay, row) {
                             ptr::write_unaligned(
                                 ptr::from_mut(&mut self.vals[i]).cast::<sift_pg_agg_exec::CSiftStrView>(),
                                 sv,
                             );
                             valid |= 1u32 << (i as u32);
                         }
-                    } else if let Some(bits) = crate::preagg::elem_month::star_gather_bits_one(rdim, pay, dr) {
+                    } else if let Some(bits) = rdim.value(pay, row) {
                         self.vals[i].words[0] = bits;
                         valid |= 1u32 << (i as u32);
                     }

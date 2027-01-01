@@ -283,12 +283,7 @@ impl SortPlanCtx<'_> {
             if !picked {
                 return Ok(false);
             }
-            self.kept.resize(self.cols.n.max(0) as usize, false);
-            sift_proj_spec_uses(
-                ptr::addr_of!(self.derived_spec).cast(),
-                ptr::addr_of!(self.cols).cast(),
-                self.kept.as_mut_ptr(),
-            );
+            self.kept = sift_proj_spec_uses(&self.derived_spec, &self.cols);
             for pk in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.query_pathkeys.cast()) {
                 if !self.add_order(pk)? {
                     return Ok(false);
@@ -300,7 +295,7 @@ impl SortPlanCtx<'_> {
             let (keys, _) = self.spec.scan_keys(ptr::null_mut())?;
             let owner_td = rel_descr(self.owner.cast())?;
             let Some(preds) = sift_r3_rs_proj_preds_of_keys(
-                self.store,
+                &*self.store,
                 owner_td.cast(),
                 keys.as_ptr().cast(),
                 keys.len() as c_int,

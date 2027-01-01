@@ -3,7 +3,7 @@ use crate::common::pg_f8_cmp;
 use crate::map::month_day::pred_is_bound as col_pred_is_bound;
 use crate::source::predicate_sets::{
     CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match, sift_f2_iin_set_free,
-    sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
+    sift_f2_iin_test, sift_f2_iprefix_test,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -37,27 +37,25 @@ fn leaf_kind(d: &SiftColDef) -> LeafKind {
     LeafKind { json_tag: sift_f2_leaf_type(d), numeric: d.col_type == SIFT_COLT_NUMERIC }
 }
 unsafe fn str_verdict_in(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
+    ps: Option<&mut CSiftPredSet>,
+    pr: &SiftColPred,
     s: *const c_char,
     len: u32,
-) -> Result<u32, SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe {
-        let pr = &*p;
         match pr.op {
             SIFT_COL_CMP_IPREFIX | SIFT_COL_CMP_IEQ => {
                 let (v0, v1) = (&*pr.vals, &*pr.vals.add(1));
                 sift_f2_iprefix_test(s, len, v0.v.s.cast::<u8>(), v0.len, pr.op == SIFT_COL_CMP_IEQ, v1.v.i != 0)
             }
             SIFT_COL_CMP_IIN => {
-                if !ps.is_null() {
-                    let psr = &mut *ps;
+                if let Some(psr) = ps {
                     if psr.iin.is_null() {
-                        psr.iin = iin_set_new_in(psr.cx, p)?;
+                        psr.iin = iin_set_new_in(psr.cx, pr)?;
                     }
                     sift_f2_iin_test(psr.iin, s, len)
                 } else {
-                    let set = sift_f2_iin_set_new(p);
+                    let set = iin_set_new_in(ptr::null_mut(), pr)?;
                     let v = sift_f2_iin_test(set, s, len);
                     sift_f2_iin_set_free(set);
                     v
@@ -68,22 +66,18 @@ unsafe fn str_verdict_in(
                 sift_f2_arr_match(aq, s.cast::<u8>(), len, pr.op == SIFT_COL_CMP_ARR_CONTAINS)
             }
             _ => {
-                if sift_f2_str_pred_in(ps, p, s, len)? {
-                    SIFT_LIKE_YES
-                } else {
-                    SIFT_LIKE_NO
-                }
+                let ps_ptr = ps.map_or(ptr::null_mut(), ptr::from_mut);
+                if sift_f2_str_pred_in(ps_ptr, Some(pr), s, len)? { SIFT_LIKE_YES } else { SIFT_LIKE_NO }
             }
         }
     })
 }
 pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
     unsafe {
-        if p.is_null() {
+        let Some(pr) = p.as_ref() else {
             return SIFT_LIKE_NO;
-        }
-        let result = str_verdict_in(ptr::null_mut(), p, s, len);
-        sift_pg_base::pg::error::callback_result(result)
+        };
+        sift_pg_base::pg::error::callback_result(str_verdict_in(None, pr, s, len))
     }
 }
 #[inline]
@@ -193,7 +187,7 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
         false
     }
 }
-unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
+unsafe fn lane_row(pr: &SiftColPred, cv: &CColView, r: usize) -> u32 {
     unsafe {
         if *cv.isnull.add(r) {
             if !cv.tag.is_null() {
@@ -203,13 +197,12 @@ unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
             }
             return V_NO;
         }
-        let pr = &*p;
         if pr.op == SIFT_COL_CMP_NOTNULL {
             return V_YES;
         }
         let rv = *cv.i.add(r);
         if pr.op == SIFT_COL_CMP_IN {
-            return if sift_f2_in_i64(ptr::null_mut(), p, rv) { V_YES } else { V_NO };
+            return if sift_f2_in_i64(ptr::null_mut(), pr, rv) { V_YES } else { V_NO };
         }
         compare_verdict(pr.op, rv.cmp(&(*pr.vals).v.i))
     }
@@ -232,7 +225,12 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
         if nalt > 0 || (*t).verdict == SIFT_COLW_NONE as u32 { V_NO } else { V_MAYBE }
     }
 }
-unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> Result<u32, SiftError> {
+unsafe fn str_row(
+    pr: &SiftColPred,
+    ps: Option<&mut CSiftPredSet>,
+    cv: &CColView,
+    r: usize,
+) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe {
         let wide = !cv.tag.is_null() && *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB;
         let (s, len) = if !cv.dcode.is_null() {
@@ -248,11 +246,12 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         } else {
             (*cv.s.add(r), *cv.slen.add(r))
         };
-        let op = (*p).op;
+        let op = pr.op;
         if op == SIFT_COL_CMP_IN || op == SIFT_COL_CMP_NOTIN {
-            return Ok(if sift_f2_str_pred_in(ps, p, s, len)? { V_YES } else { V_NO });
+            let ps_ptr = ps.map_or(ptr::null_mut(), ptr::from_mut);
+            return Ok(if sift_f2_str_pred_in(ps_ptr, Some(pr), s, len)? { V_YES } else { V_NO });
         }
-        str_verdict_in(ps, p, s, len)?
+        str_verdict_in(ps, pr, s, len)?
     })
 }
 pub unsafe fn sift_f2_pred_row(
@@ -261,7 +260,7 @@ pub unsafe fn sift_f2_pred_row(
     ps: *mut CSiftPredSet,
     cv: *const CColView,
     r: c_int,
-) -> Result<u32, SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe {
         if d.is_null() || p.is_null() || cv.is_null() || r < 0 {
             return Ok(V_MAYBE);
@@ -288,13 +287,13 @@ pub unsafe fn sift_f2_pred_row(
             return Ok(V_MAYBE);
         }
         if cvr.kind == SIFT_CELL_STR {
-            return Ok(str_row(p, ps, cvr, idx)?);
+            return Ok(str_row(pr, ps.as_mut(), cvr, idx)?);
         }
         if pr.op == SIFT_COL_CMP_IN || pr.op == SIFT_COL_CMP_NOTIN {
             let hit = if cvr.kind == SIFT_CELL_INT {
-                sift_f2_in_i64(ps, p, *cvr.i.add(idx))
+                pred_in_i64_inner(ps.as_mut(), pr, *cvr.i.add(idx))?
             } else {
-                sift_f2_in_f8(ps, p, *cvr.f.add(idx))?
+                sift_f2_in_f8(ps, p.as_ref(), *cvr.f.add(idx))?
             };
             return Ok(if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO });
         }

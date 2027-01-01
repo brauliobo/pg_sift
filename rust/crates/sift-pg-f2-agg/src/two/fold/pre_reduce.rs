@@ -2,12 +2,12 @@ use super::par::{two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
 use super::pre_reduce_acc::accumulate_cell_direct;
 use super::try_gran::RsTwoFoldHost;
 use crate::common::err_failed;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
-    CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_SRC_DIM, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DERIVE,
-    TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE,
-    TWO_MAX_AGGS, TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
+    CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM,
+    TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS,
+    TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
@@ -18,6 +18,7 @@ use sift_abi::acc::{Acc, FoldErr};
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{fold_error, sift_agg_acc_combine};
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
+use sift_pg_f2_storage::host::GranuleOffer;
 
 const MIN_PRE_REDUCE_CELLS: usize = 32;
 const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
@@ -62,7 +63,7 @@ impl PreReduceLookupCache {
         &mut self,
         ctx: &CTwoPreaggCtx,
         pb: &CTwoPartBind,
-        o: &CSiftF2GranOffer,
+        o: &GranuleOffer<'_>,
         cd: &CSiftPreaggCubeDesc,
         grp: &CSiftPreaggGroupHdr,
         ldims: u32,
@@ -107,8 +108,8 @@ impl PreReduceLookupCache {
                 } else if ((self.has_last >> (d as u32)) & 1) != 0 {
                     self.last_head[d]
                 } else {
-                    let z = &*bind.zones.add(o.g as usize);
-                    let nrows = crate::abi_readers::gd_nrows(o.gd.cast());
+                    let z = &*bind.zones.add(o.g() as usize);
+                    let nrows = o.granule_rows();
                     let valid = z.nnull != nrows;
                     let key = if valid { z.lo_bits as i64 } else { 0 };
                     let h = sift_star_probe_i64(&*(*(*ctx.u).pipe).dim[d], key, valid);
@@ -319,8 +320,8 @@ unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_p
             }
         }
         for fg in &host.fused_dist {
-            if fg.mode == TWO_DIST_SRC_DIM && fg.d >= 0 {
-                used_dim_mask |= 1u16 << (fg.d as u32);
+            if let Some(d) = fg.agg.dist.dim() {
+                used_dim_mask |= 1u16 << (d as u32);
             }
         }
         let cd = &*host.cd;
@@ -563,23 +564,27 @@ unsafe fn run_pre_reduce_with_table(
                     }
                     (last_rm_rows.as_ptr(), last_rm_cmatch)
                 } else {
-                    let mut cm = 0u32;
-                    let ok = two_preagg_month_matches(host.ctx, &f.bind, grp_p, host.ctx.match_rows, &mut cm);
-                    if !ok || cm == 0 {
+                    let (dim, pays) = (host.ctx.range_table(), &host.ctx.rpay[..(&*host.ctx.outer_spec).keys.len()]);
+                    let rows = host.ctx.match_rows.slots();
+                    let Some(cm) = two_preagg_month_matches(dim, pays, &f.bind, grp, rows) else {
                         has_last_rm = true;
                         last_rm_key = rk;
                         last_rm_cmatch = 0;
                         continue;
-                    }
+                    };
                     if cm <= 8 {
                         has_last_rm = true;
                         last_rm_key = rk;
                         last_rm_cmatch = cm;
-                        sift_pg_base::guard::copy_opt(host.ctx.match_rows, last_rm_rows.as_mut_ptr(), cm as usize);
+                        sift_pg_base::guard::copy_opt(
+                            host.ctx.match_rows.as_ptr(),
+                            last_rm_rows.as_mut_ptr(),
+                            cm as usize,
+                        );
                         (last_rm_rows.as_ptr(), cm)
                     } else {
                         has_last_rm = false;
-                        (host.ctx.match_rows as *const u32, cm)
+                        (host.ctx.match_rows.as_ptr().cast_const(), cm)
                     }
                 }
             } else if host.ctx.range_dim >= 0 && f.nmatch > 0 {
@@ -591,7 +596,7 @@ unsafe fn run_pre_reduce_with_table(
             if plan.ldims != 0 {
                 if !f.lookup.is_null() {
                     first = *f.lookup.add(c as usize);
-                } else if !lcache.probe_rows(host.ctx, &f.bind, &*host.o, cd, grp, plan.ldims, &mut first) {
+                } else if !lcache.probe_rows(host.ctx, &f.bind, &host.o, cd, grp, plan.ldims, &mut first) {
                     continue;
                 }
             }
@@ -738,7 +743,7 @@ unsafe fn run_pre_reduce_with_table(
                 for (fi, fg) in host.fused_dist.iter_mut().enumerate() {
                     fg.cur_valid = ((fvm >> (fi as u32)) & 1) != 0;
                     if fg.cur_valid {
-                        fg.cur_val = if fg.mode == TWO_DIST_SRC_DIM { grp.keys[fg.d as usize] } else { fg.zval };
+                        fg.cur_val = fg.agg.dist.dim().map_or(fg.zval, |d| grp.keys[d as usize]);
                     }
                 }
             }

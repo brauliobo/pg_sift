@@ -1,5 +1,5 @@
 use super::host::{
-    offer_leaf_of, pg_alloc_cur, pg_list_append_ptr, pg_list_len, pg_list_member_ptr, pg_list_nth, pg_node_view,
+    pg_alloc_cur, pg_list_append_ptr, pg_list_len, pg_list_member_ptr, pg_list_nth, pg_node_view,
     pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred, pp_rel_attno, rel_info, sift_pag_month_first_day,
 };
 use super::pred::{PQ_AND, PQ_OR, PQ_PRED, col_has_path, compile_qual_inner, in_list_qual};
@@ -7,7 +7,6 @@ use super::sift_agg_preagg_row_dim;
 use crate::common::host_free_ptr;
 use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_init;
 use crate::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggVqual, sift_agg_preagg_read_zones};
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::CSiftPreaggQual;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -26,6 +25,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftZone, ZoneVerdict};
 unsafe fn vq_arm_span(arm: *const CSiftPreaggQual, attno: &mut c_int, vartype: &mut u32) -> Option<VqSpan> {
     unsafe {
@@ -67,22 +67,18 @@ unsafe fn vq_arm_span(arm: *const CSiftPreaggQual, attno: &mut c_int, vartype: &
         Some(span)
     }
 }
-unsafe fn vq_find_leaf(
-    o: *const CSiftF2GranOffer,
-    attno: c_int,
-    col_out: Option<&mut c_int>,
-) -> Result<c_int, SiftError> {
+unsafe fn vq_find_leaf(o: &GranuleOffer<'_>, attno: c_int, col_out: Option<&mut c_int>) -> Result<c_int, SiftError> {
     unsafe {
-        let (or, mut idx_att) = (&*o, attno);
-        if rel_info(or.rel, false)?.is_index {
-            let found = pp_rel_attno(or.rel, attno)?;
+        let (or, mut idx_att) = (o, attno);
+        if rel_info(or.rel(), false)?.is_index {
+            let found = pp_rel_attno(or.rel(), attno)?;
             if found < 0 {
                 return Ok(-1);
             }
             idx_att = found;
         }
-        let ncols = (*or.schema).ncols();
-        let cols = (*or.schema).cols_ptr();
+        let ncols = or.columns().len();
+        let cols = or.columns().as_ptr();
         for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols).iter().enumerate() {
             if c_int::from(d.attno) == idx_att
                 && d.parent < 0
@@ -94,7 +90,7 @@ unsafe fn vq_find_leaf(
                 if let Some(co) = col_out {
                     *co = c as i32;
                 }
-                return Ok(offer_leaf_of(or, c as i32));
+                return Ok(or.leaf(c as i32));
             }
         }
         Ok(-1)
@@ -159,7 +155,7 @@ unsafe fn vq_compile_span_clause(
 }
 unsafe fn vqual_compile_res(
     spec: *const CSiftAggSpec,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<*mut CSiftPreaggVqual, SiftError> {
     unsafe {
         let sr = &*spec;
@@ -178,14 +174,14 @@ unsafe fn vqual_compile_res(
             -1
         };
         if absent >= 0 {
-            let lf = offer_leaf_of(&*o, absent);
+            let lf = o.leaf(absent);
             vq.leaf = lf;
             vq.key_absent = true;
             return Ok(if lf >= 0 { vq } else { ptr::null_mut() });
         }
         let mut span_clauses = 0;
         for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()).take(vq_len.max(0) as usize) {
-            let nv = pg_node_view(clause, false);
+            let nv = pg_node_view(clause.cast::<sift_abi::PgNode>().as_ref(), false);
             if nv.kind == 2 && !nv.flag {
                 let mut pq: CSiftPreaggQual = FromZeros::new_zeroed();
                 let mut col = -1;
@@ -197,7 +193,7 @@ unsafe fn vqual_compile_res(
                 {
                     return Ok(ptr::null_mut());
                 }
-                let d = &*(*(*o).schema).cols_ptr().add(col as usize);
+                let d = &o.columns()[col as usize];
                 if if agg_class_for_oid(pq.r#type) == SAGG_C_TEXT {
                     d.col_type != SIFT_COLT_TEXT
                 } else {
@@ -220,7 +216,7 @@ unsafe fn vqual_compile_res(
                 {
                     return Ok(ptr::null_mut());
                 }
-                let d = &*(*(*o).schema).cols_ptr().add(col as usize);
+                let d = &o.columns()[col as usize];
                 if d.col_type != SIFT_COLT_TEXT {
                     return Ok(ptr::null_mut());
                 }
@@ -248,15 +244,12 @@ unsafe fn vqual_compile_res(
 }
 pub unsafe fn vqual_compile_inner(
     spec: *const CSiftAggSpec,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     err: *mut sift_abi::SiftErrBuf,
 ) -> *mut CSiftPreaggVqual {
     unsafe { crate::common::or_err(err, vqual_compile_res(spec, o), ptr::null_mut()) }
 }
-pub unsafe fn sift_agg_preagg_vqual_compile(
-    spec: *const CSiftAggSpec,
-    o: *const CSiftF2GranOffer,
-) -> *mut CSiftPreaggVqual {
+pub unsafe fn sift_agg_preagg_vqual_compile(spec: *const CSiftAggSpec, o: &GranuleOffer<'_>) -> *mut CSiftPreaggVqual {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = vqual_compile_res(spec, o)?;
@@ -281,17 +274,15 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
             return false;
         }
         let d = &*dim;
-        let nr = d.nrng as usize;
         let nsp = vqr.nspans.max(0) as usize;
-        let rng_lo = sift_pg_base::guard::opt_slice(d.rng_lo, nr);
-        let rng_hi = sift_pg_base::guard::opt_slice(d.rng_hi, nr);
+        let (rng_lo, rng_hi) = d.rows().range_bounds();
         vq_ranges_implied(&vqr.lo[..nsp], &vqr.hi[..nsp], rng_lo, rng_hi, d.shape.lo_inc, d.shape.hi_inc)
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     eb: *mut CSiftPreaggElemBind,
     spec: *const CSiftAggSpec,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     rdim: *const SiftStarDim,
     range_leaf: c_int,
     npred: c_int,
@@ -319,7 +310,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 } else if logical < 0 {
                     ranges = pg_list_append_ptr(ranges.cast(), clause).cast();
                 } else {
-                    let leaf = offer_leaf_of(&*o, logical);
+                    let leaf = o.leaf(logical);
                     if leaf < 0 {
                         return Ok(());
                     }
@@ -355,16 +346,16 @@ const fn u32_to_zv(v: u32) -> ZoneVerdict {
 }
 pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
     vq: *const CSiftPreaggVqual,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> ZoneVerdict {
     unsafe {
-        let (vqr, or) = (&*vq, &*o);
-        if or.gd.is_null() {
+        let (vqr, or) = (&*vq, o);
+        if or.gd().is_none() {
             return if !vqr.absent_zones.is_null() { ZoneVerdict::ZMaybe } else { ZoneVerdict::ZAll };
         }
         let mut verdict = ZoneVerdict::ZAll;
         for zones in sift_pg_base::pg::ast::list_iter_ptr::<SiftZone>(vqr.absent_zones.cast()) {
-            let (has, flags) = if !zones.is_null() { (true, (*zones.add(or.g as usize)).flags) } else { (false, 0) };
+            let (has, flags) = if !zones.is_null() { (true, (*zones.add(or.g() as usize)).flags) } else { (false, 0) };
             let zv = u32_to_zv(if !has || (flags & sift_abi::format::SIFT_ZONE_KEY_EXACT) == 0 {
                 Z_MAYBE
             } else if (flags & sift_abi::format::SIFT_ZONE_KEY_ALL_ABSENT) != 0 {

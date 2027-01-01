@@ -5,7 +5,7 @@ use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth};
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
-use crate::stats::colstat::sift_agg_vet_f2_row;
+use crate::stats::vis::VetPage;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -43,15 +43,10 @@ unsafe fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
         let addr = bv.tid(c.row as usize).unwrap_or(0);
         let blk = (addr >> 16) as u32;
         if blk != c.vm_blk && (bv.part().is_none() || c.guard.part_gen != bv.part_gen()) {
-            sift_rs_vis_f2_desc(&raw mut c.guard, c.b.part)?;
+            sift_rs_vis_f2_desc(&mut c.guard, c.b.part.cast::<sift_f2_manifest::wire::SiftPartDesc>().as_ref())?;
         }
-        Ok(sift_agg_vet_f2_row(
-            (&raw mut v.vet).cast(),
-            (&raw mut c.guard).cast(),
-            &raw mut c.vm_blk,
-            &raw mut c.vm_visible,
-            addr,
-        ))
+        let page = VetPage { blk: &mut c.vm_blk, visible: &mut c.vm_visible };
+        crate::stats::vis::vet_row(&mut v.vet, &mut c.guard, page, addr)
     }
 }
 unsafe fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
@@ -65,9 +60,8 @@ unsafe fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
                 }
                 c.row += 1;
             }
-            let mut more = false;
-            sift_pg_base::pg::error::pg_try(|eb| {
-                leaf::preaggregate::f2_store_part_next(c.part, (&raw mut c.b).cast(), &mut more, eb)
+            let more = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_part_next(c.part.cast(), (&raw mut c.b).cast())
             })?;
             if !more {
                 return Ok(false);
@@ -123,9 +117,10 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         let cur_len = pg_list_len(s.run.cast()) as c_int;
         if s.next_part == cur_len {
             host_mcxt_reset(s.run_cx)?;
-            let mut run = s.scan;
-            sift_pg_base::pg::error::pg_try(|eb| leaf::preaggregate::f2_store_scan_next_run(&mut run, s.sorted, eb))?;
-            s.run = run.cast();
+            s.run = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_next_run(s.scan.cast(), s.sorted)
+            })?
+            .cast();
             s.next_part = 0;
             let nlen = pg_list_len(s.run.cast());
             s.heap_of = alloc_typed_in::<*mut Cursor>(s.run_cx, nlen.max(1), false)?;
@@ -407,15 +402,14 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             s.par_pos = 0;
             host_mcxt_reset(s.gran.cx)?;
             let s_ptr = ptr::from_mut(s).cast();
-            sift_pg_base::pg::error::pg_try(|eb| {
-                leaf::preaggregate::f2_store_scan_morsel(
-                    s.scan,
-                    crate::common::host_arg(pref),
-                    crate::common::host_arg(par_gran_sink_cb as *const u8),
-                    s_ptr,
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
+                    s.scan.cast(),
+                    pref.cast(),
                     g,
                     1,
-                    eb,
+                    crate::common::host_arg(par_gran_sink_cb as *const u8),
+                    s_ptr,
                 )
             })?;
         }

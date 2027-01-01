@@ -4,7 +4,6 @@ use super::cache::{
 };
 use super::run::*;
 use crate::common::{call_eb, closed, finish_out};
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
@@ -41,6 +40,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::custom_scan::{
     agg_star_open_raw, derived_list_unlock, preagg_stored_close_list,
 };
@@ -61,23 +61,20 @@ fn set_arm_bailed(a: &mut CSiftTwoSharedArm) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
     arg: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut res = false;
     let st = unsafe {
         crate::guard::run_ffi(err, || -> Result<(), SiftError> {
-            if arg.is_null() || o.is_null() {
+            if arg.is_null() {
                 return Ok(());
             }
             let sh = &mut *arg.cast::<TwoSharedScanState>();
             two_preagg_shared_reset_cache(sh)?;
-            let Some(offer) = crate::views::OfferView::from_raw(o) else {
-                return Ok(());
-            };
-            let part_gen = offer.read_gen();
-            let o_g = (&*o).g;
+            let part_gen = o.read_gen();
+            let o_g = o.g();
             let mut lead_ok = false;
             let mut same_cov = true;
             let mut any_partial = false;
@@ -206,7 +203,7 @@ struct SharedProbeArg {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
     arg: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -214,15 +211,12 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
             if arg.is_null() {
                 return Ok(());
             }
-            let Some(offer) = crate::views::OfferView::from_raw(o) else {
-                return Ok(());
-            };
-            let Some(desc) = offer.desc() else {
+            let Some(desc) = o.desc() else {
                 return Ok(());
             };
             let pa = &*arg.cast::<SharedProbeArg>();
             let sh = &mut *pa.sh;
-            let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel());
+            let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel());
             let n_act = sh.active.len();
             for i in 0..n_act {
                 if !sh.active[i] {
@@ -273,7 +267,9 @@ unsafe fn begin_and_pull_next(
 #[inline]
 unsafe fn alloc_zeroed<T>(cx: *mut sift_abi::HostMemCtx, count: usize) -> Result<*mut T, SiftError> {
     let bytes = count.checked_mul(size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
-    unsafe { Ok(call_eb(|eb| sift_f2pg_two_mcxt_alloc(cx, bytes, align_of::<T>(), true, eb))?.cast::<T>()) }
+    unsafe {
+        Ok(call_eb(|eb| sift_f2pg_two_mcxt_alloc(cx.as_ref(), bytes, align_of::<T>(), true, Some(eb)))?.cast::<T>())
+    }
 }
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
@@ -518,9 +514,12 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     return Ok(false);
                 }
                 let mut lead = opt_slice(ctxs, n).get(sh.lead_idx as usize).map_or(ptr::null_mut(), |c| c.u);
-                let smap = call_eb(|eb| sift_f2pg_two_mcxt_alloc(sh_cx, n * size_of::<CTwoSlabArmMap>(), 0, true, eb))?
-                    .cast::<CTwoSlabArmMap>();
-                let slab_shared = call_eb(|eb| sift_f2pg_two_mcxt_alloc(sh_cx, n, 0, true, eb))?.cast::<bool>();
+                let smap = call_eb(|eb| {
+                    sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n * size_of::<CTwoSlabArmMap>(), 0, true, Some(eb))
+                })?
+                .cast::<CTwoSlabArmMap>();
+                let slab_shared =
+                    call_eb(|eb| sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n, 0, true, Some(eb)))?.cast::<bool>();
                 let mut active_stored: *mut sift_abi::PgList = ptr::null_mut();
                 for (&act, ci) in sh.active.iter().zip(opt_slice_mut(ctxs, n)) {
                     if act {

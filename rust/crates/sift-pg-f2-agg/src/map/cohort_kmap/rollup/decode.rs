@@ -1,7 +1,6 @@
 use crate::common::err_failed;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::two::core::abi::{CSiftDerivedListBindCtx, CTwoLookupValidation, dlp_source, pg_list_ptrs};
+use crate::two::core::abi::{CSiftDerivedListBindCtx, CTwoLookupValidation, pg_list_ptrs};
 use crate::two::core::pg::{
     sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_rel_id, sift_f2pg_two_validation_open,
 };
@@ -16,6 +15,7 @@ use sift_f2_agg::preagg::live_engine::{
 use sift_f2_preagg::{DimKind, trunc_stride};
 use sift_pg_base::abi::CSiftStrCell;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_chunk_len, sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_strs_range,
 };
@@ -205,7 +205,7 @@ pub(super) unsafe fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVa
 pub(super) unsafe fn get_or_open_lookup_cache(
     list_bind: *mut CSiftDerivedListBindCtx,
     derived: *const sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart,
-    offer: &CSiftF2GranOffer,
+    offer: &GranuleOffer<'_>,
     err: &mut SiftErrBuf,
 ) -> *mut HostLookupCache {
     unsafe {
@@ -213,11 +213,11 @@ pub(super) unsafe fn get_or_open_lookup_cache(
             return ptr::null_mut();
         }
         let lctx = &mut *list_bind;
-        let src_rel = dlp_source(derived);
+        let src_rel = (*derived).source;
         let oid = sift_f2pg_two_rel_id(src_rel.cast());
         for &ep in &pg_list_ptrs(lctx.validations) {
             let e = &*ep.cast::<CTwoLookupValidation>();
-            if e.index == oid && e.snapshot == offer.snap {
+            if e.index == oid && e.snapshot == offer.snap() {
                 return e.cache.cast();
             }
         }
@@ -230,14 +230,14 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         if opened.is_null() || err_failed(err) {
             return ptr::null_mut();
         }
-        let v = sift_f2pg_two_mcxt_alloc(cx, size_of::<CTwoLookupValidation>(), 0, true, err)
+        let v = sift_f2pg_two_mcxt_alloc(cx.as_ref(), size_of::<CTwoLookupValidation>(), 0, true, Some(err))
             .cast::<CTwoLookupValidation>();
         if v.is_null() || err_failed(err) {
             return ptr::null_mut();
         }
         let vr = &mut *v;
         vr.index = oid;
-        vr.snapshot = offer.snap;
+        vr.snapshot = offer.snap();
         vr.cache = opened;
         let _ = crate::guard::run_ffi(err, || {
             lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;

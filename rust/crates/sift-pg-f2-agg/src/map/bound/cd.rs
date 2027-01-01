@@ -1,13 +1,12 @@
-use crate::common::err_failed;
-use crate::consts::{DIST_SRC_ZONE_CONST, MAP_DIST_ONLY, SIFT_PSCOPE_NONE};
+use crate::consts::{MAP_DIST_ONLY, SIFT_PSCOPE_NONE};
 pub(crate) use crate::leaf::ops::{sift_pg_map_filter_inputs_bms, sift_pg_map_pull_quals_attnos};
-use crate::map::abi::{CMapBind, CMapF2Store, CMapPreagg, CMapPreaggStored};
-use crate::map::fold::DIST_SRC_DIM;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::map::abi::{CMapBind, CMapPreagg, CSiftF2Store, CSiftPreaggStored};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PCUBE_ELEM_ENUM;
+use sift_f2_agg::bound_agg::DistSource;
+use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) unsafe fn cd_mark_eb_dims(
     eb: &crate::preagg::dist::CSiftPreaggElemBind,
     npred: c_int,
@@ -36,13 +35,10 @@ pub(crate) unsafe fn cd_mark_eb_dims(
         }
     }
 }
-pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind) -> u32 {
-    if m.is_null() || pb.is_null() {
-        return 0;
-    }
+pub(crate) unsafe fn used_dim_mask_rs(mr: &CMapPreagg<'_>, pb: &CMapBind) -> u32 {
     let mut dmask = 0u32;
     unsafe {
-        let (mr, pbr) = (&*m, &*pb);
+        let pbr = &*pb;
         let mut mark = |d: c_int| {
             if (0..32).contains(&d) {
                 dmask |= 1u32 << (d as u32);
@@ -50,35 +46,30 @@ pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind)
         };
         mark(pbr.key_dim);
         mark(pbr.nn_dim);
-        for c in 0..((*mr.u).nel.max(0) as usize).min(pbr.cdim.len()) {
+        for c in 0..(mr.run.nel().max(0) as usize).min(pbr.cdim.len()) {
             mark(pbr.cdim[c]);
         }
         mark(pbr.pbind.nf_dim);
         if pbr.scope.mode != SIFT_PSCOPE_NONE {
             mark(pbr.scope.scope_dim);
         }
-        cd_mark_eb_dims(
-            &*ptr::from_ref(&pbr.eb).cast::<crate::preagg::dist::CSiftPreaggElemBind>(),
-            (*mr.u).ps.npred,
-            &mut mark,
-        );
+        cd_mark_eb_dims(&pbr.eb, mr.run.npred(), &mut mark);
         for i in 0..(mr.dim_ctx.nreq.max(0) as usize).min(pbr.db.req.len()) {
             mark(pbr.db.req[i].dim);
         }
-        for j in 0..(&*mr.spec).calls.len() {
-            let meas = *pbr.meas.add(j);
-            if meas <= -2 && meas > MAP_DIST_ONLY {
-                mark(-2 - meas);
+        for agg in pbr.aggs.as_slice() {
+            if agg.meas <= -2 && agg.meas > MAP_DIST_ONLY {
+                mark(-2 - agg.meas);
             }
-            if *pbr.dist_mode.add(j) == DIST_SRC_DIM {
-                mark(*pbr.dist.add(j));
+            if let DistSource::Dim(d) = agg.dist {
+                mark(d);
             }
         }
     }
     dmask
 }
 #[inline]
-pub(crate) fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
+pub(crate) fn mark_leaf(used: &mut [u64], store: &CSiftF2Store, leaf: c_int) {
     if leaf < 0 || leaf >= store.ncols {
         return;
     }
@@ -96,7 +87,7 @@ pub(crate) fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     }
 }
 #[inline]
-pub(crate) fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, bail: &mut bool) {
+pub(crate) fn mark_cube(used: &mut [u64], store: &CSiftF2Store, cd: &CSiftPreaggCubeDesc, bail: &mut bool) {
     if cd.nsketches > 0 {
         *bail = true;
         return;
@@ -112,89 +103,75 @@ pub(crate) fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggC
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cd_mark_quals_and_filter<L: Copy + Into<c_int>>(
+pub(crate) unsafe fn cd_mark_quals_and_filter(
     index: *mut sift_abi::HostRel,
     fact_quals: *mut sift_abi::PgList,
     stored_inputs: *const sift_abi::PgBitmapset,
     stored_att_bloom: u64,
-    binding_leaf: *const L,
-    store: &CMapF2Store,
+    binding_leaf: *const i16,
+    store: &CSiftF2Store,
     used: &mut [u64],
     att_bloom_out: &mut u64,
     inputs_out: &mut *const sift_abi::PgBitmapset,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut attnos = [0i32; 256];
-        let natt = crate::common::or_err(
-            err,
-            sift_pg_map_pull_quals_attnos(index, fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32),
-            -1,
-        );
-        if err_failed(err) || natt < 0 {
-            return;
+        let natt = sift_pg_map_pull_quals_attnos(index, fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32)?;
+        if natt < 0 {
+            return Ok(());
         }
         if natt > 0 {
             if binding_leaf.is_null() {
-                return;
+                return Ok(());
             }
             for &att in &attnos[..natt as usize] {
                 if att <= 0 {
-                    return;
+                    return Ok(());
                 }
-                let lf: c_int = (*binding_leaf.add(att as usize)).into();
+                let lf = c_int::from(*binding_leaf.add(att as usize));
                 if lf >= 0 {
                     mark_leaf(used, store, lf);
                 }
             }
         }
         let mut new_bloom = stored_att_bloom;
-        let filtered = crate::common::or_err(
-            err,
-            sift_pg_map_filter_inputs_bms(stored_inputs, store, used.as_ptr(), used.len() as i32, &mut new_bloom),
-            stored_inputs,
-        );
-        return_on_error!(err);
+        let filtered =
+            sift_pg_map_filter_inputs_bms(stored_inputs, store, used.as_ptr(), used.len() as i32, &mut new_bloom)?;
         *att_bloom_out = new_bloom;
         *inputs_out = filtered;
+        Ok(())
     }
 }
 pub(crate) unsafe fn map_cd_filter_rs(
-    m: *const CMapPreagg,
-    o: *const CSiftF2GranOffer,
-    stored: *const CMapPreaggStored,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *const CMapBind,
-    att_bloom_out: &mut u64,
-    inputs_out: &mut *const sift_abi::PgBitmapset,
-    err: *mut SiftErrBuf,
-) {
+    mr: &CMapPreagg<'_>,
+    o: &GranuleOffer<'_>,
+    stored: *const CSiftPreaggStored,
+    bound: Option<(&CSiftPreaggCubeDesc, &CMapBind)>,
+) -> Result<(u64, *const sift_abi::PgBitmapset), sift_host::SiftError> {
     unsafe {
-        *att_bloom_out = if !stored.is_null() { (*stored).att_bloom } else { 0 };
-        *inputs_out = if !stored.is_null() { (*stored).inputs } else { ptr::null() };
-        if stored.is_null() {
-            return;
-        }
-        let (st, mr) = (&*stored, &*m);
-        let u = &*mr.u;
+        let Some(st) = stored.as_ref() else {
+            return Ok((0, ptr::null()));
+        };
+        let unfiltered = (st.att_bloom, st.inputs);
+        let u = mr.run;
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup
-            || u.table
-            || (!o.is_null() && !(*o).phys.is_null())
-            || (pb.is_null() && !(*mr.spec).vqual.is_null())
+            || u.table()
+            || o.is_remapped()
+            || (bound.is_none() && !mr.run.spec().vqual.is_null())
         {
-            return;
+            return Ok(unfiltered);
         }
-        let store = &*st.binding.store;
+        let store = &*st.binding.store.cast::<CSiftF2Store>();
         if store.ncols <= 0 {
-            return;
+            return Ok(unfiltered);
         }
         let nwords = (store.ncols as usize).div_ceil(64);
         let mut used = vec![0u64; nwords];
         let mut bail = false;
-        if !cd.is_null() {
-            mark_cube(&mut used, store, &*cd, &mut bail);
+        if let Some((cd, _)) = bound {
+            mark_cube(&mut used, store, cd, &mut bail);
         } else {
             for k in 0..(st.plan_layout.ncubes.clamp(0, 48) as usize) {
                 if bail {
@@ -204,13 +181,13 @@ pub(crate) unsafe fn map_cd_filter_rs(
             }
         }
         if bail {
-            return;
+            return Ok(unfiltered);
         }
-        for i in 0..(u.ncols.max(0) as usize) {
-            mark_leaf(&mut used, store, (*u.cols.add(i)).leaf);
+        for col in u.cols() {
+            mark_leaf(&mut used, store, col.leaf);
         }
-        for p in 0..(u.ps.npred.max(0) as usize) {
-            mark_leaf(&mut used, store, (*u.ps.pred.add(p)).col);
+        for p in 0..(u.npred().max(0) as usize) {
+            mark_leaf(&mut used, store, (*u.preds().as_ptr().add(p)).col);
         }
         mark_leaf(&mut used, store, mr.range_leaf);
         mark_leaf(&mut used, store, mr.month_leaf);
@@ -221,12 +198,11 @@ pub(crate) unsafe fn map_cd_filter_rs(
         for k in 0..(mr.nfdims.clamp(0, 16) as usize) {
             mark_leaf(&mut used, store, mr.fdims[k].raw_leaf);
         }
-        if !(*mr.spec).scope_weights.is_null() && u.scope_col >= 0 && u.scope_col < u.ncols {
-            mark_leaf(&mut used, store, (*u.cols.add(u.scope_col as usize)).leaf);
+        if !mr.run.spec().scope_weights.is_null() {
+            mark_leaf(&mut used, store, u.scope_leaf());
         }
-        if !pb.is_null() && !cd.is_null() {
-            let (pbr, cdr) = (&*pb, &*cd);
-            let dmask = used_dim_mask_rs(m, pb);
+        if let Some((cdr, pbr)) = bound {
+            let dmask = used_dim_mask_rs(mr, pbr);
             if !pbr.eb.vq.is_null() {
                 let vq = &*pbr.eb.vq;
                 mark_leaf(&mut used, store, vq.leaf);
@@ -234,7 +210,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
                     mark_leaf(&mut used, store, vq.excl[k].col);
                 }
                 for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
-                    mark_leaf(&mut used, store, vq.dpred[k].col);
+                    mark_leaf(&mut used, store, vq.dpred[k].leaf);
                 }
             }
             for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
@@ -242,9 +218,9 @@ pub(crate) unsafe fn map_cd_filter_rs(
                     mark_leaf(&mut used, store, pbr.db.req[i].phys_leaf);
                 }
             }
-            for j in 0..(&*mr.spec).calls.len() {
-                if *pbr.dist_mode.add(j) == DIST_SRC_ZONE_CONST && *pbr.dist.add(j) >= 0 {
-                    mark_leaf(&mut used, store, *pbr.dist.add(j));
+            for agg in pbr.aggs.as_slice() {
+                if let DistSource::ZoneConst(leaf) = agg.dist {
+                    mark_leaf(&mut used, store, leaf);
                 }
             }
             for d in 0..(cdr.ndims as usize) {
@@ -253,17 +229,18 @@ pub(crate) unsafe fn map_cd_filter_rs(
                 }
             }
         }
+        let (mut att_bloom, mut inputs) = unfiltered;
         cd_mark_quals_and_filter(
             st.index,
-            (*mr.spec).fact_quals.cast(),
+            mr.run.spec().fact_quals.cast(),
             st.inputs,
             st.att_bloom,
             st.binding.leaf,
             store,
             &mut used,
-            att_bloom_out,
-            inputs_out,
-            err,
-        );
+            &mut att_bloom,
+            &mut inputs,
+        )?;
+        Ok((att_bloom, inputs))
     }
 }

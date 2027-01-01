@@ -1,4 +1,5 @@
 pub(crate) mod scan;
+use crate::scan::layout::ScanState;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -22,11 +23,8 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_tuple_finalize(r: *mut expr::F2AsTupleFinalize);
     pub(crate) fn sift_f2as_slot_create(r: *mut expr::F2AsSlotCreate);
     pub(crate) fn sift_f2as_slot_drop(r: *mut expr::F2AsSlotDrop);
-    pub(crate) fn sift_f2as_slot_action(r: *mut expr::F2AsSlotAction);
     pub(crate) fn sift_f2as_slot_attr(r: *mut expr::F2AsSlotAttr);
     pub(crate) fn sift_f2as_tuple_form(r: *mut expr::F2AsTupleForm);
-    pub(crate) fn sift_f2as_tuple_free(r: *mut expr::F2AsTupleFree);
-    pub(crate) fn sift_f2as_slot_info(r: *mut expr::F2AsSlotInfo);
     pub(crate) fn sift_f2as_attr_info(r: *mut expr::F2AsAttrInfo);
     pub(crate) fn sift_f2as_sort_begin(r: *mut expr::F2AsSortBegin);
     pub(crate) fn sift_f2as_sort_put(r: *mut expr::F2AsSortPut);
@@ -146,7 +144,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_proj_choose(r: *mut expr::F2AsProjChoose);
     pub(crate) fn sift_f2as_served_gens(r: *mut expr::F2AsServedGens);
     pub(crate) fn sift_f2as_derived_spec(r: *mut expr::F2AsDerivedSpec);
-    pub(crate) fn sift_f2as_derived_ready(r: *mut expr::F2AsDerivedReady);
     pub(crate) fn sift_f2as_note_unusable(r: *mut expr::F2AsNoteUnusable);
     pub(crate) fn sift_f2as_quarantine_guard(r: *mut expr::F2AsQuarantineGuard);
     pub(crate) fn sift_f2as_derived_base(r: *mut expr::F2AsDerivedBase);
@@ -362,13 +359,6 @@ pub(crate) unsafe fn f2_attr_info(
     (st, r)
 }
 #[inline]
-pub(crate) unsafe fn f2_slot_op(slot: *mut sift_abi::HostSlot, sub: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = expr::F2AsSlotAction { ..Default::default() };
-    r.action = sub;
-    r.slot = slot.cast();
-    unsafe { sift_f2as_slot_action(&mut r, err) }
-}
-#[inline]
 pub(crate) unsafe fn f2_type_oid(sub: i32, u0: u32, p0: *mut c_void, err: *mut SiftErrBuf) -> u32 {
     let mut r = expr::F2AsTypeOid { ..Default::default() };
     r.kind = sub;
@@ -442,7 +432,7 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
             3 => crate::preagg::ord::f2as_ord_release_rs(a),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(a),
             5 => crate::preagg::ord::f2as_table_par_done_rs(a),
-            6 => crate::preagg::ord::f2as_sort_put_key_rs(a, u),
+            6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(a), u),
             7 => crate::proj::qual_store::f2as_proj_pick_cb_rs(a),
             8 => crate::proj::qual_store::f2as_proj_src_cb_rs(a),
             _ => {}

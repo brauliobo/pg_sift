@@ -170,7 +170,7 @@ unsafe fn read_view_of(d: &SiftColDef, v: *const c_void, col: c_int) -> Result<C
         cv.tag = tg;
         let has_path = !d.path.is_null() && *d.path != 0;
         if d.col_type == SIFT_COLT_NUMERIC || has_path {
-            sift_f2_decode_payloads(v.cast(), col, &mut cv);
+            sift_f2_decode_payloads(&*v.cast(), col, &mut cv);
         }
         Ok(cv)
     }
@@ -183,13 +183,11 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
     unsafe {
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
         if tv.is_null() {
-            let mut out = CF2TimeWin::default();
-            sift_rs_f2_time_window_clean(&*ctx.index, e.cast(), w, &mut out)?;
-            Ok(out)
+            sift_rs_f2_time_window_clean(&*ctx.index, &*e.cast(), &*w)
         } else {
             let tvr = &*tv;
             let flags = if tvr.has_col_delta { tvr.col_delta.flags } else { 0 };
-            Ok(sift_f2_time_window_clean_flags(flags, w))
+            Ok(sift_f2_time_window_clean_flags(flags, &*w))
         }
     }
 }
@@ -332,7 +330,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 continue;
             }
             if !f.key_leaf.is_null() && opt_slice(f.key_leaf, lfu + 1)[lfu] {
-                lv.keyp = sift_f2_decode_keyp(st.v.as_ptr().cast(), lf, st.gran.n);
+                lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n);
             } else if rows.is_null() {
                 *lv = read_view_of(&opt_slice(cols, lfu + 1)[lfu], st.v.as_ptr().cast(), lf)?;
             } else {

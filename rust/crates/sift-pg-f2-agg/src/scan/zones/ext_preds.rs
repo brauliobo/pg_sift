@@ -1,12 +1,12 @@
 use super::agg_zones::{col_def_is_wide, index_col};
 use crate::common::{call_eb, err_failed, result_to_status};
 use crate::consts::BT_EQUAL_STRATEGY;
-use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
 use crate::scan::fill::pg_scan::{
     CF2ZoneClauseInfo, sift_f2e_pg_collate_is_c, sift_f2e_pg_collation_ascii_lower,
     sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta, sift_pg_zones_unpack_clause,
     sift_r3_pred_key_value_try, zones_init_input,
 };
+use crate::scan::layout::scan_state;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
@@ -612,8 +612,11 @@ pub(crate) unsafe fn scan_set_ext_impl(
         let mut next: c_int = 0;
         agg_ext_preds(spec, meta.schema, meta.first, in_b.as_ref(), meta.desc, &mut ext, &mut next)?;
         if next > 0 {
-            scan_set_ext_preds_impl(scan, ext, next, ptr::null_mut());
-            scan_set_ext_recheck_impl(scan);
+            let state = scan_state(scan);
+            state.ext_preds.set(ext);
+            state.n_ext_preds.set(next);
+            state.bridge_parts_skipped.set(ptr::null_mut());
+            state.ext_recheck.set(true);
         }
         Ok(())
     }

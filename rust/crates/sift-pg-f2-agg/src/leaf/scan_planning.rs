@@ -8,7 +8,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
-use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
@@ -116,9 +115,9 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
 pub unsafe fn sift_f2as_pg_store_pf_sel_info(p: *const c_void, dense_out: &mut bool, selective_out: &mut bool) {
     unsafe {
         let s = (*p.cast::<CSiftStorePart>()).s;
-        let af = &raw const (*s).lf.af;
-        let dense = sift_afilt_dense(af);
-        let gseen: u32 = (*af).granules_seen;
+        let order = &(*s).order;
+        let dense = order.is_dense();
+        let gseen = order.granules_seen();
         *dense_out = dense;
         *selective_out = sift_store_pred_likely_selective(&*p.cast()) && (gseen == 0 || !dense);
     }
@@ -400,7 +399,7 @@ pub(crate) unsafe fn begin_index_morsel(
                 err,
             );
             if status == SiftStatus::Ok && !staged.is_null() {
-                sift_f2_scan_morsel_set_view(&*sr.scan, staged);
+                sift_f2_scan_morsel_set_view(&*sr.scan, sift_pg_base::guard::opt_slice(staged, nstaged as usize));
             }
         }
         drop(_old_mcxt);

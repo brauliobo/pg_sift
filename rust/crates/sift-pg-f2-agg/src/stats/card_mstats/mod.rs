@@ -146,7 +146,7 @@ fn fold_mstats_col(
                 continue;
             }
             n_ms += 1;
-            let mc = sift_mstats_col_get(&s.ms, col);
+            let mc = sift_mstats_col_get(Some(&s.ms), col);
             if n_ms == 1 && (mc.flags & SIFT_MCOL_NDV_EXACT) != 0 && mc.est_ndv > 0 {
                 single_exact = true;
                 single_est_ndv = mc.est_ndv;
@@ -161,7 +161,7 @@ fn fold_mstats_col(
                 has_ndv = true;
             }
             let pm_ptr = pm_buf[nh].as_mut_ptr();
-            let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
+            let nm = sift_mstats_col_mcvs(Some(&s.ms), col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
             let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as c_int) as usize;
             for item in &pm_buf[nh][..nm_usize] {
                 let (wcnt, mut found) = ((item.count as f64) * s.weight, false);
@@ -178,7 +178,7 @@ fn fold_mstats_col(
                 }
             }
             if nh < hs.len() {
-                let nb = sift_mstats_col_hist(&s.ms, col, hf_buf[nh].as_mut_ptr());
+                let nb = sift_mstats_col_hist(Some(&s.ms), col, hf_buf[nh].as_mut_ptr());
                 if nb > 0 && mc.nonnull_rows > 0 {
                     hs[nh] = sift_mstats_hist_src(&mc, hf_buf[nh].as_ptr(), nb, pm_buf[nh].as_ptr(), nm, s.weight);
                     nh += 1;

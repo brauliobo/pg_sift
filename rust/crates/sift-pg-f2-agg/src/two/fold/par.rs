@@ -2,7 +2,7 @@ use super::try_gran::{two_preagg_fold_cells, two_preagg_fold_dist};
 use crate::common::err_failed;
 use crate::preagg::cells::sift_agg_preagg_try_meas_acc;
 use crate::preagg::dist::sift_agg_preagg_cal_value;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
     CInterval, CMemoryContextCallback, CSiftTwoExtPlan, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
@@ -20,7 +20,6 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::SAGG_AVG;
-use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::key_buf::{KeyBuf, KeyPart};
 use sift_f2_agg::preagg::{IntMeasInput, MeasAccResult, try_int_meas_acc};
@@ -41,6 +40,8 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub const TWO_FOLD_GRANULES: usize = 32;
 #[repr(C)]
@@ -62,7 +63,7 @@ pub(crate) struct TwoFoldGran {
     pub shared_comp: *mut TwoSharedComp,
     pub shared_sel: *mut TwoSharedSel,
     pub gran: CPreaggGran,
-    pub gd: CSiftGranuleDesc,
+    pub gd: CGranuleDesc,
     pub g: u32,
     pub nmatch: u32,
     pub matches: *mut u32,
@@ -137,9 +138,9 @@ pub(crate) unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBi
             outer_kind: oa.kind,
             arg_cls: agg_class(oa.arg.typid),
             ecol: am.ecol,
-            meas: pb.map_or(-1, |p| p.meas[j]),
+            meas: pb.map_or(-1, |p| p.aggs[j].meas),
             fclause: ctx.ext.as_ref().map_or(0, |e| e.agg_fclause[j]),
-            bin_mask: pb.map_or(0, |p| p.bin_mask[j]),
+            bin_mask: pb.map_or(0, |p| p.aggs[j].bin_mask),
             rewrite_dist_id: ((pl.rewrite_dist_id >> (j as u32)) & 1) != 0,
         }
     }
@@ -469,7 +470,7 @@ unsafe fn native_attr(v: &CSiftVec, dict: *const CSiftKeyDict, value: i64, out: 
                 return false;
             };
             let o_bytes = dr.d.bytes.cast::<u8>().add(o0 as usize);
-            *out = vstr_make(o_bytes, o1 - o0);
+            *out = vstr_make(sift_pg_base::guard::opt_slice(o_bytes, (o1 - o0) as usize));
         } else if v.ty() == TWO_SVEC_I32 {
             out.words[0] = u64::from(value as u32);
         } else if v.ty() == TWO_SVEC_BOOL {
@@ -589,7 +590,7 @@ fn project_native(
 pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *mut SiftErrBuf) {
     unsafe {
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let o = CSiftF2GranOffer { g: f.g, gd: (&raw const f.gd).cast(), ..Default::default() };
+        let o = GranuleOffer::of_granule(f.g, &f.gd);
         ctx.pb = f.bind;
         ctx.comp_ix = f.comp;
         ctx.use_month_cells = f.use_month_cells;
@@ -684,7 +685,8 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
     unsafe {
         let cd_ptr = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let (cd, naggs) = (&*cd_ptr, (&*ctx.outer_spec).calls.len());
-        let o = CSiftF2GranOffer { g: f.g, gd: (&raw const f.gd).cast(), ..Default::default() };
+        let gd = f.gd;
+        let o = GranuleOffer::of_granule(f.g, &gd);
         let mut off = 0u32;
         let mut descs_buf = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let na_descs = naggs.min(TWO_MAX_AGGS);
@@ -710,15 +712,13 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
             let lookup_fail = opt_slice_mut(f.lookup, nc)
                 .get_mut(cu)
                 .is_some_and(|lk| !two_preagg_lookup_rows(ctx, &f.bind, &o, grp, lk));
-            let month_fail = !lookup_fail
-                && !f.month_count.is_null()
-                && !two_preagg_month_matches(
-                    ctx,
-                    &f.bind,
-                    grp_p,
-                    f.month_rows.add(cu * (f.month_stride as usize)),
-                    f.month_count.add(cu),
-                );
+            let month_fail = !lookup_fail && !f.month_count.is_null() && {
+                let stride = f.month_stride as usize;
+                let out = opt_slice_mut(f.month_rows.add(cu * stride), stride);
+                let n = two_preagg_month_matches(ctx.range_table(), ctx.period_pays(), &f.bind, grp, out);
+                *f.month_count.add(cu) = n.unwrap_or(0);
+                n.is_none()
+            };
             if lookup_fail || month_fail {
                 if let Some(p) = pass_sl.get_mut(cu) {
                     *p = false;

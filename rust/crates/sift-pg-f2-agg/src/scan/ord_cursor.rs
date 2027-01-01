@@ -31,25 +31,24 @@ struct OrdReq {
     w: OrdWin,
     keep: c_int,
 }
+#[inline]
+pub(crate) fn ord_row_cmp_ref(ordered: &OrderedScan, ra: &COrdRow, rb: &COrdRow) -> c_int {
+    let nkey = ordered.nkey.max(0) as usize;
+    ord_row_cmp_keys(
+        nkey,
+        &ordered.desc[..nkey],
+        &ordered.nulls_first[..nkey],
+        &ra.key[..nkey],
+        ra.knull,
+        ra.tid,
+        &rb.key[..nkey],
+        rb.knull,
+        rb.tid,
+    )
+}
 pub unsafe extern "C" fn ord_row_cmp(os: *const c_void, a: *const COrdRow, b: *const COrdRow) -> c_int {
-    let ordered = os.cast::<OrderedScan>();
-    unsafe {
-        let nkey = (*ordered).nkey.max(0) as usize;
-        let desc = (*ordered).desc;
-        let nf = (*ordered).nulls_first;
-        let (ra, rb) = (&*a, &*b);
-        ord_row_cmp_keys(
-            nkey,
-            &desc[..nkey],
-            &nf[..nkey],
-            &ra.key[..nkey],
-            ra.knull,
-            ra.tid,
-            &rb.key[..nkey],
-            rb.knull,
-            rb.tid,
-        )
-    }
+    // SAFETY: called by `qsort_r` with valid `OrderedScan` and `COrdRow` pointers.
+    unsafe { ord_row_cmp_ref(&*os.cast::<OrderedScan>(), &*a, &*b) }
 }
 pub(crate) unsafe fn ord_cur_granule(cursor: &OrderedCursor, gi: u32) -> u32 {
     unsafe {
@@ -68,26 +67,21 @@ unsafe fn req_all(cursor: &OrderedCursor, gi: u32) -> OrdReq {
         OrdReq { w: OrdWin { gi, lo: 0, hi }, keep: 0 }
     }
 }
-unsafe fn req_keep(cursor: &OrderedCursor, mut r: OrdReq) -> OrdReq {
-    unsafe {
-        let (cached, nwin, os) = (cursor.cached, cursor.nwin, cursor.os);
-        let ordered = os.cast::<OrderedScan>();
-        let win_rows = (*ordered).window_rows;
-        r.keep = ord_req_keep(cached, nwin, win_rows);
-        r
-    }
+fn req_keep(ordered: &OrderedScan, cursor: &OrderedCursor, mut r: OrdReq) -> OrdReq {
+    r.keep = ord_req_keep(cursor.cached, cursor.nwin, ordered.window_rows);
+    r
 }
-unsafe fn win_first(cursor: &OrderedCursor, fwd: bool) -> OrdReq {
+unsafe fn win_first(ordered: &OrderedScan, cursor: &OrderedCursor, fwd: bool) -> OrdReq {
     unsafe {
         if cursor.pin.is_null() {
             return OrdReq::default();
         }
         let ngran = cursor.ngran;
         let gi = if fwd { 0 } else { ngran - 1 };
-        req_keep(cursor, req_all(cursor, gi))
+        req_keep(ordered, cursor, req_all(cursor, gi))
     }
 }
-unsafe fn win_next(cursor: &OrderedCursor, fwd: bool) -> Option<OrdReq> {
+unsafe fn win_next(ordered: &OrderedScan, cursor: &OrderedCursor, fwd: bool) -> Option<OrdReq> {
     unsafe {
         if cursor.pin.is_null() {
             return None;
@@ -106,7 +100,7 @@ unsafe fn win_next(cursor: &OrderedCursor, fwd: bool) -> Option<OrdReq> {
         } else {
             return None;
         };
-        Some(req_keep(cursor, base))
+        Some(req_keep(ordered, cursor, base))
     }
 }
 unsafe fn win_before(cursor: &OrderedCursor, fwd: bool) -> OrdReq {
@@ -147,116 +141,125 @@ pub(crate) unsafe fn ord_cur_init(
         cursor.ngran = 1;
     }
 }
-pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_cur_sort_impl(ordered: &mut OrderedScan, idx: usize) -> Result<(), SiftError> {
     unsafe {
         sift_f2as_pg_phase(6);
-        let cursor = &*c.cast::<OrderedCursor>();
-        let ngran = cursor.ngran;
-        let has_pin = !cursor.pin.is_null();
+        let (ngran, has_pin) = {
+            let cursor = &ordered.cursors()[idx];
+            (cursor.ngran, !cursor.pin.is_null())
+        };
         for i in 0..ngran {
-            let q = if has_pin { req_all(&*c.cast::<OrderedCursor>(), i) } else { OrdReq::default() };
-            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true)?;
+            let q = if has_pin { req_all(&ordered.cursors()[idx], i) } else { OrdReq::default() };
+            ord_cur_load_impl(ordered, idx, q.w.gi, q.w.lo, q.w.hi, q.keep, true)?;
         }
         Ok(())
     }
 }
-unsafe fn cur_enter(os: *mut c_void, c: *mut c_void, q: OrdReq, fwd: bool) -> Result<(), SiftError> {
+unsafe fn cur_enter(ordered: &mut OrderedScan, idx: usize, q: OrdReq, fwd: bool) -> Result<(), SiftError> {
     unsafe {
-        ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd)?;
-        let cursor = &mut *c.cast::<OrderedCursor>();
+        ord_cur_load_impl(ordered, idx, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd)?;
+        let cursor = &mut ordered.cursors_mut()[idx];
         cursor.nwin += 1;
         cursor.pos = if fwd { 0 } else { cursor.nrows };
         Ok(())
     }
 }
-pub(crate) unsafe fn ord_cur_head_impl(os: *mut c_void, c: *mut c_void, fwd: bool) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn ord_cur_head_impl(ordered: &mut OrderedScan, idx: usize, fwd: bool) -> Result<c_int, SiftError> {
     unsafe {
-        let cursor = &*c.cast::<OrderedCursor>();
-        if !cursor.loaded {
-            if cursor.ngran == 0 {
+        if !ordered.cursors()[idx].loaded {
+            if ordered.cursors()[idx].ngran == 0 {
                 return Ok(-1);
             }
-            let q = win_first(cursor, fwd);
-            cur_enter(os, c, q, fwd)?;
+            let q = win_first(ordered, &ordered.cursors()[idx], fwd);
+            cur_enter(ordered, idx, q, fwd)?;
         }
-        let cursor = &*c.cast::<OrderedCursor>();
-        if !cursor.slab_sort.is_null() {
-            let want = if fwd == cursor.slab_fwd { cursor.slab_pos } else { cursor.slab_pos - 1 };
-            if want < 0 || want >= cursor.slab_nrows {
+        if !ordered.cursors()[idx].slab_sort.is_null() {
+            let (want, slab_nrows) = {
+                let cursor = &ordered.cursors()[idx];
+                (if fwd == cursor.slab_fwd { cursor.slab_pos } else { cursor.slab_pos - 1 }, cursor.slab_nrows)
+            };
+            if want < 0 || want >= slab_nrows {
                 return Ok(-1);
             }
-            ord_slab_seek_impl(os, c, want)?;
+            ord_slab_seek_impl(ordered, idx, want)?;
             return Ok(0);
         }
         loop {
-            let cursor = &*c.cast::<OrderedCursor>();
-            if if fwd { cursor.pos < cursor.nrows } else { cursor.pos > 0 } {
-                return Ok(if fwd { cursor.pos } else { cursor.pos - 1 });
+            {
+                let cursor = &ordered.cursors()[idx];
+                if if fwd { cursor.pos < cursor.nrows } else { cursor.pos > 0 } {
+                    return Ok(if fwd { cursor.pos } else { cursor.pos - 1 });
+                }
             }
-            let Some(q) = win_next(cursor, fwd) else {
+            let Some(q) = win_next(ordered, &ordered.cursors()[idx], fwd) else {
                 return Ok(-1);
             };
-            cur_enter(os, c, q, fwd)?;
+            cur_enter(ordered, idx, q, fwd)?;
         }
     }
 }
-pub(crate) unsafe fn ord_cur_unstep_impl(os: *mut c_void, c: *mut c_void, fwd: bool) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_cur_unstep_impl(ordered: &mut OrderedScan, idx: usize, fwd: bool) -> Result<(), SiftError> {
     unsafe {
-        let cursor = &mut *c.cast::<OrderedCursor>();
-        if !cursor.slab_sort.is_null() {
+        if !ordered.cursors()[idx].slab_sort.is_null() {
+            let cursor = &mut ordered.cursors_mut()[idx];
             cursor.slab_pos += if fwd == cursor.slab_fwd { -1 } else { 1 };
             return Ok(());
         }
         loop {
-            let cursor = &*c.cast::<OrderedCursor>();
-            if !(if fwd { cursor.pos == 0 } else { cursor.pos == cursor.nrows }) {
+            let at_edge = {
+                let cursor = &ordered.cursors()[idx];
+                if fwd { cursor.pos == 0 } else { cursor.pos == cursor.nrows }
+            };
+            if !at_edge {
                 break;
             }
-            let q = req_keep(cursor, win_before(cursor, fwd));
-            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd)?;
-            let cursor = &mut *c.cast::<OrderedCursor>();
+            let q = req_keep(ordered, &ordered.cursors()[idx], win_before(&ordered.cursors()[idx], fwd));
+            ord_cur_load_impl(ordered, idx, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd)?;
+            let cursor = &mut ordered.cursors_mut()[idx];
             cursor.pos = if fwd { cursor.nrows } else { 0 };
         }
-        let cursor = &mut *c.cast::<OrderedCursor>();
+        let cursor = &mut ordered.cursors_mut()[idx];
         cursor.pos += if fwd { -1 } else { 1 };
         Ok(())
     }
 }
 pub(crate) unsafe fn ord_cur_restore_impl(
-    os: *mut c_void,
-    c: *mut c_void,
-    p_pos: *const COrdPos,
+    ordered: &mut OrderedScan,
+    idx: usize,
+    p: &COrdPos,
     same_part: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ordered = &*os.cast::<OrderedScan>();
-        let p = &*p_pos;
-        if (*c.cast::<OrderedCursor>()).pin.is_null() {
+        if ordered.cursors()[idx].pin.is_null() {
             if p.loaded {
-                if !(*c.cast::<OrderedCursor>()).loaded {
-                    ord_cur_load_impl(os, c, 0, 0, 0, 0, ordered.fwd)?;
+                if !ordered.cursors()[idx].loaded {
+                    let fwd = ordered.fwd;
+                    ord_cur_load_impl(ordered, idx, 0, 0, 0, 0, fwd)?;
                 }
-                if !(*c.cast::<OrderedCursor>()).slab_sort.is_null() {
+                if !ordered.cursors()[idx].slab_sort.is_null() {
                     if same_part && p.slab_marked {
-                        ord_slab_restore_impl(c, p.slab_cursor)?;
-                        (*c.cast::<OrderedCursor>()).slab_slot_valid = false;
+                        ord_slab_restore_impl(&mut ordered.cursors_mut()[idx], p.slab_cursor)?;
+                        ordered.cursors_mut()[idx].slab_slot_valid = false;
                     }
-                    let cursor = &mut *c.cast::<OrderedCursor>();
+                    let cursor = &mut ordered.cursors_mut()[idx];
                     cursor.slab_pos = p.slab_pos;
                     cursor.loaded = true;
                     return Ok(());
                 }
             }
-            let cursor = &mut *c.cast::<OrderedCursor>();
+            let cursor = &mut ordered.cursors_mut()[idx];
             cursor.loaded = p.loaded;
             cursor.pos = p.pos;
             return Ok(());
         }
-        let cursor = &*c.cast::<OrderedCursor>();
-        if p.loaded && !(cursor.loaded && cursor.win == p.win) {
-            ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true)?;
+        let need_load = {
+            let cursor = &ordered.cursors()[idx];
+            p.loaded && !(cursor.loaded && cursor.win == p.win)
+        };
+        if need_load {
+            ord_cur_load_impl(ordered, idx, p.win.gi, p.win.lo, p.win.hi, 0, true)?;
         }
-        let cursor = &mut *c.cast::<OrderedCursor>();
+        let cursor = &mut ordered.cursors_mut()[idx];
         cursor.loaded = p.loaded;
         cursor.pos = p.pos;
         Ok(())

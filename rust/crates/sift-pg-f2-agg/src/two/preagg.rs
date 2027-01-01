@@ -1,46 +1,49 @@
 use crate::common::{
     MemoryContextReset, RecoveryInProgress, sift_agg_key_generic, sift_agg_par_end, two_preagg_batch_flush,
-    two_preagg_close_stored, two_preagg_open_stored, two_preagg_try_granule,
+    two_preagg_try_granule,
 };
 use crate::consts::{
     SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY, SIFT_PREAGG_PART,
     SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST, STWO_KEY_DERIVE, STWO_KEY_DIM,
     STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE,
 };
+use crate::guard::run_ffi;
 use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::leaf::pg_req::{
     expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, scan,
-    sift_f2as_filter_action, sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_slot_action, sift_f2as_snapshot,
-    sift_f2as_sort_put,
+    sift_f2as_filter_action, sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_snapshot, sift_f2as_sort_put,
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
-use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
 use crate::scan::batch::bridge::CF2AggPart;
 use crate::scan::fill::CAggScan;
 use crate::scan::layout::{OrderedScan, ScanState};
 use crate::two::core::abi::{
     CSiftDerivedListBindCtx, CSiftPreaggStored, CSiftTwoCellsPlan, CSiftTwoExtPlan, CTwoPreaggCtx, CTwoUnRun,
 };
-use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
+use crate::two::core::spine::{spine_init, two_preagg_find_month_leaf, two_preagg_joins_ok};
+use crate::two::fill::derived::{close_stored, open_stored, sort_stored};
 use crate::two::fold::par_batch::two_preagg_batch_init;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 unsafe extern "C" {
-    fn two_preagg_spine_init(ctx: *mut sift_abi::handles::TwoPreaggCtx) -> bool;
     #[cfg(feature = "testing")]
     static mut sift_preagg_read_stats: [u64; 32];
 }
@@ -475,7 +478,15 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 }
             }
         }
-        if !two_preagg_spine_init(ctx.cast()) {
+        let mut ready = false;
+        let st = run_ffi(err, || {
+            ready = spine_init(&mut *state)?;
+            Ok::<_, SiftError>(())
+        });
+        if !st.is_ok() {
+            return false;
+        }
+        if !ready {
             let _ = crate::two::core::spine::sift_rs_two_preagg_spine_close(ctx.cast(), err);
             {
                 let run_m = &mut *run;
@@ -531,7 +542,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             } else if c < 0 {
                 let pay = -1 - c;
                 let dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim = upipe.dim[rdim as usize];
-                let vt = sift_agg_preagg_star_vec_type(dim, pay);
+                let vt = StarDimView::new(&*dim).pay_vec_type(pay as usize);
                 let rval = f2_palloc_in(ptr::null_mut(), SIFT_VEC_WORDS * 8, true, err);
                 let w = sift_gather_width(vt);
                 let data = f2_palloc_aligned(cur_cx, SIFT_VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0, err);
@@ -664,12 +675,11 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 state_m.stored = out_list.cast();
                 state_m.stored_granules = sgran;
             }
-            let _ = crate::guard::run_ffi(err, || {
-                crate::leaf::ops::two_level_storage::sift_f2pg_two_sort_stored(ctx.cast())
-            });
             (&mut *state).stored_shared = true;
-        } else {
-            two_preagg_open_stored(ctx.cast());
+        }
+        let stored = &mut *state;
+        if !run_ffi(err, || if stored.stored_shared { sort_stored(stored) } else { open_stored(stored) }).is_ok() {
+            return false;
         }
         two_preagg_batch_init(ctx.cast());
         let run_m = &mut *run;
@@ -683,7 +693,9 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftE
     unsafe {
         let state = ctx.cast::<CTwoPreaggCtx>();
         crate::two::core::jexpr_memo::two_preagg_jexpr_memo_clear(state);
-        two_preagg_close_stored(ctx.cast());
+        if !run_ffi(err, || close_stored(&mut *state)).is_ok() {
+            return;
+        }
         let vmem = &raw mut (&mut *state).validation_mem;
         let _ = scan::sift_pg_f2scan_mem_end(vmem.cast(), err);
         let (cxs, run) = {
@@ -728,30 +740,15 @@ pub(crate) unsafe fn f2as_table_par_done_rs(arg: *mut c_void) {
         scan.par = ptr::null_mut();
     }
 }
-pub(crate) unsafe fn f2as_sort_put_key_rs(s: *mut c_void, key: u64) {
+pub(crate) unsafe fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {
     unsafe {
-        let scan_state = &*s.cast::<ScanState>();
-        let (put, sort) = (scan_state.put, scan_state.sort);
-        pg_global::call(|eb| {
-            let mut r = expr::F2AsSlotAction { action: 0, slot: put.cast(), ..Default::default() };
-            if sift_f2as_slot_action(&mut r, eb) != SiftStatus::Ok {
-                return crate::common::err_status(eb);
-            }
-            let (_, sr) = expr::read_slot_info(put.cast(), eb);
-            let vals = sr.values.cast::<usize>();
-            let nulls = sr.nulls.cast::<bool>();
-            *vals = key as usize;
-            *nulls = false;
-            r.action = 1; // ExecStoreVirtualTuple
-            if sift_f2as_slot_action(&mut r, eb) != SiftStatus::Ok {
-                return crate::common::err_status(eb);
-            }
+        let (put, sort) = (scan_state.put.get(), scan_state.sort.get());
+        pg_global::result(|| {
+            let slot = &*put.cast::<sift_abi::HostSlot>();
+            slot.store_values(&[(0, key as usize)])?;
             let mut tr = expr::F2AsSortPut { sort: sort.cast(), slot: put.cast() };
-            if sift_f2as_sort_put(&mut tr, eb) != SiftStatus::Ok {
-                return crate::common::err_status(eb);
-            }
-            r.action = 0; // ExecClearTuple
-            sift_f2as_slot_action(&mut r, eb)
+            pg_try(|eb| sift_f2as_sort_put(&mut tr, eb))?;
+            Ok(slot.clear()?)
         });
     }
 }

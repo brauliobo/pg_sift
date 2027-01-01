@@ -329,7 +329,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 store,
                 schema.cast(),
                 first,
-                estate,
+                estate.as_ref(),
                 params,
                 (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
                 clause.cast(),

@@ -1,7 +1,5 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones, sift_f2e_pg_scan_set_dyn_preds,
-    sift_f2e_pg_scan_set_zones,
-};
+pub(crate) use crate::leaf::ops::{sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones};
+use crate::scan::layout::ScanState;
 pub(crate) mod agg_zones;
 pub(crate) mod batch;
 pub(crate) mod ext_preds;
@@ -84,16 +82,6 @@ unsafe fn def_is_range_lane(d: *const SiftColDef) -> bool {
     }
 }
 use crate::preagg::elem::def_has_kinds;
-pub(crate) unsafe fn scan_set_zones_impl(
-    scan: *mut sift_abi::HostIndexScan,
-    zones: *const CSiftColPrune,
-    nzones: c_int,
-) {
-    unsafe { sift_f2e_pg_scan_set_zones(scan, zones, nzones) };
-}
-pub unsafe fn sift_f2_scan_set_dyn_preds(scan: *mut sift_abi::HostIndexScan, preds: *const c_void, npreds: c_int) {
-    unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
-}
 unsafe fn physical_leaf(phys: *const i16, col: c_int) -> c_int {
     if phys.is_null() { col } else { i32::from(unsafe { *phys.add(col as usize) }) }
 }
@@ -397,13 +385,10 @@ pub unsafe fn sift_f2_prune_leaves(zones: *const CSiftColPrune, nzones: c_int, l
     }
 }
 pub unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool) {
-    if s.is_null() {
-        return;
-    }
-    let (mut zones, mut nzones) = (ptr::null(), 0i32);
     unsafe {
-        sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
-        sift_f2_prune_leaves(zones, nzones, leaves);
+        if let Some(s) = s.cast::<ScanState>().as_ref() {
+            sift_f2_prune_leaves(s.zones.get(), s.nzones.get(), leaves);
+        }
     }
 }
 unsafe fn any_zone_excludes(
@@ -439,14 +424,13 @@ pub struct SiftF2ZonesExcludeArgs {
 pub unsafe fn sift_f2_zones_exclude(
     SiftF2ZonesExcludeArgs { rel, s, schema, pin, g, nrows, exc, nexc }: SiftF2ZonesExcludeArgs,
 ) -> Result<bool, SiftError> {
-    if s.is_null() {
-        return Ok(false);
-    }
-    let mut zones = ptr::null();
-    let mut nzones = 0i32;
-    unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };
     let src = zone_src_pinned(rel, pin);
-    unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
+    unsafe {
+        let Some(s) = s.cast::<ScanState>().as_ref() else {
+            return Ok(false);
+        };
+        any_zone_excludes(&src, schema, s.zones.get(), s.nzones.get(), g, nrows, exc, nexc)
+    }
 }
 fn zone_src_pinned<T>(rel: *mut HostRel, pin: *mut T) -> ZoneSrc {
     ZoneSrc { rel, pin: pin.cast(), part: ptr::null(), zs: ptr::null(), zone_by_leaf: ptr::null() }

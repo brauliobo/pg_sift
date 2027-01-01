@@ -1,6 +1,7 @@
 use super::*;
-use sift_pg_base::pg::mem::palloc_aligned_in_checked;
-
+use crate::preagg::dist::CSiftPreaggElemBind;
+use crate::preagg::elem::CSiftPreaggPredBind;
+use crate::preagg::elem::range::{MatchRows, month_days, span_rows};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -9,35 +10,13 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+use sift_pg_agg_plan::plan::views::StarDimView;
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-unsafe fn match_range_span_month(
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    rdim_nrng: u32,
-    m_lo: i64,
-    m_hi: i64,
-    mrows: *mut u32,
-    nm: &mut u32,
-) -> bool {
-    unsafe {
-        let mut straddle = false;
-        for r in 0..rdim_nrng {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !(sift_star_dim_range(rdim, r, &mut lo, &mut hi)) || m_hi < lo || m_lo > hi {
-                continue;
-            }
-            if lo <= m_lo && m_hi <= hi {
-                *mrows.add(*nm as usize) = crate::abi_readers::rdim_ord(rdim, r);
-                *nm += 1;
-            } else {
-                straddle = true;
-            }
-        }
-        straddle
-    }
-}
+use sift_vec::VEC_LEN;
 pub unsafe fn sift_agg_preagg_date_span_to_dim(
     kind: u32,
     dlo: i64,
@@ -88,26 +67,23 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
     }
 }
 pub unsafe fn sift_agg_preagg_partial_months(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pcx: *mut HostMemCtx,
     cd: *const CSiftPreaggCubeDesc,
     preds: *const SiftColPred,
     npred: c_int,
     pred_dim: *const c_int,
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    rdim: Option<StarDimView<'_>>,
     range_leaf: c_int,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
+    pays: &[c_int],
     pb: *mut c_void,
     eb: *const c_void,
     month_dim: c_int,
     date_leaf: c_int,
-    match_rows: *mut *mut u32,
-    match_cap: *mut u32,
+    rows: &mut MatchRows,
     out: *mut CSiftPreaggMonthPlan,
 ) -> Result<bool, SiftError> {
-    Ok(unsafe {
+    unsafe {
         *out = CSiftPreaggMonthPlan {
             partial: false,
             any_boundary: false,
@@ -117,21 +93,21 @@ pub unsafe fn sift_agg_preagg_partial_months(
             months: ptr::null_mut(),
         };
         let dleaf = if date_leaf >= 0 { date_leaf } else { range_leaf };
-        if o.is_null() || cd.is_null() || dleaf < 0 || month_dim < 0 {
+        if cd.is_null() || dleaf < 0 || month_dim < 0 {
             return Ok(false);
         }
-        let (or, cdr) = (&*o, &*cd);
-        let phys = or.offer_leaf(dleaf);
+        let (or, cdr) = (o, &*cd);
+        let phys = or.leaf(dleaf);
         if phys < 0
             || !is_month_dim(cdr.dim_kind[month_dim as usize])
             || c_int::from(cdr.dim_leaf[month_dim as usize]) != phys
         {
             return Ok(false);
         }
-        if !rdim.is_null() && range_leaf >= 0 && range_leaf != dleaf {
+        if rdim.is_some() && range_leaf >= 0 && range_leaf != dleaf {
             return Ok(false);
         }
-        let def = &*(*or.schema).cols_ptr().add(dleaf as usize);
+        let def = &or.columns()[dleaf as usize];
         if def.lanes > 1
             || def.parent >= 0
             || def.lane != 0
@@ -164,17 +140,18 @@ pub unsafe fn sift_agg_preagg_partial_months(
         if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
             return Ok(false);
         }
-        let rdim_nrng = if rdim.is_null() { 0 } else { crate::abi_readers::rdim_nrng(rdim) };
-        if !rdim.is_null() && !match_rows.is_null() && !match_cap.is_null() {
-            crate::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng)?;
+        if let Some(rdim) = rdim {
+            rows.reserve(pcx, rdim.nperiods())?;
         }
-        let pred_class = sift_f2e_pg_pbind_pred_class(pb);
-        let active_vq = sift_f2e_pg_eb_vqual_active(eb);
+        let pred_class = pb.cast::<CSiftPreaggPredBind>().as_ref().map_or(ptr::null_mut(), |bind| bind.pred_class);
+        let active_vq: *const c_void = eb
+            .cast::<CSiftPreaggElemBind>()
+            .as_ref()
+            .filter(|bind| !bind.vq_implied && bind.vq.as_ref().is_some_and(|vq| !vq.always_true))
+            .map_or(ptr::null(), |bind| bind.vq.cast_const().cast());
         let mut months: *mut i32 = ptr::null_mut();
         let mut nmonths = 0i32;
         for m in z_mlo..=z_mhi {
-            let m_lo = i64::from(pag_month_first_day(m));
-            let m_hi = i64::from(pag_month_first_day(m + 1)) - 1;
             let (mut m_empty, mut boundary) = (false, false);
             for k in 0..npred.max(0) as usize {
                 let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { *pred_class.add(k) };
@@ -194,17 +171,11 @@ pub unsafe fn sift_agg_preagg_partial_months(
             if m_empty {
                 continue;
             }
-            if !rdim.is_null() {
-                let (mut nm, mrows) = (0u32, *match_rows);
-                let straddle = match_range_span_month(rdim, rdim_nrng, m_lo, m_hi, mrows, &mut nm);
-                if straddle {
-                    boundary = true;
-                } else if nm == 0 {
-                    continue;
-                } else if nm > 1 && distinct_pay {
-                    if !sift_agg_preagg_range_rows_distinct_ok(rdim, rpay, nkeys, mrows, nm) {
-                        boundary = true;
-                    }
+            if let Some(rdim) = rdim {
+                match span_rows(rdim, month_days(m), Some(pays), rows.slots()) {
+                    Some(0) => continue,
+                    Some(_) => {}
+                    None => boundary = true,
                 }
             }
             if !boundary && !active_vq.is_null() {
@@ -235,8 +206,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
         (*out).date_leaf = dleaf;
         (*out).nmonths = nmonths;
         (*out).months = months;
-        true
-    })
+        Ok(true)
+    }
 }
 const TZ_TRUNC_CACHE_LEN: usize = 64;
 #[derive(Copy, Clone)]
@@ -320,127 +291,53 @@ pub unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> 
         }
     }
 }
-pub unsafe fn sift_agg_preagg_star_vec_type(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    pay: c_int,
-) -> u32 {
-    match unsafe { crate::abi_readers::rdim_pcls(&*dim, pay) } {
-        SSC_STR => SVEC_STRVIEW,
-        SSC_F64 => SVEC_F64,
-        _ => SVEC_I64,
-    }
+pub(crate) fn pay_str(dim: StarDimView<'_>, pay: usize, row: u32) -> Option<CSiftStrView> {
+    dim.text(pay, row).map(|text| crate::map::abi::make_str_view(text.as_ptr(), text.len() as u32))
 }
-#[inline]
-pub(crate) unsafe fn star_gather_str_one(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    pay: c_int,
-    row1: u32,
-) -> Option<CSiftStrView> {
-    if row1 == 0 || dim.is_null() {
-        return None;
-    }
-    unsafe {
-        let d = &*dim;
-        let p = pay as usize;
-        let idx = row1 - 1;
-        if d.rows().pay_null(p, idx as usize) {
-            return None;
-        }
-        let off = d.rows().pay_bits(p, idx as usize) as usize;
-        let len = d.rows().pay_len(p, idx as usize);
-        Some(crate::map::abi::make_str_view(d.arena.add(off).cast(), len))
-    }
-}
-#[inline]
-pub(crate) unsafe fn star_gather_bits_one(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    pay: c_int,
-    row1: u32,
-) -> Option<u64> {
-    if row1 == 0 || dim.is_null() {
-        return None;
-    }
-    unsafe {
-        let d = &*dim;
-        let p = pay as usize;
-        let idx = row1 - 1;
-        if d.rows().pay_null(p, idx as usize) {
-            return None;
-        }
-        Some(d.rows().pay_bits(p, idx as usize))
-    }
-}
-#[inline]
-unsafe fn range_gather(
-    dim: *const c_void,
-    pay: c_int,
-    dr: u32,
-    v: &mut CSiftVec,
-    rows: Range<usize>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), rows.end)? {
+/// Puts the payloads of the period `row` into `lanes` of the vectors of the keys that read them.
+///
+/// # Safety
+/// A vector whose key reads a payload has room for `lanes`, and so has its validity in `valid`.
+pub(crate) unsafe fn set_period(
+    dim: StarDimView<'_>,
+    row: u32,
+    pays: &[c_int],
+    vecs: &mut [CSiftVec],
+    valid: &[*mut u64],
+    lanes: Range<usize>,
+) -> Result<(), SiftError> {
+    for (i, &pay) in pays.iter().enumerate() {
+        let Ok(pay) = usize::try_from(pay) else {
+            continue;
+        };
+        let v = &mut vecs[i];
+        // SAFETY: the caller promises the room.
+        let set = match unsafe { SvecMut::from_raw(v.ty(), v.data_mut_ptr(), lanes.end)? } {
             SvecMut::StrView(xs) => {
-                let value = star_gather_str_one(dim.cast(), pay, dr);
-                xs[rows].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));
+                let value = pay_str(dim, pay, row);
+                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));
                 value.is_some()
             }
             SvecMut::I64(xs) => {
-                let value = star_gather_bits_one(dim.cast(), pay, dr);
-                xs[rows].fill(MaybeUninit::new(value.unwrap_or_default() as i64));
+                let value = dim.value(pay, row);
+                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default() as i64));
                 value.is_some()
             }
             SvecMut::F64(xs) => {
-                let value = star_gather_bits_one(dim.cast(), pay, dr);
-                xs[rows].fill(MaybeUninit::new(value.unwrap_or_default()));
+                let value = dim.value(pay, row);
+                xs[lanes.clone()].fill(MaybeUninit::new(value.unwrap_or_default()));
                 value.is_some()
             }
             _ => return Err(SiftError::invariant("invalid period vector")),
-        })
-    }
-}
-pub(crate) unsafe fn sift_agg_preagg_range_set_period(
-    dim: *const c_void,
-    row: u32,
-    rpay: *const c_int,
-    nkeys: c_int,
-    rvec: *mut CSiftVec,
-    rvalid: *mut *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
-            if pay < 0 {
-                continue;
-            }
-            let v = &mut *rvec.add(i);
-            let valid = range_gather(dim, pay, row + 1, v, 0..VEC_LEN)?;
-            v.all_valid = valid;
-            let rv = *rvalid.add(i);
-            sift_pg_base::guard::opt_slice_mut(rv, VEC_WORDS).fill(if valid { u64::MAX } else { 0 });
+        };
+        // SAFETY: as above.
+        let words = unsafe { opt_slice_mut(valid[i], lanes.end.div_ceil(64)) };
+        if lanes.len() == VEC_LEN {
+            v.all_valid = set;
+            words.fill(if set { u64::MAX } else { 0 });
+        } else if set {
+            lanes.clone().for_each(|lane| words[lane >> 6] |= 1u64 << (lane & 63));
         }
-        Ok(())
     }
-}
-pub unsafe fn sift_agg_preagg_range_set_period_row(
-    dim: *const c_void,
-    row: u32,
-    rpay: *const c_int,
-    nkeys: c_int,
-    rvec: *mut CSiftVec,
-    rvalid: *mut *mut u64,
-    pos: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = pos as usize;
-        for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
-            if pay < 0 {
-                continue;
-            }
-            let v = &mut *rvec.add(i);
-            if range_gather(dim, pay, row + 1, v, p..p + 1)? {
-                *(*rvalid.add(i)).add(p >> 6) |= 1u64 << (p & 63);
-            }
-        }
-        Ok(())
-    }
+    Ok(())
 }

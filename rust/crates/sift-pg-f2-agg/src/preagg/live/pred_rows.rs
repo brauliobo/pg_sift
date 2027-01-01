@@ -1,19 +1,19 @@
 use super::elem::append_live_row;
 use super::{
-    ASRC_HLL, CLiveDeltaStats, CLiveGran, CLiveGranMap, CLivePartBuf, CLivePatch, CLivePreagg, CellDicts,
-    FIRST_LOW_INVALID_HEAP_ATT, SIFT_DV_MASK_WORDS, SIFT_PREAGG_DEAD_MAX, SLUG_BASELINE_UNAVAIL, SLUG_EXTREMUM_INVAL,
-    SLUG_MEM_LIMIT, SLUG_ROW_LIMIT, SLUG_UNSUBTRACTABLE, SLUG_UNSUPPORTED_CUBE, SLUG_UNSUPPORTED_DIM,
-    SLUG_UNSUPPORTED_PATCH, SLUG_UNSUPPORTED_PRED, live_cell_from, live_changed_rows, live_dv_masks, live_open_view,
-    live_row_changed, store_attr_leaves,
+    ASRC_HLL, CLiveDeltaStats, CLiveGranMap, CLivePatch, CLivePreagg, CellDicts, FIRST_LOW_INVALID_HEAP_ATT,
+    SIFT_DV_MASK_WORDS, SIFT_PREAGG_DEAD_MAX, SLUG_BASELINE_UNAVAIL, SLUG_EXTREMUM_INVAL, SLUG_MEM_LIMIT,
+    SLUG_ROW_LIMIT, SLUG_UNSUBTRACTABLE, SLUG_UNSUPPORTED_CUBE, SLUG_UNSUPPORTED_DIM, SLUG_UNSUPPORTED_PATCH,
+    SLUG_UNSUPPORTED_PRED, live_cell_from, live_changed_rows, live_dv_masks, live_open_view, live_row_changed,
+    store_attr_leaves,
 };
 use crate::abi_readers::part_hdr_dims;
-use crate::common::{PG_MAX_ALLOC_SIZE, call_eb};
+use crate::common::PG_MAX_ALLOC_SIZE;
 use crate::preagg::core::abi::{CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored};
 use crate::preagg::core::host::{
     pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pp_agg_correction_view, pp_preagg_v2_subtract, pp_pred_ctx_begin,
     pp_pred_ctx_eval, rel_info, sift_pg_pp_note_stat, sift_preagg_delta_ok,
 };
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_live_replay_row;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -26,11 +26,15 @@ use sift_f2_agg::preagg::live_engine::{
 use sift_f2_agg::preagg::plan_live::collect_live_delta_masks;
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_predicate_end;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::abi::SiftPartBuf;
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 unsafe fn collect_pred_attrs(
     attrs: *const sift_abi::PgBitmapset,
     base: &crate::preagg::core::abi::CSiftDerivedBase,
@@ -87,7 +91,7 @@ unsafe fn eval_pred_row_once(
 }
 unsafe fn eval_predicate_rows(
     par: &crate::views::ParView<'_>,
-    offer: &crate::views::OfferView<'_>,
+    offer: &GranuleOffer<'_>,
     prior_patch: *const CLiveGranMap,
     view: *const c_void,
     rows: &[u16],
@@ -114,7 +118,7 @@ unsafe fn eval_predicate_rows(
                     if after == 1 && ((dead[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
                         break;
                     }
-                    let pmap = if after == 1 { offer.patch().map_or(ptr::null(), ptr::from_ref) } else { prior_patch };
+                    let pmap = if after == 1 { offer.patch_ptr() } else { prior_patch };
                     let Some(pass) =
                         eval_pred_row_once(&mut pred, base, pmap, view, row, &atts, &leaves, &kinds, &mut cells)?
                     else {
@@ -139,21 +143,21 @@ unsafe fn eval_predicate_rows(
 }
 pub(crate) unsafe fn agg_preagg_live_inner(
     pa: *mut CLivePreagg,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     baseline: *const c_void,
     prior_patch: *const CLiveGranMap,
-    gran: *mut CLiveGran,
+    gran: *mut CPreaggGran,
     base_cells: u32,
     work_cap: *mut u32,
     cost: *mut CLiveDeltaStats,
 ) -> Result<*const c_char, SiftError> {
-    if pa.is_null() || o.is_null() || gran.is_null() || cost.is_null() {
+    if pa.is_null() || gran.is_null() || cost.is_null() {
         return Ok(ptr::null());
     }
     unsafe {
         sift_pg_pp_note_stat(107);
-        let (par, or) = (&*pa, &*o);
-        let offer_view = crate::views::OfferView::from_ref(or);
+        let (par, or) = (&*pa, o);
+        let offer_view = or;
         let gr = &mut *gran;
         let cr = &mut *cost;
         let cd = &*par.pb.pp.add(40).cast::<CSiftPreaggCubeDesc>().add(par.pb.cube as usize);
@@ -162,20 +166,15 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let mut changed = [0u64; SIFT_DV_MASK_WORDS];
         let mut ignored = [0u64; SIFT_DV_MASK_WORDS];
         if !live_dv_masks(baseline, o, prior.as_mut_ptr(), dead.as_mut_ptr())? {
-            return Ok(SLUG_ROW_LIMIT.as_ptr().cast());
+            return Ok(SLUG_ROW_LIMIT.as_ptr());
         }
-        live_changed_rows(
-            &par.stored,
-            offer_view.patch().map_or(ptr::null(), ptr::from_ref),
-            &mut changed,
-            &mut ignored,
-        );
+        live_changed_rows(&par.stored, offer_view.patch_ptr(), &mut changed, &mut ignored);
         if !prior_patch.is_null() {
             let mut prior_ign = [0u64; SIFT_DV_MASK_WORDS];
             live_changed_rows(&par.stored, prior_patch, &mut changed, &mut prior_ign);
         }
         let Some(gd_ref) = offer_view.gd() else {
-            return Ok(SLUG_ROW_LIMIT.as_ptr().cast());
+            return Ok(SLUG_ROW_LIMIT.as_ptr());
         };
         let gd_nrows = u32::from(gd_ref.nrows);
         let gd_data_len = gd_ref.data_len as usize;
@@ -185,7 +184,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 .map(|(nn, aa, ign)| (nn as u16, aa as u16, ign))
         } else {
             collect_live_delta_with_prior(&prior, &dead, &changed, &ignored, gd_nrows as usize, &mut rows, |r| {
-                live_row_changed(&par.stored, or.patch.cast::<CLiveGranMap>(), prior_patch, r)
+                live_row_changed(&par.stored, or.patch_ptr(), prior_patch, r)
             })
         };
         let (n, add) = match collect_res {
@@ -193,8 +192,8 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 cr.ignored += ign;
                 (nn, aa)
             }
-            Err(1) => return Ok(SLUG_BASELINE_UNAVAIL.as_ptr().cast()),
-            Err(_) => return Ok(SLUG_ROW_LIMIT.as_ptr().cast()),
+            Err(1) => return Ok(SLUG_BASELINE_UNAVAIL.as_ptr()),
+            Err(_) => return Ok(SLUG_ROW_LIMIT.as_ptr()),
         };
         if n == 0 {
             return Ok(ptr::null());
@@ -202,7 +201,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let max_total =
             if !work_cap.is_null() { (SIFT_PREAGG_DEAD_MAX as u64) * 8 } else { SIFT_PREAGG_DEAD_MAX as u64 };
         if !sift_preagg_delta_ok(gd_nrows, n) || cr.updates + cr.deletes + u64::from(n) > max_total {
-            return Ok(SLUG_ROW_LIMIT.as_ptr().cast());
+            return Ok(SLUG_ROW_LIMIT.as_ptr());
         }
         let mut reads = par.pb.reads;
         for j in 0..(&*par.spec).calls.len() {
@@ -212,7 +211,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         }
         if let Some(code) = check_live_cube_supported(
             par.stored.live,
-            !or.phys.is_null(),
+            or.is_remapped(),
             par.pb.has_cond_stream,
             cd.nsketches,
             reads.sketches,
@@ -220,11 +219,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             cd.ndistinct,
             &cd.dim_kind[..(cd.ndims as usize)],
         ) {
-            return Ok(if code == 1 {
-                SLUG_UNSUPPORTED_CUBE.as_ptr().cast()
-            } else {
-                SLUG_UNSUPPORTED_DIM.as_ptr().cast()
-            });
+            return Ok(if code == 1 { SLUG_UNSUPPORTED_CUBE.as_ptr() } else { SLUG_UNSUPPORTED_DIM.as_ptr() });
         }
         let mut cell_dicts = CellDicts::new();
         cell_dicts.bind(cd, par.pb.dict.as_ptr(), &mut reads);
@@ -232,7 +227,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let limit = pg_env().work_mem_bytes;
         let csize = cd.cell_size();
         let mut patch_bytes = 0usize;
-        let mut map = or.patch.cast::<CLiveGranMap>();
+        let mut map = or.patch_ptr::<CLiveGranMap>();
         while let Some(mr) = map.as_ref() {
             patch_bytes += size_of::<CLiveGranMap>() + (mr.npatches as usize) * size_of::<CLivePatch>();
             map = mr.under;
@@ -255,7 +250,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             patch_bytes,
         );
         if reserve > limit || bytes > PG_MAX_ALLOC_SIZE {
-            return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
+            return Ok(SLUG_MEM_LIMIT.as_ptr());
         }
         let partial = rel_info(par.stored.index, false)?.has_pred;
         let mut view_buf = [0u64; 32];
@@ -272,7 +267,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let remove_ptr: *const u16;
         if partial {
             let Some(par_view) = crate::views::ParView::from_raw(pa.cast()) else {
-                return Ok(SLUG_UNSUPPORTED_PRED.as_ptr().cast());
+                return Ok(SLUG_UNSUPPORTED_PRED.as_ptr());
             };
             if !eval_predicate_rows(
                 &par_view,
@@ -286,7 +281,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 &mut insert_buf,
                 &mut ni,
             )? {
-                return Ok(SLUG_UNSUPPORTED_PRED.as_ptr().cast());
+                return Ok(SLUG_UNSUPPORTED_PRED.as_ptr());
             }
             remove_ptr = remove_buf.as_ptr();
         } else {
@@ -297,7 +292,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let mut peak = 0usize;
         reads.prior_patch = prior_patch;
         reads.peak_bytes = &mut peak;
-        let mut apply_step = |target: &mut CLiveGran, cap_io: &mut u32| -> Result<*const c_char, SiftError> {
+        let mut apply_step = |target: &mut CPreaggGran, cap_io: &mut u32| -> Result<*const c_char, SiftError> {
             sift_pg_pp_note_stat(110);
             if nr > 0 {
                 let all_cells = target.ncells;
@@ -312,15 +307,15 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 )?;
                 if !ok {
                     return Ok(if reads.minmax != 0 {
-                        SLUG_EXTREMUM_INVAL.as_ptr().cast()
+                        SLUG_EXTREMUM_INVAL.as_ptr()
                     } else {
-                        SLUG_UNSUBTRACTABLE.as_ptr().cast()
+                        SLUG_UNSUBTRACTABLE.as_ptr()
                     });
                 }
                 target.ncells = all_cells;
                 peak = peak.max(pg_mcxt_mem(par.gcx.cast()));
                 if masks + peak > limit {
-                    return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
+                    return Ok(SLUG_MEM_LIMIT.as_ptr());
                 }
             }
             if ni > 0 {
@@ -338,20 +333,20 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                             &mut ccap,
                             irow,
                         )? {
-                            return Ok(SLUG_UNSUPPORTED_PATCH.as_ptr().cast());
+                            return Ok(SLUG_UNSUPPORTED_PATCH.as_ptr());
                         }
                     }
                     *cap_io = ccap;
                 } else {
                     for &irow in insert_buf.iter().take(ni as usize) {
                         if !append_live_row(&mut *pa, or, view_buf.as_ptr().cast(), cd, &reads, target, irow)? {
-                            return Ok(SLUG_UNSUPPORTED_PATCH.as_ptr().cast());
+                            return Ok(SLUG_UNSUPPORTED_PATCH.as_ptr());
                         }
                     }
                 }
                 peak = peak.max(pg_mcxt_mem(par.gcx.cast()));
                 if masks + peak > limit {
-                    return Ok(SLUG_MEM_LIMIT.as_ptr().cast());
+                    return Ok(SLUG_MEM_LIMIT.as_ptr());
                 }
             }
             Ok(ptr::null())
@@ -362,16 +357,17 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             if *work_cap == 0 {
                 let ncap = need.max(gr.ncells + 64);
                 let copy = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), (ncap as usize) * csize, 8, false)?
-                    .cast::<u8>();
+                    .cast::<c_void>();
+
                 sift_pg_base::guard::copy_opt(gr.cells, copy, (gr.ncells as usize) * csize);
-                let mut dist = CLivePartBuf::default();
+                let mut dist = SiftPartBuf::default();
                 if gr.dist.len > 0 {
-                    call_eb(|eb| {
-                        let _ = sift_r3_part_buf_append(
+                    pg_try(|eb| {
+                        sift_r3_part_buf_append(
                             &mut *ptr::addr_of_mut!(dist).cast(),
                             sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
                             &mut *eb,
-                        );
+                        )
                     })?;
                 }
                 gr.cells = copy;
@@ -379,7 +375,8 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 *work_cap = ncap;
             } else if need > *work_cap {
                 let ncap = need.max((*work_cap) * 2);
-                let grown = repalloc_checked(gr.cells.cast(), (ncap as usize) * csize)?.cast::<u8>();
+                let grown = repalloc_checked(gr.cells.cast(), (ncap as usize) * csize)?.cast::<c_void>();
+
                 gr.cells = grown;
                 *work_cap = ncap;
             }
@@ -390,16 +387,17 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             }
         } else {
             let mut work = *gr;
-            work.cells = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), bytes, 8, false)?.cast::<u8>();
+            work.cells = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), bytes, 8, false)?.cast();
+
             sift_pg_base::guard::copy_opt(gr.cells, work.cells, (gr.ncells as usize) * csize);
-            work.dist = CLivePartBuf::default();
+            work.dist = SiftPartBuf::default();
             if gr.dist.len > 0 {
-                call_eb(|eb| {
-                    let _ = sift_r3_part_buf_append(
+                pg_try(|eb| {
+                    sift_r3_part_buf_append(
                         &mut *ptr::addr_of_mut!(work.dist).cast(),
                         sift_pg_base::guard::opt_slice(gr.dist.data.cast::<u8>(), gr.dist.len as usize),
                         &mut *eb,
-                    );
+                    )
                 })?;
             }
             let mut ccap = gr.ncells + u32::from(add);
@@ -420,7 +418,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
 }
 pub(super) unsafe fn live_filter_pred_dead(
     stored: *const CSiftPreaggStored,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pmap: *const CLiveGranMap,
     rows: *mut u16,
     np: &mut u16,
@@ -440,7 +438,7 @@ pub(super) unsafe fn live_filter_pred_dead(
         let mut pred = CSiftDerivedPredicate::default();
         pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred)?;
         let res = (|| -> Result<Option<u16>, SiftError> {
-            let (ncols, _) = part_hdr_dims((*o).part.cast());
+            let (ncols, _) = part_hdr_dims(o.part().cast());
             let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
             let Some((atts, leaves, kinds)) =
                 collect_pred_attrs(pred.attrs, base).filter(|(_, l, _)| l.iter().all(|&lf| (lf as u32) < ncols))
@@ -451,7 +449,7 @@ pub(super) unsafe fn live_filter_pred_dead(
                 *want.add(lf as usize) = true;
             }
             let mut view = [0u64; 32];
-            pp_agg_correction_view(o.cast(), want.cast(), view.as_mut_ptr().cast())?;
+            pp_agg_correction_view(o.as_ptr().cast(), want.cast(), view.as_mut_ptr().cast())?;
             let mut cells: Vec<CSiftCell> = vec![FromZeros::new_zeroed(); atts.len()];
             let mut kept = 0u16;
             for i in 0..usize::from(*np) {

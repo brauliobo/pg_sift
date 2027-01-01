@@ -117,33 +117,32 @@ unsafe fn rescan_part_drop(pin: *mut c_void, err: &mut SiftErrBuf) {
         }
     }
 }
-unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> RescanBeginView {
+unsafe fn read_rescan_begin_view(state: &ScanState, f_raw: *const c_void) -> RescanBeginView {
     unsafe {
-        let state = &*s.cast::<ScanState>();
         let f = &*f_raw.cast::<CSiftF2Rel>();
-        let eligible = state.rescans >= RC_MIN_RESCANS
-            && !state.sink.is_null()
-            && state.bridge.is_null()
-            && state.router.is_null()
-            && state.nskip_gens == 0
-            && state.n_ext_preds == 0
-            && state.part_sink.is_null()
-            && !state.survey
-            && state.morsel.is_null()
-            && state.pinned_plan.is_null();
+        let eligible = state.rescans.get() >= RC_MIN_RESCANS
+            && !state.sink.get().is_null()
+            && state.bridge.get().is_null()
+            && state.router.get().is_null()
+            && state.nskip_gens.get() == 0
+            && state.n_ext_preds.get() == 0
+            && state.part_sink.get().is_null()
+            && !state.survey.get()
+            && state.morsel.get().is_null()
+            && state.pinned_plan.get().is_null();
         let sort_flag0 = u32::from(f.spec.sort_flags[0]);
         RescanBeginView {
             eligible,
             nkey: f.nkey,
             key0: if f.nkey > 0 { c_int::from(f.key_cols[0]) } else { -1 },
             sort_flag0,
-            scan_cx: state.cx,
-            rescan: state.rescan,
-            preds: state.preds,
-            npreds: state.npred,
-            sink_leaves: state.sink_leaves,
-            nsink_leaves: state.nsink_leaves,
-            nrowcmp: state.nrowcmp,
+            scan_cx: state.cx.get(),
+            rescan: state.rescan.get(),
+            preds: state.preds.get(),
+            npreds: state.npred.get(),
+            sink_leaves: state.sink_leaves.get(),
+            nsink_leaves: state.nsink_leaves.get(),
+            nrowcmp: state.nrowcmp.get(),
         }
     }
 }
@@ -268,7 +267,7 @@ unsafe fn tids_keep(cx: *mut HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> Resu
     Ok(())
 }
 pub(crate) unsafe fn rescan_begin_impl(
-    s: *mut c_void,
+    state: &ScanState,
     f: *const c_void,
     schema: *const SiftColSchema,
     err: *mut SiftErrBuf,
@@ -276,14 +275,14 @@ pub(crate) unsafe fn rescan_begin_impl(
     unsafe {
         let result = (|| -> Result<*mut SiftRescanScan, sift_host::SiftError> {
             let _ = RC_MIN_RESCANS;
-            if s.is_null() || f.is_null() || schema.is_null() {
+            if f.is_null() || schema.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let bv = read_rescan_begin_view(s, f);
+            let bv = read_rescan_begin_view(state, f);
             if !bv.eligible || bv.nkey == 0 {
                 return Ok(ptr::null_mut());
             }
-            let state = &mut *s.cast::<ScanState>();
+
             let sch = &*schema;
             let ncols = sch.ncols_raw().max(1) as usize;
             let cols = sch.cols_ptr();
@@ -301,7 +300,7 @@ pub(crate) unsafe fn rescan_begin_impl(
                 sc.vals = alloc_typed_in::<*mut i64>(cx, ncols, true)?;
                 sc.views = alloc_typed_in::<CColView>(cx, ncols, true)?;
                 sc.cx = owner.into_raw();
-                state.rescan = sc_ptr;
+                state.rescan.set(sc_ptr);
             }
             let sc = &mut *sc_ptr;
             if !sc.leaves.is_null() {
@@ -319,7 +318,7 @@ pub(crate) unsafe fn rescan_begin_impl(
                 if leaf < 0 || leaf >= sch.ncols_raw() {
                     return false;
                 }
-                if !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) {
+                if !sift_f2_integer_leaf(&*cols.add(leaf as usize)) {
                     return false;
                 }
                 sc.leaves = sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, &mut *err);
@@ -354,6 +353,7 @@ pub(crate) unsafe fn rescan_begin_impl(
                 bound_pred(sc, cols, pr);
             }
             for rb in &state.rowcmp[..bv.nrowcmp.max(0) as usize] {
+                let rb = &*rb.as_ptr();
                 let rcv = RowCmpVal { op: rb.op as u8, isnull: rb.vals[0].isnull, v0: rb.vals[0].i };
                 if rcv.isnull {
                     continue;
@@ -369,15 +369,11 @@ pub(crate) unsafe fn rescan_begin_impl(
         crate::common::or_err(err, result, core::ptr::null_mut())
     }
 }
-pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn rescan_end_impl(state: &ScanState, err: &mut SiftErrBuf) {
     unsafe {
-        if s.is_null() {
-            return;
-        }
-        let state = &mut *s.cast::<ScanState>();
-        if let Some(sc) = state.rescan.as_ref() {
+        if let Some(sc) = state.rescan.get().as_ref() {
             sift_f2as_pg_mcxt_delete(sc.cx, err);
-            state.rescan = ptr::null_mut::<SiftRescanScan>();
+            state.rescan.set(ptr::null_mut::<SiftRescanScan>());
         }
     }
 }
@@ -607,7 +603,7 @@ pub(crate) unsafe fn rescan_granule_impl(
         let result = (|| -> Result<(), sift_host::SiftError> {
             let f2_part_pin = pin.cast::<CSiftF2PartPin>();
             {
-                let state = &*s.cast::<ScanState>();
+                let state = ScanState::of(s);
                 if sc_ptr.is_null() || pin.is_null() {
                     return Ok(());
                 }
@@ -722,7 +718,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                     }
                 }
                 let mut dead = [0u64; SIFT_DV_MASK_WORDS];
-                let npreds = state.npred;
+                let npreds = state.npred.get();
                 let dg = sift_f2as_pg_pin_aux(rel, f2_part_pin, 1, g, err);
                 let has_dead =
                     !err_failed(err) && !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
@@ -733,7 +729,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                 let mut live = vec![0u64; words];
                 let mut maybe = vec![0u64; words];
                 let decided = vec![false; npreds.max(1) as usize];
-                let sink_maybe = state.sink_maybe;
+                let sink_maybe = state.sink_maybe.get();
                 for (r, &tid) in tid_s.iter().enumerate().skip(lo) {
                     if has_dead && ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
                         continue;
@@ -768,7 +764,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                         live: live.as_ptr(),
                         scores: ptr::null(),
                         maybe: maybe.as_ptr(),
-                        part: state.part,
+                        part: state.part.get(),
                         n: hi as i32,
                         batch_flags: 0,
                         load_leaves: ptr::null(),
@@ -776,7 +772,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                         leaf_zone: ptr::null(),
                         load_ctx: ptr::null_mut(),
                     };
-                    sift_f2as_pg_call_f2_sink(s, &batch, err);
+                    sift_f2as_pg_call_f2_sink(state, &batch, err);
                 }
             }
             Ok(())

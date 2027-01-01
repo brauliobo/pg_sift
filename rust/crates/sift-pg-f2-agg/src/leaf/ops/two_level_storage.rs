@@ -1,8 +1,4 @@
-use crate::preagg::cells::CSiftPreaggDistRef;
-use crate::preagg::elem_month::CSiftF2GranOffer;
-use crate::two::core::abi::{
-    CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx,
-};
+use crate::two::core::abi::{CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList};
@@ -12,15 +8,16 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_chunk_cx as sift_f2pg_two_chunk_cx, pg_mcxt_alloc as sift_f2pg_two_mcxt_alloc,
     pg_mcxt_current as sift_f2pg_two_mcxt_current, pg_pfree as sift_f2pg_two_pfree,
 };
 use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_nth, pg_register_reset};
-use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 pub(crate) unsafe fn sift_f2pg_two_mcxt_reg_cb(cx: *mut HostMemCtx, cb: *mut CMemoryContextCallback) {
-    unsafe { pg_register_reset(cx, cb.cast()) };
+    unsafe { pg_register_reset(cx.as_ref(), cb.cast()) };
 }
 pub(crate) unsafe fn sift_f2pg_two_list_copy(
     list: *const PgList,
@@ -59,7 +56,9 @@ pub(crate) unsafe fn sift_f2pg_two_list_lappend(
         if uniq {
             leaf::primitives::list_append_unique_ptr(&mut result, elem.cast(), eb)
         } else {
-            leaf::primitives::lappend(&mut result, elem.cast(), eb)
+            let (status, appended) = leaf::primitives::Lappend::new(result, elem).with_status(eb);
+            result = appended.arg0;
+            status
         }
     })?;
     Ok(result.cast())
@@ -189,11 +188,11 @@ pub(crate) unsafe fn sift_f2pg_two_part_cube_stats(pp: *const CPreaggPart, k: c_
 }
 pub(crate) unsafe fn sift_f2pg_two_note_elem_hit(
     st: *mut CSiftPreaggStored,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cube: c_int,
     stats: *mut CSiftAggScanStats,
 ) {
-    let o_m = o.cast_mut();
+    let o_m = o.as_ptr().cast_mut();
     let _a = unsafe { leaf::preaggregate::PreaggNoteElemHit::new(cube, st.cast(), o_m.cast(), stats.cast()).query() };
 }
 pub(crate) unsafe fn sift_f2pg_two_eev_cols(eev: *mut sift_abi::handles::SiftAggElemEval) -> u64 {
@@ -275,9 +274,9 @@ pub(crate) unsafe fn sift_f2pg_two_stored_residual(
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_elem_record(
     s: *mut CSiftPreaggStored,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<*const SiftDerivedRecord, SiftError> {
-    let o_m = o.cast_mut();
+    let o_m = o.as_ptr().cast_mut();
     let mut a = leaf::preaggregate::PreaggStoredElemRecord::new(s.cast(), o_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
@@ -303,94 +302,7 @@ pub(crate) unsafe fn sift_f2pg_two_part_dict_load(
     Ok(a.arg0.cast())
 }
 pub(crate) use super::map_expressions::sift_pg_map_record_open as sift_f2pg_two_preagg_record_open;
-pub(crate) unsafe fn sift_f2pg_two_gran_dist_read(
-    _r: *mut c_void,
-    g: *const CPreaggGran,
-    rf: *const CSiftPreaggDistRef,
-) -> Result<*mut u8, SiftError> {
-    let (g_m, rf_m) = (g.cast_mut(), rf.cast_mut());
-    let mut a = leaf::preaggregate::PreaggGranDistRead::new(g_m.cast(), rf_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}
-pub(crate) unsafe fn sift_f2pg_two_sort_stored(c: *mut CTwoPreaggCtx) -> Result<(), SiftError> {
-    let mut a = leaf::custom_scan::TwoPreaggSortStored::new(c.cast());
-    pg_try(|eb| unsafe { a.call(eb) })
-}
 pub(crate) fn sift_f2pg_two_par_pool_wait() -> Result<(), SiftError> {
     let mut a = leaf::custom_scan::ParPoolWait::default();
     pg_try(|eb| unsafe { a.call(eb) })
-}
-pub(crate) unsafe fn sift_f2pg_two_gran_nulls_read<G>(
-    r: *mut c_void,
-    pp: *const CPreaggPart,
-    c: c_int,
-    s: u32,
-    o: *mut G,
-) -> Result<bool, SiftError> {
-    let pp_m = pp.cast_mut();
-    let mut a = leaf::custom_scan::PreaggGranNullsRead::new(c, s, r.cast(), pp_m.cast(), o.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
-}
-pub(crate) unsafe fn sift_f2pg_two_cube_skipped_grans(
-    r: *mut c_void,
-    pp: *const CPreaggPart,
-    c: c_int,
-) -> Result<u32, SiftError> {
-    let pp_m = pp.cast_mut();
-    let mut a = leaf::preaggregate::PreaggCubeSkippedGrans::new(5, c, r.cast(), pp_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.oid0)
-}
-pub(crate) unsafe fn sift_f2pg_two_dist_span_read(
-    r: *mut c_void,
-    pp: *const CPreaggPart,
-    off: u64,
-    len: u64,
-) -> Result<*mut u8, SiftError> {
-    let pp_m = pp.cast_mut();
-    let mut a = leaf::custom_scan::PreaggDistSpanRead::new(off, len, r.cast(), pp_m.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}
-pub(crate) unsafe fn sift_f2pg_two_gran_read(
-    r: *mut c_void,
-    pp: *const CPreaggPart,
-    c: c_int,
-    s: u32,
-    b: bool,
-    sp: *const crate::two::star_read::CSiftPreaggReadSpec,
-    o: *mut CPreaggGran,
-) -> Result<(), SiftError> {
-    let (pp_m, sp_m) = (pp.cast_mut(), sp.cast_mut());
-    macro_rules! read_proj {
-        ($($req:ident)::+) => {{
-            let mut _a = $($req)::+ {
-                index1: c,
-                oid1: s,
-                arg0: r.cast(),
-                arg1: pp_m.cast(),
-                arg2: sp_m.cast(),
-                arg3: o.cast(),
-                ..Default::default()
-            };
-            pg_try(|eb| unsafe { _a.call(eb) })
-        }};
-    }
-    if !b {
-        read_proj!(leaf::custom_scan::PreaggGranReadProjectedOwned)
-    } else if !sp.is_null() {
-        read_proj!(leaf::preaggregate::PreaggGranReadProjected)
-    } else {
-        let mut _a = leaf::preaggregate::PreaggGranReadView {
-            index1: c,
-            oid1: s,
-            arg0: r.cast(),
-            arg1: pp_m.cast(),
-            arg2: o.cast(),
-            ..Default::default()
-        };
-        pg_try(|eb| unsafe { _a.call(eb) })
-    }
 }

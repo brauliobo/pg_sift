@@ -24,6 +24,7 @@ use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::v2_join::sift_preagg_same_cube;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;
 #[inline]
@@ -61,13 +62,13 @@ pub(crate) const fn preagg_dv_current(r: &SiftDerivedRecord, desc: &SiftPartDesc
 }
 pub(crate) fn preagg_record_unit(
     stored: &CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    desc: *const SiftPartDesc,
+    record: Option<&SiftDerivedRecord>,
+    desc: Option<&SiftPartDesc>,
 ) -> u32 {
-    if record.is_null() || desc.is_null() {
+    let (Some(rr), Some(dr)) = (record, desc) else {
         return SIFT_PREAGG_UNIT_NONE;
-    }
-    let (sr, rr, dr) = unsafe { (stored, &*record, &*desc) };
+    };
+    let sr = stored;
     if sr.granularity == SIFT_PREAGG_GRANULE || sr.has_lookup {
         return SIFT_PREAGG_UNIT_PER_GRANULE;
     }
@@ -109,7 +110,7 @@ pub(crate) fn preagg_record_unit(
 pub(crate) fn preagg_offer_reads_partials(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
-    offer: &crate::views::OfferView<'_>,
+    offer: &GranuleOffer<'_>,
 ) -> bool {
     if offer.gd().is_none() || stored.has_lookup || (record.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0 {
         return false;
@@ -120,7 +121,7 @@ pub(crate) fn preagg_offer_reads_partials(
     let Some(desc) = offer.desc() else {
         return false;
     };
-    preagg_record_unit(stored, record, ptr::from_ref(desc)) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
+    preagg_record_unit(stored, Some(record), Some(desc)) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
         && (stored.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
             || !preagg_dv_current(record, desc)
             || (record.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
@@ -129,9 +130,9 @@ pub(crate) fn preagg_offer_reads_partials(
 pub(super) fn preagg_record_covers_offer(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
-    offer: &crate::views::OfferView<'_>,
+    offer: &GranuleOffer<'_>,
 ) -> bool {
-    let unit = preagg_record_unit(stored, record, offer.desc().map_or(ptr::null(), ptr::from_ref));
+    let unit = preagg_record_unit(stored, Some(record), offer.desc());
     if offer.gd().is_none() {
         unit == SIFT_PREAGG_UNIT_WHOLE_PART as u32 || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
     } else {
@@ -209,8 +210,8 @@ pub unsafe fn sift_agg_preagg_visible_parts(
                 let seg = *parts.part_seg.add(i) as usize;
                 let pdel = *parts.seg_pdel.add(seg);
                 let meets_pend = sift_proj_part_meets_pend(
-                    (p as *const sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc).cast(),
-                    pdel.cast(),
+                    &*(p as *const sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc).cast(),
+                    (!pdel.is_null()).then(|| &*pdel.cast()),
                 );
                 let seg_has_pdel_and_cd = !pdel.is_null() && tails.get(seg).is_some_and(|t| t.has_col_delta);
                 cands.push(VisiblePartCand {

@@ -85,12 +85,12 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             return Ok(());
         }
         let old = pg_mcxt_current();
-        let mut scratch = ptr::null_mut();
-        pg_try(|eb| {
-            let (st, sc) = leaf::pg_create_small_mcxt(old, c"sift preagg cost sample".as_ptr(), eb);
-            scratch = sc;
-            st
-        })?;
+        let mut mc = leaf::primitives::AllocSetContextCreateInternal::new(
+            old.cast(),
+            c"sift preagg cost sample".as_ptr().cast_mut(),
+        );
+        pg_try(|eb| mc.call(eb))?;
+        let scratch = mc.arg0.cast();
         let res = (|| -> Result<(), SiftError> {
             let _mcxt = PgMcxtGuard::switch(scratch);
             let mut l2: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -451,4 +451,10 @@ unsafe fn read_directory_sample(
         sample.cast(),
     );
     pg_try(|eb| unsafe { r.call(eb) })
+}
+
+pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64) -> bool {
+    let mut a = leaf::primitives::CalendarUnitName::new(d0, d1, stride);
+    unsafe { crate::preagg::core::host::run_pg_res((), || pg_try(|eb| a.call(eb))) };
+    a.flag0
 }

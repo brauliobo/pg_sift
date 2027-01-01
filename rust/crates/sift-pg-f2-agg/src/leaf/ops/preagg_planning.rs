@@ -119,14 +119,6 @@ pub(crate) unsafe fn pp_agg_correction_view(
     })
 }
 
-pub(crate) unsafe fn pp_preagg_part_open_section(rel: *mut u8, part: *const u8, u0: u64) -> Result<*mut u8, SiftError> {
-    let mut result = rel;
-    pg_try(|eb| unsafe {
-        leaf::preaggregate::preagg_part_open_section((&raw mut result).cast(), crate::common::host_arg(part), u0, eb)
-    })?;
-    Ok(result)
-}
-
 pub(crate) unsafe fn pp_preagg_cond_open(rel: *mut u8, part: *const u8) -> Result<*mut u8, SiftError> {
     let mut result = rel;
     pg_try(|eb| unsafe {
@@ -424,41 +416,6 @@ pub(crate) unsafe fn pp_preagg_v2_subtract(
             m,
             eb,
         )
-    })
-}
-
-pub(crate) unsafe fn pp_preagg_gran_read(
-    rel: *mut u8,
-    pp: *const u8,
-    rspec: *const u8,
-    out: *mut u8,
-    mode: u64,
-    u1: u64,
-) -> Result<(), SiftError> {
-    let pp = pp.cast_mut();
-    pg_try(|eb| unsafe {
-        if mode == 0 {
-            leaf::preaggregate::preagg_gran_read_projected(
-                rel.cast(),
-                pp.cast(),
-                crate::common::host_arg(rspec),
-                out.cast(),
-                u1 as u32,
-                (u1 >> 32) as c_int,
-                eb,
-            )
-        } else if mode == 1 {
-            leaf::preaggregate::preagg_gran_read_view(
-                rel.cast(),
-                pp.cast(),
-                out.cast(),
-                u1 as u32,
-                (u1 >> 32) as c_int,
-                eb,
-            )
-        } else {
-            leaf::preaggregate::preagg_gran_read(rel.cast(), pp.cast(), out.cast(), u1, eb)
-        }
     })
 }
 

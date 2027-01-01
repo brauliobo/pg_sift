@@ -171,7 +171,7 @@ impl SortPlanCtx<'_> {
                         if self.kept.is_empty() || self.kept[leaf] {
                             let (scan_key, _) = key.scan_key(ptr::null_mut())?;
                             accepted = sift_r3_rs_proj_pred_of_key(
-                                self.store,
+                                &*self.store,
                                 owner_td.cast(),
                                 (&raw const scan_key).cast(),
                                 &mut CSiftProjPred::default(),

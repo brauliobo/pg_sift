@@ -3,7 +3,7 @@ use super::cache::{
     two_preagg_shared_reset_cache,
 };
 use crate::common::{call_eb, finish_out};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggMonthPlan};
+use crate::preagg::elem_month::CSiftPreaggMonthPlan;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
@@ -39,7 +39,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_opt};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::scope::unnest::dict_map::{sift_f2_unnest_dict_close, sift_rs_unnest_dict_open};
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_star_attach, agg_star_next_raw, agg_star_open_raw};
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 #[inline]
@@ -99,20 +99,15 @@ pub(super) unsafe fn shared_can_bail(
         ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
     }
 }
-pub(super) unsafe fn probe_one(
-    ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    no_emb: bool,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> {
     unsafe {
-        let offer = &*o;
-        let Some(desc) = offer.desc.cast::<CSiftPartDesc>().as_ref() else {
+        let Some(desc) = o.desc() else {
             ctx.bound = false;
             return Ok(());
         };
         let res = if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-            && sift_part_section(offer.part, TWO_SEC_DERIVED_LIST).is_null()
+            && sift_part_section(o.part(), TWO_SEC_DERIVED_LIST).is_null()
         {
             if no_emb {
                 ctx.permanent_no_cube = true;
@@ -127,16 +122,15 @@ pub(super) unsafe fn probe_one(
 }
 pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     arg: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             if !arg.is_null()
-                && let Some(offer) = crate::views::OfferView::from_raw(o)
-                && let Some(desc) = offer.desc()
+                && let Some(desc) = o.desc()
             {
-                let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel());
+                let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel());
                 probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb)?;
             }
             Ok(())
@@ -359,7 +353,7 @@ pub(super) unsafe fn cov_add(
                 if !cov.entries.is_null() {
                     sift_pg_f2_storage::storage::leaf::pg_repalloc(cov.entries.cast::<c_void>(), bytes, eb)
                 } else {
-                    sift_f2pg_two_mcxt_alloc(ptr::null_mut(), bytes, 0, false, eb)
+                    sift_f2pg_two_mcxt_alloc(None, bytes, 0, false, Some(eb))
                 }
             })?
             .cast::<CSiftTwoGranCov>();
@@ -367,8 +361,8 @@ pub(super) unsafe fn cov_add(
         }
         if cov.ht.is_null() || ((cov.nentries + 1) as u32) * 2 > cov.hmask + 1 {
             let hcap = cov_ht_next_cap(cov.nentries.max(0) as usize);
-            let ht = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), hcap * size_of::<u32>(), 0, true, eb))?
-                .cast::<u32>();
+            let ht =
+                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, hcap * size_of::<u32>(), 0, true, Some(eb)))?.cast::<u32>();
             let ne = cov.nentries.max(0) as usize;
             let pairs: Vec<_> = opt_slice(cov.entries, ne).iter().map(|ent| (ent.part_gen, ent.granule)).collect();
             cov_rehash(&pairs, opt_slice_mut(ht, hcap));
@@ -397,10 +391,10 @@ pub(super) unsafe fn cov_add(
         {
             let nm = mpr.nmonths as usize;
             e.nmonths = nm as u32;
-            e.day_lo = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb))?
-                .cast::<i32>();
-            e.day_hi = call_eb(|eb| sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, eb))?
-                .cast::<i32>();
+            e.day_lo =
+                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false, Some(eb)))?.cast::<i32>();
+            e.day_hi =
+                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false, Some(eb)))?.cast::<i32>();
             months_to_day_bounds(opt_slice(mpr.months, nm), opt_slice_mut(e.day_lo, nm), opt_slice_mut(e.day_hi, nm));
             if cov.date_leaf < 0 {
                 cov.date_leaf = mpr.date_leaf;
@@ -502,14 +496,14 @@ pub(super) unsafe fn shared_record_cov(
 }
 pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
     arg: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut res = false;
     let st = unsafe {
         crate::guard::run_ffi(err, || -> Result<(), SiftError> {
-            if arg.is_null() || o.is_null() {
+            if arg.is_null() {
                 return Ok(());
             }
             let sh = &mut *arg.cast::<TwoSharedScanState>();
@@ -517,10 +511,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 return Ok(());
             }
             two_preagg_shared_reset_cache(sh)?;
-            let Some(offer) = crate::views::OfferView::from_raw(o) else {
-                return Ok(());
-            };
-            let part_gen = offer.read_gen();
+            let part_gen = o.read_gen();
             let mut all_ok = true;
             let mut same_cov = true;
             let mut any_partial = false;

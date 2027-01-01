@@ -145,18 +145,12 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
     SLUGS.get(reason as usize).copied().unwrap_or(c"unknown").as_ptr()
 }
 
-/// Direct C-ABI export replacing `sift_preagg_cube_has_cal_leaf` in `preagg_source.c`.
-///
-/// # Safety
-/// `cd` must be valid when non-null.
-pub unsafe fn sift_preagg_cube_has_cal_leaf(
+pub fn sift_preagg_cube_has_cal_leaf(
     cd: &CSiftPreaggCubeDesc,
     leaf: c_int,
     target_stride: i64,
     date_source: bool,
 ) -> bool {
-    // SAFETY: `cd` is non-null.
-    let cdr = cd;
-    let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    cube_has_cal_leaf(&cdr.dim_leaf[..nd], &cdr.dim_kind[..nd], leaf, target_stride, date_source)
+    let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+    cube_has_cal_leaf(&cd.dim_leaf[..nd], &cd.dim_kind[..nd], leaf, target_stride, date_source)
 }

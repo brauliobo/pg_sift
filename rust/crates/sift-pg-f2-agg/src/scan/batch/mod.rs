@@ -65,26 +65,23 @@ pub(crate) unsafe fn source_fill_col_rust(
                 Err(_) => return Ok(false),
             }
         }
-        let mut dst = SvecMut::from_raw(ty, data, k0 + n)?;
-        if let SvecMut::StrView(xs) = dst {
-            for (j, (out, &null)) in xs[k0..].iter_mut().zip(isnull).enumerate() {
-                out.write(if null {
-                    CSiftStrView::empty()
-                } else {
-                    make_str_view((*v.s.add(r0 + j)).cast::<u8>(), *v.slen.add(r0 + j))
-                });
+        match SvecMut::from_raw(ty, data, k0 + n)? {
+            SvecMut::StrView(xs) => {
+                let (ss, slens) = (view(v.s.add(r0), n), view(v.slen.add(r0), n));
+                for (out, ((&null, &s), &slen)) in xs[k0..].iter_mut().zip(isnull.iter().zip(ss).zip(slens)) {
+                    out.write(if null { CSiftStrView::empty() } else { make_str_view(s.cast::<u8>(), slen) });
+                }
             }
-        } else {
-            for (j, &null) in isnull.iter().enumerate() {
-                let bits = if null {
-                    0
-                } else if matches!(dst, SvecMut::F64(_)) {
-                    (*v.f.add(r0 + j)).to_bits()
-                } else {
-                    *v.i.add(r0 + j) as u64
-                };
-                dst.write_scalar(k0 + j, bits)?;
+            SvecMut::F64(xs) => {
+                for (out, (&null, &f)) in xs[k0..].iter_mut().zip(isnull.iter().zip(view(v.f.add(r0), n))) {
+                    out.write(if null { 0 } else { f.to_bits() });
+                }
             }
+            mut dst if n > 0 => {
+                let mut it = isnull.iter().zip(view(v.i.add(r0), n));
+                dst.fill_scalars(k0..k0 + n, || it.next().map_or(0, |(&null, &iv)| if null { 0 } else { iv as u64 }))?;
+            }
+            _ => {}
         }
     }
     Ok(true)

@@ -1,16 +1,15 @@
-use super::layout::ScanState;
+use super::layout::{ScanState, scan_state};
 use crate::common::err_failed;
 use crate::leaf::pg::{pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux};
 use crate::scan::am_exec::pa_zones_check_impl;
 use crate::scan::bridge::CSiftTidIndexEntry;
-use crate::scan::frontier::CSiftF2Bound;
-use crate::scan::layout::IndexScanPrefix;
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_table::col::api::SiftColSchema;
@@ -20,87 +19,27 @@ pub struct CSiftF2PartZone {
     pub min: i64,
     pub max: i64,
 }
-#[inline]
-unsafe fn scan_opaque<'a>(scan: *const sift_abi::HostIndexScan) -> &'a mut ScanState {
-    let index_scan = unsafe { &*scan.cast::<IndexScanPrefix>() };
-    unsafe { &mut *index_scan.opaque.cast::<ScanState>() }
-}
 use crate::scan::bridge::sift_cdi_map_remaps;
-/* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
-pub(crate) unsafe fn sift_f2_scan_set_part_sink(scan: *mut sift_abi::HostIndexScan, part_sink: *const c_void) {
-    unsafe { scan_opaque(scan).part_sink = part_sink };
-}
-pub(crate) unsafe fn sift_f2_scan_set_part_dict_sink(scan: *mut sift_abi::HostIndexScan, sink: *const c_void) {
-    unsafe { scan_opaque(scan).part_dict_sink = sink };
-}
-pub(crate) unsafe fn sift_f2_scan_set_zone_sink(scan: *mut sift_abi::HostIndexScan, zone_sink: *const c_void) {
-    unsafe { scan_opaque(scan).zone_sink = zone_sink };
-}
-pub(crate) unsafe fn sift_f2_scan_set_bound(
-    scan: *mut sift_abi::HostIndexScan,
-    sink_leaf: c_int,
-    bound: *const CSiftF2Bound,
-) {
-    unsafe {
-        let s = scan_opaque(scan);
-        s.bound = bound;
-        s.bound_sink_leaf = sink_leaf;
-    }
-}
-pub(crate) unsafe fn sift_f2_scan_set_gran_sink(
-    scan: *mut sift_abi::HostIndexScan,
-    gran_sink: *const c_void,
-    gran_arg: *mut c_void,
-) {
-    unsafe {
-        let s = scan_opaque(scan);
-        s.gran_sink = gran_sink;
-        s.gran_arg = gran_arg;
-    }
-}
-pub(crate) unsafe fn sift_f2_scan_count_granules(scan: *mut sift_abi::HostIndexScan, counts: *mut c_void) {
-    unsafe { scan_opaque(scan).grans = counts.cast() };
-}
-pub(crate) unsafe fn sift_f2_scan_set_pin_win(scan: *mut sift_abi::HostIndexScan, win: *mut c_void) {
-    unsafe { scan_opaque(scan).pinwin = win };
-}
-pub(crate) unsafe fn sift_f2_scan_set_dict_leaves(scan: *mut sift_abi::HostIndexScan, dict_leaf: *const bool) {
-    unsafe { scan_opaque(scan).sink_dict = dict_leaf };
-}
-pub(crate) unsafe fn sift_f2_scan_set_deferred(scan: *mut sift_abi::HostIndexScan, deferred: bool) {
-    unsafe { scan_opaque(scan).sink_deferred = deferred };
-}
 pub unsafe fn sift_f2_scan_set_bridge(scan: *mut c_void, bridge: *const c_void, seen: *mut u64, skipped: *mut u64) {
     unsafe {
-        let s = scan_opaque(scan.cast());
-        s.bridge = bridge;
-        s.bridge_seen = seen;
-        s.bridge_skipped = skipped;
-    }
-}
-pub(crate) unsafe fn sift_f2_scan_set_tid_range(scan: *mut sift_abi::HostIndexScan, lo: u64, hi: u64) {
-    unsafe {
-        let s = scan_opaque(scan);
-        s.tid_range = true;
-        s.tid_lo = lo;
-        s.tid_hi = hi;
+        let s = scan_state(scan.cast());
+        s.bridge.set(bridge);
+        s.bridge_seen.set(seen);
+        s.bridge_skipped.set(skipped);
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
-    unsafe { scan_opaque(scan.cast()).router = router };
-}
-pub(crate) unsafe fn sift_f2_scan_set_row_mask(scan: *mut sift_abi::HostIndexScan, mask: *const c_void) {
-    unsafe { scan_opaque(scan).row_mask = mask };
+    unsafe { scan_state(scan.cast()).router.set(router) };
 }
 pub unsafe fn sift_f2_scan_skip_parts(scan: *mut c_void, gens: *const u64, ngens: c_int) {
     unsafe {
-        let s = scan_opaque(scan.cast());
-        s.skip_gens = gens;
-        s.nskip_gens = ngens;
+        let s = scan_state(scan.cast());
+        s.skip_gens.set(gens);
+        s.nskip_gens.set(ngens);
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
-    unsafe { scan_opaque(scan.cast()).pinned_plan = plan };
+    unsafe { scan_state(scan.cast()).pinned_plan.set(plan) };
 }
 /* ---- Direct exports from `part_answer.c` ---- */
 pub unsafe fn sift_f2_pending_granule(
@@ -127,9 +66,15 @@ pub unsafe fn sift_f2_scan_used_cols(
         if s.is_null() || schema.is_null() || used.is_null() || all_used.is_null() {
             return 0;
         }
-        let base = &*s.cast::<ScanState>();
-        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) =
-            (base.preds, base.npred, base.sink, base.nret, base.sink_leaves, base.nsink_leaves);
+        let base = ScanState::of(s);
+        let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
+            base.preds.get(),
+            base.npred.get(),
+            base.sink.get(),
+            base.nret.get(),
+            base.sink_leaves.get(),
+            base.nsink_leaves.get(),
+        );
         let sch = &*schema;
         let ncols = sch.ncols();
         let cols_sl = opt_slice(sch.cols_ptr(), ncols);
@@ -149,7 +94,7 @@ pub unsafe fn sift_f2_scan_used_cols(
             }
         }
         if sink.is_null() {
-            for &rl in &base.ret_leaf[..nret.max(0) as usize] {
+            for rl in base.ret_leaf[..nret.max(0) as usize].iter().map(Cell::get) {
                 mark(rl as usize);
             }
         }
@@ -175,7 +120,7 @@ pub unsafe fn sift_f2_scan_used_cols(
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
 pub(crate) unsafe fn pa_zones_answer_impl(
     rel: *mut HostRel,
-    s: *mut HostF2Scan,
+    base: &ScanState,
     pin: *mut c_void,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
@@ -183,38 +128,39 @@ pub(crate) unsafe fn pa_zones_answer_impl(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let result = (|| -> Result<bool, sift_host::SiftError> {
-            let mut ng = 0u32;
-            if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err) || err_failed(err) || ng == 0 {
-                return Ok(false);
+        let mut ng = 0u32;
+        if !pa_zones_check_impl(rel, base.raw(), pin, has_col_delta, d, px, &mut ng, err) || err_failed(err) || ng == 0
+        {
+            return false;
+        }
+        let nsink = base.nsink_leaves.get();
+        let sink_leaves = base.sink_leaves.get();
+        if nsink <= 0 || sink_leaves.is_null() {
+            return false;
+        }
+        let nsu = nsink as usize;
+        let zbuf: *mut CSiftF2PartZone =
+            crate::common::or_err(err, sift_pg_base::pg::mem::alloc_typed(nsu, false), ptr::null_mut());
+        if zbuf.is_null() {
+            return false;
+        }
+        let zbuf_sl = opt_slice_mut(zbuf, nsu);
+        for (j, &leaf) in opt_slice(sink_leaves, nsu).iter().enumerate() {
+            let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err).cast::<SiftZone>();
+            if err_failed(err) || z.is_null() {
+                return false;
             }
-            let base = &*s.cast::<ScanState>();
-            let nsink = base.nsink_leaves;
-            let sink_leaves = base.sink_leaves;
-            if nsink <= 0 || sink_leaves.is_null() {
-                return Ok(false);
-            }
-            let nsu = nsink as usize;
-            let zbuf: *mut CSiftF2PartZone = alloc_typed(nsu, false)?;
-            let zbuf_sl = opt_slice_mut(zbuf, nsu);
-            for (j, &leaf) in opt_slice(sink_leaves, nsu).iter().enumerate() {
-                let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err).cast::<SiftZone>();
-                if err_failed(err) || z.is_null() {
-                    return Ok(false);
+            let mut mn = i64::MAX;
+            let mut mx = i64::MIN;
+            for zg in opt_slice(z, ng as usize) {
+                if (zg.flags & SIFT_ZONE_NONE) != 0 {
+                    return false;
                 }
-                let mut mn = i64::MAX;
-                let mut mx = i64::MIN;
-                for zg in opt_slice(z, ng as usize) {
-                    if (zg.flags & SIFT_ZONE_NONE) != 0 {
-                        return Ok(false);
-                    }
-                    mn = mn.min(zg.min_bits as i64);
-                    mx = mx.max(zg.max_bits as i64);
-                }
-                zbuf_sl[j] = CSiftF2PartZone { min: mn, max: mx };
+                mn = mn.min(zg.min_bits as i64);
+                mx = mx.max(zg.max_bits as i64);
             }
-            Ok(sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), &mut *err) && !err_failed(err))
-        })();
-        crate::common::or_err(err, result, false)
+            zbuf_sl[j] = CSiftF2PartZone { min: mn, max: mx };
+        }
+        sift_f2as_pg_pa_call_zone_sink(base.raw(), d.cast(), zbuf.cast(), &mut *err) && !err_failed(err)
     }
 }

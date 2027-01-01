@@ -1,8 +1,8 @@
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_try_status_fns;
 
+use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_agg_batch_begin(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::SiftF2Batch);
     pub(crate) fn sift_pg_f2scan_f2_agg_fold_prepare(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut u64, u64_0: u64, i32_1: i32, i32_2: i32);
@@ -15,7 +15,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch);
     pub(crate) fn sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
     pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
-    pub(crate) fn sift_pg_f2scan_agg_map_dim_open_rcol_expr(p_0: *mut sift_abi::handles::SiftAggMapPreagg, p_1: *mut sift_pg_sys::pg::Expr, p_2: *mut sift_abi::PgList, p_3: *mut u8, p_4: *mut i32, p_5: *mut *mut sift_abi::handles::SiftAggPgExpr, p_6: *mut bool, p_7: *mut c_void, b_0: *mut bool, i32_1: *mut i32, i32_2: i32, i32_3: i32);
     pub(crate) fn sift_pg_f2scan_agg_elem_eval(p_0: *mut sift_abi::handles::SiftAggElemEval, p_1: *mut sift_abi::handles::SiftVec, p_2: *mut u64, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_mem_init(p_0: *mut sift_abi::HostMemTracker);
     #[link_name = "sift_pg_f2agg_mem_end"]

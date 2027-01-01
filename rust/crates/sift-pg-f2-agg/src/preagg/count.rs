@@ -1,30 +1,22 @@
 pub(crate) use crate::leaf::ops::sift_f2e_pg_group_merge_count;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::c_void;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_host::SiftError;
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
+use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) unsafe fn sift_agg_preagg_count(
     spec: *const sift_abi::handles::SiftAggSpec,
     group: *mut c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         if spec.is_null() || group.is_null() {
             return Ok(false);
         }
-        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+        let Some(gd) = o.gd() else {
             return Ok(false);
         };
-        let Some(gd) = offer.gd() else {
-            return Ok(false);
-        };
-        if offer.vis() != SIFT_GVIS_SETTLED
-            || !offer.raw().dead.is_null()
-            || offer.pend_hit()
-            || offer.has_patch()
-            || offer.preds().len() > 1
-        {
+        if o.vis() != SIFT_GVIS_SETTLED || o.has_dead() || o.pend_hit() || o.has_patch() || o.preds().len() > 1 {
             return Ok(false);
         }
         let mut constant_groups = false;
@@ -33,17 +25,17 @@ pub(crate) unsafe fn sift_agg_preagg_count(
         }
         let total = u32::from(gd.nrows);
         let mut count = total;
-        if let Some(pred0) = offer.preds().first() {
-            let decided0 = offer.decided().first().copied().unwrap_or(false);
+        if let Some(pred0) = o.preds().first() {
+            let decided0 = o.decided().first().copied().unwrap_or(false);
             if !decided0 {
-                let (Some(&zone), Some(&exc0)) = (offer.zones().first(), offer.exceptions().first()) else {
+                let (Some(&Some(zone)), Some(&exc0)) = (o.zones().first(), o.exceptions().first()) else {
                     return Ok(false);
                 };
                 let op = pred0.op;
-                if zone.is_null() || exc0 || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL) {
+                if exc0 || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL) {
                     return Ok(false);
                 }
-                let nnull = (*zone).nnull;
+                let nnull = zone.nnull;
                 count = if op == SIFT_COL_CMP_ISNULL { nnull } else { total.saturating_sub(nnull) };
             }
         }

@@ -1,9 +1,7 @@
 use crate::consts::SIFT_PSCOPE_NONE;
 use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::dist::sift_agg_preagg_find_dim_kind;
-use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS,
-};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS};
 use crate::source::table_arms::sift_f2_agg_unit_weights;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -12,6 +10,7 @@ use sift_abi::handles::SiftAggSpec;
 use sift_pg_agg_plan::plan::scope::scan::sift_agg_scope_weight_str;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_weight_i64;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
+use sift_pg_f2_storage::host::GranuleOffer;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
 const SIFT_PSCOPE_MULTIPLICITY: u32 = 2;
 pub use sift_pg_f2_scope::shared::CSiftKeyDict;
@@ -34,7 +33,7 @@ const _: () = {
 };
 pub unsafe fn sift_agg_preagg_scope_bind(
     weights: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     out: *mut CSiftPreaggScopeBind,
@@ -47,15 +46,14 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         if weights.is_null() {
             return true;
         }
-        if o.is_null() || cd.is_null() {
+        if cd.is_null() {
             return false;
         }
-        let or = &*o;
-        let ncols = (*or.schema).ncols_raw();
+        let ncols = o.columns().len() as c_int;
         if raw_leaf < 0 || raw_leaf >= ncols {
             return false;
         }
-        let sd = (*or.schema).cols_ptr().add(raw_leaf as usize);
+        let sd = &o.columns()[raw_leaf as usize];
         if !sift_agg_preagg_row_dim(sd) {
             return false;
         }
@@ -63,7 +61,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
             return false;
         }
-        let phys = or.offer_leaf(raw_leaf);
+        let phys = o.leaf(raw_leaf);
         if phys < 0 {
             return false;
         }

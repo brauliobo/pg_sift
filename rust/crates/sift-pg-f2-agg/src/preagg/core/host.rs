@@ -20,15 +20,14 @@ pub(crate) use crate::leaf::ops::{
     pp_f2_store_open, pp_f2_store_open_owner, pp_get_rel_name, pp_index_advice, pp_index_close, pp_index_open,
     pp_lookup_relid, pp_plan_cache_get, pp_preagg_cd_granule_digest, pp_preagg_cd_prior_granule, pp_preagg_cd_read,
     pp_preagg_cond_open, pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2,
-    pp_preagg_family_meta_read, pp_preagg_gran_read, pp_preagg_index_granularity, pp_preagg_index_prepare,
-    pp_preagg_packed_dv, pp_preagg_part_open_section, pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin,
-    pp_pred_ctx_eval, pp_rel_attno, pp_rel_index_list, pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam,
-    pp_serializable_conflict_out_needed, pp_stage_flush, pp_stat_add, pp_table_close, pp_table_open,
-    pp_try_index_open_nowait, sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow,
-    sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_info,
-    sift_preagg_stored_oid_allowed, veto_append,
+    pp_preagg_family_meta_read, pp_preagg_index_granularity, pp_preagg_index_prepare, pp_preagg_packed_dv,
+    pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin, pp_pred_ctx_eval, pp_rel_attno, pp_rel_index_list,
+    pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam, pp_serializable_conflict_out_needed, pp_stage_flush,
+    pp_stat_add, pp_table_close, pp_table_open, pp_try_index_open_nowait, sift_f2e_pg_bms_is_member,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_node_view,
+    sift_pg_pp_note_stat, sift_pg_pp_rel_info, sift_preagg_stored_oid_allowed, veto_append,
 };
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
@@ -333,13 +332,11 @@ pub(crate) unsafe fn mcxt_create_exact_rs(
 }
 #[inline]
 pub(crate) unsafe fn list_append_oid_rs(l: *mut PgList, oid: u32) -> Result<*mut PgList, SiftError> {
-    let mut result = l;
-    pg_try(|eb| unsafe { leaf::primitives::lappend_oid((&raw mut result).cast(), oid, eb) })?;
-    Ok(result)
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(l.cast(), oid).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn alloc_aligned_rs(sz: usize, align: usize) -> Result<*mut c_void, SiftError> {
-    call_eb(|eb| unsafe { leaf::pg_mcxt_alloc(ptr::null_mut(), sz, align, false, eb) })
+    call_eb(|eb| unsafe { leaf::pg_mcxt_alloc(None, sz, align, false, Some(eb)) })
 }
 #[inline]
 pub(crate) unsafe fn refuse_preagg_cand_rs(
@@ -487,11 +484,7 @@ pub(crate) unsafe fn cube_stat_at(stats: *const CSiftPreaggCubeStats, k: usize) 
     if stats.is_null() { None } else { Some(unsafe { *stats.add(k) }) }
 }
 #[inline]
-pub(crate) fn offer_leaf_of(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
-    unsafe { o.offer_leaf(leaf) }
-}
-#[inline]
-pub(crate) fn pg_node_view(n: *const c_void, strip: bool) -> CPgNodeView {
+pub(crate) fn pg_node_view(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView {
     let mut v = CPgNodeView {
         kind: 0,
         flag: false,
@@ -505,6 +498,7 @@ pub(crate) fn pg_node_view(n: *const c_void, strip: bool) -> CPgNodeView {
         inner: ptr::null(),
         constval: 0,
     };
-    unsafe { sift_pg_pp_node_view(n, strip, &mut v) };
+    // SAFETY: `n` is either None (null) or a valid PostgreSQL `Node`.
+    unsafe { sift_pg_pp_node_view(n.map_or(ptr::null(), ptr::from_ref).cast(), strip, &mut v) };
     v
 }

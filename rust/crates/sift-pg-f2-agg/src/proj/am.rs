@@ -5,8 +5,8 @@ use crate::consts::{
 use crate::leaf::pg_context::{sift_r3_pg_bms_add, sift_r3_pg_list_len};
 use crate::leaf::pg_req::{
     cbs_ext, expr, f2_cat_name, f2_op_strat, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_type_oid, scan,
-    sift_f2as_advice, sift_f2as_derived_base, sift_f2as_derived_ready, sift_f2as_derived_spec, sift_f2as_explain,
-    sift_f2as_horizon_guard, sift_f2as_note_unusable, sift_f2as_or_consts, sift_f2as_path_key, sift_f2as_planner_keys,
+    sift_f2as_advice, sift_f2as_derived_base, sift_f2as_derived_spec, sift_f2as_explain, sift_f2as_horizon_guard,
+    sift_f2as_note_unusable, sift_f2as_or_consts, sift_f2as_path_key, sift_f2as_planner_keys,
     sift_f2as_quarantine_guard, sift_f2as_quarantine_planned, sift_f2as_quarantined, sift_f2as_refuse_candidate,
     sift_f2as_restriction, sift_f2as_varattnos,
 };
@@ -20,7 +20,8 @@ use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftProjLink;
 use sift_pg_agg_exec::misc::sift_enable_agg;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_scope::{scope::store::abi::CDerivedLedger, shared::CSiftDerivedBase};
+use sift_pg_f2_scope::shared::CSiftDerivedBase;
+use sift_pg_f2_storage::host::{SiftDerivedLedger, count_derived_payloads, read_ready_ledger};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_sys::pg::get_rel_relam;
@@ -47,7 +48,7 @@ struct F2AsProjPickCtx {
 struct F2AsProjSrcCtx {
     index: *mut HostRel,
     base: *const u8,
-    ledger: *mut c_void,
+    ledger: *mut SiftDerivedLedger,
     ready: bool,
 }
 pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
@@ -77,17 +78,13 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             let mut gr2 = expr::F2AsHorizonGuard { release: false, relation: ctx.index.cast(), ..Default::default() };
             let _ = sift_f2as_horizon_guard(&mut gr2, eb);
             let dg = gr2.guarded;
-            let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut lr = expr::F2AsDerivedReady {
-                strict: true,
-                force: false,
-                relation: ctx.index.cast(),
-                base: ctx.base.cast_mut(),
-                ledger: (&raw mut ledger).cast(),
-                ..Default::default()
-            };
-            if sift_f2as_derived_ready(&mut lr, eb) == SiftStatus::Ok {
-                ctx.matched = lr.ready;
+            let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
+            let ready = read_ready_ledger(&*ctx.index, ctx.base.cast(), &mut ledger, true);
+            if let Err(error) = &ready {
+                sift_pg_base::guard::write_error(eb, error);
+            }
+            if let Ok(ready) = ready {
+                ctx.matched = ready;
                 if ctx.matched {
                     let (_, ir) = f2_rel_fields(ctx.index, false, eb);
                     *ctx.rest = sift_agg_proj_plan_rest_rows(h, ir.name.cast(), ctx.all);
@@ -115,16 +112,11 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
 pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<F2AsProjSrcCtx>();
-        let mut lr = expr::F2AsDerivedReady {
-            strict: false,
-            force: false,
-            relation: c.index.cast(),
-            base: c.base.cast_mut(),
-            ledger: c.ledger.cast(),
-            ..Default::default()
-        };
-        pg_global::call(|eb| sift_f2as_derived_ready(&mut lr, eb));
-        c.ready = lr.ready;
+        let ledger = &mut *c.ledger;
+        c.ready = pg_global::result_out(false, |ready| {
+            *ready = read_ready_ledger(&*c.index, c.base.cast(), ledger, false)?;
+            Ok(())
+        });
     }
 }
 unsafe fn f2_rel_index_list(rel: *const sift_abi::HostRel, err: &mut SiftErrBuf) -> *mut sift_abi::PgList {
@@ -273,13 +265,9 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
         if sift_f2as_derived_base(&mut br, err) != SiftStatus::Ok {
             return false;
         }
-        let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut sc = F2AsProjSrcCtx {
-            index: idx.cast(),
-            base: (&raw const base).cast(),
-            ledger: (&raw mut ledger).cast(),
-            ready: false,
-        };
+        let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut sc =
+            F2AsProjSrcCtx { index: idx.cast(), base: (&raw const base).cast(), ledger: &raw mut ledger, ready: false };
         if !proj_quar_guard(
             idx.cast(),
             cbs_ext().projection_source.cast(),
@@ -290,7 +278,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
         {
             return false;
         }
-        let ln: c_int = ledger.n;
+        let ln = ledger.records.count();
         let parts_arr = f2_palloc_in(ptr::null_mut(), ln.max(1) as usize * size_of::<CSiftPartDesc>(), false, err)
             .cast::<CSiftPartDesc>();
         let links_arr = f2_palloc_in(ptr::null_mut(), ln.max(1) as usize * size_of::<CSiftProjLink>(), false, err)
@@ -320,17 +308,15 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
         let copy_n = name_bytes.len().min(63);
         sift_pg_base::guard::copy_opt(name_bytes.as_ptr(), src_ref.name.as_mut_ptr().cast(), copy_n);
         src_ref.name[copy_n] = 0;
-        let recs = ledger.records;
         let mut nparts = 0;
-        for i in 0..ln.max(0) as usize {
-            let r = &*recs.add(i);
+        for (i, r) in ledger.records.iter().enumerate() {
             let link = r.link;
             links_arr.add(i).write(CSiftProjLink {
                 src_gen: link.src_gen,
                 proj_gen: link.derived_gen,
                 src_dv_gen: link.src_dv_gen,
                 src_ndead: link.src_ndead,
-                flags: if link.link_flags & SIFT_DERIVED_HAS_WHERE_EXC != 0 { SIFT_PROJLINK_HAS_WHERE_EXC } else { 0 },
+                flags: if link.flags & SIFT_DERIVED_HAS_WHERE_EXC != 0 { SIFT_PROJLINK_HAS_WHERE_EXC } else { 0 },
             });
             if link.derived_gen != 0 {
                 parts_arr.add(nparts as usize).write((&raw const r.part).cast::<CSiftPartDesc>().read());
@@ -344,11 +330,6 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
                 d.part_gen
             });
         }
-        let cols_n: c_int = proj_ctx.cols.n;
-        let used = f2_palloc_in(ptr::null_mut(), cols_n.max(1) as usize, false, err).cast::<bool>();
-        if crate::common::err_failed(err) {
-            return false;
-        }
         let mut pr = ptr::null_mut::<PgBitmapset>();
         let mut pv = expr::F2AsVarattnos { expression: rfr.predicate.cast(), attributes: (&raw mut pr).cast() };
         let _ = sift_f2as_varattnos(&mut pv, err);
@@ -361,9 +342,8 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
             pbl |= sift_cd_att_bit(*leaf_attno.add(lf));
         }
         let mut abl = pbl;
-        sift_proj_spec_uses((&raw mut src_ref.spec).cast(), (&raw mut proj_ctx.cols).cast(), used);
-        for i in 0..cols_n.max(0) as usize {
-            if *used.add(i) {
+        for (i, used) in sift_proj_spec_uses(&src_ref.spec, &proj_ctx.cols).into_iter().enumerate() {
+            if used {
                 abl |= sift_cd_att_bit(*leaf_attno.add(i));
             }
         }
@@ -377,7 +357,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(ctx: *mut c_void, src: *mut u8, err: 
         true
     }
 }
-pub unsafe fn sift_agg_proj_am_explain(idx: *mut HostRel, es: *mut sift_abi::PgExplainState, mut used: c_int) {
+pub unsafe fn sift_agg_proj_am_explain(idx: *mut HostRel, es: &sift_abi::PgExplainState, mut used: c_int) {
     unsafe {
         pg_global::call(|eb| {
             if used < 0 {
@@ -388,31 +368,13 @@ pub unsafe fn sift_agg_proj_am_explain(idx: *mut HostRel, es: *mut sift_abi::PgE
                 }
             }
             if used < 0 {
-                let mut gr = expr::F2AsHorizonGuard { release: false, relation: idx.cast(), ..Default::default() };
-                let _ = sift_f2as_horizon_guard(&mut gr, eb);
-                let g = gr.guarded;
-                let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut lr = expr::F2AsDerivedReady {
-                    strict: false,
-                    force: true,
-                    relation: idx.cast(),
-                    ledger: (&raw mut ledger).cast(),
-                    ..Default::default()
-                };
-                let _ = sift_f2as_derived_ready(&mut lr, eb);
-                gr.release = true;
-                gr.guarded = g;
-                let _ = sift_f2as_horizon_guard(&mut gr, eb);
-                let recs = ledger.records;
-                used = 0;
-                for i in 0..ledger.n.max(0) as usize {
-                    if (*recs.add(i)).link.derived_gen != 0 {
-                        used += 1;
-                    }
+                match count_derived_payloads(&*idx) {
+                    Ok(count) => used = count,
+                    Err(error) => return sift_pg_base::guard::write_error(eb, &error),
                 }
             }
             let (_, rfr) = f2_rel_fields(idx, false, eb);
-            let mut er = expr::F2AsExplain { parts: used, name: rfr.name.cast(), state: es.cast() };
+            let mut er = expr::F2AsExplain { parts: used, name: rfr.name.cast(), state: es.as_ptr().cast() };
             sift_f2as_explain(&mut er, eb)
         });
     }

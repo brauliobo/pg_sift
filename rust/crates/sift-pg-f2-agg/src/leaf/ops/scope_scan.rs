@@ -28,10 +28,8 @@ unsafe fn scope_init_bounds(
         if n <= 0 {
             return;
         }
-        let o_arr = pg_mcxt_alloc(ptr::null_mut(), (n as usize) * size_of::<*mut c_void>(), 0, false, ptr::null_mut())
-            .cast::<*mut c_void>();
-        let t_arr =
-            pg_mcxt_alloc(ptr::null_mut(), (n as usize) * size_of::<u32>(), 0, false, ptr::null_mut()).cast::<u32>();
+        let o_arr = pg_mcxt_alloc(None, (n as usize) * size_of::<*mut c_void>(), 0, false, None).cast::<*mut c_void>();
+        let t_arr = pg_mcxt_alloc(None, (n as usize) * size_of::<u32>(), 0, false, None).cast::<u32>();
 
         *out = o_arr;
         *types = t_arr;
@@ -86,19 +84,16 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             st.time_grain = u32::from(sp.month_grain);
         }
         if !st.scopes.is_null() {
-            let mut relation = ptr::null_mut();
-
             let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
-            if sp.is_table {
-                leaf::primitives::table_open(&mut relation, sp.relid, lock, ptr::null_mut())
+            st.rel = if sp.is_table {
+                leaf::primitives::TableOpen::new(sp.relid, lock).query().arg0.cast()
             } else {
-                leaf::primitives::index_open(&mut relation, sp.relid, lock, ptr::null_mut())
+                leaf::primitives::IndexOpen::new(sp.relid, lock).query().arg0.cast()
             };
-            st.rel = relation.cast();
         }
         let mut ei = leaf::preaggregate::EsQueryCxt::new(estate.cast());
 
-        ei.call(ptr::null_mut());
+        ei.invoke(None);
         let mc = leaf::primitives::MemAllocsetCreate::new(
             ei.arg0.cast(),
             crate::common::host_arg(c"sift agg scope rows".as_ptr()),
@@ -347,7 +342,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
         let mut rn = leaf::primitives::GetRelName::default();
         rn.oid1 = if sp.summary_oid != 0 { sp.summary_oid } else { sp.relid };
 
-        rn.call(ptr::null_mut());
+        rn.invoke(None);
         let label = if sp.is_table && sp.summary_oid == 0 {
             c"Table".as_ptr().cast_mut()
         } else {
@@ -355,7 +350,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
         };
         let value = rn.arg0;
 
-        leaf::custom_scan::explain_property_text(es.cast(), label, value.cast(), ptr::null_mut());
+        leaf::custom_scan::ExplainPropertyText::new(es.cast(), label, value.cast()).query();
         let nsc = pg_list_len(st.scopes.cast());
         if nsc != 1 {
             let _ei = leaf::custom_scan::ExplainPropertyInteger::new(
@@ -384,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
         let label = c"Scope Source".as_ptr().cast_mut();
         let value = src_s.as_ptr().cast_mut();
 
-        leaf::custom_scan::explain_property_text(es.cast(), label, value, ptr::null_mut());
+        leaf::custom_scan::ExplainPropertyText::new(es.cast(), label, value).query();
         if st.started && st.from_summary && !sp.topk {
             let label = c"Summary Coverage".as_ptr().cast_mut();
             let value = if st.mode == SIFT_SERVE_DELTA_CUBE {
@@ -393,7 +388,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
                 c"Current".as_ptr().cast_mut()
             };
 
-            leaf::custom_scan::explain_property_text(es.cast(), label, value, ptr::null_mut());
+            leaf::custom_scan::ExplainPropertyText::new(es.cast(), label, value).query();
             let _eu = leaf::custom_scan::ExplainPropertyUinteger::new(
                 st.keys_read,
                 es.cast(),

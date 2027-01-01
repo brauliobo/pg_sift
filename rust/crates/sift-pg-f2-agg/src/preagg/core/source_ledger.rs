@@ -16,7 +16,6 @@ use super::source::{
 use crate::abi_readers::gds_nrows;
 use crate::common::{call_eb, host_free_ptr};
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -32,6 +31,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::{SiftR3DvdDeserializeArgs, sift_r3_dvd_deserialize};
@@ -237,57 +237,58 @@ unsafe fn stored_cov_misses(
         Ok((best, best_grain))
     }
 }
-pub unsafe extern "C" fn sift_preagg_stored_sort(
+/// Puts the stored cubes that serve `req` best first.
+///
+/// # Safety
+/// `stored` is a list of open `CSiftPreaggStored`, `heap` and `base` are open, and the arrays of `req` hold what it says.
+pub(crate) unsafe fn stored_sort(
     stored: *mut sift_abi::PgList,
     preferred: u32,
     heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-    req: *const CSiftPreaggCovReq,
-) {
+    base: *mut HostRel,
+    req: &CSiftPreaggCovReq,
+) -> Result<(), SiftError> {
     unsafe {
-        run_pg_res((), || {
-            let n = pg_list_len(stored.cast());
-            if n < 2 {
-                return Ok(());
+        let n = pg_list_len(stored.cast());
+        if n < 2 {
+            return Ok(());
+        }
+        let schema = if !base.is_null() { rel_schema(heap, base.cast())?.0 } else { ptr::null() };
+        let mut col_types = Vec::new();
+        if let Some(sc) = schema.as_ref()
+            && sc.ncols_raw() > 0
+        {
+            let ncols = sc.ncols();
+            col_types.reserve(ncols);
+            for col in sift_pg_base::guard::opt_slice(sc.cols_ptr(), ncols) {
+                col_types.push(col.col_type);
             }
-            let schema = if !base.is_null() { rel_schema(heap, base.cast())?.0 } else { ptr::null() };
-            let mut col_types = Vec::new();
-            if let Some(sc) = schema.as_ref()
-                && sc.ncols_raw() > 0
-            {
-                let ncols = sc.ncols();
-                col_types.reserve(ncols);
-                for col in sift_pg_base::guard::opt_slice(sc.cols_ptr(), ncols) {
-                    col_types.push(col.col_type);
-                }
-            }
-            let nu = n as usize;
-            let mut orig = Vec::with_capacity(nu);
-            let mut arr = Vec::with_capacity(nu);
-            for (i, s_ptr) in
-                sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).take(nu).enumerate()
-            {
-                let s = &*s_ptr;
-                let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema, &col_types, req)?;
-                let oid = rel_info(s.index, false)?.oid;
-                orig.push(s_ptr);
-                arr.push(StoredRankKey {
-                    orig_idx: i,
-                    oid,
-                    cov_miss,
-                    nblocks: s.nblocks,
-                    cell_size: s.cell_size,
-                    time_grain: grain,
-                    ndims: s.ndims,
-                    derived_bytes: s.derived_bytes,
-                });
-            }
-            rank_stored_preaggs(&mut arr, preferred, BLCKSZ as u64);
-            for (i, k) in arr.iter().enumerate() {
-                pg_list_set_ptr(stored.cast(), i as c_int, orig[k.orig_idx].cast());
-            }
-            Ok(())
-        });
+        }
+        let nu = n as usize;
+        let mut orig = Vec::with_capacity(nu);
+        let mut arr = Vec::with_capacity(nu);
+        for (i, s_ptr) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).take(nu).enumerate()
+        {
+            let s = &*s_ptr;
+            let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema, &col_types, req)?;
+            let oid = rel_info(s.index, false)?.oid;
+            orig.push(s_ptr);
+            arr.push(StoredRankKey {
+                orig_idx: i,
+                oid,
+                cov_miss,
+                nblocks: s.nblocks,
+                cell_size: s.cell_size,
+                time_grain: grain,
+                ndims: s.ndims,
+                derived_bytes: s.derived_bytes,
+            });
+        }
+        rank_stored_preaggs(&mut arr, preferred, BLCKSZ as u64);
+        for (i, k) in arr.iter().enumerate() {
+            pg_list_set_ptr(stored.cast(), i as c_int, orig[k.orig_idx].cast());
+        }
+        Ok(())
     }
 }
 pub(crate) unsafe fn stored_residual_inner(
@@ -480,7 +481,7 @@ pub(crate) unsafe fn stored_cd_inner(
 unsafe fn stored_dv(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<*const c_void, SiftError> {
     unsafe {
         let Some(rr) = record.as_ref() else {
@@ -490,10 +491,9 @@ unsafe fn stored_dv(
         if sr.dv_part_gen == rr.link.derived_gen {
             return Ok(sr.dv);
         }
-        let or = &*o;
         let mut dir: *const c_void = ptr::null();
         call_eb(|eb| {
-            let _ = sift_r3_part_granule_dir(or.rel, or.part, ptr::addr_of_mut!(dir).cast(), eb);
+            let _ = sift_r3_part_granule_dir(o.rel(), o.part(), ptr::addr_of_mut!(dir).cast(), eb);
         })?;
         if sr.dv_cx.is_null() {
             sr.dv_cx =
@@ -509,7 +509,7 @@ unsafe fn stored_dv(
             }
             let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
             let ph = &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
-            let oh = &*or.part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
+            let oh = &*o.part().cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let (ng, nrows) = if batch_dv { (ph.ngranules, ph.nrows) } else { (oh.ngranules, oh.nrows) };
             let dptr = if batch_dv {
                 dir.cast::<sift_abi::ffi::CSiftGranuleDesc>().add(derived_payload_base_granule(rr) as usize).cast()
@@ -595,14 +595,14 @@ pub(crate) unsafe fn part_baseline_inner(
 pub(crate) unsafe fn gran_baseline_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<Option<*const c_void>, SiftError> {
     unsafe {
-        let (rr, or) = (&*record, &*o);
+        let (rr, or) = (&*record, o);
         let (dv_rec, g) = if (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
-            (record, derived_payload_slot(rr, or.g))
+            (record, derived_payload_slot(rr, or.g()))
         } else {
-            (stored_record(stored, rr.link.src_gen, 0, true)?, or.g)
+            (stored_record(stored, rr.link.src_gen, 0, true)?, or.g())
         };
         if dv_rec.is_null() {
             return Ok(None);

@@ -1,5 +1,6 @@
 use super::ord_stream::COrdMark;
 use crate::leaf::pg::CSiftLazyGranule;
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, offset_of, size_of};
 use sift_abi::{HostMemCtx, HostPendingIndex, HostSnap};
@@ -7,110 +8,107 @@ use sift_f2_agg::scan::OrdWin;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
+use sift_pg_f2_storage::storage::meta::adaptive::SiftAdaptiveFilter;
 use sift_pg_f2_storage::storage::part::prune::CF2Spans;
 use sift_pg_table::types::{CF2KeySet, CF2TimeWin};
 #[repr(C)]
 pub(crate) struct ScanState {
-    pub hdr: *const c_void,
-    pub sink: *const c_void,
-    pub sink_arg: *mut c_void,
-    pub part_sink: *const c_void,
-    pub part_dict_sink: *const c_void,
-    pub zone_sink: *const c_void,
-    pub bound: *const super::frontier::CSiftF2Bound,
-    pub bound_sink_leaf: i32,
-    pub gran_arg: *mut c_void,
-    pub gran_sink: *const c_void,
-    pub part: *const sift_pg_agg_exec::f2_proj::CSiftPartDesc,
-    pub cands: *const c_void,
-    pub tids_unneeded: bool,
-    pub sink_leaves: *const i32,
-    pub nsink_leaves: i32,
-    pub sink_maybe: bool,
-    pub sink_deferred: bool,
-    pub sink_dict: *const bool,
-    pub cx: *mut HostMemCtx,
-    pub part_cx: *mut HostMemCtx,
-    pub caller_cx: *mut HostMemCtx,
-    pub preds: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred,
-    pub psets: *mut c_void,
-    pub npred: i32,
-    pub keys: CF2KeySet,
-    pub union_keys: *const c_void,
-    pub time: CF2TimeWin,
-    pub possible: bool,
-    pub prepared: bool,
-    pub collected: bool,
-    pub recheck_all: bool,
-    pub itupdesc: *mut c_void,
-    pub htup: *mut c_void,
-    pub want: *mut c_void,
-    pub project: bool,
-    pub nret: i32,
-    pub ret_att: [i32; 32],
-    pub ret_leaf: [i32; 32],
-    pub rowcx: *mut HostMemCtx,
-    pub stream: *mut c_void,
-    pub sort: *mut c_void,
-    pub put: *mut c_void,
-    pub get: *mut c_void,
-    pub ntids: i64,
-    pub tbm: *mut c_void,
-    pub cf: *mut c_void,
-    pub cf_ok: *mut bool,
-    pub lazy_filter: [MaybeUninit<u64>; 21],
-    pub keyplan: sift_pg_table::types::CSiftKeyPlan,
-    pub compiled: bool,
-    pub bridge: *const c_void,
-    pub bridge_seen: *mut u64,
-    pub bridge_skipped: *mut u64,
-    pub bridge_parts_skipped: *mut u64,
-    pub tid_range: bool,
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub router: *const c_void,
-    pub bscores: *mut f32,
-    pub ext_preds: *const c_void,
-    pub n_ext_preds: i32,
-    pub ext_recheck: bool,
-    pub heap_decide: bool,
-    pub survey: bool,
-    pub survey_granules: u64,
-    pub cd: *mut c_void,
-    pub skip_gens: *const u64,
-    pub nskip_gens: i32,
-    pub row_mask: *const c_void,
-    pub pinned_plan: *const c_void,
-    pub morsel: *mut c_void,
-    pub rowcmp: [RowBound; 4],
-    pub nrowcmp: i32,
-    pub rowwin_lo: u16,
-    pub rowwin_hi: u16,
-    pub rowwin_keep: u16,
-    pub rowwin_fwd: bool,
-    pub rowwin_end: u16,
-    pub ord: *mut c_void,
-    pub ord_off: bool,
-    pub rescans: u32,
-    pub rescan: *mut super::rescan::SiftRescanScan,
-    pub has_rescan_snap: bool,
-    pub rescan_keys_byval: bool,
-    pub replayed: bool,
-    pub last_snap: *const c_void,
-    pub last_curcid: u32,
-    pub last_cmdid: u32,
-    pub last_mver: u64,
-    pub zones: *const c_void,
-    pub nzones: i32,
-    pub dyn_preds: *const c_void,
-    pub ndyn_preds: i32,
-    pub grans: *mut sift_pg_table::types::CSiftF2GranCounts,
-    pub dirty_rows: u64,
-    pub pinwin: *const c_void,
-    pub preloaded: *const c_void,
+    pub hdr: Cell<*const c_void>,
+    pub sink: Cell<*const c_void>,
+    pub sink_arg: Cell<*mut c_void>,
+    pub part_sink: Cell<*const c_void>,
+    pub part_dict_sink: Cell<*const c_void>,
+    pub zone_sink: Cell<*const c_void>,
+    pub bound: Cell<*const super::frontier::CSiftF2Bound>,
+    pub bound_sink_leaf: Cell<i32>,
+    pub gran_arg: Cell<*mut c_void>,
+    pub gran_sink: Cell<*const c_void>,
+    pub part: Cell<*const sift_pg_agg_exec::f2_proj::CSiftPartDesc>,
+    pub cands: Cell<*const c_void>,
+    pub tids_unneeded: Cell<bool>,
+    pub sink_leaves: Cell<*const i32>,
+    pub nsink_leaves: Cell<i32>,
+    pub sink_maybe: Cell<bool>,
+    pub sink_deferred: Cell<bool>,
+    pub sink_dict: Cell<*const bool>,
+    pub cx: Cell<*mut HostMemCtx>,
+    pub part_cx: Cell<*mut HostMemCtx>,
+    pub caller_cx: Cell<*mut HostMemCtx>,
+    pub preds: Cell<*const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred>,
+    pub psets: Cell<*mut c_void>,
+    pub npred: Cell<i32>,
+    pub keys: Cell<CF2KeySet>,
+    pub union_keys: Cell<*const c_void>,
+    pub time: Cell<CF2TimeWin>,
+    pub possible: Cell<bool>,
+    pub prepared: Cell<bool>,
+    pub collected: Cell<bool>,
+    pub recheck_all: Cell<bool>,
+    pub itupdesc: Cell<*mut c_void>,
+    pub htup: Cell<*mut c_void>,
+    pub want: Cell<*mut c_void>,
+    pub project: Cell<bool>,
+    pub nret: Cell<i32>,
+    pub ret_att: [Cell<i32>; 32],
+    pub ret_leaf: [Cell<i32>; 32],
+    pub rowcx: Cell<*mut HostMemCtx>,
+    pub stream: Cell<*mut c_void>,
+    pub sort: Cell<*mut c_void>,
+    pub put: Cell<*mut c_void>,
+    pub get: Cell<*mut c_void>,
+    pub ntids: Cell<i64>,
+    pub tbm: Cell<*mut c_void>,
+    pub cf: Cell<*mut c_void>,
+    pub cf_ok: Cell<*mut bool>,
+    pub order: Cell<SiftAdaptiveFilter>,
+    pub keyplan: Cell<sift_pg_table::types::CSiftKeyPlan>,
+    pub compiled: Cell<bool>,
+    pub bridge: Cell<*const c_void>,
+    pub bridge_seen: Cell<*mut u64>,
+    pub bridge_skipped: Cell<*mut u64>,
+    pub bridge_parts_skipped: Cell<*mut u64>,
+    pub tid_range: Cell<bool>,
+    pub tid_lo: Cell<u64>,
+    pub tid_hi: Cell<u64>,
+    pub router: Cell<*const c_void>,
+    pub bscores: Cell<*mut f32>,
+    pub ext_preds: Cell<*const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred>,
+    pub n_ext_preds: Cell<i32>,
+    pub ext_recheck: Cell<bool>,
+    pub heap_decide: Cell<bool>,
+    pub survey: Cell<bool>,
+    pub survey_granules: Cell<u64>,
+    pub cd: Cell<*mut c_void>,
+    pub skip_gens: Cell<*const u64>,
+    pub nskip_gens: Cell<i32>,
+    pub row_mask: Cell<*const c_void>,
+    pub pinned_plan: Cell<*const c_void>,
+    pub morsel: Cell<*mut c_void>,
+    pub rowcmp: [Cell<RowBound>; 4],
+    pub nrowcmp: Cell<i32>,
+    pub rowwin: Cell<super::verdict::CSiftF2RowWin>,
+    pub ord: Cell<*mut c_void>,
+    pub ord_off: Cell<bool>,
+    pub rescans: Cell<u32>,
+    pub rescan: Cell<*mut super::rescan::SiftRescanScan>,
+    pub has_rescan_snap: Cell<bool>,
+    pub rescan_keys_byval: Cell<bool>,
+    pub replayed: Cell<bool>,
+    pub last_snap: Cell<*const c_void>,
+    pub last_curcid: Cell<u32>,
+    pub last_cmdid: Cell<u32>,
+    pub last_mver: Cell<u64>,
+    pub zones: Cell<*const sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftColPrune>,
+    pub nzones: Cell<i32>,
+    pub dyn_preds: Cell<*const c_void>,
+    pub ndyn_preds: Cell<i32>,
+    pub grans: Cell<*mut sift_pg_table::types::CSiftF2GranCounts>,
+    pub dirty_rows: Cell<u64>,
+    pub pinwin: Cell<*const c_void>,
+    pub preloaded: Cell<*const c_void>,
 }
 const _: () = {
-    assert!(size_of::<ScanState>() == 5544);
+    assert!(size_of::<ScanState>() == 5448);
     assert!(offset_of!(ScanState, hdr) == 0);
     assert!(offset_of!(ScanState, sink) == 8);
     assert!(offset_of!(ScanState, sink_arg) == 16);
@@ -152,46 +150,66 @@ const _: () = {
     assert!(offset_of!(ScanState, get) == 2368);
     assert!(offset_of!(ScanState, ntids) == 2376);
     assert!(offset_of!(ScanState, tbm) == 2384);
-    assert!(offset_of!(ScanState, keyplan) == 2576);
-    assert!(offset_of!(ScanState, compiled) == 3944);
-    assert!(offset_of!(ScanState, bridge) == 3952);
-    assert!(offset_of!(ScanState, bridge_seen) == 3960);
-    assert!(offset_of!(ScanState, bridge_skipped) == 3968);
-    assert!(offset_of!(ScanState, tid_range) == 3984);
-    assert!(offset_of!(ScanState, tid_lo) == 3992);
-    assert!(offset_of!(ScanState, tid_hi) == 4000);
-    assert!(offset_of!(ScanState, router) == 4008);
-    assert!(offset_of!(ScanState, n_ext_preds) == 4032);
-    assert!(offset_of!(ScanState, survey) == 4038);
-    assert!(offset_of!(ScanState, survey_granules) == 4040);
-    assert!(offset_of!(ScanState, skip_gens) == 4056);
-    assert!(offset_of!(ScanState, nskip_gens) == 4064);
-    assert!(offset_of!(ScanState, row_mask) == 4072);
-    assert!(offset_of!(ScanState, pinned_plan) == 4080);
-    assert!(offset_of!(ScanState, morsel) == 4088);
-    assert!(offset_of!(ScanState, rowcmp) == 4096);
-    assert!(offset_of!(ScanState, nrowcmp) == 5408);
-    assert!(offset_of!(ScanState, rowwin_lo) == 5412);
-    assert!(offset_of!(ScanState, rowwin_hi) == 5414);
-    assert!(offset_of!(ScanState, rowwin_keep) == 5416);
-    assert!(offset_of!(ScanState, rowwin_fwd) == 5418);
-    assert!(offset_of!(ScanState, rowwin_end) == 5420);
-    assert!(offset_of!(ScanState, ord) == 5424);
-    assert!(offset_of!(ScanState, ord_off) == 5432);
-    assert!(offset_of!(ScanState, rescans) == 5436);
-    assert!(offset_of!(ScanState, rescan) == 5440);
-    assert!(offset_of!(ScanState, has_rescan_snap) == 5448);
-    assert!(offset_of!(ScanState, rescan_keys_byval) == 5449);
-    assert!(offset_of!(ScanState, replayed) == 5450);
-    assert!(offset_of!(ScanState, last_snap) == 5456);
-    assert!(offset_of!(ScanState, last_curcid) == 5464);
-    assert!(offset_of!(ScanState, last_cmdid) == 5468);
-    assert!(offset_of!(ScanState, last_mver) == 5472);
-    assert!(offset_of!(ScanState, nzones) == 5488);
-    assert!(offset_of!(ScanState, grans) == 5512);
-    assert!(offset_of!(ScanState, dirty_rows) == 5520);
-    assert!(offset_of!(ScanState, pinwin) == 5528);
+    assert!(offset_of!(ScanState, keyplan) == 2480);
+    assert!(offset_of!(ScanState, compiled) == 3848);
+    assert!(offset_of!(ScanState, bridge) == 3856);
+    assert!(offset_of!(ScanState, bridge_seen) == 3864);
+    assert!(offset_of!(ScanState, bridge_skipped) == 3872);
+    assert!(offset_of!(ScanState, tid_range) == 3888);
+    assert!(offset_of!(ScanState, tid_lo) == 3896);
+    assert!(offset_of!(ScanState, tid_hi) == 3904);
+    assert!(offset_of!(ScanState, router) == 3912);
+    assert!(offset_of!(ScanState, n_ext_preds) == 3936);
+    assert!(offset_of!(ScanState, survey) == 3942);
+    assert!(offset_of!(ScanState, survey_granules) == 3944);
+    assert!(offset_of!(ScanState, skip_gens) == 3960);
+    assert!(offset_of!(ScanState, nskip_gens) == 3968);
+    assert!(offset_of!(ScanState, row_mask) == 3976);
+    assert!(offset_of!(ScanState, pinned_plan) == 3984);
+    assert!(offset_of!(ScanState, morsel) == 3992);
+    assert!(offset_of!(ScanState, rowcmp) == 4000);
+    assert!(offset_of!(ScanState, nrowcmp) == 5312);
+    assert!(offset_of!(ScanState, rowwin) == 5316);
+    assert!(offset_of!(ScanState, ord) == 5328);
+    assert!(offset_of!(ScanState, ord_off) == 5336);
+    assert!(offset_of!(ScanState, rescans) == 5340);
+    assert!(offset_of!(ScanState, rescan) == 5344);
+    assert!(offset_of!(ScanState, has_rescan_snap) == 5352);
+    assert!(offset_of!(ScanState, rescan_keys_byval) == 5353);
+    assert!(offset_of!(ScanState, replayed) == 5354);
+    assert!(offset_of!(ScanState, last_snap) == 5360);
+    assert!(offset_of!(ScanState, last_curcid) == 5368);
+    assert!(offset_of!(ScanState, last_cmdid) == 5372);
+    assert!(offset_of!(ScanState, last_mver) == 5376);
+    assert!(offset_of!(ScanState, nzones) == 5392);
+    assert!(offset_of!(ScanState, grans) == 5416);
+    assert!(offset_of!(ScanState, dirty_rows) == 5424);
+    assert!(offset_of!(ScanState, pinwin) == 5432);
 };
+impl ScanState {
+    /// The state behind a pointer that C passes around.
+    ///
+    /// # Safety
+    /// `s` is the state of an open scan.
+    #[inline]
+    pub(crate) unsafe fn of<'a, T>(s: *const T) -> &'a Self {
+        unsafe { &*s.cast::<Self>() }
+    }
+
+    /// The pointer C takes; it may write through it, because every field is a cell.
+    #[inline]
+    pub(crate) const fn raw<T>(&self) -> *mut T {
+        core::ptr::from_ref(self).cast_mut().cast()
+    }
+}
+/// The state of an open scan of an index of this access method.
+///
+/// # Safety
+/// `scan` is such a scan.
+#[inline]
+pub(crate) unsafe fn scan_state<'a>(scan: *const sift_abi::HostIndexScan) -> &'a ScanState {
+    unsafe { ScanState::of((*scan.cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque) }
+}
 #[repr(C)]
 pub(crate) struct OrderedScan {
     pub s: *mut c_void,
@@ -229,7 +247,7 @@ pub(crate) struct OrderedScan {
     pub mat_g: u32,
     pub mat_valid: bool,
     pub mat_lg: CSiftLazyGranule,
-    pub mat_v: [MaybeUninit<u64>; 8],
+    pub mat_v: sift_pg_col::host::types::CGranuleView,
     pub cur: *mut OrderedCursor,
     pub ncur: i32,
     pub heap: *mut i32,
@@ -239,53 +257,38 @@ pub(crate) struct OrderedScan {
     pub itup: *mut c_void,
     pub mark: COrdMark,
 }
-const _: () = {
-    assert!(size_of::<OrderedScan>() == 952);
-    assert!(offset_of!(OrderedScan, s) == 0);
-    assert!(offset_of!(OrderedScan, rel) == 8);
-    assert!(offset_of!(OrderedScan, snap) == 16);
-    assert!(offset_of!(OrderedScan, plan) == 24);
-    assert!(offset_of!(OrderedScan, f) == 32);
-    assert!(offset_of!(OrderedScan, schema) == 40);
-    assert!(offset_of!(OrderedScan, staged_px) == 48);
-    assert!(offset_of!(OrderedScan, rc) == 56);
-    assert!(offset_of!(OrderedScan, nkey) == 64);
-    assert!(offset_of!(OrderedScan, key_leaf) == 68);
-    assert!(offset_of!(OrderedScan, nulls_first) == 80);
-    assert!(offset_of!(OrderedScan, desc) == 83);
-    assert!(offset_of!(OrderedScan, leaves) == 88);
-    assert!(offset_of!(OrderedScan, nleaves) == 228);
-    assert!(offset_of!(OrderedScan, all_leaves) == 232);
-    assert!(offset_of!(OrderedScan, nall_leaves) == 372);
-    assert!(offset_of!(OrderedScan, byref_leaves) == 376);
-    assert!(offset_of!(OrderedScan, nbyref_leaves) == 504);
-    assert!(offset_of!(OrderedScan, ret_slot) == 508);
-    assert!(offset_of!(OrderedScan, nret_byval) == 636);
-    assert!(offset_of!(OrderedScan, stride) == 640);
-    assert!(offset_of!(OrderedScan, window_rows) == 648);
-    assert!(offset_of!(OrderedScan, sort_forward) == 652);
-    assert!(offset_of!(OrderedScan, plo) == 656);
-    assert!(offset_of!(OrderedScan, phi) == 660);
-    assert!(offset_of!(OrderedScan, part) == 664);
-    assert!(offset_of!(OrderedScan, fwd) == 668);
-    assert!(offset_of!(OrderedScan, ended) == 669);
-    assert!(offset_of!(OrderedScan, pcx) == 672);
-    assert!(offset_of!(OrderedScan, rowcx) == 680);
-    assert!(offset_of!(OrderedScan, mat_cx) == 688);
-    assert!(offset_of!(OrderedScan, mat_part_gen) == 696);
-    assert!(offset_of!(OrderedScan, mat_g) == 704);
-    assert!(offset_of!(OrderedScan, mat_valid) == 708);
-    assert!(offset_of!(OrderedScan, mat_lg) == 712);
-    assert!(offset_of!(OrderedScan, mat_v) == 816);
-    assert!(offset_of!(OrderedScan, cur) == 880);
-    assert!(offset_of!(OrderedScan, ncur) == 888);
-    assert!(offset_of!(OrderedScan, heap) == 896);
-    assert!(offset_of!(OrderedScan, nheap) == 904);
-    assert!(offset_of!(OrderedScan, last) == 908);
-    assert!(offset_of!(OrderedScan, itup_ok) == 912);
-    assert!(offset_of!(OrderedScan, itup) == 920);
-    assert!(offset_of!(OrderedScan, mark) == 928);
-};
+
+impl OrderedScan {
+    #[inline]
+    pub(crate) fn cursors(&self) -> &[OrderedCursor] {
+        // SAFETY: `cur` holds at least `ncur` initialized `OrderedCursor` entries in `pcx`.
+        unsafe { sift_pg_base::guard::opt_slice(self.cur, self.ncur.max(0) as usize) }
+    }
+
+    #[inline]
+    pub(crate) fn cursors_mut(&mut self) -> &mut [OrderedCursor] {
+        // SAFETY: `cur` holds at least `ncur` initialized `OrderedCursor` entries in `pcx`.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.cur, self.ncur.max(0) as usize) }
+    }
+
+    #[inline]
+    pub(crate) fn plan_nparts(&self, part_idx: i32) -> i32 {
+        // SAFETY: `plan` is either null or a valid `CPlanSnapshot` owned by the scan context.
+        let Some(plan) = (unsafe { crate::views::PlanView::from_raw(self.plan.cast()) }) else {
+            return 0;
+        };
+        plan.partition_nparts(part_idx as usize) as i32
+    }
+
+    #[inline]
+    pub(crate) fn max_inputs(&self) -> i32 {
+        let mut best = 1i32;
+        for i in self.plo..=self.phi {
+            best = best.max(self.plan_nparts(i) + 1);
+        }
+        best
+    }
+}
 #[repr(C)]
 pub(crate) struct OrderedCursor {
     pub os: *mut c_void,
@@ -327,94 +330,18 @@ pub(crate) struct OrderedCursor {
     pub slot: [MaybeUninit<u64>; 4],
     pub cdmap_cx: *mut HostMemCtx,
 }
-const _: () = {
-    assert!(size_of::<OrderedCursor>() == 608);
-    assert!(offset_of!(OrderedCursor, os) == 0);
-    assert!(offset_of!(OrderedCursor, pin) == 8);
-    assert!(offset_of!(OrderedCursor, pin_slot) == 16);
-    assert!(offset_of!(OrderedCursor, remote_pf) == 48);
-    assert!(offset_of!(OrderedCursor, slot) == 568);
-    assert!(offset_of!(OrderedCursor, pcx_pp) == 56);
-    assert!(offset_of!(OrderedCursor, cands) == 264);
-    assert!(offset_of!(OrderedCursor, e) == 272);
-    assert!(offset_of!(OrderedCursor, d) == 280);
-    assert!(offset_of!(OrderedCursor, px) == 288);
-    assert!(offset_of!(OrderedCursor, tv) == 296);
-    assert!(offset_of!(OrderedCursor, manifest_ver) == 304);
-    assert!(offset_of!(OrderedCursor, l0_head) == 312);
-    assert!(offset_of!(OrderedCursor, cached) == 316);
-    assert!(offset_of!(OrderedCursor, spans) == 320);
-    assert!(offset_of!(OrderedCursor, span_ends) == 456);
-    assert!(offset_of!(OrderedCursor, nspans) == 464);
-    assert!(offset_of!(OrderedCursor, ngran) == 468);
-    assert!(offset_of!(OrderedCursor, loaded) == 472);
-    assert!(offset_of!(OrderedCursor, win) == 476);
-    assert!(offset_of!(OrderedCursor, nwin) == 484);
-    assert!(offset_of!(OrderedCursor, rows) == 488);
-    assert!(offset_of!(OrderedCursor, nrows) == 496);
-    assert!(offset_of!(OrderedCursor, cap) == 500);
-    assert!(offset_of!(OrderedCursor, pos) == 504);
-    assert!(offset_of!(OrderedCursor, head) == 508);
-    assert!(offset_of!(OrderedCursor, slab_sort) == 512);
-    assert!(offset_of!(OrderedCursor, slab_put) == 520);
-    assert!(offset_of!(OrderedCursor, slab_get) == 528);
-    assert!(offset_of!(OrderedCursor, slab_nrows) == 536);
-    assert!(offset_of!(OrderedCursor, slab_pos) == 544);
-    assert!(offset_of!(OrderedCursor, slab_cursor) == 552);
-    assert!(offset_of!(OrderedCursor, slab_fwd) == 560);
-    assert!(offset_of!(OrderedCursor, slab_sorting) == 561);
-    assert!(offset_of!(OrderedCursor, slab_slot_valid) == 562);
-    assert!(offset_of!(OrderedCursor, cdmap_cx) == 600);
-};
 #[repr(C)]
 pub(crate) struct RowBound {
     pub op: u32,
     pub n: i32,
     pub vals: [sift_pg_f2_storage::storage::meta::key_enc::SiftKeyValC; 8],
 }
-#[repr(C)]
-pub(crate) struct IndexScanPrefix {
-    heap_rel: *mut c_void,
-    pub index_rel: *mut c_void,
-    pub snapshot: *mut c_void,
-    pub nkeys: i32,
-    pub norderbys: i32,
-    pub keys: *mut u8,
-    orderbys: *mut c_void,
-    pub want_itup: bool,
-    flags: [u8; 4],
-    pub opaque: *mut c_void,
-}
 const _: () = {
     assert!(size_of::<RowBound>() == 328);
     assert!(offset_of!(RowBound, vals) == 8);
-    assert!(offset_of!(IndexScanPrefix, index_rel) == 8);
-    assert!(offset_of!(IndexScanPrefix, snapshot) == 16);
-    assert!(offset_of!(IndexScanPrefix, nkeys) == 24);
-    assert!(offset_of!(IndexScanPrefix, norderbys) == 28);
-    assert!(offset_of!(IndexScanPrefix, keys) == 32);
-    assert!(offset_of!(IndexScanPrefix, want_itup) == 48);
-    assert!(offset_of!(IndexScanPrefix, opaque) == 56);
 };
 
 const _: () = {
-    use crate::two::core::abi::CTwoUnRun;
-    assert!(offset_of!(CTwoUnRun, pcol) == 43488);
-    use crate::two::core::abi::CTwoPreaggCtx;
-    assert!(offset_of!(CTwoPreaggCtx, u) == 8);
-    assert!(offset_of!(CTwoPreaggCtx, stored_shared) == 20752);
-    use crate::map::abi::CMapUnEmit;
-    assert!(offset_of!(CMapUnEmit, obs) == 32);
-    assert!(offset_of!(CMapUnEmit, ncols) == 40);
-    assert!(offset_of!(CMapUnEmit, out) == 144);
-    assert!(offset_of!(CMapUnEmit, out_valid) == 152);
-    assert!(offset_of!(CMapUnEmit, out_data) == 168);
-    assert!(offset_of!(CMapUnEmit, outv) == 176);
-    use crate::map::abi::CMapPreagg;
-    assert!(offset_of!(CMapPreagg, ev) == 3208);
-    assert!(offset_of!(CMapPreagg, dim_ctx) == 15296);
-    use crate::map::abi::CMapAggPipe;
-    assert!(offset_of!(CMapAggPipe, key_slot) == 2336);
     use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
     assert!(offset_of!(CSiftAggSpec, keys) == 96);
     assert!(offset_of!(CSiftAggSpec, calls) == 112);
@@ -457,13 +384,6 @@ const _: () = {
     assert!(offset_of!(CSiftF2PullPrune, nexc) == 3560);
     assert!(offset_of!(CSiftF2PullPrune, patch) == 3568);
     assert!(offset_of!(CSiftF2PullPrune, npatch) == 3576);
-    use sift_pg_f2_storage::host::SiftDerivedListPart;
-    assert!(offset_of!(SiftDerivedListPart, hdr) == 24);
-    assert!(offset_of!(SiftDerivedListPart, where_str) == 288);
-    assert!(offset_of!(SiftDerivedListPart, mvcc_cached) == 402);
-    use sift_pg_f2_scope::scope::store::abi::CDerivedLedger;
-    assert!(offset_of!(CDerivedLedger, records) == 48);
-    assert!(offset_of!(CDerivedLedger, n) == 264);
     use sift_pg_table::types::CSiftStoreScanOpts;
     assert!(offset_of!(CSiftStoreScanOpts, plan) == 152);
     assert!(offset_of!(CSiftStoreScanOpts, emit_maybe) == 162);

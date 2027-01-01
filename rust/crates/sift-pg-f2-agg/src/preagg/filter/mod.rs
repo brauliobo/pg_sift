@@ -1,17 +1,18 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at, sift_f2e_pg_col_def_flags,
-    sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info, sift_f2e_pg_group_dist_cells_prov,
-    sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_pb_fcols_info, sift_f2e_pg_pb_set_agg_filter_state,
-    sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val, sift_f2e_pg_residual_part_zone_check,
-    sift_f2e_pg_residual_sample_frac, sift_f2e_pg_schema_defs,
+    schema_defs, sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
+    sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
+    sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_pb_fcols_info,
+    sift_f2e_pg_pb_set_agg_filter_state, sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val,
+    sift_f2e_pg_residual_part_zone_check, sift_f2e_pg_residual_sample_frac,
 };
 use sift_pg_base::pg::mem::alloc_typed;
+use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) mod stream;
 pub(crate) mod zone;
 use crate::consts::{ASRC_COND_STREAM, SAGG_SRC_DIM};
 use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
@@ -104,13 +105,9 @@ unsafe fn sift_agg_preagg_star_ok(spec: *const SiftAggSpec) -> bool {
 pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as i32 as u32) & 63)
 }
-#[inline]
-fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
-    if o.phys.is_null() { leaf } else { i32::from(unsafe { *o.phys.add(leaf as usize) }) }
-}
 use crate::preagg::cells::dict_code;
 #[inline]
-fn fcol_dim(spec: *const sift_abi::handles::SiftAggSpec, fc: &CFcolInfo, ndims: c_int) -> bool {
+fn fcol_dim(star_ok: bool, fc: &CFcolInfo, ndims: c_int) -> bool {
     let scalar_ok = fc.agg_class == SAGG_C_I32
         || (fc.agg_class == SAGG_C_I64 && fc.typid != NUMERICOID)
         || fc.agg_class == SAGG_C_F64
@@ -120,7 +117,7 @@ fn fcol_dim(spec: *const sift_abi::handles::SiftAggSpec, fc: &CFcolInfo, ndims: 
         return false;
     }
     if fc.src == SAGG_SRC_DIM {
-        return unsafe { sift_agg_preagg_star_ok(spec.cast()) } && fc.dim >= 0 && fc.dim < ndims && scalar_ok;
+        return star_ok && fc.dim >= 0 && fc.dim < ndims && scalar_ok;
     }
     if fc.src != SAGG_SRC_ATTR {
         return false;
@@ -138,7 +135,7 @@ pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::Sif
     for c in 0..nfcols {
         let mut fc = CFcolInfo::default();
         unsafe { crate::abi_readers::fcol_at(spec.cast(), c, &mut fc) };
-        if !fcol_dim(spec.cast(), &fc, ndims) {
+        if !fcol_dim(unsafe { sift_agg_preagg_star_ok(spec.cast()) }, &fc, ndims) {
             return false;
         }
     }
@@ -156,6 +153,7 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
             return Ok(ptr::null_mut());
         }
         let f = alloc_typed::<SiftPreaggFcols>(1, true)?;
+
         let fr = &mut *f;
         fr.spec = spec.cast();
         fr.nfcols = nfcols;
@@ -167,7 +165,7 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
 unsafe fn bind_one_fcol(
     fc: &CFcolInfo,
     first: *const c_int,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
 ) -> Option<c_int> {
     unsafe {
@@ -175,13 +173,7 @@ unsafe fn bind_one_fcol(
             return Some(-2);
         }
         let fleaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { *first.offset(fc.attno as isize) };
-        let mut defs = ptr::null();
-        let mut ndefs: c_int = 0;
-        sift_f2e_pg_schema_defs(o.schema.cast(), &mut defs, &mut ndefs);
-        if fleaf < 0 || fleaf >= ndefs {
-            return None;
-        }
-        let d = &*defs.add(fleaf as usize);
+        let d = schema_defs(o.schema_ptr()).get(usize::try_from(fleaf).ok()?)?;
         let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
         let is_row_dim = sift_agg_preagg_row_dim(d);
         if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
@@ -191,7 +183,7 @@ unsafe fn bind_one_fcol(
         {
             return None;
         }
-        let leaf = offer_leaf(o, fleaf);
+        let leaf = o.leaf(fleaf);
         for k in 0..(cd.ndims as usize) {
             if i32::from(cd.dim_leaf[k]) == leaf
                 && (cd.dim_kind[k] == kind || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
@@ -221,7 +213,7 @@ pub(crate) unsafe fn checked_fclause<'a>(
 pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     f: *const SiftPreaggFcols,
     first: *const c_int,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     fclause: c_int,
     fcol_dim_of: *mut c_int,
@@ -233,7 +225,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
         let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
-        let (oref, cdref) = (&*o, cd);
+        let (oref, cdref) = (o, cd);
         for p in 0..npred {
             let mut pred_ptr = ptr::null();
             let mut _grp: c_int = 0;
@@ -263,7 +255,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
 }
 pub unsafe fn sift_agg_preagg_bind_cond_agg(
     pa: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
     out: *mut c_void,
@@ -284,8 +276,8 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
         {
             return Ok(false);
         }
-        let oref = &*o;
-        let leaf = if info.agg_leaf < 0 { info.agg_leaf } else { offer_leaf(oref, info.agg_leaf) };
+        let oref = o;
+        let leaf = if info.agg_leaf < 0 { info.agg_leaf } else { oref.leaf(info.agg_leaf) };
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
             return Ok(false);
         }
@@ -294,7 +286,7 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
 }
 pub unsafe fn sift_agg_preagg_bind_agg_filter(
     pa: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     pb: *mut sift_abi::HostPreaggBlock,
     j: c_int,
@@ -320,7 +312,7 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
             return true;
         }
-        let schema = (*o).schema.cast();
+        let schema = o.schema_ptr();
         let zone_ok = allow_residual
             && !info.fc.is_null()
             && sift_agg_preagg_clause_zone_provable(info.fc, info.first, schema, info.fclause);

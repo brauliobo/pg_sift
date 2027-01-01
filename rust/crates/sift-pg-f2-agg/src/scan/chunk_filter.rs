@@ -1,97 +1,15 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view, sift_f2e_pg_f2scan_decode_view,
-};
+pub(crate) use crate::leaf::ops::{sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view};
+use crate::scan::layout::ScanState;
 use crate::source::pred::CColView;
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
 use sift_host::SiftError;
-use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
-use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_table::col::api::SiftColSchema;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2ScanDecodeView {
-    pub preds: *const SiftColPred,
-    pub npreds: c_int,
-    pub has_sink: bool,
-    pub nret: c_int,
-    pub ret_leaf: *const c_int,
-    pub sink_leaves: *const c_int,
-    pub nsink_leaves: c_int,
-    pub sink_dict: *const bool,
-    pub bytes_decoded: *mut u64,
-}
-#[derive(Debug)]
-pub struct SiftF2CfiltApplyResArgs {
-    pub res: u32,
-    pub mask: *mut u64,
-    pub recheck: *const u64,
-    pub has_recheck: bool,
-    pub nrows: u32,
-    pub active: *mut u64,
-    pub nactive: *mut u32,
-    pub decided: *mut bool,
-}
-pub unsafe fn sift_f2_cfilt_apply_res(
-    SiftF2CfiltApplyResArgs {
-        res,
-        mask,
-        recheck,
-        has_recheck,
-        nrows,
-        active,
-        nactive,
-        decided,
-    }: SiftF2CfiltApplyResArgs,
-) -> bool {
-    unsafe {
-        if res == SIFT_CFILT_UNSUPPORTED as u32 {
-            return false;
-        }
-        if res == SIFT_CFILT_ALL_FALSE as u32 {
-            sift_pg_base::guard::opt_slice_mut(active, SIFT_CFILT_WORDS).fill(0);
-            *nactive = 0;
-            *decided = true;
-            return true;
-        }
-        if res == SIFT_CFILT_BITS as u32 {
-            let nw = (nrows as usize).div_ceil(64);
-            let (act_sl, msk_sl) = (crate::guard::opt_slice_mut(active, nw), crate::guard::opt_slice_mut(mask, nw));
-            let mut count = 0u32;
-            if has_recheck && !recheck.is_null() {
-                let rc_sl = sift_pg_base::guard::opt_slice(recheck, nw);
-                let mut any_rc = 0u64;
-                for w in 0..nw {
-                    msk_sl[w] |= rc_sl[w];
-                    act_sl[w] &= msk_sl[w];
-                    if w + 1 == nw && (nrows & 63) != 0 {
-                        act_sl[w] &= (1u64 << (nrows & 63)) - 1;
-                    }
-                    count += act_sl[w].count_ones();
-                    any_rc |= act_sl[w] & rc_sl[w];
-                }
-                *nactive = count;
-                *decided = count == 0 || any_rc == 0;
-            } else {
-                for w in 0..nw {
-                    act_sl[w] &= msk_sl[w];
-                    if w + 1 == nw && (nrows & 63) != 0 {
-                        act_sl[w] &= (1u64 << (nrows & 63)) - 1;
-                    }
-                    count += act_sl[w].count_ones();
-                }
-                *nactive = count;
-                *decided = true;
-            }
-            return true;
-        }
-        *decided = true;
-        true
-    }
-}
+use sift_pg_table::types::CSiftF2GranCounts;
 pub unsafe fn sift_f2_colview_decoded_bytes(cv: *const CColView, n: c_int, rows: *const u16, nrows: c_int) -> u64 {
     unsafe {
         if cv.is_null() {
@@ -141,20 +59,20 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
         if s.is_null() || schema.is_null() || views.is_null() {
             return Ok(());
         }
-        let dv = load_decode_view(s);
+        let state = ScanState::of(s);
         let cols = (*schema).cols_ptr();
-        for k in 0..dv.npreds.max(0) as usize {
+        for k in 0..state.npred.get().max(0) as usize {
             if !decided.is_null() && *decided.add(k) {
                 continue;
             }
-            let p = &*dv.preds.add(k);
+            let p = &*state.preds.get().add(k);
             let col = p.col as usize;
             if p.op == SIFT_COL_CMP_KEY_EXISTS {
                 let vc = &mut *views.add(col);
                 if vc.keyp.is_null() {
                     vc.keyp = sift_f2e_pg_decode_keyp(v, p.col, n)?;
-                    if !dv.bytes_decoded.is_null() {
-                        *dv.bytes_decoded += n.max(0) as u64;
+                    if let Some(grans) = state.grans.get().as_mut() {
+                        grans.bytes_decoded += n.max(0) as u64;
                     }
                 }
                 continue;
@@ -163,7 +81,7 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, dv.bytes_decoded)?;
+                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, state.grans.get())?;
                 }
             }
         }
@@ -179,31 +97,15 @@ unsafe fn decode_view_and_count(
     rows: *const u16,
     nrows: c_int,
     vc: *mut CColView,
-    bytes_decoded: *mut u64,
+    grans: *mut CSiftF2GranCounts,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc)?;
-        if !bytes_decoded.is_null() {
-            let b = sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
-            *bytes_decoded += b;
+        if let Some(grans) = grans.as_mut() {
+            grans.bytes_decoded += sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
         }
         Ok(())
     }
-}
-unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView {
-    let mut dv = CF2ScanDecodeView {
-        preds: core::ptr::null(),
-        npreds: 0,
-        has_sink: false,
-        nret: 0,
-        ret_leaf: core::ptr::null(),
-        sink_leaves: core::ptr::null(),
-        nsink_leaves: 0,
-        sink_dict: core::ptr::null(),
-        bytes_decoded: core::ptr::null_mut(),
-    };
-    unsafe { sift_f2e_pg_f2scan_decode_view(s, &mut dv) };
-    dv
 }
 pub unsafe fn sift_f2_scan_decode_payload_views(
     s: *const sift_abi::HostF2Scan,
@@ -218,26 +120,28 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
         if s.is_null() || schema.is_null() || views.is_null() {
             return Ok(());
         }
-        let dv = load_decode_view(s);
+        let state = ScanState::of(s);
         let cols = (*schema).cols_ptr();
-        if !dv.has_sink && !dv.ret_leaf.is_null() {
-            for &leaf in sift_pg_base::guard::opt_slice(dv.ret_leaf, dv.nret.max(0) as usize) {
+        if state.sink.get().is_null() {
+            for leaf in state.ret_leaf[..state.nret.get().max(0) as usize].iter().map(Cell::get) {
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, dv.bytes_decoded)?;
+                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, state.grans.get())?;
                 }
             }
         }
-        if !dv.sink_leaves.is_null() {
+        if !state.sink_leaves.get().is_null() {
             for (j, &leaf) in
-                sift_pg_base::guard::opt_slice(dv.sink_leaves, dv.nsink_leaves.max(0) as usize).iter().enumerate()
+                sift_pg_base::guard::opt_slice(state.sink_leaves.get(), state.nsink_leaves.get().max(0) as usize)
+                    .iter()
+                    .enumerate()
             {
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    let as_dict = if dv.sink_dict.is_null() { false } else { *dv.sink_dict.add(j) };
-                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, dv.bytes_decoded)?;
+                    let as_dict = if state.sink_dict.get().is_null() { false } else { *state.sink_dict.get().add(j) };
+                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, state.grans.get())?;
                 }
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };

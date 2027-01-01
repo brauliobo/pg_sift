@@ -1,76 +1,58 @@
-use crate::common::{err_failed, make_sift_vec};
 use crate::consts::SVD_PG_EXPR;
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read, sift_pg_map_dist_read, sift_pg_map_dist_values,
-    sift_pg_map_elem_eval, sift_pg_map_float_overflow, sift_pg_map_group_update_cells, sift_pg_map_group_update_dist,
-    sift_pg_map_my_pid, sift_pg_map_un_emit_derive, sift_pg_map_un_emit_derive_all,
+    sift_pg_map_chunk_cx, sift_pg_map_dist_values, sift_pg_map_elem_eval, sift_pg_map_float_overflow,
+    sift_pg_map_group_update_cells, sift_pg_map_group_update_dist, sift_pg_map_my_pid, sift_pg_map_un_emit_derive,
+    sift_pg_map_un_emit_derive_all,
 };
 use crate::map::abi::CMapPreagg;
 use crate::map::emit::{sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep};
-use crate::map_helpers::map_set_corrupt;
-use crate::preagg::live::{CLiveDistRef, CLiveGran};
+use crate::map::out_cols::set_batch_rows;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
+use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
+use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn prep_batch_rs(m: *mut CMapPreagg, n: u32, eval_derives: bool, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn prep_batch_rs(
+    mr: &mut CMapPreagg<'_>,
+    n: u32,
+    eval_derives: bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mr = &mut *m;
-        let em = &(*mr.u).em;
-        let bs = em.obs;
+        let run = mr.run;
+        let bs = run.out().batch();
         mr.keep.fill(0);
-        let nel = (*mr.u).nel.max(0) as usize;
+        let nel = mr.run.nel().max(0) as usize;
         for c in 0..nel {
-            if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-                len: n as u16,
-                ..mr.ev[c].parts()
-            }) {
-                mr.ev[c] = v;
-            }
+            set_batch_rows(&mut mr.ev[c], n)?;
         }
         if !mr.eev.is_null()
             && !(mr.pb.bin_direct && mr.pb.where_bin_mask != 0x3F)
             && !mr.pb.enum_where
             && !mr.pb.key_eq_exact
         {
-            crate::common::or_err(err, sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr()), ());
-            if err_failed(err) {
-                return;
-            }
+            sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr())?;
         } else {
             for i in 0..(n as usize) {
                 mr.keep[i >> 6] |= 1u64 << (i & 63);
             }
         }
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
-            let slot = *(*(*mr.u).pipe).key_slot.add(mr.month_key_idx as usize) as usize;
-            **em.out.add(slot) = make_sift_vec(
-                *em.out_data.add(slot).cast(),
-                *em.out_valid.add(slot),
-                n as u16,
-                false,
-                true,
-                SVEC_I64,
-                ptr::null(),
-            );
+            run.out().start(run.key_slot(mr.month_key_idx), SVEC_I64, n)?;
         }
-        sift_agg_map_dim_emit_prep(m, n);
-        let em_nel = em.nel.max(0) as usize;
-        let em_ncols = em.ncols.max(0) as usize;
-        for c in 0..em_nel {
-            if *em.eused.add(c) {
-                if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-                    sel: ptr::null_mut(),
-                    len: n as u16,
-                    all_valid: false,
-                    dense: true,
-                    nan: ptr::null(),
-                    ..mr.ev[c].parts()
-                }) {
-                    **em.out.add(em_ncols + c) = v;
-                }
-            }
+        sift_agg_map_dim_emit_prep(mr, n)?;
+        for c in 0..nel {
+            let vec = CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                sel: ptr::null_mut(),
+                all_valid: false,
+                dense: true,
+                nan: ptr::null(),
+                ..mr.ev[c].parts()
+            })?;
+            run.out().put_elem(c, vec);
         }
         let batch = &mut *bs;
         *batch = FromZeros::new_zeroed();
@@ -85,115 +67,87 @@ pub(crate) unsafe fn prep_batch_rs(m: *mut CMapPreagg, n: u32, eval_derives: boo
         batch.n_active = active;
         batch.all_active = active == n as u16;
         if active == 0 {
-            return;
+            return Ok(());
         }
         if mr.dim_ctx.nresid > 0 {
-            crate::common::or_err(err, crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(m, bs), ());
-            if err_failed(err) || (*bs).n_active == 0 {
-                return;
+            crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(mr, bs)?;
+            if (*bs).n_active == 0 {
+                return Ok(());
             }
         }
         if !eval_derives {
-            return;
+            return Ok(());
         }
-        let mr = &*m;
-        let em_ptr = ptr::addr_of!((*mr.u).em).cast();
+        let em_ptr = ptr::addr_of!((*mr.run.raw()).em).cast();
         if mr.dim_ctx.has_ldim_derive {
-            let nderive = (*mr.spec).nderive.max(0) as usize;
+            let nderive = mr.run.spec().nderive.max(0) as usize;
             for k in 0..nderive {
                 if mr.dim_ctx.derive_on[k] {
-                    let is_pg = (*mr.spec).derive[k].kind == SVD_PG_EXPR;
-                    crate::common::or_err(err, sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n), ());
-                    if err_failed(err) {
-                        return;
-                    }
+                    let is_pg = mr.run.spec().derive[k].kind == SVD_PG_EXPR;
+                    sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n)?;
                 }
             }
         } else {
-            crate::common::or_err(err, sift_pg_map_un_emit_derive_all(em_ptr, n), ());
-            if err_failed(err) {
-                return;
-            }
+            sift_pg_map_un_emit_derive_all(em_ptr, n)?;
         }
         if (*bs).n_active == 0 {
-            return;
+            return Ok(());
         }
-        super::jexpr_memo::eval_jexpr_memo_rs(m, bs, err);
-        if err_failed(err) {
-            return;
-        }
-        sift_agg_map_dim_build_keys(m, n);
+        super::jexpr_memo::eval_jexpr_memo_rs(mr, bs)?;
+        sift_agg_map_dim_build_keys(mr, n)?;
+        Ok(())
     }
 }
-pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg, ndist: c_int, n: u32, err: *mut SiftErrBuf) {
+pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let em = &(*mr.u).em;
-        let (p, bs) = (&*em.pipe, em.obs);
-        let nvec = (*mr.spec).vectors();
+        let run = mr.run;
+        let (p, bs) = (&*run.pipe(), run.out().batch());
+        let nvec = run.spec().vectors();
         for (j, &slot) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec).iter().enumerate() {
-            *mr.argvec.add(j) = if slot < 0 { ptr::null_mut() } else { *em.out.add(slot as usize) };
+            *mr.argvec.add(j) = if slot < 0 { ptr::null_mut() } else { run.out().vec(slot) };
         }
-        if ndist > 0 {
+        Ok(if ndist > 0 {
             let d0 = *mr.dist_aggs as usize;
-            let apply_filter =
-                !mr.pb.bin_direct && !(!mr.pb.dist_nn_meas.is_null() && *mr.pb.dist_nn_meas.add(d0) >= 0);
-            if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-                len: n as u16,
-                ..mr.dv.parts()
-            }) {
-                mr.dv = v;
-            }
+            let apply_filter = !mr.pb.bin_direct && mr.pb.aggs.as_slice()[d0].nn_meas < 0;
+            set_batch_rows(&mut mr.dv, n)?;
             for i in 0..(ndist as usize) {
                 *mr.argvec.add(*mr.dist_aggs.add(i) as usize) = ptr::addr_of_mut!(mr.dv);
             }
-            crate::common::or_err(
-                err,
-                sift_pg_map_group_update_dist(p.group, mr.dist_aggs, ndist, bs, mr.keyvec, mr.argvec, apply_filter),
-                (),
-            );
+            sift_pg_map_group_update_dist(p.group, mr.dist_aggs, ndist, bs, mr.keyvec, mr.argvec, apply_filter)?;
         } else {
             let argvec = if mr.pb.bin_direct || mr.pb.enum_direct { ptr::null() } else { mr.argvec.cast_const() };
-            crate::common::or_err(
-                err,
-                sift_pg_map_group_update_cells(p.group, bs, mr.keyvec, argvec, mr.acc.cast()),
-                (),
-            );
-        }
+            sift_pg_map_group_update_cells(p.group, bs, mr.keyvec, argvec, mr.acc.cast())?;
+        })
     }
 }
-const CORRUPT_DIST_MSG: &[u8] = b"sift: a set of distinct values names more codes than its dictionary holds";
+const CORRUPT_DIST_MSG: &str = "sift: a set of distinct values names more codes than its dictionary holds";
 pub(super) unsafe fn dist_values_buf_rs(
-    rref: *const CLiveDistRef,
+    rref: *const SiftPreaggDistRef,
     bytes: *const u8,
     dvals: *mut i64,
     cap: u32,
-    err: *mut SiftErrBuf,
-) -> u32 {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let nv = crate::common::or_err(err, sift_pg_map_dist_values(rref, bytes, dvals, cap), 0);
-        if !err_failed(err) && nv > cap {
-            map_set_corrupt(err, CORRUPT_DIST_MSG);
+        let nv = sift_pg_map_dist_values(rref, bytes, dvals, cap)?;
+        if nv > cap {
+            return Err(sift_host::SiftError::corrupt_data(CORRUPT_DIST_MSG));
         }
-        nv
+        Ok(nv)
     }
 }
 pub(super) unsafe fn dist_read_one_rs(
-    gran: *const CLiveGran,
-    rref: *const CLiveDistRef,
+    gran: &CPreaggGran,
+    rref: *const SiftPreaggDistRef,
     dvals: *mut i64,
     cap: u32,
-    err: *mut SiftErrBuf,
-) -> u32 {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let bytes = if (*rref).len > 0 {
-            let p = crate::common::or_err(err, sift_pg_map_dist_read(gran, rref), ptr::null());
-            if err_failed(err) {
-                return 0;
-            }
-            p
+            let p = distinct_values(gran, &*rref)?;
+            p.cast_const()
         } else {
             ptr::null()
         };
-        dist_values_buf_rs(rref, bytes, dvals, cap, err)
+        Ok(dist_values_buf_rs(rref, bytes, dvals, cap)?)
     }
 }

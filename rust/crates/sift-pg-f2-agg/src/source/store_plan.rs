@@ -165,8 +165,8 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         let part_tail_view = &*tv.cast::<CSiftPartTailView>();
         let scan = &mut *arg.cast::<CSiftStoreScan>();
         let mut dirty = [false; 2];
-        sift_store_partition_dirty(tv.cast(), dirty.as_mut_ptr());
-        if !sift_store_partition_in_window(scan, tv.cast(), e.cast(), dirty.as_ptr()) {
+        sift_store_partition_dirty(part_tail_view, &mut dirty);
+        if !sift_store_partition_in_window(scan, part_tail_view, &*e.cast(), &dirty) {
             return;
         }
         let mut slab = MaybeUninit::<CSiftPartDesc>::zeroed();
@@ -204,7 +204,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
             d.cast::<CSiftPartDesc>()
         };
         let hcd = part_tail_view.has_col_delta;
-        if sift_store_part_wanted(arg.cast(), hcd, d_use, dirty.as_ptr()) {
+        if sift_store_part_wanted(scan, hcd, &*d_use, &dirty) {
             let mut u = F2AsUnitList { stream, out: ptr::null_mut(), cap: 0 };
             let cd_off = (*stream.cast::<CPlanStream>()).cd_view_off;
             {
@@ -301,8 +301,9 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             for (i, (e_ref, tv_ref)) in plan.partitions().iter().zip(plan.tails().iter()).enumerate() {
                 let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
                 let mut dirty = [false; 2];
-                sift_store_partition_dirty(tv, dirty.as_mut_ptr());
-                if !sift_store_partition_in_window(&*s.cast::<CSiftStoreScan>(), tv, e, dirty.as_ptr()) {
+                sift_store_partition_dirty(tv_ref, &mut dirty);
+                let scan_ref = &*s.cast::<CSiftStoreScan>();
+                if !sift_store_partition_in_window(scan_ref, tv_ref, e_ref, &dirty) {
                     continue;
                 }
                 let mut cd_view_off = 0u32;
@@ -314,7 +315,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                 }
                 for lp_ref in &parts_vec {
                     let lp = ptr::from_ref(lp_ref);
-                    if sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) {
+                    if sift_store_part_wanted(scan_ref, hcd, lp_ref, &dirty) {
                         if cd_view_off == 0 && ncd > 0 {
                             let mut cr_oid0: u32 = Default::default();
                             if sift_pg_table::cd::api::sift_rs_cdview_append(
@@ -370,8 +371,8 @@ pub unsafe fn sift_r3_pg_store_par_stream(
         r_value1 as usize
     }
 }
-use sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData;
 use sift_pg_f2_scope::shared::CSiftStoreQuals;
+use sift_pg_sys::pg::ScanKeyData;
 #[repr(C)]
 struct StoreRuntimeKey {
     index: c_int,
@@ -438,13 +439,13 @@ unsafe fn f2as_excl_key_of_op(
     flags: c_int,
     var_n: *const c_void,
     operand: *const c_void,
-    out_sk: *mut CScanKeyData,
+    out_sk: *mut ScanKeyData,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
         let (_, vr) = expr::read_node_info(crate::common::host_arg(var_n), err);
         let attno = vr.attribute as i16;
-        sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<CScanKeyData>()).fill(0);
+        sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
         let sk = &mut *out_sk;
         sk.sk_flags = flags;
         sk.sk_attno = attno;
@@ -470,7 +471,7 @@ unsafe fn f2as_excl_key_of_op(
             let _ = sift_f2as_op_properties(&mut pr, err);
             (pr.strategy, pr.right_type)
         };
-        sk.sk_strategy = strat as i16;
+        sk.sk_strategy = strat as u16;
         sk.sk_subtype = rt;
     }
 }
@@ -506,8 +507,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     unsafe {
         let nq = sift_r3_pg_list_len(quals);
         let njq = sift_r3_pg_list_len(jsonqual.cast());
-        let keys = { f2_palloc_in(cx, ((nq + njq).max(1) as usize) * size_of::<CScanKeyData>(), false, err) }
-            .cast::<CScanKeyData>();
+        let keys = { f2_palloc_in(cx, ((nq + njq).max(1) as usize) * size_of::<ScanKeyData>(), false, err) }
+            .cast::<ScanKeyData>();
         if crate::common::err_failed(err) {
             return;
         }
@@ -520,7 +521,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             }
             let opnd = if nr.kind == 7 {
                 let (_, vr) = expr::read_node_info(nr.arguments.cast(), err);
-                sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), size_of::<CScanKeyData>()).fill(0);
+                sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), size_of::<ScanKeyData>()).fill(0);
                 let skr = &mut *sk;
                 skr.sk_attno = vr.attribute as i16;
                 skr.sk_flags = SK_ISNULL | if nr.is_null { SK_SEARCHNULL } else { SK_SEARCHNOTNULL };
@@ -591,14 +592,14 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     q: *mut CSiftStoreQuals,
-    econtext: *mut sift_abi::PgExprContext,
+    econtext: &sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
         let qr = &mut *q;
         let qcx: *mut HostMemCtx = qr.cx.cast();
         MemoryContextReset(qcx);
-        let mut ecr = expr::F2AsResetContext { free_context: false, context: econtext.cast() };
+        let mut ecr = expr::F2AsResetContext { free_context: false, context: econtext.as_ptr().cast() };
         if sift_f2as_reset_context(&mut ecr, err) != SiftStatus::Ok {
             return;
         }
@@ -607,12 +608,12 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             let ptr: *const StoreRuntimeKey = qr.rt.cast();
             sift_pg_base::guard::opt_slice(ptr, qr.nrt.max(0) as usize)
         };
-        let keys = qr.keys.cast::<CScanKeyData>();
+        let keys = qr.keys.cast::<ScanKeyData>();
         for &StoreRuntimeKey { index: kidx, expr, typ } in runtime {
             let mut ev = expr::F2AsEvalExpr {
                 use_context: true,
                 state: expr.cast(),
-                context: econtext.cast(),
+                context: econtext.as_ptr().cast(),
                 ..Default::default()
             };
             let mut ty = expr::F2AsTypeLayout { type_id: typ, ..Default::default() };

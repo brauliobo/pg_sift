@@ -10,7 +10,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
-use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
+use sift_abi::handles::SiftAggPreagg;
 use sift_f2_agg::preagg::{
     FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed, try_float_meas_acc,
     try_int_meas_acc, uuid_be_words,
@@ -20,6 +20,11 @@ use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::vec::make_strview;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::alloc_typed;
+use sift_pg_core::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
+use sift_pg_f2_storage::storage::preagg::v2_read::section::{PreaggSection, distinct_values_batch};
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_vec::VEC_LEN;
 #[inline]
 fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
@@ -102,7 +107,7 @@ pub(super) unsafe fn cell_acc(
     pa: *const SiftAggPreagg,
     pb: *const HostPreaggBlock,
     cd: &CSiftPreaggCubeDesc,
-    gran: *const SiftPreaggGran,
+    gran: *const CPreaggGran,
     granule: u32,
     cell_idx: u32,
     grp: *const CSiftPreaggGroupHdr,
@@ -147,10 +152,16 @@ pub(super) unsafe fn cell_acc(
                 ASRC_HLL => {
                     let sk_ref = &*pag_sketch(cd, grp, ai.idx);
                     if sk_ref.len != 0 {
-                        if !sift_f2e_pg_cells_hll_acc(pb, gran.cast(), ai.idx, sk_ref, dst)? {
+                        let blob = PreaggSection::new((*gran).rel, (*gran).pp)
+                            .values(u64::from(sk_ref.off), u64::from(sk_ref.len))?;
+                        if !sift_hll_check(blob, sk_ref.len) {
                             return Ok(false);
                         }
+                        let hll = alloc_typed::<SiftHll>(1, false)?;
+                        sift_hll_init(hll, sift_pg_f2_storage::storage::leaf::pg_mcxt_current());
+                        sift_hll_merge_blob(hll, blob);
                         dst.n = AGGGEN_INIT;
+                        dst.v0 = hll as u64;
                     }
                 }
                 ASRC_COND_STREAM => {
@@ -347,7 +358,7 @@ pub(super) unsafe fn cells_flush(
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     pa: *mut SiftAggPreagg,
     pb: *const HostPreaggBlock,
-    gran: *const SiftPreaggGran,
+    gran: *const CPreaggGran,
     cells: *const c_int,
     ncells: c_int,
     acc: *const Acc,
@@ -357,7 +368,7 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
 pub(super) unsafe fn merge_cells(
     pa: *mut SiftAggPreagg,
     pb: *const HostPreaggBlock,
-    gran: *const SiftPreaggGran,
+    gran: *const CPreaggGran,
     cells: *const c_int,
     ncells: c_int,
     acc: *const Acc,
@@ -392,7 +403,7 @@ pub(super) unsafe fn read_dist(
     pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
-    gran: *const SiftPreaggGran,
+    gran: *const CPreaggGran,
     cells: *const c_int,
     ncells: c_int,
     j: c_int,
@@ -416,7 +427,7 @@ pub(super) unsafe fn read_dist(
             return Ok(Some(DistSetVec { vals }));
         }
         let by_dict = preagg_dict_dim(ai.dist_kind);
-        let mut refs: Vec<*const CSiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
+        let mut refs: Vec<*const SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
         let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
         for &cell in cells_sl {
             let grp = pag_group(cd, v.gran_cells, cell as u32);
@@ -431,7 +442,7 @@ pub(super) unsafe fn read_dist(
             refs.push(r);
         }
         if nc > 0 {
-            sift_f2e_pg_cells_dist_batch_read(gran.cast(), refs.as_ptr(), ncells, payloads.as_mut_ptr())?;
+            distinct_values_batch(&*gran, &refs, &mut payloads[..nc])?;
         }
         for i in 0..nc {
             let n = sift_preagg_dist_values(refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32);

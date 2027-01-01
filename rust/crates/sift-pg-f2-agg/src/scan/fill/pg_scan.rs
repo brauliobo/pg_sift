@@ -65,18 +65,16 @@ pub(crate) unsafe fn sift_f2_key_leaf(f: *const SiftF2Rel, attno: c_int, key: *c
     unsafe { sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(f.cast(), attno, key, len) }
 }
 pub(crate) use crate::preagg::core::host::pg_mcxt_create_exact;
-use core::ptr;
 pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
 pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
 pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn get_typlenbyval_pg(typid: u32, typlen: *mut i16, typbyval: *mut bool, err: *mut SiftErrBuf) {
-    let mut length = 0;
-    let mut by_value = false;
-    if unsafe { leaf::primitives::get_typlenbyval(&mut { typid }, &mut length, &mut 0, &mut by_value, err) }.is_ok() {
+    let mut query = leaf::primitives::GetTyplenbyval::new(typid);
+    if unsafe { query.invoke(err.as_mut()) }.is_ok() {
         unsafe {
-            *typlen = length as i16;
-            *typbyval = by_value;
+            *typlen = query.index0 as i16;
+            *typbyval = query.flag0;
         }
     }
 }
@@ -94,16 +92,14 @@ pub(crate) enum ScanRelation {
 }
 impl ScanRelation {
     pub(crate) unsafe fn open(self, relid: u32, err: *mut SiftErrBuf) -> *mut c_void {
-        let mut result = ptr::null_mut();
         let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
-        let status = unsafe {
-            match self {
-                Self::Table => leaf::primitives::table_open(&mut result, relid, lock, err),
-                Self::Index => leaf::primitives::index_open(&mut result, relid, lock, err),
-                Self::Relation => leaf::primitives::relation_open(&mut result, relid, lock, err),
-            }
+        use sift_pg_base::pg::server;
+        let open = match self {
+            Self::Table => server::table_open,
+            Self::Index => server::index_open,
+            Self::Relation => server::relation_open,
         };
-        if status.is_ok() { result } else { ptr::null_mut() }
+        unsafe { sift_pg_base::pg::pg_try_eb_or(err, core::ptr::null_mut(), || open(relid, lock).cast()).1 }
     }
     pub(crate) unsafe fn close(self, rel: *mut HostRel, release_lock: bool, err: *mut SiftErrBuf) {
         unsafe {

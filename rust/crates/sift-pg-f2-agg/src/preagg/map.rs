@@ -1,27 +1,26 @@
-use sift_pg_base::pg::mem::alloc_typed;
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bind_map_aggs, sift_f2e_pg_map_match_cell, sift_f2e_pg_pb_map_fold_view, sift_f2e_pg_pb_set_map_dim,
     sift_f2e_pg_preagg_merge_cells,
 };
 use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
-use crate::preagg::elem::CSiftPreaggGranPrefix;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::format::SIFT_PCUBE_LIST;
 use sift_host::SiftError;
-fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
+use sift_pg_base::pg::mem::alloc_typed;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+fn map_key_matches(o: &GranuleOffer<'_>, leaf: c_int, parent: c_int) -> bool {
     unsafe {
-        if o.schema.is_null() {
+        if o.schema().is_none() {
             return false;
         }
-        let (ncols, cols) = ((*o.schema).ncols_raw(), (*o.schema).cols_ptr());
-        for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
+        for (c, d) in o.columns().iter().enumerate() {
             if i32::from(d.parent) == parent {
-                if o.offer_leaf(c as i32) == leaf {
+                if o.leaf(c as i32) == leaf {
                     if d.path.is_null() {
                         return false;
                     }
@@ -36,15 +35,15 @@ fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
 pub unsafe fn sift_agg_preagg_bind_map(
     spec: *const sift_abi::handles::SiftAggSpec,
     agg_leaf: *const c_int,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut c_void,
 ) -> bool {
     unsafe {
-        if spec.is_null() || agg_leaf.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
+        if spec.is_null() || agg_leaf.is_null() || cd.is_null() || pb.is_null() {
             return false;
         }
-        let (cdr, or) = (&*cd, &*o);
+        let (cdr, or) = (&*cd, o);
         if (cdr.flags & SIFT_PCUBE_LIST) != 0 || cdr.ndims < 1 || cdr.ndims > 2 {
             return false;
         }
@@ -67,11 +66,11 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
     pa: *mut c_void,
     spec: *const sift_abi::handles::SiftAggSpec,
     pb: *const sift_abi::HostPreaggBlock,
-    o: *const CSiftF2GranOffer,
-    gran: *const CSiftPreaggGranPrefix,
+    o: &GranuleOffer<'_>,
+    gran: *const CPreaggGran,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if pa.is_null() || spec.is_null() || pb.is_null() || o.is_null() || gran.is_null() {
+        if pa.is_null() || spec.is_null() || pb.is_null() || gran.is_null() {
             return Ok(false);
         }
         let mut cd = ptr::null();
@@ -84,18 +83,19 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         }
         let cdr = &*cd;
         let dict = &(*dict_ptr).d;
-        let (gr, or) = (&*gran, &*o);
+        let (gr, or) = (&*gran, o);
         let na = naggs as usize;
         let cap = (gr.ncells as usize) + 1;
         let cells = alloc_typed::<c_int>(cap, false)?;
         let acc = alloc_typed::<Acc>(cap * na, true)?;
+
         let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
         let mut ncells = 0usize;
         for i in 0..gr.ncells as usize {
             let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
             let grph = &*grp;
-            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, &*o, grp)? {
+            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cdr, o, grp)? {
                 continue;
             }
             let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             ncells += 1;
         }
         if dim == 0 {
-            let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+            let nrows = or.granule_rows();
             crate::abi_readers::map_counts(spec.cast(), u64::from(nrows), acc.add(ncells * na));
             *cells.add(ncells) = -1;
             ncells += 1;

@@ -1,3 +1,4 @@
+use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR, SVD_PG_EXPR, col_for,
     col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col,
@@ -18,19 +19,19 @@ use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
-pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
+pub(crate) unsafe fn setup_derived(sr: &mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *s;
         let spec = &*sr.spec;
         let nd = spec.nderive.max(0) as usize;
-        sr.derived = alloc_typed::<CAggDerived>(nd.max(1), true)?;
+        sr.derived = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx), nd)?;
         for k in 0..nd {
-            let dv = &mut *sr.derived.add(k);
-            sr.nderived += 1;
+            let dv: *mut CAggDerived = sr.derived.push(FromZeros::new_zeroed())?;
+            let dv = &mut *dv;
             let d = ptr::addr_of!(spec.derive[k]);
             dv.d = d.cast();
             for j in 0..k {
@@ -38,7 +39,7 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
                     break;
                 }
                 if sift_vn_prefix_of(ptr::addr_of!(spec.derive[j]), d) {
-                    dv.prefix = sr.derived.add(j);
+                    dv.prefix = sr.derived.slot(j);
                 }
             }
             let dr = &*d;
@@ -54,53 +55,49 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
             let carries_nan = dr.kind == SVD_NUM_EXPR;
             if !is_sl {
                 let dcap = if dr.kind == SVD_PG_EXPR && spec.ext.is_null() { AGG_DCAP_FILTER } else { AGG_DCAP_BLOCK };
-                let col = col_for(s, first, dr.src, false, dcap, dr.kind == SVD_PG_EXPR || carries_nan, 0, headerless)?;
-                dv.src = ptr::addr_of!((*col).vec);
+                let col_idx =
+                    col_for(sr, first, dr.src, false, dcap, dr.kind == SVD_PG_EXPR || carries_nan, 0, headerless)?;
+                dv.src = ptr::addr_of!(sr.cols[col_idx].vec);
             }
             for i in 0..(dr.ncond.max(0) as usize) {
-                let col = col_for(s, first, dr.cond[i], false, AGG_DCAP_BLOCK, carries_nan, 0, headerless)?;
-                dv.cond[i] = ptr::addr_of!((*col).vec);
+                let col_idx = col_for(sr, first, dr.cond[i], false, AGG_DCAP_BLOCK, carries_nan, 0, headerless)?;
+                dv.cond[i] = ptr::addr_of!(sr.cols[col_idx].vec);
             }
             let esz = if dr.kind == SVD_NUM_EXPR { SIZEOF_SIFT_I256 } else { size_of::<CSiftStrView>() };
             sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), McxtRef::from_raw(ptr::null_mut()), esz)?;
         }
-        for i in 0..spec.keys.len() {
-            let drv = spec.keys[i].derive;
-            if drv > 0 {
-                *sr.keyvec.add(i) = ptr::addr_of_mut!((*sr.derived.add((drv - 1) as usize)).out_vec);
+        for (slot, key) in sr.keyvec.iter_mut().zip(&*spec.keys) {
+            if key.derive > 0 {
+                *slot = &raw mut sr.derived[(key.derive - 1) as usize].out_vec;
             }
         }
-        for j in 0..spec.calls.len() {
-            let drv = spec.calls[j].arg.derive;
-            if drv > 0 {
-                *sr.argvec.add(j) = ptr::addr_of_mut!((*sr.derived.add((drv - 1) as usize)).out_vec);
+        for (slot, call) in sr.argvec.iter_mut().zip(&*spec.calls) {
+            if call.arg.derive > 0 {
+                *slot = &raw mut sr.derived[(call.arg.derive - 1) as usize].out_vec;
             }
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn setup_pipe(
-    s: *mut CAggScan,
+    sr: &mut CAggScan,
     first: *const c_int,
     star: *mut c_void,
     headerless: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *s;
         let spec = &*sr.spec;
         let x = &*spec.ext;
-        let nbin = sr.ncols + sr.nderived;
-        let nfact = nbin + sr.nbins + c_int::from(!sr.rows.is_null());
+        let nbin = sr.cols.count() + sr.derived.count();
+        let nfact = nbin + sr.bins.count() + c_int::from(!sr.rows.is_null());
         let mut types = vec![0u32; nfact.max(1) as usize];
-        for i in 0..(sr.ncols.max(0) as usize) {
-            types[i] = (*sr.cols.add(i)).vec.ty();
+        for (ty, ci) in types.iter_mut().zip(&*sr.cols) {
+            *ty = ci.vec.ty();
         }
-        for k in 0..(sr.nderived.max(0) as usize) {
-            types[sr.ncols as usize + k] = sift_agg_derive_vec_type(spec, (*sr.derived.add(k)).d.cast());
+        for (ty, dv) in types[sr.cols.len()..].iter_mut().zip(&*sr.derived) {
+            *ty = sift_agg_derive_vec_type(spec, dv.d.cast());
         }
-        for b in 0..(sr.nbins.max(0) as usize) {
-            types[nbin as usize + b] = SVEC_I64;
-        }
+        types[nbin as usize..][..sr.bins.len()].fill(SVEC_I64);
         if !sr.rows.is_null() {
             types[(nfact - 1) as usize] = SVEC_I64;
             sr.tidvec = CSiftVec::from_parts(CSiftVecParts {
@@ -137,38 +134,32 @@ pub(crate) unsafe fn setup_pipe(
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xd.kx[k] == 0 {
                     let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
-                    pr.fslot[d][k] = slot_of(s, first, &key, false, headerless)?;
+                    pr.fslot[d][k] = slot_of(sr, first, &key, false, headerless)?;
                 }
             }
         }
         for i in 0..(x.nrcol.max(0) as usize) {
-            pr.rslot[i] = slot_of(s, first, &x.rcol[i], false, headerless)?;
+            pr.rslot[i] = slot_of(sr, first, &x.rcol[i], false, headerless)?;
         }
         for i in 0..spec.keys.len() {
             let takes = sift_agg_key_takes_nan(spec, i as i32);
-            *pr.key_slot.add(i) = slot_of(s, first, &spec.keys[i], takes, headerless)?;
+            *pr.key_slot.add(i) = slot_of(sr, first, &spec.keys[i], takes, headerless)?;
         }
-        for b in 0..(sr.nbins.max(0) as usize) {
-            *pr.key_slot.add((*sr.bins.add(b)).key as usize) = nbin + b as i32;
+        for (slot, bn) in (nbin..).zip(&*sr.bins) {
+            *pr.key_slot.add(bn.key as usize) = slot;
         }
         for v in 0..spec.vectors() {
             let vc = sift_agg_vec_col(spec, v as i32);
             *pr.arg_slot.add(v) =
-                if vc.is_null() { -1 } else { slot_of(s, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
+                if vc.is_null() { -1 } else { slot_of(sr, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
         }
-        sr.fact = alloc_typed::<*const CSiftVec>(nfact.max(1) as usize, false)?;
-        for i in 0..(sr.ncols.max(0) as usize) {
-            let ci = &*sr.cols.add(i);
-            *sr.fact.add(i) = if ci.lane { ptr::addr_of!(NO_VEC.0) } else { ptr::addr_of!(ci.vec) };
-        }
-        for k in 0..(sr.nderived.max(0) as usize) {
-            *sr.fact.add(sr.ncols as usize + k) = ptr::addr_of!((*sr.derived.add(k)).out_vec);
-        }
-        for b in 0..(sr.nbins.max(0) as usize) {
-            *sr.fact.add(nbin as usize + b) = ptr::addr_of!((*sr.bins.add(b)).vec);
-        }
-        if !sr.rows.is_null() {
-            *sr.fact.add((nfact - 1) as usize) = ptr::addr_of!(sr.tidvec);
+        sr.fact = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx), nfact as usize)?;
+        let cols = sr.cols.iter().map(|c| if c.lane { &raw const NO_VEC.0 } else { &raw const c.vec });
+        let derived = sr.derived.iter().map(|d| &raw const d.out_vec);
+        let bins = sr.bins.iter().map(|b| &raw const b.vec);
+        let addresses = (!sr.rows.is_null()).then_some(&raw const sr.tidvec);
+        for vector in cols.chain(derived).chain(bins).chain(addresses) {
+            sr.fact.push(vector)?;
         }
         Ok(())
     }

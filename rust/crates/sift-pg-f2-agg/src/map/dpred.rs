@@ -1,18 +1,22 @@
-use crate::common::result_to_status;
+use crate::common::call_eb;
 use crate::common::{pfree, sift_agg_pgexpr_exec};
+use crate::consts::MJ_SRC_ELEM0;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PDIM_DATE_DAY};
 use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add};
 use crate::leaf::pg_req::{
     expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_array_make, sift_f2as_attr_type,
     sift_f2as_bool_not, sift_f2as_create_context, sift_f2as_eval_expr, sift_f2as_family_member, sift_f2as_implied,
-    sift_f2as_init_expr, sift_f2as_invariant, sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate,
-    sift_f2as_null_test, sift_f2as_op_clause, sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array,
-    sift_f2as_set_param, sift_f2as_text_datum, sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid,
+    sift_f2as_init_expr, sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate, sift_f2as_null_test,
+    sift_f2as_op_clause, sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array, sift_f2as_set_param,
+    sift_f2as_text_datum, sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid,
 };
-use crate::map::abi::{CMapAggExec, CMapPreagg, CMapPreaggStored};
+use crate::map::abi::CMapAggPgIn;
+use crate::map::abi::{CMapPreagg, CSiftAggExec, CSiftPreaggStored};
+use crate::map::dim::init::sift_pg_map_pgexpr_vars;
+use crate::map::dim::jexpr::open_rcol_expr;
+use crate::preagg::cells::view::StoredCell;
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
-use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::scope::CSiftPreaggGroupHdr;
+use crate::preagg::elem_month::pay_str;
 use crate::two::core::abi_ops::cell_day;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -32,25 +36,24 @@ use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::consts::SSC_STR;
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
 unsafe fn f2as_gather_pay(
-    dim: *const c_void,
+    dim: StarDimView<'_>,
     dr: u32,
     used: u32,
     vec_base: *const u8,
     valid_base: *const *mut u64,
     n: u32,
 ) -> Result<(), SiftError> {
-    use crate::sink::slice::make_strview;
-    use sift_pg_agg_exec::CSiftVec;
-    use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+    use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
     unsafe {
-        let dim = &*dim.cast::<CSiftStarDim>();
         let mut mask = used;
         let nu = n as usize;
         let nword = (n >> 6) as usize;
@@ -59,18 +62,14 @@ unsafe fn f2as_gather_pay(
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             let v = &opt_slice(vec_p, p + 1)[p];
-            let valid = dr != 0 && !dim.rows().pay_null(p, (dr - 1) as usize);
-            let bits = if valid { dim.rows().pay_bits(p, (dr - 1) as usize) } else { 0 };
+            let value = if dr == 0 { None } else { dim.value(p, dr - 1) };
+            let (valid, bits) = (value.is_some(), value.unwrap_or(0));
             let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?;
             if let SvecMut::StrView(xs) = dst {
-                xs[nu].write(if valid {
-                    make_strview(dim.arena.add(bits as usize), dim.rows().pay_len(p, (dr - 1) as usize))
-                } else {
-                    make_strview(ptr::null(), 0)
-                });
+                xs[nu].write(if valid { pay_str(dim, p, dr - 1) } else { None }.unwrap_or_else(CSiftStrView::empty));
             } else {
-                let val = if valid && v.ty() == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
-                    dim.arena.add(bits as usize) as u64
+                let val = if valid && v.ty() == SVEC_DATUM && dim.pay_class(p) == Some(SSC_STR) {
+                    dim.as_raw().arena.add(bits as usize) as u64
                 } else {
                     bits
                 };
@@ -84,15 +83,15 @@ unsafe fn f2as_gather_pay(
         Ok(())
     }
 }
-pub unsafe fn sift_f2as_pg_map_dim_cell(m: *mut c_void, grp: *const CSiftPreaggGroupHdr, n: u32, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn map_dim_cell(
+    state: &mut CMapPreagg<'_>,
+    cell: StoredCell<'_>,
+    n: u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let state = &mut *m.cast::<CMapPreagg>();
-        let u = &mut *state.u;
-        let em_out = u.em.out;
-        let em_out_valid = u.em.out_valid;
-        let cd_ptr = state.pb.pp.add(40 + state.pb.cube as usize * 152).cast::<CSiftPreaggCubeDesc>();
-        let cd = &*cd_ptr;
-        let grp_h = &*grp;
+        let u = state.run;
+        let out = u.out();
+        let cd = cell.cube();
         let nattr = state.dim_ctx.nattr.max(0) as usize;
         let nu = n as usize;
         let nword = (n >> 6) as usize;
@@ -102,301 +101,159 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(m: *mut c_void, grp: *const CSiftPreaggG
         };
         for i in 0..nattr {
             let req_idx = state.dim_ctx.attr[i].req_idx as usize;
-            let slot = state.dim_ctx.attr[i].slot as usize;
+            let slot = state.dim_ctx.attr[i].slot;
             let d = state.pb.db.req[req_idx].dim;
             let is_month = state.pb.db.req[req_idx].is_month;
             if d >= 0 {
-                if ((grp_h.dim_null_mask >> d) & 1) != 0 {
+                if cell.is_null(d) {
                     continue;
                 }
                 let mut dict: *mut c_void = core::ptr::null_mut();
                 let key = if is_month {
-                    let mon = sift_agg_preagg_cell_month(cd, grp_h, d);
+                    let mon = sift_agg_preagg_cell_month(cd, &cell, d);
                     i64::from(month_first_day(mon))
                 } else {
                     dict = (&raw mut state.pb.dict[d as usize]).cast();
                     if cd.dim_kind[d as usize] == SIFT_PDIM_DATE_DAY {
-                        i64::from(cell_day(cd, grp_h, d as usize))
+                        i64::from(cell_day(cd, &cell, d as usize))
                     } else {
-                        grp_h.keys[d as usize]
+                        cell.keys[d as usize]
                     }
                 };
-                let put = crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
-                    opt_slice(em_out, slot + 1)[slot].cast(),
-                    dict.cast(),
-                    key,
-                    n,
-                );
-                if result_to_status(err, put) != SiftStatus::Ok {
-                    return;
-                }
-                let ov = opt_slice(em_out_valid, slot + 1)[slot];
-                opt_slice_mut(ov, nword + 1)[nword] |= nbit;
+                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(out.vec(slot), dict.cast(), key, n)?;
+                out.mark_valid(slot, nu);
             } else if !state.req_const_null[req_idx] {
                 let cv = state.req_const_val[req_idx];
-                let out_v = &*opt_slice(em_out, slot + 1)[slot];
-                if result_to_status(err, put_scalar(out_v, cv as u64)) != SiftStatus::Ok {
-                    return;
-                }
-                let ov = opt_slice(em_out_valid, slot + 1)[slot];
-                opt_slice_mut(ov, nword + 1)[nword] |= nbit;
+                put_scalar(&*out.vec(slot), cv as u64)?;
+                out.mark_valid(slot, nu);
             }
         }
         if state.dim_ctx.month_shifted {
-            let mut mr_flag1: bool = true;
-            let mut mr_index1: i32 = 0;
-            let (st, mr_out) = crate::leaf::pg_req::try_pg_err(err, || {
-                crate::map::dim::sift_agg_map_month_start_of_cell(
-                    m.cast(),
-                    cd_ptr.cast(),
-                    grp.cast(),
-                    &raw mut mr_index1,
-                    &raw mut mr_flag1,
-                )
-            });
-            let (SiftStatus::Ok, Some(mr_flag0)) = (st, mr_out) else {
-                return;
-            };
-            if mr_flag0 {
-                let d0 = mr_index1;
+            if let Some(Some(d0)) = crate::map::dim::sift_agg_map_month_start_of_cell(state, cell) {
                 if state.dim_ctx.month_in_jexpr {
-                    let iv_pay = state.dim_ctx.month_iv_pay;
-                    let mut iv = [0u8; 16];
-                    let ivn = if iv_pay >= 0 {
-                        let upipe = &*u.pipe;
-                        let rdim = state.range_dim;
-                        let dim_m = upipe.dim[rdim as usize].cast_mut();
-                        let mut ir_flag0: bool = Default::default();
-                        if scan::sift_pg_f2scan_agg_rdim_shift_interval(
-                            dim_m.cast(),
-                            iv.as_mut_ptr().cast(),
-                            &raw mut ir_flag0,
-                            state.period_row,
-                            iv_pay,
-                            err,
-                        ) != SiftStatus::Ok
-                        {
-                            return;
+                    if let Some(iv) = crate::map::dim::month_shift(state, state.period_row) {
+                        let mut shifted: i32 = 0;
+                        if !sift_pg_agg_exec::unnest::leaf::sift_agg_shift_date(d0, &iv, &mut shifted) {
+                            return Err(sift_host::SiftError::invariant(
+                                "sift: map preagg shifted date overflowed verified range",
+                            ));
                         }
-                        !ir_flag0
-                    } else {
-                        sift_pg_base::guard::copy_opt(
-                            (&raw const state.dim_ctx.month_const_iv).cast(),
-                            iv.as_mut_ptr(),
-                            16,
-                        );
-                        false
-                    };
-                    if !ivn {
-                        let mut sr_flag0: bool = Default::default();
-                        let mut sr_index2: i32 = Default::default();
-                        if scan::sift_pg_f2scan_agg_shift_date(
-                            iv.as_mut_ptr().cast(),
-                            &raw mut sr_flag0,
-                            d0,
-                            &raw mut sr_index2,
-                            err,
-                        ) != SiftStatus::Ok
-                        {
-                            return;
-                        }
-                        if !sr_flag0 {
-                            let msg_m = c"sift: map preagg shifted date overflowed verified range".as_ptr().cast_mut();
-                            let mut er = expr::F2AsInvariant { message: msg_m.cast(), ..Default::default() };
-                            let _ = sift_f2as_invariant(&mut er, err);
-                            return;
-                        }
-                        opt_slice_mut(state.dim_ctx.shift_data, nu + 1)[nu] = i64::from(sr_index2);
+                        opt_slice_mut(state.dim_ctx.shift_data, nu + 1)[nu] = i64::from(shifted);
                         opt_slice_mut(state.dim_ctx.shift_valid, nword + 1)[nword] |= nbit;
                     }
                 } else {
-                    let dslot = state.dim_ctx.month_date_slot as usize;
-                    let out_v = &*opt_slice(em_out, dslot + 1)[dslot];
-                    if result_to_status(err, put_scalar(out_v, i64::from(d0) as u64)) != SiftStatus::Ok {
-                        return;
-                    }
-                    let ov = opt_slice(em_out_valid, dslot + 1)[dslot];
-                    opt_slice_mut(ov, nword + 1)[nword] |= nbit;
+                    out.put_i64(state.dim_ctx.month_date_slot, nu, i64::from(d0));
                 }
             }
         }
-        let upipe = &*u.pipe;
         let ldim = state.dim_ctx.ldim;
         let lused = state.dim_ctx.ldim_pay_used;
         if ldim >= 0 && lused != 0 {
-            let put = f2as_gather_pay(
-                upipe.dim[ldim as usize],
+            f2as_gather_pay(
+                u.dim(ldim),
                 state.dim_ctx.ldim_row,
                 lused,
                 (&raw const state.dim_ctx.lvec).cast(),
                 (&raw const state.dim_ctx.lvalid).cast(),
                 n,
-            );
-            if result_to_status(err, put) != SiftStatus::Ok {
-                return;
-            }
+            )?;
         }
         let kdim = state.dim_ctx.kdim;
         let kused = state.dim_ctx.kdim_pay_used;
         let krow = state.dim_ctx.kdim_row;
-        if kdim >= 0 && kused != 0 && krow != 0 && !crate::common::err_failed(err) {
-            let put = f2as_gather_pay(
-                upipe.dim[kdim as usize],
+        if kdim >= 0 && kused != 0 && krow != 0 {
+            f2as_gather_pay(
+                u.dim(kdim),
                 krow,
                 kused,
                 (&raw const state.dim_ctx.kvec).cast(),
                 (&raw const state.dim_ctx.kvalid).cast(),
                 n,
-            );
-            result_to_status(err, put);
+            )?;
         }
+        Ok(())
     }
 }
-pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
-    spec: *const sift_abi::handles::SiftAggSpec,
+pub(crate) unsafe fn map_dim_open_pgexpr(
+    spec: *const CSiftAggSpec,
     e: *mut c_void,
-    vars: *mut c_void,
-    nin: c_int,
-    pin: *const c_void,
-    cache_slot: *mut *mut *mut c_void,
+    vars: *mut sift_abi::PgList,
+    pin: &[CMapAggPgIn],
+    cache_slot: *mut *mut *mut CSiftAggPgExpr,
     ncache: c_int,
     idx: c_int,
-    owned_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> Result<(*mut c_void, bool), SiftError> {
     unsafe {
-        let exec = (&*spec.cast::<CSiftAggSpec>()).exec;
-        let ps = if !exec.is_null() { (&*exec.cast::<CMapAggExec>()).ps } else { ptr::null_mut() };
-        let mut etr = expr::F2AsTypeOid { kind: 1, node: e.cast(), ..Default::default() };
-        let _ = sift_f2as_type_oid(&mut etr, err);
-        let btr_oid = f2_type_oid(0, etr.result, ptr::null_mut(), err);
-        let pin_m = pin.cast_mut();
+        let exec = (*spec).exec.cast::<CSiftAggExec>();
+        let ps = if exec.is_null() { ptr::null_mut() } else { (*exec).ps };
+        let restype = expr_base_type(e)?;
+        let open = |cx: *mut sift_abi::HostMemCtx, ps: *mut sift_pg_sys::pg::PlanState| {
+            let mut opened = ptr::null_mut();
+            let nin = pin.len() as c_int;
+            pg_try(|eb| {
+                let pin = pin.as_ptr().cast_mut().cast();
+                scan::sift_pg_f2scan_agg_pgexpr_open(cx, ps, e.cast(), vars.cast(), &raw mut opened, pin, nin, eb)
+            })?;
+            (*opened.cast::<CSiftAggPgExpr>()).restype = restype;
+            Ok::<*mut c_void, SiftError>(opened.cast())
+        };
         if !sift_agg_pgexpr_exec(e.cast()) {
-            let mut or_ptr4 = core::ptr::null_mut();
-            if scan::sift_pg_f2scan_agg_pgexpr_open(
-                f2_cur_mcxt().cast(),
-                ptr::null_mut(),
-                e.cast(),
-                vars.cast(),
-                &raw mut or_ptr4,
-                pin_m.cast(),
-                nin,
-                err,
-            ) != SiftStatus::Ok
-            {
-                return ptr::null_mut();
-            }
-            (&mut *or_ptr4.cast::<CSiftAggPgExpr>()).restype = btr_oid;
-            *owned_out = true;
-            return or_ptr4.cast();
+            return Ok((open(f2_cur_mcxt().cast(), ptr::null_mut())?, true));
         }
-        if !ps.is_null() && !cache_slot.is_null() {
-            let iu = idx as usize;
-            let existing = *cache_slot;
-            let pg = if !existing.is_null() && !opt_slice(existing, iu + 1)[iu].is_null() {
-                opt_slice(existing, iu + 1)[iu]
-            } else {
-                let estate = sift_pg_base::sys::pg_planstate_state(ps.cast());
-                let ex: *mut sift_abi::HostMemCtx = sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
-                let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(ex));
-                if (*cache_slot).is_null() {
-                    let arr = f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err);
-                    if crate::common::err_failed(err) {
-                        drop(_old_mcxt.take());
-                        return ptr::null_mut();
-                    }
-                    *cache_slot = arr.cast();
-                }
-                let mut or_ptr4 = core::ptr::null_mut();
-                let st = scan::sift_pg_f2scan_agg_pgexpr_open(
-                    ex.cast(),
-                    ps.cast(),
-                    e.cast(),
-                    vars.cast(),
-                    &raw mut or_ptr4,
-                    pin_m.cast(),
-                    nin,
-                    err,
-                );
-                drop(_old_mcxt.take());
-                if st != SiftStatus::Ok {
-                    return ptr::null_mut();
-                }
-                (&mut *or_ptr4.cast::<CSiftAggPgExpr>()).restype = btr_oid;
-                opt_slice_mut(*cache_slot, iu + 1)[iu] = or_ptr4.cast();
-                or_ptr4.cast()
-            };
-            *owned_out = false;
-            return pg;
+        if ps.is_null() || cache_slot.is_null() {
+            return Ok((ptr::null_mut(), false));
         }
-        ptr::null_mut()
+        let ncache = ncache.max(1) as usize;
+        let estate = sift_pg_base::sys::pg_planstate_state(ps.cast());
+        let query_cx: *mut sift_abi::HostMemCtx = sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
+        if (*cache_slot).is_null() {
+            *cache_slot =
+                call_eb(|eb| f2_palloc_in(query_cx, ncache * size_of::<*mut CSiftAggPgExpr>(), true, eb))?.cast();
+        }
+        let cached = &mut opt_slice_mut(*cache_slot, ncache)[idx as usize];
+        if cached.is_null() {
+            let _query_cx = sift_pg_base::pg::PgMcxtGuard::switch(query_cx);
+            *cached = open(query_cx, ps.cast())?.cast();
+        }
+        Ok(((*cached).cast(), false))
     }
 }
-pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf) -> bool {
+unsafe fn expr_base_type(e: *mut c_void) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let state = &mut *m.cast::<CMapPreagg>();
-        let spec = &*state.spec;
-        let list_ext = state.list_ext;
-        let resid = (&*(&*state.u).x).resid;
-        if list_ext.is_null() && !resid.is_null() {
-            let exec = spec.exec;
-            let cache_slot: *mut u8 = if !exec.is_null() {
-                (&raw mut (&mut *exec.cast::<CMapAggExec>()).map_resid).cast()
-            } else {
-                ptr::null_mut()
-            };
-            let resid_iter = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast());
-            let nr = resid_iter.len() as c_int;
-            for (ri_u, re) in resid_iter.enumerate() {
-                let ri = ri_u as c_int;
-                let nres = state.dim_ctx.nresid;
-                if nres >= SIFT_AGG_MAX_KEYS as i32 {
-                    return false;
-                }
-                let mut etr = expr::F2AsTypeOid { kind: 1, node: re.cast(), ..Default::default() };
-                let _ = sift_f2as_type_oid(&mut etr, err);
-                let btr_oid = f2_type_oid(0, etr.result, ptr::null_mut(), err);
-                if btr_oid != BOOLOID {
-                    return false;
-                }
-                let mut vars: *mut c_void = core::ptr::null_mut();
-                let mut vr_flag0: bool = Default::default();
-                if scan::sift_pg_f2scan_agg_pgexpr_vars(re.cast(), (&raw mut vars).cast(), &raw mut vr_flag0, err)
-                    != SiftStatus::Ok
-                    || !vr_flag0
-                {
-                    return false;
-                }
-                let mr = &mut state.dim_ctx.resid[nres as usize];
-                let mut or_ptr5 = core::ptr::null_mut();
-                let mut or_flag0: bool = Default::default();
-                let mut or_index1: i32 = Default::default();
-                if scan::sift_pg_f2scan_agg_map_dim_open_rcol_expr(
-                    m.cast(),
-                    re.cast(),
-                    vars.cast(),
-                    (&raw mut mr.src_kind).cast(),
-                    (&raw mut mr.pay).cast(),
-                    &raw mut or_ptr5,
-                    (&raw mut state.dim_ctx.resid_uses_elem0).cast(),
-                    cache_slot.cast(),
-                    &raw mut or_flag0,
-                    &raw mut or_index1,
-                    nr,
-                    ri,
-                    err,
-                ) != SiftStatus::Ok
-                    || or_ptr5.is_null()
-                {
-                    return false;
-                }
-                mr.pg = or_ptr5.cast();
-                mr.nin = or_index1;
-                mr.owned = or_flag0;
-                state.dim_ctx.nresid = nres + 1;
-            }
+        let mut of_expr = expr::F2AsTypeOid { kind: 1, node: e.cast(), ..Default::default() };
+        pg_try(|eb| sift_f2as_type_oid(&mut of_expr, eb))?;
+        call_eb(|eb| f2_type_oid(0, of_expr.result, ptr::null_mut(), eb))
+    }
+}
+pub(crate) unsafe fn map_dim_init_resid(state: &mut CMapPreagg<'_>) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let resid = state.run.ext().resid;
+        if !state.list_ext.is_null() || resid.is_null() {
+            return Ok(true);
         }
-        true
+        let cache_slot = match state.run.spec().exec.cast::<CSiftAggExec>().as_mut() {
+            Some(exec) => (&raw mut exec.map_resid).cast(),
+            None => ptr::null_mut(),
+        };
+        let quals = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(resid.cast());
+        let nquals = quals.len() as c_int;
+        for (i, qual) in quals.enumerate() {
+            let slot = state.dim_ctx.nresid as usize;
+            if slot >= SIFT_AGG_MAX_KEYS || expr_base_type(qual)? != BOOLOID {
+                return Ok(false);
+            }
+            let mut vars = ptr::null_mut();
+            if !sift_pg_map_pgexpr_vars(qual.cast(), &mut vars)? {
+                return Ok(false);
+            }
+            let Some(opened) = open_rcol_expr(state, qual, vars, cache_slot, nquals, i as c_int)? else {
+                return Ok(false);
+            };
+            state.dim_ctx.resid_uses_elem0 |= opened.src_kind[..opened.nin as usize].contains(&MJ_SRC_ELEM0);
+            state.dim_ctx.resid[slot] = opened;
+            state.dim_ctx.nresid += 1;
+        }
+        Ok(true)
     }
 }
 unsafe fn f2as_pred_val_datum(d: &CColDef, typ: u32, v: *const CColValue, out: &mut u64, err: *mut SiftErrBuf) -> bool {
@@ -445,7 +302,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::PgBitmapset {
     unsafe {
-        let sidx: *mut c_void = (&*stored.cast::<CMapPreaggStored>()).index.cast();
+        let sidx: *mut c_void = (&*stored.cast::<CSiftPreaggStored>()).index.cast();
         let (status, stored_fields) = crate::leaf::pg_req::f2_rel_fields(sidx.cast(), false, err);
         if status != SiftStatus::Ok {
             return ptr::null_mut();

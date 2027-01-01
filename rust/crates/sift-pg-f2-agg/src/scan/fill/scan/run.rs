@@ -1,8 +1,4 @@
 use crate::common::call_eb;
-use crate::scan::fetch_part::{
-    sift_f2_scan_set_bridge, sift_f2_scan_set_pin_win, sift_f2_scan_set_plan, sift_f2_scan_set_row_mask,
-    sift_f2_scan_set_tid_range, sift_f2_scan_skip_parts,
-};
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan::{
     mcxt_cur, sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta, sift_r3_host_check_interrupts,
@@ -11,13 +7,12 @@ use crate::scan::fill::scan::setup::{scan_end_impl, scan_setup_impl};
 use crate::scan::fill::scan::{
     attach_preagg_gran_sink, configure_scan_impl, par_part_ok_cb, part_whole, pin_begin_impl,
 };
+use crate::scan::layout::scan_state;
 use crate::scan::zones::agg_zones::zone_tests_impl;
 use crate::source::datum_sink::{sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
 use crate::source::table_arms::{sift_f2_agg_has_key, sift_f2_agg_unit_weights, sift_r3_rs_agg_scan_set_rows_bound};
-use crate::stats::colstat::{
-    colstat_begin_impl, colstat_end_impl, sift_agg_vis_ask_index_ver, sift_agg_vis_fence, sift_agg_vis_free,
-    sift_agg_vis_init, sift_agg_vis_set_sparse, sift_agg_vis_trusted, spec_minmax_only_impl,
-};
+use crate::stats::colstat::{colstat_begin_impl, colstat_end_impl, spec_minmax_only_impl};
+use crate::stats::vis::{VisMap, ask_index_ver, sift_agg_vis_trusted};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap};
@@ -31,15 +26,17 @@ use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
 use sift_pg_f2_storage::storage::leaf;
-unsafe fn agg_preagg_star_ok_flag(spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
+unsafe fn agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     let mut matched = false;
     unsafe {
-        pg_try(|eb| leaf::preaggregate::agg_preagg_star_ok(crate::common::host_arg(spec), &mut matched, eb))?;
+        pg_try(|eb| {
+            leaf::preaggregate::agg_preagg_star_ok(crate::common::host_arg(ptr::from_ref(spec)), &mut matched, eb)
+        })?;
     }
     Ok(matched)
 }
 unsafe fn scan_pass(
-    s: *mut CAggScan,
+    sr: &mut CAggScan,
     heap: *mut HostRel,
     index: *mut HostRel,
     keys: *mut c_void,
@@ -52,7 +49,6 @@ unsafe fn scan_pass(
     preopened: *mut sift_abi::HostIndexScan,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *s;
         let scan = if !preopened.is_null() {
             preopened
         } else {
@@ -66,7 +62,7 @@ unsafe fn scan_pass(
         let mut nzones: c_int = 0;
         let zones = zone_tests_impl(sr.spec, index.cast(), sr.star, &mut nzones, sr.stats)?;
         let mut nleaves: c_int = 0;
-        let leaves = sift_f2_agg_scan_leaves(s.cast(), &mut nleaves)?;
+        let leaves = sift_f2_agg_scan_leaves(ptr::from_ref(sr).cast(), &mut nleaves)?;
         let window = if sr.par.is_null()
             && sr.pin.is_null()
             && !sr.group.is_null()
@@ -76,14 +72,14 @@ unsafe fn scan_pass(
             && sr.gate.is_null()
             && bridge.is_null()
         {
-            let mut w: *mut c_void = crate::common::host_arg(sr.defs);
+            let mut w: *mut c_void = crate::common::host_arg(sr.schema.defs().as_ptr());
             pg_try(|eb| {
                 leaf::preaggregate::pin_win_json(
                     &mut w,
                     index.cast(),
                     snap.cast(),
                     (par_part_ok_cb as *mut u8).cast(),
-                    s.cast(),
+                    ptr::from_mut(sr).cast(),
                     leaves.cast(),
                     nleaves,
                     eb,
@@ -96,12 +92,12 @@ unsafe fn scan_pass(
         pg_try(|eb| leaf::preaggregate::index_rescan(scan.cast(), keys, nkeys, eb))?;
         let spec = &*sr.spec;
         if !plan.is_null() {
-            sift_f2_scan_set_plan(scan.cast(), plan.cast());
+            scan_state(scan).pinned_plan.set(plan.cast());
         } else if let Some(left) = spec.cpu_rows.cast::<CSiftScanRowMask>().as_ref() {
-            sift_f2_scan_set_plan(scan.cast(), left.plan.cast());
+            scan_state(scan).pinned_plan.set(left.plan.cast());
         } else if spec.derived_preagg != 0
             && bridge.is_null()
-            && (sr.star.is_null() || agg_preagg_star_ok_flag(sr.spec)?)
+            && (sr.star.is_null() || agg_preagg_star_ok_flag(&*sr.spec)?)
             && sr.scope_member.is_null()
             && !spec.tid_range
         {
@@ -120,16 +116,22 @@ unsafe fn scan_pass(
                     eb,
                 )
             })?;
-            sift_f2_scan_set_plan(scan.cast(), cover.cast());
+            scan_state(scan).pinned_plan.set(cover.cast());
         }
-        sift_f2_scan_skip_parts(scan.cast(), skip, nskip);
-        sift_f2_scan_set_row_mask(scan.cast(), spec.cpu_rows);
-        sift_f2_scan_set_bridge(scan.cast(), bridge, ptr::null_mut(), ptr::null_mut());
+        let state = scan_state(scan);
+        state.skip_gens.set(skip);
+        state.nskip_gens.set(nskip);
+        state.row_mask.set(spec.cpu_rows);
+        state.bridge.set(bridge);
+        state.bridge_seen.set(ptr::null_mut());
+        state.bridge_skipped.set(ptr::null_mut());
         if spec.tid_range {
-            sift_f2_scan_set_tid_range(scan.cast(), spec.tid_lo, spec.tid_hi);
+            state.tid_range.set(true);
+            state.tid_lo.set(spec.tid_lo);
+            state.tid_hi.set(spec.tid_hi);
         }
-        call_eb(|eb| sift_r3_rs_agg_scan_set_rows_bound(s.cast(), scan, &mut *eb))?;
-        attach_preagg_gran_sink(s, scan)?;
+        call_eb(|eb| sift_r3_rs_agg_scan_set_rows_bound(ptr::from_mut(sr).cast(), scan, &mut *eb))?;
+        attach_preagg_gran_sink(sr, scan)?;
         let eff_win = if !sr.par.is_null() {
             let mut w = sr.par;
             pg_try(|eb| leaf::preaggregate::agg_par_window(&mut w, eb))?;
@@ -141,22 +143,25 @@ unsafe fn scan_pass(
         } else {
             window
         };
-        sift_f2_scan_set_pin_win(scan.cast(), eff_win);
-        configure_scan_impl(s, scan, index, zones, nzones, ptr::null_mut(), ptr::null())?;
-        pg_try(|eb| leaf::preaggregate::f2_scan_sink(scan.cast(), s.cast(), leaves.cast(), nleaves, eb))?;
+        scan_state(scan).pinwin.set(eff_win);
+        configure_scan_impl(sr, scan, index, zones, nzones, ptr::null_mut(), ptr::null())?;
+        pg_try(|eb| {
+            leaf::preaggregate::f2_scan_sink(scan.cast(), ptr::from_mut(sr).cast(), leaves.cast(), nleaves, eb)
+        })?;
         if !window.is_null() {
             let st = &mut *sr.stats;
-            pg_try(|eb| {
-                leaf::preaggregate::pin_win_drain(
-                    window,
+            sift_pg_base::pg::pg_try_call(|| {
+                use sift_pg_f2_storage::storage::root::scan::pin_slot;
+                pin_slot::sift_pin_win_drain(
+                    &*window.cast(),
                     &mut st.window_granules,
                     &mut st.window_parts,
                     &mut st.window_batches,
-                    eb,
-                )
+                );
+                pin_slot::sift_pin_win_end(window.cast());
             })?;
         }
-        sift_f2_agg_flush_grans(s.cast());
+        sift_f2_agg_flush_grans(ptr::from_mut(sr).cast());
         if !sr.par.is_null() {
             let par = sr.par;
             sr.par = ptr::null_mut();
@@ -171,7 +176,7 @@ unsafe fn scan_pass(
     }
 }
 pub(crate) unsafe fn scan_run(
-    s: *mut CAggScan,
+    sr: &mut CAggScan,
     heap: *mut HostRel,
     index: *mut HostRel,
     keys: *mut c_void,
@@ -184,7 +189,6 @@ pub(crate) unsafe fn scan_run(
     chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *s;
         let mut unit_spec: CSiftAggSpec;
         let sw_ptr = (&*sr.spec).scope_weights;
         if let Some(sw) = sw_ptr.cast::<CSiftScopeWeights>().as_ref()
@@ -203,13 +207,12 @@ pub(crate) unsafe fn scan_run(
             && sift_agg_spec_count_only(sr.spec);
         sr.host = index.cast();
         let meta = sift_pg_scan_rel_meta(index, false)?;
-        let defs = (&*meta.schema).cols_ptr();
-        scan_setup_impl(s, defs, meta.first, star)?;
+        scan_setup_impl(sr, meta.schema, meta.first, star)?;
         sr.minmax_only = sr.scope_member.is_null()
             && sr.rows.is_null()
             && sr.pipe.is_null()
             && spec_minmax_only_impl(sr.spec.cast());
-        let star_ok = !spec.ext.is_null() && agg_preagg_star_ok_flag(sr.spec)?;
+        let star_ok = !spec.ext.is_null() && agg_preagg_star_ok_flag(spec)?;
         sr.shortcuts = agg_scan_shortcuts(
             sr.emit.is_some(),
             !sr.gate.is_null(),
@@ -225,7 +228,7 @@ pub(crate) unsafe fn scan_run(
             !spec.cpu_rows.is_null(),
             nkeys,
             !next_chunk.is_null(),
-            sift_f2_agg_can_part_dict(s.cast()),
+            sift_f2_agg_can_part_dict(ptr::from_ref(sr).cast()),
         );
         let reads = if sr.pipe.is_null() {
             true
@@ -242,21 +245,22 @@ pub(crate) unsafe fn scan_run(
         sr.rows_rel = heap.cast();
         sr.rows_snap = snap.cast();
         let cur_cx = mcxt_cur();
-        sift_agg_vis_init(ptr::addr_of_mut!(sr.vis).cast(), cur_cx);
+        sr.vis = VisMap::new(cur_cx.cast());
         if reads && next_chunk.is_null() && nkeys == 0 && spec.derived_preagg == 0 {
-            let (pp, po) = sift_pg_scan_prefetch_open(s, heap, index, snap, nkeys)?;
+            let (pp, po) = sift_pg_scan_prefetch_open(sr, heap, index, snap, nkeys)?;
             prefetched_plan = pp;
             preopened = po;
         } else {
-            let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!(sr.vet).cast(), index);
-            sift_agg_vis_fence(ptr::addr_of_mut!(sr.vis).cast(), index, snap, ver);
+            let ver = ask_index_ver(&mut sr.vet, index)?;
+            sr.vis.fence(index, snap, ver);
         }
         sift_agg_vet_fence(
             &mut sr.vet,
             Some(sift_agg_vis_trusted),
             sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut sr.vis),
         );
-        set_router_visibility(s, sr.router.cast());
+        let router = sr.router.cast::<SiftScopeRouter>().as_ref();
+        set_router_visibility(sr, router);
         if (sr.shortcuts & SC_STAT) != 0 {
             sr.stat = colstat_begin_impl(sr.spec.cast(), sr.group, index, meta.first, cur_cx.cast())?.cast();
         }
@@ -290,18 +294,18 @@ pub(crate) unsafe fn scan_run(
                         index,
                         snap,
                         (par_part_ok_cb as *mut u8).cast(),
-                        s.cast(),
+                        ptr::from_mut(sr).cast(),
                         eb,
                     )
                 })?;
                 sr.par = par;
             }
             if (sr.shortcuts & SC_PIN) != 0 && sr.par.is_null() {
-                sr.pin = pin_begin_impl(s, index, meta.first, snap)?;
+                sr.pin = pin_begin_impl(sr, index, meta.first, snap)?;
             }
             if reads {
                 scan_pass(
-                    s,
+                    sr,
                     heap,
                     index,
                     keys,
@@ -340,15 +344,15 @@ pub(crate) unsafe fn scan_run(
                 st.chunks += 1;
                 st.bridge_tids += ntids;
             }
-            scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, bridge, ptr::null(), ptr::null_mut())?;
+            scan_pass(sr, heap, index, keys, nkeys, snap, skip, nskip, bridge, ptr::null(), ptr::null_mut())?;
         }
         if !sr.pipe.is_null() {
             pg_try(|eb| leaf::preaggregate::agg_star_scan_end(star, sr.pipe, eb))?;
         }
-        if !sr.stat.is_null() {
-            colstat_end_impl(sr.stat.cast());
+        if let Some(stat) = sr.stat.cast::<crate::stats::colstat::AggColStat>().as_mut() {
+            colstat_end_impl(stat);
         }
-        sift_agg_vis_free(ptr::addr_of_mut!(sr.vis).cast());
+        sr.vis.close()?;
         pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
         pg_try(|eb| {
             leaf::preaggregate::agg_preagg_finish(
@@ -360,15 +364,12 @@ pub(crate) unsafe fn scan_run(
                 eb,
             )
         })?;
-        scan_end_impl(s)
+        scan_end_impl(sr)
     }
 }
-pub(crate) unsafe fn set_router_visibility(s: *mut CAggScan, router: *const SiftScopeRouter) {
-    if let Some(route) = unsafe { router.as_ref() } {
+pub(crate) fn set_router_visibility(s: &mut CAggScan, router: Option<&SiftScopeRouter>) {
+    if let Some(route) = router {
         let sparse = sift_f2_agg::scan::router_is_sparse(route.mask.kept as u32, route.mask.n);
-        unsafe {
-            let sr = &mut *s;
-            sift_agg_vis_set_sparse((&raw mut sr.vis).cast(), sparse);
-        }
+        s.vis.set_sparse(sparse);
     }
 }

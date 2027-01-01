@@ -9,8 +9,8 @@ use super::abi::{
 };
 use super::host::{
     pg_alloc_cur, pg_env, pg_snapshot_is_mvcc, pp_agg_note_preagg_used, pp_f2_deletes_heard,
-    pp_preagg_cd_granule_digest, pp_preagg_part_open_section, rel_info, run_pg_res, sift_derived_classify_leaf,
-    sift_pg_pp_note_stat, sift_preagg_cd_slot, sift_r3_pg_count_index_scan,
+    pp_preagg_cd_granule_digest, rel_info, run_pg_res, sift_derived_classify_leaf, sift_pg_pp_note_stat,
+    sift_preagg_cd_slot, sift_r3_pg_count_index_scan,
 };
 use super::source::{derived_payload_slot, preagg_dv_current, preagg_offer_reads_partials, preagg_record_covers_offer};
 use super::source_ledger::{
@@ -18,7 +18,6 @@ use super::source_ledger::{
 };
 use crate::abi_readers::part_hdr_dims;
 use crate::common::call_eb;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -32,10 +31,12 @@ use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_snap_xmin};
+use sift_pg_f2_storage::storage::preagg::v2_read::section::open_section;
 #[inline]
 pub(crate) unsafe fn read_dv_mask64(
     dv: *const c_void,
@@ -75,18 +76,16 @@ pub(crate) const fn cd_equal(a: [u64; 3], b: [u64; 3]) -> bool {
 pub(crate) unsafe fn cd_matches_offer_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     att_bloom: u64,
     inputs: *const u8,
 ) -> Result<(bool, bool), SiftError> {
     unsafe {
-        let or = &*o;
-        let offer = crate::views::OfferView::from_ref(or);
         let applied = if let Some(rr) = record.as_ref()
             && (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0
         {
             let cd = stored_cd_inner(stored, record)?;
-            cd_slot_digest(cd.cast(), derived_payload_slot(rr, or.g))
+            cd_slot_digest(cd.cast(), derived_payload_slot(rr, o.g()))
         } else {
             [0; 3]
         };
@@ -95,12 +94,12 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         let eff_bloom = if has_applied || inputs.is_null() { sr_opt.map_or(0, |s| s.att_bloom) } else { att_bloom };
         let eff_inputs =
             if has_applied || inputs.is_null() { sr_opt.map_or(ptr::null(), |s| s.inputs) } else { inputs.cast() };
-        let rel_patch = sr_opt.is_some() && (offer.patch_attnum_bloom() & eff_bloom) != 0;
+        let rel_patch = sr_opt.is_some() && (o.patch_attnum_bloom() & eff_bloom) != 0;
         if !rel_patch && !has_applied {
             return Ok((true, false));
         }
         let cur = cd_granule_digest(
-            or.patch.cast(),
+            o.patch_ptr(),
             eff_bloom,
             eff_inputs.cast(),
             (*stored).binding.store.cast_const().cast(),
@@ -112,40 +111,36 @@ pub(crate) unsafe fn cd_matches_offer_inner(
     }
 }
 #[inline]
-pub(crate) fn elem_gran_live_ok(sr: &CSiftPreaggStored, offer: &crate::views::OfferView<'_>) -> bool {
+pub(crate) fn elem_gran_live_ok(sr: &CSiftPreaggStored, offer: &GranuleOffer<'_>) -> bool {
     sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
         || (sr.granularity == super::abi::SIFT_PREAGG_PART && offer.desc().is_some_and(|d| d.ngranules == 1))
 }
 pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     att_bloom: u64,
     inputs: *const u8,
 ) -> bool {
     unsafe {
         run_pg_res(false, || {
-            let Some(offer) = crate::views::OfferView::from_raw(o) else {
-                return Ok(false);
-            };
             let Some(sr) = stored.as_ref() else {
                 return Ok(false);
             };
-            if !sr.live || !elem_gran_live_ok(sr, &offer) {
+            if !sr.live || !elem_gran_live_ok(sr, &o) {
                 return Ok(false);
             }
-            if offer.pend_hit() || !cd_matches_offer_inner(stored, record, o, att_bloom, inputs)?.0 {
+            if o.pend_hit() || !cd_matches_offer_inner(stored, record, o, att_bloom, inputs)?.0 {
                 return Ok(true);
             }
-            let or = offer.raw();
             let has_src_dead = record.as_ref().is_some_and(|r| r.link.src_ndead > 0);
-            if !or.dead.is_null() || has_src_dead {
+            if o.has_dead() || has_src_dead {
                 let mut dead = [0u64; SIFT_DV_MASK_WORDS];
                 let mut prior = [0u64; SIFT_DV_MASK_WORDS];
-                let nwords = offer.gd().map_or(SIFT_DV_MASK_WORDS, |gd| (usize::from(gd.nrows) + 63) / 64);
+                let nwords = o.gd().map_or(SIFT_DV_MASK_WORDS, |gd| (usize::from(gd.nrows) + 63) / 64);
                 if has_src_dead {
                     let rr = &*record;
-                    if offer.gd().is_none()
+                    if o.gd().is_none()
                         || (rr.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV)) != 0
                     {
                         return Ok(true);
@@ -157,8 +152,8 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                         let _ = read_dv_mask64(bg, ptr::null_mut(), &mut prior)?;
                     }
                 }
-                if !or.dead.is_null() {
-                    let _ = read_dv_mask64(or.dead, or.snap, &mut dead)?;
+                if o.has_dead() {
+                    let _ = read_dv_mask64(o.dead(), o.snap(), &mut dead)?;
                 }
                 return Ok(dead[..nwords] != prior[..nwords]);
             }
@@ -169,7 +164,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
 unsafe fn packed_granule_current(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     mask: &[u64; SIFT_DV_MASK_WORDS],
     dead: u32,
 ) -> Result<bool, SiftError> {
@@ -193,25 +188,23 @@ unsafe fn packed_granule_current(
 }
 pub(crate) unsafe fn stored_granule_why_inner(
     stored: *mut CSiftPreaggStored,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<(*const SiftDerivedRecord, u32), SiftError> {
     unsafe {
         let sr = &mut *stored;
-        let or = &*o;
         let mut mask = [0u64; SIFT_DV_MASK_WORDS];
-        let dead = if !or.dead.is_null() { u32::from(read_dv_mask64(or.dead, or.snap, &mut mask)?) } else { 0 };
-        if sift_preagg_has_pending_row(o.cast()) {
+        let dead = if o.has_dead() { u32::from(read_dv_mask64(o.dead(), o.snap(), &mut mask)?) } else { 0 };
+        if sift_preagg_has_pending_row(o.as_ptr().cast()) {
             return Ok((ptr::null(), SIFT_PREAGG_FB_PENDING_DELETE));
         }
-        let offer = crate::views::OfferView::from_ref(or);
-        let patch_touches_stored = (offer.patch_attnum_bloom() & sr.att_bloom) != 0;
-        if !or.px.is_null() && patch_touches_stored {
+        let patch_touches_stored = (o.patch_attnum_bloom() & sr.att_bloom) != 0;
+        if !o.px().is_null() && patch_touches_stored {
             return Ok((ptr::null(), SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE));
         }
         if !stored_ensure_ledger_inner(stored)? {
             return Ok((ptr::null(), SIFT_PREAGG_FB_OPEN_FAILED));
         }
-        let Some(desc) = offer.desc() else {
+        let Some(desc) = o.desc() else {
             return Ok((ptr::null(), SIFT_PREAGG_FB_PART_NOT_STORED));
         };
         let rec = if sr.granularity != SIFT_PREAGG_GRANULE && sr.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
@@ -219,11 +212,11 @@ pub(crate) unsafe fn stored_granule_why_inner(
             let Some(rr) = r.as_ref().filter(|rr| rr.link.derived_gen != 0) else {
                 return Ok((ptr::null(), SIFT_PREAGG_FB_PART_NOT_STORED));
             };
-            if !preagg_record_covers_offer(&*stored, rr, &offer) {
+            if !preagg_record_covers_offer(&*stored, rr, &o) {
                 return Ok((ptr::null(), SIFT_PREAGG_FB_RECORD_UNCOVERED));
             }
-            if offer.gd().is_none()
-                || !((rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 || preagg_offer_reads_partials(&*stored, rr, &offer))
+            if o.gd().is_none()
+                || !((rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 || preagg_offer_reads_partials(&*stored, rr, &o))
             {
                 if patch_touches_stored {
                     return Ok((ptr::null(), SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED));
@@ -235,7 +228,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             }
             r
         } else {
-            let r = stored_record(stored, desc.part_gen, offer.g(), false)?;
+            let r = stored_record(stored, desc.part_gen, o.g(), false)?;
             if r.as_ref().is_none_or(|rr| rr.link.derived_gen == 0) {
                 return Ok((ptr::null(), SIFT_PREAGG_FB_GRANULE_NOT_STORED));
             }
@@ -243,14 +236,10 @@ pub(crate) unsafe fn stored_granule_why_inner(
         };
         let rr = &*rec;
         if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0 || patch_touches_stored {
-            let cur = cd_granule_digest(
-                or.patch.cast(),
-                sr.att_bloom,
-                sr.inputs.cast(),
-                sr.binding.store.cast_const().cast(),
-            )?;
+            let cur =
+                cd_granule_digest(o.patch_ptr(), sr.att_bloom, sr.inputs.cast(), sr.binding.store.cast_const().cast())?;
             let cd = stored_cd_inner(stored, rec)?;
-            let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, offer.g()));
+            let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, o.g()));
             if !cd_equal(cur, applied) {
                 return Ok((ptr::null(), SIFT_PREAGG_FB_COL_DELTA_MISMATCH));
             }
@@ -266,7 +255,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         }
         if dead != 0
             && (rr.link.src_dv_gen != desc.dv_gen
-                || sift_vis_part_class(or.desc.cast(), false, sift_vis_snap_xmin(or.snap)) > SIFT_VIS_PART_SETTLED_DV)
+                || sift_vis_part_class(o.desc_ptr(), false, sift_vis_snap_xmin(o.snap())) > SIFT_VIS_PART_SETTLED_DV)
         {
             return Ok((ptr::null(), SIFT_PREAGG_FB_DV_UNSETTLED));
         }
@@ -276,11 +265,10 @@ pub(crate) unsafe fn stored_granule_why_inner(
 pub unsafe fn sift_preagg_record_section(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> u16 {
-    if let (Some(st), Some(rec), Some(offer)) =
-        (unsafe { stored.as_ref() }, unsafe { record.as_ref() }, unsafe { crate::views::OfferView::from_raw(o) })
-        && preagg_offer_reads_partials(st, rec, &offer)
+    if let (Some(st), Some(rec)) = unsafe { (stored.as_ref(), record.as_ref()) }
+        && preagg_offer_reads_partials(st, rec, o)
     {
         SEC_PREAGG_ROLLUP
     } else {
@@ -292,23 +280,22 @@ pub unsafe extern "C" fn sift_preagg_record_open(
     rel: *mut HostRel,
     part: *const u8,
     record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> *mut c_void {
     unsafe {
         run_pg_res(ptr::null_mut(), || {
-            let tag = sift_preagg_record_section(stored, record, o);
-            Ok(pp_preagg_part_open_section(rel.cast(), part.cast(), u64::from(tag))?.cast())
+            Ok(open_section(rel, part.cast(), sift_preagg_record_section(stored, record, o))?.cast())
         })
     }
 }
 pub unsafe extern "C" fn sift_preagg_elem_granule(
     stored: *mut CSiftPreaggStored,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> *const SiftDerivedRecord {
     unsafe {
         run_pg_res(ptr::null(), || {
-            let (sr, or) = (&*stored, &*o);
-            let offer = crate::views::OfferView::from_ref(or);
+            let (sr, or) = (&*stored, o);
+            let offer = or;
             let rel_patch = (offer.patch_attnum_bloom() & sr.att_bloom) != 0;
             let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
                 pruned: false,
@@ -321,14 +308,14 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
                 cd_matches: false,
                 prior_cd_ready: false,
                 has_col_delta: rel_patch,
-                has_dv_delta: !or.dead.is_null() || offer.pend_hit(),
+                has_dv_delta: or.has_dead() || offer.pend_hit(),
                 baseline_valid: true,
                 has_rel_edit: false,
                 delta_bounded: true,
             });
             if cov == SIFT_COV_CORRECT {
                 let mut dummy: CSiftDeltaStats = FromZeros::new_zeroed();
-                return live_record_inner(stored, or.desc.cast(), or.g, &mut dummy);
+                return live_record_inner(stored, or.desc_ptr(), or.g(), &mut dummy);
             }
             Ok(stored_granule_why_inner(stored, o)?.0)
         })
@@ -389,7 +376,7 @@ pub(crate) unsafe fn live_parts_inner(
     base: *mut c_void,
     store: *mut sift_pg_table::types::CSiftF2Store,
     plan: *mut *const CSiftPlanSnapshot,
-    filter: &CSiftF2GranOffer,
+    filter: &GranuleOffer<'_>,
     coverage: *mut CSiftDeltaStats,
 ) -> Result<(*mut CLivePart, c_int, c_int), SiftError> {
     unsafe {
@@ -397,7 +384,7 @@ pub(crate) unsafe fn live_parts_inner(
             return Ok((ptr::null_mut(), 0, 0));
         }
         let sr = &*stored;
-        let snap = filter.snap;
+        let snap = filter.snap();
         let is_table = heap == base.cast();
         let host_s = super::abi::CSiftAggProjHost::for_base(
             if is_table { ptr::null_mut() } else { heap },
@@ -435,7 +422,7 @@ pub(crate) unsafe fn live_parts_inner(
             // delete-tracking readiness on its heap.
             let del_heard =
                 vis == SPV_LIVE_DV && (is_table || pp_f2_deletes_heard(base.cast(), heap.cast(), snap.cast())?);
-            let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
+            let meets_pend = !sr.live && sift_proj_part_meets_pend(&*d.cast(), (!px.is_null()).then(|| &*px.cast()));
             let tail_ref = plan_view.tail(seg);
             let has_pdel_and_cd = !is_table && !px.is_null() && tail_ref.is_some_and(|t| t.has_col_delta);
             if !live_part_eligible(

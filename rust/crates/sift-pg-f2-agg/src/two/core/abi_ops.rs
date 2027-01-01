@@ -1,20 +1,24 @@
 use super::abi::*;
-use crate::preagg::cells::{CSiftPreaggDistRef, CSiftPreaggMeasure, CSiftPreaggSketchRef};
+use crate::preagg::cells::CSiftPreaggMeasure;
 pub(crate) use crate::preagg::cells::{pag_group, pag_measure};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
+use sift_f2_agg::bound_agg::DistSource;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::host::SiftPreaggSketchRef;
+use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
-use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggPart, CPreaggSpan};
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggSpan;
 #[inline]
 pub unsafe fn pag_fact_count(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> u64 {
     unsafe { core::ptr::read_unaligned(grp.byte_add(cd.fact_offset()).cast::<u64>()) }
@@ -50,10 +54,10 @@ pub unsafe fn pag_dist_ref(
     grp: *const CSiftPreaggGroupHdr,
     d: c_int,
     b: c_int,
-) -> *const CSiftPreaggDistRef {
-    let base = cd.fact_offset() + cd.fact_size() + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>();
+) -> *const SiftPreaggDistRef {
+    let base = cd.fact_offset() + cd.fact_size() + (cd.nsketches as usize) * size_of::<SiftPreaggSketchRef>();
     let slot = if cd.bin_meas != 0 { (d as usize) * 6 + (b as usize) } else { d as usize };
-    unsafe { grp.byte_add(base).cast::<CSiftPreaggDistRef>().add(slot) }
+    unsafe { grp.byte_add(base).cast::<SiftPreaggDistRef>().add(slot) }
 }
 #[inline]
 pub unsafe fn two_preagg_cell_fcnt(
@@ -85,13 +89,6 @@ pub const fn agg_class(typid: u32) -> u32 {
     }
 }
 #[inline]
-pub fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
-    usize::try_from(leaf)
-        .ok()
-        .and_then(|i| unsafe { opt_slice(o.phys, i + 1) }.get(i).copied())
-        .map_or(leaf, c_int::from)
-}
-#[inline]
 pub const fn zone_has_int_range(z: &CSiftZone) -> bool {
     (z.flags & 0x30) == 0 && (z.flags & 0x1) == 0
 }
@@ -112,11 +109,10 @@ pub const fn is_any_month_dim(kind: u8) -> bool {
     matches!(kind, 4 | 5 | 6 | 13 | 14)
 }
 #[inline]
-pub const fn stored_slot(record: *const SiftDerivedRecord, g: u32) -> u32 {
-    if record.is_null() {
+pub const fn stored_slot(record: Option<&SiftDerivedRecord>, g: u32) -> u32 {
+    let Some(rec) = record else {
         return g;
-    }
-    let rec = unsafe { &*record };
+    };
     let off = if (rec.link.flags & TWO_DERIVED_PAYLOAD_SLICE) != 0 { rec.payload_slice & 0xFFFF } else { 0 };
     off.wrapping_add(g.wrapping_sub(rec.granule))
 }
@@ -139,14 +135,13 @@ pub const fn gran_nulls_none_have_mask(gn: &SiftPreaggGranNulls, flags: u32, mas
     (gn.pat[1] & mask) == 0
 }
 pub fn record_unit(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    desc: *const CSiftPartDesc,
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
+    desc: Option<&SiftPartDesc>,
 ) -> u32 {
-    if stored.is_null() || record.is_null() || desc.is_null() {
+    let (Some(st), Some(rec), Some(d)) = (stored, record, desc) else {
         return 0;
-    }
-    let (st, rec, d) = unsafe { (&*stored, &*record, &*desc) };
+    };
     if st.granularity == TWO_PREAGG_GRANULE || st.has_lookup {
         return 2;
     }
@@ -184,23 +179,21 @@ pub fn record_unit(
     0
 }
 #[inline]
-pub(crate) fn offer_read_gen(record: Option<&SiftDerivedRecord>, offer: &crate::views::OfferView<'_>) -> u64 {
+pub(crate) fn offer_read_gen(record: Option<&SiftDerivedRecord>, offer: &GranuleOffer<'_>) -> u64 {
     record.map_or_else(|| offer.read_gen(), |rec| rec.link.derived_gen)
 }
 #[inline]
 pub fn offer_reads_partials(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    o: &CSiftF2GranOffer,
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
+    o: &GranuleOffer<'_>,
 ) -> bool {
-    if stored.is_null() || record.is_null() {
-        return false;
-    }
-    let offer = unsafe { crate::views::OfferView::from_ref(o) };
-    let (Some(_), Some(d)) = (offer.gd(), offer.desc()) else {
+    let (Some(st), Some(rec)) = (stored, record) else {
         return false;
     };
-    let (st, rec) = unsafe { (&*stored, &*record) };
+    let (Some(_), Some(d)) = (o.gd(), o.desc()) else {
+        return false;
+    };
     if st.has_lookup || (rec.link.flags & TWO_DERIVED_PART_PARTIALS) == 0 {
         return false;
     }
@@ -210,31 +203,34 @@ pub fn offer_reads_partials(
     let dv_cur = (rec.link.flags & TWO_DERIVED_UNSETTLED_DV) == 0
         && rec.link.src_dv_gen == if d.dv_blk == u32::MAX { 0 } else { u64::from(d.dv_gen) }
         && u64::from(rec.link.src_ndead) == d.ndead;
-    record_unit(stored, record, core::ptr::from_ref(d).cast()) == 1
+    record_unit(Some(st), Some(rec), Some(d)) == 1
         && (st.ledger.header.link_mode == TWO_DERIVED_GRANULE_LINKS
             || !dv_cur
             || (rec.link.flags & TWO_DERIVED_BATCH_CD) != 0)
 }
 #[inline]
 pub fn record_covers_offer(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    o: &CSiftF2GranOffer,
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
+    o: &GranuleOffer<'_>,
 ) -> bool {
-    let unit = record_unit(stored, record, o.desc.cast::<CSiftPartDesc>());
-    if o.gd.is_null() {
+    let unit = record_unit(stored, record, o.desc());
+    if o.gd().is_none() {
         unit == 1 || unit == 3
     } else {
         unit == 2 || unit == 3 || offer_reads_partials(stored, record, o)
     }
 }
 #[inline]
-pub fn dead_baked(stored: *const CSiftPreaggStored, record: *const SiftDerivedRecord, o: &CSiftF2GranOffer) -> bool {
-    if stored.is_null() || record.is_null() {
+pub fn dead_baked(
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
+    o: &GranuleOffer<'_>,
+) -> bool {
+    let (Some(st), Some(rec)) = (stored, record) else {
         return false;
-    }
-    let rec = unsafe { &*record };
-    (rec.link.flags & TWO_DERIVED_BATCH_DV) != 0 || offer_reads_partials(stored, record, o)
+    };
+    (rec.link.flags & TWO_DERIVED_BATCH_DV) != 0 || offer_reads_partials(Some(st), Some(rec), o)
 }
 #[inline]
 pub fn conn_stamp_apply_cert(cert: &SiftConnStamp, cur: &mut SiftConnStamp, replace: bool) {
@@ -255,39 +251,36 @@ fn apply_lookup_stamp_pair(
 }
 #[inline]
 pub fn apply_lookup_cert(
-    ledger: *const SiftDerivedLedger,
-    record: *const SiftDerivedRecord,
+    ledger: Option<&SiftDerivedLedger>,
+    record: Option<&SiftDerivedRecord>,
     entity_stamp: &mut SiftConnStamp,
     lookup_stamp: &mut SiftConnStamp,
 ) {
-    unsafe {
-        let rec_r = record.as_ref();
-        let rec_has_lookup =
-            rec_r.is_some_and(|r| (r.link.flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0);
-        let led_r = ledger.as_ref().filter(|l| l.lookup_certified);
-        if let Some(l) = led_r {
-            apply_lookup_stamp_pair(&l.certified_lookup, entity_stamp, lookup_stamp, !rec_has_lookup);
-        }
-        if rec_has_lookup && let Some(r) = rec_r {
-            apply_lookup_stamp_pair(&r.lookup_stamp, entity_stamp, lookup_stamp, led_r.is_none());
-        }
+    let rec_has_lookup =
+        record.is_some_and(|r| (r.link.flags & (TWO_DERIVED_GRANULE_PAYLOAD | TWO_DERIVED_LOOKUP_STAMPS)) != 0);
+    let led_r = ledger.filter(|l| l.lookup_certified);
+    if let Some(l) = led_r {
+        apply_lookup_stamp_pair(&l.certified_lookup, entity_stamp, lookup_stamp, !rec_has_lookup);
+    }
+    if rec_has_lookup && let Some(r) = record {
+        apply_lookup_stamp_pair(&r.lookup_stamp, entity_stamp, lookup_stamp, led_r.is_none());
     }
 }
 #[inline]
-pub fn vstr_make(ptr: *const u8, len: u32) -> CTwoKeyValue {
+pub fn vstr_make(bytes: &[u8]) -> CTwoKeyValue {
     let mut kv = CTwoKeyValue::default();
+    let len = bytes.len() as u32;
     let dst = kv.words.as_mut_ptr().cast::<u8>();
+    // SAFETY: `kv.words` is 16 bytes (4-byte len + 12-byte inline or 4-byte prefix + 8-byte ptr).
     unsafe {
         dst.cast::<u32>().write(len);
         if len <= 12 {
-            if len > 0 && !ptr.is_null() {
-                sift_pg_base::guard::copy_opt(ptr, dst.add(4), len as usize);
+            if len > 0 {
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.add(4), bytes.len());
             }
         } else {
-            if !ptr.is_null() {
-                sift_pg_base::guard::copy_opt(ptr, dst.add(4), 4);
-            }
-            dst.add(8).cast::<*const u8>().write(ptr);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.add(4), 4);
+            dst.add(8).cast::<*const u8>().write(bytes.as_ptr());
         }
     }
     kv
@@ -347,7 +340,7 @@ pub fn fallback_work(uncovered_nf: i32, elem_only: bool, extra_checks: i32, gran
 pub fn reads_for_aggs(
     cd: &CSiftPreaggCubeDesc,
     aggs: &[CSiftAggCall],
-    meas_idx: &[c_int],
+    meas_idx: impl Iterator<Item = c_int>,
     nn_meas: c_int,
     has_bin: bool,
     has_dist: bool,
@@ -361,8 +354,7 @@ pub fn reads_for_aggs(
         per_fact,
         _pad0: [0; 31],
     };
-    for (j, a) in aggs.iter().enumerate() {
-        let m = meas_idx.get(j).copied().unwrap_or(-1);
+    for (a, m) in aggs.iter().zip(meas_idx) {
         if (0..TWO_MAX_MEAS as c_int).contains(&m) {
             let bit = 1u32 << (m as u32);
             reads.meas |= bit;
@@ -381,104 +373,6 @@ pub fn reads_for_aggs(
         reads.meas |= 1u32 << (cd.bin_meas as u32 - 1);
     }
     reads
-}
-#[repr(C, align(8))]
-struct CDerivedListHdrView {
-    _pad0: [u8; 40],
-    entity_stamp: SiftConnStamp,
-    lookup_relid: u32,
-    _pad1: [u8; 28],
-    lookup_stamp: SiftConnStamp,
-    fk_leaf: i16,
-    list_group1: u16,
-    bypass_leaf: i16,
-    n_out: u16,
-    raw_key_leaf: [i16; 2],
-    out_attnum: [i16; 2],
-    _pad2: [u8; 48],
-}
-const _: () = {
-    assert!(
-        size_of::<CDerivedListHdrView>() == size_of::<sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr>()
-    );
-    assert!(offset_of!(CDerivedListHdrView, entity_stamp) == 40);
-    assert!(offset_of!(CDerivedListHdrView, lookup_relid) == 56);
-    assert!(offset_of!(CDerivedListHdrView, lookup_stamp) == 88);
-    assert!(offset_of!(CDerivedListHdrView, fk_leaf) == 104);
-    assert!(offset_of!(CDerivedListHdrView, list_group1) == 106);
-    assert!(offset_of!(CDerivedListHdrView, bypass_leaf) == 108);
-    assert!(offset_of!(CDerivedListHdrView, n_out) == 110);
-    assert!(offset_of!(CDerivedListHdrView, raw_key_leaf) == 112);
-    assert!(offset_of!(CDerivedListHdrView, out_attnum) == 116);
-};
-#[inline]
-fn dlh_view(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> &CDerivedListHdrView {
-    unsafe { &*ptr::from_ref(h).cast::<CDerivedListHdrView>() }
-}
-#[inline]
-pub unsafe fn dlp_source(dlp: *const SiftDerivedListPart) -> *mut c_void {
-    unsafe { (&*dlp).source.cast() }
-}
-#[inline]
-pub unsafe fn dlp_preagg(dlp: *const SiftDerivedListPart) -> *const CPreaggPart {
-    unsafe { (&*dlp).preagg.cast() }
-}
-#[inline]
-pub unsafe fn dlp_where(dlp: *const SiftDerivedListPart) -> *const c_char {
-    unsafe { (&*dlp).where_str.cast() }
-}
-#[inline]
-pub unsafe fn dlp_lookup_stale(dlp: *const SiftDerivedListPart) -> bool {
-    unsafe { (&*dlp).lookup_stale }
-}
-#[inline]
-pub unsafe fn dlp_set_lookup_stale(dlp: *mut SiftDerivedListPart, v: bool) {
-    unsafe { (&mut *dlp).lookup_stale = v };
-}
-#[inline]
-pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
-    unsafe { (&mut *dlp).mvcc_cached = v };
-}
-#[inline]
-pub unsafe fn dlh_entity_stamp_mut(
-    h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> *mut SiftConnStamp {
-    unsafe { &raw mut (&mut *h.cast::<CDerivedListHdrView>()).entity_stamp }
-}
-#[inline]
-pub unsafe fn dlh_lookup_stamp_mut(
-    h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
-) -> *mut SiftConnStamp {
-    unsafe { &raw mut (&mut *h.cast::<CDerivedListHdrView>()).lookup_stamp }
-}
-#[inline]
-pub unsafe fn dlh_lookup_relid(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> u32 {
-    dlh_view(h).lookup_relid
-}
-#[inline]
-pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    i32::from(dlh_view(h).fk_leaf)
-}
-#[inline]
-pub unsafe fn dlh_list_group1(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    i32::from(dlh_view(h).list_group1)
-}
-#[inline]
-pub unsafe fn dlh_bypass_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    i32::from(dlh_view(h).bypass_leaf)
-}
-#[inline]
-pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> usize {
-    usize::from(dlh_view(h).n_out).min(2)
-}
-#[inline]
-pub unsafe fn dlh_raw_key_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> [i32; 2] {
-    let a = dlh_view(h).raw_key_leaf;
-    [i32::from(a[0]), i32::from(a[1])]
-}
-#[inline]
-pub unsafe fn dlh_out_attnum(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> [i16; 2] {
-    dlh_view(h).out_attnum
 }
 pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     if list.is_null() {
@@ -539,9 +433,9 @@ unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
             mark(d);
         }
         if let Some(plan) = ctx.plan.as_ref() {
-            for j in 0..(plan.naggs.max(0) as usize).min(pb.dist.len()) {
-                if pb.dist_mode[j] == TWO_DIST_SRC_DIM {
-                    mark(pb.dist[j]);
+            for agg in pb.aggs.iter().take(plan.naggs.max(0) as usize) {
+                if let DistSource::Dim(d) = agg.dist {
+                    mark(d);
                 }
             }
         }
@@ -561,7 +455,7 @@ unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
 }
 unsafe fn two_cd_filter_rs(
     ctx: &CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     reads: &crate::preagg::core::CSiftPreaggReads,
     att_bloom_out: &mut u64,
@@ -586,12 +480,12 @@ unsafe fn two_cd_filter_rs(
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup
-            || o.as_ref().is_some_and(|or| !or.phys.is_null())
+            || o.is_remapped()
             || (cdr.nsketches > 0 && reads_sketches)
         {
             return;
         }
-        let store = &*st.binding.store.cast::<crate::map::abi::CMapF2Store>();
+        let store = &*st.binding.store.cast::<crate::map::abi::CSiftF2Store>();
         if store.ncols <= 0 {
             return;
         }
@@ -639,23 +533,26 @@ unsafe fn two_cd_filter_rs(
             }
         }
         let fact_quals = u.spec.as_ref().map_or(ptr::null_mut(), |s| s.fact_quals.cast());
-        crate::map::bound::cd::cd_mark_quals_and_filter(
-            st.index,
-            fact_quals,
-            st.inputs,
-            st.att_bloom,
-            st.binding.leaf,
-            store,
-            &mut used,
-            att_bloom_out,
-            inputs_out,
+        crate::common::or_err(
             err,
+            crate::map::bound::cd::cd_mark_quals_and_filter(
+                st.index,
+                fact_quals,
+                st.inputs,
+                st.att_bloom,
+                st.binding.leaf,
+                store,
+                &mut used,
+                att_bloom_out,
+                inputs_out,
+            ),
+            (),
         );
     }
 }
 pub unsafe fn call_elem_live_subtract(
     ctx: &CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
     reads: &crate::preagg::core::CSiftPreaggReads,
@@ -696,8 +593,14 @@ pub unsafe fn alloc_typed_mcxt<T>(
     err: &mut sift_abi::SiftErrBuf,
 ) -> *mut T {
     unsafe {
-        crate::two::core::pg::sift_f2pg_two_mcxt_alloc(cx, count * core::mem::size_of::<T>(), align, zero, err)
-            .cast::<T>()
+        crate::two::core::pg::sift_f2pg_two_mcxt_alloc(
+            cx.as_ref(),
+            count * core::mem::size_of::<T>(),
+            align,
+            zero,
+            Some(err),
+        )
+        .cast::<T>()
     }
 }
 pub unsafe fn apply_dlp_lookup_cert(
@@ -707,12 +610,7 @@ pub unsafe fn apply_dlp_lookup_cert(
 ) {
     unsafe {
         let ledger = stored.as_ref().map_or(ptr::null(), |s| &raw const s.ledger);
-        apply_lookup_cert(
-            ledger,
-            record,
-            &mut *dlh_entity_stamp_mut(&mut dlp.hdr),
-            &mut *dlh_lookup_stamp_mut(&mut dlp.hdr),
-        );
+        apply_lookup_cert(ledger.as_ref(), record.as_ref(), &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
     }
 }
 pub unsafe fn check_derived_mvcc(
@@ -738,8 +636,8 @@ pub unsafe fn check_derived_mvcc(
         if crate::common::err_failed(err) {
             return false;
         }
-        dlp_set_lookup_stale(dlp, !mvcc_ok);
-        !dlp_lookup_stale(dlp) || {
+        (*dlp).lookup_stale.set(!mvcc_ok);
+        mvcc_ok || {
             let mut matched = false;
             sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_mvcc_bypass(
                 dlp.cast(),

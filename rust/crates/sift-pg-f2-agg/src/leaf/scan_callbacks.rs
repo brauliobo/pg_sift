@@ -10,7 +10,7 @@ use crate::scan::frontier::{
     sift_r3_rs_walk_units_frontier,
 };
 use crate::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
-use crate::scan::layout::IndexScanPrefix;
+use crate::scan::layout::{ScanState, scan_state};
 use crate::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos, sift_r3_rs_f2_scan_sort_put,
 };
@@ -156,7 +156,7 @@ pub unsafe fn sift_f2_prefetch_window(
         pg_global::call(|eb| {
             pa_prefetch_window_impl(
                 rel,
-                s,
+                ScanState::of(s),
                 pin.cast(),
                 pp,
                 schema.cast(),
@@ -184,7 +184,11 @@ pub unsafe fn sift_f2_part_dicts_answer(
     pin: *mut CSiftF2PartPin,
     px: *const sift_abi::HostPendingIndex,
 ) -> bool {
-    unsafe { run_pg_ret(ptr::null_mut(), false, |eb| pa_part_dicts_answer_impl(rel, s, hcd, pin.cast(), px, eb)) }
+    unsafe {
+        run_pg_ret(ptr::null_mut(), false, |eb| {
+            pa_part_dicts_answer_impl(rel, ScanState::of(s), hcd, pin.cast(), px, eb)
+        })
+    }
 }
 pub unsafe fn sift_f2_zones_answer(
     rel: *mut sift_abi::HostRel,
@@ -195,28 +199,30 @@ pub unsafe fn sift_f2_zones_answer(
     d: *const CSiftPartDesc,
     px: *const sift_abi::HostPendingIndex,
 ) -> bool {
-    unsafe { run_pg_ret(ptr::null_mut(), false, |eb| pa_zones_answer_impl(rel, s, pin.cast(), hcd, d, px, eb)) }
+    unsafe {
+        run_pg_ret(ptr::null_mut(), false, |eb| pa_zones_answer_impl(rel, ScanState::of(s), pin.cast(), hcd, d, px, eb))
+    }
 }
 pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
     unsafe {
-        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
-        run_pg_ret(ptr::null_mut(), false, |eb| sift_r3_rs_f2_ord_gettuple(scan, s, dir, eb))
+        let state = scan_state(scan.cast());
+        run_pg_ret(ptr::null_mut(), false, |eb| sift_r3_rs_f2_ord_gettuple(scan, state, dir, eb))
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     unsafe {
-        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let state = scan_state(scan.cast());
         pg_global::call(|eb| {
-            sift_r3_rs_f2_ord_markpos(s, eb);
+            sift_r3_rs_f2_ord_markpos(state, eb);
             err_status(eb)
         });
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     unsafe {
-        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let state = scan_state(scan.cast());
         pg_global::call(|eb| {
-            sift_r3_rs_f2_ord_restrpos(scan, s, eb);
+            sift_r3_rs_f2_ord_restrpos(scan, state, eb);
             err_status(eb)
         });
     }
@@ -317,7 +323,7 @@ pub unsafe fn sift_f2_scan_stride_begin(
     pp: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_scan_stride_begin(rel, s, pin.cast(), pp, eb));
+        pg_global::call(|eb| sift_r3_rs_scan_stride_begin(rel, ScanState::of(s), pin.cast(), pp, eb));
     }
 }
 pub unsafe fn sift_f2_scan_stride_mask(
@@ -342,7 +348,9 @@ pub unsafe fn sift_f2_scan_point(
 ) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_scan_point(rel, s, schema.cast(), pin.cast(), patched, cands, &mut r, eb));
+        pg_global::call(|eb| {
+            sift_r3_rs_scan_point(rel, ScanState::of(s), schema.cast(), pin.cast(), patched, cands, &mut r, eb)
+        });
     }
     r
 }
@@ -383,7 +391,7 @@ pub unsafe fn sift_f2_scan_pinned_frontier(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_scan_pinned_frontier(rel, s, schema, pin.cast(), pp, spans, nspans, px, snap, eb);
+            sift_r3_rs_scan_pinned_frontier(rel, ScanState::of(s), schema, pin.cast(), pp, spans, nspans, px, snap, eb);
             err_status(eb)
         });
     }

@@ -2,12 +2,11 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggParScan;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::pred_ext::fnv1a_64;
 use sift_pg_base::c::sift_host_free;
 pub(crate) use sift_pg_base::guard::opt_slice as slice_from_raw_opt;
 pub(crate) use sift_pg_base::guard::opt_slice_mut as slice_from_raw_mut_opt;
-use sift_pg_base::pg::mem::{alloc_typed_in, grow_typed};
 #[inline]
 pub(crate) unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
@@ -61,24 +60,6 @@ pub(crate) unsafe fn make_sift_vec(
         .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(r#type))
     }
 }
-pub(crate) unsafe fn ensure_u32_buf(
-    pcx: *mut HostMemCtx,
-    buf: *mut *mut u32,
-    cap: *mut u32,
-    need: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if need > *cap {
-            *buf = if (*buf).is_null() {
-                alloc_typed_in(pcx, need as usize, false)?
-            } else {
-                grow_typed(*buf, need as usize)?
-            };
-            *cap = need;
-        }
-    }
-    Ok(())
-}
 #[inline]
 pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
     sift_f2_agg::preagg::source_rank::preagg_trunc_stride(kind)
@@ -100,18 +81,16 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool;
     pub(crate) fn two_preagg_batch_flush(arg: *mut c_void);
-    pub(crate) fn two_preagg_close_stored(ctx: *mut sift_abi::handles::TwoPreaggCtx);
-    pub(crate) fn two_preagg_open_stored(ctx: *mut sift_abi::handles::TwoPreaggCtx);
-    pub(crate) fn two_preagg_try_granule(arg: *mut c_void, o: *const crate::preagg::elem_month::CSiftF2GranOffer) -> bool;
+    pub(crate) fn two_preagg_try_granule(arg: *mut c_void, o: &sift_pg_f2_storage::host::GranuleOffer<'_>) -> bool;
 }
-pub(crate) use sift_pg_base::pg::externs::{TransactionIdDidCommit, get_rel_relkind, pfree};
+pub(crate) use sift_pg_base::pg::externs::{TransactionIdDidCommit, pfree};
 pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
 #[inline]
-pub(crate) fn call_eb<T>(f: impl FnOnce(*mut SiftErrBuf) -> T) -> Result<T, sift_host::SiftError> {
+pub(crate) fn call_eb<T>(f: impl FnOnce(&mut SiftErrBuf) -> T) -> Result<T, sift_host::SiftError> {
     let mut out = None;
     sift_pg_base::pg::error::pg_try(|eb| {
-        out = Some(f(eb as *mut SiftErrBuf));
+        out = Some(f(eb));
         err_status(eb)
     })?;
     out.ok_or_else(|| sift_host::SiftError::invariant("call_eb completed without output"))
@@ -200,6 +179,30 @@ pub(crate) const fn host_arg<T, U>(value: *const T) -> *mut U {
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 
+/// The filters with those at `indices` rewritten to `>= values[0]` and `<= values[1]`.
+pub(crate) fn date_bounded_preds(
+    preds: &[SiftColPred],
+    indices: [i32; 2],
+    values: [*mut SiftColValue; 2],
+) -> Vec<SiftColPred> {
+    let mut preds = preds.to_vec();
+    for ((idx, value), op) in indices.into_iter().zip(values).zip([SIFT_COL_CMP_GE, SIFT_COL_CMP_LE]) {
+        if let Some(pred) = usize::try_from(idx).ok().and_then(|k| preds.get_mut(k)) {
+            pred.op = op;
+            pred.vals = value;
+        }
+    }
+    preds
+}
+
+/// # Safety
+/// `values` must point to the two writable values of [`date_bounded_preds`].
+pub(crate) unsafe fn set_date_bounds(values: [*mut SiftColValue; 2], lo: i32, hi: i32) {
+    for (value, bound) in values.into_iter().zip([lo, hi]) {
+        unsafe { (*value).v.i = i64::from(bound) };
+    }
+}
+
 pub(crate) struct DateBounds {
     slots: [*mut SiftColPred; 2],
     saved: [SiftColPred; 2],
@@ -221,9 +224,7 @@ impl DateBounds {
     }
 
     pub(crate) fn set(&mut self, lo: i32, hi: i32) {
-        for (value, bound) in self.values.into_iter().zip([lo, hi]) {
-            unsafe { (*value).v.i = i64::from(bound) };
-        }
+        unsafe { set_date_bounds(self.values, lo, hi) };
     }
 }
 

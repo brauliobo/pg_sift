@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<76> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<72> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
@@ -64,12 +64,8 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<76> = sift_pg_base::FnTa
     crate::map::cohort_kmap::sift_rs_cohort_worth_stored as *const (),
     crate::two::fill::derived::sift_rs_derived_list_bind_part as *const (),
     crate::two::fill::derived::sift_rs_derived_list_granule_current as *const (),
-    crate::map::dim::jexpr::sift_rs_map_dim_open_rcol_expr as *const (),
     crate::map::cover::sift_rs_map_preagg_try_granule as *const (),
     crate::two::fold::par_batch::sift_rs_two_preagg_batch_flush as *const (),
-    crate::two::fill::derived::sift_rs_two_preagg_close_stored as *const (),
-    crate::two::fill::derived::sift_rs_two_preagg_open_stored as *const (),
-    crate::two::core::spine::sift_rs_two_preagg_spine_init as *const (),
     crate::two::fold::try_gran_exec::sift_rs_two_preagg_try_granule as *const (),
     crate::two::shared::run_multi::sift_rs_two_shared_flush_all_cb as *const (),
     crate::two::shared::run_multi::sift_rs_two_shared_try_gran_cb as *const (),

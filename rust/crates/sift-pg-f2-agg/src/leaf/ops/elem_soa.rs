@@ -1,11 +1,12 @@
 use crate::consts::{ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, SIFT_CARD_MAX_PREDS, SIFT_CSTAT_HAS_NDV};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::CSoaFoldView;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::CColView;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
-use crate::two::star_read::CSiftPreaggReadSpec;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,7 @@ use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
@@ -33,14 +35,14 @@ pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
     bs
 }
 pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     phys: c_int,
     hdr_io: &mut *const c_void,
     rec_io: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let mut hdr = *hdr_io;
     if hdr.is_null() {
-        let o_m = o.cast_mut();
+        let o_m = o.as_ptr().cast_mut();
         let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
         pg_try(|eb| unsafe { oa.call(eb) })?;
         let mut op = leaf::preaggregate::LazyGranuleOpenDesc::new(oa.oid0, oa.arg0.cast(), oa.arg1.cast(), oa.arg2);
@@ -304,9 +306,9 @@ static SOA_HAS_BIN: [AtomicBool; SIFT_AGG_MAX_KEYS] = [const { AtomicBool::new(f
 pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
     pa: *const c_void,
     pb: *const c_void,
-    _o: &CSiftF2GranOffer,
+    _o: &GranuleOffer<'_>,
     allow_soa_only: bool,
-    spec: *mut CSiftPreaggReadSpec,
+    spec: *mut SiftPreaggReadSpec,
     cd_out: &mut *const CSiftPreaggCubeDesc,
     dict_out: &mut *const CSiftKeyDict,
     pred_dim_out: &mut *const c_int,

@@ -3,10 +3,11 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_patch_agg_at, sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas,
     sift_f2e_pg_repatch_apply, sift_f2e_pg_repatch_view,
 };
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_f2_storage::host::GranuleOffer;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPatchCheckView {
@@ -80,16 +81,13 @@ unsafe fn leaf_patched(bloom: u64, patch_attno: *const i16, leaf: c_int) -> bool
 pub unsafe fn sift_agg_preagg_patch_answerable(
     pa: *const c_void,
     pb: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(offer) = crate::views::OfferView::from_raw(o) else {
-            return Ok(true);
-        };
-        if !offer.has_patch() {
+        if !o.has_patch() {
             return Ok(true);
         }
-        if offer.raw().patch_attno.is_null() {
+        if !o.knows_attnos() {
             return Ok(false);
         }
         let mut v = CPatchCheckView::default();
@@ -108,7 +106,7 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
                 return Ok(false);
             }
         }
-        for pred in offer.preds() {
+        for pred in o.preds() {
             if leaf_patched(v.patch_attnum_bloom, v.patch_attno, pred.col) {
                 return Ok(false);
             }
@@ -147,7 +145,7 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
 pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     pa: *const c_void,
     pb: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     gran: *mut c_void,
     dead: *const u16,
     ndead: c_int,

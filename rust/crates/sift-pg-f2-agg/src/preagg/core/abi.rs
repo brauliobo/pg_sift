@@ -1,3 +1,4 @@
+use super::misses::Misses;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
@@ -28,6 +29,7 @@ pub use sift_pg_f2_storage::storage::abi::consts::{
     SIFT_DERIVED_PAYLOAD_SLICE, SIFT_DERIVED_UNSETTLED_DV,
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_pg_table::col::api::SiftColSchema;
 pub const SIFT_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
 pub const SIFT_F24_SOA_PAG2: u64 = 1u64 << 46;
@@ -61,21 +63,6 @@ pub use sift_pg_base::abi::consts::{SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_A
 pub(crate) use sift_pg_base::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub use sift_pg_f2_storage::consts::SIFT_PAG_DIST_BM_BITS;
 pub use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggMissEntry {
-    pub slug: *const c_char,
-    pub fixable: bool,
-    pub _pad0: [u8; 7],
-    pub units: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggMisses {
-    pub relid: u32,
-    pub n: c_int,
-    pub at: [CPreaggMissEntry; 8],
-}
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggSketchSpec;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -154,9 +141,9 @@ const _: () = {
     assert!(size_of::<CKeyBatch>() == 10792);
     assert!(offset_of!(CKeyBatch, data) == 2312);
 };
-/// C-ABI mirror of `SiftAggPreagg` (`src/col/f2/agg/ffi.h`, 27152 bytes).
+/// C-ABI mirror of `SiftAggPreagg` (`postgres/include/col/f2/agg/ffi.h`), which ends before `misses`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct CSiftAggPreagg {
     pub spec: *const CSiftAggSpec,
     pub star: *const c_void,
@@ -203,8 +190,8 @@ pub struct CSiftAggPreagg {
     pub fold_acc: *mut c_void,
     pub fold_cap: u32,
     pub _pad4: u32,
-    pub misses: CSiftPreaggMisses,
     pub totals: *mut c_void,
+    pub misses: Misses,
 }
 pub use sift_pg_f2_storage::host::CSiftPreaggPart;
 const _: () = assert!(core::mem::size_of::<CSiftPreaggPart>() == 13512);
@@ -367,23 +354,6 @@ pub struct CSiftF2StoreView {
 pub use crate::preagg::elem_month::CSiftPreaggMonthDaySplit;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggGran {
-    pub ncells: u32,
-    pub granule: u32,
-    pub cells: *mut c_void,
-    pub rel: *mut sift_abi::HostRel,
-    pub pp: *const c_void,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub dist: [usize; 3],
-    pub span: *mut c_void,
-    pub borrowed: bool,
-    pub pruned_all: bool,
-    pub _pad0: [u8; 6],
-    pub read_key: u64,
-    pub soa: *mut c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedPredicate {
     pub _pad0: [u8; 8],
     pub context: *mut sift_abi::PgExprContext,
@@ -444,17 +414,15 @@ pub struct CPgPlanRelInfo {
 }
 pub use sift_pg_f2_scope::preagg::common::CSiftDerivedLeafInput;
 const _: () = {
-    assert!(size_of::<CSiftPreaggMisses>() == 200);
-    assert!(offset_of!(CSiftPreaggMisses, at) == 8);
     assert!(size_of::<CSiftPreaggReads>() == 48);
     assert!(size_of::<CSiftPreaggSketchSpec>() == 8);
     assert!(size_of::<CPaAggBind>() == 56);
     assert!(size_of::<CSiftDerivedBase>() == 32);
-    assert!(size_of::<CSiftPreaggStored>() == 7776);
-    assert!(offset_of!(CSiftPreaggStored, att_bloom) == 320);
-    assert!(offset_of!(CSiftPreaggStored, granularity) == 376);
-    assert!(offset_of!(CSiftPreaggStored, plan_layout) == 408);
-    assert!(offset_of!(CSiftPreaggStored, open_cx) == 7720);
+    assert!(size_of::<CSiftPreaggStored>() == 7816);
+    assert!(offset_of!(CSiftPreaggStored, att_bloom) == 360);
+    assert!(offset_of!(CSiftPreaggStored, granularity) == 416);
+    assert!(offset_of!(CSiftPreaggStored, plan_layout) == 448);
+    assert!(offset_of!(CSiftPreaggStored, open_cx) == 7760);
     assert!(size_of::<CPartBind>() == 5288);
     assert!(offset_of!(CPartBind, agg) == 800);
     assert!(offset_of!(CPartBind, dict) == 856);
@@ -463,15 +431,13 @@ const _: () = {
     assert!(offset_of!(CPartBind, cond_streams) == 5208);
     assert!(offset_of!(CPartBind, has_cond_stream) == 5256);
     assert!(offset_of!(CPartBind, cd) == 5280);
-    assert!(size_of::<CSiftAggPreagg>() == 27152);
     assert!(offset_of!(CSiftAggPreagg, gcx) == 648);
     assert!(offset_of!(CSiftAggPreagg, pb) == 656);
     assert!(offset_of!(CSiftAggPreagg, pb_alt) == 5944);
     assert!(offset_of!(CSiftAggPreagg, stored) == 11240);
-    assert!(offset_of!(CSiftAggPreagg, month_stored) == 19016);
-    assert!(offset_of!(CSiftAggPreagg, kb) == 26832);
-    assert!(offset_of!(CSiftAggPreagg, misses) == 26944);
-    assert!(offset_of!(CSiftAggPreagg, totals) == 27144);
+    assert!(offset_of!(CSiftAggPreagg, month_stored) == 19056);
+    assert!(offset_of!(CSiftAggPreagg, kb) == 26912);
+    assert!(offset_of!(CSiftAggPreagg, totals) == 27024);
     assert!(size_of::<CSiftPreaggPart>() == 13512);
     assert!(offset_of!(CSiftPreaggPart, ncubes) == 14);
     assert!(offset_of!(CSiftPreaggPart, cube) == 40);
@@ -514,8 +480,8 @@ const _: () = {
     assert!(offset_of!(CSiftF2StoreView, schema) == 136);
     assert!(offset_of!(CSiftF2StoreView, att_first) == 192);
     assert!(offset_of!(CSiftF2StoreView, nkey) == 292);
-    assert!(size_of::<CSiftPreaggGran>() == 96);
-    assert!(offset_of!(CSiftPreaggGran, soa) == 88);
+    assert!(size_of::<CPreaggGran>() == 96);
+    assert!(offset_of!(CPreaggGran, soa) == 88);
     assert!(size_of::<CSiftPreaggMonthDaySplit>() == 40);
     assert!(size_of::<CSiftAggPgItem>() == 11280);
     assert!(size_of::<CSiftDerivedPredicate>() == 40);

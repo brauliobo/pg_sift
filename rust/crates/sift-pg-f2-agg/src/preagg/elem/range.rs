@@ -1,193 +1,143 @@
 use super::preds::trunc_boundary_aligned;
 use super::*;
+use crate::common::call_eb;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
-    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_INT64, pag_date_month, pag_floor_div, pag_month_first_day,
+    CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_MONTH,
+    SIFT_PDIM_INT64, pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_f2_agg::key_buf::KeyPart;
+use sift_f2_agg::map_preagg::kmap::canonical_f64_distinct_bits;
+use sift_host::SiftError;
+use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_agg_plan::plan::views::{Period, StarDimView};
+use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    rpay: *const c_int,
-    nkeys: c_int,
-    rows: *const u32,
-    nmatch: u32,
-) -> bool {
-    unsafe {
-        let nm = nmatch as usize;
-        let nk = nkeys.max(0) as usize;
-        let rpay_sl = opt_slice(rpay, nk);
-        let rows_sl = opt_slice(rows, nm);
-        for a in 0..nm {
-            for b in (a + 1)..nm {
-                let mut same = true;
-                for &pay in rpay_sl {
-                    if !same {
-                        break;
-                    }
-                    if pay < 0 {
-                        continue;
-                    }
-                    let ra = rows_sl[a] + 1;
-                    let rb = rows_sl[b] + 1;
-                    let pcls = crate::abi_readers::rdim_pcls(&*dim, pay);
-                    if pcls == SSC_STR {
-                        let sa = crate::preagg::elem_month::star_gather_str_one(dim, pay, ra);
-                        let sb = crate::preagg::elem_month::star_gather_str_one(dim, pay, rb);
-                        same = match (sa, sb) {
-                            (None, None) => true,
-                            (Some(a_sv), Some(b_sv)) => a_sv.as_bytes() == b_sv.as_bytes(),
-                            _ => false,
-                        };
-                    } else {
-                        let va = crate::preagg::elem_month::star_gather_bits_one(dim, pay, ra);
-                        let vb = crate::preagg::elem_month::star_gather_bits_one(dim, pay, rb);
-                        same = match (va, vb) {
-                            (None, None) => true,
-                            (Some(a_v), Some(b_v)) if pcls == SSC_F64 => {
-                                sift_distinct_f64_bits(f64::from_bits(a_v))
-                                    == sift_distinct_f64_bits(f64::from_bits(b_v))
-                            }
-                            (Some(a_v), Some(b_v)) => a_v == b_v,
-                            _ => false,
-                        };
-                    }
-                }
-                if same {
-                    return false;
-                }
-            }
+/// Room for the rows of the periods that a granule or a cell matches, in a memory context.
+#[repr(C)]
+#[derive(Debug)]
+pub struct MatchRows {
+    rows: *mut u32,
+    cap: u32,
+}
+impl MatchRows {
+    pub(crate) const EMPTY: Self = Self { rows: ptr::null_mut(), cap: 0 };
+    /// Makes room for `need` rows; the rows it held are gone.
+    ///
+    /// # Safety
+    /// `cx` is valid, and the caller puts `EMPTY` here when it resets or deletes the context.
+    pub(crate) unsafe fn reserve(&mut self, cx: *mut HostMemCtx, need: usize) -> Result<(), SiftError> {
+        if need > self.cap as usize {
+            // SAFETY: the caller promises the context.
+            let rows = call_eb(|eb| unsafe {
+                sift_host_alloc(cx, ptr::null_mut(), need * size_of::<u32>(), align_of::<u32>(), true, eb)
+            })?;
+            *self = Self { rows: rows.cast(), cap: need as u32 };
         }
-        true
+        Ok(())
+    }
+    pub(crate) fn slots(&mut self) -> &mut [u32] {
+        // SAFETY: `reserve` allocated `cap` zeroed rows, and only this value reaches them.
+        unsafe { opt_slice_mut(self.rows, self.cap as usize) }
+    }
+    pub(crate) const fn as_ptr(&self) -> *mut u32 {
+        self.rows
+    }
+    pub(crate) fn row(&self, i: u32) -> u32 {
+        self.first(i + 1)[i as usize]
+    }
+    pub(crate) fn first(&self, n: u32) -> &[u32] {
+        // SAFETY: as in `slots`.
+        let rows = unsafe { opt_slice(self.rows, self.cap as usize) };
+        &rows[..n as usize]
     }
 }
-unsafe fn match_range_span(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    span_lo: i64,
-    span_hi: i64,
-    no_nulls: bool,
-    match_rows: *mut u32,
-    nmatch: &mut u32,
-) -> bool {
-    unsafe {
-        let mut straddle = false;
-        *nmatch = 0;
-        let nrng = crate::abi_readers::rdim_nrng(dim);
-        for r in 0..nrng {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !sift_star_dim_range(dim, r, &mut lo, &mut hi) || span_hi < lo || span_lo > hi {
-                continue;
-            }
-            if lo <= span_lo && span_hi <= hi && no_nulls {
-                let idx = *nmatch as usize;
-                let out_mu: *mut MaybeUninit<u32> = match_rows.cast();
-                opt_slice_mut(out_mu, idx + 1)[idx].write(crate::abi_readers::rdim_ord(dim, r));
-                *nmatch += 1;
-            } else {
-                straddle = true;
-            }
+/// A payload of a dimension row as a part of a key: equal parts are values that GROUP BY puts together.
+pub(crate) fn pay_part(dim: StarDimView<'_>, pay: usize, row: u32) -> KeyPart<'_> {
+    match dim.pay_class(pay) {
+        Some(SSC_STR) => dim.text(pay, row).map_or(KeyPart::Null, KeyPart::Bytes),
+        Some(SSC_F64) => {
+            dim.value(pay, row).map_or(KeyPart::Null, |bits| KeyPart::Word(canonical_f64_distinct_bits(bits)))
         }
-        straddle
+        _ => dim.value(pay, row).map_or(KeyPart::Null, KeyPart::Word),
     }
 }
-unsafe fn span_cell_matches(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    m_lo: i64,
-    m_hi: i64,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    match_rows: *mut u32,
-    nmatch: &mut u32,
-) -> bool {
-    unsafe {
-        let mut nm = 0u32;
-        let straddle = match_range_span(dim, m_lo, m_hi, true, match_rows, &mut nm);
-        *nmatch = nm;
-        if straddle {
-            return false;
-        }
-        if nm > 1 && distinct_pay {
-            if !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, match_rows, nm) {
-                return false;
-            }
-        }
-        true
-    }
+/// The payloads of a table that the keys read, by key; a negative number is a key from elsewhere.
+fn same_group(dim: StarDimView<'_>, pays: &[c_int], a: u32, b: u32) -> bool {
+    let mut read = pays.iter().filter_map(|&pay| usize::try_from(pay).ok());
+    read.all(|pay| pay_part(dim, pay, a) == pay_part(dim, pay, b))
 }
-pub unsafe fn sift_agg_preagg_month_cell_matches(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    month_id: i32,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    match_rows: *mut u32,
-    nmatch: *mut u32,
-) -> bool {
-    let m_lo = i64::from(pag_month_first_day(month_id));
-    let m_hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
-    unsafe { span_cell_matches(dim, m_lo, m_hi, distinct_pay, rpay, nkeys, match_rows, &mut *(nmatch)) }
+fn groups_differ(dim: StarDimView<'_>, pays: &[c_int], rows: &[u32]) -> bool {
+    rows.iter().enumerate().all(|(i, &a)| rows[i + 1..].iter().all(|&b| !same_group(dim, pays, a, b)))
 }
-pub unsafe fn sift_agg_preagg_cell_range_matches(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    range_dim: c_int,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    match_rows: *mut u32,
-    nmatch: *mut u32,
-) -> bool {
-    unsafe {
-        if cd.is_null() || grp.is_null() || range_dim < 0 {
-            return false;
+/// Puts the rows of the periods that cover the span into `out`. `None` when a period covers a part of it only, or when two
+/// rows fall into one group although `distinct` names the payloads that must tell them apart.
+pub(crate) fn span_rows(
+    dim: StarDimView<'_>,
+    (lo, hi): (i64, i64),
+    distinct: Option<&[c_int]>,
+    out: &mut [u32],
+) -> Option<u32> {
+    let mut n = 0;
+    for period in dim.periods().filter(|p| p.overlaps(lo, hi)) {
+        if !period.covers(lo, hi) {
+            return None;
         }
-        let rd = range_dim as usize;
-        let (cdr, gr) = (&*cd, &*grp);
-        if is_date_day_dim(cdr.dim_kind[rd]) {
-            let key = gr.keys[rd];
-            let day = if cdr.dim_kind[rd] == SIFT_PDIM_INT64 {
-                i64::from(key as i32)
-            } else if !ts_finite(key) {
-                if key < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }
-            } else {
-                i64::from(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
-            };
-            return span_cell_matches(dim, day, day, distinct_pay, rpay, nkeys, match_rows, &mut *(nmatch));
-        }
-        let mid = sift_agg_preagg_cell_month(&*cd, &*grp, range_dim);
-        sift_agg_preagg_month_cell_matches(dim, mid, distinct_pay, rpay, nkeys, match_rows, nmatch)
+        out[n] = period.row;
+        n += 1;
     }
+    distinct.is_none_or(|pays| groups_differ(dim, pays, &out[..n])).then_some(n as u32)
 }
-pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-) -> bool {
-    if dim.is_null() {
-        return true;
-    }
-    let nrng = unsafe { crate::abi_readers::rdim_nrng(dim) };
-    for r in 0..nrng {
-        let mut lo = 0i64;
-        let mut hi = 0i64;
-        if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) } {
-            return false;
-        }
-        if !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo)
-            || !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi)
-        {
-            return false;
-        }
-    }
-    true
+/// The first and the last day of a month.
+pub(crate) fn month_days(month: i32) -> (i64, i64) {
+    (i64::from(pag_month_first_day(month)), i64::from(pag_month_first_day(month + 1)) - 1)
+}
+/// `span_rows` for the day or the month of a cell in the dimension `date`.
+pub(crate) fn cell_rows(
+    dim: StarDimView<'_>,
+    cube: &CSiftPreaggCubeDesc,
+    cell: &CSiftPreaggGroupHdr,
+    date: c_int,
+    distinct: Option<&[c_int]>,
+    out: &mut [u32],
+) -> Option<u32> {
+    let d = usize::try_from(date).ok()?;
+    let (kind, key) = (cube.dim_kind[d], cell.keys[d]);
+    let span = if !is_date_day_dim(kind) {
+        month_days(sift_agg_preagg_cell_month(cube, cell, date))
+    } else {
+        let day = match kind {
+            SIFT_PDIM_INT64 => key as i32,
+            _ if ts_finite(key) => pag_floor_div(key, SIFT_DATEBIN_DAY) as i32,
+            _ if key < 0 => i32::MIN,
+            _ => i32::MAX,
+        };
+        (i64::from(day), i64::from(day))
+    };
+    span_rows(dim, span, distinct, out)
+}
+fn starts_month(day: i64) -> bool {
+    trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, day)
+}
+fn ends_month(day: i64) -> bool {
+    trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, day)
+}
+/// Whether each period consists of whole months.
+pub(crate) fn whole_months(dim: StarDimView<'_>) -> bool {
+    (0..dim.nperiods()).all(|r| dim.period(r).is_some_and(|p| starts_month(p.lo) && ends_month(p.hi)))
+}
+pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const CSiftStarDim) -> bool {
+    // SAFETY: C passes null or a finished table.
+    unsafe { StarDimView::from_raw(dim) }.is_none_or(whole_months)
 }
 pub unsafe fn sift_agg_preagg_load_range_zone(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pcx: *mut HostMemCtx,
     phys: c_int,
     pb: *mut CSiftPreaggPredBind,
@@ -197,10 +147,10 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
 ) -> bool {
     unsafe {
         *empty_out = false;
-        if o.is_null() || pb.is_null() || part_z.is_null() {
+        if pb.is_null() || part_z.is_null() {
             return false;
         }
-        let (or, pbr) = (&*o, &mut *pb);
+        let (or, pbr) = (o, &mut *pb);
         if !pbr.range_zones_done {
             pbr.range_zones = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
             pbr.range_zones_done = true;
@@ -208,8 +158,8 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
         if pbr.range_zones.is_null() {
             return false;
         }
-        if or.gd.is_null() {
-            let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
+        if or.gd().is_none() {
+            let ng = or.ngranules();
             let zones_sl = opt_slice(pbr.range_zones, ng as usize);
             let (mut any, mut acc) = (false, SiftZone::default());
             for (gu, gz) in zones_sl.iter().enumerate() {
@@ -243,10 +193,10 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
             *z_out = part_z;
             return true;
         }
-        if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
+        if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g(), phys) {
             return false;
         }
-        let zg = pbr.range_zones.add(or.g as usize);
+        let zg = pbr.range_zones.add(or.g() as usize);
         let zg_ref = &*zg;
         *z_out = zg;
         if (zg_ref.flags & SIFT_ZONE_NONE) != 0 {
@@ -255,154 +205,101 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
         true
     }
 }
-unsafe fn range_day_pairs_distinct_ok(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    zmin: i64,
-    zmax: i64,
-    rpay: *const c_int,
-    nkeys: c_int,
-) -> bool {
-    unsafe {
-        let nrng = crate::abi_readers::rdim_nrng(dim);
-        for a in 0..nrng {
-            let (mut lo_a, mut hi_a) = (0i64, 0i64);
-            if !sift_star_dim_range(dim, a, &mut lo_a, &mut hi_a) || zmax < lo_a || zmin > hi_a {
-                continue;
-            }
-            for b in (a + 1)..nrng {
-                let (mut lo_b, mut hi_b) = (0i64, 0i64);
-                if !sift_star_dim_range(dim, b, &mut lo_b, &mut hi_b) || zmax < lo_b || zmin > hi_b {
-                    continue;
-                }
-                if lo_a.max(lo_b).max(zmin) > hi_a.min(hi_b).min(zmax) {
-                    continue;
-                }
-                let pair = [crate::abi_readers::rdim_ord(dim, a), crate::abi_readers::rdim_ord(dim, b)];
-                if !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, pair.as_ptr(), 2) {
-                    return false;
-                }
-            }
-        }
-        true
-    }
+/// Whether two periods that share a day of the span fall into different groups.
+fn days_differ(dim: StarDimView<'_>, (lo, hi): (i64, i64), pays: &[c_int]) -> bool {
+    let shared = |a: &Period, b: &Period| a.lo.max(b.lo).max(lo) <= a.hi.min(b.hi).min(hi);
+    dim.periods()
+        .enumerate()
+        .all(|(i, a)| dim.periods().skip(i + 1).all(|b| !shared(&a, &b) || !same_group(dim, pays, a.row, b.row)))
 }
-pub unsafe fn sift_agg_preagg_range_match_month(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+/// How the periods of a range table apply to a granule.
+#[derive(Copy, Clone, Debug)]
+pub enum PeriodMatch {
+    /// This many rows cover every row of the granule; `MatchRows` holds them.
+    Rows(u32),
+    /// Each cell has to look for its own rows.
+    PerCell,
+}
+/// The rows of the range table for a granule. `None` when the stored cells cannot tell.
+///
+/// # Safety
+/// `cx` is valid and outlives `rows` and the zones of `pb`; the offer describes an open part.
+pub(crate) unsafe fn match_periods(
+    or: &GranuleOffer<'_>,
+    cx: *mut HostMemCtx,
+    dim: StarDimView<'_>,
     range_leaf: c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    month_dim: c_int,
-    pb: *mut CSiftPreaggPredBind,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    use_month_cells: *mut bool,
-    match_rows: *mut *mut u32,
-    match_cap: *mut u32,
-    nmatch: &mut u32,
-) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
-        *nmatch = 0;
-        sift_pg_base::guard::write_opt(use_month_cells, false);
-        if o.is_null() || dim.is_null() || range_leaf < 0 {
-            return Ok(false);
+    cube: &CSiftPreaggCubeDesc,
+    date: c_int,
+    pb: &mut CSiftPreaggPredBind,
+    distinct: Option<&[c_int]>,
+    rows: &mut MatchRows,
+) -> Result<Option<PeriodMatch>, SiftError> {
+    let Ok(leaf) = usize::try_from(range_leaf) else {
+        return Ok(None);
+    };
+    let Some(def) = or.columns().get(leaf) else {
+        return Ok(None);
+    };
+    let phys = or.leaf(range_leaf);
+    if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT || def_has_kinds(def)
+    {
+        return Ok(None);
+    }
+    if dim.nperiods() == 0 {
+        return Ok(Some(PeriodMatch::Rows(0)));
+    }
+    let (mut part_z, mut z, mut empty) = (SiftZone::default(), ptr::null(), false);
+    // SAFETY: as the caller promises.
+    let zone = unsafe {
+        if !sift_agg_preagg_load_range_zone(or, cx, phys, pb, &mut part_z, &mut z, &mut empty) {
+            return Ok(None);
         }
-        let or = &*o;
-        let phys = or.offer_leaf(range_leaf);
-        let schema = &*or.schema;
-        let def = &opt_slice(schema.cols_ptr(), (range_leaf as usize) + 1)[range_leaf as usize];
-        if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT {
-            return Ok(false);
+        rows.reserve(cx, dim.nperiods())?;
+        z.as_ref()
+    };
+    if empty {
+        return Ok(Some(PeriodMatch::Rows(0)));
+    }
+    let Some(zone) = zone else {
+        return Ok(None);
+    };
+    let (zmin, zmax) = (zone.min_bits as i64, zone.max_bits as i64);
+    let mut touching = dim.periods().filter(|p| p.overlaps(zmin, zmax));
+    if touching.all(|p| zone.nnull == 0 && p.covers(zmin, zmax)) {
+        return Ok(span_rows(dim, (zmin, zmax), distinct, rows.slots()).map(PeriodMatch::Rows));
+    }
+    let Ok(d) = usize::try_from(date) else {
+        return Ok(None);
+    };
+    let kind = cube.dim_kind[d];
+    if (!is_month_dim(kind) && !is_date_day_dim(kind))
+        || c_int::from(cube.dim_leaf[d]) != phys
+        || def.col_type != SIFT_COLT_DATE
+        || zmin < SIFT_PAG_MONTH_DAY_MIN
+        || zmax > SIFT_PAG_MONTH_DAY_MAX
+    {
+        return Ok(None);
+    }
+    if is_date_day_dim(kind) {
+        let differ = distinct.is_none_or(|pays| days_differ(dim, (zmin, zmax), pays));
+        return Ok(differ.then_some(PeriodMatch::PerCell));
+    }
+    let (first, last) = (pag_date_month(zmin as i32), pag_date_month(zmax as i32));
+    let (lo, hi) = (month_days(first).0, month_days(last).1);
+    let whole = |p: Period| (p.lo <= lo || starts_month(p.lo)) && (p.hi >= hi || ends_month(p.hi));
+    if !dim.periods().filter(|p| p.overlaps(lo, hi)).all(whole) {
+        return Ok(None);
+    }
+    if distinct.is_some() {
+        if i64::from(last) - i64::from(first) > 4096 {
+            return Ok(None);
         }
-        if def_has_kinds(def) {
-            return Ok(false);
+        if (first..=last).any(|month| span_rows(dim, month_days(month), distinct, rows.slots()).is_none()) {
+            return Ok(None);
         }
-        let nrng = crate::abi_readers::rdim_nrng(dim);
-        if nrng == 0 {
-            return Ok(true);
-        }
-        let mut part_z = SiftZone::default();
-        let mut z = ptr::null();
-        let mut empty = false;
-        if !sift_agg_preagg_load_range_zone(o, pcx, phys, pb, &mut part_z, &mut z, &mut empty) {
-            return Ok(false);
-        }
-        if empty {
-            return Ok(true);
-        }
-        if z.is_null() {
-            return Ok(false);
-        }
-        crate::common::ensure_u32_buf(pcx, match_rows, match_cap, nrng)?;
-        let zr = &*z;
-        let zmin = zr.min_bits as i64;
-        let zmax = zr.max_bits as i64;
-        let mut nm = 0u32;
-        let mrows = *match_rows;
-        let straddle = match_range_span(dim, zmin, zmax, zr.nnull == 0, mrows, &mut nm);
-        *nmatch = nm;
-        if !straddle {
-            if nm > 1 && distinct_pay {
-                if !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, mrows, nm) {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
-        }
-        if cd.is_null() || month_dim < 0 {
-            return Ok(false);
-        }
-        let md = month_dim as usize;
-        let cdr = &*cd;
-        let kind = cdr.dim_kind[md];
-        if (!is_month_dim(kind) && !is_date_day_dim(kind))
-            || c_int::from(cdr.dim_leaf[md]) != phys
-            || def.col_type != SIFT_COLT_DATE
-            || zmin < SIFT_PAG_MONTH_DAY_MIN
-            || zmax > SIFT_PAG_MONTH_DAY_MAX
-        {
-            return Ok(false);
-        }
-        if is_date_day_dim(kind) {
-            if distinct_pay {
-                if !range_day_pairs_distinct_ok(dim, zmin, zmax, rpay, nkeys) {
-                    return Ok(false);
-                }
-            }
-        } else {
-            let z_mlo = pag_date_month(zmin as i32);
-            let z_mhi = pag_date_month(zmax as i32);
-            let min_day = i64::from(pag_month_first_day(z_mlo));
-            let max_day = i64::from(pag_month_first_day(z_mhi + 1)) - 1;
-            for r in 0..nrng {
-                let mut lo = 0i64;
-                let mut hi = 0i64;
-                if !sift_star_dim_range(dim, r, &mut lo, &mut hi) || max_day < lo || min_day > hi {
-                    continue;
-                }
-                if lo > min_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo) {
-                    return Ok(false);
-                }
-                if hi < max_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi) {
-                    return Ok(false);
-                }
-            }
-            if distinct_pay {
-                if i64::from(z_mhi) - i64::from(z_mlo) > 4096 {
-                    return Ok(false);
-                }
-                for m in z_mlo..=z_mhi {
-                    if !sift_agg_preagg_month_cell_matches(dim, m, true, rpay, nkeys, mrows, nmatch) {
-                        return Ok(false);
-                    }
-                }
-            }
-        }
-        *nmatch = 0;
-        sift_pg_base::guard::write_opt(use_month_cells, true);
-        true
-    })
+    }
+    Ok(Some(PeriodMatch::PerCell))
 }
 pub unsafe fn sift_agg_preagg_mapped_masks_pass(
     cdim: *const c_int,

@@ -1,20 +1,23 @@
+mod bind;
 pub mod ext;
 pub use crate::consts::{SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::live::CLiveGran;
-use core::mem::{offset_of, size_of};
+pub use bind::*;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 pub use ext::*;
 use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
-use sift_pg_agg_exec::CSiftStrView;
+pub use sift_f2_agg::shared_f2_agg_abi_types::{CMapAttrKey, CMapReqBind, CMapReqLeaf};
 use sift_pg_agg_exec::compat::agg1_exec_ffi::CSiftAggBudget;
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-pub use sift_pg_f2_scope::shared::{
-    CMapAttrKey, CMapBind, CMapDimBind, CMapDimCtx, CMapElemBind, CMapJExpr, CMapPreaggVqual, CMapPredBind,
-    CMapReqBind, CMapReqLeaf, CMapStoredPartCache, MAP_REQ_CAP,
-};
+use sift_pg_f2_scope::shared::CSiftF2PullSpec;
+use sift_pg_f2_scope::shared::F2_XELEM_COLS;
+pub use sift_pg_f2_scope::shared::MAP_REQ_CAP;
 pub use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMapCellPlan {
@@ -26,14 +29,98 @@ pub struct CMapCellPlan {
     pub ncells: u32,
     pub reserved: u64,
 }
-pub use sift_pg_f2_scope::shared::{CMapAggPipe, CMapPreagg, CMapPullSpec, CMapUnEmit, CMapUnRun};
+#[derive(Debug)]
+pub struct CMapPreagg<'r> {
+    pub run: &'r crate::map::run::MapRun<'r>,
+    pub stored_granules: bool,
+    pub dims: u64,
+    pub fonly: u64,
+    pub eev: *mut sift_abi::handles::SiftAggElemEval,
+    pub mapped_eev: *mut sift_abi::handles::SiftAggElemEval,
+    pub mapped_eev_cols: u64,
+    pub list_ext: *mut CSiftTwoExtPlan,
+    pub list_bind: CMapListBindCtx,
+    pub validation_mem: sift_pg_base::abi::engine::CMemTracker,
+    pub cur_derived: *mut SiftDerivedListPart,
+    pub layout_mapped: bool,
+    pub layout_outputs: [i16; 2],
+    pub nn_col: c_int,
+    pub has_count_rows: bool,
+    pub rows_tag: u64,
+    pub range_dim: c_int,
+    pub range_leaf: c_int,
+    pub month_key_idx: c_int,
+    pub month_leaf: c_int,
+    pub fdims: [crate::preagg::dist::CSiftPreaggFilterDim; 16],
+    pub nfdims: c_int,
+    pub cal_stride: i64,
+    pub cal_typid: u32,
+    pub cal_date_source: bool,
+    pub use_vq_cells: bool,
+    pub use_month_cells: bool,
+    pub has_const_month: bool,
+    pub const_month: i64,
+    pub has_period_row: bool,
+    pub period_row: u32,
+    pub scope_mult: u32,
+    pub rpay: [c_int; SIFT_AGG_MAX_KEYS],
+    pub dist_rpay: [c_int; SIFT_AGG_MAX_KEYS],
+    pub rvec: [CSiftVec; SIFT_AGG_MAX_KEYS],
+    pub rvalid: [*mut u64; SIFT_AGG_MAX_KEYS],
+    pub keyvec: *mut *mut CSiftVec,
+    pub argvec: *mut *mut CSiftVec,
+    pub psets: *mut c_void,
+    pub match_rows: crate::preagg::elem::range::MatchRows,
+    pub ev: [CSiftVec; F2_XELEM_COLS],
+    pub dv: CSiftVec,
+    pub dvals: *mut i64,
+    pub dist_aggs: *mut c_int,
+    pub dist_seen: *mut bool,
+    pub dvals_cap: u32,
+    pub keep: [u64; sift_vec::VEC_WORDS + 1],
+    pub acc: *mut sift_abi::acc::Acc,
+    pub pcx: *mut c_void,
+    pub bcx: *mut sift_abi::HostMemCtx,
+    pub payload_cx: *mut sift_abi::HostMemCtx,
+    pub gcx: *mut c_void,
+    pub part_gen: u64,
+    pub part_bound: bool,
+    pub part_exc_loaded: bool,
+    pub zones: crate::map::zones::ZoneCache,
+    pub bound: bool,
+    pub emb_checked: bool,
+    pub emb_unusable: bool,
+    pub preds_checked: bool,
+    pub dict_gen: u64,
+    pub bound_record: SiftDerivedRecord,
+    pub layout: CSiftPreaggBindLayout,
+    pub part_preds: CSiftPreaggPredBind,
+    pub pb: CMapBind,
+    pub part_cache: *mut CMapStoredPartCache,
+    pub part_cache_n: c_int,
+    pub cur_cache: *mut CMapStoredPartCache,
+    pub members_read: u64,
+    pub member_rows_read: u64,
+    pub stored: *mut c_void,
+    pub lazy_stored: *mut c_void,
+    pub stored_rejected_mask: u64,
+    pub part_rejected_mask: u64,
+    pub permanent_no_cube: bool,
+    pub part_no_cube: bool,
+    pub dim_ctx: CMapDimCtx,
+    pub req_const_null: [bool; MAP_REQ_CAP],
+    pub req_const_val: [i64; MAP_REQ_CAP],
+    pub span_lo: [i64; SIFT_PREAGG_VQUAL_MAX_SPANS],
+    pub span_hi: [i64; SIFT_PREAGG_VQUAL_MAX_SPANS],
+    pub misses: crate::preagg::core::misses::Misses,
+}
 /// C-ABI mirror of `MapCombineSpan` (`src/col/f2/agg/scan_int.h`, size 3320).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCombineSpan {
     pub pb: CMapBind,
     pub record: SiftDerivedRecord,
-    pub gran: CLiveGran,
+    pub gran: CPreaggGran,
     pub plan: CMapCellPlan,
     pub match_rows: *mut u32,
     pub nmatch: u32,
@@ -53,123 +140,12 @@ sift_pg_base::from_zeros!(CMapCombineSpan);
 const _: () = {
     assert!(size_of::<CMapReqLeaf>() == 8);
     assert!(size_of::<CMapReqBind>() == 12);
-    assert!(size_of::<CMapDimBind>() == 800);
-    assert!(size_of::<CMapPreaggVqual>() == 2600);
-    assert!(offset_of!(CMapPreaggVqual, leaf) == 12);
-    assert!(offset_of!(CMapPreaggVqual, excl) == 24);
-    assert!(offset_of!(CMapPreaggVqual, nexcl) == 1048);
-    assert!(offset_of!(CMapPreaggVqual, dpred) == 1056);
-    assert!(offset_of!(CMapPreaggVqual, ndpred) == 2080);
-    assert!(offset_of!(CMapPreaggVqual, nspans) == 2084);
-    assert!(size_of::<CMapElemBind>() == 440);
-    assert!(offset_of!(CMapElemBind, vq) == 280);
-    assert!(offset_of!(CMapElemBind, range_day_only) == 316);
-    assert!(offset_of!(CMapElemBind, month_key_dim) == 320);
-    assert!(offset_of!(CMapElemBind, cal_stride) == 328);
-    assert!(offset_of!(CMapElemBind, cal_typid) == 336);
-    assert!(offset_of!(CMapElemBind, cal_date_source) == 340);
-    assert!(offset_of!(CMapElemBind, nfdims) == 368);
-    assert!(offset_of!(CMapElemBind, fdim_cube) == 372);
-    assert!(size_of::<CMapPredBind>() == 88);
-    assert!(offset_of!(CMapPredBind, implied) == 0);
-    assert!(offset_of!(CMapPredBind, nf_dim) == 8);
-    assert!(offset_of!(CMapPredBind, nf_want) == 12);
-    assert!(offset_of!(CMapPredBind, pred_zones) == 40);
-    assert!(offset_of!(CMapPredBind, pred_zones_done) == 48);
-    assert!(offset_of!(CMapPredBind, exc) == 72);
-    assert!(offset_of!(CMapPredBind, nexc) == 80);
-    assert!(size_of::<CMapBind>() == 2752);
-    assert!(offset_of!(CMapBind, bcol) == 1536);
-    assert!(offset_of!(CMapBind, dict) == 1584);
-    assert!(size_of::<CMapStoredPartCache>() == 3264);
-    assert!(offset_of!(CMapStoredPartCache, pb) == 408);
-    assert!(offset_of!(CMapStoredPartCache, rej_cube) == 3240);
-    assert!(offset_of!(CMapStoredPartCache, row_elems_gen) == 3248);
-    assert!(offset_of!(CMapStoredPartCache, row_elems) == 3256);
-    assert!(size_of::<CMapJExpr>() == 1888);
-    assert!(size_of::<CMapDimCtx>() == 105960);
-    assert!(offset_of!(CMapDimCtx, nreq) == 2432);
-    assert!(offset_of!(CMapDimCtx, jexpr) == 3608);
-    assert!(offset_of!(CMapDimCtx, resid) == 64160);
-    assert!(offset_of!(CMapDimCtx, resid_uses_elem0) == 105888);
-    assert!(offset_of!(CMapDimCtx, has_ldim_derive) == 105889);
-    assert!(size_of::<CMapCellPlan>() == 56);
-    assert!(size_of::<CMapUnEmit>() == 216);
-    assert!(offset_of!(CMapUnEmit, pgslot) == 120);
-    assert!(size_of::<CMapAggPipe>() == 2720);
-    assert!(offset_of!(CMapAggPipe, sink) == 16);
-    assert!(offset_of!(CMapAggPipe, rows) == 32);
-    assert!(offset_of!(CMapAggPipe, dim) == 56);
-    assert!(offset_of!(CMapAggPipe, found) == 184);
-    assert!(offset_of!(CMapAggPipe, nparts) == 376);
-    assert!(offset_of!(CMapAggPipe, fslot) == 508);
-    assert!(offset_of!(CMapAggPipe, r#type) == 2176);
-    assert!(offset_of!(CMapAggPipe, typlen) == 2184);
-    assert!(offset_of!(CMapAggPipe, typbyval) == 2192);
-    assert!(offset_of!(CMapAggPipe, rslot) == 2208);
-    assert!(offset_of!(CMapAggPipe, key_slot) == 2336);
-    assert!(offset_of!(CMapAggPipe, arg_slot) == 2344);
-    assert!(size_of::<CMapPullSpec>() == 168);
-    assert!(offset_of!(CMapPullSpec, npred) == 48);
-    assert!(offset_of!(CMapPullSpec, pred) == 56);
-    assert!(offset_of!(CMapPullSpec, router) == 128);
-    assert!(size_of::<CMapUnRun>() == 49280);
-    assert!(offset_of!(CMapUnRun, spec) == 8);
-    assert!(offset_of!(CMapUnRun, x) == 16);
-    assert!(offset_of!(CMapUnRun, host) == 24);
-    assert!(offset_of!(CMapUnRun, table) == 32);
-    assert!(offset_of!(CMapUnRun, stats) == 40);
-    assert!(offset_of!(CMapUnRun, vet_heap) == 48);
-    assert!(offset_of!(CMapUnRun, vis) == 128);
-    assert!(offset_of!(CMapUnRun, star) == 296);
-    assert!(offset_of!(CMapUnRun, pipe) == 384);
-    assert!(offset_of!(CMapUnRun, ncols) == 9280);
-    assert!(offset_of!(CMapUnRun, cols) == 9288);
-    assert!(offset_of!(CMapUnRun, nel) == 9300);
-    assert!(offset_of!(CMapUnRun, st) == 9328);
-    assert!(offset_of!(CMapUnRun, where_preds) == 12370);
-    assert!(offset_of!(CMapUnRun, where_empty) == 12371);
-    assert!(offset_of!(CMapUnRun, vqual_exact) == 12376);
-    assert!(offset_of!(CMapUnRun, eev) == 14528);
-    assert!(offset_of!(CMapUnRun, em) == 43064);
-    assert!(offset_of!(CMapUnRun, ps) == 43320);
-    assert!(offset_of!(CMapUnRun, budget) == 46816);
-    assert!(offset_of!(CMapUnRun, scope_col) == 49144);
-    assert!(size_of::<CMapPreagg>() == 122560);
-    assert!(offset_of!(CMapPreagg, list_bind) == 72);
-    assert!(offset_of!(CMapPreagg, validation_mem) == 144);
-    assert!(offset_of!(CMapPreagg, cur_derived) == 256);
-    assert!(offset_of!(CMapPreagg, layout_mapped) == 264);
-    assert!(offset_of!(CMapPreagg, layout_outputs) == 266);
-    assert!(offset_of!(CMapPreagg, nn_col) == 272);
-    assert!(offset_of!(CMapPreagg, fdims) == 304);
-    assert!(offset_of!(CMapPreagg, nfdims) == 560);
-    assert!(offset_of!(CMapPreagg, cal_stride) == 568);
-    assert!(offset_of!(CMapPreagg, cal_typid) == 576);
-    assert!(offset_of!(CMapPreagg, cal_date_source) == 580);
-    assert!(offset_of!(CMapPreagg, use_vq_cells) == 581);
-    assert!(offset_of!(CMapPreagg, part_gen) == 4632);
-    assert!(offset_of!(CMapPreagg, bound) == 4674);
-    assert!(offset_of!(CMapPreagg, emb_checked) == 4675);
-    assert!(offset_of!(CMapPreagg, emb_unusable) == 4676);
-    assert!(offset_of!(CMapPreagg, preds_checked) == 4677);
-    assert!(offset_of!(CMapPreagg, dict_gen) == 4680);
-    assert!(offset_of!(CMapPreagg, bound_record) == 4688);
-    assert!(offset_of!(CMapPreagg, layout) == 5072);
-    assert!(offset_of!(CMapPreagg, part_preds) == 12376);
-    assert!(offset_of!(CMapPreagg, pb) == 12464);
-    assert!(offset_of!(CMapPreagg, members_read) == 15240);
-    assert!(offset_of!(CMapPreagg, member_rows_read) == 15248);
-    assert!(offset_of!(CMapPreagg, dim_ctx) == 15296);
-    assert!(offset_of!(CMapPreagg, span_lo) == 121848);
-    assert!(offset_of!(CMapPreagg, misses) == 122360);
-    assert!(size_of::<CMapCombineSpan>() == 3320);
-    assert!(offset_of!(CMapCombineSpan, record) == 2752);
-    assert!(offset_of!(CMapCombineSpan, gran) == 3136);
-    assert!(offset_of!(CMapCombineSpan, plan) == 3232);
-    assert!(offset_of!(CMapCombineSpan, match_rows) == 3288);
-    assert!(offset_of!(CMapCombineSpan, const_month) == 3312);
 };
+/// The predicates of a pull, in the form that the pruning code reads.
+#[inline]
+pub(crate) const fn pull_preds(ps: &CSiftF2PullSpec) -> *const SiftColPred {
+    ps.pred.cast()
+}
 #[inline]
 pub(crate) fn cube_info(cd: &CSiftPreaggCubeDesc) -> PlanCubeInfo<'_> {
     PlanCubeInfo {

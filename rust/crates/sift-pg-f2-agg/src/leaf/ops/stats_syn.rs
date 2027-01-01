@@ -1,4 +1,4 @@
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::patch::{CPatchCheckView, CRepatchView};
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
 use core::ffi::{c_int, c_void};
@@ -13,6 +13,7 @@ use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf;
@@ -157,7 +158,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
 ) -> Result<*const CSiftCardZone, SiftError> {
     unsafe {
         let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx, bytes, 0, false, eb))?;
+        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx.as_ref(), bytes, 0, false, Some(eb)))?;
         if bytes > 0 {
             sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
         }
@@ -210,7 +211,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
 pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     pa: *const c_void,
     pb: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     out: &mut CPatchCheckView,
 ) {
     unsafe {
@@ -268,7 +269,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
 pub(crate) unsafe fn sift_f2e_pg_repatch_view(
     pa: *const c_void,
     pb: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     out: &mut CRepatchView,
 ) {
     let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
@@ -286,7 +287,7 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     attno: i16,
     dead: *const u16,
     ndead: c_int,
@@ -330,7 +331,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     cd: *const CSiftPreaggCubeDesc,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     gran: *mut c_void,
     want: *const bool,
     m: c_int,

@@ -9,10 +9,9 @@ use crate::leaf::trampolines::{
 };
 use crate::proj::host_store::CSiftStoreQuals;
 pub use crate::proj::ord::*;
-use crate::scan::bridge::{sift_f2_scan_set_ext_preds, sift_f2_scan_set_heap_decide};
-use crate::scan::fetch_part::sift_f2_scan_set_bridge;
+use crate::scan::layout::scan_state;
 use crate::source::pred::CColView;
-use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
+use crate::stats::vis::{VisMap, sift_agg_vis_trusted};
 pub use crate::two::preagg::*;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
@@ -283,7 +282,7 @@ struct F2AsHybridArg {
     sink: SiftHybridSink,
     arg: *mut c_void,
     table: bool,
-    vis: [u64; 19],
+    vis: VisMap,
 }
 pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batch) {
     unsafe {
@@ -309,7 +308,9 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batc
             return;
         }
         {
-            crate::stats::colstat::sift_agg_vis_part(a.vis.as_mut_ptr().cast(), b.part.cast());
+            crate::preagg::core::host::run_pg_res((), || {
+                a.vis.turn_to(b.part.cast::<sift_pg_base::abi::CSiftPartDesc>().as_ref())
+            });
             let any_mu: *mut MaybeUninit<u64> = any.cast();
             let any_sl = opt_slice_mut(any_mu, words);
             let (live_sl, maybe_sl) = (opt_slice(b.live, words), opt_slice(b.maybe, words));
@@ -320,7 +321,7 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batc
             hb.maybe = b.maybe;
             hb.score = b.scores;
             hb.vm_trusted = Some(sift_agg_vis_trusted);
-            hb.vm_arg = a.vis.as_mut_ptr().cast();
+            hb.vm_arg = (&raw mut a.vis).cast();
             (a.sink)(a.arg, &hb);
             pfree(any.cast());
         }
@@ -350,7 +351,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 parts_skipped,
                 heap_decide,
             } = *s;
-            let mut a = F2AsHybridArg { sink, arg, table: index.is_null(), vis: [0; 19] };
+            let mut a = F2AsHybridArg { sink, arg, table: index.is_null(), vis: VisMap::new(ptr::null_mut()) };
             let cbs = cbs_main();
             let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
             if a.table {
@@ -406,25 +407,28 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 return;
             }
             {
-                sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
+                a.vis = VisMap::new(f2_cur_mcxt().cast());
                 let mut mr_value0: u64 = Default::default();
                 pg_rs_call(ptr::null_mut(), |eb| {
                     scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
                 });
-                crate::stats::colstat::sift_agg_vis_fence(a.vis.as_mut_ptr().cast(), index, snap, mr_value0);
+                a.vis.fence(index, snap, mr_value0);
                 let scan = begin_index_scan(heap, index, snap, keys, nkeys);
+                let state = scan_state(scan);
                 if n_ext_preds > 0 || !bridge.is_null() {
-                    sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
+                    state.ext_preds.set(ext_preds.cast());
+                    state.n_ext_preds.set(n_ext_preds);
+                    state.bridge_parts_skipped.set(parts_skipped);
                 }
                 if !bridge.is_null() {
-                    sift_f2_scan_set_bridge(scan.cast(), bridge.cast(), g_seen, g_skip);
-                    if heap_decide {
-                        sift_f2_scan_set_heap_decide(scan);
-                    }
+                    state.bridge.set(bridge.cast());
+                    state.bridge_seen.set(g_seen);
+                    state.bridge_skipped.set(g_skip);
+                    state.heap_decide.set(state.heap_decide.get() | heap_decide);
                 }
                 sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
                 pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));
-                crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
+                crate::preagg::core::host::run_pg_res((), || a.vis.close());
             }
         }
     })
@@ -435,7 +439,10 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybrid
         {
             let scan = begin_index_scan(heap, index, snap, keys, nkeys);
             if n_ext_preds > 0 {
-                sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, ptr::null_mut());
+                let state = scan_state(scan);
+                state.ext_preds.set(ext_preds.cast());
+                state.n_ext_preds.set(n_ext_preds);
+                state.bridge_parts_skipped.set(ptr::null_mut());
             }
             let n = sift_f2_scan_survey(scan.cast());
             pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));

@@ -15,7 +15,8 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, PgCustomScanState, PgExplainState}
 use sift_host::SiftError;
 use sift_pg_agg_plan::ile::keys_src::sift_agg_source_enter;
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath, Slots};
-use sift_pg_base::pg::executor::{Executor, Explain, ExprScope, ScanNode, Slot};
+use sift_pg_base::pg::executor::{Executor, ExprScope, ScanNode, Slot};
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_f2_scope::preagg::pdl::derived_run::sift_derived_scalar_datum;
@@ -106,7 +107,7 @@ impl ProjectionScan {
         // SAFETY: the node holds the relations open, and the keys live as long as the run.
         unsafe {
             let preds = sift_r3_rs_proj_preds_of_keys(
-                self.store,
+                &*self.store,
                 (*owner).rd_att.cast(),
                 keys.as_ptr().cast(),
                 nkeys,
@@ -386,9 +387,7 @@ impl CustomNode for ProjectionScan {
         };
         let parts = if out.analyze() { stats.nparts } else { -1 };
         // SAFETY: the node holds the projection open, and the guard catches an error.
-        guard(|| unsafe {
-            super::am::sift_agg_proj_am_explain(self.derived.cast::<HostRel>(), out.as_ptr().cast(), parts)
-        })?;
+        guard(|| unsafe { super::am::sift_agg_proj_am_explain(self.derived.cast::<HostRel>(), out, parts) })?;
         // SAFETY: the relation cache keeps the name while the relation is open.
         out.text(c"Projection", unsafe { CStr::from_ptr((*(*self.derived).rd_rel).relname.data.as_ptr()) })?;
         if self.spec.stored.is_some() {

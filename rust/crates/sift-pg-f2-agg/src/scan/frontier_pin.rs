@@ -11,7 +11,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    state: &ScanState,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     pp: *const c_void,
@@ -23,24 +23,34 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
 ) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
-        let state = s.cast::<ScanState>();
-        let (b_ptr, bleaf) = frontier_bound(s.cast());
+        let (b_ptr, bleaf) = frontier_bound(state);
         let bound_zones = sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err).cast::<SiftZone>();
         if err_failed(err) || b_ptr.is_null() {
             return;
         }
         let predicates = &*pp.cast::<CPartPreds>();
         let sp_items: *const [u32; 2] = (*spans.cast::<sift_pg_f2_storage::storage::part::prune::CF2Spans>()).items;
-        let survey = (*state).survey;
+        let survey = state.survey.get();
         if bound_zones.is_null() {
             for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {
                 if survey {
-                    let sg = (*state).survey_granules;
-                    (*state).survey_granules = sg + u64::from(sp[1] - sp[0]);
+                    let sg = state.survey_granules.get();
+                    state.survey_granules.set(sg + u64::from(sp[1] - sp[0]));
                     continue;
                 }
                 {
-                    sift_f2as_pg_frontier_scan_span(rel, s, schema.cast(), pin, pp, sp[0], sp[1], px, snap, err);
+                    sift_f2as_pg_frontier_scan_span(
+                        rel,
+                        state.raw(),
+                        schema.cast(),
+                        pin,
+                        pp,
+                        sp[0],
+                        sp[1],
+                        px,
+                        snap,
+                        err,
+                    );
                 }
                 if err_failed(err) {
                     return;
@@ -76,16 +86,27 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         for fg in &grans {
             let cur_b = (*b_ptr).to_frontier();
             if fg.known && cur_b.excludes_val(fg.best_val) {
-                frontier_note_pruned(s.cast(), 1);
+                frontier_note_pruned(state, 1);
                 continue;
             }
             if survey {
-                let sg = (*state).survey_granules;
-                (*state).survey_granules = sg + 1;
+                let sg = state.survey_granules.get();
+                state.survey_granules.set(sg + 1);
                 continue;
             }
             {
-                sift_f2as_pg_frontier_scan_span(rel, s, schema.cast(), pin, pp, fg.g, fg.g + 1, px, snap, err);
+                sift_f2as_pg_frontier_scan_span(
+                    rel,
+                    state.raw(),
+                    schema.cast(),
+                    pin,
+                    pp,
+                    fg.g,
+                    fg.g + 1,
+                    px,
+                    snap,
+                    err,
+                );
             }
             if err_failed(err) {
                 return;

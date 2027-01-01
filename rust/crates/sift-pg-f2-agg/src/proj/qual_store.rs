@@ -1,3 +1,4 @@
+use sift_pg_sys::pg::get_rel_relkind;
 #[repr(C)]
 struct ScopeSpecs {
     n: i32,
@@ -27,7 +28,7 @@ struct StoreStats {
     row_frac: f64,
     addr_frac: f64,
 }
-use crate::common::{get_rel_relkind, pfree, sift_col_index_stale};
+use crate::common::{pfree, sift_col_index_stale};
 use crate::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_UNDEFINED_COLUMN, RELKIND_INDEX, RELKIND_MATVIEW, RELKIND_RELATION,
     SIFT_CCM_LAYER, SIFT_CCM_NONE, SIFT_CHINT_NUM64, SIFT_FORMAT2_MAJOR,
@@ -57,7 +58,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_hint, sift_f2_def_kind};
+use sift_pg_f2_storage::storage::root::rel::rel::column_encoding;
 use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
 use sift_pg_table::types::CSiftF2Store;
@@ -518,8 +519,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             let hints_sl = opt_slice_mut(hints, ncu);
             for c in 0..ncu {
                 let cd = schema.cols_ptr().add(c);
-                kinds_sl[c] = if c < st_ncu { st_kinds[c] } else { sift_f2_def_kind(cd.cast()) };
-                hints_sl[c] = if c < st_ncu { st_hints[c] } else { sift_f2_def_hint(cd.cast()) };
+                (kinds_sl[c], hints_sl[c]) =
+                    if c < st_ncu { (st_kinds[c], st_hints[c]) } else { column_encoding(&*cd.cast()) };
             }
             let af_src: *const u8 = store.att_first.cast();
             let af_bytes = (natts as usize + 1) * 4;

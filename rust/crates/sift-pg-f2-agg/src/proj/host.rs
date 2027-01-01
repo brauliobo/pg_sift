@@ -24,9 +24,9 @@ pub use crate::proj::ctx::*;
 use crate::proj::ctx_key::CSiftAggBaseParts;
 use crate::proj::host_store::sift_r3_rs_cell_of_view;
 pub use crate::proj::sort::*;
-use crate::scan::fetch_part::{sift_f2_scan_set_plan, sift_f2_scan_skip_parts};
+use crate::scan::layout::scan_state;
 pub use crate::source::store_plan::*;
-use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
+use crate::stats::vis::{sift_agg_vis_init, sift_agg_vis_trusted};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -102,11 +102,9 @@ unsafe fn f2as_excl_part_vis(
             vin.inserts_settled = true;
         }
         if vin.inserts_settled && vin.heap_host && !sort_kind && !heard && vin.has_envelope {
-            let (st, vr_out) = crate::leaf::pg_req::try_pg_err(err, || {
-                crate::stats::colstat::sift_agg_vis_part_all_visible(vis.cast(), h.heap, (&raw const *d).cast())
-            });
-            if let (SiftStatus::Ok, Some(vr)) = (st, vr_out) {
-                vin.dirty_vm = !vr;
+            match (*vis.cast::<crate::stats::vis::VisMap>()).sees_part(h.heap, &*(&raw const *d).cast()) {
+                Ok(seen) => vin.dirty_vm = !seen,
+                Err(e) => _ = sift_pg_base::guard::write_error(err, &e),
             }
             let pv = &*projection_visibility;
             vin.has_envelope = !pv.dirty.all_dirty
@@ -239,7 +237,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
             }
             if !h.heap.is_null() {
                 if crate::leaf::pg_req::try_pg_err(err, || {
-                    crate::stats::colstat::sift_agg_vis_fence(vm.as_mut_ptr().cast(), h.rel, h.snap, mver);
+                    crate::stats::vis::sift_agg_vis_fence(vm.as_mut_ptr().cast(), h.rel, h.snap, mver);
                 })
                 .0 != SiftStatus::Ok
                 {
@@ -524,13 +522,10 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
             }
             let tid = bv.tid(r).unwrap_or(0);
             if !h.heap.is_null()
-                && !crate::stats::colstat::sift_agg_vet_f2_row(
-                    s.vet.as_mut_ptr().cast(),
-                    (&raw mut s.guard).cast(),
-                    &raw mut s.vm_blk,
-                    &raw mut s.vm_visible,
-                    tid,
-                )
+                && !crate::preagg::core::host::run_pg_res(false, || {
+                    let page = crate::stats::vis::VetPage { blk: &mut s.vm_blk, visible: &mut s.vm_visible };
+                    crate::stats::vis::vet_row(&mut *s.vet.as_mut_ptr().cast(), &mut s.guard, page, tid)
+                })
             {
                 continue;
             }
@@ -646,8 +641,10 @@ unsafe fn f2as_excl_scan_rest(
                 return false;
             }
             {
-                sift_f2_scan_skip_parts(scan.cast(), skip, nskip);
-                sift_f2_scan_set_plan(scan.cast(), plan.cast());
+                let state = scan_state(scan.cast());
+                state.skip_gens.set(skip);
+                state.nskip_gens.set(nskip);
+                state.pinned_plan.set(plan.cast());
                 crate::scan::am_exec::scan_sink_run_impl(
                     scan.cast(),
                     rest_cb.cast(),

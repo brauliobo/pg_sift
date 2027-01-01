@@ -1,15 +1,16 @@
 use super::*;
 use crate::leaf::ops::sift_f2pg_two_part_dict_load;
+use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::cells::{code_past_dictionary, dict_code};
-use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-};
-use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
+use crate::preagg::scope::CSiftKeyDict;
 use core::ffi::{c_int, c_void};
+use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
@@ -36,10 +37,10 @@ pub unsafe fn sift_agg_preagg_find_meas(cd: *const CSiftPreaggCubeDesc, leaf: c_
 pub unsafe fn sift_agg_preagg_find_dist(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dist_leaf, cdr.ndistinct, leaf))
 }
-fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
+fn make_key_dict(o: &GranuleOffer<'_>, pd: &CSiftPartDict) -> CSiftKeyDict {
     unsafe {
-        let pgen = crate::abi_readers::desc_part_gen(o.desc.cast());
-        let gen_id = sift_agg_dict_gen(o.rel.cast(), pgen);
+        let pgen = o.read_gen();
+        let gen_id = sift_agg_dict_gen(o.rel().cast(), pgen);
         CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id }
     }
 }
@@ -76,16 +77,16 @@ pub unsafe fn sift_agg_preagg_rebind_list_dicts(
     }
 }
 pub unsafe fn sift_agg_preagg_dim_dicts(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if o.is_null() || cd.is_null() || dict.is_null() {
+        if cd.is_null() || dict.is_null() {
             return Ok(false);
         }
-        let (or, cdr) = (&*o, &*cd);
+        let (or, cdr) = (o, &*cd);
         let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let dict_sl = opt_slice_mut(dict, nd);
         for d in 0..nd {
@@ -99,8 +100,8 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 continue;
             }
             let pd = sift_f2pg_two_part_dict_load(
-                or.rel.cast(),
-                or.part.cast(),
+                or.rel().cast(),
+                or.part().cast(),
                 c_int::from(leaf),
                 SIFT_DICT_KIND_STR as u8,
             )?;
@@ -113,23 +114,22 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_dist_dict(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     leaf: c_int,
     kind: u32,
     out: *mut CSiftKeyDict,
 ) -> Result<bool, SiftError> {
     unsafe {
         let kind = kind as u8;
-        if o.is_null() || out.is_null() {
+        if out.is_null() {
             return Ok(false);
         }
-        let or = &*o;
-        let pd = sift_f2pg_two_part_dict_load(or.rel.cast(), or.part.cast(), leaf, SIFT_DICT_KIND_STR as u8)?;
+        let pd = sift_f2pg_two_part_dict_load(o.rel().cast(), o.part().cast(), leaf, SIFT_DICT_KIND_STR as u8)?;
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
             return Ok(false);
         }
         if !pd.is_null() {
-            *out = make_key_dict(or, &*pd);
+            *out = make_key_dict(o, &*pd);
         }
         Ok(true)
     }
@@ -140,12 +140,7 @@ pub unsafe fn sift_agg_preagg_dict_str_vec(
     code_key: i64,
     n: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let Some(vr) = v.as_ref() else {
-            return Ok(());
-        };
-        put_dict_vals(vr, dict, &[code_key], n as usize)
-    }
+    unsafe { v.as_ref().map_or(Ok(()), |vr| put_dict_vals(vr, dict, &[code_key], n as usize)) }
 }
 #[inline]
 pub(crate) unsafe fn put_dict_vals(
@@ -156,8 +151,6 @@ pub(crate) unsafe fn put_dict_vals(
 ) -> Result<(), SiftError> {
     unsafe {
         match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), row + vals.len())? {
-            SvecMut::I64(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val)),
-            SvecMut::I32(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val as i32)),
             SvecMut::StrView(xs) => {
                 let d = dict
                     .as_ref()
@@ -172,127 +165,48 @@ pub(crate) unsafe fn put_dict_vals(
                 }
             }
             mut dst => {
-                for (i, &val) in vals.iter().enumerate() {
-                    dst.write_scalar(row + i, val as u64)?;
-                }
+                let mut it = vals.iter();
+                dst.fill_scalars(row..row + vals.len(), || it.next().copied().unwrap_or(0) as u64)?;
             }
         }
         Ok(())
     }
 }
-pub unsafe fn sift_agg_preagg_dist_cells_ok(
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CSiftPreaggGranPrefix,
-    cells: *const u32,
-    ncells: u32,
-    naggs: c_int,
-    dist: *const c_int,
-    dist_str: *const bool,
-    bin_mask: *const u8,
-) -> bool {
-    unsafe {
-        if cd.is_null() || gran.is_null() || naggs <= 0 {
-            return true;
-        }
-        let (cdr, gr) = (&*cd, &*gran);
-        let n = if cells.is_null() { gr.ncells } else { ncells };
-        if n == 0 {
-            return true;
-        }
-        let nb = if cdr.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
-        let csize = cdr.cell_size();
-        let base = gr.cells.cast::<u8>();
-        let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
-        let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
-        let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
-        let mut nu = 0usize;
-        let na = naggs as usize;
-        let dist_str_sl = opt_slice(dist_str, na);
-        let bin_mask_sl = opt_slice(bin_mask, na);
-        for (j, &d) in opt_slice(dist, na).iter().enumerate() {
-            if d < 0 {
-                continue;
-            }
-            let is_str = dist_str_sl[j];
-            let bm = if cdr.bin_meas != 0 { bin_mask_sl.get(j).copied().unwrap_or(0xff) } else { 0xff };
-            let mut dup = false;
-            for k in 0..nu {
-                if ud_s[k] == d && us_s[k] == is_str {
-                    ub_s[k] |= bm;
-                    dup = true;
-                    break;
-                }
-            }
-            if !dup && nu < SIFT_PREAGG_MAX_DIST {
-                ud_s[nu] = d;
-                us_s[nu] = is_str;
-                ub_s[nu] = bm;
-                nu += 1;
+/// Whether the chosen cells store all values of the sets that the aggregates read: a set that grew too large has none.
+pub(crate) fn dist_sets_ok(cells: PreaggCells<'_>, sel: Option<&[u32]>, aggs: &[BoundAgg], by_bin: bool) -> bool {
+    let nb = if cells.cube().bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
+    let mut sets: Vec<(usize, bool)> = Vec::new();
+    for agg in aggs {
+        let DistSource::List(d) = agg.dist else {
+            continue;
+        };
+        for b in (0..nb).filter(|&b| !by_bin || nb == 1 || agg.reads_bin(b)) {
+            let set = (d as usize * nb + b, agg.is_text());
+            if !sets.contains(&set) {
+                sets.push(set);
             }
         }
-        if nu == 0 {
-            return true;
-        }
-        let mut slot_off = [0usize; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
-        let mut slot_str = [false; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
-        let mut nslots = 0usize;
-        for j in 0..nu {
-            for b in 0..nb {
-                if !bin_mask.is_null() && cdr.bin_meas != 0 && ((ub_s[j] >> b) & 1) == 0 {
-                    continue;
-                }
-                let dist_idx = if cdr.bin_meas != 0 {
-                    (ud_s[j] as u32) * ((SIFT_PAG_NBINS as u32) + 1) + (b as u32)
-                } else {
-                    ud_s[j] as u32
-                };
-                slot_off[nslots] = cdr.dist_offset(dist_idx as usize);
-                slot_str[nslots] = us_s[j];
-                nslots += 1;
-            }
-        }
-        if nslots == 0 {
-            return true;
-        }
-        let cells_sl = opt_slice(cells, n as usize);
-        for i in 0..n as usize {
-            let c = cells_sl.get(i).map_or(i, |&v| v as usize);
-            let cell_ptr = base.add(c * csize);
-            let hdr_ref = &*cell_ptr.cast::<CSiftPreaggGroupHdr>();
-            if hdr_ref.row_count == 0 {
-                continue;
-            }
-            for s in 0..nslots {
-                let r_ptr: *const CSiftPreaggDistRef = cell_ptr.add(slot_off[s]).cast();
-                let r = &*r_ptr;
-                let mode = r.mode & SIFT_PDIST_MODE_MASK;
-                if mode == SIFT_PDIST_EMPTY {
-                    continue;
-                }
-                let mode_ok = if slot_str[s] {
-                    mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM
-                } else {
-                    sift_f2_preagg::merge_exec::is_int_dist_mode(mode)
-                };
-                if mode == SIFT_PDIST_OVERFLOW || !mode_ok {
-                    return false;
-                }
-            }
-        }
-        true
     }
+    let complete = |cell: StoredCell<'_>| {
+        cell.row_count == 0
+            || sets.iter().all(|&(slot, is_text)| match cell.dist(slot).mode & SIFT_PDIST_MODE_MASK {
+                SIFT_PDIST_EMPTY => true,
+                mode if is_text => mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM,
+                mode => sift_f2_preagg::merge_exec::is_int_dist_mode(mode),
+            })
+    };
+    sets.is_empty() || sel.map_or_else(|| cells.iter().all(complete), |sel| sel.iter().all(|&i| complete(cells.get(i))))
 }
-fn is_nullflag_pred(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc, nf_dim: usize, p: &SiftColPred) -> bool {
+fn is_nullflag_pred(o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, nf_dim: usize, p: &SiftColPred) -> bool {
     if p.op != SIFT_COL_CMP_ISNULL && p.op != SIFT_COL_CMP_NOTNULL {
         return false;
     }
-    let schema = unsafe { &*o.schema };
-    let d = unsafe { &opt_slice(schema.cols_ptr(), (p.col as usize) + 1)[p.col as usize] };
-    let phys = unsafe { o.offer_leaf(p.col) };
+    let d = &o.columns()[p.col as usize];
+    let phys = o.leaf(p.col);
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }
 pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     preds: *const SiftColPred,
     npred: c_int,
@@ -302,10 +216,10 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
 ) {
     unsafe {
         *nf_covered = 0;
-        if o.is_null() || cd.is_null() || pb.is_null() {
+        if cd.is_null() || pb.is_null() {
             return;
         }
-        let (or, cdr, pbr) = (&*o, &*cd, &mut *pb);
+        let (or, cdr, pbr) = (o, &*cd, &mut *pb);
         pbr.nf_dim = nf_dim;
         pbr.nf_want = 2;
         let np = npred.max(0) as usize;

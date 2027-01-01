@@ -12,11 +12,8 @@ request!(F2AsTupleEntry, descriptor: *mut sift_abi::PgTupleDesc, attribute: i32,
 request!(F2AsTupleFinalize, descriptor: *mut sift_abi::PgTupleDesc);
 request!(F2AsSlotCreate, slot: *mut sift_abi::HostSlot, descriptor: *mut sift_abi::PgTupleDesc, minimal: bool);
 request!(F2AsSlotDrop, slot: *mut sift_abi::HostSlot);
-request!(F2AsSlotAction, action: i32, slot: *mut sift_abi::HostSlot, source: *mut u8);
 request!(F2AsSlotAttr, datum: u64, slot: *mut sift_abi::HostSlot, attribute: i32, is_null: bool);
 request!(F2AsTupleForm, tuple: *mut u8, is_index: bool, descriptor: *mut sift_abi::PgTupleDesc, values: *mut u64, nulls: *mut bool);
-request!(F2AsTupleFree, tuple: *mut u8);
-request!(F2AsSlotInfo, slot: *mut sift_abi::HostSlot, descriptor: *mut sift_abi::PgTupleDesc, values: *mut u64, nulls: *mut bool, columns: i32);
 request!(F2AsAttrInfo, descriptor: *mut sift_abi::PgTupleDesc, index: i32, type_id: u32, typmod: i32, dimensions: i32, length: i32, by_value: bool, dropped: bool, name: *mut core::ffi::c_char, attribute: *mut u8, columns: i32);
 request!(F2AsSortBegin, sort: *mut u8, descriptor: *mut sift_abi::PgTupleDesc, keys: i32, attributes: *mut u8, operators: *mut u8, collations: *mut u8, nulls_first: *mut u8, work_mem: i32);
 request!(F2AsSortPut, sort: *mut u8, slot: *mut sift_abi::HostSlot);
@@ -134,7 +131,6 @@ request!(F2AsSeekPrepare, count: i32, spec: *mut u8, relation: *mut sift_abi::Ho
 request!(F2AsProjChoose, choice: *mut c_void, context: *mut sift_abi::HostMemCtx, spec: *mut u8);
 request!(F2AsServedGens, generations: *mut c_void, context: *mut sift_abi::HostMemCtx, choice: *mut c_void, count: i32);
 request!(F2AsDerivedSpec, valid: bool, relation: *mut sift_abi::HostRel, base: *mut u8, spec: *mut u8, options: *mut u8);
-request!(F2AsDerivedReady, relation: *mut sift_abi::HostRel, ready: bool, force: bool, ledger: *mut u8, strict: bool, base: *mut u8);
 request!(F2AsNoteUnusable, relation: *mut sift_abi::HostRel, base: *mut u8, reason: *mut c_void);
 request!(F2AsQuarantineGuard, allowed: bool, relation: *mut sift_abi::HostRel, callback: *mut u8, state: *mut u8, message: *mut core::ffi::c_char);
 request!(F2AsDerivedBase, base: *mut u8, relation: *mut sift_abi::HostRel, spec: *mut u8, ledger: *mut u8, context: *mut sift_abi::HostMemCtx);
@@ -158,11 +154,6 @@ request!(F2AsCompare, matched: bool, callback: *mut u8, context: *mut sift_abi::
 request!(F2AsLookup, result: *mut u8, callback: *mut u8, context: *mut sift_abi::HostMemCtx, key: u64, index: u32);
 request!(F2AsUnit, callback: *mut u8, scan: *mut u8, relation: *mut sift_abi::HostRel, entry: *mut u8, descriptor: *mut sift_abi::PgTupleDesc, pending: *mut u8, tail: *mut u8, manifest_version: u64, argument: *mut c_void);
 request!(F2AsRow, callback: *mut u8, context: *mut sift_abi::HostMemCtx, tid: u64, row: *mut c_void);
-pub(crate) unsafe fn read_slot_info(slot: *mut sift_abi::HostSlot, err: *mut SiftErrBuf) -> (SiftStatus, F2AsSlotInfo) {
-    let mut request = F2AsSlotInfo { slot, ..Default::default() };
-    let status = unsafe { super::sift_f2as_slot_info(&mut request, err) };
-    (status, request)
-}
 pub(crate) unsafe fn read_index_info(
     index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,

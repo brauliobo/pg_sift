@@ -1,7 +1,5 @@
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
-    CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS, dlh_fk_leaf,
-    dlh_raw_key_leaf, offer_leaf,
+    CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
 };
 use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
 use sift_f2_agg::two_preagg::derived_keys::{
@@ -10,6 +8,7 @@ use sift_f2_agg::two_preagg::derived_keys::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
+use sift_pg_f2_storage::host::GranuleOffer;
 unsafe fn entity_scan_pk_eq(
     mut ps: *mut sift_pg_sys::pg::PlanState,
     mut pslot: i16,
@@ -84,7 +83,7 @@ unsafe fn base_pair_matches(
 unsafe fn entity_key_matches(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     h: &SiftDerivedListHdr,
     key: &CSiftAggCol,
 ) -> Result<bool, SiftError> {
@@ -97,7 +96,7 @@ unsafe fn entity_key_matches(
             }
             _ => -1,
         };
-        let fk_phys = if fk_leaf >= 0 { offer_leaf(o, fk_leaf) } else { -1 };
+        let fk_phys = if fk_leaf >= 0 { o.leaf(fk_leaf) } else { -1 };
         let plan = plan_entity_key_match(
             ext.mapping_entity_dim,
             ext.lookup_dims,
@@ -108,7 +107,7 @@ unsafe fn entity_key_matches(
             dim.map_or(0, |d| d.nkeys),
             fk_leaf,
             fk_phys,
-            dlh_fk_leaf(h),
+            i32::from(h.fk_leaf),
         ) as u8;
         if plan == 0 {
             return Ok(false);
@@ -136,11 +135,11 @@ unsafe fn entity_key_matches(
                     nvals: p.nvals,
                     isnull,
                     overflow,
-                    phys_leaf: offer_leaf(o, p.col),
+                    phys_leaf: o.leaf(p.col),
                     val_i64,
                 });
             }
-            return Ok(const_entity_pred_matches(&preds, dlh_fk_leaf(h), pk_val));
+            return Ok(const_entity_pred_matches(&preds, i32::from(h.fk_leaf), pk_val));
         }
         for k in 0..(dr.nkeys.max(0) as usize) {
             if dr.kres[k] == 0 && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h)? {
@@ -153,7 +152,7 @@ unsafe fn entity_key_matches(
 pub(crate) unsafe fn two_preagg_derived_keys_match(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     h: &SiftDerivedListHdr,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -169,14 +168,14 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
                 att: dl.plan.key_attnum[k],
                 src: key.src as u8,
                 typid: key.typid,
-                phys_leaf: if raw >= 0 { offer_leaf(o, raw) } else { -1 },
+                phys_leaf: if raw >= 0 { o.leaf(raw) } else { -1 },
             };
         }
         let Some(entity_idx) = match_derived_key_slots(
             dim.null_safe,
             h.lk_attr_attnum,
             h.lk_key_attnum,
-            dlh_raw_key_leaf(h),
+            h.raw_key_leaf.map(i32::from),
             &slots[..nk],
         ) else {
             return Ok(false);

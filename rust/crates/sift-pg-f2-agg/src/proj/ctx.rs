@@ -194,10 +194,10 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
     sk: *const c_void,
 ) -> Result<CKeyScanMeta, SiftError> {
     unsafe {
-        let scan_key = &*sk.cast::<sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData>();
+        let scan_key = &*sk.cast::<sift_pg_sys::pg::ScanKeyData>();
         let flags = scan_key.sk_flags;
         let attno = scan_key.sk_attno;
-        let strat = scan_key.sk_strategy as u16;
+        let strat = scan_key.sk_strategy;
         let sub = scan_key.sk_subtype;
         let coll = scan_key.sk_collation;
         let ar = call_eb(|eb| f2_attr_info(td.cast_mut(), i32::from(attno) - 1, eb).1)?;
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_fill_vals(
 ) -> Result<bool, SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let sk_arg: u64 = (*sk.cast::<sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData>()).sk_argument as u64;
+        let sk_arg: u64 = (*sk.cast::<sift_pg_sys::pg::ScanKeyData>()).sk_argument as u64;
         let res = (|| -> Result<bool, SiftError> {
             if is_array {
                 let mut el: *mut u64 = ptr::null_mut();
@@ -364,7 +364,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     snap: *mut sift_abi::HostSnap,
     probe_fn: unsafe extern "C" fn(
         *mut c_void,
-        *const crate::preagg::elem_month::CSiftF2GranOffer,
+        &sift_pg_f2_storage::host::GranuleOffer<'_>,
         *mut SiftErrBuf,
     ) -> SiftStatus,
     arg: *mut c_void,
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 drop(_old_mcxt.take());
             }
             if !crate::common::err_failed(err) {
-                let _ = probe_fn(arg, &raw const offer, err);
+                let _ = probe_fn(arg, &sift_pg_f2_storage::host::GranuleOffer::new(offer), err);
             }
         } else {
             drop(_old_mcxt.take());

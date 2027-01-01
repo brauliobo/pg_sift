@@ -2,17 +2,21 @@ use super::acc::{
     DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist, read_dist,
 };
 use super::*;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::preagg::elem::range::{month_days, whole_months};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::filter::sift_agg_preagg_fcols_gather_star;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
-use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
+use sift_abi::handles::SiftAggPreagg;
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct StarFoldStage {
     kdata: [[i64; VEC_LEN]; SIFT_STAR_MAX_KEYS],
@@ -233,9 +237,9 @@ fn fold_star_stage(
         if mode == SAGG_J_RANGE_SMALL && nkeys == 1 && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH {
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
-            if !sift_agg_preagg_range_month_aligned(sd.cast()) {
+            let Some(dim) = StarDimView::from_raw(sd.cast()).filter(|&dim| whole_months(dim)) else {
                 return Ok(());
-            }
+            };
             for r in 0..nu {
                 let ci = cell_idx[r] as usize;
                 let gcell = cell_at(ctx.cells, ci);
@@ -243,36 +247,18 @@ fn fold_star_stage(
                 if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
                 }
-                let mut rows_out = [0u32; VEC_LEN];
-                let mut nrows = 0u32;
-                let ok = {
-                    let mid = sift_agg_preagg_cell_month(ctx.cd, gr, d);
-                    sift_agg_preagg_month_cell_matches(
-                        sd.cast(),
-                        mid,
-                        false,
-                        ptr::null(),
-                        0,
-                        rows_out.as_mut_ptr(),
-                        &mut nrows,
-                    )
-                };
-                if !ok || nrows == 0 {
-                    continue;
-                }
-                let nr = nrows as usize;
-                let mut next_cell = [0i32; VEC_LEN];
+                let month = sift_agg_preagg_cell_month(ctx.cd, gr, d);
+                let (lo, hi) = month_days(month);
+                let matches: Vec<u32> = dim.periods().filter(|p| p.covers(lo, hi)).map(|p| p.row + 1).collect();
+                let next_cell = [cell_idx[r]; VEC_LEN];
                 let mut next_rows = [[0u32; VEC_LEN]; SIFT_STAR_MAX_DIMS];
-                for m in 0..nr {
-                    next_cell[m] = cell_idx[r];
-                    if let Some(dr) = dim_rows {
-                        for p in 0..dim_idx {
-                            next_rows[p][m] = dr[p][r];
-                        }
-                    }
-                    next_rows[dim_idx][m] = rows_out[m] + 1;
+                if let Some(dr) = dim_rows {
+                    (0..dim_idx).for_each(|p| next_rows[p] = [dr[p][r]; VEC_LEN]);
                 }
-                fold_star_stage(ctx, dim_idx + 1, nrows as u16, &next_cell[..nr], Some(&next_rows))?;
+                for rows in matches.chunks(VEC_LEN) {
+                    next_rows[dim_idx][..rows.len()].copy_from_slice(rows);
+                    fold_star_stage(ctx, dim_idx + 1, rows.len() as u16, &next_cell[..rows.len()], Some(&next_rows))?;
+                }
             }
             return Ok(());
         }
@@ -351,7 +337,7 @@ fn fold_star_stage(
 pub(crate) unsafe fn sift_agg_preagg_fold_cells(
     pa: *mut c_void,
     pb: *const HostPreaggBlock,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     gran: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -370,7 +356,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
         let mut acc = ptr::null_mut();
         sift_f2e_pg_cells_ensure_fold_bufs(pa, need, naggs, &mut cells, &mut acc)?;
         let pa_t: *mut SiftAggPreagg = pa.cast();
-        let gran_t: *const SiftPreaggGran = gran.cast();
+        let gran_t: *const CPreaggGran = gran.cast();
         let cells_mu: *mut MaybeUninit<c_int> = cells.cast();
         let cells_sl = opt_slice_mut(cells_mu, need as usize);
         let mut ncells: c_int = 0;
@@ -378,7 +364,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             sift_pg_base::pg::error::check_interrupts()?;
             let grp = pag_group(cd, v.gran_cells, c);
             let gr = &*grp;
-            if gr.row_count == 0 || !sift_agg_preagg_cell_passes(pb, v.cd, &*o, grp)? {
+            if gr.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp)? {
                 continue;
             }
             let mut mult = 1u32;

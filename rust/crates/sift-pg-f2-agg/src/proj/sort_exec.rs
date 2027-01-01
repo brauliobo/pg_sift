@@ -1,7 +1,9 @@
 pub(crate) use crate::consts::SAGG_P_MAX;
 use crate::preagg::core::abi::CSiftAggProjHost;
+use crate::proj::ctx_key::{CSiftAggProjCtx, CSiftAggProjSource};
 use crate::proj::heap::HeapRows;
 pub(crate) use crate::proj::merge::{Merge, SortedRow, Source, Sources};
+use crate::proj::sort::PartDead;
 use crate::proj::top_rows::TopRows;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -9,8 +11,8 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
 use sift_host::SiftError;
 pub(crate) use sift_pg_agg_exec::f2_proj::{
-    CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns, CSiftProjKey, CSiftProjPartServe, CSiftProjParts,
-    CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT, SRV_END, SRV_TAKE,
+    CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns, CSiftProjKey, CSiftProjPartServe, CSiftProjPartSpec,
+    CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT, SRV_END, SRV_TAKE,
 };
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -61,11 +63,11 @@ pub(crate) struct CProjCtxView {
 /// Reads one projected part in order.
 #[derive(Debug)]
 pub(crate) struct PartStream {
-    dead: *mut c_void,
+    dead: *mut PartDead,
     part: *mut CSiftVisF2Guard,
     test_all: bool,
     cursor: *mut c_void,
-    columns: *const c_void,
+    columns: *const CSiftProjPartSpec,
     first: CSiftProjKey,
     preds: CountedArray<CSiftProjPred>,
     ncols: c_int,
@@ -97,13 +99,13 @@ impl Sources for ScanSources<'_> {
 #[derive(Debug)]
 pub(crate) struct SortScan {
     pub(crate) memory: *mut HostMemCtx,
-    pub(crate) ctx_storage: *mut c_void,
+    pub(crate) ctx_storage: *mut CSiftAggProjCtx,
     pub(crate) h: *const CSiftAggProjHost,
     pub(crate) hv: CProjHostView,
     pub(crate) cv: CProjCtxView,
-    pub(crate) src_ptr: *const c_void,
+    pub(crate) src_ptr: *const CSiftAggProjSource,
     pub(crate) sv: CProjSrcView,
-    pub(crate) pps: *mut c_void,
+    pub(crate) pps: *mut CSiftProjPartSpec,
     pub(crate) first: CSiftProjKey,
     pub(crate) backward: bool,
     pub(crate) seek_cx: *mut HostMemCtx,
@@ -140,7 +142,7 @@ pub(crate) mod ext {
         sift_proj_cursor_columns, sift_proj_cursor_progressive, sift_proj_cursor_reverse, sift_proj_cursor_stats,
         sift_proj_cursor_window,
     };
-    pub(crate) use sift_pg_f2_storage::storage::derived::core::sift_proj_link_of;
+    pub(crate) use sift_pg_f2_storage::storage::derived::core::sift_proj_links;
 }
 use ext::*;
 impl PartStream {
@@ -168,14 +170,18 @@ impl PartStream {
             let preds = self.preds;
             let preds = &preds[..];
             while !self.cursor.is_null()
-                && let Some(tid) = sift_r3_pg_sort_cursor_step(self.cursor, self.columns, self.ncols, self.row)?
+                && let Some(tid) = sift_r3_pg_sort_cursor_step(
+                    self.cursor,
+                    &*self.columns,
+                    sift_pg_base::guard::opt_slice_mut(self.row, self.ncols.max(0) as usize),
+                )?
             {
                 let row = ProjectionRow::new(preds, self.row);
                 let verdict = row.verdict(&self.first);
                 if verdict == SRV_END {
                     break;
                 }
-                if verdict != SRV_TAKE || sift_r3_pg_sort_row_dead(self.dead, tid)? {
+                if verdict != SRV_TAKE || sift_r3_pg_sort_row_dead(&*self.dead, tid)? {
                     continue;
                 }
                 let filter = self.test_all || !row.decidable();
@@ -277,7 +283,7 @@ impl SortScan {
     pub(crate) unsafe fn open_stream(
         &mut self,
         read: *mut c_void,
-        dead: *mut c_void,
+        dead: *mut PartDead,
         part: *mut CSiftVisF2Guard,
         preds: CountedArray<CSiftProjPred>,
         row: *mut CSiftCell,
@@ -297,7 +303,7 @@ impl SortScan {
                 let kept = McxtRef::from_raw(ptr::null_mut()).alloc_slice(&kept)?;
                 own_preds = CountedArray::from_raw(kept.as_ptr(), kept.len())?;
             }
-            let (cursor, seeked) = sift_r3_pg_sort_cursor_on_seek(read, self.pps, self.sv.spec, &preds, self.seek_cx)?;
+            let (cursor, seeked) = sift_r3_pg_sort_cursor_on_seek(read, &*self.pps, spec, &preds, self.seek_cx)?;
             self.stats.nseeked += c_int::from(seeked);
             if self.backward {
                 sift_proj_cursor_reverse(cursor.cast());
@@ -333,9 +339,9 @@ impl SortScan {
     ) -> Result<Option<(Self, CSiftAggProjQuery)>, SiftError> {
         // SAFETY: the caller passes a host that outlives the scan.
         unsafe {
-            let hv = sift_r3_pg_sort_host_view(host)?;
+            let hv = sift_r3_pg_sort_host_view(&*host)?;
             let query = query_with_preds(&hv, wanted);
-            let Some((ctx_storage, cv, src_ptr, sv)) = sift_r3_pg_sort_ctx_alloc_open(host, &query)? else {
+            let Some((ctx_storage, cv, src_ptr, sv)) = sift_r3_pg_sort_ctx_alloc_open(&*host, &query)? else {
                 return Ok(None);
             };
             if query.norder > 0 && !sift_agg_sort_use(sv.spec, &query).order {

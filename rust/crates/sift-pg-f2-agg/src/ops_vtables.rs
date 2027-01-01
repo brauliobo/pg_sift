@@ -118,7 +118,7 @@ pub static sift_preagg_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
         sift_pg_f2_scope::preagg::api::build_idx::sift_preagg_index_part as *const _,
         sift_pg_f2_scope::preagg::api::am::sift_preagg_reuse_part as *const _,
         sift_pg_f2_scope::preagg::api::am::sift_preagg_index_source_current as *const _,
-        sift_pg_f2_scope::preagg::api::merge_idx::sift_preagg_index_merge as *const _,
+        sift_pg_f2_scope::preagg::api::merge::sift_preagg_index_merge as *const _,
         sift_pg_f2_scope::preagg::range_finish_api::sift_preagg_index_finish as *const _,
         ptr::null(), // refresh_needed
         ptr::null(), // build

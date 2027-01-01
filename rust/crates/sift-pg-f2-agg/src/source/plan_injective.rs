@@ -5,19 +5,20 @@ use crate::leaf::pg::{
 };
 use crate::leaf::pg_req::{f2_palloc_in, scan};
 use crate::leaf::scan_planning::begin_index_morsel;
-use crate::map::abi::{CMapAggPipe, CMapUnEmit};
 use crate::preagg::ord::{
     sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
-use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
+use crate::scan::layout::scan_state;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
+use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
+use sift_pg_agg_exec::unnest::plan::CSiftUnEmit;
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
 };
@@ -54,8 +55,11 @@ fn distinct_f64_bits(v: f64) -> u64 {
 }
 unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
     unsafe {
-        crate::scan::fill::scan::run::set_router_visibility(s, router.cast());
-        sift_f2_scan_set_scope_router((&*s).scan.cast(), router.cast());
+        crate::scan::fill::scan::run::set_router_visibility(
+            &mut *s,
+            router.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
+        );
+        scan_state((&*s).scan.cast()).router.set(router);
     }
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
@@ -115,7 +119,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
         sift_f2as_pg_phase(2);
         let sr = &*s;
         if !sr.scan.is_null() {
-            sift_f2_scan_morsel_set_cdview(&*sr.scan, read_fn, arg);
+            sift_f2_scan_morsel_set_cdview(
+                &*sr.scan,
+                sift_pg_f2_storage::storage::root::HostCallback::from_raw(read_fn, arg),
+            );
         } else {
             sift_f2_store_morsel_set_cdview(sr.store_scan.cast(), read_fn.cast_mut(), arg);
         }
@@ -260,11 +267,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let mut key_set = (nk > 0).then(|| InjKeySet::with_capacity(dict_n as usize, nk));
                 let mut row_cells: Vec<InjKeyCell> = Vec::with_capacity(nk);
                 let (mut surv_seen, mut inj) = (0u32, true);
-                let emit = &*em.cast::<CMapUnEmit>();
+                let emit = &*em.cast::<CSiftUnEmit>();
                 let slot0 = emit.ncols as usize;
                 let (out_arr, outv_arr, out_data_arr, out_valid_arr, bs) =
                     (emit.out, emit.outv, emit.out_data, emit.out_valid, emit.obs);
-                let key_slot_arr = (&*pipe.cast::<CMapAggPipe>()).key_slot;
+                let key_slot_arr = (&*pipe.cast::<CSiftAggPipe>()).key_slot;
                 let nderive = agg_spec.nderive as usize;
                 let dict_offs = sift_pg_base::guard::opt_slice(dict.off, dict_n as usize + 1);
                 for base in (0..dict_n).step_by(VEC_LEN) {

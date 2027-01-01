@@ -169,12 +169,12 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                 continue;
             };
             let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
-            let slab_ok = eval_slab_wanted(s, tv);
+            let slab_ok = eval_slab_wanted(s, &*tv);
             let mut meets_t = false;
             if !slab_ok {
                 meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, (&raw const s.win).cast())?;
             }
-            if !eval_entry_meets_keys(s, e) || (!slab_ok && !meets_t) {
+            if !eval_entry_meets_keys(s, &*e) || (!slab_ok && !meets_t) {
                 s.skips.partitions += 1;
                 continue;
             }
@@ -214,7 +214,7 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                     let dj = ptr::from_mut(dj_ref);
 
                     let pm = sift_r3_rs_f2agg_part_meets_time(&*s.c, e, dj, (&raw const s.win).cast())?;
-                    if pm && eval_part_meets_keys(s, dj.cast_const()) {
+                    if pm && eval_part_meets_keys(s, &*dj) {
                         if let Some(rj) = runs.get_mut(s.nruns as usize) {
                             *rj = FromZeros::new_zeroed();
                             rj.e = e;

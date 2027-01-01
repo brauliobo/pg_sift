@@ -1,6 +1,6 @@
 use crate::consts::ASRC_MEAS;
-use crate::preagg::cells::{CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::cells::{CCellsAggInfo, CPreaggCellsView, CSiftPreaggMeasure};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftKeyDict;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -12,6 +12,7 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
@@ -101,18 +102,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_line_acc(
     let a = unsafe { leaf::preaggregate::AggLinearFits::new(j, pb_m.cast(), pm_m.cast(), out.cast()).query() };
     a.flag0
 }
-pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
-    pb: *const sift_abi::HostPreaggBlock,
-    gran: *const c_void,
-    sk_idx: c_int,
-    r: *const R,
-    out: *mut Acc,
-) -> Result<bool, SiftError> {
-    let (pb_m, gran_m, r_m) = (pb.cast_mut(), gran.cast_mut(), r.cast_mut());
-    let mut a = leaf::preaggregate::PreaggSketchMerge::new(sk_idx, pb_m.cast(), gran_m.cast(), r_m.cast(), out.cast());
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.flag0)
-}
 pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
     pb: *const sift_abi::HostPreaggBlock,
     granule: u32,
@@ -148,16 +137,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     let mut a = leaf::preaggregate::AggKeyBin::new(i, pa.cast(), pb_m.cast(), vec.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
-    gran: *const c_void,
-    refs: *const *const CSiftPreaggDistRef,
-    ncells: c_int,
-    payloads: *mut *const u8,
-) -> Result<(), SiftError> {
-    let (gran_m, refs_m) = (gran.cast_mut(), refs.cast_mut());
-    let mut a = leaf::preaggregate::PreaggGranDistBatchRead::new(ncells, gran_m.cast(), refs_m.cast(), payloads.cast());
-    pg_try(|eb| unsafe { a.call(eb) })
-}
 pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     pa: *mut c_void,
     need: u32,
@@ -174,9 +153,10 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         let mut fold_cells: *mut c_int = a2.arg6.cast();
         let mut fold_acc: *mut Acc = a2.arg7.cast();
         if need > fold_cap {
-            let owner = pg_chunk_cx(pa);
+            let owner = pg_chunk_cx(pa.cast());
             let ncap = need.max(fold_cap.saturating_mul(2));
-            let alloc = |bytes: usize| crate::common::call_eb(|eb| pg_mcxt_alloc(owner, bytes, 0, false, eb));
+            let alloc =
+                |bytes: usize| crate::common::call_eb(|eb| pg_mcxt_alloc(owner.as_ref(), bytes, 0, false, Some(eb)));
             let nc = alloc((ncap as usize) * size_of::<c_int>())?;
             let na = alloc((ncap as usize) * (naggs.max(1) as usize) * size_of::<Acc>())?;
             pg_pfree(fold_cells.cast());
@@ -287,13 +267,13 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
 pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     spec_p: *const c_void,
     agg_leaf: *const c_int,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pb_p: *mut c_void,
     parent_out: &mut c_int,
 ) -> bool {
     unsafe {
         let sp = &*spec_p.cast::<CSiftAggSpec>();
-        let o_m = o.cast_mut();
+        let o_m = o.as_ptr().cast_mut();
         let oa = leaf::preaggregate::Rel1064::new(4, o_m.cast()).query();
         let sc = &*oa.arg5.cast::<SiftColSchema>();
         let cols: *const SiftColDef = sc.cols_ptr();

@@ -1,4 +1,5 @@
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
+use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use core::ffi::{c_char, c_int, c_void};
@@ -10,8 +11,9 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth, pg_mcxt_alloc};
 
@@ -53,21 +55,15 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan, any_only: bool) ->
     );
     pg_try(|eb| unsafe { a9.call(eb) })?;
     let nflt = a9.index1 as usize;
-    let cl_sz = a9.value0 as usize;
     let flt_list = a9.arg1;
-    let arr =
-        crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(ptr::null_mut(), nflt.max(1) * cl_sz, 0, false, eb) })?;
-    if arr.is_null() {
-        return Ok(false);
-    }
-    sr.gate_clause = arr.cast();
+    let clauses = unsafe { ScanArray::<CSiftClause>::zeroed_in(McxtRef::from_raw(ptr::null_mut()), nflt) }?;
     for (f, flt_expr) in
         unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(flt_list.cast()) }.take(nflt).enumerate()
     {
         let mut ba = leaf::preaggregate::AggClauseBind::new(
             flt_expr.cast(),
             crate::common::host_arg(sr.spec),
-            unsafe { arr.cast::<u8>().add(f * cl_sz) }.cast(),
+            clauses.slot(f).cast(),
         );
         pg_try(|eb| unsafe { ba.call(eb) })?;
         if !ba.flag0 {
@@ -78,10 +74,10 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan, any_only: bool) ->
                 };
                 pg_try(|eb| unsafe { inv.call(eb) })?;
             }
-            sr.gate_clause = ptr::null_mut();
             return Ok(false);
         }
     }
+    sr.gate_clause = clauses;
     Ok(true)
 }
 
@@ -347,7 +343,7 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let cp = crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(cx, plen as usize, 0, false, eb) })?;
+    let cp = crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(cx.as_ref(), plen as usize, 0, false, Some(eb)) })?;
     if cp.is_null() {
         return Ok(ptr::null_mut());
     }

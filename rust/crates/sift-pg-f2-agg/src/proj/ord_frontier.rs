@@ -13,7 +13,7 @@ use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
 pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     rel: *mut HostRel,
-    s: *mut c_void,
+    state: &ScanState,
     mut plan: *const sift_pg_sys::pg::Plan,
     staged: *const u64,
     nstaged: c_int,
@@ -21,22 +21,29 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
-        let state = &mut *s.cast::<ScanState>();
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok {
             return 0;
         }
         let f = &*fr_ptr1.cast::<CSiftF2Rel>();
-        let (bound, bleaf) = crate::scan::frontier::frontier_bound(s);
-        let lo = if state.keys.hull.has_lo { (&raw mut state.keys.hull.lo).cast::<u8>() } else { ptr::null_mut() };
-        let hi = if state.keys.hull.has_hi { (&raw mut state.keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
+        let (bound, bleaf) = crate::scan::frontier::frontier_bound(state);
+        let lo = if (*state.keys.as_ptr()).hull.has_lo {
+            (&raw mut (*state.keys.as_ptr()).hull.lo).cast::<u8>()
+        } else {
+            ptr::null_mut()
+        };
+        let hi = if (*state.keys.as_ptr()).hull.has_hi {
+            (&raw mut (*state.keys.as_ptr()).hull.hi).cast::<u8>()
+        } else {
+            ptr::null_mut()
+        };
         let mut tails = (*plan.cast::<CPlanSnapshot>()).tails.cast::<u8>();
         if tails.is_null() {
             let mut hr_ptr3: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_plan_hydrate_tails(
                 rel.cast(),
                 (&raw mut plan).cast(),
-                state.cx.cast(),
+                state.cx.get().cast(),
                 (&raw mut hr_ptr3).cast(),
                 err,
             ) != SiftStatus::Ok
@@ -93,7 +100,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
 }
 pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     rel: *mut HostRel,
-    s: *mut c_void,
+    state: &ScanState,
     plan: *const sift_pg_sys::pg::Plan,
     tails: *const CSiftPartTailView,
     snap: *mut sift_abi::HostSnap,
@@ -106,7 +113,6 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
-        let state = &mut *s.cast::<ScanState>();
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_f2_rel(rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok {
             return 0;
@@ -118,7 +124,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let tv = tails.add(pi as usize);
         let tv_ref = &*tv;
         let nparts: c_int = snapshot.partition_nparts(pi as usize) as c_int;
-        let hi = if state.keys.hull.has_hi { (&raw mut state.keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
+        let mut keys = state.keys.get();
+        let hi = if keys.hull.has_hi { (&raw mut keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };
         if !sift_manifest_overlaps(e_ref.key_lo.as_ptr(), e_ref.key_hi.as_ptr(), ptr::null(), hi) {
             return -1;
         }
@@ -126,8 +133,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let mut sel = expr::F2AsSelectEntry {
             entry: crate::common::host_arg(e),
             view: crate::common::host_arg(tv),
-            keys: (&raw mut state.keys).cast(),
-            time: (&raw mut state.time).cast(),
+            keys: state.keys.as_ptr().cast(),
+            time: state.time.as_ptr().cast(),
             window: win.as_mut_ptr().cast(),
             ..Default::default()
         };
@@ -137,8 +144,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let mut etr = expr::F2AsEntryTime { entry: sel.entry, window: win.as_mut_ptr().cast(), ..Default::default() };
         let mut lbr = expr::F2AsBoundsWanted {
             bounds: sel.view,
-            keys: (&raw mut state.keys).cast(),
-            window: (&raw mut state.time).cast(),
+            keys: state.keys.as_ptr().cast(),
+            window: state.time.as_ptr().cast(),
             spec: (&raw mut f_rel.spec).cast(),
             ..Default::default()
         };
@@ -162,7 +169,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         if slab_ok {
             let mut swr = expr::F2AsSlabWanted {
                 slab: rel.cast(),
-                keys: s.cast(),
+                keys: state.raw(),
                 window: sel.entry,
                 spec: sel.view,
                 ..Default::default()
@@ -188,7 +195,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 let px = phr_ptr3;
                 let st = crate::leaf::scan_planning::sift_f2as_pg_frontier_unit_call(
                     fn_cb,
-                    s,
+                    state.raw(),
                     rel,
                     e,
                     ptr::null(),
@@ -221,7 +228,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let result = snapshot.visit_parts(&*rel, pi as usize, |desc| {
             let d = ptr::from_ref(desc);
             let mut pwr = expr::F2AsPartWanted {
-                part: s.cast(),
+                part: state.raw(),
                 keys: sel.view,
                 window: crate::common::host_arg(d),
                 ..Default::default()

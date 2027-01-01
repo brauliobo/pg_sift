@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     store: *const sift_pg_table::types::CSiftF2Store,
     schema: *const sift_abi::handles::SiftColSchema,
     first: *const c_int,
-    estate: *mut sift_abi::PgExecutorState,
+    estate: Option<&sift_abi::PgExecutorState>,
     params: *mut c_void,
     in_p: *mut c_void,
     clause: *const sift_abi::PgNode,
@@ -122,7 +122,7 @@ pub(crate) unsafe fn src_index_par_plan(
 pub(crate) unsafe fn src_fetch_tid_attrs(
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    slot: *mut sift_abi::HostSlot,
+    slot: &sift_abi::HostSlot,
     tag: u64,
     atts: *const i16,
     vals: *mut usize,
@@ -134,7 +134,7 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
             value0: tag,
             arg0: heap.cast(),
             arg1: snap.cast(),
-            arg2: slot.cast(),
+            arg2: slot.as_ptr().cast(),
             ..Default::default()
         };
         pg_try(|eb| a.call(eb))?;
@@ -145,7 +145,7 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
         let val_sl = opt_slice_mut(vals, n);
         let null_sl = opt_slice_mut(nulls, n);
         for ((&att, v), nl) in att_sl.iter().zip(val_sl.iter_mut()).zip(null_sl.iter_mut()) {
-            let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot.cast());
+            let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot.as_ptr().cast());
             pg_try(|eb| ga.call(eb))?;
             *v = ga.value0 as usize;
             *nl = ga.flag0;
@@ -168,7 +168,7 @@ pub(crate) fn sift_pg_topn_phase_and_cap(which: c_int) -> u32 {
     }
     if (1..=3).contains(&which) {
         let mut a = leaf::primitives::LeafAPhaseVisit { index0: 64 + which };
-        unsafe { a.call(ptr::null_mut()) };
+        unsafe { a.invoke(None) };
     }
     0
 }

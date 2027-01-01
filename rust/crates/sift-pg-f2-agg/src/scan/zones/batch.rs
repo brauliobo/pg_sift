@@ -109,15 +109,13 @@ pub unsafe fn sift_f2_zones_exclude_part(
     }: SiftF2ZonesExcludePartArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if s.is_null() {
+        let Some(ScanState { zones, nzones, .. }) = s.cast::<ScanState>().as_ref() else {
             return Ok(false);
-        }
-        let (mut zones, mut nzones) = (ptr::null(), 0i32);
-        sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
+        };
         sift_f2_prune_exclude_part(SiftF2PruneExcludePartArgs {
             rel,
-            zones,
-            nzones,
+            zones: zones.get(),
+            nzones: nzones.get(),
             schema,
             part,
             zs,
@@ -195,8 +193,8 @@ pub unsafe fn sift_f2_zones_filter_batch(
         if s.is_null() || ng < 8 || zone_by_leaf.is_null() || gids.is_null() || gds.is_null() {
             return Ok(ptr::null_mut());
         }
-        let (mut zones, mut nzones) = (ptr::null(), 0i32);
-        sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
+        let state = ScanState::of(s);
+        let (zones, nzones) = (state.zones.get(), state.nzones.get());
         if nzones <= 0 || zones.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -370,7 +368,7 @@ pub unsafe fn sift_f2_sparse_preload_zones(
 }
 pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySetPrefix) -> bool {
     unsafe {
-        if e.is_null() || ks.is_null() || !sift_f2_entry_overlaps(e, ks.cast()) {
+        if e.is_null() || ks.is_null() || !sift_f2_entry_overlaps(&*e.cast(), &*ks.cast()) {
             return false;
         }
         let ksr = &*ks;

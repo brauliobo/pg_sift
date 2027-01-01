@@ -1,15 +1,12 @@
 use crate::common::host_free_ptr;
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view, sift_f2e_pg_f2scan_note_bridge_probe,
-    sift_f2e_pg_f2scan_note_pruned_search, sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows,
-    sift_f2e_pg_scan_set_ext_preds, sift_f2e_pg_scan_set_ext_recheck, sift_f2e_pg_scan_set_heap_decide,
-};
+use crate::preagg::core::source_live::read_dv_mask64;
+use crate::scan::layout::ScanState;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::{
     sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows, sift_f2_bridge_slab_rows,
@@ -17,50 +14,25 @@ use sift_pg_agg_exec::f2_bridge_stream::{
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_col::host::types::part::CLazyGranule;
+use sift_pg_f2_storage::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
+use sift_pg_f2_storage::storage::abi::consts::SIFT_COL_TID_IDX;
+use sift_pg_f2_storage::storage::abi::granule::CGranuleView;
+use sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule;
+use sift_pg_f2_storage::storage::granule::core::sift_rs_granule_tids_head;
+use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
 const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
 };
-#[derive(Copy, Clone, Debug)]
-pub struct CF2ScanBridgeView {
-    pub bridge: *const c_void,
-    pub bridge_skipped: *mut u64,
-    pub bridge_parts_skipped: *mut u64,
-    pub tid_range: bool,
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub preloaded: *const c_void,
-    pub cx: *mut HostMemCtx,
-    pub preds: *mut SiftColPred,
-    pub ext_preds: *const SiftColPred,
-    pub n_ext_preds: c_int,
-}
-impl CF2ScanBridgeView {
-    fn load(s: *const sift_abi::HostF2Scan) -> Option<Self> {
-        if s.is_null() {
-            return None;
-        }
-        let mut bv = Self {
-            bridge: ptr::null(),
-            bridge_skipped: ptr::null_mut(),
-            bridge_parts_skipped: ptr::null_mut(),
-            tid_range: false,
-            tid_lo: 0,
-            tid_hi: 0,
-            preloaded: ptr::null(),
-            cx: ptr::null_mut(),
-            preds: ptr::null_mut(),
-            ext_preds: ptr::null(),
-            n_ext_preds: 0,
-        };
-        unsafe { sift_f2e_pg_f2scan_bridge_view(s, &mut bv) };
-        Some(bv)
-    }
-}
 use crate::common::sift_f2e_pg_pdel_idx_has;
 #[inline]
 pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
-    unsafe { sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g) }
+    unsafe {
+        sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(
+            cd_map.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap>().as_ref(),
+            g,
+        )
+    }
 }
 unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
     unsafe { sift_f2e_pg_pdel_idx_has(arg.cast(), tid) }
@@ -71,21 +43,16 @@ pub unsafe fn sift_f2_scan_bridge_part_skip(
     d: *const CSiftPartDesc,
 ) -> bool {
     unsafe {
-        if s.is_null() || d.is_null() {
+        let (Some(state), Some(d)) = (s.cast::<ScanState>().as_ref(), d.as_ref()) else {
             return false;
-        }
-        let Some(bv) = CF2ScanBridgeView::load(s) else {
-            return Default::default();
         };
-        if bv.bridge.is_null() {
+        if state.bridge.get().is_null()
+            || !sift_f2_bridge_part_excluded(state.bridge.get(), d.tid_min, d.tid_max, has_col_delta)
+        {
             return false;
         }
-        let dr = &*d;
-        if !sift_f2_bridge_part_excluded(bv.bridge, dr.tid_min, dr.tid_max, has_col_delta) {
-            return false;
-        }
-        if !bv.bridge_parts_skipped.is_null() {
-            *bv.bridge_parts_skipped += 1;
+        if let Some(skipped) = state.bridge_parts_skipped.get().as_mut() {
+            *skipped += 1;
         }
         true
     }
@@ -100,40 +67,34 @@ pub unsafe fn sift_f2_scan_bridge_granule_miss(
         if s.is_null() || tix.is_null() {
             return false;
         }
-        let Some(bv) = CF2ScanBridgeView::load(s) else {
-            return Default::default();
-        };
+        let state = ScanState::of(s);
         let te = &*tix.add(g as usize);
         let remapped = sift_cdi_map_remaps(cd_map, g);
-        if !sift_f2_bridge_granule_excluded(bv.bridge, remapped, te.tid_min, te.tid_max, te.blk_bloom) {
+        if !sift_f2_bridge_granule_excluded(state.bridge.get(), remapped, te.tid_min, te.tid_max, te.blk_bloom) {
             return false;
         }
-        sift_f2e_pg_f2scan_note_pruned_search(s);
-        if !bv.bridge_skipped.is_null() {
-            *bv.bridge_skipped += 1;
+        if let Some(grans) = state.grans.get().as_mut() {
+            grans.pruned_search += 1;
+        }
+        if let Some(skipped) = state.bridge_skipped.get().as_mut() {
+            *skipped += 1;
         }
         true
     }
 }
-fn tid_range_excludes_bounds(s: *const sift_abi::HostF2Scan, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return false;
-    };
-    if !bv.tid_range {
-        return false;
-    }
-    sift_f2_tid_range_excludes(bv.tid_lo, bv.tid_hi, remapped, tid_min, tid_max)
+fn tid_range_excludes_bounds(state: &ScanState, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
+    state.tid_range.get()
+        && sift_f2_tid_range_excludes(state.tid_lo.get(), state.tid_hi.get(), remapped, tid_min, tid_max)
 }
 pub unsafe fn sift_f2_scan_tid_part_skip(
     s: *const sift_abi::HostF2Scan,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
 ) -> bool {
-    if s.is_null() || d.is_null() {
-        return false;
+    match unsafe { (s.cast::<ScanState>().as_ref(), d.as_ref()) } {
+        (Some(state), Some(d)) => tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max),
+        _ => false,
     }
-    let dr = unsafe { &*d };
-    tid_range_excludes_bounds(s, has_col_delta, dr.tid_min, dr.tid_max)
 }
 pub unsafe fn sift_f2_scan_tid_granule_miss(
     s: *const sift_abi::HostF2Scan,
@@ -141,14 +102,11 @@ pub unsafe fn sift_f2_scan_tid_granule_miss(
     g: u32,
     tix: *const CSiftTidIndexEntry,
 ) -> bool {
-    unsafe {
-        if s.is_null() || tix.is_null() {
-            return false;
-        }
-        let te = &*tix.add(g as usize);
-        let remapped = sift_cdi_map_remaps(cd_map, g);
-        tid_range_excludes_bounds(s, remapped, te.tid_min, te.tid_max)
+    if s.is_null() || tix.is_null() {
+        return false;
     }
+    let (state, te, remapped) = unsafe { (ScanState::of(s), &*tix.add(g as usize), sift_cdi_map_remaps(cd_map, g)) };
+    tid_range_excludes_bounds(state, remapped, te.tid_min, te.tid_max)
 }
 #[derive(Debug)]
 pub struct SiftF2ScanBridgeProbeArgs {
@@ -191,40 +149,61 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         sift_pg_base::guard::write_opt(tids_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(any_dead_out, false);
         sift_pg_base::guard::write_opt(dv_done_out, false);
-        let Some(bv) = CF2ScanBridgeView::load(s) else {
+        let Some(state) = s.cast::<ScanState>().as_ref() else {
             return Ok(0);
         };
-        let n = sift_f2e_pg_lg_nrows(lg);
-        if bv.bridge.is_null() {
-            if bv.preloaded.is_null() {
-                sift_f2e_pg_f2scan_note_bridge_probe(s, 0, n, true);
+        let lg = lg.cast::<CLazyGranule>();
+        let n = (*lg).gd.nrows as c_int;
+        if state.bridge.get().is_null() {
+            if let Some(grans) = state.grans.get().as_mut()
+                && state.preloaded.get().is_null()
+            {
+                grans.scanned += 1;
             }
             return Ok(n);
         }
         let nalloc = n.max(1) as usize;
         let tids = alloc_typed::<u64>(nalloc, false)?;
+
         let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
         let dead = if dead_out.is_null() { dead_local.as_mut_ptr() } else { dead_out };
-        let (loaded_n, bytes_comp, any_dead) =
-            sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)?;
+        let v = v.cast::<CGranuleView>();
+        let mut bytes_comp = 0;
+        sift_r3_lazy_granule_load(rel, lg, &SIFT_COL_TID_IDX, 1, &mut bytes_comp)?;
+        sift_rs_granule_tids_head(v, c_int::from((*(*v).hdr).nrows), tids)?;
+        let patches = sift_cdi_map_granule(cd_map.cast(), g);
+        if !patches.is_null() {
+            sift_rs_cdi_remap_tids(patches, tids, n)?;
+        }
+        let any_dead = !dg.is_null() && read_dv_mask64(dg, snap, &mut *dead.cast())? > 0;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores = alloc_typed::<f32>(nalloc, false)?;
-        sift_f2e_pg_f2scan_set_bscores(s, bscores);
+        state.bscores.set(bscores);
         let cb = if pend_hit { Some(pend_dead_cb as _) } else { None };
         let kept = sift_f2_bridge_probe_rows(
-            bv.bridge,
+            state.bridge.get(),
             tids,
-            loaded_n,
+            n,
             if any_dead { dead } else { ptr::null() },
             cb,
             crate::common::host_arg(px),
             active,
             bscores,
         );
-        sift_f2e_pg_f2scan_note_bridge_probe(s, bytes_comp, kept, false);
-        if kept == 0 && !bv.bridge_skipped.is_null() {
-            *bv.bridge_skipped += 1;
+        if let Some(grans) = state.grans.get().as_mut() {
+            grans.bytes_compressed += bytes_comp;
+            grans.bridge_rows += kept as u64;
+            if kept > 0 {
+                grans.scanned += 1;
+            } else {
+                grans.pruned_search += 1;
+            }
+        }
+        if let Some(skipped) = state.bridge_skipped.get().as_mut()
+            && kept == 0
+        {
+            *skipped += 1;
         }
         if kept > 0 && !tids_out.is_null() {
             *tids_out = tids;
@@ -235,60 +214,30 @@ pub unsafe fn sift_f2_scan_bridge_probe(
     }
 }
 pub unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *const u64, n: c_int) -> *mut u64 {
-    unsafe {
-        let result = (|| -> Result<*mut u64, SiftError> {
-            if s.is_null() {
+    let result = (|| -> Result<*mut u64, SiftError> {
+        Ok(unsafe {
+            let Some(state) = s.cast::<ScanState>().as_ref().filter(|state| !state.bridge.get().is_null()) else {
                 return Ok(ptr::null_mut());
-            }
-            let Some(bv) = CF2ScanBridgeView::load(s) else {
-                return Ok(Default::default());
             };
-            if bv.bridge.is_null() {
-                return Ok(ptr::null_mut());
-            }
             let mwords = ((n.max(0) as usize).div_ceil(64)) + 1;
-            let mask = alloc_typed_in::<u64>(bv.cx, mwords, false)?;
-            let bscores = alloc_typed_in::<f32>(bv.cx, n.max(1) as usize, false)?;
-            sift_f2e_pg_f2scan_set_bscores(s, bscores);
-            let _ = sift_f2_bridge_slab_rows(bv.bridge, tids, n, mask, bscores);
-            Ok(mask)
-        })();
-        sift_pg_base::pg::error::callback_result(result)
-    }
+            let mask = alloc_typed_in::<u64>(state.cx.get(), mwords, false)?;
+            let bscores = alloc_typed_in::<f32>(state.cx.get(), n.max(1) as usize, false)?;
+            state.bscores.set(bscores);
+            let _ = sift_f2_bridge_slab_rows(state.bridge.get(), tids, n, mask, bscores);
+            mask
+        })
+    })();
+    unsafe { sift_pg_base::pg::error::callback_result(result) }
 }
 pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut sift_abi::HostF2Scan, kept: c_int) -> c_int {
-    if s.is_null() {
+    let Some(state) = (unsafe { s.cast::<ScanState>().as_ref() }) else {
         return kept;
-    }
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return Default::default();
     };
-    if bv.n_ext_preds > 0 && !bv.preds.is_null() && !bv.ext_preds.is_null() {
+    let (preds, ext_preds, n) = (state.preds.get(), state.ext_preds.get(), state.n_ext_preds.get());
+    if n > 0 && !preds.is_null() && !ext_preds.is_null() {
         unsafe {
-            sift_pg_base::guard::copy_opt(bv.ext_preds, bv.preds.add(kept.max(0) as usize), bv.n_ext_preds as usize);
+            sift_pg_base::guard::copy_opt(ext_preds, preds.cast_mut().add(kept.max(0) as usize), n as usize);
         }
     }
-    kept + bv.n_ext_preds
-}
-pub unsafe fn sift_f2_scan_set_ext_preds(
-    scan: *mut sift_abi::HostIndexScan,
-    preds: *const SiftColPred,
-    npreds: c_int,
-    parts_skipped: *mut u64,
-) {
-    unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
-}
-pub(crate) unsafe fn scan_set_ext_preds_impl(
-    scan: *mut sift_abi::HostIndexScan,
-    preds: *const SiftColPred,
-    npreds: c_int,
-    parts_skipped: *mut u64,
-) {
-    unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
-}
-pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { sift_f2e_pg_scan_set_ext_recheck(scan) };
-}
-pub unsafe fn sift_f2_scan_set_heap_decide(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { sift_f2e_pg_scan_set_heap_decide(scan) };
+    kept + n
 }

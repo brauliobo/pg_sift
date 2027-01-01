@@ -1,15 +1,17 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_cond_lookup, sift_f2e_pg_cells_dist_batch_read,
-    sift_f2e_pg_cells_ensure_fold_bufs, sift_f2e_pg_cells_f64_sum_acc, sift_f2e_pg_cells_has_bin_out,
-    sift_f2e_pg_cells_hll_acc, sift_f2e_pg_cells_kb_bin_key, sift_f2e_pg_cells_line_acc,
-    sift_f2e_pg_cells_scope_mult_scale, sift_f2e_pg_cells_scope_scale, sift_f2e_pg_cells_star_dim_info,
-    sift_f2e_pg_cells_star_expand_all, sift_f2e_pg_cells_star_open, sift_f2e_pg_cells_view,
+    sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_cond_lookup, sift_f2e_pg_cells_ensure_fold_bufs,
+    sift_f2e_pg_cells_f64_sum_acc, sift_f2e_pg_cells_has_bin_out, sift_f2e_pg_cells_kb_bin_key,
+    sift_f2e_pg_cells_line_acc, sift_f2e_pg_cells_scope_mult_scale, sift_f2e_pg_cells_scope_scale,
+    sift_f2e_pg_cells_star_dim_info, sift_f2e_pg_cells_star_expand_all, sift_f2e_pg_cells_star_open,
+    sift_f2e_pg_cells_view,
 };
+use sift_pg_f2_storage::host::SiftPreaggSketchRef;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 mod acc;
 mod fold;
+pub mod view;
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
-use crate::preagg::elem::range::{sift_agg_preagg_month_cell_matches, sift_agg_preagg_range_month_aligned};
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::filter::SiftPreaggFcols;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
@@ -78,23 +80,6 @@ pub struct CSiftPreaggMeasF {
 }
 const _: () = assert!(size_of::<CSiftPreaggMeasure>() == 48);
 const _: () = assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggDistRef {
-    pub off: u32,
-    pub len: u16,
-    pub mode: u8,
-    pub count: u8,
-}
-const _: () = assert!(size_of::<CSiftPreaggDistRef>() == 8);
-/// C-ABI mirror of `SiftPreaggSketchRef` (`src/col/f2/preagg/v2.h`, 8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggSketchRef {
-    pub off: u32,
-    pub len: u32,
-}
-const _: () = assert!(size_of::<CSiftPreaggSketchRef>() == 8);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggCellsView {
@@ -214,7 +199,7 @@ pub(crate) unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *
     unsafe { grp.byte_add(size_of::<CSiftPreaggGroupHdr>()).cast::<CSiftPreaggMeasure>().add(m as usize) }
 }
 #[inline]
-unsafe fn pag_dist(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr, d: c_int) -> *const CSiftPreaggDistRef {
+unsafe fn pag_dist(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr, d: c_int) -> *const SiftPreaggDistRef {
     unsafe { grp.byte_add(cd.dist_offset(d as usize)).cast() }
 }
 #[inline]
@@ -222,8 +207,8 @@ unsafe fn pag_sketch(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     s: c_int,
-) -> *const CSiftPreaggSketchRef {
-    unsafe { grp.byte_add(cd.refs_offset()).cast::<CSiftPreaggSketchRef>().add(s as usize) }
+) -> *const SiftPreaggSketchRef {
+    unsafe { grp.byte_add(cd.refs_offset()).cast::<SiftPreaggSketchRef>().add(s as usize) }
 }
 
 #[inline]

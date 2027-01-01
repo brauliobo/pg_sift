@@ -69,9 +69,8 @@ fn compare_verdict(op: u32, ord: Ordering) -> u32 {
     Compare::from_op(op).map_or(Verdict::Maybe, |cmp| cmp.holds(ord).into()).code()
 }
 #[inline]
-fn str_hash(s: *const c_char, len: u32) -> u64 {
-    let bs = if len == 0 { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) } };
-    fmix64(fnv1a_64(bs))
+fn str_hash(bytes: &[u8]) -> u64 {
+    fmix64(fnv1a_64(bytes))
 }
 #[inline]
 fn f8_hash(v: f64) -> u64 {

@@ -1,5 +1,5 @@
+use crate::common::call_eb;
 use crate::common::host_free_ptr;
-pub(crate) use crate::leaf::ops::sift_f2e_pg_totals_merge_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -11,11 +11,14 @@ use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
+use sift_pg_agg_exec::group::cells::sift_rs_cells_update;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_col::host::types::CVariantExcSummary;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
@@ -204,20 +207,20 @@ pub(crate) unsafe fn sift_agg_totals_set_group(t: *mut SiftAggTotals, g: *mut c_
         unsafe { (*t).group = g };
     }
 }
-unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool, SiftError> {
+unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         totals_phase_visit(3);
         host_mcxt_reset(t.pcx)?;
         t.bound = true;
-        t.bound_gen = crate::abi_readers::desc_part_gen(or.desc.cast());
+        t.bound_gen = or.read_gen();
         t.usable = false;
         t.exc = ptr::null_mut();
         t.nexc = 0;
-        let sec_flags = crate::abi_readers::desc_section_flags(or.desc.cast());
+        let sec_flags = or.section_flags();
         if (sec_flags & SIFT_PART_DESC_AGG_TOTALS) == 0 {
             return Ok(false);
         }
-        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part.cast());
+        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part().cast());
         if ng == 0 {
             return Ok(false);
         }
@@ -225,26 +228,20 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
         let cx = t.pcx;
         let read_section = |tag| {
             let mut len = 0u64;
-            crate::common::call_eb(|eb| sift_f2e_pg_read_sec_in_cx(or.rel, or.part.cast(), tag, cx, &mut len, eb))
+            crate::common::call_eb(|eb| sift_f2e_pg_read_sec_in_cx(or.rel(), or.part().cast(), tag, cx, &mut len, eb))
                 .map(|section| (section, len))
         };
         let (sec, sec_len_v) = read_section(SEC_AGG_TOTALS)?;
-        let mut hdr = ptr::null();
-        let mut cols = ptr::null();
-        if sec.is_null()
-            || !sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_validate(
-                sec.cast(),
-                sec_len_v,
-                ng,
-                &mut hdr,
-                &mut cols,
-            )
-        {
+        let sec_bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), sec_len_v as usize);
+        let Some((hdr, cols)) = (!sec.is_null())
+            .then(|| sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_validate(sec_bytes, ng))
+            .flatten()
+        else {
             return Ok(false);
-        }
+        };
         let nl = t.nleaf.max(0) as usize;
         let zs = if nl > 0 {
-            sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES)
+            sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part(), SEC_ZONES)
         } else {
             ptr::null()
         };
@@ -256,17 +253,11 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
         }
         for k in 0..nl {
             let (today, wk, ws) = (*t.leaf.add(k), *t.want_kind.add(k), *t.want_scale.add(k));
-            let phys = if !or.phys.is_null() && today >= 0 { c_int::from(*or.phys.add(today as usize)) } else { today };
-            if phys < 0 || (phys as u32) >= part_ncols || today < 0 || or.schema.is_null() {
+            let phys = or.leaf(today);
+            if phys < 0 || (phys as u32) >= part_ncols || today < 0 || today as usize >= or.columns().len() {
                 return Ok(false);
             }
-            let def = {
-                let sc = &*or.schema.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftColSchema>();
-                if today >= sc.ncols_raw() || sc.cols_ptr().is_null() {
-                    return Ok(false);
-                }
-                &*sc.cols_ptr().cast::<SiftColDef>().add(today as usize)
-            };
+            let def = &or.columns()[today as usize];
             let is_wide = def.lanes > 1;
             let has_path = !def.path.is_null() && *def.path != 0;
             let plain = def.parent < 0
@@ -283,19 +274,20 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
             if !plain {
                 return Ok(false);
             }
-            let col = sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_find(hdr, cols, phys as u16);
-            if col.is_null() {
+            let Some(cr) = sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_find(cols, phys as u16)
+            else {
                 return Ok(false);
-            }
-            let cr = &*col;
+            };
             if cr.kind != wk || cr.scale != ws || (cr.flags & SIFT_AGGTOT_F_OVERFLOW) != 0 {
                 return Ok(false);
             }
-            let sums =
-                sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_col_sums(sec, sec_len_v, hdr, col);
-            if sums.is_null() {
+            let Some(sums_sl) =
+                sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_col_sums(sec_bytes, hdr, cr)
+            else {
                 return Ok(false);
-            }
+            };
+            let col = ptr::from_ref(cr);
+            let sums = sums_sl.as_ptr();
             let zlen = u64::from(ng) * zsz;
             let zoff = u64::from(phys as u32) * zlen;
             let zbuf = crate::common::call_eb(|eb| {
@@ -303,7 +295,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
             })?
             .cast::<SiftZone>();
             if !crate::common::call_eb(|eb| {
-                sift_f2e_pg_part_read_sec(or.rel, or.part.cast(), zs.cast(), zoff, zlen, zbuf.cast(), eb)
+                sift_f2e_pg_part_read_sec(or.rel(), or.part().cast(), zs.cast(), zoff, zlen, zbuf.cast(), eb)
             })? {
                 return Ok(false);
             }
@@ -321,75 +313,68 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_totals_try_granule(
-    t: *mut SiftAggTotals,
-    o: *const CSiftF2GranOffer,
-) -> Result<bool, SiftError> {
+pub unsafe fn sift_agg_totals_try_granule(t: *mut SiftAggTotals, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         totals_phase_visit(4);
-        if t.is_null() || o.is_null() {
+        if t.is_null() {
             return Ok(false);
         }
-        let (tr, or) = (&mut *t, &*o);
-        if tr.group.is_null() || or.gd.is_null() {
+        let (tr, or) = (&mut *t, o);
+        if tr.group.is_null() || or.gd().is_none() {
             return Ok(false);
         }
         if !sift_agg_group_takes_cells(tr.group.cast()) {
             return Ok(false);
         }
-        if (crate::abi_readers::desc_section_flags(or.desc.cast()) & SIFT_PART_DESC_AGG_TOTALS) == 0 {
+        if (or.section_flags() & SIFT_PART_DESC_AGG_TOTALS) == 0 {
             return Ok(false);
         }
-        if !or.dead.is_null() || or.pend_hit {
+        if or.has_dead() || or.pend_hit() {
             return Ok(false);
         }
-        if !or.patch.is_null() && tr.nleaf > 0 {
-            if or.patch_attno.is_null() {
-                return Ok(false);
-            }
-            let patch_bloom =
-                (*or.patch.cast::<sift_pg_f2_storage::storage::col_delta::delta_reader::CSiftColDeltaGranMap>())
-                    .attnum_bloom;
+        if or.has_patch() && tr.nleaf > 0 {
+            let patch_bloom = or.patch_attnum_bloom();
             let mut agg_bloom = 0u64;
             for &lf in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
                 if lf < 0 {
                     return Ok(false);
                 }
-                let attno = *or.patch_attno.add(lf as usize);
-                if attno <= 0 {
+                let Some(attno) = or.attno(lf).filter(|&a| a > 0) else {
                     return Ok(false);
-                }
+                };
                 agg_bloom |= 1u64 << ((attno as u32) & 63);
             }
             if (patch_bloom & agg_bloom) != 0 {
                 return Ok(false);
             }
         }
-        for k in 0..or.npreds.max(0) as usize {
-            if or.decided.is_null() || !*or.decided.add(k) {
+        for k in 0..or.preds().len() {
+            if !or.is_decided(k) {
                 return Ok(false);
             }
         }
-        let visible = if or.vis == SIFT_GVIS_HEAP as u32 {
-            !tr.vet.is_null() && !tr.vis.is_null() && sift_agg_preagg_rows_known(tr.vet.cast(), tr.vis.cast(), o)
+        let visible = if or.vis() == SIFT_GVIS_HEAP as u32 {
+            !tr.vet.is_null()
+                && !tr.vis.is_null()
+                && sift_agg_preagg_rows_known(tr.vet.cast(), tr.vis.cast(), o.as_ptr())
         } else {
-            or.vis == SIFT_GVIS_SETTLED
+            or.vis() == SIFT_GVIS_SETTLED
         };
         if !visible {
             return Ok(false);
         }
-        let pgen = crate::abi_readers::desc_part_gen(or.desc.cast());
+        let pgen = or.read_gen();
         if !tr.bound || tr.bound_gen != pgen {
-            bind_part(tr, &*o)?;
+            bind_part(tr, o)?;
         }
         if !tr.usable {
             return Ok(false);
         }
-        let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+        let nrows = or.granule_rows();
         for b in sift_pg_base::guard::opt_slice(tr.bind, tr.nleaf.max(0) as usize) {
-            let z = &*b.zones.add(or.g as usize);
+            let z = &*b.zones.add(or.g() as usize);
             if tr.nexc > 0 {
-                if sift_f2_exc_has(tr.exc.cast(), tr.nexc, or.g, c_int::from(b.phys)) {
+                if sift_f2_exc_has(tr.exc.cast(), tr.nexc, or.g(), c_int::from(b.phys)) {
                     return Ok(false);
                 }
             }
@@ -404,11 +389,11 @@ pub unsafe fn sift_agg_totals_try_granule(
             } else {
                 let bidx = (*tr.at.add(j)) as usize;
                 let b = &*tr.bind.add(bidx);
-                let z = &*b.zones.add(or.g as usize);
+                let z = &*b.zones.add(or.g() as usize);
                 let nn = nrows - z.nnull;
                 acc.n = i64::from(nn);
                 if kind == SAGG_SUM || kind == SAGG_AVG {
-                    let sm = *b.sums.add(or.g as usize);
+                    let sm = *b.sums.add(or.g() as usize);
                     acc.v0 = sm.lo;
                     acc.v1 = sm.hi;
                 } else if kind == SAGG_MIN {
@@ -419,8 +404,26 @@ pub unsafe fn sift_agg_totals_try_granule(
             }
             *tr.accs.add(j) = acc;
         }
-        let do_merge = nrows > 0 || !tr.constant_groups;
-        sift_f2e_pg_totals_merge_cells(tr.group, tr.accs, tr.stats.cast(), nrows, do_merge)?;
+        if nrows > 0 || !tr.constant_groups {
+            let group = tr.group.cast();
+            call_eb(|eb| {
+                sift_rs_cells_update(
+                    &mut *group,
+                    ptr::null(),
+                    1,
+                    true,
+                    ptr::null(),
+                    ptr::null(),
+                    tr.accs,
+                    0,
+                    ptr::null(),
+                    eb,
+                )
+            })?;
+        }
+        if let Some(stats) = tr.stats.cast::<CSiftAggScanStats>().as_mut() {
+            stats.rows += u64::from(nrows);
+        }
         Ok(true)
     }
 }

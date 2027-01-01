@@ -1,8 +1,6 @@
-use crate::common::err_failed;
 use crate::map::dim::init::{sift_pg_map_list_free, sift_pg_map_list_nth};
 use crate::map::emit::part::sift_pg_map_list_len;
 use core::ffi::c_int;
-use sift_abi::SiftErrBuf;
 use sift_f2_agg::preagg::source_rank::{SingleKeyMapAgg, SingleKeyMapRef, classify_single_key_map_query};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -74,18 +72,14 @@ pub(super) unsafe fn clause_implies_val_notnull(
     fidx: c_int,
     val_jleaf: c_int,
     target_jmember: c_int,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let sr = &*spec;
         if fidx < 0 || fidx >= sr.nfilters {
-            return false;
+            return Ok(false);
         }
         let mut cl: CSiftClause = FromZeros::new_zeroed();
-        crate::common::or_err(err, crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl), ());
-        if err_failed(err) {
-            return false;
-        }
+        crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl)?;
         let np = cl.npred.max(0) as usize;
         let nfcols = sr.nfcols.max(0) as usize;
         for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
@@ -104,10 +98,10 @@ pub(super) unsafe fn clause_implies_val_notnull(
                 }
             });
             if group_implies {
-                return true;
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 }
 
@@ -116,15 +110,14 @@ pub(super) unsafe fn clause_implies_val_notnull(
 pub(crate) unsafe fn detect_single_key_map_spec(
     spec: *const CSiftAggSpec,
     schema: *const CSiftColSchema,
-    err: *mut SiftErrBuf,
-) -> Option<SingleKeyMapSpec> {
+) -> Result<Option<SingleKeyMapSpec>, sift_host::SiftError> {
     if spec.is_null() || schema.is_null() {
-        return None;
+        return Ok(None);
     }
     unsafe {
         let sr = &*spec;
         if sr.jmembers.is_null() || sr.calls.count() <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
-            return None;
+            return Ok(None);
         }
         let sch = &*schema;
         let ncols = sch.ncols();
@@ -156,23 +149,25 @@ pub(crate) unsafe fn detect_single_key_map_spec(
         };
         for a in &*sr.calls {
             if !collect_col(&a.arg) {
-                return None;
+                return Ok(None);
             }
         }
         for fc in &sr.fcol[..(sr.nfcols.max(0) as usize).min(sr.fcol.len())] {
             if !collect_col(fc) {
-                return None;
+                return Ok(None);
             }
         }
         for k in &*sr.keys {
             if !collect_col(k) {
-                return None;
+                return Ok(None);
             }
         }
-        let &(parent, val_leaf, target_jmember, _) = raw_refs.first()?;
+        let Some(&(parent, val_leaf, target_jmember, _)) = raw_refs.first() else {
+            return Ok(None);
+        };
         let key_leaf = find_map_key_leaf(sch, parent);
         if key_leaf < 0 {
-            return None;
+            return Ok(None);
         }
         let refs: Vec<SingleKeyMapRef<'_>> = raw_refs
             .iter()
@@ -186,22 +181,21 @@ pub(crate) unsafe fn detect_single_key_map_spec(
                 && a.arg.jleaf == val_leaf + 1
                 && a.arg.jmember == target_jmember;
             let filter_implies_val_notnull = if a.fclause > 0 {
-                let ok = clause_implies_val_notnull(spec, a.fclause - 1, val_leaf + 1, target_jmember, err);
-                if err_failed(err) {
-                    return None;
-                }
+                let ok = clause_implies_val_notnull(spec, a.fclause - 1, val_leaf + 1, target_jmember)?;
                 ok
             } else {
                 false
             };
             aggs.push(SingleKeyMapAgg { kind: a.kind, uses_extracted_val, filter_implies_val_notnull });
         }
-        let matched = classify_single_key_map_query(&refs, &aggs, false)?;
-        Some(SingleKeyMapSpec {
+        let Some(matched) = classify_single_key_map_query(&refs, &aggs, false) else {
+            return Ok(None);
+        };
+        Ok(Some(SingleKeyMapSpec {
             group_leaf: matched.group_leaf,
             key_leaf,
             value_leaf: matched.value_leaf,
             jmember: target_jmember,
-        })
+        }))
     }
 }

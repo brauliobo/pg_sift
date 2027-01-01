@@ -465,7 +465,7 @@ unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt:
         return false;
     }
     unsafe {
-        let qv = pg_node_view(q, false);
+        let qv = pg_node_view(q.cast::<sift_abi::PgNode>().as_ref(), false);
         if qv.kind == 4 {
             let n = pg_list_len(qv.args.cast());
             if qv.subkind == 0 {
@@ -485,8 +485,8 @@ unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt:
         } else if qv.kind == 2 && pg_list_len(qv.args.cast()) == 2 {
             a = pg_list_nth(qv.args.cast(), 0);
         }
-        let av = pg_node_view(a, true);
-        let bv = pg_node_view(b, true);
+        let av = pg_node_view(a.cast::<sift_abi::PgNode>().as_ref(), true);
+        let bv = pg_node_view(b.cast::<sift_abi::PgNode>().as_ref(), true);
         let v = if av.kind == 5 {
             Some(av)
         } else if bv.kind == 5 {

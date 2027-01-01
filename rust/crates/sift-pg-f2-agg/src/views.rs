@@ -1,28 +1,21 @@
 //! Zero-cost borrowed boundary views parsed once from raw C-ABI structs.
 //!
 //! Converting raw `*const` C pointers at the FFI boundary into `PlanView`,
-//! `ParView`, `OfferView`, and `ScanBatchView` turns downstream pointer
+//! `ParView`, and `ScanBatchView` turns downstream pointer
 //! arithmetic and null checks into safe Rust slice/option operations.
 
 use crate::preagg::core::abi::{CSiftAggPreagg, CSiftPartTailView, CSiftPlanSnapshot, CSiftPreaggStored};
-use crate::preagg::elem_month::CSiftF2GranOffer;
-use crate::preagg::live::CLiveGranMap;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::scan::fill::{F2ScanBatch, SIFT_BATCH_HAS_COL_DELTA};
 use crate::source::pred::CColView;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap};
+use sift_abi::HostRel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_col::host::types::CSiftPart;
-use sift_pg_f2_storage::host::{CF2Batch, CSiftPartDescHead};
-use sift_pg_f2_storage::storage::abi::SiftPartDesc;
-use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
+use sift_pg_f2_storage::host::CF2Batch;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
-use sift_pg_table::col::api::SiftColSchema;
 
 /// Borrowed boundary view of a `CSiftPlanSnapshot` with pre-validated slices.
 #[derive(Copy, Clone, Debug)]
@@ -257,179 +250,6 @@ impl<'a> ParView<'a> {
     #[inline]
     pub fn has_heard_xmin(&self) -> bool {
         self.vet.is_some_and(|v| v.heard_xmin != 0)
-    }
-}
-
-/// Borrowed boundary view of a `CSiftF2GranOffer`.
-#[derive(Copy, Clone, Debug)]
-pub struct OfferView<'a> {
-    raw: &'a CSiftF2GranOffer,
-    desc: Option<&'a SiftPartDesc>,
-    desc_head: Option<&'a CSiftPartDescHead>,
-    patch: Option<&'a CLiveGranMap>,
-    schema: Option<&'a SiftColSchema>,
-    gd: Option<&'a CGranuleDesc>,
-    preds: &'a [SiftColPred],
-    decided: &'a [bool],
-    zones: &'a [*const SiftZone],
-    exceptions: &'a [bool],
-}
-
-impl<'a> OfferView<'a> {
-    /// Parses a nullable raw `CSiftF2GranOffer` pointer into a borrowed `OfferView`.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` and its referenced `desc`, `patch`, `schema`, `gd`, `preds`,
-    /// `decided`, `zones`, and `exceptions` pointers must remain valid for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(ptr: *const CSiftF2GranOffer) -> Option<Self> {
-        unsafe { ptr.as_ref().map(|raw| Self::from_ref(raw)) }
-    }
-
-    /// Parses a `CSiftF2GranOffer` reference into a borrowed `OfferView`.
-    ///
-    /// # Safety
-    /// Non-null pointer fields in `offer` must remain valid for `'a`.
-    #[inline]
-    pub unsafe fn from_ref(offer: &'a CSiftF2GranOffer) -> Self {
-        let np = offer.npreds.max(0) as usize;
-        // SAFETY: caller guarantees pointer validity for `'a`.
-        unsafe {
-            Self {
-                raw: offer,
-                desc: offer.desc.cast::<SiftPartDesc>().as_ref(),
-                desc_head: offer.desc.as_ref(),
-                patch: offer.patch.cast::<CLiveGranMap>().as_ref(),
-                schema: offer.schema.as_ref(),
-                gd: offer.gd.as_ref(),
-                preds: opt_slice(offer.preds, np),
-                decided: opt_slice(offer.decided, np),
-                zones: opt_slice(offer.zones, np),
-                exceptions: opt_slice(offer.exceptions, np),
-            }
-        }
-    }
-
-    #[inline]
-    pub const fn raw(&self) -> &'a CSiftF2GranOffer {
-        self.raw
-    }
-
-    #[inline]
-    pub const fn as_ptr(&self) -> *const CSiftF2GranOffer {
-        ptr::from_ref(self.raw)
-    }
-
-    #[inline]
-    pub const fn desc(&self) -> Option<&'a SiftPartDesc> {
-        self.desc
-    }
-
-    #[inline]
-    pub const fn desc_head(&self) -> Option<&'a CSiftPartDescHead> {
-        self.desc_head
-    }
-
-    #[inline]
-    pub const fn patch(&self) -> Option<&'a CLiveGranMap> {
-        self.patch
-    }
-
-    #[inline]
-    pub const fn has_patch(&self) -> bool {
-        self.patch.is_some()
-    }
-
-    #[inline]
-    pub const fn patch_attnum_bloom(&self) -> u64 {
-        match self.patch {
-            Some(p) => p.attnum_bloom,
-            None => 0,
-        }
-    }
-
-    #[inline]
-    pub const fn read_gen(&self) -> u64 {
-        match self.desc {
-            Some(d) => d.part_gen,
-            None => 0,
-        }
-    }
-
-    #[inline]
-    pub const fn nrows(&self) -> u64 {
-        match self.gd {
-            Some(gd) => gd.nrows as u64,
-            None => match self.desc {
-                Some(d) => d.nrows,
-                None => 0,
-            },
-        }
-    }
-
-    #[inline]
-    pub const fn schema(&self) -> Option<&'a SiftColSchema> {
-        self.schema
-    }
-
-    #[inline]
-    pub const fn gd(&self) -> Option<&'a CGranuleDesc> {
-        self.gd
-    }
-
-    #[inline]
-    pub const fn preds(&self) -> &'a [SiftColPred] {
-        self.preds
-    }
-
-    #[inline]
-    pub const fn decided(&self) -> &'a [bool] {
-        self.decided
-    }
-
-    #[inline]
-    pub const fn zones(&self) -> &'a [*const SiftZone] {
-        self.zones
-    }
-
-    #[inline]
-    pub const fn exceptions(&self) -> &'a [bool] {
-        self.exceptions
-    }
-
-    #[inline]
-    pub const fn g(&self) -> u32 {
-        self.raw.g
-    }
-
-    #[inline]
-    pub const fn vis(&self) -> u32 {
-        self.raw.vis
-    }
-
-    #[inline]
-    pub const fn rel(&self) -> *mut HostRel {
-        self.raw.rel
-    }
-
-    #[inline]
-    pub const fn snap(&self) -> *mut HostSnap {
-        self.raw.snap
-    }
-
-    #[inline]
-    pub const fn part(&self) -> *const CSiftPart {
-        self.raw.part
-    }
-
-    #[inline]
-    pub const fn pend_hit(&self) -> bool {
-        self.raw.pend_hit
-    }
-
-    #[inline]
-    pub const fn rows_pass(&self) -> bool {
-        self.raw.rows_pass
     }
 }
 

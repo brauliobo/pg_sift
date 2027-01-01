@@ -213,8 +213,14 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let single_key_gl = if !elem_unnest {
                     let sc = rel_schema(heap.cast(), base.cast())?.0;
                     if !sc.is_null() {
-                        call_eb(|eb| crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast(), eb))?
-                            .map_or(-1, |sk| sk.group_leaf)
+                        call_eb(|eb| {
+                            crate::common::or_err(
+                                eb,
+                                crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast()),
+                                None,
+                            )
+                        })?
+                        .map_or(-1, |sk| sk.group_leaf)
                     } else {
                         -1
                     }

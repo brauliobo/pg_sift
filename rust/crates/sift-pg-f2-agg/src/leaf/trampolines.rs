@@ -1,7 +1,7 @@
 use crate::leaf::pg::CF2Batch;
 pub use crate::leaf::scan_callbacks::*;
 use crate::preagg::core::abi::CSiftAggProjHost;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
 use crate::proj::ctx_key::sift_r3_rs_proj_plan_rest_rows;
 use crate::proj::host_store::{
@@ -19,6 +19,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::handles::{SiftAggElemEval, SiftAggPipe, SiftAggSpec, SiftCardStatsView, SiftStoreQuals, SiftUnEmit};
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 pub unsafe extern "C" fn sift_agg_price_preagg(
@@ -138,7 +139,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     r
 }
 pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     p: *const sift_pg_base::abi::CSiftColDeltaPatch,
 ) -> bool {

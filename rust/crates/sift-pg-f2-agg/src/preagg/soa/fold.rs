@@ -5,8 +5,7 @@ use crate::preagg::cells::{
 };
 use crate::preagg::dist::sift_agg_preagg_month_pred_verdict;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
-    pag_floor_div,
+    CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, pag_floor_div,
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
@@ -19,6 +18,7 @@ use sift_abi::agg::{SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX,
 use sift_abi::pg::NUMERICOID;
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SOA_ASRC_ROWS: u32 = 0;
@@ -238,7 +238,7 @@ unsafe fn soa_eval_dim_pred(
                     let mut lut = [0u8; 256];
                     for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
                         let (off, end) = (dict_off[c], dict_off[c + 1]);
-                        *slot = u8::from(sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off)?);
+                        *slot = u8::from(sift_f2_str_pred_in(ps, p.as_ref(), dict.bytes.add(off as usize), end - off)?);
                     }
                     for (j, &code) in codes.iter().enumerate() {
                         if code < dict.n && lut[code as usize] != 0 {
@@ -255,7 +255,7 @@ unsafe fn soa_eval_dim_pred(
                         }
                         let cu = code as usize;
                         let (off, end) = (dict_off[cu], dict_off[cu + 1]);
-                        if sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off)? {
+                        if sift_f2_str_pred_in(ps, p.as_ref(), dict.bytes.add(off as usize), end - off)? {
                             out_bits[j >> 6] |= 1u64 << (j & 63);
                         }
                     }
@@ -328,7 +328,7 @@ fn soa_eval_qual(
 fn soa_eval_chunk_mask(
     fv: &CSoaFoldView,
     cd: &CSiftPreaggCubeDesc,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     soa: &CSiftPreaggSoaGran,
     base: usize,
     chunk: usize,
@@ -350,15 +350,15 @@ fn soa_eval_chunk_mask(
             return Ok(active as u16);
         }
         let mut pred_bits = [0u64; VEC_WORDS];
-        let npreds = o.npreds.max(0) as usize;
-        let decided = opt_slice(o.decided, npreds);
+        let npreds = o.preds().len();
+        let decided = o.decided();
         for (k, &d) in opt_slice(fv.pred_dim, npreds).iter().enumerate() {
             let dec = decided.get(k).copied().unwrap_or(false);
             if d < 0 || dec {
                 continue;
             }
-            let psk = crate::preagg::source_preds::offer_pred_set(o, k);
-            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d as usize, o.preds.add(k), psk, &mut pred_bits)?;
+            let psk = o.pred_set(k);
+            soa_eval_dim_pred(cd, fv.dict, soa, base, chunk, d as usize, &raw const o.preds()[k], psk, &mut pred_bits)?;
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
@@ -389,14 +389,14 @@ fn soa_eval_chunk_mask(
 pub unsafe fn sift_agg_preagg_fold_soa(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     soa: *const CSiftPreaggSoaGran,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if pa.is_null() || pb.is_null() || o.is_null() || soa.is_null() {
+        if pa.is_null() || pb.is_null() || soa.is_null() {
             return Ok(false);
         }
-        let (soar, or) = (&*soa, &*o);
+        let (soar, or) = (&*soa, o);
         if soar.ncells == 0 {
             return Ok(true);
         }
@@ -424,7 +424,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let cdr = &*fv.cd;
         let naggs = fv.naggs.max(0) as usize;
         let nkeys = fv.nkeys.max(0) as usize;
-        let has_preds = or.npreds > 0 || fv.nquals > 0;
+        let has_preds = !or.preds().is_empty() || fv.nquals > 0;
         let mut sel = [0u32; VEC_LEN];
         let mut agg_info_buf = [CCellsAggInfo::default(); 64];
         let mut agg_info_vec: Vec<CCellsAggInfo> = Vec::new();

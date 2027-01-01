@@ -1,13 +1,29 @@
-use crate::abi_readers::{part_hdr_dims, read_zone_at};
 #[cfg(feature = "host-pg")]
 use crate::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_MONTH};
+#[cfg(feature = "host-pg")]
+use crate::map::abi::{CPreaggPart, CSiftPreaggBindLayout};
+use crate::preagg::dist::verify::cell_period_start;
 use crate::preagg::elem_month;
+#[cfg(feature = "host-pg")]
+use crate::preagg::elem_month::plan::set_period;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::handles::SiftPart;
 #[cfg(feature = "host-pg")]
 use sift_f2_agg::abi_consts::SIFT_PDIM_DATE_MONTH;
-use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn set_bits_range(words: &mut [u64], rows: core::ops::Range<usize>) {
+    if let Some(last) = rows.end.checked_sub(1).filter(|&l| l >= rows.start) {
+        let ((w0, w1), m0, m1) =
+            ((rows.start >> 6, last >> 6), !0u64 << (rows.start & 63), !0u64 >> (63 - (last & 63)));
+        if w0 == w1 {
+            words[w0] |= m0 & m1;
+        } else {
+            (words[w0] |= m0, words[w0 + 1..w1].fill(u64::MAX), words[w1] |= m1);
+        }
+    }
+}
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
@@ -19,210 +35,80 @@ pub(crate) const fn preagg_is_date_month_dim(dim_kind: u8) -> bool {
     dim_kind == SIFT_PDIM_MONTH || dim_kind == SIFT_PDIM_DATE_MONTH
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn star_dense_row(dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim, key: i64) -> u32 {
-    unsafe {
-        let d = &*dim;
-        let s = (key as u64).wrapping_sub(d.dbase as u64);
-        if s < u64::from(d.dcap) && !d.dhas.is_null() && ((*d.dhas.add((s >> 6) as usize) >> (s & 63)) & 1) != 0 {
-            (s as u32) + 1
-        } else {
-            0
-        }
-    }
-}
-#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_cell_dims_rs(
-    m: *mut crate::map::abi::CMapPreagg,
-    grp: *const crate::preagg::scope::CSiftPreaggGroupHdr,
+    mr: &mut crate::map::abi::CMapPreagg<'_>,
+    cell: crate::preagg::cells::view::StoredCell<'_>,
     n: u32,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mr = &mut *m;
-        let gr = &*grp;
-        let mut dims = mr.dims & ((1u64 << (*mr.u).nel.max(0)) - 1);
+        let mut dims = mr.dims & ((1u64 << mr.run.nel().max(0)) - 1);
         while dims != 0 {
             let c = dims.trailing_zeros() as usize;
             dims &= dims - 1;
             if mr.pb.cdim[c] >= 0 {
                 let d = mr.pb.cdim[c] as usize;
-                if ((gr.dim_null_mask >> d) & 1) != 0 {
+                if cell.is_null(d as i32) {
                     continue;
                 }
-                let put = crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
+                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                     &mut mr.ev[c],
                     &mr.pb.dict[d],
-                    gr.keys[d],
+                    cell.keys[d],
                     n,
-                );
-                if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
-                    return;
-                }
+                )?;
                 *mr.ev[c].valid_mut_ptr().add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
             }
         }
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
-            let slot = *(*(*mr.u).pipe).key_slot.add(mr.month_key_idx as usize) as usize;
-            let cd = mr.pb.pp.add(40).cast::<elem_month::CSiftPreaggCubeDesc>().add(mr.pb.cube as usize);
-            crate::preagg::dist::verify::sift_agg_preagg_month_vec_put(
-                *(*mr.u).em.out_data.add(slot).cast(),
-                *(*mr.u).em.out_valid.add(slot),
-                false,
-                cd,
-                ptr::addr_of!(mr.pb.eb).cast(),
-                mr.has_const_month,
-                mr.const_month,
-                grp,
-                n,
-            );
-        }
-        if mr.has_period_row {
-            let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-            let put = crate::preagg::elem_month::plan::sift_agg_preagg_range_set_period_row(
-                rdim,
-                mr.period_row,
-                mr.rpay.as_ptr(),
-                (*mr.spec).keys.count(),
-                mr.rvec.as_mut_ptr(),
-                mr.rvalid.as_mut_ptr(),
-                n,
-            );
-            if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
-                return;
+            let run = mr.run;
+            let month = if mr.has_const_month { Some(mr.const_month) } else { cell_period_start(cell, &mr.pb.eb) };
+            if let Some(month) = month {
+                run.out().put_i64(run.key_slot(mr.month_key_idx), n as usize, month);
             }
         }
-        crate::source::qual_dim::sift_r3_rs_map_dim_cell(m.cast(), grp.cast(), n, err);
+        if mr.has_period_row {
+            let (dim, pays, lane) = (mr.run.dim(mr.range_dim), &mr.rpay[..mr.run.nkeys()], n as usize);
+            set_period(dim, mr.period_row, pays, &mut mr.rvec, &mr.rvalid, lane..lane + 1)?;
+        }
+        crate::map::dpred::map_dim_cell(mr, cell, n)
     }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_bin_value_rs(
-    m: *mut crate::map::abi::CMapPreagg,
-    cd: *const elem_month::CSiftPreaggCubeDesc,
+pub(crate) unsafe fn map_bin_value_range(
+    mr: &mut crate::map::abi::CMapPreagg<'_>,
+    cd: &elem_month::CSiftPreaggCubeDesc,
     b: core::ffi::c_int,
-    n: u32,
-) {
-    use sift_abi::agg::SVEC_F64;
-    if b == 5 {
-        return;
+    rows: core::ops::Range<usize>,
+) -> Result<(), sift_host::SiftError> {
+    if b == 5 || rows.is_empty() {
+        return Ok(());
     }
     unsafe {
-        let mr = &mut *m;
-        let v = &mut mr.ev[mr.pb.bcol as usize];
-        let cut = (*cd).bin_cut;
-        if v.ty() == SVEC_F64 {
-            let val = match b {
+        let (v, cut) = (&mut mr.ev[mr.pb.bcol as usize], cd.bin_cut);
+        let bits = if v.ty() == sift_abi::agg::SVEC_F64 {
+            match b {
                 0 => f64::NEG_INFINITY,
                 1 => cut[0],
                 2 => cut[0] / 2.0 + cut[1] / 2.0,
                 3 => cut[1],
                 _ => f64::INFINITY,
-            };
-            core::ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(n as usize), val);
+            }
+            .to_bits()
         } else {
-            let c0 = cut[0] as i64;
-            let c1 = cut[1] as i64;
-            let val = match b {
+            let (c0, c1) = (cut[0] as i64, cut[1] as i64);
+            (match b {
                 0 => c0.wrapping_sub(1),
                 1 => c0,
                 2 => c0.wrapping_add(1),
                 3 => c1,
                 _ => c1.wrapping_add(1),
-            };
-            core::ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(n as usize), val);
-        }
-        *v.valid_mut_ptr().add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
-    }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_offer_int_zone_at(
-    m: *mut crate::map::abi::CMapPreagg,
-    o: *const elem_month::CSiftF2GranOffer,
-    phys: core::ffi::c_int,
-    g: u32,
-    out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> Result<bool, SiftError> {
-    use sift_pg_f2_storage::consts::{SEC_ZONES, SIFT_SEC_FLAG_INLINE};
-    const MAP_LDIM_ZONES_MAX_BYTES: u64 = 64 * 1024;
-    if o.is_null() || phys < 0 {
-        return Ok(false);
-    }
-    unsafe {
-        let or = &*o;
-        if or.part.is_null() || or.gd.is_null() {
-            return Ok(false);
-        }
-        let (_ncols, ng) = part_hdr_dims(or.part.cast());
-        if g >= ng {
-            return Ok(false);
-        }
-        let mr = &mut *m;
-        let mut slot = -1isize;
-        for i in 0..mr.zone_cache.len() {
-            if mr.zone_cache_loaded[i] && mr.zone_cache_leaf[i] == phys {
-                if mr.zone_cache[i].is_null() {
-                    return Ok(false);
-                }
-                let zv = *mr.zone_cache[i].add(g as usize);
-                *out = zv;
-                return Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0);
-            } else if !mr.zone_cache_loaded[i] && slot < 0 {
-                slot = i as isize;
-            }
-        }
-        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part, SEC_ZONES);
-        if zs.is_null() {
-            return Ok(false);
-        }
-        let zsz = core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
-        if ((*zs).flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            if !read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, g, out)? {
-                return Ok(false);
-            }
-            let zv = *out;
-            return Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0);
-        }
-        if u64::from(ng) * zsz > MAP_LDIM_ZONES_MAX_BYTES {
-            return Ok(false);
-        }
-        let si = if slot < 0 { mr.zone_cache.len() - 1 } else { slot as usize };
-        let zptr = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.pcx.cast(), phys);
-        mr.zone_cache[si] = zptr;
-        mr.zone_cache_leaf[si] = phys;
-        mr.zone_cache_loaded[si] = true;
-        if zptr.is_null() {
-            return Ok(false);
-        }
-        let zv = *zptr.add(g as usize);
-        *out = zv;
-        Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0)
-    }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_offer_dim_overlap(
-    m: *mut crate::map::abi::CMapPreagg,
-    o: *const elem_month::CSiftF2GranOffer,
-    phys: core::ffi::c_int,
-) -> Result<bool, SiftError> {
-    if o.is_null() {
-        return Ok(false);
-    }
-    unsafe {
-        let or = &*o;
-        if or.part.is_null() {
-            return Ok(false);
-        }
-        let (_nc, ng) = part_hdr_dims(or.part.cast());
-        if ng < 2 {
-            return Ok(false);
-        }
-        let mut z0 = sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone::default();
-        let mut zn = sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone::default();
-        Ok(map_offer_int_zone_at(m, o, phys, 0, &mut z0)?
-            && map_offer_int_zone_at(m, o, phys, ng - 1, &mut zn)?
-            && (z0.min_bits as i64) <= (zn.max_bits as i64)
-            && (zn.min_bits as i64) <= (z0.max_bits as i64))
+            }) as u64
+        };
+        let mut dst = sift_pg_agg_abi::svec_typed::SvecMut::from_raw(v.ty(), v.data_mut_ptr(), rows.end)?;
+        dst.fill_scalars(rows.clone(), || bits)?;
+        set_bits_range(sift_pg_base::guard::opt_slice_mut(v.valid_mut_ptr(), rows.end.div_ceil(64)), rows);
+        Ok(())
     }
 }
 #[cfg(feature = "host-pg")]
@@ -230,7 +116,7 @@ pub(crate) use crate::two::core::abi_ops::stored_slot as map_stored_slot;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn dim_keys_plain_slot_ok(
-    dim: *const core::ffi::c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     fslot: *const core::ffi::c_int,
     slot: core::ffi::c_int,
     ncols: core::ffi::c_int,
@@ -239,17 +125,11 @@ pub(crate) unsafe fn dim_keys_plain_slot_ok(
     if slot < 0 || slot >= ncols || has_special {
         return false;
     }
-    unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim, fslot, slot) }
+    unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim.cast(), fslot, slot) }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_preagg_preferred(
-    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
-) -> u32 {
-    if spec.is_null() {
-        return 0;
-    }
-    let sr = unsafe { &*spec };
+pub(crate) fn map_preagg_preferred(sr: &sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec) -> u32 {
     if sr.derived_preagg != 0 { sr.derived_preagg } else { sr.derived_list_preagg }
 }
 #[cfg(feature = "host-pg")]
@@ -292,54 +172,22 @@ pub(crate) const fn map_vatt_leaf(attno: core::ffi::c_int) -> core::ffi::c_int {
     (attno - (3 << 13)) % 1024
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_set_corrupt(err: *mut SiftErrBuf, msg: &[u8]) {
-    if err.is_null() {
-        return;
-    }
-    unsafe {
-        let er = &mut *err;
-        er.clear_header();
-        er.status = sift_abi::SiftStatus::ErrCorruptData as u32;
-        er.set_msg(msg);
-    }
+pub(crate) fn map_bind_same_layout(layout: &CSiftPreaggBindLayout, part: Option<&CPreaggPart>) -> bool {
+    layout_cubes(layout) == part.map_or(&[][..], part_cubes)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_bind_same_layout(
-    layout: &crate::map::abi::CMapBindLayout,
-    pp: *const crate::map::abi::CMapPreaggPart,
-) -> bool {
-    unsafe {
-        let lr = &*layout;
-        if pp.is_null() {
-            return lr.ncubes == 0;
-        }
-        let pr = &*pp;
-        if lr.ncubes != core::ffi::c_int::from(pr.ncubes) {
-            return false;
-        }
-        let nc = lr.ncubes.clamp(0, 48) as usize;
-        use sift_pg_f2_storage::host::record_bytes;
-        record_bytes(&lr.cube[..nc]) == record_bytes(&pr.cube[..nc])
-    }
+pub(crate) fn map_bind_save_layout(layout: &mut CSiftPreaggBindLayout, part: Option<&CPreaggPart>) {
+    let cubes = part.map_or(&[][..], part_cubes);
+    layout.ncubes = cubes.len() as core::ffi::c_int;
+    layout.cube[..cubes.len()].copy_from_slice(cubes);
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_bind_save_layout(
-    layout: &mut crate::map::abi::CMapBindLayout,
-    pp: *const crate::map::abi::CMapPreaggPart,
-) {
-    unsafe {
-        let lr = &mut *layout;
-        if pp.is_null() {
-            lr.ncubes = 0;
-            return;
-        }
-        let pr = &*pp;
-        let nc = (pr.ncubes as usize).min(48);
-        lr.ncubes = nc as core::ffi::c_int;
-        for c in 0..nc {
-            lr.cube[c] = pr.cube[c];
-        }
-    }
+pub(crate) fn layout_cubes(layout: &CSiftPreaggBindLayout) -> &[elem_month::CSiftPreaggCubeDesc] {
+    &layout.cube[..(layout.ncubes.max(0) as usize).min(layout.cube.len())]
+}
+#[cfg(feature = "host-pg")]
+pub(crate) fn part_cubes(part: &CPreaggPart) -> &[elem_month::CSiftPreaggCubeDesc] {
+    &part.cube[..usize::from(part.hdr.ncubes).min(part.cube.len())]
 }
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
@@ -354,24 +202,23 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_ensure_part_exc(
-    mr: &mut crate::map::abi::CMapPreagg,
-    o: *const elem_month::CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
-) {
+    mr: &mut crate::map::abi::CMapPreagg<'_>,
+    o: &sift_pg_f2_storage::host::GranuleOffer<'_>,
+) -> Result<(), sift_host::SiftError> {
     use sift_pg_f2_storage::consts::SEC_VARIANT_EXC;
     const VARIANT_EXC_ENTRY_SIZE: usize = 8;
     unsafe {
         if mr.part_exc_loaded {
-            return;
+            return Ok(());
         }
         let mut len = 0u64;
-        let exc = sift_f2e_pg_read_sec_in_cx((*o).rel, (*o).part.cast(), SEC_VARIANT_EXC, mr.pcx.cast(), &mut len, err);
-        if crate::common::err_failed(err) {
-            return;
-        }
+        let exc = crate::common::call_eb(|eb| {
+            sift_f2e_pg_read_sec_in_cx(o.rel(), o.part().cast(), SEC_VARIANT_EXC, mr.pcx.cast(), &mut len, eb)
+        })?;
         mr.part_preds.exc = exc;
         mr.part_preds.nexc =
             if !exc.is_null() { (len as usize / VARIANT_EXC_ENTRY_SIZE) as core::ffi::c_int } else { 0 };
         mr.part_exc_loaded = true;
+        Ok(())
     }
 }

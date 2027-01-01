@@ -127,7 +127,7 @@ fn memo_store(cx: *mut HostMemCtx, plan_epoch: u64, entry: &PreaggCostMemo, loca
     }
 }
 #[inline]
-pub(crate) fn nv(n: *const c_void, strip: bool) -> CPgNodeView {
+pub(crate) fn nv(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView {
     pg_node_view(n, strip)
 }
 #[inline]
@@ -152,7 +152,7 @@ unsafe fn plan_scan_quals(
     unsafe {
         let mut has_param = false;
         for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-            let qv = nv(q, false);
+            let qv = nv(q.cast::<sift_abi::PgNode>().as_ref(), false);
             if qv.kind == 3 {
                 continue;
             }
@@ -160,10 +160,10 @@ unsafe fn plan_scan_quals(
                 return Ok(None);
             }
             let rhs = pg_list_nth(qv.args.cast(), 1);
-            if nv(rhs, false).kind == 6 {
+            if nv(rhs.cast::<sift_abi::PgNode>().as_ref(), false).kind == 6 {
                 continue;
             }
-            if nv(rhs, true).kind == 7 {
+            if nv(rhs.cast::<sift_abi::PgNode>().as_ref(), true).kind == 7 {
                 has_param = true;
                 continue;
             }
@@ -174,12 +174,14 @@ unsafe fn plan_scan_quals(
         }
         let mut bound: *mut c_void = ptr::null_mut();
         for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-            let qv = nv(q, false);
-            if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args.cast(), 1), false).kind != 6 {
+            let qv = nv(q.cast::<sift_abi::PgNode>().as_ref(), false);
+            if (qv.kind == 1 || qv.kind == 2)
+                && nv(pg_list_nth(qv.args.cast(), 1).cast::<sift_abi::PgNode>().as_ref(), false).kind != 6
+            {
                 let Some(copy) = pp_expr_replace_rhs_placeholder(q)? else {
                     return Ok(None);
                 };
-                let lhs = nv(pg_list_nth(qv.args.cast(), 0), true);
+                let lhs = nv(pg_list_nth(qv.args.cast(), 0).cast::<sift_abi::PgNode>().as_ref(), true);
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts_out.push(lhs.subkind);
                 }

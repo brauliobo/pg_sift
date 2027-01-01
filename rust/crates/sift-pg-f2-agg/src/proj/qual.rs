@@ -13,7 +13,6 @@ pub use crate::map::dpred::*;
 use crate::scan::batch::bridge::CSiftColRelPrefix;
 use crate::scan::zones::CSiftColPrune;
 pub use crate::scan::zones_dyn::*;
-use crate::source::qual_dim::sift_r3_rs_range_bound_limits;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -21,6 +20,7 @@ use sift_abi::col::{
 };
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::range_bound_limits;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_agg_plan::plan::{
@@ -156,10 +156,9 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 let _ = sift_f2as_type_cache(&mut tcr, err);
                 let sr_st = f2_op_strat(opno, tcr.family, err);
                 let v = if cr.identifier == DATEOID { i64::from(cr.datum as i32) } else { cr.datum as i64 };
-                let (mut lv, mut hv, mut ls, mut hs) = (0i64, 0i64, false, false);
-                if !sift_r3_rs_range_bound_limits(v, upper, sr_st, &mut lv, &mut hv, &mut ls, &mut hs) {
+                let Some((lv, hv, ls, hs)) = range_bound_limits(v, upper, sr_st) else {
                     return false;
-                }
+                };
                 let values = f2_palloc_in(ptr::null_mut(), size_of::<[CColValue; 2]>(), true, err).cast::<CColValue>();
                 let p = f2_palloc_in(ptr::null_mut(), size_of::<[CColPred; 2]>(), true, err).cast::<CColPred>();
                 if crate::common::err_failed(err) {

@@ -1,5 +1,5 @@
 use crate::consts::SEC_ZONES;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
 use crate::preagg::scope::CSiftKeyDict;
 use core::ffi::{c_int, c_void};
@@ -16,6 +16,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
@@ -39,7 +40,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let filter_list = a9.arg1;
         let nf = nfcols.max(1) as usize;
         let alloc = |bytes: usize, align: usize, zero: bool| {
-            crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), bytes, align, zero, eb))
+            crate::common::call_eb(|eb| pg_mcxt_alloc(None, bytes, align, zero, Some(eb)))
         };
         let vec_p = alloc(nf * size_of::<CSiftVec>(), 0, true)?;
         let val_p = alloc(nf * SIFT_VEC_WORDS * size_of::<u64>(), 0, true)?;
@@ -117,14 +118,12 @@ pub(crate) unsafe fn sift_f2e_pg_pred_set_val(pred: *const c_void, idx: u32, is_
     let _a = unsafe { leaf::preaggregate::Set::new(idx, is_int, crate::common::host_arg(pred), out.cast()).query() };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_schema_defs(
-    schema: *const SiftColSchema,
-    defs_out: &mut *const SiftColDef,
-    ndefs_out: &mut c_int,
-) {
-    let sc = unsafe { &*schema };
-    *defs_out = sc.cols_ptr();
-    *ndefs_out = sc.ncols_raw();
+/// The columns of a schema.
+///
+/// # Safety
+/// `schema` is valid for `'a`.
+pub(crate) unsafe fn schema_defs<'a>(schema: *const SiftColSchema) -> &'a [SiftColDef] {
+    unsafe { &*schema }.cols()
 }
 
 pub(crate) unsafe fn sift_f2e_pg_col_def_flags(d: *const SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
@@ -162,7 +161,7 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
 
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     pa: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     pb: *const sift_abi::HostPreaggBlock,
     fclause: c_int,
     leaf_idx: c_int,
@@ -227,13 +226,13 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     phys_leaf: c_int,
     z_out: *mut SiftZone,
     nrows_out: &mut u32,
     bloom_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    let o_m = o.cast_mut();
+    let o_m = o.as_ptr().cast_mut();
     let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
     pg_try(|eb| unsafe { oa.call(eb) })?;
     *nrows_out = oa.oid1;

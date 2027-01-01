@@ -379,19 +379,13 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
                 }
             }
         }
-        let mut poss = false;
-        let res = pg_try(|eb| {
-            sift_rs_f2_key_set(
-                &*c.index,
-                c.f.cast(),
-                preds.as_ptr().cast(),
-                n as i32,
-                s.keys.as_mut_ptr().cast(),
-                &mut poss,
-                eb,
-            )
-        });
-        if res.is_ok() {
+        let res = sift_rs_f2_key_set(
+            &*c.index,
+            &*c.f.cast(),
+            sift_pg_base::guard::opt_slice(preds.as_ptr().cast(), n),
+            &mut *s.keys.as_mut_ptr().cast(),
+        );
+        if let Ok(poss) = &res {
             sift_f2_key_plan(
                 c.f.cast(),
                 schema.cols_ptr().cast(),
@@ -401,45 +395,35 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
                 s.keyplan.as_mut_ptr().cast(),
             );
             let kp_state = ptr::read_unaligned(s.keyplan.as_ptr().cast::<u32>());
-            s.possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
+            s.possible = *poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
         }
         for p in preds.iter().take(n) {
             if p.op == SIFT_COL_CMP_IN {
                 host_free_ptr(p.vals.cast_mut());
             }
         }
-        res
+        res.map(|_| ())
     }
 }
-pub(crate) unsafe fn eval_entry_meets_keys(s: *const CF2Src, e: *const CSiftPartitionEntry) -> bool {
-    unsafe {
-        let s = &*s;
-        s.possible && sift_f2_entry_overlaps(e.cast(), s.keys.as_ptr().cast())
-    }
+pub(crate) unsafe fn eval_entry_meets_keys(s: &CF2Src, e: &CSiftPartitionEntry) -> bool {
+    unsafe { s.possible && sift_f2_entry_overlaps(e, &*s.keys.as_ptr().cast()) }
 }
-pub(crate) unsafe fn eval_part_meets_keys(s: *const CF2Src, d: *const CSiftPartDesc) -> bool {
-    unsafe {
-        let s = &*s;
-        s.possible && sift_f2_part_overlaps(d.cast(), s.keys.as_ptr().cast())
-    }
+pub(crate) unsafe fn eval_part_meets_keys(s: &CF2Src, d: &CSiftPartDesc) -> bool {
+    unsafe { s.possible && sift_f2_part_overlaps(ptr::from_ref(d).cast(), s.keys.as_ptr().cast()) }
 }
-pub(crate) unsafe fn eval_slab_wanted(s: *const CF2Src, tv: *const CSiftPartTailView) -> bool {
+pub(crate) unsafe fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool {
     unsafe {
-        let s = &*s;
         if !s.possible {
             return false;
         }
         let c = &*s.c;
         let f = &*c.f;
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec));
-        sift_f2_l0_bounds_wanted(tv.cast(), s.keys.as_ptr().cast(), ptr::from_ref(&s.win).cast(), sig)
+        sift_f2_l0_bounds_wanted(ptr::from_ref(tv).cast(), s.keys.as_ptr().cast(), ptr::from_ref(&s.win).cast(), sig)
     }
 }
-pub(crate) unsafe fn eval_ruled_out(s: *const CF2Src, zones: *const *const SiftZone, g: u32, nrows: u32) -> bool {
-    unsafe {
-        let s = &*s;
-        source_ruled_out_rust(s.quals.bound.as_ptr(), s.quals.nbounds, zones, g, nrows)
-    }
+pub(crate) unsafe fn eval_ruled_out(s: &CF2Src, zones: *const *const SiftZone, g: u32, nrows: u32) -> bool {
+    unsafe { source_ruled_out_rust(s.quals.bound.as_ptr(), s.quals.nbounds, zones, g, nrows) }
 }
 unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     unsafe {
@@ -616,7 +600,9 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
                 let c = sift_r3_rs_f2agg_begin(cx, snap, in_r.indexoid)?;
                 if let Some(par) = in_r.par.cast::<CSiftSourceParState>().as_ref() {
                     let _old_mcxt = PgMcxtGuard::switch(cx);
-                    (&mut *c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as i32).cast();
+                    (&mut *c).staged_px =
+                        sift_f2_staged_index(sift_pg_base::guard::opt_slice(par.staged_dead, par.nstaged as usize))
+                            .cast();
                 }
                 let s_ptr = eval_new_impl(cx, c, in_p, quals, sorted)?;
                 if let Some(s) = s_ptr.as_mut() {

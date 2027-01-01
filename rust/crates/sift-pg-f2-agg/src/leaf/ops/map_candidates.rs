@@ -2,9 +2,8 @@ use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNUM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AM_PREAGG, SIFT_DICT_KIND_STR, SPK_STR,
     SPO_EQ,
 };
-use crate::map::contract::CMapPartDict;
 use crate::preagg::core::abi::CSiftPreaggIndexSpec;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -17,9 +16,11 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth};
+use sift_pg_f2_storage::storage::store::types_scan::CSiftPartDict;
 pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void) -> bool {
     for entry in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto_list.cast()) } {
         let s = unsafe {
@@ -37,9 +38,9 @@ pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void)
     false
 }
 pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
-    st: *const c_void,
+    st: *const sift_pg_f2_scope::shared::CSiftPreaggStored,
     rec: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     dict: *const c_void,
     aggs: *const c_void,
@@ -56,7 +57,7 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     let (st_m, rec_m, o_m, cd_m, dict_m, aggs_m, meas_m, in_m) = (
         st.cast_mut(),
         rec.cast_mut(),
-        o.cast_mut(),
+        o.as_ptr().cast_mut(),
         cd.cast_mut(),
         dict.cast_mut(),
         aggs.cast_mut(),
@@ -210,11 +211,11 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
         let pg = &*pg_v.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
         if !pg.econtext.is_null() {
             let mut a = leaf::custom_scan::FreeExprContext::new(pg.econtext.cast());
-            a.call(ptr::null_mut());
+            a.invoke(None);
         }
         if !pg.slot.is_null() {
             let mut a = leaf::custom_scan::ExecDropSingleTupleTableSlot::new(pg.slot);
-            a.call(ptr::null_mut());
+            a.invoke(None);
         }
         if !pg.result_cx.is_null() {
             pg_mcxt_delete(pg.result_cx);
@@ -346,72 +347,57 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     }
     Ok(n)
 }
-pub(crate) unsafe fn sift_pg_map_load_part_dict(
-    o: *const CSiftF2GranOffer,
+pub(crate) unsafe fn sift_pg_map_load_part_dict<'a>(
+    o: &GranuleOffer<'_>,
     leaf: c_int,
-    out_v: &mut CMapPartDict,
-    raw_out: &mut *const c_void,
-) -> Result<bool, SiftError> {
-    let o_m = o.cast_mut();
-    let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
+) -> Result<Option<&'a CSiftPartDict>, SiftError> {
+    let mut oa = leaf::preaggregate::Rel1064::new(4, ptr::from_ref(o).cast_mut().cast());
     pg_try(|eb| unsafe { oa.call(eb) })?;
     let mut pd = leaf::preaggregate::PartDictLoad::new(SIFT_DICT_KIND_STR as u32, leaf, oa.arg0.cast(), oa.arg1);
     pg_try(|eb| unsafe { pd.call(eb) })?;
-    if pd.arg0.is_null() {
-        return Ok(false);
-    }
-    let d = unsafe { &*pd.arg0.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftPartDict>() };
-    *out_v = CMapPartDict { n: d.n, off: d.off, bytes: d.bytes.cast::<u8>() };
-    *raw_out = pd.arg0.cast();
-    Ok(true)
+    Ok(unsafe { pd.arg0.cast::<CSiftPartDict>().as_ref() })
 }
-pub(crate) unsafe fn sift_pg_map_filter_eq_str(
+/// The text that the only predicate of filter `f` compares the column `want_leaf` with.
+pub(crate) unsafe fn sift_pg_map_filter_eq_str<'a>(
     spec_v: *const CSiftAggSpec,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     f: c_int,
     want_leaf: c_int,
-    bytes_out: &mut *const u8,
-    len_out: &mut u32,
-) -> Result<bool, SiftError> {
+) -> Result<Option<&'a [u8]>, SiftError> {
     let mut pi_opt = None;
     pg_try(|eb| {
         pi_opt = unsafe { sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(spec_v.cast(), f, eb) };
         sift_abi::SiftStatus::Ok
     })?;
     let Some(pi) = pi_opt else {
-        return Ok(false);
+        return Ok(None);
     };
     if pi.oid0 != SPO_EQ || pi.oid1 != SPK_STR {
-        return Ok(false);
+        return Ok(None);
     }
     let sp = unsafe { &*spec_v };
     let col = &sp.fcol[pi.index2 as usize];
     if col.src != SAGG_SRC_ELEM || col.derive != 0 {
-        return Ok(false);
+        return Ok(None);
     }
     let ext = unsafe { &*sp.ext };
-    let o_m = o.cast_mut();
+    let o_m = o.as_ptr().cast_mut();
     let mut ol = leaf::preaggregate::F2OfferLeaf::new(ext.elem.col_leaf[col.slot as usize], o_m.cast());
     pg_try(|eb| unsafe { ol.call(eb) })?;
     if ol.index1 != want_leaf {
-        return Ok(false);
+        return Ok(None);
     }
-    *bytes_out = pi.arg1.cast();
-    *len_out = pi.oid3;
-    Ok(true)
+    Ok(Some(unsafe { opt_slice(pi.arg1.cast(), pi.oid3 as usize) }))
 }
-pub(crate) unsafe fn sift_pg_map_where_eq_str(
+/// The text that the predicates on the elements compare the column `col` with.
+pub(crate) unsafe fn sift_pg_map_where_eq_str<'a>(
     eev: *const sift_abi::handles::SiftAggElemEval,
     col: c_int,
-    bytes_out: &mut *const u8,
-    len_out: &mut u32,
-) -> Result<bool, SiftError> {
+) -> Result<Option<&'a [u8]>, SiftError> {
     let eev_m = eev.cast_mut();
     let mut a = leaf::preaggregate::AggElemEvalWhereEqStr::new(col, eev_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
-    *bytes_out = a.arg1.cast();
-    *len_out = a.oid1;
-    Ok(a.flag0)
+    Ok(a.flag0.then(|| unsafe { opt_slice(a.arg1.cast_const().cast(), a.oid1 as usize) }))
 }
 pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     spec_v: *const c_void,
@@ -562,15 +548,15 @@ pub(crate) unsafe fn sift_pg_map_two_finish_dead_lookup<U, S, X>(
 }
 pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     u: *mut U,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     sub_preds: *const SiftColPred,
 ) -> Result<(), SiftError> {
-    let (o_m, sp_m) = (o.cast_mut(), sub_preds.cast_mut());
+    let (o_m, sp_m) = (o.as_ptr().cast_mut(), sub_preds.cast_mut());
     let mut a = leaf::preaggregate::F2PullBegin::new(u.cast(), o_m.cast(), sp_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_pg_map_inline_ok(o: *const CSiftF2GranOffer) -> bool {
-    let o_m = o.cast_mut();
+pub(crate) unsafe fn sift_pg_map_inline_ok(o: &GranuleOffer<'_>) -> bool {
+    let o_m = o.as_ptr().cast_mut();
     let a = unsafe { leaf::preaggregate::F2Rel::new(o_m.cast()).query() };
     a.flag0
 }

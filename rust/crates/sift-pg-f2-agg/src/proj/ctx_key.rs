@@ -21,7 +21,7 @@ use sift_pg_agg_exec::f2_proj::{
 pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
 use sift_pg_base::abi::consts_shared::COL_STRAT_NE;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
-use sift_pg_f2_storage::storage::derived::core::{sift_proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part};
+use sift_pg_f2_storage::storage::derived::core::{proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part};
 /// C-ABI mirror of `SiftProjServeIn` (`src/col/f2/proj/proj.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -104,6 +104,7 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) -> Result<(), S
         let b = &c.base;
         let n = b.n.max(0) as usize;
         s.serve = alloc_typed::<CSiftProjPartServe>(n.max(1), false)?;
+        let links = sift_pg_base::guard::opt_slice(s.parts.links.cast(), s.parts.nlinks.max(0) as usize);
         s.nserved = 0;
         for i in 0..n {
             let base_d = b.part.add(i);
@@ -112,9 +113,9 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) -> Result<(), S
             let px = *b.seg_pdel.add(seg);
             let inp = CSiftProjServeIn {
                 base: base_d,
-                link: sift_proj_link_of(ptr::from_ref(&s.parts).cast(), gen_id).cast(),
+                link: proj_link_of(links, gen_id).map_or(ptr::null(), |link| ptr::from_ref(link).cast()),
                 vis: *b.vis.add(i),
-                part_has_pend: sift_proj_part_meets_pend(base_d.cast(), px.cast()),
+                part_has_pend: sift_proj_part_meets_pend(&*base_d.cast(), (!px.is_null()).then(|| &*px.cast())),
                 col_delta_bloom: *b.cd_bloom.add(i),
                 proj_att_bloom: s.att_bloom,
                 proj_key_bloom: s.key_bloom,
@@ -227,13 +228,10 @@ pub(crate) unsafe fn sift_r3_rs_proj_plan_rest_rows(
     }
 }
 pub(crate) unsafe fn sift_r3_rs_proj_part_of(
-    s: *const CSiftAggProjSource,
+    src: &CSiftAggProjSource,
     gen_id: u64,
 ) -> Result<*const CSiftPartDesc, SiftError> {
     unsafe {
-        let Some(src) = s.as_ref() else {
-            return Ok(ptr::null());
-        };
         let n = src.parts.nparts.max(0) as usize;
         if let Some(idx) = proj_part_binary_search(n, gen_id, |i| (*src.parts.parts.add(i)).part_gen) {
             return Ok(src.parts.parts.add(idx));
@@ -290,14 +288,14 @@ pub unsafe extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, order
     }
 }
 pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: &sift_pg_table::types::CSiftF2Store,
     td: *const sift_abi::PgTupleDesc,
     sk: *const c_void,
     out: &mut CSiftProjPred,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let meta = sift_r3_pg_proj_key_meta(&*store, td, sk)?;
+        let meta = sift_r3_pg_proj_key_meta(store, td, sk)?;
         if (meta.flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0 && meta.leaf >= 0 {
             *out = CSiftProjPred {
                 leaf: meta.leaf as i16,
@@ -348,7 +346,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
     }
 }
 pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: &sift_pg_table::types::CSiftF2Store,
     td: *const sift_abi::PgTupleDesc,
     keys: *const c_void,
     nkeys: c_int,

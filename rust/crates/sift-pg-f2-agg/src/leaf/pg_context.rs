@@ -6,7 +6,6 @@ use crate::leaf::pg_req::{
 };
 pub use crate::leaf::scan_planning::*;
 pub use crate::leaf::scan_setup::*;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -25,6 +24,7 @@ use sift_pg_col::gran::tramps::{
     sift_lazy_granule_load, sift_vec_cursor_open,
 };
 use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
 use sift_pg_f2_storage::manifest::fm_entry::{sift_cdi_patch_granule, sift_cdi_remap_tids};
 use sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_hydrated_get;
@@ -307,10 +307,10 @@ pub unsafe fn sift_f2as_pg_pin_aux(
             0 => sift_f2_pin_dv(&*rel, pin.cast()).cast(),
             1 => sift_f2_pin_dv_granule(rel, pin.cast(), arg).cast(),
             2 => sift_f2_pin_tidx(rel, pin.cast()).cast(),
-            4 => sift_f2_pin_daymask(&*rel, pin.cast()).cast(),
-            5 => sift_f2_pin_point(&*rel, pin.cast()).cast(),
+            4 => sift_f2_pin_daymask(&*rel, &*pin.cast()).cast(),
+            5 => sift_f2_pin_point(&*rel, &*pin.cast()).cast(),
             6 => sift_f2_pin_exc(rel, pin.cast(), &mut 0).cast(),
-            _ => sift_f2_pin_zones(&*rel, pin.cast(), arg as c_int).cast(),
+            _ => sift_f2_pin_zones(&*rel, &*pin.cast(), arg as c_int).cast(),
         })
     }
 }
@@ -376,7 +376,18 @@ pub unsafe fn sift_f2as_pg_cdi_patch_granule(
 ) {
     let _ = unsafe {
         try_pg_err(err, || {
-            sift_cdi_patch_granule(gm, ncols, parent, views.cast(), tid, n, cx, None, ptr::null_mut());
+            let parent = (!parent.is_null()).then(|| sift_pg_base::guard::opt_slice(parent, ncols.max(0) as usize));
+            sift_cdi_patch_granule(
+                gm,
+                ncols,
+                parent,
+                views.cast(),
+                tid,
+                n,
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx),
+                None,
+                ptr::null_mut(),
+            );
         })
     };
 }
@@ -628,7 +639,7 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
 pub unsafe fn sift_f2as_pg_call_gran_sink(
     fn_ptr: *const c_void,
     arg: *mut c_void,
-    offer: *const CSiftF2GranOffer,
+    offer: &GranuleOffer<'_>,
     err: *mut SiftErrBuf,
 ) -> bool {
     if fn_ptr.is_null() {

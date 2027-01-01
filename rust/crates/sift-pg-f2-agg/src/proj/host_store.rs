@@ -124,7 +124,7 @@ pub unsafe fn sift_r3_rs_f2_store_bind_quals(
         if (*q).nrt == 0 {
             return err_status(err);
         }
-        sift_r3_pg_store_bind_quals(rel, store, q, econtext, err);
+        sift_r3_pg_store_bind_quals(rel, store, q, &*econtext, err);
         err_status(err)
     }
 }

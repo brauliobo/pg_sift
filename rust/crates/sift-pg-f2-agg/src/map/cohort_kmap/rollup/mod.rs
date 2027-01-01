@@ -1,3 +1,4 @@
+use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 mod ambig;
 mod decode;
 
@@ -6,7 +7,7 @@ use crate::preagg::core::CSiftPreaggReads;
 use crate::preagg::dist::sift_agg_preagg_cell_month;
 use crate::preagg::dist::verify::elem_cell_passes_inner;
 use crate::preagg::elem::{sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::elem_where::ElemWhereCache;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
@@ -14,10 +15,10 @@ use crate::two::core::abi::{
     pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_entity_present;
-use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
+use crate::two::core::pg::sift_f2pg_two_rstat_inc;
 use crate::two::fill::derived::two_preagg_read_rel;
 use crate::two::shared::cache::two_preagg_shared_read_gran;
-use crate::two::star_read::{CSiftPreaggReadSpec, ProjMasks, merge_shared_proj_masks, spec_key};
+use crate::two::star_read::{ProjMasks, merge_shared_proj_masks, spec_key};
 use ambig::{AmbigCell, MAX_AMBIG_CELLS, ResolveAmbiguousArgs, resolve_ambiguous_null_sub_cells};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -29,9 +30,11 @@ use sift_f2_agg::two_preagg::comp_exec::{
 };
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 use sift_host::SiftError;
+use sift_pg_agg_exec::shared::plan::abi_star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 
 #[inline]
@@ -90,14 +93,14 @@ fn find_pair_rollup_cube(
 }
 unsafe fn verify_null_sub_with_bins(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    o: &GranuleOffer<'_>,
+    cdr: &CSiftPreaggCubeDesc,
+    gr: &CPreaggGran,
     sel: *const u32,
     nsel: u32,
     sub_dim: c_int,
     subtract: bool,
-    star: *const CSiftPreaggReadSpec,
+    star: *const SiftPreaggReadSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
@@ -105,7 +108,6 @@ unsafe fn verify_null_sub_with_bins(
             ctx.gran_data_rejected = true;
             return false;
         }
-        let cdr = &*cd;
         let mut dim_map: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
         let mut parent_dim: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
         let mut rnn_meas = -1;
@@ -114,7 +116,6 @@ unsafe fn verify_null_sub_with_bins(
             ctx.gran_data_rejected = true;
             return false;
         }
-        let gr = &*gran;
         let sel_s = opt_slice(sel, nsel as usize);
         let mut null_sub_cells: Vec<u32> = Vec::new();
         for &c in sel_s {
@@ -130,19 +131,14 @@ unsafe fn verify_null_sub_with_bins(
             ctx.null_sub_zero_mask = zmask;
             return true;
         }
-        let offer = &*o;
         let rcd_ptr = &(*ctx.pb.pp).cube[rcube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let rcd = &*rcd_ptr;
         let rnd = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let cnd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let read_rel = two_preagg_read_rel(&ctx.pb, offer);
-        let read_gen = if !ctx.pb.record.is_null() {
-            (*ctx.pb.record).link.derived_gen
-        } else {
-            (*offer.desc.cast::<CSiftPartDesc>()).part_gen
-        };
-        let read_slot = stored_slot(ctx.pb.record, offer.g);
-        let mut rspec = <CSiftPreaggReadSpec as FromZeros>::new_zeroed();
+        let read_rel = two_preagg_read_rel(&ctx.pb, o);
+        let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record.as_ref(), o);
+        let read_slot = stored_slot(ctx.pb.record.as_ref(), o.g());
+        let mut rspec = <SiftPreaggReadSpec as FromZeros>::new_zeroed();
         if !star.is_null() {
             let sr = &*star;
             for d in 0..cnd {
@@ -165,11 +161,11 @@ unsafe fn verify_null_sub_with_bins(
             need_bins: true,
             need_fact: true,
         };
-        merge_shared_proj_masks(ctx, ctx.pb.pp, rcube, rcd, offer.rows_pass, &mut rmasks);
+        merge_shared_proj_masks(ctx, ctx.pb.pp, rcube, rcd, o.rows_pass(), &mut rmasks);
         rmasks.dim_mask |= rspec.bound_mask;
         rmasks.apply_to(&mut rspec);
         let rspec_key = spec_key(rcd, &rspec);
-        let rspec_ptr: *const CSiftPreaggReadSpec =
+        let rspec_ptr: *const SiftPreaggReadSpec =
             if !subtract && (*ctx.pb.pp).wire_layout == crate::two::core::abi::TWO_PAG_WIRE_SOA {
                 &rspec
             } else {
@@ -191,7 +187,13 @@ unsafe fn verify_null_sub_with_bins(
             );
         } else {
             let _ = crate::guard::run_ffi(err, || {
-                sift_f2pg_two_gran_read(read_rel, ctx.pb.pp, rcube, read_slot, true, rspec_ptr, &mut rgran)
+                rgran = PreaggSection::new(read_rel.cast(), ctx.pb.pp).granule(
+                    rcube,
+                    read_slot,
+                    true,
+                    rspec_ptr.as_ref(),
+                )?;
+                Ok(())
             });
         }
         return_on_error!(err, false);
@@ -261,7 +263,7 @@ unsafe fn verify_null_sub_with_bins(
         let mut sum_fcnt = vec![0u64; ntargets];
         let mut nonnull_bins = vec![[0u64; 6]; ntargets];
         let mut sub_dim_has_pred = false;
-        if !offer.rows_pass && !ctx.u.is_null() && !ctx.pb.eb.pred_dim.is_null() {
+        if !o.rows_pass() && !ctx.u.is_null() && !ctx.pb.eb.pred_dim.is_null() {
             let npred = (*ctx.u).ps.npred.max(0) as usize;
             for k in 0..npred {
                 if *ctx.pb.eb.pred_dim.add(k) == sub_dim {
@@ -344,7 +346,7 @@ unsafe fn verify_null_sub_with_bins(
                         bins1,
                         s_fcnt,
                         nonnull_bins: nn_bins,
-                        mask: ctx.pb.bin_mask[j],
+                        mask: ctx.pb.aggs[j].bin_mask,
                     }) {
                         NullSubBinAction::ZeroArm0 => cell_zm |= 1u64 << (j as u32),
                         NullSubBinAction::KeepArm0 => {}
@@ -373,8 +375,8 @@ unsafe fn verify_null_sub_with_bins(
             ok = resolve_ambiguous_null_sub_cells(ResolveAmbiguousArgs {
                 ctx,
                 o,
-                cd,
-                gran,
+                cd: cdr,
+                gran: gr,
                 sub_dim: sub_dim as usize,
                 subtract,
                 ambig: &ambig,
@@ -392,21 +394,18 @@ unsafe fn verify_null_sub_with_bins(
 }
 pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    o: &GranuleOffer<'_>,
+    cdr: &CSiftPreaggCubeDesc,
+    gr: &CPreaggGran,
     sel: *const u32,
     nsel: u32,
     sub_dim: c_int,
     subtract: bool,
-    star: *const CSiftPreaggReadSpec,
+    star: *const SiftPreaggReadSpec,
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if ctx.ext.is_null()
-            || !(*ctx.ext).pair_rollup_ok
-            || !ctx.pb.is_list
-            || ((*cd).flags & SIFT_PCUBE_PER_FACT) == 0
+        if ctx.ext.is_null() || !(*ctx.ext).pair_rollup_ok || !ctx.pb.is_list || (cdr.flags & SIFT_PCUBE_PER_FACT) == 0
         {
             ctx.gran_data_rejected = true;
             return false;
@@ -424,13 +423,12 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
             }
         }
         if has_bin {
-            return verify_null_sub_with_bins(ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err);
+            return verify_null_sub_with_bins(ctx, o, cdr, gr, sel, nsel, sub_dim, subtract, star, err);
         }
-        let gr = &*gran;
         let Some(zmask) = alloc_zmask(gr.ncells, err) else {
             return false;
         };
-        let (cdr, rw) = (&*cd, (*ctx.plan).rewrite_dist_id);
+        let rw = (*ctx.plan).rewrite_dist_id;
         for &c in opt_slice(sel, nsel as usize) {
             let grp = &*pag_group(cdr, gr.cells, c);
             if ((grp.dim_null_mask >> (sub_dim as u32)) & 1) != 0 {
@@ -444,21 +442,20 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
 
 unsafe fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
+    o: &GranuleOffer<'_>,
+    cd: &CSiftPreaggCubeDesc,
+    grpr: &CSiftPreaggGroupHdr,
     npred: c_int,
     ew_cache: &mut ElemWhereCache,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let grpr = &*grp;
         if ctx.mplan.partial {
             let md = ctx.mplan.month_dim;
             if md < 0 || ((grpr.dim_null_mask >> (md as u32)) & 1) != 0 {
                 return Ok(false);
             }
             let months = opt_slice(ctx.mplan.months, ctx.mplan.nmonths.max(0) as usize);
-            if !month_in_plan(months, sift_agg_preagg_cell_month(&*cd, &*grp, md)) {
+            if !month_in_plan(months, sift_agg_preagg_cell_month(cd, grpr, md)) {
                 return Ok(false);
             }
         }
@@ -468,7 +465,7 @@ unsafe fn two_preagg_cell_passes(
             npred,
             cd,
             ctx.pb.dict.as_ptr(),
-            grp,
+            grpr,
             &ctx.pb.pbind,
             &ctx.pb.eb,
             ctx.psets.cast(),
@@ -483,45 +480,43 @@ unsafe fn two_preagg_cell_passes(
                 ctx.pb.cdim.as_ptr(),
                 (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask,
                 (*ctx.ext).mapped_null_elem_mask,
-                grp,
+                grpr,
             )
         {
             return Ok(false);
         }
         if ctx.pb.nn_meas >= 0 {
             let m = if ctx.pb.is_list {
-                pag_fact_meas(&*cd, grp, ctx.pb.nn_meas)
+                pag_fact_meas(cd, grpr, ctx.pb.nn_meas)
             } else {
-                pag_measure(grp, ctx.pb.nn_meas)
+                pag_measure(grpr, ctx.pb.nn_meas)
             };
             if (*m).count_nonnull == 0 {
                 return Ok(false);
             }
         }
-        if !two_preagg_entity_present(ctx, &*o, grpr) {
+        if !two_preagg_entity_present(ctx, o, grpr) {
             return Ok(false);
         }
         if ctx.eev.is_null() {
             return Ok(true);
         }
-        ew_cache.passes(grp, ctx.pb.cdim.as_ptr(), ctx.pb.dict.as_ptr(), ctx.ev.as_ptr(), ctx.eev, ctx.eev_cols)
+        ew_cache.passes(grpr, ctx.pb.cdim.as_ptr(), ctx.pb.dict.as_ptr(), ctx.ev.as_ptr(), ctx.eev, ctx.eev_cols)
     }
 }
 
 pub(crate) unsafe fn two_preagg_filter_cells(
     ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    o: &GranuleOffer<'_>,
+    cdr: &CSiftPreaggCubeDesc,
     cells: *const c_void,
     ncells: u32,
     pass: *mut bool,
     sel: *mut u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let cdr = &*cd;
         let ps = &(*ctx.u).ps;
-        let dims =
-            if !o.is_null() && (*o).rows_pass { &[] } else { opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize) };
+        let dims = if o.rows_pass() { &[] } else { opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize) };
         let mut checked = 0u64;
         let mut nsel = 0u32;
         if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, ps.pred, dims) {
@@ -569,7 +564,8 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                                     fdim_last_ok[i]
                                 } else {
                                     let fdim = (*ctx.pb.eb.fdims.add(i)).dim;
-                                    let res = !fdim.is_null() && crate::abi_readers::star_dim_has(fdim.cast(), k);
+                                    let res =
+                                        fdim.cast::<CSiftStarDim>().as_ref().is_some_and(|d| d.rows().find_int(k) != 0);
                                     fdim_has_last[i] = true;
                                     fdim_last_key[i] = k;
                                     fdim_last_ok[i] = res;
@@ -606,7 +602,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                     let ok = if (*grp_p).row_count != 0 {
                         checked += 1;
                         ranges.passes(&*grp_p)
-                            && two_preagg_cell_passes(ctx, o, cd, grp_p, ranges.remaining, &mut ew_cache)?
+                            && two_preagg_cell_passes(ctx, o, cdr, &*grp_p, ranges.remaining, &mut ew_cache)?
                     } else {
                         false
                     };

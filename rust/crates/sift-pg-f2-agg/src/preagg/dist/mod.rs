@@ -1,17 +1,15 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bms_is_member, sift_f2e_pg_part_read_zones_cached, sift_f2e_pg_star_push_exact_exceeds_point,
-};
+use crate::common::call_eb;
+use crate::consts::SEC_ZONES;
+pub(crate) use crate::leaf::ops::sift_f2e_pg_bms_is_member;
+use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
+use sift_pg_f2_storage::host::GranuleOffer;
 pub mod bind;
 pub(crate) mod verify;
-pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
 use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
-use crate::preagg::elem::{
-    CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok, sift_agg_preagg_dist_dict,
-    sift_agg_preagg_find_dist,
-};
+use crate::preagg::elem::{CSiftPreaggPredBind, sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist};
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH,
-    SIFT_PDIM_DATE_YEAR, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
+    CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR,
+    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::CSiftPredSet;
@@ -20,6 +18,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::HostRel;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_DATE,
@@ -30,8 +29,11 @@ use sift_abi::pg::DATEOID;
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_col::host::types::CSiftPart;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+use sift_pg_f2_storage::storage::leaf::{self, pg_chunk_cx, pg_mcxt_alloc};
+use sift_pg_f2_storage::storage::part::base::api::{sift_part_section, sift_r3_part_read_section_bytes};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 pub use verify::*;
 const SIFT_PDIM_TS_MINUTE: u8 = 7;
@@ -167,36 +169,28 @@ pub unsafe fn sift_agg_preagg_find_dim_kind(cd: *const CSiftPreaggCubeDesc, leaf
     }
     -1
 }
-pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf: u16) -> bool {
-    unsafe {
-        if o.is_null() {
-            return false;
-        }
-        let or = &*o;
-        if or.schema.is_null() {
-            return false;
-        }
-        let (ncols, cols) = ((*or.schema).ncols_raw(), (*or.schema).cols_ptr());
-        for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
-            if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
-                if or.offer_leaf(c as i32) == c_int::from(part_leaf) {
-                    return true;
-                }
+pub fn sift_agg_preagg_row_dim_leaf(o: &GranuleOffer<'_>, part_leaf: u16) -> bool {
+    if o.schema().is_none() {
+        return false;
+    }
+    for (c, d) in o.columns().iter().enumerate() {
+        if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
+            if o.leaf(c as i32) == c_int::from(part_leaf) {
+                return true;
             }
         }
-        false
     }
+    false
 }
-pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: *const CSiftF2GranOffer, raw_leaf: c_int, phys_leaf: c_int) -> bool {
+pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, phys_leaf: c_int) -> bool {
     unsafe {
-        if o.is_null() || raw_leaf < 0 || phys_leaf < 0 {
+        if raw_leaf < 0 || phys_leaf < 0 {
             return false;
         }
-        let or = &*o;
-        if or.schema.is_null() {
+        if o.schema().is_none() {
             return false;
         }
-        let d = &*(*or.schema).cols_ptr().add(raw_leaf as usize);
+        let d = &o.columns()[raw_leaf as usize];
         let has_path = if d.path.is_null() { false } else { *d.path != 0 };
         d.parent < 0
             && d.lane == 0
@@ -206,20 +200,12 @@ pub unsafe fn sift_agg_preagg_zone_const_col_ok(o: *const CSiftF2GranOffer, raw_
             && d.store == SIFT_COLS_INT
     }
 }
-pub unsafe fn sift_agg_preagg_zone_const_part_ok(
-    o: *const CSiftF2GranOffer,
-    raw_leaf: c_int,
-    phys_leaf: c_int,
-) -> bool {
+pub unsafe fn sift_agg_preagg_zone_const_part_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, phys_leaf: c_int) -> bool {
     unsafe {
-        if o.is_null() {
+        if o.gd().is_none() || o.part().is_null() {
             return false;
         }
-        let or = &*o;
-        if or.gd.is_null() || or.part.is_null() {
-            return false;
-        }
-        let (_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part.cast());
+        let (_ncols, ng) = crate::abi_readers::part_hdr_dims(o.part().cast());
         if ng == 0 || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
             return false;
         }
@@ -236,137 +222,96 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
         false
     }
 }
-pub unsafe fn sift_agg_preagg_bind_dist_attr(
-    o: *const CSiftF2GranOffer,
+/// Where the distinct values of a column come from in the part of `o`, or `None` when its cells do not tell them. The stored
+/// sets are an answer only with room in `ddict` for their dictionaries.
+pub(crate) unsafe fn bind_dist_source(
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     phys_leaf: c_int,
-    is_str: bool,
-    col_zone_ok: bool,
-    allow_list: bool,
-    ddict: *mut CSiftKeyDict,
-    mode_out: *mut u8,
-    idx_out: *mut c_int,
-) -> Result<bool, SiftError> {
+    is_text: bool,
+    zone_ok: bool,
+    ddict: Option<&mut [CSiftKeyDict]>,
+) -> Result<Option<DistSource>, SiftError> {
     unsafe {
-        let want_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
-        let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, u32::from(want_kind));
+        let kind = u32::from(if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 });
+        let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, kind);
         if dim >= 0 {
-            *mode_out = DIST_SRC_DIM;
-            *idx_out = dim;
-            return Ok(true);
+            return Ok(Some(DistSource::Dim(dim)));
         }
-        if allow_list {
+        if let Some(ddict) = ddict {
             let d = sift_agg_preagg_find_dist(cd, phys_leaf);
-            if d >= 0 && sift_agg_preagg_dist_dict(o, phys_leaf, u32::from(want_kind), ddict.add(d as usize))? {
-                *mode_out = DIST_SRC_LIST;
-                *idx_out = d;
-                return Ok(true);
+            if d >= 0 && sift_agg_preagg_dist_dict(o, phys_leaf, kind, &mut ddict[d as usize])? {
+                return Ok(Some(DistSource::List(d)));
             }
         }
-        if !is_str && col_zone_ok {
-            if sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
-                *mode_out = DIST_SRC_ZONE_CONST;
-                *idx_out = phys_leaf;
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let constant = !is_text && zone_ok && sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf);
+        Ok(constant.then_some(DistSource::ZoneConst(phys_leaf)))
     }
 }
-pub fn sift_agg_preagg_dist_score(dist_mode: &[u8], naggs: c_int) -> c_int {
-    if dist_mode.is_empty() || naggs <= 0 {
-        return 0;
-    }
-    let modes = dist_mode;
-    let mut score = 0i32;
-    for &m in modes {
-        if m == DIST_SRC_LIST {
-            score += 10;
-        } else if m == DIST_SRC_ZONE_CONST {
-            score += 20;
-        }
-    }
-    score
-}
-pub unsafe fn sift_agg_preagg_read_zones(
-    o: *const CSiftF2GranOffer,
-    _pcx: *mut HostMemCtx,
+unsafe fn cached_part_zones(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
     phys: c_int,
-) -> *const SiftZone {
-    if o.is_null() {
-        return ptr::null();
-    }
-    unsafe { crate::preagg::core::host::run_pg_res(ptr::null(), || sift_f2e_pg_part_read_zones_cached(o, phys)) }
-}
-pub unsafe fn sift_agg_preagg_dist3_cells_ok(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CSiftPreaggGranPrefix,
-    cells: *const u32,
-    ncells: u32,
-    naggs: c_int,
-    dist_mode: *const u8,
-    dist: *const c_int,
-    dist_str: *const bool,
-    bin_mask: *const u8,
-    pbind: *const CSiftPreaggPredBind,
-    dist_zones: *mut *const SiftZone,
-    dist_zones_done: *mut bool,
-) -> bool {
+) -> Result<*const SiftZone, SiftError> {
     unsafe {
-        if o.is_null() || naggs <= 0 {
-            return true;
+        let _phase = leaf::primitives::LeafAPhaseVisit::new(68).query();
+        let Some(section) = sift_part_section(part, SEC_ZONES).as_ref() else {
+            return Ok(ptr::null());
+        };
+        let part_ref = &mut *part.cast_mut();
+        let (ncols, ngranules) = (part_ref.hdr().ncols as usize, part_ref.hdr().ngranules as usize);
+        let bytes = ngranules * size_of::<SiftZone>();
+        let Some(column) = usize::try_from(phys).ok().filter(|&column| column < ncols) else {
+            return Ok(ptr::null());
+        };
+        if section.len != (ncols * bytes) as u64 {
+            return Ok(ptr::null());
         }
-        let or = &*o;
-        let mut ld: Vec<c_int> = Vec::new();
-        let mut ls: Vec<bool> = Vec::new();
-        let mut lb: Vec<u8> = Vec::new();
-        for (j, &mode) in opt_slice(dist_mode, naggs as usize).iter().enumerate() {
-            if mode == DIST_SRC_NONE || mode == DIST_SRC_DIM {
-                continue;
-            }
-            let dj = *dist.add(j);
-            if mode == DIST_SRC_ZONE_CONST {
-                if or.gd.is_null() || pbind.is_null() {
-                    return false;
-                }
-                if !*dist_zones_done.add(j) {
-                    let zs = sift_agg_preagg_read_zones(o, pcx, dj);
-                    *dist_zones.add(j) = zs;
-                    *dist_zones_done.add(j) = true;
-                }
-                let (dz, pbr) = (*dist_zones.add(j), &*pbind);
-                if dz.is_null() || sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, dj) {
-                    return false;
-                }
-                let z = &*dz.add(or.g as usize);
-                let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
-                if z.nnull != nrows && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits) {
-                    return false;
-                }
-            } else {
-                ld.push(dj);
-                ls.push(*dist_str.add(j));
-                if !bin_mask.is_null() {
-                    lb.push(*bin_mask.add(j));
-                }
-            }
+        let cx = pg_chunk_cx(ptr::from_mut(part_ref).cast()).as_ref();
+        if part_ref.zone_cache.is_null() {
+            let slots = call_eb(|eb| pg_mcxt_alloc(cx, ncols * size_of::<*mut c_void>(), 0, true, Some(eb)))?;
+            part_ref.zone_cache = slots.cast();
         }
-        if !ld.is_empty() {
-            let lb_ptr = if bin_mask.is_null() { ptr::null() } else { lb.as_ptr() };
-            return sift_agg_preagg_dist_cells_ok(
-                cd,
-                gran,
-                cells,
-                ncells,
-                ld.len() as i32,
-                ld.as_ptr(),
-                ls.as_ptr(),
-                lb_ptr,
-            );
+        let slot = &mut *part_ref.zone_cache.add(column);
+        if slot.is_null() {
+            let zones = call_eb(|eb| pg_mcxt_alloc(cx, bytes, 0, false, Some(eb)))?;
+            let from = (column * bytes) as u64;
+            call_eb(|eb| {
+                let _ = sift_r3_part_read_section_bytes(rel, part, section, from, bytes as u64, zones.cast(), eb);
+            })?;
+            *slot = zones;
         }
-        true
+        Ok(slot.cast_const().cast())
     }
+}
+pub unsafe fn sift_agg_preagg_read_zones(o: &GranuleOffer<'_>, _pcx: *mut HostMemCtx, phys: c_int) -> *const SiftZone {
+    unsafe { crate::preagg::core::host::run_pg_res(ptr::null(), || cached_part_zones(o.rel(), o.part(), phys)) }
+}
+/// Whether each column that gives one value to its distinct count has one value in the granule.
+pub(crate) unsafe fn dist_zones_ok(
+    o: &GranuleOffer<'_>,
+    aggs: &[BoundAgg],
+    pbind: &CSiftPreaggPredBind,
+    zones: &mut [*const SiftZone],
+    loaded: &mut [bool],
+) -> bool {
+    aggs.iter().zip(zones).zip(loaded).all(|((agg, zones), loaded)| {
+        let DistSource::ZoneConst(leaf) = agg.dist else {
+            return true;
+        };
+        unsafe {
+            if !o.gd().is_some() {
+                return false;
+            }
+            if !*loaded {
+                (*zones, *loaded) = (sift_agg_preagg_read_zones(o, ptr::null_mut(), leaf), true);
+            }
+            if zones.is_null() || sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, o.g(), leaf) {
+                return false;
+            }
+            let z = &*zones.add(o.g() as usize);
+            z.nnull == o.granule_rows() || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
+        }
+    })
 }

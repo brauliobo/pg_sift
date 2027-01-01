@@ -6,7 +6,7 @@ use crate::leaf::pg::{
 };
 use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::source::pred::CColView;
-use crate::stats::colstat::sift_agg_vis_part_settled;
+use crate::stats::vis::part_settled;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -132,8 +132,7 @@ pub(crate) unsafe fn f2agg_part_why(c: *mut CF2AggCtx, p: *const CF2AggPart) -> 
             return SIFT_VET_L0_SLAB as i32;
         };
         let (d, cd) = (part.d, part.cd);
-        let vet = (&raw mut (*c).vet).cast::<u8>();
-        if sift_agg_vis_part_settled(vet.cast(), d.cast()) {
+        if part_settled(&(*c).vet, d.cast::<sift_pg_base::abi::CSiftPartDesc>().as_ref()) {
             return SIFT_VET_NONE;
         }
         if !cd.is_null() { SIFT_VET_COL_DELTA } else { SIFT_VET_UNSETTLED as i32 }

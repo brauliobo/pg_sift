@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
 }
 pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> Result<*mut c_int, SiftError> {
     Ok(unsafe {
-        let cols = (*s.cast::<CAggScan>()).columns();
+        let cols = &*(*s.cast::<CAggScan>()).cols;
         let leaves = alloc_typed::<c_int>(cols.len().max(1), false)?;
         let mut n = 0usize;
         for col in cols.iter().filter(|col| col.leaf >= 0) {
@@ -282,11 +282,11 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
             && scan.router.is_null()
             && (*scan.spec).cpu_rows.is_null()
             && !(*scan.spec).tid_range
-            && scan.nbins == 0
-            && scan.nderived == 0
-            && (1..=SC_DICT_COLS as i32).contains(&scan.ncols)
+            && scan.bins.is_empty()
+            && scan.derived.is_empty()
+            && (1..=SC_DICT_COLS).contains(&scan.cols.len())
             && group_dist_dict_only(&*scan.group.cast())
-            && scan.columns().iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
+            && scan.cols.iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
@@ -302,7 +302,13 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             let mut visible = false;
             call_eb(|eb| sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, eb))?;
             let stat: *mut AggColStat = scan.stat.cast();
-            let noted = if !stat.is_null() && visible { sift_agg_colstat_note(stat, b_ptr.cast()) } else { u64::MAX };
+            let noted = if let Some(stat_ref) = stat.as_mut()
+                && visible
+            {
+                sift_agg_colstat_note(stat_ref, &*b_ptr.cast())
+            } else {
+                u64::MAX
+            };
             if noted != u64::MAX {
                 stats.batches += (b.n as u64).div_ceil(VEC_LEN as u64);
                 stats.rows += noted;

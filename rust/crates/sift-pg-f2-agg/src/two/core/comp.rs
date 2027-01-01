@@ -1,7 +1,7 @@
 use super::abi::{
     CMemoryContextCallback, CSiftTwoExtPlan, CTwoPartBind, CTwoPreaggCtx, TWO_COLK_SCALAR, TWO_COLT_DATE,
     TWO_DICT_KIND_STR, TWO_KEY_ATTR, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_SAGG_C_TEXT,
-    TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class, offer_leaf,
+    TWO_STAR_MAX_KEYS, TWO_SVEC_STRVIEW, agg_class,
 };
 use super::pg::{
     sift_agg_star_dim_try, sift_f2_def_top_key, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_list_expr_type,
@@ -12,7 +12,7 @@ use crate::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok, sift_agg_preagg_zone_const_part_ok,
 };
 use crate::preagg::elem::sift_agg_preagg_find_meas;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{
@@ -23,12 +23,11 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::kmap::enum_hash_collision_free;
 use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
 use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
-use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 pub(super) use sift_pg_agg_plan::plan::consts::SSP_EXACT;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::host::GranuleOffer;
 #[repr(C)]
 pub struct TwoGranSetBox {
     cb: CMemoryContextCallback,
@@ -53,9 +52,9 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
     });
     out
 }
-pub(crate) unsafe fn gran_set_contains(s: *const TwoGranSetBox, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn gran_set_contains(s: *const TwoGranSetBox, o: &GranuleOffer<'_>) -> bool {
     unsafe {
-        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_ref(), crate::views::OfferView::from_raw(o)) else {
+        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_ref(), Some(o)) else {
             return false;
         };
         let Some(desc) = offer.desc() else {
@@ -65,9 +64,9 @@ pub(crate) unsafe fn gran_set_contains(s: *const TwoGranSetBox, o: *const CSiftF
         gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
-pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CSiftF2GranOffer) {
+pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: &GranuleOffer<'_>) {
     unsafe {
-        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_mut(), crate::views::OfferView::from_raw(o)) else {
+        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_mut(), Some(o)) else {
             return;
         };
         let Some(desc) = offer.desc() else {
@@ -78,11 +77,11 @@ pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CS
         gs.inner.add(relid, desc.part_gen, g);
     }
 }
-pub(crate) unsafe fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
     let s = unsafe { ctx.ext.as_ref().map_or(ptr::null(), |e| e.pair_check_grans as *const u8) };
     s.is_null() || unsafe { gran_set_contains(s.cast(), o) }
 }
-pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) {
+pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) {
     unsafe {
         two_preagg_gran_set_add(ctx.served.cast(), o);
         if let Some(ext) = ctx.ext.as_ref() {
@@ -90,7 +89,7 @@ pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CS
         }
     }
 }
-pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(arg: *mut c_void, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool {
     unsafe { gran_set_contains(arg.cast(), o) }
 }
 pub unsafe extern "C" fn sift_two_payload_equal(
@@ -101,13 +100,11 @@ pub unsafe extern "C" fn sift_two_payload_equal(
 ) -> bool {
     unsafe { dim.as_ref() }.is_some_and(|dim| StarDimView::new(dim).same_payload(pay_mask, left, right))
 }
-fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
-    unsafe {
-        let (h, nx) = (opt_slice(dim.head, dim.ht_cap as usize), opt_slice(dim.next, dim.nrows as usize));
-        lookup_common_distinct(dim.unique_keys, group_pay, common_pay, h, nx, |a, b, pm| {
-            sift_two_payload_equal(dim, a, b, pm)
-        })
-    }
+unsafe fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
+    let rows = unsafe { dim.rows() };
+    lookup_common_distinct(dim.unique_keys, group_pay, common_pay, rows.heads(), rows.links(), |a, b, mask| {
+        rows.same_payload(a as usize, b as usize, mask)
+    })
 }
 pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
     star: *const sift_abi::handles::SiftAggStarRun,
@@ -123,9 +120,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
             if dim.is_null() {
                 return false;
             }
-            let dr = &*dim;
-            let ok = if dr.shape.nkeys > 0 { sift_agg_ldim_keys_unique(dr) } else { dr.nrows == 1 };
-            if !ok {
+            if !(*dim).unique_keys {
                 return false;
             }
         }
@@ -156,7 +151,7 @@ pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
     pb.nn_meas >= 0 && c_int::from(cd.bin_meas) == pb.nn_meas + 1 && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
 }
 unsafe fn bind_attr_key(
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     typid: u32,
@@ -166,17 +161,12 @@ unsafe fn bind_attr_key(
     score_io: Option<&mut c_int>,
 ) -> bool {
     unsafe {
-        let offer = &*o;
-        let phys = offer_leaf(offer, raw_leaf);
+        let phys = o.leaf(raw_leaf);
         let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
         let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
         if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
-            let sc = &*offer.schema.cast::<CSiftColSchema>();
-            if opt_slice(sc.cols_ptr(), (raw_leaf as usize) + 1)
-                .get(raw_leaf as usize)
-                .is_some_and(|c| c.r#type == TWO_COLT_DATE)
-            {
+            if o.columns().get(raw_leaf as usize).is_some_and(|c| c.col_type == TWO_COLT_DATE) {
                 d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
             }
         }
@@ -205,7 +195,7 @@ unsafe fn bind_attr_key(
 }
 fn match_companion_cube(
     ctx: &CTwoPreaggCtx,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     cand: &CSiftPreaggCubeDesc,
     filter_phys: c_int,
@@ -234,7 +224,7 @@ fn match_companion_cube(
         if pb.nn_meas >= 0 {
             let nn_ecol = (&*ctx.ext).elem_notnull_cols.trailing_zeros() as usize;
             let raw = (&*(&*ctx.inner_spec).ext).elem.col_leaf[nn_ecol];
-            pb.comp_nn_meas = sift_agg_preagg_find_meas(cand, offer_leaf(o, raw));
+            pb.comp_nn_meas = sift_agg_preagg_find_meas(cand, o.leaf(raw));
             if pb.comp_nn_meas < 0 {
                 return false;
             }
@@ -244,7 +234,7 @@ fn match_companion_cube(
 }
 pub(crate) unsafe fn two_preagg_bind_ext_part(
     ctx: &CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
     score_io: &mut c_int,
@@ -263,20 +253,19 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
     pb.spine_attr_dim = [-1; TWO_STAR_MAX_KEYS];
     pb.spine_attr_zleaf = [-1; TWO_STAR_MAX_KEYS];
     pb.filter_code = [-1; TWO_MAX_AGGS];
-    pb.enum_hash = [0; TWO_MAX_AGGS];
+    pb.aggs.iter_mut().for_each(|agg| agg.enum_hash = 0);
     if ctx.ext.is_null() {
         return true;
     }
     unsafe {
-        let (ext, offer, cdr) = (&*ctx.ext, &*o, &*cd);
+        let (ext, offer, cdr) = (&*ctx.ext, o, &*cd);
         let inner_elem = &(&*(&*ctx.inner_spec).ext).elem;
         let outer = &*ctx.outer_spec;
         let ux = &*(&*ctx.u).x;
         if ext.mapped_raw_leaf >= 0 && pb.derived.is_null() {
             let raw = ext.mapped_raw_leaf;
-            let phys = offer_leaf(offer, raw);
-            let sc = &*offer.schema;
-            let Some(col) = opt_slice(sc.cols_ptr(), (raw as usize) + 1).get(raw as usize) else {
+            let phys = offer.leaf(raw);
+            let Some(col) = offer.columns().get(raw as usize) else {
                 return false;
             };
             let col_p = core::ptr::from_ref(col);
@@ -295,7 +284,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         if ext.elem_notnull_cols != 0 {
             let nn_ecol = ext.elem_notnull_cols.trailing_zeros() as usize;
-            let nn_phys = offer_leaf(offer, inner_elem.col_leaf[nn_ecol]);
+            let nn_phys = offer.leaf(inner_elem.col_leaf[nn_ecol]);
             pb.nn_meas = sift_agg_preagg_find_meas(cd, nn_phys);
             if pb.nn_meas < 0 {
                 return false;
@@ -372,7 +361,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         if ext.filter_ecol >= 0 {
             let fe = ext.filter_ecol as usize;
-            let f_phys = offer_leaf(offer, inner_elem.col_leaf[fe]);
+            let f_phys = offer.leaf(inner_elem.col_leaf[fe]);
             let is_str = ctx.ev[fe].ty() == TWO_SVEC_STRVIEW;
             let f_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
             let has_enum = is_str
@@ -396,7 +385,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if has_enum && pb.comp_cube < 0 {
                 let pd = crate::common::or_err(
                     err,
-                    sift_f2pg_two_part_dict_load(offer.rel.cast(), offer.part.cast(), f_phys, TWO_DICT_KIND_STR),
+                    sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR),
                     ptr::null(),
                 );
                 if pd.is_null() || err_failed(err) {
@@ -419,7 +408,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                         ) else {
                             return false;
                         };
-                        pb.enum_hash[j] = th;
+                        pb.aggs[j].enum_hash = th;
                     }
                 }
                 pb.enum_used = true;
@@ -431,7 +420,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let pd = if is_str {
                 let p = crate::common::or_err(
                     err,
-                    sift_f2pg_two_part_dict_load(offer.rel.cast(), offer.part.cast(), f_phys, TWO_DICT_KIND_STR),
+                    sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR),
                     ptr::null(),
                 );
                 if p.is_null() || err_failed(err) {

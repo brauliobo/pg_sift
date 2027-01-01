@@ -20,21 +20,22 @@ pub unsafe extern "C" fn sift_f2_pred_sets_new(cx: *mut HostMemCtx, n: c_int) ->
     }
 }
 pub unsafe extern "C" fn sift_f2_pred_sets_alloc(cx: *mut HostMemCtx, n: c_int, budget: usize) -> *mut CSiftPredSet {
-    unsafe {
-        let result = (|| -> Result<*mut CSiftPredSet, sift_host::SiftError> {
+    let result = (|| -> Result<*mut CSiftPredSet, sift_host::SiftError> {
+        Ok(unsafe {
             pred_phase_visit(13);
             let count = n.max(1) as usize;
             let ps = alloc_typed_in::<CSiftPredSet>(cx, count, true)?;
             let remaining = alloc_typed_in::<usize>(cx, 1, false)?;
+
             *remaining = budget;
             for k in 0..n.max(0) as usize {
                 (*ps.add(k)).cx = cx;
                 (*ps.add(k)).remaining = remaining;
             }
-            Ok(ps)
-        })();
-        sift_pg_base::pg::error::callback_result(result)
-    }
+            ps
+        })
+    })();
+    unsafe { sift_pg_base::pg::error::callback_result(result) }
 }
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum ValKind {
@@ -48,7 +49,7 @@ fn val_hash(v: &SiftColValue, kind: ValKind) -> u64 {
         match kind {
             ValKind::I64 => fmix64(v.v.i as u64),
             ValKind::F8 => f8_hash(v.v.f),
-            ValKind::Str => str_hash(v.v.s, v.len),
+            ValKind::Str => str_hash(sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize)),
         }
     }
 }
@@ -119,6 +120,7 @@ fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) -> Resu
             let bytes = cap * size_of::<u32>();
             ps.mask = (cap - 1) as u32;
             ps.slots = palloc_aligned_in_checked(ps.cx, bytes, 4, true)?.cast::<u32>();
+
             if pred_hash_fill(ps, p, kind) {
                 *rem = rem.saturating_sub(bytes);
                 return Ok(());
@@ -126,7 +128,7 @@ fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) -> Resu
             host_free_ptr(ps.slots);
             ps.slots = ptr::null_mut();
         }
-    }
+    };
     Ok(())
 }
 fn unique_ints(vals: &mut [i64]) -> usize {
@@ -142,8 +144,8 @@ fn unique_ints(vals: &mut [i64]) -> usize {
     n
 }
 pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const SiftColPred, n: *mut u32) -> *const i64 {
-    unsafe {
-        let result = (|| -> Result<*const i64, sift_host::SiftError> {
+    let result = (|| -> Result<*const i64, sift_host::SiftError> {
+        Ok(unsafe {
             pred_phase_visit(12);
             if ps.is_null() || p.is_null() || n.is_null() {
                 sift_pg_base::guard::write_opt(n, 0);
@@ -161,6 +163,7 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const S
                 };
                 if cap > 0 && !pr.vals.is_null() && pr.nvals > 0 {
                     psr.ivals = alloc_typed_in::<i64>(psr.cx, cap, false)?;
+
                     let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
                     let (mut count, mut sorted) = (0usize, 0usize);
                     for vj in vals {
@@ -194,21 +197,23 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(ps: *mut CSiftPredSet, p: *const S
                         psr.nivals = uniq as u32;
                         let bytes = uniq.max(1) * size_of::<i64>();
                         let shrunk = repalloc_checked(psr.ivals.cast(), bytes)?.cast::<i64>();
+
                         psr.ivals = shrunk;
+
                         *psr.remaining = (*psr.remaining).saturating_sub(bytes);
                     }
                 }
             }
             *n = psr.nivals;
-            Ok(psr.ivals)
-        })();
-        sift_pg_base::pg::error::callback_result(result)
-    }
+            psr.ivals
+        })
+    })();
+    unsafe { sift_pg_base::pg::error::callback_result(result) }
 }
 #[inline(always)]
 unsafe fn pred_set_contains(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
+    ps: Option<&mut CSiftPredSet>,
+    pr: &SiftColPred,
     kind: ValKind,
     is_nan: bool,
     ivals_check: Option<i64>,
@@ -216,11 +221,7 @@ unsafe fn pred_set_contains(
     matches: impl Fn(&SiftColValue) -> bool,
 ) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe {
-        let Some(pr) = p.as_ref() else {
-            return Ok(false);
-        };
-        if !ps.is_null() {
-            let psr = &mut *ps;
+        if let Some(psr) = ps {
             if pr.nvals >= SIFT_PRED_SET_MIN_VALS && !psr.built {
                 pred_set_build(psr, pr, kind)?;
             }
@@ -257,48 +258,52 @@ unsafe fn pred_set_contains(
 }
 #[inline(always)]
 pub(crate) unsafe fn pred_in_i64_inner(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
+    ps: Option<&mut CSiftPredSet>,
+    p: &SiftColPred,
     v: i64,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe { pred_set_contains(ps, p, ValKind::I64, false, Some(v), || fmix64(v as u64), |vj| vj.v.i == v)? })
+    unsafe { pred_set_contains(ps, p, ValKind::I64, false, Some(v), || fmix64(v as u64), |vj| vj.v.i == v) }
 }
 pub unsafe extern "C" fn sift_f2_in_i64(ps: *mut CSiftPredSet, p: *const SiftColPred, v: i64) -> bool {
     unsafe {
-        let result = pred_in_i64_inner(ps, p, v);
-        sift_pg_base::pg::error::callback_result(result)
+        let Some(pr) = p.as_ref() else {
+            return false;
+        };
+        sift_pg_base::pg::error::callback_result(pred_in_i64_inner(ps.as_mut(), pr, v))
     }
 }
 pub unsafe fn sift_f2_in_f8(
     ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
+    p: Option<&SiftColPred>,
     v: f64,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
-        pred_set_contains(ps, p, ValKind::F8, v.is_nan(), None, || f8_hash(v), |vj| pg_f8_cmp(v, vj.v.f) == 0)?
-    })
+    unsafe {
+        let Some(pr) = p else {
+            return Ok(false);
+        };
+        pred_set_contains(ps.as_mut(), pr, ValKind::F8, v.is_nan(), None, || f8_hash(v), |vj| pg_f8_cmp(v, vj.v.f) == 0)
+    }
 }
 #[inline(always)]
 pub(crate) unsafe fn pred_in_str_inner(
-    ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
-    s: *const c_char,
-    len: u32,
+    ps: Option<&mut CSiftPredSet>,
+    p: &SiftColPred,
+    bytes: &[u8],
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
+    unsafe {
         pred_set_contains(
             ps,
             p,
             ValKind::Str,
             false,
             None,
-            || str_hash(s, len),
-            |vj| sift_f2_str_cmp(s, len, vj.v.s, vj.len) == 0,
-        )?
-    })
+            || str_hash(bytes),
+            |vj| sift_f2_str_cmp(bytes.as_ptr().cast(), bytes.len() as u32, vj.v.s, vj.len) == 0,
+        )
+    }
 }
 unsafe fn pred_needle<'a>(
-    ps: *mut CSiftPredSet,
+    ps: Option<&'a mut CSiftPredSet>,
     p: &SiftColPred,
     fold: bool,
     tmp: &'a mut CSiftLikeNeedle,
@@ -306,8 +311,7 @@ unsafe fn pred_needle<'a>(
     unsafe {
         let v0 = &*p.vals;
         let pat = v0.v.s.cast::<u8>();
-        if !ps.is_null() {
-            let psr = &mut *ps;
+        if let Some(psr) = ps {
             if !psr.needle_built {
                 psr.needle = CSiftLikeNeedle::from_raw(pat, v0.len, fold);
                 psr.needle_built = true;
@@ -331,43 +335,42 @@ pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s:
         })
     }
 }
-unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
+unsafe fn str_contains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &[u8]) -> bool {
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, false, &mut tmp);
-        nd.is_empty() || nd.find(sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)).is_some()
+        nd.is_empty() || nd.find(bytes).is_some()
     }
 }
-unsafe fn str_icontains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
+unsafe fn str_icontains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &[u8]) -> bool {
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
-        let hay = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         if p.collid == 0 || run_pg_res(false, || ctype_is_c(p.collid)) {
-            return nd.find(hay).is_some();
+            return nd.find(bytes).is_some();
         }
-        let lv = nd.test(hay);
+        let lv = nd.test(bytes);
         if lv != SiftLikeVerdict::Maybe {
             return lv == SiftLikeVerdict::Yes;
         }
-        sift_f2_icontains_utf8(p.collid, nd, s, len)
+        sift_f2_icontains_utf8(p.collid, nd, bytes.as_ptr().cast(), bytes.len() as u32)
     }
 }
 pub unsafe fn sift_f2_str_pred(p: *const SiftColPred, s: *const c_char, len: u32) -> bool {
-    unsafe { sift_pg_base::pg::error::callback_result(sift_f2_str_pred_in(ptr::null_mut(), p, s, len)) }
+    unsafe { sift_pg_base::pg::error::callback_result(sift_f2_str_pred_in(ptr::null_mut(), p.as_ref(), s, len)) }
 }
 #[inline(always)]
 pub unsafe fn str_pred_in_inner(
     ps: *mut CSiftPredSet,
-    p: *const SiftColPred,
+    p: Option<&SiftColPred>,
     s: *const c_char,
     len: u32,
 ) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe {
-        if p.is_null() {
+        let Some(pr) = p else {
             return Ok(false);
-        }
-        let pr = &*p;
+        };
+
         match pr.op {
             SIFT_COL_CMP_PREFIX => {
                 let v = &*pr.vals;
@@ -398,11 +401,18 @@ pub unsafe fn str_pred_in_inner(
                 );
                 sa == sb
             }
-            SIFT_COL_CMP_CONTAINS => str_contains(ps, pr, s, len),
-            SIFT_COL_CMP_ICONTAINS => str_icontains(ps, pr, s, len),
-            SIFT_COL_CMP_NOTCONTAINS => !str_contains(ps, pr, s, len),
+            SIFT_COL_CMP_CONTAINS => {
+                str_contains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+            }
+            SIFT_COL_CMP_ICONTAINS => {
+                str_icontains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+            }
+            SIFT_COL_CMP_NOTCONTAINS => {
+                !str_contains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+            }
             SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
-                let found = pred_in_str_inner(ps, p, s, len)?;
+                let found =
+                    pred_in_str_inner(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))?;
                 found == (pr.op == SIFT_COL_CMP_IN)
             }
             _ => {

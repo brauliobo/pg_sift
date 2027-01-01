@@ -181,8 +181,8 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
 }
 pub(super) unsafe fn part_close(s: &mut TopSrc, stats: *mut CSiftTournStats) -> Result<(), SiftError> {
     unsafe {
-        let pcx_sz = mcxt_allocated(s.pcx);
-        let cx_sz = mcxt_allocated(s.cx);
+        let pcx_sz = mcxt_allocated(&*s.pcx);
+        let cx_sz = mcxt_allocated(&*s.cx);
         let st = &mut *stats;
         st.source_bytes = st.source_bytes.max(s.metadata + pcx_sz);
         st.source_live = st.source_live.max(cx_sz);
@@ -238,7 +238,7 @@ pub(super) unsafe fn push_granule(
         let nrows = opt_slice((&*p.part).dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
         let k0 = zone_bound(opt_slice(p.keyz[0], gu + 1).last(), nrows);
         let k1 = if s.spec.nkeys > 1 { zone_bound(opt_slice(p.keyz[1], gu + 1).last(), nrows) } else { UNKNOWN_BOUND };
-        if eval_ruled_out(s.ev, p.boundz.as_ptr().cast(), g, nrows) {
+        if eval_ruled_out(&*s.ev, p.boundz.as_ptr().cast(), g, nrows) {
             (&mut *s.ev).skips.granules += 1;
             return Ok(());
         }
@@ -348,17 +348,16 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                     let tvp = if let Some(tv) = plan.tail(i) {
                         ptr::from_ref(tv)
                     } else {
-                        pg_try(|e| {
-                            leaf::preaggregate::part_tail_read(
+                        sift_pg_base::pg::pg_try_call(|| {
+                            sift_pg_f2_storage::manifest::mf::rt_tail::sift_part_tail_read(
                                 c_index.cast(),
-                                crate::common::host_arg(ptr::from_ref(part_e)),
+                                ptr::from_ref(part_e).cast(),
                                 (&raw mut tv_local).cast(),
-                                e,
                             )
                         })?;
                         ptr::addr_of!(tv_local)
                     };
-                    if eval_slab_wanted(s.ev, tvp) && eval_entry_meets_keys(s.ev, ptr::from_ref(part_e)) {
+                    if eval_slab_wanted(&*s.ev, &*tvp) && eval_entry_meets_keys(&*s.ev, part_e) {
                         let _ = tourn_push(t, TOPN_L0_SLAB, i as u32, 0, 0, ptr::null(), ptr::null())?;
                     }
                     if (i + 1) % (s.partition_page as usize) == 0 {
@@ -378,7 +377,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
 
                     let ev_win = ptr::from_ref(&(&*s.ev).win);
                     let meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, ev_win.cast())?;
-                    if !eval_entry_meets_keys(s.ev, e) || !meets_t {
+                    if !eval_entry_meets_keys(&*s.ev, &*e) || !meets_t {
                         (&mut *s.ev).skips.partitions += 1;
                         continue;
                     }
@@ -443,7 +442,7 @@ pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: *mut c_void, pi: u32) -
             if !sift_store_gen_skipped(s.dev.skip, s.dev.nskip, d.part_gen) {
                 meets_t = sift_r3_rs_f2agg_part_meets_time(&*s.c, e, ptr::from_ref(d).cast_mut(), ev_win.cast())?;
             }
-            if !meets_t || !eval_part_meets_keys(s.ev, ptr::from_ref(d)) {
+            if !meets_t || !eval_part_meets_keys(&*s.ev, d) {
                 (&mut *s.ev).skips.parts += 1;
                 continue;
             }
@@ -505,7 +504,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     s.cx = cx;
                     s.spec = *spec_r;
                     s.c = sift_r3_rs_f2agg_begin(cx, snap, spec_r.indexoid)?;
-                    s.metadata = mcxt_allocated(cx);
+                    s.metadata = mcxt_allocated(&*cx);
                     s.gcx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift f2 agg topn granule".as_ptr(), e))?;
                     s.pcx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift f2 agg topn partition".as_ptr(), e))?;
                     s.ev = eval_new_impl(cx, s.c, in_p, quals, false)?;

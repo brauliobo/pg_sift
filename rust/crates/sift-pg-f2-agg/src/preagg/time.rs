@@ -1,32 +1,20 @@
 use sift_pg_base::pg::mem::alloc_typed;
 
 use crate::consts::{PQ_AND, PQ_PRED, PREAGG_QUAL_MAX_LEAVES};
-pub(crate) use crate::leaf::ops::{sift_f2e_pg_partbind_quals_exc, sift_f2e_pg_time_bound_of};
-use crate::preagg::elem_month::CSiftF2GranOffer;
+use crate::preagg::core::abi::CPartBind;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_host::SiftError;
+use sift_pg_agg_exec::abi::par::SIFT_AGG_BQ_RELID;
+use sift_pg_agg_plan::plan::qual::scan_bounds::time_bound_of;
+use sift_pg_agg_plan::plan::qual::time_bounds::CSiftTimeBound;
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTimeBoundOut {
-    pub vartype: u32,
-    pub attno: c_int,
-    pub exact: bool,
-    pub empty: bool,
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub may_raise: bool,
-    pub safe_allow_inf: bool,
-    pub safe_lo: i64,
-    pub safe_hi: i64,
-}
 const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
 };
@@ -34,7 +22,7 @@ use crate::preagg::core::pred::sift_agg_preagg_qual_col;
 unsafe fn init_bound_pred(
     q: *mut CSiftPreaggQual,
     leaf_id: c_int,
-    tb: &CTimeBoundOut,
+    tb: &CSiftTimeBound,
     op: u32,
     val: i64,
     nvals: c_int,
@@ -73,10 +61,13 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
     nleaves: *mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if clause.is_null() || q.is_null() || nleaves.is_null() {
+        let Some(clause) = sift_pg_base::pg::borrow::PgRef::from_raw(clause.cast()) else {
+            return Ok(false);
+        };
+        if q.is_null() || nleaves.is_null() {
             return Ok(false);
         }
-        let Some(tb) = sift_f2e_pg_time_bound_of(clause)?.filter(|tb| tb.exact) else {
+        let Some(tb) = time_bound_of(clause, SIFT_AGG_BQ_RELID, None)?.filter(|tb| tb.exact) else {
             return Ok(false);
         };
         let nl = &mut *nleaves;
@@ -120,7 +111,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
 }
 unsafe fn qual_pred_safe(
     pb: *const c_void,
-    o: *const CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     q: *const CSiftPreaggQual,
     exc: *const c_void,
     nexc: c_int,
@@ -130,20 +121,19 @@ unsafe fn qual_pred_safe(
         if !qr.may_raise {
             return Ok(true);
         }
-        let or = &*o;
-        if or.gd.is_null() || or.part.is_null() {
+        if o.gd().is_none() || o.part().is_null() {
             return Ok(false);
         }
         let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q)? };
         if col < 0 {
             return Ok(false);
         }
-        let phys = or.offer_leaf(col);
-        if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
+        let phys = o.leaf(col);
+        if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, o.g(), phys) {
             return Ok(false);
         }
         let mut zv = SiftZone::default();
-        if !crate::abi_readers::part_read_gran_zone(&*o, phys, &mut zv)? {
+        if !crate::abi_readers::part_read_gran_zone(o, phys, &mut zv)? {
             return Ok(false);
         }
         if (zv.flags & SIFT_ZONE_NONE) != 0 {
@@ -162,16 +152,12 @@ unsafe fn qual_pred_safe(
         ))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(
-    pb: *const c_void,
-    o: *const CSiftF2GranOffer,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const c_void, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
-        if pb.is_null() || o.is_null() {
+        if pb.is_null() {
             return Ok(false);
         }
-        let (mut quals, mut nquals, mut exc, mut nexc) = (ptr::null(), 0i32, ptr::null(), 0i32);
-        sift_f2e_pg_partbind_quals_exc(pb, &mut quals, &mut nquals, &mut exc, &mut nexc);
+        let &CPartBind { quals, nquals, exc, nexc, .. } = &*pb.cast::<CPartBind>();
         for k in 0..nquals.max(0) as usize {
             let q = quals.add(k);
             let qr = &*q;

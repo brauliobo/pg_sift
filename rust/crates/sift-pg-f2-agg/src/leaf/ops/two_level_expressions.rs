@@ -1,6 +1,5 @@
 use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
 use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -14,6 +13,7 @@ use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_free, pg_list_nth, pg_mcxt_current, pg_pfree};
 fn hist_span_days(heap_oid: u32, attno: i16) -> Result<f64, SiftError> {
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
 }
 pub(crate) unsafe fn sift_f2pg_two_validation_open(
     index: *mut HostRel,
-    o: &CSiftF2GranOffer,
+    o: &GranuleOffer<'_>,
     cx: *mut HostMemCtx,
     mem: *mut CSiftMemTracker,
 ) -> Result<*mut c_void, SiftError> {
@@ -234,15 +234,13 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
     if we.flag0 {
         return Ok(ptr::null_mut());
     }
-    let or = o;
-    let sch_m = or.schema.cast_mut();
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut dc = leaf::custom_scan::DerivedCacheOpen::new(
         index.cast(),
-        or.rel.cast(),
-        sch_m.cast(),
+        o.rel().cast(),
+        o.schema_ptr::<c_void>().cast_mut().cast(),
         list_opt.cast(),
-        or.snap.cast(),
+        o.snap().cast(),
         cx.cast(),
         mem.cast(),
     );
