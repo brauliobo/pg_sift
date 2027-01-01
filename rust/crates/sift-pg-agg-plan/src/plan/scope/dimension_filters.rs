@@ -107,8 +107,8 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
                         (false, 0i16, 0i16, 0u32, 0u32);
                     if !dim_join_edge(
-                        plan.root.as_ptr().cast(),
-                        plan.fact.as_ptr().cast(),
+                        plan.root,
+                        plan.fact,
                         dr,
                         &mut is_left,
                         &mut pk_att,
@@ -136,7 +136,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     dim_relids = bms_add(dim_relids, r)?;
                 }
             }
-            ok = scope_facts_joininfo_ok(plan.root.as_ptr().cast(), plan.fact.as_ptr().cast(), dim_relids)?;
+            ok = scope_facts_joininfo_ok(plan.root, plan.fact, dim_relids)?;
             bms_free(dim_relids)?;
             Ok(())
         })();

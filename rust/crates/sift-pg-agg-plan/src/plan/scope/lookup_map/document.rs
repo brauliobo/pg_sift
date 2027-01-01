@@ -7,7 +7,6 @@ use crate::plan::consts::{
 };
 use crate::plan::qual::jsonb::eval::document_keys;
 use crate::plan::scope::dim_compose::pack_special_joins;
-use crate::plan::scope::pg_leaf::p2u;
 use sift_abi::ffi::CSiftColDef;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
@@ -169,7 +168,7 @@ pub fn has_placeholder(root: Root<'_>, rti: u32) -> bool {
 /// Whether no other relation of `rels` and no join depends on the rows of `rel`.
 pub fn is_isolated(root: Root<'_>, rel: Rel<'_>, rels: PgSet<'_>) -> Result<bool, SiftError> {
     let rti = rel.relid();
-    let (pool, joins) = pack_special_joins(p2u(root.join_info_list().as_ptr()))?;
+    let (pool, joins) = pack_special_joins(root);
     if has_placeholder(root, rti) || !rel_sjs_isolated(&pool, rti, &joins) {
         return Ok(false);
     }

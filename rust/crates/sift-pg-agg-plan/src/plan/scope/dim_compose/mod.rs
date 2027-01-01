@@ -27,64 +27,34 @@ use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_sys::pg::{PlannerInfo, SpecialJoinInfo};
 use sift_scope_plan::dim::{arr_flag_path_matches, dim_rel_budget_ok};
 use sift_scope_plan::join_graph::{RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok};
 use sift_scope_plan::plan_core::measure_json_retry_cast;
 const SIFT_SLDIM_KEY_EXISTS: u8 = 2;
 const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
-pub fn pack_special_joins(join_info_list: u64) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {
-    unsafe {
-        let n = list_len(join_info_list)?;
-        let mut pool = Vec::new();
-        let mut sjs = Vec::with_capacity(n.max(0) as usize);
-        if n <= 0 {
-            return Ok((pool, sjs));
-        }
-        let mut c_pool = CScopeRtiPool { data: ptr::null_mut(), len: 0, cap: 0 };
-        let r = tail::pack_scope_joins((&raw mut c_pool).cast(), crate::pg::node_ptr(join_info_list))?;
-        let nsjs = r.1 as usize;
-        let raw_sjs = u2p::<CRsSpecialJoin>(r.0);
-        if c_pool.len > 0 && !c_pool.data.is_null() {
-            pool.extend_from_slice(guard::opt_slice(c_pool.data, c_pool.len.max(0) as usize));
-        }
-        if nsjs > 0 && !raw_sjs.is_null() {
-            let sl = guard::opt_slice(raw_sjs, nsjs);
-            for s in sl {
-                sjs.push(SpecialJoinDesc {
-                    jointype: s.jointype,
-                    ojrelid: s.ojrelid,
-                    min_lh: RtiSpan { off: s.min_lh.off, len: s.min_lh.len },
-                    syn_lh: RtiSpan { off: s.syn_lh.off, len: s.syn_lh.len },
-                    min_rh: RtiSpan { off: s.min_rh.off, len: s.min_rh.len },
-                    syn_rh: RtiSpan { off: s.syn_rh.off, len: s.syn_rh.len },
-                });
-            }
-        }
-        Ok((pool, sjs))
-    }
+fn join_span(pool: &mut Vec<u32>, relations: PgSet<'_>) -> RtiSpan {
+    let off = pool.len() as u32;
+    pool.extend(relations.iter());
+    RtiSpan { off, len: pool.len() as u32 - off }
 }
-#[repr(C)]
-struct CScopeRtiPool {
-    data: *mut u32,
-    len: c_int,
-    cap: c_int,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CRsRtiSpan {
-    off: u32,
-    len: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CRsSpecialJoin {
-    jointype: c_int,
-    ojrelid: u32,
-    min_lh: CRsRtiSpan,
-    syn_lh: CRsRtiSpan,
-    min_rh: CRsRtiSpan,
-    syn_rh: CRsRtiSpan,
+
+pub(super) fn pack_special_joins(root: PgRef<'_, PlannerInfo>) -> (Vec<u32>, Vec<SpecialJoinDesc>) {
+    let mut pool = Vec::new();
+    let joins = root
+        .join_info_list()
+        .of::<SpecialJoinInfo>()
+        .map(|join| SpecialJoinDesc {
+            jointype: join.jointype().0 as i32,
+            ojrelid: join.ojrelid(),
+            min_lh: join_span(&mut pool, join.min_lefthand()),
+            syn_lh: join_span(&mut pool, join.syn_lefthand()),
+            min_rh: join_span(&mut pool, join.min_righthand()),
+            syn_rh: join_span(&mut pool, join.syn_righthand()),
+        })
+        .collect();
+    (pool, joins)
 }
 pub fn dim_fk_col(pl: &ScopePlan<'_>, k: i32) -> Result<i32, SiftError> {
     let fact_id = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
@@ -402,12 +372,8 @@ pub fn dim_extract_pred(
 pub fn dim_build_join_path(pl: &ScopePlan<'_>, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let dr_s = &pl.dim_rels()[k as usize];
     let dj = &pl.spec.dim_joins()[k as usize];
-    let (root, dr, pk_att, pk_type) = (
-        pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
-        dr_s.rel,
-        dr_s.pk_att,
-        dr_s.pk_type,
-    );
+    let (root, dr, pk_att, pk_type) =
+        (pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), dr_s.rel, dr_s.pk_att, dr_s.pk_type);
     let dr_id = scope_pg::relation_base(dr.cast())?.0;
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
     let pt = cat::empty_target()?;
@@ -494,8 +460,8 @@ pub fn add_dim_rel(
         let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) = (false, 0i16, 0i16, 0u32, 0u32);
         let mut used_out = false;
         if !dim_join_edge(
-            root.cast(),
-            pl.fact.as_ptr().cast(),
+            pl.root,
+            pl.fact,
             dr,
             &mut is_left,
             &mut pk_att,

@@ -384,26 +384,20 @@ pub fn has_enforced_fk(
     let _ = cat::table_close(f_rel, PG_LOCK_NO_LOCK)?;
     Ok(found)
 }
-pub fn scope_facts_joininfo_ok(root: *mut PgNode, fact: *mut PgNode, dim_relids: u64) -> Result<bool, SiftError> {
-    let (mut pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
-    let f_ji = scope_pg::relation_shape(fact)?.2;
-    let ji_iter = crate::plan::scope::pg_leaf::list_ptrs(f_ji);
-    let mut jis = Vec::with_capacity(ji_iter.len());
-    for item in ji_iter {
-        let req = nodes::restrict_info_fields(item)?.2;
-        let off = pool.len() as u32;
-        for r in crate::plan::scope::pg_leaf::bms_members(req) {
-            pool.push(r as u32);
-        }
-        jis.push(RtiSpan { off, len: pool.len() as u32 - off });
-    }
+pub fn scope_facts_joininfo_ok(
+    root: PgRef<'_, sys::PlannerInfo>,
+    fact: PgRef<'_, sys::RelOptInfo>,
+    dim_relids: u64,
+) -> Result<bool, SiftError> {
+    let (mut pool, sjs) = pack_special_joins(root);
+    let jis: Vec<_> =
+        fact.joininfo().of::<sys::RestrictInfo>().map(|info| join_span(&mut pool, info.required_relids())).collect();
     let dims: Vec<u32> = collect_rtis(dim_relids)?.into_iter().map(|x| x as u32).collect();
-    let f_id = scope_pg::relation_base(fact)?.0 as u32;
-    Ok(facts_joininfo_ok(&pool, f_id, &dims, &jis, &sjs))
+    Ok(facts_joininfo_ok(&pool, fact.relid(), &dims, &jis, &sjs))
 }
 pub fn dim_join_edge(
-    root: *mut PgNode,
-    fact: *mut PgNode,
+    planner: PgRef<'_, sys::PlannerInfo>,
+    relation: PgRef<'_, sys::RelOptInfo>,
     drel: *mut PgNode,
     is_left_out: &mut bool,
     pk_att: &mut i16,
@@ -416,9 +410,11 @@ pub fn dim_join_edge(
     *is_left_out = false;
     *pk_index_out = 0;
     let d_id = scope_pg::relation_base(drel)?.0 as u32;
-    let f_id = scope_pg::relation_base(fact)?.0 as u32;
+    let f_id = relation.relid();
+    let root = planner.as_ptr().cast();
+    let fact = relation.as_ptr().cast();
     let r1 = scope_pg::planner_join_info(root)?;
-    let (pool, sjs) = pack_special_joins(r1.1)?;
+    let (pool, sjs) = pack_special_joins(planner);
     if nodes::rel_has_placeholder(root, u64::from(d_id))? != 0 {
         return Ok(false);
     }

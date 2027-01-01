@@ -48,7 +48,7 @@ fn attach_dim_rels_and_check_ji(
     let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
     if !period_rel.is_null() {
         let f_id = scope_pg::relation_base(fact)?.0 as u32;
-        let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
+        let (pool, sjs) = pack_special_joins(tc.query.root());
         if !period_rel_ok_lookup(root.cast(), period_rel, f_id, &pool, &sjs)? {
             return Ok(false);
         }
@@ -67,7 +67,7 @@ fn attach_dim_rels_and_check_ji(
         dim_relids as usize as u64
     };
     let ndims = plan.ndim_rels;
-    let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(root.cast(), fact, ji_relids)?;
+    let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(plan.root, plan.fact, ji_relids)?;
     bms_free(ji_relids)?;
     Ok(ok)
 }

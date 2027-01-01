@@ -8,7 +8,7 @@ use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{FreeExprContext, try_index_open};
@@ -41,14 +41,6 @@ pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError>
     let k0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
     let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
-}
-pub fn scope_pack_sjs(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i];
-    {
-        let mut n: c_int = 0;
-        let p = inlines::sift_scope_pack_sjs(g(0).cast(), a, &mut n)?;
-        Ok([(p) as usize as u64, n as i64 as u64, 0, 0])
-    }
 }
 pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) -> Result<[u64; 4], SiftError> {
     let v = invoke::ptr_u32_bool(sift_agg_rel_card_view as *mut sift_abi::PgNode, relid, u64::from(is_table))?;

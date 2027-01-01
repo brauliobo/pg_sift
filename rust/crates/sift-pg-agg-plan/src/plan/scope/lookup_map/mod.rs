@@ -488,7 +488,7 @@ pub fn lookup_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<(map_each::MappedRe
     let Some(found) = map_each::MappedRels::of(tc, true)?.filter(|found| found.others.len() >= 3) else {
         return Ok(None);
     };
-    let (pool, sjs) = pack_special_joins(p2u(tc.query.root().join_info_list().as_ptr()))?;
+    let (pool, sjs) = pack_special_joins(tc.query.root());
     Ok(Some((found, LookupSjCtx { pool, sjs })))
 }
 pub fn lookup_try_pair_rels(

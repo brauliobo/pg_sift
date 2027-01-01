@@ -47,12 +47,6 @@ pub fn foreign_key_enforced(a: u64) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u = [1, a], i = [5])?;
     Ok(ap.action)
 }
-pub fn pack_scope_joins(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let mut args = [core::ptr::null_mut(); 9];
-    args[..1].copy_from_slice(&[value0.cast()]);
-    let out = cat_ops::scope_pack_sjs(a, &args)?;
-    Ok((out[0], out[1]))
-}
 pub fn lax_jsonpath_filter(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 

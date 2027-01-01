@@ -286,7 +286,7 @@ pub fn semi_joins(root: *mut sift_abi::PgNode, pairs_relid: u32) -> Result<bool,
 /// Finds out how the pairs relation is joined to the summarized table, and stores it in the plan.
 pub fn join_pairs(plan: &mut ScopePlan<'_>) -> Result<(), SiftError> {
     let root = plan.root.as_ptr().cast();
-    let (pool, joins) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
+    let (pool, joins) = pack_special_joins(plan.root);
     let fact = scope_pg::relation_base(plan.fact.as_ptr().cast())?.0 as u32;
     let pairs = scope_pg::relation_base(raw(plan.pairs))?.0 as u32;
     (plan.semi, plan.outer) = classify_pairs_sjs(&pool, fact, pairs, plan.folded, &joins);
