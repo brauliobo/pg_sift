@@ -12,3 +12,4 @@
 +2	bug fix: rerun a parallel grouping in the leader only under a tuple bound
 +12	planner: label materialized scope members from their own projection
 +5	bug fix: materialized scope members are labelled from their own projection
++2	planner: price scalar and whole-month scope projections by the work read
