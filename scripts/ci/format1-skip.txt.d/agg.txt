@@ -150,6 +150,7 @@ installcheck-agg/fuse/arms_scan_setup
 installcheck-agg/cohort_arms_zone_prune_deferred
 installcheck-agg/preagg_semijoin_dim_dup_ec
 installcheck-agg/cost/equi_lead_probe
+installcheck-agg/cost/nestloop_semi_cte_rows
 installcheck-agg/date_ts_bounds
 installcheck-agg/dim_cache_multi_journal
 installcheck-agg/dim_cache_nullable_journal
