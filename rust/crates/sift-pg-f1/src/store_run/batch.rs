@@ -117,7 +117,12 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
             }
             for a in 0..nelem {
                 let el = sp.elem[a].elems as *mut SiftF1ElemsC;
-                f1_elems_unit_impl(&mut *el, sp, &row_mask(opt_slice_mut(bits, nw), unit.nrow as usize)?)?;
+                let rows = unit.nrow as usize;
+                f1_elems_unit_impl(
+                    &mut *el,
+                    sp,
+                    &row_mask(opt_slice_mut(bits, sift_abi::bits::mask_words(rows)), rows)?,
+                )?;
             }
             sp.pos = 0;
             return Ok(true);
