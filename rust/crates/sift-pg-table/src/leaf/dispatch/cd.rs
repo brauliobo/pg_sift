@@ -2,6 +2,7 @@ use crate::leaf::dispatch::*;
 use sift_abi::HostSlot;
 use sift_f2_wire::page::{PgPageHeader, SiftPageOpaque, page_layout_ok, page_sum_ok, page_used};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::executor::Slot;
 
 pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn};
 
@@ -319,7 +320,7 @@ impl Drop for FlushBag {
 pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
     let fi = slot_inspect(fs);
     let vi = slot_inspect(vs);
-    c_op_dispatch(28, &mut CSiftF2PgIo { p1: vs.as_ptr().cast(), ..Default::default() })?;
+    vs.clear()?;
     let n = fi.natts as usize;
     if n > 0 {
         unsafe {
@@ -331,6 +332,6 @@ pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(),
 }
 
 pub unsafe fn cd_flush_bag_clear_slots(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
-    c_op_dispatch(28, &mut CSiftF2PgIo { p1: fs.as_ptr().cast(), ..Default::default() })?;
-    c_op_dispatch(28, &mut CSiftF2PgIo { p1: vs.as_ptr().cast(), ..Default::default() })
+    fs.clear()?;
+    Ok(vs.clear()?)
 }

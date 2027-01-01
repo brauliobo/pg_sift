@@ -757,7 +757,8 @@ F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf 
 				((void (*) (void *, void *)) io->p1)(io->p2, io->p3);
 			else if (io->a == 7)
 				io->cp1 = ((const char *(*) (void *, int, const void *)) io->p1)(io->p2, (int) io->i0, io->cp0);
-		}
+		} else
+			SIFT_INVARIANT(op == 12, "sift table: unknown lock operation %d", op);
 	}
 	SIFT_HOST_CATCH();
 	if (st != SIFT_STATUS_OK && (op == 3 || op == 4) && io->b0) {

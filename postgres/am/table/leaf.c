@@ -798,5 +798,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 				io->p2 = fb->fs;
 				io->p3 = fb->vs;
 			}
-		}
+		} else
+			/* the operations above whose arms are conditional may do nothing; any other number has no arm at all */
+			SIFT_INVARIANT(op == 5 || op == 33 || op == 103 || op == 123 || op == 124 || op == 130 || op == 131, "sift table: unknown host operation %d", op);
 	); }
