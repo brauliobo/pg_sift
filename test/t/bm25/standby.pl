@@ -21,11 +21,16 @@ $primary->safe_psql('postgres', "SELECT pg_create_physical_replication_slot('sta
 $primary->backup('base');
 my $standby = PostgreSQL::Test::Cluster->new('standby');
 $standby->init_from_backup($primary, 'base', has_streaming => 1);
-# agree() tokenizes every standby row through sift_ref.tokens and can run longer than a short
-# conflict delay; wait for replay instead of canceling that check. The open-scan subtest still
-# accepts either a completed snapshot or a recovery conflict.
 $standby->append_conf('postgresql.conf', "hot_standby_feedback = off\nmax_standby_streaming_delay = -1\nprimary_slot_name = 'standby'");
 $standby->start;
+
+sub conflict_delay {
+	my ($delay) = @_;
+	$standby->append_conf('postgresql.conf', "max_standby_streaming_delay = $delay");
+	$standby->reload;
+	$standby->poll_query_until('postgres', "SELECT setting = '$delay' FROM pg_settings WHERE name = 'max_standby_streaming_delay'")
+	  or die 'standby conflict delay did not change';
+}
 
 for my $am (ams())
 {
@@ -59,6 +64,7 @@ subtest 'sift: standby scan across merge and segment recycling' => sub {
 	$primary->safe_psql('postgres', "CREATE INDEX $idx ON $t USING sift (body) WITH (write_buffer_limit = 64)");
 	$primary->wait_for_catchup($standby);
 
+	conflict_delay(2000);
 	my $bg = $standby->background_psql('postgres', on_error_stop => 0);
 	$bg->query_safe('\set VERBOSITY verbose');
 	$bg->query_safe('BEGIN ISOLATION LEVEL REPEATABLE READ');
@@ -89,6 +95,7 @@ subtest 'sift: standby scan across merge and segment recycling' => sub {
 	}
 	eval { $bg->quit };
 	$standby->safe_psql('postgres', "SELECT sift.verify('$idx', true)");
+	conflict_delay(-1);
 	agree($standby, sift_am(), $t, 'standby after recycling');
 };
 
