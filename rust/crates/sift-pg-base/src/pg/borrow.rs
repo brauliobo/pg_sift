@@ -375,10 +375,20 @@ impl<'a> IntoIterator for PgSet<'a> {
     }
 }
 
+mod tagged {
+    use super::{Node, Oid, PgCell, PgRef, c_int};
+
+    pub trait Cell<'a>: PgCell {}
+
+    impl Cell<'_> for c_int {}
+    impl Cell<'_> for Oid {}
+    impl<'a> Cell<'a> for PgRef<'a, Node> {}
+}
+
 impl<'a> PgRef<'a, Node> {
     /// The list, when this node is one with cells of this kind.
     #[inline(always)]
-    pub fn cells<C: PgCell>(self) -> Option<PgCells<'a, C>> {
+    pub fn cells<C: tagged::Cell<'a>>(self) -> Option<PgCells<'a, C>> {
         // SAFETY: the tag gives the kind of the cells, and this borrow keeps them readable.
         (self.tag() == C::list_tag()).then(|| unsafe { PgCells::from_raw(self.as_ptr().cast()) })
     }

@@ -6,7 +6,7 @@ use nodes::{borrow, cell, cells, node};
 use sift_pg_base::{
     callback::Callback,
     pg::{
-        borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgSet},
+        borrow::{PgCells, PgIntList, PgListRef, PgOidList, PgRef, PgSet},
         nodes::OperatorKind,
     },
     sys::pg::{
@@ -21,6 +21,7 @@ fn null_cells_keep_the_positions_of_the_others() {
         (node(NodeTag::T_Var, |v: &mut Var| v.varattno = 3), node(NodeTag::T_Const, |c: &mut Const| c.consttype = 23));
     let mut items = [cell(&*a), ListCell { ptr_value: ptr::null_mut() }, cell(&*b)];
     let list = cells(NodeTag::T_List, &mut items);
+    assert!(borrow(&*list).cells::<i32>().is_none());
     let list = borrow(&*list).list().unwrap();
     assert_eq!(
         list.iter().map(|n| n.map(PgRef::tag)).collect::<Vec<_>>(),
@@ -28,6 +29,18 @@ fn null_cells_keep_the_positions_of_the_others() {
     );
     assert_eq!(list.of::<Var>().map(PgRef::<Var>::varattno).collect::<Vec<_>>(), [3]);
     assert!(list.get(1).is_none() && list.get(3).is_none() && list.get(usize::MAX).is_none());
+}
+
+#[test]
+fn nested_lists_keep_empty_sets_in_place() {
+    let mut keys = [ListCell { int_value: 3 }];
+    let key = cells(NodeTag::T_IntList, &mut keys);
+    assert_eq!(borrow(&*key).cells::<i32>().unwrap().get(0), Some(3));
+    let mut items = [cell(&*key), ListCell { ptr_value: ptr::null_mut() }, cell(&*key)];
+    let sets = cells(NodeTag::T_List, &mut items);
+    // SAFETY: each cell holds NIL or a live integer list.
+    let sets = unsafe { PgCells::<PgIntList<'_>>::from_raw(&*sets) };
+    assert_eq!(sets.iter().map(|set| set.get(0)).collect::<Vec<_>>(), [Some(3), None, Some(3)]);
 }
 
 #[test]
