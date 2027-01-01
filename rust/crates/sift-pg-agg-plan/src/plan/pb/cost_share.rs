@@ -1,6 +1,6 @@
 use super::backend::query;
 use super::card::const_array_len_rs;
-use super::cost::{cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs};
+use super::cost::{cte_root_rs, lookup_keys_guess_rs, lookups_guess_rs};
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
     PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_member_ptr, list_nth, node_tag,
@@ -286,9 +286,6 @@ pub(crate) fn export_lookups_guess(
 }
 pub(crate) fn export_cte_root(r: *mut PgNode, t: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(cte_root_rs(r.cast(), t).cast())
-}
-pub(crate) fn export_group_spill_cost(s: *mut PgNode, nb: *mut f64, g: f64, r: f64) -> Result<f64, SiftError> {
-    Ok(group_spill_cost_rs(s.cast_const().cast(), g, r, nb)?)
 }
 pub(crate) fn export_lookup_keys_guess(
     r: *mut PgNode,

@@ -21,7 +21,7 @@ use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
 use crate::plan::node::misc::numeric_paths;
-use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path};
+use crate::plan::pb::exports::card::{sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows};
 use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::partition_paths_impl;
@@ -288,10 +288,7 @@ pub fn add_join_path_impl(
                 extra_total = nt;
             }
         }
-        let aggs_rc = sift_agg_aggs_row_cost(
-            PgRef::from_raw((root).cast()),
-            PgRef::from_raw(((&raw const ap.spec).cast_mut()).cast()),
-        )?;
+        let aggs_rc = crate::plan::pb::cost_scan::aggs_row_cost_rs(PgRef::from_raw(root.cast()), &ap.spec)?;
         let (passes, passes_extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(
             ap.spec.ext.as_ref(),
             child_paths_r,
@@ -300,9 +297,7 @@ pub fn add_join_path_impl(
         if passes_extra < 0.0 {
             return Ok(());
         }
-        let mut need = 0.0f64;
-        let spill =
-            crate::plan::pb::cost::group_spill_cost_rs((&raw const ap.spec).cast(), held, agg_rows, &raw mut need)?;
+        let (spill, need) = crate::plan::pb::cost::group_spill_cost_rs(&ap.spec, held, agg_rows)?;
         let max_par = snapshot::planner_settings().max_workers as i32;
         let (fin_st, fin_tot, groups_est, try_par, par_safe_base) =
             join_path_finalize_costs(sift_vec::cte_plan::plan::JoinPathFinalizeCostsArgs {
@@ -325,13 +320,8 @@ pub fn add_join_path_impl(
         ap.spec.groups_est = groups_est;
         sift_pg_base::pg::planner::set_costs(custom.path(), fin_st, fin_tot);
         let serial_total = sift_agg_forced(fin_tot);
-        let open_c = crate::plan::pb::cost_scan::open_cost_rs(
-            root.cast(),
-            rel.cast(),
-            (&raw const ap.spec).cast(),
-            ap.relid,
-            ap.is_table,
-        )?;
+        let open_c =
+            crate::plan::pb::cost_scan::open_cost_rs(root.cast(), rel.cast(), &ap.spec, ap.relid, ap.is_table)?;
         let _ = invoke::void_ptr_ptr_ptr_ptr_f64_f64_ptr(
             sift_agg_threads_price as *mut PgNode,
             root,

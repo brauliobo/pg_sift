@@ -421,7 +421,7 @@ fn ql_ext_tail(
             if ap.batch_ok {
                 let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[1]).max(1.0);
                 let jt = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
-                let dn = crate::pg::node_ptr(cols_api::doc_nulls_as_presence_rs(unsafe { PgRef::from_raw(a_p) }, jt)?);
+                let dn = crate::pg::node_ptr(cols_api::doc_nulls_as_presence_rs(a_p, jt)?);
                 let ul = invoke::ptr_ptr_ptr(sift_agg_unnest_length_vars as *mut PgNode, a_p, dn)?;
                 let cl = crate::pg::node_ptr(chosen_alts_mut(unsafe { PgRef::from_raw(ul) }, rows)?);
                 let relid = nodes::relation(ap.rel.cast())[0] & 0xFFFF;

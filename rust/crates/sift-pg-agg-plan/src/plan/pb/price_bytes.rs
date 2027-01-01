@@ -467,16 +467,9 @@ pub(super) fn agg_price_rs(
     let mut b = scan_bytes_init(root.as_ptr(), rel.as_ptr(), ix.as_ptr(), lead)?;
     let ii = query::index_info(ix.as_ptr().cast());
     let ix_oid = ii.oid as u32;
-    let base = open_cost_rs(root.as_ptr(), rel.as_ptr(), spec.as_ptr().cast(), ix_oid, false)?;
+    let base = open_cost_rs(root.as_ptr(), rel.as_ptr(), sp, ix_oid, false)?;
     let range_share = if nparts == 0 { range_prune_rs(ix_oid, vqual.cast())? } else { 1.0 };
-    let join_range_share = range_join_prune_rs(
-        root,
-        rel,
-        ix,
-        spec.as_ptr(),
-        b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast_const(),
-        b.granules,
-    )?;
+    let join_range_share = range_join_prune_rs(root, rel, ix, sp, b.view, b.granules)?;
     b.f_prune = b.f_prune.min(range_share.min(join_range_share));
     let range_prune = b.f_prune;
     let mut open_prune = b.f_prune;
@@ -510,7 +503,7 @@ pub(super) fn agg_price_rs(
         }
     }
     let budget_rows = (b.f_prune * b.table_rows).max(b.surv);
-    let answered = preagg_answered_rs(root, rel, ix, spec.as_ptr().cast())?;
+    let answered = preagg_answered_rs(root, rel, ix, sp)?;
     if answered > 0.0 {
         let g_rows = b.table_rows / b.granules;
         let gc_a = unsafe {
@@ -585,10 +578,10 @@ pub fn agg_cost_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: Option<AggSpecRef<'_>>,
     groups: f64,
 ) -> Result<(f64, f64), SiftError> {
-    let Some(spec) = (unsafe { AggSpecRef::from_raw(spec.cast()) }) else {
+    let Some(spec) = spec else {
         return Ok((0.0, 0.0));
     };
     let price = agg_price_rs(root, rel, ix, spec)?;

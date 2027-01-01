@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_agg_open_cost(
     ri: u32,
     tb: bool,
 ) -> f64 {
-    planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, s.cast_const().cast(), ri, tb))
+    planner_entry(|| crate::plan::pb::cost_scan::open_cost_rs(r.cast(), l, unsafe { &*s.cast() }, ri, tb))
 }
 pub unsafe extern "C" fn sift_agg_clause_prune(r: *mut HostPlannerInfo, cl: *mut PgList, ld: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::clause_prune_rs(r, cl.cast(), ld))
@@ -53,34 +53,6 @@ pub unsafe extern "C" fn sift_agg_in_lists_cost(ix: *mut HostIndexOptInfo, cl: *
     planner_entry(|| unsafe {
         crate::plan::pb::price_bytes::export_in_lists_cost(PgRef::from_raw(ix), PgRef::from_raw(cl))
     })
-}
-pub unsafe fn sift_agg_agg_cost(
-    r: NodeOpt<'_>,
-    l: PlanRelOpt<'_>,
-    ix: PlanIndexOpt<'_>,
-    s: NodeOpt<'_>,
-    g: f64,
-    st: NodeOpt<'_>,
-    tt: NodeOpt<'_>,
-) -> Result<(), SiftError> {
-    let (start, total) = (|| {
-        crate::plan::pb::price_bytes::agg_cost_rs(
-            unsafe { PgRef::from_raw(r.as_ptr().cast()) },
-            l,
-            ix,
-            s.as_ptr().cast_const().cast(),
-            g,
-        )
-    })()?;
-    unsafe {
-        if st.is_some() {
-            core::ptr::write_unaligned(st.as_ptr().cast::<f64>(), start);
-        }
-        if tt.is_some() {
-            core::ptr::write_unaligned(tt.as_ptr().cast::<f64>(), total);
-        }
-    }
-    Ok(())
 }
 pub unsafe extern "C" fn sift_agg_scan_price(
     r: *mut PgNode,
@@ -226,9 +198,6 @@ pub unsafe fn sift_agg_card_group_estimate(
         g.as_ptr().cast(),
         rw,
     )
-}
-pub unsafe fn sift_agg_aggs_row_cost(r: NodeOpt<'_>, s: NodeOpt<'_>) -> Result<f64, SiftError> {
-    crate::plan::pb::cost_scan::aggs_row_cost_rs(r.as_ptr().cast(), s.as_ptr().cast_const().cast())
 }
 pub unsafe fn sift_agg_two_shared_savings(ap: *mut PgList) -> f64 {
     planner_entry(|| Ok(crate::plan::pb::cost_scan::two_shared_savings_rs(ap.cast())))

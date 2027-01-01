@@ -269,8 +269,11 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
     r: f64,
     nb: *mut f64,
 ) -> f64 {
-    let s: *mut PgNode = s.cast();
-    planner_entry(|| cost_share::export_group_spill_cost(s, nb, g, r))
+    planner_entry(|| unsafe {
+        let (cost, need) = super::cost::group_spill_cost_rs(&*s.cast(), g, r)?;
+        sift_pg_base::guard::write_opt(nb, need);
+        Ok(cost)
+    })
 }
 pub unsafe fn sift_agg_plan_query_ok(r: NodeOpt<'_>, o: NodeOpt<'_>) -> Result<bool, SiftError> {
     crate::plan::pb::core::plan_query_ok_rs(r.as_ptr().cast(), o.as_ptr().cast())

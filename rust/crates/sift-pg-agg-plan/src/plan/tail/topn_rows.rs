@@ -324,7 +324,7 @@ fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Res
         row_frac: rel_row_frac_impl(ap.relid)?,
         groups: f64::from(k),
         f_join: 0.0,
-        ncols_read: spec_ncols_read_rs(&raw const ap.spec)?,
+        ncols_read: spec_ncols_read_rs(&ap.spec)?,
         natts: ((r0[0] >> 32) & 0xFFFF) as i16 as i32,
     };
     *scan = scan_cost(&in_c).total;

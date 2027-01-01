@@ -343,7 +343,7 @@ fn add_push_path(
         let dim_rows = f64::from_bits(dp67[0]);
         let dim_total = f64::from_bits(dp67[2]);
         let fact_rows = f64::from_bits(join_host::structs::relation_size(j.fact.cast())?[0]);
-        let aggs_row_cost = crate::plan::pb::cost_scan::aggs_row_cost_rs(root.cast(), &raw const spec)?;
+        let aggs_row_cost = crate::plan::pb::cost_scan::aggs_row_cost_rs(PgRef::from_raw(root.cast()), &spec)?;
         let gucs = pg_cost_gucs()?;
         let having_sel = if having == 0 {
             1.0

@@ -80,74 +80,63 @@ pub fn card_group_estimate_rs(
     }
     pg::estimate_groups(root.as_ptr().cast(), group_exprs.cast(), rows)
 }
-pub fn group_spill_cost_rs(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    groups: f64,
-    rows: f64,
-    need_bytes_out: *mut f64,
-) -> Result<f64, SiftError> {
-    unsafe {
-        let p = PgCostParams::from(snapshot_cost_params());
-        let sp = backend::sift_range::index_paths::cost_settings(PgRef::from_raw(spec as *mut PgNode))?;
-        let (nkeys, naggs) = (sp.keys as i32, sp.aggregates as i32);
-        let (slot64_bytes, acc_bytes) = (sp.slot64_bytes as usize, sp.acc_bytes as usize);
-        let relid = sp.relid as u32;
-        let is_table = (sp.is_table & 1) != 0;
-        let (budget, mut eff) = (sp.hash_limit, groups);
-        if nkeys > 1 && relid != 0 {
-            let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
-            let view = CardStatsView::from_raw(va.cast());
-            let total = view.map_or(rows.max(1.0), |sv| (sv.get().total_live_rows as f64).max(1.0));
-            let mut ndvs = Vec::with_capacity(nkeys as usize);
-            let mut all_ok = true;
-            let sp_ref = &*spec.cast::<CSiftAggSpec>();
-            for &k in &*sp_ref.keys {
-                if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
-                    all_ok = false;
-                    break;
-                }
-                let is_col = k.attno > 0;
-                let (attno, jleaf) = (k.attno, k.jleaf);
-                let leaf = if view.is_none() {
-                    -1
-                } else if jleaf > 0 {
-                    jleaf - 1
-                } else if is_col {
-                    if is_table {
-                        attno - 1
-                    } else {
-                        let cl = backend::sift_range::index_paths::cardinality_leaf((attno - 1) as i64, relid as u64)?;
-                        cl as i32
-                    }
+pub fn group_spill_cost_rs(spec: &CSiftAggSpec, groups: f64, rows: f64) -> Result<(f64, f64), SiftError> {
+    let p = PgCostParams::from(snapshot_cost_params());
+    let sizes = crate::plan::host::snapshot::store_settings().slot_sizes;
+    let (slot64_bytes, acc_bytes) = ((sizes & 0xffff) as usize, ((sizes >> 16) & 0xffff) as usize);
+    let (nkeys, naggs) = (spec.keys.count(), spec.calls.count());
+    let (relid, is_table) = (spec.relid, spec.is_table);
+    let (budget, mut eff) = (pg::hash_limit()? as f64, groups);
+    if nkeys > 1 && relid != 0 {
+        let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
+        let view = unsafe { CardStatsView::from_raw(va.cast()) };
+        let total = view.map_or(rows.max(1.0), |sv| (sv.get().total_live_rows as f64).max(1.0));
+        let mut ndvs = Vec::with_capacity(nkeys as usize);
+        let mut all_ok = true;
+        for &k in &*spec.keys {
+            if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
+                all_ok = false;
+                break;
+            }
+            let is_col = k.attno > 0;
+            let (attno, jleaf) = (k.attno, k.jleaf);
+            let leaf = if view.is_none() {
+                -1
+            } else if jleaf > 0 {
+                jleaf - 1
+            } else if is_col {
+                if is_table {
+                    attno - 1
                 } else {
-                    -1
-                };
-                let mut ndv = 0.0;
-                if leaf >= 0
-                    && let Some(sv) = view
-                    && let Some(cs) = sv.leaf_stats(leaf)?
-                    && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
-                    && cs.ndv_est > 0.0
-                {
-                    ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
+                    let cl = backend::sift_range::index_paths::cardinality_leaf((attno - 1) as i64, relid as u64)?;
+                    cl as i32
                 }
-                if ndv <= 0.0 && is_col && jleaf == 0 {
-                    ndv = key_pg_ndv_rs(relid, is_table, attno, rows.max(1.0))?;
-                }
-                if ndv <= 0.0 {
-                    all_ok = false;
-                    break;
-                }
-                ndvs.push(ndv);
+            } else {
+                -1
+            };
+            let mut ndv = 0.0;
+            if leaf >= 0
+                && let Some(sv) = view
+                && let Some(cs) = sv.leaf_stats(leaf)?
+                && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
+                && cs.ndv_est > 0.0
+            {
+                ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
             }
-            if all_ok {
-                eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
+            if ndv <= 0.0 && is_col && jleaf == 0 {
+                ndv = key_pg_ndv_rs(relid, is_table, attno, rows.max(1.0))?;
             }
+            if ndv <= 0.0 {
+                all_ok = false;
+                break;
+            }
+            ndvs.push(ndv);
         }
-        let (cost, need) = group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p);
-        sift_pg_base::guard::write_opt(need_bytes_out, need);
-        Ok(cost)
+        if all_ok {
+            eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
+        }
     }
+    Ok(group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p))
 }
 fn probe_qual_mut(node: super::Expr<'_>, relid: u32) -> Result<super::Expr<'_>, SiftError> {
     let Some(n) = node else { return Ok(None) };
@@ -168,9 +157,14 @@ pub fn preagg_answered_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &CSiftAggSpec,
 ) -> Result<f64, SiftError> {
-    let ca = backend::sift_range::index_paths::can_use_index(crate::pg::opt_abi(root), rel, ix, spec as *mut PgNode)?;
+    let ca = backend::sift_range::index_paths::can_use_index(
+        crate::pg::opt_abi(root),
+        rel,
+        ix,
+        ptr::from_ref(spec).cast_mut().cast(),
+    )?;
     if ca == 0 {
         return Ok(0.0);
     }
@@ -185,7 +179,7 @@ pub fn preagg_answered_rs(
     }
     let ans = backend::sift_range::index_paths::index_selectivity(
         ix,
-        unsafe { PgRef::from_raw(spec as *mut PgNode) },
+        unsafe { PgRef::from_raw(ptr::from_ref(spec).cast_mut().cast()) },
         quals.cast(),
     )?;
     Ok(ans)

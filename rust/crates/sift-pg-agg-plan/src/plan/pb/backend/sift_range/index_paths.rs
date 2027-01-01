@@ -9,26 +9,7 @@ use core::ffi::c_void;
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{
-    ColumnEstimateResult, CostSettingsResult, JsonLeafResult,
-};
-pub fn cost_settings(spec: NodeOpt<'_>) -> Result<CostSettingsResult, SiftError> {
-    let g7 = snapshot::store_settings();
-    let hm = pg::hash_limit()?;
-    let rid = fd_get(spec.as_ptr(), FD_SIFTAGGSPEC_RELID);
-    let it = fd_get(spec.as_ptr(), FD_SIFTAGGSPEC_IS_TABLE);
-    let nk = fd_get(spec.as_ptr(), FD_SIFTAGGSPEC_NKEYS);
-    let na = fd_get(spec.as_ptr(), FD_SIFTAGGSPEC_NAGGS);
-    Ok(CostSettingsResult {
-        slot64_bytes: g7.slot_sizes & 0xFFFF,
-        acc_bytes: (g7.slot_sizes >> 16) & 0xFFFF,
-        relid: rid,
-        is_table: it,
-        keys: nk as i64,
-        aggregates: na as i64,
-        hash_limit: hm as f64,
-    })
-}
+pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{ColumnEstimateResult, JsonLeafResult};
 pub fn can_use_index(
     root: NodeOpt<'_>,
     rel: PlanRelOpt<'_>,

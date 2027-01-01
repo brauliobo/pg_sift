@@ -224,7 +224,7 @@ pub(crate) unsafe fn table_spec_cost_impl(
         let r2 = native::rel_facts_raw(rel.as_ptr())?;
         let g = pg_globals()?;
         let mut ci = CSiftAggCostIn {
-            open: open_cost_rs(root.as_ptr(), rel.as_ptr().cast(), spec.cast(), relid, true)?,
+            open: open_cost_rs(root.as_ptr(), rel.as_ptr().cast(), sp, relid, true)?,
             qual_row: table_qual_cost_impl(planner::live(root.as_ptr())?, relid, PgListRef::from_raw(sp.vqual.cast()))?,
             tuples: f64::from_bits(rw[4]),
             rows: f64::from_bits(rw[5]),
@@ -233,13 +233,13 @@ pub(crate) unsafe fn table_spec_cost_impl(
             row_frac: rel_row_frac_impl(relid)?,
             groups,
             f_join: 0.0,
-            ncols_read: spec_ncols_read_rs(spec)?,
+            ncols_read: spec_ncols_read_rs(sp)?,
             natts: r2[0] as i32,
         };
         let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
         let mut jrs = 1.0f64;
         if !sp.ext.is_null() && (*sp.ext).ndims > 0 {
-            jrs = range_join_prune_rs(root, PgRef::from_raw(rel.as_ptr().cast()), None, spec, ptr::null(), granules)?;
+            jrs = range_join_prune_rs(root, PgRef::from_raw(rel.as_ptr().cast()), None, sp, None, granules)?;
             ci.qual_row += export_in_lists_cost(None, PgRef::from_raw(crate::pg::node_ptr(rw[6])))?;
         }
         let off_sel = if sp.key_runs > 0.0 {

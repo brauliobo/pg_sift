@@ -49,9 +49,8 @@ impl ScopePlan<'_> {
         }
         let mut fold = 0.0;
         if folds {
-            let mut need = 0.0;
-            fold =
-                aggs_row_cost_rs(root, spec)? * rows + group_spill_cost_rs(spec.cast(), groups, rows, &raw mut need)?;
+            fold = aggs_row_cost_rs(unsafe { PgRef::from_raw(root) }, &self.scan_spec)? * rows
+                + group_spill_cost_rs(&self.scan_spec, groups, rows)?.0;
         }
         Ok(SourcePrice { open, scan, fold, parts })
     }

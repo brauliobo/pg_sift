@@ -10,8 +10,7 @@ use crate::plan::consts::{
     OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
 use crate::plan::cost::model::{
-    SiftCardStatsView, SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals,
-    sift_rs_range_join_sample_share,
+    SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals, sift_rs_range_join_sample_share,
 };
 use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
@@ -290,11 +289,11 @@ pub fn range_join_prune_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
-    spec: *const CSiftAggSpec,
-    view: *const SiftCardStatsView,
+    sp: &CSiftAggSpec,
+    view_ref: Option<CardStatsView<'_>>,
     granules: f64,
 ) -> Result<f64, SiftError> {
-    if root.is_none() || rel.is_none() || spec.is_null() {
+    if root.is_none() || rel.is_none() {
         return Ok(1.0);
     }
     let ri = query::rel_info(rel.as_ptr().cast());
@@ -303,8 +302,6 @@ pub fn range_join_prune_rs(
     let baserestrict = rli.restrictions;
     let joininfo = rli.joins;
     let mut share = 1.0f64;
-    let view_ref = unsafe { CardStatsView::from_raw(view) };
-    let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let ext = if sp.ext.is_null() { None } else { Some(unsafe { &*sp.ext }) };
     let ndims = ext.map_or(0, |e| e.ndims.max(0) as usize);
     for d in 0..ndims {
@@ -321,7 +318,7 @@ pub fn range_join_prune_rs(
                 rel.as_ptr().cast(),
                 ix.as_ptr(),
                 (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim) as *mut PgNode,
-                view as *mut PgNode,
+                view_ref.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
                 granules,
             )? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {

@@ -114,11 +114,11 @@ pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: 
     }
     with_cols_host(None, |h| cols::run_json_vars(h, u64_p(p), e, values, is_test))
 }
-pub fn doc_nulls_as_presence_rs(p: NodeOpt<'_>, e: u64) -> Result<u64, SiftError> {
+pub fn doc_nulls_as_presence_rs(p: *mut PgNode, e: u64) -> Result<u64, SiftError> {
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
-    col_mut_rs(PgPtr::new(p.as_ptr()), PgPtr::new(crate::pg::node_ptr(e)), 2).map(|r| u64_p(r.node()))
+    col_mut_rs(PgPtr::new(p), PgPtr::new(crate::pg::node_ptr(e)), 2).map(|r| u64_p(r.node()))
 }
 pub fn plan_rows_notnull_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);

@@ -93,11 +93,7 @@ fn pull_attnos_into(node: *mut PgNode, varno: u64, cols: *mut sift_abi::PgBitmap
     }
     pg::bms_union(cols.cast(), a)
 }
-pub(crate) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftError> {
-    if spec.is_null() {
-        return Ok(0);
-    }
-    let sp = unsafe { &*spec };
+pub(crate) fn spec_ncols_read_rs(sp: &CSiftAggSpec) -> Result<i32, SiftError> {
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for &k in &*sp.keys {
         cols = bms_add_att(cols, k.attno)?.cast();
@@ -239,18 +235,14 @@ pub(crate) fn quals_sel_rs(root: *mut HostPlannerInfo, quals: *mut PgList, var_r
     let sa = pg::clauselist_selectivity(root.cast(), quals.cast(), var_relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa)
 }
-pub(crate) fn aggs_row_cost_rs(root: *mut HostPlannerInfo, spec: *const CSiftAggSpec) -> Result<f64, SiftError> {
-    if spec.is_null() {
-        return Ok(0.0);
-    }
-    let sp = unsafe { &*spec };
+pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Result<f64, SiftError> {
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_tuple = 0.0f64;
     let mut ops = 0.0f64;
     for item in crate::plan::host::client::list_ptrs((sp.genref).cast()) {
         let ai = query::tail::aggref_info(item.cast());
-        let agg = pg::lookup_aggregate(ai.function, root.cast())?;
+        let agg = pg::lookup_aggregate(ai.function, root.as_ptr().cast())?;
         per_tuple += agg.cost;
         if agg.internal != 0 {
             ops += SIFT_GEN_STATE_OPS;
@@ -280,7 +272,7 @@ pub(crate) fn aggs_row_cost_rs(root: *mut HostPlannerInfo, spec: *const CSiftAgg
             if has_dim {
                 continue;
             }
-            let qc = pg::qual_cost(je, root.cast(), 0)?;
+            let qc = pg::qual_cost(je, root.as_ptr().cast(), 0)?;
             per_tuple += qc.per_tuple + (nv as f64) * cpu_op;
         }
     }
@@ -374,7 +366,7 @@ fn row_search_walk(node: super::Expr<'_>, match_op: u64, match_fn: u64, match_id
 pub fn open_cost_rs(
     root: *mut HostPlannerInfo,
     rel: *const HostRelOptInfo,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &CSiftAggSpec,
     relid: u32,
     is_table: bool,
 ) -> Result<f64, SiftError> {
@@ -386,7 +378,7 @@ pub fn open_cost_rs(
         || (!qi.limit_count.is_null()
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup.cast(), is_table)?);
-    let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec as *mut PgNode)?;
+    let sp = backend::sift_range::index_paths::open_flags(root.cast(), ptr::from_ref(spec).cast_mut().cast())?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;

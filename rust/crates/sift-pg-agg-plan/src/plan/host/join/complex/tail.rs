@@ -474,21 +474,14 @@ pub fn agg_cost(
     value1: NodeOpt<'_>,
     value2: u64,
 ) -> Result<(u64, u64), SiftError> {
-    let (mut open, mut scan) = (0.0f64, 0.0f64);
-    let op = (&raw mut open).cast::<c_void>();
-    let sc = (&raw mut scan).cast::<c_void>();
-    let [x, y, z] = [value0.as_ptr(), value1.as_ptr(), crate::pg::node_ptr(value2)];
-    unsafe {
-        ext::sift_agg_agg_cost(
-            a,
-            PgRef::from_raw(b.as_ptr().cast()),
-            PgRef::from_raw(x.cast()),
-            PgRef::from_raw(y.cast()),
-            f64::from_bits((z) as usize as u64),
-            PgRef::from_raw(op.cast()),
-            PgRef::from_raw(sc.cast()),
-        )
-    }?;
+    let spec = unsafe { PgRef::from_raw(value1.as_ptr().cast()) };
+    let (open, scan) = crate::plan::pb::price_bytes::agg_cost_rs(
+        unsafe { PgRef::from_raw(a.as_ptr().cast()) },
+        unsafe { PgRef::from_raw(b.as_ptr().cast()) },
+        unsafe { PgRef::from_raw(value0.as_ptr().cast()) },
+        spec,
+        f64::from_bits(value2),
+    )?;
     Ok((open.to_bits(), scan.to_bits()))
 }
 pub fn table_spec_cost(
@@ -518,18 +511,8 @@ pub fn table_spec_cost(
     Ok((open.to_bits(), scan.to_bits()))
 }
 pub fn group_spill_cost(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftError> {
-    let mut dv = 0.0f64;
-    Ok(unsafe {
-        pg_try_call(|| {
-            (ext::sift_agg_group_spill_cost(
-                a.as_ptr().cast(),
-                f64::from_bits(b),
-                f64::from_bits(value0),
-                (&raw mut dv).cast(),
-            ))
-            .to_bits()
-        })
-    }?)
+    let spec = unsafe { &*a.as_ptr().cast() };
+    Ok(crate::plan::pb::cost::group_spill_cost_rs(spec, f64::from_bits(b), f64::from_bits(value0))?.0.to_bits())
 }
 pub fn base_lead_att(
     a: NodeOpt<'_>,

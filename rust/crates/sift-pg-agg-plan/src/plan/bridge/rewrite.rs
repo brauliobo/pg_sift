@@ -55,9 +55,9 @@ pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::core::sift_agg_cold_share;
 pub use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 pub use crate::plan::pb::exports::card::{
-    sift_agg_aggs_row_cost, sift_agg_clause_prune, sift_agg_compile_text, sift_agg_distinct_sort_cost,
-    sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_reported_groups, sift_agg_scan_price,
-    sift_agg_score_col, sift_agg_source_group_path, sift_agg_text_qual,
+    sift_agg_clause_prune, sift_agg_compile_text, sift_agg_distinct_sort_cost, sift_agg_open_cost, sift_agg_quals_sel,
+    sift_agg_reads_other_score, sift_agg_reported_groups, sift_agg_scan_price, sift_agg_score_col,
+    sift_agg_source_group_path, sift_agg_text_qual,
 };
 pub use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
 pub use crate::plan::pb::exports::{
