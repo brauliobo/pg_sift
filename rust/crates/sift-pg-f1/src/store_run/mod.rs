@@ -18,7 +18,6 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::reader::f1_idx_open_keys_impl;
 use crate::store_run::elem::f1_elems_new_impl;
-use crate::store_run::member::{f1_member_new_impl, sift_f1_member_bind, sift_f1_member_leaf, sift_f1_member_text};
 use crate::store_run::prune::f1_src_prune_begin_impl;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::ffi::{c_int, c_void};

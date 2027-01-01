@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         Ok(())
     }
 }
-fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
+pub(super) fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
     let nread = sp.nread;
     for k in 0..nread {
         if sp.read_leaf[k as usize] == l.id {
@@ -97,8 +97,8 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
         for i in 0..ncols {
             let col = sp.r#in.col[i];
-            let (attno_i16, typid, col_type, scale, path, num_match, jsonb_cast) =
-                (col.attno, col.typid, col.r#type, col.scale, col.path, col.numeric_match, col.jsonb_cast);
+            let (attno_i16, typid, col_type, scale, path, num_match) =
+                (col.attno, col.typid, col.r#type, col.scale, col.path, col.numeric_match);
             let attno = c_int::from(attno_i16);
             if attno == SIFT_AGG_SCORE_ATTNO {
                 if sp.bridge.is_null() || (col_type as u32) != SVEC_F64 {
@@ -111,24 +111,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
                 continue;
             }
             if !path.is_null() && leaves[(attno - JSON_LEAF_ATTR_BASE) as usize].parent >= 0 {
-                let m = f1_member_new_impl(
-                    cx,
-                    lay,
-                    attno - JSON_LEAF_ATTR_BASE,
-                    path,
-                    typid,
-                    num_match.cast(),
-                    jsonb_cast,
-                )?;
-                for part in 0..3 {
-                    let lf = sift_f1_member_leaf(&*m, part);
-                    let slot = read_slot(sp, &leaves[lf as usize]);
-                    sift_f1_member_bind(&mut *m, part, slot);
-                }
-                let gatt = leaves[sift_f1_member_leaf(&*m, 0) as usize].attno as i16;
-                sp.col_mem[i] = m;
-                sp.mem_att[i] = gatt;
-                let w = if sift_f1_member_text(&*m) { size_of::<SiftStrViewC>() } else { size_of::<i64>() };
+                let w = member::open_member(sp, i, leaves, (attno - JSON_LEAF_ATTR_BASE) as usize, cx)?;
                 alloc_column(sp, i, w)?;
                 sp.raises[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
                 continue;

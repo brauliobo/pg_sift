@@ -97,7 +97,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             for k in 0..nread {
                 rd_read_try(rd, src, &sp.unit, sp.read_leaf[k], &mut sp.read_vec[k])?;
             }
-            let read_vec = sp.read_vec.as_ptr();
+            let read_vec = &sp.read_vec[..nread];
             for i in 0..ncols {
                 let m = sp.col_mem[i];
                 if !m.is_null() {
@@ -413,16 +413,7 @@ unsafe fn batch_fill(sp: &mut SiftF1SrcC) -> Result<usize, SiftError> {
                 for i in 0..ncols {
                     let (mp, jk, lp) = (sp.col_mem[i], sp.jkind[i], sp.col_leaf[i]);
                     if !mp.is_null() {
-                        f1_member_put_impl(
-                            &mut *mp,
-                            batch_cx,
-                            ord,
-                            dst_n as u32,
-                            sp.data[i].cast(),
-                            sp.valid[i],
-                            sp.raises[i],
-                            &mut sp.has_raises,
-                        )?;
+                        f1_member_put_impl(sp, i, batch_cx, ord, dst_n)?;
                     } else if jk == SIFT_F1_JSON_TYPE {
                         const JT_NAMES: [Option<&[u8]>; 7] = [
                             Some(b"string"),
