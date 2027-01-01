@@ -18,7 +18,7 @@ pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
     unnest_member_type_inner, unnest_seed_inner,
 };
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 
@@ -62,12 +62,12 @@ fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> Result<(), Sif
 }
 pub unsafe fn unnest_rte_col_inner(
     rte: &mut CSiftAggElemRte,
-    name: *const c_char,
+    name: &CStr,
     typid: u32,
     kind: bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let target = sift_pg_base::cstr::cstr_bytes(name);
+        let target = name.to_bytes();
         let names = crate::plan::unnest::host::list_ptrs(rte.names.cast());
         let n = names.len() as c_int;
         let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
@@ -231,7 +231,7 @@ pub unsafe fn seed_recordset(
     p: &CAggPlan,
     e: &mut CSiftAggXElem,
     rte: &CSiftAggElemRte,
-    key: *const c_char,
+    key: Option<&CStr>,
     att: c_int,
     names: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
@@ -241,7 +241,7 @@ pub unsafe fn seed_recordset(
         if !crate::guard::opt_slice(r.json, len)[att as usize] {
             return Ok(false);
         }
-        e.group_leaf = sift_agg_unnest_group_of(&p.leaves, att, key);
+        e.group_leaf = sift_agg_unnest_group_of(&p.leaves, att, key.map_or(ptr::null(), CStr::as_ptr));
         if e.group_leaf < 0 {
             return Ok(false);
         }
@@ -272,19 +272,15 @@ pub unsafe fn seed_recordset(
             e.col_leaf[c] = leaf;
             e.col_type[c] = t;
             e.col_kind[c] = kind;
-            *names = lappend((*names).cast(), make_string_cstr(s)?)?.cast();
+            *names = lappend((*names).cast(), make_string_cstr(CStr::from_ptr(s))?)?.cast();
         }
         e.ncols = n;
         Ok(true)
     }
 }
-fn array_column(
-    ix: *const sift_abi::HostIndexOptInfo,
-    array: *const sift_abi::PgNode,
-    exprs: bool,
-) -> Result<c_int, SiftError> {
+fn array_column(p: &CAggPlan, array: *const PgNode) -> Result<c_int, SiftError> {
     let mut r = requests::PathInfo::default();
-    r.arg0 = ix as *mut sift_abi::PgNode;
+    r.arg0 = p.index.cast();
     let info = r.execute()?;
     let ncols = info.i32s[0];
     let keys = info.arg0.cast::<i32>();
@@ -296,7 +292,7 @@ fn array_column(
         let matched = if ik != 0 {
             an.tag == TAG_VAR && ik == an.i32s[1]
         } else {
-            exprs && an.tag != TAG_VAR && pg_equal(array.cast(), list_nth(indexprs.cast(), k)?)?
+            p.has_jsonb() && an.tag != TAG_VAR && pg_equal(array.cast(), list_nth(indexprs.cast(), k)?)?
         };
         if matched {
             return Ok(i as i32);
@@ -307,23 +303,20 @@ fn array_column(
     }
     Ok(-1)
 }
-pub unsafe fn rte_column(p: &CAggPlan, rte: &CSiftAggElemRte, key_out: &mut *const c_char) -> Result<c_int, SiftError> {
-    let exprs = p.has_jsonb();
-    let mut i = if !rte.key.is_null() { array_column(p.index.cast(), rte.base.cast(), exprs)? } else { -1 };
-    *key_out = rte.key;
-    if i < 0 {
-        i = array_column(p.index.cast(), rte.array.cast(), exprs)?;
-        *key_out = ptr::null();
+pub unsafe fn rte_column<'a>(p: &CAggPlan, rte: &'a CSiftAggElemRte) -> Result<(c_int, Option<&'a CStr>), SiftError> {
+    if !p.is_table && rte.key.is_null() {
+        return Ok((array_column(p, rte.array.cast())? + 1, None));
     }
-    Ok(i)
-}
-pub unsafe fn table_column(
-    p: &CAggPlan,
-    rte: &CSiftAggElemRte,
-    key_out: &mut *const c_char,
-) -> Result<c_int, SiftError> {
-    let vn = node_inspect(rte.base.cast())?;
-    *key_out = rte.key;
-    let natts = p.sch.natts;
-    if vn.tag == TAG_VAR && vn.i32s[1] > 0 && vn.i32s[1] <= natts { Ok(vn.i32s[1]) } else { Ok(0) }
+    let att = if p.is_table {
+        let vn = node_inspect(rte.base.cast())?;
+        if vn.tag == TAG_VAR && (1..=p.sch.natts).contains(&vn.i32s[1]) { vn.i32s[1] } else { 0 }
+    } else {
+        let i = array_column(p, rte.base.cast())?;
+        if i < 0 {
+            return Ok((array_column(p, rte.array.cast())? + 1, None));
+        }
+        i + 1
+    };
+    // SAFETY: a present field key lives with the range table entry.
+    Ok((att, (!rte.key.is_null()).then(|| unsafe { CStr::from_ptr(rte.key) })))
 }

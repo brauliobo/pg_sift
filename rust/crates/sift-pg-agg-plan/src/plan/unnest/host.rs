@@ -392,8 +392,8 @@ pub fn make_null_const(typid: u32, typmod: i32, collid: u32) -> Result<*mut PgNo
 pub fn make_ands_implicit(e: *const PgNode) -> Result<*mut PgNode, SiftError> {
     pg::ast_ands_implicit(e.cast_mut())
 }
-pub fn make_string_cstr(s: *const c_char) -> Result<*mut PgNode, SiftError> {
-    pg::make_string(s as *mut PgNode, 1)
+pub fn make_string_cstr(s: &CStr) -> Result<*mut PgNode, SiftError> {
+    pg::make_string(s.as_ptr().cast_mut().cast(), 1)
 }
 pub fn pull_var_clause(n: *const PgNode, flags: i32) -> Result<*mut PgNode, SiftError> {
     pg::ast_var_clause(n.cast_mut(), flags.into())

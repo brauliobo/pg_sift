@@ -24,9 +24,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, expr_type, get_opcode, lappend, list_first, list_len, list_make1, list_nth,
     list_nth_cell_ptr_addr, make_string_cstr, node_inspect, pg_copy, requests, text_datum_to_cstr,
 };
-use crate::plan::unnest::jsonb::{rte_column, seed_recordset, table_column};
+use crate::plan::unnest::jsonb::{rte_column, seed_recordset};
 use crate::plan::views::UnnestLeavesView;
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
@@ -38,22 +38,21 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub unsafe fn unnest_member_type_inner(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
-    name: *const c_char,
+    name: Option<&CStr>,
     astext: &mut bool,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut key = ptr::null();
-        let att = if p.is_table { table_column(p, rte, &mut key)? } else { rte_column(p, rte, &mut key)? + 1 };
+        let (att, key) = rte_column(p, rte)?;
         let leaves = UnnestLeavesView::new(&p.leaves);
         if att <= 0 || !leaves.is_json(att) {
             return Ok(0);
         }
-        let group = sift_agg_unnest_group_of(&p.leaves, att, key);
+        let group = sift_agg_unnest_group_of(&p.leaves, att, key.map_or(ptr::null(), CStr::as_ptr));
         if group < 0 {
             return Ok(0);
         }
-        let leaf = if !name.is_null() {
-            sift_agg_unnest_member_leaf(&p.leaves, att, group, core::ffi::CStr::from_ptr(name))
+        let leaf = if let Some(name) = name {
+            sift_agg_unnest_member_leaf(&p.leaves, att, group, name)
         } else {
             sift_agg_elems_leaf(&p.leaves, att, group)
         };
@@ -75,9 +74,8 @@ pub unsafe fn unnest_member_type_inner(
 }
 pub unsafe fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> Result<bool, SiftError> {
     unsafe {
-        let mut key = ptr::null();
-        let att = if !rte.key.is_null() && !p.is_table { rte_column(p, rte, &mut key)? + 1 } else { 0 };
-        *leaf = if !key.is_null() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
+        let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
+        *leaf = if key.is_some() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
@@ -85,7 +83,7 @@ unsafe fn fn_seed(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     e: &mut CSiftAggXElem,
-    key: *const c_char,
+    key: Option<&CStr>,
     att: c_int,
     names: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
@@ -97,7 +95,7 @@ unsafe fn fn_seed(
                 let mut r = requests::PlanAction {
                     arg0: ptr::from_ref(&p.leaves).cast_mut().cast(),
                     arg1: core::ptr::from_mut(e).cast(),
-                    arg2: key as *mut PgNode,
+                    arg2: key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut().cast()),
                     arg3: core::ptr::from_mut(names).cast(),
                     ..Default::default()
                 };
@@ -105,18 +103,14 @@ unsafe fn fn_seed(
                 Ok(r.execute(50)?.u64s[0] != 0)
             }
             SAGG_E_OBJECT_KEYS => {
-                let key_c = (!key.is_null()).then(|| core::ffi::CStr::from_ptr(key));
-                if !sift_rs_un_seed_object_keys(&p.leaves, e, key_c, att) {
+                if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
                     return Ok(false);
                 }
-                *names = list_make1(make_string_cstr(c"jsonb_object_keys".as_ptr())?)?.cast();
+                *names = list_make1(make_string_cstr(c"jsonb_object_keys")?)?.cast();
                 Ok(true)
             }
             SAGG_E_MEMBERS => Ok(members_seed_inner(&p.leaves, e, key, att)),
-            _ => {
-                let key_c = (!key.is_null()).then(|| core::ffi::CStr::from_ptr(key));
-                Ok(sift_rs_un_seed_each(&p.leaves, e, key_c, att))
-            }
+            _ => Ok(sift_rs_un_seed_each(&p.leaves, e, key, att)),
         }
     }
 }
@@ -128,13 +122,12 @@ pub unsafe fn unnest_elem_seed_inner(
     names: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut key = ptr::null();
-        let att = if p.is_table { table_column(p, rte, &mut key)? } else { rte_column(p, rte, &mut key)? + 1 };
+        let (att, key) = rte_column(p, rte)?;
         let mut seed = CSiftAggXElem::zero();
         seed.r#fn = rte.r#fn;
         seed.attno = att;
         seed.r#type = if rte.r#fn == SAGG_E_UNNEST { rte.elem } else { expr_type(rte.array.cast())? };
-        seed.key = key.cast_mut();
+        seed.key = key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut());
         seed.left = left;
         *e = seed;
         *names = ptr::null_mut();
@@ -321,7 +314,7 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
             el.col_kind[at] = true;
             el.ncols += 1;
             let n0 = node_inspect(list_first((*names_ptr).cast())?)?.cstr;
-            *names_ptr = lappend(*names_ptr, make_string_cstr(n0)?)?;
+            *names_ptr = lappend(*names_ptr, make_string_cstr(CStr::from_ptr(n0))?)?;
         }
         Ok(Some(crate::plan::unnest::host::elem_col(el.attno, INT8OID, at as i32)))
     }
@@ -425,7 +418,7 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Op
                 mut_el.col_type[slot as usize] = INT8OID;
                 mut_el.col_kind[slot as usize] = false;
                 if mut_el.r#fn < SAGG_E_EACH {
-                    seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"".as_ptr())?)?.cast();
+                    seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"")?)?.cast();
                 }
             }
             return Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, slot)));

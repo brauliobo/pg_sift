@@ -288,8 +288,8 @@ fn member_contains(
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
     make_opclause(opno, BOOLOID, false, json_field(doc.cast(), kt.cast())?.cast(), rhs, 0, 0, true)
 }
-pub fn unnest_path_members_inner(clause: *const PgNode, rest: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let Some((pat_root, doc, opno)) = object_pattern(unsafe { PgRef::from_raw(clause.cast()) })? else {
+pub fn unnest_path_members_inner(clause: NodeOpt<'_>, rest: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    let Some((pat_root, doc, opno)) = object_pattern(clause)? else {
         return Ok(ptr::null_mut());
     };
     let jbv_sz = {

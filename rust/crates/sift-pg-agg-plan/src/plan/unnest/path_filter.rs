@@ -29,7 +29,7 @@ use crate::plan::unnest::path::{
     PATH_AST_MAX_ATOMS, PATH_AST_MAX_NODES, PATH_CNF_CLAUSES, PATH_CNF_TERMS, call_func, call_path, contains_call,
     exists_call, jpi_size, numeric_int, path_head, pattern_array, pattern_scalars,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::{SCMP_EQ, SCMP_NE};
@@ -108,13 +108,13 @@ struct PathCtx<'a> {
 }
 unsafe fn fill_atom_spec(
     c: &mut PathCtx<'_>,
-    key: *const c_char,
+    key: &CStr,
     op: i32,
     lit: &CLit,
     out: &mut PathAtomSpec,
 ) -> Result<bool, SiftError> {
     let mut astext = false;
-    let typ = unsafe { unnest_member_type_inner(c.p, c.rte, key, &mut astext)? };
+    let typ = unsafe { unnest_member_type_inner(c.p, c.rte, Some(key), &mut astext)? };
     *out = PathAtomSpec {
         num_int_val: 0,
         num_f8_val: 0.0,
@@ -180,7 +180,7 @@ fn path_atom_spec_zero() -> PathAtomSpec {
 }
 unsafe fn atom_clause(
     c: &mut PathCtx<'_>,
-    key: *const c_char,
+    key: &CStr,
     op: i32,
     lit: &CLit,
     neg: bool,
@@ -303,7 +303,7 @@ fn parse_filter_ast(
             return Ok(-1);
         }
         let mut spec = path_atom_spec_zero();
-        if !fill_atom_spec(c, key, op, &lit, &mut spec)? {
+        if !fill_atom_spec(c, CStr::from_ptr(key), op, &lit, &mut spec)? {
             c.ok = false;
             return Ok(-1);
         }
@@ -435,7 +435,7 @@ unsafe fn object_clauses(c: &mut PathCtx<'_>, obj: NodeOpt<'_>, jbv_sz: usize) -
         dr.i32s[1] = ok.i32s[2];
         dr.arg0 = ok.arg1;
         let key_cstr = dr.execute()?.arg0.cast();
-        let clause = unsafe { atom_clause(c, key_cstr, SCMP_EQ, &lit, false)? };
+        let clause = unsafe { atom_clause(c, CStr::from_ptr(key_cstr), SCMP_EQ, &lit, false)? };
         if !c.ok {
             return Ok(ptr::null_mut());
         }
@@ -517,7 +517,7 @@ unsafe fn string_parts(
     any: bool,
 ) -> Result<*mut PgList, SiftError> {
     let mut astext = false;
-    let mt = unsafe { unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)? };
+    let mt = unsafe { unnest_member_type_inner(c.p, c.rte, None, &mut astext)? };
     let strings_iter = crate::plan::unnest::host::list_ptrs(strings.as_ptr().cast());
     if strings.is_empty() || strings_iter.len() > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
         return Ok(ptr::null_mut());
@@ -538,7 +538,7 @@ unsafe fn string_parts(
 unsafe fn int_parts(c: &PathCtx<'_>, ints: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<*mut PgList, SiftError> {
     unsafe {
         let mut astext = false;
-        let typ = unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)?;
+        let typ = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
         let ints_iter = crate::plan::unnest::host::list_ptrs(ints.as_ptr().cast());
         let n = ints_iter.len() as i32;
         if ints_iter.len() > SIFT_AGG_XPARTS {

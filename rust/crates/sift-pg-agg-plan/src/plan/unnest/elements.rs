@@ -29,7 +29,7 @@ use crate::plan::unnest::host_plan::agg_node_may_raise;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::rules::sift_agg_table_elem_type;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
@@ -162,18 +162,13 @@ pub fn array_test_ops_inner(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> Result<f64
     let n = crate::plan::host::pg::variable_stats(root.as_ptr().cast(), arr, 1, ARRAY_DEFAULT_ELEMS)?.value;
     Ok(1.0 + n * f64::from(list_len(vals.cast())?))
 }
-pub unsafe fn members_seed_inner(
-    r: *const CSiftAggLeaves,
-    e: &mut CSiftAggXElem,
-    key: *const c_char,
-    att: c_int,
-) -> bool {
+pub unsafe fn members_seed_inner(r: &CSiftAggLeaves, e: &mut CSiftAggXElem, key: Option<&CStr>, att: c_int) -> bool {
     unsafe {
-        let json = crate::guard::opt_slice((*r).json, att as usize + 1);
+        let json = crate::guard::opt_slice(r.json, att as usize + 1);
         if !json[att as usize] {
             return false;
         }
-        e.group_leaf = sift_agg_unnest_group_of(r, att, key);
+        e.group_leaf = sift_agg_unnest_group_of(r, att, key.map_or(ptr::null(), CStr::as_ptr));
         if e.group_leaf < 0 {
             return false;
         }
@@ -181,11 +176,11 @@ pub unsafe fn members_seed_inner(
         true
     }
 }
-fn member_name(p: &CAggPlan, n: NodeOpt<'_>) -> Result<*mut c_char, SiftError> {
+fn member_name_datum(p: &CAggPlan, n: NodeOpt<'_>) -> Result<Option<u64>, SiftError> {
     let ni = node_inspect(n.as_ptr().cast())?;
     if ni.tag != TAG_OPEXPR || list_len(ni.ptrs[0].cast())? != 2 || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD_TEXT
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let (v, k) = (node_inspect(list_first(ni.ptrs[0].cast())?)?, node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?);
     let elem_relid = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
@@ -197,9 +192,9 @@ fn member_name(p: &CAggPlan, n: NodeOpt<'_>) -> Result<*mut c_char, SiftError> {
         || k.i32s[2] != 0
         || k.u32s[0] != TEXTOID
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    text_datum_to_cstr(k.u64s[0])
+    Ok(Some(k.u64s[0]))
 }
 fn counts_nulls(n: *const PgNode, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     let ni = node_inspect(n.cast())?;
@@ -266,11 +261,9 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
         } else {
             inner_e.cast()
         };
-        let name = member_name(p, PgRef::from_raw(inner_e.cast()))?;
-        if name.is_null() {
-            return Ok(None);
-        }
-        let name_bytes = CStr::from_ptr(name).to_bytes();
+        let Some(datum) = member_name_datum(p, PgRef::from_raw(inner_e.cast()))? else { return Ok(None) };
+        let name = CStr::from_ptr(text_datum_to_cstr(datum)?);
+        let name_bytes = name.to_bytes();
         let names_ptr: *mut *mut PgNode = if stream == 0 {
             (&raw mut x.elem_names).cast()
         } else {
@@ -290,8 +283,8 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
             at += 1;
         }
         if at as i32 == el.ncols {
-            let leaf = if el.group_leaf >= 0 && !name.is_null() {
-                sift_agg_unnest_member_leaf(&p.leaves, el.attno, el.group_leaf, core::ffi::CStr::from_ptr(name))
+            let leaf = if el.group_leaf >= 0 {
+                sift_agg_unnest_member_leaf(&p.leaves, el.attno, el.group_leaf, name)
             } else {
                 -1
             };
