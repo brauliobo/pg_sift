@@ -1,6 +1,6 @@
 pub use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT as CSiftSaltedHt};
 use crate::shared::exec_abi_vec::CSiftVec;
-use sift_agg_group::{LOCK_SET_MAX, LockSet};
+use sift_agg_group::LOCK_SET_MAX;
 use sift_vec::VEC_LEN;
 /// C-ABI mirror of `SiftLockSet` in `src/agg/gen/gen.h`.
 #[repr(C)]
@@ -12,6 +12,7 @@ pub struct CSiftLockSet {
     pub v: [i64; LOCK_SET_MAX],
 }
 #[inline]
+#[cfg(feature = "host-pg")]
 fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackSpec>) -> Option<i64> {
     if ht.key_is_wide() {
         if (slot.key[1] & 1) != 0 {
@@ -33,13 +34,14 @@ fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackS
     }
     if slot.key[1] == 0 { Some(slot.key[0] as i64) } else { None }
 }
+#[cfg(feature = "host-pg")]
 pub fn sift_lock_set_build(
     dst: &mut CSiftLockSet,
     table: &CSiftSaltedHt,
     pack: Option<&CSiftPackSpec>,
     int_key0: bool,
 ) {
-    let mut lock_set = LockSet::new();
+    let mut lock_set = sift_agg_group::LockSet::new();
     let (mut keys, mut ok) = (Vec::new(), int_key0);
     if ok {
         for slot in table.groups() {

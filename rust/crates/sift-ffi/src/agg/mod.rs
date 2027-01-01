@@ -1,4 +1,3 @@
-pub use sift_pg_agg_exec as exec;
 pub(crate) mod exec_bind;
 #[cfg(feature = "host-pg")]
 pub(crate) mod rt;

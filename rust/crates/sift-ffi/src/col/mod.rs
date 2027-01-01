@@ -4,12 +4,11 @@ mod f2;
 pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColHost {
     agg: sift_pg_col::host::agg::AggHost {
         #[cfg(feature = "host-pg")]
-        sift_pf_batch: crate::agg::exec::f2::prefetch::sift_pf_batch,
+        sift_pf_batch: sift_pg_agg_exec::f2::prefetch::sift_pf_batch,
         #[cfg(feature = "host-pg")]
-        sift_pf_free: crate::agg::exec::f2::prefetch::sift_pf_free,
+        sift_pf_free: sift_pg_agg_exec::f2::prefetch::sift_pf_free,
         #[cfg(feature = "host-pg")]
-        sift_pf_plan: crate::agg::exec::f2::prefetch::sift_pf_plan,
-        #[cfg(feature = "host-pg")]
+        sift_pf_plan: sift_pg_agg_exec::f2::prefetch::sift_pf_plan,
         #[cfg(feature = "host-pg")]
         sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
         #[cfg(feature = "host-pg")]
