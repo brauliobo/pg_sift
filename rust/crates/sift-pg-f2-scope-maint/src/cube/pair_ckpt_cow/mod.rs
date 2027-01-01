@@ -211,8 +211,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
 pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
     pos as u32
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: *mut CowOverlayState, pos: u32) -> i64 {
-    let p = unsafe { &*arg };
+pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: &mut CowOverlayState, pos: u32) -> i64 {
+    let p = &*arg;
     p.cur_keys[pos as usize]
 }
 unsafe fn cow_walk_blocks_range(

@@ -45,7 +45,7 @@ unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
         let (mut _np, mut _mg, mut src_has_owners) = (0u32, 0u64, false);
         // SAFETY: `sp.source` is non-null and valid for the merge job.
         unsafe {
-            sift_f2a_part_source_info(sp.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
+            sift_f2a_part_source_info(&*sp.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
             return src_has_owners && (&*sp.source).multi_part_ids;
         }
     }
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         if !spec_source.is_null() {
             let mut _np = 0u32;
             let mut _mg = 0u64;
-            sift_f2a_part_source_info(spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
+            sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
         }
         if !jr.part_ids.is_null() && !src_has_owners {
             p.part_owners = jr.part_ids;
@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         if !spec_source.is_null() {
             let mut _np = 0u32;
             let mut _mg = 0u64;
-            unsafe { sift_f2a_part_source_info(spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners) };
+            unsafe { sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners) };
         }
         if !em.part_owners.is_null() || src_has_owners {
             status = unsafe {

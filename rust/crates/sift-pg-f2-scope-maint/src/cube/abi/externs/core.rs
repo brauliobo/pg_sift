@@ -124,9 +124,9 @@ pub unsafe fn sift_f2a_probe_lower_bound(
 pub unsafe fn sift_f2a_probe_lookup_member(
     probe: *const c_void,
     member: i64,
-    first: *mut u64,
-    end: *mut u64,
-    found_out: *mut bool,
+    first: &mut u64,
+    end: &mut u64,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
     let (mut start, mut limit) = (0u64, 0u64);
@@ -135,7 +135,7 @@ pub unsafe fn sift_f2a_probe_lookup_member(
             if let Some(f) = pr.lookup_member { f(pr.arg, member, &raw mut start, &raw mut limit) } else { false }
         })
     }?;
-    unsafe { (*first, *end, *found_out) = (start, limit, found) };
+    (*first, *end, *found_out) = (start, limit, found);
     Ok(())
 }
 #[inline]

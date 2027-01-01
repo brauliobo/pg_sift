@@ -103,7 +103,7 @@ unsafe fn stitch_opt_shard(
             let take = (ft.nkeys - done).min(SHARD_ROOT_BATCH as u32) as usize;
             sift_pg_base::pg::check_interrupts()?;
             (*hr).read_at(ft.root_off + u64::from(done) * rsz, record_bytes_mut(&mut roots[..take]))?;
-            super::read_topk_batch(hr, ft.topk_off, &mut topk_pos, info, &roots[..take], &mut tlens, topk_buf)?;
+            super::read_topk_batch(&mut *hr, ft.topk_off, &mut topk_pos, info, &roots[..take], &mut tlens, topk_buf)?;
             let mut toff = 0usize;
             for (i, r_in) in roots.iter().enumerate().take(take) {
                 let k = done + i as u32;
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         if !jr.await_ranges.is_null() {
             sift_f2a_merge_job_await_ranges(job)?;
         }
-        let info = sift_emit_stream_stitch_info(st);
+        let info = sift_emit_stream_stitch_info(&mut *st);
         let mut io_buf = vec![0u8; SHARD_IO_BUF];
         let mut topk_buf = Vec::new();
         let ftsz = size_of::<SiftParShardFooterC>() as u64;

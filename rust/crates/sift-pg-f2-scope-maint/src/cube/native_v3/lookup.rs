@@ -26,31 +26,29 @@ pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
 pub unsafe fn sift_rs_f2a_v3_part_owner_at(
     m: &crate::cube::abi::SiftScopeMetaC,
     i: u32,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(6);
-        if i >= m.hdr.nparts || m.root_v3.npartitions == 0 {
-            *out = 0;
-            return Ok(());
-        }
-        let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
-        let p_sz = size_of::<ScopePartitionV3C>() as u64;
-        let target_off = runs_base_off(&m.root_v3) + u64::from(i) * run_sz;
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(6);
+    if i >= m.hdr.nparts || m.root_v3.npartitions == 0 {
         *out = 0;
-        let _ = sift_host::sort::try_binary_search_u64(0, m.root_v3.npartitions, |mid| {
-            let sp: ScopePartitionV3C = m.part_dir.get().read(m.root_v3.directory_off + mid * p_sz)?;
-            if target_off < sp.generation_runs_off {
-                Ok(Ordering::Greater)
-            } else if target_off >= sp.generation_runs_off + sp.generation_runs_count * run_sz {
-                Ok(Ordering::Less)
-            } else {
-                *out = sp.partition_id;
-                Ok(Ordering::Equal)
-            }
-        })?;
-        Ok(())
+        return Ok(());
     }
+    let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
+    let p_sz = size_of::<ScopePartitionV3C>() as u64;
+    let target_off = runs_base_off(&m.root_v3) + u64::from(i) * run_sz;
+    *out = 0;
+    let _ = sift_host::sort::try_binary_search_u64(0, m.root_v3.npartitions, |mid| {
+        let sp: ScopePartitionV3C = m.part_dir.get().read(m.root_v3.directory_off + mid * p_sz)?;
+        if target_off < sp.generation_runs_off {
+            Ok(Ordering::Greater)
+        } else if target_off >= sp.generation_runs_off + sp.generation_runs_count * run_sz {
+            Ok(Ordering::Less)
+        } else {
+            *out = sp.partition_id;
+            Ok(Ordering::Equal)
+        }
+    })?;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_v3_copy_parts(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -74,7 +72,7 @@ pub unsafe fn sift_rs_f2a_v3_copy_parts(
     for i in 0..m.hdr.nparts {
         unsafe { *parts.add(i as usize) = part_at(m, i)? };
         if !owners.is_null() {
-            unsafe { sift_rs_f2a_v3_part_owner_at(m, i, owners.add(i as usize)) }?;
+            unsafe { sift_rs_f2a_v3_part_owner_at(m, i, &mut *owners.add(i as usize)) }?;
         }
         if !phys_first.is_null() {
             unsafe { sift_rs_f2a_v3_part_phys_first_at(m, i, &mut *phys_first.add(i as usize)) }?;
@@ -229,34 +227,30 @@ fn sum_entry_cube_lens<T: crate::cube::abi::Record>(
 }
 pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
     m: &crate::cube::abi::SiftScopeMetaC,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(14);
-        if m.is_native_v3() {
-            let cubes_len = m.part_cubes.len();
-            let Some(hdr) = v3_route_hdr(m)? else {
-                *out = cubes_len;
-                return Ok(());
-            };
-            let live = sum_entry_cube_lens::<ScopeKeyPartEntryC>(
-                m.key_part_route.get(),
-                hdr.entries_off,
-                hdr.nentries,
-                |e| e.cube_len,
-            )?;
-            *out = cubes_len.saturating_sub(live);
-            return Ok(());
-        }
-        let Some(hdr) = pcontrib_hdr(m.part_contrib.get())? else {
-            *out = 0;
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(14);
+    if m.is_native_v3() {
+        let cubes_len = m.part_cubes.len();
+        let Some(hdr) = v3_route_hdr(m)? else {
+            *out = cubes_len;
             return Ok(());
         };
         let live =
-            sum_entry_cube_lens::<SiftScopePartContribEntryC>(m.part_contrib.get(), hdr.dir_off, hdr.nentries, |e| {
+            sum_entry_cube_lens::<ScopeKeyPartEntryC>(m.key_part_route.get(), hdr.entries_off, hdr.nentries, |e| {
                 e.cube_len
             })?;
-        *out = hdr.dir_off.saturating_sub(live);
-        Ok(())
+        *out = cubes_len.saturating_sub(live);
+        return Ok(());
     }
+    let Some(hdr) = pcontrib_hdr(m.part_contrib.get())? else {
+        *out = 0;
+        return Ok(());
+    };
+    let live =
+        sum_entry_cube_lens::<SiftScopePartContribEntryC>(m.part_contrib.get(), hdr.dir_off, hdr.nentries, |e| {
+            e.cube_len
+        })?;
+    *out = hdr.dir_off.saturating_sub(live);
+    Ok(())
 }

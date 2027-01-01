@@ -268,38 +268,36 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
         Ok(())
     }
 }
-pub unsafe fn sift_emit_stream_stitch_info(st: *mut SiftEmitStreamState) -> SiftEmitStreamStitchC {
-    unsafe {
-        let s = &mut *st;
-        SiftEmitStreamStitchC {
-            out: s.out,
-            l1_start: s.l1_start,
-            wide: s.wide,
-            pad0: [0; 3],
-            nrings: s.nrings,
-            has_time: s.has_time,
-            has_excl: s.has_excl,
-            pad1: [0; 6],
-            mm_pool: ptr::from_mut(&mut s.mm_pool),
-            l2_pool: ptr::from_mut(&mut s.l2_pool),
-            year_pool: ptr::from_mut(&mut s.year_pool),
-            year_desc_pool: ptr::from_mut(&mut s.year_desc_pool),
-            nyears: &mut s.nyears,
-            day_pool: ptr::from_mut(&mut s.day_pool),
-            day_desc_pool: ptr::from_mut(&mut s.day_desc_pool),
-            ndays: &mut s.ndays,
-            excl_pool: ptr::from_mut(&mut s.excl_pool),
-            excl_key_pool: ptr::from_mut(&mut s.excl_key_pool),
-            excl_year_pool: ptr::from_mut(&mut s.excl_year_pool),
-            excl_month_pool: ptr::from_mut(&mut s.excl_month_pool),
-            excl_db_pool: ptr::from_mut(&mut s.excl_db_pool),
-            nexcl_keys: &mut s.nexcl_keys,
-            nexcl_years: &mut s.nexcl_years,
-            nexcl_months: &mut s.nexcl_months,
-            nexcl_dbs: &mut s.nexcl_dbs,
-            nkeys: &mut s.nkeys,
-            nnodes: &mut s.nnodes,
-        }
+pub unsafe fn sift_emit_stream_stitch_info(st: &mut SiftEmitStreamState) -> SiftEmitStreamStitchC {
+    let s = &mut *st;
+    SiftEmitStreamStitchC {
+        out: s.out,
+        l1_start: s.l1_start,
+        wide: s.wide,
+        pad0: [0; 3],
+        nrings: s.nrings,
+        has_time: s.has_time,
+        has_excl: s.has_excl,
+        pad1: [0; 6],
+        mm_pool: ptr::from_mut(&mut s.mm_pool),
+        l2_pool: ptr::from_mut(&mut s.l2_pool),
+        year_pool: ptr::from_mut(&mut s.year_pool),
+        year_desc_pool: ptr::from_mut(&mut s.year_desc_pool),
+        nyears: &mut s.nyears,
+        day_pool: ptr::from_mut(&mut s.day_pool),
+        day_desc_pool: ptr::from_mut(&mut s.day_desc_pool),
+        ndays: &mut s.ndays,
+        excl_pool: ptr::from_mut(&mut s.excl_pool),
+        excl_key_pool: ptr::from_mut(&mut s.excl_key_pool),
+        excl_year_pool: ptr::from_mut(&mut s.excl_year_pool),
+        excl_month_pool: ptr::from_mut(&mut s.excl_month_pool),
+        excl_db_pool: ptr::from_mut(&mut s.excl_db_pool),
+        nexcl_keys: &mut s.nexcl_keys,
+        nexcl_years: &mut s.nexcl_years,
+        nexcl_months: &mut s.nexcl_months,
+        nexcl_dbs: &mut s.nexcl_dbs,
+        nkeys: &mut s.nkeys,
+        nnodes: &mut s.nnodes,
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(

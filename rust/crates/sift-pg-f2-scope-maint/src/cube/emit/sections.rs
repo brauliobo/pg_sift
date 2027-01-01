@@ -299,7 +299,7 @@ pub unsafe fn sift_emit_parts(em: &mut SiftEmitC, source: *const c_void, parts: 
         emr.parts = parts;
         if !source.is_null() {
             let (mut src_nparts, mut src_max_gen, mut _has_owners) = (0u32, 0u64, false);
-            sift_f2a_part_source_info(source.cast(), &mut src_nparts, &mut src_max_gen, &mut _has_owners);
+            sift_f2a_part_source_info(&*source.cast(), &mut src_nparts, &mut src_max_gen, &mut _has_owners);
             emr.hdr.nparts = src_nparts;
             emr.hdr.max_part_gen = src_max_gen;
         } else {

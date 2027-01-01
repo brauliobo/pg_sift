@@ -394,7 +394,7 @@ pub unsafe fn sift_scope_rings_pick(
 ) -> u32 {
     unsafe {
         let (mut member_leaf, mut time_leaf) = (0i16, 0i16);
-        sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf);
+        sift_f2a_spec_rings_info(&*spec.cast(), &mut member_leaf, &mut time_leaf);
         let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
         for &c in cand {
             if c.leaf >= 0

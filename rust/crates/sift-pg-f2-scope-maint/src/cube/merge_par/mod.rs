@@ -76,7 +76,7 @@ fn format_shard_name(prefix: Option<&core::ffi::CStr>, idx: u32) -> ShardNameBuf
     out
 }
 unsafe fn read_topk_batch(
-    reader: *mut CSiftHandoffReader,
+    reader: &mut CSiftHandoffReader,
     base: u64,
     pos: &mut u64,
     info: &SiftEmitStreamStitchC,
@@ -96,7 +96,7 @@ unsafe fn read_topk_batch(
     if len as usize > buf.len() {
         buf.resize(len as usize, 0);
     }
-    unsafe { (*reader).read_at(base + *pos, &mut buf[..len as usize]) }?;
+    (*reader).read_at(base + *pos, &mut buf[..len as usize])?;
     *pos += u64::from(len);
     Ok(())
 }
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             }
             if !item_st.is_ok() {
                 sift_emit_stream_abort(st_ptr);
-                sift_f2a_handoff_writer_abort(hw.as_mut_ptr().cast());
+                sift_f2a_handoff_writer_abort(&mut *hw.as_mut_ptr().cast());
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(&mut *plan, slot);
                 }
