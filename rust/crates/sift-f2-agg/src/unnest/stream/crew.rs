@@ -17,7 +17,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 /// The rows of whole facts that are worth a batch.
 const TARGET_ROWS: usize = 1024;
 /// Fewer rows than this at the end of a short scan are not worth a thread.
-const MIN_ROWS: usize = 128;
+const CREW_MIN_ROWS: usize = 128;
 const MAX_BATCHES: i32 = 8;
 const MAX_CELLS: u32 = 512;
 const MAX_LONG_CELLS: u32 = 1024;
@@ -311,7 +311,7 @@ impl Sender {
     pub(crate) fn finish<T: StreamTarget>(&mut self, leader: &mut Leader<T>) -> Result<(), Halt> {
         if self.long {
             self.publish_piece(Piece::Last, leader)?;
-        } else if self.stage.rows.len >= MIN_ROWS || self.started && self.stage.rows.len > 0 {
+        } else if self.stage.rows.len >= CREW_MIN_ROWS || self.started && self.stage.rows.len > 0 {
             self.publish(true, leader)?;
         }
         loop {

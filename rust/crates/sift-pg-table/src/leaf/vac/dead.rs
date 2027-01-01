@@ -62,7 +62,7 @@ impl Searched {
 }
 
 const ROW_BYTES: u64 = size_of::<u64>() as u64;
-const MIN_ROWS: u64 = 1024;
+const VAC_MIN_ROWS: u64 = 1024;
 
 pub const fn row_id(block: u32, offset: u16) -> u64 {
     (block as u64) << 16 | offset as u64
@@ -134,7 +134,7 @@ impl<'a> VacuumRows<'a> {
     /// Half of the memory holds the rows, the other half the form in which the indexes look them up.
     fn room(&self) -> u64 {
         let in_memory = (self.max_bytes / 2).min(MAX_ALLOC_SIZE as u64) / ROW_BYTES;
-        in_memory.max(MIN_ROWS).min(self.limit())
+        in_memory.max(VAC_MIN_ROWS).min(self.limit())
     }
 
     /// Asks whether this step may write what removing `rows` can cost, and notes that work is left if not.
