@@ -54,10 +54,11 @@ fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError
 }
 fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
     unsafe {
-        let ho = !p.ops.is_null();
-        let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if ho {
-            let o0 = nodes::store_ops(p.ops.cast());
-            let o1 = nodes::features(p.ops.cast());
+        let store = p.inputs().store;
+        let ho = store.is_some();
+        let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if let Some(store) = store {
+            let o0 = nodes::store_ops(store.as_ptr().cast());
+            let o1 = nodes::features(store.as_ptr().cast());
             (o0[0] != 0, o0[1] != 0, o0[2] != 0, o1[0], o1[1], o1[2], o1[3])
         } else {
             (false, false, false, 0, 0, 0, 0)
@@ -126,6 +127,7 @@ pub fn add_join_path_impl(
         let parse = super::node_ptr(planner.parse());
         let tuples = base.tuples();
         let has_element = inputs.element.is_some();
+        let has_text = inputs.has_text;
         let input_rows = if ap.seed().is_some_and(|seed| seed.elem.semi) {
             pg_rows
         } else {
@@ -155,7 +157,7 @@ pub fn add_join_path_impl(
             sets_groups_raw: sg_raw,
             postgres,
             nparts: ap.spec.parts.count(),
-            has_text: !ap.text.is_null(),
+            has_text,
         });
         if !g_ok {
             return Ok(());
@@ -165,9 +167,10 @@ pub fn add_join_path_impl(
             refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
             return Ok(());
         }
-        if !ap.text.is_null() {
+        if has_text {
             let relid = read::relopt_relid(rel) & 0xFFFF;
-            let tsel = crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_quals.cast(), relid as i32)?;
+            let tsel =
+                crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_filters().as_ptr().cast(), relid as i32)?;
             if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel).map(u64::from)? != 0 {
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
                 crate::plan::pb::refuse::export_agg_refuse(
@@ -181,8 +184,8 @@ pub fn add_join_path_impl(
             }
         }
         let inputs = ap.inputs();
-        let pg_path = if !ap.numeric_fallback.is_null() {
-            ap.numeric_fallback.cast()
+        let pg_path = if let Some(path) = inputs.fallback {
+            path.as_ptr().cast()
         } else if postgres {
             postgres_path_for(
                 inputs.planner,
@@ -229,11 +232,9 @@ pub fn add_join_path_impl(
         let mut agg_rows = input_rows;
         let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
         set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
-        ap.spec.prune_share_ppm = if !ap.scan.is_null() {
-            single_prune_share_ppm(f64::from_bits(nodes::range_prune(ap.scan as *mut sift_abi::PgNode)[0]))
-        } else {
-            0
-        };
+        let scan = super::node_ptr(ap.inputs().price);
+        ap.spec.prune_share_ppm =
+            if !scan.is_null() { single_prune_share_ppm(f64::from_bits(nodes::range_prune(scan)[0])) } else { 0 };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
         if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel.cast(), cp_tot)? || arms_noted {
@@ -243,7 +244,7 @@ pub fn add_join_path_impl(
                     rel.cast(),
                     ap.relid,
                     (&raw mut ap.spec).cast(),
-                    ap.scan.cast(),
+                    scan.cast(),
                     groups,
                     agg_rows,
                     cp.cast(),
@@ -325,7 +326,7 @@ pub fn add_join_path_impl(
             root,
             rel.cast(),
             (&raw const ap.spec) as *mut sift_abi::PgNode,
-            ap.scan as *mut sift_abi::PgNode,
+            scan,
             groups.to_bits(),
             (open_c + extra_startup + passes_extra + spill).to_bits(),
             cp,
@@ -338,7 +339,7 @@ pub fn add_join_path_impl(
                 rel.cast(),
                 out_rel.cast(),
                 (&raw const ap.spec) as *mut sift_abi::PgNode,
-                ap.scan as *mut sift_abi::PgNode,
+                scan,
                 gm.cast(),
                 ap.scan_targets().as_ptr().cast(),
                 having,
@@ -427,11 +428,11 @@ pub fn add_join_path_impl(
 }
 pub fn add_group_path_impl(
     ap: &mut CAggPlan,
-    output_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     group_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     having: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
-    ap.out = output_rel.as_ptr().cast();
+    ap.set_output(output_rel);
     let rows = ap.inputs().base.map_or(0.0, |r| r.rows());
     add_join_path_impl(ap, group_exprs, having, PgListRef::NIL, 0.0, 0.0, rows)
 }

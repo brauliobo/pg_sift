@@ -291,3 +291,237 @@ pub fn zero_col() -> CSiftAggCol {
 pub fn zero_spec() -> CSiftAggSpec {
     FromZeros::new_zeroed()
 }
+
+use crate::plan::bridge::pg::{copy_object, tlist_add};
+use crate::plan::cte::cols_api;
+use crate::plan::host::rewrite as nodes;
+use crate::plan::join::search::exports::agg_spec_ext;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_agg_exec::abi::{cost::CSiftAggAggPrice, win_topn::CSiftStoreOps};
+use sift_pg_base::pg::borrow::{PgArray, PgListRef, PgRef};
+use sift_pg_sys::pg as sys;
+
+pub(crate) struct PlanInputs<'a> {
+    pub planner: Option<PgRef<'a, sys::PlannerInfo>>,
+    pub base: Option<PgRef<'a, sys::RelOptInfo>>,
+    pub output: Option<PgRef<'a, sys::RelOptInfo>>,
+    pub input: Option<PgRef<'a, sys::RelOptInfo>>,
+    pub element: Option<PgRef<'a, sys::RelOptInfo>>,
+    pub series: bool,
+    pub source_index: Option<PgRef<'a, sys::IndexOptInfo>>,
+    pub store: Option<PgRef<'a, CSiftStoreOps>>,
+    pub price: Option<PgRef<'a, CSiftAggAggPrice>>,
+    pub fallback: Option<PgRef<'a, sys::Path>>,
+    pub has_text: bool,
+}
+
+impl CAggPlan {
+    pub(crate) fn inputs(&self) -> PlanInputs<'_> {
+        // SAFETY: the planner owns these optional relations throughout the borrow of the plan.
+        unsafe {
+            PlanInputs {
+                planner: PgRef::from_raw(self.root.cast()),
+                base: PgRef::from_raw(self.rel.cast()),
+                output: PgRef::from_raw(self.out.cast()),
+                input: PgRef::from_raw(self.pg_input.cast()),
+                element: PgRef::from_raw(self.elem_rel.cast()),
+                series: !self.series_rel.is_null(),
+                source_index: PgRef::from_raw(self.index.cast()),
+                store: PgRef::from_raw(self.ops.cast()),
+                price: PgRef::from_raw(self.scan.cast()),
+                fallback: PgRef::from_raw(self.numeric_fallback),
+                has_text: !self.text.is_null(),
+            }
+        }
+    }
+
+    pub(crate) fn seed(&self) -> Option<&CSiftAggExt> {
+        // SAFETY: the seed stays initialized and read-only while compiling its expressions.
+        unsafe { self.xseed.as_ref() }
+    }
+
+    pub(crate) fn scan_targets(&self) -> PgListRef<'_, sys::TargetEntry> {
+        // SAFETY: tlist_add builds this list of target entries in the plan context.
+        unsafe { PgListRef::from_raw(self.scan_tlist.cast()) }
+    }
+
+    pub(crate) fn for_relation(
+        root: PgRef<'_, sys::PlannerInfo>,
+        base: PgRef<'_, sys::RelOptInfo>,
+        output: PgRef<'_, sys::RelOptInfo>,
+    ) -> Self {
+        Self {
+            root: root.as_ptr().cast(),
+            rel: base.as_ptr().cast(),
+            out: output.as_ptr().cast(),
+            batch_ok: true,
+            ..Self::zero()
+        }
+    }
+
+    pub(crate) fn set_output(&mut self, output: PgRef<'_, sys::RelOptInfo>) {
+        self.out = output.as_ptr().cast();
+    }
+
+    pub(crate) fn choose_numeric_path(&mut self) -> Result<(), SiftError> {
+        // SAFETY: the fact planner receives the current plan for this call.
+        self.spec.exact_numeric_paths =
+            unsafe { crate::ile::jsonb::sift_agg_fact_numeric_paths(ptr::from_mut(self).cast())? }.cast();
+        self.numeric_fallback = if self.spec.exact_numeric_paths.is_null() {
+            ptr::null_mut()
+        } else {
+            crate::plan::rewrites::path_build::postgres_join_path_impl(self)?.cast()
+        };
+        if self.numeric_fallback.is_null() {
+            self.spec.exact_numeric_paths = ptr::null_mut();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_leaves(&mut self, leaves: PgListRef<'_, sys::Node>) {
+        self.part_leaves = leaves.as_ptr().cast();
+    }
+
+    pub(crate) fn table_attributes(&self) -> &[i16] {
+        // SAFETY: table binding installs one attribute per schema column, or no map.
+        unsafe { sift_pg_base::guard::opt_slice(self.tab_att, self.sch.natts.max(0) as usize) }
+    }
+
+    pub(crate) fn column_count(&self) -> i32 {
+        if self.colrel.is_null() { self.sch.natts } else { nodes::column_relation(self.colrel.cast())[1] as i32 }
+    }
+
+    pub(crate) fn retain_source(&mut self, parent: PgRef<'_, sys::RelOptInfo>) -> Result<(), SiftError> {
+        use crate::plan::host::rewrite::set;
+        use sift_pg_base::pg::McxtOps;
+        // SAFETY: copy the live partition bindings into the current context before releasing their owner.
+        unsafe {
+            let cx = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+            if let Some(ix) = self.inputs().source_index {
+                let cp = crate::plan::host::pg::make_or_copy(25, ix.as_ptr().cast())?;
+                set::index_expressions(
+                    cp,
+                    copy_object(ix.indpred().as_ptr().cast())?,
+                    copy_object(ix.indexprs().as_ptr().cast())?,
+                );
+                let keys = ix.key_columns();
+                let dst = cx.alloc_zeroed_slice::<i32>(keys.len())?;
+                for (slot, key) in dst.iter_mut().zip(keys.iter()) {
+                    *slot = key;
+                }
+                set::index_keys(cp, dst.as_mut_ptr().cast());
+                self.index = cp.cast();
+            }
+            if !self.tab_att.is_null() {
+                let attrs = sift_pg_base::guard::opt_slice(self.tab_att, (parent.max_attr() as usize).max(1));
+                self.tab_att = cx.alloc_slice(attrs)?.as_ptr();
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn intersect_store(&mut self, oid: u64, table: u64) -> Result<(), SiftError> {
+        use crate::hooks::{store_caps_intersect, store_ops_for_oid};
+        let cx = crate::plan::host::snapshot::planner_settings().current_context;
+        let ops = store_ops_for_oid(oid as u32, table != 0)?;
+        self.ops = unsafe { store_caps_intersect(self.ops, ops.cast(), cx.cast())? };
+        Ok(())
+    }
+
+    pub(crate) fn clear_refusal(&mut self) {
+        self.why = AGG_REFUSE_NONE;
+        self.why_at = ptr::null_mut();
+    }
+
+    pub(crate) fn begin_compile(
+        &mut self,
+        exprs: PgListRef<'_, sys::Node>,
+        having: Option<PgRef<'_, sys::Node>>,
+    ) -> Result<(), SiftError> {
+        let ext = agg_spec_ext(self)?;
+        let jmem = self.spec.jmembers;
+        self.spec = zero_spec();
+        self.spec.relid = self.relid;
+        self.spec.is_table = self.is_table;
+        self.spec.ext = ext.cast();
+        self.spec.jmembers = jmem;
+        let cx = crate::plan::host::snapshot::planner_settings().current_context;
+        self.freg = crate::plan::pb::core::freg_create_rs(cx.cast())?.cast();
+        self.scan_tlist = ptr::null_mut();
+        self.gen_vars = ptr::null_mut();
+        self.text_quals = ptr::null_mut();
+        self.text_queries = ptr::null_mut();
+        self.scan_lookup = ptr::null_mut();
+        self.text = ptr::null_mut();
+        self.clear_refusal();
+        self.jexpr_order = 0;
+        self.jexpr_last_order = 0;
+        self.jexpr_unordered = false;
+        self.cuts = crate::plan::pb::misc_plan::export_slice_cuts(
+            exprs.as_ptr().cast(),
+            having.map_or(ptr::null_mut(), |h| h.as_ptr().cast()),
+        )?
+        .cast();
+        Ok(())
+    }
+
+    pub(crate) fn append_target(&mut self, expr: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
+        tlist_add(&mut self.scan_tlist, copy_object(expr.as_ptr().cast())?, ptr::null_mut(), false)?;
+        Ok(())
+    }
+
+    pub(crate) fn dimensions(&self) -> PgListRef<'_, sys::RelOptInfo> {
+        // SAFETY: dim_rels is the planner's ordered list of dimension relations.
+        unsafe { PgListRef::from_raw(self.dim_rels.cast()) }
+    }
+
+    pub(crate) fn cut_list(&self) -> PgListRef<'_, sys::Node> {
+        // SAFETY: export_slice_cuts builds a list of expressions in this planner context.
+        unsafe { PgListRef::from_raw(self.cuts.cast()) }
+    }
+
+    pub(crate) fn text_filters(&self) -> PgListRef<'_, sys::Node> {
+        // SAFETY: the text qualifiers belong to the plan until the next compile.
+        unsafe { PgListRef::from_raw(self.text_quals.cast()) }
+    }
+
+    pub(crate) fn install_keys(&mut self, bits: sift_pg_base::pg::PgSlice<'_, i32>) -> Result<(), SiftError> {
+        if self.inputs().planner.is_some_and(|r| r.processed_group_clause().len() > bits.len()) {
+            return Err(SiftError::invariant("missing group key slots"));
+        }
+        self.key_bit = bits.leak().as_mut_ptr();
+        Ok(())
+    }
+    pub(crate) fn key_index(&self, sref: u32) -> Option<i32> {
+        let groups = self.inputs().planner?.processed_group_clause();
+        let i = groups.iter().position(|n| {
+            n.and_then(|n| n.cast::<sys::SortGroupClause>()).is_some_and(|c| c.tle_sort_group_ref() == sref)
+        })?;
+        // SAFETY: compile_keys initializes at least the processed group clause prefix.
+        unsafe { PgArray::from_raw(self.key_bit, groups.len() as i32) }.get(i).filter(|&k| k >= 0)
+    }
+
+    pub(crate) fn relation_input(&self) -> Result<CSiftAggRel, SiftError> {
+        let relid = self.inputs().base.map_or(0, |r| r.relid() & 0xffff);
+        let notnull = cols_api::plan_rows_notnull_rs(ptr::from_ref(self).cast_mut().cast())?;
+        let int_casts = if !self.ops.is_null() {
+            let jbits = nodes::features(self.ops.cast())[2];
+            let has_j = nodes::store_ops(self.ops.cast())[2] != 0;
+            has_j && ((jbits >> 2) & 1) != 0 && (self.members || (jbits & 1) != 0)
+        } else {
+            false
+        };
+        Ok(CSiftAggRel {
+            relid,
+            reloid: self.relid,
+            index: self.index.cast(),
+            colrel: self.colrel,
+            table: if self.is_table { &raw const self.sch } else { ptr::null() },
+            ops: self.ops,
+            notnull: notnull.cast_const().cast(),
+            numeric_paths: false,
+            int_casts,
+        })
+    }
+}

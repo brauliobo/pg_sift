@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan, store_caps_intersect, store_ops_for_oid};
+use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan};
 use crate::ile::host_spec::sift_agg_spec_renames;
 use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR, agg_kind_distinct,
@@ -19,7 +19,6 @@ use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -147,8 +146,8 @@ fn pt_ext_dispatch(
                     set::index_expressions(ap, indpred, indexprs);
                     out = [u64::from(ok), (ap) as usize as u64, i0[1] & 0xFFFF, 0];
                 } else if c == 2 {
-                    let ik = crate::pg::node_ptr(nodes::index_columns(a.cast())[0]);
-                    out[0] = (*ik.cast::<c_int>().add((b as usize as u64) as usize)) as u32 as u64;
+                    let Some(ix) = PgRef::<sys::IndexOptInfo>::from_raw(a.cast()) else { return Ok(out) };
+                    out[0] = ix.key_columns().get(b_u as usize).unwrap_or_default() as u32 as u64;
                 } else if c == 3 {
                     let dst = palloc(in_i32.len() * 4)?;
                     sift_pg_base::guard::write_slice(dst.cast::<i32>(), in_i32.as_ref());
@@ -272,13 +271,8 @@ fn pt_ext_dispatch(
                     let sf = nodes::relation_source(a);
                     let p: *mut CAggPlan = if !b.is_null() { b.cast() } else { &raw mut *pc.scratch };
                     let rel = crate::pg::node_ptr(invoke::source_open(sf[0], sf[1])?);
-                    let mut blank = CAggPlan::zero();
-                    blank.root = pc.root.as_ptr().cast();
-                    blank.rel = pc.parent.as_ptr().cast();
-                    blank.out = pc.out.as_ptr().cast();
-                    blank.pg_derive = c != 0;
-                    blank.batch_ok = true;
-                    *p = blank;
+                    *p = CAggPlan::for_relation(pc.root, pc.parent, pc.out);
+                    (*p).pg_derive = c != 0;
                     pc.last_sig.clear();
                     let bound = crate::ile::keys_src::plan_bind_impl(p.cast(), a.cast(), rel)?;
                     if bound {
@@ -289,13 +283,11 @@ fn pt_ext_dispatch(
                         };
                     }
                     let _ = invoke::source_close(rel, sf[1])?;
-                    let ix = (*p).index;
                     out[0] = u64::from(bound);
                     out[1] = pc.last_sig.len() as u64;
-                    if !ix.is_null() {
-                        let i0 = nodes::index(ix.cast());
-                        out[2] = i0[2];
-                        out[3] = i0[3];
+                    if let Some(ix) = (*p).inputs().source_index {
+                        out[2] = ix.indexprs().as_ptr() as u64;
+                        out[3] = ix.indpred().as_ptr() as u64;
                     }
                     let n = pc.last_sig.len();
                     if bound && n > 0 && n <= io_u8.len() {
@@ -316,7 +308,8 @@ fn pt_ext_dispatch(
                 ap.spec.date_range_raises = false;
                 ap.spec.fuse_paths_flags = 0;
                 if ok {
-                    let (quiet, range_raises) = fuse_plan_ok_impl(ap.root, &raw const ap.spec)?;
+                    let (quiet, range_raises) =
+                        fuse_plan_ok_impl(super::node_ptr(ap.inputs().planner).cast(), &raw const ap.spec)?;
                     ap.spec.may_raise = !quiet;
                     ap.spec.date_range_raises = range_raises;
                 } else {
@@ -331,7 +324,7 @@ fn pt_ext_dispatch(
                     sp.relid = 0;
                     sp.is_table = false;
                     let pk = crate::ile::host_spec::spec_pack_impl(&raw const sp)?;
-                    out[1] = (list_make2((pk) as usize as u64, (ap.scan_tlist) as usize as u64)?) as usize as u64;
+                    out[1] = (list_make2((pk) as usize as u64, ap.scan_targets().as_ptr() as u64)?) as usize as u64;
                 }
             }
             708 => {
@@ -342,21 +335,15 @@ fn pt_ext_dispatch(
                 } else if sa[1] != 0 {
                     true
                 } else {
-                    let ia0 = nodes::index(sa[2] as *const _);
-                    let ib0 = nodes::index(sb[2] as *const _);
-                    let nc_a = (ia0[1] & 0xFFFF) as usize;
-                    let nk_a = ((ia0[1] >> 16) & 0xFFFF) as usize;
-                    let nc_b = (ib0[1] & 0xFFFF) as usize;
-                    let nk_b = ((ib0[1] >> 16) & 0xFFFF) as usize;
-                    if nc_a != nc_b || nk_a != nk_b {
-                        false
-                    } else {
-                        let ia1 = nodes::index_columns(sa[2] as *const _);
-                        let ib1 = nodes::index_columns(sb[2] as *const _);
-                        sift_pg_base::guard::opt_slice(u2p::<i32>(ia1[0]), nc_a)
-                            == sift_pg_base::guard::opt_slice(u2p::<i32>(ib1[0]), nc_b)
-                            && sift_pg_base::guard::opt_slice(u2p::<u32>(ia1[1]), nk_a)
-                                == sift_pg_base::guard::opt_slice(u2p::<u32>(ib1[1]), nk_b)
+                    let index = |word| PgRef::<sys::IndexOptInfo>::from_raw(u2p(word));
+                    match (index(sa[2]), index(sb[2])) {
+                        (Some(x), Some(y)) => {
+                            x.ncolumns() == y.ncolumns()
+                                && x.nkeycolumns() == y.nkeycolumns()
+                                && x.key_columns().iter().eq(y.key_columns().iter())
+                                && x.key_opfamilies().iter().eq(y.key_opfamilies().iter())
+                        }
+                        _ => false,
                     }
                 };
                 out[0] = u64::from(same);
@@ -367,30 +354,7 @@ fn pt_ext_dispatch(
                 };
                 let f = &mut *a.cast::<CAggPlan>();
                 if c < 0 {
-                    if !f.index.is_null() {
-                        let ix = f.index.cast::<sift_abi::HostIndexOptInfo>();
-                        let cp = (crate::plan::host::pg::make_or_copy(25, ix.cast::<sift_abi::PgNode>())?)
-                            .cast::<sift_abi::HostRel>();
-                        let i0 = nodes::index(ix.cast_const());
-                        let i1 = nodes::index_columns(ix.cast_const());
-                        let ncolumns = (i0[1] & 0xFFFF) as usize;
-                        set::index_expressions(
-                            cp.cast(),
-                            copy_object(crate::pg::node_ptr(i0[3]))?,
-                            copy_object(crate::pg::node_ptr(i0[2]))?,
-                        );
-                        let ik = palloc(ncolumns * 4)?;
-                        sift_pg_base::guard::copy_opt(u2p::<i32>(i1[0]), ik.cast::<i32>(), ncolumns);
-                        set::index_keys(cp.cast(), ik);
-                        f.index = cp.cast();
-                    }
-                    if !f.tab_att.is_null() {
-                        let max_a = ((nodes::relation(pc.parent.as_ptr().cast())[0] >> 32) & 0xFFFF) as i16 as usize;
-                        let by = max_a.max(1) * 2;
-                        let cp = palloc(by)?;
-                        sift_pg_base::guard::copy_opt(f.tab_att.cast::<u8>(), cp.cast::<u8>(), by);
-                        f.tab_att = cp.cast();
-                    }
+                    f.retain_source(pc.parent)?;
                     let _ = crate::plan::host::pg::delete_context(b)?;
                     pg_try_call(|| {
                         sift_agg_part_prune_plan(
@@ -403,12 +367,10 @@ fn pt_ext_dispatch(
                 } else {
                     let n = in_u64.len();
                     let mut parts = Vec::with_capacity(n);
-                    let cur_cx = snapshot::planner_settings().current_context;
                     for &sp in in_u64 {
                         let sf = nodes::relation_source(crate::pg::node_ptr(sp));
                         parts.push(CSiftAggPart { relid: sf[0] as u32, is_table: sf[1] != 0 });
-                        let ops_k = store_ops_for_oid(sf[0] as u32, sf[1] != 0)?.cast_mut().cast::<sift_abi::PgNode>();
-                        f.ops = store_caps_intersect(f.ops.cast(), ops_k.cast(), cur_cx.cast())?.cast();
+                        f.intersect_store(sf[0], sf[1])?;
                     }
                     let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;
@@ -445,7 +407,7 @@ fn pt_ext_dispatch(
                 if c == 1 {
                     out[0] = (pc.first.cast::<sift_abi::PgNode>()) as usize as u64;
                 } else if c == 2 {
-                    (*a.cast::<CAggPlan>()).part_leaves = b.cast();
+                    (*a.cast::<CAggPlan>()).set_leaves(PgListRef::from_raw(b.cast()));
                     pc.stmt.add(&mut *a.cast())?;
                 } else {
                     let (srcs_typed, nsrc) =
@@ -454,11 +416,7 @@ fn pt_ext_dispatch(
                     for i in 0..nsrc {
                         let sp = nodes::source_at(srcs, i as u64);
                         let sf = nodes::relation_source(sp);
-                        let mut p = CAggPlan::zero();
-                        p.root = pc.root.as_ptr().cast();
-                        p.rel = pc.parent.as_ptr().cast();
-                        p.out = pc.out.as_ptr().cast();
-                        p.batch_ok = true;
+                        let mut p = CAggPlan::for_relation(pc.root, pc.parent, pc.out);
                         let rel = crate::pg::node_ptr(invoke::source_open(sf[0], sf[1])?);
                         if crate::ile::keys_src::plan_bind_impl((&raw mut p).cast(), sp.cast(), rel)?
                             && pc.stmt.compile(&mut p)?
@@ -563,7 +521,8 @@ fn run_part_plan(
     {
         return Ok(0);
     }
-    first.part_leaves = u2p(leaves);
+    // SAFETY: entry 20 returns the planner-owned partition list.
+    first.set_leaves(unsafe { PgListRef::from_raw(u2p(leaves)) });
     Ok(leaves)
 }
 pub fn partition_paths_impl(
@@ -586,7 +545,7 @@ pub fn partition_paths_impl(
             ((&raw const first.spec) as *mut sift_abi::PgNode) as usize as u64,
         ],
     )? != 0;
-    if let Some(out) = output_rel.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) }) {
+    if let Some(out) = output_rel {
         let having = extra.and_then(|v| unsafe { PgRef::from_raw(nodes::group_having(v.as_ptr().cast())[0].cast()) });
         add_group_path_impl(&mut first, out, group_exprs_r, having)?;
     }

@@ -17,7 +17,7 @@ use sift_abi::agg::{
 use sift_abi::pg::{DATEOID, INT4OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::borrow::{PgArray, PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs::{sorted_expr, unrelabeled};
 use sift_pg_sys::pg as sys;
 use sift_vec::cte_plan::plan::{AffineKeyPrepareArgs, affine_key_prepare};
@@ -34,7 +34,7 @@ use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 use crate::hooks::{sift_agg_col_order_ok, sift_agg_gen_compile};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel, CSiftAggResolver,
-    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PlanInputs, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL,
     REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR, SAGG_J_INNER_EQUI, SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR,
     TAG_FUNC_EXPR, TAG_GROUPING_FUNC, TAG_NULL_TEST, agg_arg_cmp_type, agg_class, agg_col_class, agg_kind_distinct,
@@ -42,7 +42,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg::{
-    copy_object, expr_type_mod_coll, list_first, list_len, list_make1, list_nth, pg_equal, tag_of, tlist_add,
+    copy_object, expr_type_mod_coll, list_first, list_len, list_make1, list_nth, pg_equal, tag_of,
 };
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR};
@@ -59,66 +59,12 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::unnest_filter_as_case_impl;
 use sift_pg_base::pg::pg_try_call;
 
-pub(super) struct PlanInputs<'a> {
-    pub planner: Option<PgRef<'a, sys::PlannerInfo>>,
-    pub base: Option<PgRef<'a, sys::RelOptInfo>>,
-    pub output: Option<PgRef<'a, sys::RelOptInfo>>,
-    pub input: Option<PgRef<'a, sys::RelOptInfo>>,
-    pub element: Option<PgRef<'a, sys::RelOptInfo>>,
-    series: bool,
-}
-
-impl CAggPlan {
-    pub(super) fn inputs(&self) -> PlanInputs<'_> {
-        // SAFETY: the planner owns these optional relations throughout the borrow of the plan.
-        unsafe {
-            PlanInputs {
-                planner: PgRef::from_raw(self.root.cast()),
-                base: PgRef::from_raw(self.rel.cast()),
-                output: PgRef::from_raw(self.out.cast()),
-                input: PgRef::from_raw(self.pg_input.cast()),
-                element: PgRef::from_raw(self.elem_rel.cast()),
-                series: !self.series_rel.is_null(),
-            }
-        }
-    }
-
-    pub(super) fn seed(&self) -> Option<&CSiftAggExt> {
-        // SAFETY: the seed stays initialized and read-only while compiling its expressions.
-        unsafe { self.xseed.as_ref() }
-    }
-
-    pub(super) fn scan_targets(&self) -> PgListRef<'_, sys::TargetEntry> {
-        // SAFETY: tlist_add builds this list of target entries in the plan context.
-        unsafe { PgListRef::from_raw(self.scan_tlist.cast()) }
-    }
-}
-
 fn piped(x: &CSiftAggExt) -> bool {
     x.ndims > 0 || x.series.lo > 0
 }
 
 pub fn plan_rel_impl(ap: &CAggPlan) -> Result<CSiftAggRel, SiftError> {
-    let relid = ap.inputs().base.map_or(0, |r| r.relid() & 0xffff);
-    let notnull = cols_api::plan_rows_notnull_rs(ptr::from_ref(ap).cast_mut().cast())?;
-    let int_casts = if !ap.ops.is_null() {
-        let jbits = nodes::features(ap.ops.cast())[2];
-        let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
-        has_j && ((jbits >> 2) & 1) != 0 && (ap.members || (jbits & 1) != 0)
-    } else {
-        false
-    };
-    Ok(CSiftAggRel {
-        relid,
-        reloid: ap.relid,
-        index: ap.index.cast(),
-        colrel: ap.colrel,
-        table: if ap.is_table { &raw const ap.sch } else { ptr::null() },
-        ops: ap.ops,
-        notnull: notnull.cast_const().cast(),
-        numeric_paths: false,
-        int_casts,
-    })
+    ap.relation_input()
 }
 
 pub(super) fn scan_tlist_has(
@@ -143,8 +89,7 @@ pub fn add_scan_var(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>) -> Result<(), 
     if scan_tlist_has(ap.scan_targets(), e_r)? {
         return Ok(());
     }
-    tlist_add(&mut ap.scan_tlist, copy_object(e_r.as_ptr().cast())?, ptr::null_mut(), false)?;
-    Ok(())
+    ap.append_target(e_r)
 }
 
 fn push_func(ap: &mut CAggPlan, func: CSiftAggFunc) -> Result<(), SiftError> {
@@ -244,8 +189,7 @@ fn distinct_counts_rows(
     }
     let Some(root) = inputs.planner else { return Ok(false) };
     let Some(parse) = root.parse() else { return Ok(false) };
-    // SAFETY: dim_rels is the planner's ordered list of dimension relations.
-    let dims = unsafe { PgListRef::from_raw(ap.dim_rels.cast()) };
+    let dims = ap.dimensions();
     for clause in root.processed_group_clause().of::<sys::SortGroupClause>() {
         let Some(e) = sorted_expr(clause, parse.target_list())? else { continue };
         if let Some(var) = unrelabeled(e).and_then(|n| n.cast::<sys::Var>())
@@ -519,15 +463,6 @@ fn compile_agg_gen(ap: &mut CAggPlan, a_r: PgRef<'_, sys::Node>) -> Result<bool,
     Ok(true)
 }
 
-pub(super) fn key_index_of(ap: &CAggPlan, sref: u32) -> Option<i32> {
-    let groups = ap.inputs().planner?.processed_group_clause();
-    let i = groups.iter().position(|n| {
-        n.and_then(|n| n.cast::<sys::SortGroupClause>()).is_some_and(|c| c.tle_sort_group_ref() == sref)
-    })?;
-    // SAFETY: compile_keys initializes at least the processed group clause prefix.
-    unsafe { PgArray::from_raw(ap.key_bit, groups.len() as i32) }.get(i).filter(|&k| k >= 0)
-}
-
 fn compile_grouping(ap: &mut CAggPlan, gf: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let Some(group) = gf.cast::<sys::GroupingFunc>() else { return Ok(false) };
     let refs = group.refs();
@@ -536,7 +471,7 @@ fn compile_grouping(ap: &mut CAggPlan, gf: PgRef<'_, sys::Node>) -> Result<bool,
     }
     let mut f = CSiftAggFunc { nargs: refs.len() as i32, key: [0; SIFT_AGG_MAX_KEYS] };
     for (dst, r) in f.key.iter_mut().zip(refs) {
-        let Some(k) = key_index_of(ap, r as u32) else { return Ok(false) };
+        let Some(k) = ap.key_index(r as u32) else { return Ok(false) };
         *dst = k;
     }
     let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -564,7 +499,7 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
                 continue;
             }
             if t == TAG_AGGREF {
-                n = crate::plan::pb::misc::cut_find_rs(ap.cuts.cast(), n)?;
+                n = crate::plan::pb::misc::cut_find_rs(ap.cut_list().as_ptr().cast(), n)?;
             }
             let Some(n_r) = PgRef::from_raw(n.cast()) else {
                 continue;

@@ -36,38 +36,35 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
         if connected || (p.is_table && has_gen) {
             return Ok(Vec::new());
         }
-        let sc = if !p.ops.is_null() {
-            crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[3])
-        } else {
-            core::ptr::null_mut()
-        };
+        let inputs = p.inputs();
+        let store = super::node_ptr(inputs.store);
+        let sc =
+            inputs.store.map_or(core::ptr::null_mut(), |ops| crate::pg::node_ptr(nodes::store_ops(ops.as_ptr())[3]));
         let mut s = Vec::with_capacity(512);
-        s.extend_from_slice(&p2u(p.ops).to_le_bytes());
+        s.extend_from_slice(&p2u(store).to_le_bytes());
         s.push(u8::from(p.is_table));
         s.extend_from_slice(&natts.to_le_bytes());
-        if !p.index.is_null() {
-            let ix = p.index.cast::<sift_abi::HostIndexOptInfo>();
-            let i0 = nodes::index(ix.cast_const());
-            let i1 = nodes::index_columns(ix.cast_const());
-            let ncolumns = (i0[1] & 0xFFFF) as i32;
-            let nkeycolumns = ((i0[1] >> 16) & 0xFFFF) as i32;
-            let pred_ok = ((i0[1] >> 32) & 1) as i32;
-            let h0 = util::list_hash_impl(i0[2] as *mut _)?;
-            let h1 = util::list_hash_impl(i0[3] as *mut _)?;
-            for v in [ncolumns, nkeycolumns, pred_ok] {
+        if let Some(ix) = inputs.source_index {
+            let h0 = util::list_hash_impl(ix.indexprs().as_ptr().cast())?;
+            let h1 = util::list_hash_impl(ix.indpred().as_ptr().cast())?;
+            for v in [ix.ncolumns(), ix.nkeycolumns(), i32::from(ix.pred_ok())] {
                 s.extend_from_slice(&v.to_le_bytes());
             }
-            s.extend_from_slice(opt_slice(u2p(i1[0]), ncolumns.max(0) as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[1]), nkeycolumns.max(0) as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[2]), nkeycolumns.max(0) as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[3]), nkeycolumns.max(0) as usize * 4));
+            for key in ix.key_columns().iter() {
+                s.extend_from_slice(&key.to_le_bytes());
+            }
+            for keys in [ix.key_opfamilies(), ix.key_input_types(), ix.key_collations()] {
+                for key in keys.iter() {
+                    s.extend_from_slice(&key.to_le_bytes());
+                }
+            }
             s.extend_from_slice(&h0.to_le_bytes());
             s.extend_from_slice(&h1.to_le_bytes());
         } else {
-            let nm: u16 = if !p.tab_att.is_null() { p.sch.natts as u16 } else { 0 };
-            s.extend_from_slice(&nm.to_le_bytes());
-            if nm != 0 {
-                s.extend_from_slice(opt_slice(p.tab_att.cast(), usize::from(nm) * 2));
+            let attrs = p.table_attributes();
+            s.extend_from_slice(&(attrs.len() as u16).to_le_bytes());
+            for att in attrs {
+                s.extend_from_slice(&att.to_le_bytes());
             }
             if !p.sch.att_opfamily.is_null() && p.sch.natts > 0 {
                 s.extend_from_slice(opt_slice(p.sch.att_opfamily.add(1).cast(), p.sch.natts.max(0) as usize * 4));
@@ -79,8 +76,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
         }
         s.extend_from_slice(&cschema_serialize_vec(Some(&*p.sch.leaves.cast())));
         let sc_read = !sc.is_null() && {
-            let rfn = crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[3]);
-            let readable_fn: *mut sift_abi::PgNode = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);
+            let readable_fn: *mut sift_abi::PgNode = field_pointer(sc, FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
         let fl = [
@@ -107,7 +103,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             s.extend_from_slice(opt_slice(p.sch.leaf_hints, ncols));
         }
         if fl[5] != 0 {
-            let n = if !p.colrel.is_null() { nodes::column_relation(p.colrel.cast())[1] as i32 } else { p.sch.natts };
+            let n = p.column_count();
             s.extend_from_slice(&n.to_le_bytes());
             if n > 0 && !p.leaves.first.is_null() && !p.leaves.nleaves.is_null() && !p.leaves.json.is_null() {
                 s.extend_from_slice(opt_slice(p.leaves.first.add(1).cast(), n.max(0) as usize * 4));

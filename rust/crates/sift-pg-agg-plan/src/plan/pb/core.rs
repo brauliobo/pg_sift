@@ -204,7 +204,7 @@ pub(super) fn card_sample_kept_buf(
     unsafe { sift_rs_card_sample_kept(sv.as_ptr(), &q, kept.as_mut_ptr()) };
     Ok(())
 }
-pub(super) fn freg_create_rs(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(crate) fn freg_create_rs(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
     backend::run::path_properties::freg_own(
