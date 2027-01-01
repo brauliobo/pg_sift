@@ -1,21 +1,23 @@
 use crate::am::col_opts::CSiftKeyOrderItem;
 use crate::col_am::relopts::{COL_RELOPTS, relopt_to_c};
 use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::options::{FORMAT1_ONLY_RELOPTS, SIFT_SUPER_MIN_FAN};
 use sift_col_api::ident_take;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::am::index_options::{
-    sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
+    CSiftColRel, sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
     sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try, sift_r3_opt_expand_key_order_try,
     sift_r3_opt_is_build_fresh_try, sift_r3_opt_key_order_parse_try, sift_r3_opt_read_fields,
     sift_r3_opt_register_one_try, sift_r3_opt_rel_stored_relopts_try, sift_r3_opt_removed_notice_try,
     sift_r3_opt_return_col_check_try, sift_r3_opt_super_fan_max, sift_r3_opt_untransform_try,
 };
 pub use sift_pg_col::host::types::CDefPair;
+use sift_pg_sys::pg::TupleDescData;
 use std::ffi::CString;
 fn projection_syntax_check(value: &str) -> Option<&'static str> {
     let mut rest = value.as_bytes();
@@ -45,8 +47,7 @@ fn row_key_syntax_check(value: &str) -> Result<Option<&'static str>, sift_host::
 }
 fn return_walk_impl(
     opt: &str,
-    r: *mut c_void,
-    desc: *mut sift_abi::PgTupleDesc,
+    mut target: Option<(&mut CSiftColRel, PgRef<'_, TupleDescData>)>,
 ) -> Result<Option<String>, sift_host::SiftError> {
     let trimmed = opt.trim_start_matches(|c: char| c.is_ascii_whitespace());
     if trimmed.is_empty() || trimmed == "off" {
@@ -58,9 +59,9 @@ fn return_walk_impl(
         if name_str.is_empty() {
             return Ok(Some("empty column name".to_owned()));
         }
-        if !r.is_null() {
+        if let Some((rel, desc)) = &mut target {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let status = unsafe { sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr()) }?;
+            let status = unsafe { sift_r3_opt_return_col_check_try(*rel, desc.as_ptr().cast(), c_name.as_ptr()) }?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
             }
@@ -84,7 +85,15 @@ pub unsafe fn sift_rs_col_am_return_walk(
     unsafe {
         let _f = || {
             let s = cstr_str(opt);
-            let res = return_walk_impl(s, r, desc)?;
+            let target = match r.cast::<CSiftColRel>().as_mut() {
+                None => None,
+                Some(rel) => Some((
+                    rel,
+                    PgRef::from_raw(desc.cast())
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing return column descriptor"))?,
+                )),
+            };
+            let res = return_walk_impl(s, target)?;
             let ptr_out = match res {
                 None => ptr::null(),
                 Some(msg) => pg_strdup_in(ptr::null_mut(), msg.as_bytes())?.cast_const(),
@@ -144,7 +153,7 @@ pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char
         }
         let val_str = cstr_str(value);
         if validator_id == 9 {
-            if let Some(reason) = return_walk_impl(val_str, ptr::null_mut(), ptr::null_mut())? {
+            if let Some(reason) = return_walk_impl(val_str, None)? {
                 return Err(raise_pg_err(
                     TABLE_ERR_INVALID_PARAM,
                     &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
@@ -182,7 +191,7 @@ pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char
             }
             let sub = val_str.strip_prefix("auto:").unwrap_or(val_str);
             let (_, _, syn_err) = parse_key_order_sub(sub)?;
-            check_opt_syntax_err(syn_err, opt_name, val_str)?;
+            check_opt_syntax_err((!syn_err.is_null()).then(|| CStr::from_ptr(syn_err)), opt_name, val_str)?;
             return Ok(());
         }
         if validator_id == 15 {
@@ -202,7 +211,7 @@ pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char
             return Ok(());
         }
         let syn_err = sift_r3_opt_check_syntax_try(validator_id, value)?;
-        check_opt_syntax_err(syn_err, opt_name, val_str)
+        check_opt_syntax_err((!syn_err.is_null()).then(|| CStr::from_ptr(syn_err)), opt_name, val_str)
     }
 }
 fn parse_key_order_sub(
@@ -215,9 +224,9 @@ fn parse_key_order_sub(
     unsafe { sift_r3_opt_key_order_parse_try(c_sub.as_ptr(), items.as_mut_ptr(), &mut n, &mut syn_err) }?;
     Ok((items, n, syn_err))
 }
-fn check_opt_syntax_err(syn_err: *const c_char, opt_name: &str, val_str: &str) -> Result<(), sift_host::SiftError> {
-    if !syn_err.is_null() {
-        let why = unsafe { cstr_str(syn_err) };
+fn check_opt_syntax_err(syn_err: Option<&CStr>, opt_name: &str, val_str: &str) -> Result<(), sift_host::SiftError> {
+    if let Some(err) = syn_err {
+        let why = err.to_str().unwrap_or("");
         let msg = if why.starts_with("invalid list of column names:") {
             why.to_owned()
         } else {
@@ -257,9 +266,9 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
         Ok(out)
     }
 }
-fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
+fn warn_f2_deprecated_impl(index: &HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (stored, isnull) = sift_r3_opt_rel_stored_relopts_try(&*index)?;
+        let (stored, isnull) = sift_r3_opt_rel_stored_relopts_try(index)?;
         if isnull {
             return Ok(());
         }
@@ -285,14 +294,17 @@ pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
     index: *mut HostRel,
     before: usize,
 ) -> Result<(), sift_host::SiftError> {
-    warn_f2_deprecated_impl(index, before)
+    warn_f2_deprecated_impl(unsafe { &*index }, before)
 }
 pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    if unsafe { sift_r3_opt_is_build_fresh_try(&*heap, &*index)? } {
-        warn_f2_deprecated_impl(index, 0)?;
+    unsafe {
+        let (heap, index) = (&*heap, &*index);
+        if sift_r3_opt_is_build_fresh_try(heap, index)? {
+            warn_f2_deprecated_impl(index, 0)?;
+        }
     }
     Ok(())
 }

@@ -115,7 +115,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             let hatt = sift_r3_kc_heap_attno(index, d);
             let text = sift_cgord_leaf_text(d);
             let leaf_ok = sift_cgord_leaf_ok(rel.schema, d);
-            let leaf_num = sift_cgord_leaf_numeric(rel.schema, d);
+            let leaf_num = sift_cgord_leaf_numeric(d);
             if d.parent >= 0 || hatt == 0 || !(text || leaf_ok || leaf_num) {
                 continue;
             }

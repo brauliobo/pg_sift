@@ -92,13 +92,13 @@ where
 {
     // SAFETY: the constructor allocates the header and offset table separately in memory.
     unsafe {
-        let d = sift_cdict_plain_begin(memory.as_ptr(), n)
+        let d = sift_cdict_plain_begin(memory, n)
             .as_mut()
             .filter(|d| !d.off.is_null())
             .ok_or_else(|| SiftError::oom("out of memory", String::new()))?;
         sift_pg_base::zero::zero_slice(d.off, n as usize + 1);
         let (room, fill) = offsets(opt_slice_mut(d.off, n as usize + 1))?;
-        if !sift_cdict_plain_bytes(d, d.mcxt, room) || !sift_cdict_plain_valid(d) {
+        if !sift_cdict_plain_bytes(d, room) || !sift_cdict_plain_valid(d) {
             return Err(seg_corrupt(format!("The dictionary of leaf {col} is malformed.")));
         }
         sift_pg_base::zero::zero_slice(d.bytes, d.nbytes);

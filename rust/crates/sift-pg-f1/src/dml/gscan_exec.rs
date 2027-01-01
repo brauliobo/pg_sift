@@ -224,13 +224,15 @@ pub(crate) fn row_tuple_rs(
     drop(_old_mcxt);
     fill_res?;
     let relid = tbl_q(Q_REL_OID, g.rel.as_ptr().cast(), ptr::null(), 0);
-    let tup = crate::table::f2::tuple::form_index_tuple(
-        ptr::from_ref(g.desc).cast_mut(),
-        g.values.as_mut_ptr().cast(),
-        g.isnull.as_mut_ptr().cast(),
-        tid,
-        relid as u32,
-    )?;
+    let tup = unsafe {
+        crate::table::f2::tuple::form_index_tuple(
+            ptr::from_ref(g.desc).cast_mut(),
+            g.values.as_mut_ptr().cast(),
+            g.isnull.as_mut_ptr().cast(),
+            tid,
+            relid as u32,
+        )
+    }?;
     mcxt_reset(Some(g.rowcxt))?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
     unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
@@ -358,7 +360,6 @@ pub(super) unsafe fn gscan_begin_rs(
     snapshot: Option<&HostSnap>,
 ) -> Result<ScanOwner, SiftError> {
     let rel_ptr = rel.as_ptr();
-    let desc_ptr = ptr::from_ref(desc).cast_mut();
     let st_raw = st.as_host();
     let snap_ptr = snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr);
     let point = matches!(dir, GroupDirectory::Point(_));
@@ -402,7 +403,7 @@ pub(super) unsafe fn gscan_begin_rs(
         let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast::<HostMemCtx>();
         let wincxt =
             if point { small(c"sift_table group window")? } else { crate::table::f2::pg::window_context(cxt)?.cast() };
-        let natts = crate::table::f2::leaf_fast::natts(desc_ptr)? as usize;
+        let natts = crate::table::f2::leaf_fast::natts(desc);
         let win_rows =
             sift_rs_f1_gscan_win_rows(point, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64, natts as c_int);
         let mut schemas: Vec<&SiftColSchema> = Vec::new();
@@ -573,7 +574,7 @@ pub(crate) fn gscan_want_rs(
         .map(|attrs| {
             let raw = ptr::from_ref(attrs).cast_mut().cast();
             (1..=gs.natts)
-                .map(|col| crate::table::f2::leaf_fast::attr_member(col as i64, raw).map(|v| v != 0))
+                .map(|col| unsafe { crate::table::f2::leaf_fast::attr_member(col as i64, raw) }.map(|v| v != 0))
                 .collect::<Result<Vec<_>, SiftError>>()
         })
         .transpose()?;

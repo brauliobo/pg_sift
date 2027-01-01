@@ -195,10 +195,9 @@ pub struct CSiftXidAsk {
     pub gone_fxid: u64,
     pub gone: bool,
 }
-/// C-ABI layout matching `SiftHoldOutside` (`table/f2/lock/ffi.h`).
-#[repr(C)]
+/// What taking a row lock needs from outside the stripe of the row.
 #[cfg(feature = "host-pg")]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftHoldOutside {
     pub ask: CSiftXidAsk,
     pub seen: CSiftMxMembers,
@@ -211,7 +210,6 @@ pub struct CSiftHoldOutside {
     pub base: u32,
     pub first: u32,
     pub first_mode: i32,
-    pub grow_lock: *mut sift_pg_base::sys::pg::LWLock,
 }
 #[cfg(feature = "host-pg")]
 pub fn matching_keys<'a, K: Copy + 'a, V: 'a>(

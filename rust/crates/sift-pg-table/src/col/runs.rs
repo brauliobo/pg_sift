@@ -55,12 +55,11 @@ pub fn strip_auto_list(opt: &str) -> (&str, bool) {
     }
     (p, false)
 }
-pub unsafe fn cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub(super) unsafe fn cpagg_dim_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
     unsafe {
-        if s.is_null() || d.is_null() {
+        let Some(sr) = s else {
             return false;
-        }
-        let (sr, dr) = (&*s, &*d);
+        };
         if dr.kind != SIFT_COLK_SCALAR {
             return false;
         }
@@ -75,7 +74,7 @@ pub unsafe fn cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> boo
 }
 pub unsafe fn resolve_auto_leaf_list_c<F>(
     opt: *const c_char,
-    s: *const SiftColSchema,
+    s: Option<&SiftColSchema>,
     names: *const *const c_char,
     leaf: *mut bool,
     auto_out: Option<&mut bool>,
@@ -83,43 +82,32 @@ pub unsafe fn resolve_auto_leaf_list_c<F>(
     bad: *const c_char,
 ) -> *const c_char
 where
-    F: FnMut(*const SiftColSchema, *const SiftColDef) -> bool,
+    F: FnMut(&SiftColSchema, &SiftColDef) -> bool,
 {
     unsafe {
-        let raw = if opt.is_null() {
-            ""
-        } else {
-            match core::str::from_utf8(cstr_bytes(opt)) {
-                Ok(v) => v,
-                Err(_) => return c"invalid list of column names".as_ptr(),
-            }
+        let Ok(raw) = core::str::from_utf8(cstr_bytes(opt)) else {
+            return c"invalid list of column names".as_ptr();
         };
         let (rest, is_auto) = strip_auto_list(raw);
         if let Some(slot) = auto_out {
             *slot = is_auto;
         }
-        let mut nul = Vec::with_capacity(rest.len() + 1);
-        nul.extend_from_slice(rest.as_bytes());
-        nul.push(0);
-        resolve_leaf_list_c(nul.as_ptr().cast::<c_char>(), s, names, leaf, ok, bad)
+        resolve_leaf_list_c(rest.as_bytes(), s, names, leaf, ok, bad)
     }
 }
 pub unsafe fn resolve_leaf_list_c<F>(
-    opt: *const c_char,
-    s: *const SiftColSchema,
+    opt: &[u8],
+    s: Option<&SiftColSchema>,
     names: *const *const c_char,
     leaf: *mut bool,
     mut ok: F,
     bad: *const c_char,
 ) -> *const c_char
 where
-    F: FnMut(*const SiftColSchema, *const SiftColDef) -> bool,
+    F: FnMut(&SiftColSchema, &SiftColDef) -> bool,
 {
     unsafe {
-        if opt.is_null() {
-            return ptr::null();
-        }
-        let Ok(raw) = core::str::from_utf8(cstr_bytes(opt)) else {
+        let Ok(raw) = core::str::from_utf8(opt) else {
             return c"invalid list of column names".as_ptr();
         };
         let mut p = raw.trim_start_matches(|c: char| c.is_ascii_whitespace());
@@ -137,22 +125,13 @@ where
             if name.is_empty() {
                 return c"empty column name".as_ptr();
             }
-            if !s.is_null() {
-                let sr = &*s;
-                let ncols = sr.ncols();
-                let mut found = None;
-                for i in 0..ncols {
-                    let cname = cstr_bytes(*names.add(i));
-                    if cname == name.as_bytes() {
-                        found = Some(i);
-                        break;
-                    }
-                }
-                let Some(c) = found else {
+            if let Some(sr) = s {
+                let names = sift_pg_base::guard::opt_slice(names, sr.ncols());
+                let Some(c) = names.iter().position(|&n| cstr_bytes(n) == name.as_bytes()) else {
                     let msg = format!("\"{name}\" is not a column of the index");
                     return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
                 };
-                if !ok(s, &sr.cols()[c]) {
+                if !ok(sr, &sr.cols()[c]) {
                     return bad;
                 }
                 if !leaf.is_null() {
@@ -201,12 +180,8 @@ pub unsafe fn sift_crun_total(r: *const SiftCRunC) -> u32 {
         sift_crun_bytes(rr.kind, rr.n) + (nlo + nhi) * 16
     }
 }
-pub unsafe fn sift_crun_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_crun_leaf_ok(dr: &SiftColDef) -> bool {
     unsafe {
-        if d.is_null() {
-            return false;
-        }
-        let dr = &*d;
         let has_path = def_has_path(dr);
         if dr.kind != SIFT_COLK_SCALAR
             || dr.parent >= 0
@@ -230,7 +205,7 @@ pub unsafe fn sift_crun_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) 
     }
 }
 pub unsafe fn sift_crun_syntax(opt: *const c_char) -> *const c_char {
-    unsafe { resolve_leaf_list_c(opt, ptr::null(), ptr::null(), ptr::null_mut(), |_, _| true, ptr::null()) }
+    unsafe { resolve_leaf_list_c(cstr_bytes(opt), None, ptr::null(), ptr::null_mut(), |_, _| true, ptr::null()) }
 }
 unsafe fn build_run_vec(def: &SiftColDef, c: &SiftCPaggColC, addr: *const u64, heads: bool) -> Option<Vec<u8>> {
     unsafe {

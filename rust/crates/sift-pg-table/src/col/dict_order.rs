@@ -1,8 +1,8 @@
 use crate::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_len, cdict_slice};
 use crate::host_helpers::host_alloc;
+use crate::views::CDictView;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
     SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
@@ -38,12 +38,8 @@ pub unsafe extern "C" fn sift_cstr_matches(op: c_int, s: *const c_char, len: u32
         }
     }
 }
-pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
+pub unsafe fn cdict_sort(dr: &mut SiftCDictC) {
     unsafe {
-        if d.is_null() {
-            return;
-        }
-        let dr = &mut *d;
         let n = dr.n as usize;
         let mut codes: Vec<u32> = (0..dr.n).collect();
         sift_host::sort::sort_unstable_by(&mut codes[..], &mut |&a, &b| cdict_slice(dr, a).cmp(cdict_slice(dr, b)));
@@ -53,7 +49,7 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         }
         dr.sorted = sorted;
         if let Some(cb) = dr.built {
-            cb(d, dr.built_arg);
+            cb(dr, dr.built_arg);
         }
     }
 }
@@ -109,33 +105,11 @@ unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *co
         sift_cdict_str(d, code, len)
     }
 }
-pub unsafe fn sift_cdict_find_ordered(d: *const SiftCDictC, s: *const c_char, len: u32) -> i64 {
-    unsafe {
-        if d.is_null() {
-            return -1;
-        }
-        let dr = &*d;
-        let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: d.cast() };
-        let val = SiftColValueC {
-            v: s as usize,
-            len,
-            lo: 0,
-            isnull: false,
-            overflow: false,
-            xp: ptr::null(),
-            xplen: 0,
-            tag: 0,
-        };
-        let pos = sift_csorted_bound(&order, &val, false);
-        if pos < dr.n {
-            let mut slen = 0u32;
-            let sp = mem_str(order.ctx, pos, &mut slen);
-            if sift_cstr_cmp(sp, slen, s, len) == 0 {
-                return i64::from(*dr.sorted.add(pos as usize));
-            }
-        }
-        -1
-    }
+pub unsafe fn sift_cdict_find_ordered(d: &SiftCDictC, key: &[u8]) -> i64 {
+    let view = unsafe { CDictView::from_ref(d) };
+    let codes = unsafe { opt_slice(d.sorted, d.n as usize) };
+    let pos = codes.partition_point(|&code| view.entry_bytes(code) < key);
+    codes.get(pos).filter(|&&code| view.entry_bytes(code) == key).map_or(-1, |&code| i64::from(code))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstrs_contains(
@@ -227,7 +201,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         let dr = &mut *d;
         let nw = (dr.n as usize).div_ceil(64);
         if op as u32 == SIFT_COL_CMP_NOTCONTAINS {
-            let count = sift_cdict_match(d, SIFT_COL_CMP_CONTAINS as i32, c, nvals, lut);
+            let count = sift_cdict_match(dr, SIFT_COL_CMP_CONTAINS as i32, c, nvals, lut);
             let words = sift_pg_base::guard::opt_slice_mut(lut, nw);
             for w in words.iter_mut() {
                 *w = !*w;
@@ -260,7 +234,7 @@ pub unsafe extern "C" fn sift_cdict_match(
             let prev = dr.tests;
             dr.tests += 1;
             if prev >= sort_after {
-                cdict_sort(d);
+                cdict_sort(dr);
             }
         }
         let words = sift_pg_base::guard::opt_slice_mut(lut, nw);
@@ -278,7 +252,7 @@ pub unsafe extern "C" fn sift_cdict_match(
             }
             return count;
         }
-        let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: d.cast() };
+        let order = SiftCSortedC { n: dr.n, str_fn: mem_str, ctx: core::ptr::from_ref(dr).cast() };
         let mut from = 0u32;
         let mut to = 0u32;
         sift_csorted_range(&order, op, c, &mut from, &mut to);

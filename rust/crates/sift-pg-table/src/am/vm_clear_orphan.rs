@@ -76,12 +76,12 @@ pub unsafe fn sift_rs_vm_orphan_clear_val(c: *const COrphanCount, seen: *const C
     cnt.orphans.compare_exchange(s.orphans, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 /* ---- Direct C-ABI VM clear, orphan, and metapage exports ---- */
-fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+fn vm_can_clear(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
         let mut status = 0;
-        (vmc_can_clear_try(rel, &mut status))?;
+        (vmc_can_clear_try(&*rel, &mut status))?;
         if status == 2 {
-            let name = cstr_str(sift_pg_tbl_rel_name(rel));
+            let name = cstr_str(sift_pg_tbl_rel_name(rel.as_ptr()));
             return Err(raise_pg_err(
                 TABLE_ERR_OBJ_NOT_PREREQ,
                 &format!("sift_table \"{name}\" has a visibility map that this server cannot log"),
@@ -92,10 +92,10 @@ fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
         Ok(status == 1)
     }
 }
-fn vm_lock_writer(rel: *mut sift_abi::HostRel, stripe: u32) -> Result<(), SiftError> {
+fn vm_lock_writer(rel: &sift_abi::HostRel, stripe: u32) -> Result<(), SiftError> {
     unsafe {
         let (mut loc, mut newly_locked) = (RelFileLocator::default(), false);
-        vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
+        vmc_lock_stripe_try(&*rel, stripe, &mut loc, &mut newly_locked)?;
         if newly_locked {
             let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
             let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
@@ -124,17 +124,17 @@ pub fn sift_tbl_vm_clear_release_cb(is_top_level: bool) -> Result<(), SiftError>
 pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
     unsafe {
         tbl_pg_void(rel, || {
-            if !vm_can_clear(rel)? {
+            if !vm_can_clear(&*rel)? {
                 return Ok(());
             }
             let (mut xid, mut loc) = (0u64, RelFileLocator::default());
-            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
+            vmc_clear_one_try(&*rel, vblock, &mut xid, &mut loc, 0)?;
             let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
-            vm_lock_writer(rel, stripe)?;
+            vm_lock_writer(&*rel, stripe)?;
             if sift_rs_vm_clear_batch_hit(loc, xid, vblock) {
                 return Ok(());
             }
-            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;
+            vmc_clear_one_try(&*rel, vblock, &mut xid, &mut loc, 1)?;
             sift_rs_vm_clear_batch_mark(vblock);
             Ok(())
         });
@@ -146,17 +146,17 @@ pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut sift_abi::HostRel, ranges: *mut
     }
     unsafe {
         tbl_pg_void(rel, || {
-            if !vm_can_clear(rel)? {
+            if !vm_can_clear(&*rel)? {
                 return Ok(());
             }
             let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n.max(0) as usize), n);
             let smask = sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
             for s in 0..SIFT_VM_LOCK_SLOTS {
                 if (smask & (1u32 << s)) != 0 {
-                    vm_lock_writer(rel, s)?;
+                    vm_lock_writer(&*rel, s)?;
                 }
             }
-            let mut map = VmClear::begin(rel)?;
+            let mut map = VmClear::begin(&*rel)?;
             sift_rs_f2_vm_clear_pages(opt_slice(ranges.cast(), merged.max(0) as usize), |base, words| {
                 map.page(base, words)
             })
@@ -209,7 +209,7 @@ pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut sift_abi::HostRel) -> CSiftVmOrp
     let mut seen = CSiftVmOrphanSeen::default();
     unsafe {
         let db = vmo_my_db();
-        let relid = vmo_relid(rel);
+        let relid = vmo_relid(&*rel);
         let h = vm_orphan_hash(db, relid);
         if vmo_ensure(db, relid, h) {
             let _ = vmo_visit(db, relid, h, false, orphan_read_cb, (&raw mut seen).cast());
@@ -224,7 +224,7 @@ pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut sift_abi::HostRel, seen: CSiftV
     let mut a = OrphanClearArg { seen, cleared: false };
     unsafe {
         let db = vmo_my_db();
-        let relid = vmo_relid(rel);
+        let relid = vmo_relid(&*rel);
         let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), false, orphan_clear_cb, (&raw mut a).cast());
     }
     a.cleared
@@ -234,7 +234,7 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {
             vm_store_try(
-                rel,
+                &*rel,
                 VmDesiredMeta {
                     enable_vm: false,
                     counts: false,
@@ -250,7 +250,7 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
 }
 pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut sift_abi::HostRel) {
     unsafe {
-        sift_tbl_vm_orphan_note(vmo_relid(rel));
+        sift_tbl_vm_orphan_note(vmo_relid(&*rel));
         sift_vm_mark_orphans(rel);
     }
 }

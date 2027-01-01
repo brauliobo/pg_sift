@@ -94,8 +94,8 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     }
                     crate::table::f2::pg::end_index_scan(iscan)?;
                 } else if (mode & 15) == 3 {
-                    let nk = mode >> 4;
-                    let ks = crate::table::f2::tuple::sort_keys(nk, old_table.cast(), att.as_mut_ptr().cast())?;
+                    let nk = (mode >> 4) as usize;
+                    let ks = crate::table::f2::tuple::sort_keys(&*old_table, &att[..nk])?;
                     let (sort, in_slot) = (ks.sort, ks.slot);
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     while let Some(rv) = scan_next_stored_rs(SiftTblScan::from_raw(scan))? {
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                     }
                     let out_slot =
-                        crate::table::f2::tuple::sort_finish(old_table.cast(), scan.cast(), sort, in_slot.cast())?;
+                        crate::table::f2::tuple::sort_finish(&*old_table, scan.cast(), sort, in_slot.cast())?;
                     loop {
                         let gt = crate::table::f2::pg::get_slot(sort.cast(), out_slot.cast())?;
                         if !gt.ok {

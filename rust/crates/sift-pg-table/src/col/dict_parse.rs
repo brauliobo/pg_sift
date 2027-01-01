@@ -1,4 +1,4 @@
-use crate::col::dict::{DICT_MINCAP, SiftCDictC, sift_cdict_create, sift_cdict_plain_valid};
+use crate::col::dict::{DICT_MINCAP, SiftCDictC, sift_cdict_plain_valid};
 use crate::col::dict_ser::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP,
     DICT_LOOKUP, DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN, DICT_STRS, count_head, count_nb, hash_slots,
@@ -12,41 +12,48 @@ use sift_codec::decode_strs;
 use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
 use sift_pg_base::c::CAbiHost;
 use sift_pg_base::colz;
-unsafe fn adopt_dict(mcxt: *mut HostMemCtx, n: u32, off: *mut u32, bytes: *mut u8, nbytes: usize) -> *mut SiftCDictC {
-    unsafe {
-        if off.is_null() || bytes.is_null() {
-            return ptr::null_mut();
+struct ParsedDict<'a>(&'a mut SiftCDictC);
+
+impl Drop for ParsedDict<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            host_free(self.0.sorted);
+            host_free(self.0.bytes);
+            host_free(self.0.off);
+            host_free(self.0);
         }
-        if *off != 0 {
-            return ptr::null_mut();
-        }
-        let d_ptr = sift_cdict_create(mcxt);
-        if d_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let d = &mut *d_ptr;
-        host_free(d.off);
-        host_free(d.bytes);
-        d.n = n;
-        d.cap = n.max(DICT_MINCAP);
-        d.off = off;
-        d.nbytes = sift_pg_base::guard::opt_slice(off, (n as usize) + 1)[n as usize] as usize;
-        d.bytescap = nbytes.max(256);
-        d.bytes = bytes;
-        if d.nbytes != nbytes || !sift_cdict_plain_valid(d_ptr) {
-            d.off = ptr::null_mut();
-            d.bytes = ptr::null_mut();
-            host_free(d_ptr);
-            return ptr::null_mut();
-        }
-        d_ptr
     }
 }
-unsafe fn parse_blocks(
-    mcxt: *mut HostMemCtx,
+impl<'a> ParsedDict<'a> {
+    unsafe fn new(mcxt: Option<&'a HostMemCtx>, n: u32, nbytes: usize) -> Option<Self> {
+        unsafe {
+            let cx = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
+            let dict = Self(host_alloc(cx, size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>().as_mut()?);
+            let d = &mut *dict.0;
+            d.mcxt = cx;
+            d.n = n;
+            d.cap = n.max(DICT_MINCAP);
+            d.off = host_alloc(cx, (d.cap as usize + 1) * 4, 4, true).cast();
+            d.nbytes = nbytes;
+            d.bytescap = nbytes.max(256);
+            d.bytes = host_alloc(cx, d.bytescap, 1, false);
+            (!d.off.is_null() && !d.bytes.is_null()).then_some(dict)
+        }
+    }
+    fn finish(self) -> *mut SiftCDictC {
+        unsafe {
+            if !sift_cdict_plain_valid(self.0) {
+                return ptr::null_mut();
+            }
+        }
+        ptr::from_mut(core::mem::ManuallyDrop::new(self).0)
+    }
+}
+unsafe fn parse_blocks<'a>(
+    mcxt: Option<&'a HostMemCtx>,
     p: &[u8],
     form_raw: u32,
-) -> Result<Option<(*mut SiftCDictC, usize)>, &'static str> {
+) -> Result<Option<(ParsedDict<'a>, usize)>, &'static str> {
     unsafe {
         let hashed = (form_raw & DICT_HASHED) != 0;
         let packed = (form_raw & DICT_PERM_PACKED) != 0;
@@ -103,12 +110,11 @@ unsafe fn parse_blocks(
                 return Ok(None);
             }
         }
-        let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes as usize) else {
+        let Some(dict) = ParsedDict::new(mcxt, n, nbytes as usize) else {
             return Ok(None);
         };
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
-        let off_slice = sift_pg_base::guard::opt_slice_mut(off, (n as usize) + 1);
-        let bytes_slice = sift_pg_base::guard::opt_slice_mut(bytes, nbytes as usize);
+        let off_slice = sift_pg_base::guard::opt_slice_mut(dict.0.off, (n as usize) + 1);
         let (mut pos, mut ok) = (0usize, true);
         for b in 0..nblk {
             if !ok {
@@ -135,8 +141,6 @@ unsafe fn parse_blocks(
                     } else {
                         "dictionary block requires LZ4 compression"
                     };
-                    host_free(off);
-                    host_free(bytes);
                     return Err(msg);
                 }
                 ok = colz::decompress(alg, &src_comp[..clen], &mut raw[..rawlen]).is_ok();
@@ -172,7 +176,7 @@ unsafe fn parse_blocks(
                 };
                 if ok && pos + sum <= nbytes as usize {
                     if sum > 0 {
-                        bytes_slice[pos..pos + sum].copy_from_slice(payload);
+                        sift_pg_base::guard::write_slice(dict.0.bytes.add(pos), payload);
                     }
                     pos += sum;
                 } else {
@@ -180,24 +184,17 @@ unsafe fn parse_blocks(
                 }
             }
         }
-        let d_ptr = if ok && pos == nbytes as usize {
-            off_slice[n as usize] = pos as u32;
-            adopt_dict(mcxt, n, off, bytes, nbytes as usize)
-        } else {
-            ptr::null_mut()
-        };
-        if d_ptr.is_null() {
-            host_free(off);
-            host_free(bytes);
+        if !ok || pos != nbytes as usize {
             return Ok(None);
         }
-        let d = &mut *d_ptr;
+        off_slice[n as usize] = pos as u32;
+        let d = &mut *dict.0;
         d.blocked = true;
         if form == DICT_BLOCKS {
-            return Ok(Some((d_ptr, total as usize)));
+            return Ok(Some((dict, total as usize)));
         }
         d.stored_order = true;
-        d.sorted = host_alloc(mcxt, (n as usize) * 4, 4, false).cast::<u32>();
+        d.sorted = host_alloc(d.mcxt, (n as usize) * 4, 4, false).cast();
         if d.sorted.is_null() {
             return Ok(None);
         }
@@ -225,19 +222,7 @@ unsafe fn parse_blocks(
                 *d.sorted.add(i) = code;
             }
         }
-        Ok(Some((d_ptr, total as usize)))
-    }
-}
-unsafe fn alloc_dict_arrays(mcxt: *mut HostMemCtx, n: u32, nbytes: usize) -> Option<(*mut u32, *mut u8)> {
-    unsafe {
-        let off = host_alloc(mcxt, (n.max(DICT_MINCAP) as usize + 1) * 4, 4, false).cast::<u32>();
-        let bytes = host_alloc(mcxt, nbytes.max(256), 1, false).cast::<u8>();
-        if off.is_null() || bytes.is_null() {
-            host_free(off);
-            host_free(bytes);
-            return None;
-        }
-        Some((off, bytes))
+        Ok(Some((dict, total as usize)))
     }
 }
 pub unsafe extern "C" fn sift_rs_cdict_parse(
@@ -248,6 +233,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
     err: *mut SiftErrBuf,
 ) -> *mut SiftCDictC {
     unsafe {
+        let mcxt = mcxt.as_ref();
         if data.is_null() || len < DICT_HEAD {
             return ptr::null_mut();
         }
@@ -259,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             return match parse_blocks(mcxt, p, form_raw) {
                 Ok(Some((dict, size))) => {
                     sift_pg_base::guard::write_opt(used, size);
-                    dict
+                    dict.finish()
                 }
                 Ok(None) => ptr::null_mut(),
                 Err(msg) => {
@@ -273,40 +259,25 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             let Ok((offs_v, bytes_v)) = decode_strs(body, n, &CAbiHost) else {
                 return ptr::null_mut();
             };
-            let n_us = n as usize;
-            if offs_v.len() < n_us + 1 {
-                return ptr::null_mut();
-            }
-            let nbytes = offs_v[n_us] as usize;
-            let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
-                return ptr::null_mut();
-            };
-            sift_pg_base::guard::copy_opt(offs_v.as_ptr(), off, n_us + 1);
-            if nbytes > 0 {
-                sift_pg_base::guard::copy_opt(bytes_v.as_ptr(), bytes, nbytes.min(bytes_v.len()));
-            }
+            let Some(offsets) = offs_v.get(..=n as usize) else { return ptr::null_mut() };
+            let Some(&end) = offsets.last() else { return ptr::null_mut() };
+            let Some(bytes) = bytes_v.get(..end as usize) else { return ptr::null_mut() };
+            let Some(dict) = ParsedDict::new(mcxt, n, bytes.len()) else { return ptr::null_mut() };
+            sift_pg_base::guard::write_slice(dict.0.off, offsets);
+            sift_pg_base::guard::write_slice(dict.0.bytes, bytes);
             sift_pg_base::guard::write_opt(used, len);
-            return adopt_dict(mcxt, n, off, bytes, nbytes);
+            return dict.finish();
         }
-        if form_raw != DICT_PLAIN || body.len() / 4 < (n as usize) + 1 {
+        if form_raw != DICT_PLAIN {
             return ptr::null_mut();
         }
-        let off_bytes_len = 4 * ((n as usize) + 1);
-        let nbytes_off = 4 * (n as usize);
-        let nbytes =
-            u32::from_le_bytes([body[nbytes_off], body[nbytes_off + 1], body[nbytes_off + 2], body[nbytes_off + 3]])
-                as usize;
-        if body.len() - off_bytes_len < nbytes {
-            return ptr::null_mut();
-        }
-        let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
-            return ptr::null_mut();
-        };
-        sift_pg_base::guard::copy_opt(body.as_ptr(), off.cast::<u8>(), off_bytes_len);
-        if nbytes > 0 {
-            sift_pg_base::guard::copy_opt(body.as_ptr().add(off_bytes_len), bytes, nbytes);
-        }
-        sift_pg_base::guard::write_opt(used, DICT_HEAD + off_bytes_len + nbytes);
-        adopt_dict(mcxt, n, off, bytes, nbytes)
+        let Some((offsets, data)) = body.split_at_checked(4 * (n as usize + 1)) else { return ptr::null_mut() };
+        let Some(end) = offsets.last_chunk::<4>() else { return ptr::null_mut() };
+        let Some(bytes) = data.get(..u32::from_le_bytes(*end) as usize) else { return ptr::null_mut() };
+        let Some(dict) = ParsedDict::new(mcxt, n, bytes.len()) else { return ptr::null_mut() };
+        sift_pg_base::guard::write_slice(dict.0.off.cast::<u8>(), offsets);
+        sift_pg_base::guard::write_slice(dict.0.bytes, bytes);
+        sift_pg_base::guard::write_opt(used, DICT_HEAD + offsets.len() + bytes.len());
+        dict.finish()
     }
 }

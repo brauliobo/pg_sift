@@ -109,13 +109,13 @@ struct PgProbe {
     part_id: u32,
     probe: PendingProbe,
 }
-struct PendDelLogRs {
+pub(crate) struct PendDelLogRs {
     probe: Option<Box<PgProbe>>,
     n: c_int,
     ix: PgRowIndex,
     deletes: *mut CPendDelRec,
 }
-struct ColDeltaLogRs {
+pub(crate) struct ColDeltaLogRs {
     cx: *mut HostMemCtx,
     watch: CSiftColDeltaWatch,
     n: c_int,
@@ -136,15 +136,15 @@ impl ColDeltaLogRs {
         unsafe { self.ix.chains(records, CSiftColDeltaEntryHdr::tid) }
     }
 }
-fn report_chain_corruption(rel: *mut HostRel, message: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
-    crate::leaf::cd_report_err(rel, 0, message.as_ptr())
+fn report_chain_corruption(rel: &HostRel, message: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
+    crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), message)
 }
 pub(crate) unsafe fn find_pending_delete(
-    log: *const u8,
+    log: Option<&mut PendDelLogRs>,
     tid: u64,
     mut accept: impl FnMut(u32, u32) -> Result<bool, SiftError>,
 ) -> Result<Option<Delete>, SiftError> {
-    let Some(log) = (unsafe { log.cast::<PendDelLogRs>().cast_mut().as_mut() }) else {
+    let Some(log) = log else {
         return Ok(None);
     };
     if let Some(p) = log.probe.as_deref_mut() {
@@ -153,7 +153,7 @@ pub(crate) unsafe fn find_pending_delete(
             &mut p.probe,
             tid,
             |probe, blk, held| {
-                let buf = pd_lock_page(p.rel, blk, p.part_id)?;
+                let buf = pd_lock_page(unsafe { &*p.rel }, blk, p.part_id)?;
                 unsafe {
                     let page = sift_f2_pg_buf_page(buf);
                     let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
@@ -180,8 +180,11 @@ pub(crate) unsafe fn find_pending_delete(
     }
     Ok(None)
 }
-pub(crate) unsafe fn visit_col_delta(log: *const u8, tid: u64, mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool) {
-    let log = unsafe { &*log.cast::<ColDeltaLogRs>() };
+pub(crate) unsafe fn visit_col_delta(
+    log: &ColDeltaLogRs,
+    tid: u64,
+    mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool,
+) {
     let chains = unsafe { log.chains() };
     for (_, header) in chains.matching(tid) {
         if visit(header) {
@@ -290,17 +293,17 @@ fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) 
     }
 }
 unsafe fn make_unkept_cx(
-    name: &core::ffi::CStr,
+    name: &'static core::ffi::CStr,
     cb: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, SiftError> {
-    let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx().cast() }, name)?;
+    let cx = crate::leaf::alloc_mcxt(unsafe { &*sift_f2_pg_top_xact_cx().cast() }, name)?;
     unsafe { sift_pg_base::host_result!(sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut())) }?;
     Ok(cx)
 }
-unsafe fn pin_key_base(rel: *mut HostRel, pin: *mut u8, uc: &mut bool, rh: *mut u32) -> (RelFileLocator, u64, u32) {
+unsafe fn pin_key_base(rel: &HostRel, pin: *mut u8, uc: &mut bool, rh: *mut u32) -> (RelFileLocator, u64, u32) {
     unsafe {
         let mut cloc = CRelFileLocator::default();
-        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
+        sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
         let p = &*pin.cast::<CSiftF2PartPin>();
         *uc = p.uncached.get();
         let loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
@@ -315,19 +318,19 @@ pub unsafe fn cc_init_host() {
     unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
 }
 /// Without the callback the chain cache would keep a context that is gone.
-pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) -> Result<(), SiftError> {
+pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), SiftError> {
     unsafe {
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
-        McxtRef::from_raw(cx).on_reset(cb, ptr::null_mut())?;
-        sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx().cast());
+        cx.on_reset(cb, ptr::null_mut())?;
+        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx().cast());
         Ok(())
     }
 }
-pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
+pub unsafe fn cc_adopt_cached(cx: McxtRef<'_>) {
     let parent = CACHE_CX.get().cc_cx;
     unsafe {
-        sift_cache_adopt_in_raw(cx, parent);
-        sift_cache_resync_context(cx);
+        sift_cache_adopt_in_raw(cx.as_ptr(), parent);
+        sift_cache_resync_context(cx.as_ptr());
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -341,11 +344,10 @@ pub struct CcRawRelInfo {
     pub tail_or_pd: u32,
     pub appends: u64,
 }
-pub unsafe fn cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRawRelInfo {
+pub(crate) unsafe fn cc_rel_info(rel: &HostRel, e: &CSiftPartitionEntry) -> CcRawRelInfo {
     unsafe {
         let (mut cloc, mut relhash, mut flags) = (CRelFileLocator::default(), 0u32, 0u8);
-        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), &mut relhash, &mut flags);
-        let e = &*entry.cast::<CSiftPartitionEntry>();
+        sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, ptr::null_mut(), &mut relhash, &mut flags);
         let recovery = (flags & (1 << 1)) != 0;
         let tail_backed = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
         CcRawRelInfo {
@@ -360,38 +362,33 @@ pub unsafe fn cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRawRelInfo {
         }
     }
 }
-pub unsafe fn cc_read_pd_head_try(
-    rel: *mut HostRel,
-    entry: *const u8,
+pub(crate) unsafe fn cc_read_pd_head_try(
+    rel: &HostRel,
+    entry: &CSiftPartitionEntry,
     ver: u64,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        let ent = &*entry.cast::<SiftPartitionEntry>();
-        if ver != 0 {
-            part_tail_read_captured_inner(&*rel, ent, ver, &mut *ptr::from_mut(&mut tv))?;
-        } else {
-            part_tail_read_inner(&*rel, ent, &mut *ptr::from_mut(&mut tv))?;
-        }
-        *out = tv.pd_head;
-        Ok(())
+) -> Result<u32, SiftError> {
+    let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+    let ent = unsafe { &*ptr::from_ref(entry).cast::<SiftPartitionEntry>() };
+    if ver != 0 {
+        part_tail_read_captured_inner(rel, ent, ver, &mut tv)?;
+    } else {
+        part_tail_read_inner(rel, ent, &mut tv)?;
     }
+    Ok(tv.pd_head)
 }
-pub unsafe fn cc_stamp_read_try(rel: *mut HostRel, blk: u32, out: &mut CPageStamp) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn cc_stamp_read_try(rel: &HostRel, blk: u32) -> Result<CPageStamp, SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+        sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
         let stamp = stamp_of_page(page, blk);
         sift_f2_pg_buf_unlock_release(buf);
-        *out = stamp;
-        Ok(())
+        Ok(stamp)
     }
 }
-pub unsafe fn cc_pd_set_probe_rel(log: *mut u8, rel: *mut HostRel) {
+pub unsafe fn cc_pd_set_probe_rel(log: *mut u8, rel: &HostRel) {
     let l = unsafe { &mut *log.cast::<PendDelLogRs>() };
     if let Some(p) = l.probe.as_mut() {
-        p.rel = rel;
+        p.rel = rel.as_ptr();
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -402,20 +399,19 @@ pub struct CcPdLoaded {
     pub is_probe: bool,
     pub stable: bool,
 }
-pub unsafe fn cc_pd_load_try(
-    rel: *mut HostRel,
-    entry: *const u8,
+pub(crate) unsafe fn cc_pd_load_try(
+    rel: &HostRel,
+    e: &CSiftPartitionEntry,
     head: u32,
 ) -> Result<CcPdLoaded, sift_host::SiftError> {
     unsafe {
-        let e = &*entry.cast::<CSiftPartitionEntry>();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
         })?;
         let res = (|| -> Result<(*mut PendDelLogRs, CPageStamp, bool, bool), SiftError> {
             let per = size_of::<CPendDelRec>() + size_of::<i32>() + 4 * (size_of::<u64>() + size_of::<i32>());
             let lim = sift_cache_limit_bytes() / per;
-            let count = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count as usize;
+            let count = sift_pend_del_stamp(rel.as_ptr(), e.part_id, head, SIFT_PD_CHAIN_ALL).count as usize;
             let mut log =
                 Box::new(PendDelLogRs { probe: None, n: 0, ix: PgRowIndex::empty(), deletes: ptr::null_mut() });
             let mut stamp = crate::f2::chain_cache::CPageStamp::default();
@@ -426,7 +422,8 @@ pub unsafe fn cc_pd_load_try(
                 {
                     sift_pend_del_reads += 1;
                 }
-                let mut probe = Box::new(PgProbe { rel, part_id: e.part_id as u32, probe: PendingProbe::default() });
+                let mut probe =
+                    Box::new(PgProbe { rel: rel.as_ptr(), part_id: e.part_id as u32, probe: PendingProbe::default() });
                 let mut reverse = false;
                 let mut npages = 0u32;
                 let mut blk = head;
@@ -475,7 +472,7 @@ pub unsafe fn cc_pd_load_try(
                     let mut np: c_int = 0;
                     let mut recs = ptr::null_mut();
                     sift_r3_pend_del_read_chain(
-                        rel,
+                        rel.as_ptr(),
                         e.part_id,
                         head,
                         ptr::null_mut(),
@@ -494,11 +491,11 @@ pub unsafe fn cc_pd_load_try(
                     }
                     let mut buf = 0i32;
                     let mut page = ptr::null_mut();
-                    sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
+                    sift_f2_pg_blk_read_try(rel.as_ptr(), last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
                     stamp = stamp_of_page(page, last_blk);
                     sift_f2_pg_buf_unlock_release(buf);
                     sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr());
-                    is_stable = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
+                    is_stable = sift_pend_del_stamp(rel.as_ptr(), e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
                         log.deletes = recs;
@@ -511,7 +508,7 @@ pub unsafe fn cc_pd_load_try(
                 let count = log.n.max(0) as usize;
                 let deletes = sift_pg_base::guard::opt_slice(log.deletes, count);
                 let tids = deletes.iter().map(|d| (d.tid & SIFT_PD_TID_SUCC == 0).then_some(d.tid));
-                log.ix.reserve(cx, count, tids)?;
+                log.ix.reserve(&*cx, count, tids)?;
                 stable = is_stable;
             }
             let is_probe = log.probe.is_some();
@@ -527,14 +524,9 @@ pub unsafe fn cc_pd_load_try(
         }
     }
 }
-pub unsafe fn cc_tv_info(tv: *const u8, seq_out: &mut u64) {
-    unsafe { *seq_out = (*tv.cast::<CSiftPartTailView>()).tail_seq };
-}
-pub unsafe fn cc_cd_watch_matches(log: *const u8, entry: *const u8, tv: *const u8) -> bool {
+pub(crate) unsafe fn cc_cd_watch_matches(l: &ColDeltaLogRs, e: &CSiftPartitionEntry, t: &CSiftPartTailView) -> bool {
     unsafe {
-        let (l, e, t) =
-            (&*log.cast::<ColDeltaLogRs>(), &*entry.cast::<CSiftPartitionEntry>(), &*tv.cast::<CSiftPartTailView>());
-        let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
+        let a = &t.col_delta;
         let m = watch_matches(
             &l.watch,
             WatchFields {
@@ -570,7 +562,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
             if l.n == l.room {
                 let next_room = (l.room.max(0) as usize).saturating_mul(2).max(16);
                 let n_cur = l.n.max(0) as usize;
-                match cx_resize_array(l.cx, l.headers, n_cur, next_room) {
+                match cx_resize_array(&*l.cx, l.headers, n_cur, next_room) {
                     Ok(p) => l.headers = p,
                     Err(e) => {
                         l.err = Some(e);
@@ -578,7 +570,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
                     }
                 }
                 let headers = sift_pg_base::guard::opt_slice(l.headers, n_cur);
-                if let Err(e) = l.ix.reserve(l.cx, next_room, headers.iter().map(|h| Some(h.tid()))) {
+                if let Err(e) = l.ix.reserve(&*l.cx, next_room, headers.iter().map(|h| Some(h.tid()))) {
                     l.err = Some(e);
                     return false;
                 }
@@ -600,23 +592,17 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
         true
     }
 }
-pub unsafe fn cc_cd_follow_try(
-    rel: *mut HostRel,
-    entry: *const u8,
-    tv: *const u8,
-    cx: *mut HostMemCtx,
-    log: *mut u8,
-    ext_out: &mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn cc_cd_follow_try(
+    rel: &HostRel,
+    e: &CSiftPartitionEntry,
+    t: &CSiftPartTailView,
+    l: &mut ColDeltaLogRs,
+) -> Result<bool, SiftError> {
     unsafe {
-        let (l, e, t) = (
-            &mut *log.cast::<ColDeltaLogRs>(),
-            &*entry.cast::<CSiftPartitionEntry>(),
-            &*tv.cast::<CSiftPartTailView>(),
-        );
+        let cx = l.cx;
         let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
         let mut dr = CSiftColDeltaDiskReader {
-            rel,
+            rel: rel.as_ptr(),
             part_id: e.part_id as u32,
             snap_manifest_ver: 0,
             head_mask: ptr::null_mut(),
@@ -625,7 +611,7 @@ pub unsafe fn cc_cd_follow_try(
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ext = false;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = run_cd_watch_read(e, &a, t, &reader, log.cast(), &mut r, &mut ext);
+        let res = run_cd_watch_read(e, &a, t, &reader, l, &mut r, &mut ext);
         if res.is_ok() && l.err.is_none() && ext {
             sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
             sift_col_delta_watch_release(&mut r);
@@ -636,10 +622,9 @@ pub unsafe fn cc_cd_follow_try(
         }
         res?;
         if ext {
-            sift_cache_resync_context(cx);
+            sift_cache_resync_context(l.cx);
         }
-        *ext_out = ext;
-        Ok(())
+        Ok(ext)
     }
 }
 fn run_cd_watch_read(
@@ -647,25 +632,24 @@ fn run_cd_watch_read(
     a: &CSiftColDeltaAnchor,
     t: &CSiftPartTailView,
     reader: &crate::cd::dir_cov_pg::CSiftColDeltaPageReader,
-    log: *mut ColDeltaLogRs,
+    log: &mut ColDeltaLogRs,
     r: &mut CSiftColDeltaWatchRead,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let l = &*log;
         sift_rs_watch_read_run(WatchReadRunReq {
             manifest_blk: e.manifest_blk,
             manifest_gen: e.manifest_gen,
             tail_blk: partentry_disk_tail_blk(e),
             anchor: ptr::from_ref(a),
             entries: t.cd_entries.cast(),
-            w: &l.watch,
+            w: &log.watch,
             prune: ptr::null(),
             reader: ptr::from_ref(reader),
             read_page_try: sift_pg_cd_watch_read_page_try,
             visit_try: sift_pg_cd_watch_visit_try,
             visit_fn: (cc_cd_idx_pg_cb as *mut u8).cast(),
-            visit_arg: log.cast(),
+            visit_arg: ptr::from_mut(log).cast(),
             r,
             ok_out,
         })

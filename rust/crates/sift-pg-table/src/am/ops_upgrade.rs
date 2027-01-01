@@ -36,15 +36,15 @@ pub unsafe fn sift_rs_tbl_f2_options_unapplied(
     let mut nkey: c_int = 0;
     let mut has_paths = false;
     let mut store = ptr::null_mut();
-    unsafe { ops_store_open_try(rel, &mut nkey, &mut has_paths, &mut store) }?;
+    unsafe { ops_store_open_try(&*rel, &mut nkey, &mut has_paths, &mut store) }?;
     let mut unkeyed = false;
     if nkey > 0 {
-        unsafe { ops_has_unkeyed_part_try(rel, &mut unkeyed) }?;
+        unsafe { ops_has_unkeyed_part_try(&*rel, &mut unkeyed) }?;
     }
     let mut unapplied = unkeyed;
     if !unapplied && has_paths {
         let mut ready = false;
-        unsafe { crate::leaf::aux::pth_ready_try(rel, store, &mut ready) }?;
+        unsafe { crate::leaf::aux::pth_ready_try(&*rel, store, &mut ready) }?;
         unapplied = !ready;
     }
     unsafe { *unapplied_out = unapplied };
@@ -61,7 +61,7 @@ pub unsafe fn sift_rs_tbl_f2_row_ends(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut rs = CR3RowState::default();
-        (ops_row_state_read_try(rel, tid, &mut rs))?;
+        (ops_row_state_read_try(&*rel, tid, &mut rs))?;
         *xmin = rs.xmin;
         *cmin = rs.cmin;
         *xmax = rs.xmax;
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_upgrade_table(relid: u32, upgraded_out: *mut bool) -> Resu
     unsafe {
         let rel = upg_open_try(relid)?;
         let mut peek = CR3MetaPeek::default();
-        upg_peek_try(rel, &mut peek)?;
+        upg_peek_try(&*rel, &mut peek)?;
         if peek.status == SIFT_FMT_OTHER as i32 {
             let (rname, mver) =
                 (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(crate::leaf::sift_f2_pg_module_version()));
@@ -137,10 +137,10 @@ pub unsafe fn sift_rs_upgrade_table(relid: u32, upgraded_out: *mut bool) -> Resu
         }
         if peek.status == SIFT_FMT_BAD as i32 {
             let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
-            upg_corrupt_try(rel, msg.as_ptr())?;
+            upg_corrupt_try(&*rel, &msg)?;
         }
         let mut major = 0u16;
-        upg_resolve_major_try(rel, &mut major)?;
+        upg_resolve_major_try(&*rel, &mut major)?;
         if major == SIFT_FORMAT2_MAJOR {
             let why = CString::new("is already on Format 2.0").unwrap_or_default();
             upg_left_as_is_try(rel, why.as_ptr())?;

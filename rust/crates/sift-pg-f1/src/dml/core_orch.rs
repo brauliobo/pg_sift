@@ -374,8 +374,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     Ok(st)
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let table = table_cache(rel_ptr)?;
+    let table = table_cache(rel)?;
     if table.is_f1 == 0 {
         return Err(raise_pg_err(
             TABLE_ERR_FEATURE_NOT_SUPPORTED,

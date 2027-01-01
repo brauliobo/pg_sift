@@ -68,12 +68,12 @@ impl<'a> VacuumTable<'a> {
     }
 
     fn meta(self) -> Result<SiftColMetaPageData, PgError> {
-        Ok(guard(|| read_col_meta(self.raw()))??)
+        Ok(guard(|| read_col_meta(self.rel.handle()))??)
     }
 
     /// The partition as it is now, or `None` when it is gone.
     fn entry(self, known: &SiftPartitionEntry) -> Result<Option<SiftPartitionEntry>, PgError> {
-        let found = guard(|| find_manifest_entry_res(self.raw(), known.part_id, known.key_lo.as_ptr()))??;
+        let found = guard(|| find_manifest_entry_res(self.rel.handle(), known.part_id, &known.key_lo))??;
         // SAFETY: both types describe the same C struct.
         Ok(found.map(|entry| unsafe { ptr::from_ref(&entry).cast::<SiftPartitionEntry>().read() }))
     }

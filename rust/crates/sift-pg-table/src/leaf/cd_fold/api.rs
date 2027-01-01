@@ -4,7 +4,7 @@ use crate::leaf::cd_fold::*;
 pub unsafe fn cd_manifest_read_parts(rel: *mut sift_abi::HostRel, e: *const c_void, np: *mut c_int) -> *mut c_void {
     unsafe { sift_manifest_read_parts(rel, e.cast(), np).cast() }
 }
-pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
+pub fn cd_rel_is_index(rel: &sift_abi::HostRel) -> bool {
     let rfl = crate::leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0
 }
@@ -81,7 +81,7 @@ pub unsafe fn cd_gc_replace_segment(
             blk1,
         );
         if !ok {
-            cd_corrupt_raise(rel, "GC replace_segment release mismatch");
+            cd_corrupt_raise(unsafe { &*rel }, "GC replace_segment release mismatch");
         }
         sr_vec.extend_from_slice(&d.replace_blks);
     }
@@ -280,7 +280,7 @@ pub unsafe fn cd_cov_format_page_gen(
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             let mut xlog = [0u8; 96];
-            let p = crate::leaf::cd_disk::xlog_start_new_dir_page(rel, blk, &mut xlog)?;
+            let p = crate::leaf::cd_disk::xlog_start_new_dir_page(&*rel, blk, &mut xlog)?;
             sift_cddir_cov_page_init(p, gen_id, pid, next, pb);
             let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
             fp.write_unaligned(fp.read_unaligned() | 1);
@@ -487,12 +487,12 @@ pub unsafe fn cd_foreign_visit_hooks(_pg: *const c_char, _from: u32, _gen: u64, 
     unsafe { sift_f2_pg_point(c"sift-col-delta-foreign-visit".as_ptr()) };
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), sift_pg_base::pg::check_interrupts) };
 }
-pub fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {
+pub fn cd_corrupt_chain(rel: &sift_abi::HostRel, part_id: u64) -> ! {
     cd_corrupt_raise(rel, &format!("the column delta chain of partition {part_id} cannot be read."))
 }
 pub unsafe fn cd_corrupt_why(rel: *mut sift_abi::HostRel, why: *const c_char, part_id: u64) -> ! {
     let ws = unsafe { sift_pg_base::cstr::cstr_lossy(why) };
-    cd_corrupt_raise(rel, &format!("{ws} (partition {part_id})."))
+    cd_corrupt_raise(unsafe { &*rel }, &format!("{ws} (partition {part_id})."))
 }
 pub unsafe fn cd_foreign_emit_one(
     t: *const CSiftColDeltaTarget,

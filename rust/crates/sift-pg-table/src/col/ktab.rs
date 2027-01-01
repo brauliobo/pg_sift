@@ -1,18 +1,19 @@
 use crate::col::api::{SiftColDef, SiftColSchema};
 use crate::col::runs::SiftCPaggColC;
 use crate::col::setsum::bit_test;
-use crate::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
+use crate::host_helpers::{host_alloc, le_i64, si_append};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::bytes::u64_at;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
     SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_COLS;
+use sift_pg_base::c::{sift_host_alloc, sift_host_realloc};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{SIFT_KTAB_MEAS, SiftCHistDimC, SiftW128C};
@@ -155,48 +156,35 @@ fn slot_of(k: i64, mask: u32) -> u32 {
     ((sift_fib64(k as u64) >> 40) as u32) & mask
 }
 #[inline]
-unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
-    if bits.is_null() || n == 0 {
-        return false;
+unsafe fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
+    c.ready && c.n == nrows && unsafe { opt_slice(c.ovf, (nrows as usize).div_ceil(64)) }.iter().all(|&w| w == 0)
+}
+unsafe fn resize<T>(cx: &HostMemCtx, old: *mut T, count: usize) -> Result<*mut T, SiftError> {
+    let mut err = SiftErrBuf::default();
+    let bytes = count * size_of::<T>();
+    let p = unsafe {
+        if old.is_null() {
+            sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes, align_of::<T>(), true, &mut err)
+        } else {
+            sift_host_realloc(old.cast(), ptr::null_mut(), bytes, &mut err)
+        }
+    };
+    if p.is_null() {
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(err.status), &err));
     }
-    let nw = (n as usize).div_ceil(64);
-    let slice = unsafe { opt_slice(bits, nw) };
-    slice.iter().any(|&w| w != 0)
+    Ok(p.cast())
 }
-#[inline]
-fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
-    c.ready && c.n == nrows && !unsafe { bits_any(c.ovf, nrows) }
-}
-unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
+unsafe fn grow_leaf(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<(), SiftError> {
     unsafe {
         let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
-        let bytes = (new_cap as usize) * core::mem::size_of::<KtGroup>();
-        let new_grp = if l.grp.is_null() {
-            host_alloc(cx, bytes, 8, true).cast::<KtGroup>()
-        } else {
-            let p = host_realloc(l.grp.cast(), bytes).cast::<KtGroup>();
-            if !p.is_null() {
-                sift_pg_base::guard::opt_slice_mut(p, new_cap as usize)[l.cap as usize..].fill(KtGroup::default());
-            }
-            p
-        };
-        if new_grp.is_null() {
-            return;
-        }
-        l.grp = new_grp;
+        let hsize = 2 * new_cap;
+        l.grp = resize(cx, l.grp, new_cap as usize)?;
+        l.hg = resize(cx, l.hg, hsize as usize)?;
+        sift_pg_base::zero::zero_slice(l.grp.add(l.cap as usize), (new_cap - l.cap) as usize);
+        sift_pg_base::zero::fill_bytes(l.hg, u8::MAX, hsize as usize);
         l.cap = new_cap;
-        if !l.hg.is_null() {
-            host_free(l.hg);
-        }
-        l.hsize = 2 * new_cap;
-        let hg = host_alloc(cx, (l.hsize as usize) * core::mem::size_of::<u32>(), 4, false).cast::<u32>();
-        if hg.is_null() {
-            l.hg = ptr::null_mut();
-            return;
-        }
-        let hg_slice = sift_pg_base::guard::opt_slice_mut(hg, l.hsize as usize);
-        hg_slice.fill(u32::MAX);
-        l.hg = hg;
+        l.hsize = hsize;
+        let hg_slice = sift_pg_base::guard::opt_slice_mut(l.hg, hsize as usize);
         let grps = opt_slice(l.grp, l.ng as usize);
         let mask = l.hsize - 1;
         for (g_idx, grp) in grps.iter().enumerate() {
@@ -209,32 +197,35 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
                 hg_slice[h as usize] = g;
             }
         }
+        Ok(())
     }
 }
-unsafe fn add_group(cx: *mut HostMemCtx, l: &mut KtLeaf) -> u32 {
+unsafe fn add_group(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<u32, SiftError> {
     if l.ng == SIFT_KTAB_MAX_GROUPS {
-        return KT_NONE;
+        return Ok(KT_NONE);
     }
     if l.ng == l.cap {
-        unsafe { grow_leaf(cx, l) };
-        if l.grp.is_null() || l.hg.is_null() {
-            return KT_NONE;
-        }
+        unsafe { grow_leaf(cx, l)? };
     }
     let g = l.ng;
     l.ng += 1;
-    g
+    Ok(g)
 }
-unsafe fn group_of<'a>(cx: *mut HostMemCtx, l: &'a mut KtLeaf, isnull: bool, k: i64) -> Option<&'a mut KtGroup> {
+unsafe fn group_of<'a>(
+    cx: &HostMemCtx,
+    l: &'a mut KtLeaf,
+    isnull: bool,
+    k: i64,
+) -> Result<Option<&'a mut KtGroup>, SiftError> {
     unsafe {
         if isnull {
             if l.nullg == KT_NONE {
-                l.nullg = add_group(cx, l);
+                l.nullg = add_group(cx, l)?;
                 if l.nullg == KT_NONE {
-                    return None;
+                    return Ok(None);
                 }
             }
-            return sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(l.nullg as usize);
+            return Ok(sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(l.nullg as usize));
         }
         let mut mask = l.hsize - 1;
         let mut h = slot_of(k, mask);
@@ -247,14 +238,14 @@ unsafe fn group_of<'a>(cx: *mut HostMemCtx, l: &'a mut KtLeaf, isnull: bool, k: 
                     break;
                 }
                 if grps[slot as usize].key == k {
-                    return sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(slot as usize);
+                    return Ok(sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize).get_mut(slot as usize));
                 }
                 h = (h + 1) & mask;
             }
         }
-        let g = add_group(cx, l);
+        let g = add_group(cx, l)?;
         if g == KT_NONE {
-            return None;
+            return Ok(None);
         }
         let hg = sift_pg_base::guard::opt_slice_mut(l.hg, l.hsize as usize);
         let grps = sift_pg_base::guard::opt_slice_mut(l.grp, l.cap as usize);
@@ -265,7 +256,7 @@ unsafe fn group_of<'a>(cx: *mut HostMemCtx, l: &'a mut KtLeaf, isnull: bool, k: 
             h = (h + 1) & mask;
         }
         hg[h as usize] = g;
-        grps.get_mut(g as usize)
+        Ok(grps.get_mut(g as usize))
     }
 }
 fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
@@ -311,73 +302,53 @@ fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
         out
     }
 }
-pub unsafe fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHeadC) {
-    unsafe {
-        if s.is_null() || spec.is_null() {
-            return;
-        }
-        let (sr, sp) = (&*s, &mut *spec);
-        for (c, col) in sr.cols().iter().take(SIFT_COL_MAX_COLS).enumerate() {
-            if sp.key_table && sp.set[c] && meas_leaf(col) {
-                sp.ktn[c] = ktab_measures(sr, c, &mut sp.ktm[c]) as u8;
-            } else {
-                sp.ktn[c] = 0;
-            }
+pub fn sift_ktab_spec(sr: &SiftColSchema, sp: &mut SiftCPaggSpecHeadC) {
+    for (c, col) in sr.cols().iter().take(SIFT_COL_MAX_COLS).enumerate() {
+        if sp.key_table && sp.set[c] && meas_leaf(col) {
+            sp.ktn[c] = ktab_measures(sr, c, &mut sp.ktm[c]) as u8;
+        } else {
+            sp.ktn[c] = 0;
         }
     }
 }
-pub unsafe fn sift_ktab_begin(s: *const SiftColSchema, key: *const bool, mcxt: *mut HostMemCtx) -> *mut SiftCKtab {
+pub unsafe fn sift_ktab_begin<'a>(
+    sr: &'a SiftColSchema,
+    key: &[bool; SIFT_COL_MAX_COLS],
+    mcxt: &'a HostMemCtx,
+) -> Result<Option<&'a mut SiftCKtab>, SiftError> {
     unsafe {
-        if s.is_null() || key.is_null() {
-            return ptr::null_mut();
+        let ncols = sr.ncols().min(SIFT_COL_MAX_COLS);
+        if !sr.cols().iter().zip(key).take(ncols).any(|(col, &on)| on && meas_leaf(col)) {
+            return Ok(None);
         }
-        let sr = &*s;
-        let ncols = sr.ncols();
-        if ncols == 0 {
-            return ptr::null_mut();
-        }
-        let t_ptr = host_alloc(mcxt, core::mem::size_of::<SiftCKtab>(), 8, true).cast::<SiftCKtab>();
-        if t_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let leaves = host_alloc(mcxt, ncols * core::mem::size_of::<KtLeaf>(), 8, true).cast::<KtLeaf>();
-        if leaves.is_null() {
-            return ptr::null_mut();
-        }
+        let t_ptr = resize::<SiftCKtab>(mcxt, ptr::null_mut(), 1)?;
+        let leaves = resize::<KtLeaf>(mcxt, ptr::null_mut(), ncols)?;
         let t = &mut *t_ptr;
-        t.s = s;
-        t.cx = mcxt;
+        t.s = sr;
+        t.cx = mcxt.as_ptr();
         t.leaf = leaves;
         t.nleaf = 0;
-        let lim = ncols.min(SIFT_COL_MAX_COLS);
-        let key_slice = opt_slice(key, lim);
-        let col_defs = &sr.cols()[..lim];
         let leaves_slice = sift_pg_base::guard::opt_slice_mut(leaves, ncols);
-        for c in 0..lim {
+        for (c, (col, &on)) in sr.cols().iter().zip(key).take(ncols).enumerate() {
             t.meas_ok[c] = true;
-            if !key_slice[c] || !meas_leaf(&col_defs[c]) {
+            if !on || !meas_leaf(col) {
                 continue;
             }
             let l = &mut leaves_slice[t.nleaf as usize];
             l.leaf = c as i32;
             l.nullg = KT_NONE;
             l.nm = ktab_measures(sr, c, &mut l.meas);
-            grow_leaf(mcxt, l);
+            grow_leaf(mcxt, l)?;
             t.nleaf += 1;
         }
-        if t.nleaf > 0 { t_ptr } else { ptr::null_mut() }
+        Ok(Some(t))
     }
 }
-pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows: u32) {
+pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[SiftCPaggColC], nrows: u32) -> Result<(), SiftError> {
     unsafe {
-        if t.is_null() || cols.is_null() {
-            return;
-        }
-        let tr = &mut *t;
         let sr = &*tr.s;
         let ncols = sr.ncols().min(SIFT_COL_MAX_COLS);
         let col_defs = &sr.cols()[..ncols];
-        let cols_in = opt_slice(cols, ncols);
         for (m, (col_def, col_in)) in col_defs.iter().zip(cols_in).enumerate() {
             if tr.meas_ok[m] && meas_leaf(col_def) && !usable(col_in, nrows) {
                 tr.meas_ok[m] = false;
@@ -396,7 +367,7 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
             for (r_idx, &key) in kc_keys.iter().enumerate() {
                 let r = r_idx as u32;
                 let isnull = bit_test(kc.nulls, r);
-                let Some(g) = group_of(tr.cx, l, isnull, key) else {
+                let Some(g) = group_of(&*tr.cx, l, isnull, key)? else {
                     l.dead = true;
                     break;
                 };
@@ -423,18 +394,15 @@ pub unsafe fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows
                 }
             }
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_ktab_finish(
-    t: *mut SiftCKtab,
+    tr: &SiftCKtab,
     bytes: usize,
-    out: *mut sift_pg_sys::pg::StringInfoData,
+    out: &mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
-        if t.is_null() || out.is_null() {
-            return Ok(());
-        }
-        let tr = &*t;
         let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
         for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize) {
             let mut nm = live_meas(tr, l);
@@ -450,23 +418,16 @@ pub unsafe fn sift_ktab_finish(
             }
             budget -= sz;
             let blob = encode_leaf_blob(l, nm);
-            si_append(out.cast(), &blob)?;
+            si_append(out, &blob)?;
         }
         Ok(())
     }
 }
-pub unsafe fn sift_ktab_decode(
-    s: *const SiftColSchema,
-    p: *const u8,
-    len: u32,
-    cx: *mut HostMemCtx,
-    out: *mut SiftCHistDimC,
-) -> u32 {
+pub unsafe fn sift_ktab_decode(sr: &SiftColSchema, bytes: &[u8], cx: &HostMemCtx, dim: &mut SiftCHistDimC) -> u32 {
     unsafe {
-        if s.is_null() || p.is_null() || out.is_null() || (len as usize) < 16 {
+        if bytes.len() < 16 {
             return 0;
         }
-        let (sr, bytes) = (&*s, opt_slice(p, len as usize));
         let h = KtHdr {
             leaf: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             ng: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
@@ -488,7 +449,7 @@ pub unsafe fn sift_ktab_decode(
             return 0;
         }
         let size = blob_size(h.ng, nm);
-        if size > (len as usize) {
+        if size > bytes.len() {
             return 0;
         }
         for m in 0..SIFT_KTAB_MEAS {
@@ -504,25 +465,24 @@ pub unsafe fn sift_ktab_decode(
                 return 0;
             }
         }
-        *out = <SiftCHistDimC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let dim = &mut *out;
+        *dim = FromZeros::new_zeroed();
         dim.leaf = h.leaf as i32;
         dim.ngroups = h.ng;
         dim.has_null = h.nullg != 0;
         dim.minmax = true;
         dim.nmeas = nm as i32;
         let ng_us = h.ng as usize;
-        dim.key = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
-        dim.count = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
+        dim.key = host_alloc(cx.as_ptr(), ng_us * 8, 8, false).cast::<i64>();
+        dim.count = host_alloc(cx.as_ptr(), ng_us * 4, 4, false).cast::<u32>();
         if dim.key.is_null() || dim.count.is_null() {
             return 0;
         }
         for m in 0..nm {
             dim.meas[m] = h.meas[m];
-            dim.nn[m] = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
-            dim.sum[m] = host_alloc(cx, ng_us * 16, 8, false).cast::<SiftW128C>();
-            dim.min[m] = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
-            dim.max[m] = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
+            dim.nn[m] = host_alloc(cx.as_ptr(), ng_us * 4, 4, false).cast::<u32>();
+            dim.sum[m] = host_alloc(cx.as_ptr(), ng_us * 16, 8, false).cast::<SiftW128C>();
+            dim.min[m] = host_alloc(cx.as_ptr(), ng_us * 8, 8, false).cast::<i64>();
+            dim.max[m] = host_alloc(cx.as_ptr(), ng_us * 8, 8, false).cast::<i64>();
             if dim.nn[m].is_null() || dim.sum[m].is_null() || dim.min[m].is_null() || dim.max[m].is_null() {
                 return 0;
             }
@@ -565,31 +525,24 @@ pub unsafe fn sift_ktab_decode(
         size as u32
     }
 }
-pub unsafe fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> bool {
+pub unsafe fn sift_ktab_check(tr: Option<&SiftCKtab>, dr: Option<&SiftCHistDimC>) -> bool {
     unsafe {
-        if t.is_null() || d.is_null() {
+        let (Some(tr), Some(dr)) = (tr, dr) else {
             return false;
-        }
-        let (tr, dr) = (&*t, &*d);
-        let mut found: Option<&KtLeaf> = None;
-        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize) {
-            if l.leaf == dr.leaf {
-                found = Some(l);
-            }
-        }
-        let Some(l) = found else {
+        };
+        let leaves = opt_slice(tr.leaf, tr.nleaf.max(0) as usize);
+        let Some(l) = leaves.iter().find(|l| l.leaf == dr.leaf) else {
             return false;
         };
         if l.dead || dr.nmeas < 0 || dr.nmeas > live_meas(tr, l) {
             return false;
         }
         let blob = encode_leaf_blob(l, dr.nmeas);
-        let mut e: SiftCHistDimC = FromZeros::new_zeroed();
-        let used = sift_ktab_decode(tr.s, blob.as_ptr(), blob.len() as u32, tr.cx, &raw mut e);
+        let mut er: SiftCHistDimC = FromZeros::new_zeroed();
+        let used = sift_ktab_decode(&*tr.s, &blob, &*tr.cx, &mut er);
         if used as usize != blob.len() {
             return false;
         }
-        let er = e;
         if er.ngroups != dr.ngroups || er.has_null != dr.has_null {
             return false;
         }

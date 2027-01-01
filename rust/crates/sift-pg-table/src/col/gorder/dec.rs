@@ -3,12 +3,11 @@ use crate::col::gorder::read::{
 };
 use crate::col::gorder::seek::{SIFT_CGORD_SEEK, SIFT_CGORD_SUB};
 use crate::col::gquant::sift_gq_decode;
-use sift_abi::HostMemCtx;
 use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
 use sift_pg_base::c::CAbiHost;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_cgord_decode_keys(_mcxt: *mut HostMemCtx, kb: *const u8, klen: u32, m: u32, w: u32, key: *mut i64) {
+pub unsafe fn sift_cgord_decode_keys(kb: *const u8, klen: u32, m: u32, w: u32, key: *mut i64) {
     unsafe {
         if kb.is_null() || key.is_null() || m == 0 {
             return;
@@ -30,7 +29,6 @@ fn decode_cc_run(chunk: &CcChunk<'_>, start: u32, cnt: u32, dst: &mut [i64]) -> 
 }
 #[derive(Debug)]
 pub struct SiftCgordDecodeAddrsArgs<'a0> {
-    pub _mcxt: *mut HostMemCtx,
     pub ab: *const u8,
     pub alen: u32,
     pub pad: u32,
@@ -41,7 +39,7 @@ pub struct SiftCgordDecodeAddrsArgs<'a0> {
     pub addr: *mut u64,
 }
 pub unsafe fn sift_cgord_decode_addrs(
-    SiftCgordDecodeAddrsArgs { _mcxt, ab, alen, pad, m, key, a0, a1, addr }: SiftCgordDecodeAddrsArgs<'_>,
+    SiftCgordDecodeAddrsArgs { ab, alen, pad, m, key, a0, a1, addr }: SiftCgordDecodeAddrsArgs<'_>,
 ) -> bool {
     unsafe {
         let mut s = *a0;
@@ -129,7 +127,6 @@ pub unsafe fn sift_cgord_decode_addrs(
 }
 #[derive(Debug)]
 pub struct SiftCgordDecodeArgs {
-    pub mcxt: *mut HostMemCtx,
     pub kb: *const u8,
     pub klen: u32,
     pub ab: *const u8,
@@ -142,7 +139,7 @@ pub struct SiftCgordDecodeArgs {
     pub addr: *mut u64,
 }
 pub unsafe fn sift_cgord_decode(
-    SiftCgordDecodeArgs { mcxt, kb, klen, ab, alen, pad, m, first, w, key, addr }: SiftCgordDecodeArgs,
+    SiftCgordDecodeArgs { kb, klen, ab, alen, pad, m, first, w, key, addr }: SiftCgordDecodeArgs,
 ) -> bool {
     unsafe {
         let take = w.min(m);
@@ -162,23 +159,12 @@ pub unsafe fn sift_cgord_decode(
             return true;
         }
         let mut a0 = 0u32;
-        sift_cgord_decode_keys(mcxt, kb, klen, m, take, key);
-        sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs {
-            _mcxt: mcxt,
-            ab,
-            alen,
-            pad,
-            m,
-            key,
-            a0: &mut a0,
-            a1: take,
-            addr,
-        })
+        sift_cgord_decode_keys(kb, klen, m, take, key);
+        sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs { ab, alen, pad, m, key, a0: &mut a0, a1: take, addr })
     }
 }
 #[derive(Debug)]
 pub struct SiftCgordDecodeCompactArgs {
-    pub _mcxt: *mut HostMemCtx,
     pub kb: *const u8,
     pub klen: u32,
     pub ab: *const u8,
@@ -192,20 +178,7 @@ pub struct SiftCgordDecodeCompactArgs {
     pub addr: *mut u64,
 }
 pub unsafe fn sift_cgord_decode_compact(
-    SiftCgordDecodeCompactArgs {
-        _mcxt,
-        kb,
-        klen,
-        ab,
-        alen,
-        pad,
-        m,
-        first,
-        w,
-        kmin,
-        sh,
-        addr,
-    }: SiftCgordDecodeCompactArgs,
+    SiftCgordDecodeCompactArgs { kb, klen, ab, alen, pad, m, first, w, kmin, sh, addr }: SiftCgordDecodeCompactArgs,
 ) -> bool {
     unsafe {
         if !kmin.is_null() {

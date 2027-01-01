@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut HostRel, spec: *mut Sift
             let pagg = &*r.p4.cast::<SiftCPaggSpecC>();
             let schema = r.p3.cast::<SiftColSchema>();
             *spec = *pagg;
-            sift_ktab_spec(schema, spec.cast());
+            sift_ktab_spec(&*schema, &mut *spec.cast());
             Ok(())
         });
     }

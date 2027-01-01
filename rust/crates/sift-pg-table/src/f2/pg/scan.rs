@@ -147,8 +147,8 @@ pg_call!(next_root(
 ) -> NextRoot { ok: bool, root: i64, own: i64 } => sift_table_pg_next_root);
 pg_call!(end_bitmap(in_scan: *mut TableScanDescData) => sift_table_pg_end_bitmap);
 #[inline]
-pub fn init_parallel(tblparallel: *mut c_void, in_relation: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe { sift_table_pg_init_parallel(tblparallel.cast(), in_relation) };
+pub unsafe fn init_parallel(tblparallel: *mut c_void, in_relation: &sift_abi::HostRel) -> Result<(), SiftError> {
+    unsafe { sift_table_pg_init_parallel(tblparallel.cast(), in_relation.as_ptr()) };
     Ok(())
 }
 pg_call!(sample_block(

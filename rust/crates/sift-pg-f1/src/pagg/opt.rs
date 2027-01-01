@@ -72,8 +72,8 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
 ) -> *const c_char {
     unsafe {
         resolve_leaf_list_c(
-            opt,
-            s,
+            cstr_bytes(opt),
+            s.as_ref(),
             names,
             leaf,
             |sc, def| match ok {

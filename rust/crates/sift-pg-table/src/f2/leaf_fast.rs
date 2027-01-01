@@ -1,6 +1,6 @@
 use crate::common::{TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err};
 use crate::host::sift_mem_budget_bytes;
-use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, ptr_at, sift_key_from_tid};
+use crate::host::{emit_pg_msg, isolation_uses_xact_snapshot, sift_key_from_tid};
 use crate::host::{key_order_check_rs, key_order_notice_rs};
 use crate::host::{sift_maint_busy, sift_rel_label};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
@@ -87,8 +87,8 @@ fn f1_guc_val(idx: usize, kind: i64) -> u64 {
         }
     }
 }
-pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
-    if let Some(v) = crate::f2::tuple::fast_q_ext(op, p0, p1, i0) {
+pub unsafe fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
+    if let Some(v) = unsafe { crate::f2::tuple::fast_q_ext(op, p0, p1, i0) } {
         return Some(v);
     }
     unsafe {
@@ -248,7 +248,7 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
     }
     None
 }
-pub fn external_attr(index: i64, desc: *mut sift_abi::PgTupleDesc, datum: u64) -> Result<u64, SiftError> {
+pub unsafe fn external_attr(index: i64, desc: *mut sift_abi::PgTupleDesc, datum: u64) -> Result<u64, SiftError> {
     unsafe {
         let att_p = sys::pg_tupdesc_full_attr(desc.cast(), index as usize);
         let attlen: i16 = sys::pg_att_len(att_p);
@@ -256,10 +256,10 @@ pub fn external_attr(index: i64, desc: *mut sift_abi::PgTupleDesc, datum: u64) -
         Ok(u64::from(attlen == -1 && !p.is_null() && *p == 0x01))
     }
 }
-pub fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
+pub unsafe fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(bms_is_member((index as i32) + 8, attrs.cast()))) }
 }
-pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         bms_free(attrs.cast());
         Ok(())
@@ -271,38 +271,28 @@ pub fn key_order_check(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> 
 pub fn key_order_notice(relation: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<(), SiftError> {
     key_order_notice_rs(relation, spec)
 }
-pub fn ignored_option(
-    relation: *mut sift_abi::HostRel,
-    input_option: *const core::ffi::c_char,
-) -> Result<(), SiftError> {
-    unsafe {
-        let opt = cstr_str(input_option.cast());
-        let rname =
-            cstr_str(rd_at::<*const u8>(relation, pg_layout().relation_class).add(pg_layout().class_name).cast());
-        emit_pg_msg(
-            PG_NOTICE as i64,
-            &format!("option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"),
-            None,
-            Some("It is kept so that scripts written for pg_sift 5.1 run; take it out of them."),
-        )
-    }
+pub fn ignored_option(relation: &sift_abi::HostRel, input_option: &core::ffi::CStr) -> Result<(), SiftError> {
+    let opt = input_option.to_string_lossy();
+    let rname = unsafe {
+        cstr_str(rd_at::<*const u8>(relation.as_ptr(), pg_layout().relation_class).add(pg_layout().class_name).cast())
+    };
+    emit_pg_msg(
+        PG_NOTICE as i64,
+        &format!("option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"),
+        None,
+        Some("It is kept so that scripts written for pg_sift 5.1 run; take it out of them."),
+    )
 }
-pub fn log_option(
-    name: *const core::ffi::c_char,
-    value: *const core::ffi::c_char,
-    relid: u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let k = cstr_str(name.cast());
-        let v = cstr_str(value.cast());
-        let lbl = cstr_str(sift_rel_label(relid as u32));
-        emit_pg_msg(
-            PG_LOG as i64,
-            &format!("ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"),
-            None,
-            None,
-        )
-    }
+pub fn log_option(name: &core::ffi::CStr, value: &core::ffi::CStr, relid: u64) -> Result<(), SiftError> {
+    let k = name.to_string_lossy();
+    let v = value.to_string_lossy();
+    let lbl = unsafe { cstr_str(sift_rel_label(relid as u32)) };
+    emit_pg_msg(
+        PG_LOG as i64,
+        &format!("ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"),
+        None,
+        None,
+    )
 }
 pub fn missing_options() -> Result<(), SiftError> {
     Err(raise_pg_err(
@@ -315,33 +305,30 @@ pub fn missing_options() -> Result<(), SiftError> {
 pub use sift_table_f2::f2_leaf_fast_abi_types::{
     DeleteItemMeta, Locator, MarkDeleted, ParseBool, ParseFloat, TableCache,
 };
-pub fn parse_bool(input: *const core::ffi::c_char) -> Result<ParseBool, SiftError> {
-    unsafe {
-        let mut output: ParseBool = Default::default();
-        let s = cstr_str(input.cast());
-        if let Some(b) = parse_bool_pg(s) {
-            output.value = u64::from(b);
-            output.valid = 1;
-        } else {
-            output.valid = 0;
-        }
-        Ok(output)
-    }
-}
-pub fn parse_float(input: *const core::ffi::c_char) -> Result<ParseFloat, SiftError> {
-    unsafe {
-        let mut output: ParseFloat = Default::default();
-        let s = cstr_str(input.cast()).trim();
-        if let Ok(d) = s.parse::<f64>() {
-            if d.is_finite() {
-                output.bits = d.to_bits();
-                output.valid = 1;
-                return Ok(output);
-            }
-        }
+pub fn parse_bool(input: &core::ffi::CStr) -> Result<ParseBool, SiftError> {
+    let mut output: ParseBool = Default::default();
+    if let Ok(s) = input.to_str()
+        && let Some(b) = parse_bool_pg(s)
+    {
+        output.value = u64::from(b);
+        output.valid = 1;
+    } else {
         output.valid = 0;
-        Ok(output)
     }
+    Ok(output)
+}
+pub fn parse_float(input: &core::ffi::CStr) -> Result<ParseFloat, SiftError> {
+    let mut output: ParseFloat = Default::default();
+    if let Ok(s) = input.to_str()
+        && let Ok(d) = s.trim().parse::<f64>()
+        && d.is_finite()
+    {
+        output.bits = d.to_bits();
+        output.valid = 1;
+        return Ok(output);
+    }
+    output.valid = 0;
+    Ok(output)
 }
 #[derive(Debug, Default)]
 pub struct TblAttribute {
@@ -353,17 +340,17 @@ pub struct TblAttribute {
 }
 pub fn attribute(
     input_number: i64,
-    relation: *mut sift_abi::HostRel,
-    name: *const core::ffi::c_char,
-    by_name: bool,
+    relation: &sift_abi::HostRel,
+    name: Option<&core::ffi::CStr>,
 ) -> Result<TblAttribute, SiftError> {
     unsafe {
         let mut output: TblAttribute = Default::default();
-        let rel = relation;
+        let rel = relation.as_ptr();
         let d: *const c_void = rd_at(rel, pg_layout().relation_desc);
         let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
-        let att = if by_name {
-            match crate::f2::pg::attnum(name.cast(), relid as u32).map(|value| value as u64) {
+        let by_name = name.is_some();
+        let att = if let Some(nm) = name {
+            match crate::f2::pg::attnum(nm.as_ptr(), relid as u32).map(|value| value as u64) {
                 Ok(v) => v as i16,
                 Err(e) => return Err(e),
             }
@@ -392,17 +379,17 @@ pub fn attribute(
         Ok(output)
     }
 }
-pub fn locator(relation: *mut sift_abi::HostRel) -> Result<Locator, SiftError> {
+pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
     unsafe {
         let mut output: Locator = Default::default();
-        let rel = relation;
+        let rel = relation.as_ptr();
         output.tablespace = u64::from(rd_at::<u32>(rel, pg_layout().relation_spc));
         output.database = u64::from(rd_at::<u32>(rel, pg_layout().relation_db));
         output.number = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
         Ok(output)
     }
 }
-pub fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta, SiftError> {
+pub unsafe fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta, SiftError> {
     unsafe {
         let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
         let d_p = deltids.add((index as usize) * pg_layout().size_tm_indexdelete);
@@ -417,7 +404,7 @@ pub fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta
         })
     }
 }
-pub fn mark_deleted(
+pub unsafe fn mark_deleted(
     index: i64,
     state: *mut c_void,
     dead: u64,
@@ -440,7 +427,7 @@ pub fn mark_deleted(
         Ok(output)
     }
 }
-pub fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         wr_at::<c_int>(state, pg_layout().del_count, count as i32);
         Ok(())
@@ -448,16 +435,15 @@ pub fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError>
 }
 #[derive(Debug, Default)]
 pub struct PageMeta {
-    pub data: *mut u8,
     pub is_new: u64,
     pub kind: u64,
     pub generation: u64,
     pub used: u64,
 }
-pub fn page_meta(page: *mut u8) -> Result<PageMeta, SiftError> {
+pub fn page_meta(page: &[u8; BLCKSZ]) -> Result<PageMeta, SiftError> {
     unsafe {
         let mut output: PageMeta = Default::default();
-        let pg = page;
+        let pg = page.as_ptr();
         let pd_upper: u16 = rd_at(pg, pg_layout().page_upper);
         let is_new = pd_upper == 0;
         if !is_new {
@@ -465,21 +451,20 @@ pub fn page_meta(page: *mut u8) -> Result<PageMeta, SiftError> {
             output.kind = u64::from(rd_at::<u16>(pg, BLCKSZ - 16));
             output.generation = rd_at::<u64>(pg, BLCKSZ - 8);
             output.used = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
-            output.data = ptr_at(pg.cast(), SIFT_PAGE_DATA_OFFSET).cast();
         }
         output.is_new = u64::from(is_new);
         Ok(output)
     }
 }
-pub fn set_page_used(page: *mut u8, used: u64) -> Result<(), SiftError> {
+pub fn set_page_used(page: &mut [u8; BLCKSZ], used: u64) -> Result<(), SiftError> {
     unsafe {
-        wr_at::<u16>(page, pg_layout().page_lower, (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16));
+        wr_at::<u16>(page.as_mut_ptr(), pg_layout().page_lower, (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16));
         Ok(())
     }
 }
-pub fn page_space(page: *mut u8) -> Result<u64, SiftError> {
+pub fn page_space(page: &[u8; BLCKSZ]) -> Result<u64, SiftError> {
     unsafe {
-        let pd_lower: u16 = rd_at(page, pg_layout().page_lower);
+        let pd_lower: u16 = rd_at(page.as_ptr(), pg_layout().page_lower);
         let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
         Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
     }
@@ -497,17 +482,17 @@ pub fn timestamp() -> Result<u64, SiftError> {
 pub fn subtransaction() -> Result<u64, SiftError> {
     Ok(u64::from(GetCurrentSubTransactionId()))
 }
-pub fn register_callbacks(register: i64, xact: *mut c_void, subxact: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        sift_xact_touch();
-        if register != 0 {
-            let cb1: unsafe extern "C" fn(c_int, *mut c_void) = *(&raw const xact).cast();
-            let cb2: unsafe extern "C" fn(c_int, u32, u32, *mut c_void) = *(&raw const subxact).cast();
-            sift_xact_callback(Some(cb1), ptr::null_mut());
-            sift_subxact_callback(Some(cb2), ptr::null_mut());
-        }
-        Ok(())
+pub fn register_callbacks(
+    register: bool,
+    xact: unsafe extern "C" fn(c_int, *mut c_void),
+    subxact: unsafe extern "C" fn(c_int, u32, u32, *mut c_void),
+) -> Result<(), SiftError> {
+    sift_xact_touch();
+    if register {
+        sift_xact_callback(Some(xact), ptr::null_mut());
+        sift_subxact_callback(Some(subxact), ptr::null_mut());
     }
+    Ok(())
 }
 pub fn maint_busy(worker: i64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_maint_busy(worker as i32)))
@@ -528,11 +513,14 @@ pub struct TupleAttr {
     pub length: u64,
     pub byval: u64,
 }
-pub fn tuple_attr(number: i64, desc: *mut sift_abi::PgTupleDesc) -> Result<TupleAttr, SiftError> {
+pub fn tuple_attr(number: i64, desc: &sift_abi::PgTupleDesc) -> Result<TupleAttr, SiftError> {
     unsafe {
         let mut output: TupleAttr = Default::default();
-        let d = desc;
+        let d = desc.as_ptr();
         let natts = sys::pg_tupdesc_natts(d.cast());
+        if !(1..=i64::from(natts)).contains(&number) {
+            return Err(SiftError::invalid("attribute outside tuple descriptor"));
+        }
         let att = sys::pg_tupdesc_full_attr(d.cast(), (number - 1) as usize);
         let dropped = sys::pg_att_isdropped(att);
         let typid = sys::pg_att_type(att);
@@ -546,13 +534,17 @@ pub fn tuple_attr(number: i64, desc: *mut sift_abi::PgTupleDesc) -> Result<Tuple
         Ok(output)
     }
 }
-pub fn relation_desc(relation: *mut sift_abi::HostRel) -> *mut c_void {
-    unsafe { rd_at(relation, pg_layout().relation_desc) }
+pub fn relation_name(relation: &sift_abi::HostRel) -> &str {
+    let name = super::leaf::tbl_q_cstr(super::leaf::Q_REL_NAME, relation.as_ptr().cast(), ptr::null(), 0);
+    unsafe { cstr_str(name) }
 }
-pub fn natts(desc: *mut sift_abi::PgTupleDesc) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(sys::pg_tupdesc_natts(desc.cast()) as u32)) }
+pub fn relation_desc(relation: &sift_abi::HostRel) -> &sift_abi::PgTupleDesc {
+    unsafe { &*rd_at::<*mut sift_abi::PgTupleDesc>(relation.as_ptr(), pg_layout().relation_desc) }
 }
-pub fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
+pub fn natts(desc: &sift_abi::PgTupleDesc) -> usize {
+    unsafe { sys::pg_tupdesc_natts(desc.as_ptr().cast()) as usize }
+}
+pub unsafe fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(bms_is_member((number as i32) + 7, attrs.cast()))) }
 }
 pub fn outer_user() -> Result<u64, SiftError> {
@@ -566,10 +558,10 @@ pub struct DdlEvent {
     pub kind: u64,
     pub at_end: u64,
 }
-pub fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
+pub unsafe fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
     unsafe {
         let mut output: DdlEvent = Default::default();
-        let ev = match crate::f2::pg::event_trigger(fc.cast()) {
+        let ev = match crate::f2::pg::event_trigger(&*fc.cast()) {
             Ok(r) => r,
             Err(e) => return Err(e),
         };
@@ -617,7 +609,7 @@ pub struct DdlCommand {
     pub partition: *mut c_void,
     pub kind: u64,
 }
-pub fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
+pub unsafe fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
     unsafe {
         let mut output: DdlCommand = Default::default();
         let st: c_int = rd_at(command, pg_layout().cmd_type);
@@ -638,11 +630,11 @@ pub fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
         Ok(output)
     }
 }
-pub fn table_cache(relation: *mut sift_abi::HostRel) -> Result<TableCache, SiftError> {
+pub fn table_cache(relation: &sift_abi::HostRel) -> Result<TableCache, SiftError> {
     unsafe {
         let mut output: TableCache = Default::default();
-        crate::f2::pg::require_table(relation)?;
-        let r = relation;
+        let r = relation.as_ptr();
+        crate::f2::pg::require_table(r)?;
         let ops = crate::f2::pg::format_ops(r)?.cast_const();
         let f1_ops = &raw const crate::am::router::sift_tbl_f1_ops;
         if ops != f1_ops {
@@ -669,19 +661,22 @@ pub fn table_cache(relation: *mut sift_abi::HostRel) -> Result<TableCache, SiftE
 pub fn moved_key() -> Result<u64, SiftError> {
     Ok(MOVED_PARTITIONS_KEY)
 }
-pub fn follow_update(failure: *mut c_void, tid: *mut c_void) -> Result<i64, SiftError> {
-    unsafe {
-        let output;
-        let ctid = rd_at::<CItemPointerData>(failure, pg_layout().failure_ctid);
-        if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF {
-            output = 1;
-        } else if isolation_uses_xact_snapshot() {
-            output = 2;
-        } else {
-            wr_at(tid, 0, ctid);
-            wr_at::<bool>(failure, pg_layout().failure_traversed, true);
-            output = 0;
-        }
-        Ok(output)
+pub fn follow_update(
+    failure: &mut sift_pg_sys::pg::TM_FailureData,
+    tid: &mut CItemPointerData,
+) -> Result<i64, SiftError> {
+    let ctid = CItemPointerData {
+        bi_hi: failure.ctid.ip_blkid.bi_hi,
+        bi_lo: failure.ctid.ip_blkid.bi_lo,
+        ip_posid: failure.ctid.ip_posid,
+    };
+    if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF {
+        Ok(1)
+    } else if unsafe { isolation_uses_xact_snapshot() } {
+        Ok(2)
+    } else {
+        *tid = ctid;
+        failure.traversed = true;
+        Ok(0)
     }
 }

@@ -122,8 +122,8 @@ pub unsafe extern "C" fn sift_cbatch_reset(b: *mut SiftColBatchC, sb: u32) {
         for (v, &d) in opt_slice_mut(br.col, ncols).iter_mut().zip(opt_slice(br.dict, ncols)) {
             let vn = v.n;
             super::reset_cvals_bitmaps(v, vn, true, false);
-            if !d.is_null() {
-                cdict_reset(d);
+            if let Some(dict) = d.as_mut() {
+                cdict_reset(dict);
             }
         }
     }
@@ -178,8 +178,8 @@ pub unsafe fn sift_cbatch_release(b: *mut SiftColBatchC) {
         }
         let ncols = (*br.schema).ncols();
         for (&d, v) in opt_slice(br.dict, ncols).iter().zip(opt_slice_mut(br.col, ncols)) {
-            if !d.is_null() {
-                cdict_release(d);
+            if let Some(dict) = d.as_mut() {
+                cdict_release(dict);
             }
             if !v.key.is_null() && v.cap > 64 {
                 cvals_shrink(v, 64, 1024);

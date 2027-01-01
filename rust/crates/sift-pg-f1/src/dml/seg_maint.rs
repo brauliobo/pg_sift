@@ -229,7 +229,7 @@ pub(crate) fn aborted_runs_rs(
                             for [lo, hi] in aborted {
                                 runs.push((keys[lo], keys[hi]));
                             }
-                            let usb = crate::table::f2::pg::unit_sb(seg.as_ptr().cast(), u)?;
+                            let usb = unsafe { crate::table::f2::pg::unit_sb(seg.as_ptr().cast(), u) }?;
                             *sb_lo = (*sb_lo).min(usb);
                             *sb_hi = (*sb_hi).max(usb);
                         }

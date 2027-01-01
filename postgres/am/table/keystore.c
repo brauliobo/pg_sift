@@ -548,7 +548,6 @@ SiftStatus sift_table_pg_xlog_register(SiftXlog *in_xlog, int in_number, Buffer 
 	SIFT_LEAF_TRY(*out_value = sift_xlog_register(in_xlog, in_buffer, in_number));
 }
 SiftStatus sift_table_pg_xlog_finish(SiftXlog *in_xlog, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_xlog_finish(in_xlog)); }
-void sift_table_pg_xlog_abort(SiftXlog *in_xlog) { sift_xlog_abort(in_xlog); }
 SiftStatus sift_table_pg_create_storage(const RelFileLocator *relfilelocator, char in_kind, TransactionId *out_xmin, MultiXactId *out_oldest, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const RelFileLocator *nl = relfilelocator;
 		char pers = in_kind;

@@ -1,15 +1,15 @@
 use crate::common::SIFT_DEFAULTS_OK;
 use crate::common::{
     TABLE_ERR_INVALID_PARAM, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_TOO_MANY_COLUMNS,
-    cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
+    cstr_bytes, cstr_str, raise_pg_err,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_pg_base::c::{limit_of, sift_host_free};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_pg_base::pg::RelFields;
 use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts, pg_hash_combine,
 };
@@ -31,16 +31,16 @@ use crate::leaf::aux::{
     pth_table_paths_try, pth_validate_spec_try,
 };
 pub unsafe fn sift_rs_tbl_f2_defaults_attach(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    rel: &HostRel,
+    store: &mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut bad_att: c_int = 0;
         let mut bad_st: c_int = SIFT_DEFAULTS_OK;
         let (mut bad_text, mut encode_failed) = (ptr::null(), false);
-        def_attach_scan_try(rel, store, &mut bad_att, &mut bad_st, &mut bad_text, &mut encode_failed)?;
+        def_attach_scan_try(rel, ptr::from_mut(store), &mut bad_att, &mut bad_st, &mut bad_text, &mut encode_failed)?;
         if bad_st != SIFT_DEFAULTS_OK {
-            let (rname, stxt) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(bad_text));
+            let (rname, stxt) = (rel.name(), cstr_str(bad_text));
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                 &format!(
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
             ));
         }
         if encode_failed {
-            let rname = cstr_str(sift_r3_host_rel_name(rel));
+            let rname = rel.name();
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                 &format!("the defaults of sift_table \"{rname}\" are larger than a part keeps"),
@@ -77,16 +77,16 @@ pub fn compute_path_hash(meta: &CR3PathDefMeta) -> u32 {
     }
 }
 pub unsafe fn sift_rs_tbl_f2_paths_distinct(
-    rel: *mut HostRel,
+    rel: &HostRel,
     defs: &[CR3PathDefMeta],
     k: c_int,
-    name: *const c_char,
+    name: Option<&CStr>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if k <= 0 || defs.is_empty() {
             return Ok(());
         }
-        let (slice, col_name, rname) = (defs, cstr_str(name), cstr_str(sift_r3_host_rel_name(rel)));
+        let (slice, col_name, rname) = (defs, name.map_or("", |s| s.to_str().unwrap_or("")), rel.name());
         let hashes: Vec<u32> = slice.iter().map(compute_path_hash).collect();
         match check_path_hashes_distinct(&hashes) {
             None => Ok(()),
@@ -115,35 +115,20 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
         }
     }
 }
-pub fn sift_rs_tbl_f2_declared_paths(
-    rel: *mut HostRel,
-    paths_relid: u32,
-    attno: i16,
-    spec_of: *const c_char,
-    cx: *mut HostMemCtx,
-    out_paths: &mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    let result = match resolve_table_paths_bytes(rel, paths_relid, attno, spec_of)? {
-        Some(bytes) => pg_strdup_in(cx, &bytes)?,
-        None => ptr::null_mut(),
-    };
-    *out_paths = result;
-    Ok(())
-}
-fn resolve_table_paths_bytes(
-    rel: *mut HostRel,
+pub(crate) fn resolved_paths(
+    rel: &HostRel,
     relid: u32,
     attno: i16,
-    spec: *const c_char,
-) -> Result<Option<Vec<u8>>, sift_host::SiftError> {
+    spec: Option<&CStr>,
+) -> Result<Option<CString>, sift_host::SiftError> {
     unsafe {
         let mut raw = ptr::null_mut();
-        (pth_table_paths_try(rel, relid, attno, spec, &mut raw))?;
-        let mut out: Option<Vec<u8>> = None;
+        pth_table_paths_try(rel, relid, attno, spec.map_or(ptr::null(), CStr::as_ptr), &mut raw)?;
+        let mut out: Option<CString> = None;
         if !raw.is_null() {
             let b = cstr_bytes(raw);
             if !b.is_empty() {
-                out = Some(b.to_vec());
+                out = Some(CStr::from_ptr(raw).to_owned());
             }
             sift_host_free(raw);
         }
@@ -152,7 +137,8 @@ fn resolve_table_paths_bytes(
             (pth_option_val_try(relid, &mut opt_ptr))?;
             if !opt_ptr.is_null() {
                 if let Some(expl) = explicit_paths_opt(cstr_bytes(opt_ptr)) {
-                    out = Some(expl.to_vec());
+                    out =
+                        Some(CString::new(expl).map_err(|_| sift_host::SiftError::invalid("invalid path definition"))?);
                 }
             }
         }
@@ -160,128 +146,115 @@ fn resolve_table_paths_bytes(
     }
 }
 pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    paths: *const c_char,
-    out_n: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    if paths.is_null() {
-        *out_n = 0;
-        return Ok(());
+    rel: &HostRel,
+    store: &mut crate::types::CSiftF2Store,
+    paths: Option<&CStr>,
+) -> Result<c_int, sift_host::SiftError> {
+    let Some(paths) = paths else {
+        return Ok(0);
+    };
+    let mut out_n = 0;
+    unsafe { pth_leaf_count_try(rel, ptr::from_mut(store), paths.as_ptr(), &mut out_n) }?;
+    Ok(out_n)
+}
+pub fn sift_rs_tbl_f2_check_ncols(rel: &HostRel, ncols: c_int) -> Result<(), sift_host::SiftError> {
+    let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
+    let limit = if max_cols > 0 { max_cols } else { SIFT_TBL_F2_MAX_COLS_DEFAULT };
+    if ncols > limit {
+        let rname = rel.name();
+        return Err(raise_pg_err(
+            TABLE_ERR_TOO_MANY_COLUMNS,
+            &format!("table \"{rname}\" has {ncols} columns, the most a sift_table keeps is {limit}"),
+            None,
+            None,
+        ));
     }
-    unsafe { pth_leaf_count_try(rel, store, paths, out_n) }?;
     Ok(())
 }
-pub unsafe fn sift_rs_tbl_f2_check_ncols(rel: *mut HostRel, ncols: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
-        let limit = if max_cols > 0 { max_cols } else { SIFT_TBL_F2_MAX_COLS_DEFAULT };
-        if ncols > limit {
-            let rname = cstr_str(sift_r3_host_rel_name(rel));
-            return Err(raise_pg_err(
-                TABLE_ERR_TOO_MANY_COLUMNS,
-                &format!("table \"{rname}\" has {ncols} columns, the most a sift_table keeps is {limit}"),
-                None,
-                None,
-            ));
-        }
-        Ok(())
+fn validate_paths_spec(rel: &HostRel, paths: Option<&CStr>) -> Result<(), sift_host::SiftError> {
+    let mut total: c_int = 0;
+    let max_cols = unsafe {
+        pth_validate_spec_try(rel, paths.map_or(ptr::null(), CStr::as_ptr), &mut total)?;
+        limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32
+    };
+    if total > max_cols {
+        let rname = rel.name();
+        return Err(raise_pg_err(
+            TABLE_ERR_TOO_MANY_COLUMNS,
+            &format!("table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"),
+            None,
+            None,
+        ));
     }
-}
-fn validate_paths_spec(rel: *mut HostRel, paths: *const c_char) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut total: c_int = 0;
-        (pth_validate_spec_try(rel, paths, &mut total))?;
-        let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
-        if total > max_cols {
-            let rname = cstr_str(sift_r3_host_rel_name(rel));
-            return Err(raise_pg_err(
-                TABLE_ERR_TOO_MANY_COLUMNS,
-                &format!("table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"),
-                None,
-                None,
-            ));
-        }
-        Ok(())
-    }
+    Ok(())
 }
 pub fn sift_rs_tbl_f2_paths_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     relid: u32,
     attno: i16,
-    spec: *const c_char,
+    spec: Option<&CStr>,
 ) -> Result<(), sift_host::SiftError> {
-    let owned = resolve_table_paths_bytes(rel, relid, attno, spec)?.and_then(|b| CString::new(b).ok());
-    let ptr_spec = owned.as_ref().map_or(ptr::null(), |c| c.as_ptr());
-    validate_paths_spec(rel, ptr_spec)
+    let owned = resolved_paths(rel, relid, attno, spec)?;
+    validate_paths_spec(rel, owned.as_deref())
 }
-pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
-    rel: *mut HostRel,
+pub fn sift_rs_tbl_f2_paths_check_opt(
+    rel: &HostRel,
     relid: u32,
-    value: *const c_char,
+    value: Option<&CStr>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    let has_decl = unsafe {
         let mut raw = ptr::null_mut();
-        (pth_table_paths_try(rel, relid, 0, ptr::null(), &mut raw))?;
-        let has_decl = if raw.is_null() {
+        pth_table_paths_try(rel, relid, 0, ptr::null(), &mut raw)?;
+        if raw.is_null() {
             false
         } else {
             let non_empty = !cstr_bytes(raw).is_empty();
             sift_host_free(raw);
             non_empty
-        };
-        if has_decl {
-            let rname = cstr_str(sift_r3_host_rel_name(rel));
-            return Err(raise_pg_err(
-                TABLE_ERR_OBJ_NOT_PREREQ,
-                &format!(
-                    "cannot set option \"paths\" on sift_table \"{rname}\" while sift.table_paths has declarations for it"
-                ),
-                None,
-                Some(&format!(
-                    "Clear them first with SELECT sift.table_set_paths('{rname}'::regclass, column_name, NULL)."
-                )),
-            ));
         }
-        let expl = explicit_paths_opt(cstr_bytes(value)).and_then(|b| CString::new(b).ok());
-        validate_paths_spec(rel, expl.as_ref().map_or(ptr::null(), |c| c.as_ptr()))
+    };
+    if has_decl {
+        let rname = rel.name();
+        return Err(raise_pg_err(
+            TABLE_ERR_OBJ_NOT_PREREQ,
+            &format!(
+                "cannot set option \"paths\" on sift_table \"{rname}\" while sift.table_paths has declarations for it"
+            ),
+            None,
+            Some(&format!(
+                "Clear them first with SELECT sift.table_set_paths('{rname}'::regclass, column_name, NULL)."
+            )),
+        ));
     }
+    let expl = value.and_then(|v| explicit_paths_opt(v.to_bytes())).and_then(|b| CString::new(b).ok());
+    validate_paths_spec(rel, expl.as_deref())
 }
-pub unsafe fn sift_rs_tbl_f2_path_identity(
-    store: *const crate::types::CSiftF2Store,
-    leaf: c_int,
-    flags_out: *mut u8,
-    hash16_out: *mut u16,
-) {
-    unsafe {
-        let (mut is_path, mut meta) = (false, CR3PathDefMeta::default());
-        pth_leaf_meta(&*store, leaf, &mut is_path, &mut meta);
-        let h = if is_path { compute_path_hash(&meta) } else { 0 };
-        *flags_out = (h >> 16) as u8;
-        *hash16_out = h as u16;
-    }
+pub unsafe fn sift_rs_tbl_f2_path_identity(store: &crate::types::CSiftF2Store, leaf: c_int) -> (u8, u16) {
+    let (mut is_path, mut meta) = (false, CR3PathDefMeta::default());
+    unsafe { pth_leaf_meta(store, leaf, &mut is_path, &mut meta) };
+    let h = if is_path { compute_path_hash(&meta) } else { 0 };
+    ((h >> 16) as u8, h as u16)
 }
 pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    rel: &HostRel,
+    store: &mut crate::types::CSiftF2Store,
     attno: c_int,
     n: c_int,
-    out_next: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let mut k: c_int = 0;
         let mut attname = ptr::null();
-        (pth_add_leaves_try(rel, &mut *store, attno, n, &mut k, &mut attname))?;
+        pth_add_leaves_try(rel, store, attno, n, &mut k, &mut attname)?;
         if k > 0 {
             let mut defs = Vec::with_capacity(k as usize);
             for i in 0..k {
                 let (mut is_path, mut meta) = (false, CR3PathDefMeta::default());
-                pth_leaf_meta(&*store, n + i, &mut is_path, &mut meta);
+                pth_leaf_meta(store, n + i, &mut is_path, &mut meta);
                 defs.push(meta);
             }
+            let attname = (!attname.is_null()).then(|| CStr::from_ptr(attname));
             sift_rs_tbl_f2_paths_distinct(rel, opt_slice(defs.as_ptr(), k.max(0) as usize), k, attname)?;
         }
-        *out_next = n + k;
-        Ok(())
+        Ok(n + k)
     }
 }

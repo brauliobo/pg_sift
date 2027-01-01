@@ -38,7 +38,7 @@ pub(crate) unsafe fn report_validation(
     }
     Ok(())
 }
-pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
+pub unsafe fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
     unsafe {
         match op {
             26 => {
@@ -59,13 +59,13 @@ pub struct ParseOrder {
     pub count: i64,
     pub syntax: *mut c_void,
 }
-pub fn parse_order(spec: *const core::ffi::c_char, items: *mut c_void) -> Result<ParseOrder, SiftError> {
+pub unsafe fn parse_order(spec: &core::ffi::CStr, items: *mut c_void) -> Result<ParseOrder, SiftError> {
     unsafe {
         let mut output: ParseOrder = Default::default();
         {
             let mut n: c_int = 0;
             let mut syn = ptr::null();
-            let r = sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn);
+            let r = sift_rs_key_order_parse(spec.as_ptr(), items.cast(), &mut n, true, &mut syn);
             output.syntax = syn as *mut _;
             output.count = i64::from(n);
             r
@@ -79,11 +79,11 @@ pub struct ReplicaIdentity {
     pub identity: u64,
     pub natts: u64,
 }
-pub fn replica_identity(relation: *mut sift_abi::HostRel) -> Result<ReplicaIdentity, SiftError> {
+pub fn replica_identity(relation: &sift_abi::HostRel) -> Result<ReplicaIdentity, SiftError> {
     unsafe {
         let mut output: ReplicaIdentity = Default::default();
         {
-            let rel = relation;
+            let rel = relation.as_ptr();
             let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
             let desc: *const c_void = rd_at(rel, pg_layout().relation_desc);
             let ri = rd_at::<u8>(rd_rel, pg_layout().class_replident);
@@ -124,17 +124,16 @@ pub fn put_option(
     })();
     res
 }
-pub(crate) fn set_snapshot(build: *mut BuildSnapshotRs, input_snapshot: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let b = &mut *build;
-        b.snapshot = input_snapshot.cast();
-        Ok(())
-    }
+pub(crate) fn set_snapshot(
+    build: &mut BuildSnapshotRs,
+    input_snapshot: *mut sift_abi::HostSnap,
+) -> Result<(), SiftError> {
+    build.snapshot = input_snapshot;
+    Ok(())
 }
-pub(crate) fn delete_build(build: *mut BuildSnapshotRs) -> Result<(), SiftError> {
+pub(crate) unsafe fn delete_build(build: &BuildSnapshotRs) -> Result<(), SiftError> {
     unsafe {
-        let b = &*build.cast::<BuildSnapshotRs>();
-        let parent = pg_mcxt_parent(b.cx);
+        let parent = pg_mcxt_parent(build.cx);
         let mut held = [0u8; 160];
         let r =
             sift_rs_r3_mem_init(held.as_mut_ptr().cast(), c"concurrent validation".as_ptr(), parent, false, 1, 1, 1);
@@ -142,11 +141,11 @@ pub(crate) fn delete_build(build: *mut BuildSnapshotRs) -> Result<(), SiftError>
             let _ = sift_mem_used(held.as_mut_ptr().cast());
             sift_mem_end(held.as_mut_ptr().cast());
         }
-        let d = mcxt_delete(b.cx);
+        let d = mcxt_delete(build.cx);
         r.and(d)
     }
 }
-pub fn form_index_tuple(
+pub unsafe fn form_index_tuple(
     desc: *mut sift_abi::PgTupleDesc,
     values: *mut c_void,
     nulls: *mut c_void,
@@ -160,7 +159,7 @@ pub fn form_index_tuple(
     }
     Ok(tuple.cast())
 }
-pub fn deform_heap(
+pub unsafe fn deform_heap(
     tuple: *mut c_void,
     desc: *mut sift_abi::PgTupleDesc,
     values: *mut c_void,
@@ -169,43 +168,31 @@ pub fn deform_heap(
     let r = crate::f2::pg::deform_tuple(desc.cast(), tuple.cast(), values.cast(), nulls.cast());
     r.map(|_| ())
 }
-pub fn integer_row(count: i64, fc: *mut c_void, data: *mut u8) -> Result<u64, SiftError> {
-    unsafe {
-        let mut output: u64 = Default::default();
-        {
-            let n = (count as usize).min(8);
-            let vals = data.cast::<i64>();
-            let mut v = [0usize; 8];
-            let nl = [false; 8];
-            for k in 0..n {
-                v[k] = (*vals.add(k)) as usize;
-            }
-            crate::f2::pg::result_row(fc.cast(), v.as_mut_ptr().cast(), nl.as_ptr() as *mut _).map(|r| {
-                output = r as u64;
-            })
-        }?;
-        Ok(output)
+pub unsafe fn integer_row(fc: *mut sift_abi::HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
+    let n = vals.len().min(8);
+    let mut v = [0usize; 8];
+    let nl = [false; 8];
+    for (dst, &val) in v.iter_mut().zip(vals.iter().take(n)) {
+        *dst = val as usize;
     }
+    let r = crate::f2::pg::result_row(fc.cast(), v.as_mut_ptr().cast(), nl.as_ptr() as *mut _)?;
+    Ok(r as u64)
 }
-pub fn hot_unchanged(
-    relation: *mut sift_abi::HostRel,
-    attrs: *mut c_void,
-    old_tuple: *mut c_void,
-    new_tuple: *mut c_void,
+pub unsafe fn hot_unchanged(
+    relation: &sift_abi::HostRel,
+    attrs: *mut sift_abi::PgBitmapset,
+    old_tuple: *mut sift_pg_sys::pg::HeapTupleData,
+    new_tuple: *mut sift_pg_sys::pg::MinimalTupleData,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let rel = relation;
-        let bms = attrs;
-        let oldt = old_tuple;
-        let mt = new_tuple;
         let mut hot = true;
-        for attr in sift_pg_base::pg::ast::bms_iter(bms.cast()) {
+        for attr in sift_pg_base::pg::ast::bms_iter(attrs.cast()) {
             let an = attr - 7;
             if an <= 0 {
                 hot = false;
                 break;
             }
-            match crate::f2::pg::attr_equal(rel.cast(), oldt.cast(), mt.cast(), an as i16) {
+            match crate::f2::pg::attr_equal(relation.as_ptr(), old_tuple, new_tuple, an as i16) {
                 Ok(r) => {
                     hot = r;
                     if !hot {
@@ -229,15 +216,15 @@ pub struct IndexBuild {
     pub mvcc: u64,
     pub oldest: u64,
 }
-pub fn index_build(
-    relation: *mut sift_abi::HostRel,
+pub unsafe fn index_build(
+    relation: &sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
     scan: *mut sift_abi::HostIndexScan,
 ) -> Result<IndexBuild, SiftError> {
     unsafe {
         let mut output: IndexBuild = Default::default();
         {
-            let tbl = relation;
+            let tbl = relation.as_ptr();
             let ii = info;
             let sc = scan;
             let res: Result<(), SiftError> = (|| {
@@ -278,11 +265,11 @@ pub fn index_build(
         Ok(output)
     }
 }
-pub fn vacuum_truncate(relation: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+pub fn vacuum_truncate(relation: &sift_abi::HostRel) -> Result<u64, SiftError> {
     unsafe {
         let mut output: u64 = Default::default();
         {
-            let relid = u64::from(rd_at::<u32>(relation, pg_layout().relation_id));
+            let relid = u64::from(rd_at::<u32>(relation.as_ptr(), pg_layout().relation_id));
             let res = (|| -> Result<bool, SiftError> {
                 let lst = crate::f2::pg::reloptions(relid as u32)?;
                 let mut trunc = true;
@@ -310,18 +297,17 @@ pub struct SortKeys {
     pub sort: *mut c_void,
     pub slot: *mut sift_abi::HostSlot,
 }
-pub fn sort_keys(count: i64, relation: *mut sift_abi::HostRel, keys: *mut c_void) -> Result<SortKeys, SiftError> {
+pub fn sort_keys(relation: &sift_abi::HostRel, keys: &[i16]) -> Result<SortKeys, SiftError> {
+    assert!(keys.len() <= 8);
     unsafe {
         let mut output: SortKeys = Default::default();
         {
-            let desc: *mut c_void = rd_at(relation, pg_layout().relation_desc);
-            let att = keys.cast::<i16>();
-            let nk = count as usize;
+            let desc: *mut c_void = rd_at(relation.as_ptr(), pg_layout().relation_desc);
             let mut ops = [0u32; 8];
             let mut colls = [0u32; 8];
             let res: Result<(), SiftError> = (|| {
-                for i in 0..nk {
-                    let an = (*att.add(i) - 1) as usize;
+                for (i, &k) in keys.iter().enumerate() {
+                    let an = (k - 1) as usize;
                     let at = sys::pg_tupdesc_full_attr(desc.cast(), an);
                     let tid = sys::pg_att_type(at);
                     ops[i] = crate::f2::pg::less_operator(tid)?;
@@ -329,10 +315,10 @@ pub fn sort_keys(count: i64, relation: *mut sift_abi::HostRel, keys: *mut c_void
                 }
                 let r = crate::f2::pg::heap_sort(
                     desc.cast(),
-                    att.cast(),
+                    keys.as_ptr().cast_mut().cast(),
                     ops.as_mut_ptr().cast(),
                     colls.as_mut_ptr().cast(),
-                    nk as i32,
+                    keys.len() as i32,
                 )?;
                 output.sort = r.sort.cast();
                 output.slot = r.slot.cast();
@@ -343,8 +329,8 @@ pub fn sort_keys(count: i64, relation: *mut sift_abi::HostRel, keys: *mut c_void
         Ok(output)
     }
 }
-pub fn sort_finish(
-    relation: *mut sift_abi::HostRel,
+pub unsafe fn sort_finish(
+    relation: &sift_abi::HostRel,
     scan: *mut sift_abi::HostIndexScan,
     sort: *mut c_void,
     slot: *mut sift_abi::HostSlot,
@@ -352,7 +338,7 @@ pub fn sort_finish(
     unsafe {
         let mut output: *mut c_void = Default::default();
         {
-            let desc: *mut c_void = rd_at(relation, pg_layout().relation_desc);
+            let desc: *mut c_void = rd_at(relation.as_ptr(), pg_layout().relation_desc);
             let res = (|| -> Result<(), SiftError> {
                 crate::f2::pg::finish_scan(scan.cast(), sort.cast())?;
                 crate::f2::pg::drop_slot(slot.cast())?;
@@ -370,7 +356,10 @@ pub struct NextRow {
     pub found: u64,
     pub key: u64,
 }
-pub fn next_row(scan: *mut sift_abi::HostIndexScan, slot: *mut sift_abi::HostSlot) -> Result<NextRow, SiftError> {
+pub unsafe fn next_row(
+    scan: *mut sift_abi::HostIndexScan,
+    slot: *mut sift_abi::HostSlot,
+) -> Result<NextRow, SiftError> {
     unsafe {
         let mut output: NextRow = Default::default();
         {
@@ -387,7 +376,7 @@ pub fn next_row(scan: *mut sift_abi::HostIndexScan, slot: *mut sift_abi::HostSlo
         Ok(output)
     }
 }
-pub fn broken_chain(info: *mut sift_abi::PgIndexInfo) -> Result<(), SiftError> {
+pub unsafe fn broken_chain(info: *mut sift_abi::PgIndexInfo) -> Result<(), SiftError> {
     unsafe {
         wr_at::<bool>(info, pg_layout().index_broken, true);
         Ok(())
@@ -399,7 +388,7 @@ pub struct DeleteState {
     pub space: i64,
     pub bottomup: u64,
 }
-pub fn delete_state(state: *mut c_void) -> Result<DeleteState, SiftError> {
+pub unsafe fn delete_state(state: *mut c_void) -> Result<DeleteState, SiftError> {
     unsafe {
         let mut output: DeleteState = Default::default();
         let ds = state;
@@ -414,7 +403,7 @@ pub fn drop_sort(sort: *mut c_void, slot: *mut sift_abi::HostSlot) -> Result<(),
     let r2 = crate::f2::pg::end_sort(sort.cast());
     r1.and(r2).map(|_| ())
 }
-pub fn put_root(sort: *mut c_void, slot: *mut sift_abi::HostSlot, root: u64, own: u64) -> Result<(), SiftError> {
+pub unsafe fn put_root(sort: *mut c_void, slot: *mut sift_abi::HostSlot, root: u64, own: u64) -> Result<(), SiftError> {
     unsafe {
         let put = slot;
         let res = crate::f2::pg::clear_slot(put.cast()).and_then(|_| {
@@ -436,12 +425,12 @@ pub fn drop_roots(input: *mut c_void, output: *mut c_void, sort: *mut c_void) ->
     let r3 = crate::f2::pg::end_sort(sort.cast());
     r1.and(r2).and(r3).map(|_| ())
 }
-pub fn has_triggers(relation: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(!rd_at::<*mut c_void>(relation, pg_layout().relation_triggers).is_null())) }
+pub fn has_triggers(relation: &sift_abi::HostRel) -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(!rd_at::<*mut c_void>(relation.as_ptr(), pg_layout().relation_triggers).is_null())) }
 }
-pub fn load_restrictions(relation: *mut sift_abi::HostRel, parallel: bool) -> Result<u64, SiftError> {
+pub fn load_restrictions(relation: &sift_abi::HostRel, parallel: bool) -> Result<u64, SiftError> {
     unsafe {
-        let rel = relation;
+        let rel = relation.as_ptr();
         let par = parallel;
         let rd_rel: *const c_void = rd_at(rel, pg_layout().relation_class);
         if par && rd_at::<bool>(rd_rel, pg_layout().class_hastriggers) {
@@ -491,6 +480,6 @@ pub fn load_restrictions(relation: *mut sift_abi::HostRel, parallel: bool) -> Re
         Ok(0)
     }
 }
-pub fn prepare_connect(parse: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn prepare_connect(parse: *mut c_void) -> Result<(), SiftError> {
     unsafe { crate::col_am::lock::sift_rs_col_prepare_connect(parse) }
 }

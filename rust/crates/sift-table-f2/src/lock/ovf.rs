@@ -1,9 +1,7 @@
-#![forbid(unsafe_code)]
+//! Hashing, tag scanning and slot packing of the row locks past the table of a stripe, and when their
+//! root grows, shrinks and hashes again.
 
-//! Safe row-lock overflow hashing, SWAR 8-byte tag scanning, slot packing, and
-//! `COvfRoot` growth/shrink/rehash predicates.
-
-pub const SIFT_ROWLOCK_CHUNK_ENTRIES: usize = 63;
+use super::tier1::RowLockKey;
 
 pub const OVF_ROOT_MAGIC: u32 = 0x524C_4F56;
 pub const OVF_HPAGE_SHIFT: u32 = 11;
@@ -20,19 +18,12 @@ pub const OVF_SLOT_TOMB: u32 = 64;
 const TAG_ONES: u64 = 0x0101_0101_0101_0101;
 const TAG_HIGHS: u64 = 0x8080_8080_8080_8080;
 
-/// Computes the 1-byte SWAR tag for a row-lock `(rel_number, tid)`.
+/// The hash of a key among the entries past the table of a stripe.
 #[inline]
 #[must_use]
-pub const fn rowlock_tag(rel_number: u32, tid: u64) -> u8 {
-    let mixed = tid ^ ((rel_number as u64) << 40);
-    (mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8
-}
-
-/// Computes the 32-bit overflow hash for `(db_oid, rel_number, tid)`.
-#[inline]
-#[must_use]
-pub const fn ovf_hash(db_oid: u32, rel_number: u32, tid: u64) -> u32 {
-    let mut h = (tid ^ ((rel_number as u64) << 32) ^ ((db_oid as u64) << 16)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+pub const fn ovf_hash(k: &RowLockKey) -> u32 {
+    let mut h = (k.tid ^ ((k.locator.rel_number as u64) << 32) ^ ((k.locator.db_oid as u64) << 16))
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15);
     h ^= h >> 33;
     h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
     h ^= h >> 33;
@@ -56,7 +47,7 @@ pub const fn slot_unpack(slot: u32) -> (u32, u8, u32) {
     (cid, tg, idx)
 }
 
-/// Total chunk capacity addressable by an `OvfRoot` with `ndir_pages` directory pages.
+/// Total chunk capacity addressable by an [`OvfRoot`](super::stripe::OvfRoot) with `ndir_pages` directory pages.
 #[inline]
 #[must_use]
 pub const fn root_chunk_cap(ndir_pages: u32) -> u32 {

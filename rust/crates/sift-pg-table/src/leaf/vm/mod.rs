@@ -108,18 +108,18 @@ fn to_shm_loc(a: CRelFileLocator) -> RelFileLocator {
     RelFileLocator { spc_oid: a.spc_oid, db_oid: a.db_oid, rel_number: a.rel_number }
 }
 /* ---- VM Lease host helpers ---- */
-pub fn vml_is_active(rel: *mut HostRel) -> bool {
+pub fn vml_is_active(rel: &HostRel) -> bool {
     let flags = crate::leaf::rel_flags(rel);
     (flags & (1 << 5)) != 0 && (flags & ((1 << 0) | (1 << 1))) == 0
 }
-pub fn vml_is_temp_or_recovery(rel: *mut HostRel) -> bool {
+pub fn vml_is_temp_or_recovery(rel: &HostRel) -> bool {
     let flags = crate::leaf::rel_flags(rel);
     (flags & ((1 << 0) | (1 << 1))) != 0
 }
-pub unsafe fn vml_rel_info(rel: *mut HostRel, loc: *mut RelFileLocator, rid: *mut u32, hash: *mut u32) {
+pub unsafe fn vml_rel_info(rel: &HostRel, loc: *mut RelFileLocator, rid: *mut u32, hash: *mut u32) {
     unsafe {
         let mut cloc = CRelFileLocator::default();
-        sift_f2_pg_rel_info(rel, &mut cloc, rid, hash, ptr::null_mut());
+        sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, rid, hash, ptr::null_mut());
         if !loc.is_null() {
             *loc = to_shm_loc(cloc);
         }
@@ -218,7 +218,7 @@ pub unsafe fn vml_rel_gone_try(relid: u32, rnum: u32, out_gone: *mut bool, err: 
     }
 }
 pub unsafe fn vml_meta_counts_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     act: &mut bool,
     tot: &mut u64,
     vis: &mut u32,
@@ -233,9 +233,9 @@ pub unsafe fn vml_meta_counts_try(
     Ok(())
 }
 /* ---- VM Recycle SHM helpers ---- */
-pub unsafe fn vmr_rel_loc_temp(rel: *mut HostRel, loc: &mut RelFileLocator) -> bool {
+pub unsafe fn vmr_rel_loc_temp(rel: &HostRel, loc: &mut RelFileLocator) -> bool {
     let (mut cloc, mut flags) = (CRelFileLocator::default(), 0u8);
-    unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), ptr::null_mut(), &mut flags) };
+    unsafe { sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, ptr::null_mut(), ptr::null_mut(), &mut flags) };
     *loc = to_shm_loc(cloc);
     (flags & (1 << 0)) != 0
 }
@@ -378,7 +378,7 @@ pub unsafe fn vmr_delete_db(mut db: u32) {
     });
 }
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
-pub fn vmc_can_clear_try(rel: *mut HostRel, out_st: &mut c_int) -> Result<(), sift_host::SiftError> {
+pub fn vmc_can_clear_try(rel: &HostRel, out_st: &mut c_int) -> Result<(), sift_host::SiftError> {
     let flags = crate::leaf::rel_flags(rel);
     let res = if (flags & (1 << 0)) != 0 {
         0
@@ -392,20 +392,20 @@ pub fn vmc_can_clear_try(rel: *mut HostRel, out_st: &mut c_int) -> Result<(), si
     Ok(())
 }
 pub unsafe fn vmc_lock_stripe_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     stripe: u32,
     out_loc: &mut RelFileLocator,
     out_new: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::leaf::file_locator(rel);
     *out_loc = to_shm_loc(cloc);
-    let mut io = CSiftF2PgIo { p0: rel.cast(), a: 1, b: stripe, ..Default::default() };
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 1, b: stripe, ..Default::default() };
     vm_op(&mut io)?;
     *out_new = io.b0;
     Ok(())
 }
 pub unsafe fn vmc_clear_one_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     vb: u32,
     out_xid: &mut u64,
     out_loc: &mut RelFileLocator,
@@ -416,26 +416,24 @@ pub unsafe fn vmc_clear_one_try(
         *out_loc = to_shm_loc(cloc);
         *out_xid = crate::leaf::lock_top_xid()?;
     } else {
-        vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 3, u0: u64::from(vb), ..Default::default() })?;
+        vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 3, u0: u64::from(vb), ..Default::default() })?;
     }
     Ok(())
 }
 /// Clears ranges of the visibility map and keeps the page of the map that it changed last pinned.
-pub(crate) struct VmClear {
-    rel: *mut HostRel,
+pub(crate) struct VmClear<'a> {
+    rel: &'a HostRel,
     vmbuf: c_int,
 }
-impl VmClear {
-    /// # Safety
-    /// `rel` stays open while the value lives.
-    pub(crate) unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
-        vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 4, ..Default::default() })?;
+impl<'a> VmClear<'a> {
+    pub(crate) fn begin(rel: &'a HostRel) -> Result<Self, SiftError> {
+        vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 4, ..Default::default() })?;
         Ok(Self { rel, vmbuf: 0 })
     }
     /// Clears the bits of the page that holds block `base`. False when the map ends before that page.
     pub(crate) fn page(&mut self, base: u64, words: &[u64; SIFT_VM_WORDS_PER_PAGE]) -> Result<bool, SiftError> {
         let mut io = CSiftF2PgIo {
-            p0: self.rel.cast(),
+            p0: self.rel.as_ptr().cast(),
             p1: (&raw mut self.vmbuf).cast(),
             cp0: words.as_ptr().cast(),
             u0: base,
@@ -446,10 +444,10 @@ impl VmClear {
         Ok(io.b0)
     }
 }
-impl Drop for VmClear {
+impl Drop for VmClear<'_> {
     fn drop(&mut self) {
         let vmbuf = (&raw mut self.vmbuf).cast();
-        let _ = vm_op(&mut CSiftF2PgIo { p0: self.rel.cast(), p1: vmbuf, a: 6, ..Default::default() });
+        let _ = vm_op(&mut CSiftF2PgIo { p0: self.rel.as_ptr().cast(), p1: vmbuf, a: 6, ..Default::default() });
     }
 }
 fn orphan_attach() -> bool {
@@ -492,7 +490,7 @@ pub fn vmo_my_db() -> u32 {
     // SAFETY: a backend sets its database once, before it runs a statement.
     unsafe { sift_pg_base::pg::externs::MyDatabaseId }
 }
-pub fn vmo_relid(rel: *mut HostRel) -> u32 {
+pub fn vmo_relid(rel: &HostRel) -> u32 {
     let rid = crate::leaf::rel_id(rel);
     rid
 }

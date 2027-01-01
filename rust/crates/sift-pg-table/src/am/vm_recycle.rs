@@ -127,7 +127,7 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
         *got = 0;
         *resv_token = 0;
         let mut loc = RelFileLocator::default();
-        let is_temp = vmr_rel_loc_temp(rel, &mut loc);
+        let is_temp = vmr_rel_loc_temp(&*rel, &mut loc);
         if want == 0 || is_temp || !vmr_attach(false) {
             return INVALID_BLOCK_NUMBER;
         }
@@ -159,7 +159,7 @@ pub fn sift_tbl_vm_recycle_confirm(loc: RelFileLocator, mut resv_token: u64) {
 pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
     let mut loc = RelFileLocator::default();
     unsafe {
-        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
+        if vmr_rel_loc_temp(&*rel, &mut loc) || !vmr_attach(false) {
             return 0;
         }
         let mut snap = CSiftVblkRelPool::default();
@@ -172,7 +172,7 @@ pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
 pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
     let mut loc = RelFileLocator::default();
     unsafe {
-        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
+        if vmr_rel_loc_temp(&*rel, &mut loc) || !vmr_attach(false) {
             return;
         }
         let _ = vmr_mutate(&loc, vm_recycle_hash64(loc), false, drain_mutate_cb, ptr::null_mut());
@@ -181,7 +181,7 @@ pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
 pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor: &mut u64) {
     let mut loc = RelFileLocator::default();
     unsafe {
-        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
+        if vmr_rel_loc_temp(&*rel, &mut loc) || !vmr_attach(false) {
             return;
         }
         let mut snap = CSiftVblkRelPool::default();
@@ -223,7 +223,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
     #[cfg(feature = "testing")]
     let occ = if crate::leaf::cd_test_flag(c"recycle_used_blocks") { &[] } else { occ };
     unsafe {
-        if limit == 0 || vmr_rel_loc_temp(rel, &mut loc) {
+        if limit == 0 || vmr_rel_loc_temp(&*rel, &mut loc) {
             return Ok(());
         }
         limit = sift_rs_shm_tid_lease_floor(&loc, limit)?.unwrap_or(limit);

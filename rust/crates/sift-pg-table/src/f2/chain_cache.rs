@@ -2,6 +2,7 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::sift_f2_inval_hits;
 pub use crate::host::{sift_cache_commit, sift_cache_room};
 use crate::host::{sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
+use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -36,8 +37,9 @@ sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{
-    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try, cc_cd_watch_matches,
-    cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try, cc_rel_info, cc_stamp_read_try, cc_tv_info,
+    ColDeltaLogRs, PendDelLogRs, cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try,
+    cc_cd_follow_try, cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
+    cc_rel_info, cc_stamp_read_try,
 };
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
@@ -47,17 +49,16 @@ fn delete_slot_cx(slot: Option<HostSlot>) {
         unsafe { sift_cache_delete_context(s.cx.cast()) };
     }
 }
-fn install_uncached(is_cd: bool, slot: HostSlot) -> Result<*const u8, SiftError> {
+fn install_uncached(is_cd: bool, slot: HostSlot) -> Result<(), SiftError> {
     let prev = CC.with(|c| c.borrow_mut().take_uncached(is_cd));
     delete_slot_cx(prev);
-    let log_ptr = slot.log;
-    if let Err(error) = unsafe { cc_adopt_uncached(slot.cx.cast(), is_cd) } {
+    if let Err(error) = unsafe { cc_adopt_uncached(&*slot.cx.cast(), is_cd) } {
         delete_slot_cx(Some(slot));
         return Err(error);
     }
     let old = CC.with(|c| c.borrow_mut().replace_uncached(is_cd, slot));
     delete_slot_cx(old);
-    Ok(log_ptr)
+    Ok(())
 }
 fn touch_key(key: &ChainKey) {
     let tick = sift_cache_tick();
@@ -87,7 +88,7 @@ struct CcRelInfo {
     tail_or_pd: u32,
     appends: u64,
 }
-unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRelInfo {
+unsafe fn read_cc_rel_info(rel: &HostRel, entry: &CSiftPartitionEntry) -> CcRelInfo {
     let raw = unsafe { cc_rel_info(rel, entry) };
     CcRelInfo {
         loc: to_cache_loc(raw.loc),
@@ -111,13 +112,13 @@ pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
         delete_slot_cx(Some(s));
     }
 }
-pub unsafe fn sift_rs_pend_del_log(
-    rel: *mut HostRel,
-    entry: *const u8,
+pub(crate) unsafe fn with_pending_log<T>(
+    rel: &HostRel,
+    entry: &CSiftPartitionEntry,
     captured_version: u64,
     epoch: u64,
-    out: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
+    run: impl FnOnce(Option<&mut PendDelLogRs>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     unsafe {
         let info = read_cc_rel_info(rel, entry);
         let pd_head = if !info.tail_backed || info.tail_or_pd == CHAIN_INVALID_BLOCK {
@@ -131,8 +132,7 @@ pub unsafe fn sift_rs_pend_del_log(
             if let Some(h) = memo_hit {
                 h
             } else {
-                let mut h = CHAIN_INVALID_BLOCK;
-                cc_read_pd_head_try(rel, entry, captured_version, &mut h)?;
+                let h = cc_read_pd_head_try(rel, entry, captured_version)?;
                 if !info.recovery {
                     CC.with(|c| {
                         c.borrow_mut().pd_memo_store(PdHeadMemo {
@@ -151,8 +151,7 @@ pub unsafe fn sift_rs_pend_del_log(
             }
         };
         if pd_head == CHAIN_INVALID_BLOCK {
-            *out = ptr::null();
-            return Ok(());
+            return run(None);
         }
         let key = ChainKey { part_id: info.part_id, loc: info.loc, head: pd_head };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
@@ -163,11 +162,9 @@ pub unsafe fn sift_rs_pend_del_log(
                 if !is_uncached {
                     touch_key(&key);
                 }
-                *out = found.log;
-                return Ok(());
+                return run(found.log.cast::<PendDelLogRs>().as_mut());
             }
-            let mut now_stamp = CPageStamp::default();
-            cc_stamp_read_try(rel, found.stamp.blk, &mut now_stamp)?;
+            let now_stamp = cc_stamp_read_try(rel, found.stamp.blk)?;
             if ChainPageStamp::from(now_stamp) == found.stamp {
                 if is_uncached {
                     CC.with(|c| {
@@ -183,8 +180,7 @@ pub unsafe fn sift_rs_pend_del_log(
                     });
                     touch_key(&key);
                 }
-                *out = found.log;
-                return Ok(());
+                return run(found.log.cast::<PendDelLogRs>().as_mut());
             }
             let dropped = CC.with(|c| {
                 let mut st = c.borrow_mut();
@@ -192,7 +188,7 @@ pub unsafe fn sift_rs_pend_del_log(
             });
             delete_slot_cx(dropped);
         }
-        let loaded = cc_pd_load_try(rel, entry, pd_head)?;
+        let loaded = cc_pd_load_try(&*rel, entry, pd_head)?;
         let (cx, log_ptr, stamp, is_probe, stable) =
             (loaded.cx, loaded.log, loaded.stamp, loaded.is_probe, loaded.stable);
         let slot = HostSlot {
@@ -209,20 +205,21 @@ pub unsafe fn sift_rs_pend_del_log(
             checked_epoch: epoch,
             tick: 0,
         };
-        let ret_ptr =
-            if !stable || is_probe { install_uncached(false, slot)? } else { cc_commit_or_uncached(false, slot)? };
-        *out = ret_ptr;
-        Ok(())
+        if !stable || is_probe {
+            install_uncached(false, slot)?;
+        } else {
+            cc_commit_or_uncached(false, slot)?;
+        }
+        run(log_ptr.cast::<PendDelLogRs>().as_mut())
     }
 }
-pub unsafe fn sift_rs_col_delta_log_fits(
-    rel: *mut HostRel,
-    entry: *const u8,
-    anchor: *const CSiftColDeltaAnchor,
-    fits_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn col_delta_log_fits(
+    rel: &HostRel,
+    entry: &CSiftPartitionEntry,
+    a: &CSiftColDeltaAnchor,
+) -> Result<bool, SiftError> {
     unsafe {
-        let (a, budget) = (*anchor, (sift_cache_limit_bytes() as u64) / 4);
+        let budget = (sift_cache_limit_bytes() as u64) / 4;
         let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
             ChainFitsFast::TooLarge => false,
             ChainFitsFast::Fits => true,
@@ -245,10 +242,9 @@ pub unsafe fn sift_rs_col_delta_log_fits(
                 if let Some(f) = hit {
                     f
                 } else {
-                    let (mut rows, mut ok) = (0u64, false);
-                    (cc_cd_fits_read_try(rel, entry, anchor, &mut rows, &mut ok))?;
-                    let res = ok && eval_chain_fits_rows(a.npages, rows, budget);
-                    if ok && !info.recovery {
+                    let rows = cc_cd_fits_read_try(rel, entry, a)?;
+                    let res = rows.is_some_and(|n| eval_chain_fits_rows(a.npages, n, budget));
+                    if rows.is_some() && !info.recovery {
                         CC.with(|c| {
                             c.borrow_mut().fits_memo_store(FitsMemo {
                                 loc: info.loc,
@@ -288,35 +284,30 @@ pub unsafe fn sift_rs_col_delta_log_fits(
                 delete_slot_cx(d2);
             }
         }
-        *fits_out = fits;
-        Ok(())
+        Ok(fits)
     }
 }
-pub unsafe fn sift_rs_col_delta_log(
-    rel: *mut HostRel,
-    entry: *const u8,
-    tv: *const u8,
+pub(crate) unsafe fn with_delta_log(
+    rel: &HostRel,
+    entry: &CSiftPartitionEntry,
+    tv: &CSiftPartTailView,
     appends: u64,
-    out: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
+    run: impl FnOnce(&ColDeltaLogRs),
+) -> Result<(), SiftError> {
     unsafe {
-        let (info, tail_seq) = {
-            let mut ts = 0u64;
-            let info = read_cc_rel_info(rel, entry);
-            cc_tv_info(tv, &mut ts);
-            (info, ts)
-        };
+        let info = read_cc_rel_info(rel, entry);
+        let tail_seq = tv.tail_seq;
         let key = ChainKey { part_id: info.part_id, loc: info.loc, head: CHAIN_INVALID_BLOCK };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
             if found.tail_seq == tail_seq
                 && found.appends == appends
                 && !info.recovery
-                && cc_cd_watch_matches(found.log, entry, tv)
+                && cc_cd_watch_matches(&*found.log.cast(), entry, tv)
             {
                 if !is_uncached {
                     touch_key(&key);
                 }
-                *out = found.log;
+                run(&*found.log.cast());
                 return Ok(());
             }
             if is_uncached {
@@ -333,9 +324,7 @@ pub unsafe fn sift_rs_col_delta_log(
                 });
                 touch_key(&key);
             }
-            let mut extended = false;
-            cc_cd_follow_try(rel, entry, tv, found.cx.cast(), found.log, &mut extended)?;
-            if extended {
+            if cc_cd_follow_try(rel, entry, tv, &mut *found.log.cast())? {
                 if is_uncached {
                     CC.with(|c| {
                         if let Some(u) = &mut c.borrow_mut().uncached_cd {
@@ -344,7 +333,7 @@ pub unsafe fn sift_rs_col_delta_log(
                             u.tail_seq = tail_seq;
                         }
                     });
-                    *out = found.log;
+                    run(&*found.log.cast());
                     return Ok(());
                 }
                 CC.with(|c| {
@@ -356,14 +345,10 @@ pub unsafe fn sift_rs_col_delta_log(
                 });
                 touch_key(&key);
                 let committed = sift_cache_limit_bytes() > 0 && sift_cache_commit();
-                let ret_ptr: *const u8 = if committed {
-                    found.log
-                } else if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
-                    install_uncached(true, removed)?
-                } else {
-                    found.log
-                };
-                *out = ret_ptr;
+                if !committed && let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
+                    install_uncached(true, removed)?;
+                }
+                run(&*found.log.cast());
                 return Ok(());
             }
             let dropped = CC.with(|c| {
@@ -375,7 +360,7 @@ pub unsafe fn sift_rs_col_delta_log(
         let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
         delete_slot_cx(prev_u);
         let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
-        cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr)?;
+        cc_cd_create_try(&*rel, entry, tv, &mut cx, &mut log_ptr)?;
         let slot = HostSlot {
             key,
             cx: cx.cast(),
@@ -390,12 +375,12 @@ pub unsafe fn sift_rs_col_delta_log(
             checked_epoch: 0,
             tick: 0,
         };
-        let ret_ptr = cc_commit_or_uncached(true, slot)?;
-        *out = ret_ptr;
+        cc_commit_or_uncached(true, slot)?;
+        run(&*log_ptr.cast());
         Ok(())
     }
 }
-fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> Result<*const u8, SiftError> {
+fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> Result<(), SiftError> {
     unsafe {
         let fits_budget = {
             let limit = sift_cache_limit_bytes();
@@ -408,19 +393,19 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> Result<*const u8, Sift
                 if need_init {
                     cc_init_host();
                 }
-                cc_adopt_cached(s.cx.cast());
+                cc_adopt_cached(&*s.cx.cast());
                 sift_cache_tick()
             };
-            let (key, log_ptr) = (s.key, s.log);
+            let key = s.key;
             let displaced = CC.with(|c| c.borrow_mut().insert_slot(s));
             delete_slot_cx(displaced);
             if sift_cache_commit() {
-                return Ok(log_ptr);
+                return Ok(());
             }
             if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
                 return install_uncached(is_cd, removed);
             }
-            return Ok(log_ptr);
+            return Ok(());
         }
         install_uncached(is_cd, s)
     }

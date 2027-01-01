@@ -24,9 +24,8 @@ pub(super) fn sc_drop_gb(s: &mut ScanStateRs) {
 pub(super) fn sc_release(s: &mut ScanStateRs) {
     sc_drop_gb(s);
     sc_drop_pin(s);
-    if !s.page.is_null() {
-        unsafe { sift_rs_tbl_f2_page_end(s.page.cast()) };
-        s.page = ptr::null_mut();
+    if let Some(page) = s.page.take() {
+        unsafe { sift_rs_tbl_f2_page_end(page) };
     }
 }
 pub(super) fn sc_restart(s: &mut ScanStateRs) {
@@ -43,10 +42,8 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
     }
 }
 pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
-    let mut eio = CSiftF2PgIo { p0: s.rel.cast(), p1: s.cx.cast(), ..Default::default() };
-    d_op(22, &mut eio)?;
-    if eio.b0 {
-        unsafe { crate::leaf::scan_prune::sp_read_root_try(s.rel, &mut s.root) }?;
+    if unsafe { struct_epoch_hold(&*s.rel, &*s.cx) } {
+        unsafe { crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root) }?;
     } else {
         let v = unsafe { view_matching_res(&*s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)? };
         s.view = unsafe { sift_col_delta_scan_set_view(s.delta.cast(), v.cast()) }.cast();
@@ -60,7 +57,8 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
         let mut ex = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_tbl_f2_prune_granule(s.prune, s.rel, s.store.cast(), s.pin.cast(), g, ptr::null(), &mut ex)
+            ex = pr_granule_try(&mut *s.prune, &*s.rel, s.store.cast(), s.pin, g, None)?;
+            Ok(())
         });
         st == SiftStatus::Ok && !ex
     }
@@ -75,7 +73,7 @@ fn sc_next_src(
             if !c.open {
                 let mut got = false;
                 crate::leaf::scan_prune::sp_next_partition_try(
-                    s.rel,
+                    &*s.rel,
                     s.root,
                     ptr::from_mut(c).cast(),
                     ptr::from_mut(work).cast(),
@@ -95,9 +93,7 @@ fn sc_next_src(
                 if !more {
                     c.open = false;
                     c.page.n = 0;
-                    if c.tail.l0_head == INVALID_BLOCK_NUMBER
-                        || sift_rs_tbl_f2_prune_slab(s.prune, ptr::from_ref(&c.tail).cast())
-                    {
+                    if c.tail.l0_head == INVALID_BLOCK_NUMBER || s.prune.as_ref().is_some_and(|p| pr_slab(p, &c.tail)) {
                         continue;
                     }
                     if s.slabs.is_null() {
@@ -225,7 +221,7 @@ fn sc_list_units(
                     }
                 }
                 if (s.has_range && part_tid_excludes(&part.desc, s.mintid, s.maxtid))
-                    || sift_rs_tbl_f2_prune_part(s.prune, part.tail.has_col_delta, ptr::from_ref(&part.desc).cast())
+                    || s.prune.as_ref().is_some_and(|p| pr_part(p, &part.desc))
                 {
                     work.skipped += 1;
                     continue;
@@ -233,7 +229,7 @@ fn sc_list_units(
                 let mut sp: CSiftF2Spans = FromZeros::new_zeroed();
                 let n = crate::leaf::scan_prune::pr_spans_try(
                     s.prune.cast(),
-                    s.rel,
+                    &*s.rel,
                     s.store,
                     ptr::from_ref(&part.entry).cast(),
                     part.tail.has_col_delta,
@@ -364,9 +360,14 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         if !s.prune.is_null() {
             let mut gm = ptr::null();
             sift_rs_col_delta_scan_granule(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.pin.cast(), g, &mut gm)?;
-            let mut ex = false;
-            sift_rs_tbl_f2_prune_granule(s.prune, s.rel, s.store.cast(), s.pin.cast(), g, gm, &mut ex)?;
-            if ex {
+            if pr_granule_try(
+                &mut *s.prune,
+                &*s.rel,
+                s.store.cast(),
+                s.pin,
+                g,
+                gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref(),
+            )? {
                 return Ok(false);
             }
         }
@@ -390,61 +391,48 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 ptr::from_mut(s).cast(),
             );
         }
-        let mut gb_io = CSiftF2PgIo {
-            p0: s.rel.cast(),
-            p2: s.store.cast(),
-            p3: s.pin.cast(),
-            p4: s.cx.cast(),
-            a: u32::from((s.flags & SO_TYPE_ANALYZE) != 0),
-            b: g,
-            ..Default::default()
-        };
-        d_op(20, &mut gb_io)?;
-        let held = hold_gbuf_try(gb_io.p2)?;
+        let raw_gb =
+            gbuf_load_or_open_sliced(&*s.rel, s.store, s.pin.cast(), g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
+        let held = hold_gbuf_try(raw_gb)?;
         s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 { sift_f2_gbuf_load_maint(s.rel, held).cast() } else { held.cast() };
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
             let refresh = |index: &mut *mut c_void, snap| -> Result<(), SiftError> {
                 sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut()));
-                *index = crate::leaf::mvcc::pending_index_head_res(s.rel, p.entry.part_id, p.tail.pd_head, snap)?;
+                *index = crate::leaf::mvcc::pending_index_head_res(&*s.rel, p.entry.part_id, p.tail.pd_head, snap)?;
                 Ok(())
             };
-            refresh(&mut s.pdel, s.snap)?;
+            refresh(&mut s.pdel, &*s.snap)?;
             if !s.alive_snap.is_null() {
-                refresh(&mut s.alive_pdel, s.alive_snap.cast())?;
+                refresh(&mut s.alive_pdel, &*s.alive_snap.cast())?;
             }
             s.pdel_part = p.entry.part_id;
             s.pdel_valid = true;
         }
-        let mut ins = 0u16;
-        crate::leaf::mvcc::vis_inserts_try(
-            ptr::from_mut(&mut s.vis).cast(),
-            s.gb.cast(),
-            s.sel.as_mut_ptr(),
-            &mut ins,
-        )?;
+        let ins = crate::leaf::mvcc::vis_inserts_try(&mut s.vis.borrow_mut(), &*s.gb, &mut s.sel)?;
         let nrows = (*s.gb).nrows;
         s.deleted = if (s.flags & SO_TYPE_ANALYZE) != 0 && ins < nrows {
-            crate::leaf::mvcc::vis_failed_inserts(s.gb.cast(), s.sel.as_ptr())
+            crate::leaf::mvcc::vis_failed_inserts(&*s.gb, &s.sel)
         } else {
             0
         };
         let mut n = 0u16;
         if ins > 0 {
-            let vis_p = ptr::from_mut(&mut s.vis).cast();
-            crate::leaf::mvcc::vis_deletes_try(
-                vis_p,
-                s.gb.cast(),
-                s.pdel.cast_const().cast(),
-                s.sel.as_mut_ptr(),
-                &mut n,
+            n = crate::leaf::mvcc::vis_deletes_try(
+                &mut s.vis.borrow_mut(),
+                &*s.gb,
+                s.pdel.cast::<crate::types::CSiftPendDelIndex>().as_ref(),
+                &mut s.sel,
             )?;
         }
         s.deleted += ins - n;
         if !s.alive_snap.is_null() {
-            let mut _an = 0u16;
-            let av_p = ptr::from_mut(&mut s.alive_vis).cast();
-            sift_rs_tbl_f2_vis_granule(av_p, s.gb.cast(), s.alive_pdel, s.alive.as_mut_ptr(), &mut _an)?;
+            sift_rs_tbl_f2_vis_granule(
+                &mut s.alive_vis,
+                &*s.gb,
+                s.alive_pdel.cast::<crate::types::CSiftPendDelIndex>().as_ref(),
+                &mut s.alive,
+            )?;
         }
         if n > 0 && s.has_range {
             let mut tids = ptr::null();
@@ -456,7 +444,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             }
         }
         if n > 0 && !s.prune.is_null() {
-            sift_rs_tbl_f2_prune_rows(s.prune, s.gb.cast(), s.sel.as_mut_ptr(), &mut n)?;
+            n = pr_rows_try(&*s.prune, s.gb, &mut s.sel)?;
         }
         if n == 0 {
             sc_drop_gb(s);
@@ -469,53 +457,49 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
 pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
     unsafe {
         let par = &mut *s.par.cast::<crate::leaf::scan_prune::CSiftTblF2Parallel>();
-        d_op(15, &mut CSiftF2PgIo { p1: s.par, a: 1, ..Default::default() })?;
-        let claim_res = (|| -> Result<bool, SiftError> {
-            par.work.reads += u64::from(s.parallel_read);
-            s.parallel_read = false;
-            if par.next == par.window.n {
-                par.cursor.source.chain.what = c"the list of a partition".as_ptr();
-                if par.has_image {
-                    let mut eb = SiftErrBuf::default();
-                    let img = sift_host_alloc(s.cx, ptr::null_mut(), BLCKSZ, 8, false, &mut eb);
-                    if img.is_null() {
-                        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-                    }
-                    sift_pg_base::guard::copy_opt(par.image.as_ptr(), img.cast(), BLCKSZ);
-                    par.cursor.source.image = img.cast();
+        let _guard = par.lock.lock();
+        par.work.reads += u64::from(s.parallel_read);
+        s.parallel_read = false;
+        if par.next == par.window.n {
+            par.cursor.source.chain.what = c"the list of a partition".as_ptr();
+            if par.has_image {
+                let mut eb = SiftErrBuf::default();
+                let img = sift_host_alloc(s.cx, ptr::null_mut(), BLCKSZ, 8, false, &mut eb);
+                if img.is_null() {
+                    return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
-                let more = sc_list_units(s, &mut par.cursor, &mut par.window, &mut par.work, 0)?;
-                par.cursor.source.chain.what = ptr::null();
-                par.cursor.source.chain.rel = ptr::null_mut();
-                par.has_image = !par.cursor.source.image.is_null();
-                if par.has_image {
-                    sift_pg_base::guard::copy_opt(par.cursor.source.image, par.image.as_mut_ptr(), BLCKSZ);
-                    sift_host_free(par.cursor.source.image);
-                    par.cursor.source.image = ptr::null_mut();
-                }
-                par.next = 0;
-                if !more {
-                    s.work = par.work;
-                    return Ok(false);
-                }
+                sift_pg_base::guard::copy_opt(par.image.as_ptr(), img.cast(), BLCKSZ);
+                par.cursor.source.image = img.cast();
             }
-            par.work.claims += 1;
-            let u = par.window.units[par.next as usize];
-            let w = s.window.as_mut().ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
-            w.parts[0] = par.window.parts[u.part_idx as usize];
-            w.units[0] = CScanUnit { part_idx: 0, first: u.first + par.taken, n: 1 };
-            par.taken += 1;
-            if par.taken == u.n {
-                par.taken = 0;
-                par.next += 1;
+            let more = sc_list_units(s, &mut par.cursor, &mut par.window, &mut par.work, 0)?;
+            par.cursor.source.chain.what = ptr::null();
+            par.cursor.source.chain.rel = ptr::null_mut();
+            par.has_image = !par.cursor.source.image.is_null();
+            if par.has_image {
+                sift_pg_base::guard::copy_opt(par.cursor.source.image, par.image.as_mut_ptr(), BLCKSZ);
+                sift_host_free(par.cursor.source.image);
+                par.cursor.source.image = ptr::null_mut();
             }
-            w.n = 1;
-            w.prefix[1] = 1;
-            s.g_cur = -1;
-            s.span_hi = 1;
-            Ok(true)
-        })();
-        let _ = d_op(15, &mut CSiftF2PgIo { p1: s.par, a: 2, ..Default::default() });
-        claim_res
+            par.next = 0;
+            if !more {
+                s.work = par.work;
+                return Ok(false);
+            }
+        }
+        par.work.claims += 1;
+        let u = par.window.units[par.next as usize];
+        let w = s.window.as_mut().ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
+        w.parts[0] = par.window.parts[u.part_idx as usize];
+        w.units[0] = CScanUnit { part_idx: 0, first: u.first + par.taken, n: 1 };
+        par.taken += 1;
+        if par.taken == u.n {
+            par.taken = 0;
+            par.next += 1;
+        }
+        w.n = 1;
+        w.prefix[1] = 1;
+        s.g_cur = -1;
+        s.span_hi = 1;
+        Ok(true)
     }
 }

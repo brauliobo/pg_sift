@@ -50,7 +50,7 @@ pub(crate) const SETS: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_SETS,
     version: 3,
     slot: 2,
-    leaf_ok: |seg, d| unsafe { sift_cset_leaf_ok(seg.schema(), d) },
+    leaf_ok: |seg, d| unsafe { sift_cset_leaf_ok(Some(seg.schema()), d) },
     kept: |state| &state.sets,
 };
 pub(crate) const RUNS: LeafPart = LeafPart {
@@ -60,7 +60,7 @@ pub(crate) const RUNS: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_RUNS,
     version: 5,
     slot: 6,
-    leaf_ok: |seg, d| unsafe { sift_crun_leaf_ok(seg.schema(), d) },
+    leaf_ok: |_, d| unsafe { sift_crun_leaf_ok(d) },
     kept: |state| &state.runs,
 };
 pub(crate) const SKETCHES: LeafPart = LeafPart {

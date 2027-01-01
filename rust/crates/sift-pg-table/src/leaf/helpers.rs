@@ -1,9 +1,7 @@
 use crate::common::INVALID_BLOCK_NUMBER;
-use crate::f2::dml::sift_rs_tbl_f2_tid_next;
-use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::host::sift_r3_del_manifest_find_entry_try;
-use crate::leaf::{CSiftF2PgIo, d_op, sift_f2_pg_rel_info, vm_op};
-use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
+use crate::leaf::{CSiftF2PgIo, sift_f2_pg_rel_info, slot_set_tid, vm_op};
+use crate::types::CSiftPartitionEntry;
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
@@ -19,76 +17,60 @@ pub struct CItemPtr {
     pub bi_lo: u16,
     pub ip_posid: u16,
 }
-pub(crate) fn file_locator(rel: *mut HostRel) -> CRelFileLocator {
+pub(crate) fn file_locator(rel: &HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     unsafe {
-        sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     }
     loc
 }
-pub fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
+pub fn rel_locator(rel: &HostRel) -> RelFileLocator {
     let loc = file_locator(rel);
     RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
-pub fn rel_id(rel: *mut HostRel) -> u32 {
+pub fn rel_id(rel: &HostRel) -> u32 {
     let mut rid = 0u32;
     unsafe {
-        sift_f2_pg_rel_info(rel, ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
+        sift_f2_pg_rel_info(rel.as_ptr(), ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
     }
     rid
 }
-pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
+pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
     let mut flags = 0u8;
     unsafe {
-        sift_f2_pg_rel_info(rel, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut flags);
+        sift_f2_pg_rel_info(rel.as_ptr(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut flags);
     }
     flags
 }
-pub fn rel_is_index(rel: *mut HostRel) -> bool {
+pub fn rel_is_index(rel: &HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
 }
-pub fn copy_bytes_in_cx(cx: *mut sift_abi::HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
+pub(crate) fn alloc_cx(cx: sift_pg_base::pg::McxtRef<'_>, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let dst = unsafe { sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb) };
-    if dst.is_null() {
+    let p = unsafe { sift_host_alloc(ptr::from_ref(cx).cast_mut(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
+    if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
-    if len > 0 {
-        unsafe { sift_pg_base::guard::copy_opt(src, dst.cast(), len) };
+    Ok(p)
+}
+pub fn copy_bytes_in_cx(cx: sift_pg_base::pg::McxtRef<'_>, src: &[u8]) -> Result<*mut u8, SiftError> {
+    let dst = alloc_cx(cx, src.len(), false)?;
+    if !src.is_empty() {
+        unsafe { sift_pg_base::guard::copy_opt(src.as_ptr(), dst.cast(), src.len()) };
     }
     Ok(dst)
 }
-pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.cast(), a: 14, ..Default::default() };
+pub fn vm_oldest_xid(rel: Option<&HostRel>) -> Result<u64, SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.map_or(ptr::null_mut(), |r| r.as_ptr()).cast(), a: 14, ..Default::default() };
     vm_op(&mut io)?;
     Ok(io.u2)
 }
-pub fn locate_cached_read_res(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    tid: u64,
-    loc: *mut CSiftF2Loc,
-) -> Result<bool, SiftError> {
-    unsafe { sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast()) }
+pub fn ser_insert_check(rel: &HostRel) -> Result<(), SiftError> {
+    crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(u64::from(INVALID_BLOCK_NUMBER) << 16)).map(|_| ())
 }
-pub fn tid_next_packed(
-    rel: *mut HostRel,
-    rid: u32,
-    sub: u32,
-    is_temp: bool,
-    vm_rmgr: bool,
-    store_p: *mut crate::types::CSiftF2Store,
-) -> Result<(u64, CItemPtr), SiftError> {
-    let mut nip = CItemPtr::default();
-    unsafe { sift_rs_tbl_f2_tid_next(rel, rid, sub, is_temp, vm_rmgr, store_p, ptr::from_mut(&mut nip).cast()) }?;
-    let pk = ((u64::from(nip.bi_hi) << 16 | u64::from(nip.bi_lo)) << 16) | u64::from(nip.ip_posid);
-    Ok((pk, nip))
-}
-pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { crate::leaf::serializable_check(rel, ptr::null_mut(), u64::from(INVALID_BLOCK_NUMBER) << 16, 4) }
-}
-pub fn set_slot_tid_for_rel(slot: *mut sift_abi::HostSlot, rel: *mut HostRel, tid: u64) -> Result<(), SiftError> {
-    d_op(2, &mut CSiftF2PgIo { p1: slot.cast(), u0: tid, a: rel_id(rel), ..Default::default() })
+pub fn set_slot_tid_for_rel(slot: &sift_abi::HostSlot, rel: &HostRel, tid: u64) -> Result<(), SiftError> {
+    slot_set_tid(slot, tid, rel_id(rel));
+    Ok(())
 }
 pub fn cd_visit_n(id: u32, n: u64) {
     for _ in 0..n {
@@ -101,22 +83,22 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
             b"col_delta_dir_commit" => c"col_delta dir commit failed (col_delta_dir_commit)",
             _ => pat,
         };
-        crate::leaf::cd_report_err(ptr::null_mut(), 5, msg.as_ptr())?;
+        crate::leaf::cd_report_err(crate::leaf::CdError::DiskFull, msg)?;
     }
     Ok(())
 }
-pub fn cd_stage_get_cd(ts: *mut crate::types::CTxnStage) -> Result<*mut c_void, SiftError> {
-    Ok(crate::leaf::cd_txn_stage_get_host(unsafe { &*ts }).cast())
+pub fn cd_stage_get_cd(ts: &crate::types::CTxnStage) -> Result<*mut c_void, SiftError> {
+    Ok(crate::leaf::cd_txn_stage_get_host(ts).cast())
 }
 pub fn find_manifest_entry_res(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
-    key_lo: *const u8,
+    key_lo: &[u8],
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
         let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
         let mut found = false;
-        (sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found))?;
+        (sift_r3_del_manifest_find_entry_try(rel.as_ptr(), pid, key_lo.as_ptr(), (&raw mut e).cast(), &mut found))?;
         Ok(if found { Some(e) } else { None })
     }
 }

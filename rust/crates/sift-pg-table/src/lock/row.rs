@@ -95,7 +95,7 @@ impl RowLockCtx<'_> {
                 }
             }
             let mut nparts = 0u32;
-            lrow_part_count_try(self.rel, &mut nparts)?;
+            lrow_part_count_try(&*self.rel, &mut nparts)?;
             let mut escalated = false;
             let res = esc_promote_impl(
                 self.rel,
@@ -113,7 +113,7 @@ impl RowLockCtx<'_> {
             if !lr.stripe_full {
                 return Ok(tier1_result(&lr, tid, self.tmfd));
             }
-            lrow_part_count_try(self.rel, &mut nparts)?;
+            lrow_part_count_try(&*self.rel, &mut nparts)?;
             esc_promote_impl(
                 self.rel,
                 (part_id, nparts),
@@ -134,9 +134,9 @@ impl RowLockCtx<'_> {
         unsafe {
             let mut loc = RelFileLocator::default();
             let (mut dbid, mut relid) = (0u32, 0u32);
-            sift_r3_esc_rel_ids(self.rel, &mut loc, &mut dbid, &mut relid);
+            sift_r3_esc_rel_ids(&*self.rel, &mut loc, &mut dbid, &mut relid);
             let mut res = TM_OK;
-            (lrow_2pc_probe_try(self.rel, dbid, relid, tid & SIFT_PD_TID_MASK, self.mode, self.tmfd, &mut res))?;
+            (lrow_2pc_probe_try(&*self.rel, dbid, relid, tid & SIFT_PD_TID_MASK, self.mode, self.tmfd, &mut res))?;
             let mut covered = false;
             if res == TM_OK {
                 res = (esc_before_row_lock_impl(
@@ -174,7 +174,7 @@ impl RowLockCtx<'_> {
                 sift_pg_base::pg::check_interrupts()?;
                 let mut part_id = 0u64;
                 let mut res = TM_OK;
-                lrow_state_and_res_try(self.rel, tid, initial, cid, self.tmfd, &mut part_id, &mut res)?;
+                lrow_state_and_res_try(&*self.rel, tid, initial, cid, self.tmfd, &mut part_id, &mut res)?;
                 initial = ptr::null();
                 let mut reread = false;
                 let mut took = CSiftRowLockResult { prev_mode: self.mode, ..Default::default() };
@@ -187,7 +187,7 @@ impl RowLockCtx<'_> {
                 }
                 let raised = took.added || self.mode > took.prev_mode;
                 if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
-                    res = lrow_locked_result_try(self.rel, tid, cid, raised, delta_snap.cast(), self.tmfd, locked)?;
+                    res = lrow_locked_result_try(&*self.rel, tid, cid, raised, delta_snap.cast(), self.tmfd, locked)?;
                 }
                 if res != TM_OK && raised {
                     drop_holder(self.rel, tid, part_id, &took)?;
@@ -197,7 +197,7 @@ impl RowLockCtx<'_> {
                 }
                 *waited = true;
                 let xmax = self.tmfd.xmax;
-                lrow_xact_wait_try(xmax, self.rel, waiting_for)?;
+                lrow_xact_wait_try(xmax, &*self.rel, waiting_for)?;
             }
         }
     }
@@ -210,7 +210,7 @@ fn drop_holder(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let keep = if took.added { -1 } else { took.prev_mode };
-        lrow_drop_overflow_try(rel, tid, keep)?;
+        lrow_drop_overflow_try(&*rel, tid, keep)?;
         if took.added {
             sift_rowlock_release_new(rel, tid, part_id);
         } else {
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
 ) -> c_int {
     unsafe {
         tbl_pg_val(rel, || {
-            lrow_stage_flush_try(rel)?;
+            lrow_stage_flush_try(&*rel)?;
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 }
                 if res == TM_OK {
                     let _ = TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
-                    lrow_fetch_and_ack_try(rel, cur, snapshot, slot, cid, at_latest, flags)?;
+                    lrow_fetch_and_ack_try(&*rel, cur, &*snapshot, &*slot, cid, at_latest, flags)?;
                     ctx.tmfd.ctid = cur;
                     *tid = cur;
                 }

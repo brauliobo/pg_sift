@@ -102,7 +102,7 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                     g.parts = sift_pg_cd_manifest_read_parts(g.rel, g.e.as_ptr().cast(), &mut g.np);
                     g.live = sift_col_delta_sorted_gens(g.parts, g.np);
                     sift_pg_cd_hc_new_on_stack(g.ofx, &mut g.hc, &mut g.hz);
-                    let freeze = sift_pg_cd_rel_is_index(g.rel);
+                    let freeze = sift_pg_cd_rel_is_index(&*g.rel);
                     sift_col_delta_compact_stream(
                         &g.src,
                         &[],

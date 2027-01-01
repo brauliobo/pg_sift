@@ -127,12 +127,12 @@ pub struct EventTrigger {
     pub event: *mut c_void,
 }
 #[inline]
-pub fn event_trigger(in_fc: *mut sift_abi::HostCallInfo) -> Result<EventTrigger, SiftError> {
+pub fn event_trigger(in_fc: &sift_abi::HostCallInfo) -> Result<EventTrigger, SiftError> {
     let mut output: EventTrigger = Default::default();
     // SAFETY: `sift_table_pg_event_trigger` populates the out pointers.
     unsafe {
         sift_table_pg_event_trigger(
-            in_fc,
+            core::ptr::from_ref(in_fc).cast_mut(),
             &mut output.ok,
             (&raw mut output.tree).cast(),
             (&raw mut output.event).cast(),
@@ -168,10 +168,10 @@ pg_call!(ddl_after(
     node: *mut sift_abi::PgNode
 ) => sift_table_pg_ddl_after);
 #[inline]
-pub fn option_flags(in_ops: *mut c_void) -> Result<u32, SiftError> {
+pub fn option_flags(in_ops: &SiftTableFormatOps) -> Result<u32, SiftError> {
     let mut output: u32 = Default::default();
-    // SAFETY: `in_ops` points to a valid `SiftTableFormatOps`.
-    unsafe { sift_table_pg_option_flags(in_ops.cast(), &mut output) };
+    // SAFETY: `in_ops` borrows a valid `SiftTableFormatOps`.
+    unsafe { sift_table_pg_option_flags(core::ptr::from_ref(in_ops).cast_mut(), &mut output) };
     Ok(output)
 }
 pg_call!(acl_error(in_str: *const core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) => sift_table_pg_acl_error);

@@ -1,8 +1,8 @@
 use crate::col::dict::{SiftCDictC, cdict_len};
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::si_append;
-use core::ffi::{c_char, c_int};
-use core::ptr;
+use crate::views::CDictView;
+use core::ffi::c_int;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
@@ -11,6 +11,7 @@ use sift_pg_base::c::CAbiHost;
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
+use sift_pg_col::host::types::StringInfoDataC;
 pub use sift_pg_col::host::types::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
 pub use sift_table_f2::col_dict_ser_abi_types::{
     DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_LOOKUP, DICT_LOOKUP_COUNT,
@@ -31,11 +32,10 @@ pub static sift_cenc_scan_hook: core::sync::atomic::AtomicPtr<core::ffi::c_void>
 pub fn load_cenc_scan_hook() -> Option<SiftCencScanHook> {
     unsafe { crate::common::load_atomic_fn_ptr(&sift_cenc_scan_hook) }
 }
-pub fn policy_from_c(pol: *const SiftCcPolicyC) -> CcPolicy {
-    if pol.is_null() {
+pub fn policy_from_c(pol: Option<&SiftCcPolicyC>) -> CcPolicy {
+    let Some(p) = pol else {
         return CcPolicy { mode: CcMode::None, ..CcPolicy::default() };
-    }
-    let p = unsafe { *pol };
+    };
     let mode = match p.mode {
         1 => CcMode::None,
         2 => CcMode::Layer,
@@ -120,44 +120,18 @@ pub fn unpack_u32_bit(buf: &[u8], bit_pos: u64, bits: u32) -> u32 {
     let mask = if bits == 32 { u64::from(u32::MAX) } else { (1u64 << bits) - 1 };
     ((word >> shift) & mask) as u32
 }
-pub unsafe fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
-    unsafe {
-        if len == 0 || s.is_null() {
-            return hash_bytes_seeded(opt_slice(ptr::null(), 0), 0);
-        }
-        hash_bytes_seeded(opt_slice(s.cast::<u8>(), len as usize), 0)
-    }
-}
-pub unsafe fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) {
-    unsafe {
-        if d.is_null() || sig.is_null() {
-            return;
-        }
-        let dr = &*d;
-        let nblk = (dr.n as usize).div_ceil(DICT_BLOCK);
-        let bytes = (1usize << lg) / 8;
-        let total = nblk * bytes;
-        if total == 0 {
-            return;
-        }
-        let out = sift_pg_base::guard::opt_slice_mut(sig, total);
-        out.fill(0);
-        let n = dr.n as usize;
-        let offs = opt_slice(dr.off, n + 1);
-        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
-        let all_bytes = opt_slice(dr.bytes, total_bytes);
-        for c in 0..n {
-            let blk_base = (c / DICT_BLOCK) * bytes;
-            let (o0, o1) = (offs[c] as usize, offs[c + 1] as usize);
-            if o1 - o0 < 3 {
-                continue;
-            }
-            for w in all_bytes[o0..o1].windows(3) {
-                let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
-                out[blk_base + (bit >> 3)] |= 1u8 << (bit & 7);
-            }
+pub unsafe fn sift_cdict_tsig(d: &SiftCDictC, lg: u32) -> Vec<u8> {
+    let view = unsafe { CDictView::from_ref(d) };
+    let bytes = (1usize << lg) / 8;
+    let mut out = vec![0; (d.n as usize).div_ceil(DICT_BLOCK) * bytes];
+    for c in 0..d.n {
+        let base = (c as usize / DICT_BLOCK) * bytes;
+        for w in view.entry_bytes(c).windows(3) {
+            let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
+            out[base + (bit >> 3)] |= 1u8 << (bit & 7);
         }
     }
+    out
 }
 fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
     unsafe {
@@ -251,16 +225,12 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
 }
 fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
     unsafe {
-        let n = d.n as usize;
-        let offs = opt_slice(d.off, n + 1);
-        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
-        let all_bytes = opt_slice(d.bytes, total_bytes);
+        let view = CDictView::from_ref(d);
         let ns = hash_slots(d.n);
         let cb = hash_cb(d.n);
         let mut slot = vec![0u32; ns as usize];
         for c in 0..d.n {
-            let (o0, slen) = (offs[c as usize] as usize, cdict_len(d, c));
-            let h = sift_cdict_hash(all_bytes[o0..].as_ptr().cast::<c_char>(), slen);
+            let h = hash_bytes_seeded(view.entry_bytes(c), 0);
             let mut i = hash_pos(h, ns);
             while slot[i as usize] != 0 {
                 i = if i + 1 == ns { 0 } else { i + 1 };
@@ -316,7 +286,7 @@ fn pack_dict_block(
         (rawlen, clen)
     }
 }
-unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: *const SiftCcPolicyC, mut form: u32) -> Vec<u8> {
+unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u32) -> Vec<u8> {
     unsafe {
         let n = d.n as usize;
         let fixed = detect_fixed_len(d);
@@ -326,7 +296,7 @@ unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: *const SiftCcPolicyC, mut fo
         let rust_pol = policy_from_c(pol);
         let zstd_ok = colz::available(SIFT_CC_ALG_ZSTD);
         let lz4_ok = colz::available(SIFT_CC_ALG_LZ4);
-        let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_ok;
+        let zip = pol.is_some() && rust_pol.mode != CcMode::None && zstd_ok;
         let fast = zip && d.scan && rust_pol.mode == CcMode::Auto && rust_pol.alg == CcAlg::Auto && lz4_ok;
         if form == DICT_LOOKUP && !d.rows.is_null() {
             form = DICT_LOOKUP_COUNT;
@@ -429,9 +399,7 @@ unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: *const SiftCcPolicyC, mut fo
         }
         if d.tsig {
             let lg = tsig_lg(d, nblk);
-            let sig_bytes = nblk * ((1usize << lg) / 8);
-            let mut sig = vec![0u8; sig_bytes];
-            sift_cdict_tsig_fill(d, lg, sig.as_mut_ptr());
+            let sig = sift_cdict_tsig(d, lg);
             while buf.len() % 8 != 0 {
                 buf.push(0);
             }
@@ -442,23 +410,15 @@ unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: *const SiftCcPolicyC, mut fo
         buf
     }
 }
-pub unsafe fn sift_cdict_blocks_extra(
-    d: *mut SiftCDictC,
-    pol: *const SiftCcPolicyC,
-    compact_bytes: *mut usize,
-) -> usize {
+pub unsafe fn sift_cdict_blocks_extra(dr: &SiftCDictC, pol: Option<&SiftCcPolicyC>) -> (usize, usize) {
     unsafe {
-        if d.is_null() || compact_bytes.is_null() {
-            return 0;
-        }
-        let dr = &*d;
         let n = dr.n as usize;
         let nblk = n.div_ceil(DICT_BLOCK);
         let ns = nblk.min(BLOCKS_SAMPLE);
         let fixed = detect_fixed_len(dr);
         let rust_pol = policy_from_c(pol);
         let zstd_avail = colz::available(SIFT_CC_ALG_ZSTD);
-        let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_avail;
+        let zip = pol.is_some() && rust_pol.mode != CcMode::None && zstd_avail;
         let zcap = if zip { colz::bound(SIFT_CC_ALG_ZSTD, DICT_BLOCK_RAW_MAX) } else { 0 };
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
         let mut zbuf = vec![0u8; zcap];
@@ -483,8 +443,7 @@ pub unsafe fn sift_cdict_blocks_extra(
         let denom = (offs[pn] as usize).max(1) as f64;
         let compact_est = ((compact as f64) * (dr.nbytes as f64) / denom) as usize;
         let blocks_est = if ns > 0 { ((blocks as f64) * (nblk as f64) / (ns as f64)) as usize } else { 0 };
-        *compact_bytes = compact_est;
-        blocks_est.saturating_sub(compact_est)
+        (blocks_est.saturating_sub(compact_est), compact_est)
     }
 }
 pub unsafe extern "C" fn sift_rs_cdict_serialize(
@@ -494,19 +453,21 @@ pub unsafe extern "C" fn sift_rs_cdict_serialize(
     out: *mut sift_pg_sys::pg::StringInfoData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_cdict_serialize(d, pol, blocks, out)) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            let (Some(d), Some(out)) = (d.as_mut(), out.cast::<StringInfoDataC>().as_mut()) else { return Ok(()) };
+            sift_cdict_serialize(d, pol.as_ref(), blocks, out)
+        })
+    }
 }
 pub unsafe fn sift_cdict_serialize(
-    d: *mut SiftCDictC,
-    pol: *const SiftCcPolicyC,
+    dr: &mut SiftCDictC,
+    pol: Option<&SiftCcPolicyC>,
     blocks: u32,
-    out: *mut sift_pg_sys::pg::StringInfoData,
+    out: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        if d.is_null() || out.is_null() {
-            return Ok(());
-        }
-        let dr = &mut *d;
+        let out = core::ptr::from_mut(out).cast();
         if blocks != 0 && dr.n > 0 {
             let buf = serialize_blocks(dr, pol, blocks);
             return si_append(out, &buf);
@@ -516,7 +477,7 @@ pub unsafe fn sift_cdict_serialize(
         let mut form = DICT_PLAIN;
         let mut encoded: Vec<u8> = Vec::new();
         let rust_pol = policy_from_c(pol);
-        if !pol.is_null() && rust_pol.mode != CcMode::None && dr.n <= SIFT_CC_MAXROWS && plain >= SIFT_CC_MIN_WRAP {
+        if pol.is_some() && rust_pol.mode != CcMode::None && dr.n <= SIFT_CC_MAXROWS && plain >= SIFT_CC_MIN_WRAP {
             let (offs, bytes) = (opt_slice(dr.off, n + 1), opt_slice(dr.bytes, dr.nbytes));
             let mut scan = CcScan::default();
             let scan_opt = if dr.scan { Some(&mut scan) } else { None };

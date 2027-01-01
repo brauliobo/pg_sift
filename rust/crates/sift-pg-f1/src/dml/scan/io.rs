@@ -238,7 +238,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
     }
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
         let sample_ptr = self.sample_ptr();
-        let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(self.scan).cast())?;
+        let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(ptr::from_mut(self.scan).cast()) }?;
         // SAFETY: `chunk_cx` is the scan's owning memory context.
         let _prev_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
         let nb = nvblocks_rs(self.scan.host_rel())? as u32;

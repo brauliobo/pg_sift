@@ -316,7 +316,7 @@ pub(crate) fn gord_plain_addrs(
     let mut raw = vec![0u8; alen8 + SIFT_COL_PAD];
     seg.read(gr.at + u64::from(dr.off) + (klen8 as u64), &mut raw[..alen8])?;
     let mut a0 = from;
-    decode_addrs_chunk(seg, col, c, dr, m, &raw, &mut a0, to, br)?;
+    decode_addrs_chunk(col, c, dr, m, &raw, &mut a0, to, br)?;
     br.afrom = from;
     br.an = to - from;
     Ok(true)

@@ -3,10 +3,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::consts_shared::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::sys::pg::AlterTableStmt;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
-use crate::leaf::ddl::{ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try};
+use crate::leaf::ddl::{ddl_before_try, ddl_define_leaves_try};
 use sift_abi::align::align8;
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
     schema: *const c_char,
@@ -52,30 +54,23 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
     }
 }
 pub unsafe fn sift_rs_tbl_f2_define_leaves(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    rel: &HostRel,
+    store: &mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { ddl_define_leaves_try(rel, store) }
+    unsafe { ddl_define_leaves_try(rel, ptr::from_mut(store)) }
 }
-pub unsafe fn sift_rs_tbl_f2_build_col_map(
-    store: *const crate::types::CSiftF2Store,
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe { sift_r3_ddl_build_col_map_try(store.cast(), rel, part, cx, &mut out) }?;
-    Ok(out)
-}
-pub unsafe fn sift_rs_tbl_f2_ddl_before(rel: *mut HostRel, stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_tbl_f2_ddl_before(
+    rel: &HostRel,
+    stmt: PgRef<'_, AlterTableStmt>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let e = ddl_before_try(rel, stmt)?;
+        let e = ddl_before_try(rel, stmt.as_ptr().cast())?;
         if e.kind == 0 {
             return Ok(());
         }
         let (err_kind, col_p, opt_or_what_p, type_p, qcol_p, is_str) =
             (e.kind, e.col, e.opt_or_what, e.to_type, e.qcol, e.is_str);
-        let (rname, col, extra) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(col_p), cstr_str(opt_or_what_p));
+        let (rname, col, extra) = (rel.name(), cstr_str(col_p), cstr_str(opt_or_what_p));
         match err_kind {
             1 => Err(raise_pg_err(
                 TABLE_ERR_DEPENDENT_OBJECTS,

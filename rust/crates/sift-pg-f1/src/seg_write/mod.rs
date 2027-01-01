@@ -132,7 +132,7 @@ pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
 }
 pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
     unsafe {
-        let def = (*w.schema).cols_ptr().add(c);
+        let def = &(*w.schema).cols()[c];
         w.pagg.gorder_group > 0
             && !sift_cgord_leaf_text(def)
             && (!w.pagg.gorder_group_auto
@@ -402,7 +402,7 @@ pub unsafe fn sift_rs_colw_set_preagg(w: *mut ColSegWriter, spec: *const SiftCPa
             w.hll = acc_new(w, &spec.hll)?;
         }
         if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
-            w.kt = sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt);
+            w.kt = sift_ktab_begin(&*w.schema, &spec.set, &*w.mcxt)?.map_or(ptr::null_mut(), ptr::from_mut);
         }
         if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
             for c in 0..ncols {

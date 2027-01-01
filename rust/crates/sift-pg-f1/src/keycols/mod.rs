@@ -103,7 +103,7 @@ pub(crate) unsafe fn point_key_impl(
             return Ok(None);
         }
         let ty = sift_r3_kc_attr_type(index, d.attno);
-        if sift_r3_kc_is_time_oid(ty) || !sift_cset_leaf_ok(schema, d) {
+        if sift_r3_kc_is_time_oid(ty) || !sift_cset_leaf_ok(schema.as_ref(), d) {
             return Ok(None);
         }
         let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
@@ -144,7 +144,7 @@ pub(crate) unsafe fn key_attr_impl(
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if !sift_cset_pres_leaf_ok(schema, d) {
+        if !sift_cset_pres_leaf_ok(schema.as_ref(), d) {
             return Ok(false);
         }
         let name = cstr_to_str(sift_r3_kc_attr_name(heap, hatt));
@@ -199,7 +199,7 @@ pub(crate) unsafe fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool
             || ld.lane != 0
             || ld.store != SIFT_COLS_INT
             || sift_cgord_leaf_time(ld)
-            || !sift_cset_pres_leaf_ok(rel.schema, ld)
+            || !sift_cset_pres_leaf_ok(rel.schema.as_ref(), ld)
         {
             return Ok(None);
         }
@@ -246,7 +246,7 @@ unsafe fn unique_needs_list(
 ) -> Result<bool, SiftError> {
     unsafe {
         let hatt = sift_r3_kc_heap_attno(index, d);
-        if hatt == 0 || !sift_cset_pres_leaf_ok(rel.schema, d) {
+        if hatt == 0 || !sift_cset_pres_leaf_ok(rel.schema.as_ref(), d) {
             return Ok(false);
         }
         let uniq = sift_r3_kc_is_unique(heap, hatt)?;

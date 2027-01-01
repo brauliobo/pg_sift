@@ -13,7 +13,8 @@ pub const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
 use sift_pg_base::abi::consts_shared::SIFT_SEG_TOMB;
 pub use sift_pg_base::abi::engine::{SiftLive2BoundsHdrC, SiftLive2HeaderDataC};
 pub use sift_pg_col::host::types::SiftSegEntryC;
-fn report<T>(checked: Result<T, String>, err: *mut SiftErrBuf) -> Option<T> {
+fn report<T>(checked: Result<T, String>, err: Option<&mut SiftErrBuf>) -> Option<T> {
+    let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     checked.map_err(|detail| unsafe { write_err(err, SiftStatus::ErrCorruptIndex, &detail, "", "") }).ok()
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
@@ -40,7 +41,8 @@ pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *m
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
 pub unsafe fn sift_rs_live_check(npages: u32, nsb: u32, nbits: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    report(check_rank_run(npages, nsb, nbits), err).map_or(SiftStatus::ErrCorruptIndex, |()| SiftStatus::Ok)
+    report(check_rank_run(npages, nsb, nbits), unsafe { err.as_mut() })
+        .map_or(SiftStatus::ErrCorruptIndex, |()| SiftStatus::Ok)
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
 pub unsafe fn sift_rs_live_fill_page(page_idx: u32, nsb: u32, nbits: u64, page_data: *mut u8, used_out: *mut u32) {
@@ -70,7 +72,7 @@ pub unsafe fn sift_rs_live2_header_check(
         return SiftStatus::ErrCorruptIndex;
     }
     let checked = check_region_header(unsafe { &*h }, l_npages, l_nsb, l_nbits);
-    report(checked, err).map_or(SiftStatus::ErrCorruptIndex, |()| SiftStatus::Ok)
+    report(checked, unsafe { err.as_mut() }).map_or(SiftStatus::ErrCorruptIndex, |()| SiftStatus::Ok)
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
 pub unsafe fn sift_rs_live2_region_check(
@@ -86,7 +88,7 @@ pub unsafe fn sift_rs_live2_region_check(
         if h.is_null() {
             return SiftStatus::ErrCorruptIndex;
         }
-        let Some(region) = report(region_range(&*h, sbidx, reg0, reg1), err) else {
+        let Some(region) = report(region_range(&*h, sbidx, reg0, reg1), err.as_mut()) else {
             return SiftStatus::ErrCorruptIndex;
         };
         sift_pg_base::guard::write_opt(start_out, region.start);
@@ -106,5 +108,5 @@ pub unsafe fn sift_rs_live2_bounds_hdr_check(
         return 0;
     }
     let checked = check_bounds_header(unsafe { &*bh }, SIFT_LIVE2_BOUND_ENTRY_SIZE, off, written, npages);
-    report(checked, err).map_or(-1, c_int::from)
+    report(checked, unsafe { err.as_mut() }).map_or(-1, c_int::from)
 }

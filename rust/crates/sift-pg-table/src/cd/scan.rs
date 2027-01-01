@@ -6,6 +6,7 @@ use crate::host::sift_cache_scan_bytes;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::McxtOps;
 use std::collections::{HashMap, VecDeque};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -136,7 +137,7 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
             bytes: 0,
         });
         let raw = Box::into_raw(ds_box);
-        let (par_h, pt_h) = match cds_alloc_holders_try(cx, raw.cast()) {
+        let (par_h, pt_h) = match cds_alloc_holders_try(sift_pg_base::pg::McxtRef::from_raw(cx), raw.cast()) {
             Ok(v) => v,
             Err(e) => {
                 sift_pg_base::guard::drop_raw_box(raw);
@@ -264,7 +265,7 @@ unsafe fn scan_granule_impl(
             let mut now = CScanMapKey { part_id, part_gen, ..Default::default() };
             let mut keyed = false;
             sift_r3_cds_map_key_now_try(
-                s.rel,
+                &*s.rel,
                 s.vis.cast(),
                 entry.cast(),
                 pin.cast(),
@@ -401,7 +402,7 @@ pub unsafe fn sift_rs_col_delta_scan_point(
         let s = &mut *ds;
         s.cur_key = None;
         let (m, cur) = sift_r3_cds_point_read_try(
-            s.rel,
+            &*s.rel,
             s.vis.cast(),
             s.point_tail_holder.cast(),
             entry.cast(),

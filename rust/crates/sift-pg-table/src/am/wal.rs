@@ -164,7 +164,7 @@ pub unsafe fn log_change(
         let mut key = ptr::null_mut();
         let mut should_free = false;
         if !old.is_null() {
-            let (k, sf) = identity_tuple_rs(rel, old.cast(), false)?;
+            let (k, sf) = identity_tuple_rs(&*rel, old.cast(), false)?;
             key = k;
             should_free = sf;
         }

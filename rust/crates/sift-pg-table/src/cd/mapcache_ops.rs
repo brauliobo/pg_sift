@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             cache_limit: 0,
             scan_bytes: 0,
         };
-        sift_r3_mc_req_info_try(rel, entry.cast(), vis.cast(), &mut info)?;
+        sift_r3_mc_req_info_try(&*rel, entry.cast(), vis.cast(), &mut info)?;
         let snap_ok = !info.serializable
             && (info.snap_type == SNAPSHOT_MVCC || info.snap_type == SNAPSHOT_ANY || info.snap_type == SNAPSHOT_DIRTY);
         if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || info.recovery || !snap_ok
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         let mut tail_info = crate::cd::mapcache::CMapTailInfo::default();
         let mut have_tail = false;
         if !view_tail.is_null() {
-            sift_r3_mc_tail_info_try(rel, entry.cast(), view_tail.cast(), &mut tail_info)?;
+            sift_r3_mc_tail_info_try(&*rel, entry.cast(), view_tail.cast(), &mut tail_info)?;
             have_tail = true;
         }
         let shared = scope == PG_UINT32_MAX
@@ -311,7 +311,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             return Ok(());
         }
         if !have_tail {
-            sift_r3_mc_tail_info_try(rel, entry.cast(), ptr::null(), &mut tail_info)?;
+            sift_r3_mc_tail_info_try(&*rel, entry.cast(), ptr::null(), &mut tail_info)?;
         }
         if !tail_info.has_col_delta || !tail_info.anchor_ok {
             *hit_out = false;

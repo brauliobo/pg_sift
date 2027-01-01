@@ -1,4 +1,5 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
+use core::cell::UnsafeCell;
 use sift_abi::handles::{SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog};
 use sift_pg_base::abi::consts::{PGC_S_OVERRIDE, PGC_SUSET};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
@@ -22,7 +23,6 @@ unsafe extern "C" {
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_buffer_page(in_buffer: i32, out_page: *mut *mut core::ffi::c_char, out_block: *mut u32);
     pub fn sift_table_pg_page_init(page: *mut core::ffi::c_char, kind: u16, generation: u64);
-    pub fn sift_table_pg_xlog_abort(in_xlog: *mut SiftXlog);
     pub fn sift_table_pg_vacuum_costs();
 }
 pg_try! {
@@ -39,7 +39,7 @@ pg_try! {
     count_insert(in_relation: *mut sift_abi::HostRel, pgstat_counter: i64) => pgstat_count_heap_insert(in_relation, pgstat_counter);
     count_delete(in_relation: *mut sift_abi::HostRel) => pgstat_count_heap_delete(in_relation);
     count_update(in_relation: *mut sift_abi::HostRel, in_bool: bool, in_bool2: bool) => pgstat_count_heap_update(in_relation, in_bool, in_bool2);
-    cv_sleep(in_condition: *mut ConditionVariable, in_number: u32) => ConditionVariableSleep(in_condition, in_number);
+    cv_sleep(in_condition: &UnsafeCell<ConditionVariable>, in_number: u32) => ConditionVariableSleep(in_condition.get(), in_number);
     check_write(in_str: *mut core::ffi::c_char) => { PreventCommandIfReadOnly(in_str); PreventCommandDuringRecovery(in_str); };
     alloc_context(in_parent: *mut sift_abi::HostMemCtx, in_bool: bool) -> *mut sift_abi::HostMemCtx => {
         let parent = if in_parent.is_null() { pg_externs::CurrentMemoryContext } else { in_parent };
@@ -69,12 +69,6 @@ pg_call!(xlog_register(
     in_buffer: i32
 ) -> *mut core::ffi::c_char => sift_table_pg_xlog_register);
 pg_call!(xlog_finish(in_xlog: *mut SiftXlog) => sift_table_pg_xlog_finish);
-#[inline]
-pub fn xlog_abort(in_xlog: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `in_xlog` is a valid `SiftXlog` pointer.
-    unsafe { sift_table_pg_xlog_abort(in_xlog.cast()) };
-    Ok(())
-}
 pg_call!(create_storage(
     relfilelocator: *mut sift_abi::ffi::CRelFileLocator,
     in_kind: i8
@@ -98,15 +92,15 @@ pg_call!(transaction_snapshot() -> *mut sift_abi::HostSnap => sift_table_pg_tran
 pg_call!(register_snapshot(in_snapshot: *mut sift_abi::HostSnap) -> *mut sift_abi::HostSnap => sift_table_pg_register_snapshot);
 pg_call!(#[link_name = "sift_pg_unregister_snapshot"] unregister_snapshot(in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_unregister_snapshot);
 #[inline]
-pub fn cv_init(in_condition: *mut c_void) -> Result<(), SiftError> {
+pub fn cv_init(in_condition: &UnsafeCell<ConditionVariable>) -> Result<(), SiftError> {
     // SAFETY: `in_condition` points to a PG `ConditionVariable`.
-    unsafe { pg_externs::ConditionVariableInit(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariableInit(in_condition.get()) };
     Ok(())
 }
 #[inline]
-pub fn cv_prepare(in_condition: *mut c_void) -> Result<(), SiftError> {
+pub fn cv_prepare(in_condition: &UnsafeCell<ConditionVariable>) -> Result<(), SiftError> {
     // SAFETY: `in_condition` points to a PG `ConditionVariable`.
-    unsafe { pg_externs::ConditionVariablePrepareToSleep(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariablePrepareToSleep(in_condition.get()) };
     Ok(())
 }
 #[inline]
@@ -116,9 +110,9 @@ pub fn cv_cancel() -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
-pub fn cv_broadcast(in_condition: *mut c_void) -> Result<(), SiftError> {
+pub fn cv_broadcast(in_condition: &UnsafeCell<ConditionVariable>) -> Result<(), SiftError> {
     // SAFETY: `in_condition` points to a PG `ConditionVariable`.
-    unsafe { pg_externs::ConditionVariableBroadcast(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariableBroadcast(in_condition.get()) };
     Ok(())
 }
 pg_call!(window_context(in_parent: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx => sift_table_pg_window_context);

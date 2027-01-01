@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             } else {
                 start_blockno.wrapping_add(numblocks)
             };
-            let init = crate::table::f2::tuple::index_build(table_rel, index_info, scan_in.cast())?;
+            let init = crate::table::f2::tuple::index_build(&*table_rel, index_info, scan_in.cast())?;
             let (estate, econtext, slot, snapshot, index_attrs) =
                 (init.estate, init.context, init.slot, init.snapshot, init.attrs);
             let (temp_snap, mvcc, oldest) = (init.temporary != 0, init.mvcc != 0, init.oldest as u32);

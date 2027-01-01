@@ -1,7 +1,8 @@
 use super::*;
 use core::ffi::c_void;
+use std::rc::Rc;
 /* ---- Index & Transaction Fetch ---- */
-pub(super) struct FetchStateRs {
+pub(crate) struct FetchStateRs {
     pub(super) rel: *mut sift_abi::HostRel,
     pub(super) store: *mut CSiftF2Store,
     pub(super) cx: *mut sift_abi::HostMemCtx,
@@ -12,8 +13,9 @@ pub(super) struct FetchStateRs {
     pub(super) gb_ext_held: bool,
     pub(super) reset: bool,
     pub(super) entry: CSiftPartitionEntry,
-    pub(super) vis: CSiftTblVis,
-    pub(super) page_pdel: *mut c_void,
+    vis: Rc<RefCell<CSiftTblVis>>,
+    snap_key: Option<F2SnapKey>,
+    page_pdel: SiftTblPagePdelRs,
     pub(super) page_cx: *mut sift_abi::HostMemCtx,
     pub(super) delta: *mut c_void,
     pub(super) frames: Vec<*mut c_void>,
@@ -39,13 +41,12 @@ impl FetchStateRs {
         if !self.page_cx.is_null() {
             unsafe { pg_mcxt_reset(self.page_cx) };
         }
-        self.page_pdel = ptr::null_mut();
+        self.page_pdel = SiftTblPagePdelRs::default();
     }
 }
 unsafe extern "C" fn ft_drop_cb(arg: *mut c_void) {
     unsafe {
         if let Some(mut f) = sift_pg_base::guard::take_raw_box(arg.cast::<FetchStateRs>()) {
-            sift_rs_f2_snap_key_drop(arg);
             if !f.held {
                 f.drop_gb();
             }
@@ -57,19 +58,27 @@ unsafe extern "C" fn ft_drop_cb(arg: *mut c_void) {
         }
     }
 }
-pub(super) fn fetch_rs_mut<'a>(shell: *mut c_void) -> &'a mut FetchStateRs {
-    let mut io = CSiftF2PgIo { p1: shell, a: 1, ..Default::default() };
-    let _ = d2_op(8, &mut io);
-    unsafe { &mut *io.p2.cast::<FetchStateRs>() }
+#[repr(C)]
+pub(crate) struct F2FetchShell {
+    rel: *mut sift_abi::HostRel,
+    header_room: [usize; 2],
+    rs: *mut FetchStateRs,
 }
-fn ft_new(rel: *mut sift_abi::HostRel, par: *mut sift_abi::HostMemCtx, held: bool) -> Result<*mut c_void, SiftError> {
-    let store = store_open_impl(rel)?;
+impl F2FetchShell {
+    pub(crate) fn state(&mut self) -> &mut FetchStateRs {
+        unsafe { &mut *self.rs }
+    }
+}
+use sift_pg_base::pg::McxtOps;
+fn ft_new(rel: &sift_abi::HostRel, par: sift_pg_base::pg::McxtRef<'_>, held: bool) -> Result<*mut c_void, SiftError> {
+    let (rel_p, par_p) = (rel.as_ptr(), ptr::from_ref(par).cast_mut());
+    let store = store_open_impl(rel_p)?;
     let natts = crate::leaf::aux::def_natts(rel).max(1) as usize;
-    let rowcx = crate::leaf::alloc_mcxt(par.cast(), c"sift f2 fetch row")?;
+    let rowcx = crate::leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
-        rel,
+        rel: rel_p,
         store,
-        cx: par.cast(),
+        cx: par_p,
         rowcx: rowcx.cast(),
         gb: ptr::null_mut(),
         gb_version: 0,
@@ -77,77 +86,70 @@ fn ft_new(rel: *mut sift_abi::HostRel, par: *mut sift_abi::HostMemCtx, held: boo
         gb_ext_held: false,
         reset: false,
         entry: FromZeros::new_zeroed(),
-        vis: FromZeros::new_zeroed(),
-        page_pdel: ptr::null_mut(),
+        vis: Rc::new(RefCell::new(FromZeros::new_zeroed())),
+        snap_key: None,
+        page_pdel: SiftTblPagePdelRs::default(),
         page_cx: ptr::null_mut(),
         delta: ptr::null_mut(),
         frames: vec![ptr::null_mut(); natts],
     }));
     let mut ceb = SiftErrBuf::default();
-    let st = unsafe { sift_host_mcxt_register_cb(par, ft_drop_cb, rs.cast(), &mut ceb) };
+    let st = unsafe { sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb) };
     if st != SiftStatus::Ok {
         unsafe { sift_pg_base::guard::drop_raw_box(rs) };
         return Err(crate::guard::err_from_buf(st, &ceb));
     }
     let fr = unsafe { &mut *rs };
     unsafe {
-        sift_rs_col_delta_scan_begin(
-            rel,
-            ptr::from_mut(&mut fr.vis).cast(),
-            par,
-            true,
-            ptr::from_mut(&mut fr.delta).cast(),
-        )
+        sift_rs_col_delta_scan_begin(rel_p, fr.vis.as_ptr().cast(), par_p, true, ptr::from_mut(&mut fr.delta).cast())
     }?;
-    let mut sh = CSiftF2PgIo { p0: rel.cast(), p2: par.cast(), p3: rs.cast(), a: 0, ..Default::default() };
-    d2_op(8, &mut sh)?;
-    Ok(sh.p1)
+    let shell = crate::leaf::alloc_cx(par, size_of::<F2FetchShell>(), false)?.cast::<F2FetchShell>();
+    unsafe { shell.write(F2FetchShell { rel: rel_p, header_room: [0; 2], rs }) };
+    Ok(shell.cast())
 }
-pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftError> {
-    let mut sio = CSiftF2PgIo { p1: s.cast(), ..Default::default() };
-    d2_op(6, &mut sio)?;
-    let mut act = CSiftF2PgIo::default();
-    d2_op(5, &mut act)?;
-    let ok = unsafe {
-        sift_rs_f2_snap_key_check(
-            ptr::from_ref(f).cast(),
-            F2SnapKeyInput {
-                has_vis: !f.vis.snap.is_null(),
-                snap_type: sio.a as c_int,
-                snap_any: SNAPSHOT_ANY,
-                snap_mvcc: SNAPSHOT_MVCC,
-                xmin: sio.b,
-                xmax: sio.c,
-                curcid: sio.u0 as u32,
-                xcnt: sio.u1 as u32,
-                subxcnt: sio.i0 as i32,
-                nsub: sio.i1 as c_int,
-                suboverflowed: sio.b0,
-                own_xid: act.b0,
-                serializable: act.b1,
-                subid: act.b,
-                xip: sio.p2.cast(),
-                subxip: sio.p3.cast(),
-            },
-        )
+pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<(), SiftError> {
+    let sio = snap_details(s, false);
+    let act = active_snap_state()?;
+    let snap_type = sio.snap_type as c_int;
+    let mut xids = Vec::with_capacity(sio.xcnt as usize + sio.eff_subxcnt as usize);
+    if snap_type == SNAPSHOT_MVCC {
+        unsafe {
+            xids.extend_from_slice(sift_pg_base::guard::opt_slice(sio.xip, sio.xcnt as usize));
+            xids.extend_from_slice(sift_pg_base::guard::opt_slice(sio.subxip, sio.eff_subxcnt as usize));
+        }
+    }
+    let key = F2SnapKey {
+        snap_type,
+        xmin: sio.xmin,
+        xmax: sio.xmax,
+        curcid: sio.cid,
+        xcnt: sio.xcnt,
+        subxcnt: sio.subxcnt,
+        suboverflowed: sio.suboverflowed,
+        own_xid: act.has_own_xid,
+        serializable: act.serializable,
+        subid: act.subxid,
+        xids,
     };
-    if !ok {
+    if f.vis.borrow().snap.is_null() || !snap_key_matches(f.snap_key.as_ref(), &key, SNAPSHOT_ANY, SNAPSHOT_MVCC) {
+        f.snap_key = Some(key);
         f.drop_gb();
         f.drop_pd();
         unsafe {
-            sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut f.vis).cast(), f.rel, s.cast());
+            crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut f.vis.borrow_mut(), &*f.rel, s);
             sift_col_delta_scan_reset(f.delta.cast());
         }
     }
-    f.vis.snap = s.cast();
-    f.vis.xc.snap = s.cast();
+    let mut vis = f.vis.borrow_mut();
+    vis.snap = s.as_ptr();
+    vis.xc.snap = s.as_ptr();
     Ok(())
 }
 #[repr(C)]
-struct PkFetchCtx {
+struct PkFetchCtx<'a> {
     try_packed: CSiftF2PackedTry,
-    f: *mut FetchStateRs,
-    slot: *mut sift_abi::HostSlot,
+    f: &'a FetchStateRs,
+    slot: &'a sift_abi::HostSlot,
     tid: u64,
     err: Option<SiftError>,
 }
@@ -159,25 +161,34 @@ unsafe extern "C" fn ft_pk_hit_cb(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<PkFetchCtx>();
-        let f = &mut *p.f;
+        let p = &mut *arg.cast::<PkFetchCtx<'_>>();
+        let f = p.f;
         let (rel, pin) = (f.rel, &*pin_p);
         for h in sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize) {
-            let blk = sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS);
-            if !(sift_row_pack_holds(blk.cast(), h.row_idx % SIFT_ROW_PACK_ROWS, p.tid)) {
-                continue;
+            let block = h.row_idx / SIFT_ROW_PACK_ROWS;
+            let row = h.row_idx % SIFT_ROW_PACK_ROWS;
+            match crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |b| {
+                crate::row::pack_read::row_pack_holds(b, row, p.tid)
+            }) {
+                Ok(true) => (),
+                Ok(false) => continue,
+                Err(err) => {
+                    p.err = Some(err);
+                    return true;
+                }
             }
             let gd = &*pin.gdir.add(h.granule_id as usize);
             let xm = gd.min_xid as u32;
+            let mut vis = f.vis.borrow_mut();
             let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
-                || (f.vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, f.vis.snap_xmin))
+                || (vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, vis.snap_xmin))
                 || ((gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
                     && (xm < FIRST_NORMAL_XID
-                        || if f.vis.xc.is_mvcc {
-                            let st = sift_xid_cache_status(&mut f.vis.xc, xm);
+                        || if vis.xc.is_mvcc {
+                            let st = sift_xid_cache_status(&mut vis.xc, xm);
                             let mut cid = 0u32;
                             sift_f2_pg_snap_info(
-                                f.vis.snap.cast(),
+                                vis.snap.cast(),
                                 ptr::null_mut(),
                                 &mut cid,
                                 ptr::null_mut(),
@@ -186,7 +197,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                             );
                             st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
                         } else {
-                            sift_f2_pg_xid_nonmvcc_sees(f.vis.snap.cast(), xm, true)
+                            sift_f2_pg_xid_nonmvcc_sees(vis.snap.cast(), xm, true)
                         }));
             let mut ver = p.try_packed.manifest_ver;
             let res = (|| -> Result<(), SiftError> {
@@ -194,13 +205,13 @@ unsafe extern "C" fn ft_pk_hit_cb(
                     return Ok(());
                 }
                 let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    sift_r3_pin_dv_granule(f.vis.rel, pin_p.cast(), h.granule_id, output)
+                    sift_r3_pin_dv_granule(vis.rel, pin_p.cast(), h.granule_id, output)
                 })?;
                 if !dvg.is_null() {
                     return Ok(());
                 }
-                let mut pd = false;
-                (pending_dead_try(ptr::from_mut(&mut f.vis).cast(), e.cast(), 0, p.tid, &mut pd))?;
+                let pd = pend_dead_res(&mut vis, &*e, 0, p.tid)?;
+                drop(vis);
                 if pd || !entry_current_inner(&*rel, e.cast(), ver, &mut ver)? {
                     return Ok(());
                 }
@@ -219,20 +230,21 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         ok
                     };
                     if ok_cd {
-                        let blk2 = sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS);
-                        let pm = sift_col_delta_scan_part_map(f.delta.cast());
-                        (sift_rs_f2_slot_store_packed(
-                            SlotStoreTarget { slot: p.slot, rel, store: f.store, rowcx: f.rowcx },
-                            SlotDeltaCtx { gb, map: pm, gm },
-                            PackedRowSource {
-                                pin: pin_p.cast(),
-                                granule_id: h.granule_id,
-                                row: (u64::from(h.row_idx) - gd.row_base) as u16,
-                                blk: blk2,
-                                blk_row: h.row_idx % SIFT_ROW_PACK_ROWS,
-                                tid: p.tid,
-                            },
-                        ))?;
+                        crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |blk| {
+                            let pm = sift_col_delta_scan_part_map(f.delta.cast());
+                            sift_rs_f2_slot_store_packed(
+                                SlotStoreTarget { slot: p.slot, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
+                                SlotDeltaCtx { gb, map: pm, gm },
+                                PackedRowSource {
+                                    pin: pin_p.cast(),
+                                    granule_id: h.granule_id,
+                                    row: (u64::from(h.row_idx) - gd.row_base) as u16,
+                                    blk: ptr::from_ref(blk).cast(),
+                                    blk_row: row,
+                                    tid: p.tid,
+                                },
+                            )
+                        })?;
                         p.try_packed.found = true;
                     }
                     Ok(())
@@ -253,14 +265,15 @@ unsafe extern "C" fn ft_pk_hit_cb(
 fn ft_attempt(
     f: &mut FetchStateRs,
     tid: u64,
-    s: *mut c_void,
-    sl: *mut sift_abi::HostSlot,
+    s: &sift_abi::HostSnap,
+    sl: &sift_abi::HostSlot,
     locked: bool,
 ) -> Result<c_int, SiftError> {
+    let s = s.as_ptr().cast();
     unsafe {
         let (rel, mut stype) = (f.rel, 0);
         sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut row = if !f.gb.is_null() && stype == SNAPSHOT_MVCC && !f.vis.serializable {
+        let mut row = if !f.gb.is_null() && stype == SNAPSHOT_MVCC && !f.vis.borrow().serializable {
             let g = &*f.gb;
             let gd = &g.gdesc;
             if tid >= gd.tid_min && tid <= gd.tid_max { sift_f2_gbuf_row_of(f.gb.cast(), tid) } else { -1 }
@@ -275,16 +288,7 @@ fn ft_attempt(
         }
         if row >= 0 {
             sift_f2_pg_point(c"sift-fetch-located".as_ptr());
-            let mut ok = false;
-            (vis_row_try(
-                ptr::from_mut(&mut f.vis).cast(),
-                f.gb.cast(),
-                row as u16,
-                ptr::null(),
-                ptr::from_ref(&f.entry).cast(),
-                &mut ok,
-            ))?;
-            if !ok {
+            if !row_vis_res(&mut f.vis.borrow_mut(), &*f.gb, row as u16, RowDeletes::Entry(&f.entry, 0))? {
                 if locked
                     || entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)?
                 {
@@ -302,7 +306,7 @@ fn ft_attempt(
                     found: false,
                     _pad: [0; 7],
                 },
-                f: ptr::from_mut(f),
+                f,
                 slot: sl,
                 tid,
                 err: None,
@@ -314,22 +318,24 @@ fn ft_attempt(
             let pk_ptr =
                 if stype == SNAPSHOT_MVCC { ptr::from_mut(&mut pk.try_packed).cast() } else { ptr::null_mut() };
             let found = locate_visible_res(
-                rel,
+                &*rel,
                 &mut st_p,
                 tid,
-                ptr::from_mut(&mut f.vis).cast(),
+                &f.vis,
                 f.held,
                 ptr::from_mut(&mut loc).cast(),
                 (&mut lver, &mut wait, pk_ptr),
             )?;
+            let packed_found = pk.try_packed.found;
+            let packed_error = pk.err;
             f.store = st_p.cast();
-            if let Some(e) = pk.err {
+            if let Some(e) = packed_error {
                 return Err(e);
             }
             if !found {
                 return Ok(0);
             }
-            if pk.try_packed.found {
+            if packed_found {
                 return Ok(1);
             }
             f.drop_gb();
@@ -358,10 +364,10 @@ fn ft_attempt(
         if ok_cd {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
             (sift_rs_f2_slot_store(
-                SlotStoreTarget { slot: sl, rel, store: f.store, rowcx: f.rowcx },
+                SlotStoreTarget { slot: sl, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
                 SlotDeltaCtx { gb: f.gb.cast(), map: pm, gm },
                 row as u16,
-                f.frames.as_mut_ptr(),
+                Some(KeptFrames { slots: &mut f.frames, cx: &*f.cx }),
             ))?;
             return Ok(1);
         }
@@ -386,7 +392,7 @@ unsafe extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {
     FT_TX.with(|c| {
         let sh = core::mem::replace(&mut c.borrow_mut().shell, ptr::null_mut());
         if !sh.is_null() {
-            fetch_rs_mut(sh).drop_gb();
+            unsafe { (*sh.cast::<F2FetchShell>()).state() }.drop_gb();
         }
     });
 }
@@ -397,152 +403,119 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
     FT_TX.with(|c| {
         let sh = core::mem::replace(&mut c.borrow_mut().shell, ptr::null_mut());
         if !sh.is_null() {
-            let f = fetch_rs_mut(sh);
+            let f = unsafe { (*sh.cast::<F2FetchShell>()).state() };
             let cx = f.cx;
             f.drop_gb();
             unsafe { pg_mcxt_delete(cx) };
         }
     });
 }
-pub unsafe fn ft_flush_host_pending_try(
-    rel: *mut sift_abi::HostRel,
-    any: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = sift_stage_peek(rel);
+        let s = sift_stage_peek(rel.as_ptr());
         let hp = if s.is_null() { 0 } else { (*s).host_pending };
         *any = hp > 0;
-        sift_r3_stage_flush_host_pending(rel)
+        sift_r3_stage_flush_host_pending(rel.as_ptr())
     }
 }
-pub unsafe fn ft_index_begin_try(rel: *mut sift_abi::HostRel, o: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_stage_flush_host_pending(rel) }?;
-    let cur = unsafe { sift_r3_mcxt_current() };
+pub unsafe fn ft_index_begin_try(rel: &sift_abi::HostRel, o: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_stage_flush_host_pending(rel.as_ptr()) }?;
+    let cur = unsafe { &*sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
-    unsafe { *o = ft_new(rel, cx.cast(), true)? };
+    unsafe { *o = ft_new(rel, sift_pg_base::pg::McxtRef::from_raw(cx.cast()), true)? };
     Ok(())
 }
-pub fn ft_index_reset_try(d: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let f = fetch_rs_mut(d);
+pub(crate) fn ft_index_reset_try(d: &mut F2FetchShell) -> Result<(), sift_host::SiftError> {
+    let f = d.state();
     f.drop_gb();
     f.drop_pd();
     f.reset = true;
     Ok(())
 }
 pub unsafe fn ft_index_end_try(d: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let f = fetch_rs_mut(d);
+    let f = unsafe { (*d.cast::<F2FetchShell>()).state() };
     let cx = f.cx;
     f.drop_gb();
     unsafe { pg_mcxt_delete(cx) };
     Ok(())
 }
-pub unsafe fn ft_filter_page_try(
-    d: *mut c_void,
-    s: *mut c_void,
+pub(crate) unsafe fn ft_filter_page_try(
+    f: &mut FetchStateRs,
+    snap: &sift_abi::HostSnap,
     vb: u32,
-    m: *mut u64,
-    lo: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    let f = fetch_rs_mut(d);
+    m: &mut [u64; SIFT_TBL_OFFMASK_WORDS],
+) -> Result<c_int, SiftError> {
+    let s = snap.as_ptr().cast();
     unsafe { sift_r3_stage_flush(f.rel) }?;
-    ft_snap(f, s)?;
+    ft_snap(f, snap)?;
     if f.page_cx.is_null() {
-        f.page_cx = crate::leaf::alloc_mcxt(f.cx, c"sift f2 filter page")?.cast();
+        f.page_cx = crate::leaf::alloc_mcxt(unsafe { &*f.cx }, c"sift f2 filter page")?.cast();
     }
-    unsafe { sift_rs_tbl_f2_filter_page(ptr::from_mut(&mut f.vis).cast(), vb, m, &mut f.page_pdel, f.page_cx) }?;
+    unsafe { crate::leaf::mvcc::filter_page_visit_try(&mut f.vis.borrow_mut(), vb, m, &mut f.page_pdel, &*f.page_cx) }?;
     let mut stype = 0;
     unsafe { sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
-    if f.vis.serializable || stype != SNAPSHOT_MVCC {
+    if f.vis.borrow().serializable || stype != SNAPSHOT_MVCC {
         f.drop_pd();
     }
-    let mut left = 0i32;
-    for w in 0..SIFT_TBL_OFFMASK_WORDS {
-        left += unsafe { (*m.add(w)).count_ones() as i32 };
-    }
-    unsafe { *lo = left };
-    Ok(())
+    Ok(m.iter().map(|w| w.count_ones() as c_int).sum())
 }
-pub unsafe fn ft_prepare_one_try(
-    f_sh: *mut c_void,
+pub(crate) unsafe fn fetch_one(
+    f: &mut FetchStateRs,
     tid: u64,
-    s: *mut c_void,
-    sl: *mut sift_abi::HostSlot,
-    ro: &mut *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
-    let f = fetch_rs_mut(f_sh);
+    snap: &sift_abi::HostSnap,
+    slot: &sift_abi::HostSlot,
+) -> Result<bool, SiftError> {
     if f.reset {
         let mut flushed = false;
-        unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(f.rel, &mut flushed) }?;
+        unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*f.rel, &mut flushed) }?;
         if flushed {
             unsafe { sift_col_delta_scan_reset(f.delta.cast()) };
         }
         f.reset = false;
     }
-    ft_snap(f, s)?;
-    unsafe { crate::leaf::serializable_check(f.rel, s.cast(), tid, 3) }?;
-    c_op(28, &mut CSiftF2PgIo { p1: sl.cast(), ..Default::default() })?;
-    unsafe {
-        pg_mcxt_reset(f.rowcx);
-        *ro = f.rel;
+    ft_snap(f, snap)?;
+    unsafe { crate::leaf::ser_op(&*f.rel, crate::leaf::Serializable::Page(snap, tid)) }?;
+    c_op(28, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() })?;
+    unsafe { pg_mcxt_reset(f.rowcx) };
+    for _ in 0..crate::f2::slot_fetch::SIFT_POINT_FETCH_MAX_RETRIES {
+        let res = ft_attempt(f, tid, snap, slot, false)?;
+        if res >= 0 {
+            return Ok(res > 0);
+        }
+        sift_pg_base::pg::check_interrupts()?;
     }
-    Ok(())
-}
-pub fn ft_attempt_try(
-    f_sh: *mut c_void,
-    tid: u64,
-    s: *mut c_void,
-    sl: *mut sift_abi::HostSlot,
-    l: bool,
-    ro: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    *ro = ft_attempt(fetch_rs_mut(f_sh), tid, s, sl, l)?;
-    Ok(())
-}
-pub unsafe fn ft_attempt_locked_try(
-    f_sh: *mut c_void,
-    tid: u64,
-    s: *mut c_void,
-    sl: *mut sift_abi::HostSlot,
-    ro: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    let f = fetch_rs_mut(f_sh);
     let holds =
         sift_pg_base::guard::result_out(false, |output| unsafe { sift_r3_stage_holds_in(f.rel, tid, tid, output) })?;
     if holds {
         unsafe { sift_r3_stage_flush(f.rel) }?;
     }
-    let mut lio = CSiftF2PgIo { p0: f.rel.cast(), a: 0, ..Default::default() };
-    d2_op(19, &mut lio)?;
-    let res = ft_attempt(f, tid, s, sl, true);
-    let _ = d2_op(19, &mut CSiftF2PgIo { p0: f.rel.cast(), p1: lio.p1, a: 1, ..Default::default() });
-    *ro = res?;
-    Ok(())
+    let res = with_manifest_publish_shared(unsafe { &*f.rel }, || ft_attempt(f, tid, snap, slot, true))?;
+    Ok(res > 0)
 }
-pub unsafe fn ft_index_finish_try(
-    sc: *mut c_void,
+pub(crate) unsafe fn ft_index_finish_try(
+    rel: &sift_abi::HostRel,
     tid: u64,
-    s: *mut c_void,
+    snap: &sift_abi::HostSnap,
     found: bool,
-    ad: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let rel = unsafe { fetch_rel(sc) };
+    ad: Option<&mut core::mem::MaybeUninit<bool>>,
+) -> Result<(), SiftError> {
+    let s = snap.as_ptr().cast();
     if found {
-        unsafe { sift_epq_ack_on_mvcc_fetch(rel.cast(), s.cast(), tid) };
+        unsafe { sift_epq_ack_on_mvcc_fetch(rel, snap.as_ptr(), tid) };
     }
-    if !ad.is_null() {
+    if let Some(ad) = ad {
         let mut stype = 0;
         unsafe {
             sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         };
         let dead = if !found && stype == SNAPSHOT_MVCC {
-            let mut vio = CSiftF2PgIo { p0: rel, a: 2, ..Default::default() };
-            d2_op(7, &mut vio)?;
+            let vis = global_vis_test_for(rel)?;
             let mut xm = 0u32;
-            unsafe { sift_row_dead_to_all(rel.cast(), vio.p1.cast(), tid, &mut xm) }
+            unsafe { sift_row_dead_to_all(rel, vis.cast(), tid, &mut xm) }
         } else {
             false
         };
-        unsafe { *ad = dead };
+        ad.write(dead);
     }
     Ok(())
 }
@@ -554,26 +527,30 @@ pub unsafe fn ft_fetch_order_try(sc: *mut c_void, tid: u64, o: *mut u64) -> Resu
         Ok(())
     }
 }
-pub unsafe fn ft_tx_for_try(rel: *mut sift_abi::HostRel, fo: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
-    let store = store_open_impl(rel)?;
-    let v = unsafe { sift_vis_f2_manifest_now(rel) };
+pub(crate) unsafe fn with_tx_fetch<T>(
+    rel: &sift_abi::HostRel,
+    run: impl FnOnce(&mut FetchStateRs) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let store = store_open_impl(rel.as_ptr())?;
+    let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
     let rid = crate::leaf::rel_id(rel);
-    let shell = FT_TX.with(|cell| -> Result<*mut c_void, SiftError> {
+    let shell = FT_TX.with(|cell| -> Result<*mut F2FetchShell, SiftError> {
         let mut tx = cell.borrow_mut();
         let valid = !tx.shell.is_null() && tx.relid == rid && tx.ver == v && {
-            let f = fetch_rs_mut(tx.shell);
-            f.rel == rel && f.store == store
+            let f = unsafe { (*tx.shell.cast::<F2FetchShell>()).state() };
+            f.rel == rel.as_ptr() && f.store == store
         };
         if !valid {
             let old = core::mem::replace(&mut tx.shell, ptr::null_mut());
             if !old.is_null() {
-                let f = fetch_rs_mut(old);
+                let f = unsafe { (*old.cast::<F2FetchShell>()).state() };
                 let cx = f.cx;
                 f.drop_gb();
                 unsafe { pg_mcxt_delete(cx) };
             }
-            let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx().cast() }, c"sift f2 transaction fetch")?;
-            tx.shell = ft_new(rel, cx.cast(), false)?;
+            let cx =
+                crate::leaf::alloc_mcxt(unsafe { &*sift_f2_pg_top_xact_cx().cast() }, c"sift f2 transaction fetch")?;
+            tx.shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()) }, false)?;
             tx.relid = rid;
             tx.ver = v;
             sift_xact_touch();
@@ -585,8 +562,7 @@ pub unsafe fn ft_tx_for_try(rel: *mut sift_abi::HostRel, fo: &mut *mut c_void) -
                 tx.cb_reg = true;
             }
         }
-        Ok(tx.shell)
+        Ok(tx.shell.cast())
     })?;
-    *fo = shell;
-    Ok(())
+    run(unsafe { (*shell).state() })
 }

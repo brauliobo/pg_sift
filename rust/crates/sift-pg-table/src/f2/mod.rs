@@ -21,7 +21,6 @@ pub mod pg;
 pub mod scan_prune;
 pub mod slot_fetch;
 pub mod tuple;
-pub mod vac_dml_scan;
 pub mod vm;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_table_f2: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

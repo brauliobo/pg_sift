@@ -164,17 +164,13 @@ pub(crate) struct CLoadSlot {
 #[repr(C)]
 pub(crate) struct CLoadRing {
     pub common: [u8; 44],
-    cv: core::cell::UnsafeCell<[u8; 12]>,
+    cv: core::cell::UnsafeCell<sift_pg_base::sys::pg::ConditionVariable>,
     pub closed: AtomicU32,
     pub nslots: c_int,
     pub cap: usize,
     pub data_off: usize,
 }
 impl CLoadRing {
-    #[inline]
-    pub(crate) fn cv_ptr(&self) -> *mut sift_pg_base::sys::pg::ConditionVariable {
-        self.cv.get().cast()
-    }
     #[inline]
     pub(crate) fn slot_ptr(&self, idx: usize) -> *mut CLoadSlot {
         assert!(idx < self.nslots.max(0) as usize);
@@ -267,7 +263,7 @@ impl LoadRingLeader {
             (*slot).claim.store(claim, Ordering::Release);
         }
         self.head += 1;
-        crate::table::f2::pg::cv_broadcast(ring.cv_ptr().cast())?;
+        crate::table::f2::pg::cv_broadcast(&ring.cv)?;
         Ok(())
     }
     pub(crate) fn row_space(&mut self, offset: usize, len: usize) -> Option<&mut [u8]> {
@@ -356,7 +352,7 @@ pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) ->
         )
     };
     if done == need {
-        crate::table::f2::pg::cv_broadcast(rg.cv_ptr().cast())?;
+        crate::table::f2::pg::cv_broadcast(&rg.cv)?;
     }
     Ok(())
 }
@@ -373,14 +369,14 @@ fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool,
     if rl.tail == rl.head || (!wait && !is_ready()) {
         return Ok(false);
     }
-    let cv = rg.cv_ptr();
+    let cv = &rg.cv;
     let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
-    crate::table::f2::pg::cv_prepare(cv.cast())?;
+    crate::table::f2::pg::cv_prepare(cv)?;
     while !is_ready() {
         if let Some((other_idx, g)) = ring_claim(rg) {
             crate::table::f2::pg::cv_cancel()?;
             ring_write(rg, other_idx, g, rel)?;
-            crate::table::f2::pg::cv_prepare(cv.cast())?;
+            crate::table::f2::pg::cv_prepare(cv)?;
             continue;
         }
         crate::table::f2::pg::cv_sleep(cv, we)?;
@@ -403,13 +399,13 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
     if unsafe { sift_test_load_reap_late } {
         let rg = rl.mapping.header();
         let nslots = rg.nslots as u64;
-        let cv = rg.cv_ptr();
+        let cv = &rg.cv;
         let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
         for t in rl.tail..rl.head {
             // SAFETY: slot `(t % nslots)` is live in DSM; only atomic fields are read.
             let late = rg.slot_ptr((t % nslots) as usize);
             let (done, claim) = unsafe { (&(*late).done, &(*late).claim) };
-            crate::table::f2::pg::cv_prepare(cv.cast())?;
+            crate::table::f2::pg::cv_prepare(cv)?;
             while done.load(Ordering::Acquire) != ((claim.load(Ordering::Acquire) >> 8) & 0xff) as u32 {
                 crate::table::f2::pg::cv_sleep(cv, we)?;
             }
@@ -478,7 +474,7 @@ pub(crate) fn ring_start(
             let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
             rg.common.fill(0);
             rg.common[..4].copy_from_slice(&relid.to_ne_bytes());
-            crate::table::f2::pg::cv_init(rg.cv.get().cast())?;
+            crate::table::f2::pg::cv_init(&rg.cv)?;
             rg.closed.store(0, Ordering::Release);
             rg.nslots = ns;
             rg.cap = cap;
@@ -594,7 +590,7 @@ pub(crate) fn par_run_groups(
 pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<Vec<CSiftSegEntry>, SiftError> {
     let rg = rl.mapping.header();
     rg.closed.store(1, Ordering::Release);
-    crate::table::f2::pg::cv_broadcast(rg.cv_ptr().cast())?;
+    crate::table::f2::pg::cv_broadcast(&rg.cv)?;
     while let Some((idx, g)) = ring_claim(rg) {
         ring_write(rg, idx, g, rel)?;
     }
@@ -631,10 +627,10 @@ pub(crate) fn worker_main_rs(toc: &F1WorkerToc, is_ring: bool) -> Result<(), Sif
         } else {
             // SAFETY: `w.shared` is a live `CLoadRing` in DSM.
             let rg = unsafe { &*w.shared.cast::<CLoadRing>() };
-            let cv = rg.cv_ptr();
+            let cv = &rg.cv;
             let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
             loop {
-                crate::table::f2::pg::cv_prepare(cv.cast())?;
+                crate::table::f2::pg::cv_prepare(cv)?;
                 let claimed = loop {
                     if let Some(hit) = ring_claim(rg) {
                         break Some(hit);

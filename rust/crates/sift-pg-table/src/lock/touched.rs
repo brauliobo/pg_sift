@@ -244,10 +244,7 @@ pub fn sift_touched_remove(i: u32) -> i32 {
 pub fn sift_touched_trim() {
     TOUCHED.with(|cell| cell.borrow_mut().trim());
 }
-pub unsafe fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
-    let Some(key) = (unsafe { k.as_ref() }) else {
-        return;
-    };
+pub fn sift_touched_forget(key: &RowLockKey, xid: u32) {
     TOUCHED.with(|cell| {
         let mut tbl = cell.borrow_mut();
         if let Some(pos) = tbl.lookup(key, xid) {
@@ -287,14 +284,11 @@ pub fn sift_touched_sub_first(sub: u32) -> i32 {
 pub fn sift_touched_sub_of(loc: RelFileLocator, part_id: u64, sub: u32) -> Vec<u32> {
     TOUCHED.with(|cell| cell.borrow().collect_sub_of(loc, part_id, sub))
 }
-pub type RetagCb = unsafe fn(t: *const CSiftTouched, parent: u32);
-pub unsafe fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {
+/// The rows of `sub` go to its parent; `retag` tells the row lock of each.
+pub fn sift_touched_promote(sub: u32, parent: u32, mut retag: impl FnMut(&CSiftTouched, u32)) {
     let entries = TOUCHED.with(|cell| cell.borrow_mut().promote_sub(sub, parent));
-    if let Some(cb) = retag {
-        for rec in entries {
-            let crec = crate::common::CSiftTouched::from(rec);
-            unsafe { cb(&crec, parent) };
-        }
+    for rec in entries {
+        retag(&CSiftTouched::from(rec), parent);
     }
 }
 pub fn sift_touched_sub_close(sub: u32) {

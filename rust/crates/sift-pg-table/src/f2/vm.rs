@@ -175,7 +175,7 @@ struct PgVmHost<'a, 'i> {
 impl<'a, 'i> PgVmHost<'a, 'i> {
     fn io(&self, op: c_int, mut io: CVmIo) -> Result<CVmIo, PgError> {
         // SAFETY: the table is open, and the context belongs to this host.
-        guard(|| unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &raw mut io) })??;
+        guard(|| unsafe { sift_r3_vm_io_try(&*self.rel, self.ctx, op, &raw mut io) })??;
         Ok(io)
     }
     fn new(rel: VacuumRel<'a>, indexes: Option<&'i mut VacuumIndexes<'a>>) -> Result<Self, PgError> {

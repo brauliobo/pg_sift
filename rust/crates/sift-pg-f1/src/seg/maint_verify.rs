@@ -48,7 +48,7 @@ unsafe fn verify_unit(
     u: u32,
     keys: &mut [u64],
     listed: &mut [u64],
-    kt: *mut SiftCKtab,
+    kt: Option<&mut SiftCKtab>,
     dicts: &mut [DictCounts],
 ) -> Result<(), SiftError> {
     unsafe {
@@ -207,7 +207,7 @@ unsafe fn verify_unit(
                     r.id
                 )));
             }
-            if need[c] || def.kind == SIFT_COLK_GROUP || !kt.is_null() {
+            if need[c] || def.kind == SIFT_COLK_GROUP || kt.is_some() {
                 kept_vals[c] = vals;
                 pcol[c] = SiftCPaggColC {
                     key: kept_vals[c].as_ptr(),
@@ -232,8 +232,8 @@ unsafe fn verify_unit(
                 };
             }
         }
-        if !kt.is_null() {
-            sift_ktab_add(kt, pcol.as_ptr(), r.nrows);
+        if let Some(kt) = kt {
+            sift_ktab_add(kt, &pcol, r.nrows)?;
         }
         if !sift_cpagg_check(schema_view, pcol.as_ptr(), r.nrows, cube, clen, ecube, elen, i32::from(fmt)) {
             return Err(seg_corrupt(format!(
@@ -369,7 +369,7 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
             *slot = key_table(s, c as i32)?.is_some();
         }
         let cur = sift_r3_mcxt_current();
-        let kt = sift_ktab_begin(s.schema, haskt.as_ptr(), cur);
+        let mut kt = sift_ktab_begin(s.schema(), &haskt, &*cur)?;
         live_verify(s)?;
         verify_mirror(s)?;
         verify_vers(s)?;
@@ -385,7 +385,7 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut listed = vec![0u64; ncols];
         for u in 0..s.nsb {
-            verify_unit(s, u, &mut keys, &mut listed, kt, &mut dicts)?;
+            verify_unit(s, u, &mut keys, &mut listed, kt.as_deref_mut(), &mut dicts)?;
             crate::pg::error::check_interrupts()?;
         }
         for (c, &lc) in listed.iter().enumerate() {
@@ -397,7 +397,7 @@ pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
             }
         }
         for (c, &has) in haskt.iter().enumerate().take(ncols) {
-            if has && !sift_ktab_check(kt, key_table(s, c as i32)?.map_or(ptr::null(), ptr::from_ref)) {
+            if has && !sift_ktab_check(kt.as_deref(), key_table(s, c as i32)?) {
                 return Err(seg_corrupt(format!("The key table of leaf {c} differs from the units.")));
             }
         }

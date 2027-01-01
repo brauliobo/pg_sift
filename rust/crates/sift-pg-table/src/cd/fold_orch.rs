@@ -199,7 +199,7 @@ pub unsafe fn trail_open_anchor(
     let (mut e, mut db, mut nd, mut w) = (ptr::null_mut(), ptr::null_mut(), 0, ptr::null());
     unsafe {
         if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            w = sift_col_delta_safe_cddir_entries(rel, pid, 0, &a, &mut e, &mut db, &mut nd);
+            w = sift_col_delta_safe_cddir_entries(&*rel, pid, 0, &a, &mut e, &mut db, &mut nd);
         }
         t.finish(rel, pid, a, pre, w, (e, db, nd))
     }
@@ -209,7 +209,7 @@ pub unsafe fn trail_open(t: &mut Trail, rel: *mut HostRel, entry: *const c_void,
     let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
     let (mut en, mut db, mut nd, mut has) = (ptr::null_mut(), ptr::null_mut(), 0, false);
     unsafe {
-        let w = sift_col_delta_safe_cddir_open(rel, entry.cast(), &mut a, &mut en, &mut db, &mut nd, &mut has);
+        let w = sift_col_delta_safe_cddir_open(&*rel, entry.cast(), &mut a, &mut en, &mut db, &mut nd, &mut has);
         has && a.delta_head_blkno != u32::MAX
             && a.npages > 0
             && t.finish(rel, sift_pg_cd_entry_part_id(entry.cast()), a, pre, w, (en, db, nd))

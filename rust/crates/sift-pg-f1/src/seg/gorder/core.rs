@@ -124,7 +124,6 @@ pub(crate) fn compact_load(
     // SAFETY: `raw` holds `front + anc + SIFT_COL_PAD` bytes; `buf` arrays hold `SIFT_CGORD_CAP >= m`.
     let (ok, bounds_ok) = unsafe {
         let ok = sift_cgord_decode_compact(SiftCgordDecodeCompactArgs {
-            _mcxt: seg.mcxt,
             kb: raw.as_ptr(),
             klen: d.klen,
             ab: raw.as_ptr().add(klen8),
@@ -232,7 +231,6 @@ pub(crate) fn gorder_head(
     // SAFETY: `buf` holds `klen8 + alen8 + SIFT_COL_PAD` bytes; `key`/`addr` have room for `m`.
     let ok = unsafe {
         sift_cgord_decode(SiftCgordDecodeArgs {
-            mcxt: seg.mcxt,
             kb: buf.as_ptr(),
             klen: d.klen,
             ab: buf.as_ptr().add(klen8),
@@ -273,14 +271,13 @@ pub(crate) fn gord_window(
     let alen8 = align8(d.alen as usize);
     let mut raw = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
     seg.read(g.at + u64::from(d.off), &mut raw[..klen8 + alen8])?;
-    let mcxt = seg.mcxt;
     if !same || buf.cm < e {
         // SAFETY: `raw` holds `klen8` key bytes; `buf.key` holds `SIFT_CGORD_CAP >= e`.
-        unsafe { sift_cgord_decode_keys(mcxt, raw.as_ptr(), d.klen, m, e, buf.key.as_mut_ptr()) };
+        unsafe { sift_cgord_decode_keys(raw.as_ptr(), d.klen, m, e, buf.key.as_mut_ptr()) };
         gord_decoded(e);
         buf.cm = e;
     }
-    decode_addrs_chunk(seg, col, c, d, m, &raw[klen8..], &mut a0, e, buf)?;
+    decode_addrs_chunk(col, c, d, m, &raw[klen8..], &mut a0, e, buf)?;
     buf.at = at;
     buf.rows = m;
     buf.afrom = a0;
@@ -292,7 +289,6 @@ pub(crate) fn gord_window(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_addrs_chunk(
-    seg: Segment<'_>,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
@@ -305,7 +301,6 @@ pub(crate) fn decode_addrs_chunk(
     // SAFETY: `ab` holds `align8(d.alen) + SIFT_COL_PAD` bytes; `buf.key`/`buf.addr` hold `SIFT_CGORD_CAP >= a1`.
     let ok = unsafe {
         sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs {
-            _mcxt: seg.mcxt,
             ab: ab.as_ptr(),
             alen: d.alen,
             pad: d.pad,

@@ -202,5 +202,5 @@ pub fn check_partition_oldest(rel: VacuumRel<'_>, entry: &SiftPartitionEntry) ->
     } else {
         return Ok(());
     };
-    Err(cd_corrupt_err(rel.as_raw(), &damage).into())
+    Err(cd_corrupt_err(rel.handle(), &damage).into())
 }

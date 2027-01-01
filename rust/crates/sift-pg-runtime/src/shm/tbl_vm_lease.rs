@@ -144,7 +144,7 @@ pub fn sift_rs_vm_fractions(
 }
 
 pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
-    sift_pg_vml_is_active(rel)
+    sift_pg_vml_is_active(unsafe { &*rel })
 }
 
 pub fn sift_tbl_vm_lease_exit_cb() {
@@ -236,7 +236,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut si
     let (mut relid, mut relhash) = (0u32, 0u32);
     // SAFETY: caller passes an open relation and live store.
     let next_vblock = unsafe {
-        sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
+        sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash);
         sift_pg_vml_store_next_vblock(&*store)
     };
     let wake_info = VM_LEASES.with(|cell| {
@@ -282,7 +282,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || {
             sift_xact_touch();
-            if sift_pg_vml_is_temp_or_recovery(rel) {
+            if sift_pg_vml_is_temp_or_recovery(&*rel) {
                 return Ok(());
             }
             sift_pg_vml_ensure_hooks_try()?;
@@ -309,7 +309,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
             }
             let mut loc = RelFileLocator::default();
             let (mut relid, mut relhash) = (0u32, 0u32);
-            sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
+            sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash);
             let evicted = VM_LEASES.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if st.map.contains_key(&loc) {
@@ -348,7 +348,7 @@ pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
     let mut loc = RelFileLocator::default();
     let (mut relid, mut relhash) = (0u32, 0u32);
     // SAFETY: caller passes an open relation.
-    unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
+    unsafe { sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash) };
     let slot = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         let l = st.map.get_mut(&loc)?;
@@ -370,7 +370,7 @@ pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
     let mut loc = RelFileLocator::default();
     let (mut relid, mut relhash) = (0u32, 0u32);
     // SAFETY: caller passes an open relation.
-    unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
+    unsafe { sift_pg_vml_rel_info(&*rel, &mut loc, &mut relid, &mut relhash) };
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
         release_shm(&l);
     }
@@ -392,7 +392,7 @@ pub unsafe fn sift_tbl_vm_fractions(
             *af = 0;
             *frac = 0.0;
             let (mut active, mut total, mut vis, mut frz) = (false, 0u64, 0u32, 0u32);
-            sift_pg_vml_meta_counts_try(rel, &mut active, &mut total, &mut vis, &mut frz)?;
+            sift_pg_vml_meta_counts_try(&*rel, &mut active, &mut total, &mut vis, &mut frz)?;
             if active {
                 sift_rs_vm_fractions(nblocks, total, vis, frz, av, af, frac);
             }

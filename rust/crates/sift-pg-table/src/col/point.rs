@@ -56,16 +56,11 @@ pub unsafe fn sift_cpoint_spec_parse(
     unsafe {
         resolve_auto_leaf_list_c(
             opt,
-            s,
+            s.as_ref(),
             names,
             leaf,
             None,
-            |sc, def| {
-                if def.is_null() {
-                    return false;
-                }
-                (*def).parent < 0 && sift_cset_leaf_ok(sc, def)
-            },
+            |sc, def| def.parent < 0 && sift_cset_leaf_ok(Some(sc), def),
             c"not a plain integer, text or uuid column of the top level".as_ptr(),
         )
     }

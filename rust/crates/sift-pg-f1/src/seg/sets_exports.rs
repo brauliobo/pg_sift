@@ -56,7 +56,7 @@ fn read_key_tables(seg: Segment<'_>, at: u64, bytes: u64) -> Result<(), SiftErro
     while !rest.is_empty() {
         let table = seg.memory().alloc::<SiftCHistDimC>(FromZeros::new_zeroed())?;
         // SAFETY: the table and its parts go into the memory context of the segment, which has its schema.
-        let n = unsafe { sift_ktab_decode(seg.schema, rest.as_ptr(), rest.len() as u32, seg.mcxt, table) };
+        let n = unsafe { sift_ktab_decode(seg.schema(), rest, seg.memory(), table) };
         if n == 0 || tables.iter().any(|other| other.leaf == table.leaf) {
             let at = buf.len() - rest.len();
             return Err(seg_corrupt(format!("The key table at {at} of the section is malformed.")));

@@ -1,6 +1,5 @@
 //! An open table of Format 1 together with its state in this backend.
 use crate::abi::consts::EXCLUSIVE_LOCK;
-use crate::c::sift_host_limit_get;
 use crate::dml::core::{append, rec_flag, refresh};
 use crate::dml::core_fetch::{fetch_row, fetch_tuple};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
@@ -134,8 +133,7 @@ impl<'r> F1Table<'r> {
     pub(crate) fn chain_end(&mut self, first: u64) -> Result<Option<ChainEnds>, SiftError> {
         let (mut key, mut ends) = (first, None::<ChainEnds>);
         self.sync()?;
-        // SAFETY: the name is a C string.
-        let tries = unsafe { sift_host_limit_get(c"chain_tries".as_ptr(), CHAIN_TRIES) }.max(1);
+        let tries = sift_pg_base::c::limit_of(c"chain_tries", CHAIN_TRIES).max(1);
         for _ in 0..tries {
             let Some(row) = self.find(key_tid(key))? else {
                 return Ok(ends);

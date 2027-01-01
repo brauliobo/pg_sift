@@ -325,7 +325,7 @@ pub unsafe fn cd_fo_apply_gran(
                     let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
                     let part = unsafe { sift_part_open(rel, header_blk, pg, part_id as u32) };
                     unsafe {
-                        *remap = crate::leaf::cd_build_col_remap(store_p.cast(), rel, part.cast(), cx.cast()).cast();
+                        *remap = crate::leaf::cd_build_col_remap(store_p.cast(), &*rel, part.cast(), cx.cast()).cast();
                         *remap_gen = pg;
                     }
                 }

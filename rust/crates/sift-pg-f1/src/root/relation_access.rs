@@ -292,7 +292,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
             let ok = if id >= 0 && *ncut < max_cut {
                 let idx = id as usize;
                 let leaf = &sc_cols[idx];
-                sift_crun_leaf_ok(schema, leaf)
+                sift_crun_leaf_ok(leaf)
                     || (leaf.lane == 1 && sc_cols[..idx].last().is_some_and(|prev| prev.shape() != 0))
             } else {
                 false

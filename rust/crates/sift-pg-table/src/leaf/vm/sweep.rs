@@ -12,7 +12,7 @@ fn anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
         && if has { a.npages >= 1 } else { a.npages == 0 }
 }
 pub unsafe fn vm_cd_newest_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     e: *const c_void,
     out_nw: &mut u64,
     out_ok: &mut bool,
@@ -24,7 +24,7 @@ pub unsafe fn vm_cd_newest_try(
             *out_ok = true;
             return Ok(());
         }
-        let a_raw = read_col_delta_inner(&*rel, &*e.cast::<SiftPartitionEntry>())?;
+        let a_raw = read_col_delta_inner(rel, &*e.cast::<SiftPartitionEntry>())?;
         let a: CSiftColDeltaAnchor = core::ptr::read((&raw const a_raw).cast());
         if !anchor_sane(&a) {
             *out_ok = false;
@@ -34,17 +34,22 @@ pub unsafe fn vm_cd_newest_try(
             *out_ok = true;
             return Ok(());
         }
-        let mut d = CdDiskReader { rel, part_id: ent.part_id as u32, snap_manifest_ver: 0, head_mask: ptr::null_mut() };
+        let mut d = CdDiskReader {
+            rel: rel.as_ptr(),
+            part_id: ent.part_id as u32,
+            snap_manifest_ver: 0,
+            head_mask: ptr::null_mut(),
+        };
         let r = sift_col_delta_disk_reader(&mut d);
         let mut hi = a.max_xid;
         let mut page = vec![0u8; BLCKSZ];
         let (mut blk, mut ok) = (a.delta_head_blkno, true);
         if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let _guard = StructReadGuard::begin(&*rel)?;
+            let _guard = StructReadGuard::begin(rel)?;
             if (ent.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                 let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
                 let ok_tv = part_tail_read_chain_inner(
-                    &*rel,
+                    rel,
                     &*e.cast::<SiftPartitionEntry>(),
                     0,
                     0,
@@ -108,7 +113,7 @@ pub unsafe fn vm_ctx_end(vp: *mut VmHostCtx) {
     unsafe { sift_pg_base::guard::drop_raw_box(vp) };
 }
 pub unsafe fn vm_io_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     vp: *mut VmHostCtx,
     op: c_int,
     io_p: *mut CVmIo,
@@ -118,7 +123,7 @@ pub unsafe fn vm_io_try(
         match op {
             1 => {
                 let nc = Box::into_raw(Box::new(VmHostCtx {
-                    rel,
+                    rel: rel.as_ptr(),
                     store: ptr::null_mut(),
                     plan_parts: Vec::new(),
                     cur_metas: Vec::new(),
@@ -136,7 +141,7 @@ pub unsafe fn vm_io_try(
             }
             3 => {
                 let flags = crate::leaf::rel_flags(rel);
-                io.b0 = sift_tbl_vm_active(rel);
+                io.b0 = sift_tbl_vm_active(rel.as_ptr());
                 io.b1 = (flags & ((1 << 0) | (1 << 1))) != 0;
                 io.b3 = sift_maint_step_spent(sift_f2_step_budget());
                 io.sz = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
@@ -160,9 +165,9 @@ pub unsafe fn vm_io_try(
                 let sloc = to_shm_loc(cloc);
                 match io.i0 {
                     1 => {
-                        let _ = sift_ttl_rearm_rocompat(rel);
+                        let _ = sift_ttl_rearm_rocompat(rel.as_ptr());
                     }
-                    2 => io.b = sift_tbl_vm_recycle_gen(rel),
+                    2 => io.b = sift_tbl_vm_recycle_gen(rel.as_ptr()),
                     3 => vm_store_try(
                         rel,
                         VmDesiredMeta {
@@ -175,14 +180,14 @@ pub unsafe fn vm_io_try(
                             clear_flags: 0,
                         },
                     )?,
-                    4 => sift_tbl_vm_recycle_drain_runs(rel),
+                    4 => sift_tbl_vm_recycle_drain_runs(rel.as_ptr()),
                     5 => {
                         let floor = sift_rs_shm_tid_lease_floor(&sloc, io.a)?;
                         (io.b0, io.b) = (floor.is_some(), floor.unwrap_or(0));
                     }
                     6 => {
                         let mut fl = io.a;
-                        sift_tbl_vm_recycle_resv_floor(rel, &mut fl);
+                        sift_tbl_vm_recycle_resv_floor(rel.as_ptr(), &mut fl);
                         io.b = fl;
                     }
                     7 => io.b = sift_lease_vblock_cursor(&sloc)?,
@@ -192,14 +197,14 @@ pub unsafe fn vm_io_try(
                 }
             }
             6 => {
-                let s = sift_tbl_vm_orphan_read(rel);
+                let s = sift_tbl_vm_orphan_read(rel.as_ptr());
                 io.seen.orphans = s.orphans;
                 io.seen.swept = s.swept;
                 io.seen.made = s.made;
             }
             7 => {
                 let s = CSiftVmOrphanSeen { orphans: io.seen.orphans, swept: io.seen.swept, made: io.seen.made };
-                io.b0 = sift_tbl_vm_orphan_clear(rel, s);
+                io.b0 = sift_tbl_vm_orphan_clear(rel.as_ptr(), s);
             }
             9 => {
                 let c = &mut *vp;
@@ -236,7 +241,7 @@ pub unsafe fn vm_io_try(
                     let mut nw = 0u64;
                     let mut cd_ok = false;
                     out.has_col_delta = tv.has_col_delta;
-                    vm_cd_newest_try(c.rel, ptr::from_ref(&cur).cast(), &mut nw, &mut cd_ok)?;
+                    vm_cd_newest_try(&*c.rel, ptr::from_ref(&cur).cast(), &mut nw, &mut cd_ok)?;
                     out.col_delta_ok = cd_ok;
                     out.col_delta_newest = nw;
                     out.part_desc_bytes = size_of::<CSiftPartDesc>() * parts.len();
@@ -320,7 +325,7 @@ pub unsafe fn vm_io_try(
                 let mut vb = 0i32;
                 let mut pg = ptr::null_mut::<u8>();
                 let mut vio = CSiftF2PgIo {
-                    p0: rel.cast(),
+                    p0: rel.as_ptr().cast(),
                     p1: ptr::from_mut(&mut vb).cast(),
                     p2: ptr::from_mut(&mut pg).cast(),
                     u0: io.a,
@@ -338,7 +343,7 @@ pub unsafe fn vm_io_try(
                         odd.add(w).write((wd >> 1) & EVEN_MASK);
                     }
                     let _ = vm_op(&mut CSiftF2PgIo {
-                        p0: rel.cast(),
+                        p0: rel.as_ptr().cast(),
                         p1: ptr::from_mut(&mut vb).cast(),
                         a: 6,
                         ..Default::default()
@@ -382,13 +387,13 @@ pub unsafe fn vm_io_try(
                     if (io.u0 & (1u32 << i)) == 0 {
                         continue;
                     }
-                    let mut vio = CSiftF2PgIo { p0: rel.cast(), a: 8, b: i, ..Default::default() };
+                    let mut vio = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 8, b: i, ..Default::default() };
                     vm_op(&mut vio)?;
                     if vio.b0 {
                         if sift_shm_tid_vm_changes(&sloc, i, false)? == *changes.add(i as usize) {
                             lkd |= 1u32 << i;
                         } else {
-                            vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 9, b: i, ..Default::default() })?;
+                            vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 9, b: i, ..Default::default() })?;
                         }
                     }
                 }
@@ -397,7 +402,7 @@ pub unsafe fn vm_io_try(
             13 => {
                 if io.i0 > 0 {
                     vm_op(&mut CSiftF2PgIo {
-                        p0: rel.cast(),
+                        p0: rel.as_ptr().cast(),
                         cp0: io.cp0,
                         cp1: io.cp1,
                         u0: io.a,
@@ -410,14 +415,14 @@ pub unsafe fn vm_io_try(
                 }
                 for i in 0..SIFT_VM_LOCK_SLOTS as u32 {
                     if (io.u1 & (1u32 << i)) != 0 {
-                        vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 9, b: i, ..Default::default() })?;
+                        vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 9, b: i, ..Default::default() })?;
                     }
                 }
             }
             15 => match io.i0 {
-                1 => vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 13, ..Default::default() })?,
+                1 => vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 13, ..Default::default() })?,
                 2 => {
-                    let mut vio = CSiftF2PgIo { p0: rel.cast(), a: 11, ..Default::default() };
+                    let mut vio = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 11, ..Default::default() };
                     vm_op(&mut vio)?;
                     io.u0 = vio.u2 as u32;
                     io.u1 = (vio.u2 >> 32) as u32;
@@ -441,7 +446,7 @@ pub unsafe fn vm_io_try(
                     let ptr: *const CSiftVmClearRange = io.cp0.cast();
                     sift_pg_base::guard::opt_slice(ptr, io.i0.max(0) as usize)
                 };
-                sift_tbl_vm_recycle_sweep(rel, io.a, io.b, ranges)?;
+                sift_tbl_vm_recycle_sweep(rel.as_ptr(), io.a, io.b, ranges)?;
             }
             _ => {}
         }

@@ -24,8 +24,8 @@ use sift_table_am::f2_vac_orch::{
 };
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
-    F2ParImageQueue, F2PathReadyRegistry, F2ValidateBitmap, StrayRangeNode, VacSortKey, increment_bound_key,
-    sel_popcount, tags_has_wide_blob,
+    F2ParImageQueue, F2ValidateBitmap, StrayRangeNode, VacSortKey, increment_bound_key, sel_popcount,
+    tags_has_wide_blob,
 };
 use sift_table_am::vm_plan::{vm_horizon_xid, vm_stripe, xid_newest};
 
@@ -162,19 +162,17 @@ fn cache_util_and_vac_runs_engines() {
     assert!(!bm.is_set(2, 3, 0));
 
     let mut q = F2ParImageQueue::default();
-    q.push(100, 2, 0x1000);
-    let aborted = q.on_subxact(false, 2, 1);
-    assert_eq!(aborted, vec![0x1000]);
+    q.push(100, 2, String::from("first"));
+    q.push(100, 3, String::from("second"));
+    q.push(101, 3, String::from("third"));
+    assert!(q.on_subxact(true, 3, 2).is_empty());
+    assert_eq!(q.take_rel(100).as_deref(), Some("first"));
+    assert_eq!(q.on_subxact(false, 2, 1), ["second", "third"]);
     assert_eq!(q.take_rel(100), None);
+    assert_eq!(q.take_rel(101), None);
 
     assert!(tags_has_wide_blob(&[0, SIFT_COLTAG_WIDE_BLOB, 1]));
     assert_eq!(sel_popcount(&[0b1101u64], 4), 3);
-
-    let mut pr = F2PathReadyRegistry::default();
-    pr.insert(0x2000, 7);
-    assert!(pr.contains(0x2000, 7));
-    pr.drop_store(0x2000);
-    assert!(!pr.contains(0x2000, 7));
 }
 
 #[test]

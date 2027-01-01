@@ -140,8 +140,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
             let l = layout_of_rs(&*rel, st)?;
             let sv = l.view().schema;
             let schema = sv.raw();
-            let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-            let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as c_int;
+            let desc = crate::table::f2::leaf_fast::relation_desc(&*rel);
+            let natts = crate::table::f2::leaf_fast::natts(desc) as c_int;
             let lay = pg_alloc_in(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), true)?.cast::<SiftSrcLayoutC>();
             let mut attexprs = ptr::null_mut();
             let mut attalias = ptr::null_mut();
@@ -166,13 +166,13 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
             let leaves_sl = opt_slice_mut(leaves, nleaves);
             for (i, (def, lf)) in sv.cols().iter().take(nleaves).zip(leaves_sl.iter_mut()).enumerate() {
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
-                    crate::dml::stor_direct::src_def_leaf(i, sv.cols(), &*desc.cast(), lf)?;
+                    crate::dml::stor_direct::src_def_leaf(i, sv.cols(), desc, lf)?;
                     continue;
                 }
-                let typid = sift_col_def_typid(desc.cast(), ptr::from_ref(def).cast());
+                let typid = sift_col_def_typid(ptr::from_ref(desc).cast_mut().cast(), ptr::from_ref(def).cast());
                 let is_wide_t = crate::table::f2::pg::wide_type(typid)?;
                 let wide = is_wide_t && def.store != SIFT_COLS_INT;
-                let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(def.attno), desc.cast())?;
+                let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(def.attno), desc)?;
                 let attlen = att_info.length as i64;
                 let vt = match def.store {
                     SIFT_COLS_INT => {
@@ -279,14 +279,14 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let lay = sift_f1_tbl_layout(heap).cast::<SiftSrcLayoutC>();
                 let nl = (*lay).nleaves.max(0) as usize;
                 let leaves_sl = opt_slice((*lay).leaf, nl);
-                let desc = crate::table::f2::leaf_fast::relation_desc(heap.cast());
+                let desc = crate::table::f2::leaf_fast::relation_desc(&*heap);
                 let mut absent = vec![ZERO_CONST; nl.max(1)];
                 for (ab, lf) in absent.iter_mut().zip(leaves_sl) {
                     if !lf.path.is_null() || lf.parent >= 0 {
                         ab.unknown = true;
                         continue;
                     }
-                    let ma = crate::table::f2::pg::missing_attr(desc.cast(), lf.attno)?;
+                    let ma = crate::table::f2::pg::missing_attr(ptr::from_ref(desc).cast_mut(), lf.attno)?;
                     ab.isnull = ma.is_null;
                     let nm = cstr_str(lf.name.as_ptr());
                     if nm == "#present" {

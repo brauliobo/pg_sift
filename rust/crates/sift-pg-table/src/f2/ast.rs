@@ -3,7 +3,9 @@ use crate::types::rd_at;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_sys::pg::Node;
 unsafe extern "C" {
     static default_table_access_method: *const c_char;
 }
@@ -13,10 +15,10 @@ pub struct DropIndex {
     pub eligible: u64,
     pub concurrent: u64,
 }
-pub fn drop_index(node: *mut sift_abi::PgNode) -> Result<DropIndex, SiftError> {
+pub fn drop_index(node: PgRef<'_, Node>) -> Result<DropIndex, SiftError> {
     unsafe {
         let mut output: DropIndex = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let objects: *mut sift_abi::PgList = rd_at(n, pg_layout().drop_objects);
         let rtype: c_int = rd_at(n, pg_layout().drop_type);
         let behav: c_int = rd_at(n, pg_layout().drop_behavior);
@@ -29,8 +31,8 @@ pub fn drop_index(node: *mut sift_abi::PgNode) -> Result<DropIndex, SiftError> {
         Ok(output)
     }
 }
-pub fn alter_commands(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_cmds) as u64) }
+pub fn alter_commands(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
+    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().alter_cmds) as u64) }
 }
 #[derive(Debug, Default)]
 pub struct AlterCommand {
@@ -40,10 +42,10 @@ pub struct AlterCommand {
     pub kind: u64,
     pub is_sift: u64,
 }
-pub fn alter_command(node: *mut sift_abi::PgNode) -> Result<AlterCommand, SiftError> {
+pub fn alter_command(node: PgRef<'_, Node>) -> Result<AlterCommand, SiftError> {
     unsafe {
         let mut output: AlterCommand = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let st: c_int = rd_at(n, pg_layout().cmd_type);
         let nm: *const c_char = rd_at(n, pg_layout().cmd_name);
         let def: *mut sift_abi::PgList = rd_at(n, pg_layout().cmd_def);
@@ -79,10 +81,10 @@ pub struct IndexStmt {
     pub oid: u64,
     pub inherit: u64,
 }
-pub fn index_stmt(node: *mut sift_abi::PgNode) -> Result<IndexStmt, SiftError> {
+pub fn index_stmt(node: PgRef<'_, Node>) -> Result<IndexStmt, SiftError> {
     unsafe {
         let mut output: IndexStmt = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().index_relation);
         let am: *const c_char = rd_at(n, pg_layout().index_method);
         let brin = !am.is_null() && cstr_str(am) == "brin";
@@ -110,10 +112,10 @@ pub struct AlterStmt {
     pub is_table: u64,
     pub inherit: u64,
 }
-pub fn alter_stmt(node: *mut sift_abi::PgNode) -> Result<AlterStmt, SiftError> {
+pub fn alter_stmt(node: PgRef<'_, Node>) -> Result<AlterStmt, SiftError> {
     unsafe {
         let mut output: AlterStmt = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().alter_relation);
         let cmds: *mut sift_abi::PgList = rd_at(n, pg_layout().alter_cmds);
         let is_tbl = rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
@@ -140,10 +142,10 @@ pub struct SchemaStmt {
     pub is_table: u64,
     pub inherit: u64,
 }
-pub fn schema_stmt(node: *mut sift_abi::PgNode) -> Result<SchemaStmt, SiftError> {
+pub fn schema_stmt(node: PgRef<'_, Node>) -> Result<SchemaStmt, SiftError> {
     unsafe {
         let mut output: SchemaStmt = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().schema_relation);
         output.inherit = u64::from(!rel.is_null() && rd_at::<bool>(rel, pg_layout().range_inh));
         output.relation = rel.cast();
@@ -156,10 +158,10 @@ pub struct ReindexStmt {
     pub params: *mut sift_abi::PgList,
     pub other: u64,
 }
-pub fn reindex_stmt(node: *mut sift_abi::PgNode) -> Result<ReindexStmt, SiftError> {
+pub fn reindex_stmt(node: PgRef<'_, Node>) -> Result<ReindexStmt, SiftError> {
     unsafe {
         let mut output: ReindexStmt = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         output.params = rd_at(n, pg_layout().reindex_params);
         output.other = u64::from(rd_at::<c_int>(n, pg_layout().reindex_kind) != pg_layout().reindex_object_index);
         Ok(output)
@@ -170,39 +172,39 @@ pub struct DropStmt {
     pub is_index: u64,
     pub immediate: u64,
 }
-pub fn drop_stmt(node: *mut sift_abi::PgNode) -> Result<DropStmt, SiftError> {
+pub fn drop_stmt(node: PgRef<'_, Node>) -> Result<DropStmt, SiftError> {
     unsafe {
         let mut output: DropStmt = Default::default();
-        let n = node;
+        let n = node.as_ptr();
         let conc: bool = rd_at(n, pg_layout().drop_concurrent);
         output.immediate = u64::from(!conc);
         output.is_index = u64::from(conc && rd_at::<c_int>(n, pg_layout().drop_type) == pg_layout().object_index);
         Ok(output)
     }
 }
-pub fn vacuum_options(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node, pg_layout().vacuum_options) as u64) }
+pub fn vacuum_options(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
+    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().vacuum_options) as u64) }
 }
-pub fn discard_all(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(rd_at::<c_int>(node, pg_layout().discard_target) == pg_layout().discard_all)) }
+pub fn discard_all(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
+    unsafe { Ok(u64::from(rd_at::<c_int>(node.as_ptr(), pg_layout().discard_target) == pg_layout().discard_all)) }
 }
-pub fn create_partition(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn create_partition(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
     unsafe {
-        let pb: *mut c_void = rd_at(node, pg_layout().create_bound);
-        Ok(if pb.is_null() { 0 } else { rd_at::<usize>(node, pg_layout().create_relation) as u64 })
+        let pb: *mut c_void = rd_at(node.as_ptr(), pg_layout().create_bound);
+        Ok(if pb.is_null() { 0 } else { rd_at::<usize>(node.as_ptr(), pg_layout().create_relation) as u64 })
     }
 }
-pub fn def_name(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node, pg_layout().def_name) as u64) }
+pub fn def_name(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
+    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().def_name) as u64) }
 }
-pub fn alter_relation(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_relation) as u64) }
+pub fn alter_relation(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
+    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().alter_relation) as u64) }
 }
-pub fn rename_index(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn rename_index(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
     unsafe {
         let mut output: u64 = Default::default();
         {
-            let n = node;
+            let n = node.as_ptr();
             if rd_at::<c_int>(n, pg_layout().rename_type) != pg_layout().object_index {
                 output = 0;
                 return Ok(output);
@@ -220,11 +222,11 @@ pub struct IndexFlags {
     pub flags: u64,
     pub am: u64,
 }
-pub fn index_flags(node: *mut sift_abi::PgNode) -> Result<IndexFlags, SiftError> {
+pub fn index_flags(node: PgRef<'_, Node>) -> Result<IndexFlags, SiftError> {
     unsafe {
         let mut output: IndexFlags = Default::default();
         {
-            let n = node;
+            let n = node.as_ptr();
             let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().index_relation);
             let am: *mut c_void = rd_at(n, pg_layout().index_method);
             let conc = rd_at::<bool>(n, pg_layout().index_stmt_concurrent);

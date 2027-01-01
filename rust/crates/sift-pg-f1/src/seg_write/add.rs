@@ -524,8 +524,8 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         add_sets(w, &cols, unit_bytes)?;
         add_runs(w, &cols, b.keys, unit_bytes)?;
         add_hll(w, &cols)?;
-        if !w.kt.is_null() {
-            sift_ktab_add(w.kt, cols.as_ptr(), b.nrows);
+        if let Some(kt) = w.kt.as_mut() {
+            sift_ktab_add(kt, &cols, b.nrows)?;
         }
         add_points(w, b, &cols)?;
         segw_kg_add(w, &cols, b.nrows)?;

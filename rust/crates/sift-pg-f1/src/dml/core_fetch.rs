@@ -14,10 +14,10 @@ use crate::store::dir_edit::update_dir;
 use crate::store::pages::{f1_pages, read_page};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
-    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str,
-    raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err,
+    tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
@@ -33,8 +33,7 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
     let t_len = mtup.len() as u32;
     let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, st.wbuf_vcap());
     if wide && !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_WIDE_ROWS) {
-        // SAFETY: `rel` is open.
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+        let rname = crate::table::f2::leaf_fast::relation_name(rel);
         let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -85,17 +84,12 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
             let mut xs = [0u8; 80];
             crate::table::f2::pg::xlog_start(rel_ptr, xs.as_mut_ptr().cast())?;
             let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)?;
-            // SAFETY: `p` is a pinned WAL-registered page and `mtup[off..off + n]` fits inside the payload area.
-            unsafe {
-                sift_pg_base::guard::opt_slice_mut(
-                    p.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
-                    n as usize,
-                )
-                .copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
-                let hdr = &mut *p.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>();
-                hdr.ovf_next = next_blk;
-            }
-            crate::table::f2::leaf_fast::set_page_used(p.cast(), u64::from(TBL_PAGE_INIT + n))?;
+            let page: &mut PageBytes = unsafe { &mut *p.cast() };
+            let start = SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize;
+            page[start..start + n as usize].copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
+            let hdr = unsafe { &mut *page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>() };
+            hdr.ovf_next = next_blk;
+            crate::table::f2::leaf_fast::set_page_used(page, u64::from(TBL_PAGE_INIT + n))?;
             crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
             Ok(())
         })();
@@ -208,8 +202,7 @@ pub(crate) fn fetch_tuple(
     rv: &mut CSiftTblRowVer,
 ) -> Result<(), SiftError> {
     if rv.tuple.is_none() && !fetch_row(rel, st, tid, rv, false)? {
-        // SAFETY: `rel` is open.
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.as_ptr().cast(), ptr::null(), 0)) };
+        let rname = crate::table::f2::leaf_fast::relation_name(rel);
         let (block, pos) = (tid.block(), tid.ip_posid);
         return Err(raise_pg_err(
             TABLE_ERR_SERIALIZATION_FAILURE,

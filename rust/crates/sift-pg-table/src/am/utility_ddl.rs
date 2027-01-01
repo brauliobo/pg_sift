@@ -4,9 +4,9 @@ use crate::am::util::{
     prepare_drop_indexes_leaf,
 };
 use crate::am::utility::wake_built_index;
-use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
+use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 use crate::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
@@ -55,14 +55,17 @@ fn alter_derived_tree(
     }
     alter_tree_finish_leaf(oid, rebind)
 }
-fn alter_index_options(stmt: *mut sift_pg_base::sys::pg::AlterTableStmt, before: bool) -> Result<(), SiftError> {
-    let sc = alter_idx_scan_leaf(stmt.cast())?;
+fn alter_index_options(
+    stmt: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    before: bool,
+) -> Result<(), SiftError> {
+    let sc = alter_idx_scan_leaf(stmt)?;
     if !sc.has_opts {
         return Ok(());
     }
     if before && sc.track_lock != 0 && sc.relid != INVALID_OID && sc.is_col_am && sc.owns {
         let lock = if sc.track_lock == 2 { LOCK_ACCESS_EXCL } else { LOCK_SHARE_ROW_EXCL };
-        return alter_idx_lock_col_leaf(stmt.cast(), lock);
+        return alter_idx_lock_col_leaf(stmt, lock);
     }
     if sc.relid == INVALID_OID || !sc.is_derived {
         return Ok(());
@@ -71,7 +74,7 @@ fn alter_index_options(stmt: *mut sift_pg_base::sys::pg::AlterTableStmt, before:
         if !before || !sc.owns {
             return Ok(());
         }
-        let locked_oid = alter_idx_lock_part_leaf(stmt.cast())?;
+        let locked_oid = alter_idx_lock_part_leaf(stmt)?;
         if locked_oid == INVALID_OID {
             return Ok(());
         }
@@ -83,8 +86,8 @@ fn alter_index_options(stmt: *mut sift_pg_base::sys::pg::AlterTableStmt, before:
                 Some("Create a new derived index with the desired definition."),
             ));
         }
-        alter_derived_tree(locked_oid, stmt, sc.opts_list.cast(), sc.rebind, sc.tuning)?;
-        let _ = tbl_q(Q_UTIL_ALTER_SET_CMDS, stmt.cast(), sc.rem_list.cast(), 0);
+        alter_derived_tree(locked_oid, stmt.as_ptr().cast(), sc.opts_list.cast(), sc.rebind, sc.tuning)?;
+        let _ = tbl_q(Q_UTIL_ALTER_SET_CMDS, stmt.as_ptr().cast(), sc.rem_list.cast(), 0);
         return Ok(());
     }
     if before {
@@ -103,18 +106,18 @@ fn alter_index_options(stmt: *mut sift_pg_base::sys::pg::AlterTableStmt, before:
     }
     alter_idx_leaf_step(sc.relid, false, sc.rebind, sc.tuning)
 }
-pub fn derived_ddl_dispatch(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    prepared_drop: *const c_void,
-) -> Result<bool, SiftError> {
+pub fn derived_ddl_dispatch(fcinfo: &sift_abi::HostCallInfo, prepared_drop: *const c_void) -> Result<bool, SiftError> {
     let ev = evtrig_info_leaf(fcinfo)?;
     if !ev.valid {
         return Ok(true);
     }
+    let ev_stmt = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ev.stmt.cast()) };
     if ev.kind == 1 && ev.stmt.cast_const() != prepared_drop && !ev.concurrent {
-        prepare_drop_indexes_leaf(ev.stmt, ptr::null_mut())?;
+        prepare_drop_indexes_leaf(ev_stmt, ptr::null_mut())?;
     } else if ev.kind == 2 {
-        alter_index_options(ev.stmt.cast(), ev.before)?;
+        if let Some(stmt) = ev_stmt {
+            alter_index_options(stmt, ev.before)?;
+        }
     } else if ev.kind == 3 {
         if ev.before {
             if ev.rename_oid != INVALID_OID && ev.rename_owns_col {
@@ -145,26 +148,23 @@ pub fn derived_ddl_dispatch(
     }
     Ok(false)
 }
-pub fn check_brin_violation(violation: c_int, relname: *const c_char) -> Result<(), SiftError> {
-    unsafe {
-        if violation == 1 {
-            let name = cstr_str(relname);
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                &format!("BRIN indexes are not supported on sift_table \"{name}\""),
-                None,
-                Some("Use a B-tree index instead; sift_table keeps per-granule min/max zones."),
-            ));
-        }
-        if violation == 2 {
-            let name = cstr_str(relname);
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                &format!("cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"),
-                None,
-                Some("Drop the BRIN index first, or keep the table on heap."),
-            ));
-        }
-        Ok(())
+pub fn check_brin_violation(violation: c_int, relname: Option<&core::ffi::CStr>) -> Result<(), SiftError> {
+    let name = relname.and_then(|s| s.to_str().ok()).unwrap_or("");
+    if violation == 1 {
+        return Err(raise_pg_err(
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
+            &format!("BRIN indexes are not supported on sift_table \"{name}\""),
+            None,
+            Some("Use a B-tree index instead; sift_table keeps per-granule min/max zones."),
+        ));
     }
+    if violation == 2 {
+        return Err(raise_pg_err(
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
+            &format!("cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"),
+            None,
+            Some("Drop the BRIN index first, or keep the table on heap."),
+        ));
+    }
+    Ok(())
 }

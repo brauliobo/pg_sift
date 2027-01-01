@@ -9,6 +9,8 @@ use sift_col_am::options::SiftColOptions;
 use sift_col_am::rel::{BuildHeapLock, plan_build_heap_lock};
 use sift_col_am::route::parse_repack_index_oid;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::sys::pg::IndexStmt;
 pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
 use std::ffi::CString;
 const LOCKMODE_SHARE: c_int = 5;
@@ -23,13 +25,15 @@ use sift_pg_col::am::index_maintenance::{
     sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
     sift_r3_lock_wait_for_lockers_try,
 };
-fn build_option<'a>(stmt: *const c_void, name: &core::ffi::CStr) -> Result<&'a str, sift_host::SiftError> {
-    let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-        sift_r3_lock_build_option_try(stmt.cast(), name.as_ptr(), output, eb)
-    })?;
-    Ok(unsafe { cstr_str(ptr) })
+fn build_option<'a>(stmt: PgRef<'a, IndexStmt>, name: &core::ffi::CStr) -> Result<&'a str, sift_host::SiftError> {
+    unsafe {
+        let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_lock_build_option_try(stmt.as_ptr().cast(), name.as_ptr(), output, eb)
+        })?;
+        Ok(cstr_str(ptr))
+    }
 }
-fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
+fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let has_ext = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_lock_db_has_extension_try(output, eb))?;
         if !has_ext {
@@ -44,7 +48,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             return Ok(());
         }
         let child: u32 = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt.cast(), 0, output, eb)
+            sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), 0, output, eb)
         })?;
         if child == INVALID_OID {
             return Ok(());
@@ -54,7 +58,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             return Ok(());
         }
         let (raw_keys, nkeys) = if text == "auto" {
-            sift_r3_lock_collect_auto_parents_try(child, stmt.cast())?
+            sift_r3_lock_collect_auto_parents_try(child, stmt.as_ptr().cast())?
         } else {
             let c_text = CString::new(text).unwrap_or_default();
             sift_r3_lock_collect_named_parents_try(child, c_text.as_ptr())?
@@ -78,15 +82,11 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
     sift_r3_lock_build_ops_info_try()
 }
-fn lock_child(
-    stmt: *mut sift_pg_base::sys::pg::IndexStmt,
-    child: u32,
-    mode: c_int,
-) -> Result<u32, sift_host::SiftError> {
+fn lock_child(stmt: PgRef<'_, IndexStmt>, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-                sift_r3_lock_child_relid_try(stmt.cast(), mode, output, eb)
+                sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), mode, output, eb)
             })?;
             return Ok(oid);
         }
@@ -108,16 +108,16 @@ fn lock_child(
         Ok(child)
     }
 }
-fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
+fn lock_build_heap_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt.cast(), 0, output, eb)
+            sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), 0, output, eb)
         })?;
         let connect = build_option(stmt, c"connect")?;
         let scope = build_option(stmt, c"scope")?;
         let track = build_option(stmt, c"track_changes")?;
         let list_lookup = build_option(stmt, c"list_lookup")?;
-        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt.cast()));
+        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt.as_ptr().cast()));
         let is_repack = parse_repack_index_oid(idxname).is_some();
         let (_has_journal_ready, tracks_addresses, _ops) = query_build_ops_info()?;
         let mut is_plain = false;
@@ -137,7 +137,7 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             if sift_r3_lock_held_by_me(child, LOCKMODE_SHARE) {
                 return Ok(());
             }
-            child = lock_child(stmt.cast(), child, LOCKMODE_SHARE)?;
+            child = lock_child(stmt, child, LOCKMODE_SHARE)?;
             if child == INVALID_OID {
                 return Ok(());
             }
@@ -148,13 +148,12 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             }
             sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE)?;
         }
-        let _ = lock_child(stmt.cast(), child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
+        let _ = lock_child(stmt, child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse.cast()) };
-    if !stmt.is_null() {
+    if let Some(stmt) = unsafe { PgRef::from_raw(sift_r3_lock_ordinary_col_index(parse.cast()).cast()) } {
         prepare_connect_impl(stmt)?;
     }
     Ok(())
@@ -201,8 +200,7 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *
                     None,
                 ));
             }
-            let stmt = sift_r3_lock_ordinary_col_index(parse.cast());
-            if !stmt.is_null() {
+            if let Some(stmt) = PgRef::from_raw(sift_r3_lock_ordinary_col_index(parse.cast()).cast()) {
                 prepare_connect_impl(stmt)?;
                 lock_build_heap_impl(stmt)?;
             }

@@ -186,7 +186,7 @@ impl<'a> Vacuum<'a> {
         let skip_indexes = goal.failsafe || goal.skip_indexes;
         let limits = SettleLimits { horizon, raw, target, aggressive: goal.aggressive };
         let meta = table.meta()?;
-        let file = file_locator(rel.as_raw());
+        let file = file_locator(rel.handle());
         let file = RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number };
         // SAFETY: reads the clock.
         let started = unsafe { pg::GetCurrentTimestamp() };

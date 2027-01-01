@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                 let seg = cseg_open_impl(index.as_ptr(), in_segs.add(i), cx)?;
                 for l in 0..ncols {
                     let def = &(*rel.schema).cols()[l];
-                    if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema, def) {
+                    if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema.as_ref(), def) {
                         if SETS.kinds(Segment::from_raw(seg), l as i32)? != 0 {
                             sr.set[l] = true;
                             sr.pres[l] = true;

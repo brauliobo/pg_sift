@@ -13,7 +13,7 @@ use crate::seg::segment::Segment;
 use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, seg_corrupt};
 use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
 use crate::table::col::dict_order::sift_cdict_match;
-use crate::table::col::dict_ser::sift_cdict_tsig_fill;
+use crate::table::col::dict_ser::sift_cdict_tsig;
 use crate::table::views::CDictView;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -275,11 +275,8 @@ pub(crate) unsafe fn dict_tsig_check(
             "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
         )));
     }
-    let bytes = (d.n as usize).div_ceil(DICT_BLOCK as usize) * ((1usize << lr.sig_lg) / 8);
-    let mut want = vec![0u8; bytes];
-    let mut have = vec![0u8; bytes];
-    // SAFETY: `d` is valid per caller and `want` has `bytes` bytes.
-    unsafe { sift_cdict_tsig_fill(d, lr.sig_lg, want.as_mut_ptr()) };
+    let want = unsafe { sift_cdict_tsig(d, lr.sig_lg) };
+    let mut have = vec![0u8; want.len()];
     seg.read(lr.sig_at, &mut have)?;
     if want != have {
         return Err(seg_corrupt(format!(

@@ -6,9 +6,9 @@ use sift_abi::handles::{
     SiftTestDamage, SiftTombAppend, SiftTombLog,
 };
 use sift_pg_base::sys::pg::ErrorContextCallback;
-pub unsafe fn maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> Result<bool, SiftError> {
+pub fn maint_lock(in_relation: &sift_abi::HostRel, in_bool: bool) -> Result<bool, SiftError> {
     let mut out = false;
-    unsafe { sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation, in_bool, &mut out)) }?;
+    unsafe { sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation.as_ptr(), in_bool, &mut out)) }?;
     Ok(out)
 }
 sift_pg_base::pg_extern! {
@@ -119,7 +119,7 @@ pg_call!(parallel_end(parleader: *mut SiftParLeader) => sift_table_pg_parallel_e
 pg_call!(worker_begin(parworker: *mut SiftParWorker, in_shm_toc: *mut c_void) => sift_table_pg_worker_begin);
 pg_call!(worker_end(parworker: *mut SiftParWorker) => sift_table_pg_worker_end);
 #[inline]
-pub fn err_segment(in_errctx: *mut c_void, in_amount: u64) -> Result<(), SiftError> {
+pub unsafe fn err_segment(in_errctx: *mut c_void, in_amount: u64) -> Result<(), SiftError> {
     unsafe { sift_table_pg_err_segment(in_errctx.cast(), in_amount) };
     Ok(())
 }
@@ -167,16 +167,16 @@ pg_call!(batch_version(
 ) => sift_table_pg_batch_version);
 pg_call!(write_begin(in_relation: *mut sift_abi::HostRel, writemode: i32) -> *mut sift_abi::HostWriteTarget => sift_table_pg_write_begin);
 #[inline]
-pub fn write_expect(writetarget: *mut c_void, in_amount: u64) -> Result<(), SiftError> {
-    unsafe { sift_table_pg_write_expect(writetarget.cast(), in_amount) };
+pub unsafe fn write_expect(writetarget: *mut sift_abi::HostWriteTarget, in_amount: u64) -> Result<(), SiftError> {
+    unsafe { sift_table_pg_write_expect(writetarget, in_amount) };
     Ok(())
 }
 pg_call!(write_finish(writetarget: *mut sift_abi::HostWriteTarget) => sift_table_pg_write_finish);
 pg_call!(segment_dirty(colsegment: *mut SiftColSegment, in_number: u32) -> bool => sift_table_pg_segment_dirty);
 #[inline]
-pub fn unit_sb(colsegment: *mut c_void, in_number: u32) -> Result<u32, SiftError> {
+pub unsafe fn unit_sb(colsegment: *mut SiftColSegment, in_number: u32) -> Result<u32, SiftError> {
     let mut output: u32 = Default::default();
-    unsafe { sift_table_pg_unit_sb(colsegment.cast(), in_number, &mut output) };
+    unsafe { sift_table_pg_unit_sb(colsegment, in_number, &mut output) };
     Ok(output)
 }
 pg_call!(merge_segments(

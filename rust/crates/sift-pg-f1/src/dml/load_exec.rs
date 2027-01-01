@@ -24,8 +24,8 @@ use crate::host::{sift_mem_budget_bytes, sift_subxact_callback, sift_xact_callba
 use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{ROW_EXCL_LOCK, f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
+use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err, tbl_pg_void};
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -159,8 +159,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
         if room < 1 {
             let nsegs2 = st.dir_nsegs();
             let _ = active_unlock(rel);
-            // SAFETY: `rel` is open.
-            let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+            let rname = crate::table::f2::leaf_fast::relation_name(rel);
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                 &format!("sift_table \"{rname}\" has {nsegs2} segments"),
@@ -288,8 +287,7 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
     let base = next_vb.max(floor);
     ld.run.first = (base + align - 1) & !(align - 1);
     let end = ld.run.first + (ld.maxunits as u64) * align;
-    // SAFETY: C string literal.
-    let max_vb = unsafe { crate::c::sift_host_limit_get(c"table_vblocks".as_ptr(), i64::from(u32::MAX - 1)) } as u64;
+    let max_vb = sift_pg_base::c::limit_of(c"table_vblocks", i64::from(u32::MAX - 1)) as u64;
     if end > max_vb {
         let _ = active_unlock(rel);
         return Err(crate::dml::core::tid_exhausted(rel));
@@ -323,7 +321,7 @@ fn load_put_row_rs(
             hasnull = true;
             continue;
         }
-        let is_ext = crate::table::f2::leaf_fast::external_attr(a as i64, desc, d)? != 0;
+        let is_ext = unsafe { crate::table::f2::leaf_fast::external_attr(a as i64, desc, d) }? != 0;
         if is_ext {
             if !used_flat {
                 ld.flat[..ld.natts].copy_from_slice(&values[..ld.natts]);
@@ -503,8 +501,8 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     let top_cx = unsafe { sift_pg_sys::pg::TopTransactionContext };
     let cxt = crate::table::f2::pg::alloc_context(top_cx.cast(), true)?;
     let subid = crate::table::f2::leaf_fast::subtransaction()? as u32;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
-    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+    let natts = crate::table::f2::leaf_fast::natts(desc);
     let mut out = None;
     if !refused && lg <= 1 && crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)? {
         let spec = SealSpec { vers: !frozen, expect: 0, budget: load_budget() };
@@ -552,7 +550,7 @@ pub(crate) fn load_row_rs(
     let (vals_usize, isnull_sl) = row.slices();
     let descriptor = super::seal::descriptor(rel);
     let desc = ptr::from_ref(descriptor).cast_mut();
-    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+    let natts = crate::table::f2::leaf_fast::natts(descriptor);
     with_load_state(relid, |ld| {
         if natts != ld.natts || vals_usize.len() != natts || isnull_sl.len() != natts {
             return Err(SiftError::invariant("load tuple descriptor changed"));

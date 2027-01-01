@@ -2,14 +2,9 @@ use sift_table_am::chain_cache::{
     CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo, PdHeadMemo,
     eval_chain_fits_fast, eval_chain_fits_rows,
 };
+use sift_table_am::ddl_vac_engine::filter_vblock_granule_rows;
 use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts, pg_hash_combine,
-};
-use sift_table_am::lock_ovf::{
-    OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_INLINE_CHUNKS, OVF_SLOT_EMPTY, OVF_SLOT_TOMB,
-    SIFT_ROWLOCK_CHUNK_ENTRIES, find_tagged_index, ovf_hash, root_can_drop_dir, root_chunk_cap, root_dir_coords,
-    root_max_entries, root_needs_dir_spare, root_needs_hash_spare, root_needs_rehash, root_should_shrink_hash,
-    rowlock_tag, slot_pack, slot_unpack,
 };
 use sift_table_am::page_sample::{PageRowBuffer, SampleSpanCollector, part_needs_sparse_refine};
 use sift_table_am::vac_order::{SIFT_COMPACT_STRAY_BYTES, VacPartMeta, order_vac_chunks};
@@ -154,7 +149,21 @@ fn chain_cache_lru_memos_and_invalidation() {
 }
 
 #[test]
-fn sample_span_map_page_buffer_lock_ovf_and_paths() {
+fn bitmap_offsets_distinguish_lossy_and_empty_pages() {
+    let block = 7u64 << 16;
+    for (sorted, tids, all, exact) in [
+        (true, [block - 1, block, block + 2, block + 5, block + 65537], [(2, 2), (3, 5)], (3, 5)),
+        (false, [block + 5, block + 65537, block, block + 2, block - 1], [(0, 5), (3, 2)], (0, 5)),
+    ] {
+        let rows = |offsets| filter_vblock_granule_rows(&tids, sorted, 7, offsets);
+        assert_eq!(rows(None), all);
+        assert!(rows(Some(&[])).is_empty());
+        assert_eq!(rows(Some(&[5, 0, 5])), [exact]);
+    }
+}
+
+#[test]
+fn sample_span_map_page_buffer_and_paths() {
     let mut col = SampleSpanCollector::with_capacity(4);
     col.push(10, 12);
     col.push(13, 15);
@@ -177,27 +186,6 @@ fn sample_span_map_page_buffer_lock_ovf_and_paths() {
     buf.advance();
     assert!(buf.seek_offset(5, |r| r.0));
 
-    let tg = rowlock_tag(42, 0x1234_5678);
-    let h = ovf_hash(7, 42, 0x1234_5678);
-    assert_ne!(h, 0);
-    let packed = slot_pack(12, tg, 37);
-    assert_eq!(slot_unpack(packed), (12, tg, 37));
-    assert_eq!(root_dir_coords(10), None);
-    assert_eq!(root_dir_coords(OVF_ROOT_INLINE_CHUNKS as u32 + 5), Some((0, 5)));
-    assert!(root_chunk_cap(0) == OVF_ROOT_INLINE_CHUNKS as u32);
-    assert!(root_max_entries() > 700_000);
-    assert!(root_needs_dir_spare(255, 0));
-    assert!(root_needs_hash_spare(100, 0, 0));
-    assert!(root_needs_rehash(1, 1536, 0));
-    assert!(root_should_shrink_hash(4, 4, 100));
-    assert!(root_can_drop_dir(100, 1));
-
-    let mut tags = [0u8; 64];
-    tags[19] = tg;
-    tags[41] = tg;
-    assert_eq!(find_tagged_index(&tags, 50, tg, |i| i == 41), Some(41));
-    assert_eq!(find_tagged_index(&tags, 30, tg, |i| i == 41), None);
-
     assert_eq!(explicit_paths_opt(b"auto"), None);
     assert_eq!(explicit_paths_opt(b"auto: a, b"), Some(&b"a, b"[..]));
     assert_eq!(explicit_paths_opt(b"x.y"), Some(&b"x.y"[..]));
@@ -217,290 +205,6 @@ struct SynthKey {
     tid: u64,
 }
 
-impl SynthKey {
-    fn tag(self) -> u8 {
-        rowlock_tag(self.rel_number, self.tid)
-    }
-
-    fn hash(self) -> u32 {
-        ovf_hash(self.db_oid, self.rel_number, self.tid)
-    }
-}
-
-struct SynthOvfRoot {
-    chunks: Vec<Vec<(SynthKey, u8)>>,
-    hash_pages: Vec<Vec<u32>>,
-    nhash_pages: u32,
-    nused: u32,
-    ntomb: u32,
-    nentries: u32,
-    rebuilds: usize,
-    tombstones_written: usize,
-}
-
-impl SynthOvfRoot {
-    fn new(init_pages: u32) -> Self {
-        let hash_pages = (0..init_pages).map(|_| vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize]).collect();
-        Self {
-            chunks: Vec::new(),
-            hash_pages,
-            nhash_pages: init_pages,
-            nused: 0,
-            ntomb: 0,
-            nentries: 0,
-            rebuilds: 0,
-            tombstones_written: 0,
-        }
-    }
-
-    fn hash_insert(&mut self, k: SynthKey, cid: u32, idx: u32, tg: u8) {
-        let cap = self.nhash_pages << OVF_HPAGE_SHIFT;
-        let mask = cap - 1;
-        let pos = k.hash() & mask;
-        let packed = slot_pack(cid, tg, idx);
-        let mut first_tomb = u32::MAX;
-        for step in 0..cap {
-            let p = (pos + step) & mask;
-            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
-            if slot == OVF_SLOT_EMPTY {
-                let dst = if first_tomb != u32::MAX {
-                    self.ntomb -= 1;
-                    first_tomb
-                } else {
-                    p
-                };
-                self.hash_pages[(dst >> OVF_HPAGE_SHIFT) as usize][(dst & OVF_HPAGE_MASK) as usize] = packed;
-                self.nused += 1;
-                return;
-            }
-            if slot == OVF_SLOT_TOMB && first_tomb == u32::MAX {
-                first_tomb = p;
-            }
-        }
-        if first_tomb != u32::MAX {
-            self.hash_pages[(first_tomb >> OVF_HPAGE_SHIFT) as usize][(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
-            self.ntomb -= 1;
-            self.nused += 1;
-        }
-    }
-
-    fn hash_find(&self, k: SynthKey) -> Option<(u32, u32, u32)> {
-        let cap = self.nhash_pages << OVF_HPAGE_SHIFT;
-        let mask = cap - 1;
-        let pos = k.hash() & mask;
-        let want_tg = k.tag();
-        for step in 0..cap {
-            let p = (pos + step) & mask;
-            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
-            if slot == OVF_SLOT_EMPTY {
-                return None;
-            }
-            if slot == OVF_SLOT_TOMB {
-                continue;
-            }
-            let (cid, tg, idx) = slot_unpack(slot);
-            if tg == want_tg && self.chunks[cid as usize][idx as usize].0 == k {
-                return Some((p, cid, idx));
-            }
-        }
-        None
-    }
-
-    fn hash_delete(&mut self, k: SynthKey) -> Option<(u32, u32)> {
-        let (pos, cid, idx) = self.hash_find(k)?;
-        self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize][(pos & OVF_HPAGE_MASK) as usize] = OVF_SLOT_TOMB;
-        self.nused -= 1;
-        self.ntomb += 1;
-        self.tombstones_written += 1;
-        Some((cid, idx))
-    }
-
-    fn hash_rebuild(&mut self, new_pages: u32) {
-        self.rebuilds += 1;
-        self.nhash_pages = new_pages;
-        self.hash_pages.truncate(new_pages as usize);
-        while self.hash_pages.len() < new_pages as usize {
-            self.hash_pages.push(vec![OVF_SLOT_EMPTY; OVF_HPAGE_CAP as usize]);
-        }
-        for pg in &mut self.hash_pages {
-            pg.fill(OVF_SLOT_EMPTY);
-        }
-        self.nused = 0;
-        self.ntomb = 0;
-        for cid in 0..self.chunks.len() {
-            for idx in 0..self.chunks[cid].len() {
-                let (k, tg) = self.chunks[cid][idx];
-                self.hash_insert(k, cid as u32, idx as u32, tg);
-            }
-        }
-    }
-
-    fn insert(&mut self, k: SynthKey) {
-        if self.chunks.is_empty() || self.chunks.last().unwrap().len() >= SIFT_ROWLOCK_CHUNK_ENTRIES {
-            self.chunks.push(Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES));
-        }
-        if root_needs_hash_spare(self.nentries, self.nhash_pages, self.nhash_pages) {
-            self.hash_rebuild(self.nhash_pages * 2);
-        } else if root_needs_rehash(self.nhash_pages, self.nused, self.ntomb) {
-            self.hash_rebuild(self.nhash_pages);
-        }
-        let cid = (self.chunks.len() - 1) as u32;
-        let idx = self.chunks[cid as usize].len() as u32;
-        let tg = k.tag();
-        self.chunks[cid as usize].push((k, tg));
-        self.nentries += 1;
-        self.hash_insert(k, cid, idx, tg);
-    }
-
-    fn remove_legacy(&mut self, k: SynthKey) {
-        let Some((e_cid, e_idx)) = self.hash_delete(k) else {
-            return;
-        };
-        let last_cid = (self.chunks.len() - 1) as u32;
-        let last_idx = (self.chunks[last_cid as usize].len() - 1) as u32;
-        if (e_cid, e_idx) != (last_cid, last_idx) {
-            let last_key = self.chunks[last_cid as usize][last_idx as usize].0;
-            let _ = self.hash_delete(last_key);
-        }
-        let last = self.chunks[last_cid as usize].pop().unwrap();
-        self.nentries -= 1;
-        if (e_cid, e_idx) != (last_cid, last_idx) {
-            self.chunks[e_cid as usize][e_idx as usize] = last;
-            self.hash_insert(last.0, e_cid, e_idx, last.1);
-        }
-        if self.chunks[last_cid as usize].is_empty() {
-            self.chunks.pop();
-        }
-        if self.chunks.is_empty() {
-            return;
-        }
-        if root_should_shrink_hash(self.nhash_pages, self.nhash_pages, self.nentries) {
-            self.hash_rebuild(self.nhash_pages / 2);
-        } else if root_needs_rehash(self.nhash_pages, self.nused, self.ntomb) {
-            self.hash_rebuild(self.nhash_pages);
-        }
-    }
-
-    fn remove_inplace_deferred(&mut self, k: SynthKey) {
-        let Some((e_cid, e_idx)) = self.hash_delete(k) else {
-            return;
-        };
-        let last_cid = (self.chunks.len() - 1) as u32;
-        let last_idx = (self.chunks[last_cid as usize].len() - 1) as u32;
-        if (e_cid, e_idx) != (last_cid, last_idx) {
-            let last = self.chunks[last_cid as usize][last_idx as usize];
-            let last_pos = self.hash_find(last.0).map(|(p, _, _)| p);
-            self.chunks[last_cid as usize].pop();
-            self.nentries -= 1;
-            self.chunks[e_cid as usize][e_idx as usize] = last;
-            if let Some(pos) = last_pos {
-                self.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize][(pos & OVF_HPAGE_MASK) as usize] =
-                    slot_pack(e_cid, last.1, e_idx);
-            } else {
-                self.hash_insert(last.0, e_cid, e_idx, last.1);
-            }
-        } else {
-            self.chunks[last_cid as usize].pop();
-            self.nentries -= 1;
-        }
-        if self.chunks[last_cid as usize].is_empty() {
-            self.chunks.pop();
-        }
-        if self.chunks.is_empty() {
-            return;
-        }
-        let cap = self.nhash_pages << OVF_HPAGE_SHIFT;
-        if self.nhash_pages > 0 && self.nused + self.ntomb + 1 >= cap {
-            self.hash_rebuild(self.nhash_pages);
-        }
-    }
-
-    fn finish_deferred(&mut self) {
-        if self.chunks.is_empty() {
-            return;
-        }
-        if root_should_shrink_hash(self.nhash_pages, self.nhash_pages, self.nentries) {
-            let mut target = self.nhash_pages / 2;
-            while root_should_shrink_hash(target, target, self.nentries) {
-                target /= 2;
-            }
-            self.hash_rebuild(target);
-        } else if root_needs_rehash(self.nhash_pages, self.nused, self.ntomb) {
-            self.hash_rebuild(self.nhash_pages);
-        }
-    }
-}
-
-#[test]
-fn ovf_inplace_slot_swap_and_deferred_rehash_bench() {
-    use std::time::Instant;
-
-    const TOTAL: usize = 8_192;
-    const DRAIN: usize = 8_000;
-    let keys: Vec<SynthKey> = (0..TOTAL)
-        .map(|i| SynthKey { db_oid: 1, rel_number: 42, tid: ((i as u64 + 1) << 16) | ((i % 200) as u64 + 1) })
-        .collect();
-
-    let mut legacy = SynthOvfRoot::new(1);
-    let mut opt = SynthOvfRoot::new(1);
-    for &k in &keys {
-        legacy.insert(k);
-        opt.insert(k);
-    }
-    legacy.rebuilds = 0;
-    legacy.tombstones_written = 0;
-    opt.rebuilds = 0;
-    opt.tombstones_written = 0;
-
-    // Drain from front so almost every removal hits e != last.
-    let t0 = Instant::now();
-    for &k in &keys[..DRAIN] {
-        legacy.remove_legacy(k);
-    }
-    let dt_before = t0.elapsed();
-
-    let t1 = Instant::now();
-    for &k in &keys[..DRAIN] {
-        opt.remove_inplace_deferred(k);
-    }
-    opt.finish_deferred();
-    let dt_after = t1.elapsed();
-
-    assert_eq!(legacy.nentries, (TOTAL - DRAIN) as u32);
-    assert_eq!(opt.nentries, (TOTAL - DRAIN) as u32);
-    assert_eq!(opt.nused, opt.nentries);
-    assert_eq!(opt.ntomb, 0);
-    assert_eq!(opt.nhash_pages, 1);
-    assert!(
-        opt.tombstones_written < legacy.tombstones_written,
-        "opt tombs={} legacy tombs={}",
-        opt.tombstones_written,
-        legacy.tombstones_written
-    );
-    assert!(opt.rebuilds < legacy.rebuilds);
-
-    for &k in &keys[..DRAIN] {
-        assert_eq!(opt.hash_find(k), None);
-    }
-    for &k in &keys[DRAIN..] {
-        let Some((_, cid, idx)) = opt.hash_find(k) else {
-            panic!("missing live key {:?}", k);
-        };
-        assert_eq!(opt.chunks[cid as usize][idx as usize].0, k);
-    }
-
-    eprintln!(
-        "[bench ovf_drain TOTAL={TOTAL} DRAIN={DRAIN}] before={:?} (rebuilds={}, tombs={}) after={:?} (rebuilds={}, tombs={}) speedup={:.1}x",
-        dt_before,
-        legacy.rebuilds,
-        legacy.tombstones_written,
-        dt_after,
-        opt.rebuilds,
-        opt.tombstones_written,
-        dt_before.as_secs_f64() / dt_after.as_secs_f64().max(1e-9),
-    );
-}
-
 #[test]
 fn settle_batch_single_pass_bucketing_and_esc_batching_bench() {
     use std::collections::HashMap;
@@ -516,7 +220,8 @@ fn settle_batch_single_pass_bucketing_and_esc_batching_bench() {
         })
         .collect();
 
-    let stripe_of = |k: &SynthKey| -> usize { (k.hash() as usize) % NPARTITIONS };
+    let stripe_of =
+        |k: &SynthKey| -> usize { ((k.tid >> 16).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as usize % NPARTITIONS };
 
     // Before: 3x stripe_of calls + per-record ESC HashMap updates inside stripe lock.
     let mut esc_before: HashMap<u64, u32> = (0..4).map(|p| (p, 0)).collect();

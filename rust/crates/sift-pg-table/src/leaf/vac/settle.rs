@@ -323,8 +323,8 @@ pub fn fold_all_column_updates(rel: VacuumRel<'_>) -> Result<Option<UpdatesLeft>
     let (raw, table) = (rel.as_raw(), VacuumTable::open(rel)?);
     // SAFETY: the table is open and locked.
     let horizon = guard(|| unsafe {
-        let oldest = vm_oldest_xid(raw)?;
-        ddl_flush_all_slabs_try(raw)?;
+        let oldest = vm_oldest_xid(raw.as_ref())?;
+        ddl_flush_all_slabs_try(&*raw)?;
         Ok::<_, SiftError>(xid_fxid_at(sift_f2d_read_next_fxid(), oldest as u32))
     })??;
     let (mut left, dead) = (u64::MAX, DeadRowRule::without_indexes(rel));

@@ -86,7 +86,6 @@ pub(super) use crate::leaf::cache::gc_f_init as sift_r3_gc_f_init;
 pub(super) use crate::leaf::cache::gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try;
 pub(super) use crate::leaf::cache::gc_f_key as sift_r3_gc_f_key;
 pub(super) use crate::leaf::cache::gc_g_refcnt as sift_r3_gc_g_refcnt;
-pub(super) use crate::leaf::cache::gc_locate_checked_try as sift_r3_gc_locate_checked_try;
 pub(super) use crate::leaf::cache::{gc_f_drop_unkept, gc_f_free_bufs};
 pub(super) use crate::leaf::cache::{
     gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key, gc_g_load_lazy_try, gc_g_oldest_tick,
@@ -239,7 +238,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
 ) -> bool {
     let (mut uncached, mut relhash) = (false, 0u32);
     let mut raw_key = GKey::default();
-    unsafe { gc_g_key(rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key) };
+    unsafe { gc_g_key(&*rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key) };
     if uncached {
         return false;
     }
@@ -266,7 +265,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             }
             let cl = sift_cache_limit_bytes();
             let lim = retained_granule_bytes(cl);
-            gc_g_key(rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key);
+            gc_g_key(&*rel, store, pin.cast(), g, &mut uncached, &mut relhash, &mut raw_key);
             (cl, lim)
         };
         let key = to_gkey(raw_key);
@@ -290,7 +289,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             }
         }
         g_evict_to(limit, 0, None);
-        let (gb, entry_bytes) = gc_g_load_lazy_try(rel, store.cast(), pin.cast(), g)?;
+        let (gb, entry_bytes) = gc_g_load_lazy_try(&*rel, store.cast(), pin.cast(), g)?;
         g_evict_to(limit, entry_bytes, None);
         let local_room = cache_limit != 0
             && !uncached

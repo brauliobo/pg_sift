@@ -159,7 +159,7 @@ fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {
 }
 fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
     // SAFETY: `w.schema` is valid.
-    let nscope = unsafe { sift_cschema_nscope(w.schema) };
+    let nscope = unsafe { sift_cschema_nscope(w.schema.as_ref()) };
     for s in 0..nscope {
         if segw_scope_journals(w, s)? > 1 {
             return Ok(true);
@@ -170,8 +170,8 @@ fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
 fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nconn = sift_cschema_nconn(w.schema);
-        let nscope = sift_cschema_nscope(w.schema);
+        let nconn = sift_cschema_nconn(w.schema.as_ref());
+        let nscope = sift_cschema_nscope(w.schema.as_ref());
         let multi = segw_scope_multi(w)?;
         let mut total_stamps = nconn as u32;
         let mut counts = [0u32; SIFT_SCOPE_MAX];
@@ -387,15 +387,15 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT])?;
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(cur, &mut w.ktab)?;
-        if !w.kt.is_null() {
+        if let Some(kt) = w.kt.as_ref() {
             let bytes = sift_sw_tell(w.sw.cast()) as usize;
-            sift_ktab_finish(w.kt, bytes, (&raw mut w.ktab).cast())?;
+            sift_ktab_finish(kt, bytes, &mut *(&raw mut w.ktab).cast())?;
         }
         if w.ktab.len > 0 {
             w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
         }
         segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX])?;
-        let mut schema_bytes = cschema_serialize_vec(w.schema);
+        let mut schema_bytes = cschema_serialize_vec(w.schema.as_ref());
         segw_sw_pad8(w.sw)?;
         if w.ncut > 0 && cut_record_enabled() && !w.arrival {
             segw_put_cut(w, &mut schema_bytes);

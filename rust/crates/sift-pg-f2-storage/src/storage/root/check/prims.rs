@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
     part: *const CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::row_pack_check_rs(rel.as_ptr(), part.cast(), nrows) }
+    unsafe { crate::host::row_pack_check_rs(rel, &*part.cast(), nrows) }
 }
 pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(buf: *const c_char, len: u64, st_out: &mut CDynStats) -> bool {
     use crate::f2::storage::codec::shred_dyn::{

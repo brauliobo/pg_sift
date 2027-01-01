@@ -1,4 +1,4 @@
-use crate::types::{CCacheKind, CEscModes, CPartEscEntry, SiftDsmInitFn};
+use crate::types::{CCacheKind, SiftDsmInitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
@@ -34,49 +34,9 @@ rs_unsafe fn sift_col_shred_leaf(
 rs_unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int;
 c_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
 c_safe fn sift_dsm_why() -> *const c_char;
-rs_unsafe fn sift_esc_buckets(s: *const crate::leaf::lock::CSiftRowLockShmLayout) -> u32;
-rs_unsafe fn sift_esc_coarse_enter(
-    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-    loc: *const sift_shm::RelFileLocator,
-    part_id: u64,
-);
-rs_unsafe fn sift_esc_coarse_leave(
-    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-    loc: *const sift_shm::RelFileLocator,
-    part_id: u64,
-);
-rs_unsafe fn sift_esc_dir_cap(s: *const crate::leaf::lock::CSiftRowLockShmLayout) -> u32;
-rs_unsafe fn sift_esc_dir_drop(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, loc: *const sift_shm::RelFileLocator, db: u32);
-rs_unsafe fn sift_esc_dir_reap(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, si: u32);
-rs_unsafe fn sift_esc_entries(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, si: u32) -> *mut CPartEscEntry;
-rs_unsafe fn sift_esc_in_the_way(
-    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-    loc: *const sift_shm::RelFileLocator,
-    part_id: u64,
-    want: CEscModes,
-) -> u32;
 c_safe fn sift_f2_pace_pages(npages: u64);
 rs_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
-rs_safe fn sift_fast_intent_bytes() -> usize;
-rs_unsafe fn sift_fast_intent_conflict(
-    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-    loc: *const sift_shm::RelFileLocator,
-    part_id: u64,
-    want: CEscModes,
-) -> u32;
-rs_unsafe fn sift_fast_intent_init(s: *mut crate::leaf::lock::CSiftRowLockShmLayout);
-rs_unsafe fn sift_fast_intent_release_all(s: *mut crate::leaf::lock::CSiftRowLockShmLayout);
-rs_unsafe fn sift_fast_intent_restore(s: *mut crate::leaf::lock::CSiftRowLockShmLayout, slot: i32, mode: i32);
-rs_unsafe fn sift_fast_intent_set(
-    s: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-    loc: *const sift_shm::RelFileLocator,
-    part_id: u64,
-    slot: i32,
-    mode: i32,
-    epoch: u32,
-    xid: u32,
-) -> i32;
 c_unsafe fn sift_horizon(index: *mut HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
 c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);

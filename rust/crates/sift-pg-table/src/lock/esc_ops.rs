@@ -4,11 +4,9 @@ use crate::lock::esc::{
     SIFT_F2_ROW_2PC_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_REL_ROW_CAP,
     SIFT_ROWLOCK_RETRY_ROWS, SIFT_TOUCHED_CHUNK_ROWS, SIFT_TOUCHED_ROW_BYTES, attach_shm_impl, block_of, coarse_modes,
     conflicting_xid, dir_apply, dir_arg_of, ensure_lock, intent_modes, key_block_of, note_transition,
-    sift_cache_limit_bytes, sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_stripe_of,
-    sift_fast_intent_conflict, sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
-    sift_r3_esc_backend_cache_kb, sift_r3_esc_dir_overflow_inc_and_log, sift_r3_esc_max_locks_per_xact,
-    sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock, sift_r3_esc_prepared_epoch_inc, sift_r3_esc_rel_ids,
-    sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_xact_wait_try, sift_xact_touch,
+    sift_cache_limit_bytes, sift_r3_esc_backend_cache_kb, sift_r3_esc_max_locks_per_xact, sift_r3_esc_page_lock_try,
+    sift_r3_esc_page_unlock, sift_r3_esc_rel_ids, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit,
+    sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
 use crate::lock::tier1::sift_rowlock_release_tier1;
 use core::ffi::c_int;
@@ -57,65 +55,64 @@ fn take_modes(
     Ok(r)
 }
 fn take_coarse(idx: usize, mode: c_int, wait_policy: c_int, waited: &mut bool) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        let want = coarse_modes(mode);
-        let (l_snap, shm, counted) = ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let shm = st.shm;
-            let counted = st.locks[idx].coarse_counted || shm.is_null();
-            if !counted {
-                st.locks[idx].coarse_counted = true;
-            }
-            (st.locks[idx], shm, counted)
-        });
+    let want = coarse_modes(mode);
+    let (l_snap, shm, counted) = ESC.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let shm = st.shm;
+        let counted = st.locks[idx].coarse_counted || shm.is_none();
         if !counted {
-            sift_esc_coarse_enter(shm, &l_snap.loc, l_snap.part_id);
+            st.locks[idx].coarse_counted = true;
         }
-        struct CoarseGuard {
-            active: bool,
-            idx: usize,
-            shm: *mut crate::leaf::lock::CSiftRowLockShmLayout,
-            loc: RelFileLocator,
-            part_id: u64,
-        }
-        impl Drop for CoarseGuard {
-            fn drop(&mut self) {
-                if self.active {
-                    ESC.with(|c| {
-                        let mut st = c.borrow_mut();
-                        if self.idx < st.locks.len() {
-                            st.locks[self.idx].coarse_counted = false;
-                        }
-                    });
-                    if !self.shm.is_null() {
-                        unsafe { sift_esc_coarse_leave(self.shm, &self.loc, self.part_id) };
+        (st.locks[idx], shm, counted)
+    });
+    if let Some(shm) = shm
+        && !counted
+    {
+        shm.coarse_enter(&l_snap.loc, l_snap.part_id);
+    }
+    struct CoarseGuard {
+        active: bool,
+        idx: usize,
+        shm: Option<crate::leaf::lock::RowLockShm>,
+        loc: RelFileLocator,
+        part_id: u64,
+    }
+    impl Drop for CoarseGuard {
+        fn drop(&mut self) {
+            if self.active {
+                ESC.with(|c| {
+                    let mut st = c.borrow_mut();
+                    if self.idx < st.locks.len() {
+                        st.locks[self.idx].coarse_counted = false;
                     }
+                });
+                if let Some(shm) = self.shm {
+                    shm.coarse_leave(&self.loc, self.part_id);
                 }
             }
         }
-        let mut guard = CoarseGuard { active: !counted, idx, shm, loc: l_snap.loc, part_id: l_snap.part_id };
-        let mut r = TM_OK;
-        while !shm.is_null() && r == TM_OK {
-            let holder = sift_fast_intent_conflict(shm, &l_snap.loc, l_snap.part_id, want);
-            if holder == 0 {
-                break;
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            if wait_policy != LOCK_WAIT_BLOCK {
-                r = TM_BEING_MODIFIED;
-            } else {
-                sift_r3_esc_xact_wait_try(holder)?;
-                *waited = true;
-            }
-        }
-        if r == TM_OK {
-            r = take_modes(&l_snap, want, wait_policy, waited)?;
-        }
-        if r == TM_OK {
-            guard.active = false;
-        }
-        Ok(r)
     }
+    let mut guard = CoarseGuard { active: !counted, idx, shm, loc: l_snap.loc, part_id: l_snap.part_id };
+    let mut r = TM_OK;
+    let holder = || shm.and_then(|shm| shm.intent_in_the_way(&l_snap.loc, l_snap.part_id, want));
+    while r == TM_OK
+        && let Some(holder) = holder()
+    {
+        sift_pg_base::pg::check_interrupts()?;
+        if wait_policy != LOCK_WAIT_BLOCK {
+            r = TM_BEING_MODIFIED;
+        } else {
+            sift_r3_esc_xact_wait_try(holder)?;
+            *waited = true;
+        }
+    }
+    if r == TM_OK {
+        r = take_modes(&l_snap, want, wait_policy, waited)?;
+    }
+    if r == TM_OK {
+        guard.active = false;
+    }
+    Ok(r)
 }
 fn take_intent(
     idx: usize,
@@ -124,53 +121,44 @@ fn take_intent(
     reread: &mut bool,
     tmfd: &mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        let want = intent_modes(mode);
-        let (already, l_snap, shm, fast_ok, epoch) = ESC.with(|cell| {
-            let st = cell.borrow();
-            let l = st.locks[idx];
-            let ri = st.lock_idx[&(l.loc, SIFT_ESC_PART_ALL)];
-            let rl = st.locks[ri];
-            (c_int::from(l.intent_mode) >= mode, l, st.shm, !st.shm.is_null() && rl.prepared_probe != 2, rl.probe_epoch)
-        });
-        if already {
+    let want = intent_modes(mode);
+    let (already, l_snap, fast, epoch) = ESC.with(|cell| {
+        let st = cell.borrow();
+        let l = st.locks[idx];
+        let ri = st.lock_idx[&(l.loc, SIFT_ESC_PART_ALL)];
+        let rl = st.locks[ri];
+        (c_int::from(l.intent_mode) >= mode, l, st.shm.filter(|_| rl.prepared_probe != 2), rl.probe_epoch)
+    });
+    if already {
+        return Ok(TM_OK);
+    }
+    if let Some(shm) = fast {
+        let slot = usize::try_from(l_snap.fast_slot).ok();
+        let xid = crate::leaf::lock::fi_get_top_xid()?;
+        if let Some(slot) = shm.set_intent((&l_snap.loc, l_snap.part_id), slot, mode as u32, epoch, xid) {
+            ESC.with(|cell| {
+                let mut st = cell.borrow_mut();
+                note_transition(&mut st, idx);
+                let l = &mut st.locks[idx];
+                l.fast_slot = slot as i8;
+                l.fast_mode = mode as i8;
+                l.intent_mode = l.intent_mode.max(mode as i8);
+            });
             return Ok(TM_OK);
         }
-        if fast_ok {
-            let slot = sift_fast_intent_set(
-                shm,
-                &l_snap.loc,
-                l_snap.part_id,
-                c_int::from(l_snap.fast_slot),
-                mode,
-                epoch,
-                crate::leaf::lock::fi_get_top_xid()?,
-            );
-            if slot >= 0 {
-                ESC.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    note_transition(&mut st, idx);
-                    let l = &mut st.locks[idx];
-                    l.fast_slot = slot as i8;
-                    l.fast_mode = mode as i8;
-                    l.intent_mode = l.intent_mode.max(mode as i8);
-                });
-                return Ok(TM_OK);
-            }
-        }
-        let r = take_modes(&l_snap, want, wait_policy, reread)?;
-        if r != TM_OK {
-            let xmax = conflicting_xid(&l_snap.loc, l_snap.part_id, want);
-            tmfd.xmax = xmax;
-            return Ok(r);
-        }
-        ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            note_transition(&mut st, idx);
-            st.locks[idx].intent_mode = st.locks[idx].intent_mode.max(mode as i8);
-        });
-        Ok(TM_OK)
     }
+    let r = take_modes(&l_snap, want, wait_policy, reread)?;
+    if r != TM_OK {
+        let xmax = conflicting_xid(&l_snap.loc, l_snap.part_id, want);
+        tmfd.xmax = xmax;
+        return Ok(r);
+    }
+    ESC.with(|cell| {
+        let mut st = cell.borrow_mut();
+        note_transition(&mut st, idx);
+        st.locks[idx].intent_mode = st.locks[idx].intent_mode.max(mode as i8);
+    });
+    Ok(TM_OK)
 }
 pub unsafe fn esc_before_row_lock_impl(
     rel: *mut sift_abi::HostRel,
@@ -185,7 +173,7 @@ pub unsafe fn esc_before_row_lock_impl(
         sift_xact_touch();
         let mut loc = RelFileLocator::default();
         let (mut dbid, mut relid) = (0u32, 0u32);
-        sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
+        sift_r3_esc_rel_ids(&*rel, &mut loc, &mut dbid, &mut relid);
         let (ri, pi, covered, any_esc) = ESC.with(|cell| {
             let mut st = cell.borrow_mut();
             let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
@@ -195,7 +183,7 @@ pub unsafe fn esc_before_row_lock_impl(
             (ri, pi, cov, any)
         });
         let mut reread = false;
-        let res = if covered || attach_shm_impl(true)?.is_null() || any_esc {
+        let res = if covered || attach_shm_impl(true)?.is_none() || any_esc {
             TM_OK
         } else {
             let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;
@@ -289,18 +277,16 @@ fn publish_lock(idx: usize) {
             let st = c.borrow();
             (st.shm, st.locks[idx])
         });
-        if shm.is_null() {
+        let Some(shm) = shm else {
             ESC.with(|c| c.borrow_mut().locks[idx].published = false);
             return;
-        }
+        };
         let mut a = dir_arg_of(&l);
         a.cur = GetCurrentTransactionId();
         let pub_ok = dir_apply(crate::lock::esc::DirOp::Publish, &a);
         ESC.with(|c| c.borrow_mut().locks[idx].published = pub_ok);
         if !pub_ok {
-            let si = sift_esc_stripe_of(&l.loc, l.part_id);
-            let cap = sift_esc_dir_cap(shm);
-            sift_r3_esc_dir_overflow_inc_and_log(shm, si, cap);
+            shm.warn_directory_full(&l.loc, l.part_id);
         }
     }
 }
@@ -317,7 +303,7 @@ pub unsafe fn esc_promote_impl(
     unsafe {
         let mut loc = RelFileLocator::default();
         let (mut dbid, mut relid) = (0u32, 0u32);
-        sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
+        sift_r3_esc_rel_ids(&*rel, &mut loc, &mut dbid, &mut relid);
         let part_rel_lim = limit_of(c"rowlock_part_rel", i64::from(SIFT_ROWLOCK_PART_TO_REL_AT)) as u32;
         let (ri, pi, whole, t_idx, esc_mode, must, split_pinned) = ESC.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -397,111 +383,100 @@ pub fn sift_esc_pre_prepare() {
     unsafe { tbl_pg_void(core::ptr::null_mut(), esc_pre_prepare_impl) };
 }
 fn esc_pre_prepare_impl() -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut budget = sift_r3_esc_max_locks_per_xact().max(0) as u32;
-        let nlocks = ESC.with(|c| c.borrow().locks.len());
-        let shm = ESC.with(|c| c.borrow().shm);
-        for i in 0..nlocks {
-            let info = ESC.with(|c| {
-                let st = c.borrow();
-                let l = st.locks[i];
-                let ri = st.lock_idx.get(&(l.loc, SIFT_ESC_PART_ALL)).copied();
-                (l, ri, ri.map(|r| st.locks[r].esc_mode))
-            });
-            let (l, Some(ri), Some(rel_esc)) = info else {
-                continue;
-            };
-            if l.part_id == SIFT_ESC_PART_ALL || l.tier1_rows == 0 || l.esc_mode >= 0 || rel_esc >= 0 || shm.is_null() {
-                continue;
-            }
-            if l.tier1_rows <= budget {
-                budget -= l.tier1_rows;
-                continue;
-            }
-            let mut waited = false;
-            if pin_splits(ri, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
-                let mode = c_int::from(l.held_max);
-                if take_coarse(i, mode, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
-                    let sub = GetCurrentSubTransactionId();
-                    ESC.with(|c| {
-                        let mut st = c.borrow_mut();
-                        st.locks[i].esc_mode = mode as i8;
-                        st.locks[i].esc_sub = sub;
-                        st.locks[ri].n_esc_parts += 1;
-                    });
-                    publish_lock(i);
-                    sift_rowlock_release_tier1(l.loc, l.part_id, sub);
-                }
-            }
+    let mut budget = sift_r3_esc_max_locks_per_xact().max(0) as u32;
+    let nlocks = ESC.with(|c| c.borrow().locks.len());
+    let shm = ESC.with(|c| c.borrow().shm);
+    for i in 0..nlocks {
+        let info = ESC.with(|c| {
+            let st = c.borrow();
+            let l = st.locks[i];
+            let ri = st.lock_idx.get(&(l.loc, SIFT_ESC_PART_ALL)).copied();
+            (l, ri, ri.map(|r| st.locks[r].esc_mode))
+        });
+        let (l, Some(ri), Some(rel_esc)) = info else {
+            continue;
+        };
+        if l.part_id == SIFT_ESC_PART_ALL || l.tier1_rows == 0 || l.esc_mode >= 0 || rel_esc >= 0 || shm.is_none() {
+            continue;
         }
-        for i in 0..nlocks {
-            let l = ESC.with(|c| c.borrow().locks[i]);
-            if l.published {
-                let a = dir_arg_of(&l);
-                let _ = dir_apply(crate::lock::esc::DirOp::Prepared, &a);
-            }
-            let mut waited = false;
-            if l.fast_mode >= 0 {
-                let _ = take_modes(&l, intent_modes(c_int::from(l.fast_mode)), LOCK_WAIT_SKIP, &mut waited)?;
-                sift_fast_intent_restore(shm, c_int::from(l.fast_slot), -1);
+        if l.tier1_rows <= budget {
+            budget -= l.tier1_rows;
+            continue;
+        }
+        let mut waited = false;
+        if pin_splits(ri, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
+            let mode = c_int::from(l.held_max);
+            if take_coarse(i, mode, LOCK_WAIT_SKIP, &mut waited)? == TM_OK {
+                let sub = GetCurrentSubTransactionId();
                 ESC.with(|c| {
                     let mut st = c.borrow_mut();
-                    st.locks[i].fast_mode = -1;
-                    st.locks[i].fast_slot = -1;
+                    st.locks[i].esc_mode = mode as i8;
+                    st.locks[i].esc_sub = sub;
+                    st.locks[ri].n_esc_parts += 1;
                 });
-            }
-            let is_rel_esc = l.part_id == SIFT_ESC_PART_ALL && (l.esc_mode >= 0 || l.n_esc_parts > 0);
-            if is_rel_esc && !l.prepared_marked {
-                let mut acq = false;
-                sift_r3_esc_page_lock_try(
-                    l.dbid,
-                    l.relid,
-                    SIFT_F2_ROW_2PC_LOCK_BLKNO,
-                    ROW_SHARE_LOCK,
-                    false,
-                    &mut acq,
-                )?;
-                ESC.with(|c| c.borrow_mut().locks[i].prepared_marked = true);
+                publish_lock(i);
+                sift_rowlock_release_tier1(l.loc, l.part_id, sub);
             }
         }
-        Ok(())
     }
+    for i in 0..nlocks {
+        let l = ESC.with(|c| c.borrow().locks[i]);
+        if l.published {
+            let a = dir_arg_of(&l);
+            let _ = dir_apply(crate::lock::esc::DirOp::Prepared, &a);
+        }
+        let mut waited = false;
+        if l.fast_mode >= 0 {
+            let _ = take_modes(&l, intent_modes(c_int::from(l.fast_mode)), LOCK_WAIT_SKIP, &mut waited)?;
+            if let (Some(shm), Ok(slot)) = (shm, usize::try_from(l.fast_slot)) {
+                shm.restore_intent(slot, None);
+            }
+            ESC.with(|c| {
+                let mut st = c.borrow_mut();
+                st.locks[i].fast_mode = -1;
+                st.locks[i].fast_slot = -1;
+            });
+        }
+        let is_rel_esc = l.part_id == SIFT_ESC_PART_ALL && (l.esc_mode >= 0 || l.n_esc_parts > 0);
+        if is_rel_esc && !l.prepared_marked {
+            let mut acq = false;
+            sift_r3_esc_page_lock_try(l.dbid, l.relid, SIFT_F2_ROW_2PC_LOCK_BLKNO, ROW_SHARE_LOCK, false, &mut acq)?;
+            ESC.with(|c| c.borrow_mut().locks[i].prepared_marked = true);
+        }
+    }
+    Ok(())
 }
 pub fn sift_esc_prepared() {
     ESC.with(|c| {
         let st = c.borrow();
-        if !st.shm.is_null() && !st.locks.is_empty() {
-            unsafe { sift_r3_esc_prepared_epoch_inc(st.shm) };
+        if let Some(shm) = st.shm.filter(|_| !st.locks.is_empty()) {
+            shm.note_prepared();
         }
     });
 }
 pub fn sift_esc_xact_end(event: c_int) {
-    unsafe {
-        let (shm, locks) = ESC.with(|c| {
-            let mut st = c.borrow_mut();
-            let shm = st.shm;
-            let locks = core::mem::take(&mut st.locks);
-            let _ = core::mem::take(&mut st.lock_idx);
-            let _ = core::mem::take(&mut st.sublog);
-            st.pglm = false;
-            (shm, locks)
-        });
-        if !shm.is_null() {
-            for l in &locks {
-                if l.coarse_counted {
-                    sift_esc_coarse_leave(shm, &l.loc, l.part_id);
-                }
-            }
-            sift_fast_intent_release_all(shm);
+    let (shm, locks) = ESC.with(|c| {
+        let mut st = c.borrow_mut();
+        let shm = st.shm;
+        let locks = core::mem::take(&mut st.locks);
+        let _ = core::mem::take(&mut st.lock_idx);
+        let _ = core::mem::take(&mut st.sublog);
+        st.pglm = false;
+        (shm, locks)
+    });
+    if let Some(shm) = shm {
+        for l in locks.iter().filter(|l| l.coarse_counted) {
+            shm.coarse_leave(&l.loc, l.part_id);
         }
-        if event != XACT_EVENT_PREPARE {
-            for l in &locks {
-                if l.published {
-                    let a = dir_arg_of(l);
-                    let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
-                }
-            }
-        }
-        sift_r3_esc_reset_txn_cx();
+        shm.release_intents();
     }
+    if event != XACT_EVENT_PREPARE {
+        for l in &locks {
+            if l.published {
+                let a = dir_arg_of(l);
+                let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
+            }
+        }
+    }
+    sift_r3_esc_reset_txn_cx();
 }

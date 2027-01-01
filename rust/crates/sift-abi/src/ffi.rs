@@ -349,27 +349,6 @@ impl CSiftGranuleState {
     }
 }
 
-/// C-ABI mirror of `SiftPartEscEntry` (`table/f2/lock/esc.h`).
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct CSiftPartEscEntry {
-    pub locator: CRelFileLocator,
-    pub pad0: u32,
-    pub part_id: u64,
-    pub top_xid: u32,
-    pub sub_eff_xid: u32,
-    pub subxid: u32,
-    pub mode: u8,
-    pub flags: u8,
-    pub pad1: u16,
-    pub reserved: [u8; 24],
-}
-no_padding!(
-    CSiftPartEscEntry,
-    64,
-    align 64: CRelFileLocator, u32, u64, u32, u32, u32, u8, u8, u16, [u8; 24]
-);
-
 /// C-ABI mirror of `SiftSecDirEntry` (`col/f2/part/format.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

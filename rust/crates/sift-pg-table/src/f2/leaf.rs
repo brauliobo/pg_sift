@@ -18,7 +18,7 @@ pub fn sift_db_has_extension() -> bool {
 }
 #[inline]
 pub fn tbl_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    if let Some(v) = crate::f2::leaf_fast::fast_q(op, p0, p1, i0) {
+    if let Some(v) = unsafe { crate::f2::leaf_fast::fast_q(op, p0, p1, i0) } {
         return v;
     }
     unsafe { sift_tbl_leaf_q(op, p0, p1, i0) }

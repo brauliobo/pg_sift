@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_col_delta_plan(
     new: *mut c_void,
     plan: *mut sift_pg_base::sys::pg::Plan,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_plan_try(rel, store, loc.cast(), old.cast(), new, plan.cast()) }?;
+    unsafe { sift_r3_cdi_plan_try(&*rel, store, loc.cast(), old.cast(), new, plan.cast()) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_stage_plan(
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_col_delta_stage_plan(
     plan: *const sift_pg_base::sys::pg::Plan,
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_stage_plan_try(rel, plan.cast(), cid) }?;
+    unsafe { sift_r3_cdi_stage_plan_try(&*rel, plan.cast(), cid) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_fresh_entry(
@@ -154,6 +154,6 @@ pub unsafe fn sift_rs_col_delta_fresh_entry(
     key_lo: *const u8,
     out_entry: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_cdi_fresh_entry_try(rel, part_id, key_lo, out_entry) }?;
+    unsafe { sift_r3_cdi_fresh_entry_try(&*rel, part_id, key_lo, out_entry) }?;
     Ok(())
 }

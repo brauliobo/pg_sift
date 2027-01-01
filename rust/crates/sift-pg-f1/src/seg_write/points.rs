@@ -279,10 +279,9 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 }
                 if a.tperm {
                     let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-                    let mut compact = 0usize;
                     let extra = if (*dict).n >= min_lookup {
                         let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
-                        sift_cdict_blocks_extra(dict, pol, &mut compact)
+                        sift_cdict_blocks_extra(&*dict, pol.as_ref()).0
                     } else {
                         0
                     };

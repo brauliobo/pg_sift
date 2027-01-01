@@ -184,8 +184,8 @@ pub fn lock_xact_wait(xid: u32) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn lock_xact_wait_tuple(rel: *mut HostRel, xmax: u32, tid: u64) -> Result<(), SiftError> {
-    raw_lock_op(11, &mut CSiftF2PgIo { a: xmax, p0: rel.cast(), u0: tid, b0: true, ..Default::default() })
+pub fn lock_xact_wait_tuple(rel: &HostRel, xmax: u32, tid: u64) -> Result<(), SiftError> {
+    raw_lock_op(11, &mut CSiftF2PgIo { a: xmax, p0: rel.as_ptr().cast(), u0: tid, b0: true, ..Default::default() })
 }
 
 #[inline]
@@ -196,8 +196,14 @@ pub fn lock_rowlock_gucs() -> CSiftF2PgIo {
 }
 
 #[inline]
-pub fn lock_ovf_dsa_area(tbl: *mut u8, init: bool, create: bool) -> *mut PgDsaArea {
-    let mut io = CSiftF2PgIo { p1: tbl.cast(), b0: init, b1: create, ..Default::default() };
+pub fn lock_ovf_dsa_area(
+    handle: &core::sync::atomic::AtomicU32,
+    tranche: c_int,
+    init: bool,
+    create: bool,
+) -> *mut PgDsaArea {
+    let p1 = core::ptr::from_ref(handle).cast_mut().cast();
+    let mut io = CSiftF2PgIo { p1, a: tranche as u32, b0: init, b1: create, ..Default::default() };
     let _ = raw_lock_op(14, &mut io);
     io.p2.cast()
 }

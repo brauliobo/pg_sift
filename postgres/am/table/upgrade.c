@@ -542,7 +542,7 @@ SiftStatus sift_mx_lowered_try(const SiftMxMembers *s, TransactionId xid, int ke
 	} SIFT_HOST_CATCH();
 	return st;
 }
-static dsa_area *ovf_area_try(SiftRowLockTable *t, bool make, bool allow_shortage) {
+static dsa_area *ovf_area_try(pg_atomic_uint32 *handle, int tranche, bool make, bool allow_shortage) {
 	MemoryContext cx = CurrentMemoryContext;
 	ResourceOwner res = CurrentResourceOwner;
 	ResourceOwner volatile attempt = ResourceOwnerCreate(res, "sift row lock area");
@@ -564,14 +564,14 @@ static dsa_area *ovf_area_try(SiftRowLockTable *t, bool make, bool allow_shortag
 			if (sift_test_dsm_fail && strstr(sift_test_dsm_fail, "sift_rowlock_area"))
 				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not create the area of the row lock chunks (test)")));
 #endif
-			a = dsa_create_in_place(dsm_segment_address(seg), DSA_DEFAULT_INIT_SEGMENT_SIZE, t->area_lock.tranche, seg);
+			a = dsa_create_in_place(dsm_segment_address(seg), DSA_DEFAULT_INIT_SEGMENT_SIZE, tranche, seg);
 			dsa_pin(a);
 		} else {
 #ifdef SIFT_TESTING
 			if (sift_test_dsm_fail && strstr(sift_test_dsm_fail, "sift_rowlock_attach"))
 				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not attach the area of the row lock chunks (test)")));
 #endif
-			seg = dsm_attach(pg_atomic_read_membarrier_u32(&t->area_handle));
+			seg = dsm_attach(pg_atomic_read_membarrier_u32(handle));
 			if (!seg)
 				ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("could not attach to dynamic shared area"), errhint("Retry the statement after the shared row-lock area is reinitialized.")));
 			a = dsa_attach_in_place(dsm_segment_address(seg), seg);
@@ -579,7 +579,7 @@ static dsa_area *ovf_area_try(SiftRowLockTable *t, bool make, bool allow_shortag
 		dsa_pin_mapping(a);
 		dsm_pin_mapping(seg);
 		if (make)
-			pg_atomic_write_membarrier_u32(&t->area_handle, pinned);
+			pg_atomic_write_membarrier_u32(handle, pinned);
 	}
 	PG_CATCH();
 	{
@@ -741,7 +741,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf 
 			io->u2 = (uint64) (uint32) max_prepared_xacts | ((uint64) (uint32) max_locks_per_xact << 32);
 			io->i0 = (int64) ((uint64) (uint32) sift_backend_cache_kb | ((uint64) (uint32) temp_file_limit << 32));
 		} else if (op == 14)
-			io->p2 = ovf_area_try((SiftRowLockTable *) io->p1, io->b0, io->b1);
+			io->p2 = ovf_area_try((pg_atomic_uint32 *) io->p1, (int) io->a, io->b0, io->b1);
 		else if (op == 15) {
 			if (io->a == 0)
 				io->cp1 = ((const char *(*) (void *, BlockNumber, char *)) io->p1)(io->p2, io->b, (char *) io->p3);

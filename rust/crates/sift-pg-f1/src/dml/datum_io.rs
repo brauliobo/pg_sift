@@ -45,11 +45,10 @@ pub(super) struct Attribute<'a> {
     pub byval: bool,
 }
 pub(super) fn attribute(desc: &sift_abi::PgTupleDesc, number: usize) -> Result<Attribute<'_>, SiftError> {
-    let raw = ptr::from_ref(desc).cast_mut();
-    if number == 0 || number > crate::table::f2::leaf_fast::natts(raw)? as usize {
+    if number == 0 || number > crate::table::f2::leaf_fast::natts(desc) {
         return Err(SiftError::invariant("attribute outside tuple descriptor"));
     }
-    let attr = crate::table::f2::leaf_fast::tuple_attr(number as i64, raw)?;
+    let attr = crate::table::f2::leaf_fast::tuple_attr(number as i64, desc)?;
     if attr.name.is_null() || attr.attr.is_null() {
         return Err(SiftError::invariant("missing tuple attribute"));
     }

@@ -43,7 +43,7 @@ pub fn sift_epq_ack_record(loc: RelFileLocator, tid: u64, cid: u32, seen: CSiftC
     cd_epq_arm_xact();
     let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
 }
-pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap, tid: u64) {
+pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: &sift_abi::HostRel, snap: *mut sift_abi::HostSnap, tid: u64) {
     let mut cid = 0u32;
     unsafe {
         if !snap.is_null() && cd_snap_mvcc_cid(snap, &mut cid) {
@@ -378,7 +378,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                 sift_rs_foreign_reset_active(Some(&mut watch));
                 sorted = 0;
                 if !had_watch || !read_watch(&watch, &mut vc, &mut r) {
-                    cd_corrupt_chain(rel, part_id);
+                    cd_corrupt_chain(&*rel, part_id);
                 }
             }
             sift_col_delta_watch_set(&mut watch, anchor, &r);

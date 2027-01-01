@@ -86,40 +86,27 @@ impl Default for COptsOp {
     }
 }
 use self::opts_op_impl as opts_op;
-fn f2_option_check_rs(name: *const c_char, value: *const c_char, why: *mut *const c_char) -> Result<bool, SiftError> {
+fn f2_option_check_rs(
+    name: &core::ffi::CStr,
+    value: &core::ffi::CStr,
+) -> Result<Result<c_int, &'static core::ffi::CStr>, SiftError> {
     unsafe {
-        let k = sift_rs_tbl_f2_option_kind(name);
+        let k = sift_rs_tbl_f2_option_kind(name.as_ptr());
         if k < 0 {
-            *why = c"no such option".as_ptr();
-            return Ok(false);
+            return Ok(Err(c"no such option"));
         }
         let kind = if k < 100 { F2_DOC_KINDS[k as usize] } else { F2_HID_KINDS[(k - 100) as usize] };
-        let mut vio = COptsOp { cp0: value, i0: c_int::from(kind), ..Default::default() };
+        let mut vio = COptsOp { cp0: value.as_ptr(), i0: c_int::from(kind), ..Default::default() };
         opts_op(1, &mut vio)?;
         if !vio.b0 {
-            *why = c"the value does not fit the type of the option".as_ptr();
-            return Ok(false);
+            return Ok(Err(c"the value does not fit the type of the option"));
         }
-        if k == 0 && !sift_rs_tbl_f2_check_compression(value) {
-            *why = c"compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"".as_ptr();
-            return Ok(false);
+        if k == 0 && !sift_rs_tbl_f2_check_compression(value.as_ptr()) {
+            return Ok(Err(
+                c"compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"",
+            ));
         }
-        let vstr = cstr_str(value);
-        if (k == 1 && vstr != "off" && vstr != "auto")
-            || (k == 5 && vstr != "off")
-            || (k == 6 && vstr != "off" && vstr != "auto" && vstr != "auto:")
-            || k == 8
-            || k == 9
-            || k == 10
-        {
-            let mut sio = COptsOp { cp0: value, i0: k, ..Default::default() };
-            opts_op(2, &mut sio)?;
-            if !sio.b0 {
-                *why = sio.cp1;
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(Ok(k))
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
@@ -130,11 +117,31 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
 ) -> bool {
     unsafe {
         tbl_pg_val(rel, || {
-            if !f2_option_check_rs(name, value, why)? {
-                return Ok(false);
+            let name_cs = if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) };
+            let val_cs = if value.is_null() { c"" } else { core::ffi::CStr::from_ptr(value) };
+            let k = match f2_option_check_rs(name_cs, val_cs)? {
+                Ok(k) => k,
+                Err(reason) => {
+                    *why = reason.as_ptr();
+                    return Ok(false);
+                }
+            };
+            let vstr = val_cs.to_str().unwrap_or("");
+            if (k == 1 && vstr != "off" && vstr != "auto")
+                || (k == 5 && vstr != "off")
+                || (k == 6 && vstr != "off" && vstr != "auto" && vstr != "auto:")
+                || k == 8
+                || k == 9
+                || k == 10
+            {
+                let mut sio = COptsOp { cp0: val_cs.as_ptr(), i0: k, ..Default::default() };
+                opts_op(2, &mut sio)?;
+                if !sio.b0 {
+                    *why = sio.cp1;
+                    return Ok(false);
+                }
             }
             let nstr = cstr_str(name);
-            let k = sift_rs_tbl_f2_option_kind(name);
             if nstr == "key_order" || nstr == "scope" || nstr == "sketches" || nstr == "preagg" {
                 let mut cio = COptsOp { p0: rel.cast(), cp0: value, i0: k, ..Default::default() };
                 opts_op(3, &mut cio)?;
@@ -164,9 +171,9 @@ pub unsafe extern "C" fn sift_tbl_f2_option_default(name: *const c_char, setting
         })
     }
 }
-pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
+pub fn f1_opt_require_rs(name: &core::ffi::CStr) -> Result<c_int, SiftError> {
     unsafe {
-        let id = sift_rs_tbl_f1_opt_find(name);
+        let id = sift_rs_tbl_f1_opt_find(name.as_ptr());
         if id >= 0 {
             return Ok(id);
         }
@@ -177,7 +184,7 @@ pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
             }
             names.push_str(cstr_str(sift_rs_tbl_f1_opt_name(i)));
         }
-        let nm = cstr_str(name);
+        let nm = name.to_str().unwrap_or("");
         Err(raise_pg_err(
             TABLE_ERR_UNDEFINED_OBJECT,
             &format!("\"{nm}\" is not a per-table option of a sift_table"),
@@ -186,23 +193,24 @@ pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
         ))
     }
 }
-fn f1_opt_invalid_err(id: c_int, value: *const c_char, detail: Option<&str>) -> SiftError {
-    let (nm, val) = unsafe { (cstr_str(sift_rs_tbl_f1_opt_name(id)), cstr_str(value)) };
+fn f1_opt_invalid_err(id: c_int, value: &str, detail: Option<&str>) -> SiftError {
+    let nm = unsafe { cstr_str(sift_rs_tbl_f1_opt_name(id)) };
     raise_pg_err(
         TABLE_ERR_INVALID_PARAM,
-        &format!("invalid value for the option \"{nm}\" of a sift_table: \"{val}\""),
+        &format!("invalid value for the option \"{nm}\" of a sift_table: \"{value}\""),
         detail.filter(|d| !d.is_empty()),
         None,
     )
 }
-fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftError> {
+fn f1_opt_check_rs(id: c_int, value: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let mut io = COptsOp { cp0: value, i0: id, ..Default::default() };
+        let val_str = value.to_str().unwrap_or("");
+        let mut io = COptsOp { cp0: value.as_ptr(), i0: id, ..Default::default() };
         opts_op(7, &mut io)?;
         let kind = io.i0; // 0=bool, 1=int, 2=string
         if kind == 0 {
             if !io.b0 {
-                return Err(f1_opt_invalid_err(id, value, None));
+                return Err(f1_opt_invalid_err(id, val_str, None));
             }
             let mut dio = COptsOp { cp0: if io.b1 { c"on".as_ptr() } else { c"off".as_ptr() }, ..Default::default() };
             opts_op(8, &mut dio)?;
@@ -211,20 +219,20 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
         if kind == 1 {
             if !io.b0 {
                 let d = if io.cp1.is_null() { None } else { Some(cstr_str(io.cp1)) };
-                return Err(f1_opt_invalid_err(id, value, d));
+                return Err(f1_opt_invalid_err(id, val_str, d));
             }
             let (v, min_v, max_v) = (io.i1, io.i2, io.u32_0 as i32);
             let unit_kind = io.p1 as usize as i32;
             if let Err(det) = sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v) {
-                return Err(f1_opt_invalid_err(id, value, Some(&det)));
+                return Err(f1_opt_invalid_err(id, val_str, Some(&det)));
             }
             return Ok(sift_rs_tbl_f1_opt_int_text(v, unit_kind));
         }
         if id == SIFT_TBLOPT_COMPRESSION {
-            let mut cio = COptsOp { cp0: value, ..Default::default() };
+            let mut cio = COptsOp { cp0: value.as_ptr(), ..Default::default() };
             opts_op(9, &mut cio)?;
         }
-        let mut dio = COptsOp { cp0: value, ..Default::default() };
+        let mut dio = COptsOp { cp0: value.as_ptr(), ..Default::default() };
         opts_op(8, &mut dio)?;
         Ok(dio.p0.cast())
     }
@@ -233,7 +241,7 @@ pub unsafe extern "C" fn sift_tbl_f1_option_default(name: *const c_char, setting
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             *setting = ptr::null();
-            let id = f1_opt_require_rs(name)?;
+            let id = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
             let mut io = COptsOp { i0: id, ..Default::default() };
             opts_op(10, &mut io)?;
             if io.i0 == 1 { Ok(sift_rs_tbl_f1_opt_int_text(io.i1, io.i2)) } else { Ok(io.p0.cast()) }
@@ -270,14 +278,14 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(relid: u32, name: *const c_char,
                 }
                 val.cast_mut()
             } else {
-                id = f1_opt_require_rs(name)?;
+                id = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
                 eff_name = sift_rs_tbl_f1_opt_name(id);
                 if id == SIFT_TBLOPT_KEY_ORDER {
                     let mut kio = COptsOp { p0: rel, cp0: val, ..Default::default() };
                     opts_op(13, &mut kio)?;
                     kio.p1.cast()
                 } else {
-                    f1_opt_check_rs(id, val)?
+                    f1_opt_check_rs(id, if val.is_null() { c"" } else { core::ffi::CStr::from_ptr(val) })?
                 }
             };
             let mut wio = COptsOp {
@@ -307,7 +315,7 @@ pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_cha
             let rel = oio.p0;
             if !name.is_null() {
                 if !oio.b0 {
-                    let _ = f1_opt_require_rs(name)?;
+                    let _ = f1_opt_require_rs(core::ffi::CStr::from_ptr(name))?;
                 } else {
                     let mut kio = COptsOp { p0: rel, cp0: name, ..Default::default() };
                     opts_op(15, &mut kio)?;
@@ -338,7 +346,7 @@ pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
             let mut io = COptsOp { u32_0: relid, cp0: name, b0: effective, ..Default::default() };
             opts_op(17, &mut io)?;
             if io.i0 == 1 {
-                let _ = f1_opt_require_rs(name)?;
+                let _ = f1_opt_require_rs(if name.is_null() { c"" } else { core::ffi::CStr::from_ptr(name) })?;
             } else if io.i0 == 2 {
                 let nm = cstr_str(name);
                 return Err(raise_pg_err(

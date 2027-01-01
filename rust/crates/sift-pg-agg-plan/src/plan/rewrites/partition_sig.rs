@@ -77,7 +77,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             let a = nodes::attribute(rel, (i + 1) as u64);
             s.extend_from_slice(&a.to_le_bytes());
         }
-        s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
+        s.extend_from_slice(&cschema_serialize_vec(Some(&*p.sch.leaves.cast())));
         let sc_read = !sc.is_null() && {
             let rfn = crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[3]);
             let readable_fn: *mut sift_abi::PgNode = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);

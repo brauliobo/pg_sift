@@ -125,11 +125,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut HostRel) -> us
             let st = tbl_rel(host)?;
             refresh(host, st)?;
             let hook = !PAR_HOOKED.swap(true, Ordering::Relaxed);
-            crate::table::f2::leaf_fast::register_callbacks(
-                i64::from(hook),
-                (par_xact_end_cb as *mut u8).cast(),
-                (par_subxact_end_cb as *mut u8).cast(),
-            )?;
+            crate::table::f2::leaf_fast::register_callbacks(hook, par_xact_end_cb, par_subxact_end_cb)?;
             let (dir, entries, next_vb) = st.parallel_directory();
             let wbufs = st.wbufs_mut();
             let mut segs = vec![CSiftTblScanSeg::default(); wbufs.len()];
@@ -163,7 +159,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(rel: *mut HostRel, psc
                 ));
             };
             let len = img.total_bytes();
-            crate::table::f2::pg::init_parallel(pscan, rel)?;
+            crate::table::f2::pg::init_parallel(pscan, &*rel)?;
             let par = &mut *pscan.cast::<SiftTblParallel>();
             par.next.store(0, Ordering::Relaxed);
             par.nunits = img.nunits;
@@ -279,10 +275,10 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             (&raw mut (*scan).st).write(st);
             (&raw mut (*scan).copy).write(&mut *copy);
             let s = &mut *scan;
-            let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+            let desc = crate::table::f2::leaf_fast::relation_desc(&*rel);
             s.base.rs_rd = rel.cast();
             s.ops = (&raw const sift_tbl_f1_ops).cast();
-            s.desc = desc.cast::<sift_abi::PgTupleDesc>().as_ref();
+            s.desc = Some(desc);
             s.base.rs_snapshot = snapshot.cast();
             s.base.rs_nkeys = nkeys;
             s.base.rs_key = key.cast();
@@ -361,7 +357,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     if s.g.is_some() {
         return s.gscan_mut();
     }
-    let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
+    let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast()) }?;
     let desc = s.desc.ok_or_else(|| SiftError::invariant("missing scan descriptor"))?;
     let snap = snap_override.or_else(|| s.snap_opt());
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.

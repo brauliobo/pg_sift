@@ -25,8 +25,8 @@ use crate::pg::externs::IsInParallelMode;
 use crate::store::pages::{change_page, f1_pages};
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{cstr_str, tbl_pg_void};
-use crate::table::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q, tbl_q_cstr};
+use crate::table::common::tbl_pg_void;
+use crate::table::f2::leaf::{sift_tbl_is_table, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -268,8 +268,7 @@ fn relation_vacuum_rs(
         nindexes > 0,
     )?;
     crate::table::f2::pg::report_vacuum(rel_ptr, batch.live, batch.dead, start_ts)?;
-    // SAFETY: `rel` is open.
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+    let rname = crate::table::f2::leaf_fast::relation_name(rel);
     emit_pg_msg(
         i64::from(elevel),
         &format!(
@@ -328,7 +327,7 @@ pub(crate) fn maintain_rs(
         r.merged = merge_steps_rs(rel, st, oldest, sift_rs_f1_maint_get_flag(4))?;
         let space_cap = if background { rw_cap.min(DEFRAG_RELOCATE_BYTES) } else { rw_cap };
         sift_maint_cut_nowait(true);
-        let trunc = crate::table::f2::tuple::vacuum_truncate(rel_ptr.cast())? != 0;
+        let trunc = crate::table::f2::tuple::vacuum_truncate(rel)? != 0;
         crate::table::f2::pg::recycle(rel_ptr, trunc, space_cap, DEBUG2)?;
         Ok(())
     })();
@@ -515,7 +514,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                         let nblks = crate::table::f2::pg::blocks(rel)?;
                         *r = CSiftTblMaintain { blocks_before: nblks, ..Default::default() };
                         sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);
-                        let trunc = crate::table::f2::tuple::vacuum_truncate(rel.cast())?;
+                        let trunc = crate::table::f2::tuple::vacuum_truncate(rel_ref)?;
                         crate::table::f2::pg::vacuum_relation(rel, trunc != 0)?;
                         r.blocks_after = crate::table::f2::pg::blocks(rel)?;
                     } else {

@@ -83,7 +83,7 @@ pub fn slot_values_rs(
             continue;
         }
         let d = unsafe { *vals.add(i) };
-        let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc.cast(), d)? != 0;
+        let ext = unsafe { crate::f2::leaf_fast::external_attr(i as i64, eff_desc.cast(), d) }? != 0;
         if ext {
             if vals == base_vals {
                 vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?.cast();
@@ -127,12 +127,12 @@ pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
 ) {
     slot_values_free_rs(desc.cast(), slot, values.cast());
 }
-fn identity_of_vals_rs(
-    rel: *mut sift_abi::HostRel,
+unsafe fn identity_of_vals_rs(
+    rel: &sift_abi::HostRel,
     values: *mut u64,
     isnull: *mut bool,
 ) -> Result<*mut c_void, SiftError> {
-    let a = crate::f2::tuple::replica_identity(rel.cast())?;
+    let a = crate::f2::tuple::replica_identity(rel)?;
     let repl = a.identity;
     let natts = a.natts as usize;
     let bms = a.attrs;
@@ -141,7 +141,7 @@ fn identity_of_vals_rs(
     }
     if repl == REPLICA_IDENTITY_FULL {
         let h = crate::f2::pg::form_tuple(
-            crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
+            crate::f2::leaf_fast::relation_desc(rel).as_ptr().cast(),
             values.cast(),
             isnull.cast(),
         )?;
@@ -153,38 +153,38 @@ fn identity_of_vals_rs(
     let mut keyed = vec![true; natts];
     let mut any = false;
     for (i, slot_null) in keyed.iter_mut().enumerate() {
-        let member = crate::f2::leaf_fast::identity_member(i as i64, bms.cast())? != 0;
+        let member = unsafe { crate::f2::leaf_fast::identity_member(i as i64, bms.cast()) }? != 0;
         if member {
             any = true;
         }
         *slot_null = unsafe { *isnull.add(i) } || !member;
     }
-    let _ = crate::f2::leaf_fast::free_bitmap(bms.cast());
+    let _ = unsafe { crate::f2::leaf_fast::free_bitmap(bms.cast()) };
     if !any {
         return Ok(ptr::null_mut());
     }
     let h = crate::f2::pg::form_tuple(
-        crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
+        crate::f2::leaf_fast::relation_desc(rel).as_ptr().cast(),
         values.cast(),
         keyed.as_mut_ptr().cast(),
     )?;
     Ok(h.cast())
 }
-pub fn identity_tuple_rs(
-    rel: *mut sift_abi::HostRel,
+pub unsafe fn identity_tuple_rs(
+    rel: &sift_abi::HostRel,
     src: *mut u8,
     from_slot: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
     if from_slot {
         let a = crate::f2::pg::slot_attrs(src.cast())?;
-        let h = identity_of_vals_rs(rel, a.values.cast(), a.nulls.cast())?;
+        let h = unsafe { identity_of_vals_rs(rel, a.values.cast(), a.nulls.cast()) }?;
         return Ok((h, !h.is_null()));
     }
-    let a = crate::f2::tuple::replica_identity(rel.cast())?;
+    let a = crate::f2::tuple::replica_identity(rel)?;
     let repl = a.identity;
     let natts = a.natts as usize;
     if !a.attrs.is_null() {
-        let _ = crate::f2::leaf_fast::free_bitmap(a.attrs.cast());
+        let _ = unsafe { crate::f2::leaf_fast::free_bitmap(a.attrs.cast()) };
     }
     if repl == REPLICA_IDENTITY_FULL {
         return Ok((src.cast(), false));
@@ -195,19 +195,19 @@ pub fn identity_tuple_rs(
     let mut vals = vec![0u64; natts];
     let mut isnull = vec![false; natts];
     crate::f2::pg::deform_tuple(
-        crate::f2::leaf_fast::relation_desc(rel.cast()).cast(),
+        crate::f2::leaf_fast::relation_desc(rel).as_ptr().cast(),
         src.cast(),
         vals.as_mut_ptr().cast(),
         isnull.as_mut_ptr().cast(),
     )?;
-    let h = identity_of_vals_rs(rel, vals.as_mut_ptr(), isnull.as_mut_ptr())?;
+    let h = unsafe { identity_of_vals_rs(rel, vals.as_mut_ptr(), isnull.as_mut_ptr()) }?;
     Ok((h, !h.is_null()))
 }
 pub unsafe extern "C" fn sift_tbl_slot_old_key(
     rel: *mut sift_abi::HostRel,
     old: *mut sift_abi::HostSlot,
 ) -> *mut HeapTupleData {
-    unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(rel, old.cast(), true)?.0)).cast() }
+    unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(&*rel, old.cast(), true)?.0)).cast() }
 }
 pub fn detoast_slot_tuple_rs(
     rel: *mut sift_abi::HostRel,

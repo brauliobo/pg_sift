@@ -4,16 +4,14 @@ use crate::host::{
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::{
     sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated, sift_r3_host_now_us, sift_r3_host_read_next_fxid,
-    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
 use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
 use sift_table_f2::vm::state::{VmDesiredMeta, VmStoredMeta, vm_counts_stored};
 pub mod cd;
-mod d;
+pub mod d;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
-use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
 use crate::host::{
     blk_new_inner, exc_payload_one, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row, sift_f2_def_map_key,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_xlog_register_try,
@@ -33,7 +31,6 @@ use crate::leaf::{
 };
 use crate::types::{CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock};
 use core::ffi::{c_int, c_void};
-use core::mem::offset_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::ffi::CRelFileLocator;
@@ -70,13 +67,13 @@ fn new_table_compat() -> u64 {
     }
     sift_tbl_host_ops.base_compat_flags
 }
-pub fn col_meta_update_raw<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftError>
+pub fn col_meta_update_raw<F>(rel: &HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&mut SiftColMetaPageData) -> bool,
 {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        sift_f2_pg_col_meta_lock_try(rel, i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE), &mut buf, &mut page)?;
+        sift_f2_pg_col_meta_lock_try(rel.as_ptr(), i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE), &mut buf, &mut page)?;
         let mut cur = ptr::read(page.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>());
         if !f(&mut cur) {
             sift_f2_pg_buf_unlock_release(buf);
@@ -84,7 +81,7 @@ where
         }
         let mut x = crate::types::CSiftXlog::default();
         let r = (|| -> Result<(), SiftError> {
-            sift_f2_pg_xlog_start_try(rel, &mut x)?;
+            sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x)?;
             let mut p0 = ptr::null_mut();
             sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0)?;
             let m = &mut *p0.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>();
@@ -99,7 +96,7 @@ where
         r
     }
 }
-pub fn vm_store_try(rel: *mut HostRel, want: VmDesiredMeta) -> Result<(), SiftError> {
+pub fn vm_store_try(rel: &HostRel, want: VmDesiredMeta) -> Result<(), SiftError> {
     col_meta_update_raw(rel, |m| {
         let stored = VmStoredMeta {
             ro_compat_flags: m.common.ro_compat_flags,
@@ -133,7 +130,7 @@ unsafe extern "C" fn dml_vb_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64)
     unsafe {
         let c = &mut *arg.cast::<VbChunkCtx>();
         let (mut first, mut take) = (0u64, 0u64);
-        let res = col_meta_update_raw(c.rel, |m| {
+        let res = col_meta_update_raw(&*c.rel, |m| {
             first = m.next_vblock;
             let lim = u64::from(MAX_BLOCK_NUMBER);
             take = if first < lim { want.min(lim - first) } else { 0 };
@@ -171,7 +168,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 pg_call(op, io)
             }
             5 => {
-                let flags = crate::leaf::rel_flags(io.p0.cast());
+                let flags = crate::leaf::rel_flags(&*io.p0.cast());
                 let mut sub = CSiftF2PgIo { p0: io.p0, cp0: io.cp0, a: 0, ..Default::default() };
                 pg_call(5, &mut sub)?;
                 let dst = sub.p1;
@@ -230,7 +227,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             33 => {
-                let oids = rel_index_oids(io.p0.cast())?;
+                let oids = rel_index_oids(&*io.p0.cast())?;
                 let st = &mut *io.p1.cast::<CSiftF2Store>();
                 let x = &mut *crate::leaf::tbl_extra(&*io.p1.cast::<CSiftF2Store>());
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
@@ -243,8 +240,11 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     }
                     x.hot_blocking_attrs = hb;
                     pg_call(33, &mut CSiftF2PgIo { p0: io.p0, p1: io.p1, a: 2, ..Default::default() })?;
-                    x.protected_attrs =
-                        crate::leaf::cd_exec::sift_col_delta_protected_attrs(io.p0.cast(), io.p1.cast())?.cast();
+                    x.protected_attrs = crate::leaf::cd_exec::sift_col_delta_protected_attrs(
+                        &*io.p0.cast::<sift_abi::HostRel>(),
+                        io.p1.cast(),
+                    )?
+                    .cast();
                     Ok(())
                 })();
                 drop(_old_mcxt);
@@ -276,7 +276,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             40 => {
                 let mut any = false;
-                for oid in rel_index_oids(io.p0.cast())? {
+                for oid in rel_index_oids(&*io.p0.cast())? {
                     let mut dio = CSiftF2PgIo { p0: io.p0, a: 3, b: oid, ..Default::default() };
                     pg_call(33, &mut dio)?;
                     any |= dio.b0;
@@ -299,11 +299,10 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             45 => {
-                let mut sio = CSiftF2PgIo { a: 4, p1: io.p1, ..Default::default() };
-                d_op_dispatch(14, &mut sio)?;
+                let (snap, par) = scan_shell_fields(&*io.p1.cast());
                 let mut ty = 0i32;
                 sift_f2_pg_snap_info(
-                    sio.p3,
+                    snap.cast(),
                     &mut ty,
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -311,24 +310,18 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     ptr::null_mut(),
                 );
                 io.a = ty as u32;
-                io.b0 = !sio.p4.is_null();
+                io.b0 = !par.is_null();
                 Ok(())
             }
             _ => pg_call(op, io),
         }
     }
 }
-#[inline]
-unsafe fn slot_unpack_tid(slot: *mut sift_abi::HostSlot, pk: u64) {
-    unsafe {
-        crate::types::wr_at(slot, pg_layout().slot_tid, sift_abi::ffi::CItemPointerData::from_u64(pk));
-    }
-}
-fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {
+fn rel_index_oids(rel: &HostRel) -> Result<Vec<u32>, SiftError> {
     let mut oids = vec![0u32; 64];
     loop {
         let mut lio = CSiftF2PgIo {
-            p0: rel.cast(),
+            p0: rel.as_ptr().cast(),
             p1: oids.as_mut_ptr().cast(),
             a: 0,
             b: oids.len() as u32,
@@ -342,14 +335,6 @@ fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {
         }
         oids.resize(n, 0);
     }
-}
-fn resolve_att(io: &CSiftF2PgIo) -> Result<*mut c_void, SiftError> {
-    if !io.p1.is_null() {
-        return Ok(io.p1);
-    }
-    let mut a_io = CSiftF2PgIo { p2: io.p2, a: io.a, b: 9, ..Default::default() };
-    pg_call(203, &mut a_io)?;
-    Ok(a_io.p1)
 }
 #[inline]
 pub unsafe fn snap_info_raw(
@@ -387,9 +372,9 @@ pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32)
     }
 }
 #[inline]
-pub unsafe fn slot_pack_tid(slot: *const sift_abi::HostSlot) -> u64 {
+pub fn slot_pack_tid(slot: &sift_abi::HostSlot) -> u64 {
     unsafe {
-        let src = slot.byte_add(pg_layout().slot_tid).cast::<u16>();
+        let src = slot.as_ptr().byte_add(pg_layout().slot_tid).cast::<u16>();
         let (hi, lo, pos) = (*src, *src.add(1), *src.add(2));
         let blk = (u32::from(hi) << 16) | u32::from(lo);
         (u64::from(blk) << 16) | u64::from(pos)

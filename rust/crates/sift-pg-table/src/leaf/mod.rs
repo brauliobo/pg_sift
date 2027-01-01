@@ -73,7 +73,7 @@ pub struct CSiftTblF2ExtraPrefix {
     pub summarized_attrs: *mut c_void,
     pub protected_attrs: *mut c_void,
     pub bulk: *mut c_void,
-    pub path_parts: *mut c_void,
+    pub path_parts: *mut std::collections::HashSet<u64>,
     pub defaults: *mut c_void,
 }
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, pool) == 0);
@@ -103,8 +103,8 @@ pub fn pdel_idx_may_hit_granule(px: &CSiftPendDelIndex, ti: &sift_abi::ffi::CSif
     ti.tid_max >= px.tid_min && ti.tid_min <= px.tid_max && (ti.blk_bloom & px.blk_bloom) != 0
 }
 #[inline]
-pub unsafe fn pdel_idx_has(px: *const CSiftPendDelIndex, tid: u64) -> bool {
-    unsafe { crate::host::sift_f2d_pdel_idx_has(px.cast(), tid) }
+pub unsafe fn pdel_idx_has(px: &CSiftPendDelIndex, tid: u64) -> bool {
+    unsafe { crate::host::sift_f2d_pdel_idx_has(core::ptr::from_ref(px).cast(), tid) }
 }
 #[inline]
 pub fn dvd_part_takes(d: &sift_pg_base::abi::sift_types::CSiftPartDesc) -> bool {
@@ -143,10 +143,10 @@ impl Default for CSiftF2PgIo {
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
 }
-fn read_col_meta(rel: *mut HostRel) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
+fn read_col_meta(rel: &HostRel) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
     let meta =
         sift_pg_base::guard::host_out(sift_f2_manifest::wire::SiftColMetaPageData::default(), |output, eb| unsafe {
-            crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb)
+            crate::host::sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
         })?;
     Ok(meta)
 }
@@ -157,7 +157,7 @@ pub fn visit_partitions(
     hi: Option<&BoundBytes>,
     visit: EntryVisitor<'_>,
 ) -> Result<(), SiftError> {
-    let meta = read_col_meta(rel.as_ptr())?;
+    let meta = read_col_meta(rel)?;
     if meta.partdir_root_blk != INVALID_BLOCK_NUMBER {
         visit_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, lo, hi, false, visit)?;
     }
@@ -175,15 +175,18 @@ pub fn partitions(
     })?;
     Ok(found)
 }
-pub fn alloc_mcxt(parent: *mut sift_abi::HostMemCtx, name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
-    let mut io = CSiftF2PgIo { a: 11, p1: parent.cast(), p2: name.as_ptr() as *mut _, ..Default::default() };
+pub fn alloc_mcxt(
+    parent: sift_pg_base::pg::McxtRef<'_>,
+    name: &'static core::ffi::CStr,
+) -> Result<*mut c_void, SiftError> {
+    let mut io = CSiftF2PgIo { a: 11, p1: parent.as_ptr().cast(), p2: name.as_ptr() as *mut _, ..Default::default() };
     crate::leaf::dispatch::pg_call(129, &mut io)?;
     Ok(io.p3)
 }
-pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
+pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
     let mut nm = core::ptr::null::<c_char>();
     let mut io = CSiftF2PgIo {
-        p0: rel.cast(),
+        p0: rel.as_ptr().cast(),
         p3: core::ptr::from_mut(&mut nm).cast(),
         a: 2,
         b: att as u32,
@@ -192,8 +195,8 @@ pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char
     def_pth_op(&mut io)?;
     Ok((io.u0, nm))
 }
-pub fn stage_add_packed(
-    rel: *mut HostRel,
+pub unsafe fn stage_add_packed(
+    rel: &HostRel,
     ts: *mut crate::types::CTxnStage,
     key: *const u8,
     tid: u64,
@@ -201,7 +204,7 @@ pub fn stage_add_packed(
     cells: *const c_void,
     elems: *const c_void,
 ) -> Result<(), SiftError> {
-    unsafe { crate::host::sift_r3_stage_add(rel, ts, key, tid, by, cells.cast(), elems.cast()) }
+    unsafe { crate::host::sift_r3_stage_add(rel.as_ptr(), ts, key, tid, by, cells.cast(), elems.cast()) }
 }
 pub unsafe fn cd_cb_read_try(
     fn_ptr: *mut c_void,
@@ -241,8 +244,7 @@ pub unsafe fn cd_cb_bool_try(
 }
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
 pub use crate::leaf::dispatch::cd::*;
-pub use crate::leaf::dispatch::d_op_dispatch as d_op;
-pub use crate::leaf::dispatch::d2_op_dispatch as d2_op;
+pub use crate::leaf::dispatch::d::*;
 fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo { a: kind, p1: resource, ..Default::default() };
     crate::leaf::dispatch::pg_call(125, &mut io)?;
@@ -396,16 +398,22 @@ pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.cp1.cast()
 }
-pub(crate) unsafe fn serializable_check(
-    rel: *mut HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    arg: u64,
-    op: c_int,
-) -> Result<(), SiftError> {
-    ser_op(rel, snapshot.cast(), arg, op).map(|_| ())
+enum Serializable<'a> {
+    Needed(&'a sift_abi::HostSnap),
+    ConflictOut(&'a sift_abi::HostSnap, u32),
+    Relation(&'a sift_abi::HostSnap),
+    Page(&'a sift_abi::HostSnap, u64),
+    ConflictIn(u64),
 }
-pub fn ser_op(rel: *mut HostRel, s: *mut c_void, arg: u64, op: c_int) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.cast(), p1: s, u0: arg, a: op as u32, ..Default::default() };
+fn ser_op(rel: &HostRel, check: Serializable<'_>) -> Result<bool, SiftError> {
+    let (a, p1, u0) = match check {
+        Serializable::Needed(s) => (0, s.as_ptr().cast(), 0),
+        Serializable::ConflictOut(s, xid) => (1, s.as_ptr().cast(), u64::from(xid)),
+        Serializable::Relation(s) => (2, s.as_ptr().cast(), 0),
+        Serializable::Page(s, tid) => (3, s.as_ptr().cast(), tid),
+        Serializable::ConflictIn(tid) => (4, core::ptr::null_mut(), tid),
+    };
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1, u0, a, ..Default::default() };
     c_op(124, &mut io)?;
     Ok(io.b0)
 }
@@ -414,14 +422,14 @@ pub fn sys_rel_gone(relid: u32, rnum: u32) -> Result<bool, SiftError> {
     c_op(126, &mut io)?;
     Ok(io.b0)
 }
-pub fn col_meta_shm(rel: *mut HostRel) -> Result<(u64, u32, u32), SiftError> {
+pub fn col_meta_shm(rel: &HostRel) -> Result<(u64, u32, u32), SiftError> {
     let meta = read_col_meta(rel)?;
-    let mut io = CSiftF2PgIo { p0: rel.cast(), cp0: core::ptr::from_ref(&meta).cast(), ..Default::default() };
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), cp0: core::ptr::from_ref(&meta).cast(), ..Default::default() };
     c_op(127, &mut io)?;
     Ok((io.u0, io.a, io.b))
 }
-pub fn pd_lock_page(rel: *mut HostRel, blk: u32, pid: u32) -> Result<i32, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.cast(), a: blk, b: pid, ..Default::default() };
+pub fn pd_lock_page(rel: &HostRel, blk: u32, pid: u32) -> Result<i32, SiftError> {
+    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: blk, b: pid, ..Default::default() };
     c_op(128, &mut io)?;
     Ok(io.i0 as i32)
 }

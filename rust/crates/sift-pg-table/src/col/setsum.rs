@@ -154,25 +154,14 @@ pub unsafe fn exact_at(s: &SiftCSetC, i: u32) -> u64 {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(s.data, s.dlen as usize) };
     runs_get(bytes, s.aux, i)
 }
-pub unsafe fn sift_cset_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    unsafe {
-        if d.is_null() {
-            return false;
-        }
-        if cpagg_dim_ok(s, d) {
-            return true;
-        }
-        let dr = &*d;
-        dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && dr.store == SIFT_COLS_STR && dr.col_type == SIFT_COLT_UUID
-    }
+pub unsafe fn sift_cset_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
+    (unsafe { cpagg_dim_ok(s, dr) })
+        || (dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && dr.store == SIFT_COLS_STR && dr.col_type == SIFT_COLT_UUID)
 }
-pub unsafe fn sift_cset_pres_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cset_pres_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
     unsafe {
-        if d.is_null() || !cpagg_dim_ok(s, d) {
-            return false;
-        }
-        let dr = &*d;
-        dr.parent < 0
+        cpagg_dim_ok(s, dr)
+            && dr.parent < 0
             && dr.store == SIFT_COLS_INT
             && !def_has_kinds(dr)
             && matches!(dr.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE)
@@ -182,7 +171,7 @@ pub unsafe fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
     if opt.is_null() {
         return ptr::null();
     }
-    unsafe { resolve_auto_leaf_list_c(opt, ptr::null(), ptr::null(), ptr::null_mut(), None, |_, _| true, ptr::null()) }
+    unsafe { resolve_auto_leaf_list_c(opt, None, ptr::null(), ptr::null_mut(), None, |_, _| true, ptr::null()) }
 }
 pub unsafe fn sift_cset_keys_parse(
     opt: *const c_char,
@@ -195,17 +184,17 @@ pub unsafe fn sift_cset_keys_parse(
             return ptr::null();
         }
         let sp = &mut *spec;
+        let s = s.as_ref();
         let err = resolve_auto_leaf_list_c(
             opt,
             s,
             names,
             sp.set.as_mut_ptr(),
             Some(&mut sp.keyauto),
-            |sc, def| sift_cset_leaf_ok(sc, def),
+            |sc, def| sift_cset_leaf_ok(Some(sc), def),
             c"not a plain integer, text or uuid column".as_ptr(),
         );
-        if err.is_null() && !s.is_null() {
-            let sr = &*s;
+        if let Some(sr) = s.filter(|_| err.is_null()) {
             let cols = sr.cols();
             for (c, col) in cols.iter().take(SIFT_COL_MAX_COLS).enumerate() {
                 sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, col);

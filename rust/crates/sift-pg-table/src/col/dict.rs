@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_api::format::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_MAX_VALUE};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes;
 pub const DICT_MINCAP: u32 = 16;
 const DICT_HASH_AFTER: u32 = 8;
@@ -67,32 +67,24 @@ fn cdict_hash(s: &[u8]) -> u32 {
     (x ^ (x >> 32)) as u32
 }
 #[inline]
-fn cdict_put(d: &mut SiftCDictC, slot: u64) {
-    unsafe {
-        let mask = d.nslots - 1;
-        let mut i = ((slot >> 32) as u32) & mask;
-        while *d.slots.add(i as usize) != 0 {
-            i = (i + 1) & mask;
-        }
-        *d.slots.add(i as usize) = slot;
+fn cdict_put(slots: &mut [u64], slot: u64) {
+    let mask = slots.len() - 1;
+    let mut i = (slot >> 32) as usize & mask;
+    while slots[i] != 0 {
+        i = (i + 1) & mask;
     }
+    slots[i] = slot;
 }
-fn cdict_probe(d: &SiftCDictC, s: &[u8], hash: u32) -> *mut u64 {
-    unsafe {
-        let mask = d.nslots - 1;
-        let mut i = hash & mask;
-        loop {
-            let u = *d.slots.add(i as usize);
-            let c = u as u32;
-            let eq = c != 0 && ((u >> 32) as u32) == hash && {
-                let cand = cdict_slice(d, c - 1);
-                cand == s
-            };
-            if c == 0 || eq {
-                return d.slots.add(i as usize);
-            }
-            i = (i + 1) & mask;
+fn cdict_probe(view: CDictView<'_>, s: &[u8], hash: u32) -> (usize, u32) {
+    let mask = view.slots.len() - 1;
+    let mut i = hash as usize & mask;
+    loop {
+        let slot = view.slots[i];
+        let code = slot as u32;
+        if code == 0 || (slot >> 32) as u32 == hash && view.entry_bytes(code - 1) == s {
+            return (i, code);
         }
+        i = (i + 1) & mask;
     }
 }
 fn cdict_ready(d: &mut SiftCDictC) {
@@ -110,14 +102,14 @@ fn cdict_ready(d: &mut SiftCDictC) {
         if !old.is_null() {
             for &u in opt_slice(old, nold as usize) {
                 if u != 0 {
-                    cdict_put(d, u);
+                    cdict_put(opt_slice_mut(d.slots, d.nslots as usize), u);
                 }
             }
             host_free(old);
         } else {
             for c in 0..d.n {
                 let h = cdict_hash(cdict_slice(d, c));
-                cdict_put(d, (u64::from(h) << 32) | u64::from(c + 1));
+                cdict_put(opt_slice_mut(d.slots, d.nslots as usize), (u64::from(h) << 32) | u64::from(c + 1));
             }
         }
         if let Some(cb) = d.built {
@@ -141,12 +133,8 @@ pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCD
         d_ptr
     }
 }
-pub unsafe fn cdict_reset(d: *mut SiftCDictC) {
+pub unsafe fn cdict_reset(dr: &mut SiftCDictC) {
     unsafe {
-        if d.is_null() {
-            return;
-        }
-        let dr = &mut *d;
         dr.n = 0;
         dr.nbytes = 0;
         if !dr.off.is_null() {
@@ -157,12 +145,8 @@ pub unsafe fn cdict_reset(d: *mut SiftCDictC) {
         }
     }
 }
-pub unsafe fn cdict_release(d: *mut SiftCDictC) {
+pub unsafe fn cdict_release(dr: &mut SiftCDictC) {
     unsafe {
-        if d.is_null() {
-            return;
-        }
-        let dr = &mut *d;
         host_free(core::mem::take(&mut dr.slots));
         host_free(core::mem::take(&mut dr.sorted));
         dr.nslots = 0;
@@ -227,26 +211,33 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
             write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
             return u32::MAX;
         }
-        cdict_ready(dr);
         let slice = opt_slice(s.cast::<u8>(), len as usize);
-        let hash = cdict_hash(slice);
-        let slot_ptr = cdict_probe(dr, slice, hash);
-        let existing = (*slot_ptr) as u32;
-        if existing != 0 {
-            return existing - 1;
+        if let Some(code) = cdict_intern(dr, slice, max_value) {
+            return code;
         }
-        if (dr.nbytes as u64) + u64::from(len) > max_value {
-            let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(dr.leaf)));
-            let msg = format!("the strings of one unit of {label} exceed {max_value} bytes");
-            write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
-            return u32::MAX;
+        let label = String::from_utf8_lossy(cstr_bytes(sift_cleaf_label(dr.leaf)));
+        let msg = format!("the strings of one unit of {label} exceed {max_value} bytes");
+        write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
+        u32::MAX
+    }
+}
+unsafe fn cdict_intern(dr: &mut SiftCDictC, slice: &[u8], max_value: u64) -> Option<u32> {
+    unsafe {
+        cdict_ready(dr);
+        let hash = cdict_hash(slice);
+        let (index, existing) = cdict_probe(CDictView::from_ref(dr), slice, hash);
+        if existing != 0 {
+            return Some(existing - 1);
+        }
+        if dr.nbytes as u64 + slice.len() as u64 > max_value {
+            return None;
         }
         if dr.n == dr.cap {
             dr.cap *= 2;
             dr.off = host_realloc(dr.off.cast(), (dr.cap as usize + 1) * 4).cast::<u32>();
         }
-        if dr.nbytes + (len as usize) > dr.bytescap {
-            dr.bytescap = (dr.bytescap * 2).max(dr.nbytes + (len as usize));
+        if dr.nbytes + slice.len() > dr.bytescap {
+            dr.bytescap = (dr.bytescap * 2).max(dr.nbytes + slice.len());
             dr.bytes = host_realloc(dr.bytes.cast(), dr.bytescap).cast::<u8>();
         }
         if !dr.sorted.is_null() {
@@ -258,10 +249,11 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         }
         dr.nbytes += slice.len();
         *dr.off.add(dr.n as usize + 1) = dr.nbytes as u32;
-        *slot_ptr = (u64::from(hash) << 32) | u64::from(dr.n + 1);
+        let slots = opt_slice_mut(dr.slots, dr.nslots as usize);
+        slots[index] = (u64::from(hash) << 32) | u64::from(dr.n + 1);
         let code = dr.n;
         dr.n += 1;
-        code
+        Some(code)
     }
 }
 #[unsafe(no_mangle)]
@@ -298,13 +290,13 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
         }
         cdict_ready(dr);
         let hash = cdict_hash(slice);
-        let slot = (*cdict_probe(dr, slice, hash)) as u32;
+        let (_, slot) = cdict_probe(CDictView::from_ref(dr), slice, hash);
         i64::from(slot) - 1
     }
 }
-pub unsafe fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -> *mut SiftCDictC {
+pub unsafe fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> *mut SiftCDictC {
     unsafe {
-        let d_ptr = sift_cdict_create(mcxt);
+        let d_ptr = sift_cdict_create(mcxt.as_ptr());
         if d_ptr.is_null() {
             return ptr::null_mut();
         }
@@ -312,16 +304,12 @@ pub unsafe fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -> *mut Sift
         host_free(d.off);
         d.n = n;
         d.cap = n.max(DICT_MINCAP);
-        d.off = host_alloc(mcxt, (d.cap as usize + 1) * 4, 4, false).cast::<u32>();
+        d.off = host_alloc(mcxt.as_ptr(), (d.cap as usize + 1) * 4, 4, false).cast::<u32>();
         d_ptr
     }
 }
-pub unsafe fn sift_cdict_plain_bytes(d: *mut SiftCDictC, mcxt: *mut HostMemCtx, room: u64) -> bool {
+pub unsafe fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
     unsafe {
-        if d.is_null() {
-            return false;
-        }
-        let dr = &mut *d;
         let (o0, on) = (*dr.off, *dr.off.add(dr.n as usize));
         if o0 != 0 || u64::from(on) > room {
             return false;
@@ -329,24 +317,15 @@ pub unsafe fn sift_cdict_plain_bytes(d: *mut SiftCDictC, mcxt: *mut HostMemCtx, 
         dr.nbytes = on as usize;
         dr.bytescap = dr.nbytes.max(256);
         host_free(dr.bytes);
-        dr.bytes = host_alloc(mcxt, dr.bytescap, 1, false).cast::<u8>();
+        dr.bytes = host_alloc(dr.mcxt, dr.bytescap, 1, false).cast::<u8>();
         !dr.bytes.is_null()
     }
 }
-pub unsafe fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
-    unsafe {
-        if d.is_null() {
-            return false;
-        }
-        let dr = &*d;
-        let offs = opt_slice(dr.off, dr.n as usize + 1);
-        for c in 0..(dr.n as usize) {
-            if offs[c + 1] < offs[c] || (offs[c + 1] - offs[c]) as usize > SIFT_COL_DICT_MAX_ENTRY {
-                return false;
-            }
-        }
-        true
-    }
+pub unsafe fn sift_cdict_plain_valid(d: &SiftCDictC) -> bool {
+    let offs = unsafe { opt_slice(d.off, d.n as usize + 1) };
+    offs[0] == 0
+        && offs[d.n as usize] as usize == d.nbytes
+        && offs.windows(2).all(|w| w[1] >= w[0] && (w[1] - w[0]) as usize <= SIFT_COL_DICT_MAX_ENTRY)
 }
 unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u32 {
     unsafe {

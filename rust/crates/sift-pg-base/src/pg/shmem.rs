@@ -77,26 +77,29 @@ impl<T> ShmLock<T> {
         }
     }
 
+    /// The tranche that names the lock in the wait events; it is set once, with the lock.
+    pub fn tranche(&self) -> c_int {
+        // SAFETY: `init` wrote the lock before anyone could reach it, and nothing changes its tranche.
+        c_int::from(unsafe { (*self.lock.get()).tranche })
+    }
+
     /// Waits for the lock, to change the value.
     #[inline]
     pub fn lock(&self) -> ShmGuard<'_, T> {
-        self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD);
-        ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
+        ShmGuard(self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD))
     }
 
     /// Waits for the lock like [`lock`](Self::lock), to finish work that other processes wait for. It also
     /// gets the locks that `lock` leaves free.
     #[inline]
     pub fn lock_to_finish(&self) -> ShmGuard<'_, T> {
-        self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD_TO_FINISH);
-        ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
+        ShmGuard(self.wait(LWLockMode::LW_EXCLUSIVE, MAX_HELD_TO_FINISH))
     }
 
     /// Waits until no process changes the value.
     #[inline]
     pub fn read(&self) -> ShmReadGuard<'_, T> {
-        self.wait(LWLockMode::LW_SHARED, MAX_HELD);
-        ShmReadGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
+        self.wait(LWLockMode::LW_SHARED, MAX_HELD)
     }
 
     /// Takes the lock if nobody holds it.
@@ -105,31 +108,28 @@ impl<T> ShmLock<T> {
         assert_room(MAX_HELD);
         // SAFETY: as in `wait`.
         let got = unsafe { LWLockConditionalAcquire(self.lock.get(), LWLockMode::LW_EXCLUSIVE) };
-        got.then(|| ShmGuard { _held: HeldLock::taken(&self.lock), value: &self.value })
+        got.then(|| ShmGuard(ShmReadGuard { _held: HeldLock::taken(&self.lock), value: &self.value }))
     }
 
     #[inline]
-    fn wait(&self, mode: LWLockMode, limit: u32) {
+    fn wait(&self, mode: LWLockMode, limit: u32) -> ShmReadGuard<'_, T> {
         assert_room(limit);
         // SAFETY: this is the backend thread and it holds fewer locks than PostgreSQL allows.
         unsafe { LWLockAcquire(self.lock.get(), mode) };
+        ShmReadGuard { _held: HeldLock::taken(&self.lock), value: &self.value }
     }
 }
 
 /// The value of a [`ShmLock`] while this process alone may use it.
 #[derive(Debug)]
-pub struct ShmGuard<'a, T> {
-    _held: HeldLock<'a>,
-    value: &'a UnsafeCell<T>,
-}
+pub struct ShmGuard<'a, T>(ShmReadGuard<'a, T>);
 
 impl<T> Deref for ShmGuard<'_, T> {
     type Target = T;
 
     #[inline]
     fn deref(&self) -> &T {
-        // SAFETY: the lock is held until this guard is dropped.
-        unsafe { &*self.value.get() }
+        &self.0
     }
 }
 
@@ -137,7 +137,7 @@ impl<T> DerefMut for ShmGuard<'_, T> {
     #[inline]
     fn deref_mut(&mut self) -> &mut T {
         // SAFETY: the lock is held exclusively until this guard is dropped.
-        unsafe { &mut *self.value.get() }
+        unsafe { &mut *self.0.value.get() }
     }
 }
 

@@ -11,19 +11,26 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
+use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_UUID};
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_bm25::bmw128::sift_live2_bounds_checksum;
 use sift_pg_table::col::api::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4, SiftArrImg, SiftArrStep, SiftColDef, cschema_serialize_vec,
     sift_arr_img_next, sift_arr_img_open, sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse,
     sift_rs_cschema_create, sift_rs_ident_take,
 };
-use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
-use sift_pg_table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
+use sift_pg_table::col::dict::{cdict_release, cdict_reset, sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
+use sift_pg_table::col::dict_order::{cdict_sort, sift_cdict_find_ordered, sift_cdict_str, sift_cstr_cmp};
+use sift_pg_table::col::dict_parse::sift_rs_cdict_parse;
+use sift_pg_table::col::dict_ser::{DICT_LOOKUP, DICT_PLAIN};
 use sift_pg_table::col::gorder::meta::sift_cgord_layout_parse;
 use sift_pg_table::col::gorder::meta::sift_cgord_layout_pick;
 use sift_pg_table::col::gquant::{sift_gq_decode, sift_gq_encode, sift_gq_kmax};
+use sift_pg_table::col::ktab::{
+    SIFT_COL_MAX_COLS, SiftCHistDimC, sift_ktab_add, sift_ktab_begin, sift_ktab_check, sift_ktab_decode,
+};
 use sift_pg_table::col::live::{
     SiftLive2HeaderDataC, SiftSegEntryC, sift_rs_dir_clear_order, sift_rs_live_bits_unpack, sift_rs_live_check,
     sift_rs_live2_bounds_cap, sift_rs_live2_header_check,
@@ -32,7 +39,9 @@ use sift_pg_table::col::point::{sift_cpoint_hash, sift_cpoint_syntax};
 use sift_pg_table::col::runs::{
     SiftCPaggColC, sift_crun_build, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_syntax,
 };
-use sift_pg_table::col::setsum::{SiftCSetC, sift_cset_build, sift_cset_keys_syntax};
+use sift_pg_table::col::setsum::{
+    SiftCSetC, sift_cset_build, sift_cset_keys_syntax, sift_cset_leaf_ok, sift_cset_pres_leaf_ok,
+};
 use sift_pg_table::col::setsum_query::{sift_cset_matches, sift_cset_may_hold, sift_cset_open};
 use sift_pg_table::row::cost_opts::{
     sift_rs_tbl_clamp_row_est, sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_int_text, sift_rs_tbl_f2_check_compression,
@@ -42,6 +51,15 @@ use sift_pg_table::row::state::{
     PG_TM_DELETED, PG_TM_OK, PG_TM_SELF_MODIFIED, PG_TM_UPDATED, SiftRowStateC, SiftRsRowStateJudgeArgs,
     SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge, sift_rs_row_sysattr_finalize,
 };
+
+#[link(name = "lz4")]
+#[link(name = "zstd")]
+unsafe extern "C" {}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_codec_context() -> *mut HostMemCtx {
+    ptr::null_mut()
+}
 
 /// No test here grows a string buffer of the server.
 #[unsafe(no_mangle)]
@@ -80,6 +98,10 @@ pub unsafe extern "C" fn sift_host_alloc(
     }
 }
 
+thread_local! {
+    static FAIL_REALLOC: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 /// Test-only C-ABI reallocator stub matching `sift_host_realloc`.
 ///
 /// # Safety
@@ -91,6 +113,12 @@ pub unsafe extern "C" fn sift_host_realloc(
     new_bytes: usize,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    let remaining = FAIL_REALLOC.get();
+    FAIL_REALLOC.set(remaining.saturating_sub(1));
+    if remaining == 1 {
+        unsafe { (*err).set(SiftStatus::ErrOom, "out of memory", "", "") };
+        return ptr::null_mut();
+    }
     // SAFETY: allocates fresh block and copies old payload.
     let dst = unsafe { sift_host_alloc(ptr::null_mut(), tracker, new_bytes, 8, false, err) };
     if dst.is_null() || ptr_in.is_null() {
@@ -171,35 +199,31 @@ fn ident_schema_and_arr_img_roundtrip() {
     assert!(err_tok.is_null());
     assert_eq!(eb.status, SiftStatus::ErrInvalidParam as u32);
 
-    let defs = [SiftColDef {
-        id: 0,
-        parent: -1,
-        kind: SIFT_COLK_SCALAR,
-        store: SIFT_COLS_INT,
-        flags: 0,
-        attno: 1,
-        col_type: SIFT_COLT_INT4,
-        path: c"".as_ptr(),
-        scale: 0,
-        lanes: 0,
-        lane: 0,
-        name: c"id".as_ptr(),
-    }];
+    let defs = [integer_key()];
     // SAFETY: valid def slice.
     let schema = unsafe { sift_rs_cschema_create(ptr::null_mut(), defs.as_ptr(), 1, &mut eb) };
-    assert!(!schema.is_null());
-    // SAFETY: valid schema.
-    assert_eq!(unsafe { sift_cschema_nconn(schema) }, 0);
-    // SAFETY: valid schema.
-    assert_eq!(unsafe { sift_cschema_nscope(schema) }, 0);
-
-    // SAFETY: valid schema.
-    let wire = unsafe { cschema_serialize_vec(schema) };
+    let schema = unsafe { schema.as_ref() }.expect("created schema");
+    assert_eq!(sift_cschema_nconn(Some(schema)), 0);
+    assert_eq!(sift_cschema_nscope(Some(schema)), 0);
+    assert_eq!(sift_cschema_nconn(None), 0);
+    assert_eq!(sift_cschema_nscope(None), 0);
+    assert!(unsafe { cschema_serialize_vec(None) }.is_empty());
+    let def = &schema.cols()[0];
+    assert!(unsafe { sift_cset_pres_leaf_ok(Some(schema), def) });
+    assert!(!unsafe { sift_cset_leaf_ok(None, def) });
+    let uuid = SiftColDef { store: SIFT_COLS_STR, col_type: SIFT_COLT_UUID, ..*def };
+    assert!(unsafe { sift_cset_leaf_ok(None, &uuid) });
+    let mut layout = [0];
+    let names = [c"id".as_ptr()];
+    let err = unsafe { sift_cgord_layout_parse(c"compact: id".as_ptr(), schema, names.as_ptr(), layout.as_mut_ptr()) };
+    assert!(err.is_null());
+    assert_ne!(layout[0], 0);
+    let wire = unsafe { cschema_serialize_vec(Some(schema)) };
     // SAFETY: valid wire buffer.
     let parsed = unsafe { sift_cschema_parse(ptr::null_mut(), wire.as_ptr().cast(), wire.len()) };
     assert!(!parsed.is_null());
     // SAFETY: both schemas valid.
-    assert_eq!(unsafe { (*parsed).hash }, unsafe { (*schema).hash });
+    assert_eq!(unsafe { (*parsed).hash }, schema.hash);
 
     // Construct a minimal PostgreSQL int4[] ArrayType image: [10, 20].
     let mut img = Vec::new();
@@ -347,6 +371,35 @@ fn table_cost_options_and_row_state_verdicts() {
 }
 
 #[test]
+fn dictionary_offsets_and_order() {
+    let parse = |words: &[u32]| {
+        let mut used = 0;
+        let data: Vec<_> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let mut err = SiftErrBuf::default();
+        let d = unsafe { sift_rs_cdict_parse(ptr::null_mut(), data.as_ptr(), data.len(), &mut used, &mut err) };
+        (d, used)
+    };
+    for offsets in [[1, 1, 2], [0, 3, 2], [0, 1, 5]] {
+        let [a, b, c] = offsets;
+        assert!(parse(&[DICT_PLAIN, 2, a, b, c, 0x6162]).0.is_null());
+    }
+    let mut words = [DICT_LOOKUP, 2, 1, 2, 0, 6, 2 << 16, 0x6162, 1, 0];
+    let (d, used) = parse(&words);
+    assert!(!d.is_null());
+    assert_eq!(used, core::mem::size_of_val(&words));
+    unsafe {
+        assert_eq!(sift_cdict_find_ordered(&*d, b"a"), 1);
+        assert_eq!(sift_cdict_find_ordered(&*d, b"b"), 0);
+        sift_host_free((*d).off.cast());
+        sift_host_free((*d).sorted.cast());
+        sift_host_free((*d).bytes.cast());
+        sift_host_free(d.cast());
+    }
+    words[9] = 2;
+    assert!(parse(&words).0.is_null());
+}
+
+#[test]
 fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     // 1. gquant roundtrip
     let keys: Vec<i64> = (0..64).map(|i| 1000 + i * 7).collect();
@@ -440,6 +493,17 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
         let sp = sift_cdict_str(d, 1, &mut slen);
         assert_eq!(slen, 4);
         assert_eq!(sift_cstr_cmp(sp, slen, c"beta".as_ptr(), 4), 0);
+        assert_eq!(sift_rs_cdict_intern(d, c"".as_ptr(), 0, &mut eb), 2);
+        cdict_sort(&mut *d);
+        for (key, code) in [(b"".as_slice(), 2), (b"alpha", 0), (b"b", -1), (b"beta", 1), (b"z", -1)] {
+            assert_eq!(sift_cdict_find_ordered(&*d, key), code);
+        }
+        for clear in [cdict_reset, cdict_release] {
+            clear(&mut *d);
+            assert_eq!(sift_cdict_find(d, c"beta".as_ptr(), 4), -1);
+            assert_eq!(sift_rs_cdict_intern(d, c"beta".as_ptr(), 4, &mut eb), 0);
+            assert_eq!(sift_cdict_find(d, c"beta".as_ptr(), 4), 0);
+        }
     }
 
     // 5. gorder layout & live checks
@@ -502,5 +566,67 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
             tbl_off: 48 + 8 + 24,
         };
         assert!(sift_rs_live2_header_check(&lh, 2, 1, 10, &mut eb).is_ok());
+    }
+}
+
+fn integer_key() -> SiftColDef {
+    SiftColDef {
+        id: 0,
+        parent: -1,
+        kind: SIFT_COLK_SCALAR,
+        store: SIFT_COLS_INT,
+        flags: 0,
+        attno: 1,
+        col_type: SIFT_COLT_INT4,
+        path: c"".as_ptr(),
+        scale: 0,
+        lanes: 0,
+        lane: 0,
+        name: c"id".as_ptr(),
+    }
+}
+#[test]
+fn key_table_growth_error() {
+    let defs = [integer_key()];
+    let mut eb = SiftErrBuf::default();
+    let keys: Vec<i64> = (0..257).collect();
+    let col = SiftCPaggColC {
+        key: keys.as_ptr(),
+        nulls: ptr::null(),
+        ovf: ptr::null(),
+        n: keys.len() as u32,
+        ready: true,
+        ranged: false,
+        lo: 0,
+        hi: 0,
+    };
+    let context = 0u8;
+    unsafe {
+        let cx = &*ptr::from_ref(&context).cast::<HostMemCtx>();
+        let schema = sift_rs_cschema_create(cx.as_ptr(), defs.as_ptr(), 1, &mut eb);
+        let schema = schema.as_ref().unwrap();
+        for failure in [1, 2] {
+            let kt = sift_ktab_begin(schema, &[true; SIFT_COL_MAX_COLS], cx).unwrap().unwrap();
+            FAIL_REALLOC.set(failure);
+            let error = sift_ktab_add(kt, &[col], col.n).unwrap_err();
+            assert_eq!(error.status(), SiftStatus::ErrOom);
+            let last = SiftCPaggColC { key: keys[256..].as_ptr(), n: 1, ..col };
+            sift_ktab_add(kt, &[last], 1).unwrap();
+            let mut dim = SiftCHistDimC::new_zeroed();
+            dim.ngroups = col.n;
+            dim.key = keys.as_ptr().cast_mut();
+            let mut counts = vec![1; keys.len()];
+            dim.count = counts.as_mut_ptr();
+            assert!(sift_ktab_check(Some(kt), Some(&dim)));
+        }
+        let mut bytes = [0u8; 32];
+        bytes[4] = 1;
+        let mut dim = SiftCHistDimC::new_zeroed();
+        for end in 0..bytes.len() {
+            assert_eq!(sift_ktab_decode(schema, &bytes[..end], cx, &mut dim), 0);
+        }
+        assert_eq!(sift_ktab_decode(schema, &bytes, cx, &mut dim), 32);
+        bytes[28] = 1;
+        assert_eq!(sift_ktab_decode(schema, &bytes, cx, &mut dim), 0);
     }
 }

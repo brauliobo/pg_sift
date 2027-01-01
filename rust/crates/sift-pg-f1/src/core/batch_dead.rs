@@ -113,8 +113,8 @@ pub unsafe fn sift_cfound_view(c: *mut SiftColFoundViewC, src: *const SiftColBat
             let cap = v.cap;
             super::reset_cvals_bitmaps(v, cap, false, true);
             let od = *(*cr.own).dict.add(i);
-            if !od.is_null() {
-                cdict_reset(od);
+            if let Some(dict) = od.as_mut() {
+                cdict_reset(dict);
             }
             *cr.vcol.add(i) = *v;
             *cr.vdict.add(i) = od;

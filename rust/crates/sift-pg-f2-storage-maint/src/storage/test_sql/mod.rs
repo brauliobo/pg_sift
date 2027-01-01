@@ -214,10 +214,7 @@ pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     check: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || decoders::dispatch_subxact(kind, rel, mode, check);
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
+    unsafe { sift_pg_base::guard::run_ffi(err, || decoders::dispatch_subxact(kind, rel.as_ref(), mode, check)) }
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_test_sql: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

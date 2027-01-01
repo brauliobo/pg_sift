@@ -146,7 +146,7 @@ RUST_EMITTER_SPECS = (
      'INFO', '%s "%s": a lock is held on it (waited %d ms): %lld blocks moved, %lld given back online (%s)', '', ''),
     ('rust/crates/sift-pg-f1/src/store/space_relocation.rs', 'held by a snapshot that may still read them',
      'INFO', '%s "%s": %lld free blocks (%s) stay, held by a snapshot that may still read them', '', ''),
-    ('rust/crates/sift-pg-table/src/leaf/lock/tier1.rs', 'sift_table row locks use the lock manager of the server:',
+    ('rust/crates/sift-pg-table/src/leaf/lock/shared.rs', 'sift_table row locks use the lock manager of the server:',
      'WARNING', 'sift_table row locks use the lock manager of the server: %s', '', ''),
     ('rust/crates/sift-pg-f2-scope-maint/src/preagg/pdl/derived_bind/choose.rs', r'bound to base index \"{}\""',
      'NOTICE', 'bound to base index "%s"', '', ''),

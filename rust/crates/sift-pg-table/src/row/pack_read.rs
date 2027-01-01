@@ -153,14 +153,12 @@ fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftError> {
     }
     Ok(&bytes[from..to])
 }
-pub unsafe fn sift_rs_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> Result<bool, SiftError> {
-    unsafe {
-        if b.is_null() || row >= (*b).nrows {
-            return Ok(false);
-        }
-        let rb = row_bytes_slice(&*b, row)?;
-        Ok(u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]) == tid)
+pub(crate) unsafe fn row_pack_holds(b: &SiftRowPackBlkC, row: u32, tid: u64) -> Result<bool, SiftError> {
+    if row >= b.nrows {
+        return Ok(false);
     }
+    let rb = row_bytes_slice(b, row)?;
+    Ok(u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]) == tid)
 }
 pub unsafe fn sift_rs_row_pack_row(
     b: *const SiftRowPackBlkC,

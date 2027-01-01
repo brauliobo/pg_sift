@@ -210,8 +210,9 @@ fn is_hot(
     }
     t.read_tuple(tid, row)?;
     let attrs = indexed.attrs.cast();
-    Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple_ref()?.as_ptr().cast(), new.as_ptr().cast())?
-        != 0)
+    Ok(unsafe {
+        crate::table::f2::tuple::hot_unchanged(t.host(), attrs, row.tuple_ref()?.as_ptr().cast(), new.as_ptr().cast())
+    }? != 0)
 }
 /// Appends the row of `slot` as the successor of `old`; true when the indexes need no entry.
 fn update(
@@ -258,7 +259,7 @@ fn lock(
     loop {
         match claim(t, *tid, policy, failure)? {
             Claim::Refused(TM_UPDATED) if follow => {
-                let message = match follow_update(ptr::from_mut(failure).cast(), ptr::from_mut(tid).cast())? {
+                let message = match follow_update(failure, tid)? {
                     0 => continue,
                     1 => "tuple to be locked was already moved to another partition due to concurrent update",
                     _ => "could not serialize access due to concurrent update",

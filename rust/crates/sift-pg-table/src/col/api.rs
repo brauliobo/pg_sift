@@ -254,9 +254,10 @@ fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
     }
     hash_bytes(&buf)
 }
-unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut SiftColSchema {
+unsafe fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut SiftColSchema {
     unsafe {
         let n = defs.len();
+        let mcxt = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
         let s = host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true).cast::<SiftColSchema>();
         if s.is_null() {
             return ptr::null_mut();
@@ -332,46 +333,39 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
             write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
             return ptr::null_mut();
         }
-        schema_build_c(mcxt, slice)
+        schema_build_c(mcxt.as_ref(), slice)
     }
 }
-unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
-    let Some(sr) = (unsafe { s.as_ref() }) else {
-        return 0;
-    };
-    sr.cols().iter().filter(|d| (d.flags & flag) != 0).count() as i32
+fn schema_count_flag(s: Option<&SiftColSchema>, flag: u16) -> c_int {
+    s.map_or(0, |s| s.cols().iter().filter(|d| d.flags & flag != 0).count() as c_int)
 }
-pub unsafe fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {
-    unsafe { schema_count_flag(s, SIFT_COLD_FOUND) }
+pub fn sift_cschema_nconn(s: Option<&SiftColSchema>) -> c_int {
+    schema_count_flag(s, SIFT_COLD_FOUND)
 }
-pub unsafe fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
-    unsafe { schema_count_flag(s, SIFT_COLD_SCOPE) }
+pub fn sift_cschema_nscope(s: Option<&SiftColSchema>) -> c_int {
+    schema_count_flag(s, SIFT_COLD_SCOPE)
 }
-pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
-    unsafe {
-        let Some(sr) = s.as_ref() else {
-            return Vec::new();
-        };
-        if sr.ncols_raw() < 0 || (sr.ncols_raw() > 0 && sr.cols_ptr().is_null()) {
-            return Vec::new();
-        }
-        let cols = sr.cols();
-        let mut buf = Vec::with_capacity(12 + cols.len() * 24);
-        buf.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
-        buf.extend_from_slice(&(cols.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&sr.hash.to_le_bytes());
-        for d in cols {
-            push_disk_def(&mut buf, d, true);
-        }
-        buf
+pub unsafe fn cschema_serialize_vec(s: Option<&SiftColSchema>) -> Vec<u8> {
+    let Some(sr) = s else { return Vec::new() };
+    if sr.ncols_raw() < 0 || (sr.ncols_raw() > 0 && sr.cols_ptr().is_null()) {
+        return Vec::new();
     }
+    let cols = sr.cols();
+    let mut buf = Vec::with_capacity(12 + cols.len() * 24);
+    buf.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
+    buf.extend_from_slice(&(cols.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&sr.hash.to_le_bytes());
+    for d in cols {
+        push_disk_def(&mut buf, d, true);
+    }
+    buf
 }
 pub unsafe extern "C" fn sift_rs_cschema_serialize(
     s: *const SiftColSchema,
     out: *mut sift_abi::ffi::CStringInfoData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || si_append(out.cast(), &cschema_serialize_vec(s))) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || si_append(out.cast(), &cschema_serialize_vec(s.as_ref()))) }
 }
 pub unsafe extern "C" fn sift_cschema_parse(mcxt: *mut HostMemCtx, data: *const u8, len: usize) -> *mut SiftColSchema {
     unsafe {
@@ -435,7 +429,7 @@ pub unsafe extern "C" fn sift_cschema_parse(mcxt: *mut HostMemCtx, data: *const 
         if !valid {
             return ptr::null_mut();
         }
-        schema_build_c(mcxt, &defs)
+        schema_build_c(mcxt.as_ref(), &defs)
     }
 }
 const ARR_HDR: u64 = 16;

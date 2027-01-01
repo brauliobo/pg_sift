@@ -216,8 +216,8 @@ fn head_read<'a>(sr: Stream<'_>, cx: McxtRef<'a>) -> Result<&'a mut SegHeadC, Si
         }
         let mut rem_slen = slen;
         if scr.connected || scr.scoped {
-            hdr_ref.nconn = sift_cschema_nconn(scr);
-            hdr_ref.nscope = sift_cschema_nscope(scr);
+            hdr_ref.nconn = sift_cschema_nconn(Some(scr));
+            hdr_ref.nscope = sift_cschema_nscope(Some(scr));
             rem_slen = head_stamps(&sr, hdr_ref, &schema_buf, rem_slen)?;
         }
         if (sr.entry.flags & SIFT_SEG_CUTREC) != 0 {

@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             let mut reenc = 0u64;
             let mut preads = 0u64;
             let res = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
-                rel,
+                rel: &*rel,
                 store_p: store,
                 ts: st_ptr,
                 cd_p: cd.cast(),
@@ -99,14 +99,14 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                     None,
                 ));
             }
-            cdf_conflict_in_try(rel, pages, npages)?;
+            cdf_conflict_in_try(&*rel, pages, npages)?;
             crate::c::sift_host_free(ord);
             ord = ptr::null_mut();
             regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
             lo = 0;
         }
         cdf_compact_stage_try(cd.cast(), pressure)?;
-        cdf_conflict_in_try(rel, pages, npages)?;
+        cdf_conflict_in_try(&*rel, pages, npages)?;
         Ok(())
     }
 }
@@ -117,5 +117,5 @@ pub unsafe fn sift_rs_col_delta_stage_event(
     sub: u32,
     parent: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { cdf_stage_event_try(rel, st_ptr, ev, sub, parent) }
+    unsafe { cdf_stage_event_try(&*rel, st_ptr, ev, sub, parent) }
 }

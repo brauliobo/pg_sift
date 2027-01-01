@@ -113,15 +113,15 @@ const fn tid_hash(tid: u64) -> u32 {
 const fn row_hash(part_gen: u64, granule: u32, row: u16) -> u32 {
     fmix64(part_gen.wrapping_mul(SIFT_FIB64).wrapping_add(((granule as u64) << 16) | row as u64)) as u32
 }
-struct ChainPages {
-    rel: *mut HostRel,
+struct ChainPages<'a> {
+    rel: &'a HostRel,
     loc: RelFileLocator,
     part_id: u32,
     ver: u64,
     page: PageCopy,
 }
-impl ChainPages {
-    fn new(rel: *mut HostRel, part_id: u32, ver: u64) -> Self {
+impl<'a> ChainPages<'a> {
+    fn new(rel: &'a HostRel, part_id: u32, ver: u64) -> Self {
         Self { rel, loc: cdp_rel_loc(rel), part_id, ver, page: PageCopy::ZERO }
     }
     fn read(&mut self, blk: u32) -> Result<(), SiftError> {
@@ -149,7 +149,7 @@ impl ChainPages {
     }
 }
 struct Lookup<'a> {
-    pages: ChainPages,
+    pages: ChainPages<'a>,
     reverse: bool,
     target: &'a mut CSiftColDeltaTarget,
     ops: *const c_void,
@@ -205,7 +205,7 @@ impl Lookup<'_> {
         Ok(())
     }
 }
-fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Result<Rc<PointRun>, SiftError> {
+fn build_run(pages: &mut ChainPages<'_>, mut cur: PointCursor, key: RunKey) -> Result<Rc<PointRun>, SiftError> {
     cdp_note_build_run();
     let stop = cur.left & cur.left.saturating_sub(1);
     let limit = (cdp_work_mem_kb().saturating_mul(1024) / 4).min(1024 * 1024);
@@ -275,12 +275,7 @@ fn build_run(pages: &mut ChainPages, mut cur: PointCursor, key: RunKey) -> Resul
     }
     Ok(run)
 }
-pub unsafe fn sift_rs_col_delta_index_pages(
-    rel: *mut HostRel,
-    part_id: u32,
-    head: u32,
-    added: c_int,
-) -> Result<(), SiftError> {
+pub fn sift_rs_col_delta_index_pages(rel: &HostRel, part_id: u32, head: u32, added: c_int) -> Result<(), SiftError> {
     if sift_cache_limit_bytes() == 0 {
         return Ok(());
     }
@@ -302,7 +297,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_point(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     tv: *const c_void,
     ver: u64,

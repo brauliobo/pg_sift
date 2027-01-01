@@ -176,8 +176,8 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
         ));
     }
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+    let rname = crate::table::f2::leaf_fast::relation_name(rel);
     let mut seen: Vec<i16> = Vec::with_capacity(names.len());
     let mut out = String::new();
     for name in names {
@@ -201,7 +201,7 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
             ));
         }
         seen.push(att);
-        let typid = crate::table::f2::leaf_fast::tuple_attr(i64::from(att), desc.cast())?.typid as u32;
+        let typid = crate::table::f2::leaf_fast::tuple_attr(i64::from(att), desc)?.typid as u32;
         let lt_opr = crate::table::f2::pg::less_operator(typid)?;
         if lt_opr == INVALID_OID {
             return Err(raise_pg_err(
@@ -310,7 +310,7 @@ pub fn key_order_notice_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> R
     let st = tbl_rel(rel)?;
     let mut ks = CSiftTblKeyState::default();
     key_state_rs(rel, st, &mut ks)?;
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+    let rname = crate::table::f2::leaf_fast::relation_name(rel);
     let sp = spec.to_string_lossy();
     let first = sp.split(',').next().unwrap_or(&sp);
     let mb = (crate::table::f2::pg::blocks(rel_ptr)? as f64) * (BLCKSZ as f64) / (1024.0 * 1024.0);
@@ -507,8 +507,7 @@ pub unsafe extern "C" fn sift_table_space_rs(fcinfo: *mut sift_abi::HostCallInfo
                     fs[1] as i64,
                     i64::from(MAX_BLOCK_NUMBER) - (next_vb as i64),
                 ];
-                let out =
-                    crate::table::f2::tuple::integer_row(6, fcinfo.cast(), vals.as_ptr().cast::<u8>().cast_mut())?;
+                let out = crate::table::f2::tuple::integer_row(fcinfo, &vals)?;
                 Ok(out as usize)
             })();
             let _ = crate::table::f2::pg::close_table(rel, ACCESS_SHARE_LOCK);

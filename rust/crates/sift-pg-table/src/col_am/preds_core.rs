@@ -177,12 +177,11 @@ pub const fn like_prefix_exact(pat: &[u8], rest: usize) -> bool {
 pub fn like_pred_impl(
     k: &mut CColKeys,
     p: &mut SiftColPred,
-    v: *mut SiftColValue,
+    vr: &mut SiftColValue,
     starts_with: bool,
     infix: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let vr = &mut *v;
         let (pat_ptr, len) = (vr.v.s, vr.len as usize);
         let pat =
             if pat_ptr.is_null() || len == 0 { &[] } else { sift_pg_base::guard::opt_slice(pat_ptr.cast::<u8>(), len) };
@@ -209,7 +208,7 @@ pub fn like_pred_impl(
                 vr.len = run;
                 p.op = SIFT_COL_CMP_CONTAINS;
                 p.nvals = 1;
-                p.vals = v.cast_const();
+                p.vals = ptr::from_ref(vr);
                 k.recheck |= (shape as u32) != SIFT_LIKE_CONTAINS;
                 return Ok(());
             }
@@ -222,16 +221,15 @@ pub fn like_pred_impl(
         vr.len = n as u32;
         p.op = if !starts_with && rest == len { SIFT_COL_CMP_EQ } else { SIFT_COL_CMP_PREFIX };
         p.nvals = 1;
-        p.vals = v.cast_const();
+        p.vals = ptr::from_ref(vr);
         if !like_prefix_exact(pat, rest) {
             k.recheck = true;
         }
         Ok(())
     }
 }
-pub fn not_like_pred_impl(p: &mut SiftColPred, v: *mut SiftColValue) -> Result<(), sift_host::SiftError> {
+pub fn not_like_pred_impl(p: &mut SiftColPred, vr: &mut SiftColValue) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let vr = &mut *v;
         let (pat_ptr, len) = (vr.v.s, vr.len as usize);
         let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
         let mut litlen = 0u32;
@@ -241,7 +239,7 @@ pub fn not_like_pred_impl(p: &mut SiftColPred, v: *mut SiftColValue) -> Result<(
         vr.len = litlen;
         p.op = if (shape as u32) == SIFT_LIKE_CONTAINS { SIFT_COL_CMP_NOTCONTAINS } else { SIFT_COL_CMP_NE };
         p.nvals = 1;
-        p.vals = v.cast_const();
+        p.vals = ptr::from_ref(vr);
         Ok(())
     }
 }
@@ -411,7 +409,7 @@ fn common_constants(def: &SiftColDef, cut: &mut SiftColPred, by: &SiftColPred) -
                 }
             }
         }
-        Ok(commit_narrowed_vals(cut, kept, m, ncut))
+        Ok(commit_narrowed_vals(cut, sift_pg_base::guard::opt_slice_mut(kept.cast(), ncut), m))
     }
 }
 pub(super) fn deconstruct_array_arg(arg: usize) -> Result<(u32, *mut usize, *mut bool, usize), sift_host::SiftError> {
@@ -433,13 +431,17 @@ fn numeric_round_bounds(scale: c_int, datum: usize) -> Result<Option<(i64, i64)>
         Ok(Some((down, up)))
     }
 }
-fn commit_narrowed_vals(pred: &mut SiftColPred, kept: *mut SiftColValue, m: usize, orig_n: usize) -> bool {
-    if m == 0 || m == orig_n {
-        unsafe { sift_r3_pred_pfree(kept.cast()) };
+unsafe fn commit_narrowed_vals(
+    pred: &mut SiftColPred,
+    kept: &mut [core::mem::MaybeUninit<SiftColValue>],
+    m: usize,
+) -> bool {
+    if m == 0 || m == kept.len() {
+        unsafe { sift_r3_pred_pfree(kept.as_mut_ptr().cast()) };
         return m > 0;
     }
     pred.nvals = m as i32;
-    pred.vals = kept.cast_const();
+    pred.vals = kept.as_ptr().cast();
     true
 }
 #[inline]
@@ -467,7 +469,7 @@ fn bounded_constants(list: &mut SiftColPred, bound: &SiftColPred) -> Result<bool
                 m += 1;
             }
         }
-        Ok(commit_narrowed_vals(list, kept, m, n))
+        Ok(commit_narrowed_vals(list, sift_pg_base::guard::opt_slice_mut(kept.cast(), n), m))
     }
 }
 pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sift_host::SiftError> {

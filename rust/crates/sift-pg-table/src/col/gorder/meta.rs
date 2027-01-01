@@ -57,19 +57,17 @@ pub struct SiftCGOrdZonesC {
     pub nsb: u32,
     pub rows: u64,
 }
-pub unsafe fn sift_cgord_leaf_text(d: *const SiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    let dr = unsafe { &*d };
+pub fn sift_cgord_leaf_text(dr: &SiftColDef) -> bool {
     dr.col_type == SIFT_COLT_TEXT && dr.store == SIFT_COLS_STR
 }
-pub unsafe extern "C" fn sift_cgord_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe extern "C" fn sift_cgord_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
-        if d.is_null() || !sift_crun_leaf_ok(s, d) {
+        let Some(dr) = d.as_ref() else {
+            return false;
+        };
+        if !sift_crun_leaf_ok(dr) {
             return false;
         }
-        let dr = &*d;
         matches!(
             dr.col_type,
             SIFT_COLT_INT2
@@ -81,31 +79,24 @@ pub unsafe extern "C" fn sift_cgord_leaf_ok(s: *const SiftColSchema, d: *const S
         )
     }
 }
-pub unsafe fn sift_cgord_leaf_numeric(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    unsafe { (*d).col_type == SIFT_COLT_NUMERIC && sift_crun_leaf_ok(s, d) }
+pub unsafe fn sift_cgord_leaf_numeric(d: &SiftColDef) -> bool {
+    d.col_type == SIFT_COLT_NUMERIC && unsafe { sift_crun_leaf_ok(d) }
 }
 pub unsafe extern "C" fn sift_cgord_leaf_array_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     unsafe {
-        if d.is_null() {
+        let Some(dr) = d.as_ref() else {
             return false;
-        }
-        if sift_cgord_leaf_ok(s, d) || sift_cgord_leaf_numeric(s, d) {
+        };
+        if sift_cgord_leaf_ok(s, dr) || sift_cgord_leaf_numeric(dr) {
             return true;
         }
-        let dr = &*d;
         let has_path = def_has_path(dr);
-        let is_text = sift_cgord_leaf_text(d);
+        let is_text = sift_cgord_leaf_text(dr);
         dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && !has_path && (dr.flags & SIFT_COLD_LOSSY) == 0 && is_text
     }
 }
-pub unsafe fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    let col_type = unsafe { (*d).col_type };
+pub fn sift_cgord_leaf_time(d: &SiftColDef) -> bool {
+    let col_type = d.col_type;
     matches!(col_type, SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ)
 }
 pub fn sift_cgord_layout_pick(want: u8, _nvals: u32) -> c_int {
@@ -180,12 +171,9 @@ pub unsafe fn sift_cgord_layout_parse(
                 return c"empty column list".as_ptr();
             }
             let mut on = [false; SIFT_COL_MAX_COLS];
-            let mut nul = Vec::with_capacity(list.len() + 1);
-            nul.extend_from_slice(list.as_bytes());
-            nul.push(0);
             let err = resolve_leaf_list_c(
-                nul.as_ptr().cast::<c_char>(),
-                s,
+                list.as_bytes(),
+                s.as_ref(),
                 names,
                 on.as_mut_ptr(),
                 |sc, def| sift_cgord_leaf_ok(sc, def),

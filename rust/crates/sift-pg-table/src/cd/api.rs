@@ -75,7 +75,7 @@ pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64
 pub unsafe extern "C" fn sift_partition_check(r: *mut sift_abi::HostRel, e: *const SiftPartitionEntry) {
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
-            crate::leaf::cd_disk::cdxl_check_try(r, e.cast())?;
+            crate::leaf::cd_disk::cdxl_check_try(&*r, e.cast())?;
             let rel = sift_pg_base::pg::vacuum::VacuumRel::new(r);
             Ok(crate::leaf::vac::oldest::check_partition_oldest(rel, &*e.cast())?)
         })

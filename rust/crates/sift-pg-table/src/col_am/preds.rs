@@ -445,11 +445,11 @@ pub unsafe fn sift_rs_col_key_preds(
                     }
                     sift_pg_base::host_result!(sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument, v))?;
                     if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {
-                        like_pred_impl(k, p, v, kv.sk_strategy == COL_STRAT_STARTS_WITH, k.infix)?;
+                        like_pred_impl(k, p, &mut *v, kv.sk_strategy == COL_STRAT_STARTS_WITH, k.infix)?;
                         continue;
                     }
                     if kv.sk_strategy == COL_STRAT_NOT_LIKE {
-                        not_like_pred_impl(p, v)?;
+                        not_like_pred_impl(p, &mut *v)?;
                         continue;
                     }
                     p.op = strategy_op(kv.sk_strategy);

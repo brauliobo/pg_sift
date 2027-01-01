@@ -1,26 +1,16 @@
 use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
-use core::ffi::{c_int, c_void};
+use crate::leaf::scan::sc_page_try;
+use core::ffi::c_void;
 use core::ptr;
-use sift_pg_base::c::sift_host_free;
 use sift_table_am::page_sample::{
     PageRowBuffer, SAMPLE_INVALID_BLOCK, SAMPLE_INVALID_OFFSET, SAMPLE_MAX_BLOCK, SampleSpanCollector, SampleSpanMap,
     part_needs_sparse_refine,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSamplePartInfo {
-    pub part_id: u32,
-    pub desc: sift_pg_base::abi::sift_types::CSiftPartDesc,
-    pub nrows: u64,
-    pub tid_min: u64,
-    pub tid_max: u64,
-}
 #[derive(Debug)]
 pub struct SiftTblF2PageRs {
     pub rows: PageRowBuffer<PageRowEntry>,
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut crate::types::CSiftF2Store,
-    pub vis: *mut c_void,
     pub delta: *mut c_void,
     pub tid_scan: *mut c_void,
     pub owner: *mut c_void,
@@ -47,8 +37,8 @@ pub struct SiftTblF2SampleRs {
 }
 use crate::host::{sift_f2_gbuf_unhold, sift_f2_tid_scan_view};
 use crate::leaf::page_smp::{
-    PgLoadVisitReq, pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_collect_parts_try,
-    smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
+    pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_next_block_try, smp_next_tuple_try,
+    smp_sparse_part_try, virtual_blocks,
 };
 /* =========================================================================
  * table/f2/page.c
@@ -61,88 +51,48 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
         pg_mcxt_reset(pg.patch_cx);
     }
 }
-pub unsafe fn sift_rs_pg_push_row(
-    pg_ptr: *mut SiftTblF2PageRs,
-    off: u16,
-    row: u16,
-    gb: *mut c_void,
-    pm: *mut c_void,
-    gm: *const c_void,
-) {
-    let pg = unsafe { &mut *pg_ptr };
-    pg.rows.push(PageRowEntry { off, row, gb, pm, gm });
-}
-pub unsafe fn sift_rs_tbl_f2_page_open(
-    scan: *mut sift_abi::HostScan,
+pub(crate) unsafe fn sift_rs_tbl_f2_page_open(
+    rel: &sift_abi::HostRel,
     store: *mut crate::types::CSiftF2Store,
-    vis: *mut c_void,
     delta: *mut c_void,
-    parent: *mut sift_abi::HostMemCtx,
-    rowcx: *mut sift_abi::HostMemCtx,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let (rel, owner, tid_scan, patch_cx) = unsafe { pg_open_state_try(scan, store, delta, parent.cast()) }?;
-    let pg = Box::new(SiftTblF2PageRs {
+    parent: &sift_abi::HostMemCtx,
+    rowcx: &sift_abi::HostMemCtx,
+) -> Result<Box<SiftTblF2PageRs>, sift_host::SiftError> {
+    let (owner, tid_scan, patch_cx) = unsafe { pg_open_state_try(rel, store, delta, parent) }?;
+    Ok(Box::new(SiftTblF2PageRs {
         rows: PageRowBuffer::new(),
-        rel,
+        rel: rel.as_ptr(),
         store,
-        vis,
         delta,
         tid_scan,
         owner,
-        rowcx,
+        rowcx: rowcx.as_ptr(),
         patch_cx,
         pdel: ptr::null_mut(),
         pdel_part: 0,
         sample: None,
-    });
-    *out = Box::into_raw(pg).cast();
-    Ok(())
+    }))
 }
-pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut SiftTblF2PageRs) {
-    if pg_ptr.is_null() {
-        return;
-    }
-    let Some(mut pg) = (unsafe { sift_pg_base::guard::take_raw_box(pg_ptr) }) else {
-        return;
-    };
+pub(crate) unsafe fn sift_rs_tbl_f2_page_end(mut pg: Box<SiftTblF2PageRs>) {
     page_clear_rows(&mut pg);
     let owner = pg.owner;
     drop(pg);
     unsafe { pg_mcxt_delete(owner.cast()) };
 }
-fn page_load_impl(
+pub(crate) unsafe fn page_load_impl(
     pg: &mut SiftTblF2PageRs,
+    vis: &core::cell::RefCell<crate::types::CSiftTblVis>,
     vblock: u32,
-    offsets: *const u16,
-    noffsets: c_int,
+    offsets: Option<&[u16]>,
 ) -> Result<(), sift_host::SiftError> {
     page_clear_rows(pg);
-    let pg_ptr: *mut c_void = core::ptr::from_mut(pg).cast();
-    {
-        unsafe {
-            pg_load_visit_try(PgLoadVisitReq {
-                pg: pg_ptr,
-                rel: pg.rel,
-                vis: pg.vis.cast(),
-                delta: pg.delta,
-                ts: pg.tid_scan,
-                ow: pg.owner,
-                pcx: pg.patch_cx,
-                pdel: &mut pg.pdel,
-                pp: &mut pg.pdel_part,
-                vb: vblock,
-                offs: offsets,
-                no: noffsets,
-            })
-        }
-    }?;
+    unsafe { pg_load_visit_try(pg, vis, vblock, offsets) }?;
     pg.rows.sort_by_offset(|r| r.off);
     Ok(())
 }
-fn page_emit_impl(
+pub(crate) unsafe fn page_emit_impl(
     pg: Option<&mut SiftTblF2PageRs>,
-    slot: *mut sift_abi::HostSlot,
+    slot: &sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         pg_clear_slot(slot);
@@ -153,7 +103,7 @@ fn page_emit_impl(
             return Ok(false);
         };
         pg_emit_try(
-            crate::f2::slot_fetch::SlotStoreTarget { slot, rel: pg.rel, store: pg.store, rowcx: pg.rowcx },
+            crate::f2::slot_fetch::SlotStoreTarget { slot, rel: &*pg.rel, store: pg.store, rowcx: &*pg.rowcx },
             crate::f2::slot_fetch::SlotDeltaCtx { gb: ent.gb, map: ent.pm, gm: ent.gm },
             ent.row,
         )?;
@@ -161,103 +111,46 @@ fn page_emit_impl(
         Ok(true)
     }
 }
-fn get_scan_page<'a>(
-    scan: *mut sift_abi::HostScan,
-    create: bool,
-) -> Result<Option<&'a mut SiftTblF2PageRs>, sift_host::SiftError> {
-    let page = unsafe { crate::leaf::scan::sc_page_try(scan, create) }?;
-    Ok(unsafe { page.cast::<SiftTblF2PageRs>().as_mut() })
-}
-fn get_scan_page_or_create<'a>(scan: *mut sift_abi::HostScan) -> Result<&'a mut SiftTblF2PageRs, sift_host::SiftError> {
-    get_scan_page(scan, true)?.ok_or_else(|| sift_host::SiftError::invalid("scan page missing after create"))
-}
-pub unsafe fn sift_rs_tbl_f2_scan_page_view(
-    scan: *mut sift_abi::HostScan,
-    owner_out: &mut *mut c_void,
-    view_out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    let pg = get_scan_page_or_create(scan)?;
-    unsafe {
-        *owner_out = pg.owner;
-        *view_out = sift_f2_tid_scan_view(pg.tid_scan.cast());
-    }
-    Ok(())
-}
-pub fn sift_rs_tbl_f2_scan_page_store(
-    scan: *mut sift_abi::HostScan,
-    store_out: &mut *mut crate::types::CSiftF2Store,
-) -> Result<(), sift_host::SiftError> {
-    let pg = get_scan_page_or_create(scan)?;
-    *store_out = pg.store;
-    Ok(())
-}
-pub fn sift_rs_tbl_f2_scan_page_load(
-    scan: *mut sift_abi::HostScan,
-    vblock: u32,
-    offsets: *const u16,
-    noffsets: c_int,
-) -> Result<(), sift_host::SiftError> {
-    let pg = get_scan_page_or_create(scan)?;
-    page_load_impl(pg, vblock, offsets, noffsets)
-}
-pub fn sift_rs_tbl_f2_scan_page_emit(
-    scan: *mut sift_abi::HostScan,
-    slot: *mut sift_abi::HostSlot,
-    emitted_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let pg = get_scan_page(scan, false)?;
-    let ok = page_emit_impl(pg, slot)?;
-    *emitted_out = ok;
-    Ok(())
-}
-/* =========================================================================
- * table/f2/sample.c
- * ========================================================================= */
 unsafe fn sample_span_push_cb(ctx: *mut c_void, lo: u32, hi: u32) -> bool {
     let col = unsafe { &mut *ctx.cast::<SampleSpanCollector>() };
     col.push(lo, hi);
     col.at_cap()
 }
-fn sample_init_rs(scan: *mut sift_abi::HostScan, sm: &mut SiftTblF2SampleRs) -> Result<(), sift_host::SiftError> {
+unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Result<(), sift_host::SiftError> {
     unsafe {
         sm.blk = SAMPLE_INVALID_BLOCK;
-        let (mut rel, mut store, mut parts_ptr) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut nparts: c_int = 0;
-        smp_collect_parts_try(scan, &mut rel, &mut store, &mut parts_ptr, &mut nparts)?;
-        let parts = if !parts_ptr.is_null() {
-            let v = crate::guard::opt_slice(parts_ptr, nparts.max(0) as usize).to_vec();
-            sift_host_free(parts_ptr);
-            v
-        } else {
-            Vec::new()
-        };
-        let mut col = SampleSpanCollector::with_capacity(parts.len().max(1));
+        let rel = &*pg.rel;
+        let view: &crate::types::CSiftPlanSnapshot = &*sift_f2_tid_scan_view(pg.tid_scan.cast()).cast();
+        let mut col = SampleSpanCollector::with_capacity(view.total_nparts().max(1));
         let mut loose = false;
-        for d in &parts {
-            if d.nrows == 0 {
-                continue;
-            }
-            if d.tid_max == 0 {
-                loose = true;
-                break;
-            }
-            let lo = d.tid_min >> 16;
-            let hi = (d.tid_max >> 16).min(u64::from(SAMPLE_MAX_BLOCK - 1));
-            if lo >= u64::from(SAMPLE_MAX_BLOCK) {
-                continue;
-            }
-            if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
-                smp_sparse_part_try(
-                    rel,
-                    store,
-                    d.part_id,
-                    core::ptr::from_ref(&d.desc).cast(),
-                    (lo as u32, hi as u32),
-                    (&raw mut col).cast(),
-                    sample_span_push_cb,
-                )?;
-            } else {
-                col.push(lo as u32, hi as u32);
+        'partitions: for i in 0..view.npartitions() {
+            let pid = (*view.partitions.add(i)).part_id as u32;
+            for d in &view.parts_vec(rel, i)? {
+                if d.nrows == 0 {
+                    continue;
+                }
+                if d.tid_max == 0 {
+                    loose = true;
+                    break 'partitions;
+                }
+                let lo = d.tid_min >> 16;
+                let hi = (d.tid_max >> 16).min(u64::from(SAMPLE_MAX_BLOCK - 1));
+                if lo >= u64::from(SAMPLE_MAX_BLOCK) {
+                    continue;
+                }
+                if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
+                    smp_sparse_part_try(
+                        rel,
+                        pg.store,
+                        pid,
+                        ptr::from_ref(d).cast(),
+                        (lo as u32, hi as u32),
+                        (&raw mut col).cast(),
+                        sample_span_push_cb,
+                    )?;
+                } else {
+                    col.push(lo as u32, hi as u32);
+                }
             }
         }
         if loose {
@@ -273,59 +166,51 @@ fn sample_init_rs(scan: *mut sift_abi::HostScan, sm: &mut SiftTblF2SampleRs) -> 
     }
 }
 pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
-    scan: *mut sift_abi::HostScan,
-    scanstate: *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    scan: &mut sift_abi::HostScan,
+    scanstate: &mut sift_pg_sys::pg::SampleScanState,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let pg = get_scan_page_or_create(scan)?;
+        let (pg, vis) = sc_page_try(scan)?;
         let sm = match pg.sample.as_mut() {
             Some(sm) => sm,
             None => {
                 let mut sm = Box::new(SiftTblF2SampleRs::default());
-                sample_init_rs(scan, &mut sm)?;
+                sample_init_rs(pg, &mut sm)?;
                 pg.sample.insert(sm)
             }
         };
         if sm.map.nblocks == 0 {
             sm.blk = SAMPLE_INVALID_BLOCK;
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
-        let (mut has_cb, mut pos) = (false, SAMPLE_INVALID_BLOCK);
-        smp_next_block_try(scanstate, sm.map.nblocks, &mut has_cb, &mut pos)?;
-        if !has_cb {
-            if sm.pos < sm.map.nblocks {
-                pos = sm.pos;
+        let pos = smp_next_block_try(scanstate, sm.map.nblocks)?.unwrap_or_else(|| {
+            let pos = sm.pos;
+            if pos < sm.map.nblocks {
                 sm.pos += 1;
-            } else {
-                pos = SAMPLE_INVALID_BLOCK;
             }
-        }
+            pos
+        });
         if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
             sm.blk = SAMPLE_INVALID_BLOCK;
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let blk = sm.map.vblock_at(pos);
         sm.blk = blk;
-        page_load_impl(pg, blk, ptr::null(), -1)?;
+        page_load_impl(pg, vis, blk, None)?;
         let max_off = pg.rows.max_offset(|r| r.off);
         if let Some(sm) = pg.sample.as_mut() {
             sm.max = max_off;
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
-    scan: *mut sift_abi::HostScan,
-    scanstate: *mut c_void,
-    slot: *mut sift_abi::HostSlot,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+    scan: &mut sift_abi::HostScan,
+    scanstate: &mut sift_pg_sys::pg::SampleScanState,
+    slot: &sift_abi::HostSlot,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let pg = get_scan_page_or_create(scan)?;
+        let (pg, _) = sc_page_try(scan)?;
         let Some(sm) = pg.sample.as_ref() else {
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
                 msg: "sample state not initialized".to_owned(),
@@ -333,17 +218,13 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
         };
         let (blk, max_off) = (sm.blk, sm.max);
         loop {
-            let mut off = SAMPLE_INVALID_OFFSET;
-            (smp_next_tuple_try(scanstate, blk, max_off, &mut off))?;
+            let off = smp_next_tuple_try(scanstate, blk, max_off)?;
             if off == SAMPLE_INVALID_OFFSET {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
             sift_pg_base::pg::check_interrupts()?;
             if pg.rows.seek_offset(off, |r| r.off) {
-                let emitted = page_emit_impl(Some(pg), slot)?;
-                *ok_out = emitted;
-                return Ok(());
+                return page_emit_impl(Some(pg), slot);
             }
         }
     }

@@ -379,7 +379,6 @@ unsafe fn plain_load(
                 "The global order of leaf {pcol} has a compact chunk {c} under positions."
             )));
         }
-        let mcxt = seg.mcxt;
         let mut bytes = seg.memory().zeroed_slice::<u8>(kl + al + SIFT_COL_PAD)?;
         seg.read(pgr.at + u64::from(d.off), &mut bytes[..kl + al])?;
         let raw = bytes.leak().as_mut_ptr();
@@ -404,7 +403,6 @@ unsafe fn plain_load(
             })
         } else {
             sift_cgord_decode(SiftCgordDecodeArgs {
-                mcxt,
                 kb: raw,
                 klen: d.klen,
                 ab: raw.add(kl),

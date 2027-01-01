@@ -57,8 +57,7 @@ pub(crate) fn declared_paths_rs(
 ) -> Result<Option<std::ffi::CString>, SiftError> {
     let rel_ptr = rel.as_ptr();
     let descriptor = super::seal::descriptor(rel);
-    let desc = ptr::from_ref(descriptor).cast_mut();
-    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+    let natts = crate::table::f2::leaf_fast::natts(descriptor);
     let mut specs: Vec<Option<String>> = vec![None; natts];
     let reloid = sift_cat_oid_rs(c"table_paths")?;
     if reloid != INVALID_OID {
@@ -148,17 +147,20 @@ pub(crate) fn layout_build_rs<'a>(
     cxt: &'a HostMemCtx,
     paths: Option<&CStr>,
 ) -> Result<&'a TableLayout, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let cxt_ptr = cxt.as_ptr();
     let descriptor = super::seal::descriptor(rel);
-    let desc = ptr::from_ref(descriptor).cast_mut();
-    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+    let natts = crate::table::f2::leaf_fast::natts(descriptor);
     // SAFETY: all layout storage is borrowed from cxt and returned with its lifetime.
     let cx = unsafe { McxtRef::from_raw(cxt_ptr) };
     let leaf_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
     let first_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
     let shred = if let Some(p) = paths {
-        crate::table::f2::pg::shred_create(cxt_ptr.cast(), desc.cast(), p.as_ptr().cast_mut(), natts as i32)?
+        crate::table::f2::pg::shred_create(
+            cxt_ptr.cast(),
+            ptr::from_ref(descriptor).cast_mut().cast(),
+            p.as_ptr().cast_mut(),
+            natts as i32,
+        )?
     } else {
         ptr::null_mut()
     };
@@ -233,11 +235,9 @@ pub(crate) fn layout_build_rs<'a>(
         ..SiftColDef::default()
     };
     n += 1;
-    // SAFETY: C string literal.
-    let lim = unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), SIFT_COL_MAX_COLS as i64) } as usize;
+    let lim = sift_pg_base::c::limit_of(c"col_leaves", SIFT_COL_MAX_COLS as i64) as usize;
     if n > lim {
-        // SAFETY: `rel` is open.
-        let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+        let rname = crate::table::f2::leaf_fast::relation_name(rel);
         let extra_msg = if npath > 0 { " and its declared paths hold the rest" } else { "" };
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -321,7 +321,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
         let is_key = crate::dml::stor_direct::col_key_attr(rel, def.attno, schema, def)?;
         let is_run = (def.col_type == SIFT_COLT_TIMESTAMP || def.col_type == SIFT_COLT_TIMESTAMPTZ)
             // SAFETY: `schema` and `def` are live.
-            && unsafe { sift_crun_leaf_ok(schema, def) };
+            && unsafe { sift_crun_leaf_ok(def) };
         spec.set[c] = is_key;
         spec.pres[c] = is_key;
         spec.run[c] = is_run;
@@ -374,10 +374,10 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
             let res = (|| -> Result<(), SiftError> {
                 crate::table::f2::pg::require_table(r)?;
                 let attno = crate::table::f2::pg::attnum(col_p.cast(), relid)?;
-                let desc = crate::table::f2::leaf_fast::relation_desc(r.cast());
-                let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
+                let desc = crate::table::f2::leaf_fast::relation_desc(&*r);
+                let natts = crate::table::f2::leaf_fast::natts(desc);
                 let typid = if attno > 0 {
-                    crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?.typid as u32
+                    crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?.typid as u32
                 } else {
                     INVALID_OID
                 };
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                     let r2 = (|| -> Result<(), SiftError> {
                         let ad = crate::table::f2::pg::shred_create(
                             cx.cast(),
-                            desc.cast(),
+                            ptr::from_ref(desc).cast_mut().cast(),
                             spec_p.cast_mut(),
                             natts as i32,
                         )?;
@@ -503,11 +503,11 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
     }
 }
 pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(rel: &HostRel) -> Result<bool, SiftError> {
-    Ok(crate::table::f2::tuple::load_restrictions(rel.as_ptr().cast(), true)? != 0)
+    Ok(crate::table::f2::tuple::load_restrictions(rel, true)? != 0)
 }
 pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<Option<&'static CStr>, SiftError> {
     let rel_ptr = rel.as_ptr();
-    if crate::table::f2::tuple::has_triggers(rel_ptr.cast())? != 0 {
+    if crate::table::f2::tuple::has_triggers(rel)? != 0 {
         return Ok(Some(c"a trigger or a foreign key can read the table"));
     }
     // SAFETY: `rel` is open.
@@ -518,7 +518,7 @@ pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<Option<&'static CStr>, Si
     if unsafe { sift_tbl_decoded(rel_ptr) } {
         return Ok(Some(c"a logical slot of the database decodes every table"));
     }
-    Ok(match crate::table::f2::tuple::load_restrictions(rel_ptr.cast(), false)? {
+    Ok(match crate::table::f2::tuple::load_restrictions(rel, false)? {
         1 => Some(c"a default, a check or a domain of the table calls a function of the user"),
         2 => Some(c"a unique index checks the rows of the load"),
         3 => Some(c"an exclusion constraint checks the rows of the load"),

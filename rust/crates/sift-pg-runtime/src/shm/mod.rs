@@ -13,7 +13,6 @@ pub mod retired;
 #[cfg(feature = "host-pg")]
 pub mod segments;
 #[cfg(feature = "host-pg")]
-pub mod tbl_fast_intent;
 #[cfg(feature = "host-pg")]
 pub mod tbl_vm_lease;
 #[cfg(feature = "host-pg")]

@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_col_delta_data_head(d: *mut CSiftColDeltaDiskReade
     unsafe {
         let dr = &*d;
         crate::common::tbl_pg_out(dr.rel, INVALID_BLOCK_NUMBER, |o| {
-            crate::leaf::cd_exec::cdp_read_dir_head_try(dr.rel, dr.part_id, dr.snap_manifest_ver, tv.cast(), o)
+            crate::leaf::cd_exec::cdp_read_dir_head_try(&*dr.rel, dr.part_id, dr.snap_manifest_ver, tv.cast(), o)
         })
     }
 }
@@ -49,7 +49,7 @@ pub unsafe fn sift_col_delta_point(
 ) {
     unsafe {
         sift_pg_cd_phase_visit(1);
-        crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_point(r.cast(), p, tv, v, t, o, c));
+        crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_point(&*r.cast(), p, tv, v, t, o, c));
     }
 }
 pub unsafe fn sift_col_delta_scan_begin(

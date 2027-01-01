@@ -1,7 +1,11 @@
+pub mod directory;
 pub mod esc;
 pub mod esc_state;
+pub mod fast_intent;
 pub mod mxid;
+pub mod ovf;
 pub mod spill;
+pub mod stripe;
 pub mod tier1;
 pub mod touched;
 
@@ -10,6 +14,9 @@ pub use esc::{
     SIFT_F2_ROW_2PC_LOCK_BLKNO, SIFT_FAST_SHARDS, SIFT_LOCK_PART_KEY_BASE, SIFT_LOCK_REL_KEY_BLKNO,
     SIFT_ROWLOCK_ESCALATE_AT, SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_REL_ROW_CAP, SIFT_ROWLOCK_RETRY_ROWS,
     esc_coarse_modes, esc_intent_modes, esc_modes_conflict,
+};
+pub use stripe::{
+    OvfChunkDir, OvfHashPage, OvfRoot, PageKind, Pages, Rehash, RowLockChunk, RowLockCount, Slot, StripeMut, StripeRef,
 };
 pub use tier1::{
     LockConflictMatrix, LockTupleMode, RowLockEntry, RowLockHolder, RowLockKey, RowLockPeek, SIFT_ROWLOCK_BUCKETS,

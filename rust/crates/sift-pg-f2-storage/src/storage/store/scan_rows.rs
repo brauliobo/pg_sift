@@ -377,11 +377,8 @@ pub(crate) unsafe fn granule_batch(p: *mut CSiftStorePart, b: *mut CScanBatchVie
         let mut bscores: *mut f32 = ptr::null_mut();
         if table && !need_tids_early {
             let mut vis = [0u64; SIFT_DV_MASK_WORDS];
-            super::op_dispatch_scan::visible_granule(
-                (&raw const s.tvis).cast_mut().cast(),
-                r.gb.cast(),
-                vis.as_mut_ptr().cast(),
-            )?;
+            let tvis = &raw mut (*(*p).s).tvis;
+            super::op_dispatch_scan::visible_granule(tvis.cast(), r.gb.cast(), vis.as_mut_ptr().cast())?;
             for w in 0..nw {
                 candidates[w] &= vis[w];
             }
@@ -473,6 +470,7 @@ pub(crate) unsafe fn granule_batch(p: *mut CSiftStorePart, b: *mut CScanBatchVie
             write_batch(b, p, r, bscores, n, true);
             return Ok(true);
         }
+        let s = &*(*p).s;
         store_ensure_want_chunks(p, s.out_want, !o.tids_unneeded)?;
         r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(r.gb)? };
         let want = crate::guard::opt_slice(s.out_want, (*s.store).ncols.max(0) as usize);

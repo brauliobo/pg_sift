@@ -103,7 +103,7 @@ fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
     c.call()
 }
 /* ---- Subtransaction test cases ---- */
-fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
+fn row_pack_case(rel: &HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
     unsafe {
         let kinds: [u8; 4] = [SIFT_CELL_INT as u8, 7, SIFT_CELL_INT as u8, SIFT_CELL_INT as u8];
         let widths: [u8; 4] = [8, 8, 64, 3];
@@ -167,15 +167,13 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             schema[1] = 1;
             let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
-            let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
-            commit_add_part(rel, &d)?;
-            return check_keys_call(rel);
+            let (d, _) = write_part_desc(rel.as_ptr(), 1, 0, 1, &secs)?;
+            commit_add_part(rel.as_ptr(), &d)?;
+            return check_keys_call(rel.as_ptr());
         }
         let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_ROW_PACK, &s)];
-        let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-        let rc = requests::ReadBlock { relation: (rel).cast(), part: (part).cast(), block: 0, ..Default::default() }
-            .run()?;
-        let blk = rc.data;
+        let (_, part) = write_part_desc(rel.as_ptr(), 1, 1, 1, &secs)?;
+        let blk = sift_pg_table::row::orch::row_pack_read_block_rs(rel, &*part.cast(), 0)?;
         let mut row_ptr = ptr::null_mut();
         crate::guard::call_host(|eb| sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, eb))?;
         let mut cell = [0u64; 5];
@@ -228,8 +226,8 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     unaligned.push(0u8);
     unaligned.extend_from_slice(&ref_bytes);
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut out_datum = 0usize;
-    unsafe { sift_rs_tbl_blob_read(rel, unaligned[1..].as_ptr().cast(), ref_bytes.len() as u32, cx, &mut out_datum) }
+    // SAFETY: `rel` is open and `cx` is the current memory context.
+    unsafe { sift_rs_tbl_blob_read(&*rel, Some(&unaligned[1..]), &*cx.cast()) }.map(|_| ())
 }
 fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranuleView) {
     let h = CGranuleHeader { magic: 0, nrows, nchunks: 2, _pad: [0; 2] };
@@ -382,14 +380,14 @@ fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut pc = requests::OpenPreagg { relation: (rel).cast(), part: (part).cast() };
     pc.call()
 }
-pub fn dispatch_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
-    match kind {
-        0 => row_pack_case(rel, mode, check),
-        1 => blob_case(rel, mode),
-        2 => chunk_case(mode),
-        3 => schema_nsort_case(rel, mode),
-        4 => tid_hash_case(rel, mode),
-        5 => preagg_case(rel, mode),
+pub fn dispatch_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool) -> Result<(), SiftError> {
+    match (kind, rel) {
+        (0, Some(rel)) => row_pack_case(rel, mode, check),
+        (1, Some(rel)) => blob_case(rel.as_ptr(), mode),
+        (2, _) => chunk_case(mode),
+        (3, Some(rel)) => schema_nsort_case(rel.as_ptr(), mode),
+        (4, Some(rel)) => tid_hash_case(rel.as_ptr(), mode),
+        (5, Some(rel)) => preagg_case(rel.as_ptr(), mode),
         _ => Err(err_msg("no such decoder subxact case")),
     }
 }

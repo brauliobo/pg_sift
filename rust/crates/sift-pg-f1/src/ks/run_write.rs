@@ -3,10 +3,11 @@ use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::ks::run::{
     CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view, rel_name,
-    sift_cdict_find_ordered, sift_cdict_str, sift_ks_cdict_info, sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
+    sift_cdict_str, sift_ks_cdict_info, sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
+use crate::table::col::dict_order::sift_cdict_find_ordered;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -207,7 +208,7 @@ fn map_codes(
                 }
                 let mut len = 0u32;
                 let s = sift_cdict_str(batch.cast(), i as u32, &mut len);
-                let code = sift_cdict_find_ordered(d, s, len);
+                let code = sift_cdict_find_ordered(&*d.cast(), opt_slice(s.cast(), len as usize));
                 if code >= 0 {
                     *slot = (e.sum_dl + code as u64) as u32;
                     missing -= 1;

@@ -33,7 +33,7 @@ sift_pg_base::pg_status! {
 }
 fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
-    unsafe { cdxl_damage_try(c_msg.as_ptr()) }.err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
+    cdxl_damage_try(&c_msg).err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
 pub unsafe fn sift_rs_col_delta_xlog_append(
     rel: *mut HostRel,
@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
     dbuf: c_int,
     b_ptr: *const CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
-    let flags = crate::leaf::rel_flags(rel);
+    let flags = crate::leaf::rel_flags(unsafe { &*rel });
     if unsafe { sift_f2_pg_rel_needs_wal(&*rel) } && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
         unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;

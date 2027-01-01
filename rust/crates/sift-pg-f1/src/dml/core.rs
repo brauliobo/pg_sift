@@ -23,8 +23,8 @@ use crate::store::host::SIFT_DIRECTORY_BLKNO;
 use crate::store::pages::{change_page, f1_pages, read_page};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err};
-use crate::table::f2::leaf::{Q_REL_NAME, tbl_q, tbl_q_cstr};
+use crate::table::common::{TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err};
+use crate::table::f2::leaf::tbl_q;
 use crate::tomb::entry::sift_lane_flag_sealed_pages;
 use crate::tomb::runtime::sift_tomb_find_seg;
 use crate::tomb::tomb::CSiftTomb;
@@ -284,8 +284,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
             }
             if nsegs >= max_segs - 2 {
                 crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
-                // SAFETY: `rel` is open.
-                let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
+                let rname = crate::table::f2::leaf_fast::relation_name(rel);
                 let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as i32;
                 return Err(raise_pg_err(
@@ -310,9 +309,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 let floor = 0u64;
                 let align = u64::from(SIFT_TBL_VBLOCKS_SB);
                 let vbase = (next_vb.max(floor) + align - 1) & !(align - 1);
-                // SAFETY: C string literal.
-                let max_vb =
-                    unsafe { crate::c::sift_host_limit_get(c"table_vblocks".as_ptr(), i64::from(u32::MAX - 1)) } as u64;
+                let max_vb = sift_pg_base::c::limit_of(c"table_vblocks", i64::from(u32::MAX - 1)) as u64;
                 if vbase + u64::from(vcap) > max_vb {
                     return Err(tid_exhausted(rel));
                 }
@@ -416,7 +413,7 @@ fn lock_buf_page_meta(
     let buf = crate::table::f2::pg::read_locked(rel.as_ptr(), blk, lock_mode)?;
     let res = (|| -> Result<(*mut c_void, crate::table::f2::leaf_fast::PageMeta), SiftError> {
         let page = crate::table::f2::pg::buffer_page(buf)?.page;
-        let meta = crate::table::f2::leaf_fast::page_meta(page.cast())?;
+        let meta = crate::table::f2::leaf_fast::page_meta(unsafe { &*page.cast() })?;
         Ok((page, meta))
     })();
     Ok((buf, res))
@@ -572,14 +569,12 @@ pub(crate) fn append(
                 hdr.slot[usize::from(nrows)] = pused as u16;
                 hdr.nrows = nrows + 1;
                 let off = u32::from(nrows) + 1;
-                crate::table::f2::leaf_fast::set_page_used(page.cast(), u64::from(pused + need as u32))?;
-                let room = if off == SIFT_TBL_MAX_OFF {
-                    0
-                } else {
-                    crate::table::f2::leaf_fast::page_space(page.cast())? as usize
-                };
-                st.tgt_room.set(room);
                 let tid = CItemPointerData::new(hdr.vblock, off as u16);
+                let page: &mut PageBytes = unsafe { &mut *page.cast() };
+                crate::table::f2::leaf_fast::set_page_used(page, u64::from(pused + need as u32))?;
+                let room =
+                    if off == SIFT_TBL_MAX_OFF { 0 } else { crate::table::f2::leaf_fast::page_space(page)? as usize };
+                st.tgt_room.set(room);
                 let key = tid_key(tid);
                 let has_upd = update.is_some();
                 if let Some(upd) = update.as_deref_mut() {
@@ -617,8 +612,7 @@ pub(crate) use crate::dml::core_fetch::{
     read_wbuf_page_copy_rs, rec_row, rec_version, slot_locate_rs, store_tuple_free_rs, write_overflow_rs,
 };
 pub(super) fn tid_exhausted(rel: &HostRel) -> SiftError {
-    // SAFETY: `rel` is open.
-    let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.as_ptr().cast(), ptr::null(), 0)) };
+    let rname = crate::table::f2::leaf_fast::relation_name(rel);
     raise_pg_err(
         TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
         &format!("sift_table \"{rname}\" exhausted its TIDs"),

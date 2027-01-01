@@ -124,14 +124,14 @@ pub struct IndexDeleteInfo {
     pub count: i32,
 }
 #[inline]
-pub fn index_delete_info(
-    in_relation: *mut sift_abi::HostRel,
+pub unsafe fn index_delete_info(
+    in_relation: &sift_abi::HostRel,
     tm_indexdeleteop: *mut c_void,
 ) -> Result<IndexDeleteInfo, SiftError> {
     let mut output: IndexDeleteInfo = Default::default();
     unsafe {
         sift_table_pg_index_delete_info(
-            in_relation,
+            in_relation.as_ptr(),
             tm_indexdeleteop.cast(),
             (&raw mut output.visibility).cast(),
             &mut output.count,

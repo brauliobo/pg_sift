@@ -79,10 +79,13 @@ pub unsafe fn sift_tbl_rewrite_source(rel: *mut sift_abi::HostRel) -> u32 {
 pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut sift_abi::PgNode, named: u32, lock: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            if named == INVALID_OID || parse.is_null() {
+            if named == INVALID_OID {
                 return Ok(());
             }
-            check_alter_deps_leaf(parse.cast(), named, lock)
+            let Some(node) = sift_pg_base::pg::borrow::PgRef::from_raw(parse.cast()) else {
+                return Ok(());
+            };
+            check_alter_deps_leaf(node, named, lock)
         })
     };
 }
@@ -90,7 +93,7 @@ pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut sift_abi::HostC
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let prepared_drop = UTIL_STATE.with(|c| c.borrow().prepared_drop);
-            let not_evtrig = derived_ddl_dispatch(fcinfo, prepared_drop)?;
+            let not_evtrig = derived_ddl_dispatch(&*fcinfo, prepared_drop)?;
             if not_evtrig {
                 return Err(raise_pg_err(
                     TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
@@ -138,11 +141,13 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let pre = run_prepare_leaf(parse.cast())?;
+            let parse = sift_pg_base::pg::borrow::PgRef::from_raw(parse.cast());
+            let pre = run_prepare_leaf(parse)?;
             let rebuilt = rebind_read(pre.reindex)?;
-            let brin = brin_check_leaf(parse.cast())?;
-            check_brin_violation(brin.violation, brin.relname)?;
-            run_before_leaf(parse.cast(), &pre)?;
+            let brin = brin_check_leaf(parse)?;
+            let relname = (!brin.relname.is_null()).then(|| core::ffi::CStr::from_ptr(brin.relname));
+            check_brin_violation(brin.violation, relname)?;
+            run_before_leaf(parse, &pre)?;
             let wake_reindex = pre.reindex && wake_reindex_begin();
             let defer_derived = pre.is_table_rebuild && defer_derived_begin();
             let mut deferred_derived: Vec<u32> = Vec::new();
@@ -167,7 +172,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
             }
             rebind_rebuilt(&rebuilt)?;
             refresh_deferred_derived(&deferred_derived)?;
-            run_after_leaf(parse.cast(), &pre)
+            run_after_leaf(parse, &pre)
         })
     };
 }
@@ -182,20 +187,26 @@ pub unsafe extern "C" fn sift_tbl_wake_oids(oids: *const u32, n: c_int) {
         })
     };
 }
-fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
+fn run_before_leaf(
+    parse: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    pre: &CUtilityPreInfo,
+) -> Result<(), SiftError> {
+    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
     let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
     if pre.reindex || pre.is_concurrent_drop_index {
         unsafe { sift_index_retirement_begin() };
     }
-    if pre.named != INVALID_OID && !parse.is_null() {
-        check_alter_deps_leaf(parse, pre.named, pre.lock)?;
+    if let Some(p) = parse
+        && pre.named != INVALID_OID
+    {
+        check_alter_deps_leaf(p, pre.named, pre.lock)?;
     }
-    crate::f2::tuple::prepare_connect(parse)?;
+    unsafe { crate::f2::tuple::prepare_connect(parse_ptr) }?;
     for (id, ops) in unsafe {
         sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
-        let s = if id == pre.named { parse } else { inh.cast() };
+        let s = if id == pre.named { parse_ptr } else { inh.cast() };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
             let r = crate::f2::pg::open_relation(id, 0)?;
             let res = crate::f2::pg::ddl_before(ops.cast(), r, s.cast());
@@ -204,7 +215,7 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
         }
     }
     if pre.is_nonconcurrent_drop {
-        prepare_drop_indexes_leaf(pre.drop_ptr, ptr::null_mut())?;
+        prepare_drop_indexes_leaf(parse, ptr::null_mut())?;
     }
     Ok(())
 }
@@ -232,20 +243,29 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
     let _ = crate::f2::pg::close_relation(r, 0);
     res
 }
-fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftError> {
+fn run_after_leaf(
+    parse: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    pre: &CUtilityPreInfo,
+) -> Result<(), SiftError> {
+    let parse_ptr = parse.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
     let inh = if !pre.relids.is_null() { make_inh_alter(parse)? } else { ptr::null_mut() };
-    let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
-    if tag == 3 {
-        let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(parse.cast())? as usize);
-        if !cr.is_null() {
-            check_part_pub_leaf(cr.cast())?;
-        }
-    } else if tag == 1 {
-        let info = crate::f2::ast::alter_stmt(parse.cast())?;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(info.commands.cast()) } {
-            let ci = crate::f2::ast::alter_command(item.cast())?;
-            if ci.kind == 9 && !ci.partition.is_null() {
-                check_part_pub_leaf(ci.partition)?;
+    if let Some(node) = parse {
+        let tag = tbl_q(Q_UTIL_NODE_TAG, parse_ptr, ptr::null(), 0);
+        if tag == 3 {
+            let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(node)? as usize);
+            if !cr.is_null() {
+                check_part_pub_leaf(cr.cast())?;
+            }
+        } else if tag == 1 {
+            let info = crate::f2::ast::alter_stmt(node)?;
+            for item in unsafe {
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_pg_sys::pg::Node>(info.commands.cast())
+                    .filter_map(|p| sift_pg_base::pg::borrow::PgRef::from_raw(p))
+            } {
+                let ci = crate::f2::ast::alter_command(item)?;
+                if ci.kind == 9 && !ci.partition.is_null() {
+                    check_part_pub_leaf(ci.partition)?;
+                }
             }
         }
     }
@@ -256,7 +276,7 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
         sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()))
     } {
-        let s = if id == pre.named { parse } else { inh.cast() };
+        let s = if id == pre.named { parse_ptr } else { inh.cast() };
         let r = crate::f2::pg::open_relation(id, 0)?;
         let ops = if unsafe { sift_tbl_is_table(r) } { crate::f2::pg::format_ops(r)? } else { fallback_ops.cast() };
         let res = crate::f2::pg::ddl_after(ops, r, s.cast());

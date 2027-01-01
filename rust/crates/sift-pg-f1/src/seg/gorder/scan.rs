@@ -42,7 +42,7 @@ unsafe fn gord_keys(
         let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
         seg.read(gr.at + u64::from(d.off), &mut raw[..klen8])?;
         // SAFETY: `raw` holds `klen8 + SIFT_COL_PAD` bytes; `memo.key` holds `SIFT_CGORD_CAP >= m`.
-        unsafe { sift_cgord_decode_keys(seg.mcxt, raw.as_ptr(), d.klen, m, m, memo.key.as_mut_ptr()) };
+        unsafe { sift_cgord_decode_keys(raw.as_ptr(), d.klen, m, m, memo.key.as_mut_ptr()) };
         gord_decoded(m);
         memo.at = at;
         memo.rows = m;

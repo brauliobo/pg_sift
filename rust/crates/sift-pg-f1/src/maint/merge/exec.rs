@@ -223,7 +223,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             let _drop_slot = host_out(ptr::null_mut(), |output, err| {
                 sift_cpg_mcxt_register_drop(wcx, win, sift_rs_mw_free, output, err)
             })?;
-            let nscope = sift_cschema_nscope(schema);
+            let nscope = sift_cschema_nscope(Some(schema));
             let scope = !in_sl.is_empty() && (in_sl[0].flags & SIFT_SEG_SCOPE) != 0;
             let build = has_from && info.key_cut;
             let part = slice_r.filter(|s| s.nslices > 0);
@@ -237,7 +237,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 parts: 1,
                 scope: if scope { in_sl[0].pad as i32 } else { -1 },
                 ncut: 0,
-                nconn: sift_cschema_nconn(schema),
+                nconn: sift_cschema_nconn(Some(schema)),
                 aim_rows: info.aim_rows,
                 cx: cx_ref,
                 pcx: None,

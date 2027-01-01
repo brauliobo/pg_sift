@@ -61,8 +61,8 @@ fn serialize_dict(
                 let mut alt = zero_si();
                 let cur = sift_r3_mcxt_current();
                 sift_r3_si_init(cur, &mut alt)?;
-                sift_cdict_serialize(d, pol, 0, core::ptr::from_mut(one).cast())?;
-                sift_cdict_serialize(d, pol, DICT_BLOCKS, (&raw mut alt).cast())?;
+                sift_cdict_serialize(d, pol.as_ref(), 0, one)?;
+                sift_cdict_serialize(d, pol.as_ref(), DICT_BLOCKS, &mut alt)?;
                 if (alt.len as usize) <= (one.len as usize) + plan.budget {
                     plan.budget -= (alt.len as usize).max(one.len as usize) - (one.len as usize);
                     si_reset(core::ptr::from_mut(one).cast());
@@ -94,7 +94,7 @@ fn serialize_dict(
         if d.tsig {
             w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
         }
-        sift_cdict_serialize(d, pol, form, core::ptr::from_mut(one).cast())?;
+        sift_cdict_serialize(d, pol.as_ref(), form, one)?;
         if d.lz4_blocks {
             w.format = w.format.max(SIFT_COL_FORMAT_TSIG);
         }
@@ -183,7 +183,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
                     plan.extra[c] = usize::MAX;
                 } else {
                     let pol = if w.pol.is_null() { ptr::null() } else { w.pol.add(c) };
-                    plan.extra[c] = sift_cdict_blocks_extra(dptr, pol, &mut plan.compact[c]);
+                    (plan.extra[c], plan.compact[c]) = sift_cdict_blocks_extra(&*dptr, pol.as_ref());
                 }
                 plan.asked[c] = !w.dform.is_null() && *w.dform.add(c) != 0;
                 plan.budget += plan.compact[c];

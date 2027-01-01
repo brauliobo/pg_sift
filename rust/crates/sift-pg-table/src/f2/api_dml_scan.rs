@@ -8,17 +8,6 @@ use sift_pg_base::sys::pg::{
 pub fn item_ptr_bound_pack(t: CItemPointerData) -> u64 {
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStageBy {
-    pub xid: u32,
-    pub cid: u32,
-    pub sub: u32,
-    pub provisional: bool,
-    pub unchanged: bool,
-    pub _pad: [u8; 2],
-    pub row_bounds: *const c_void,
-}
 use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 macro_rules! dml_tramp {
     (void $($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] => $body:expr;)*) => {
@@ -49,34 +38,34 @@ dml_tramp! { void
         crate::am::entry::sift_rs_tbl_f2_relation_set_new_filelocator(rel, newloc.cast(), persistence, freeze_xid, minmulti);
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_nontransactional_truncate(rel: *mut sift_abi::HostRel) [rel = rel] =>
-        crate::leaf::am::am_truncate_try(rel);
+        crate::leaf::am::am_truncate_try(&*rel);
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_copy_data(rel: *mut sift_abi::HostRel, newloc: *const sift_abi::ffi::CRelFileLocator) [rel = rel] =>
-        crate::leaf::am::am_copy_data_try(rel, newloc.cast());
+        crate::leaf::am::am_copy_data_try(&*rel, newloc.cast());
     #[unsafe(no_mangle)]
     sift_tbl_f2_relation_estimate_size(rel: *mut sift_abi::HostRel, attr_widths: *mut i32, pages: *mut u32, tuples: *mut f64, allvisfrac: *mut f64) [rel = rel] =>
-        crate::leaf::am::am_estimate_size_try(rel, attr_widths, pages, tuples, allvisfrac);
+        crate::leaf::am::am_estimate_size_try(&*rel, attr_widths, pages, tuples, allvisfrac);
     #[unsafe(no_mangle)]
     sift_tbl_f2_index_validate_scan(tbl: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, snap: *mut sift_abi::HostSnap, state: *mut ValidateIndexState) [rel = tbl.cast()] =>
         crate::am::entry::sift_rs_tbl_f2_index_validate_scan(tbl.cast(), idx, info.cast(), snap, state.cast());
     #[unsafe(no_mangle)]
     sift_tbl_f2_tuple_insert(rel: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot, cid: u32, options: c_int, _bistate: *mut BulkInsertStateData) [rel = rel] =>
-        crate::leaf::dml::dml_tuple_insert_try(rel, slot, cid, options);
+        crate::leaf::dml::dml_tuple_insert_try(&*rel, &*slot, cid, options);
     #[unsafe(no_mangle)]
     sift_tbl_f2_multi_insert(rel: *mut sift_abi::HostRel, slots: *mut *mut sift_abi::HostSlot, nslots: c_int, cid: u32, options: c_int, _bistate: *mut BulkInsertStateData) [rel = rel] =>
-        crate::leaf::dml::dml_multi_insert_try(rel, slots.cast(), nslots, cid, options);
+        crate::leaf::dml::dml_multi_insert_try(&*rel, sift_pg_base::guard::opt_slice(slots.cast(), nslots.max(0) as usize), cid, options);
     #[unsafe(no_mangle)]
     sift_tbl_f2_finish_bulk_insert(rel: *mut sift_abi::HostRel, _options: c_int) [rel = rel] =>
-        crate::leaf::dml::dml_finish_bulk_try(rel);
+        crate::leaf::dml::dml_finish_bulk_try(&*rel);
     #[unsafe(no_mangle)]
     sift_tbl_f2_tuple_insert_speculative(rel: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot, cid: u32, _options: c_int, _bistate: *mut BulkInsertStateData, token: u32) [rel = rel] =>
-        crate::leaf::dml::dml_insert_spec_try(rel, slot, cid, token);
+        crate::leaf::dml::dml_insert_spec_try(&*rel, &*slot, cid, token);
     #[unsafe(no_mangle)]
     sift_tbl_f2_tuple_complete_speculative(rel: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot, _token: u32, succeeded: bool) [rel = rel] =>
-        crate::leaf::dml::dml_complete_spec_try(rel, slot, succeeded);
+        crate::leaf::dml::dml_complete_spec_try(&*rel, &*slot, succeeded);
     #[unsafe(no_mangle)]
-    sift_tbl_f2_scan_end(scan: *mut sift_abi::HostScan) [rel = sift_pg_tbl_scan_rel(scan).cast()] =>
-        crate::leaf::scan::sc_end_try(scan);
+    sift_tbl_f2_scan_end(scan: *mut sift_abi::HostScan) [rel = sift_pg_tbl_scan_rel(&*scan).as_ptr()] =>
+        crate::leaf::scan::sc_end_try(&mut *scan);
 }
 
 dml_tramp! { val
@@ -85,11 +74,11 @@ dml_tramp! { val
         crate::leaf::am::am_index_build_try((tbl.cast(), idx.cast(), info.cast()), (allow_sync, progress), (start_blk, numblks), (cb, cb_state), scan);
     #[unsafe(no_mangle)]
     sift_tbl_f2_parallelscan_initialize(rel: *mut sift_abi::HostRel, pscan: *mut ParallelTableScanDescData) [rel = rel] -> usize =>
-        crate::leaf::scan::sc_par_init_try(rel, pscan.cast());
+        crate::leaf::scan::sc_par_init_try(&*rel, pscan.cast());
     #[unsafe(no_mangle)]
-    sift_tbl_f2_tuple_tid_valid(scan: *mut sift_abi::HostScan, tid: *const CItemPointerData) [rel = sift_pg_tbl_scan_rel(scan).cast()] -> bool => {
+    sift_tbl_f2_tuple_tid_valid(scan: *mut sift_abi::HostScan, tid: *const CItemPointerData) [rel = sift_pg_tbl_scan_rel(&*scan).as_ptr()] -> bool => {
         let t = *tid;
-        crate::leaf::scan::sc_tid_valid_try(scan, t.block(), t.ip_posid)
+        crate::leaf::scan::sc_tid_valid_try(&*scan, t.block(), t.ip_posid)
     };
 }
 
@@ -131,7 +120,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     // SAFETY: caller passes valid tuple delete arguments.
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_delete_try(rel, tid, cid, snap.cast(), cross, (wait, moving), tmfd.cast())
+            crate::leaf::dml::dml_tuple_delete_try(&*rel, tid, cid, snap.cast(), cross, (wait, moving), tmfd.cast())
         })
     }
 }
@@ -152,9 +141,9 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::dml::dml_tuple_update_try(
-                rel,
+                &*rel,
                 otid,
-                slot,
+                &*slot,
                 cid,
                 (snap.cast(), cross),
                 wait,
@@ -165,7 +154,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
 }
 pub unsafe extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
     // SAFETY: caller passes valid relation handle.
-    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_estimate_try(rel)) }
+    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_estimate_try(&*rel)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     scan: *mut sift_abi::HostScan,
@@ -176,7 +165,11 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     _allow_pagemode: bool,
 ) {
     // SAFETY: caller passes valid scan handle.
-    unsafe { crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).cast(), || crate::leaf::scan::sc_rescan_try(scan)) }
+    unsafe {
+        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
+            crate::leaf::scan::sc_rescan_try(&mut *scan)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
     scan: *mut sift_abi::HostScan,
@@ -185,7 +178,9 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
 ) -> bool {
     // SAFETY: caller passes valid scan and slot handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).cast(), || crate::leaf::scan::sc_next_try(scan, dir, slot))
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
+            crate::leaf::scan::sc_next_try(&mut *scan, dir, &*slot)
+        })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
@@ -195,8 +190,12 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
 ) {
     // SAFETY: caller passes valid scan and tid range bounds.
     unsafe {
-        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_set_tidrange_try(scan, item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid))
+        crate::common::tbl_pg_void(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
+            crate::leaf::scan::sc_set_tidrange_try(
+                &mut *scan,
+                item_ptr_bound_pack(*mintid),
+                item_ptr_bound_pack(*maxtid),
+            )
         })
     }
 }
@@ -206,8 +205,8 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
 ) -> bool {
     // SAFETY: caller passes valid scan and read stream handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_analyze_next_block_try(scan, stream.cast())
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
+            crate::leaf::scan::sc_analyze_next_block_try(&mut *scan, &*stream)
         })
     }
 }
@@ -219,8 +218,8 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
 ) -> bool {
     // SAFETY: caller passes valid scan, counters, and slot handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).cast(), || {
-            crate::leaf::scan::sc_analyze_next_tuple_try(scan, liverows, deadrows, slot)
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
+            crate::leaf::scan::sc_analyze_next_tuple_try(&mut *scan, &mut *liverows, &mut *deadrows, &*slot)
         })
     }
 }
@@ -237,20 +236,6 @@ pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
         })
     }
 }
-pub unsafe fn sift_tbl_f2_publish_staged(
-    rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    tid: u64,
-    by: CSiftStageBy,
-    token: u32,
-) {
-    // SAFETY: caller passes valid relation and store pointers.
-    unsafe {
-        crate::common::tbl_pg_void(rel, || {
-            crate::leaf::dml::dml_publish_staged_try(rel, &*store, tid, (&raw const by).cast(), token)
-        })
-    }
-}
 pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     rel: *mut sift_abi::HostRel,
     tid: *mut sift_abi::ffi::CItemPointerData,
@@ -260,7 +245,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     // SAFETY: caller passes valid relation, tid, snapshot, and slot pointers.
     unsafe {
         crate::common::tbl_pg_out(rel, false, |out| {
-            crate::leaf::dml::dml_fetch_row_scoped_try(rel, tid, snap, slot, out)
+            crate::leaf::dml::dml_fetch_row_scoped_try(&*rel, tid, snap, &*slot, out)
         })
     }
 }
@@ -270,7 +255,7 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_reinitialize(
     pscan: *mut ParallelTableScanDescData,
 ) {
     // SAFETY: `pscan` is a valid parallel scan descriptor.
-    unsafe { crate::f2::scan_prune::sift_rs_tbl_f2_parallelscan_reinitialize(pscan.cast()) }
+    unsafe { crate::leaf::scan_prune::sp_reinit(&mut *pscan.cast()) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     rel: *mut sift_abi::HostRel,
@@ -283,7 +268,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     // SAFETY: caller passes valid scan_begin arguments.
     unsafe {
         crate::common::tbl_pg_ptr(rel, || {
-            crate::leaf::scan::sc_begin_try(rel, snap, nkeys, key.cast(), pscan.cast(), flags)
+            crate::leaf::scan::sc_begin_try(&*rel, snap.as_ref(), nkeys, key.cast(), pscan.cast(), flags)
         })
         .cast()
     }

@@ -14,6 +14,7 @@ use sift_col_am::route::{
 };
 use sift_col_api::{ConnStamp, HostAttrNum, HostRelId};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{OpenRel, RelFields};
 pub use sift_pg_col::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
 #[inline]
 unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
@@ -25,7 +26,7 @@ use sift_pg_col::am::connection_journal::{
     sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
     sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
     sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try, sift_r3_conn_route_format1_precheck_try,
-    sift_r3_conn_snap_xmin, sift_r3_conn_specs_try, sift_r3_conn_table_close_nolock_try,
+    sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
 };
 pub unsafe fn sift_col_repack_index_oid(name: *const c_char) -> u32 {
     if name.is_null() {
@@ -173,9 +174,9 @@ pub unsafe fn sift_rs_jrnl_unchanged(
         Ok(())
     }
 }
-fn serving_index_impl(parent: *mut c_void, key: i16, want_major: u16) -> Result<u32, sift_host::SiftError> {
+fn serving_index_impl(parent: &HostRel, key: i16, want_major: u16) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let (raw, n) = sift_r3_conn_collect_serving_cands_try(&*parent.cast::<sift_abi::HostRel>(), key)?;
+        let (raw, n) = sift_r3_conn_collect_serving_cands_try(parent, key)?;
         let mut cands: Vec<ParentIndexCandidate> = Vec::new();
         if !raw.is_null() && n > 0 {
             let slice = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize);
@@ -225,7 +226,7 @@ pub unsafe fn sift_rs_conn_serving_index(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let oid = serving_index_impl(parent.cast(), key, want_major)?;
+            let oid = serving_index_impl(&*parent, key, want_major)?;
             *out_oid = oid;
             Ok(())
         };
@@ -233,17 +234,17 @@ pub unsafe fn sift_rs_conn_serving_index(
     }
 }
 fn serving_parent_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CSiftConnSpec,
-    parent_out: *mut *mut c_void,
-    key_out: &mut i16,
+    heap: &HostRel,
+    index: &HostRel,
+    spec: &CSiftConnSpec,
     want_major: u16,
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<(OpenRel, i16, u32), sift_host::SiftError> {
     unsafe {
-        let err_kind = sift_r3_conn_resolve_parent_rel_try(&*heap, &*index, &*spec, parent_out.cast(), key_out)?;
-        let s = &*spec;
-        let (fk, ptable, pkey) = (cstr_str(s.fk), cstr_str(s.parent_table), cstr_str(s.parent_key));
+        let mut raw = ptr::null_mut();
+        let mut key = 0;
+        let err_kind = sift_r3_conn_resolve_parent_rel_try(heap, index, spec, &mut raw, &mut key)?;
+        let parent = OpenRel::from_open(raw);
+        let (fk, ptable, pkey) = (cstr_str(spec.fk), cstr_str(spec.parent_table), cstr_str(spec.parent_key));
         match err_kind {
             1 => {
                 return Err(raise_pg_err(
@@ -287,24 +288,22 @@ fn serving_parent_impl(
             }
             _ => {}
         }
-        let (parent, key) = (*parent_out, *key_out);
-        serving_index_impl(parent, key, want_major)
+        let parent = parent.ok_or_else(|| sift_host::SiftError::invariant("missing connection parent"))?;
+        let oid = serving_index_impl(&parent, key, want_major)?;
+        Ok((parent, key, oid))
     }
 }
 fn route_parent_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CSiftConnSpec,
-    parent_out: &mut *mut c_void,
+    heap: &HostRel,
+    index: &HostRel,
+    spec: &CSiftConnSpec,
     want_major: u16,
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<(OpenRel, u32), sift_host::SiftError> {
     unsafe {
-        let mut key = 0i16;
-        let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, want_major)?;
+        let (parent, key, pidx) = serving_parent_impl(heap, index, spec, want_major)?;
         if pidx != INVALID_OID {
-            return Ok(pidx);
+            return Ok((parent, pidx));
         }
-        let parent = *parent_out;
         fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
             unsafe {
                 let rname = sift_r3_conn_rel_name_try(oid)?;
@@ -313,7 +312,7 @@ fn route_parent_impl(
             }
         }
         if want_major != 0 {
-            let other = serving_index_impl(parent, key, 0)?;
+            let other = serving_index_impl(&parent, key, 0)?;
             if other != INVALID_OID {
                 let (pname, maj) = fetch_rel_name_and_major(other)?;
                 return Err(raise_pg_err(
@@ -326,8 +325,7 @@ fn route_parent_impl(
                 ));
             }
         }
-        let s = &*spec;
-        let (ptable, pkey) = (cstr_str(s.parent_table), cstr_str(s.parent_key));
+        let (ptable, pkey) = (cstr_str(spec.parent_table), cstr_str(spec.parent_key));
         Err(raise_pg_err(
             TABLE_ERR_UNDEFINED_OBJECT,
             &format!("connect: table \"{ptable}\" has no sift_col index that tracks \"{pkey}\""),
@@ -355,10 +353,9 @@ pub unsafe fn sift_rs_conn_parents(
         let count = (sp.n.max(0) as usize).min(8);
         let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
         for spec_ptr in &sp.c[..count] {
-            let mut parent = ptr::null_mut();
-            let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
-            let table_oid = sift_cpg_rel_oid(parent.cast());
-            sift_r3_conn_table_close_nolock_try(&*parent.cast::<sift_abi::HostRel>());
+            let (parent, pidx) = route_parent_impl(&*heap, &*index, &**spec_ptr, major)?;
+            let table_oid = parent.oid();
+            drop(parent);
             if !refs.iter().any(|r| r.index == pidx) {
                 refs.push(CSiftConnParent { table: table_oid, index: pidx, spec: *spec_ptr });
             }
@@ -380,21 +377,22 @@ pub unsafe fn sift_rs_conn_route_serving(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let major = sift_r3_conn_format_major_try(&*index)?;
-        let mut key = 0i16;
-        let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, major)?;
+        let (parent, _, pidx) = serving_parent_impl(&*heap, &*index, &*spec, major)?;
+        *parent_out = parent.into_raw().cast();
         *out_oid = pidx;
         Ok(())
     }
 }
 fn any_parent_check(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     want_major: u16,
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let specs =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_r3_conn_specs_try(index, output, eb))?;
+        let specs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_conn_specs_try(index.as_ptr(), output, eb)
+        })?;
         if specs.is_null() {
             return Ok(false);
         }
@@ -410,9 +408,8 @@ fn any_parent_check(
         let sp = &*specs;
         let count = (sp.n.max(0) as usize).min(8);
         for spec_ptr in &sp.c[..count] {
-            let mut parent = ptr::null_mut();
-            let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
-            sift_r3_conn_table_close_nolock_try(&*parent.cast::<sift_abi::HostRel>());
+            let (parent, pidx) = route_parent_impl(heap, index, &**spec_ptr, want_major)?;
+            drop(parent);
             if check_f1 && sift_r3_conn_major_of_try(pidx)? == SIFT_FORMAT1_MAJOR {
                 return Ok(true);
             }
@@ -430,7 +427,7 @@ pub unsafe fn sift_rs_conn_route_format1(
         sift_pg_base::guard::run_ffi(err, || {
             let mut f1 = sift_r3_conn_route_format1_precheck_try(&*heap, &*index)?;
             if !f1 {
-                f1 = any_parent_check(heap, index, 0, true)?;
+                f1 = any_parent_check(&*heap, &*index, 0, true)?;
             }
             *out_f1 = f1;
             Ok(())
@@ -442,6 +439,7 @@ pub unsafe fn sift_rs_conn_route_check_parents(
     index: *mut HostRel,
     major: u16,
 ) -> Result<(), sift_host::SiftError> {
+    let (heap, index) = unsafe { (&*heap, &*index) };
     let _ = any_parent_check(heap, index, major, false)?;
     Ok(())
 }
@@ -449,9 +447,9 @@ pub unsafe fn sift_rs_conn_route_alter(heap: *mut HostRel, index: *mut HostRel, 
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let major = sift_r3_conn_format_major_try(&*index)?;
-            let _ = any_parent_check(heap, index, major, false)?;
+            let _ = any_parent_check(&*heap, &*index, major, false)?;
             host_result!(sift_r3_conn_journal_alter_try(heap, index))
         })
     }
 }
-use crate::types::{sift_cpg_pfree, sift_cpg_rel_oid};
+use crate::types::sift_cpg_pfree;

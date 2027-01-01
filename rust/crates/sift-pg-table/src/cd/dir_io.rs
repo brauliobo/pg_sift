@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
             } else {
                 let mut k_blk = 0u32;
                 let blk = *blks.add(i as usize);
-                sift_r3_cdd_extract_blk_try(rel, blk, ord, tmp.as_mut_ptr(), SIFT_CDCOV_PAGE_CAP as u32, &mut k_blk)?;
+                sift_r3_cdd_extract_blk_try(&*rel, blk, ord, tmp.as_mut_ptr(), SIFT_CDCOV_PAGE_CAP as u32, &mut k_blk)?;
                 k_blk
             };
             all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);

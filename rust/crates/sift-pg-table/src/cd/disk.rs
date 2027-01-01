@@ -162,7 +162,7 @@ impl PgDiskDirHost {
 }
 impl DiskDirHost for PgDiskDirHost {
     fn index_pages(&mut self, head_blk: u32, n: usize) -> Result<(), SiftError> {
-        unsafe { sift_rs_col_delta_index_pages(self.rel, self.part_id, head_blk, n as i32) }
+        unsafe { sift_rs_col_delta_index_pages(&*self.rel, self.part_id, head_blk, n as i32) }
     }
     fn lock_and_check_head(
         &mut self,

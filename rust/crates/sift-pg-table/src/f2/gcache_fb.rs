@@ -2,19 +2,20 @@ use crate::f2::gcache::{
     CStrCell, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs, drop_b_slot, drop_f_slot,
     drop_g_slot, sift_cache_commit, sift_r3_gc_b_init, sift_r3_gc_b_key, sift_r3_gc_b_read_cached_try,
     sift_r3_gc_b_read_unkept_try, sift_r3_gc_f_copy_keep_try, sift_r3_gc_f_inflate_try, sift_r3_gc_f_init,
-    sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key, sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey,
-    to_fkey, to_loc,
+    sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key, sift_r3_gc_g_refcnt, to_bkey, to_fkey, to_loc,
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
-use core::ffi::{c_char, c_int, c_void};
+use crate::types::CSiftF2GranuleBuf;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::c::sift_host_free;
+use sift_pg_base::pg::McxtRef;
 use sift_shm::RelFileLocator;
 use sift_table_am::gcache::FrameCacheKey;
-pub fn sift_rs_f2_gcache_frame_new(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
+pub fn sift_rs_f2_gcache_frame_new(cx: McxtRef<'_>) -> *mut c_void {
     Box::into_raw(Box::new(SiftF2FrameRs {
-        cx,
+        cx: cx.as_ptr(),
         key: FrameCacheKey::default(),
         seen: false,
         valid: false,
@@ -56,7 +57,7 @@ pub unsafe fn sift_rs_f2_gcache_frame_free(f_ptr: *mut SiftF2FrameRs) {
     frame_leave_keep(&mut f);
 }
 fn frame_get_rs(
-    gb: *const c_void,
+    gb: &CSiftF2GranuleBuf,
     kind: c_int,
     key: FrameCacheKey,
     relhash: u32,
@@ -72,7 +73,7 @@ fn frame_get_rs(
         if let Some(s) = GC.with(|c| c.borrow_mut().f_touch_get(&key, tick)) {
             return Ok(s);
         }
-        let inf = sift_r3_gc_f_inflate_try(gb.cast(), kind, key.col, key.frame)?;
+        let inf = sift_r3_gc_f_inflate_try(ptr::from_ref(gb).cast(), kind, key.col, key.frame)?;
         let (off, bytes_buf, nstr, f8, entry_bytes) = (inf.off, inf.bytes, inf.nstr, inf.f8, inf.entry_bytes);
         let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
         let slot = HostFSlot { key, relhash, tick: now_tick, bytes: entry_bytes, off, bytes_buf, nstr, f8 };
@@ -99,30 +100,45 @@ fn frame_get_rs(
         Ok(slot)
     }
 }
-fn frame_of_rs(
-    rel: *mut HostRel,
-    gb: *const c_void,
+#[derive(Debug)]
+pub(crate) enum FrameCell {
+    Float(f64),
+    Text(CStrCell),
+}
+pub(crate) unsafe fn frame_cell(
+    rel: &HostRel,
+    gb: &CSiftF2GranuleBuf,
     phys: c_int,
-    kind: c_int,
+    float: bool,
     row: u16,
-    keep_ptr: *mut SiftF2FrameRs,
-) -> Result<Option<(u16, *const u32, *const c_char, *const f64)>, sift_host::SiftError> {
+    keep: Option<&mut SiftF2FrameRs>,
+) -> Result<Option<FrameCell>, sift_host::SiftError> {
     unsafe {
+        let kind = if float { SIFT_CELL_F8 } else { SIFT_CELL_STR } as i32;
         let mut raw_key = crate::f2::gcache::FKey::default();
         let mut within = 0u16;
         let mut relhash = 0u32;
-        if !sift_r3_gc_f_key(rel, gb.cast(), phys, row, &mut raw_key, &mut within, &mut relhash) {
+        if !sift_r3_gc_f_key(rel, ptr::from_ref(gb).cast(), phys, row, &mut raw_key, &mut within, &mut relhash) {
             return Ok(None);
         }
         let key = to_fkey(raw_key);
-        if !keep_ptr.is_null() {
-            let keep = &mut *keep_ptr.cast::<SiftF2FrameRs>();
+        let row = usize::from(within);
+        let read = |off: *const u32, bytes: *const core::ffi::c_char, f8: *const f64| {
+            if float {
+                FrameCell::Float(*f8.add(row))
+            } else {
+                let start = *off.add(row);
+                let end = *off.add(row + 1);
+                FrameCell::Text(CStrCell { p: bytes.add(start as usize), len: end - start, isnull: false })
+            }
+        };
+        if let Some(keep) = keep {
             if keep.seen && keep.key == key {
                 if !keep.valid {
                     let e = frame_get_rs(gb, kind, key, relhash)?;
                     frame_drop_keep(keep);
                     sift_r3_gc_f_copy_keep_try(
-                        keep.cx,
+                        &*keep.cx,
                         e.off,
                         e.bytes_buf,
                         e.nstr,
@@ -132,73 +148,26 @@ fn frame_of_rs(
                     keep.key = e.key;
                     keep.valid = true;
                 }
-                return Ok(Some((within, keep.off, keep.bytes, keep.f8)));
+                return Ok(Some(read(keep.off, keep.bytes, keep.f8)));
             }
             frame_leave_keep(keep);
             keep.key = key;
             keep.seen = true;
         }
         let e = frame_get_rs(gb, kind, key, relhash)?;
-        Ok(Some((within, e.off, e.bytes_buf, e.f8)))
+        Ok(Some(read(e.off, e.bytes_buf, e.f8)))
     }
 }
-pub unsafe fn sift_rs_f2_gcache_cell_str(
-    rel: *mut HostRel,
-    gb: *const c_void,
-    phys: c_int,
-    row: u16,
-    keep: *mut c_void,
-    cell_out: &mut CStrCell,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if let Some((within, off, bytes, _f8)) = frame_of_rs(rel, gb, phys, SIFT_CELL_STR as i32, row, keep.cast())? {
-            let start = *off.add(usize::from(within));
-            let end = *off.add(usize::from(within) + 1);
-            *cell_out = CStrCell { p: bytes.add(start as usize), len: end - start, isnull: false };
-            *ok_out = true;
-        } else {
-            *ok_out = false;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2_gcache_cell_f8(
-    rel: *mut HostRel,
-    gb: *const c_void,
-    phys: c_int,
-    row: u16,
-    keep: *mut c_void,
-    val_out: &mut f64,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if let Some((within, _off, _bytes, f8)) = frame_of_rs(rel, gb, phys, SIFT_CELL_F8 as i32, row, keep.cast())? {
-            *val_out = *f8.add(usize::from(within));
-            *ok_out = true;
-        } else {
-            *ok_out = false;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2_gcache_row_pack_block(
-    rel: *mut HostRel,
-    pin: *mut c_void,
+pub(crate) unsafe fn with_row_pack_block<T>(
+    rel: &HostRel,
+    pin: &crate::types::CSiftF2PartPin,
     blk: u32,
-    out: *mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
+    run: impl FnOnce(&crate::row::pack::SiftRowPackBlkC) -> Result<T, sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
     unsafe {
-        let mut uncached = false;
-        let mut relhash = 0u32;
-        let mut raw_key = crate::f2::gcache::BKey::default();
-        let limit = {
-            sift_r3_gc_b_key(rel, pin.cast(), blk, &mut uncached, &mut relhash, &mut raw_key);
-            sift_cache_limit_bytes()
-        };
-        if limit == 0 || uncached {
-            sift_r3_gc_b_read_unkept_try(rel, pin.cast(), blk, out.cast())?;
-            return Ok(());
+        let (raw_key, uncached, relhash) = sift_r3_gc_b_key(rel, pin, blk);
+        if sift_cache_limit_bytes() == 0 || uncached {
+            return run(&*sift_r3_gc_b_read_unkept_try(rel, pin, blk)?);
         }
         let key = to_bkey(raw_key);
         let need_init = GC.with(|c| !core::mem::replace(&mut c.borrow_mut().b_inited, true));
@@ -209,11 +178,9 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
             sift_cache_tick()
         };
         if let Some(b) = GC.with(|c| c.borrow_mut().b_touch_get(&key, tick)) {
-            *out = b;
-            return Ok(());
+            return run(&*b.cast());
         }
-        let mut block = ptr::null_mut();
-        sift_r3_gc_b_read_cached_try(rel, pin.cast(), blk, &mut block)?;
+        let block = sift_r3_gc_b_read_cached_try(rel, pin, blk)?;
         let now_tick = sift_cache_tick();
         let displaced =
             GC.with(|c| c.borrow_mut().b_insert(key, HostBSlot { relhash, tick: now_tick, block: block.cast() }));
@@ -221,11 +188,9 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         if !sift_cache_commit() {
             let removed = GC.with(|c| c.borrow_mut().b_remove(&key));
             drop_b_slot(removed);
-            sift_r3_gc_b_read_unkept_try(rel, pin.cast(), blk, out.cast())?;
-            return Ok(());
+            return run(&*sift_r3_gc_b_read_unkept_try(rel, pin, blk)?);
         }
-        *out = block.cast_const().cast();
-        Ok(())
+        run(&*block)
     }
 }
 pub fn sift_rs_f2_gcache_forget(locator: RelFileLocator) {
@@ -247,16 +212,6 @@ pub fn sift_rs_f2_gcache_forget(locator: RelFileLocator) {
     for s in bs {
         drop_b_slot(Some(s));
     }
-}
-pub unsafe fn sift_rs_f2_locate_cached_read(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    tid: u64,
-    loc: *mut c_void,
-) -> Result<bool, sift_host::SiftError> {
-    let mut found = false;
-    unsafe { sift_r3_gc_locate_checked_try(rel, store.cast(), tid, loc.cast(), &mut found) }?;
-    Ok(found)
 }
 pub extern "C" fn sift_rs_test_f2_gcache_refs() -> i64 {
     GC.with(|c| {

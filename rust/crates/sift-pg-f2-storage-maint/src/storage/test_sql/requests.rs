@@ -190,7 +190,6 @@ local_request!(HoldPin, relation: *mut HostRel, store: *mut u8, part: *mut u8, p
 });
 local_request!(Unhold, handle: *mut u8, buffer: bool => |c| if c.buffer { root::stor::gbuf::sift_f2_gbuf_unhold(c.handle.cast()); } else { root::stor::gbuf::sift_f2_pin_unhold(c.handle.cast()); });
 local_request!(HoldBuffer, relation: *mut HostRel, store: *mut u8, pin: *mut u8, buffer: *mut u8, index: u64 => |c| c.buffer = root::stor::gbuf::sift_f2_gbuf_hold(root::stor::gbuf::sift_f2_gbuf_load(c.relation, c.store.cast(), c.pin.cast(), c.index as u32)).cast());
-local_request!(ReadBlock, relation: *mut HostRel, part: *mut u8, data: *mut u8, block: u64 => |c| c.data = sift_pg_table::row::orch::sift_row_pack_read_block(c.relation, c.part.cast(), c.block as u32).cast());
 request!(UnpackGranule, sift_f2t_unpack_granule, cube: *mut u8, data: *mut u8, buffer: *mut u8, size: u64, count: u64, valid: bool);
 request!(ReadLedger, sift_f2t_read_ledger, relation: *mut HostRel, meta: *mut u8, ledger: *mut u8);
 local_request!(LedgerRecord, ledger: *mut u8, record: *mut u8, index: i64 => |c| { let _ = crate::host::sift_derived_get(c.ledger.cast(), c.index as i32, c.record.cast()); });

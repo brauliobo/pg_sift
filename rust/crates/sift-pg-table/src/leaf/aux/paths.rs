@@ -13,7 +13,7 @@ unsafe extern "C" fn pth_row_cb(ctx: *mut c_void, col_name: *const c_char, path_
     }
 }
 pub unsafe fn pth_table_paths_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     prid: u32,
     attno: i16,
     spec_of: *const c_char,
@@ -31,7 +31,7 @@ pub unsafe fn pth_table_paths_try(
         }
     }
     def_pth_op(&mut CSiftF2PgIo {
-        p0: rel.cast(),
+        p0: rel.as_ptr().cast(),
         p1: pth_row_cb as *mut c_void,
         p2: ptr::from_mut(&mut ctx).cast(),
         a: 5,
@@ -73,7 +73,7 @@ pub unsafe fn pth_option_val_try(prid: u32, ov: &mut *const c_char) -> Result<()
     Ok(())
 }
 pub unsafe fn pth_leaf_count_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
     paths: *const c_char,
     on: &mut c_int,
@@ -81,7 +81,7 @@ pub unsafe fn pth_leaf_count_try(
     let store = unsafe { &mut *store_p };
     let mut sh = ptr::null_mut::<c_void>();
     def_pth_op(&mut CSiftF2PgIo {
-        p0: rel.cast(),
+        p0: rel.as_ptr().cast(),
         p1: store.cx.cast(),
         p2: paths as *mut _,
         p3: ptr::from_mut(&mut sh).cast(),
@@ -101,18 +101,18 @@ pub unsafe fn pth_leaf_count_try(
     Ok(())
 }
 pub unsafe fn pth_validate_spec_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     paths: *const c_char,
     tot: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let cur = unsafe { sift_r3_mcxt_current() };
+    let cur = unsafe { &*sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift_table paths check")?;
     let res = (|| -> Result<c_int, SiftError> {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
         let mut sh: *mut c_void = core::ptr::null_mut();
         if !paths.is_null() {
             def_pth_op(&mut CSiftF2PgIo {
-                p0: rel.cast(),
+                p0: rel.as_ptr().cast(),
                 p1: cx,
                 p2: paths as *mut _,
                 p3: ptr::from_mut(&mut sh).cast(),
@@ -143,7 +143,10 @@ pub unsafe fn pth_validate_spec_try(
                         parent: d.parent,
                     });
                 }
-                unsafe { sift_rs_tbl_f2_paths_distinct(rel, opt_slice(metas.as_ptr(), k.max(0) as usize), k, nm) }?;
+                unsafe {
+                    let nm = (!nm.is_null()).then(|| core::ffi::CStr::from_ptr(nm));
+                    sift_rs_tbl_f2_paths_distinct(&*rel, opt_slice(metas.as_ptr(), k.max(0) as usize), k, nm)
+                }?;
             }
             n += 1 + k;
         }
@@ -173,15 +176,15 @@ pub unsafe fn pth_leaf_meta(s: &crate::types::CSiftF2Store, leaf: c_int, is_p: &
         }
     }
 }
-pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { crate::leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let rid = crate::leaf::rel_id(rel);
     unsafe { sift_f2_rel_invalidate(rid) };
-    unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
+    unsafe { sift_r3_stage_note_uncommitted_layout(rel.as_ptr()) }?;
     Ok(())
 }
 pub unsafe fn pth_add_leaves_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: &mut crate::types::CSiftF2Store,
     a: c_int,
     n: c_int,
@@ -222,23 +225,19 @@ pub unsafe fn pth_add_leaves_try(
     Ok(())
 }
 pub unsafe fn pth_ready_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let store = &*store_p;
         let cur = sift_r3_mcxt_current();
-        let snap = sift_plan_cache_get(rel, cur);
-        let x = &mut *tbl_extra(&*store_p);
-        if x.path_parts.is_null() {
-            sift_pg_base::host_result!(sift_host_mcxt_register_cb(
-                store.cx,
-                sift_rs_f2_path_ready_drop,
-                store_p.cast()
-            ))?;
-            x.path_parts = store_p.cast();
+        let snap = sift_plan_cache_get(rel.as_ptr(), cur);
+        let extra = &mut *tbl_extra(store);
+        if extra.path_parts.is_null() {
+            extra.path_parts = sift_pg_base::pg::mcxt::pg_own_box(store.cx, std::collections::HashSet::new())?.0;
         }
+        let ready_parts = extra.path_parts;
         let s = &*snap;
         let mut all_ok = true;
         for i in 0..s.npartitions() {
@@ -251,18 +250,18 @@ pub unsafe fn pth_ready_try(
                 if !all_ok {
                     break;
                 }
-                if sift_rs_f2_path_ready_has(store_p, d.part_gen) {
+                if (*ready_parts).contains(&d.part_gen) {
                     continue;
                 }
-                let tmp = crate::leaf::alloc_mcxt(cur, c"sift table path parts check")?;
+                let tmp = crate::leaf::alloc_mcxt(&*cur, c"sift table path parts check")?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
                 let chk_res = (|| -> Result<bool, SiftError> {
                     let mut part = ptr::null_mut();
-                    sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part)?;
-                    let map_raw = sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp.cast())?;
+                    sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), pid, &mut part)?;
+                    let map_raw = ddl_build_col_map_try(store, rel, &*part, &*tmp.cast())?;
                     let mut ready = true;
-                    if !map_raw.is_null() {
-                        let m = &*map_raw.cast::<CSiftF2ColMap>();
+                    if let Some(map) = map_raw {
+                        let m = &*map.as_ptr();
                         for c in 0..store.ncols.max(0) as usize {
                             if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
                                 ready = false;
@@ -275,7 +274,7 @@ pub unsafe fn pth_ready_try(
                 drop(_old_mcxt);
                 pg_mcxt_delete(tmp.cast());
                 if chk_res? {
-                    sift_rs_f2_path_ready_put(store_p, d.part_gen);
+                    (*ready_parts).insert(d.part_gen);
                 } else {
                     all_ok = false;
                 }
@@ -287,7 +286,7 @@ pub unsafe fn pth_ready_try(
 }
 /* ---- Wide Blob host hooks ---- */
 pub unsafe fn blob_read_extents_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     page_gen: u64,
     exts: *const CSiftExtent,
     ne: u16,
@@ -303,17 +302,17 @@ pub unsafe fn blob_read_extents_try(
                     break;
                 }
                 if ex.nblocks > INVALID_BLOCK_NUMBER - ex.start {
-                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                     let msg =
                         CString::new(format!("a wide value of table \"{rname}\" has an extent past the last block"))
                             .unwrap_or_default();
-                    aux_damage_other_try(msg.as_ptr())?;
+                    crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
                 }
                 let blk = ex.start + b;
                 let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
                 let (mut buf, mut page) = (0i32, ptr::null_mut());
-                (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
-                let exp = sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
+                (sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+                let exp = sift_f2_pg_page_expect_try(rel.as_ptr(), page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
                 if let Err(e) = exp {
                     sift_f2_pg_buf_unlock_release(buf);
                     return Err(e);
@@ -322,10 +321,10 @@ pub unsafe fn blob_read_extents_try(
                 let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
                 if used < n {
                     sift_f2_pg_buf_unlock_release(buf);
-                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                     let msg = CString::new(format!("a wide value of table \"{rname}\" is longer than its page"))
                         .unwrap_or_default();
-                    aux_damage_other_try(msg.as_ptr())?;
+                    crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
                 }
                 sift_pg_base::guard::copy_opt(page.add(SIFT_PAGE_HDR_SIZE), dst.add(done as usize), n as usize);
                 sift_f2_pg_buf_unlock_release(buf);
@@ -337,17 +336,17 @@ pub unsafe fn blob_read_extents_try(
     }
 }
 pub unsafe fn blob_decompress_datum_try(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     stored: *const u8,
     slen: u32,
     rlen: u32,
     is_lz4: bool,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: sift_pg_base::pg::McxtRef<'_>,
     out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(cx, ptr::null_mut(), rlen as usize, 8, false, &mut eb);
+        let raw = sift_host_alloc(cx.as_ptr(), ptr::null_mut(), rlen as usize, 8, false, &mut eb);
         if raw.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
@@ -369,10 +368,10 @@ pub unsafe fn blob_decompress_datum_try(
                 raw.cast(),
                 rlen as usize,
             )) {
-                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                 let msg =
                     CString::new(format!("a wide value of table \"{rname}\" does not decompress")).unwrap_or_default();
-                aux_damage_other_try(msg.as_ptr())?;
+                crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
             }
         }
         *out = raw as usize;

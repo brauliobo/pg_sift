@@ -7,7 +7,6 @@
 //! - Format 2 path-ready cache & col-remap planner (`src/table/f2/aux_pg.c`).
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use std::collections::{HashMap, HashSet};
 
 use crate::vac_order::{SIFT_COMPACT_STRAY_BYTES, SIFT_VAC_BOUND_BYTES};
 use crate::vm_plan::SIFT_TBL_ROWS_PER_VBLOCK;
@@ -380,18 +379,21 @@ impl F2ValidateBitmap {
 // 3. Parallel Scan Image Queue, Validate Parts & Path-Ready Set (`scan_pg.c`, `aux_pg.c`)
 // ============================================================================
 
-/// Backend-local queue of `ParImage` pointers across subtransactions (`scan_pg.c`).
-#[derive(Clone, Debug, Default)]
-pub struct F2ParImageQueue {
-    items: Vec<(u32, u32, usize)>, // (relid, subid, ptr)
+#[derive(Debug)]
+pub struct F2ParImageQueue<T> {
+    items: Vec<(u32, u32, T)>,
 }
-
-impl F2ParImageQueue {
-    pub fn push(&mut self, relid: u32, subid: u32, ptr: usize) {
-        self.items.push((relid, subid, ptr));
+impl<T> Default for F2ParImageQueue<T> {
+    fn default() -> Self {
+        Self { items: Vec::new() }
+    }
+}
+impl<T> F2ParImageQueue<T> {
+    pub fn push(&mut self, relid: u32, subid: u32, image: T) {
+        self.items.push((relid, subid, image));
     }
 
-    pub fn take_rel(&mut self, relid: u32) -> Option<usize> {
+    pub fn take_rel(&mut self, relid: u32) -> Option<T> {
         let pos = self.items.iter().position(|&(r, _, _)| r == relid)?;
         Some(self.items.remove(pos).2)
     }
@@ -400,7 +402,7 @@ impl F2ParImageQueue {
         self.items.clear();
     }
 
-    pub fn on_subxact(&mut self, is_commit: bool, subid: u32, parent: u32) -> Vec<usize> {
+    pub fn on_subxact(&mut self, is_commit: bool, subid: u32, parent: u32) -> Vec<T> {
         if is_commit {
             for item in &mut self.items {
                 if item.1 == subid {
@@ -409,16 +411,7 @@ impl F2ParImageQueue {
             }
             return Vec::new();
         }
-        let mut aborted = Vec::new();
-        self.items.retain(|&(_, s, p)| {
-            if s == subid {
-                aborted.push(p);
-                false
-            } else {
-                true
-            }
-        });
-        aborted
+        self.items.extract_if(.., |(_, s, _)| *s == subid).map(|(_, _, image)| image).collect()
     }
 }
 
@@ -433,25 +426,4 @@ pub fn tags_has_wide_blob(tags: &[u8]) -> bool {
 pub fn sel_popcount(sel: &[u64], nrows: u16) -> u16 {
     let nw = usize::from(nrows).div_ceil(64).min(sel.len());
     sel[..nw].iter().map(|w| w.count_ones() as u16).sum()
-}
-
-/// Per-store set of part generations verified as having all declared path columns (`aux_pg.c`).
-#[derive(Clone, Debug, Default)]
-pub struct F2PathReadyRegistry {
-    stores: HashMap<usize, HashSet<u64>>,
-}
-
-impl F2PathReadyRegistry {
-    #[must_use]
-    pub fn contains(&self, store: usize, gen_id: u64) -> bool {
-        self.stores.get(&store).is_some_and(|set| set.contains(&gen_id))
-    }
-
-    pub fn insert(&mut self, store: usize, gen_id: u64) {
-        self.stores.entry(store).or_default().insert(gen_id);
-    }
-
-    pub fn drop_store(&mut self, store: usize) {
-        self.stores.remove(&store);
-    }
 }

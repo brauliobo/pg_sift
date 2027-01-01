@@ -82,9 +82,7 @@ fn rdr_wide_read_rs(
 
     let lbuf = prep_src_buf(t.cxt, &mut t.buf[leaf], n as u64)?;
     let cx = scratch_context(t.cxt, &mut t.wcxt[leaf], false)?;
-    // SAFETY: C string literal.
-    let wd_cap =
-        unsafe { crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1) as usize };
+    let wd_cap = sift_pg_base::c::limit_of(c"wide_dict_bytes", MAX_ALLOC_SIZE as i64).max(1) as usize;
     let mut wd = WideDict::new(wd_cap, crate::consts::SIFT_COL_UNIT_MAX_ROWS);
     let column = attr.name.to_str().unwrap_or("?");
     let b_data: *mut u32 = lbuf.data.as_mut_ptr().cast();
@@ -242,8 +240,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     }
                     return Ok(());
                 }
-                let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.as_ptr().cast());
-                let ma = crate::table::f2::pg::missing_attr(desc.cast(), lf.attno)?;
+                let desc = crate::table::f2::leaf_fast::relation_desc(t.rel);
+                let ma = crate::table::f2::pg::missing_attr(ptr::from_ref(desc).cast_mut(), lf.attno)?;
                 let (d, isn) = (ma.datum as u64, ma.is_null);
                 if lf.wide {
                     return rdr_wide_read_rs(t, lf_i, None, None, n, d, isn, vec_r);
@@ -569,7 +567,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut HostRel, pa: *mut S
             let schema = l.view().schema.raw();
             let mut sp = SiftCPaggSpecC::new_zeroed();
             pagg_spec(&*rel, l.view().schema, &mut sp)?;
-            sift_ktab_spec(ptr::from_ref(schema).cast(), (&raw mut sp).cast());
+            sift_ktab_spec(schema, &mut *(&raw mut sp).cast());
             sift_src_preagg_spec((&raw const sp).cast(), pa.cast());
             Ok(())
         });

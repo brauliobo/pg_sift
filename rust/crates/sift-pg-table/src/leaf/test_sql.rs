@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
 ) -> u64 {
     unsafe {
         let cap = sift_f2_step_budget();
-        *oldest_out = super::lock::vm_oldest_xmin_fxid(rel);
+        *oldest_out = super::lock::vm_oldest_xmin_fxid(rel.as_ref());
         cap.saturating_sub(cap.min(budget.max(0) as u64))
     }
 }
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
     {
         let _f = || {
             let rel = test_open_rel(oid, 1, false)?;
-            let cloc = crate::leaf::file_locator(rel);
+            let cloc = crate::leaf::file_locator(unsafe { &*rel });
             let sloc =
                 sift_shm::RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
             let floor = sift_rs_shm_tid_lease_floor(&sloc, next_vb as u64);
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
 ) -> SiftStatus {
     {
         let _f = || {
-            let cur = unsafe { sift_r3_mcxt_current() };
+            let cur = unsafe { &*sift_r3_mcxt_current() };
             let cx = crate::leaf::alloc_mcxt(cur, c"sift test filter pages")?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
             let fetch = unsafe { sift_tbl_f2_index_fetch_begin_rs(rel) };
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(oid: u32, next_vb: u64, er
         let _f = || {
             let rel = test_open_rel(oid, 8, false)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
-                col_meta_update_raw(rel, |m| {
+                col_meta_update_raw(unsafe { &*rel }, |m| {
                     m.next_vblock = next_vb;
                     true
                 })?;
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
         let _f = || {
             let rel = test_open_rel(oid, 6, true)?;
             let res = (|| -> Result<i64, sift_host::SiftError> {
-                let old_x = crate::leaf::vm_oldest_xid(rel)?;
+                let old_x = crate::leaf::vm_oldest_xid(rel.as_ref())?;
                 let horizon = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
                 let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)

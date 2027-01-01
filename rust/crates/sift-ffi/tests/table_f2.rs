@@ -50,7 +50,7 @@ use sift_pg_table::cd::foreign::{
 };
 use sift_pg_table::cd::watch::watch_matches;
 use sift_pg_table::col_delta_abi::{CSiftCdCoverage, CSiftColDeltaWatch};
-use sift_pg_table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use sift_pg_table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk};
 use sift_pg_table::lock::mxid::{
     sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has, sift_rs_ask_running, sift_rs_hold_add,
     sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode, sift_rs_mx_status_of,
@@ -178,8 +178,7 @@ fn lock_spec_touched_spill_and_mxid() {
 
         assert_eq!(sift_touched_sub_of(loc, 0, 2), [1]);
 
-        fn retag_noop(_t: *const CSiftTouched, _parent: u32) {}
-        sift_touched_promote(2, 1, Some(retag_noop));
+        sift_touched_promote(2, 1, |_, _| {});
         assert_eq!(sift_touched_at(1).subxid, 1);
         sift_touched_forget(&key2, 100);
         assert_eq!(sift_touched_count(), 1);
@@ -219,7 +218,6 @@ fn lock_spec_touched_spill_and_mxid() {
         base: 0,
         first: 0,
         first_mode: 0,
-        grow_lock: ptr::null_mut(),
     };
     // SAFETY: all pointers are valid stack locals.
     unsafe {

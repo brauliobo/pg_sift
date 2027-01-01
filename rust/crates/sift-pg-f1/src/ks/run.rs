@@ -4,6 +4,7 @@ use crate::common::{corrupt_other_err, err_from_buf, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ks::view::{KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop};
 use crate::store::types::CSiftSegEntry;
+use crate::table::col::dict_order::sift_cdict_find_ordered;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -20,10 +21,6 @@ use crate::host::sift_member_hash_bytes;
 #[inline]
 pub unsafe fn sift_cdict_str(dict: *const sift_abi::handles::SiftCDict, code: u32, len_out: *mut u32) -> *const c_char {
     unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_cdict_find_ordered(dict: *mut c_void, s: *const c_char, len: u32) -> i64 {
-    unsafe { crate::table::col::dict_order::sift_cdict_find_ordered(dict.cast(), s, len) }
 }
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
@@ -235,7 +232,7 @@ pub unsafe fn sift_rs_ks_find_code(
         for i in (0..nruns).rev() {
             let e = ks.runs[i];
             let d = load_run(ks, &e)?;
-            let code = sift_cdict_find_ordered(d, s, len);
+            let code = sift_cdict_find_ordered(&*d.cast(), opt_slice(s.cast(), len as usize));
             if code >= 0 {
                 found = (e.sum_dl + code as u64) as i64;
                 break;

@@ -26,7 +26,7 @@ pub unsafe fn sift_col_delta_chain_out_begin(
 ) -> *mut c_void {
     let mut carry_slot = ptr::null_mut();
     unsafe {
-        let o = cd_chain_out_alloc(r.cast(), e.cast(), a, chain_out_page_cb, &mut carry_slot);
+        let o = cd_chain_out_alloc(&*r.cast(), e.cast(), a, chain_out_page_cb, &mut carry_slot);
         *carry_slot = sift_col_delta_carry_begin(chain_out_page_cb, o).cast();
         o
     }

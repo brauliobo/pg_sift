@@ -98,9 +98,9 @@ pub struct DiskChainRs {
     pub committed: bool,
 }
 impl DiskChainRs {
-    pub fn new(rel: *mut HostRel, entry: *const CSiftPartitionEntry, capture: *mut CSiftColDeltaAnchor) -> Self {
+    pub fn new(rel: &HostRel, entry: *const CSiftPartitionEntry, capture: *mut CSiftColDeltaAnchor) -> Self {
         Self {
-            rel,
+            rel: rel.as_ptr(),
             entry,
             capture,
             tail_blk: INVALID_BLOCK_NUMBER,
@@ -150,19 +150,21 @@ pub fn cd_anchor_stamp(a: &CSiftColDeltaAnchor) -> u64 {
     unsafe { crate::leaf::cd_hash_bytes(ptr::from_ref(a).cast(), size_of::<CSiftColDeltaAnchor>()) }
 }
 #[inline]
-pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
+pub fn cd_corrupt_err(rel: &HostRel, msg: &str) -> SiftError {
     let c = sift_pg_base::cstr::cstring_lossy(msg);
-    crate::leaf::cd_report_err(rel, 0, c.as_ptr()).err().unwrap_or_else(|| SiftError::invariant(msg))
+    crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), &c)
+        .err()
+        .unwrap_or_else(|| SiftError::invariant(msg))
 }
 #[inline]
-pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
+pub fn cd_corrupt_raise(rel: &HostRel, msg: &str) -> ! {
     let mut eb = SiftErrBuf::default();
     let st = (|| {
         let c = sift_pg_base::cstr::cstring_lossy(msg);
         unsafe {
             crate::leaf::sift_f2_pg_cd_op_try(
                 2,
-                &mut CSiftF2PgIo { a: 6, b: 0, p0: rel.cast(), cp0: c.as_ptr().cast(), ..Default::default() },
+                &mut CSiftF2PgIo { a: 6, b: 0, p0: rel.as_ptr().cast(), cp0: c.as_ptr().cast(), ..Default::default() },
                 &mut eb,
             )
         }
@@ -291,32 +293,32 @@ pub unsafe fn fold_value(
     Ok(replaced)
 }
 /* ---- XLog helpers (non-WAL part) ---- */
-pub unsafe fn cdxl_damage_try(msg: *const c_char) -> Result<(), SiftError> {
-    crate::leaf::cd_report_err(ptr::null_mut(), 1, msg)
+pub fn cdxl_damage_try(msg: &core::ffi::CStr) -> Result<(), SiftError> {
+    crate::leaf::cd_report_err(crate::leaf::CdError::Damage, msg)
 }
 pub unsafe fn cdxl_part_gen_at(parts: *const CSiftPartDesc, idx: c_int) -> u64 {
     let i = idx as usize;
     unsafe { sift_pg_base::guard::opt_slice(parts, i + 1)[i].part_gen }
 }
-pub unsafe fn cdxl_check_try(rel: *mut HostRel, entry: *const c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn cdxl_check_try(rel: &HostRel, entry: *const c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-            part_tail_read_inner(&*rel, &*entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
+            part_tail_read_inner(rel, &*entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
             if flagged != tv.has_col_delta {
                 return Err(cd_corrupt_err(
                     rel,
                     &format!("Partition {} and its tail block disagree on SIFT_PARTENTRY_HAS_COL_DELTA.", e.part_id),
                 ));
             }
-            if tv.has_col_delta && sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) {
+            if tv.has_col_delta && sift_col_delta_load_chain(rel.as_ptr().cast(), entry, 0, &mut chain) {
                 sift_col_delta_chain_free(ptr::from_mut(&mut chain));
             }
         } else {
-            let raw_a = sift_manifest_read_col_delta(&*rel, entry.cast());
+            let raw_a = sift_manifest_read_col_delta(rel, entry.cast());
             let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
             if flagged != cd_anchor_has_chain(&a) {
                 return Err(cd_corrupt_err(
@@ -324,7 +326,7 @@ pub unsafe fn cdxl_check_try(rel: *mut HostRel, entry: *const c_void) -> Result<
                     &format!("Partition {} and its anchor disagree on column delta chain.", e.part_id),
                 ));
             }
-            if sift_col_delta_load_chain(rel.cast(), entry, 0, &mut chain) {
+            if sift_col_delta_load_chain(rel.as_ptr().cast(), entry, 0, &mut chain) {
                 sift_col_delta_chain_free(ptr::from_mut(&mut chain));
             }
         }
@@ -372,14 +374,12 @@ pub unsafe fn sift_col_delta_view_tail(
         ptr::null()
     }
 }
-fn part_change_held(rel: *mut HostRel, pid: u64) -> bool {
-    unsafe {
-        PartLock::Change.of(&*rel, pid).held(LockMode::EXCLUSIVE)
-            || PartLock::Change.of(&*rel, pid).held(LockMode::SHARE)
-    }
+fn part_change_held(rel: &HostRel, pid: u64) -> bool {
+    let lock = PartLock::Change.of(rel, pid);
+    lock.held(LockMode::EXCLUSIVE) || lock.held(LockMode::SHARE)
 }
 pub unsafe fn sift_col_delta_safe_cddir_entries(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
     smv: u64,
     a: *const CSiftColDeltaAnchor,
@@ -388,20 +388,24 @@ pub unsafe fn sift_col_delta_safe_cddir_entries(
     nd: &mut c_int,
 ) -> *const c_char {
     unsafe {
-        let mut d =
-            CSiftColDeltaDiskReader { rel, part_id: pid as u32, snap_manifest_ver: smv, head_mask: ptr::null_mut() };
+        let mut d = CSiftColDeltaDiskReader {
+            rel: rel.as_ptr(),
+            part_id: pid as u32,
+            snap_manifest_ver: smv,
+            head_mask: ptr::null_mut(),
+        };
         let r = sift_col_delta_disk_reader(&mut d);
         if part_change_held(rel, pid) {
             return sift_cddir_chain_entries(a, &r, e, db, nd);
         }
-        let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
+        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
             return c"could not begin structural read".as_ptr();
         };
         sift_cddir_chain_entries(a, &r, e, db, nd)
     }
 }
 pub unsafe fn sift_col_delta_safe_cddir_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e_raw: *const CSiftPartitionEntry,
     ao: &mut CSiftColDeltaAnchor,
     ent: &mut *mut CSiftColDeltaDirEntry,
@@ -415,7 +419,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     *nd = 0;
     *ho = false;
     *ao = cd_anchor_none();
-    let Ok(g) = crate::types::StructReadGuard::begin(unsafe { &*rel }) else {
+    let Ok(g) = crate::types::StructReadGuard::begin(rel) else {
         return ptr::null();
     };
     let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
@@ -432,7 +436,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     why
 }
 pub unsafe fn sift_col_delta_watch_read_safe(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     a: *const CSiftColDeltaAnchor,
     w: *const CSiftColDeltaWatch,
@@ -443,21 +447,21 @@ pub unsafe fn sift_col_delta_watch_read_safe(
     unsafe {
         let (anc, pid) = (&*a, (&*e).part_id);
         if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
-            return sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r);
+            return sift_col_delta_watch_read(rel.as_ptr(), e.cast(), (a, ptr::null()), (0, w), pr, cb, r);
         }
-        let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
+        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
             return false;
         };
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let pg = sift_pg_base::view::opt_ref(pr).map_or(0, |p| p.part_gen);
-        if !sift_part_tail_read_chain(&*rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
+        if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
             return false;
         }
         let t_anc: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
         tv.has_col_delta
             && t_anc.delta_head_blkno == anc.delta_head_blkno
             && t_anc.npages >= anc.npages
-            && sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r)
+            && sift_col_delta_watch_read(rel.as_ptr(), e.cast(), (a, ptr::null()), (0, w), pr, cb, r)
     }
 }
 #[derive(Debug)]
@@ -497,7 +501,7 @@ pub unsafe fn sift_col_delta_load_chain_view(
             } else {
                 sift_cddir_read_entries(tv.cd_entries.cast(), tv.ncd_entries, r, pr, c)
             }
-        } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(rel, (&*e).part_id) {
+        } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(&*rel, (&*e).part_id) {
             let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
                 return true;
             };

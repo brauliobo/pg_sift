@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {
             if section == 2 {
-                damage_object(&mut d, &cschema_serialize_vec(sc), sc, &mut t);
+                damage_object(&mut d, &cschema_serialize_vec(sc.as_ref()), sc, &mut t);
             } else {
                 let record = cseg_unit(Segment::from_raw(seg), u)?;
                 let (rec, rlen) = record.address();

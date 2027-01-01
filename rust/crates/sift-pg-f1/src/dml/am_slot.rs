@@ -359,12 +359,14 @@ pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Res
     let copy_res = crate::table::f2::pg::copy_tuple(ptr::from_ref(tup).cast_mut().cast());
     drop(_old_mcxt);
     let copy = copy_res?;
-    crate::table::f2::tuple::deform_heap(
-        copy.cast(),
-        ptr::from_ref(desc).cast_mut(),
-        values.as_mut_ptr().cast(),
-        nulls.as_mut_ptr().cast(),
-    )?;
+    unsafe {
+        crate::table::f2::tuple::deform_heap(
+            copy.cast(),
+            ptr::from_ref(desc).cast_mut(),
+            values.as_mut_ptr().cast(),
+            nulls.as_mut_ptr().cast(),
+        )
+    }?;
     // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
     if let Some(copy_owned) = unsafe { PgBox::from_raw(copy.cast()) } {
         ss.retain(mcxt, copy_owned)?;
@@ -418,8 +420,8 @@ fn with_slot_values(
     read: impl FnOnce(crate::dml::seal::RowDatums<'_>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let desc = super::seal::descriptor(rel);
+    let natts = crate::table::f2::leaf_fast::natts(desc);
     let desc = ptr::from_ref(desc).cast_mut();
-    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     if sl.column_count() != natts {
         return Err(SiftError::invariant("slot and load descriptor disagree"));
     }
@@ -627,7 +629,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                     let rel = crate::table::f2::pg::open_table(id as u32, 1)?;
                     let r = (|| -> Result<(), SiftError> {
                         crate::table::f2::pg::require_table(rel)?;
-                        crate::table::f2::pg::maint_lock(rel, true)?;
+                        crate::table::f2::pg::maint_lock(&*rel, true)?;
                         Ok(())
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 0);
@@ -731,11 +733,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             } else {
                                 &mut grains
                             };
-                            Ok(crate::table::f2::tuple::integer_row(
-                                vals.len() as i64,
-                                fcinfo.cast(),
-                                vals.as_mut_ptr().cast(),
-                            )? as i64)
+                            Ok(crate::table::f2::tuple::integer_row(fcinfo.cast(), vals)? as i64)
                         } else if which == 5 {
                             let mut bytes = 0i64;
                             walk_imm_segs(&*rel, &segs, |seg| {
@@ -762,11 +760,11 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                     sift_pg_base::guard::write_opt(out_i64, r?);
                 }
                 7 => {
-                    let mut page = vec![0u8; BLCKSZ];
+                    let mut page = Box::new([0u8; BLCKSZ]);
                     crate::table::f2::pg::sift_table_pg_page_init(page.as_mut_ptr().cast(), SIFT_PT_WBUFDATA, 7);
                     (*page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>()).flags = iarg1 as u16;
-                    crate::table::f2::leaf_fast::set_page_used(page.as_mut_ptr().cast(), (600 + iarg0) as u64)?;
-                    let (piece, _) = overflow_piece(&page, 7)?;
+                    crate::table::f2::leaf_fast::set_page_used(&mut page, (600 + iarg0) as u64)?;
+                    let (piece, _) = overflow_piece(&page[..], 7)?;
                     if !out_i64.is_null() {
                         *out_i64 = piece.len() as i64;
                     }

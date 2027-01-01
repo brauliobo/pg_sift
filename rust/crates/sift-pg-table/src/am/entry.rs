@@ -20,7 +20,7 @@ pub unsafe fn sift_rs_tbl_f2_relation_set_new_filelocator(
             Some("Use a PostgreSQL build with the default 8 kB block size."),
         ));
     }
-    unsafe { am_set_new_filelocator_try(rel, newloc, persistence, freeze_xid, minmulti) }?;
+    unsafe { am_set_new_filelocator_try(&*rel, newloc, persistence, freeze_xid, minmulti) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
