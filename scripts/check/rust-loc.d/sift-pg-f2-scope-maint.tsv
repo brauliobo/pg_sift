@@ -1,4 +1,4 @@
-181209
+181288
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -11,3 +11,4 @@
 +8	scope: refresh keys without an existing delta overlay
 +8	bug fix: refreshing keys without a delta overlay no longer dereferences a null overlay
 +51	scope: preserve summary blocks when merge memory shrinks
++79	scope: subtract only the summary measures a read loaded
