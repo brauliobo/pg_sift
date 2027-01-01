@@ -280,6 +280,17 @@ SELECT * FROM pg_temp.check_summary('b2_slc_perfact_overlay', $q$
     GROUP BY cat ORDER BY cat
 $q$, true);
 
+-- A cancel that arrives between two granules of the overlay ends the query: never a result.
+SET sift.test_overlay_cancel = on;
+SELECT en.cat, count(*) AS n, round(avg(en.score)::numeric, 6) AS avg_s
+FROM facts_b f
+CROSS JOIN LATERAL jsonb_to_recordset(f.payload['entries']) AS en(cat text, score float8)
+WHERE f.deleted_at IS NULL
+  AND f.dt >= DATE '2025-02-01' AND f.dt <= DATE '2025-03-31'
+  AND f.e_id IN (SELECT e_id FROM pairs_b WHERE deleted_at IS NULL AND k_id = 1)
+GROUP BY en.cat ORDER BY en.cat;
+RESET sift.test_overlay_cancel;
+
 -- =========================================================================
 -- Part C: probe_members fact col_delta gate + Pck2Cache overlay with nchanged > 0
 -- =========================================================================

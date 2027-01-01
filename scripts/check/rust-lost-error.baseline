@@ -1,6 +1,5 @@
 # Error buffers written and never read, and nulls made into references, per function: only remove.
 rust/crates/sift-pg-agg-exec/src/abi/vec.rs	host_alloc_in	1
-rust/crates/sift-pg-agg-exec/src/gpu/worker_api.rs	worker_loop	1
 rust/crates/sift-pg-agg-plan/src/plan/abi/scope.rs	pg_regrow_array	1
 rust/crates/sift-pg-agg-plan/src/plan/common.rs	host_regrow_in	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	deparse_quals	1
@@ -83,7 +82,6 @@ rust/crates/sift-pg-f2-scope-maint/src/scope/store/caches.rs	sift_rs_f2b_tid_gra
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/common.rs	host_alloc_cur_a8	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/dims/rt.rs	sift_f2s_dims_append	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_overlay.rs	list_cube_overlay	1
-rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_overlay_scan.rs	open_granule_filtered	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/refresh/main_rt/mod.rs	refresh_object	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_coalesce.rs	sift_col_delta_stage_coalesce	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_overlay/iter.rs	sift_rs_col_delta_part_map_hold_in	1

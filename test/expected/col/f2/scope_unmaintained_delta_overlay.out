@@ -280,6 +280,18 @@ $q$, true);
  b2_slc_perfact_overlay | t      | t
 (1 row)
 
+-- A cancel that arrives between two granules of the overlay ends the query: never a result.
+SET sift.test_overlay_cancel = on;
+SELECT en.cat, count(*) AS n, round(avg(en.score)::numeric, 6) AS avg_s
+FROM facts_b f
+CROSS JOIN LATERAL jsonb_to_recordset(f.payload['entries']) AS en(cat text, score float8)
+WHERE f.deleted_at IS NULL
+  AND f.dt >= DATE '2025-02-01' AND f.dt <= DATE '2025-03-31'
+  AND f.e_id IN (SELECT e_id FROM pairs_b WHERE deleted_at IS NULL AND k_id = 1)
+GROUP BY en.cat ORDER BY en.cat;
+ERROR:  canceling statement due to user request
+CONTEXT:  sift index "sc_unmaint_ov.facts_b_col"
+RESET sift.test_overlay_cancel;
 -- =========================================================================
 -- Part C: probe_members fact col_delta gate + Pck2Cache overlay with nchanged > 0
 -- =========================================================================

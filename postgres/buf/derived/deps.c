@@ -80,6 +80,7 @@ typedef struct PdlRefreshIoSnap {
 } PdlRefreshIoSnap;
 extern int	sift_test_preagg_cancel_runs;
 int			sift_test_preagg_cancel_runs = 0;
+bool		sift_test_overlay_cancel = false;
 #ifdef SIFT_TESTING
 SiftPreaggReadStats sift_preagg_read_stats;
 SiftPreaggRefreshStats sift_preagg_refresh_stats;

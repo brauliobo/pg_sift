@@ -162,6 +162,7 @@ typedef union SiftPreaggSketch
 } SiftPreaggSketch;
 #define sift_preagg_sketch_merge ((bool (*)(SiftPreaggSketch *sk, const SiftPreaggSketchSpec *spec, const uint8 *blob, uint32 len, MemoryContext cx)) sift_vtbl_f2_scope_host_pg[83])
 extern int	sift_test_preagg_cancel_runs;
+extern bool sift_test_overlay_cancel;
 typedef struct SiftPreaggPathMeasure
 {
 	const char *name;

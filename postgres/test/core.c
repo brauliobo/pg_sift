@@ -133,7 +133,7 @@ void * sift_core_test_guc_var(uint32 id) {
 		&sift_test_col_pick_blocks, &sift_test_col_pick_reads, &sift_test_col_pick_random, &sift_test_col_pick_spool_bytes,
 		&sift_test_col_pick_walk_bytes,
 		&sift_test_col_pick_random_us, &sift_test_col_pick_seq_us, &ct_mem_budget_scale, &crash_point_setting,
-		&sift_test_dir_updates, &sift_test_clears, &sift_test_sr_demand, &sift_test_sr_ahead
+		&sift_test_dir_updates, &sift_test_clears, &sift_test_sr_demand, &sift_test_sr_ahead, &sift_test_overlay_cancel
 	};
 	return id < lengthof(vars) ? vars[id] : NULL;
 }

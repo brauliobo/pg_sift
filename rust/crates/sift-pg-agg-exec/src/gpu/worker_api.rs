@@ -25,6 +25,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, slot_word_state};
 use sift_gpu::vk_types::SiftVkKey;
+use sift_pg_base::pg::externs::sift_pg_raise_status;
 pub const SIFT_GPU_LOCAL_BATCH_BYTES: u64 = 128 * 1024 * 1024;
 pub const SIFT_GPU_AUTO: c_int = 1;
 pub use crate::consts::SIFT_GPU_ON;
@@ -413,8 +414,10 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
                 }
             }
             let mut eb = SiftErrBuf::default();
-            if sift_host_check_interrupts(&mut eb) != SiftStatus::Ok {
-                break;
+            let interrupted = sift_host_check_interrupts(&mut eb);
+            if interrupted != SiftStatus::Ok {
+                sift_vk_seat_close(&mut w.seat);
+                sift_pg_raise_status(ptr::null_mut(), interrupted, &eb);
             }
             if did {
                 last_job = now_us();

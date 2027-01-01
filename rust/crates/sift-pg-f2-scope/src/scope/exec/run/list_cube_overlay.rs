@@ -56,7 +56,8 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             t_lo,
             t_hi,
             is_day,
-        ) else {
+        )?
+        else {
             st.read.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         };

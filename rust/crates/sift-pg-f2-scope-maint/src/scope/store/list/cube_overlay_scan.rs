@@ -1,5 +1,4 @@
 use super::cube_rt::{ListElements, list_cube_builder};
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::scope::store::cfg::structs::{
     CF2sGranView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group,
@@ -14,11 +13,15 @@ use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CRowBuf;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
+
+#[cfg(feature = "testing")]
+unsafe extern "C" {
+    static sift_test_overlay_cancel: bool;
+}
 
 pub(super) const SLC_OVERLAY_MAX_ROWS: usize = 4096;
 
@@ -209,10 +212,11 @@ impl<'a> GranScanCtx<'a> {
         F: FnMut(i64, i32, &[[Option<&[u8]>; SIFT_SLC_MAX_STR]], &[[Option<f64>; SIFT_SLC_MAX_VAL]]),
     {
         unsafe {
-            let mut eb = SiftErrBuf::default();
-            if !sift_host_check_interrupts(&mut eb).is_ok() {
-                return Ok(false);
+            #[cfg(feature = "testing")]
+            if self.rows_used > 0 && sift_test_overlay_cancel {
+                crate::f2::preagg::pdl::preagg::sift_host_preagg_set_cancel_pending();
             }
+            sift_pg_base::pg::check_interrupts()?;
             let p = &*self.p_ptr;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
             let res = (|| -> Result<bool, sift_host::SiftError> {
@@ -333,7 +337,7 @@ impl<'a> GranScanCtx<'a> {
         &self,
         base_refs: &[u32],
         probe_mems: &[i64],
-    ) -> Option<HashSet<(i64, i32)>> {
+    ) -> Result<Option<HashSet<(i64, i32)>>, sift_host::SiftError> {
         unsafe {
             let p = &*self.p_ptr;
             let t_unit = (*p.sc).time_unit;
@@ -385,11 +389,11 @@ impl<'a> GranScanCtx<'a> {
                 })();
                 drop(_mcxt);
                 sift_pg_base::pg::mcxt::pg_mcxt_reset(self.gcx.cast());
-                if !matches!(step_ok, Ok(true)) {
-                    return None;
+                if !step_ok? {
+                    return Ok(None);
                 }
             }
-            Some(live_md)
+            Ok(Some(live_md))
         }
     }
 }

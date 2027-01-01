@@ -301,6 +301,12 @@ pub fn sift_handler_test_gucs() {
     }
 }
 pub fn sift_memtrack_define_test_gucs() {
+    reg_bool(
+        124,
+        "sift.test_overlay_cancel",
+        c"Testing: a cancel arrives after the first rows of a summary overlay.",
+        false,
+    );
     reg_real(118, "sift.test_mem_budget_scale", c"Testing: memory tracker budget scale factor.", 1.0, 0.0001, 1000.0);
     reg_bool(47, "sift.test_mem_kinds", c"Testing: keep kinds of context of largest tree.", false);
     reg_bool(48, "sift.test_mem_trace", c"Testing: keep up to 256 samples per tracker.", false);

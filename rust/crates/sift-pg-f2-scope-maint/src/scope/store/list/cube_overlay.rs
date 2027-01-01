@@ -102,29 +102,29 @@ pub unsafe fn list_cube_overlay(
     t_lo: i32,
     t_hi: i32,
     is_day: bool,
-) -> Option<ListCubeDeltaOverlay> {
+) -> Result<Option<ListCubeDeltaOverlay>, sift_host::SiftError> {
     unsafe {
         if (sc.meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0
             || sc.meta.list_cube.len() == 0
             || sc.source.parts().is_null()
             || keys.is_empty()
         {
-            return None;
+            return Ok(None);
         }
         let p_ptr = sc.source.parts();
         let p = &*p_ptr;
         if (p.meta_dual_excl && !p.meta_excl_covered) || p.sc.is_null() || p.store.is_null() {
-            return None;
+            return Ok(None);
         }
         let cfg = &*p.sc;
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
         let ng = sift_f2b_hook_list_cube_detect(p.store, p.sc, groups.as_mut_ptr());
         if usize::from(gi) >= usize::from(ng) {
-            return None;
+            return Ok(None);
         }
         let grp = groups[usize::from(gi)];
         if replacement_touches_list_cube(p, cfg, &grp) {
-            return None;
+            return Ok(None);
         }
 
         let mut added_by_key: HashMap<i64, Vec<i64>> = HashMap::new();
@@ -134,7 +134,7 @@ pub unsafe fn list_cube_overlay(
         let mut key_roots: Vec<(i64, SiftScopeL2RootC)> = Vec::new();
 
         for &sk in keys {
-            let root = sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk).ok()?.map(|(_, root)| root);
+            let root = sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk)?.map(|(_, root)| root);
             key_roots.extend(root.map(|root| (sk, root)));
             let r = root.as_ref().map_or(ptr::null(), ptr::from_ref);
             if sc.nchanged > 0 {
@@ -148,11 +148,10 @@ pub unsafe fn list_cube_overlay(
                     ptr::null(),
                     sc.nchanged,
                     &mut ed,
-                )
-                .ok()?;
+                )?;
                 if !ed.exact {
                     sift_scope_edit_free(&mut ed);
-                    return None;
+                    return Ok(None);
                 }
                 let add_sl = opt_slice(ed.added, ed.nadded as usize);
                 if !add_sl.is_empty() {
@@ -184,7 +183,7 @@ pub unsafe fn list_cube_overlay(
         if sift_pg_mcxt_create(parent_cx, c"sift scope slc overlay".as_ptr(), false, &mut gcx, &mut eb)
             != SiftStatus::Ok
         {
-            return None;
+            return Ok(None);
         }
 
         let mut added = overlay_builder(&grp, cfg, is_day);
@@ -259,8 +258,8 @@ pub unsafe fn list_cube_overlay(
                             dirty_member_days.insert((sk, m, tb));
                         }
                     }
-                }) {
-                    Ok(true) => {}
+                })? {
+                    true => {}
                     _ => {
                         ok = false;
                         break;
@@ -417,8 +416,8 @@ pub unsafe fn list_cube_overlay(
                     let s_ptr = p.s.add(slot_idx as usize);
                     match ctx.scan_granule(s_ptr, g, Some(&ords), false, None, |m, tb, es, ev| {
                         add_fact_owned_keys(&*p_ptr, &mut added, keys, m, tb, es, ev);
-                    }) {
-                        Ok(true) => {}
+                    })? {
+                        true => {}
                         _ => {
                             ok = false;
                             break;
@@ -438,8 +437,8 @@ pub unsafe fn list_cube_overlay(
                 }
                 match ctx.scan_granule(s_ptr, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
                     add_fact_from_key_map(&mut removed, keys, &removed_by_key, m, tb, es, ev);
-                }) {
-                    Ok(true) => {}
+                })? {
+                    true => {}
                     _ => {
                         ok = false;
                         break;
@@ -456,8 +455,8 @@ pub unsafe fn list_cube_overlay(
                 for g in 0..ng_slot {
                     match ctx.scan_granule(s_ptr, g, None, true, Some(&all_added_members), |m, tb, es, ev| {
                         add_fact_from_key_map(&mut added, keys, &added_by_key, m, tb, es, ev);
-                    }) {
-                        Ok(true) => {}
+                    })? {
+                        true => {}
                         _ => {
                             ok = false;
                             break;
@@ -475,7 +474,7 @@ pub unsafe fn list_cube_overlay(
             let mut probe_mems: Vec<i64> = dirty_member_days.iter().map(|&(_, m, _)| m).collect();
             probe_mems.sort_unstable();
             probe_mems.dedup();
-            if let Some(live_md) = ctx.collect_live_member_days(&base_refs, &probe_mems) {
+            if let Some(live_md) = ctx.collect_live_member_days(&base_refs, &probe_mems)? {
                 dirty_member_days.retain(|&(sk, m, tb)| {
                     if !live_md.contains(&(m, tb)) {
                         dead_member_days.insert((sk, m, tb));
@@ -491,14 +490,14 @@ pub unsafe fn list_cube_overlay(
 
         sift_pg_base::pg::mcxt::pg_mcxt_delete(gcx.cast());
         if !ok {
-            return None;
+            return Ok(None);
         }
-        Some(ListCubeDeltaOverlay {
+        Ok(Some(ListCubeDeltaOverlay {
             add_raw: added.finish(Some(&CAbiHost)).ok().flatten(),
             sub_raw: removed.finish(Some(&CAbiHost)).ok().flatten(),
             removed_members: removed_by_key,
             dead_member_days,
             dirty_member_days,
-        })
+        }))
     }
 }
