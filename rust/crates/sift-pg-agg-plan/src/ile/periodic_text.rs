@@ -267,9 +267,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 window_next: per_wnext_cb,
                 reset_calls: per_reset_cb,
             };
-            let run_res = McxtRef::from_raw(calls_cx.cast()).switch(|| {
-                sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out)
-            });
+            let run_res = McxtRef::from_raw(calls_cx.cast())
+                .switch(|| sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out));
             let _ = leaf::delete_context(calls_cx);
             run_res
         })

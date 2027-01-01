@@ -618,18 +618,18 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
                     };
                     rel_par_plan_impl(estate.cast(), &inp, (&raw mut st.par_plan).cast())?;
                     let n_blocks = native::explain_raw(5, st.par_sip, 0, 0, 0)?[0] as u32;
-                let layout = sift_rs_sip_dsm_layout(
-                    mem::size_of::<CSipParDsm>(),
-                    n_blocks,
-                    st.par_plan.nrefs as u32,
-                    st.par_plan.ref_bytes as u32,
-                    st.par_plan.nstaged,
-                );
-                st.dsm_sip_off = layout.sip_off;
-                st.dsm_sip_sz = layout.sip_sz;
-                st.dsm_refs_off = layout.refs_off;
-                st.dsm_staged_off = layout.staged_off;
-                Ok(layout.total)
+                    let layout = sift_rs_sip_dsm_layout(
+                        mem::size_of::<CSipParDsm>(),
+                        n_blocks,
+                        st.par_plan.nrefs as u32,
+                        st.par_plan.ref_bytes as u32,
+                        st.par_plan.nstaged,
+                    );
+                    st.dsm_sip_off = layout.sip_off;
+                    st.dsm_sip_sz = layout.sip_sz;
+                    st.dsm_refs_off = layout.refs_off;
+                    st.dsm_staged_off = layout.staged_off;
+                    Ok(layout.total)
                 })
             })
         }

@@ -616,7 +616,12 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     pg_call(|| unsafe {
         let mut owned = PgOwned::<SiftAggRowTests>::from_opaque(t_ptr.cast())?;
         let t = owned.get().ok_or_else(|| SiftError::invariant("row tests already dropped"))?;
-        let (buf_ptr, x_ptr, nparts, n_ors) = (t.rs_buf.cast().as_mut(), t.x.as_ref(), t.nparts.as_ptr(), t.n_ors.as_ptr());
+        let (buf_ptr, x_ptr, nparts, n_ors) = (
+            t.rs_buf.cast::<sift_agg_exec::unnest::test::RowTestsScratch>().as_mut(),
+            t.x.as_ref(),
+            t.nparts.as_ptr(),
+            t.n_ors.as_ptr(),
+        );
         crate::guard::call_host(|eb| {
             sift_rs_un_row_tests_eval_mask(SiftRsUnRowTestsEvalMaskArgs {
                 buf_ptr,
@@ -666,7 +671,12 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
     pg_call_ret(false, || unsafe {
         let mut owned = PgOwned::<SiftAggRowTests>::from_opaque(t_ptr.cast())?;
         let t = owned.get().ok_or_else(|| SiftError::invariant("row tests already dropped"))?;
-        let (buf_ptr, x_ptr, nparts_k, n_ors_k) = (t.rs_buf.cast().as_mut(), t.x.as_ref(), t.nparts[k as usize], t.n_ors[k as usize]);
+        let (buf_ptr, x_ptr, nparts_k, n_ors_k) = (
+            t.rs_buf.cast::<sift_agg_exec::unnest::test::RowTestsScratch>().as_mut(),
+            t.x.as_ref(),
+            t.nparts[k as usize],
+            t.n_ors[k as usize],
+        );
         let mut passed = false;
         let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
             sift_rs_un_row_test_one(SiftRsUnRowTestOneArgs {
