@@ -290,10 +290,7 @@ impl F1TblRel {
     pub(crate) fn tomb_sync_all_res(&self, rel: &HostRel, full: bool) -> Result<(), SiftError> {
         let tomb = self.tomb_ptr();
         // SAFETY: `rel` is open and `tomb` points to its initialized log and directory slot.
-        unsafe {
-            let log = &mut *tomb;
-            sift_rs_f1_tomb_sync(rel, log, (*log.dir).cast(), full)
-        }
+        unsafe { sift_rs_f1_tomb_sync(rel, &mut *tomb, self.dir_meta_ptr(), full) }
     }
     #[inline]
     pub(crate) fn tomb_sync_void(&self, rel: &HostRel, all: bool) {
