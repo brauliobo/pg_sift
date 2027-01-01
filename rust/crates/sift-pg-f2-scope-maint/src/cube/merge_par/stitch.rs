@@ -68,7 +68,7 @@ pub(super) fn for_each_handoff_batch<T: Record + Default>(
 pub(super) unsafe fn stitch_l1_nodes(
     hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
     key_ord_base: u32,
     l1_node_base: u32,
@@ -110,7 +110,7 @@ pub(super) unsafe fn stitch_l1_nodes(
 pub(super) unsafe fn stitch_roots_and_topk(
     hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
     l1_node_base: u32,
     mm_byte_base: u64,

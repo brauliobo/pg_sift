@@ -4,11 +4,8 @@ pub unsafe fn sift_rs_f2a_sbld_emit(b: &mut crate::cube::abi::RustScopeBuild) ->
         let em_pool =
             &mut *crate::f2::cube::palloc_in(sift_pg_base::pg::context(b.run_cx), size_of::<SiftScopePoolC>(), true)
                 .cast::<SiftScopePoolC>();
-        let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
-        let res = build_end_emit(b, &mut st, em_pool, &mut em_pool_inited);
-        if res.is_err() {
-            sift_emit_stream_abort(st.as_mut());
-        }
+        let mut em_pool_inited = false;
+        let res = build_end_emit(b, em_pool, &mut em_pool_inited);
         if em_pool_inited {
             sift_scpool_close(em_pool);
         }

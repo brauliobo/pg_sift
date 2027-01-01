@@ -15,8 +15,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::emit::{sift_emit_parts, sift_rs_f2a_scope_stream_range};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_set_budget, sift_emit_stream_set_peak,
-    sift_emit_stream_share_room, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
+    SiftEmitStreamState, sift_emit_stream_set_budget, sift_emit_stream_set_peak, sift_emit_stream_share_room,
+    sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{EmMerge, em_merge_sections, em_read_header};
 use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};

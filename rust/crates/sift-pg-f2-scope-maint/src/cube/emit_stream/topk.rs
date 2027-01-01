@@ -81,7 +81,7 @@ pub fn sift_rs_f2a_emit_stream_key_begin(st: &mut SiftEmitStreamState) -> Result
     Ok(())
 }
 unsafe fn stitch_l1_desc_with_dayindex(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     d: &SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
@@ -119,8 +119,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
-    st: *mut SiftEmitStreamState,
-    nr: *const SiftKeyNodeRecC,
+    st: &mut SiftEmitStreamState,
+    nr: &SiftKeyNodeRecC,
     pool: Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
         } else {
             sift_f2_cube::l1_dayindex::L1DayIndexEntry::empty()
         };
-        stitch_l1_desc_with_dayindex(st, &d, hi, s.l1_off64, entry)?;
+        stitch_l1_desc_with_dayindex(s, &d, hi, s.l1_off64, entry)?;
         s.key_l1_count += 1;
         if (s.key_l1_count & 15) == 0 || s.key_l1_count == 1 {
             s.sample_peak();

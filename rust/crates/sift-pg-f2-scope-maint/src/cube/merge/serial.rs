@@ -421,22 +421,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
     let pcw = &mut pcw;
     let mut mp_inited = false;
-    let mut st_ptr = ptr::null_mut();
-    let mut status =
-        unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, sift_pg_base::pg::context(root_cx), &mut st_ptr) };
-    if status.is_ok() {
-        unsafe {
-            sift_emit_stream_set_budget(&mut *st_ptr, pb);
-            sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-            sift_emit_stream_set_peak(&mut *st_ptr, sift_pg_base::pg::context(root_cx), jr.peak_bytes);
-            merge_sample_peak(jr, sift_pg_base::pg::context(root_cx));
-        }
-        em.l0.clear();
-        em.l0_entries = ptr::null();
-        em.l0_entries_sec.clear();
-        let wide = total > SIFT_TOPK_COMPACT_GRANS as u32;
-        status = merge_keys(MergeKeyPass { slice_base: &slice_base, wide, st: st_ptr, root_cx });
+    let mut st_ptr =
+        unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, sift_pg_base::pg::context(root_cx))? };
+    unsafe {
+        sift_emit_stream_set_budget(&mut *st_ptr, pb);
+        sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
+        sift_emit_stream_set_peak(&mut *st_ptr, sift_pg_base::pg::context(root_cx), jr.peak_bytes);
+        merge_sample_peak(jr, sift_pg_base::pg::context(root_cx));
     }
+    em.l0.clear();
+    em.l0_entries = ptr::null();
+    em.l0_entries_sec.clear();
+    let wide = total > SIFT_TOPK_COMPACT_GRANS as u32;
+    let mut status = merge_keys(MergeKeyPass { slice_base: &slice_base, wide, st: &mut st_ptr, root_cx });
     if status.is_ok() {
         if let Some(merge_months) = merge_months.filter(|_| all_em) {
             status =
@@ -525,15 +522,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             }
             unsafe { merge_sample_peak(jr, sift_pg_base::pg::context(root_cx)) };
             status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em) };
-            if status.is_ok() {
-                st_ptr = ptr::null_mut();
-            }
         }
     }
     unsafe {
-        if status.is_err() {
-            sift_emit_stream_abort(st_ptr.as_mut());
-        }
         if mp_inited {
             sift_scpool_close(mp_pool);
         }
@@ -547,7 +538,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
 pub struct MergeKeyPass<'a> {
     pub slice_base: &'a [u32],
     pub wide: bool,
-    pub st: *mut SiftEmitStreamState,
+    pub st: &'a mut SiftEmitStreamState,
     pub root_cx: *mut HostMemCtx,
 }
 pub unsafe fn sift_rs_f2a_merge_keys_serial(

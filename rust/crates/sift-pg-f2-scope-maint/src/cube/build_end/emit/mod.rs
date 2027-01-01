@@ -8,7 +8,7 @@ pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
 unsafe fn build_end_emit(
     b: &mut crate::cube::abi::RustScopeBuild,
-    stp: &mut *mut SiftEmitStreamState,
+
     em_pool: &mut SiftScopePoolC,
     em_pool_inited: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -122,12 +122,10 @@ unsafe fn build_end_emit(
                 sift_rs_f2a_sbld_stream_room(&mut *b)
             };
             let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.out_cx);
-            let mut st = ptr::null_mut();
-            let res_begin =
-                sift_rs_f2a_emit_stream_begin(out, em, pool_limit, sift_pg_base::pg::context(b.run_cx), &mut st);
+
+            let res_begin = sift_rs_f2a_emit_stream_begin(out, em, pool_limit, sift_pg_base::pg::context(b.run_cx));
             drop(_out_mcxt);
-            res_begin?;
-            *stp = st;
+            let mut st = res_begin?;
             if let Some(budget) = core::ptr::NonNull::new(b.pool_budget) {
                 sift_emit_stream_set_budget(&mut *st, budget);
             }
@@ -338,18 +336,14 @@ unsafe fn build_end_emit(
                             rec.root.flags |= SIFT_L2_HAS_MONTHS;
                         }
                         if b.end_work.as_ref().time_order.n == 0 {
-                            let top2_min = if sift_emit_stream_is_shard(st) || sp.no_opt_streams {
-                                2
-                            } else {
-                                ext_top2_key_min(k.l2_all.row_count)
-                            };
+                            let top2_min = if sp.no_opt_streams { 2 } else { ext_top2_key_min(k.l2_all.row_count) };
                             let l2 = l2.insert(pg_bytes(1024)?);
                             sift_rs_f2a_l2_block_ex(
                                 l2,
                                 &mut rec.root,
                                 &k.l2_all,
                                 &mut k.l2_months,
-                                sift_emit_stream_opt(st).as_mut(),
+                                sift_emit_stream_opt(&mut st),
                                 top2_min,
                             )?;
                             rec.l2block = l2.as_slice().as_ptr().cast();
@@ -496,9 +490,6 @@ unsafe fn build_end_emit(
             let _ = sift_rs_f2a_pcw_close(&mut b.pcw);
             sift_scsort_close(&mut *homes_parts);
             let _ = sift_rs_f2a_mpost_close(&mut b.mpost);
-            if fin_res.is_ok() {
-                *stp = ptr::null_mut();
-            }
             fin_res
         })();
         drop(_run_mcxt);

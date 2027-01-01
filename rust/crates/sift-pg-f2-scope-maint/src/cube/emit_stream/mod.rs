@@ -37,7 +37,7 @@ pub(crate) mod topk;
 use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
 use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
 pub use finish::{
-    sift_emit_stream_abort, sift_emit_stream_stitch_info, sift_key_rec_free, sift_rs_f2a_emit_stream_finish,
+    sift_emit_stream_stitch_info, sift_key_rec_free, sift_rs_f2a_emit_stream_finish,
     sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_root,
 };
 pub(crate) use init::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_shard_begin};
@@ -68,7 +68,7 @@ pub struct SiftEmitStreamState {
     shared_room: u64,
     sharing_room: bool,
     pool_budget: *mut SiftScopePoolBudgetC,
-    opt: *mut SiftOptWritersC,
+    pub(super) opt: *mut SiftOptWritersC,
     wide: bool,
     nrings: u32,
     has_time: bool,
@@ -272,16 +272,29 @@ pub unsafe fn sift_emit_stream_set_peak(st: &mut SiftEmitStreamState, root_cx: &
     st.peak_root = root_cx.as_ptr();
     st.peak_bytes = peak_bytes;
 }
-pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOptWritersC {
-    if st.is_null() { ptr::null_mut() } else { unsafe { (&*st).opt } }
-}
-pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
-    !st.is_null() && unsafe { (&*st).shard_mode }
-}
-pub unsafe fn sift_emit_stream_set_opt(mut st: Option<&mut SiftEmitStreamState>, opt: *mut SiftOptWritersC) {
-    if let Some(st) = st.as_deref_mut() {
-        (&mut *st).opt = opt;
+#[derive(Debug)]
+pub struct EmitStream(ptr::NonNull<SiftEmitStreamState>);
+impl core::ops::Deref for EmitStream {
+    type Target = SiftEmitStreamState;
+    fn deref(&self) -> &Self::Target {
+        unsafe { self.0.as_ref() }
     }
+}
+impl core::ops::DerefMut for EmitStream {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        unsafe { self.0.as_mut() }
+    }
+}
+impl Drop for EmitStream {
+    fn drop(&mut self) {
+        unsafe { stream_close(Some(self)) }
+    }
+}
+pub fn sift_emit_stream_opt(st: &mut SiftEmitStreamState) -> Option<&mut SiftOptWritersC> {
+    unsafe { st.opt.as_mut() }
+}
+pub unsafe fn sift_emit_stream_set_opt(st: &mut SiftEmitStreamState, opt: Option<&mut SiftOptWritersC>) {
+    st.opt = opt.map_or(ptr::null_mut(), ptr::from_mut);
 }
 impl Drop for SiftEmitStreamState {
     fn drop(&mut self) {

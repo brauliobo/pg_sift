@@ -28,15 +28,14 @@ pub(super) fn refresh_run_stream_assembly(
     unsafe {
         let oldr = old;
         let overlay_meta = crate::cube::views::MetaView::new(old).delta_overlay();
-        let mut st_ptr = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(sinfo.output.required()?, em, pool_inline, cur_cx, &mut st_ptr)?;
+        let mut st_ptr = sift_rs_f2a_emit_stream_begin(sinfo.output.required()?, em, pool_inline, cur_cx)?;
         if !skip_opt_seed
             && !em.legacy_f2
             && (oldr.dset_streams.len() > 0 || oldr.lazy_groups.len() > 0)
             && oldr.hdr.nkeys > 0
             && u64::from(job.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
         {
-            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr).as_mut(), old)?;
+            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(&mut st_ptr), old)?;
         }
         sift_scpool_close(pool);
         sift_scpool_close(entries_pool);
@@ -163,12 +162,12 @@ pub(super) fn refresh_run_stream_assembly(
                     } else {
                         let mut emitted = false;
                         sift_rs_f2a_refresh_join_key_stream(
-                            st_ptr,
+                            &mut st_ptr,
                             job,
                             fresh,
                             &kp,
                             if same { o_ord } else { u32::MAX },
-                            if has_f { &fbuf } else { ptr::null() },
+                            has_f.then_some(&fbuf),
                             wide,
                             track_pcontrib,
                             remap,

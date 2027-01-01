@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::native_v3_read::ContribCursor;
 use crate::cube::out::ScopeOut;
-use crate::f2::cube::emit_stream::sift_emit_stream_abort;
+
 use crate::f2::cube::views::MetaView;
 use sift_f2_scope_store::delta_journal::{BoundedDeltaBuf, dj_max_raw_bytes, dj_should_compact};
 use sift_pg_base::guard::opt_slice;
@@ -107,14 +107,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let mut fresh_pcur = ContribCursor::open(fresh)?;
         let base_nbytes = if oldr.len > 0 { oldr.len } else { u64::from(oldr.delta_base_nbytes) };
         let mut journal = JournalOut { kept: BoundedDeltaBuf::new(dj_max_raw_bytes(base_nbytes)), len: 0 };
-        let mut dst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(
-            &mut journal,
-            &delta_em,
-            pool_inline,
-            sift_pg_base::pg::context(cur_cx),
-            &mut dst,
-        )?;
+        let mut dst =
+            sift_rs_f2a_emit_stream_begin(&mut journal, &delta_em, pool_inline, sift_pg_base::pg::context(cur_cx))?;
         let mut key_cx = ptr::null_mut();
         sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope delta journal key".as_ptr(), &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
@@ -144,12 +138,12 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     sift_rs_f2a_refresh_kept_load(job, &mut kp)?;
                     let mut emitted = false;
                     crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
-                        dst,
+                        &mut dst,
                         job,
                         fresh,
                         &kp,
                         pl.old_ord,
-                        (has_f.then_some(&fbuf)).map_or(core::ptr::null(), core::ptr::from_ref),
+                        has_f.then_some(&fbuf),
                         wide,
                         track_pcontrib,
                         None,
@@ -192,7 +186,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         sift_f2a_mcxt_delete(key_cx);
         if res.is_err() || journal.kept.exceeded() {
-            sift_emit_stream_abort(dst.as_mut());
             let _ = sift_rs_f2a_pcw_close(delta_pcw);
             PgBytes::from_mut(sinfo.delta_out.cast()).clear();
             return res.map(|()| false);
@@ -207,7 +200,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
         match pcw_res {
             Ok(sec) => delta_em.part_contrib.set(sec),
             Err(e) => {
-                sift_emit_stream_abort(dst.as_mut());
                 let _ = sift_rs_f2a_pcw_close(delta_pcw);
                 PgBytes::from_mut(sinfo.delta_out.cast()).clear();
                 return Err(e);

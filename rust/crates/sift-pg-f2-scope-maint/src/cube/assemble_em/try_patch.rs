@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut opt_wr: SiftOptWritersC = FromZeros::new_zeroed();
         if use_opt {
             sift_opt_writers_init(&mut opt_wr, sift_pg_base::pg::context(cur_cx), pool_inline);
-            (*&raw mut opt_wr).v2 = emr.opt_stream_v2;
+            opt_wr.v2 = emr.opt_stream_v2;
             if oldr.dset_streams.len() > 0 || oldr.lazy_groups.len() > 0 {
                 sift_rs_f2a_opt_writers_seed(Some(&mut opt_wr), old)?;
             }
@@ -211,16 +211,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         pat_em.member_postings.set(zero_sec);
         pat_em.entity_month.set(zero_sec);
         pat_em.no_opt_streams = true;
-        let mut pst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(
-            &mut pat_pool,
-            &pat_em,
-            pool_inline,
-            sift_pg_base::pg::context(cur_cx),
-            &mut pst,
-        )?;
+        let mut pst =
+            sift_rs_f2a_emit_stream_begin(&mut pat_pool, &pat_em, pool_inline, sift_pg_base::pg::context(cur_cx))?;
         if use_opt {
-            sift_emit_stream_set_opt(pst.as_mut(), &raw mut opt_wr);
+            crate::cube::emit_stream::sift_emit_stream_set_opt(&mut pst, Some(&mut opt_wr));
         }
         let mut pat_pcw = SiftPartContribWriterC::default();
         let mut old_pcur = ContribCursor::default();
@@ -267,12 +261,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 } else {
                     let mut emitted = false;
                     status = crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
-                        pst,
+                        &mut pst,
                         job,
                         fresh,
                         &kp,
                         pl.old_ord,
-                        (has_f.then_some(&fbuf)).map_or(core::ptr::null(), core::ptr::from_ref),
+                        has_f.then_some(&fbuf),
                         wide,
                         track_pcontrib,
                         None,
@@ -324,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         sift_f2a_mcxt_delete(key_cx);
         if use_opt {
-            sift_emit_stream_set_opt(pst.as_mut(), ptr::null_mut());
+            crate::cube::emit_stream::sift_emit_stream_set_opt(&mut pst, None);
         }
         if !status.is_ok() {
             if track_pcontrib {

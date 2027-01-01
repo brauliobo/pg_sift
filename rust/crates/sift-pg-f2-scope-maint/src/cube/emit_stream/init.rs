@@ -11,7 +11,7 @@ unsafe fn emit_stream_alloc_init(
     shard_mode: bool,
     use_opt: bool,
     pool_limit: u64,
-) -> Result<*mut SiftEmitStreamState, sift_host::SiftError> {
+) -> Result<EmitStream, sift_host::SiftError> {
     unsafe {
         let mut mcxt = ptr::null_mut();
         sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt)?;
@@ -69,7 +69,7 @@ unsafe fn emit_stream_alloc_init(
             sift_opt_writers_init(&mut *ow, sift_pg_base::pg::context(mcxt), cap);
             s.opt = ow;
         }
-        Ok(raw)
+        Ok(EmitStream(ptr::NonNull::from(s)))
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
@@ -77,8 +77,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     em: &SiftEmitC,
     pool_limit: u64,
     parent: &HostMemCtx,
-    st_out: &mut *mut SiftEmitStreamState,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<EmitStream, sift_host::SiftError> {
     unsafe {
         let emr = &*em;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
@@ -86,7 +85,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
             && !emr.no_opt_streams
             && (emr.ndims_meta > 0 || emr.nrollups_meta > 0 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let nrings = sift_hdr_rings(&emr.hdr);
-        let raw = match emit_stream_alloc_init(
+        let mut raw = emit_stream_alloc_init(
             parent,
             emr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS),
             nrings,
@@ -95,13 +94,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
             false,
             use_opt,
             pool_limit,
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                drop(_mcxt);
-                return Err(e);
-            }
-        };
+        )?;
         let s = &mut *raw;
         if !s.opt.is_null() {
             (&mut *s.opt).v2 = emr.opt_stream_v2;
@@ -116,13 +109,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         drop(_mcxt);
         let res = sift_rs_f2a_emit_l0_section(out, &mut s.dir, &mut s.nsec, em, &mut s.l0_off64)
             .and_then(|()| sift_rs_f2a_emit_begin_section(out, &mut s.dir, &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start));
-        if let Err(e) = res {
-            stream_close(raw.as_mut());
-            return Err(e);
-        }
+        res?;
         s.out = OutRef::new(out);
-        *st_out = raw;
-        Ok(())
+        Ok(raw)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
@@ -132,12 +121,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     has_time: bool,
     has_excl: bool,
     pool_limit: u64,
-    st_out: &mut *mut SiftEmitStreamState,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<EmitStream, sift_host::SiftError> {
     unsafe {
         let caller = sift_host_current_mcxt();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let raw = match emit_stream_alloc_init(
+        let mut raw = emit_stream_alloc_init(
             sift_pg_base::pg::context(caller),
             wide,
             nrings,
@@ -146,18 +134,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
             true,
             false,
             pool_limit,
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                drop(_mcxt);
-                return Err(e);
-            }
-        };
+        )?;
         (&mut *raw).l1_start = l1_out.len();
         (&mut *raw).out = OutRef::new(l1_out);
         drop(_mcxt);
-        *st_out = raw;
-        Ok(())
+        Ok(raw)
     }
 }
 pub(super) unsafe fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {

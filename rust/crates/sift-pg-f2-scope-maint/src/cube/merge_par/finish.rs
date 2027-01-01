@@ -42,7 +42,7 @@ unsafe fn stitch_opt_shard(
     hr: &mut CSiftHandoffReader,
     raw_len: u64,
     ft: &SiftParShardFooterC,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
     opt: &mut SiftOptWritersC,
     key_ord_base: u32,
@@ -287,7 +287,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     stitch_l1_nodes(&mut hr, &ft, st, &info, key_ord_base, l1_node_base, &mut io_buf)?;
                     let mm_byte_base = (&*info.mm_pool).len;
                     shard_copy_to_write(&mut hr, ft.mm_off, ft.mm_len, &mut *info.mm_pool, &mut io_buf)?;
-                    if let Some(opt) = sift_emit_stream_opt(st).as_mut() {
+                    if let Some(opt) = st.opt.as_mut() {
                         stitch_opt_shard(
                             &mut hr,
                             slen.raw_len,

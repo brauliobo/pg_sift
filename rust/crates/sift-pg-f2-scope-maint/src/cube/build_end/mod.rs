@@ -33,10 +33,10 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_is_shard, sift_emit_stream_mem_used,
-    sift_emit_stream_opt, sift_emit_stream_set_budget, sift_emit_stream_set_peak, sift_emit_stream_share_room,
-    sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_key_begin,
-    sift_rs_f2a_emit_stream_key_finish, sift_rs_f2a_emit_stream_l1_node,
+    SiftEmitStreamState, sift_emit_stream_mem_used, sift_emit_stream_opt, sift_emit_stream_set_budget,
+    sift_emit_stream_set_peak, sift_emit_stream_share_room, sift_rs_f2a_emit_stream_begin,
+    sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish,
+    sift_rs_f2a_emit_stream_l1_node,
 };
 use crate::f2::cube::ent_month::sift_rs_f2a_em_finish;
 use crate::f2::cube::evict::{

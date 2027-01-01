@@ -18,9 +18,7 @@ use crate::f2::cube::emit::{
     sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_tail_sections,
     sift_rs_f2a_scope_stream_range,
 };
-use crate::f2::cube::emit_stream::{
-    sift_emit_stream_set_opt, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
-};
+use crate::f2::cube::emit_stream::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish};
 use crate::f2::cube::ent_month::{
     sift_em_drop, sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_begin, sift_rs_f2a_em_finish,
     sift_rs_f2a_em_fold_granule,

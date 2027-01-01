@@ -17,9 +17,9 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_opt, sift_emit_stream_set_budget,
-    sift_emit_stream_share_room, sift_emit_stream_stitch_info, sift_rs_f2a_emit_stream_shard_begin,
-    sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_l1_desc, sift_rs_f2a_emit_stream_stitch_root,
+    SiftEmitStreamState, sift_emit_stream_set_budget, sift_emit_stream_share_room, sift_emit_stream_stitch_info,
+    sift_rs_f2a_emit_stream_shard_begin, sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_l1_desc,
+    sift_rs_f2a_emit_stream_stitch_root,
 };
 use crate::f2::cube::ent_month_read::{EmMerge, em_merge_sections};
 use crate::f2::cube::ent_month_read::{EmOut, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch};
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             let mut slot =
                 if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(&mut *plan) } else { -1 };
             let mut hw = [0u64; 182];
-            let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
+
             let (slot_shm, slot_cap) = if slot >= 0 {
                 (shm.add((slot as usize) * (pr.pool_slot_cap as usize)), pr.pool_slot_cap)
             } else {
@@ -380,19 +380,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     item_st = merge_members(jr, pr, idx - pr.nitems, wr, shard_lim, pb);
                 } else {
                     let it = pr.items[idx as usize];
-                    item_st = sift_rs_f2a_emit_stream_shard_begin(
-                        wr,
-                        pr.wide,
-                        pr.nrings,
-                        has_time,
-                        has_excl,
-                        shard_lim,
-                        &mut st_ptr,
-                    );
-                    if item_st.is_ok() {
+                    item_st = (|| {
+                        let mut st_ptr =
+                            sift_rs_f2a_emit_stream_shard_begin(wr, pr.wide, pr.nrings, has_time, has_excl, shard_lim)?;
                         sift_emit_stream_set_budget(&mut *st_ptr, pb);
                         sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-                        item_st = sift_rs_f2a_scope_merge_key_range(
+                        sift_rs_f2a_scope_merge_key_range(
                             &*job,
                             pr.slice_base.as_ptr(),
                             &pr.depth,
@@ -402,15 +395,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                             it.key_hi,
                             &mut *st_ptr,
                             sift_pg_base::pg::context(wcx),
-                        );
-                    }
-                    if item_st.is_ok() {
-                        let mut ft = SiftParShardFooterC::default();
-                        item_st = sift_rs_f2a_emit_stream_shard_finish(st_ptr, wr, &mut ft);
-                        if item_st.is_ok() {
-                            st_ptr = ptr::null_mut();
-                        }
-                    }
+                        )?;
+                        sift_rs_f2a_emit_stream_shard_finish(st_ptr, wr, &mut SiftParShardFooterC::default())
+                    })();
                 }
                 if item_st.is_ok() {
                     let mut hlen = SiftHandoffLenC::default();
@@ -427,7 +414,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
             }
             if !item_st.is_ok() {
-                sift_emit_stream_abort(st_ptr.as_mut());
                 sift_f2a_handoff_writer_abort(&mut *hw.as_mut_ptr().cast());
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(&mut *plan, slot);

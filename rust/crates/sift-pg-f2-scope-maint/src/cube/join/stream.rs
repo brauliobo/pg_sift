@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 let top2_min = ext_top2_key_min(all_r.row_count);
                 let opt = sift_emit_stream_opt(st);
                 status = pg_bytes(1024).and_then(|mut l2| {
-                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, &all, &mut months, opt.as_mut(), top2_min)?;
+                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, &all, &mut months, opt, top2_min)?;
                     rec.l2block_len = l2.len() as u32;
                     rec.l2block = l2.into_raw().data;
                     rec.root.all_cube_off = 0;

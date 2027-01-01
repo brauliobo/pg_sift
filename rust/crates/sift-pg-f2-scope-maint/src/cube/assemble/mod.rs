@@ -364,12 +364,12 @@ impl SectionRead for SecCursor<'_> {
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     job: &crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     plan: &SiftCubeKeyPlanC,
     o_ord: u32,
-    froot: *const SiftScopeL2RootC,
+    froot: Option<&SiftScopeL2RootC>,
     wide: bool,
     allow_part_local: bool,
     remap: Option<&RefMapper<'_>>,
@@ -403,7 +403,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
                 kept_excl: pl.kept_excl,
             },
             {
-                let fsrc = SiftJoinSrcC { meta: fresh, root: froot, root_ord: u32::MAX, ..Default::default() };
+                let fsrc = SiftJoinSrcC {
+                    meta: fresh,
+                    root: froot.map_or(ptr::null(), ptr::from_ref),
+                    root_ord: u32::MAX,
+                    ..Default::default()
+                };
                 fsrc
             },
         ];

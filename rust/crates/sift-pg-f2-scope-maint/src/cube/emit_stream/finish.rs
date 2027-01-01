@@ -77,11 +77,8 @@ unsafe fn finish_desc_section(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_emit_stream_finish(
-    st: *mut SiftEmitStreamState,
-    em: *mut SiftEmitC,
-) -> Result<(), sift_host::SiftError> {
-    let (s, emr) = unsafe { (&mut *st, &*em) };
+pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC) -> Result<(), sift_host::SiftError> {
+    let (s, emr) = (&mut *st, em);
     let out = unsafe { s.out.required() }?;
     let mut hdr = emr.hdr;
     if s.in_key {
@@ -192,11 +189,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             &s.l1_dayindex,
         )
     }?;
-    unsafe { stream_close(st.as_mut()) };
+
     Ok(())
-}
-pub unsafe fn sift_emit_stream_abort(st: Option<&mut SiftEmitStreamState>) {
-    unsafe { stream_close(st) };
 }
 unsafe fn dump_shard_pool(
     out: &mut dyn ScopeOut,
@@ -215,7 +209,7 @@ unsafe fn dump_shard_pool(
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
-    st: *mut SiftEmitStreamState,
+    mut st: EmitStream,
     out: &mut dyn ScopeOut,
     ft: &mut SiftParShardFooterC,
 ) -> Result<(), sift_host::SiftError> {
@@ -292,7 +286,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             res = out.put(ftr);
         }
         res?;
-        stream_close(st.as_mut());
+
         Ok(())
     }
 }
