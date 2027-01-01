@@ -14,8 +14,7 @@ use crate::group::rec::{CSiftAggStrIn, group_rec_state};
 use crate::group::summary::sift_agg_group_spill_stats;
 use crate::host::{
     group_merge_acc, sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_new_within,
-    sift_agg_group_update, sift_agg_key_generic, sift_explain_begin, sift_explain_end, sift_explain_int,
-    sift_mem_allocset_create,
+    sift_agg_group_update, sift_agg_key_generic, sift_explain_end, sift_explain_int, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextMemAllocated, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -34,7 +33,7 @@ use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
-use sift_pg_base::abi::engine::CExplainLine;
+use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_sys::pg::get_hash_memory_limit;
@@ -496,18 +495,20 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
             if st.dist_stream_units == 0 || (fast_flags(opaque(es)) & 2) == 0 {
                 return Ok(());
             }
-            let mut ln = <CExplainLine as sift_pg_base::zero::FromZeros>::new_zeroed();
             c_try(|| {
-                sift_explain_begin(&raw mut ln, es, c"Ordered Distinct".as_ptr());
+                let state = &*es;
+                let mut ln = ExplainLine::new(c"Ordered Distinct");
+                let (prop, words) = (c"Superblocks Read In Key Order", c"distinct stream superblocks");
                 sift_explain_int(
-                    &raw mut ln,
-                    c"Superblocks Read In Key Order".as_ptr(),
-                    ptr::null(),
-                    c"distinct stream superblocks".as_ptr(),
+                    state,
+                    &mut ln,
+                    prop,
+                    None,
+                    Some(words),
                     i64::from(st.dist_stream_units),
                     SIFT_XI_KEEP,
                 );
-                sift_explain_end(&raw mut ln);
+                sift_explain_end(state, ln);
                 if st.dist_stream_given_up {
                     ExplainPropertyBool(c"Ordered Distinct Abandoned".as_ptr(), true, es);
                 }

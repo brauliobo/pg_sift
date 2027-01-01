@@ -411,15 +411,14 @@ c_unsafe fn sift_errctx_pop(ctx: *mut CErrCtx);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut sift_abi::PgExplainState, label: *const c_char);
+rs_safe fn sift_explain_end(es: &sift_abi::PgExplainState, ln: ExplainLine);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine);
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_explain_int(
-    ln_ptr: *mut CExplainLine,
-    prop: *const c_char,
-    unit: *const c_char,
-    words: *const c_char,
+rs_safe fn sift_explain_int(
+    es: &sift_abi::PgExplainState,
+    ln: &mut ExplainLine,
+    prop: &core::ffi::CStr,
+    unit: Option<&core::ffi::CStr>,
+    words: Option<&core::ffi::CStr>,
     v: i64,
     flags: i32,
 );

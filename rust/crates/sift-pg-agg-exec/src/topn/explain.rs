@@ -4,8 +4,8 @@ use crate::abi::pg_leaves::{fast_phase, pwt_pg_entry};
 use crate::abi::win_topn::CSiftAggTopNSpec;
 use crate::gpu::query_api::sift_agg_gpu_explain;
 use crate::host::{
-    sift_agg_explain_count, sift_agg_explain_index, sift_explain_begin, sift_explain_end, sift_explain_int,
-    sift_explain_resource, sift_progress_explain,
+    sift_agg_explain_count, sift_agg_explain_index, sift_explain_end, sift_explain_int, sift_explain_resource,
+    sift_progress_explain,
 };
 use crate::topn::node::TopNRun;
 use crate::topn::plan::{topn_bound, topn_explain};
@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::PgExplainState;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
+use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::{PgError, guard};
@@ -98,17 +99,10 @@ fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: b
 unsafe fn explain_fetches(es: *mut PgExplainState, n: u64) -> Result<(), SiftError> {
     // SAFETY: `es` is live for the duration of EXPLAIN.
     Ok(guard(|| unsafe {
-        let mut ln = [0u64; 16];
-        sift_explain_begin(ln.as_mut_ptr().cast(), es, c"Ordered Read".as_ptr());
-        sift_explain_int(
-            ln.as_mut_ptr().cast(),
-            c"Heap Fetches".as_ptr(),
-            ptr::null(),
-            c"heap fetches".as_ptr(),
-            n as i64,
-            SIFT_XI_KEEP,
-        );
-        sift_explain_end(ln.as_mut_ptr().cast());
+        let es = &*es;
+        let mut ln = ExplainLine::new(c"Ordered Read");
+        sift_explain_int(es, &mut ln, c"Heap Fetches", None, Some(c"heap fetches"), n as i64, SIFT_XI_KEEP);
+        sift_explain_end(es, ln);
     })?)
 }
 

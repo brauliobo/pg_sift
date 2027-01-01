@@ -1,6 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
-use crate::hooks::{sift_explain_begin, sift_explain_end, sift_explain_int};
+use crate::hooks::{sift_explain_end, sift_explain_int};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
 use crate::plan::bridge::support::host_alloc_in;
@@ -25,7 +25,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_base::abi::engine::CExplainLine;
+use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::runtime_layout::found_shape_eligible;
 const FIRST_LOW_INVALID_ATTNO: i32 = -7;
@@ -413,12 +413,12 @@ pub fn explain_lookup_reads(
             (c"Lookup Rows Loaded", c"rows loaded", r.loaded as i64, EXPLAIN_XI_KEEP),
             (c"Lookup Index Scans", c"index scans", r.index_scans as i64, EXPLAIN_XI_OPT),
         ];
-        let mut ln: CExplainLine = FromZeros::new_zeroed();
-        sift_explain_begin(&raw mut ln, es, c"Lookup".as_ptr());
+        let es = &*es;
+        let mut ln = ExplainLine::new(c"Lookup");
         for (prop, short, val, flags) in items {
-            sift_explain_int(&raw mut ln, prop.as_ptr(), ptr::null(), short.as_ptr(), val, flags);
+            sift_explain_int(es, &mut ln, prop, None, Some(short), val, flags);
         }
-        sift_explain_end(&raw mut ln);
+        sift_explain_end(es, ln);
         Ok(())
     }
 }

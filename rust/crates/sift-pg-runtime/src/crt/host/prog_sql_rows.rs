@@ -1,10 +1,9 @@
 use super::cache_prog::sift_r3_host_phase_visit;
 #[cfg(feature = "testing")]
 use super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off};
-use super::pg;
 use super::prog_sql_emit::progress_legacy_inner;
 #[cfg(feature = "testing")]
-use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
+use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
 use crate::crt::PhaseVisit;
 #[cfg(feature = "testing")]
 use crate::crt::progress::PROGRESS_HISTORY;

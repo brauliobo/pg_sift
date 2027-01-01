@@ -6,7 +6,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU32};
 pub use sift_abi::engine::{CSiftSegEntry, SiftTidBridgePage};
-use sift_abi::ffi::{CSiftExtent, CSiftExtent as CExtent, CStringInfoData};
+use sift_abi::ffi::{CSiftExtent, CSiftExtent as CExtent};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_host::engine_abi_types::{
@@ -41,15 +41,18 @@ pub struct CErrCtx {
     pub name: [c_char; SIFT_ERRCTX_NAME_LEN],
 }
 crate::from_zeros!(CErrCtx);
-#[repr(C)]
+/// A line of a text EXPLAIN. Other formats get the values as properties.
 #[derive(Debug)]
-pub struct CExplainLine {
-    pub es: *mut sift_abi::PgExplainState,
-    pub label: *const c_char,
-    pub buf: CStringInfoData,
+pub struct ExplainLine {
+    pub label: &'static core::ffi::CStr,
+    pub text: String,
     pub open: bool,
 }
-crate::from_zeros!(CExplainLine);
+impl ExplainLine {
+    pub const fn new(label: &'static core::ffi::CStr) -> Self {
+        Self { label, text: String::new(), open: false }
+    }
+}
 /// Per-superblock page and lossy bitmasks (`src/core/filter.h` `SiftFilterSB`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

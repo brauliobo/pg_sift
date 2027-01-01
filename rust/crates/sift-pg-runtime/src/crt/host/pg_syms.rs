@@ -20,14 +20,14 @@ pub(crate) use crate::pg::externs::{
     MessageContext, MyDatabaseId, MyProcPid, MyStartTimestamp, ParallelWorkerNumber, RegisterSubXactCallback,
     RegisterXactCallback, RelationClose, SetConfigOption, TerminateBackgroundWorker, TopMemoryContext,
     TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
-    WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit,
-    dsa_detach, dsa_get_total_size, error_context_stack, get_database_name, get_element_type, get_op_opfamily_strategy,
+    WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot, autovacuum_work_mem, before_shmem_exit, dsa_detach,
+    dsa_get_total_size, error_context_stack, get_database_name, get_element_type, get_op_opfamily_strategy,
     get_opclass_family, get_rel_name, get_rel_relkind, getrusage, hash_bytes, hash_destroy, index_close,
-    initStringInfo, io_combine_limit, maintenance_work_mem, max_worker_processes, on_proc_exit, pfree,
-    pg_global_prng_state, pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event,
-    pgstat_report_activity, pthread_atfork, pthread_sigmask, read_stream_end, relation_close, sift_library_build,
-    sift_pg_tranche_new, sift_pg_tranche_register, sigdelset, sigfillset, standard_ExecutorFinish,
-    standard_ExecutorStart, table_close, work_mem,
+    io_combine_limit, maintenance_work_mem, max_worker_processes, on_proc_exit, pfree, pg_global_prng_state,
+    pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event, pgstat_report_activity,
+    pthread_atfork, pthread_sigmask, read_stream_end, relation_close, sift_library_build, sift_pg_tranche_new,
+    sift_pg_tranche_register, sigdelset, sigfillset, standard_ExecutorFinish, standard_ExecutorStart, table_close,
+    work_mem,
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};

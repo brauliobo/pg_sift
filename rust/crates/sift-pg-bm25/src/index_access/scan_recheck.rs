@@ -1,8 +1,6 @@
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
-use crate::bm25::{
-    index_analyzer_options, sift_explain_begin, sift_explain_end, sift_explain_index, sift_explain_int, sift_vis_fetch,
-};
+use crate::bm25::{index_analyzer_options, sift_explain_end, sift_explain_index, sift_explain_int, sift_vis_fetch};
 #[cfg(feature = "testing")]
 use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub};
 use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
@@ -44,6 +42,7 @@ use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1, SIFT_PAGEMASK_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::abi::engine::ExplainLine;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg_layout;
@@ -165,65 +164,68 @@ pub(crate) unsafe fn cscan_explain_rs(
                 tt.filter_sbs += a.keys;
                 tt.filter_exact += a.rows;
                 tt.filter_lossy += a.mode;
-                let mut ln = [0usize; 16];
-                let lp = ln.as_mut_ptr().cast();
-                sift_explain_begin(lp, es, c"Search Work".as_ptr());
+                let state = &*es;
+                let mut ln = ExplainLine::new(c"Search Work");
                 sift_explain_int(
-                    lp,
-                    c"Index Searches".as_ptr(),
-                    ptr::null(),
-                    c"index searches".as_ptr(),
+                    state,
+                    &mut ln,
+                    c"Index Searches",
+                    None,
+                    Some(c"index searches"),
                     nsearches,
                     SIFT_XI_KEEP,
                 );
                 if nkeys > 0 {
-                    sift_explain_int(
-                        lp,
-                        c"Key Passes".as_ptr(),
-                        ptr::null(),
-                        c"key passes".as_ptr(),
-                        kpasses,
-                        SIFT_XI_KEEP,
-                    );
+                    sift_explain_int(state, &mut ln, c"Key Passes", None, Some(c"key passes"), kpasses, SIFT_XI_KEEP);
                 }
                 sift_explain_int(
-                    lp,
-                    c"Superblocks Scanned".as_ptr(),
-                    ptr::null(),
-                    c"superblocks".as_ptr(),
+                    state,
+                    &mut ln,
+                    c"Superblocks Scanned",
+                    None,
+                    Some(c"superblocks"),
                     tt.sb_scanned,
                     SIFT_XI_KEEP,
                 );
-                let emit = |items: &[(&core::ffi::CStr, &core::ffi::CStr, i64, c_int)]| {
+                let emit = |ln: &mut ExplainLine, items: &[(&core::ffi::CStr, &core::ffi::CStr, i64, c_int)]| {
                     for &(lbl, key, val, fl) in items {
-                        sift_explain_int(lp, lbl.as_ptr(), ptr::null(), key.as_ptr(), val, fl);
+                        sift_explain_int(state, ln, lbl, None, Some(key), val, fl);
                     }
                 };
                 if mode == SIFT_MODE_RANKED {
                     if tt.searches > 1 {
-                        emit(&[(c"Ranking Searches", c"ranking searches", tt.searches, SIFT_XI_KEEP)]);
+                        emit(&mut ln, &[(c"Ranking Searches", c"ranking searches", tt.searches, SIFT_XI_KEEP)]);
                     }
-                    emit(&[
-                        (c"Blocks Scored", c"blocks scored", tt.blocks_scored, SIFT_XI_KEEP),
-                        (c"Blocks Skipped", c"skipped", tt.blocks_skipped, SIFT_XI_SUB | SIFT_XI_KEEP),
-                    ]);
+                    emit(
+                        &mut ln,
+                        &[
+                            (c"Blocks Scored", c"blocks scored", tt.blocks_scored, SIFT_XI_KEEP),
+                            (c"Blocks Skipped", c"skipped", tt.blocks_skipped, SIFT_XI_SUB | SIFT_XI_KEEP),
+                        ],
+                    );
                 }
                 if mode != SIFT_MODE_COUNT || tt.candidates > 0 {
-                    emit(&[(c"Candidate Rows", c"candidate rows", tt.candidates, SIFT_XI_KEEP)]);
+                    emit(&mut ln, &[(c"Candidate Rows", c"candidate rows", tt.candidates, SIFT_XI_KEEP)]);
                 }
-                emit(&[
-                    (c"Heap Checks", c"heap checks", tt.heap_checks, 0),
-                    (c"Heap Pages", c"heap pages", tt.heap_pages, 0),
-                ]);
-                sift_explain_end(lp);
+                emit(
+                    &mut ln,
+                    &[
+                        (c"Heap Checks", c"heap checks", tt.heap_checks, 0),
+                        (c"Heap Pages", c"heap pages", tt.heap_pages, 0),
+                    ],
+                );
+                sift_explain_end(state, ln);
                 if has_bm {
-                    sift_explain_begin(lp, es, c"Filter Mask".as_ptr());
-                    emit(&[
-                        (c"Filter Superblocks", c"superblocks", tt.filter_sbs, SIFT_XI_KEEP),
-                        (c"Exact Filter Pages", c"exact pages", tt.filter_exact, SIFT_XI_KEEP),
-                        (c"Lossy Filter Pages", c"lossy pages", tt.filter_lossy, SIFT_XI_KEEP),
-                    ]);
-                    sift_explain_end(lp);
+                    let mut ln = ExplainLine::new(c"Filter Mask");
+                    emit(
+                        &mut ln,
+                        &[
+                            (c"Filter Superblocks", c"superblocks", tt.filter_sbs, SIFT_XI_KEEP),
+                            (c"Exact Filter Pages", c"exact pages", tt.filter_exact, SIFT_XI_KEEP),
+                            (c"Lossy Filter Pages", c"lossy pages", tt.filter_lossy, SIFT_XI_KEEP),
+                        ],
+                    );
+                    sift_explain_end(state, ln);
                 }
             }
         })

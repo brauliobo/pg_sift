@@ -12,7 +12,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     core_limits: crate::sys::crt::entry::core_limits,
     sift_catalog: crate::sys::crt::entry_pg_ops_ext::sift_catalog,
     sift_errctx_scope: crate::sys::crt::errctx_extlock::sift_errctx_scope,
-    sift_explain_begin: crate::sys::crt::explain_json::sift_explain_begin,
     sift_explain_end: crate::sys::crt::explain_json::sift_explain_end,
     sift_explain_int: crate::sys::crt::explain_json::sift_explain_int,
     sift_mem_end: crate::sys::crt::memtrack::sift_mem_end,

@@ -1,7 +1,6 @@
 use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 use crate::crt::explain_json::{
-    CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int, sift_explain_pct,
-    sift_rs_r3_explain_format_refusal,
+    ExplainLine, sift_explain_end, sift_explain_int, sift_explain_pct, sift_rs_r3_explain_format_refusal,
 };
 use crate::crt::host::cache_prog::CSiftPhase;
 use crate::crt::host::leaf::{op, q_rt};
@@ -23,11 +22,9 @@ use core::ptr;
 use sift_abi::{HostRel, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
-use sift_pg_base::pg::{SqlCall, sql_call::SetRows};
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_explain_init_buf(buf: *mut CStringInfoData) => { super::pg_syms::initStringInfo(buf.cast()); };
-    pub(crate) fn sift_r3_host_explain_append(buf: *mut CStringInfoData, s: *const c_char, len: usize) => { super::pg_syms::appendBinaryStringInfo(buf.cast(), s, len as c_int); };
     pub(crate) fn sift_r3_host_explain_is_text(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_explain_text_format(es) != 0;
     pub(crate) fn sift_r3_host_explain_is_verbose(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_verbose(es.cast()) != 0;
     pub(crate) fn sift_r3_host_explain_prop_int(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: i64) => { pg_global::result(|| pg::sift_crt_pg_explain_int(es, prop, unit, v)); };
@@ -125,25 +122,13 @@ pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
         if !ok {
             return;
         }
-        let mut ln = CExplainLine {
-            es: ptr::null_mut(),
-            label: ptr::null(),
-            buf: CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 },
-            open: false,
-        };
-        sift_explain_begin(&mut ln, es, c"Sift Index State".as_ptr());
-        sift_explain_int(&mut ln, c"Sift Segments".as_ptr(), ptr::null(), c"segments".as_ptr(), st.segments, 1);
-        sift_explain_int(
-            &mut ln,
-            c"Sift Buffered Rows".as_ptr(),
-            ptr::null(),
-            c"buffered rows".as_ptr(),
-            st.buffered_rows,
-            1,
-        );
+        let es = &*es;
+        let mut ln = ExplainLine::new(c"Sift Index State");
+        sift_explain_int(es, &mut ln, c"Sift Segments", None, Some(c"segments"), st.segments, 1);
+        sift_explain_int(es, &mut ln, c"Sift Buffered Rows", None, Some(c"buffered rows"), st.buffered_rows, 1);
         let pct = if st.rows != 0 { 100.0 * (st.dead_rows as f64) / (st.rows as f64) } else { 0.0 };
-        sift_explain_pct(&mut ln, c"Sift Dead Percent", c"dead", pct, 0);
-        sift_explain_end(&mut ln);
+        sift_explain_pct(es, &mut ln, c"Sift Dead Percent", c"dead", pct, 0);
+        sift_explain_end(es, ln);
     }
 }
 #[repr(C)]
@@ -384,7 +369,7 @@ struct CLimitTableInfo {
     count: usize,
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_crt_test_limits(rows: &mut SetRows<'_>) -> Result<(), SiftError> {
+pub(crate) fn sift_crt_test_limits(rows: &mut sift_pg_base::pg::sql_call::SetRows<'_>) -> Result<(), SiftError> {
     // SAFETY: the limit table is static, and the values are made for their columns.
     unsafe {
         let mut info = CLimitTableInfo { rows: ptr::null(), defs: ptr::null(), eff: ptr::null(), count: 0 };
