@@ -363,8 +363,6 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                         leaf::preaggregate::agg_pipe_run(sr.pipe, sr.fact.slot(0).cast(), bs_ptr.cast(), e);
                     })?;
                 } else {
-                    let cur_cx = mcxt_cur();
-                    let mut slice = CAggSliceFill { s, views, score, tid, part_gen, off, n, cx: cur_cx };
                     if !sr.rows.is_null() {
                         sift_rs_agg_rows_update(
                             &mut *sr.rows.cast(),
@@ -373,10 +371,15 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                             opt_slice(tid.add(off as usize), sr.bs.n_raw as usize),
                         )?;
                     }
-                    let has_elide = sr.batch_filter_all_true != 0 && !sr.group.is_null();
+                    let Some(group) = ptr::NonNull::new(sr.group) else {
+                        return Ok(());
+                    };
+                    let cur_cx = mcxt_cur();
+                    let mut slice = CAggSliceFill { s, views, score, tid, part_gen, off, n, cx: cur_cx };
+                    let has_elide = sr.batch_filter_all_true != 0;
                     if has_elide {
                         sift_agg_group_set_row_prepare(
-                            &mut *sr.group.cast(),
+                            &mut *group.as_ptr().cast(),
                             (fill_elided_slice_cb as *const u8).cast(),
                             (&raw mut slice).cast(),
                         );
@@ -385,27 +388,25 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                         sift_agg_scope_fold(
                             spec.scope_weights.cast(),
                             sr.scope_member.cast(),
-                            sr.group.cast(),
+                            group.as_ptr().cast(),
                             bs_ptr,
                             sr.keyvec.slot(0).cast(),
                             sr.argvec.slot(0).cast(),
                         );
                         Ok(())
-                    } else if !sr.group.is_null() {
+                    } else {
                         call_eb(|e| {
                             leaf::preaggregate::agg_group_update(
-                                sr.group,
+                                group.as_ptr(),
                                 bs_ptr.cast(),
                                 sr.keyvec.slot(0).cast(),
                                 sr.argvec.slot(0).cast(),
                                 e,
                             );
                         })
-                    } else {
-                        Ok(())
                     };
                     if has_elide {
-                        sift_agg_group_set_row_prepare(&mut *sr.group.cast(), ptr::null(), ptr::null_mut());
+                        sift_agg_group_set_row_prepare(&mut *group.as_ptr().cast(), ptr::null(), ptr::null_mut());
                     }
                     upd_res?;
                 }
