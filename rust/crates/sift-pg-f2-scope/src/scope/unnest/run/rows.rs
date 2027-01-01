@@ -361,7 +361,10 @@ pub(crate) unsafe fn restrict_quals(
             let fvs = opt_slice(u.fv, u.ncols.max(0) as usize);
             for i in 0..(u.nbq.max(0) as usize) {
                 if u.bqcol[i] < 0 {
-                    u.bqv[i] = sift_agg_unnest_cardinality(&es0.layout, es0.doc_valid, cardinality.as_mut_ptr());
+                    let valid = (!es0.doc_valid.is_null())
+                        .then(|| opt_slice(es0.doc_valid, (es0.layout.n_parents as usize).div_ceil(64)));
+                    let lengths = opt_slice(es0.layout.lengths, es0.layout.n_parents as usize);
+                    u.bqv[i] = sift_agg_unnest_cardinality(lengths, valid, &mut cardinality);
                 } else {
                     u.bqv[i] = fvs[u.bqcol[i] as usize];
                 }

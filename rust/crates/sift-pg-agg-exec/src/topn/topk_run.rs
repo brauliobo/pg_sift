@@ -81,7 +81,7 @@ impl Cand<'_> {
             } else {
                 let j = pos - nk;
                 if j >= 64 || self.aggs_done & (1u64 << j) == 0 {
-                    let pair = agg_datum(self.g, spec.calls.as_ptr().add(j), self.acc.add(j), (*self.set).mask)?;
+                    let pair = agg_datum(&*self.g, &*spec.calls.as_ptr().add(j), &*self.acc.add(j), (*self.set).mask)?;
                     (self.values[pos], self.isnull[pos]) = pair;
                     if j < 64 {
                         self.aggs_done |= 1u64 << j;

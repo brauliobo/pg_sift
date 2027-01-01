@@ -9,7 +9,7 @@ use core::ptr::NonNull;
 use sift_abi::hash::fmix64;
 use sift_agg_exec::distinct_pack::dist_group_bytes;
 use sift_host::SiftError;
-use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const FS_MIN_BUDGET: u64 = 32 * 1024;
 const SIFT_AMEM_SPILL: usize = 5;
 const FS_REC_HDR: usize = 16;
@@ -133,6 +133,10 @@ impl RsFusedSpill {
     /// # Safety
     /// Unless the groups are bytes, the set of groups wrote `gkey`.
     pub unsafe fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), SiftError> {
+        self.cx.switch(|| self.put_record(gkey, val, mask))
+    }
+
+    fn put_record(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), SiftError> {
         if mask == 0 {
             return Ok(());
         }

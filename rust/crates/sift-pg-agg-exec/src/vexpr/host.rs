@@ -1,22 +1,15 @@
-use crate::abi::core_args::SiftCoreBArgs;
-use crate::abi::pg_leaves::void_ptr;
-use crate::abi::pg_leaves::{c_try, check_interrupts};
+use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, CSiftStrView, CSiftTwoLevelHT,
     SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
 };
-use crate::common::{CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run, pg_run_void};
-use crate::distinct::dict_seen::{
-    CSiftDictSrc, SiftRsDictSeen, sift_rs_dictseen_batch, sift_rs_dictseen_bytes, sift_rs_dictseen_count,
-    sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact,
-    sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
-};
+use crate::common::{pg_coll_det, pg_run, pg_run_void};
 use crate::hash::dist::DistSet;
 use crate::hash::rec;
 use crate::hash::table::{self, sift_ht_clear, sift_rs_ht_set_simd};
 use crate::hash::twolevel;
 use crate::hash::twolevel::{plan_evict, sift_rs_tlht_finish_evict_bucket};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::SIFT_SIMD_SCALAR;
@@ -27,102 +20,9 @@ use sift_abi::pg::BPCHAROID;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2};
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};
-pub type CSiftDictSeen = CSiftOwnedHandle<SiftRsDictSeen>;
-unsafe fn dictseen_flush_pending(
-    d: &mut CSiftDictSeen,
-    emit: *const c_void,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    let (mut bytes, mut len, mut i) = (ptr::null(), 0u32, 0u32);
-    while unsafe { sift_rs_dictseen_next_emit(d.rs, &mut bytes, &mut len) } {
-        if (i & 4095) == 0 {
-            check_interrupts()?;
-        }
-        i = i.wrapping_add(1);
-        let mut a = SiftCoreBArgs {
-            p0: emit.cast_mut(),
-            p1: arg,
-            p2: void_ptr(bytes),
-            u0: u64::from(len),
-            ..SiftCoreBArgs::default()
-        };
-        crate::pipe::callbacks::invoke_dictseen_emit(&mut a)?;
-    }
-    Ok(())
-}
-pub unsafe fn sift_dictseen_create(cx: *mut sift_abi::HostMemCtx, cap_bytes: u64) -> *mut CSiftDictSeen {
-    let mut out = ptr::null_mut();
-    pg_run_void(|| unsafe {
-        let rs = sift_rs_dictseen_create(cap_bytes);
-        out = alloc_owned_wrapper::<CSiftDictSeen, SiftRsDictSeen>(cx.cast(), rs, sift_rs_dictseen_drop)?;
-        Ok(())
-    });
-    out
-}
-pub unsafe fn sift_dictseen_batch(
-    d: *mut CSiftDictSeen,
-    src: *const CSiftDictSrc,
-    code: *const u32,
-    take: *const u64,
-    valid: *const u64,
-    n_raw: u16,
-    emit: *const c_void,
-    arg: *mut c_void,
-) -> bool {
-    let mut ok = false;
-    pg_run_void(|| unsafe {
-        ok = sift_rs_dictseen_batch((*d).rs, src, code, take, valid, n_raw);
-        if ok {
-            dictseen_flush_pending(&mut *(d), emit, arg)?;
-        }
-        Ok(())
-    });
-    ok
-}
-pub unsafe fn sift_dictseen_part(
-    d: *mut CSiftDictSeen,
-    src: *const CSiftDictSrc,
-    emit: *const c_void,
-    arg: *mut c_void,
-) {
-    pg_run_void(|| unsafe {
-        sift_rs_dictseen_part((*d).rs, src);
-        dictseen_flush_pending(&mut *(d), emit, arg)
-    });
-}
-pub unsafe fn sift_dictseen_exact(
-    d: *mut CSiftDictSeen,
-    emit: *const c_void,
-    arg: *mut c_void,
-    count: &mut u64,
-) -> bool {
-    let mut exact = false;
-    pg_run_void(|| unsafe {
-        let mut cnt = 0u64;
-        exact = sift_rs_dictseen_exact((*d).rs, &mut cnt);
-        dictseen_flush_pending(&mut *(d), emit, arg)?;
-        *count = cnt;
-        Ok(())
-    });
-    exact
-}
-pub unsafe fn sift_dictseen_drain(d: *mut CSiftDictSeen, emit: *const c_void, arg: *mut c_void) {
-    pg_run_void(|| unsafe {
-        sift_rs_dictseen_drain((*d).rs);
-        dictseen_flush_pending(&mut *(d), emit, arg)
-    });
-}
-pub unsafe fn sift_dictseen_count(d: *const CSiftDictSeen) -> u64 {
-    unsafe { sift_rs_dictseen_count((*d).rs) }
-}
-pub unsafe fn sift_dictseen_bytes(d: *const CSiftDictSeen) -> u64 {
-    unsafe { sift_rs_dictseen_bytes((*d).rs) }
-}
-pub unsafe fn sift_dictseen_free(d: *mut CSiftDictSeen) {
-    unsafe { free_owned_handle(d) };
-}
 pub fn sift_dist_new() -> *mut DistSet {
     pg_run(ptr::null_mut(), || DistSet::create(unsafe { McxtRef::from_raw(ptr::null_mut()) }))
 }
@@ -173,26 +73,16 @@ pub fn col_order_ok(typid: u32, collid: u32, total_order: bool) -> Result<bool, 
     if collid == 0 || !total_order {
         return equal_by_bytes(collid);
     }
-    let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 1, ..SiftCoreBArgs::default() };
-    crate::pipe::callbacks::coll_info(&mut a)?;
-    Ok(a.b0)
+    Ok(crate::pipe::callbacks::coll_is_c(collid))
 }
 pub fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool {
     pg_run(false, || col_order_ok(typid, collid, total_order))
 }
-pub unsafe fn sift_ht_init_str(
-    ht: &mut CSiftSaltedHT,
-    min_slots: u32,
-    collid: u32,
-    ext_stride: u32,
-    ext_dist_off: u32,
-) {
+pub fn sift_ht_init_str(ht: &mut CSiftSaltedHT, min_slots: u32, collid: u32, ext_stride: u32, ext_dist_off: u32) {
     pg_run_void(|| unsafe {
         let det = collid != 0 && pg_coll_det(collid)?;
         if !det {
-            let mut a = SiftCoreBArgs { u0: u64::from(collid), u1: 2, ..SiftCoreBArgs::default() };
-            crate::pipe::callbacks::coll_info(&mut a)?;
-            let name = cstr_or_empty(a.p0.cast::<c_char>());
+            let name = cstr_or_empty(crate::pipe::callbacks::coll_name(collid)?);
             return Err(SiftError::unsupported(
                 format!("strings of collation \"{name}\" are not grouped by their bytes"),
                 "Group them in PostgreSQL, or with a deterministic collation.",
@@ -200,7 +90,7 @@ pub unsafe fn sift_ht_init_str(
             .with_detail("The collation is not deterministic: strings of different bytes can be equal."));
         }
         table::init(ht, min_slots, true, ext_stride, ext_dist_off)?;
-        (*ht).set_key_is_text();
+        ht.set_key_is_text();
         Ok(())
     });
 }
@@ -215,13 +105,12 @@ pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u3
 pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe { table::reserve(&mut *ht, n) });
 }
-pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
-    pg_run_void(|| unsafe {
-        let ht = &mut *ht;
+pub fn sift_ht_reserve_batch(ht: &mut CSiftSaltedHT, n: u32) {
+    pg_run_void(|| {
         if ht.lock_at() != 0 && ht.count() > ht.lock_at() {
             return Err(SiftError::invariant("a locked group table holds more groups than its lock"));
         }
-        table::reserve_batch(&mut *ht, n)
+        table::reserve_batch(ht, n)
     });
 }
 pub unsafe extern "C" fn sift_ht_presize(ht: *mut CSiftSaltedHT, n: u32) {
@@ -240,7 +129,7 @@ pub unsafe extern "C" fn sift_ht_upsert(
     })
 }
 pub unsafe fn sift_ht_upsert_wide(
-    ht: *mut CSiftSaltedHT,
+    ht: &mut CSiftSaltedHT,
     hash: u64,
     key: *const u8,
     len: u32,
@@ -254,7 +143,7 @@ pub unsafe fn sift_ht_upsert_wide(
     })
 }
 pub unsafe fn sift_ht_upsert_wide_lazy(
-    ht: *mut CSiftSaltedHT,
+    ht: &mut CSiftSaltedHT,
     hash: u64,
     key: *const u8,
     len: u32,
@@ -267,38 +156,33 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
         Ok(out)
     })
 }
-pub unsafe fn sift_ht_upsert_str(
-    ht: *mut CSiftSaltedHT,
-    v: *const CSiftStrView,
-    found: *mut bool,
-) -> *mut CSiftAggSlot64 {
+pub unsafe fn sift_ht_upsert_str(ht: &mut CSiftSaltedHT, v: &CSiftStrView, found: &mut bool) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        if !(*ht).key_is_text() {
+        if !ht.key_is_text() {
             return Err(SiftError::invariant("sift: sift_ht_upsert_str on a table not made by sift_ht_init_str"));
         }
-        let (out, f) = table::upsert_str(&mut *ht, &*v)?;
+        let (out, f) = table::upsert_str(ht, v)?;
         *found = f;
         Ok(out)
     })
 }
 pub unsafe fn sift_ht_upsert_batch(
-    ht: *mut CSiftSaltedHT,
+    ht: &mut CSiftSaltedHT,
     hashes: *const u64,
     keys: *const [u64; 2],
     n: u32,
     out: *mut *mut CSiftAggSlot64,
 ) -> u32 {
     pg_run(0, || unsafe {
-        let t = &mut *ht;
-        let before = t.count();
-        table::upsert_batch(t, hashes, keys, n, out)?;
-        Ok(t.count() - before)
+        let before = ht.count();
+        table::upsert_batch(ht, hashes, keys, n, out)?;
+        Ok(ht.count() - before)
     })
 }
 pub unsafe extern "C" fn sift_tlht_init(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, min_slots: u32) {
     pg_run_void(|| unsafe { twolevel::init(tl, shape, min_slots) });
 }
-pub unsafe fn sift_tlht_init_from_ht(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, src: *mut CSiftSaltedHT) {
+pub unsafe fn sift_tlht_init_from_ht(tl: *mut CSiftTwoLevelHT, shape: *const CSiftRadixShape, src: &mut CSiftSaltedHT) {
     pg_run_void(|| unsafe { twolevel::init_from_ht(tl, shape, src) });
 }
 pub unsafe extern "C" fn sift_tlht_convert(tl: *mut CSiftTwoLevelHT) {
@@ -331,26 +215,28 @@ pub unsafe extern "C" fn sift_tlht_evict_coldest(
     target_bytes: u64,
 ) -> u32 {
     crate::common::pg_run(0, || unsafe {
+        let sp_ref = PgRef::from_raw(sp).ok_or_else(|| SiftError::invariant("missing spill handle"))?;
         let mut buckets = [0u32; SIFT_TWOLEVEL_BUCKETS];
         let count = plan_evict(&mut *tl, target_bytes, &mut buckets)?;
+        let t = &mut *tl;
         for &b in &buckets[..count] {
-            spill_bucket(tl, sp.cast(), b, true)?;
+            spill_bucket(t, sp_ref, b, true)?;
         }
         Ok(count as u32)
     })
 }
-unsafe fn spill_bucket(
-    tl: *mut CSiftTwoLevelHT,
-    sp: *mut sift_abi::handles::SiftAggSpec,
+fn spill_bucket(
+    tl: &mut CSiftTwoLevelHT,
+    sp: PgRef<'_, SiftGroupSpill>,
     b: u32,
     eviction: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bucket = &raw mut (*tl).buckets[b as usize];
+        let bucket = &raw mut tl.buckets[b as usize];
         if (*bucket).count() > 0 {
-            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp.cast(), b, bucket))?;
+            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp.as_ptr(), b, bucket))?;
         }
-        sift_rs_tlht_finish_evict_bucket(&mut *tl, b, eviction);
+        sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
     }
     Ok(())
 }
@@ -360,10 +246,11 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
     only_spilled: bool,
 ) {
     pg_run_void(|| unsafe {
+        let sp_ref = PgRef::from_raw(sp).ok_or_else(|| SiftError::invariant("missing spill handle"))?;
         let t = &mut *tl;
         if !t.two_level {
             if !only_spilled && t.single.count() > 0 {
-                c_try(|| crate::host::sift_gspill_put_ht(sp, &raw mut t.single))?;
+                c_try(|| crate::host::sift_gspill_put_ht(sp_ref.as_ptr(), &raw mut t.single))?;
                 sift_ht_clear(&raw mut t.single);
                 t.count = 0;
             }
@@ -377,13 +264,13 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
             if only_spilled && !spilled {
                 continue;
             }
-            spill_bucket(t, sp.cast(), b as u32, false)?;
+            spill_bucket(t, sp_ref, b as u32, false)?;
         }
         Ok(())
     });
 }
 pub unsafe fn sift_rec_flush_ht(
-    ht: *const CSiftSaltedHT,
+    ht: &CSiftSaltedHT,
     sh: *const CSiftRadixShape,
     buf: *mut CSiftRecBuf,
     put: *const c_void,

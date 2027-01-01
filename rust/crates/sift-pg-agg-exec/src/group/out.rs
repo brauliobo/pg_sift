@@ -5,7 +5,6 @@ use crate::abi::vec::CSiftAggSlot64;
 use crate::common::{agg_class_of_oid, agg_is_ext};
 use crate::consts::{FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT};
 use crate::group::ext::SIFT_MOM_OVERFLOW;
-use crate::group::fast::sift_pack_get;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -194,14 +193,12 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                     continue;
                 }
                 let ku = k as usize;
-                let mut x = 0i64;
-                let valid = sift_pack_get(&set.pack, ptr::from_ref(&s.key).cast(), i as i32, &mut x);
-                if !valid {
-                    *isnull.add(ku) = true;
-                    *values.add(ku) = 0;
-                } else {
+                if let Some(x) = set.pack.unpack(s.key, i) {
                     let typid = (*keys.add(ku)).typid;
                     write_int_or_numeric_key(k, typid, x, values, isnull, pg_cols_out, &mut pg_n);
+                } else {
+                    *isnull.add(ku) = true;
+                    *values.add(ku) = 0;
                 }
             }
             return pg_n;

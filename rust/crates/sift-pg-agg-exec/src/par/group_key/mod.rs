@@ -132,7 +132,7 @@ pub fn pgk_slot_row(c: &CompactTable, spec: &CSiftParGroupSpec, at: usize, row: 
 ///
 /// # Safety
 /// The texts of `row` point to their bytes.
-pub unsafe fn pgk_add(
+pub unsafe fn pgk_add<const RESERVED: bool>(
     t: &mut CompactTable,
     spec: &CSiftParGroupSpec,
     row: &CSiftParGroupRow,
@@ -143,31 +143,54 @@ pub unsafe fn pgk_add(
         (text.len != SIFT_STR_NULL).then(|| unsafe { opt_slice(text.p, text.len as usize) })
     };
     let hash = |j: usize, text: &[u8]| h32.map_or_else(|| cmp_h32(cmp_str_hash(text)), |h32| h32[j]);
-    let slot = match text(0) {
-        None if t.layout.strm => Some(t.null_group()),
-        _ if !t.reserve(1, u64::MAX) => None,
-        Some(text) if t.layout.strm => t.find_text(hash(0, text), text),
-        _ => {
-            let mut key = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
-            let nk = usize::from(spec.nk);
-            for (j, word) in key.iter_mut().enumerate().take(nk) {
-                *word = if !is_str(spec, j) {
-                    row.key[j]
-                } else if let Some(text) = text(j) {
-                    let Some(id) = t.intern(hash(j, text).into(), text) else { return false };
-                    id.into()
-                } else {
-                    CMP_NO_ID.into()
-                };
+    if !RESERVED && !(t.layout.strm && text(0).is_none()) && !t.reserve(1, u64::MAX) {
+        return false;
+    }
+    if t.layout.strm {
+        let at = if let Some(bytes) = text(0) {
+            let Some(at) = t.find_text(hash(0, bytes), bytes) else { return false };
+            at
+        } else {
+            t.null_group()
+        };
+        t.add_rows(at, row.count);
+        return true;
+    }
+    let slot = {
+        let word = |t: &mut CompactTable, j: usize| {
+            if !is_str(spec, j) {
+                Some(row.key[j])
+            } else if let Some(bytes) = text(j) {
+                t.intern(hash(j, bytes).into(), bytes).map(u64::from)
+            } else {
+                Some(CMP_NO_ID.into())
             }
-            Some(t.find(t.layout.key_hash(&key[..nk]), &key[..nk]))
+        };
+        let nk = usize::from(spec.nk);
+        if RESERVED && nk == 1 {
+            let Some(key) = word(t, 0) else { return false };
+            t.count_word(key)
+        } else {
+            let mut key = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
+            for (j, dst) in key[..nk].iter_mut().enumerate() {
+                let Some(value) = word(t, j) else { return false };
+                *dst = value;
+            }
+            let at = t.find(t.layout.key_hash(&key[..nk]), &key[..nk]);
+            t.add_rows(at, row.count);
+            at
         }
     };
-    let Some(slot) = slot else { return false };
-    t.add_rows(slot, row.count);
     let sum0 = t.layout.sum0;
     combine_sums(spec, &mut t.slot_mut(slot)[sum0..][..spec.nsum.into()], &row.sum);
     true
+}
+#[inline]
+pub(super) fn merge_float(state: &mut [u64], input: [u64; 4], nan: NanRule) {
+    let words = &mut state[..4].as_chunks_mut::<4>().0[0];
+    let mut sum = Acc::from_words(*words);
+    sum.fsum_merge(&Acc::from_words(input), nan);
+    *words = sum.words();
 }
 pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[u64]) {
     if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
@@ -183,10 +206,7 @@ pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[
         }
         if ((spec.float_sums >> m) & 1) != 0 {
             let nan = float_sum_nan_rule((spec.avg_sums >> m) & 1 != 0);
-            let words = |of: &[u64]| Acc::from_words([of[m], of[m + 1], of[m + 2], of[m + 3]]);
-            let mut sum = words(sums);
-            sum.fsum_merge(&words(input), nan);
-            sums[m..m + 4].copy_from_slice(&sum.words());
+            merge_float(&mut sums[m..], input[m..m + 4].as_chunks::<4>().0[0], nan);
             m += 4;
         } else if ((spec.wide_sums >> m) & 1) != 0 {
             {

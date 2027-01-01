@@ -230,7 +230,6 @@ extern bool jsonb_lit(const JsonbValue *v, Lit *lit);
 extern bool jsonpath_lit(JsonPathItem *v, const Jsonb *vars, Lit *lit);
 extern char *jsonpath_key(JsonPathItem *v);
 extern const Jsonb *jsonpath_vars(Node *vars, bool *ok);
-typedef struct SiftDictSeen SiftDictSeen;
 static inline uint64
 sift_work_budget(void)
 {

@@ -30,7 +30,7 @@ pub fn rolling_reset(rs: &mut RollingState) {
     rs.sum_f = 0.0;
 }
 #[inline]
-pub unsafe fn rolling_push_input(rs: &mut RollingState, idx: u64, arg: CSiftWinVal, is_null: bool) {
+pub fn rolling_push_input(rs: &mut RollingState, idx: u64, arg: CSiftWinVal, is_null: bool) {
     let sl = (idx & u64::from(rs.rb_cap - 1)) as usize;
     unsafe {
         *rs.rb_val.add(sl) = arg;
@@ -49,7 +49,7 @@ fn rolling_beats(fn_spec: &CSiftWinFuncSpec, prev: CSiftWinVal, cur: CSiftWinVal
         cur.as_i64() >= prev.as_i64()
     }
 }
-pub unsafe fn rolling_eval(
+pub fn rolling_eval(
     fn_spec: &CSiftWinFuncSpec,
     rs: &mut RollingState,
     target: u64,

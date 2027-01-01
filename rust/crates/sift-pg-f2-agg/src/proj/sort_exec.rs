@@ -12,6 +12,7 @@ pub(crate) use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns, CSiftProjKey, CSiftProjPartServe, CSiftProjParts,
     CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT, SRV_END, SRV_TAKE,
 };
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
@@ -35,8 +36,7 @@ pub(crate) struct CProjHostView {
     pub(crate) rel: *mut HostRel,
     pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
     pub(crate) heap: *mut HostRel,
-    pub(crate) preds: *const CSiftProjPred,
-    pub(crate) npreds: c_int,
+    pub(crate) preds: CountedArray<CSiftProjPred>,
     pub(crate) store_ncols: c_int,
     pub(crate) time_cols: [i16; 2],
 }
@@ -67,8 +67,7 @@ pub(crate) struct PartStream {
     cursor: *mut c_void,
     columns: *const c_void,
     first: CSiftProjKey,
-    preds: *const CSiftProjPred,
-    npreds: c_int,
+    preds: CountedArray<CSiftProjPred>,
     ncols: c_int,
     row: *mut CSiftCell,
     in_index: bool,
@@ -134,8 +133,8 @@ pub(crate) mod ext {
     };
     pub(crate) use sift_pg_agg_exec::f2_proj::sift_agg_sort_use;
     pub(crate) use sift_pg_agg_exec::f2_proj_pred::{
-        sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds, sift_agg_in_seek_values,
-        sift_proj_preds_decidable, sift_proj_row_verdict,
+        ProjectionRow, sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds,
+        sift_agg_in_seek_values,
     };
     pub(crate) use sift_pg_f2_storage::storage::build::proj::{
         sift_proj_cursor_columns, sift_proj_cursor_progressive, sift_proj_cursor_reverse, sift_proj_cursor_stats,
@@ -166,17 +165,20 @@ impl PartStream {
     fn step(&mut self, heap: &mut HeapRows) -> Result<Option<SortedRow>, SiftError> {
         // SAFETY: the memory of the scan holds the cursor, the predicates and the row.
         unsafe {
+            let preds = self.preds;
+            let preds = &preds[..];
             while !self.cursor.is_null()
                 && let Some(tid) = sift_r3_pg_sort_cursor_step(self.cursor, self.columns, self.ncols, self.row)?
             {
-                let verdict = sift_proj_row_verdict(&self.first, self.preds, self.npreds, self.row);
+                let row = ProjectionRow::new(preds, self.row);
+                let verdict = row.verdict(&self.first);
                 if verdict == SRV_END {
                     break;
                 }
                 if verdict != SRV_TAKE || sift_r3_pg_sort_row_dead(self.dead, tid)? {
                     continue;
                 }
-                let filter = self.test_all || !sift_proj_preds_decidable(self.preds, self.npreds, self.row);
+                let filter = self.test_all || !row.decidable();
                 if !(filter || self.in_index) || heap.accepts(self.part(), tid, filter)? {
                     return Ok(Some(SortedRow::new(tid, self.row, self.ncols.max(0) as usize)));
                 }
@@ -205,7 +207,7 @@ impl RestSink<'_> {
         let scan = &mut *self.scan;
         // SAFETY: the caller passes a row with the cells of all columns.
         unsafe {
-            let filter = scan.test_rest || !sift_proj_preds_decidable(scan.hv.preds, scan.hv.npreds, row);
+            let filter = scan.test_rest || !ProjectionRow::new(&scan.hv.preds, row).decidable();
             if (filter || !scan.hv.heap.is_null()) && !self.heap.accepts(None, tid, filter)? {
                 return Ok(());
             }
@@ -226,42 +228,32 @@ pub(crate) unsafe extern "C" fn take_rest_row(sink: *mut c_void, tid: u64, row: 
     }
 }
 fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {
-    unsafe {
-        let mut q = *rq;
-        q.npred = 0;
-        for k in 0..hv.npreds.max(0) as usize {
-            let pred = hv.preds.add(k);
-            q.pred[q.npred as usize] = sift_agg_proj_query_pred(&*pred);
-            q.npred += 1;
-            let (leaf, mut seen) = ((*pred).leaf, false);
-            for i in 0..q.nread.max(0) as usize {
-                if q.read[i] == leaf {
-                    seen = true;
-                    break;
-                }
-            }
-            if !seen && (q.nread as usize) < q.read.len() {
-                q.read[q.nread as usize] = leaf;
-                q.nread += 1;
-            }
+    let mut q = *rq;
+    q.npred = 0;
+    for pred in hv.preds.iter() {
+        q.pred[q.npred as usize] = sift_agg_proj_query_pred(pred);
+        q.npred += 1;
+        let nread = q.nread.max(0) as usize;
+        if nread < q.read.len() && !q.read[..nread].contains(&pred.leaf) {
+            q.read[nread] = pred.leaf;
+            q.nread += 1;
         }
-        q
     }
+    q
 }
 unsafe fn compute_first_key_bounds(
     first_kind: u32,
     spec: &CSiftProjSpec,
-    preds: *const CSiftProjPred,
-    npreds: c_int,
+    preds: &[CSiftProjPred],
 ) -> Option<(i64, i64)> {
     unsafe {
-        if first_kind != SIFT_CELL_INT || npreds <= 0 || preds.is_null() {
+        if first_kind != SIFT_CELL_INT || preds.is_empty() {
             return None;
         }
         let mut vals_storage: Vec<Vec<i64>> = Vec::new();
         let mut meta: Vec<(i32, u32)> = Vec::new();
         let lead_leaf = i32::from(spec.key[0].leaf);
-        for p in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+        for p in preds {
             if i32::from(p.leaf) != lead_leaf || p.kind != SIFT_CELL_INT || p.nvals < 1 || p.vals.is_null() {
                 continue;
             }
@@ -287,44 +279,42 @@ impl SortScan {
         read: *mut c_void,
         dead: *mut c_void,
         part: *mut CSiftVisF2Guard,
-        preds: *const CSiftProjPred,
+        preds: CountedArray<CSiftProjPred>,
         row: *mut CSiftCell,
         stale: bool,
         first_kind: u32,
     ) -> Result<PartStream, SiftError> {
         // SAFETY: the caller passes what the scan opened for this part.
         unsafe {
-            let (spec, npreds) = (&*self.sv.spec, self.hv.npreds);
-            let mut own_preds = (preds, npreds);
-            if stale && npreds > 0 {
+            let spec = &*self.sv.spec;
+            let mut own_preds = preds;
+            if stale && !preds.is_empty() {
                 let on_key = |pred: &&CSiftProjPred| {
                     spec.key[..spec.nkeys.max(0) as usize].iter().any(|key| key.leaf == pred.leaf)
                 };
-                let kept = sift_pg_base::guard::opt_slice(preds, npreds as usize).iter().filter(on_key);
+                let kept = preds.iter().filter(on_key);
                 let kept = kept.copied().collect::<Vec<_>>();
                 let kept = McxtRef::from_raw(ptr::null_mut()).alloc_slice(&kept)?;
-                own_preds = (kept.as_ptr(), kept.len() as c_int);
+                own_preds = CountedArray::from_slice(kept)?;
             }
-            let (cursor, seeked) =
-                sift_r3_pg_sort_cursor_on_seek(read, self.pps, self.sv.spec, preds, npreds, self.seek_cx)?;
+            let (cursor, seeked) = sift_r3_pg_sort_cursor_on_seek(read, self.pps, self.sv.spec, &preds, self.seek_cx)?;
             self.stats.nseeked += c_int::from(seeked);
             if self.backward {
                 sift_proj_cursor_reverse(cursor.cast());
             }
             sift_proj_cursor_columns(cursor.cast(), self.want);
             sift_proj_cursor_progressive(cursor.cast());
-            if let Some((lo, hi)) = compute_first_key_bounds(first_kind, spec, preds, npreds) {
+            if let Some((lo, hi)) = compute_first_key_bounds(first_kind, spec, &preds) {
                 sift_proj_cursor_window(cursor.cast(), lo, hi);
             }
             Ok(PartStream {
                 dead,
                 part,
-                test_all: self.test_all || (stale && npreds > 0),
+                test_all: self.test_all || (stale && !preds.is_empty()),
                 cursor,
                 columns: self.pps,
                 first: self.first,
-                preds: own_preds.0,
-                npreds: own_preds.1,
+                preds: own_preds,
                 ncols: self.hv.store_ncols,
                 row,
                 in_index: !self.hv.heap.is_null(),

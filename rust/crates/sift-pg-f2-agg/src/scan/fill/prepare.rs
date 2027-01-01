@@ -16,7 +16,7 @@ use sift_f2_agg::scan::fill_engine::{
 };
 use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_host::SiftError;
-use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
+use sift_pg_agg_exec::filter_eval::FilterBatch;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
@@ -79,38 +79,19 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64) -> Result<
             let fvecs = opt_slice(fvecs_ptr, spec.nfcols.max(0) as usize);
             let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
             let clauses = opt_slice(sr.gate_clause, spec.nfilters.max(0) as usize);
+            let filters = FilterBatch::new(clauses, fvecs, &sr.bs);
             for (&rk, c) in opt_slice(raises, cols.len()).iter().zip(cols) {
                 if rk.is_null() || !col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype) {
                     continue;
                 }
-                let mut keep = [0u64; VEC_WORDS];
-                if c.gates != 0 {
-                    sift_clause_union_rows(
-                        sr.gate_clause,
-                        fvecs_ptr,
-                        u32::from(sr.bs.n_raw),
-                        sr.bs.mask.as_ptr(),
-                        c.gates,
-                        sr.batch_filter_all_true,
-                        keep.as_mut_ptr(),
-                    );
-                }
+                let mut keep = filters.union_rows(c.gates, sr.batch_filter_all_true)?;
                 if c.fcol_used {
-                    let mut bits = [0u64; VEC_WORDS];
-                    for cl in clauses {
-                        for p in 0..(cl.npred.max(0) as usize) {
-                            let pv = cl.pred[p].vec;
+                    for clause in filters.clauses() {
+                        for (p, pv) in clause.inputs() {
                             if pv < 0 || fvecs.get(pv as usize).copied() != Some(ptr::addr_of!(c.vec).cast_mut()) {
                                 continue;
                             }
-                            sift_clause_pred_reach(
-                                cl,
-                                p as i32,
-                                fvecs_ptr,
-                                u32::from(sr.bs.n_raw),
-                                sr.bs.mask.as_ptr(),
-                                bits.as_mut_ptr(),
-                            );
+                            let bits = clause.reach(p)?;
                             for w in 0..VEC_WORDS {
                                 keep[w] |= bits[w];
                             }
@@ -332,19 +313,12 @@ pub(crate) unsafe fn fold_prepare_impl(
                     continue;
                 }
                 if gates != 0 && !ungated {
-                    let mut gated = [0u64; VEC_WORDS];
-                    {
+                    let gated = {
                         let sr = &*s;
-                        sift_clause_union_rows(
-                            gate_clause,
-                            argvec_f,
-                            u32::from(sr.bs.n_raw),
-                            sr.bs.mask.as_ptr(),
-                            gates,
-                            sr.batch_filter_all_true,
-                            gated.as_mut_ptr(),
-                        );
-                    }
+                        let clauses = opt_slice(gate_clause, spec.nfilters.max(0) as usize);
+                        let columns = opt_slice(argvec_f, spec.nfcols.max(0) as usize);
+                        FilterBatch::new(clauses, columns, &sr.bs).union_rows(gates, sr.batch_filter_all_true)?
+                    };
                     let gcnt = popcount_mask_rows(&gated, nu) as u32;
                     if gcnt == 0 {
                         sift_pg_sf_stat_op(0, SIFT_EL_FILTER_GATED_SKIPS, 1, 0);

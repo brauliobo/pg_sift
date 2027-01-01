@@ -1,30 +1,19 @@
-use crate::guard::opt_slice_mut;
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use sift_agg_exec::unnest::plan::{WinOrdItem, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name, win_func_result_oid,
     win_spec_order_free,
 };
 use sift_agg_two::cohort::remap_coverage_masks;
-pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
-    unsafe {
-        if name.is_null() {
-            return false;
-        }
-        let bytes = CStr::from_ptr(name).to_bytes();
-        let Some(k) = win_func_kind_by_name(bytes) else {
-            return false;
-        };
-        sift_pg_base::guard::write_opt(kind_out, k);
-        true
-    }
+pub fn sift_rs_win_func_kind_by_name(name: &CStr) -> Option<u32> {
+    win_func_kind_by_name(name.to_bytes())
 }
 pub fn sift_rs_win_func_result_oid(kind: u32, arg_oid: u32) -> u32 {
     win_func_result_oid(kind, arg_oid)
 }
-pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
+pub fn sift_rs_win_order_free(spec: &CSiftWindowSpec) -> bool {
     unsafe {
         with_win_func_flags(
             spec,
@@ -42,7 +31,6 @@ pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
             },
         )
     }
-    .unwrap_or(false)
 }
 pub unsafe fn sift_rs_win_validate_rolling_frame(
     fr: *const CSiftWinFrame,
@@ -96,8 +84,8 @@ pub unsafe fn sift_rs_win_spill_cmp_fixed(
     };
     spill_compare_fixed_rows(sa, ak0, sb, bk0, sf, sd)
 }
-pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) {
-    unsafe { sort_win_ord(opt_slice_mut(items, usize::try_from(n).unwrap_or(0))) };
+pub fn sift_rs_topn_sort_win_ord(items: &mut [WinOrdItem]) {
+    sort_win_ord(items);
 }
 /// C-ABI mirror of `SiftTwoGranCov` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
@@ -114,30 +102,19 @@ pub struct CSiftTwoGranCov {
 const _: () = {
     assert!(core::mem::size_of::<CSiftTwoGranCov>() == 40);
 };
-pub unsafe fn sift_rs_two_remap_cov_masks(
-    entries: *mut CSiftTwoGranCov,
-    nentries: c_int,
+pub fn sift_rs_two_remap_cov_masks(
+    entries: &mut [CSiftTwoGranCov],
     stream_pos: &[c_int],
     ncohort: c_int,
     nstream: c_int,
-    all_mask_out: *mut u32,
-    partial_out: *mut bool,
-) {
-    unsafe {
-        if nstream <= 0 || nstream > 32 || stream_pos.is_empty() || ncohort <= 0 {
-            return;
-        }
-        let ents = if entries.is_null() || nentries <= 0 {
-            &mut [][..]
-        } else {
-            crate::guard::opt_slice_mut(entries, nentries.max(0) as usize)
-        };
-        let mut masks: Vec<u32> = ents.iter().map(|e| e.arm_mask).collect();
-        let (all_mask, partial) = remap_coverage_masks(&mut masks, stream_pos, nstream as usize);
-        for (ent, m) in ents.iter_mut().zip(masks) {
-            ent.arm_mask = m;
-        }
-        sift_pg_base::guard::write_opt(all_mask_out, all_mask);
-        sift_pg_base::guard::write_opt(partial_out, partial);
+) -> Option<(u32, bool)> {
+    if nstream <= 0 || nstream > 32 || stream_pos.is_empty() || ncohort <= 0 {
+        return None;
     }
+    let mut masks: Vec<u32> = entries.iter().map(|e| e.arm_mask).collect();
+    let (all_mask, partial) = remap_coverage_masks(&mut masks, stream_pos, nstream as usize);
+    for (ent, m) in entries.iter_mut().zip(masks) {
+        ent.arm_mask = m;
+    }
+    Some((all_mask, partial))
 }

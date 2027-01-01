@@ -55,7 +55,7 @@ unsafe fn local_alloc<'a>(
         l_r.shape = sh;
         l_r.has_ht = has_ht;
         if has_ht {
-            c_try(|| sift_rec_table_init(&raw mut l_r.ht, c.local_cap, &*sh))?;
+            c_try(|| sift_rec_table_init(&mut l_r.ht, c.local_cap, &*sh))?;
         }
         let cx = mcxt_cur();
         let (stage, stage_own) = sift_pg_base::pg::mcxt::pg_own_box(
@@ -165,17 +165,15 @@ unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, l
 }
 unsafe fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     unsafe {
-        let l_ptr = ptr::from_mut(l);
-        c_try(|| {
-            sift_rec_flush_ht(
-                &raw mut (*l_ptr).ht,
-                (*l_ptr).shape,
-                &raw mut (*l_ptr).rec,
-                (local_put_cb as *const u8).cast(),
-                l_ptr.cast(),
-            )
-        })?;
-        sift_ht_clear(&raw mut l.ht);
+        let ht = core::mem::take(&mut l.ht);
+        let mut rec = l.rec;
+        let result = c_try(|| {
+            sift_rec_flush_ht(&ht, l.shape, &mut rec, (local_put_cb as *const u8).cast(), ptr::from_mut(l).cast())
+        });
+        l.rec = rec;
+        l.ht = ht;
+        result?;
+        sift_ht_clear(&mut l.ht);
         l.dist_elems = 0;
     }
     Ok(())
@@ -221,7 +219,7 @@ pub unsafe fn sift_radix_local_upsert_wide(
     unsafe {
         pwt_pg_entry(|| {
             local_room(l, k.len() as u32)?;
-            let s = c_try(|| sift_ht_upsert_wide(&raw mut l.ht, h, k.as_ptr(), k.len() as u32, nl, f))?;
+            let s = c_try(|| sift_ht_upsert_wide(&mut l.ht, h, k.as_ptr(), k.len() as u32, nl, f))?;
             if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, s)?;
             }

@@ -11,43 +11,32 @@ use sift_agg_exec::unnest::plan::{
 pub fn sift_rs_un_leaf_type(kind: u32, lane: c_int, flags: u32, store: u32, col_type: u32) -> u32 {
     leaf_stored_type(kind, lane, flags, store, col_type)
 }
-pub unsafe fn sift_agg_cells_agg_ok(spec: *const CSiftAggSpec, a: *const CSiftAggCall, allow_f2: bool) -> bool {
-    unsafe {
-        if spec.is_null() || a.is_null() {
-            return false;
-        }
-        let (sp, call, exact_float) = (&*spec, &*a, &sift_agg_exact_float);
-        let (has_ext, elem_fn) = if sp.ext.is_null() { (false, 0) } else { (true, (*sp.ext).elem.r#fn) };
-        let cls = agg_class_of_oid(call.arg.typid);
-        cells_agg_ok(
-            call.kind,
-            call.nxcols,
-            call.arg.src,
-            call.arg.derive,
-            call.arg.scale,
-            call.arg.jleaf,
-            call.arg.jtype,
-            call.arg.jsonb_cast,
-            call.arg.jmember,
-            call.arg.jint,
-            cls,
-            has_ext,
-            elem_fn,
-            allow_f2,
-            exact_float.load(core::sync::atomic::Ordering::Relaxed),
-        )
-    }
+pub fn sift_agg_cells_agg_ok(ext: &CSiftAggExt, call: &CSiftAggCall, allow_f2: bool) -> bool {
+    let cls = agg_class_of_oid(call.arg.typid);
+    cells_agg_ok(
+        call.kind,
+        call.nxcols,
+        call.arg.src,
+        call.arg.derive,
+        call.arg.scale,
+        call.arg.jleaf,
+        call.arg.jtype,
+        call.arg.jsonb_cast,
+        call.arg.jmember,
+        call.arg.jint,
+        cls,
+        true,
+        ext.elem.r#fn,
+        allow_f2,
+        sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed),
+    )
 }
 pub fn sift_rs_un_raw_elem_cols(spec: &CSiftAggSpec, init_mask: u64) -> u64 {
     let args = spec.calls.iter().map(|call| &call.arg).filter(|c| (c.slot as usize) < SIFT_AGG_XELEM_COLS);
     let keys = spec.keys.iter().filter(|k| k.derive == 0 && (k.slot as usize) < 64);
     args.chain(keys).filter(|c| c.src == SAGG_SRC_ELEM && c.slot >= 0).fold(init_mask, |mask, c| mask | 1u64 << c.slot)
 }
-pub unsafe fn sift_agg_cells_range_dim(x: *const CSiftAggExt) -> c_int {
-    if x.is_null() {
-        return -1;
-    }
-    let ext = unsafe { &*x };
+pub fn sift_agg_cells_range_dim(ext: &CSiftAggExt) -> c_int {
     let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
     for d in 0..nd {
         if ext.dim[d].mode == SAGG_J_RANGE_SMALL {
@@ -80,54 +69,36 @@ fn dim_to_meta(
         ktype_base,
     }
 }
-pub unsafe fn sift_agg_cells_filter_dims(x: *const CSiftAggExt) -> bool {
-    if x.is_null() {
-        return false;
-    }
-    let ext = unsafe { &*x };
+pub fn sift_agg_cells_filter_dims(ext: &CSiftAggExt) -> bool {
     let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
     let metas: Vec<CellsDimMeta> = (0..nd).map(|d| dim_to_meta(ext, d, ext.dim[d].ftype, ext.dim[d].ktype)).collect();
     cells_filter_dims_ok(&metas)
 }
-pub unsafe fn sift_rs_un_filter_dims_f2(
-    x: *const CSiftAggExt,
-    ftype_base: *const u32,
-    ktype_base: *const u32,
+pub fn sift_rs_un_filter_dims_f2(
+    ext: &CSiftAggExt,
+    ft: &[u32],
+    kt: &[u32],
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
 ) -> bool {
-    unsafe {
-        *ldim_out = -1;
-        *kdim_out = -1;
-        if x.is_null() {
-            return false;
-        }
-        let (ext, ft, kt) = {
-            let ext = &*x;
-            let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-            (
-                ext,
-                crate::guard::opt_slice(ftype_base, nd * SIFT_STAR_MAX_KEYS),
-                crate::guard::opt_slice(ktype_base, nd * SIFT_STAR_MAX_KEYS),
-            )
-        };
-        let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-        let mut metas = Vec::with_capacity(nd);
-        for d in 0..nd {
-            let mut fb = [0u32; SIFT_STAR_MAX_KEYS];
-            let mut kb = [0u32; SIFT_STAR_MAX_KEYS];
-            let base = d * SIFT_STAR_MAX_KEYS;
-            fb.copy_from_slice(&ft[base..base + SIFT_STAR_MAX_KEYS]);
-            kb.copy_from_slice(&kt[base..base + SIFT_STAR_MAX_KEYS]);
-            metas.push(dim_to_meta(ext, d, fb, kb));
-        }
-        let Some((ld, kd)) = cells_filter_dims_f2_ok(&metas) else {
-            return false;
-        };
-        *ldim_out = ld;
-        *kdim_out = kd;
-        true
+    *ldim_out = -1;
+    *kdim_out = -1;
+    let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
+    let mut metas = Vec::with_capacity(nd);
+    for d in 0..nd {
+        let mut fb = [0u32; SIFT_STAR_MAX_KEYS];
+        let mut kb = [0u32; SIFT_STAR_MAX_KEYS];
+        let base = d * SIFT_STAR_MAX_KEYS;
+        fb.copy_from_slice(&ft[base..base + SIFT_STAR_MAX_KEYS]);
+        kb.copy_from_slice(&kt[base..base + SIFT_STAR_MAX_KEYS]);
+        metas.push(dim_to_meta(ext, d, fb, kb));
     }
+    let Some((ld, kd)) = cells_filter_dims_f2_ok(&metas) else {
+        return false;
+    };
+    *ldim_out = ld;
+    *kdim_out = kd;
+    true
 }
 pub fn sift_agg_two_fact_probe(d: &CSiftAggXDim, repeated: bool) -> bool {
     let nk = (d.nkeys.max(0) as usize).min(SIFT_STAR_MAX_KEYS);

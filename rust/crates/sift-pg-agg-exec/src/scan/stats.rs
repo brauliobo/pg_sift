@@ -115,11 +115,7 @@ pub struct CSiftAggParSummary {
     pub dirty_rows: u64,
 }
 sift_pg_base::from_zeros!(CSiftAggParSummary);
-pub unsafe fn sift_agg_explain_scan_stats(s: *const CSiftAggScanStats, ex: *mut CSiftAggExplainStats) {
-    if s.is_null() || ex.is_null() {
-        return;
-    }
-    let (s, ex) = unsafe { (&*s, &mut *ex) };
+pub fn sift_agg_explain_scan_stats(s: &CSiftAggScanStats, ex: &mut CSiftAggExplainStats) {
     ex.heap_vet_rows = s.heap_vet_rows;
     ex.heap_vet_blocks = s.heap_vet_blocks;
     ex.heap_rows_dead = s.heap_rows_dead;
@@ -164,15 +160,7 @@ pub unsafe fn sift_agg_explain_scan_stats(s: *const CSiftAggScanStats, ex: *mut 
     ex.actual_preagg_cube = s.derived_preagg_cube;
     ex.actual_preagg_cube_set = s.derived_preagg_cube_set;
 }
-pub unsafe fn sift_agg_par_fold_stats(
-    st: *mut CSiftAggParWorkerStats,
-    c: *const CSiftAggScanStats,
-    s: *const CSiftAggScanStats,
-) {
-    if st.is_null() || c.is_null() || s.is_null() {
-        return;
-    }
-    let (st, c, s) = unsafe { (&mut *st, &*c, &*s) };
+pub fn sift_agg_par_fold_stats(st: &mut CSiftAggParWorkerStats, c: &CSiftAggScanStats, s: &CSiftAggScanStats) {
     st.rows_scanned = st.rows_scanned.wrapping_add(c.rows.wrapping_sub(s.rows));
     st.grans_scanned = st.grans_scanned.wrapping_add(c.grans.wrapping_sub(s.grans));
     st.grans_pruned_zone = st.grans_pruned_zone.wrapping_add(c.grans_pruned_zone.wrapping_sub(s.grans_pruned_zone));
@@ -213,22 +201,17 @@ pub unsafe fn sift_agg_par_fold_stats(
     st.aio_blocks = st.aio_blocks.wrapping_add(c.aio_blocks.wrapping_sub(s.aio_blocks));
     st.dirty_rows = st.dirty_rows.wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
-pub unsafe fn sift_rs_par_worker_to_summary(
-    strategy: *const c_char,
+pub fn sift_rs_par_worker_to_summary(
+    strategy: &'static core::ffi::CStr,
     ran: bool,
     escalated: bool,
     radix_parts: u64,
     ring_recs: u64,
     ring_bytes: u64,
-    t: *const CSiftAggParWorkerStats,
-    o: *mut CSiftAggParSummary,
-) {
-    if t.is_null() || o.is_null() {
-        return;
-    }
-    let (t, o) = unsafe { (&*t, &mut *o) };
-    *o = CSiftAggParSummary {
-        strategy,
+    t: &CSiftAggParWorkerStats,
+) -> CSiftAggParSummary {
+    CSiftAggParSummary {
+        strategy: strategy.as_ptr(),
         ran,
         escalated,
         morsels_stolen: t.morsels_stolen,
@@ -269,13 +252,9 @@ pub unsafe fn sift_rs_par_worker_to_summary(
         topk_dropped: t.topk_dropped,
         workers: t.workers,
         dirty_rows: t.dirty_rows,
-    };
-}
-pub unsafe fn sift_rs_par_summary_to_explain(ps: *const CSiftAggParSummary, ex: *mut CSiftAggExplainStats) {
-    if ps.is_null() || ex.is_null() {
-        return;
     }
-    let (ps, ex) = unsafe { (&*ps, &mut *ex) };
+}
+pub fn sift_rs_par_summary_to_explain(ps: &CSiftAggParSummary, ex: &mut CSiftAggExplainStats) {
     ex.par_strategy = ps.strategy;
     ex.par_ran = ps.ran;
     ex.par_escalated = ps.escalated;
@@ -318,32 +297,26 @@ pub unsafe fn sift_rs_par_summary_to_explain(ps: *const CSiftAggParSummary, ex: 
     ex.par_partial_recs = ps.partial_recs;
     ex.par_partial_bytes = ps.partial_bytes;
 }
-pub unsafe fn sift_rs_explain_merge_budget(
-    ex: *mut CSiftAggExplainStats,
+pub fn sift_rs_explain_merge_budget(
+    ex: &mut CSiftAggExplainStats,
     budget_total: u64,
     budget_peak: u64,
-    comp_peak: *const u64,
+    comp_peak: Option<&[u64]>,
     planned_preagg_oid: u32,
 ) {
-    unsafe {
-        if ex.is_null() {
-            return;
+    if budget_peak > 0 {
+        if budget_peak > ex.peak_mem_bytes {
+            ex.peak_mem_bytes = budget_peak;
         }
-        let ex = &mut *ex;
-        if budget_peak > 0 {
-            if budget_peak > ex.peak_mem_bytes {
-                ex.peak_mem_bytes = budget_peak;
-            }
-            if budget_total > 0 && budget_total != u64::MAX {
-                ex.budget_mem_bytes = budget_total;
-            }
-            if !comp_peak.is_null() {
-                let src = crate::guard::opt_slice(comp_peak, ex.mem_comp_peak.len());
-                ex.mem_comp_peak.copy_from_slice(src);
-            }
+        if budget_total > 0 && budget_total != u64::MAX {
+            ex.budget_mem_bytes = budget_total;
         }
-        ex.planned_preagg_oid = planned_preagg_oid;
-        ex.dict_shared_hits = ex.cache.hits[3] as i64;
-        ex.dict_shared_misses = ex.cache.misses[3] as i64;
+        if let Some(src) = comp_peak {
+            let n = ex.mem_comp_peak.len();
+            ex.mem_comp_peak.copy_from_slice(&src[..n]);
+        }
     }
+    ex.planned_preagg_oid = planned_preagg_oid;
+    ex.dict_shared_hits = ex.cache.hits[3] as i64;
+    ex.dict_shared_misses = ex.cache.misses[3] as i64;
 }

@@ -141,6 +141,7 @@ impl Options {
             k1: self.k1 as f32,
             b: self.b as f32,
             fields: 0,
+            attributes: Default::default(),
         }
     }
 }

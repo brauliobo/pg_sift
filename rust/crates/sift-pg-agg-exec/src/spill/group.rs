@@ -44,9 +44,7 @@ pub unsafe fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
             + (g.code_cap as u64) * (SIZEOF_CODE_SLOT + SIZEOF_CODE_EPOCH)
             + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 }
             + g.wb.cap as u64;
-        if !g.r#gen.is_null() {
-            bytes += agg_gen_bytes(g.r#gen.cast_const().cast());
-        }
+        bytes += g.r#gen.as_ref().map_or(0, |ag| agg_gen_bytes(ag));
         for set in g.sets() {
             if set.nk == 0 {
                 continue;
@@ -72,14 +70,14 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
         let mut bytes = 0u64;
         let ndist = g.ndist().max(0) as usize;
         for set in g.sets() {
-            if !set.dstate.dist.is_null() {
-                bytes += sift_distinct_bytes(set.dstate.dist.cast());
+            if let Some(dist) = &set.dstate.dist {
+                bytes += dist.bytes();
             }
             bytes += crate::group::dist_ops::sum_ptr_table_bytes(set.dstate.flat.cast(), ndist, sift_du64_bytes);
             bytes += crate::group::dist_ops::sum_ptr_table_bytes(set.dstate.gflat.cast(), ndist, sift_du64g_bytes);
             for d in opt_slice(set.dstate.dict, ndist) {
-                if !d.seen.is_null() {
-                    bytes += sift_dictseen_bytes(d.seen);
+                if let Some(seen) = &d.seen {
+                    bytes += seen.get().bytes();
                 }
             }
             bytes += group_dist_tiered_live_bytes(&*g, set);
@@ -93,13 +91,12 @@ pub unsafe fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
 pub unsafe fn group_slot_keys(
     g: &CSiftAggGroup,
     set: &CAggSet,
-    s: *const CSiftAggSlot64,
+    slot_key: &[u64; 2],
     key: *mut i64,
     str_in: *mut SiftAggStrIn,
     nulls: *mut u64,
 ) {
     unsafe {
-        let s = &*s;
         *nulls = 0;
         let nk = set.nk.max(0) as usize;
         let kidx = &set.kidx[..nk];
@@ -107,22 +104,19 @@ pub unsafe fn group_slot_keys(
             *str_in.add(k as usize) = SiftAggStrIn::default();
         }
         if set.packed {
-            let pack: *const u8 = (&raw const set.pack).cast();
-            let skey: *const u8 = (&raw const s.key).cast();
             for (i, &k) in kidx.iter().enumerate() {
-                let mut x = 0i64;
-                if !sift_pack_get(pack.cast(), skey.cast(), i as i32, &mut x) {
+                let x = set.pack.unpack(*slot_key, i).unwrap_or_else(|| {
                     *nulls |= 1u64 << i;
-                }
+                    0
+                });
                 *key.add(k as usize) = x;
             }
         } else if !set.wide {
-            *key.add(kidx[0] as usize) = s.key[0] as i64;
-            *nulls = u64::from(s.key[1] != 0);
+            *key.add(kidx[0] as usize) = slot_key[0] as i64;
+            *nulls = u64::from(slot_key[1] != 0);
         } else {
-            let mut wlen = 0u32;
-            let mut p = ht_wide_key(s, &mut wlen);
-            let key_nulls = s.key[1];
+            let mut p = crate::abi::pg_leaves::u64_p::<u8>(slot_key[0]).cast_const().add(4);
+            let key_nulls = slot_key[1];
             *nulls = key_nulls;
             for (i, &k) in kidx.iter().enumerate() {
                 if ((key_nulls >> i) & 1) != 0 {
@@ -166,7 +160,7 @@ pub(crate) unsafe fn prepare_inline_key(g: &mut CSiftAggGroup, layout: SetKeys<'
             for (dst, &k) in values.iter_mut().zip(indices) {
                 *dst = *key.add(k as usize);
             }
-            g.hash[0] = sift_pack_key(pack, values.as_ptr(), nulls, &mut g.ikey[0]);
+            (g.ikey[0], g.hash[0]) = pack.pack(&values, nulls);
         } else {
             let value = if nulls & 1 != 0 { 0 } else { *key.add(indices[0] as usize) as u64 };
             g.ikey[0].u64s = [value, nulls & 1];
@@ -200,8 +194,8 @@ pub(crate) unsafe fn group_slot_of(
         reserve(ht_r, 1)?;
         let indices = layout.indices;
         if layout.wide && layout.pack.is_none() {
-            let buf = &raw mut g.kbuf;
-            (*buf).len = 0;
+            let buf = &mut g.kbuf;
+            buf.len = 0;
             for (i, &k) in indices.iter().enumerate() {
                 if nulls & (1 << i) != 0 {
                     continue;
@@ -209,12 +203,12 @@ pub(crate) unsafe fn group_slot_of(
                 let k = k as usize;
                 if !str_in.is_null() && !(*str_in.add(k)).p.is_null() {
                     let text = &*str_in.add(k);
-                    crate::leaf::append_text_key(buf, text.p.cast(), text.len)?;
+                    crate::leaf::append_text_key(buf, opt_slice(text.p.cast(), text.len as usize))?;
                 } else {
                     crate::leaf::append_bytes(buf, &(*key.add(k)).to_ne_bytes())?;
                 }
             }
-            return insert_wide(ht_r, &*buf, nulls);
+            return insert_wide(ht_r, buf, nulls);
         }
         prepare_inline_key(g, layout, key, nulls);
         upsert_batch(ht_r, g.hash.as_ptr(), g.ikey.as_ptr().cast(), 1, g.slots.as_mut_ptr())?;
@@ -227,7 +221,7 @@ pub(crate) unsafe fn group_keys_put(
     key: *const i64,
     str_in: *const crate::group::rec::CSiftAggStrIn,
     nulls: u64,
-    out: *mut CSiftHugeBytes,
+    out: &mut CSiftHugeBytes,
 ) -> Result<u64, sift_host::SiftError> {
     use crate::leaf::append_bytes;
     unsafe {
@@ -249,7 +243,7 @@ pub(crate) unsafe fn group_keys_put(
                     aggk_hash1(v as u64)
                 } else {
                     let kh = sift_aggk_hash_bytes(s.p.cast(), s.len);
-                    crate::leaf::append_text_key(out, s.p, s.len)?;
+                    crate::leaf::append_text_key(out, opt_slice(s.p, s.len as usize))?;
                     kh
                 }
             };
@@ -342,26 +336,20 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             let agen = owner_r.r#gen;
             let calls_s = &*spec.calls;
             let offs = opt_slice(owner_r.off, calls_s.len());
-            let mut out_hb = core::mem::MaybeUninit::<CSiftHugeBytes>::uninit();
-            let out_ptr = out_hb.as_mut_ptr();
-            sift_r3_sp_hbytes_init_cur(out_ptr.cast())?;
-            let out_r = &mut *out_ptr;
+            let out_r = &mut crate::abi::inline::sift_hbytes_init(&*crate::pg::externs::CurrentMemoryContext);
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-            let gen_agg = if !agen.is_null() {
-                opt_slice((*agen.cast::<crate::generic::eval::CAggGen>()).agg, calls_s.len())
-            } else {
-                &[]
-            };
+            let gen_calls = if agen.is_null() { &[][..] } else { &calls_s[..] };
             for s in (*ht).groups() {
                 crate::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
                 let ext = (*ht).state(s).as_ptr();
                 let mut nulls = 0u64;
-                group_slot_keys(owner_r, set, s, key.as_mut_ptr(), str_in.as_mut_ptr(), &mut nulls);
+                group_slot_keys(owner_r, set, &s.key, key.as_mut_ptr(), str_in.as_mut_ptr(), &mut nulls);
                 out_r.len = 0;
-                sift_r3_sp_hbytes_room_zero(ptr::from_mut(out_r).cast(), OWN_HDR)?;
-                out_r.len = OWN_HDR;
-                sift_r3_sp_hbytes_put(ptr::from_mut(out_r).cast(), ext.cast(), stride as usize)?;
+                crate::leaf::append_bytes(out_r, &[0; OWN_HDR])?;
+                let body = opt_slice(ext.cast::<core::mem::MaybeUninit<u8>>(), stride as usize);
+                c_try(|| crate::abi::inline::sift_hbytes_room(out_r, body.len()).copy_from_slice(body))?;
+                out_r.len += body.len();
                 let hash = group_keys_put(owner_r.gkeys, set, key.as_ptr(), str_in.as_ptr().cast(), nulls, out_r)?;
                 for (j, call) in calls_s.iter().enumerate() {
                     if !is_text_slot(call) {
@@ -376,21 +364,19 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                     dst_ts.pad = ((same + 1) as i64) << TSLOT_SAME_SHIFT;
                     dst_ts.v0 = 0;
                     if same < 0 {
-                        sift_r3_sp_hbytes_put(
-                            ptr::from_mut(out_r).cast(),
-                            core::ptr::with_exposed_provenance(ts.v0 as usize),
-                            (ts.v1 as u32) as usize,
-                        )?;
+                        let text = crate::abi::pg_leaves::u64_p::<u8>(ts.v0);
+                        crate::leaf::append_bytes(out_r, opt_slice(text, ts.v1 as u32 as usize))?;
                     }
                 }
-                for (j, &ga) in gen_agg.iter().enumerate() {
-                    if !ga.is_null() {
+                for (j, call) in gen_calls.iter().enumerate() {
+                    if crate::common::agg_is_gen(call.kind) {
                         let acc = ext.add(offs[j] as usize);
-                        sift_r3_sp_agg_gen_state_put(agen.cast(), j as i32, acc.cast(), ptr::from_mut(out_r).cast())?;
+                        crate::generic::exports::agg_gen_state_put(&mut *agen, j as i32, &*acc.cast(), out_r)?;
                     }
                 }
-                while !out_r.len.is_multiple_of(8) {
-                    sift_r3_sp_hbytes_put1(ptr::from_mut(out_r).cast(), 0)?;
+                let padding = out_r.len.wrapping_neg() & 7;
+                if padding != 0 {
+                    crate::leaf::append_bytes(out_r, &[0; 7][..padding])?;
                 }
                 let out_len = out_r.len;
                 if out_len > u32::MAX as usize {
@@ -407,7 +393,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 hdr.put_u64(nulls);
                 sift_r3_sp_own_put_cb(put_fn.cast(), arg.cast(), hash, out_r.buf, len32)?;
             }
-            sift_r3_sp_hbytes_free(ptr::from_mut(out_r).cast())
+            c_try(|| crate::abi::inline::sift_hbytes_free(out_r))
         }
     })();
     unsafe { crate::common::status(res, err) }
@@ -463,18 +449,19 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                     }
                 }
             }
-            let gen_agg = if !agen.is_null() {
-                opt_slice((*agen.cast::<crate::generic::eval::CAggGen>()).agg, calls_s.len())
-            } else {
-                &[]
-            };
             for (j, call) in calls_s.iter().enumerate() {
                 let d_acc = dst.add(offs[j] as usize);
                 let s_acc = ext_copy.add(j * SIZEOF_AGG_ACC);
-                if !gen_agg.is_empty() && !gen_agg[j].is_null() {
-                    at = sift_r3_sp_agg_gen_state_take(agen.cast(), j as i32, d_acc.cast(), s_acc.cast(), at)?;
+                if !agen.is_null() && crate::common::agg_is_gen(call.kind) {
+                    at = crate::generic::exports::agg_gen_state_take(
+                        &mut *agen,
+                        j as i32,
+                        &mut *d_acc.cast(),
+                        &*s_acc.cast(),
+                        at,
+                    )?;
                 } else if !is_text_slot(call) {
-                    sift_r3_sp_merge_acc(&mut *owner, ptr::from_ref(call).cast(), d_acc.cast(), s_acc.cast())?;
+                    crate::leaf::sift_r3_cells_merge_acc(&mut *owner, call, &mut *d_acc.cast(), &*s_acc.cast())?;
                 }
             }
             sift_rs_group_mem_check(&mut *owner, false)
@@ -544,17 +531,18 @@ pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(
         if !g.gkeys.is_null() && !codes_in_flight {
             sift_agg_genkeys_reset(g.gkeys);
         }
-        if !g.r#gen.is_null() {
+        if let Some(ag) = g.r#gen.as_mut() {
             (if mode == AGG_RESET_RECYCLE as i32 {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_restart(g.r#gen.cast())
+                crate::generic::exports::agg_gen_restart(ag)
             } else {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_release(g.r#gen.cast())
+                crate::generic::exports::agg_gen_release(ag)
             })?;
         }
         if mode == AGG_RESET_SPILL {
             crate::leaf::spill_stream::sift_r3_sp_tx_reset(g)
         } else {
-            crate::leaf::spill_stream::sift_r3_sp_tarena_reset((&raw mut g.tx).cast())
+            crate::abi::handles::sift_tarena_reset(&mut g.tx);
+            Ok(())
         }
     }
 }

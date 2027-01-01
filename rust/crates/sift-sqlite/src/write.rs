@@ -205,7 +205,7 @@ impl Pending {
                 keys.push(self.keys[ord as usize]);
                 dls.push(self.dl[ord as usize]);
             }
-            writer.add_docs(&DocBatch { keys: &keys, lengths: &dls, field_lengths: &[] })?;
+            writer.add_docs(&DocBatch { keys: &keys, lengths: &dls, field_lengths: &[], attributes: None })?;
         }
 
         let mut live_terms: Vec<usize> = self

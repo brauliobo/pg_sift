@@ -1,13 +1,18 @@
 mod pages;
 
 use pages::{Dead, Pages, Work};
+use pages::{UNREADABLE, stored_value};
+use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::engine::CSiftSegEntry;
 use sift_bm25::analyze::encode_pos_record;
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::read::SegmentMeta;
+use sift_bm25::segment::attributes::{AttributeLayout, AttributeState};
+use sift_bm25::segment::header::SegmentHeader;
 use sift_bm25::varint::term_hash;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs, shrink_runs};
 use sift_host::SiftError;
+use sift_page::page::{SIFT_PAGE_PAYLOAD, page_used};
 
 const AMPLE: usize = 64 << 20;
 /// Too little for the documents, for the largest term and for more than two runs at once.
@@ -54,7 +59,19 @@ fn docs(count: u32, positions: bool, fields: bool) -> Vec<Doc> {
 }
 
 fn write(docs: &[Doc], spec: SegmentSpec, work: &Work) -> Result<(usize, CSiftSegEntry, Pages), SiftError> {
+    write_with(docs, spec, false, work)
+}
+
+fn write_with(
+    docs: &[Doc],
+    spec: SegmentSpec,
+    captured: bool,
+    work: &Work,
+) -> Result<(usize, CSiftSegEntry, Pages), SiftError> {
     let mut buffer = InvertedBuffer::new(&spec, work.budget)?;
+    if captured {
+        buffer = buffer.with_attributes(spec.attributes)?;
+    }
     let mut runs: Vec<Run<Vec<u8>>> = Vec::new();
     for doc in docs {
         let mut terms: Vec<_> = doc
@@ -69,10 +86,16 @@ fn write(docs: &[Doc], spec: SegmentSpec, work: &Work) -> Result<(usize, CSiftSe
             })
             .collect();
         terms.sort_by_key(|term| (term.hash, term.term));
-        if buffer.add(doc.key, &mut terms, doc.length)? == Added::Full {
+        let of_row: Vec<_> = (0..if captured { spec.attributes.columns() } else { 0 })
+            .map(|column| stored_value(doc.key, column))
+            .collect();
+        let values: Vec<_> = of_row.iter().map(|&(value, _)| value).collect();
+        let nulls =
+            of_row.iter().rev().fold(0, |bits, &(_, state)| bits << 1 | u8::from(state == AttributeState::Null));
+        if buffer.add_with_attributes(doc.key, &mut terms, doc.length, &values, nulls)? == Added::Full {
             runs.push(buffer.spill(work)?);
             assert!(buffer.is_empty());
-            assert_eq!(buffer.add(doc.key, &mut terms, doc.length)?, Added::Yes);
+            assert_eq!(buffer.add_with_attributes(doc.key, &mut terms, doc.length, &values, nulls)?, Added::Yes);
         }
     }
     let count = runs.len();
@@ -86,7 +109,7 @@ fn write(docs: &[Doc], spec: SegmentSpec, work: &Work) -> Result<(usize, CSiftSe
 }
 
 fn spec(format: u8, positions: bool, fields: usize) -> SegmentSpec {
-    SegmentSpec { generation: 9, format, positions, k1: 1.2, b: 0.75, fields }
+    SegmentSpec { generation: 9, format, positions, k1: 1.2, b: 0.75, fields, attributes: AttributeLayout::default() }
 }
 
 #[test]
@@ -283,4 +306,135 @@ fn verifying_walk_checks_seeks_and_counts_live_documents() {
         entry.flags |= sift_bm25::abi_consts::SIFT_SEG_DIRTY;
         assert_eq!(verify_segment(&pages, &entry, 1.2, 0.75, false).expect("one deletion").live_docs, 11999);
     }
+}
+
+/// The bytes of a segment that hold its documents, and where they end.
+fn document_bytes(entry: &CSiftSegEntry, pages: &Pages) -> Vec<u8> {
+    let page = &pages.0[entry.header_blk as usize];
+    let header = SegmentHeader::decode(entry.header_blk, &page[24..24 + page_used(&page[..])]).expect("a header");
+    let blocks = header.extents.iter().flat_map(|extent| extent.start..extent.start + extent.nblocks);
+    let mut bytes: Vec<u8> =
+        blocks.flat_map(|block| pages.0[block as usize][24..24 + SIFT_PAGE_PAYLOAD].to_vec()).collect();
+    bytes.truncate(header.docmap.len as usize);
+    bytes
+}
+
+/// The number of `width` bits at bit `at`.
+fn bits(bytes: &[u8], at: usize, width: usize) -> u64 {
+    (0..width).map(|bit| u64::from(bytes[(at + bit) / 8] >> ((at + bit) % 8) & 1) << bit).sum()
+}
+
+/// Reads a stored column without the code that wrote it.
+fn stored_column(bytes: &[u8], docs: &[Doc], columns: usize, column: usize) -> Vec<(i64, AttributeState)> {
+    let end = bytes.len();
+    let superblocks = u32_at(bytes, end - 4) as usize;
+    let fields = if u32_at(bytes, end - 8) & 1 << 30 == 0 { 0 } else { 16 * 2 * superblocks + 16 + 16 * 16 };
+    assert_eq!(u32_at(bytes, end - 8) & !(1 << 30), 1 << 31 | columns as u32);
+    let directory = end - 16 - fields - superblocks * columns * 40;
+    let mut found = Vec::new();
+    for (number, of_block) in docs.chunk_by(|a, b| a.key >> 24 == b.key >> 24).enumerate() {
+        let entry = &bytes[directory + (number * columns + column) * 40..][..40];
+        let record = &bytes[u64_at(entry, 0) as usize..][..u32_at(entry, 8) as usize];
+        assert_eq!(record[..24], entry[16..], "the directory repeats the head of the record");
+        let (base, unknown, width, flags) = (u64_at(record, 0), u64_at(record, 8), record[20] as usize, record[21]);
+        assert_eq!(flags & 1 != 0, record.len() == 24);
+        let mut start = 24;
+        for page in of_block.chunk_by(|a, b| a.key >> 16 == b.key >> 16) {
+            let rows = page.last().map_or(0, |doc| doc.key & 0xffff) as usize;
+            for doc in page {
+                let row = (doc.key & 0xffff) as usize - 1;
+                found.push(match width {
+                    0 => (0, AttributeState::Unknown),
+                    64 if record[start + rows * 8 + row] == 0 => {
+                        (u64_at(record, start + row * 8) as i64, AttributeState::Value)
+                    }
+                    64 => (0, AttributeState::Unknown),
+                    _ => match bits(&record[start..], row * width, width) {
+                        0 => (0, AttributeState::Null),
+                        code if code == unknown => (0, AttributeState::Unknown),
+                        code => (base.wrapping_add(code - 1) as i64, AttributeState::Value),
+                    },
+                });
+            }
+            start += (rows * width).div_ceil(8) + if width == 64 { rows } else { 0 };
+        }
+        assert_eq!(start.max(24), record.len());
+    }
+    found
+}
+
+#[test]
+fn stored_columns_are_the_same_whether_captured_or_read_from_the_table() {
+    let layout = AttributeLayout::new(3, 0b101).expect("a layout");
+    for fields in [0, 2] {
+        let docs = docs(20_000, false, fields > 0);
+        let spec = SegmentSpec { attributes: layout, ..spec(11, false, fields) };
+        let (runs, _, pages) = write_with(&docs, spec, true, &Work::new(AMPLE)).expect("written");
+        assert_eq!(runs, 0);
+        for (captured, budget) in [(true, SCARCE), (false, AMPLE), (false, SCARCE)] {
+            let (_, _, others) = write_with(&docs, spec, captured, &Work::new(budget)).expect("written");
+            assert!(pages.0 == others.0, "captured {captured}, budget {budget}, {fields} fields");
+        }
+        let unreadable = Work { unreadable: true, ..Work::new(SCARCE) };
+        let (_, entry, pages) = write_with(&docs, spec, false, &unreadable).expect("written");
+        let bytes = document_bytes(&entry, &pages);
+        for column in 0..3 {
+            let expected = docs.iter().map(|doc| match doc.key % UNREADABLE {
+                0 => (0, AttributeState::Unknown),
+                _ => stored_value(doc.key, column),
+            });
+            assert!(stored_column(&bytes, &docs, 3, column).into_iter().eq(expected), "column {column}");
+        }
+    }
+}
+
+#[test]
+fn sorted_build_runs_preserve_the_eighth_null_bit_and_term_order() -> Result<(), SiftError> {
+    use sift_abi::varint::{get_varint_upto, put_varint, zigzag};
+    use sift_bm25::write::{RunInfo, RunInput, write_sorted_runs};
+
+    struct Input<'a>(&'a [u8]);
+    impl RunInput for Input<'_> {
+        fn byte(&mut self) -> Result<u8, SiftError> {
+            let (&b, tail) = self.0.split_first().expect("run byte");
+            self.0 = tail;
+            Ok(b)
+        }
+
+        fn number(&mut self) -> Result<u64, SiftError> {
+            let (n, len) = get_varint_upto(self.0, 64).expect("run number");
+            self.0 = &self.0[len..];
+            Ok(n)
+        }
+    }
+
+    let attributes = AttributeLayout::new(8, 0x80)?;
+    let spec = SegmentSpec { attributes, ..spec(11, false, 0) };
+    let work = Work::new(AMPLE);
+    let mut buffer = InvertedBuffer::new(&spec, AMPLE)?.with_attributes(attributes)?;
+    let mut streams = Vec::new();
+    for (key, nulls) in [(1, 0x80), (2, 0)] {
+        let mut values = [0; 8];
+        values[7] = -42;
+        let mut term = [InvTermInput { term: b"word", hash: term_hash(b"word"), tf: 1, pos: None, r#ref: 0 }];
+        assert_eq!(buffer.add_with_attributes(key, &mut term, 1, &values, nulls)?, Added::Yes);
+        let mut stream = Vec::new();
+        for n in [key, 1, u64::from(nulls)] {
+            put_varint(&mut stream, n);
+        }
+        if nulls == 0 {
+            put_varint(&mut stream, zigzag(values[7]));
+        }
+        sift_bm25::runs::encode_dump_term(b"word", 1, false, &mut stream);
+        sift_bm25::runs::encode_dump_postings(&mut 0, &[key], &[1], &[1], None, &[], &mut stream);
+        put_varint(&mut stream, 0);
+        streams.push(stream);
+    }
+    let info = RunInfo { docs: 1, fields: 0, attributes };
+    let runs = streams.iter().rev().map(|s| Run { info, bytes: Input(s) }).collect();
+    let (expected, pages) = buffer.write(Pages::default(), spec, &work)?;
+    let (actual, merged) = write_sorted_runs(runs, Pages::default(), spec, &work)?;
+    assert_eq!(format!("{expected:?}"), format!("{actual:?}"));
+    assert!(pages.0 == merged.0);
+    Ok(())
 }

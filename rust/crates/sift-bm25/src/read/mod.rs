@@ -28,6 +28,6 @@ pub use rank::{
 };
 pub use search::{Filter, Matches, Search, SearchOptions, Verify};
 pub use segment::Segment;
-pub use stream::{SegmentSink, stream};
+pub use stream::{SegmentSink, stream, stream_documents};
 pub use terms::Terms;
 pub use verify::{VerifiedSegment, verify_segment};

@@ -1,6 +1,6 @@
 use super::conv::ConvCtx;
-use super::string_lowering::value_type_of;
 use super::{VxInspect, cstr_opt, vx_date_coerced, vx_text_const, vx_unwrap_const, vx_zone_resolve};
+use crate::hooks::sift_vexpr_value_type;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
@@ -10,7 +10,7 @@ use sift_agg_vexpr::vexpr_plan::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
-use sift_pg_agg_exec::vexpr::types::SVX_IN;
+use sift_pg_agg_exec::vexpr::types::{SVX_IN, VexprNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 impl ConvCtx<'_> {
     pub fn op_node(
@@ -172,7 +172,7 @@ impl ConvCtx<'_> {
                 return Ok(ptr::null_mut());
             }
             let x = self.conv(PgRef::from_raw(info.args))?;
-            let Some((xt, xs)) = x.as_ref().and_then(value_type_of) else {
+            let Some((xt, xs)) = VexprNode::from_raw(x).and_then(sift_vexpr_value_type) else {
                 return Ok(ptr::null_mut());
             };
             let Some(plan) = plan_any_set(op_name, info.typid, info.base, xt) else {

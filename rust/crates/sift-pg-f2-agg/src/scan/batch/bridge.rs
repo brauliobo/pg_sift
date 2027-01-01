@@ -34,6 +34,7 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
@@ -526,7 +527,7 @@ pub(crate) unsafe fn eval_new_impl(
         }
         s.c = c;
         let mut vctx = ptr::null_mut();
-        pg_try(|eb| sift_rs_vexpr_ctx_new(cx, &mut vctx, eb))?;
+        pg_try(|eb| sift_rs_vexpr_ctx_new(McxtRef::from_raw(cx), &mut vctx, eb))?;
         s.vctx = vctx.cast();
         let cr = &*c;
         leaves_of(s, &*cr.rel, &*cr.f);

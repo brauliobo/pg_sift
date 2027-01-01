@@ -135,8 +135,16 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
     left: bool,
     halt: *const SiftParWords,
 ) {
+    crate::common::pg_run_void(|| unsafe { slot_pairs(p, sl, left, halt) });
+}
+pub(super) unsafe fn slot_pairs(
+    p: *mut SiftUnPairs,
+    sl: *const CSiftUnSlot,
+    left: bool,
+    halt: *const SiftParWords,
+) -> Result<(), sift_host::SiftError> {
     if p.is_null() || sl.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         let s = &*sl;
@@ -162,10 +170,11 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
         while !sift_unnest_done(&input, &cur) && (halt.is_null() || !sift_par_words_halted(halt.cast())) {
             let m = sift_unnest_expand(&input, &mut cur, pidx, eidx, SIFT_UN_BATCH_UINT, none.as_mut_ptr());
             if m > 0 {
-                crate::host::un_pairs_emit(p.cast(), s.col.as_ptr(), s.elem.as_ptr(), m);
+                crate::host::un_pairs_emit(p.cast(), s.col.as_ptr(), s.elem.as_ptr(), m)?;
             }
         }
     }
+    Ok(())
 }
 /* ---- 2. Direct exports for tseries shape, fill, and pin_slot_cols ---- */
 #[inline]
@@ -436,14 +445,18 @@ pub unsafe fn sift_rs_par_ts_fill(
                 if bsr.n_active == 0 {
                     continue;
                 }
-                let Ok(inv) = CSiftVec::from_parts(CSiftVecParts {
+                let inv = match CSiftVec::from_parts(CSiftVecParts {
                     data: c.v.add(at).cast::<u8>().cast_mut(),
                     valid,
                     len: cnt as u16,
                     r#type: SVEC_I64,
                     ..Default::default()
-                }) else {
-                    return false;
+                }) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        super::tseries::vector_error(err_r, e);
+                        return false;
+                    }
                 };
                 let mut err_row = 0u32;
                 if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row) != SDB_OK {

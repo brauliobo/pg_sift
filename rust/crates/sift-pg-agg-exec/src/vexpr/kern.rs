@@ -29,98 +29,47 @@ fn err_kind_to_c(k: &VexprErrKind) -> u8 {
     }
 }
 #[inline]
-unsafe fn load_chk(chk: *const u64, n: u16) -> BitMask2048 {
+pub(super) fn load_chk_slice(chk: &[u64], n: u16) -> BitMask2048 {
     let mut mask = BitMask2048::default();
-    if chk.is_null() || n == 0 {
-        return mask;
-    }
-    let nw = usize::from(n).div_ceil(64).min(VEC_WORDS);
-    let src = unsafe { crate::guard::opt_slice(chk, nw) };
-    mask.words[..nw].copy_from_slice(src);
+    let nw = usize::from(n).div_ceil(64).min(VEC_WORDS).min(chk.len());
+    mask.words[..nw].copy_from_slice(&chk[..nw]);
     mask
 }
-#[inline]
-unsafe fn merge_fail(f: *mut CVexprFail, tracker: &FailTracker) {
-    if f.is_null() {
-        return;
-    }
-    if let Some(kind) = tracker.error.as_ref() {
-        let dst = unsafe { &mut *f };
-        let r = tracker.first_row as i32;
-        if r < dst.row {
-            dst.row = r;
-            dst.kind = err_kind_to_c(kind);
+impl CVexprFail {
+    #[inline]
+    pub(super) fn merge_tracker(&mut self, tracker: &FailTracker) {
+        if let Some(kind) = tracker.error.as_ref() {
+            let r = tracker.first_row as i32;
+            if r < self.row {
+                self.row = r;
+                self.kind = err_kind_to_c(kind);
+            }
         }
     }
 }
-unsafe fn run_bin<T, F>(
+#[inline]
+pub(super) fn run_arith<T, F>(
     op: VecOpCode,
-    d: *mut T,
-    a: *const T,
-    b: *const T,
+    out: &mut [T],
+    a: &[T],
+    b: Option<&[T]>,
     bc: T,
-    bk: bool,
-    chk: *const u64,
-    n: u16,
-    f: *mut CVexprFail,
+    chk: &[u64],
+    fail: Option<&mut CVexprFail>,
     kernel: F,
 ) where
     T: Copy + Default,
     F: FnOnce(VecOpCode, &[T], Option<&[T]>, T, &BitMask2048, u16, &mut [T], &mut FailTracker),
 {
-    unsafe {
-        let len = usize::from(n).min(VEC_LEN);
-        if len == 0 || d.is_null() || a.is_null() || (!bk && b.is_null()) {
-            return;
-        }
-        let mask = load_chk(chk, len as u16);
-        let mut tracker = FailTracker::new();
-        let d_const = d.cast_const();
-        let alias_a = core::ptr::eq(d_const, a);
-        let alias_b = !bk && core::ptr::eq(d_const, b);
-        let mut a_buf = [T::default(); VEC_LEN];
-        let mut b_buf = [T::default(); VEC_LEN];
-        let a_slice: &[T] = if alias_a {
-            a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
-            &a_buf[..len]
-        } else {
-            crate::guard::opt_slice(a, len)
-        };
-        let b_slice: Option<&[T]> = if bk {
-            None
-        } else if alias_b {
-            b_buf[..len].copy_from_slice(crate::guard::opt_slice(b, len));
-            Some(&b_buf[..len])
-        } else {
-            Some(crate::guard::opt_slice(b, len))
-        };
-        let out = crate::guard::opt_slice_mut(d, len);
-        kernel(op, a_slice, b_slice, bc, &mask, len as u16, out, &mut tracker);
-        merge_fail(f, &tracker);
+    let len = out.len().min(a.len()).min(VEC_LEN);
+    if len == 0 {
+        return;
     }
-}
-unsafe fn run_un<T, F>(op: VecOpCode, d: *mut T, a: *const T, chk: *const u64, n: u16, f: *mut CVexprFail, kernel: F)
-where
-    T: Copy + Default,
-    F: FnOnce(VecOpCode, &[T], Option<&[T]>, T, &BitMask2048, u16, &mut [T], &mut FailTracker),
-{
-    unsafe {
-        let len = usize::from(n).min(VEC_LEN);
-        if len == 0 || d.is_null() || a.is_null() {
-            return;
-        }
-        let mask = load_chk(chk, len as u16);
-        let mut tracker = FailTracker::new();
-        let mut a_buf = [T::default(); VEC_LEN];
-        let a_slice: &[T] = if core::ptr::eq(d.cast_const(), a) {
-            a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
-            &a_buf[..len]
-        } else {
-            crate::guard::opt_slice(a, len)
-        };
-        let out = crate::guard::opt_slice_mut(d, len);
-        kernel(op, a_slice, None, T::default(), &mask, len as u16, out, &mut tracker);
-        merge_fail(f, &tracker);
+    let mask = load_chk_slice(chk, len as u16);
+    let mut tracker = FailTracker::new();
+    kernel(op, &a[..len], b.map(|s| &s[..len]), bc, &mask, len as u16, &mut out[..len], &mut tracker);
+    if let Some(dst) = fail {
+        dst.merge_tracker(&tracker);
     }
 }
 macro_rules! export_vx_bin {
@@ -136,7 +85,33 @@ macro_rules! export_vx_bin {
             n: u16,
             f: *mut CVexprFail,
         ) {
-            unsafe { run_bin($op, d, a, b, bc, bk, chk, n, f, $kern) };
+            let len = usize::from(n).min(VEC_LEN);
+            if len == 0 || d.is_null() || a.is_null() || (!bk && b.is_null()) {
+                return;
+            }
+            let nw = len.div_ceil(64).min(VEC_WORDS);
+            let mut a_buf = [<$ty>::default(); VEC_LEN];
+            let mut b_buf = [<$ty>::default(); VEC_LEN];
+            // SAFETY: caller passes valid `d`, `a`, optional `b`, `chk`, and `f` buffers for `n` rows.
+            let (a_slice, b_slice, out, chk_s, fail) = unsafe {
+                let a_s = if core::ptr::eq(d.cast_const(), a) {
+                    a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
+                    &a_buf[..len]
+                } else {
+                    crate::guard::opt_slice(a, len)
+                };
+                let b_s = if bk {
+                    None
+                } else if core::ptr::eq(d.cast_const(), b) {
+                    b_buf[..len].copy_from_slice(crate::guard::opt_slice(b, len));
+                    Some(&b_buf[..len])
+                } else {
+                    Some(crate::guard::opt_slice(b, len))
+                };
+                let chk_s = if chk.is_null() { &[] } else { crate::guard::opt_slice(chk, nw) };
+                (a_s, b_s, crate::guard::opt_slice_mut(d, len), chk_s, f.as_mut())
+            };
+            run_arith($op, out, a_slice, b_slice, bc, chk_s, fail, $kern);
         }
     };
 }
@@ -144,7 +119,24 @@ macro_rules! export_vx_un {
     ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(d: *mut $ty, a: *const $ty, chk: *const u64, n: u16, f: *mut CVexprFail) {
-            unsafe { run_un($op, d, a, chk, n, f, $kern) };
+            let len = usize::from(n).min(VEC_LEN);
+            if len == 0 || d.is_null() || a.is_null() {
+                return;
+            }
+            let nw = len.div_ceil(64).min(VEC_WORDS);
+            let mut a_buf = [<$ty>::default(); VEC_LEN];
+            // SAFETY: caller passes valid `d`, `a`, `chk`, and `f` buffers for `n` rows.
+            let (a_slice, out, chk_s, fail) = unsafe {
+                let a_s = if core::ptr::eq(d.cast_const(), a) {
+                    a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
+                    &a_buf[..len]
+                } else {
+                    crate::guard::opt_slice(a, len)
+                };
+                let chk_s = if chk.is_null() { &[] } else { crate::guard::opt_slice(chk, nw) };
+                (a_s, crate::guard::opt_slice_mut(d, len), chk_s, f.as_mut())
+            };
+            run_arith($op, out, a_slice, None, <$ty>::default(), chk_s, fail, $kern);
         }
     };
 }

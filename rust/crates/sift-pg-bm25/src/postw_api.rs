@@ -53,6 +53,11 @@ unsafe extern "C" {
     static sift_grouped_min_df: c_int;
 }
 
+pub(crate) fn grouped_min_df() -> u32 {
+    // SAFETY: the backend reads its own posting threshold.
+    unsafe { sift_grouped_min_df as u32 }
+}
+
 const POSTW_NSLOTS: usize = SpoolSlot::OutRestarts as usize + 1;
 
 #[derive(Debug, Default)]
@@ -363,10 +368,6 @@ impl CSiftPostingWriter {
     }
 }
 
-unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<CSiftPostingWriter>()) };
-}
-
 pub unsafe fn sift_postw_begin(
     sw: *mut CStreamWriter,
     ref_p: *const CSiftScoreRef,
@@ -375,10 +376,10 @@ pub unsafe fn sift_postw_begin(
     // The stream and its context outlive all operations. Reset drops only Rust-owned state.
     unsafe {
         let r = &*ref_p;
-        let driver = PostwDriver::new(!sw.is_null(), r.k1, r.b, r.avgdl, r.avgdl_ref, sift_grouped_min_df as u32);
+        let driver = PostwDriver::new(!sw.is_null(), r.k1, r.b, r.avgdl, r.avgdl_ref, grouped_min_df());
         let output = PostingWriterOutput { sw, mcxt, ..PostingWriterOutput::default() };
         let writer = Box::into_raw(Box::new(CSiftPostingWriter { driver, output }));
-        rs_register_drop(mcxt, writer.cast(), pw_drop_void);
+        rs_register_drop(mcxt, writer.cast(), crate::dict_api::drop_box_void::<CSiftPostingWriter>);
         writer
     }
 }

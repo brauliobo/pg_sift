@@ -167,13 +167,13 @@ pub unsafe fn sift_agg_elems_seed<'a>(
             return Ok(None);
         }
         let schema = &*leaves.schema;
-        let col_ptr = core::ptr::from_ref(&schema.cols()[cl as usize]);
+        let col = &schema.cols()[cl as usize];
         let typ = sift_rs_un_select_elems_type(
             elem.r#fn,
-            sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
-            sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
-            sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
-            sift_agg_leaf_holds(INT8OID, -1, col_ptr.cast()),
+            sift_agg_leaf_holds(TEXTOID, -1, col),
+            sift_agg_leaf_holds(INT2OID, -1, col),
+            sift_agg_leaf_holds(INT4OID, -1, col),
+            sift_agg_leaf_holds(INT8OID, -1, col),
         );
         elem.col_type[0] = typ;
         if typ == 0 {
@@ -222,16 +222,16 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
                             first[a_i] = f;
                             arrlen[a_i] = schema_ref.is_some_and(|sc| column_has_array_length(sc, f as usize));
                         }
+                        let ikeys_s = if ikeys.is_null() { &[] } else { sift_pg_base::guard::opt_slice(ikeys, nc) };
                         let leaf = sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
                             is_table: ikeys.is_null(),
                             varattno,
                             elem_attno: pi[3] as c_int,
                             elem_group_leaf: pi[2] as c_int,
                             lane,
-                            index_keys: ikeys,
-                            first_leaves: first.as_ptr(),
-                            is_arrlen_head: arrlen.as_ptr(),
-                            ncols: nc as c_int,
+                            index_keys: ikeys_s,
+                            first_leaves: &first[..nc],
+                            is_arrlen_head: &arrlen[..nc],
                         });
                         if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
                             out = crate::plan::host::pg::make_var(

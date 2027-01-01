@@ -471,15 +471,27 @@ c_unsafe fn sift_wt_begin(index: *mut sift_abi::HostRel, mode: c_int) -> *mut si
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_bm25_f21(wt: *const sift_abi::HostWriteTarget) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_wt_bulk_pages(wt: *mut sift_abi::HostWriteTarget, bytes: usize);
+rs_safe fn sift_wt_bulk_pages(wt: &sift_abi::HostWriteTarget, bytes: usize);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_wt_charge(wt: *mut sift_abi::HostWriteTarget, pages: u64);
+rs_safe fn sift_wt_charge(wt: &sift_abi::HostWriteTarget, pages: u64);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_expect(wt: *mut sift_abi::HostWriteTarget, bytes: u64);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_finish(wt: *mut sift_abi::HostWriteTarget);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_index(wt: *const sift_abi::HostWriteTarget) -> *mut sift_abi::HostRel;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_index_pages(index: &sift_abi::HostRel) -> sift_pg_base::pg::pages::PgPages<'_>;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_target_expects(target: &sift_abi::HostWriteTarget) -> Option<u64>;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_target_give_back(target: &sift_abi::HostWriteTarget, unused: sift_page::Extent) -> Result<(), sift_host::SiftError>;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_target_is_bulk(target: &sift_abi::HostWriteTarget) -> bool;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_target_take(target: &sift_abi::HostWriteTarget, want: u32, min: u32) -> Result<sift_page::Extent, sift_host::SiftError>;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_target_write(target: &sift_abi::HostWriteTarget, pages: &[(sift_host::BlockNo, Box<sift_page::PageBytes>)]) -> Result<(), sift_host::SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_pace_worker(wt: *mut sift_abi::HostWriteTarget);
 #[cfg(feature = "host-pg")]

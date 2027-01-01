@@ -242,7 +242,7 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let ext = p.spec.ext;
         if p.heap_rows {
-            sift_rs_un_rows_from_heap(ext);
+            sift_rs_un_rows_from_heap(&mut *ext);
         }
         let br = crate::plan::unnest::host::rel_paths(p.rel.cast())?.arg3;
         let ordered = quals_in_order_inner(p.root, br.cast())?;
@@ -340,7 +340,7 @@ pub unsafe fn unnest_matches_native_inner(p: &CAggPlan) -> Result<bool, SiftErro
                 }
             }
         }
-        Ok(sift_rs_un_matches_native(x, br.as_ptr(), bd.as_ptr()))
+        Ok(sift_rs_un_matches_native(x, &br, &bd))
     }
 }
 unsafe fn unnest_computes(p: &CAggPlan) -> Result<bool, SiftError> {

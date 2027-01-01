@@ -44,21 +44,7 @@ const _: () = {
     assert!(core::mem::size_of::<CSiftAggBatch>() == 48);
     assert!(core::mem::size_of::<CSiftAggSource>() == 48);
 };
-use crate::filter::sip::{sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt};
-pub unsafe fn sift_agg_sip_start(
-    cxt: *mut sift_abi::HostMemCtx,
-    key_type: u32,
-    est_ndv: f64,
-    max_bytes: u64,
-) -> *mut c_void {
-    unsafe { sift_sip_create(cxt.cast(), key_type, est_ndv.max(1.0) as u64, max_bytes).cast() }
-}
-pub unsafe fn sift_agg_sip_add_key(sip: *mut c_void, key: i64) {
-    unsafe { sift_sip_insert_i64(sip.cast(), key) };
-}
-pub unsafe fn sift_agg_sip_finish(sip: *mut c_void) {
-    unsafe { sift_sip_finalize(sip.cast()) };
-}
+use crate::filter::sip::sift_sip_probe_vec_adapt;
 pub unsafe fn sift_rs_sip_filter_batch(
     sip: *const c_void,
     ps: &mut CSiftSipProbeState,

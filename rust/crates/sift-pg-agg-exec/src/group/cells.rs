@@ -108,7 +108,7 @@ pub(super) unsafe fn dist_nan(
                     let r = (w << 6) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if acc_nan_row(vref, r) {
-                        sift_r3_cells_fold_row(&mut *g, a, plain.add(agg as usize), v, r as u16)?;
+                        sift_r3_cells_fold_row(&mut *g, &*a, &mut *plain.add(agg as usize), vref, r as u16)?;
                     }
                 }
             }
@@ -117,10 +117,10 @@ pub(super) unsafe fn dist_nan(
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let agg_off = *g_ref.off.add(agg as usize) as usize;
         for k in 0..(n as usize) {
-            let r = g_ref.sel[k];
+            let r = (*g).sel[k];
             if acc_nan_row(vref, usize::from(r)) && group_row_takes_c(&*g, a, r) {
-                let acc = (*ht).state_ptr(g_ref.slots[k]).add(agg_off).cast::<Acc>();
-                sift_r3_cells_fold_row(&mut *g, a, acc, v, r)?;
+                let acc = (*ht).state_ptr((*g).slots[k]).add(agg_off).cast::<Acc>();
+                sift_r3_cells_fold_row(&mut *g, &*a, &mut *acc, vref, r)?;
             }
         }
     }
@@ -192,7 +192,7 @@ unsafe fn merge_rows_op(
             let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
             let src = acc_j.add(r * naggs);
             if (*dst).merge(op, nan, &*src).is_err() {
-                sift_r3_cells_merge_acc(&mut *g, a, dst, src)?;
+                sift_r3_cells_merge_acc(&mut *g, &*a, &mut *dst, &*src)?;
             }
         }
     }
@@ -324,7 +324,7 @@ unsafe fn cells_merge_chunk(
                             continue;
                         }
                         let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
-                        sift_r3_cells_merge_acc(&mut *g, a, dst, acc_j.add(r * naggs))?;
+                        sift_r3_cells_merge_acc(&mut *g, call, &mut *dst, &*acc_j.add(r * naggs))?;
                     }
                 }
                 kind => {

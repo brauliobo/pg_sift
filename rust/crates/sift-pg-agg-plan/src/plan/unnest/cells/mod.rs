@@ -133,7 +133,7 @@ pub unsafe fn filter_dims_f2(
                 kb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ktype[k])?;
             }
         }
-        Ok(sift_rs_un_filter_dims_f2(x_ptr, fb.as_ptr(), kb.as_ptr(), ldim_out, kdim_out))
+        Ok(x_ptr.as_ref().is_some_and(|ext| sift_rs_un_filter_dims_f2(ext, &fb, &kb, ldim_out, kdim_out)))
     }
 }
 fn safe_subplan_walk(n: *const PgNode, own_params: NodeOpt<'_>, bad: &mut bool) -> Result<bool, SiftError> {

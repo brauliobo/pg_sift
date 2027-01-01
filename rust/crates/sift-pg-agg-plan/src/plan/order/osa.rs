@@ -288,8 +288,7 @@ pub unsafe fn agg_osa_put(
         }
         h.pairs.seek(SpillPos { part: file, at: off })?;
         let mut npairs = 0u32;
-        let append =
-            move |bytes: &[u8]| c_try(|| crate::hooks::sift_hbytes_put(buf, bytes.as_ptr().cast(), bytes.len()));
+        let append = move |bytes: &[u8]| c_try(|| crate::hooks::sift_hbytes_put(&mut *buf, bytes));
         append(&npairs.to_ne_bytes())?;
         loop {
             sift_pg_base::pg::check_interrupts()?;
@@ -297,7 +296,7 @@ pub unsafe fn agg_osa_put(
             append(&count.to_ne_bytes())?;
             append(&len.to_ne_bytes())?;
             let len = len as usize;
-            let room = c_try(|| crate::hooks::sift_hbytes_room(buf, len))?;
+            let room = c_try(|| crate::hooks::sift_hbytes_room(&mut *buf, len).as_mut_ptr().cast::<u8>())?;
             sift_pg_base::zero::zero_slice(room, len);
             h.pairs.read(sift_pg_base::guard::opt_slice_mut(room, len))?;
             (*buf).len += len;

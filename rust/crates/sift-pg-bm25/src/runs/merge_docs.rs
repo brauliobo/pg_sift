@@ -98,19 +98,6 @@ pub(super) unsafe fn batch_put_rs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch) -> Result<(), SiftError> {
-    unsafe { batch_flush_rs(&mut *bt) }
-}
-pub unsafe fn sift_rs_r3_batch_put(
-    bt: *mut CBatch,
-    key: u64,
-    tf: u8,
-    dl: u16,
-    rec: *const u8,
-    len: u32,
-) -> Result<(), SiftError> {
-    unsafe { batch_put_rs(&mut *bt, key, tf, dl, rec, len) }
-}
 #[allow(clippy::too_many_arguments)]
 unsafe fn out_docs_rs(
     mo: &mut CMergeOut,

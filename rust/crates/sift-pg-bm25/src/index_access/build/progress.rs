@@ -9,9 +9,9 @@ use crate::index_access::safe_requests::{index_info, notice, unique_error};
 use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ACL_SELECT, EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit,
-    FreeExecutorState, LockTuple, OidOutputFunctionCall, UnlockTuple, XactLockTableWait, deconstruct_array,
-    get_typlenbyvalalign, pg_class_aclcheck, table_close,
+    ACL_SELECT, EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState,
+    LockTuple, OidOutputFunctionCall, UnlockTuple, XactLockTableWait, deconstruct_array, get_typlenbyvalalign,
+    pg_class_aclcheck,
 };
 #[cfg(feature = "testing")]
 use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
@@ -55,16 +55,6 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
             *n_out = n;
         })
     }
-}
-pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut HostSlot) {
-    let _ = unsafe {
-        guarded_call(|| {
-            if !slot.is_null() {
-                ExecDropSingleTupleTableSlot(slot);
-            }
-            table_close(heap, ACCESS_SHARE_LOCK);
-        })
-    };
 }
 /* ---- Build & Ranges Rust implementations ---- */
 pub(crate) fn build_progress_start_rs(heap: &HostRel, index: &HostRel, reltuples: f64) -> Result<(), SiftError> {

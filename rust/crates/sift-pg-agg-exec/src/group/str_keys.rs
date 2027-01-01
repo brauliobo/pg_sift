@@ -4,8 +4,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use sift_agg_group::keytab::{compact_str_tag, hash_dict32_compact_batch};
 use sift_host::SiftError;
-/// Counts the rows `sel` of a text column in the groups of `groups`, which has room for them, and leaves the tag of
-/// each row in `hashes`, 0 for a null.
+/// Counts selected rows and returns their slots. Dictionary tags use `hashes` as scratch.
 ///
 /// # Safety
 /// The column holds a value for each row, and its dictionary is valid when it has codes.
@@ -14,6 +13,7 @@ pub unsafe fn add_text_rows(
     vec: &CSiftVec,
     sel: &[u16],
     hashes: &mut [u64],
+    slots: &mut [usize],
 ) -> Result<(), SiftError> {
     let max_row = sel.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
     let vv = unsafe { VecView::with_len(vec, max_row) };
@@ -25,7 +25,7 @@ pub unsafe fn add_text_rows(
         let (codes, offsets) = (vv.u32s(), dict.offsets());
         let texts = &mut known[..dict.len()];
         hash_dict32_compact_batch(sel, vec.all_valid, vv.valid(), codes, offsets, dict.bytes(), texts, hashes);
-        for (&hash, &row) in hashes.iter().zip(sel) {
+        for ((&hash, &row), out) in hashes.iter().zip(sel).zip(slots) {
             let slot = if hash == 0 {
                 table.null_group()
             } else {
@@ -42,22 +42,21 @@ pub unsafe fn add_text_rows(
                 }
             };
             table.add_rows(slot, 1);
+            *out = slot;
         }
         return Ok(());
     }
     let views = vv.strviews();
-    let text = |row: usize| unsafe { views[row].as_bytes() };
-    for (hash, &row) in hashes.iter_mut().zip(sel) {
+    for (&row, out) in sel.iter().zip(slots) {
         let row = usize::from(row);
-        *hash = if vv.is_valid(row) { u64::from(compact_str_tag(text(row))) } else { 0 };
-    }
-    for (&hash, &row) in hashes.iter().zip(sel) {
-        let slot = if hash == 0 {
-            table.null_group()
+        let slot = if vv.is_valid(row) {
+            let text = unsafe { views[row].as_bytes() };
+            table.find_text(compact_str_tag(text), text).ok_or_else(text_memory_error)?
         } else {
-            table.find_text(hash as u32, text(row.into())).ok_or_else(text_memory_error)?
+            table.null_group()
         };
         table.add_rows(slot, 1);
+        *out = slot;
     }
     Ok(())
 }

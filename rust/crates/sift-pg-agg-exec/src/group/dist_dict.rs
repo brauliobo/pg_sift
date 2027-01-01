@@ -3,7 +3,6 @@ use crate::abi::svec_typed::SvecSlice;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, vec_is_valid};
-use crate::filter::pivot::sift_fmasks_bits;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -55,7 +54,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
     g_raw: *mut CSiftAggGroup,
     set_raw: *mut CAggSet,
     j: c_int,
-    argvec: *const *mut CSiftVec,
+    v: &CSiftVec,
     n: u16,
     miss_rows: *mut u16,
     miss_slots: *mut *mut CSiftAggSlot64,
@@ -66,8 +65,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             (g, &mut *set_raw, &*g.spec)
         };
         let fclause = spec.calls[j as usize].fclause;
-        let fbits = if fclause > 0 && g.filters_active { sift_fmasks_bits(g.fmasks, fclause - 1) } else { ptr::null() };
-        let v = &*(*argvec.add(j as usize));
+        let fbits = if fclause > 0 && g.filters_active { (*g.fmasks).bits(fclause - 1).as_ptr() } else { ptr::null() };
         let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
         let src_bytes = *kd.d.off.add(kd.d.n as usize);
         let slot_idx = (*g.dslot.add(j as usize)) as usize;

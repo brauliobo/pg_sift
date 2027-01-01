@@ -6,7 +6,7 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::pg::externs::work_mem;
-use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
+use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::plan::sift_agg_elem_late;
@@ -14,12 +14,10 @@ use crate::win::datebin::CSiftWinxSpec;
 use crate::win::partsort::CSiftWinPsSpec;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_INT,
     SIFT_COLS_STR, SIFT_COLT_VARLENA,
 };
-use sift_abi::ffi::CSiftArrayLayout;
 pub use sift_abi::ffi::CSiftColDef;
 use sift_abi::pg::{INT8OID, NUMERICOID, TEXTOID};
 use sift_agg_exec::unnest::leaf::{
@@ -90,11 +88,8 @@ const fn interval_is_finite(iv: &CPgInterval) -> bool {
         || (iv.month == i32::MIN && iv.day == i32::MIN && iv.time == i64::MIN))
 }
 /* ---- 1. Direct exports for jsonb.c & array_elem.c (0 C lines!) ---- */
-pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    let col = unsafe { &*d };
+#[inline]
+fn leaf_holds_ref(typid: u32, typmod: i32, col: &CSiftColDef) -> bool {
     leaf_holds_type(
         typid,
         typmod,
@@ -105,16 +100,15 @@ pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef
         col.col_type as u32,
     )
 }
-pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
-    if d.is_null() {
-        return 0;
-    }
-    for oid in LEAF_HELD_OIDS {
-        if unsafe { sift_agg_leaf_holds(oid, -1, d) } {
-            return oid;
-        }
-    }
-    0
+#[inline]
+fn leaf_oid_ref(col: &CSiftColDef) -> u32 {
+    LEAF_HELD_OIDS.into_iter().find(|&oid| leaf_holds_ref(oid, -1, col)).unwrap_or(0)
+}
+pub fn sift_agg_leaf_holds(typid: u32, typmod: i32, col: &CSiftColDef) -> bool {
+    leaf_holds_ref(typid, typmod, col)
+}
+pub fn sift_agg_leaf_oid(col: &CSiftColDef) -> u32 {
+    leaf_oid_ref(col)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCol {
@@ -135,218 +129,199 @@ pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCo
         jint: false,
     }
 }
-#[inline]
-fn att_leaf_range(lv: &CSiftAggLeaves, att: c_int) -> (*mut CSiftColDef, core::ops::Range<c_int>) {
-    unsafe {
-        let first = *lv.first.add(att as usize);
-        let n = *lv.nleaves.add(att as usize);
-        ((*lv.schema).cols_ptr().cast_mut(), first..(first + n))
+/// Validated slice view of the leaves belonging to one attribute in `CSiftAggLeaves`.
+struct AttLeaves<'a> {
+    first: c_int,
+    slice: &'a [CSiftColDef],
+    all: &'a [CSiftColDef],
+    is_json: bool,
+}
+impl<'a> AttLeaves<'a> {
+    unsafe fn from_leaves(lv: &'a CSiftAggLeaves, att: c_int) -> Option<Self> {
+        if att < 0 || lv.schema.is_null() || lv.first.is_null() || lv.nleaves.is_null() {
+            return None;
+        }
+        unsafe {
+            let au = att as usize;
+            let first = *lv.first.add(au);
+            let n = (*lv.nleaves.add(au)).max(0) as usize;
+            let schema = &*lv.schema;
+            let all = schema.cols();
+            let f = first.max(0) as usize;
+            let end = f.saturating_add(n).min(all.len());
+            let slice = if f <= end { &all[f..end] } else { &[] };
+            let is_json = !lv.json.is_null() && *lv.json.add(au);
+            Some(Self { first, slice, all, is_json })
+        }
+    }
+    fn iter(&self) -> impl Iterator<Item = (c_int, &'a CSiftColDef)> {
+        let base = self.first;
+        self.slice.iter().enumerate().map(move |(off, d)| (base + off as c_int, d))
+    }
+    fn col(&self, idx: c_int) -> Option<&'a CSiftColDef> {
+        (idx >= 0).then(|| self.all.get(idx as usize)).flatten()
+    }
+    fn col_path(&self, d: &CSiftColDef) -> Option<&'a [u8]> {
+        // SAFETY: `d.path` inside a schema leaf is null or a live NUL-terminated C string.
+        unsafe { opt_cstr_bytes(d.path) }
     }
 }
-#[inline]
-unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -> c_int {
-    unsafe {
-        if !*lv.json.add(att as usize) {
-            return -1;
-        }
-        let (cols, range) = att_leaf_range(lv, att);
-        let key_opt = opt_cstr_bytes(mkey);
-        for i in range {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) == att
-                && d.kind == SIFT_COLK_GROUP
-                && path_matches_map_group(opt_cstr_bytes(d.path), key_opt)
-            {
-                return i;
-            }
-        }
-        -1
+fn find_map_group(lv: &AttLeaves<'_>, att: c_int, key_opt: Option<&[u8]>) -> c_int {
+    if !lv.is_json {
+        return -1;
     }
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att && d.kind == SIFT_COLK_GROUP && path_matches_map_group(lv.col_path(d), key_opt) {
+            return i;
+        }
+    }
+    -1
 }
 pub unsafe extern "C" fn sift_agg_unnest_group_of(r: *const CSiftAggLeaves, att: c_int, key: *const c_char) -> c_int {
-    if r.is_null() || att < 0 {
+    let (Some(lv), key_opt) =
+        (unsafe { (r.as_ref().and_then(|lv| AttLeaves::from_leaves(lv, att)), opt_cstr_bytes(key)) })
+    else {
         return -1;
-    }
-    unsafe {
-        let (cols, range) = att_leaf_range(&*r, att);
-        let key_opt = opt_cstr_bytes(key);
-        let mut group: c_int = -1;
-        for i in range {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) == att
-                && d.kind == SIFT_COLK_GROUP
-                && path_matches_unnest_group(opt_cstr_bytes(d.path), key_opt)
-            {
-                group = i;
-            }
+    };
+    let mut group: c_int = -1;
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att && d.kind == SIFT_COLK_GROUP && path_matches_unnest_group(lv.col_path(d), key_opt)
+        {
+            group = i;
         }
-        group
     }
+    group
 }
-pub unsafe fn sift_agg_unnest_member_leaf(
-    r: *const CSiftAggLeaves,
-    att: c_int,
-    group: c_int,
-    name: *const c_char,
-) -> c_int {
-    if r.is_null() || name.is_null() || att < 0 {
+pub unsafe fn sift_agg_unnest_member_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int, name: &CStr) -> c_int {
+    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return -1;
-    }
-    unsafe {
-        let (cols, range) = att_leaf_range(&*r, att);
-        let name_b = sift_pg_base::cstr::cstr_bytes(name);
-        for i in range {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) == att
-                && (d.parent as i32) == group
-                && path_matches_member_leaf(opt_cstr_bytes(d.path), name_b)
-            {
-                return i;
-            }
+    };
+    let name_b = name.to_bytes();
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att && i32::from(d.parent) == group && path_matches_member_leaf(lv.col_path(d), name_b)
+        {
+            return i;
         }
-        -1
     }
+    -1
 }
-unsafe fn seed_map_elem(
-    r: *const CSiftAggLeaves,
-    e: *mut CSiftAggXElem,
-    mkey: *const c_char,
+fn seed_map_elem(
+    lv: &AttLeaves<'_>,
+    el: &mut CSiftAggXElem,
+    key_opt: Option<&[u8]>,
     att: c_int,
     need_val: bool,
 ) -> bool {
-    if r.is_null() || e.is_null() || att < 0 {
+    let grp = find_map_group(lv, att, key_opt);
+    if grp < 0 {
         return false;
     }
-    unsafe {
-        let lv = &*r;
-        let grp = find_map_group(lv, att, mkey);
-        if grp < 0 {
-            return false;
+    let (mut kl, mut vl) = (-1, -1);
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) != att || i32::from(d.parent) != grp {
+            continue;
         }
-        let (cols, range) = att_leaf_range(lv, att);
-        let mut kl: c_int = -1;
-        let mut vl: c_int = -1;
-        for i in range {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) != att || (d.parent as i32) != grp {
-                continue;
+        if path_has_hash_key(lv.col_path(d)) {
+            kl = i;
+            if !need_val {
+                break;
             }
-            if path_has_hash_key(opt_cstr_bytes(d.path)) {
-                kl = i;
-                if !need_val {
-                    break;
-                }
-            } else if need_val {
-                if vl < 0 {
-                    vl = i;
-                } else {
-                    return false;
-                }
+        } else if need_val {
+            if vl < 0 {
+                vl = i;
+            } else {
+                return false;
             }
         }
-        if kl < 0 || !sift_agg_leaf_holds(TEXTOID, -1, cols.add(kl as usize)) {
-            return false;
-        }
-        let el = &mut *e;
-        el.group_leaf = grp;
-        el.col_leaf[0] = kl;
-        el.col_type[0] = TEXTOID;
-        if !need_val {
-            el.ncols = 1;
-            return true;
-        }
-        if vl < 0 {
-            return false;
-        }
-        let void = sift_agg_leaf_oid(cols.add(vl as usize));
-        if void == 0 {
-            return false;
-        }
-        el.col_leaf[1] = vl;
-        el.col_type[1] = void;
-        el.ncols = 2;
-        true
     }
+    if !lv.col(kl).is_some_and(|c| leaf_holds_ref(TEXTOID, -1, c)) {
+        return false;
+    }
+    el.group_leaf = grp;
+    el.col_leaf[0] = kl;
+    el.col_type[0] = TEXTOID;
+    if !need_val {
+        el.ncols = 1;
+        return true;
+    }
+    let void = lv.col(vl).map_or(0, leaf_oid_ref);
+    if void == 0 {
+        return false;
+    }
+    el.col_leaf[1] = vl;
+    el.col_type[1] = void;
+    el.ncols = 2;
+    true
 }
 pub unsafe fn sift_rs_un_seed_each(
-    r: *const CSiftAggLeaves,
-    e: *mut CSiftAggXElem,
-    mkey: *const c_char,
+    r: &CSiftAggLeaves,
+    el: &mut CSiftAggXElem,
+    mkey: Option<&CStr>,
     att: c_int,
 ) -> bool {
-    unsafe { seed_map_elem(r, e, mkey, att, true) }
+    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+        return false;
+    };
+    seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, true)
 }
 pub unsafe fn sift_rs_un_seed_object_keys(
-    r: *const CSiftAggLeaves,
-    e: *mut CSiftAggXElem,
-    mkey: *const c_char,
+    r: &CSiftAggLeaves,
+    el: &mut CSiftAggXElem,
+    mkey: Option<&CStr>,
     att: c_int,
 ) -> bool {
-    unsafe { seed_map_elem(r, e, mkey, att, false) }
+    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+        return false;
+    };
+    seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, false)
 }
 pub unsafe fn sift_rs_un_seed_unnest_array(
-    r: *const CSiftAggLeaves,
-    e: *mut CSiftAggXElem,
+    r: &CSiftAggLeaves,
+    el: &mut CSiftAggXElem,
     elem_oid: u32,
     att: c_int,
     is_table: bool,
 ) -> bool {
-    if r.is_null() || e.is_null() || att < 0 {
+    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return false;
+    };
+    let cls = agg_class_of_oid(elem_oid);
+    el.group_leaf = -1;
+    el.col_leaf[0] = -1;
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att && d.kind == SIFT_COLK_GROUP {
+            el.group_leaf = i;
+        }
     }
-    unsafe {
-        let lv = &*r;
-        let first = *lv.first.add(att as usize);
-        let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols_ptr();
-        let cls = agg_class_of_oid(elem_oid);
-        let el = &mut *e;
-        el.group_leaf = -1;
-        el.col_leaf[0] = -1;
-        for i in first..(first + n) {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) == att && d.kind == SIFT_COLK_GROUP {
-                el.group_leaf = i;
+    if el.group_leaf >= 0 {
+        let want_store = if cls == SAGG_C_TEXT { SIFT_COLS_STR } else { SIFT_COLS_INT };
+        for (i, d) in lv.iter() {
+            if i32::from(d.attno) == att
+                && i32::from(d.parent) == el.group_leaf
+                && d.kind == SIFT_COLK_SCALAR
+                && d.lane == 0
+                && (d.flags & SIFT_COLD_LOSSY) == 0
+                && d.store == want_store
+            {
+                el.col_leaf[0] = i;
             }
         }
-        if el.group_leaf >= 0 {
-            let want_store = if cls == SAGG_C_TEXT { SIFT_COLS_STR } else { SIFT_COLS_INT };
-            for i in first..(first + n) {
-                let d = &*cols.add(i as usize);
-                if (d.attno as i32) == att
-                    && (d.parent as i32) == el.group_leaf
-                    && d.kind == SIFT_COLK_SCALAR
-                    && d.lane == 0
-                    && (d.flags & SIFT_COLD_LOSSY) == 0
-                    && d.store == want_store
-                {
-                    el.col_leaf[0] = i;
-                }
-            }
-        }
-        el.col_type[0] = elem_oid;
-        el.ncols = 1;
-        el.col_leaf[0] >= 0 || (!is_table && el.group_leaf < 0 && sift_agg_image_elems_seed(r, e, elem_oid, att))
     }
+    el.col_type[0] = elem_oid;
+    el.ncols = 1;
+    el.col_leaf[0] >= 0 || (!is_table && el.group_leaf < 0 && seed_image_elems(&lv, el, elem_oid, att))
 }
-pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c_int {
-    if r.is_null() || att <= 0 {
+pub unsafe fn sift_rs_un_present_leaf(r: &CSiftAggLeaves, att: c_int) -> c_int {
+    let Some(lv) = (att > 0).then(|| unsafe { AttLeaves::from_leaves(r, att) }).flatten() else {
         return -1;
-    }
-    unsafe {
-        let lv = &*r;
-        let first = *lv.first.add(att as usize);
-        let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols_ptr();
-        let mut leaf: c_int = -1;
-        for i in first..(first + n) {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) == att && path_is_present(opt_cstr_bytes(d.path)) {
-                leaf = i;
-            }
+    };
+    let mut leaf: c_int = -1;
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att && path_is_present(lv.col_path(d)) {
+            leaf = i;
         }
-        leaf
     }
+    leaf
 }
 pub fn sift_rs_un_number_cast_read(funcid: u32) -> u32 {
     number_cast_read(funcid)
@@ -372,123 +347,82 @@ pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
-pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
-    if r.is_null() || att < 0 || group < 0 {
+pub unsafe fn sift_agg_elems_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
+    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return -1;
-    }
-    unsafe {
-        let lv = &*r;
-        let cols = (*lv.schema).cols_ptr();
-        let gpath = opt_cstr_bytes((*cols.add(group as usize)).path);
-        let first = *lv.first.add(att as usize);
-        let n = *lv.nleaves.add(att as usize);
-        for i in first..(first + n) {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) != att {
-                continue;
-            }
-            if (d.parent as i32) == group
-                && d.kind == SIFT_COLK_SCALAR
-                && opt_cstr_bytes(d.path) == gpath
-                && gpath.is_some()
-            {
-                return i;
-            }
+    };
+    let Some(gpath) = lv.col(group).and_then(|c| lv.col_path(c)) else {
+        return -1;
+    };
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att
+            && i32::from(d.parent) == group
+            && d.kind == SIFT_COLK_SCALAR
+            && lv.col_path(d) == Some(gpath)
+        {
+            return i;
         }
-        -1
     }
+    -1
 }
-pub unsafe fn sift_agg_image_elems_seed(
-    r: *const CSiftAggLeaves,
-    e: *mut CSiftAggXElem,
-    elem: u32,
-    att: c_int,
-) -> bool {
+fn seed_image_elems(lv: &AttLeaves<'_>, out: &mut CSiftAggXElem, elem: u32, att: c_int) -> bool {
     let kind = image_arr_kind(elem);
-    if kind == 0 || r.is_null() || e.is_null() || att < 0 {
+    if kind == 0 {
         return false;
     }
-    unsafe {
-        let lv = &*r;
-        let first = *lv.first.add(att as usize);
-        let n = *lv.nleaves.add(att as usize);
-        let cols = (*lv.schema).cols_ptr();
-        for i in first..(first + n) {
-            let d = &*cols.add(i as usize);
-            if (d.attno as i32) != att {
-                continue;
-            }
-            if d.col_type == SIFT_COLT_VARLENA
-                && d.lane == 0
-                && (d.flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY)) == 0
-            {
-                let prev = *e;
-                sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), size_of::<CSiftAggXElem>()).fill(0);
-                let out = &mut *e;
-                out.r#fn = prev.r#fn;
-                out.attno = prev.attno;
-                out.r#type = prev.r#type;
-                out.left = prev.left;
-                out.image = kind;
-                out.group_leaf = i;
-                out.ncols = 1;
-                out.col_leaf[0] = i;
-                out.col_type[0] = elem;
-                return true;
-            }
+    for (i, d) in lv.iter() {
+        if i32::from(d.attno) == att
+            && d.col_type == SIFT_COLT_VARLENA
+            && d.lane == 0
+            && (d.flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY)) == 0
+        {
+            let prev = *out;
+            *out = CSiftAggXElem::zero();
+            out.r#fn = prev.r#fn;
+            out.attno = prev.attno;
+            out.r#type = prev.r#type;
+            out.left = prev.left;
+            out.image = kind;
+            out.group_leaf = i;
+            out.ncols = 1;
+            out.col_leaf[0] = i;
+            out.col_type[0] = elem;
+            return true;
         }
-        false
     }
+    false
 }
-pub unsafe fn sift_agg_unnest_cardinality(
-    layout: *const CSiftArrayLayout,
-    valid: *const u64,
-    values: *mut i64,
-) -> CSiftVec {
+pub fn sift_agg_unnest_cardinality(lens: &[u32], valid: Option<&[u64]>, values: &mut [i64]) -> CSiftVec {
+    let values = &mut values[..lens.len()];
+    for (dst, &src) in values.iter_mut().zip(lens) {
+        *dst = src as i64;
+    }
     unsafe {
-        let lay = &*layout;
-        let n = lay.n_parents as usize;
-        let lens = crate::guard::opt_slice(lay.lengths, n);
-        let vals = crate::guard::opt_slice_mut(values, n);
-        for (dst, &src) in vals.iter_mut().zip(lens.iter()) {
-            *dst = src as i64;
-        }
-        CSiftVec::from_parts(CSiftVecParts {
-            r#type: SVEC_I64,
-            len: lay.n_parents as u16,
-            data: values.cast(),
-            valid: valid.cast_mut(),
-            all_valid: valid.is_null(),
-            dense: true,
-            ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64))
+        CSiftVec::dense_or_empty(
+            values.as_mut_ptr().cast(),
+            valid.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()),
+            lens.len() as u16,
+            valid.is_none(),
+            SVEC_I64,
+            0,
+        )
     }
 }
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */
-pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) -> bool {
-    if x.is_null() || src != SAGG_SRC_ELEM {
-        return false;
-    }
-    unsafe { sift_agg_elem_late(ptr::addr_of!((*x).elem), slot) }
+pub fn sift_agg_late_col(x: &CSiftAggExt, src: u32, slot: c_int) -> bool {
+    src == SAGG_SRC_ELEM && sift_agg_elem_late(&x.elem, slot)
 }
-pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: &CSiftAggXDim, k: c_int) -> bool {
-    if x.is_null() || k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
+pub fn sift_agg_late_key(x: &CSiftAggExt, dim: &CSiftAggXDim, k: c_int) -> bool {
+    if k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
         return false;
     }
-    unsafe {
-        let (dim, ku) = (&*d, k as usize);
-        dim.kx[ku] == 0 && sift_agg_late_col(x, dim.fsrc[ku], dim.fslot[ku])
-    }
+    let ku = k as usize;
+    dim.kx[ku] == 0 && sift_agg_late_col(x, dim.fsrc[ku], dim.fslot[ku])
 }
 pub fn sift_agg_month_unit_stride(unit: u32) -> i64 {
     month_unit_stride(unit)
 }
-pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
-    if iv.is_null() {
-        return false;
-    }
-    let v = unsafe { &*iv };
+pub fn sift_agg_shift_interval_ok(v: &CPgInterval) -> bool {
     shift_interval_ok(interval_is_finite(v), v.time, v.day, v.month)
 }
 pub unsafe extern "C" fn sift_agg_shift_date(d0: i32, iv: *const CPgInterval, out: *mut i32) -> bool {
@@ -504,21 +438,15 @@ pub unsafe extern "C" fn sift_agg_shift_date(d0: i32, iv: *const CPgInterval, ou
         true
     }
 }
-pub unsafe fn sift_rs_un_month_unit_by_name(name: *const c_char, out: &mut u32) -> bool {
-    if name.is_null() {
-        return false;
-    }
-    let Some(u) = month_unit_by_name(unsafe { CStr::from_ptr(name) }.to_bytes()) else {
+pub fn sift_rs_un_month_unit_by_name(name: &CStr, out: &mut u32) -> bool {
+    let Some(u) = month_unit_by_name(name.to_bytes()) else {
         return false;
     };
     *out = u;
     true
 }
-pub unsafe fn sift_rs_un_extract_unit_month_inv(name: *const c_char) -> bool {
-    if name.is_null() {
-        return false;
-    }
-    extract_unit_month_inv(unsafe { CStr::from_ptr(name) }.to_bytes())
+pub fn sift_rs_un_extract_unit_month_inv(name: &CStr) -> bool {
+    extract_unit_month_inv(name.to_bytes())
 }
 pub fn sift_rs_un_date_is_month_start(d: i32) -> bool {
     date_is_month_start(d)
@@ -530,22 +458,17 @@ pub fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: &mut u32) -> b
     *op_out = op;
     true
 }
-pub unsafe fn sift_rs_un_input_of_joins(x: *const CSiftAggExt) -> bool {
-    if x.is_null() {
-        return true;
-    }
-    let xe = unsafe { &*x };
+pub fn sift_rs_un_input_of_joins(xe: &CSiftAggExt) -> bool {
     let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_input_of_joins(&modes[..nd])
 }
-pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_int) -> c_int {
-    if spec.is_null() || nsources != 1 {
+pub unsafe fn sift_agg_two_dim_deferred(sp: &CSiftAggSpec, nsources: c_int) -> c_int {
+    if nsources != 1 || sp.ext.is_null() || sp.derived_list_preagg == 0 || sp.rows {
         return -1;
     }
     unsafe {
-        let sp = &*spec;
-        if sp.ext.is_null() || !(*sp.ext).unnest || sp.derived_list_preagg == 0 || sp.rows {
+        if !(*sp.ext).unnest {
             return -1;
         }
         crate::host::sift_agg_two_dead_left_dim(sp.ext)
@@ -568,37 +491,38 @@ pub unsafe fn sift_agg_window_partsort(spec: *mut CSiftAggWindowSpec, in_spec: *
             ps.typid[i] = inp.col[i].typid;
         }
         let n_part = sp.win.n_part.max(0) as usize;
-        for k in 0..n_part {
-            let sl = *sp.part_slot.add(k) as usize;
-            ps.collid[sl] = *sp.part_collid.add(k);
-        }
         let n_ord = sp.win.n_ord.max(0) as usize;
-        for k in 0..n_ord {
-            let ord_k = &mut *ps.ord.cast_mut().add(k);
+        let part_slots = crate::guard::opt_slice_mut(sp.part_slot, n_part.max(1));
+        for (&sl, &coll) in part_slots[..n_part].iter().zip(crate::guard::opt_slice(sp.part_collid, n_part)) {
+            ps.collid[sl as usize] = coll;
+        }
+        let ords = crate::guard::opt_slice_mut(ps.ord.cast_mut(), n_ord);
+        for (ord_k, &coll) in ords.iter_mut().zip(crate::guard::opt_slice(sp.ord_collid, n_ord)) {
             let sl = ord_k.slot as usize;
             ord_k.typid = inp.col[sl].typid;
-            ord_k.collid = *sp.ord_collid.add(k);
-            ps.collid[sl] = *sp.ord_collid.add(k);
+            ord_k.collid = coll;
+            ps.collid[sl] = coll;
         }
         ps.n_part = sp.win.n_part;
         if n_part > 0 {
-            sift_pg_base::guard::copy_opt(sp.part_slot, ps.part_slot.cast_mut(), n_part);
+            crate::guard::opt_slice_mut(ps.part_slot.cast_mut(), n_part).copy_from_slice(&part_slots[..n_part]);
         }
         ps.n_ord = sp.win.n_ord;
         ps.max_bytes = (work_mem.max(0) as u64) * 1024 / 4;
         let keep = if sp.win.topk.active
             && !sp.win.funcs.is_null()
-            && (*sp.win.funcs.add(sp.win.topk.func as usize)).kind == 0
+            && crate::guard::opt_slice(sp.win.funcs, (sp.win.topk.func as usize) + 1)[sp.win.topk.func as usize].kind
+                == 0
         {
             sp.win.topk.k as u64
         } else {
             0
         };
         ps.keep = keep;
-        *sp.part_slot = ps.ncols;
+        part_slots[0] = ps.ncols;
         sp.win.n_part = 1;
-        for j in 0..n_ord {
-            *sp.ord_slot.add(j) = ps.ncols + 1 + (j as i32);
+        for (j, slot) in crate::guard::opt_slice_mut(sp.ord_slot, n_ord).iter_mut().enumerate() {
+            *slot = ps.ncols + 1 + (j as i32);
         }
         if !sp.winx.is_null() {
             (*sp.winx).spec.n_part = 1;

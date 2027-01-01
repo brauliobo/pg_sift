@@ -157,13 +157,16 @@ pub fn gen_serial_why_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub unsafe fn agg_gen_new(
+    spec: &CSiftAggSpec,
+    context: &sift_abi::HostMemCtx,
+    limit: u64,
+) -> Result<*mut CAggGen, SiftError> {
     unsafe {
-        let (spec_u64, cx, limit) = (u64_p::<u8>(r.subject), u64_p::<u8>(r.input), r.context);
-        let spec = &*spec_u64.cast::<CSiftAggSpec>();
+        let cx = context.as_ptr();
         let kb = sort_kb_of(spec)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let ag_u64 = crate::host::s1_context_zero(cx.cast(), size_of::<CAggGen>() as u64)?;
+        let state = crate::host::s1_context_zero(cx.cast(), size_of::<CAggGen>() as u64)?;
         let tmp = crate::host::s1_expression_context(core::ptr::null_mut())?;
         let as_ptr = u64_p::<u8>(crate::host::s1_fake_agg_state(tmp)?);
         let res_cx = crate::host::s1_small_context(cx.cast(), void_ptr(c"sift agg generic results".as_ptr()))?;
@@ -171,8 +174,8 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
             cx.cast(),
             (spec.calls.len().max(1) * size_of::<*mut CAggGenAggHead>()) as u64,
         )?;
-        let ag = &mut *ag_u64.cast::<CAggGen>();
-        ag.spec = spec_u64.cast();
+        let ag = &mut *state.cast::<CAggGen>();
+        ag.spec = spec;
         ag.cx = cx.cast();
         ag.r#as = as_ptr.cast();
         ag.tmp = tmp;
@@ -184,8 +187,8 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         for j in 0..spec.calls.len() {
             if is_gen_call(&spec.calls[j]) {
                 let aref = genref_it.next().map_or(0, |p| p_u64(p));
-                let ga = gen_agg_new(ag_u64.cast(), aref, j)?;
-                if (*ga.cast::<CAggGenAggHead>()).sorted {
+                let ga = gen_agg_new(ag, aref, j)?;
+                if (*ga).sorted {
                     begin_inputs(ga.cast(), cx.cast(), kb)?;
                 }
             }
@@ -227,15 +230,12 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let _ = crate::host::s1_set_scan_tuple(tmp, slot);
             ag.slot = slot;
         }
-        r.out[0] = p_u64(ag_u64);
+        Ok(ptr::from_mut(ag))
     }
-    Ok(())
 }
-pub fn agg_gen_free_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub unsafe fn agg_gen_free(ag: &mut CAggGen) -> Result<(), SiftError> {
     unsafe {
-        let ag = &mut *u64_p::<CAggGen>(r.subject);
-        let naggs = (*ag.spec).calls.count();
-        for &ga in guard::opt_slice(ag.agg, naggs.max(0) as usize) {
+        for &ga in ag.calls() {
             if !ga.is_null() {
                 end_inputs(ga.cast())?;
                 c_try(|| FreeExprContext((*ga).cx.cast(), true))?;
@@ -253,22 +253,21 @@ pub fn agg_gen_free_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub(crate) unsafe fn agg_gen_fold_entry(
+    ag: &mut CAggGen,
+    j: c_int,
+    acc: &mut Acc,
+    argvec: *const *mut c_void,
+    row: u16,
+) -> Result<(), SiftError> {
     unsafe {
-        let index = r.mode;
-        let option = r.detail;
-
-        let (ag_u64, acc, argvec) = (u64_p::<u8>(r.subject), u64_p::<Acc>(r.input), u64_p::<u8>(r.context));
-        let (j, row) = (index as c_int, option as u16);
-        let (ag, ga) = {
-            let ag = &*ag_u64.cast::<CAggGen>();
-            (ag, &mut *(*ag.agg.add(j as usize)))
-        };
-        let ga_u64 = (ga as *mut CAggGenAggHead).cast::<c_void>();
-        let vec_ptrs = argvec.cast::<u64>();
+        let ga_ptr = *ag.agg.add(j as usize);
+        let ga_u64 = ga_ptr.cast::<c_void>();
+        let ga = &*ga_ptr;
+        let vec_ptrs = argvec;
         if ga.hll_vec {
-            let v = *vec_ptrs.add(ga.col[(*ga.arg).col as usize].vec as usize);
-            let _ = crate::host::s1_fold_approx_row(ga_u64, acc.cast(), v, u64::from(row))?;
+            let v = p_u64(*vec_ptrs.add(ga.col[(*ga.arg).col as usize].vec as usize));
+            let _ = crate::host::s1_fold_approx_row(ga_u64, ptr::from_mut(acc).cast(), v, u64::from(row))?;
         } else {
             let tmp = ag.tmp;
             let tmp_mem = crate::host::s1_tuple_memory(tmp);
@@ -281,7 +280,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
                     for vi in 0..(a.nvars as usize) {
                         let ci = (*a.var.add(vi)) as usize;
                         let col = &ga.col[ci];
-                        let vp = u64_p::<u8>(*vec_ptrs.add(col.vec as usize));
+                        let vp = *vec_ptrs.add(col.vec as usize);
                         let cd = crate::host::s1_sort_comparator(
                             void_ptr(col as *const CAggGenCol),
                             vp.cast(),
@@ -294,7 +293,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
                     nulls[k] = ev.1 != 0;
                 } else if a.varies {
                     let col = &ga.col[a.col as usize];
-                    let vp = u64_p::<u8>(*vec_ptrs.add(col.vec as usize));
+                    let vp = *vec_ptrs.add(col.vec as usize);
                     let cd =
                         crate::host::s1_sort_comparator(void_ptr(col as *const CAggGenCol), vp.cast(), u64::from(row))?;
                     args[k] = cd.0;
@@ -324,7 +323,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
             drop(_mcxt);
             if act == 1 {
-                gen_advance(ag_u64.cast(), ga_u64, acc, args.as_ptr(), nulls.as_ptr())?;
+                gen_advance(ag, ga_u64, acc, args.as_ptr(), nulls.as_ptr())?;
             } else if act == 2 {
                 gensort_put_weighted(sort_p, sid0, args.as_ptr(), nulls.as_ptr(), 1)?;
             }
@@ -337,25 +336,17 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn agg_gen_combine_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let index = r.mode;
-
-    gen_combine(u64_p(r.subject), index as c_int, u64_p::<Acc>(r.input), u64_p::<Acc>(r.context).cast_const())?;
-    Ok(())
-}
-pub fn agg_gen_datum_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub(crate) unsafe fn agg_gen_datum_entry(
+    ag: &mut CAggGen,
+    index: c_int,
+    acc: &mut Acc,
+) -> Result<(u64, bool), SiftError> {
     unsafe {
-        let index = r.mode;
-
-        let (ag_u64, acc_u64) = (u64_p::<u8>(r.subject), u64_p::<u8>(r.input));
-        let (ag, acc, ga) = {
-            let ag = &*ag_u64.cast::<CAggGen>();
-            (ag, &*acc_u64.cast::<Acc>(), (*ag.agg.add(index as usize)).cast::<c_void>())
-        };
+        let ga = (*ag.agg.add(index as usize)).cast::<c_void>();
         if (acc.n & AGGGEN_DONE) != 0 {
-            r.out[1] = u64::from((acc.n & AGGGEN_RNULL) != 0);
+            let null = (acc.n & AGGGEN_RNULL) != 0;
             if (acc.n & AGGGEN_FILE) == 0 {
-                r.out[0] = acc.v0;
+                Ok((acc.v0, null))
             } else {
                 let rf = ag.results.cast();
                 if c_try(|| BufFileSeek(rf, (acc.v0 >> 32) as i32, (acc.v0 & 0xffff_ffff) as i64, 0))? != 0 {
@@ -368,23 +359,17 @@ pub fn agg_gen_datum_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 c_try(|| BufFileReadExact(rf, (&raw mut n).cast(), size_of::<usize>()))?;
                 let p = crate::host::s1_context_alloc(core::ptr::null_mut(), n as u64)?;
                 c_try(|| BufFileReadExact(rf, p.cast(), n))?;
-                r.out[0] = p_u64(p);
+                Ok((p_u64(p), null))
             }
         } else {
-            let (val, nl) = eval_final(ag_u64.cast(), ga, acc_u64.cast(), false)?;
-            r.out[0] = val;
-            r.out[1] = u64::from(nl);
+            eval_final(ag, ga, acc, false)
         }
     }
-    Ok(())
 }
-pub fn agg_gen_finish_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub unsafe fn agg_gen_finish(ag: &mut CAggGen, group: &mut crate::group::abi::CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        let (ag_u64, g) = (r.subject, u64_p::<u8>(r.input));
-        let (ag, naggs) = {
-            let ag = &*u64_p::<CAggGen>(ag_u64);
-            (ag, (*ag.spec).calls.count())
-        };
+        let g = ptr::from_mut(group);
+        let naggs = ag.spec().calls.count();
         let nsets = crate::host::s1_grouping_set_count(g.cast(), core::ptr::null_mut())? as usize;
         for j in 0..naggs {
             let ga = *ag.agg.add(j as usize);
@@ -433,68 +418,54 @@ pub fn agg_gen_finish_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             for ea in empty_accs {
-                gen_final(u64_p(ag_u64), ga_u64, ea)?;
+                gen_final(ag, ga_u64, &mut *ea)?;
             }
             if has_mode {
-                let _ = crate::host::s1_mode_finish(u64_p(ag_u64), ga_u64, p_u64(accs.as_mut_ptr()), u64::from(nsid))?;
+                let _ = crate::host::s1_mode_finish(
+                    ptr::from_mut(ag).cast(),
+                    ga_u64,
+                    p_u64(accs.as_mut_ptr()),
+                    u64::from(nsid),
+                )?;
             } else {
-                gensort_drain(ag_u64, p_u64(ga_u64), sort, &accs[..nsid as usize])?;
+                gensort_drain(p_u64(ptr::from_mut(ag)), p_u64(ga_u64), sort, &accs[..nsid as usize])?;
             }
             end_inputs(ga_u64)?;
         }
     }
     Ok(())
 }
-pub fn agg_gen_state_stream_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub unsafe fn agg_gen_state_stream(
+    ag: &mut CAggGen,
+    j: c_int,
+    acc: &Acc,
+    out: &mut Acc,
+    buf: &mut CSiftHugeBytes,
+) -> Result<bool, SiftError> {
     unsafe {
-        let index = r.mode;
-        let option = r.detail;
-
-        let (ag, acc, out_a, buf) = (u64_p::<u8>(r.subject), u64_p::<Acc>(r.input).cast_const(), r.context, r.target);
-        let (j, first) = (index as c_int, option != 0);
-        let ga = *(*ag.cast::<CAggGen>()).agg.add(j as usize);
+        let ga = *ag.agg.add(j as usize);
         if (*ga).sorted {
-            let v1 = (*acc).v1;
-            r.out[0] = if v1 != 0 { crate::host::s1_osa_put(ga.cast(), (v1 - 1) as u64, out_a, buf)? } else { 0 };
+            Ok(acc.v1 != 0
+                && crate::host::s1_osa_put(
+                    ga.cast(),
+                    (acc.v1 - 1) as u64,
+                    p_u64(ptr::from_mut(out)),
+                    p_u64(ptr::from_mut(buf)),
+                )? != 0)
         } else {
-            if first {
-                gen_state_put(ag.cast(), j, acc, buf)?;
-            }
-            r.out[0] = 0;
+            gen_state_put(ag, j, acc, buf)?;
+            Ok(false)
         }
     }
-    Ok(())
 }
-pub fn agg_gen_state_put_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let index = r.mode;
-
-    gen_state_put(u64_p(r.subject), index as c_int, u64_p::<Acc>(r.input).cast_const(), r.context)?;
-    Ok(())
-}
-pub fn agg_gen_state_take_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let index = r.mode;
-
-    r.out[0] = gen_state_take(
-        u64_p(r.subject),
-        index as c_int,
-        u64_p::<Acc>(r.input),
-        u64_p::<Acc>(r.context).cast_const(),
-        r.target,
-    )?;
-    Ok(())
-}
-pub fn agg_gen_hold_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn agg_gen_hold(ag: &mut CAggGen) -> Result<(), SiftError> {
     unsafe {
-        let ag_u64 = u64_p::<u8>(r.subject);
-        let (ag, spec) = {
-            let ag = &*ag_u64.cast::<CAggGen>();
-            (ag, &*ag.spec)
-        };
-        let kb = sort_kb_of(spec)?;
-        for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
+        let kb = sort_kb_of(ag.spec())?;
+        for j in 0..ag.calls().len() {
+            let ga = ag.calls()[j];
             if !ga.is_null() && (*ga).sorted {
                 let ga_u64 = ga.cast::<c_void>();
-                let _ = crate::host::s1_osa_hold(ag_u64.cast(), ga_u64)?;
+                let _ = crate::host::s1_osa_hold(ptr::from_mut(ag).cast(), ga_u64)?;
                 end_inputs(ga_u64)?;
                 begin_inputs(ga_u64, ag.cx, kb)?;
             }
@@ -502,54 +473,25 @@ pub fn agg_gen_hold_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn agg_gen_release_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    gen_release(u64_p(r.subject))?;
-    Ok(())
-}
-pub fn agg_gen_restart_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn agg_gen_restart(ag: &mut CAggGen) -> Result<(), SiftError> {
     unsafe {
-        let ag_u64 = u64_p::<u8>(r.subject);
-        let (res_cx, results_p, cx_u64, spec_p, agg_p) = {
-            let ag = &mut *ag_u64.cast::<CAggGen>();
-            let rp = ag.results;
-            ag.results = ptr::null_mut();
-            (ag.res, rp, ag.cx, ag.spec, ag.agg)
-        };
+        let results_p = core::mem::replace(&mut ag.results, ptr::null_mut());
+        let res_cx = ag.res;
         let _ = crate::host::s1_reset_context(res_cx)?;
         if !results_p.is_null() {
             c_try(|| BufFileClose(results_p.cast()))?;
         }
-        gen_release(ag_u64.cast())?;
-        let spec = &*spec_p;
-        let kb = sort_kb_of(spec)?;
-        for &ga in guard::opt_slice(agg_p, spec.calls.len()) {
+        gen_release(ag)?;
+        let kb = sort_kb_of(ag.spec())?;
+        for j in 0..ag.calls().len() {
+            let ga = ag.calls()[j];
             if !ga.is_null() && (*ga).sorted {
                 let ga_u64 = ga.cast::<c_void>();
                 let _ = crate::host::s1_set_current_set(ga_u64, core::ptr::null_mut())?;
-                begin_inputs(ga_u64, cx_u64, kb)?;
+                begin_inputs(ga_u64, ag.cx, kb)?;
             }
         }
     }
-    Ok(())
-}
-pub fn agg_gen_unbound_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    unsafe {
-        (*u64_p::<CAggGen>(r.subject)).limit = u64::MAX;
-    }
-    Ok(())
-}
-pub fn agg_gen_bytes_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = gen_mem_bytes_impl(u64_p(r.subject))?;
-    Ok(())
-}
-pub fn agg_gen_can_spill_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(gen_can_spill_impl(u64_p(r.subject))?);
-    Ok(())
-}
-pub fn agg_gen_keep_result_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let index = r.mode;
-
-    gen_keep_result(u64_p(r.subject), u64_p(r.input), u64_p::<Acc>(r.context), r.target, index != 0)?;
     Ok(())
 }
 pub fn agg_gen_sort_put_weighted_entry(r: &mut S1Io) -> Result<(), SiftError> {

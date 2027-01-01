@@ -4,8 +4,8 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan, fast_set_state, fast_state,
     fast_store, fast_tuple, invariant_check, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned,
-    mcxt_create_small, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry, sift_agg_release_src_cx,
-    sift_pwt_rescan, sift_win_partsort_open, sift_work_budget, u64_p,
+    mcxt_create_small, mcxt_cur, node_fields, node_tag, pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan,
+    sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -23,24 +23,33 @@ use crate::par::win_run::{
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::{CSiftAggWindowSpec, sift_agg_window_partsort};
-use crate::win::datebin::CSiftWinxVal;
 use crate::win::partsort::CSiftAggSource;
-use crate::win::plan_exports::{sift_agg_window_close, sift_agg_window_stats};
 use crate::win::plan_node::*;
 use crate::win::regroup_run::sift_win_regroup_over;
-use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
-use crate::win::winx_glue::{
-    CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters, sift_agg_winx_open,
-    sift_agg_winx_step,
-};
+use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal, CSiftWindowExec};
+use crate::win::stream_step::sift_window_free;
+use crate::win::winx_glue::{WinxRun, sift_agg_winx_datum, sift_agg_winx_filters};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-/* ---- Executor (WindowState) ---- */
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{McxtOps, McxtRef};
+struct WindowRun(ptr::NonNull<*mut CSiftWindowExec>);
+impl WindowRun {
+    fn stats(&self) -> &CSiftWinStats {
+        unsafe { &(**self.0.as_ref()).st }
+    }
+    fn close(self) {
+        unsafe {
+            sift_window_free(*self.0.as_ref());
+            crate::pg::externs::sift_par_host_pfree(self.0.as_ptr().cast());
+        }
+    }
+}
 struct WindowState {
     node: *mut u8,
     priv_: *mut PgList,
@@ -48,11 +57,10 @@ struct WindowState {
     spec: *mut CSiftAggWindowSpec,
     cx: *mut HostMemCtx,
     src: *mut CSiftAggSource,
-    run: *mut u8,
-    winx: *mut CSiftAggWinxRun,
+    run: Option<WindowRun>,
+    winx: Option<WinxRun>,
     parallel: *mut CSiftAggParWinRun,
     row_cx: *mut HostMemCtx,
-    filters: *mut u8,
     attnos: Vec<i16>,
     attvar: Vec<*const u8>,
     fetched: Vec<u64>,
@@ -65,7 +73,7 @@ struct WindowState {
     started: bool,
     done: bool,
 }
-fn window_put(st: &mut WindowState, tag: u64, res: &[u64], res_null: &[bool]) -> Result<(), SiftError> {
+fn window_put(st: &mut WindowState, tag: u64) -> Result<(), SiftError> {
     unsafe {
         let mut csf = [0u64; 9];
         fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
@@ -74,7 +82,7 @@ fn window_put(st: &mut WindowState, tag: u64, res: &[u64], res_null: &[bool]) ->
         let have = if nattrs == 0 {
             true
         } else if !st.carry.is_null()
-            && c_try(|| sift_win_carry_take(st.carry, tag, st.fetched.as_mut_ptr(), st.fnull.as_mut_ptr()))?
+            && c_try(|| sift_win_carry_take(&mut *st.carry, tag, &mut st.fetched, &mut st.fnull))?
         {
             true
         } else {
@@ -96,25 +104,24 @@ fn window_put(st: &mut WindowState, tag: u64, res: &[u64], res_null: &[bool]) ->
                 nulls[i] = st.fnull[e as usize];
             } else {
                 let f = (-1 - e) as usize;
-                nulls[i] = res_null[f];
-                vals[i] = res[f];
+                nulls[i] = st.res_null[f];
+                vals[i] = st.res[f];
             }
         }
         fast_store(opaque(slot));
         Ok(())
     }
 }
-unsafe fn emit_res(
+fn emit_res(
     st: &mut WindowState,
     tag: u64,
-    val: *const CSiftWinVal,
-    nulls: *const bool,
-    nans: *const bool,
+    vals_s: &[CSiftWinVal],
+    nulls_s: &[bool],
+    nans_s: &[bool],
 ) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let nf = (*st.spec).win.n_funcs as usize;
-        let (nulls_s, nans_s, vals_s) = (opt_slice(nulls, nf), opt_slice(nans, nf), opt_slice(val, nf));
         for f in 0..nf {
             st.res_null[f] = nulls_s[f];
             st.res[f] = if st.res_null[f] {
@@ -126,14 +133,16 @@ unsafe fn emit_res(
                 c_try(|| sift_agg_window_datum(st.spec.cast(), f as i32, (&raw mut vf).cast()))?
             };
         }
-        let res_copy = st.res.clone();
-        let null_copy = st.res_null.clone();
-        window_put(st, tag, &res_copy, &null_copy)
+        window_put(st, tag)
     }
 }
 unsafe extern "C" fn window_emit_vals_cb(arg: *mut c_void, tag: u64, val: *const CSiftWinVal, nulls: *const bool) {
     unsafe {
-        pwt_pg_entry(|| emit_res(&mut *arg.cast::<WindowState>(), tag, val, nulls, ptr::null()));
+        pwt_pg_entry(|| {
+            let st = &mut *arg.cast::<WindowState>();
+            let nf = (*st.spec).win.n_funcs as usize;
+            emit_res(st, tag, opt_slice(val, nf), opt_slice(nulls, nf), &[])
+        });
     }
 }
 unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
@@ -144,30 +153,7 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
             let tag = core::ptr::read_unaligned(row.cast::<u64>());
             let res = row.add(16).cast::<CSiftWinVal>();
             let flags = res.add(nf).cast::<bool>();
-            emit_res(st, tag, res, flags, flags.add(nf))
-        });
-    }
-}
-unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSiftWinxVal) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let st = &mut *arg.cast::<WindowState>();
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
-            let nf = (*st.spec).win.n_funcs as usize;
-            for f in 0..nf {
-                let vf = vals.add(f);
-                let vf = &*vf;
-                st.res_null[f] = vf.null;
-                st.res[f] = if vf.null {
-                    0
-                } else {
-                    let wx = (*st.spec).winx;
-                    c_try(|| sift_agg_winx_datum(wx, f as i32, vf))?
-                };
-            }
-            let res_copy = st.res.clone();
-            let null_copy = st.res_null.clone();
-            window_put(st, tag, &res_copy, &null_copy)
+            emit_res(st, tag, opt_slice(res, nf), opt_slice(flags, nf), opt_slice(flags.add(nf), nf))
         });
     }
 }
@@ -180,10 +166,12 @@ unsafe fn release_handle<T>(slot: &mut *mut T, close: unsafe fn(*mut T)) -> Resu
 }
 fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
     unsafe {
-        if !st.run.is_null() {
-            sift_agg_window_close(core::mem::replace(&mut st.run, ptr::null_mut()).cast());
+        if let Some(run) = st.run.take() {
+            run.close();
         }
-        release_handle(&mut st.winx, sift_agg_winx_close)?;
+        if let Some(run) = st.winx.take() {
+            run.close()?;
+        }
         release_handle(&mut st.parallel, sift_agg_par_win_close)?;
         release_handle(&mut st.carry, sift_win_carry_free)?;
         let sp = &raw mut st.src;
@@ -195,12 +183,13 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
+fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Result<(), SiftError> {
+    let st_ptr = ptr::from_mut(st);
     unsafe {
+        let mut filters = &mut [][..];
         let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
         let cx = {
-            let st = &mut *st_ptr;
             let mut csf = [0u64; 9];
             fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
@@ -213,11 +202,12 @@ unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecut
             c_try(|| sift_agg_source_enter(source, is_table, snap))?;
             st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
             st.started = true;
-            sift_agg_input_bind(&raw mut inp, estate);
+            sift_agg_input_bind(&raw mut inp, estate.as_ptr());
             c_try(|| sift_agg_source_close(source, is_table, 0))?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
             let comp = (|| -> Result<bool, SiftError> {
-                if !build_window_spec(st.priv_, &raw mut inp, params.cast(), st.spec)? {
+                let priv_ref: PgListRef<'_, c_void> = PgListRef::from_raw(st.priv_.cast());
+                if !build_window_spec(priv_ref, &mut inp, PgRef::from_raw(params.cast()), &mut *st.spec)? {
                     return Ok(false);
                 }
                 let (rti, cx) = ((*st.spec).rti, st.cx);
@@ -236,15 +226,17 @@ unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecut
                 }
                 if !(*st.spec).winx.is_null() {
                     let nf = (*(*st.spec).winx).spec.nfilters.max(0) as usize;
-                    st.filters = palloc0(nf.max(1) * 41616)?.cast();
+                    filters = McxtRef::from_raw(cx).alloc_zeroed_slice(nf)?;
+                    let funcs_ref: PgListRef<'_, c_void> =
+                        PgListRef::from_raw(list_nth_ptr(st.priv_, PRIV_FUNCS as c_int).cast());
                     if !sift_agg_winx_filters(
-                        cx,
-                        list_nth_ptr(st.priv_, PRIV_FUNCS).cast(),
+                        McxtRef::from_raw(cx),
+                        funcs_ref,
                         rti,
-                        params.cast(),
-                        &raw mut inp,
-                        st.filters.cast(),
-                    ) {
+                        PgRef::from_raw(params.cast()),
+                        &mut inp,
+                        filters,
+                    )? {
                         return Ok(false);
                     }
                 }
@@ -269,42 +261,39 @@ unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecut
             c_try(|| sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast()))?;
             let sorted = !(*st.spec).partsort || (!(*st.spec).regroup && (*st.spec).win.n_part > 0);
             let qm = if quals.has_machine { quals.machine.as_ptr().cast::<c_void>() } else { ptr::null() };
-            let raw_src = c_try(|| sift_agg_rel_open(estate, (&raw const open_in).cast(), qm.cast(), sorted))?;
+            let raw_src = c_try(|| sift_agg_rel_open(estate.as_ptr(), (&raw const open_in).cast(), qm.cast(), sorted))?;
             let cx = st.cx;
             st.src = c_try(|| {
                 sift_agg_source_over_quals(cx.cast(), raw_src, (&raw const open_in).cast(), (&raw const quals).cast())
             })?
             .cast();
             if (*st.spec).regroup {
-                let (src, sp) = (st.src, st.spec);
+                let src_ref = PgRef::from_raw(st.src).ok_or_else(|| SiftError::invariant("missing regroup src"))?;
+                let sp = &mut *st.spec;
                 let bgt = sift_work_budget() / 2;
-                st.src = c_try(|| sift_win_regroup_over(cx, src, &raw mut inp, sp, bgt))?;
+                st.src = c_try(|| sift_win_regroup_over(McxtRef::from_raw(cx), src_ref, &mut inp, sp, bgt))?;
             }
             cx
         };
-        if sift_agg_par_win_wanted((*st_ptr).spec, &raw const inp) {
-            let (src, sp, ca) = ((*st_ptr).src, (*st_ptr).spec, (*st_ptr).carry);
-            (*st_ptr).parallel = c_try(|| {
+        if sift_agg_par_win_wanted(st.spec, &raw const inp) {
+            let (src, sp, ca) = (st.src, st.spec, st.carry);
+            st.parallel = c_try(|| {
                 sift_agg_par_win_open(cx, sp, &raw const inp, src, ca.cast(), window_emit_vals_cb, st_ptr.cast())
             })?;
             return Ok(());
         }
-        if (*(*st_ptr).spec).partsort {
-            sift_agg_window_partsort((*st_ptr).spec, &raw const inp);
-            let src = (*st_ptr).src;
-            let ps = &raw const (*(*st_ptr).spec).ps;
-            (*st_ptr).src = sift_win_partsort_open(cx, src, ps)?;
+        if (*st.spec).partsort {
+            sift_agg_window_partsort(st.spec, &raw const inp);
+            let src = st.src;
+            let ps = &(*st.spec).ps;
+            st.src = sift_win_partsort_open(McxtRef::from_raw(cx), src, ps)?;
         }
-        let src = (*st_ptr).src;
-        if !(*(*st_ptr).spec).winx.is_null() {
-            let (wx, pslot) = ((*(*st_ptr).spec).winx, (*(*st_ptr).spec).part_slot);
-            let (oslot, filt) = ((*(*st_ptr).spec).ord_slot, (*st_ptr).filters);
-            (*st_ptr).winx = c_try(|| {
-                sift_agg_winx_open(cx, wx, pslot, oslot, src, filt.cast_const().cast(), winx_emit_cb, st_ptr.cast())
-            })?;
+        let src = st.src;
+        if let Some(wx) = (*st.spec).winx.as_ref() {
+            st.winx = Some(WinxRun::open(McxtRef::from_raw(cx), wx, inp.ncols as usize, filters)?);
         } else {
-            let (sp, ca) = ((*st_ptr).spec, (*st_ptr).carry);
-            (*st_ptr).run = (c_try(|| {
+            let (sp, ca) = (st.spec, st.carry);
+            let run = c_try(|| {
                 sift_agg_window_open(
                     cx.cast(),
                     sp.cast(),
@@ -313,8 +302,8 @@ unsafe fn window_start(st_ptr: *mut WindowState, estate: *mut sift_abi::PgExecut
                     (window_emit_cb as *mut u8).cast(),
                     st_ptr.cast(),
                 )
-            })?)
-            .cast();
+            })?;
+            st.run = ptr::NonNull::new(run.cast()).map(WindowRun);
         }
         Ok(())
     }
@@ -332,9 +321,12 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             let priv_: *mut PgList = u64_p(csf[0]);
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
             let tlist = list_nth_ptr(priv_, 1);
-            let funcs = list_nth_ptr(priv_, PRIV_FUNCS);
-            let quals =
-                if list_len(priv_) > WIN_PRIV_QUALS { list_nth_ptr(priv_, WIN_PRIV_QUALS) } else { ptr::null_mut() };
+            let funcs = list_nth_ptr(priv_, PRIV_FUNCS as c_int);
+            let quals = if list_len(priv_) > WIN_PRIV_QUALS as c_int {
+                list_nth_ptr(priv_, WIN_PRIV_QUALS as c_int)
+            } else {
+                ptr::null_mut()
+            };
             let spec = mcxt_alloc_aligned(
                 mcxt_cur(),
                 size_of::<CSiftAggWindowSpec>(),
@@ -371,11 +363,10 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
                 spec,
                 cx: ptr::null_mut(),
                 src: ptr::null_mut(),
-                run: ptr::null_mut(),
-                winx: ptr::null_mut(),
+                run: None,
+                winx: None,
                 parallel: ptr::null_mut(),
                 row_cx,
-                filters: ptr::null_mut(),
                 fetched: vec![0u64; nt],
                 fnull: vec![false; nt],
                 res: vec![0u64; nf],
@@ -401,33 +392,46 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st: *mut WindowState = u64_p(fast_state(opaque(ss)));
+            let st = &mut *u64_p::<WindowState>(fast_state(opaque(ss)));
             check_interrupts()?;
             let mut csf = [0u64; 9];
             fast_scan(opaque(ss), opaque(csf.as_mut_ptr()));
-            if !(*st).started {
-                window_start(st, u64_p(csf[2]))?;
+            if !st.started {
+                let estate = PgRef::from_raw(u64_p::<PgExecutorState>(csf[2]))
+                    .ok_or_else(|| SiftError::invariant("missing executor state"))?;
+                window_start(st, estate)?;
             }
             let slot: *mut u8 = u64_p(csf[1]);
             fast_clear(opaque(slot));
-            c_try(|| MemoryContextReset((*st).row_cx))?;
-            if (*st).done {
+            c_try(|| MemoryContextReset(st.row_cx))?;
+            if st.done {
                 *slot_out = ptr::null_mut();
                 return Ok(());
             }
-            let more = if !(*st).winx.is_null() {
-                let wx = (*st).winx;
-                let stp = &raw mut (*st).stats;
-                c_try(|| sift_agg_winx_step(wx, stp))?
-            } else if !(*st).parallel.is_null() {
-                let pw = (*st).parallel;
+            let more = if let Some(wx) = st.winx.as_mut() {
+                let src = PgRef::from_raw(st.src).ok_or_else(|| SiftError::invariant("missing window source"))?;
+                let sp = &*st.spec;
+                if let Some((tag, values)) = wx.advance(src, sp, &mut st.stats)? {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+                    for (f, v) in values.iter().enumerate() {
+                        st.res_null[f] = v.null;
+                        st.res[f] = if v.null { 0 } else { sift_agg_winx_datum(&*sp.winx, f, v)? };
+                    }
+                    window_put(st, tag)?;
+                    true
+                } else {
+                    false
+                }
+            } else if !st.parallel.is_null() {
+                let pw = st.parallel;
                 c_try(|| sift_agg_par_win_step(pw))?
             } else {
-                let run = (*st).run;
-                c_try(|| sift_agg_window_step(run.cast()))?
+                let run = st.run.as_ref().ok_or_else(|| SiftError::invariant("missing window executor"))?;
+                let handle = run.0.as_ptr();
+                c_try(|| sift_agg_window_step(handle.cast()))?
             };
-            (*st).done = !more;
-            *slot_out = if (*st).done { ptr::null_mut() } else { slot.cast() };
+            st.done = !more;
+            *slot_out = if st.done { ptr::null_mut() } else { slot.cast() };
             Ok(())
         })
     }
@@ -467,8 +471,8 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
     unsafe {
         run_ffi(err, || {
             let st = &*u64_p::<WindowState>(fast_state(opaque(node)));
-            let s = if !st.run.is_null() {
-                &*sift_agg_window_stats(st.run.cast()).cast::<CSiftWinStats>()
+            let s = if let Some(run) = &st.run {
+                run.stats()
             } else if !st.parallel.is_null() {
                 &*sift_agg_par_win_stats(st.parallel)
             } else {

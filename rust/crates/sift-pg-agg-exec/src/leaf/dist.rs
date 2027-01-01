@@ -1,8 +1,8 @@
 use crate::abi::par::SIFT_BUDGET_HASH_MEM;
-use crate::abi::spec::CSiftAggCall;
+use crate::abi::spec::CSiftAggSpec;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
-use crate::distinct::exact::{DistinctFullStats, DistinctOutput, RsDistinct};
+use crate::distinct::exact::{DistinctOutput, RsDistinct};
 use crate::distinct::fused_spill::RsFusedSpill;
 use crate::distinct::group_keys::GroupKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
@@ -25,116 +25,104 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Debug)]
-pub struct DistinctWrap {
+pub(crate) struct DistinctWrap {
     cx: McxtRef<'static>,
-    own: *mut SiftRsOwned,
-    rs: RsDistinct,
+    pub(crate) rs: RsDistinct,
     emitting_bytes: Cell<Option<u64>>,
 }
-pub unsafe fn sift_distinct_bytes(d: *const DistinctWrap) -> u64 {
-    unsafe { (*d).emitting_bytes.get().unwrap_or_else(|| (*d).rs.bytes_used()) }
-}
-pub unsafe fn sift_distinct_count(d: *const DistinctWrap, slot: u32) -> u64 {
-    unsafe { (*d).rs.count_of(slot) }
-}
-pub unsafe fn sift_distinct_set_budget(d: *mut DistinctWrap, b: u64) {
-    unsafe { (*d).rs.set_budget(b) }
-}
-pub unsafe fn sift_distinct_reset(d: *mut DistinctWrap) {
-    unsafe { (*d).rs.reset() }
-}
-pub unsafe fn sift_distinct_free(d: *mut DistinctWrap) {
-    unsafe {
-        if let Some(d) = d.as_ref() {
-            sift_rs_owned_drop(d.own);
-        }
-    }
-}
-pub unsafe fn sift_distinct_stats(d: *const DistinctWrap) -> *const DistinctFullStats {
-    unsafe { (*d).rs.stats() }
-}
 #[derive(Debug)]
-pub struct FusedSpillWrap {
-    cx: McxtRef<'static>,
+struct GroupBox<T> {
     own: *mut SiftRsOwned,
-    pub(crate) rs: RsFusedSpill,
+    value: T,
 }
-impl FusedSpillWrap {
-    /// Gives `rs` to `cx`, where it stays until `sift_fused_spill_free` or a reset.
-    pub(crate) unsafe fn create(cx: McxtRef<'static>, rs: RsFusedSpill) -> Result<*mut Self, sift_host::SiftError> {
+#[repr(transparent)]
+#[derive(Debug)]
+pub(crate) struct GroupOwned<T>(ptr::NonNull<u8>, core::marker::PhantomData<T>);
+
+impl<T: 'static> GroupOwned<T> {
+    /// # Safety
+    /// Keep this owner inside the executor whose context registers its cleanup.
+    pub(crate) unsafe fn new(cx: McxtRef<'_>, value: T) -> Result<Self, sift_host::SiftError> {
         unsafe {
-            let (wrap, own) = pg_own_box(cx.as_ptr(), Self { cx, own: ptr::null_mut(), rs })?;
+            let (wrap, own) = pg_own_box(cx.as_ptr(), GroupBox { own: ptr::null_mut(), value })?;
             (*wrap).own = own;
-            Ok(wrap)
+            Ok(Self(ptr::NonNull::from(&mut *wrap).cast(), core::marker::PhantomData))
         }
     }
-    pub(crate) unsafe fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), sift_host::SiftError> {
-        self.cx.switch(|| unsafe { self.rs.put(gkey, val, mask) })
+
+    pub(crate) fn get(&self) -> &T {
+        unsafe { &self.0.cast::<GroupBox<T>>().as_ref().value }
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut T {
+        unsafe { &mut self.0.cast::<GroupBox<T>>().as_mut().value }
+    }
+
+    pub(crate) fn release(self) {
+        unsafe { sift_rs_owned_drop(self.0.cast::<GroupBox<T>>().as_ref().own) }
     }
 }
-pub unsafe fn sift_fused_spill_free(fs: *mut c_void) {
-    unsafe {
-        if let Some(fs) = fs.cast::<FusedSpillWrap>().as_ref() {
-            sift_rs_owned_drop(fs.own);
-        }
+
+pub(crate) type DistinctCounter = GroupOwned<DistinctWrap>;
+impl DistinctCounter {
+    pub(crate) fn bytes(&self) -> u64 {
+        let d = self.0.cast::<GroupBox<DistinctWrap>>().as_ptr();
+        // Emission re-enters budget accounting with rs exclusively borrowed.
+        unsafe { (*d).value.emitting_bytes.get().unwrap_or_else(|| (*d).value.rs.bytes_used()) }
+    }
+
+    pub(crate) fn counter(&self) -> &RsDistinct {
+        &self.get().rs
     }
 }
-pub unsafe fn sift_fused_spill_stats(
-    fs: *const FusedSpillWrap,
-    puts: *mut u64,
-    bytes: *mut u64,
-    parts: *mut u64,
-    peak: *mut u64,
-) {
-    unsafe {
-        let stats = (*fs).rs.stats();
-        *puts += stats.records;
-        *bytes += stats.bytes;
-        *parts += stats.passes;
-        *peak = stats.peak_bytes.max(*peak);
-    }
-}
+pub(crate) type DictCounter = GroupOwned<crate::distinct::dict_seen::SiftRsDictSeen>;
+pub(crate) type FusedSpill = GroupOwned<RsFusedSpill>;
 #[inline]
 fn pack_hash(ik: &CSiftInlineKey16) -> u64 {
     sift_ht::hash1(ik.u64s[0] ^ sift_ht::hash1(ik.u64s[1]))
 }
-pub(crate) unsafe fn try_bytes_put_raw(
-    k: &mut CSiftBytes,
-    src: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::distinct::key::append(k, crate::guard::opt_slice(src, len as usize)) }
+#[derive(Clone, Copy, Debug)]
+pub struct DistinctInput<'a> {
+    pub(crate) first: &'a CSiftVec,
+    extra: &'a [&'a CSiftVec],
+    pub(crate) slot: u32,
 }
-unsafe fn dkey_append_vec(k: *mut CSiftBytes, v: *const CSiftVec, r: u16) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !crate::distinct::key::vector(&mut *k, &*v, u32::from(r), ptr::null())? {
-            return Ok(());
+impl<'a> DistinctInput<'a> {
+    /// # Safety
+    /// The batch supplies the primary lane for this call and the extra columns after
+    /// both argument banks. Their headers and data stay shared for the batch.
+    pub(crate) unsafe fn from_batch(
+        spec: &'a CSiftAggSpec,
+        j: usize,
+        vectors: *const *mut CSiftVec,
+        slot: u32,
+    ) -> Result<Self, sift_host::SiftError> {
+        unsafe {
+            let first =
+                (*vectors.add(j)).as_ref().ok_or_else(|| sift_host::SiftError::invariant("missing DISTINCT input"))?;
+            let n = spec.calls[j].nxcols;
+            let extra = if n > 0 {
+                let base = spec.extra_vec(j);
+                let tail = opt_slice(vectors.add(base), n as usize);
+                if tail.iter().any(|v| v.is_null()) {
+                    return Err(sift_host::SiftError::invariant("missing DISTINCT key column"));
+                }
+                // SAFETY: the pointers are non-null and refer to shared batch columns.
+                opt_slice(tail.as_ptr().cast::<&CSiftVec>(), tail.len())
+            } else {
+                &[]
+            };
+            Ok(Self { first, extra, slot })
         }
-        super::direct::try_pg(|| {
-            crate::vexpr::dkey::sift_dkey_vec(k, v.cast_mut(), u64::from(r) as u32, ptr::null());
-        })
     }
-}
-pub unsafe fn dkey_append_row(
-    g: &mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    j: i32,
-    argvec: *const *mut CSiftVec,
-    r: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        dkey_append_vec(&raw mut g.dkey, *argvec.add(j as usize), r)?;
-        let nx = (*a).nxcols;
-        if nx > 0 {
-            let mut base = 2 * (*g.spec).calls.count();
-            for ii in 0..j as usize {
-                base += (&*g.spec).calls[ii].nxcols;
+
+    pub(crate) unsafe fn append(self, key: &mut CSiftBytes, row: u16) -> Result<(), sift_host::SiftError> {
+        unsafe {
+            for v in core::iter::once(self.first).chain(self.extra.iter().copied()) {
+                crate::vexpr::dkey::sift_dkey_vec(key, v, row)?;
             }
-            for c in 0..nx {
-                dkey_append_vec(&raw mut g.dkey, *argvec.add((base + c) as usize), r)?;
-            }
+            Ok(())
         }
-        Ok(())
     }
 }
 pub unsafe fn call_dist_put(
@@ -160,8 +148,8 @@ pub(crate) unsafe fn try_call_dist_put(
                 put_fn(g.dist_arg, set_idx, slot, buf.cast(), len);
             });
         }
-        let d = group_dist_dist_of(g, g.set_ptr(set.ordinal() as usize))?;
-        dist_add_raw(d.cast(), slot, buf.cast(), len)
+        let d = group_dist_dist_of(g, set)?;
+        d.add_key(slot, opt_slice(buf, len as usize))
     }
 }
 pub fn sift_r3_dist_hash_budget() -> u64 {
@@ -211,8 +199,7 @@ pub(crate) unsafe fn dist_create_for_set(
     g: &CSiftAggGroup,
     set: &CAggSet,
     budget: u64,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<DistinctCounter, sift_host::SiftError> {
     unsafe {
         let grouped = set.nk > 0;
         let cx = McxtRef::from_raw(g.cx);
@@ -220,54 +207,31 @@ pub(crate) unsafe fn dist_create_for_set(
         if !g.dvalued.is_null() {
             rs.visit_values(opt_slice(g.dvalued, g.dvalued_words as usize));
         }
-        let (wrap, own) =
-            pg_own_box(g.cx, DistinctWrap { cx, own: ptr::null_mut(), rs, emitting_bytes: Cell::new(None) })?;
-        (*wrap).own = own;
-        *out = wrap.cast();
-        Ok(())
+        GroupOwned::new(cx, DistinctWrap { cx, rs, emitting_bytes: Cell::new(None) })
     }
 }
-pub unsafe fn sift_r3_dist_add_raw(
-    d: *mut c_void,
-    slot: u32,
-    key: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_add_raw(d.cast(), slot, key, len) }
-}
-pub(crate) unsafe fn dist_add_raw(
-    d: *mut DistinctWrap,
-    slot: u32,
-    key: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let w = &mut *d;
-        w.cx.switch(|| w.rs.add_key(slot, opt_slice(key, len as usize)))
+impl DistinctWrap {
+    pub(crate) unsafe fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
+        unsafe { self.cx.switch(|| self.rs.add_key(slot, key)) }
+    }
+    pub(crate) unsafe fn add_dkey(&mut self, slot: u32, key: &CSiftBytes) -> Result<(), sift_host::SiftError> {
+        unsafe { self.add_key(slot, opt_slice(key.buf.cast(), key.len as usize)) }
     }
 }
-pub unsafe fn sift_r3_dist_add_u64(d: *mut c_void, slot: u32, val: u64) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_dist_add_raw(d, slot, (&raw const val).cast(), size_of::<u64>() as u32) }
-}
-pub unsafe fn sift_r3_dist_add_dkey(
-    d: *mut c_void,
-    slot: u32,
-    k: *const CSiftBytes,
+pub(crate) unsafe fn dist_finish_d(
+    g: &mut CSiftAggGroup,
+    index: SetIndex,
+    refresh_budget: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_add_dkey(d, slot, k) }
-}
-pub(crate) unsafe fn dist_add_dkey(
-    d: *mut c_void,
-    slot: u32,
-    k: *const CSiftBytes,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_add_raw(d.cast(), slot, (*k).buf.cast(), (*k).len) }
-}
-pub(crate) unsafe fn dist_finish_d(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
         let set = &*g.set_ptr(index.ordinal() as usize);
         let grouped = set.nk > 0;
-        let d = set.dstate.dist.cast::<DistinctWrap>();
+        let Some(dist) = &set.dstate.dist else { return Ok(()) };
+        let d = &raw mut (*dist.0.cast::<GroupBox<DistinctWrap>>().as_ptr()).value;
+        if refresh_budget {
+            let budget = crate::group::dist::dist_set_budget(g, set);
+            (*d).rs.set_budget(budget);
+        }
         // The spill callback reads the charge while the counter is borrowed for emission.
         let charge = &(*d).emitting_bytes;
         let result = (*d).rs.finish_all(charge, &mut |slot, output| match output {
@@ -349,7 +313,7 @@ pub unsafe fn sift_r3_dist_flat_create(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_out(
-            || crate::pipe::pg_exec::sift_du64_create(cx.cast(), budget).cast(),
+            || crate::pipe::pg_exec::sift_du64_create(McxtRef::from_raw(cx.cast()), budget).cast(),
             |value| *out = value,
         )
     }
@@ -362,24 +326,14 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_out(
-            || u64::from(crate::pipe::pg_exec::sift_du64_add(flat.cast(), vals.cast_mut(), n)),
+            || {
+                u64::from(crate::pipe::pg_exec::sift_du64_add(
+                    &mut *flat.cast(),
+                    crate::guard::opt_slice(vals, n as usize),
+                ))
+            },
             |value| *done_out = value as u32,
         )
-    }
-}
-struct FlatMoveCtx {
-    d: *mut c_void,
-    slot: u32,
-    err: Option<sift_host::SiftError>,
-}
-unsafe extern "C" fn move_value_cb(arg: *mut c_void, v: u64) {
-    unsafe {
-        let c = &mut *arg.cast::<FlatMoveCtx>();
-        if c.err.is_none()
-            && let Err(e) = sift_r3_dist_add_u64(c.d, c.slot, v)
-        {
-            c.err = Some(e);
-        }
     }
 }
 pub unsafe fn sift_r3_dist_flat_move(
@@ -388,22 +342,20 @@ pub unsafe fn sift_r3_dist_flat_move(
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let d = group_dist_dist_of(g, g.set_ptr(set.ordinal() as usize))?;
         let flat_p = set.get(g).dstate.flat.add(slot as usize);
-        let mut ctx = FlatMoveCtx { d: d.cast(), slot, err: None };
+        let d = group_dist_dist_of(g, set)?;
+        let mut result = Ok(());
         super::direct::try_pg(|| {
-            crate::pipe::pg_exec::sift_du64_each(
-                (*flat_p).cast(),
-                (move_value_cb as *const ()).cast(),
-                (&raw mut ctx).cast(),
-            )
+            crate::pipe::pg_exec::sift_du64_each(&*(*flat_p).cast(), |v| {
+                if result.is_ok() {
+                    result = d.add_key(slot, &v.to_ne_bytes());
+                }
+            })
         })?;
-        if let Some(e) = ctx.err {
-            return Err(e);
-        }
+        result?;
         group_dist_note_peak(core::ptr::from_mut(g).cast());
         let res = super::direct::try_pg(|| {
-            crate::pipe::pg_exec::sift_du64_free((*flat_p).cast());
+            crate::common::free_owned_handle((*flat_p).cast::<crate::pipe::pg_exec::CSiftDistinctU64>());
         });
         *flat_p = ptr::null_mut();
         *set.get(g).dstate.flat_moved.add(slot as usize) = true;

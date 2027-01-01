@@ -1,8 +1,8 @@
 use super::late_elem_mask;
 use crate::hooks::{
-    sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs,
-    sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_push,
-    sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
+    gather_rows, sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_gather_pair_tail,
+    sift_rs_un_gather_pair_vecs, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush,
+    sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins,
 };
 use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::{
@@ -134,10 +134,11 @@ pub unsafe fn emit_pairs_inner(
     m: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_rs_un_gather_pair_vecs(em, fact, elems, m);
-        emit_derive_pairs_inner(&*em, m)?;
-        sift_rs_un_gather_pair_tail(em, m);
         let em = &*em;
+        let facts = (!fact.is_null()).then(|| opt_slice(fact, em.ncols.max(0) as usize));
+        sift_rs_un_gather_pair_vecs(em, facts, opt_slice(elems, em.nel.max(0) as usize), m)?;
+        emit_derive_pairs_inner(em, m)?;
+        sift_rs_un_gather_pair_tail(em, m)?;
         if (&*em.obs).n_active > 0 {
             pipe_run(em.pipe.cast(), em.out, em.obs)?;
         }
@@ -175,7 +176,7 @@ pub unsafe extern "C" fn sift_un_emit_cells(
         for (c, &used) in view.eused().iter().enumerate() {
             if used {
                 let s = em.ncols as usize + c;
-                sift_vec_gather(out[s], out_valid[s], out_data[s].cast(), ev.add(c), em.eidx, m);
+                gather_rows(out[s], out_valid[s], out_data[s].cast(), ev.add(c), em.eidx, m)?;
             }
         }
         emit_derive_pairs_inner(em, m)?;

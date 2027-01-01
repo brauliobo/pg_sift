@@ -7,8 +7,8 @@ use crate::abi::consts::{
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{
-    sift_agg_sip_add_key, sift_agg_sip_finish, sift_agg_sip_start, sift_rs_agg_sip_wrap, sift_rs_sip_dsm_layout,
-    sift_rs_sip_flush_stats, sift_rs_sip_load_totals, sift_rs_sip_next_active_row, sift_sip_insert_hash,
+    SipBuilder, sift_rs_agg_sip_wrap, sift_rs_sip_dsm_layout, sift_rs_sip_flush_stats, sift_rs_sip_load_totals,
+    sift_rs_sip_next_active_row, sift_sip_create, sift_sip_finalize,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{get_base_type, list_first, list_nth, list_nth_int, u64_ptr};
@@ -262,45 +262,47 @@ unsafe fn sip_build(
         let snap = u64_ptr::<c_void>(esw[1]);
         let scan = native::slot_ptr(0, dim, snap, ptr::null_mut(), ptr::null_mut(), 0)?;
         let slot = native::slot_ptr(1, dim, 0, ptr::null_mut(), ptr::null_mut(), 0)?;
-        let sip = sift_agg_sip_start(cxt.as_ptr().cast(), key_type, est_rows, max_bytes);
+        let sip = sift_sip_create(cxt.as_ptr().cast(), key_type, est_rows.max(1.0) as u64, max_bytes);
         let dw = native::close_raw(4, dim, 0)?;
         let at_oid = native::close_raw(5, dw[2], i64::from(key_att) as u64)?[0] as u32;
         let typid = get_base_type(at_oid)?;
         let per_tuple = McxtRef::from_raw(native::custom_state_ptr(ec.cast(), 4, ptr::null_mut())?.cast());
-        while native::slot_bool(2, scan, slot, ptr::null_mut(), ptr::null_mut(), 0)? {
-            if !native::slot_bool(3, ec.cast(), slot, st.dimqual, ptr::null_mut(), 0)? {
-                leaf::reset_tuple(ec.cast_const().cast())?;
-                continue;
-            }
-            per_tuple.switch(|| -> Result<(), SiftError> {
-                let gw = native::slot_raw(4, slot, i64::from(key_att) as u64, ptr::null_mut(), ptr::null_mut(), 0)?;
-                if gw[1] == 0 {
-                    let d = gw[0];
-                    if typid == TEXTOID || typid == VARCHAROID {
-                        let h = crate::ile::pg::with_packed_bytes(d as usize, sip_hash_text)?;
-                        sift_sip_insert_hash(PgRef::from_raw(sip.cast()), h);
-                    } else if typid == UUIDOID {
-                        let up = sift_pg_sys::pg::DatumGetPointer::<u8>(d as usize);
-                        let h = sift_ht::hash_bytes(opt_slice(up, UUID_LEN));
-                        sift_sip_insert_hash(PgRef::from_raw(sip.cast()), h);
-                    } else {
-                        let k = if typid == INT2OID {
-                            i64::from(d as i16)
-                        } else if typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID {
-                            d as i64
-                        } else {
-                            i64::from(d as i32)
-                        };
-                        sift_agg_sip_add_key(sip, k);
-                    }
+        if let Some(mut builder) = SipBuilder::from_raw(sip) {
+            while native::slot_bool(2, scan, slot, ptr::null_mut(), ptr::null_mut(), 0)? {
+                if !native::slot_bool(3, ec.cast(), slot, st.dimqual, ptr::null_mut(), 0)? {
+                    leaf::reset_tuple(ec.cast_const().cast())?;
+                    continue;
                 }
-                Ok(())
-            })?;
-            leaf::reset_tuple(ec.cast_const().cast())?;
+                per_tuple.switch(|| -> Result<(), SiftError> {
+                    let gw = native::slot_raw(4, slot, i64::from(key_att) as u64, ptr::null_mut(), ptr::null_mut(), 0)?;
+                    if gw[1] == 0 {
+                        let d = gw[0];
+                        if typid == TEXTOID || typid == VARCHAROID {
+                            let h = crate::ile::pg::with_packed_bytes(d as usize, sip_hash_text)?;
+                            builder.insert_hash(h);
+                        } else if typid == UUIDOID {
+                            let up = sift_pg_sys::pg::DatumGetPointer::<u8>(d as usize);
+                            let h = sift_ht::hash_bytes(opt_slice(up, UUID_LEN));
+                            builder.insert_hash(h);
+                        } else {
+                            let k = if typid == INT2OID {
+                                i64::from(d as i16)
+                            } else if typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID {
+                                d as i64
+                            } else {
+                                i64::from(d as i32)
+                            };
+                            builder.insert_i64(k);
+                        }
+                    }
+                    Ok(())
+                })?;
+                leaf::reset_tuple(ec.cast_const().cast())?;
+            }
         }
         leaf::end_scan(slot.cast(), scan)?;
         leaf::close_table(dim, NO_LOCK as u64)?;
-        sift_agg_sip_finish(sip);
+        sift_sip_finalize(sip);
         Ok(sip.cast())
     }
 }

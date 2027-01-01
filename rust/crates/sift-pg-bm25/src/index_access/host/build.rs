@@ -1,8 +1,6 @@
-use crate::SiftSegEntry;
 pub(crate) use crate::index_access::host::scan::*;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
-use crate::seg_abi::CSiftScoreRef;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
@@ -94,45 +92,6 @@ pub(crate) unsafe fn bm25a_build_inv_spill_try(
     home: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home).cast() })
-}
-pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
-    inv: *mut crate::inv_api::CSiftInvBuf,
-    wt: *mut HostWriteTarget,
-    seg_gen: u64,
-    sref: *const CSiftScoreRef,
-    entry_out: &mut SiftSegEntry,
-    cb: unsafe extern "C" fn(*mut c_void, u64),
-    cb_arg: *mut c_void,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        crate::inv_api::sift_inv_write_tracked(inv, wt, seg_gen, sref, entry_out, Some(cb), cb_arg)
-    })
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
-    runs: *mut *mut c_void,
-    n: c_int,
-    budget: usize,
-    wt: *mut HostWriteTarget,
-    seg_gen: u64,
-    sref: *const CSiftScoreRef,
-    entry_out: *mut SiftSegEntry,
-    cb: unsafe extern "C" fn(*mut c_void, u64),
-    cb_arg: *mut c_void,
-) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
-        crate::runs::entry::sift_runs_write_tracked(
-            runs.cast(),
-            n,
-            budget,
-            wt,
-            seg_gen,
-            sref,
-            entry_out,
-            Some(cb),
-            cb_arg,
-        )
-    })
 }
 pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
     // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.

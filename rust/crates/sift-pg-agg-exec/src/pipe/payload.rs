@@ -1,8 +1,7 @@
-use crate::abi::handles::sift_agg_pipe_level_of;
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW, allocate};
 use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
-use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
+use crate::scan::gather::{gather_rows, sift_gather_width, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::views::PipeView;
@@ -14,9 +13,9 @@ use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn batch_new(p: *mut CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+pub(crate) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
-        let pv = PipeView::new(&*p);
+        let pv = PipeView::new(p);
         let (cx, n) = (pv.raw().cx, pv.nslots());
         let slot_types = pv.slot_types();
         let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
@@ -37,34 +36,30 @@ pub(crate) unsafe fn batch_new(p: *mut CSiftAggPipe, own_from: i32) -> Result<*m
         Ok(b)
     }
 }
-pub(crate) unsafe fn level_of(p: *mut CSiftAggPipe, l: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
-    unsafe {
-        let idx = l as usize;
-        let p = &mut *p;
-        if p.lvl[idx].is_null() {
-            p.lvl[idx] = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
-        }
-        Ok(p.lvl[idx])
+pub(crate) unsafe fn level_of(p: &mut CSiftAggPipe, l: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+    let idx = l as usize;
+    if p.lvl[idx].is_null() {
+        p.lvl[idx] = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
     }
+    Ok(p.lvl[idx])
 }
 pub fn pipe_level(pipe: PgRef<'_, CSiftAggPipe>, level: i32) -> Result<PgRef<'_, CSiftAggPipeBatch>, SiftError> {
     unsafe {
-        PgRef::from_raw(level_of(pipe.as_ptr(), level)?).ok_or_else(|| SiftError::invariant("missing pipe batch"))
+        PgRef::from_raw(level_of(&mut *pipe.as_ptr(), level)?).ok_or_else(|| SiftError::invariant("missing pipe batch"))
     }
 }
 pub unsafe fn sift_agg_pipe_gather_payload(
-    p: *mut CSiftAggPipe,
+    p: &CSiftAggPipe,
     d: i32,
-    dim: *const CSiftStarDim,
-    b: *mut CSiftAggPipeBatch,
-    dim_row: *const u32,
-    n: u32,
-) {
+    dim: &CSiftStarDim,
+    b: &mut CSiftAggPipeBatch,
+    dim_row: &[u32],
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pv, dim_ref) = (PipeView::new(&*p), &*dim);
-        let b = &mut *b;
+        let pv = PipeView::new(p);
+        let n = dim_row.len() as u16;
         let Some(ext) = pv.ext() else {
-            return;
+            return Ok(());
         };
         let xdim = &ext.dim[d as usize];
         let npay = xdim.npay;
@@ -80,39 +75,37 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             let valid = b.valid.add(s * VEC_WORDS);
             let slot_type = slot_types[s];
             let slot_data = data_s[s];
-            let Ok(mut vec) = CSiftVec::from_parts(CSiftVecParts {
+            let mut vec = CSiftVec::from_parts(CSiftVecParts {
                 data: slot_data.cast(),
                 valid,
-                len: n as u16,
+                len: n,
                 all_valid: false,
                 dense: true,
                 r#type: slot_type,
                 ..Default::default()
-            }) else {
-                continue;
-            };
+            })?;
             if slot_type == SVEC_STRVIEW {
                 sift_star_gather_str(
-                    dim_ref,
+                    dim,
                     c,
-                    opt_slice(dim_row, n as usize),
-                    opt_slice_mut(slot_data.cast(), n as usize),
+                    dim_row,
+                    opt_slice_mut(slot_data.cast(), dim_row.len()),
                     opt_slice_mut(valid, VEC_WORDS),
                 );
-            } else if slot_type == SVEC_DATUM && dim_ref.shape.pcls[c as usize] == SSC_STR {
+            } else if slot_type == SVEC_DATUM && dim.shape.pcls[c as usize] == SSC_STR {
                 sift_star_gather_datum(
-                    dim_ref,
+                    dim,
                     c,
-                    opt_slice(dim_row, n as usize),
-                    opt_slice_mut(slot_data.cast(), n as usize),
+                    dim_row,
+                    opt_slice_mut(slot_data.cast(), dim_row.len()),
                     opt_slice_mut(valid, VEC_WORDS),
                 );
             } else {
                 sift_star_gather_bits(
-                    dim_ref,
+                    dim,
                     c,
-                    opt_slice(dim_row, n as usize),
-                    opt_slice_mut(slot_data.cast(), n as usize),
+                    dim_row,
+                    opt_slice_mut(slot_data.cast(), dim_row.len()),
                     opt_slice_mut(valid, VEC_WORDS),
                 );
             }
@@ -124,56 +117,64 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             vec_s[s] = vec;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_agg_pipe_null_payload(
-    p: *mut CSiftAggPipe,
+    p: &CSiftAggPipe,
     d: i32,
-    dim: *const CSiftStarDim,
-    b: *mut CSiftAggPipeBatch,
+    b: &mut CSiftAggPipeBatch,
     n: u32,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pv = PipeView::new(&*p);
+        let pv = PipeView::new(p);
         let Some(ext) = pv.ext() else {
-            return;
+            return Ok(());
         };
         if ext.dim[d as usize].npay == 0 {
-            return;
+            return Ok(());
         }
-        let dim_row = pv.raw().dim_row;
-        opt_slice_mut(dim_row, n as usize).fill(0);
-        sift_agg_pipe_gather_payload(p, d, dim, b, dim_row, n);
+        let dim_row = opt_slice_mut(p.dim_row, n as usize);
+        dim_row.fill(0);
+        sift_agg_pipe_gather_payload(p, d, &*p.dim[d as usize], b, dim_row)?;
     }
+    Ok(())
 }
-pub unsafe fn sift_agg_pipe_pairs_of(
-    p: *const CSiftAggPipe,
+pub(crate) fn sift_agg_pipe_pairs_of(
+    p: &CSiftAggPipe,
     nb_ref: &mut CSiftAggPipeBatch,
-    b: *const CSiftAggPipeBatch,
+    b_ref: &CSiftAggPipeBatch,
     own: i32,
-    idx: *const u32,
-    m: u32,
-) {
+    idx_s: &[u32],
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (p, b_ref) = (&*p, &*b);
+        let m = idx_s.len() as u32;
         let own_u = own.max(0) as usize;
         let nb_data = opt_slice(nb_ref.data, own_u);
         for (s, &dst_data) in nb_data.iter().enumerate() {
-            let src = b_ref.vec.add(s);
-            if !(*src).data_mut_ptr().is_null() {
-                sift_vec_gather(nb_ref.vec.add(s), nb_ref.valid.add(s * VEC_WORDS), dst_data.cast(), src, idx, m);
-                sift_vec_gather_nan(nb_ref.vec.add(s), nb_ref.nan.add(s * VEC_WORDS), src, idx, m);
+            let src = &*b_ref.vec.add(s);
+            if !src.data_mut_ptr().is_null() {
+                gather_rows(
+                    nb_ref.vec.add(s),
+                    nb_ref.valid.add(s * VEC_WORDS),
+                    dst_data.cast(),
+                    src,
+                    idx_s.as_ptr(),
+                    m,
+                )?;
+                let nan = nb_ref.nan.add(s * VEC_WORDS).cast::<[u64; VEC_WORDS]>();
+                sift_vec_gather_nan(nb_ref.vec.add(s).as_mut(), nan.as_mut(), src, idx_s)?;
             }
         }
         let own_sel = &mut nb_ref.own;
         own_sel.mask = [0u64; VEC_WORDS];
         let pre_mask = p.pre_mask;
         let lvl0 = p.lvl[0].cast_const();
-        let idx_s = opt_slice(idx, m as usize);
+        let b_ptr = ptr::from_ref(b_ref);
         for (i, &r_u32) in idx_s.iter().enumerate() {
             own_sel.mask[i >> 6] |= 1u64 << (i & 63);
             if pre_mask != 0 {
                 let r = r_u32 as usize;
-                nb_ref.root_idx[i] = if ptr::eq(b, lvl0) { r as u16 } else { b_ref.root_idx[r] };
+                nb_ref.root_idx[i] = if ptr::eq(b_ptr, lvl0) { r as u16 } else { b_ref.root_idx[r] };
             }
         }
         own_sel.n_raw = m as u16;
@@ -181,24 +182,21 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         own_sel.all_active = true;
         own_sel.has_sel = false;
     }
+    Ok(())
 }
 pub unsafe fn sift_agg_pipe_pairs_batch(
-    p: *mut CSiftAggPipe,
+    p: &mut CSiftAggPipe,
     d: i32,
-    b: *const CSiftAggPipeBatch,
-    idx: *const u32,
-    dim_row: *const u32,
-    m: u32,
-) -> *mut CSiftAggPipeBatch {
+    b: &CSiftAggPipeBatch,
+    idx: &[u32],
+    dim_row: &[u32],
+) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
-        let mut nb = (*p).lvl[(d + 1) as usize];
-        if nb.is_null() {
-            nb = sift_agg_pipe_level_of(p, d + 1);
-        }
-        let own = (*p).pay_slot[d as usize];
-        let dim = (*p).dim[d as usize];
-        sift_agg_pipe_pairs_of(p, &mut *nb, b, own, idx, m);
-        sift_agg_pipe_gather_payload(p, d, dim, nb, dim_row, m);
-        nb
+        let nb = level_of(p, d + 1)?;
+        let own = p.pay_slot[d as usize];
+        let dim = &*p.dim[d as usize];
+        sift_agg_pipe_pairs_of(p, &mut *nb, b, own, idx)?;
+        sift_agg_pipe_gather_payload(p, d, dim, &mut *nb, dim_row)?;
+        Ok(nb)
     }
 }

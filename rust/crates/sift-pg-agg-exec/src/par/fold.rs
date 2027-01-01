@@ -10,7 +10,7 @@ use crate::abi::pg_leaves::{
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
-use crate::abi::win_topn::{CAggGen, CSiftTextSlot};
+use crate::abi::win_topn::CSiftTextSlot;
 use crate::common::{agg_is_ext, agg_is_gen, agg_is_text_mm};
 use crate::generic::exports::{agg_gen_bytes, agg_gen_state_put, agg_gen_state_stream, agg_gen_state_take};
 use crate::group::abi::CSiftAggGroup;
@@ -74,8 +74,7 @@ pub struct TailCur {
 }
 fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
     unsafe {
-        let g_gen = g.r#gen.cast::<CAggGen>();
-        let one = *(*g_gen).agg.add(k);
+        let one = (*g.r#gen).calls()[k];
         (*one).sorted
     }
 }
@@ -120,16 +119,7 @@ pub unsafe fn tail_build(
                         continue;
                     }
                     if buf_r.len >= PAR_TAIL_CHUNK
-                        || c_try(|| {
-                            agg_gen_state_stream(
-                                g.r#gen.cast(),
-                                tc.j,
-                                ptr::from_ref(aj).cast(),
-                                ptr::from_mut(&mut out_acc[j]).cast(),
-                                ptr::from_mut(buf_r).cast(),
-                                true,
-                            )
-                        })?
+                        || agg_gen_state_stream(&mut *g.r#gen, tc.j, aj, &mut out_acc[j], buf_r)?
                     {
                         return Ok(true);
                     }
@@ -139,9 +129,7 @@ pub unsafe fn tail_build(
                         return Ok(true);
                     }
                     out_acc[j] = *aj;
-                    c_try(|| {
-                        agg_gen_state_put(g.r#gen.cast(), tc.j, ptr::from_ref(aj).cast(), ptr::from_mut(buf_r).cast())
-                    })?;
+                    agg_gen_state_put(&mut *g.r#gen, tc.j, aj, buf_r)?;
                     if prev > 0 && buf_r.len > PAR_TAIL_CHUNK {
                         buf_r.len = prev;
                         out_acc[j] = Acc::default();
@@ -158,7 +146,7 @@ pub unsafe fn tail_build(
                     return Ok(true);
                 }
                 out_acc[j] = *aj;
-                c_try(|| sift_hbytes_put(buf_r, w.cast(), len as usize))?;
+                c_try(|| sift_hbytes_put(buf_r, opt_slice(w.cast(), len as usize)))?;
             }
             tc.j += 1;
         }
@@ -181,15 +169,7 @@ pub unsafe fn combine_accs(
         for j in 0..naggs {
             let (a, dj, sj) = (&aggs[j], &mut dsts[j], &srcs[j]);
             if group_is_gen(a) {
-                tail = c_try(|| {
-                    agg_gen_state_take(
-                        (*g).r#gen.cast(),
-                        j as i32,
-                        ptr::from_mut(dj).cast(),
-                        ptr::from_ref(sj).cast(),
-                        tail,
-                    )
-                })?;
+                tail = agg_gen_state_take(&mut *(*g).r#gen, j as i32, dj, sj, tail)?;
             } else if group_is_text_slot(a) {
                 let ts = &*ptr::from_ref(sj).cast::<CSiftTextSlot>();
                 let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
@@ -441,13 +421,10 @@ unsafe fn local_make(
         let g_ptr = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc.cast(), bgt))?;
         l.g = g_ptr;
         (*g_ptr).mt.parent = &raw mut (*e).owner;
-        {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx);
-            if !(*g_ptr).gkeys.is_null() {
-                c_try(|| sift_hbytes_init(&raw mut l.keys, lcx))?;
-            }
-            c_try(|| sift_hbytes_init(&raw mut l.tail, lcx))?;
+        if !(*g_ptr).gkeys.is_null() {
+            l.keys = sift_hbytes_init(&*lcx);
         }
+        l.tail = sift_hbytes_init(&*lcx);
         if !whole {
             for set in (*g_ptr).sets_mut() {
                 set.plain_row = false;
@@ -574,7 +551,9 @@ pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const Morsel, st: *mu
                 )?;
                 c_try(|| morsel_fn(sc, (*l).g, rf, u.first, u.n))?;
             }
-            sift_agg_par_fold_stats(st, &raw const (*e).stats, &raw const (*e).seen);
+            if let Some(st) = st.as_mut() {
+                sift_agg_par_fold_stats(st, &(*e).stats, &(*e).seen);
+            }
             (*e).seen = (*e).stats;
             (*e).scan_bytes = MemoryContextMemAllocated((*e).scan_cx, true);
             (*e).direct_bytes = MemoryContextMemAllocated((*e).cx, false);
@@ -587,13 +566,13 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         let l = &*loc.cast::<CParLocal>();
         let g = &*l.g;
         let mut b = g.tx.cap
-            + if !g.r#gen.is_null() { agg_gen_bytes(g.r#gen.cast_const().cast()) } else { 0 }
+            + g.r#gen.as_ref().map_or(0, |ag| agg_gen_bytes(ag))
             + (l.rec_cap as u64)
             + (l.tail.cap as u64)
             + (l.keys.cap as u64)
             + if !g.gkeys.is_null() { sift_agg_genkeys_bytes(g.gkeys) } else { 0 };
         if l.scanning && g.ndist() > 0 {
-            b += group_dist_live_bytes(l.g)
+            b += group_dist_live_bytes(g)
                 + if (*l.env).lean {
                     sift_agg_par_dist_load(l.dist_out.cast())
                 } else {

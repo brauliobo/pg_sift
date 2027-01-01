@@ -17,13 +17,13 @@ impl<S: ByteSink> Run<S> {
         live: &mut impl Liveness,
         work: &W,
     ) -> Result<Option<Self>, SiftError> {
-        let out = RunOutput::new(work.run()?, fields, work.budget());
+        let out = RunOutput::new(work.run()?, RunInfo { fields, ..RunInfo::default() }, work.budget());
         let mut copy = Copy { out, work, docs: 0, term: Vec::new(), documents: 0, announced: false };
         stream(source, meta, fields, live, work.budget() / 2, &mut copy)?;
         if copy.docs == 0 {
             return Ok(None);
         }
-        Ok(Some(Self { info: RunInfo { docs: copy.docs, fields }, bytes: copy.out.finish()? }))
+        Ok(Some(Self { info: RunInfo { docs: copy.docs, fields, ..RunInfo::default() }, bytes: copy.out.finish()? }))
     }
 }
 

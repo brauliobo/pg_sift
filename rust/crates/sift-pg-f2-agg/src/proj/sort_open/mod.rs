@@ -11,7 +11,7 @@ use crate::proj::sort_exec::{
 };
 use crate::proj::top_rows::TopRows;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_f2_agg::proj::{DrainPartCandidate, rest_leaves_union, sort_drain_candidates};
 use sift_host::SiftError;
@@ -19,6 +19,7 @@ use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjConst, CSiftProjLink, CSiftProjPred, SIFT_PROJ_MAX_COLS,
     SPS_BASE,
 };
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -75,7 +76,7 @@ unsafe fn drain_parts_topk(
     s: &mut SortScan,
     heap: &mut HeapRows,
     q: &CSiftAggProjQuery,
-    preds: &[*const CSiftProjPred],
+    preds: &[CountedArray<CSiftProjPred>],
     nproj: u64,
     first_kind: u32,
 ) -> Result<bool, SiftError> {
@@ -212,7 +213,7 @@ unsafe fn open_part_streams(
     s: &mut SortScan,
     heap: &mut HeapRows,
     i: i32,
-    streams: &[*const CSiftProjPred],
+    streams: &[CountedArray<CSiftProjPred>],
     first_kind: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -281,7 +282,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
         sift_r3_pg_phase_open_streams();
         let spec = &*s.sv.spec;
         let use_s = sift_agg_sort_use(s.sv.spec, q);
-        let in_idx = sift_agg_in_seek_pred_index(s.sv.spec, &use_s, s.hv.preds, s.hv.npreds);
+        let in_idx = sift_agg_in_seek_pred_index(spec, &use_s, &s.hv.preds);
         let mut leaves = [0i32; 2 * SIFT_PROJ_MAX_COLS + SAGG_P_MAX];
         let key_leaves: Vec<i16> = (0..spec.nkeys.max(0) as usize).map(|k| spec.key[k].leaf).collect();
         let nleaves =
@@ -316,23 +317,24 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
                 }
             }
         }
-        let mut nvals = 1i32;
-        let mut vals: *mut CSiftProjConst = ptr::null_mut();
-        let mut copies = 0u64;
-        if in_idx >= 0 {
-            let in_pred = s.hv.preds.add(in_idx as usize);
-            let in_nvals = (*in_pred).nvals.max(0) as u64;
+        let seek = if let Some(idx) = in_idx {
+            let in_pred = &s.hv.preds[idx];
+            let in_nvals = in_pred.nvals.max(0) as u64;
             let bytes = in_nvals.saturating_mul(size_of::<CSiftProjConst>() as u64);
             let in_budget = if budget > 0 { budget } else { limit_bytes } as u64;
             if bytes > (PG_MAX_ALLOC_SIZE as u64).min(in_budget) {
                 return Ok(false);
             }
             budget = budget.saturating_sub(bytes as usize);
-            vals = palloc_aligned_in_checked(ptr::null_mut(), bytes as usize, 8, false)?.cast::<CSiftProjConst>();
-            nvals = sift_agg_in_seek_values(in_pred, vals);
-            copies = (s.hv.npreds.max(0) as u64).saturating_mul(nvals.max(0) as u64);
-        }
-        let slots = nproj.max(1).saturating_mul(nvals.max(0) as u64);
+            let vals = alloc_typed::<MaybeUninit<CSiftProjConst>>(in_nvals as usize, false)?;
+            let out = sift_pg_base::guard::opt_slice_mut(vals, in_nvals as usize);
+            Some((idx, sift_agg_in_seek_values(in_pred, out)))
+        } else {
+            None
+        };
+        let nvals = seek.map_or(1, |(_, vals)| vals.len());
+        let copies = seek.map_or(0, |(_, vals)| (s.hv.preds.len() as u64).saturating_mul(vals.len() as u64));
+        let slots = nproj.max(1).saturating_mul(nvals as u64);
         let max_streams = (PG_MAX_ALLOC_SIZE / size_of::<PartStream>()) as u64;
         let max_pred_copies = (PG_MAX_ALLOC_SIZE / size_of::<CSiftProjPred>()) as u64;
         let copies_bytes = copies.saturating_mul(size_of::<CSiftProjPred>() as u64);
@@ -351,16 +353,16 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
         {
             return Ok(false);
         }
-        let mut preds_vec: Vec<*const CSiftProjPred> = Vec::with_capacity(nvals.max(1) as usize);
-        if in_idx < 0 {
-            preds_vec.push(s.hv.preds);
-        } else {
-            let pv: *mut CSiftProjPred = alloc_typed(copies as usize, false)?;
-            for v in 0..nvals as usize {
-                let one = pv.add(v * s.hv.npreds as usize);
-                sift_agg_in_seek_preds(s.hv.preds, s.hv.npreds, in_idx, vals.add(v), one);
-                preds_vec.push(one);
+        let mut preds_vec = Vec::with_capacity(nvals);
+        if let Some((idx, vals)) = seek {
+            let pv = alloc_typed::<MaybeUninit<CSiftProjPred>>(copies as usize, false)?;
+            let output = sift_pg_base::guard::opt_slice_mut(pv, copies as usize);
+            for (val, one) in vals.iter().zip(output.chunks_exact_mut(s.hv.preds.len())) {
+                let prepared = sift_agg_in_seek_preds(&s.hv.preds, idx, val, one);
+                preds_vec.push(CountedArray::from_slice(prepared)?);
             }
+        } else {
+            preds_vec.push(s.hv.preds);
         }
         s.seek_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj seek".as_ptr(), &mut *eb))?;
         if s.seek_cx.is_null() {

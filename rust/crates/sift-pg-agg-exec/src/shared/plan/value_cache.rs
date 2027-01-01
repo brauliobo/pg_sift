@@ -1,7 +1,6 @@
 //! Results of an expression of one input, kept by input value for the life of a scan.
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_agg_vexpr::ext::{murmurhash64, val_cache_must_freeze, val_cache_should_disable};
 use sift_agg_vexpr::{VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES};
 use sift_host::SiftError;
@@ -55,8 +54,8 @@ pub struct ReservedKey {
 
 #[repr(C)]
 #[derive(Debug)]
-pub struct ValueCache {
-    cx: McxtRef<'static>,
+pub struct ValueCache<'a> {
+    cx: McxtRef<'a>,
     slots: *mut CacheSlot,
     cap: u32,
     entries: u32,
@@ -70,12 +69,10 @@ pub struct ValueCache {
     frozen: bool,
     disabled: bool,
 }
-impl ValueCache {
+impl<'a> ValueCache<'a> {
     /// # Safety
     /// `cx` is a live memory context used by this cache alone, and the cache is not used after its reset or deletion.
-    pub unsafe fn new(cx: *mut HostMemCtx, text: bool) -> Result<Self, SiftError> {
-        // SAFETY: the caller keeps the context alive for as long as the cache is used.
-        let cx: McxtRef<'static> = unsafe { McxtRef::from_raw(cx) };
+    pub unsafe fn new(cx: McxtRef<'a>, text: bool) -> Result<Self, SiftError> {
         let slots = cx.zeroed_slice(VAL_CACHE_INIT_CAP)?;
         Ok(Self {
             cx,
@@ -101,8 +98,8 @@ impl ValueCache {
         // SAFETY: as in `slots`, and `&mut self` is the only access to them.
         unsafe { opt_slice_mut(self.slots, self.cap as usize) }
     }
-    pub fn context(&self) -> *mut HostMemCtx {
-        self.cx.as_ptr()
+    pub fn context(&self) -> McxtRef<'a> {
+        self.cx
     }
     pub fn is_text(&self) -> bool {
         self.text

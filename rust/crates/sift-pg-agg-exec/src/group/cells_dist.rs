@@ -9,7 +9,7 @@ use crate::group::dist_fused::{
     sift_rs_group_dist_fused_plain_arms as sift_r3_cells_dist_fused_plain_arms,
 };
 use crate::group::dist_ops::sift_rs_group_dist_group_rows as sift_r3_cells_dist_group_rows;
-use crate::leaf::{group_filter_take_c, sift_r3_fmasks_rows};
+use crate::leaf::group_filter_take_c;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use sift_pg_base::guard::opt_slice;
@@ -96,11 +96,8 @@ pub(super) unsafe fn cells_dist_plain(
                 let arms = dist_cell_arms(dslot, dfused, dfused_arm, f, aggs, i);
                 if arms != 0 {
                     let fclause_mask = fused_plan[f as usize].fclause_mask;
-                    let frows = if g_ref.filters_active && fclause_mask != 0 {
-                        sift_r3_fmasks_rows(fmasks.cast())
-                    } else {
-                        ptr::null()
-                    };
+                    let frows =
+                        if g_ref.filters_active && fclause_mask != 0 { (*fmasks).rows().as_ptr() } else { ptr::null() };
                     sift_r3_cells_dist_fused_plain_arms(g, set, f, argvecs[agg_u], arms, bs, frows)?;
                 }
             } else if taken != 0 {

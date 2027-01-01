@@ -224,7 +224,7 @@ pub(super) fn win_frame_rs(
     unsafe {
         *range_out = range;
         *has_frame_out = has_frame;
-        *fr_out.cast() = fr;
+        core::ptr::write(fr_out.cast(), fr);
     }
     true
 }
@@ -305,13 +305,14 @@ pub(super) fn win_compat_order_rs(
                 if wfi.reference as u32 != winref {
                     continue;
                 }
-                let ns = pg::function_info(wfi.function)?.namespace as u32;
-                let name = if ns == PG_CATALOG_NAMESPACE {
-                    pg::function_info(wfi.function)?.name.cast::<core::ffi::c_char>()
-                } else {
-                    ptr::null_mut()
-                };
-                if !unsafe { sift_rs_win_prefix_func_ok(name, rows_frame) } {
+                let func = pg::function_info(wfi.function)?;
+                if func.namespace as u32 != PG_CATALOG_NAMESPACE
+                    || func.name.is_null()
+                    || !sift_rs_win_prefix_func_ok(
+                        unsafe { core::ffi::CStr::from_ptr(func.name.cast()) }.to_bytes(),
+                        rows_frame,
+                    )
+                {
                     return Ok(None);
                 }
             }

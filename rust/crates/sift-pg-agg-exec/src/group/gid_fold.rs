@@ -7,7 +7,6 @@ use crate::consts::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT,
     SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
-use crate::filter::pivot::sift_fmasks_bits;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
@@ -18,14 +17,6 @@ use sift_agg_vexpr::gid::{SMALL_N, map_slots, try_fast_f64_sum};
 use sift_pg_base::guard::opt_slice;
 use sift_simd::bits::{mask_and, mask_to_sel16};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCompactFoldFallback {
-    pub agg_idx: i32,
-    pub wo: i32,
-    pub is_f64_sum: bool,
-    pub all_valid: bool,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSliceFoldFallback {
@@ -340,7 +331,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     (gsel, all_cnt, n)
                 } else {
                     if fc != cached_fclause || vbits != cached_valid {
-                        let fbits = if fc > 0 { sift_fmasks_bits(fmasks, fc - 1) } else { ptr::null() };
+                        let fbits = if fc > 0 { (*fmasks).bits(fc - 1).as_ptr() } else { ptr::null() };
                         cached_nv = gid_compact_sel(gsel, n, fbits, vbits, sel_v);
                         cached_fclause = fc;
                         cached_valid = vbits;

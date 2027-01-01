@@ -16,20 +16,17 @@ pub unsafe fn sift_aggk_hash_str_batch(h: *mut u64, v: *const SiftStrView, valid
     if n_u == 0 {
         return;
     }
-    let (h_out, sel_s, max_row) = unsafe {
+    // SAFETY: caller passes `n`-element `h` and optional `sel`, and `v`/`valid` covering `max_row`.
+    let (h_out, sel_s, views, valid_s) = unsafe {
         let h_out = crate::guard::opt_slice_mut(h, n_u);
         let sel_s = (!sel.is_null()).then(|| crate::guard::opt_slice(sel, n_u));
         let max_row = match sel_s {
             Some(s) => s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1),
             None => n_u,
         };
-        (h_out, sel_s, max_row)
-    };
-    let (views, valid_s) = unsafe {
-        (
-            crate::guard::opt_slice(v, max_row),
-            (!valid.is_null()).then(|| crate::guard::opt_slice(valid, max_row.div_ceil(64))),
-        )
+        let views = crate::guard::opt_slice(v, max_row);
+        let valid_s = (!valid.is_null()).then(|| crate::guard::opt_slice(valid, max_row.div_ceil(64)));
+        (h_out, sel_s, views, valid_s)
     };
     for (k, out_h) in h_out.iter_mut().enumerate() {
         let r = sel_s.map_or(k, |s| usize::from(s[k]));

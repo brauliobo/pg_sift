@@ -4,6 +4,7 @@ use crate::f2::proj::*;
 use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_vec::par_compute::decode_lead_int_range;
@@ -23,72 +24,47 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
-pub unsafe fn sift_agg_in_seek_values(in_pred: *const CSiftProjPred, out: *mut CSiftProjConst) -> c_int {
-    unsafe {
-        if in_pred.is_null() || out.is_null() {
-            return 0;
+pub unsafe fn sift_agg_in_seek_values<'a>(
+    pred: &CSiftProjPred,
+    out: &'a mut [MaybeUninit<CSiftProjConst>],
+) -> &'a [CSiftProjConst] {
+    let src = unsafe { opt_slice(pred.vals, pred.nvals.max(0) as usize) };
+    let dst = out[..src.len()].write_copy_of_slice(src);
+    dst.sort_by(|a, b| cmp_proj_const(pred.kind, a, b));
+    let mut n = 0;
+    for i in 0..dst.len() {
+        if n == 0 || cmp_proj_const(pred.kind, &dst[n - 1], &dst[i]) != Ordering::Equal {
+            dst[n] = dst[i];
+            n += 1;
         }
-        let p = &*in_pred;
-        if p.nvals <= 0 || p.vals.is_null() {
-            return 0;
-        }
-        let nvals = p.nvals as usize;
-        let (src, dst) = (crate::guard::opt_slice(p.vals, nvals), crate::guard::opt_slice_mut(out, nvals));
-        dst.copy_from_slice(src);
-        let kind = p.kind;
-        dst.sort_by(|a, b| cmp_proj_const(kind, a, b));
-        let mut n = 0usize;
-        for i in 0..nvals {
-            if n == 0 || cmp_proj_const(kind, &dst[n - 1], &dst[i]) != Ordering::Equal {
-                dst[n] = dst[i];
-                n += 1;
-            }
-        }
-        n as i32
     }
+    &dst[..n]
 }
-pub unsafe fn sift_agg_in_seek_preds(
-    preds: *const CSiftProjPred,
-    n: c_int,
-    in_idx: c_int,
-    val: *const CSiftProjConst,
-    out: *mut CSiftProjPred,
-) {
-    if preds.is_null() || out.is_null() || n <= 0 {
-        return;
-    }
-    let len = n as usize;
-    let (src, dst) = unsafe { (crate::guard::opt_slice(preds, len), crate::guard::opt_slice_mut(out, len)) };
-    dst.copy_from_slice(src);
-    if in_idx >= 0 && (in_idx as usize) < len {
-        let idx = in_idx as usize;
-        dst[idx].op = SPO_EQ;
-        dst[idx].nvals = 1;
-        dst[idx].vals = val;
-    }
+
+pub fn sift_agg_in_seek_preds<'a>(
+    preds: &[CSiftProjPred],
+    in_idx: usize,
+    val: &'a CSiftProjConst,
+    out: &'a mut [MaybeUninit<CSiftProjPred>],
+) -> &'a [CSiftProjPred] {
+    let dst = out.write_copy_of_slice(preds);
+    let p = &mut dst[in_idx];
+    p.op = SPO_EQ;
+    p.nvals = 1;
+    p.vals = val;
+    dst
 }
-pub unsafe fn sift_agg_in_seek_pred_index(
-    order: *const CSiftProjSpec,
-    use_info: *const CSiftAggSortUse,
-    preds: *const CSiftProjPred,
-    n: c_int,
-) -> c_int {
-    unsafe {
-        if order.is_null() || use_info.is_null() || preds.is_null() || n <= 0 {
-            return -1;
-        }
-        let u = &*use_info;
-        if !u.in_merge || u.in_key_idx < 0 || (u.in_key_idx as usize) >= SIFT_PROJ_MAX_COLS {
-            return -1;
-        }
-        let (leaf, ps) = ((*order).key[u.in_key_idx as usize].leaf, crate::guard::opt_slice(preds, n.max(0) as usize));
-        for (i, p) in ps.iter().enumerate() {
-            if p.op == SPO_IN && p.leaf == leaf {
-                return i as i32;
-            }
-        }
-        -1
+
+pub fn sift_agg_in_seek_pred_index(
+    order: &CSiftProjSpec,
+    use_info: &CSiftAggSortUse,
+    preds: &[CSiftProjPred],
+) -> Option<usize> {
+    if !use_info.in_merge {
+        return None;
     }
+    let leaf = order.key.get(use_info.in_key_idx as usize)?.leaf;
+    preds.iter().position(|p| p.op == SPO_IN && p.leaf == leaf)
 }
 pub fn sift_agg_in_seek_order(q: &CSiftAggProjQuery) -> CSiftProjSpec {
     let mut s = CSiftProjSpec {
@@ -133,108 +109,80 @@ const fn op_holds(op: u8, cmp: i32) -> bool {
         _ => cmp != 0,
     }
 }
-pub unsafe fn sift_proj_pred_pass(p: *const CSiftProjPred, row: *const CSiftCell) -> bool {
-    unsafe {
-        if p.is_null() || row.is_null() {
-            return false;
-        }
-        let pr = &*p;
-        let c = &*row.offset(isize::from(pr.leaf));
-        if pr.op == SPO_IS_NULL || pr.op == SPO_IS_NOT_NULL {
-            return c.isnull == (pr.op == SPO_IS_NULL);
-        }
-        if c.isnull || pr.nvals <= 0 || pr.vals.is_null() {
-            return false;
-        }
-        let vals = crate::guard::opt_slice(pr.vals, pr.nvals.max(0) as usize);
-        for k in vals {
-            if op_holds(pr.op, compare_cell(pr, c, k)) {
-                return true;
-            }
-        }
-        false
-    }
+#[derive(Debug)]
+pub struct ProjectionRow<'a> {
+    preds: &'a [CSiftProjPred],
+    row: *const CSiftCell,
 }
-pub unsafe fn sift_proj_preds_pass(p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
-    if n <= 0 {
-        return true;
+
+impl<'a> ProjectionRow<'a> {
+    /// # Safety
+    /// For the lifetime of the borrow, a non-null row must have initialized
+    /// cells at each predicate leaf. Their data and the constants must remain readable.
+    #[inline]
+    pub unsafe fn new(preds: &'a [CSiftProjPred], row: *const CSiftCell) -> Self {
+        Self { preds, row }
     }
-    if p.is_null() || row.is_null() {
-        return false;
+
+    #[inline]
+    fn cells(&self, select: impl Fn(&CSiftProjPred) -> bool) -> impl Iterator<Item = (&CSiftProjPred, &CSiftCell)> {
+        let preds = if self.row.is_null() { &[][..] } else { self.preds };
+        preds.iter().filter(move |p| select(p)).map(|p| {
+            // SAFETY: only selected leaves are initialized, as required by new.
+            (p, unsafe { &*self.row.offset(isize::from(p.leaf)) })
+        })
     }
-    for i in 0..n as usize {
-        if !unsafe { sift_proj_pred_pass(p.add(i), row) } {
+
+    #[inline]
+    fn passes(pred: &CSiftProjPred, cell: &CSiftCell) -> bool {
+        if pred.op == SPO_IS_NULL || pred.op == SPO_IS_NOT_NULL {
+            return cell.isnull == (pred.op == SPO_IS_NULL);
+        }
+        if cell.isnull || pred.nvals <= 0 || pred.vals.is_null() {
             return false;
         }
+        // SAFETY: the projection keeps the predicate constants live.
+        let vals = unsafe { opt_slice(pred.vals, pred.nvals as usize) };
+        vals.iter().any(|k| op_holds(pred.op, compare_cell(pred, cell, k)))
     }
-    true
-}
-pub unsafe fn sift_proj_preds_decidable(p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
-    unsafe {
-        if n <= 0 {
-            return true;
-        }
-        if p.is_null() || row.is_null() {
+
+    pub fn decidable(&self) -> bool {
+        self.preds.is_empty() || (!self.row.is_null() && self.cells(|_| true).all(|(_, c)| c.tag == 0))
+    }
+
+    pub fn accepts(&self) -> bool {
+        self.cells(|_| true).all(|(p, c)| Self::passes(p, c)) || !self.decidable()
+    }
+
+    fn past_end(&self, first: &CSiftProjKey) -> bool {
+        if first.desc || first.nulls_first {
             return false;
         }
-        let ps = crate::guard::opt_slice(p, n.max(0) as usize);
-        for pred in ps {
-            let cell = &*row.offset(isize::from(pred.leaf));
-            if cell.tag != 0 {
-                return false;
-            }
-        }
-        true
-    }
-}
-unsafe fn pred_past_end(first: &CSiftProjKey, p: *const CSiftProjPred, n: c_int, row: *const CSiftCell) -> bool {
-    unsafe {
-        if first.desc || first.nulls_first || n <= 0 || p.is_null() {
-            return false;
-        }
-        let ps = crate::guard::opt_slice(p, n.max(0) as usize);
-        for (i, pred) in ps.iter().enumerate() {
-            if pred.leaf != first.leaf
-                || pred.nvals != 1
-                || (pred.op != SPO_LT && pred.op != SPO_LE && pred.op != SPO_EQ)
-            {
-                continue;
-            }
-            let cell = &*row.offset(isize::from(pred.leaf));
-            if cell.tag != 0 {
-                continue;
-            }
-            if cell.isnull {
-                return true;
-            }
-            if pred.op == SPO_EQ {
-                if !pred.vals.is_null() {
-                    if compare_cell(pred, cell, &*pred.vals) > 0 {
-                        return true;
-                    }
+        self.cells(|p| p.leaf == first.leaf && p.nvals == 1 && matches!(p.op, SPO_LT | SPO_LE | SPO_EQ)).any(
+            |(p, c)| {
+                if c.tag != 0 {
+                    return false;
                 }
-            } else {
-                if !sift_proj_pred_pass(p.add(i), row) {
+                if c.isnull {
                     return true;
                 }
-            }
-        }
-        false
+                if p.op != SPO_EQ {
+                    return !Self::passes(p, c);
+                }
+                // SAFETY: the predicate has one live constant when present.
+                unsafe { p.vals.as_ref() }.is_some_and(|k| compare_cell(p, c, k) > 0)
+            },
+        )
     }
-}
-pub unsafe fn sift_proj_row_verdict(
-    first: *const CSiftProjKey,
-    p: *const CSiftProjPred,
-    n: c_int,
-    row: *const CSiftCell,
-) -> u32 {
-    unsafe {
-        if !first.is_null() && !row.is_null() {
-            if pred_past_end(&*first, p, n, row) {
-                return SRV_END;
-            }
+
+    pub fn verdict(&self, first: &CSiftProjKey) -> u32 {
+        if self.past_end(first) {
+            SRV_END
+        } else if self.accepts() {
+            SRV_TAKE
+        } else {
+            SRV_SKIP
         }
-        if sift_proj_preds_pass(p, n, row) || !sift_proj_preds_decidable(p, n, row) { SRV_TAKE } else { SRV_SKIP }
     }
 }
 #[inline]

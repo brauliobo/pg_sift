@@ -153,22 +153,31 @@ fn reuse_fixed_stream(
             one_types[c] = typ;
         }
     }
-    // SAFETY: `own_names`/`one_names` contain C-string pointers from PG String nodes of lengths `n_own`/`n_one`.
-    let reused = unsafe {
-        sift_rs_un_exists_reuse_fixed_stream(SiftRsUnExistsReuseFixedStreamArgs {
-            nfixed: st.nfixed as i32,
-            own_fn: own.r#fn,
-            fn_kind,
-            same_array: true,
-            own_names: own_names.as_ptr(),
-            own_types: own_types.as_ptr(),
-            n_own: n_own as i32,
-            one_names: one_names.as_ptr(),
-            one_types: one_types.as_ptr(),
-            n_one: n_one as i32,
-            map_out: b.map.as_mut_ptr(),
-        })
-    };
+    let mut own_b = [&[][..]; SIFT_AGG_XELEM_COLS];
+    let mut one_b = [&[][..]; SIFT_AGG_XELEM_COLS];
+    for i in 0..n_own {
+        if own_names[i].is_null() {
+            return Ok(false);
+        }
+        own_b[i] = unsafe { core::ffi::CStr::from_ptr(own_names[i]) }.to_bytes();
+    }
+    for i in 0..n_one {
+        if one_names[i].is_null() {
+            return Ok(false);
+        }
+        one_b[i] = unsafe { core::ffi::CStr::from_ptr(one_names[i]) }.to_bytes();
+    }
+    let reused = sift_rs_un_exists_reuse_fixed_stream(SiftRsUnExistsReuseFixedStreamArgs {
+        nfixed: st.nfixed as i32,
+        own_fn: own.r#fn,
+        fn_kind,
+        same_array: true,
+        own_names: &own_b[..n_own],
+        own_types: &own_types[..n_own],
+        one_names: &one_b[..n_one],
+        one_types: &one_types[..n_one],
+        map_out: &mut b.map[..n_one],
+    });
     if !reused {
         return Ok(false);
     }

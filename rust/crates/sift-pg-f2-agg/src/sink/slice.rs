@@ -282,7 +282,7 @@ unsafe fn granule_nans(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Res
         for j in 0..u32::from(cnt) {
             let ju = j as usize;
             if ((valid_sl[ju >> 6] >> (ju & 63)) & 1) == 0 {
-                sift_f2_pull_put_nan(p, i, j, true, tags_sl[usize::from(off) + ju]);
+                sift_f2_pull_put_nan(p, i, j, true, tags_sl[usize::from(off) + ju])?;
             }
         }
         Ok(())
@@ -325,7 +325,7 @@ unsafe fn fill_slab_col(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Re
                 nulls = true;
             }
             pull_put_cell_impl(p, v_type, v_data, j, &cell, is_bools)?;
-            sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag);
+            sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag)?;
         }
         let v = &mut opt_slice_mut(vec_arr, idx + 1)[idx];
         *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {

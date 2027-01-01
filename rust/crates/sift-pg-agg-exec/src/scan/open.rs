@@ -13,8 +13,8 @@ use sift_agg_exec::open_scan::{
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR};
 use sift_pg_base::zero::FromZeros;
 #[inline]
-unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {
-    unsafe { crate::host::sift_agg_pgexpr_sourceless(s.cast(), d.cast()) }
+fn sift_agg_pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> bool {
+    unsafe { crate::host::sift_agg_pgexpr_sourceless(ptr::from_ref(s).cast(), ptr::from_ref(d).cast()) }
 }
 sift_pg_base::pg_extern! {
     fn sift_pg_qual_var_count(indexqual: *mut sift_abi::PgList, vqual: *mut sift_abi::PgList) -> c_int;
@@ -25,7 +25,7 @@ fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     }
     if c.derive > 0 {
         let d = &s.derive[(c.derive - 1) as usize];
-        if unsafe { sift_agg_pgexpr_sourceless(s, d) } {
+        if sift_agg_pgexpr_sourceless(s, d) {
             return;
         }
         c = d.src;
@@ -35,27 +35,24 @@ fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     bc.insert(attno, c.jmember, cls);
 }
 fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) {
-    unsafe {
-        if d.kind != SVD_PG_EXPR {
-            push_batch_col(bc, s, d.src);
-            for i in 0..(d.ncond.max(0) as usize) {
-                push_batch_col(bc, s, d.cond[i]);
-            }
-            return;
+    if d.kind != SVD_PG_EXPR {
+        push_batch_col(bc, s, d.src);
+        for i in 0..(d.ncond.max(0) as usize) {
+            push_batch_col(bc, s, d.cond[i]);
         }
-        let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-        sift_agg_pgexpr_item(s, d, &mut it);
-        for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
-            push_batch_col(bc, s, it.col[i]);
-        }
+        return;
+    }
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
+    unsafe { sift_agg_pgexpr_item(s, d, &mut it) };
+    for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
+        push_batch_col(bc, s, it.col[i]);
     }
 }
-pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bool {
-    if s.is_null() || cap < 0 {
+pub unsafe fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool {
+    if cap < 0 {
         return false;
     }
     unsafe {
-        let spec = &*s;
         let mut bc = BatchColSet::new(cap as usize);
         let keys = &*spec.keys;
         for k in keys {
@@ -63,7 +60,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         }
         let nvec = spec.vectors() as c_int;
         for v in 0..nvec {
-            let vc = sift_agg_vec_col(s, v);
+            let vc = sift_agg_vec_col(spec, v);
             if !vc.is_null() {
                 push_batch_col(&mut bc, spec, *vc);
             }
@@ -92,12 +89,8 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         bc.fits(qcols)
     }
 }
-pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
-    if s.is_null() {
-        return false;
-    }
+pub unsafe fn sift_agg_open_scan_ok(spec: &CSiftAggSpec) -> bool {
     unsafe {
-        let spec = &*s;
         if spec.rows
             || !spec.parts.is_empty()
             || !spec.ext.is_null()
@@ -128,33 +121,27 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as i32)
+        sift_agg_spec_batch_fits(spec, SIFT_AGG_MAX_COLS as i32)
     }
 }
-pub unsafe fn sift_rs_open_scan_slot_of(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: *const CSiftAggInCol) -> c_int {
-    if cols.is_null() || ncols.is_null() || c.is_null() {
+pub fn sift_rs_open_scan_slot_of(cols: &mut [CSiftAggInCol], ncols: &mut c_int, want: &CSiftAggInCol) -> c_int {
+    let n = (*ncols).max(0) as usize;
+    for (k, col) in cols.iter().enumerate().take(n) {
+        if col.attno == want.attno {
+            return k as i32;
+        }
+    }
+    if n >= cols.len() {
         return -1;
     }
-    unsafe {
-        let n = (*ncols).max(0) as usize;
-        let want = *c;
-        for k in 0..n {
-            if (*cols.add(k)).attno == want.attno {
-                return k as i32;
-            }
-        }
-        if n >= SIFT_AGG_MAX_COLS {
-            return -1;
-        }
-        let mut wide = want;
-        wide.r#type = open_scan_wide_vec_type(want.typid);
-        *cols.add(n) = wide;
-        *ncols = (n + 1) as i32;
-        n as i32
-    }
+    let mut wide = *want;
+    wide.r#type = open_scan_wide_vec_type(want.typid);
+    cols[n] = wide;
+    *ncols = (n + 1) as i32;
+    n as i32
 }
 #[inline]
-unsafe fn col_slot(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: &CSiftAggCol) -> c_int {
+fn col_slot(cols: &mut [CSiftAggInCol], ncols: &mut c_int, c: &CSiftAggCol) -> c_int {
     let ic = CSiftAggInCol {
         attno: c.attno as i16,
         typid: c.typid,
@@ -166,44 +153,38 @@ unsafe fn col_slot(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: &CSiftAggCol)
         jsonb_cast: false,
         jint: false,
     };
-    unsafe { sift_rs_open_scan_slot_of(cols, ncols, &ic) }
+    sift_rs_open_scan_slot_of(cols, ncols, &ic)
 }
-pub unsafe fn sift_rs_open_scan_bind_slots(
-    cols: *mut CSiftAggInCol,
-    ncols: *mut c_int,
-    spec: *const CSiftAggSpec,
-    key_slots: *mut c_int,
-    arg_slots: *mut c_int,
+pub fn sift_rs_open_scan_bind_slots(
+    cols: &mut [CSiftAggInCol],
+    ncols: &mut c_int,
+    sp: &CSiftAggSpec,
+    mut key_slots: Option<&mut [c_int]>,
+    mut arg_slots: Option<&mut [c_int]>,
 ) -> bool {
-    if cols.is_null() || ncols.is_null() || spec.is_null() {
-        return false;
+    for (i, k) in sp.keys.iter().enumerate() {
+        let sl = col_slot(cols, ncols, k);
+        if sl < 0 {
+            return false;
+        }
+        if let Some(ks) = key_slots.as_deref_mut() {
+            ks[i] = sl;
+        }
     }
-    unsafe {
-        let sp = &*spec;
-        for (i, k) in sp.keys.iter().enumerate() {
-            let sl = col_slot(cols, ncols, k);
-            if sl < 0 {
+    for v in 0..sp.vectors() as c_int {
+        let vc = unsafe { sift_agg_vec_col(sp, v).as_ref() };
+        let sl = if let Some(vc) = vc {
+            let s = col_slot(cols, ncols, vc);
+            if s < 0 {
                 return false;
             }
-            if !key_slots.is_null() {
-                *key_slots.add(i) = sl;
-            }
+            s
+        } else {
+            -1
+        };
+        if let Some(aslots) = arg_slots.as_deref_mut() {
+            aslots[v as usize] = sl;
         }
-        for v in 0..sp.vectors() as c_int {
-            let vc = sift_agg_vec_col(spec, v);
-            let sl = if vc.is_null() {
-                -1
-            } else {
-                let s = col_slot(cols, ncols, &*vc);
-                if s < 0 {
-                    return false;
-                }
-                s
-            };
-            if !arg_slots.is_null() {
-                *arg_slots.add(v as usize) = sl;
-            }
-        }
-        true
     }
+    true
 }

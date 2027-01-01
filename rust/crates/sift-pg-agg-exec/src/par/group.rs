@@ -6,8 +6,8 @@ use crate::group::table_mem::TableMem;
 use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
 use crate::par::group_key::{
-    CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, GroupRow, pgk_add, pgk_batch_bytes, pgk_put, pgk_slot_row,
-    pgk_word_rec_size,
+    CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, GroupRow, float_sum_nan_rule, merge_float, pgk_add,
+    pgk_batch_bytes, pgk_put, pgk_slot_row, pgk_word_rec_size,
 };
 use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
 use crate::par::tseries::CSiftErr;
@@ -214,6 +214,20 @@ unsafe fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
         if w.radix && sp.strs == 0 {
             return scatter_words(g, w, b);
         }
+        if sp.has_knulls && sp.nk == 2 && sp.strs == 0 && sp.nsum == 4 && sp.float_sums == 1 {
+            let n = b.n as usize;
+            let [keys, nulls] = b.key[..2].as_chunks::<2>().0[0].map(|col| crate::guard::opt_slice(col, n));
+            let args = b.arg[..4].as_chunks::<4>().0[0].map(|col| crate::guard::opt_slice(col, n));
+            let nan = float_sum_nan_rule(sp.avg_sums & 1 != 0);
+            let sum0 = w.local.layout.sum0;
+            for (i, (&key, &null)) in keys.iter().zip(nulls).enumerate() {
+                let pair = [key, null];
+                let at = w.local.find(w.local.layout.key_hash(&pair), &pair);
+                w.local.add_rows(at, 1);
+                merge_float(&mut w.local.slot_mut(at)[sum0..], args.map(|col| col[i]), nan);
+            }
+            return true;
+        }
         let mut r: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
         r.count = 1;
         let nk = sp.nk as usize;
@@ -232,7 +246,7 @@ unsafe fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
             let ok = if w.radix {
                 pgk_put(&w.local.layout, sp, &mut w.raw, false, &r)
             } else {
-                pgk_add(&mut w.local, sp, &r, None)
+                pgk_add::<true>(&mut w.local, sp, &r, None)
             };
             if !ok {
                 return false;
@@ -337,7 +351,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             let folds = g.folds.sealed();
             let groups = folds.iter().map(|w| w.local.len()).max().unwrap_or(0);
             let ok = tab_open(g.layout, work, groups as u64).is_some_and(|mut m| {
-                folds.iter().all(|w| table_each(&g.sp, &w.local, |r| pgk_add(&mut m, &g.sp, r, None)))
+                folds.iter().all(|w| table_each(&g.sp, &w.local, |r| pgk_add::<false>(&mut m, &g.sp, r, None)))
                     && deliver_table(g, &m, &mut *g.results.own(CParArenas::LEADER))
             });
 

@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if !sp.ext.is_null() {
                 let x = &*sp.ext;
                 let bad_ext =
-                    if x.unnest { sp.is_table || !sp.parts.is_empty() } else { !sift_agg_ext_piped(sp.ext.cast()) };
+                    if x.unnest { sp.is_table || !sp.parts.is_empty() } else { !sift_agg_ext_piped(sp.ext.as_ref()) };
                 if bad_ext {
                     return Ok(c"the rows it unnests are made by the process that runs the scan".as_ptr());
                 }
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                     }
                 }
             }
-            if sift_agg_ext_piped(sp.ext.cast()) {
+            if sift_agg_ext_piped(sp.ext.as_ref()) {
                 let wl = lk_ser_why(root, &sp, cp, passes)?;
                 if !wl.is_null() {
                     return Ok(wl);

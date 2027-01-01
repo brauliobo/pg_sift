@@ -5,14 +5,12 @@ pub use crate::consts::SIFT_HT_MIN_SLOTS;
 use crate::group::abi::CSiftAggGroup;
 pub use crate::group::dist_ops::group_dist_groups_in_pairs;
 pub use crate::group::dist_tiered::group_dist_tiered_live_bytes;
-pub use crate::group::fast::{sift_pack_get, sift_pack_key};
 pub use crate::group::summary::group_note_peak;
 pub use crate::hash::twolevel::sift_tlht_bytes;
 pub use crate::host::sift_gspill_buffer_bytes;
 use crate::shared::exec::CSiftAggBudget;
 pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
@@ -66,24 +64,18 @@ pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void) -> Result<(), sift_host::Si
     Ok(())
 }
 pub use crate::leaf::{
-    sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take, sift_r3_sp_arena_limit,
-    sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin, sift_r3_sp_hbytes_free, sift_r3_sp_hbytes_init_cur,
-    sift_r3_sp_hbytes_put, sift_r3_sp_hbytes_put1, sift_r3_sp_hbytes_room_zero, sift_r3_sp_install_own_cbs,
-    sift_r3_sp_mem_begin, sift_r3_sp_merge_acc, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
+    sift_r3_sp_arena_limit, sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin, sift_r3_sp_install_own_cbs,
+    sift_r3_sp_mem_begin, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
 };
 pub(crate) use crate::spill::rows::native_group_freeze as native_sp_group_freeze;
 pub use crate::spill::rows::{group_can_freeze, group_rows_cheaper, group_rows_sorting};
 #[inline]
 pub unsafe fn sift_du64_bytes(d: *const c_void) -> u64 {
-    unsafe { crate::pipe::pg_exec::sift_du64_bytes(d.cast()) }
+    unsafe { crate::pipe::pg_exec::sift_du64_bytes(&*d.cast()) }
 }
 #[inline]
 pub unsafe fn sift_du64g_bytes(d: *const c_void) -> u64 {
-    unsafe { crate::pipe::pg_exec::sift_du64g_bytes(d.cast()) }
-}
-#[inline]
-pub unsafe fn sift_dictseen_bytes(d: *const c_void) -> u64 {
-    unsafe { crate::vexpr::host::sift_dictseen_bytes(d.cast()) }
+    unsafe { crate::pipe::pg_exec::sift_du64g_bytes(&*d.cast()) }
 }
 pub use crate::generic::exports::{agg_gen_bytes, agg_gen_can_spill};
 pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
@@ -108,15 +100,6 @@ pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {
 }
 pub(super) use crate::par::fold::group_is_gen as is_gen_call;
 pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;
-#[inline]
-pub unsafe fn ht_wide_key(slot: *const CSiftAggSlot64, len_out: &mut u32) -> *const u8 {
-    unsafe {
-        let wk: *const u8 = (*slot).key[0] as *const u8;
-        let len: u32 = ptr::read_unaligned(wk.cast::<u32>());
-        *len_out = len;
-        wk.add(4)
-    }
-}
 #[inline]
 pub unsafe fn budget_room(b: *const CSiftAggBudget, self_bytes: u64) -> u64 {
     unsafe { b.as_ref() }.map_or(u64::MAX, |sb| sb.room(self_bytes))
@@ -192,7 +175,7 @@ pub unsafe fn values_held(g: &CSiftAggGroup) -> u64 {
         let agen = g.r#gen;
         tx_cap
             + if !gkeys.is_null() { sift_agg_genkeys_bytes(gkeys) } else { 0 }
-            + if !agen.is_null() { agg_gen_bytes(agen.cast_const().cast()) } else { 0 }
+            + agen.as_ref().map_or(0, |ag| agg_gen_bytes(ag))
     }
 }
 #[inline]
@@ -206,6 +189,6 @@ pub unsafe fn states_spill_impl(g: &CSiftAggGroup) -> bool {
             return false;
         }
         let agen = g.r#gen;
-        agen.is_null() || agg_gen_can_spill(agen.cast_const().cast())
+        agen.as_ref().is_none_or(|ag| agg_gen_can_spill(ag))
     }
 }

@@ -1,14 +1,17 @@
 use crate::abi::vec::SVEC_F64;
 use crate::c::sift_host_free;
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
+use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
+use crate::leaf::{sift_r3_stream_call_emit_group, sift_r3_stream_call_emit_row, sift_r3_stream_call_next};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::VecView;
 use core::cmp::Ordering;
 use core::ffi::c_void;
-use core::mem::{align_of, size_of};
+use core::mem::{MaybeUninit, align_of, size_of};
 use core::ptr;
 use sift_abi::float::f8_takes;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 const SIFT_STREAM_NO_LIMIT: u64 = u64::MAX;
 pub use sift_abi::ffi::CSiftI128;
 /// C-ABI mirror of `SiftStreamBatch` (size 48).
@@ -49,135 +52,53 @@ pub struct CSiftStreamGroup {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStreamRow {
-    pub key: *mut i64,
-    pub key_nulls: *mut bool,
-    pub val: i64,
-    pub val_null: bool,
+    key: *mut i64,
+    key_nulls: *mut bool,
+    val: i64,
+    val_null: bool,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct StreamSource {
+    pub(crate) next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
+    pub(crate) src: *mut c_void,
 }
 /// C-ABI mirror of `SiftPartCursor` (size 72).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartCursor {
-    pub next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
-    pub src: *mut u8,
-    pub batch: CSiftStreamBatch,
-    pub pos: u16,
-    pub live: bool,
+    source: StreamSource,
+    batch: CSiftStreamBatch,
+    pos: u16,
+    live: bool,
 }
 /// C-ABI mirror of `SiftStreamExec` (size 216).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftStreamExec {
-    pub cursors: *mut CSiftPartCursor,
-    pub n_parts: u32,
-    pub nkeys: i32,
-    pub nvals: i32,
-    pub scratch: [CSiftStreamRow; 3],
-    pub descending: bool,
-    pub rows_mode: bool,
-    pub done: bool,
-    pub cur_group: CSiftStreamGroup,
-    pub has_cur_group: bool,
-    pub offset_count: u64,
-    pub limit_count: u64,
-    pub emitted: u64,
-    pub emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
-    pub emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
-    pub arg: *mut c_void,
+    cursors: *mut CSiftPartCursor,
+    n_parts: u32,
+    nkeys: i32,
+    nvals: i32,
+    scratch: [CSiftStreamRow; 3],
+    descending: bool,
+    rows_mode: bool,
+    done: bool,
+    cur_group: CSiftStreamGroup,
+    has_cur_group: bool,
+    offset_count: u64,
+    limit_count: u64,
+    emitted: u64,
+    output: StreamEmitCallbacks,
 }
-use crate::leaf::{sift_r3_stream_call_emit_group, sift_r3_stream_call_emit_row, sift_r3_stream_call_next};
-#[inline]
-fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
-    if b.mask.is_null() { true } else { ((unsafe { *b.mask.add(r >> 6) } >> (r & 63)) & 1) != 0 }
+#[repr(C)]
+#[derive(Debug)]
+pub(crate) struct StreamEmitCallbacks {
+    pub(crate) emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
+    pub(crate) emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
+    pub(crate) arg: *mut c_void,
 }
-fn batch_row(
-    b: &CSiftStreamBatch,
-    nkeys: usize,
-    r: usize,
-    out: &mut CSiftStreamRow,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for i in 0..nkeys {
-            let kv = VecView::with_len(&**b.keys.add(i), usize::from(b.n));
-            let isnull = !kv.is_valid(r);
-            *out.key_nulls.add(i) = isnull;
-            *out.key.add(i) = if isnull { 0 } else { kv.read_scalar_lane(r)? };
-        }
-        if b.nvals == 0 {
-            out.val_null = true;
-            out.val = 0;
-            return Ok(());
-        }
-        let v0_ptr = *b.val;
-        if v0_ptr.is_null() {
-            out.val_null = true;
-            out.val = 0;
-            return Ok(());
-        }
-        let v0 = VecView::with_len(&*v0_ptr, usize::from(b.n));
-        let vn = v0.raw().ty() == SVEC_F64 || !v0.is_valid(r);
-        out.val_null = vn;
-        out.val = if vn { 0 } else { v0.read_scalar_lane(r)? };
-    }
-    Ok(())
-}
-fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
-    let nkeys = se.nkeys as usize;
-    let mut ord = Ordering::Equal;
-    for i in 0..nkeys {
-        let (an, bn, ak, bk) = unsafe { (*a.key_nulls.add(i), *b.key_nulls.add(i), *a.key.add(i), *b.key.add(i)) };
-        if an != bn {
-            ord = if an { Ordering::Greater } else { Ordering::Less };
-            break;
-        }
-        if !an && ak != bk {
-            ord = ak.cmp(&bk);
-            break;
-        }
-    }
-    if se.descending { ord.reverse() } else { ord }
-}
-#[inline]
-fn finish_one(se: &mut CSiftStreamExec) {
-    se.emitted = se.emitted.wrapping_add(1);
-    if se.limit_count != SIFT_STREAM_NO_LIMIT && se.emitted >= se.offset_count.saturating_add(se.limit_count) {
-        se.done = true;
-    }
-}
-unsafe fn group_close(se: &mut CSiftStreamExec) -> Result<(), sift_host::SiftError> {
-    if !se.has_cur_group {
-        return Ok(());
-    }
-    se.has_cur_group = false;
-    if se.emitted >= se.offset_count
-        && let Some(emit_fn) = se.emit_group
-    {
-        unsafe { sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group)? };
-    }
-    finish_one(se);
-    Ok(())
-}
-fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
-    let nkeys = se.nkeys as usize;
-    for i in 0..nkeys {
-        unsafe {
-            if *se.cur_group.key.add(i) != *r.key.add(i) || *se.cur_group.key_nulls.add(i) != *r.key_nulls.add(i) {
-                return false;
-            }
-        }
-    }
-    true
-}
-fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
-    let (nkeys, nvals) = (se.nkeys as usize, se.nvals as usize);
-    se.cur_group.rows = 0;
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(se.cur_group.v.cast::<u8>(), nvals * size_of::<CSiftStreamVal>()).fill(0);
-        sift_pg_base::guard::copy_opt(r.key, se.cur_group.key, nkeys);
-        sift_pg_base::guard::copy_opt(r.key_nulls, se.cur_group.key_nulls, nkeys);
-    }
-    se.has_cur_group = true;
-}
+sift_pg_base::from_zeros!(CSiftStreamExec, CSiftStreamBatch);
 #[inline]
 fn fold_f64(v: &mut CSiftStreamVal, x: f64) {
     if v.n == 0 {
@@ -216,207 +137,274 @@ fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     v.sum.lo = next as u64;
     v.sum.hi = (next >> 64) as i64;
 }
-fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) -> Result<(), sift_host::SiftError> {
-    let nvals = b.nvals as usize;
-    for s in 0..nvals {
+impl CSiftPartCursor {
+    #[inline]
+    fn row_active(&self, r: usize) -> bool {
+        let mask = self.batch.mask;
+        // SAFETY: `self.batch` was populated by the cursor's registered `next` callback.
+        if mask.is_null() { true } else { ((unsafe { *mask.add(r >> 6) } >> (r & 63)) & 1) != 0 }
+    }
+    fn batch_row(&self, nkeys: usize, r: usize, out: &mut CSiftStreamRow) -> Result<(), sift_host::SiftError> {
+        let b = &self.batch;
+        // SAFETY: `b` holds `nkeys` key vectors and `b.nvals` value vectors; `out` has `nkeys` slots.
         unsafe {
-            let fmask = if b.filter.is_null() { core::ptr::null() } else { *b.filter.add(s) };
-            if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
-                continue;
+            let (keys, ok, on) =
+                (opt_slice(b.keys, nkeys), opt_slice_mut(out.key, nkeys), opt_slice_mut(out.key_nulls, nkeys));
+            for i in 0..nkeys {
+                let kv = VecView::with_len(&*keys[i], usize::from(b.n));
+                let isnull = !kv.is_valid(r);
+                on[i] = isnull;
+                ok[i] = if isnull { 0 } else { kv.read_scalar_lane(r)? };
             }
-            let vp = *b.val.add(s);
-            let sv = &mut *g.v.add(s);
-            if vp.is_null() {
-                sv.n += 1;
+            if b.nvals == 0 || (*b.val).is_null() {
+                out.val_null = true;
+                out.val = 0;
+                return Ok(());
+            }
+            let v0 = VecView::with_len(&**b.val, usize::from(b.n));
+            let vn = v0.ty() == SVEC_F64 || !v0.is_valid(r);
+            out.val_null = vn;
+            out.val = if vn { 0 } else { v0.read_scalar_lane(r)? };
+        }
+        Ok(())
+    }
+    fn head(&mut self, nkeys: usize, out: &mut CSiftStreamRow) -> Result<bool, sift_host::SiftError> {
+        while self.live {
+            while self.pos < self.batch.n && !self.row_active(usize::from(self.pos)) {
+                self.pos += 1;
+            }
+            if self.pos < self.batch.n {
+                self.batch_row(nkeys, usize::from(self.pos), out)?;
+                return Ok(true);
+            }
+            self.pos = 0;
+            self.batch.n = 0;
+            self.live = if let Some(next_fn) = self.source.next {
+                // SAFETY: `next_fn` and `self.source.src` were registered via `sift_rs_stream_add_source`.
+                unsafe { sift_r3_stream_call_next(next_fn, self.source.src.cast(), &mut self.batch)? }
             } else {
-                let v = VecView::with_len(&*vp, usize::from(b.n));
-                if v.is_nan(r) {
-                    sv.n += 1;
-                    sv.n_nan += 1;
-                } else if !v.is_valid(r) {
+                false
+            };
+        }
+        Ok(false)
+    }
+}
+impl CSiftStreamExec {
+    fn row_cmp(&self, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
+        let nkeys = self.nkeys as usize;
+        // SAFETY: `scratch` rows are allocated with `nkeys` elements in `sift_rs_stream_init`.
+        let (ak, an, bk, bn) = unsafe {
+            (
+                opt_slice(a.key, nkeys),
+                opt_slice(a.key_nulls, nkeys),
+                opt_slice(b.key, nkeys),
+                opt_slice(b.key_nulls, nkeys),
+            )
+        };
+        let mut ord = Ordering::Equal;
+        for i in 0..nkeys {
+            if an[i] != bn[i] {
+                ord = if an[i] { Ordering::Greater } else { Ordering::Less };
+                break;
+            }
+            if !an[i] && ak[i] != bk[i] {
+                ord = ak[i].cmp(&bk[i]);
+                break;
+            }
+        }
+        if self.descending { ord.reverse() } else { ord }
+    }
+    #[inline]
+    fn finish_one(&mut self) {
+        self.emitted = self.emitted.wrapping_add(1);
+        if self.limit_count != SIFT_STREAM_NO_LIMIT
+            && self.emitted >= self.offset_count.saturating_add(self.limit_count)
+        {
+            self.done = true;
+        }
+    }
+    fn group_close(&mut self) -> Result<(), sift_host::SiftError> {
+        if !self.has_cur_group {
+            return Ok(());
+        }
+        self.has_cur_group = false;
+        if self.emitted >= self.offset_count
+            && let Some(emit_fn) = self.output.emit_group
+        {
+            // SAFETY: `emit_group`/`arg` and `cur_group` are live per `sift_rs_stream_init`.
+            unsafe { sift_r3_stream_call_emit_group(emit_fn, self.output.arg.cast(), &self.cur_group)? };
+        }
+        self.finish_one();
+        Ok(())
+    }
+    fn group_is(&self, r: &CSiftStreamRow) -> bool {
+        let nkeys = self.nkeys as usize;
+        // SAFETY: `cur_group` and `scratch` rows are allocated with `nkeys` elements in `sift_rs_stream_init`.
+        let (gk, gn, rk, rn) = unsafe {
+            (
+                opt_slice(self.cur_group.key, nkeys),
+                opt_slice(self.cur_group.key_nulls, nkeys),
+                opt_slice(r.key, nkeys),
+                opt_slice(r.key_nulls, nkeys),
+            )
+        };
+        gk == rk && gn == rn
+    }
+    fn group_open(&mut self, r: &CSiftStreamRow) {
+        let (nkeys, nvals) = (self.nkeys as usize, self.nvals as usize);
+        self.cur_group.rows = 0;
+        // SAFETY: `cur_group` and `r` buffers are allocated with `nkeys`/`nvals` elements in `sift_rs_stream_init`.
+        unsafe {
+            sift_pg_base::zero::zero_slice(self.cur_group.v, nvals);
+            opt_slice_mut(self.cur_group.key, nkeys).copy_from_slice(opt_slice(r.key, nkeys));
+            opt_slice_mut(self.cur_group.key_nulls, nkeys).copy_from_slice(opt_slice(r.key_nulls, nkeys));
+        }
+        self.has_cur_group = true;
+    }
+    fn fold_slots(&mut self, c_idx: usize, r: usize) -> Result<(), sift_host::SiftError> {
+        // SAFETY: `c_idx < n_parts` and `b.val`/`b.filter` hold `nvals` pointers matching `cur_group.v`.
+        unsafe {
+            let b = (*self.cursors.add(c_idx)).batch;
+            let nvals = b.nvals as usize;
+            let vals = opt_slice(b.val, nvals);
+            let filters = (!b.filter.is_null()).then(|| opt_slice(b.filter, nvals));
+            let accs = opt_slice_mut(self.cur_group.v, nvals);
+            for s in 0..nvals {
+                let fmask = filters.map_or(ptr::null(), |fs| fs[s]);
+                if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
                     continue;
-                } else if v.raw().ty() == SVEC_F64 {
-                    fold_f64(sv, f64::from_bits(v.read_scalar_lane(r)? as u64));
+                }
+                let sv = &mut accs[s];
+                let vp = vals[s];
+                if vp.is_null() {
+                    sv.n += 1;
                 } else {
-                    fold_i64(sv, v.read_scalar_lane(r)?);
+                    let v = VecView::with_len(&*vp, usize::from(b.n));
+                    if v.is_nan(r) {
+                        sv.n += 1;
+                        sv.n_nan += 1;
+                    } else if !v.is_valid(r) {
+                        continue;
+                    } else if v.ty() == SVEC_F64 {
+                        fold_f64(sv, f64::from_bits(v.read_scalar_lane(r)? as u64));
+                    } else {
+                        fold_i64(sv, v.read_scalar_lane(r)?);
+                    }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
-}
-unsafe fn feed(
-    se: &mut CSiftStreamExec,
-    b: &CSiftStreamBatch,
-    br: usize,
-    r: &CSiftStreamRow,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if se.rows_mode {
-            if se.emitted >= se.offset_count
-                && let Some(emit_fn) = se.emit_row
+    fn feed(&mut self, c_idx: usize, br: usize, r: &CSiftStreamRow) -> Result<(), sift_host::SiftError> {
+        if self.rows_mode {
+            if self.emitted >= self.offset_count
+                && let Some(emit_fn) = self.output.emit_row
             {
-                sift_r3_stream_call_emit_row(emit_fn, se.arg.cast(), r)?;
+                // SAFETY: `emit_row`/`arg` are live per `sift_rs_stream_init`.
+                unsafe { sift_r3_stream_call_emit_row(emit_fn, self.output.arg.cast(), r)? };
             }
-            finish_one(se);
+            self.finish_one();
             return Ok(());
         }
-        if se.has_cur_group && !group_is(se, r) {
-            group_close(se)?;
+        if self.has_cur_group && !self.group_is(r) {
+            self.group_close()?;
         }
-        if se.done {
+        if self.done {
             return Ok(());
         }
-        if !se.has_cur_group {
-            group_open(se, r);
+        if !self.has_cur_group {
+            self.group_open(r);
         }
-        se.cur_group.rows += 1;
-        fold_slots(&mut se.cur_group, b, br)
+        self.cur_group.rows += 1;
+        self.fold_slots(c_idx, br)
     }
-}
-unsafe fn cursor_head(
-    se_nkeys: usize,
-    c: &mut CSiftPartCursor,
-    head: &mut CSiftStreamRow,
-) -> Result<bool, sift_host::SiftError> {
-    while c.live {
-        while c.pos < c.batch.n && !row_active(&c.batch, usize::from(c.pos)) {
-            c.pos += 1;
-        }
-        if c.pos < c.batch.n {
-            batch_row(&c.batch, se_nkeys, usize::from(c.pos), head)?;
-            return Ok(true);
-        }
-        c.pos = 0;
-        c.batch.n = 0;
-        c.live = if let Some(next_fn) = c.next {
-            unsafe { sift_r3_stream_call_next(next_fn, c.src.cast(), &mut c.batch)? }
-        } else {
-            false
-        };
-    }
-    Ok(false)
-}
-unsafe fn cursor_consume(
-    se: &mut CSiftStreamExec,
-    c_idx: usize,
-    bound: Option<&CSiftStreamRow>,
-    row: &mut CSiftStreamRow,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nkeys = se.nkeys as usize;
+    fn cursor_consume(
+        &mut self,
+        c_idx: usize,
+        bound: Option<&CSiftStreamRow>,
+        row: &mut CSiftStreamRow,
+    ) -> Result<(), sift_host::SiftError> {
+        let nkeys = self.nkeys as usize;
         loop {
-            if se.done {
+            if self.done {
                 return Ok(());
             }
-            let (pos, batch) = {
-                let c = &*se.cursors.add(c_idx);
+            // SAFETY: `c_idx < self.n_parts` and `self.cursors` holds `self.n_parts` initialized cursors.
+            let pos = {
+                let c = unsafe { &mut *self.cursors.add(c_idx) };
                 if c.pos >= c.batch.n {
                     return Ok(());
                 }
-                (c.pos, c.batch)
-            };
-            if !row_active(&batch, usize::from(pos)) {
-                (*se.cursors.add(c_idx)).pos += 1;
-                continue;
-            }
-            batch_row(&batch, nkeys, usize::from(pos), row)?;
-            if let Some(b) = bound {
-                if row_cmp(se, row, b) == Ordering::Greater {
-                    return Ok(());
+                if !c.row_active(usize::from(c.pos)) {
+                    c.pos += 1;
+                    continue;
                 }
+                c.batch_row(nkeys, usize::from(c.pos), row)?;
+                c.pos
+            };
+            if let Some(b) = bound
+                && self.row_cmp(row, b) == Ordering::Greater
+            {
+                return Ok(());
             }
-            feed(se, &batch, usize::from(pos), row)?;
-            (*se.cursors.add(c_idx)).pos += 1;
+            self.feed(c_idx, usize::from(pos), row)?;
+            // SAFETY: `c_idx < self.n_parts`.
+            unsafe { (*self.cursors.add(c_idx)).pos += 1 };
         }
     }
 }
-pub unsafe fn sift_rs_stream_init(
-    se: *mut CSiftStreamExec,
+pub(crate) unsafe fn sift_rs_stream_init(
+    se: &mut MaybeUninit<CSiftStreamExec>,
     nkeys: i32,
     nvals: i32,
     descending: bool,
     rows_mode: bool,
     offset: u64,
     limit: u64,
-    emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
-    emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(se.cast::<u8>(), size_of::<CSiftStreamExec>()).fill(0);
-        let s = &mut *se;
-        s.nkeys = nkeys;
-        s.nvals = nvals;
-        let nk = nkeys.max(0) as usize;
-        let nv = nvals.max(0) as usize;
-        let alloc_arr = |count: usize, elem_size: usize, align: usize| -> Option<*mut c_void> {
-            let p = alloc_pg_bytes(ptr::null_mut(), count * elem_size, align, false, err);
-            (!p.is_null()).then(|| p.cast())
-        };
-        let Some(p) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
-            return SiftStatus::ErrOom;
-        };
-        s.cur_group.key = p.cast();
-        let Some(p) = alloc_arr(nk, size_of::<bool>(), 1) else {
-            return SiftStatus::ErrOom;
-        };
-        s.cur_group.key_nulls = p.cast();
-        let Some(p) = alloc_arr(nv, size_of::<CSiftStreamVal>(), align_of::<CSiftStreamVal>()) else {
-            return SiftStatus::ErrOom;
-        };
-        s.cur_group.v = p.cast();
-        for i in 0..3 {
-            let Some(pk) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
-                return SiftStatus::ErrOom;
-            };
-            s.scratch[i].key = pk.cast();
-            let pn = alloc_pg_bytes(ptr::null_mut(), nk * size_of::<bool>(), 1, false, err);
-            if pn.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            s.scratch[i].key_nulls = pn.cast();
-        }
-        s.descending = descending;
-        s.rows_mode = rows_mode;
-        s.offset_count = offset;
-        s.limit_count = limit;
-        s.done = limit == 0;
-        s.emit_group = emit_group;
-        s.emit_row = emit_row;
-        s.arg = arg;
+    output: StreamEmitCallbacks,
+) -> Result<(), SiftError> {
+    fn alloc<T>(count: usize) -> Result<*mut T, SiftError> {
+        // SAFETY: stream counts are nonnegative i32 sizes and all scratch fields accept zero.
+        unsafe { Ok(pg_alloc_bytes(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true)?.cast()) }
     }
-    SiftStatus::Ok
+    let s = se.write(CSiftStreamExec::new_zeroed());
+    let nk = nkeys.max(0) as usize;
+    s.nkeys = nkeys;
+    s.nvals = nvals;
+    s.cur_group.key = alloc(nk)?;
+    s.cur_group.key_nulls = alloc(nk)?;
+    s.cur_group.v = alloc(nvals.max(0) as usize)?;
+    for sc in &mut s.scratch {
+        sc.key = alloc(nk)?;
+        sc.key_nulls = alloc(nk)?;
+    }
+    s.descending = descending;
+    s.rows_mode = rows_mode;
+    s.offset_count = offset;
+    s.limit_count = limit;
+    s.done = limit == 0;
+    s.output = output;
+    Ok(())
 }
-pub unsafe fn sift_rs_stream_add_source(
-    se: *mut CSiftStreamExec,
-    next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
-    src: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_stream_add_source(s: &mut CSiftStreamExec, source: StreamSource) -> Result<(), SiftError> {
+    let bytes = (s.n_parts as usize + 1) * size_of::<CSiftPartCursor>();
+    // SAFETY: the first n_parts slots are initialized and the new slot is exclusively writable.
     unsafe {
-        let s = &mut *se;
-        let new_len = (s.n_parts as usize) + 1;
-        let bytes = new_len * size_of::<CSiftPartCursor>();
-        let ptr = if s.cursors.is_null() {
-            alloc_pg_bytes(ptr::null_mut(), bytes, align_of::<CSiftPartCursor>(), false, err)
+        s.cursors = if s.cursors.is_null() {
+            pg_alloc_bytes(ptr::null_mut(), bytes, align_of::<CSiftPartCursor>(), false)?
         } else {
-            realloc_pg_bytes(s.cursors.cast(), bytes, err)
-        };
-        if ptr.is_null() {
-            return SiftStatus::ErrOom;
+            pg_realloc_bytes(s.cursors.cast(), bytes)?
         }
-        s.cursors = ptr.cast();
-        let slot = s.cursors.add(s.n_parts as usize);
-        sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), size_of::<CSiftPartCursor>()).fill(0);
-        let slot = &mut *slot;
-        slot.next = next;
-        slot.src = src.cast();
-        slot.live = true;
-        s.n_parts += 1;
+        .cast();
+        s.cursors.add(s.n_parts as usize).write(CSiftPartCursor {
+            source,
+            batch: CSiftStreamBatch::new_zeroed(),
+            pos: 0,
+            live: true,
+        });
     }
-    SiftStatus::Ok
+    s.n_parts += 1;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
     unsafe {
@@ -427,51 +415,44 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
         sift_host_free(s.cur_group.key);
         sift_host_free(s.cur_group.key_nulls);
         sift_host_free(s.cur_group.v);
-        for i in 0..3 {
-            sift_host_free(s.scratch[i].key);
-            sift_host_free(s.scratch[i].key_nulls);
+        for sc in &s.scratch {
+            sift_host_free(sc.key);
+            sift_host_free(sc.key_nulls);
         }
         s.cursors = ptr::null_mut();
         s.n_parts = 0;
     }
 }
-pub unsafe fn sift_rs_stream_step(s: &mut CSiftStreamExec) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if s.done {
-            return Ok(false);
-        }
-        let mut head = s.scratch[0];
-        let mut best = s.scratch[1];
-        let mut second = s.scratch[2];
-        let mut first_idx: Option<usize> = None;
-        let (mut have_second, nkeys, nparts) = (false, s.nkeys as usize, s.n_parts as usize);
-        for i in 0..nparts {
-            if !cursor_head(nkeys, &mut *s.cursors.add(i), &mut head)? {
-                continue;
-            }
-            let lt_best = first_idx.is_none() || row_cmp(s, &head, &best) == Ordering::Less;
-            if lt_best {
-                let spare = second;
-                have_second = first_idx.is_some();
-                first_idx = Some(i);
-                second = best;
-                best = head;
-                head = spare;
-            } else {
-                let lt_second = !have_second || row_cmp(s, &head, &second) == Ordering::Less;
-                if lt_second {
-                    core::mem::swap(&mut second, &mut head);
-                    have_second = true;
-                }
-            }
-        }
-        let Some(fidx) = first_idx else {
-            group_close(s)?;
-            s.done = true;
-            return Ok(false);
-        };
-        let bound = if have_second { Some(&second) } else { None };
-        cursor_consume(s, fidx, bound, &mut head)?;
-        Ok(true)
+pub fn sift_rs_stream_step(s: &mut CSiftStreamExec) -> Result<bool, sift_host::SiftError> {
+    if s.done {
+        return Ok(false);
     }
+    let (mut head, mut best, mut second) = (s.scratch[0], s.scratch[1], s.scratch[2]);
+    let mut first_idx: Option<usize> = None;
+    let (mut have_second, nkeys, nparts) = (false, s.nkeys as usize, s.n_parts as usize);
+    for i in 0..nparts {
+        // SAFETY: `i < nparts` and `s.cursors` holds `nparts` initialized cursors.
+        let has_head = unsafe { &mut *s.cursors.add(i) }.head(nkeys, &mut head)?;
+        if !has_head {
+            continue;
+        }
+        if first_idx.is_none() || s.row_cmp(&head, &best) == Ordering::Less {
+            let spare = second;
+            have_second = first_idx.is_some();
+            first_idx = Some(i);
+            second = best;
+            best = head;
+            head = spare;
+        } else if !have_second || s.row_cmp(&head, &second) == Ordering::Less {
+            core::mem::swap(&mut second, &mut head);
+            have_second = true;
+        }
+    }
+    let Some(fidx) = first_idx else {
+        s.group_close()?;
+        s.done = true;
+        return Ok(false);
+    };
+    s.cursor_consume(fidx, have_second.then_some(&second), &mut head)?;
+    Ok(true)
 }

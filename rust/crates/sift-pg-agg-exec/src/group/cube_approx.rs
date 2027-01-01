@@ -161,7 +161,7 @@ unsafe fn agg_cubeable(spec: *const CSiftAggSpec, a: &CSiftAggCall, sketches: bo
                     || a.arg.typid == BYTEAOID
                     || cls == SAGG_C_BOOL
             }
-            SAGG_GEN_PG => sketches && sift_agg_agg_sketch(spec, a),
+            SAGG_GEN_PG => sketches && sift_agg_agg_sketch(&*spec, a),
             _ => false,
         }
     }

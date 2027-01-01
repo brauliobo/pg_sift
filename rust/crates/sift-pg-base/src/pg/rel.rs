@@ -83,6 +83,8 @@ pub trait RelFields {
     fn lock_id(&self) -> pg::LockRelId;
     /// The table of an index, or `None` for any other relation.
     fn indexed_table(&self) -> Option<u32>;
+    /// Whether PostgreSQL's own access method keeps the rows of a table.
+    fn is_heap(&self) -> bool;
     /// The length of the main fork in pages.
     fn blocks(&self) -> Result<u32, PgError>;
     /// The same relation as one of the kind `R`, or the error 42809 for a relation of another kind.
@@ -186,6 +188,12 @@ impl RelFields for HostRel {
     #[inline]
     fn indexed_table(&self) -> Option<u32> {
         RelFacts::of(self).table
+    }
+
+    #[inline]
+    fn is_heap(&self) -> bool {
+        // SAFETY: as in `kind`.
+        unsafe { (*(*self.as_ptr().cast::<pg::RelationData>()).rd_rel).relam == pg::HEAP_TABLE_AM_OID }
     }
 
     fn blocks(&self) -> Result<u32, PgError> {

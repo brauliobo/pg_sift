@@ -1,12 +1,19 @@
 use sift_host::SiftError;
 use sift_page::{ByteSink, ByteSource};
 
+use crate::segment::attributes::AttributeState;
+
 /// What a write borrows from its caller.
 pub trait Workspace {
     type Spool: Spool;
 
     /// Bytes the write may hold in memory.
     fn budget(&self) -> usize;
+
+    /// Minimum document frequency for considering grouped postings.
+    fn grouped_min_df(&self) -> u32 {
+        crate::posting::SIFT_GROUPED_MIN_DF as u32
+    }
 
     /// Temporary bytes that stay in memory up to `memory`. They are read in any order.
     fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError>;
@@ -21,6 +28,18 @@ pub trait Workspace {
 
     fn docs_written(&self, _done: u64) -> Result<(), SiftError> {
         Ok(())
+    }
+
+    /// Reads the stored columns of rows of a table page that came without them: all rows of a column, then the next.
+    /// A state that is left as it is means that the row cannot be read.
+    fn read_attributes(
+        &self,
+        _block: u32,
+        _offsets: &[u16],
+        _values: &mut [i64],
+        _states: &mut [AttributeState],
+    ) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: documents without the columns stored beside them"))
     }
 }
 

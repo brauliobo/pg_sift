@@ -1,8 +1,10 @@
 use sift_abi::pg::BLCKSZ;
+use sift_abi::varint::{put_varint, zigzag};
 use sift_host::SiftError;
 use sift_page::{ByteSink, PageSink};
 
 use super::postings::ReadRecord;
+use super::runs::RunInfo;
 use super::segment::RECORD_PIECE;
 use super::segment::SegmentWriter;
 use super::workspace::Workspace;
@@ -102,15 +104,15 @@ impl<K: PageSink, W: Workspace> Output for SegmentOutput<'_, '_, K, W> {
 /// Writes a run: each number as a difference to the one before, and an empty term at the end.
 pub(super) struct RunOutput<S> {
     bytes: S,
-    fields: usize,
+    info: RunInfo,
     buf: Vec<u8>,
     limit: usize,
     last: u64,
 }
 
 impl<S: ByteSink> RunOutput<S> {
-    pub(super) fn new(bytes: S, fields: usize, budget: usize) -> Self {
-        Self { bytes, fields, buf: Vec::new(), limit: (budget / 16).clamp(BLCKSZ, RUN_BUFFER), last: 0 }
+    pub(super) fn new(bytes: S, info: RunInfo, budget: usize) -> Self {
+        Self { bytes, info, buf: Vec::new(), limit: (budget / 16).clamp(BLCKSZ, RUN_BUFFER), last: 0 }
     }
 
     pub(super) fn finish(mut self) -> Result<S, SiftError> {
@@ -138,7 +140,16 @@ impl<S: ByteSink> RunOutput<S> {
 
 impl<S: ByteSink> Output for RunOutput<S> {
     fn docs(&mut self, docs: &DocBatch<'_>) -> Result<(), SiftError> {
-        encode_dump_docs(&mut self.last, docs.keys, docs.lengths, docs.field_lengths, self.fields, &mut self.buf);
+        let RunInfo { fields, attributes: layout, .. } = self.info;
+        for (i, (key, length)) in docs.keys.chunks(1).zip(docs.lengths.chunks(1)).enumerate() {
+            let field_lengths = &docs.field_lengths[i * fields..][..fields];
+            encode_dump_docs(&mut self.last, key, length, field_lengths, fields, &mut self.buf);
+            if let Some(attributes) = docs.attributes {
+                let values = &attributes.values[i * layout.columns()..];
+                self.buf.push(attributes.nulls[i]);
+                layout.with_value(attributes.nulls[i]).for_each(|c| put_varint(&mut self.buf, zigzag(values[c])));
+            }
+        }
         self.flush_full()
     }
 

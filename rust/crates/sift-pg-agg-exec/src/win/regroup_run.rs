@@ -2,10 +2,13 @@ use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize, getBaseType,
-    invariant_check, list_iter_ptr, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pg_type_len_byval,
-    pwt_pg_entry, pwt_type, sift_collate_is_c, sift_rs_own, varstr_cmp,
+    invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pg_type_len_byval, pwt_pg_entry,
+    pwt_type, sift_collate_is_c, varstr_cmp,
 };
-use crate::abi::vec::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
+use crate::abi::vec::{
+    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
+    make_strview,
+};
 use crate::c::sift_host_limit_get;
 use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
 use crate::host::{
@@ -21,24 +24,24 @@ use crate::win::partsort::{
     CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE,
 };
 use crate::win::plan_node::window_keep;
-use crate::win::regroup::{
-    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits, sift_rs_win_rg_memory_batch,
-    sift_rs_win_rg_new, sift_rs_win_rg_push_row, sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers,
-};
+use crate::win::regroup::drain_to_spill;
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put, sift_win_spill_read,
     sift_win_spill_sort,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::NUMERICOID;
-use sift_agg_exec::win::regroup::WinRegroup;
+use sift_agg_exec::win::regroup::{RegroupOrdKey, WinRegroup, regroup_fits, seal_cell_states};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const RG_MAX_ROWS: i64 = (PG_MAX_ALLOC_SIZE / 16) as i64;
@@ -92,11 +95,11 @@ struct Regroup {
     ovalid: [[u64; VEC_WORDS]; SIFT_AGG_MAX_COLS],
     onan: [[u64; VEC_WORDS]; SIFT_AGG_MAX_COLS],
     ovec: *mut CSiftVec,
-    otag: *mut u64,
+    otag: [u64; VEC_LEN],
 }
-pub unsafe fn sift_win_regroup_fits(
-    input: *const CSiftAggInput,
-    vars: *const sift_abi::PgList,
+pub fn sift_win_regroup_fits(
+    input: &CSiftAggInput,
+    vars: PgListRef<'_, c_void>,
     n_part: c_int,
     rows: f64,
     groups: f64,
@@ -106,8 +109,8 @@ pub unsafe fn sift_win_regroup_fits(
     unsafe {
         pwt_pg_entry(|| {
             let mut inp = *input;
-            for v in list_iter_ptr::<u8>(vars.cast()) {
-                let _ = c_try(|| sift_agg_input_add_var(&raw mut inp, v.cast()))?;
+            for v in vars.iter().flatten() {
+                let _ = c_try(|| sift_agg_input_add_var(&raw mut inp, v.as_ptr().cast()))?;
             }
             if (inp.ncols as usize) >= SIFT_AGG_MAX_COLS {
                 return Ok(false);
@@ -116,7 +119,7 @@ pub unsafe fn sift_win_regroup_fits(
             for i in 0..(inp.ncols as usize) {
                 types[i] = inp.col[i].r#type;
             }
-            Ok(sift_rs_win_rg_fits(types.as_ptr(), inp.ncols, n_part, rows, groups, keep, max_bytes))
+            Ok(regroup_fits(&types[..inp.ncols as usize], n_part.max(0) as usize, rows, groups, keep, max_bytes))
         })
     }
 }
@@ -131,13 +134,7 @@ fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
         unsafe { c_try(|| getBaseType(typid)) }
     }
 }
-unsafe fn part_key_value(
-    g: &mut Regroup,
-    k: usize,
-    v: &CSiftVec,
-    r: usize,
-    is_null: *mut bool,
-) -> Result<i64, SiftError> {
+fn part_key_value(g: &mut Regroup, k: usize, v: &CSiftVec, r: usize, is_null: &mut bool) -> Result<i64, SiftError> {
     unsafe {
         let gk = *g.genkeys.add(k);
         if gk.is_null() {
@@ -192,7 +189,7 @@ fn genkey_total_bytes(g: &Regroup) -> u64 {
         b
     }
 }
-fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
+fn ensure_room(g: &mut Regroup, bytes: u64) -> Result<bool, SiftError> {
     unsafe {
         let rg = &mut *g.rs;
         if rg.has_row_room(bytes) {
@@ -234,7 +231,7 @@ fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
+fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
     unsafe {
         let mut ps: CSiftWinPsSpec = FromZeros::new_zeroed();
         ps.ncols = g.spec.ncols;
@@ -266,9 +263,9 @@ unsafe fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
             out_ord[np + k] = ok;
         }
         ps.ord = ord_arr;
-        let sp = c_try(|| sift_win_spill_begin(g.cx, &raw const ps, g.spec.max_bytes))?;
+        let sp = c_try(|| sift_win_spill_begin(McxtRef::from_raw(g.cx), &ps, g.spec.max_bytes))?;
         g.sp = sp;
-        drain_to_spill(&mut *g.rs, |tag, states, cells| sift_win_spill_put(sp, tag, states, cells))?;
+        drain_to_spill(&mut *g.rs, |tag, states, cells| sift_win_spill_put(&mut *sp, tag, states, cells))?;
         free_genkeys(g)?;
         if !g.data_cx.is_null() {
             c_try(|| MemoryContextReset(g.data_cx))?;
@@ -279,16 +276,18 @@ unsafe fn start_spill(g: &mut Regroup) -> Result<(), SiftError> {
 fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
     unsafe {
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
-        let mut cell = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
+        let mut cell = [&[][..]; SIFT_AGG_MAX_COLS];
         for (c, v) in opt_slice(b.col, g.spec.ncols.max(0) as usize).iter().enumerate() {
             state[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
-            cell[c] = v.data_mut_ptr().cast::<c_char>().add(r * g.esz[c]);
+            if state[c] == SIFT_CELL_STATE_VALUE {
+                cell[c] = opt_slice(v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
+            }
         }
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
-        sift_win_spill_put(g.sp, tag, state.as_ptr(), cell.as_ptr())
+        sift_win_spill_put(&mut *g.sp, tag, &state, &cell)
     }
 }
-unsafe fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
+fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
     unsafe {
         let gkb = genkey_total_bytes(g);
         if g.sp.is_null() && !ensure_room(g, gkb)? {
@@ -298,39 +297,50 @@ unsafe fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
             return spill_row(g, b, r);
         }
         let np = g.spec.n_part.max(0) as usize;
-        for k in 0..np {
-            let sl = *g.spec.part_slot.add(k) as usize;
-            let val = part_key_value(g, k, &*b.col.add(sl), r, g.nulls.add(k))?;
-            *g.key.add(k) = val;
+        let keys = opt_slice_mut(g.key, np);
+        let nulls = opt_slice_mut(g.nulls, np);
+        for (k, &slot) in opt_slice(g.spec.part_slot, np).iter().enumerate() {
+            keys[k] = part_key_value(g, k, &*b.col.add(slot as usize), r, &mut nulls[k])?;
         }
+        let nc = g.spec.ncols.max(0) as usize;
         let mut states = [0u8; SIFT_AGG_MAX_COLS];
-        let mut cells = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
-        let mut copied = [0u64; SIFT_AGG_MAX_COLS];
+        let mut cells = [&[][..]; SIFT_AGG_MAX_COLS];
+        let mut strings = [&[][..]; SIFT_AGG_MAX_COLS];
+        let mut copied = [[0u8; size_of::<u64>()]; SIFT_AGG_MAX_COLS];
         let mut extra_datum = 0u64;
-        for (c, v) in opt_slice(b.col, g.spec.ncols.max(0) as usize).iter().enumerate() {
-            states[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
-            if states[c] == SIFT_CELL_STATE_VALUE && g.spec.vtype[c] == SVEC_DATUM && !g.typbyval[c] {
+        for (c, (v, dst)) in opt_slice(b.col, nc).iter().zip(&mut copied).enumerate() {
+            let view = VecView::with_len(v, r + 1);
+            states[c] = vec_state_at(&view, r);
+            if states[c] != SIFT_CELL_STATE_VALUE {
+                continue;
+            }
+            if g.spec.vtype[c] == SVEC_STRVIEW {
+                strings[c] = view.str_at(r);
+            } else if g.spec.vtype[c] == SVEC_DATUM && !g.typbyval[c] {
                 let d_in = ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r));
                 let tl = i32::from(g.typlen[c]);
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.data_cx);
+                let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.data_cx);
                 let cp = datum_copy_try(d_in, false, tl);
-                drop(_old_mcxt);
-                copied[c] = cp?;
-                cells[c] = (&raw const copied[c]).cast();
-                extra_datum += c_try(|| datumGetSize(copied[c], false, tl))? as u64;
+                drop(old_mcxt);
+                let datum = cp?;
+                *dst = datum.to_ne_bytes();
+                cells[c] = dst;
+                extra_datum += c_try(|| datumGetSize(datum, false, tl))? as u64;
             } else {
-                cells[c] = v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]);
+                cells[c] = opt_slice(v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
             }
         }
-        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
-        if !sift_rs_win_rg_push_row(g.rs, tag, g.key, g.nulls, gkb, states.as_ptr(), cells.as_ptr(), extra_datum) {
+        let rg = &mut *g.rs;
+        let Some(gid) = rg.group_of(keys, nulls, gkb) else {
             start_spill(g)?;
-            spill_row(g, b, r)?;
-        }
+            return spill_row(g, b, r);
+        };
+        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
+        rg.push_row(tag, gid, &states[..nc], &cells[..nc], &strings[..nc], extra_datum);
     }
     Ok(())
 }
-unsafe fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
+fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
     unsafe {
         let mut b: CSiftAggBatch = FromZeros::new_zeroed();
         let next_fn = sift_pg_base::guard::require_cb((*g.inp).next, "next")?;
@@ -346,7 +356,7 @@ unsafe fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
             c_try(|| MemoryContextReset(g.tmp_cx))?;
         }
         if !g.sp.is_null() {
-            c_try(|| sift_win_spill_sort(g.sp))?;
+            c_try(|| sift_win_spill_sort(&mut *g.sp))?;
         } else {
             (*g.rs).sort_by_partition();
         }
@@ -356,31 +366,66 @@ unsafe fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
 fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
     unsafe {
         c_try(|| MemoryContextReset(g.spill_cx))?;
-        let mut o = CSiftWinSpillOut { cx: g.spill_cx, col: g.obuf, state: g.ostate, tag: g.otag, peer: g.spill_peer };
+        let o = CSiftWinSpillOut {
+            cx: g.spill_cx,
+            col: g.obuf,
+            state: g.ostate,
+            tag: g.otag.as_mut_ptr(),
+            peer: g.spill_peer,
+        };
         let nkeys = (g.spec.n_part + g.spec.n_ord) as usize;
         for (dst, src) in opt_slice_mut(o.peer, nkeys).iter_mut().zip(opt_slice_mut(g.opeer, nkeys)) {
             *dst = src.as_mut_ptr();
         }
-        let m = u32::from(c_try(|| sift_win_spill_read(g.sp, VEC_LEN as u16, &raw mut o))?);
-        sift_rs_win_rg_spill_peers(g.rs, o.peer.cast(), m, g.opart.as_mut_ptr());
+        let m = u32::from(c_try(|| sift_win_spill_read(&mut *g.sp, VEC_LEN as u16, &o))?);
+        let rg = &mut *g.rs;
+        let mut cols = [&[][..]; SIFT_AGG_MAX_COLS];
+        for (col, peer) in cols.iter_mut().zip(opt_slice(g.opeer, rg.n_part)) {
+            *col = &peer[..m as usize];
+        }
+        rg.advance_spill_peers(&cols[..rg.n_part], m as usize, &mut g.opart);
         Ok(m)
+    }
+}
+fn memory_batch(g: &mut Regroup) -> u32 {
+    unsafe {
+        let rg = &mut *g.rs;
+        let m = rg.nrows().saturating_sub(rg.pos).min(VEC_LEN);
+        let rows = &rg.order[rg.pos..rg.pos + m];
+        for c in 0..rg.ncols {
+            let states = opt_slice_mut(g.ostate[c], m);
+            if rg.types[c] == SVEC_STRVIEW {
+                let dst = g.obuf[c].cast::<CSiftStrView>();
+                for (i, &row) in rows.iter().enumerate() {
+                    let row = row as usize;
+                    states[i] = rg.valid[c][row];
+                    dst.add(i).write(if states[i] == SIFT_CELL_STATE_VALUE {
+                        make_strview(rg.str_bytes_at(c, row))
+                    } else {
+                        CSiftStrView::empty()
+                    });
+                }
+            } else {
+                for (i, &row) in rows.iter().enumerate() {
+                    let row = row as usize;
+                    states[i] = rg.valid[c][row];
+                    sift_pg_base::guard::write_slice(g.obuf[c].add(i * rg.esz[c]), rg.raw_cell_at(c, row));
+                }
+            }
+        }
+        for (i, &row) in rows.iter().enumerate() {
+            g.opart[i] = i64::from(rg.gids[row as usize]);
+            g.otag[i] = rg.tags[row as usize];
+        }
+        rg.pos += m;
+        m as u32
     }
 }
 unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let g = &mut *s.cast::<Regroup>();
-            let m = if !g.sp.is_null() {
-                spill_batch(g)?
-            } else {
-                sift_rs_win_rg_memory_batch(
-                    &mut *g.rs,
-                    g.obuf.as_ptr(),
-                    g.ostate.as_ptr(),
-                    g.opart.as_mut_ptr(),
-                    g.otag,
-                )
-            };
+            let m = if !g.sp.is_null() { spill_batch(g)? } else { memory_batch(g) };
             if m == 0 {
                 return Ok(false);
             }
@@ -388,16 +433,19 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
             let no = g.spec.n_ord.max(0) as usize;
             let ovecs = opt_slice_mut(g.ovec, nc + 1 + no);
             for c in 0..nc {
-                sift_rs_win_rg_seal_vec(
-                    g.obuf[c].cast(),
-                    g.ostate[c],
-                    m,
-                    g.spec.vtype[c],
-                    g.spec.scale[c],
-                    g.ovalid[c].as_mut_ptr(),
-                    g.onan[c].as_mut_ptr(),
-                    &raw mut ovecs[c],
-                );
+                let states = opt_slice(g.ostate[c], m as usize);
+                let (all_valid, has_nan) = seal_cell_states(states, &mut g.ovalid[c], &mut g.onan[c]);
+                ovecs[c] = CSiftVec::from_parts(CSiftVecParts {
+                    data: g.obuf[c],
+                    valid: if all_valid { ptr::null_mut() } else { g.ovalid[c].as_mut_ptr() },
+                    nan: if has_nan { g.onan[c].as_mut_ptr() } else { ptr::null_mut() },
+                    len: m as u16,
+                    all_valid,
+                    dense: true,
+                    r#type: g.spec.vtype[c],
+                    scale: g.spec.scale[c],
+                    ..Default::default()
+                })?;
             }
             ovecs[nc] = CSiftVec::from_parts(CSiftVecParts {
                 data: g.opart.as_mut_ptr().cast(),
@@ -426,7 +474,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
                 col: g.ovec,
                 masks: ptr::null(),
                 mask: ptr::null(),
-                tag: g.otag,
+                tag: g.otag.as_mut_ptr(),
                 raises: ptr::null(),
             };
             Ok(true)
@@ -468,16 +516,17 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
         });
     }
 }
-pub unsafe fn sift_win_regroup_over(
-    cx: *mut HostMemCtx,
-    src: *mut CSiftAggSource,
-    inp: *mut CSiftAggInput,
-    spec: *mut CSiftAggWindowSpec,
+pub fn sift_win_regroup_over(
+    cx: McxtRef<'_>,
+    src: PgRef<'_, CSiftAggSource>,
+    inp: &mut CSiftAggInput,
+    spec: &mut CSiftAggWindowSpec,
     max_bytes: u64,
 ) -> *mut CSiftAggSource {
+    let cx = cx.as_ptr();
+    let src = src.as_ptr();
     unsafe {
         pwt_pg_entry(|| {
-            let (inp, spec) = (&mut *inp, &mut *spec);
             let (nc, np, no) = (inp.ncols, spec.win.n_part, spec.win.n_ord);
             let (nc_u, np_u, no_u) = (nc.max(0) as usize, np.max(0) as usize, no.max(0) as usize);
             invariant_check(nc_u < SIFT_AGG_MAX_COLS && np >= 1, "window: too many columns or keys to put together")?;
@@ -522,22 +571,19 @@ pub unsafe fn sift_win_regroup_over(
             g.tmp_cx = mcxt_create_small(cx, c"sift win regroup tmp")?;
             g.spill_cx = mcxt_create_small(cx, c"sift win regroup spill")?;
             g.spec = rg;
-            g.key = mcxt_alloc(cx, np_u * size_of::<i64>())?.cast();
-            g.nulls = mcxt_alloc(cx, np_u)?.cast();
+            g.key = mcxt_alloc0(cx, np_u * size_of::<i64>())?.cast();
+            g.nulls = mcxt_alloc0(cx, np_u)?.cast();
             g.genkeys = mcxt_alloc0(cx, np_u * size_of::<*mut c_void>())?.cast();
             g.nan_code = mcxt_alloc0(cx, np_u * size_of::<u32>())?.cast();
             g.ord_cmp = mcxt_alloc0(cx, (no.max(1) as usize) * FMGR_INFO_SIZE)?.cast();
-            g.spill_peer = mcxt_alloc(cx, (np_u + no_u) * size_of::<*mut i64>())?.cast();
-            g.opeer = mcxt_alloc(cx, (np_u + no_u) * size_of::<[i64; VEC_LEN]>())?.cast();
-            g.ovec = mcxt_alloc(cx, (nc_u + 1 + no_u) * size_of::<CSiftVec>())?.cast();
-            g.otag = mcxt_alloc(cx, VEC_LEN * size_of::<u64>())?.cast();
-            let mut types = [0u32; SIFT_AGG_MAX_COLS];
+            g.spill_peer = mcxt_alloc0(cx, (np_u + no_u) * size_of::<*mut i64>())?.cast();
+            g.opeer = mcxt_alloc0(cx, (np_u + no_u) * size_of::<[i64; VEC_LEN]>())?.cast();
+            g.ovec = mcxt_alloc0(cx, (nc_u + 1 + no_u) * size_of::<CSiftVec>())?.cast();
             for c in 0..nc_u {
                 invariant_check(
                     sift_agg_exec::win::regroup::regroup_type_ok(rg.vtype[c]),
                     "window: a column of a type the partition regroup does not hold",
                 )?;
-                types[c] = rg.vtype[c];
                 g.esz[c] = width(rg.vtype[c]).ok_or_else(|| SiftError::invariant("invalid window vector type"))?;
                 if rg.vtype[c] == SVEC_DATUM && rg.typid[c] != 0 {
                     let bt = c_try(|| getBaseType(rg.typid[c]))?;
@@ -560,8 +606,8 @@ pub unsafe fn sift_win_regroup_over(
             let mut ords = Vec::with_capacity(no_u);
             for (k, ok) in opt_slice(rg.ord, no_u).iter().enumerate() {
                 let non_c = ok.collid != 0 && !c_try(|| sift_collate_is_c(ok.collid))?;
-                ords.push(CRegroupOrdKey {
-                    slot: ok.slot,
+                ords.push(RegroupOrdKey {
+                    slot: ok.slot as usize,
                     desc: ok.desc,
                     nulls_first: ok.nulls_first,
                     non_c_coll: non_c,
@@ -575,18 +621,20 @@ pub unsafe fn sift_win_regroup_over(
             }
             let max_r = sift_host_limit_get(c"win_regroup_rows".as_ptr(), RG_MAX_ROWS) as u64;
             let max_g = sift_host_limit_get(c"win_regroup_groups".as_ptr(), RG_MAX_GROUPS) as u64;
-            g.rs = sift_rs_win_rg_new(
-                types.as_ptr(),
-                nc,
-                np,
-                if ords.is_empty() { ptr::null() } else { ords.as_ptr() },
-                no,
-                rg.keep,
-                rg.max_bytes,
-                max_r,
-                max_g,
-            );
-            g.own = c_try(|| sift_rs_own(cx, g.rs.cast(), sift_rs_win_rg_drop))?;
+            let (rs, own) = pg_own_box(
+                cx,
+                WinRegroup::new(
+                    rg.vtype[..nc_u].to_vec(),
+                    np_u,
+                    ords,
+                    rg.keep,
+                    rg.max_bytes,
+                    max_r as usize,
+                    max_g as usize,
+                ),
+            )?;
+            g.rs = rs;
+            g.own = own.cast();
             g.src = CSiftAggSource {
                 next: Some(rg_next_cb),
                 skip: None,

@@ -82,7 +82,7 @@ impl CSiftWriteTarget {
         self.next = end;
         Ok(start)
     }
-    fn take(&mut self, want: u32, min: u32) -> Result<(u32, u32), SiftError> {
+    pub(crate) fn take(&mut self, want: u32, min: u32) -> Result<(u32, u32), SiftError> {
         if let Some(run) = self.take_spare(want, min) {
             return Ok(run);
         }
@@ -152,8 +152,14 @@ fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     let n = sw.nlocal.max(0) as usize;
     if n > 0 {
         let (blocks, pages) = (sw.local_blk, sw.local);
-        // SAFETY: the writer holds `n` pages that are not logged yet.
-        target(sw).log_pages(&blocks[..n], unsafe { sift_pg_base::guard::opt_slice_mut(pages, n * 8192) })?;
+        unsafe {
+            target(sw).log_pages(
+                blocks[..n]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &block)| (block, &*pages.cast::<sift_page::PageBytes>().add(i))),
+            )
+        }?;
         sw.nlocal = 0;
     }
     Ok(())

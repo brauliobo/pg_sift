@@ -7,9 +7,8 @@ use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs, progress_phase,
 };
 use crate::index_access::host::build::{
-    Bm25aRunMeta, bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_inv_write_tracked_try,
-    bm25a_build_merge_limits, bm25a_build_merge_to_run_try, bm25a_build_progress_mem,
-    bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
+    Bm25aRunMeta, bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_merge_limits,
+    bm25a_build_merge_to_run_try, bm25a_build_progress_mem, bm25a_build_shrink_runs_try,
 };
 use crate::index_access::host::system::{
     bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
@@ -152,18 +151,7 @@ pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
 pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64) {
     unsafe {
         let bs = &*(arg.cast::<BuildCtx<'_>>());
-        if !bs.scanned || bs.is_worker {
-            return;
-        }
-        crate::host::unwrap_or_raise(build_progress_write_rs(
-            bs.scanned,
-            bs.is_worker,
-            bs.write_docs,
-            bs.written,
-            bs.write_blocks,
-            docs,
-            false,
-        ));
+        crate::host::unwrap_or_raise(bs.write_progress(docs));
     }
 }
 unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
@@ -211,6 +199,70 @@ fn progress_written(bs: &mut BuildCtx<'_>, entry: &SiftSegEntry) -> Result<(), S
     bs.written += entry.ndocs;
     Ok(())
 }
+impl BuildCtx<'_> {
+    fn write_progress(&self, docs: u64) -> Result<(), SiftError> {
+        unsafe {
+            build_progress_write_rs(
+                self.scanned,
+                self.is_worker,
+                self.write_docs,
+                self.written,
+                self.write_blocks,
+                docs,
+                false,
+            )
+        }
+    }
+
+    fn segment_spec(&self, generation: u64) -> Result<sift_bm25::write::SegmentSpec, SiftError> {
+        use sift_bm25::segment::attributes::AttributeLayout;
+        let attributes = AttributeLayout::new(usize::from(self.attr_layout & 255), (self.attr_layout >> 8) as u8)?;
+        let large = unsafe { crate::seg_abi::seg_wt_bm25_f21(self.wt) };
+        let (format, fields) = crate::write::segment_format(large, self.cfg.nfields as usize, attributes);
+        Ok(sift_bm25::write::SegmentSpec {
+            generation,
+            format,
+            fields,
+            attributes,
+            positions: self.positions,
+            k1: self.sref.k1,
+            b: self.sref.b,
+        })
+    }
+
+    fn write_buffer(&mut self, generation: u64) -> Result<SiftSegEntry, SiftError> {
+        let spec = self.segment_spec(generation)?;
+        let driver = unsafe { &mut (*(*self.inv).rs).0 };
+        let report = |docs| self.write_progress(docs);
+        let work = crate::write::IndexWorkspace { budget: driver.budget, columns: None, progress: Some(&report) };
+        let pages = crate::write::TargetPages::new(unsafe { &*self.wt });
+        driver.write_to_segment(pages, spec, &work).map(|(entry, _)| entry.into())
+    }
+
+    fn write_runs(
+        &mut self,
+        group: core::ops::Range<usize>,
+        generation: u64,
+        budget: usize,
+    ) -> Result<SiftSegEntry, SiftError> {
+        let mut spec = self.segment_spec(generation)?;
+        crate::index_access::in_context(c"sift run merge", true, |_| unsafe {
+            let count = group.len();
+            let runs = self.runs[group].as_mut_ptr().cast();
+            let (raw, positions, _) = crate::runs::sift_rs_r3_runs_open_readers(runs, count as i32, budget)?;
+            let readers = sift_pg_base::guard::opt_slice_mut(raw, count);
+            let inputs = readers.iter_mut().map(|reader| reader.build_input()).collect::<Result<Vec<_>, _>>()?;
+            spec.positions = positions;
+            let report = |docs| self.write_progress(docs);
+            let work = crate::write::IndexWorkspace { budget, columns: None, progress: Some(&report) };
+            let pages = crate::write::TargetPages::new(&*self.wt);
+            let (entry, _) = sift_bm25::write::write_sorted_runs(inputs, pages, spec, &work)?;
+            crate::runs::entry::sift_runs_close(runs, count as i32)?;
+            Ok(entry.into())
+        })
+    }
+}
+
 pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     unsafe {
         let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
@@ -231,16 +283,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
             let inv_empty2 = bs.inv_empty();
             if !inv_empty2 {
                 let seg_gen = next_seg_gen(bs)?;
-                let mut entry = SiftSegEntry::default();
-                bm25a_build_inv_write_tracked_try(
-                    bs.inv,
-                    bs.wt,
-                    seg_gen,
-                    &bs.sref,
-                    &mut entry,
-                    progress_segment_cb,
-                    core::ptr::from_mut(bs).cast::<c_void>(),
-                )?;
+                let entry = bs.write_buffer(seg_gen)?;
                 bs.segs.push(entry);
                 progress_written(bs, &entry)?;
             }
@@ -332,17 +375,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
                 None => false,
             };
             if !wrote_parallel {
-                bm25a_build_runs_write_tracked_try(
-                    bs.runs[first..].as_mut_ptr(),
-                    n as i32,
-                    write_budget,
-                    bs.wt,
-                    seg_gen,
-                    &bs.sref,
-                    &mut entry,
-                    progress_segment_cb,
-                    core::ptr::from_mut(bs).cast::<c_void>(),
-                )?;
+                entry = bs.write_runs(first..first + n, seg_gen, write_budget)?;
             }
             for i in 0..n {
                 bm25a_pfree((bs.runs[first + i]).cast());

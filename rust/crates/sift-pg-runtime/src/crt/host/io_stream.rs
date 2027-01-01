@@ -29,6 +29,10 @@ fn max_extents() -> i32 {
 unsafe fn target<'a>(wt: *mut HostWriteTarget) -> &'a mut CSiftWriteTarget {
     unsafe { &mut *wt.cast() }
 }
+pub(super) fn with_target<T>(wt: &HostWriteTarget, f: impl FnOnce(&mut CSiftWriteTarget) -> T) -> T {
+    // SAFETY: the backend owns the live target. The operation cannot retain the borrow.
+    f(unsafe { target(wt.as_ptr()) })
+}
 /// Runs `f` on the target and raises its error with the name of the relation.
 ///
 /// # Safety
@@ -68,8 +72,8 @@ pub unsafe extern "C" fn sift_wt_index(wt: *const HostWriteTarget) -> *mut HostR
 pub unsafe extern "C" fn sift_wt_bm25_f21(wt: *const HostWriteTarget) -> bool {
     unsafe { wt.cast::<CSiftWriteTarget>().as_ref() }.is_some_and(has_64bit_text)
 }
-pub unsafe fn sift_wt_bulk_pages(wt: *mut HostWriteTarget, bytes: usize) {
-    unsafe { target(wt) }.bulk_pages = (bytes / 8192).clamp(1, 64) as u16;
+pub fn sift_wt_bulk_pages(wt: &HostWriteTarget, bytes: usize) {
+    with_target(wt, |wt| wt.bulk_pages = (bytes / sift_abi::pg::BLCKSZ).clamp(1, 64) as u16);
 }
 pub unsafe extern "C" fn sift_wt_expect(wt: *mut HostWriteTarget, bytes: u64) {
     unsafe { target(wt) }.expect = bytes / sift_abi::pg::BLCKSZ as u64;
@@ -77,8 +81,8 @@ pub unsafe extern "C" fn sift_wt_expect(wt: *mut HostWriteTarget, bytes: u64) {
 pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut HostWriteTarget) {
     unsafe { target(wt) }.paced = worker::sift_worker_paced();
 }
-pub unsafe fn sift_wt_charge(wt: *mut HostWriteTarget, pages: u64) {
-    if unsafe { target(wt) }.paced {
+pub fn sift_wt_charge(wt: &HostWriteTarget, pages: u64) {
+    if with_target(wt, |wt| wt.paced) {
         sift_f2_pace_pages(pages);
     }
 }
@@ -141,13 +145,13 @@ pub unsafe extern "C" fn sift_wt_reserve_below(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, page: *mut c_char) {
-    unsafe { on_target(wt, |wt| wt.put_page(&mut *page.cast(), blkno)) }
+    unsafe { on_target(wt, |wt| wt.put_page(&*page.cast(), blkno)) }
 }
 pub(crate) unsafe fn wt_write_page_try(wt: *mut HostWriteTarget, page: *mut c_char) -> Result<u32, SiftError> {
     unsafe {
         let wt = target(wt);
         let blk = wt.reserve(1)?;
-        wt.put_page(&mut *page.cast(), blk)?;
+        wt.put_page(&*page.cast(), blk)?;
         Ok(blk)
     }
 }

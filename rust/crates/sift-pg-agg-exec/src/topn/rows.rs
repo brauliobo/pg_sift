@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_agg_rows_new(
         let mut tupdesc = ptr::null_mut();
         sift_r3_rows_init_pg(
             cx,
-            spec,
+            spec_ref,
             r.base_typid.as_mut_ptr(),
             &mut r.text_items,
             &mut r.simd_key0,
@@ -297,8 +297,14 @@ pub unsafe fn sift_rs_agg_rows_update(
                     }
                     let r = &mut *r_ptr;
                     for (i, &kv) in kvecs.iter().enumerate() {
-                        (r.values[i], r.isnull[i]) =
-                            sift_r3_rows_key_datum(r.spec, r.base_typid[i], i as i32, kv, row, r.sbuf[i].as_mut_ptr())?;
+                        (r.values[i], r.isnull[i]) = sift_r3_rows_key_datum(
+                            &*r.spec,
+                            r.base_typid[i],
+                            i as i32,
+                            kv,
+                            row,
+                            r.sbuf[i].as_mut_ptr(),
+                        )?;
                     }
                     r.values[nkeys] = tids[row_u] | r.source;
                     r.isnull[nkeys] = false;

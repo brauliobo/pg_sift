@@ -13,15 +13,11 @@ use crate::par::wordsink::{
     sift_rs_par_words_drop, sift_rs_par_words_halted, sift_rs_par_words_new, sift_rs_par_words_out,
     sift_rs_par_words_refused, sift_rs_par_words_reset, sift_rs_par_words_sink,
 };
-use crate::pg::externs::{InterruptPending, MemoryContextReset, pfree, sift_rs_owned_drop};
+use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::win::carry::{
-    CSiftAggBatch, CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_drop, sift_rs_win_carry_put,
-    sift_rs_win_carry_take, sift_rs_win_carry_type_ok,
+    CSiftAggBatch, CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_put, sift_rs_win_carry_type_ok,
 };
-use crate::win::datebin::{CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal};
-use crate::win::winx::RsWinx;
-use crate::win::winx_exports::{Step, sift_rs_winx_drop, step};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -30,18 +26,9 @@ use sift_abi::handles::{SiftAggInput, SiftAggVexpr, SiftParGroupBatch, SiftParWo
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
+use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
-use sift_pg_sys::pg::ProcessInterrupts;
-#[inline]
-fn check_interrupts() -> Result<(), SiftError> {
-    unsafe {
-        if core::ptr::read_volatile(&raw const InterruptPending) != 0 {
-            c_try(|| ProcessInterrupts())?;
-        }
-    }
-    Ok(())
-}
 /* ---- SiftWinCarry ---- */
 #[repr(C)]
 #[derive(Debug)]
@@ -50,10 +37,14 @@ pub struct CSiftWinCarry {
     pub rs: *mut c_void,
 }
 pub unsafe extern "C" fn sift_win_carry_put(c: *mut CSiftWinCarry, b: *const CSiftAggBatch) {
-    unsafe { sift_rs_win_carry_put((*c).rs.cast(), b) };
+    unsafe { sift_rs_win_carry_put(&mut *(*c).rs.cast(), &*b) };
 }
-pub unsafe fn sift_win_carry_take(c: *mut CSiftWinCarry, tag: u64, v: *mut u64, n: *mut bool) -> bool {
-    unsafe { sift_rs_win_carry_take((*c).rs.cast(), tag, v.cast(), n) }
+pub unsafe fn sift_win_carry_take(c: &mut CSiftWinCarry, tag: u64, values: &mut [u64], nulls: &mut [bool]) -> bool {
+    unsafe {
+        c.rs.cast::<sift_agg_exec::win::carry::WinCarryTable>().as_mut().is_some_and(|table| {
+            table.take(tag, crate::guard::opt_slice_mut(values.as_mut_ptr().cast(), values.len()), nulls)
+        })
+    }
 }
 pub unsafe fn sift_win_carry_free(c: *mut CSiftWinCarry) {
     unsafe {
@@ -61,86 +52,6 @@ pub unsafe fn sift_win_carry_free(c: *mut CSiftWinCarry) {
             c_try(|| {
                 sift_rs_owned_drop((*c).own.cast());
                 pfree(c.cast());
-            })
-        });
-    }
-}
-/* ---- SiftWinx ---- */
-type WinxNextFn = unsafe extern "C" fn(*mut c_void, *mut CSiftWinxBatch) -> bool;
-type WinxEmitFn = unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal);
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftWinx {
-    own: *mut c_void,
-    rs: *mut c_void,
-    next: Option<WinxNextFn>,
-    src: *mut u8,
-    emit: Option<WinxEmitFn>,
-    emit_arg: *mut c_void,
-}
-unsafe extern "C" fn winx_drop_cb(p: *mut c_void) {
-    unsafe { sift_rs_winx_drop(p.cast()) }
-}
-pub unsafe fn sift_winx_create(
-    cx: *mut HostMemCtx,
-    spec: &CSiftWinxSpec,
-    next: Option<WinxNextFn>,
-    src: *mut u8,
-    emit: Option<WinxEmitFn>,
-    emit_arg: *mut c_void,
-) -> *mut CSiftWinx {
-    unsafe {
-        pwt_pg_entry(|| {
-            let w = mcxt_alloc0(cx, size_of::<CSiftWinx>())?.cast::<CSiftWinx>();
-            let rs = Box::into_raw(crate::win::winx_exports::create(spec)?).cast();
-            (*w).rs = rs;
-            (*w).own = c_try(|| sift_rs_own(cx, rs, winx_drop_cb))?;
-            (*w).next = next;
-            (*w).src = src;
-            (*w).emit = emit;
-            (*w).emit_arg = emit_arg;
-            Ok(w)
-        })
-    }
-}
-pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
-    unsafe {
-        pwt_pg_entry(|| {
-            loop {
-                let w = &*w;
-                let state = &mut *w.rs.cast::<RsWinx>();
-                match step(state)? {
-                    Step::Done => return Ok(false),
-                    Step::Emit(tag, values) => {
-                        if let Some(emit) = w.emit {
-                            c_try(|| emit(w.emit_arg, tag, values.as_ptr()))?;
-                        }
-                        return Ok(true);
-                    }
-                    Step::NeedBatch => {
-                        state.batch.n = 0;
-                        state.pos = 0;
-                        check_interrupts()?;
-                        state.eof = match w.next {
-                            Some(next) => !c_try(|| next(w.src.cast(), &mut state.batch))?,
-                            None => true,
-                        };
-                    }
-                    Step::CheckInterrupts => check_interrupts()?,
-                }
-            }
-        })
-    }
-}
-pub unsafe fn sift_winx_stats(w: *const CSiftWinx) -> *const CSiftWinxStats {
-    unsafe { &raw const (*(*w).rs.cast::<RsWinx>()).st }
-}
-pub unsafe fn sift_winx_free(w: *mut CSiftWinx) {
-    unsafe {
-        pwt_pg_entry(|| {
-            c_try(|| {
-                sift_rs_owned_drop((*w).own.cast());
-                pfree(w.cast());
             })
         });
     }
@@ -333,7 +244,7 @@ pub unsafe fn sift_agg_pipe_level_of(
         if !cur.is_null() {
             return cur;
         }
-        crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::level_of(p, l))
+        crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::level_of(&mut *p, l))
     }
 }
 /// Adds the cells of a relation to the groups of a pipe.
@@ -348,7 +259,10 @@ pub unsafe fn pipe_cells(
 ) -> Result<(), SiftError> {
     unsafe {
         invariant_check(
-            crate::pipe::gate::sift_rs_pipe_bind_cells(p, fact, -1, ptr::null_mut()),
+            crate::pipe::gate::sift_rs_pipe_bind_cells(
+                &*p,
+                crate::guard::opt_slice(fact.cast(), crate::views::PipeView::new(&*p).nfact()),
+            ),
             "the cells of a relation reached a pipe whose rows go elsewhere than to its groups",
         )?;
         let (g, keys, args) = ((*p).group.cast(), (*p).keyvec.cast_const(), (*p).argvec.cast_const());
@@ -404,8 +318,9 @@ pub unsafe fn sift_win_carry_open(
             let cs = CSiftWinCarrySpec { nvars, slot: slots, typid: typids, max_bytes };
             let c = mcxt_alloc(cx, size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
             let c = &mut *c;
-            c.rs = sift_rs_win_carry_create(&cs);
-            c.own = c_try(|| sift_rs_own(cx, c.rs, sift_rs_win_carry_drop))?;
+            let (rs, own) = pg_own_box(cx, sift_rs_win_carry_create(&cs))?;
+            c.rs = rs.cast();
+            c.own = own.cast();
             Ok(c)
         })
     }

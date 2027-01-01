@@ -192,7 +192,7 @@ unsafe fn atom_clause(
             c.ok = false;
             return Ok(ptr::null_mut());
         }
-        let nt = sift_rs_un_path_expand_atom(&spec, 0, neg, terms.as_mut_ptr(), 4);
+        let nt = sift_rs_un_path_expand_atom(&spec, 0, neg, &mut terms[..4]);
         if nt < 0 {
             c.ok = false;
             return Ok(ptr::null_mut());
@@ -315,99 +315,96 @@ fn parse_filter_ast(
         Ok(idx)
     }
 }
-unsafe fn path_clauses(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgList, SiftError> {
-    unsafe {
-        let args = func_args(e)?;
-        let mut silent = true;
-        if call_func(e)? == F_JSONB_PATH_EXISTS {
-            if list_len(args.cast())? != 4 {
-                return Ok(ptr::null_mut());
-            }
-            let arg = node_inspect(strip_relabel(list_nth(args.cast(), 3)?.cast())?.cast())?;
-            if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
-                return Ok(ptr::null_mut());
-            }
-            silent = arg.u64s[0] != 0;
-            let mut vr = requests::JsonPath::default();
-            vr.i32s[0] = 10;
-            vr.arg0 = list_nth(args.cast(), 2)?;
-            let vo = vr.execute()?;
-            c.vars = vo.arg0;
-            c.ok = vo.u64s[0] != 0;
-        }
-        let Some((jp, hdr)) = call_path(e)? else {
-            return Ok(ptr::null_mut());
-        };
-        if !c.ok {
+fn path_clauses(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgList, SiftError> {
+    let args = func_args(e)?;
+    let mut silent = true;
+    if call_func(e)? == F_JSONB_PATH_EXISTS {
+        if list_len(args.cast())? != 4 {
             return Ok(ptr::null_mut());
         }
-        c.strict = (hdr & JSONPATH_LAX) == 0;
-        let sz = jpi_size()?;
-        let mut any_buf = vec![0u8; sz];
-        let mut filt_buf = vec![0u8; sz];
-        let mut expr_buf = vec![0u8; sz];
-        let mut key = ptr::null_mut();
-        if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
+        let arg = node_inspect(strip_relabel(list_nth(args.cast(), 3)?.cast())?.cast())?;
+        if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
             return Ok(ptr::null_mut());
         }
-        let mut nr = requests::JsonPath::default();
-        nr.i32s[0] = 2;
-        nr.arg0 = any_buf.as_mut_ptr().cast();
-        nr.arg1 = filt_buf.as_mut_ptr().cast();
-        let no = nr.execute()?;
-        if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
-            return Ok(ptr::null_mut());
-        }
-        let mut hr = requests::JsonPath::default();
-        hr.i32s[0] = 3;
-        hr.arg0 = filt_buf.as_mut_ptr().cast();
-        if hr.execute()?.u64s[0] != 0 {
-            return Ok(ptr::null_mut());
-        }
-        c.keyed = !key.is_null();
-        let mut ar = requests::JsonPath::default();
-        ar.i32s[0] = 4;
-        ar.arg0 = filt_buf.as_mut_ptr().cast();
-        ar.arg1 = expr_buf.as_mut_ptr().cast();
-        let et = ar.execute()?.i32s[0];
-        let mut nodes = Vec::new();
-        let mut atoms = Vec::new();
-        let mut lits = Vec::new();
-        let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
-        drop((any_buf, filt_buf, expr_buf));
-        let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
-        let mut terms = vec![
-            PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] };
-            PATH_CNF_CLAUSES * PATH_CNF_TERMS
-        ];
-        let mut nclauses = 0i32;
-        if !c.ok
-            || root < 0
-            || !sift_rs_un_path_compile_cnf(SiftRsUnPathCompileCnfArgs {
-                nodes: &nodes,
-                atoms: &atoms,
-                root_idx: root,
-                strict: c.strict,
-                clause_offs_out: offs.as_mut_ptr(),
-                max_clauses: PATH_CNF_CLAUSES as i32,
-                terms_out: terms.as_mut_ptr(),
-                max_terms: terms.len() as i32,
-                nclauses_out: &mut nclauses,
-            })
-        {
-            c.ok = false;
-            return Ok(ptr::null_mut());
-        }
-        let mut out = ptr::null_mut();
-        for ci in 0..nclauses as usize {
-            let mut cl = ptr::null_mut();
-            for ti in offs[ci] as usize..offs[ci + 1] as usize {
-                cl = lappend(cl, term_to_expr(&terms[ti], &atoms, &lits)?)?;
-            }
-            out = lappend(out, cl)?;
-        }
-        Ok(out.cast())
+        silent = arg.u64s[0] != 0;
+        let mut vr = requests::JsonPath::default();
+        vr.i32s[0] = 10;
+        vr.arg0 = list_nth(args.cast(), 2)?;
+        let vo = vr.execute()?;
+        c.vars = vo.arg0;
+        c.ok = vo.u64s[0] != 0;
     }
+    let Some((jp, hdr)) = call_path(e)? else {
+        return Ok(ptr::null_mut());
+    };
+    if !c.ok {
+        return Ok(ptr::null_mut());
+    }
+    c.strict = (hdr & JSONPATH_LAX) == 0;
+    let sz = jpi_size()?;
+    let mut any_buf = vec![0u8; sz];
+    let mut filt_buf = vec![0u8; sz];
+    let mut expr_buf = vec![0u8; sz];
+    let mut key = ptr::null_mut();
+    if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
+        return Ok(ptr::null_mut());
+    }
+    let mut nr = requests::JsonPath::default();
+    nr.i32s[0] = 2;
+    nr.arg0 = any_buf.as_mut_ptr().cast();
+    nr.arg1 = filt_buf.as_mut_ptr().cast();
+    let no = nr.execute()?;
+    if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
+        return Ok(ptr::null_mut());
+    }
+    let mut hr = requests::JsonPath::default();
+    hr.i32s[0] = 3;
+    hr.arg0 = filt_buf.as_mut_ptr().cast();
+    if hr.execute()?.u64s[0] != 0 {
+        return Ok(ptr::null_mut());
+    }
+    c.keyed = !key.is_null();
+    let mut ar = requests::JsonPath::default();
+    ar.i32s[0] = 4;
+    ar.arg0 = filt_buf.as_mut_ptr().cast();
+    ar.arg1 = expr_buf.as_mut_ptr().cast();
+    let et = ar.execute()?.i32s[0];
+    let mut nodes = Vec::new();
+    let mut atoms = Vec::new();
+    let mut lits = Vec::new();
+    let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
+    drop((any_buf, filt_buf, expr_buf));
+    let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
+    let mut terms = vec![
+        PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] };
+        PATH_CNF_CLAUSES * PATH_CNF_TERMS
+    ];
+    let mut nclauses = 0i32;
+    if !c.ok
+        || root < 0
+        || !sift_rs_un_path_compile_cnf(SiftRsUnPathCompileCnfArgs {
+            nodes: &nodes,
+            atoms: &atoms,
+            root_idx: root,
+            strict: c.strict,
+            clause_offs_out: &mut offs,
+            max_clauses: PATH_CNF_CLAUSES as i32,
+            terms_out: &mut terms,
+            nclauses_out: &mut nclauses,
+        })
+    {
+        c.ok = false;
+        return Ok(ptr::null_mut());
+    }
+    let mut out = ptr::null_mut();
+    for ci in 0..nclauses as usize {
+        let mut cl = ptr::null_mut();
+        for ti in offs[ci] as usize..offs[ci + 1] as usize {
+            cl = lappend(cl, term_to_expr(&terms[ti], &atoms, &lits)?)?;
+        }
+        out = lappend(out, cl)?;
+    }
+    Ok(out.cast())
 }
 unsafe fn object_clauses(c: &mut PathCtx<'_>, obj: NodeOpt<'_>, jbv_sz: usize) -> Result<*mut PgNode, SiftError> {
     let mut it = jb_iter_init(obj.as_ptr())?;
@@ -552,7 +549,7 @@ unsafe fn int_parts(c: &PathCtx<'_>, ints: PgListRef<'_, sift_pg_sys::pg::Node>)
         for (i, item) in ints_iter.enumerate() {
             raw[i] = node_inspect(item)?.u64s[0] as i64;
         }
-        let nv = sift_rs_un_path_validate_ints(raw.as_ptr(), n, typ, SIFT_AGG_XPARTS as i32, valid.as_mut_ptr());
+        let nv = sift_rs_un_path_validate_ints(&raw[..n as usize], typ, &mut valid[..SIFT_AGG_XPARTS]);
         if nv <= 0 {
             return Ok(ptr::null_mut());
         }

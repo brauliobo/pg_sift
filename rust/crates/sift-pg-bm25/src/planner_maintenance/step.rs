@@ -331,7 +331,7 @@ fn merge_segments(
             sift_wt_pace_worker(writer.as_ptr());
             for input in inputs {
                 vacuum_delay_point(false);
-                sift_wt_charge(writer.as_ptr(), input.bytes / BLCKSZ as u64);
+                sift_wt_charge(writer, input.bytes / BLCKSZ as u64);
             }
             sources
         })?;

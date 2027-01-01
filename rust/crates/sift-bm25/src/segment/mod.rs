@@ -1,3 +1,4 @@
+pub mod attributes;
 pub mod batch;
 pub mod header;
 pub mod live;

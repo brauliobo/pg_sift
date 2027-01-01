@@ -61,20 +61,99 @@ pub struct CSiftSipProbeState {
     pub reprobing: bool,
     pub op: *mut CSiftAdaptOp,
 }
-#[inline]
-unsafe fn sip_blocks_slice<'a>(sip: *const CSiftSipFilter, n_blocks: u32) -> &'a [u32] {
-    unsafe {
-        let ptr = sip.byte_add(SIP_HDR_BYTES).cast::<u32>();
-        opt_slice(ptr, (n_blocks as usize) * 8)
+#[derive(Debug)]
+pub struct SipBuilder<'a> {
+    header: &'a mut CSiftSipFilter,
+    words: &'a mut [u32],
+}
+
+impl<'a> SipBuilder<'a> {
+    /// # Safety
+    /// A non-null filter must be an unpublished allocation from sift_sip_create,
+    /// exclusively borrowed for the build. Its block array follows the padded header.
+    pub unsafe fn from_raw(sip: *mut CSiftSipFilter) -> Option<Self> {
+        unsafe {
+            let header = sip.as_mut()?;
+            let words = opt_slice_mut(sip.byte_add(SIP_HDR_BYTES).cast(), header.n_blocks as usize * 8);
+            Some(Self { header, words })
+        }
+    }
+
+    pub fn insert_i64(&mut self, key: i64) {
+        let f = &mut *self.header;
+        let min = f.min_key.get_mut();
+        *min = (*min).min(key);
+        let max = f.max_key.get_mut();
+        *max = (*max).max(key);
+        if *f.exact_open.get_mut() && !exact_keys_insert(&mut f.exact_keys, &mut f.n_exact, key) {
+            *f.exact_open.get_mut() = false;
+        }
+        self.insert(hash1(key as u64));
+    }
+
+    pub fn insert_hash(&mut self, hash: u64) {
+        *self.header.hash_only.get_mut() = true;
+        *self.header.exact_open.get_mut() = false;
+        self.insert(hash);
+    }
+
+    fn insert(&mut self, hash: u64) {
+        *self.header.n_inserted.get_mut() += 1;
+        sbbf_insert_words(self.words, self.header.n_blocks, hash);
     }
 }
-#[inline]
-unsafe fn sip_blocks_slice_mut<'a>(sip: *mut CSiftSipFilter, n_blocks: u32) -> &'a mut [u32] {
-    unsafe {
-        let ptr = sip.byte_add(SIP_HDR_BYTES).cast::<u32>();
-        opt_slice_mut(ptr, (n_blocks as usize) * 8)
+
+struct SipRead<'a> {
+    flags: u32,
+    header: &'a CSiftSipFilter,
+    words: &'a [u32],
+}
+
+impl<'a> SipRead<'a> {
+    /// # Safety
+    /// The header and trailing blocks stay initialized and immutable for this borrow.
+    unsafe fn from_raw(sip: *const CSiftSipFilter, require_ready: bool) -> Option<Self> {
+        unsafe {
+            let header = sip.as_ref()?;
+            let flags = header.state_flags.load(Ordering::Acquire);
+            if require_ready && flags & SIP_FLAG_READY == 0 {
+                return None;
+            }
+            let words = opt_slice(sip.byte_add(SIP_HDR_BYTES).cast(), header.n_blocks as usize * 8);
+            Some(Self { flags, header, words })
+        }
+    }
+
+    fn rate(&self) -> f64 {
+        sbbf_measure_fpr(self.words, self.header.n_blocks)
+    }
+
+    fn finish(&self) {
+        let f = self.header;
+        let n = f.n_inserted.load(Ordering::Relaxed);
+        let rate = if n == 0 { 0.0 } else { self.rate() };
+        let flags =
+            sip_finalize_flags(n, f.hash_only.load(Ordering::Relaxed), f.exact_open.load(Ordering::Relaxed), rate);
+        f.state_flags.store(flags, Ordering::Release);
+    }
+
+    fn merge_into(&self, dst: &CSiftSipFilter, words: &[AtomicU32]) {
+        for (dw, &sw) in words.iter().zip(self.words) {
+            if sw != 0 {
+                dw.fetch_or(sw, Ordering::Relaxed);
+            }
+        }
+        let src = self.header;
+        dst.min_key.fetch_min(src.min_key.load(Ordering::Relaxed), Ordering::Relaxed);
+        dst.max_key.fetch_max(src.max_key.load(Ordering::Relaxed), Ordering::Relaxed);
+        dst.n_inserted.fetch_add(src.n_inserted.load(Ordering::Relaxed), Ordering::Relaxed);
+        dst.exact_open.store(false, Ordering::Relaxed);
+        if src.hash_only.load(Ordering::Relaxed) {
+            dst.hash_only.store(true, Ordering::Relaxed);
+        }
     }
 }
+
 pub extern "C" fn sift_sip_budget_for_kb(work_mem_kb: u64) -> u64 {
     sip_budget_for_kb(work_mem_kb)
 }
@@ -106,79 +185,25 @@ pub unsafe extern "C" fn sift_sip_free(sip: *mut CSiftSipFilter) {
     }
 }
 pub unsafe extern "C" fn sift_sip_insert_i64(sip: *mut CSiftSipFilter, key: i64) {
-    let Some(f) = (unsafe { sip.as_mut() }) else {
-        return;
-    };
-    if key < f.min_key.load(Ordering::Relaxed) {
-        f.min_key.store(key, Ordering::Relaxed);
+    if let Some(mut builder) = unsafe { SipBuilder::from_raw(sip) } {
+        builder.insert_i64(key);
     }
-    if key > f.max_key.load(Ordering::Relaxed) {
-        f.max_key.store(key, Ordering::Relaxed);
-    }
-    if f.exact_open.load(Ordering::Relaxed) && !exact_keys_insert(&mut f.exact_keys, &mut f.n_exact, key) {
-        f.exact_open.store(false, Ordering::Relaxed);
-    }
-    f.n_inserted.store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
-    let n_blocks = f.n_blocks;
-    let blocks = unsafe { sip_blocks_slice_mut(sip, n_blocks) };
-    sbbf_insert_words(blocks, n_blocks, hash1(key as u64));
-}
-#[cfg(feature = "host-pg")]
-pub unsafe fn sift_sip_insert_hash(sip: *mut CSiftSipFilter, hash: u64) {
-    let Some(f) = (unsafe { sip.as_mut() }) else {
-        return;
-    };
-    f.hash_only.store(true, Ordering::Relaxed);
-    f.exact_open.store(false, Ordering::Relaxed);
-    f.n_inserted.store(f.n_inserted.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
-    let n_blocks = f.n_blocks;
-    let blocks = unsafe { sip_blocks_slice_mut(sip, n_blocks) };
-    sbbf_insert_words(blocks, n_blocks, hash);
 }
 pub unsafe extern "C" fn sift_sip_fpr(sip: *const CSiftSipFilter) -> f64 {
-    let Some(f) = (unsafe { sip.as_ref() }) else {
-        return 1.0;
-    };
-    let flags = f.state_flags.load(Ordering::Acquire);
+    let Some(filter) = (unsafe { SipRead::from_raw(sip, false) }) else { return 1.0 };
     let ready_exact = SIP_FLAG_READY | SIP_FLAG_HAS_EXACT;
-    if (flags & ready_exact) == ready_exact {
-        return 0.0;
-    }
-    let blocks = unsafe { sip_blocks_slice(sip, f.n_blocks) };
-    sbbf_measure_fpr(blocks, f.n_blocks)
+    if (filter.flags & ready_exact) == ready_exact { 0.0 } else { filter.rate() }
 }
 pub unsafe extern "C" fn sift_sip_finalize(sip: *mut CSiftSipFilter) {
-    let Some(f) = (unsafe { sip.as_ref() }) else {
-        return;
-    };
-    let n_ins = f.n_inserted.load(Ordering::Relaxed);
-    let rate =
-        if n_ins == 0 { 0.0 } else { sbbf_measure_fpr(unsafe { sip_blocks_slice(sip, f.n_blocks) }, f.n_blocks) };
-    let flags =
-        sip_finalize_flags(n_ins, f.hash_only.load(Ordering::Relaxed), f.exact_open.load(Ordering::Relaxed), rate);
-    f.state_flags.store(flags, Ordering::Release);
+    if let Some(filter) = unsafe { SipRead::from_raw(sip, false) } {
+        filter.finish();
+    }
 }
 pub unsafe extern "C" fn sift_sip_merge_atomic(dst: *mut CSiftSipFilter, src: *const CSiftSipFilter) {
-    let (Some(d_ref), Some(s_ref)) = (unsafe { dst.as_ref() }, unsafe { src.as_ref() }) else {
-        return;
-    };
-    let n_blocks = s_ref.n_blocks.min(d_ref.n_blocks);
-    let n_words = (n_blocks as usize) * 8;
-    let (d_words, s_words) = unsafe {
-        let d_ptr = dst.byte_add(SIP_HDR_BYTES).cast::<AtomicU32>();
-        (opt_slice(d_ptr, n_words), sip_blocks_slice(src, n_blocks))
-    };
-    for (dw, &sw) in d_words.iter().zip(s_words.iter()) {
-        if sw != 0 {
-            dw.fetch_or(sw, Ordering::Relaxed);
-        }
-    }
-    d_ref.min_key.fetch_min(s_ref.min_key.load(Ordering::Relaxed), Ordering::Relaxed);
-    d_ref.max_key.fetch_max(s_ref.max_key.load(Ordering::Relaxed), Ordering::Relaxed);
-    d_ref.n_inserted.fetch_add(s_ref.n_inserted.load(Ordering::Relaxed), Ordering::Relaxed);
-    d_ref.exact_open.store(false, Ordering::Relaxed);
-    if s_ref.hash_only.load(Ordering::Relaxed) {
-        d_ref.hash_only.store(true, Ordering::Relaxed);
+    unsafe {
+        let (Some(header), Some(filter)) = (dst.as_ref(), SipRead::from_raw(src, false)) else { return };
+        let words = opt_slice(dst.byte_add(SIP_HDR_BYTES).cast(), header.n_blocks as usize * 8);
+        filter.merge_into(header, words);
     }
 }
 pub unsafe extern "C" fn sift_sip_probe_granule(
@@ -188,11 +213,9 @@ pub unsafe extern "C" fn sift_sip_probe_granule(
     st: *mut CSiftSipStats,
 ) -> bool {
     unsafe {
-        let Some(f) = sip.as_ref() else {
+        let Some(SipRead { header: f, words: blocks, flags }) = SipRead::from_raw(sip, true) else {
             return true;
         };
-        let flags = f.state_flags.load(Ordering::Acquire);
-        let blocks = sip_blocks_slice(sip, f.n_blocks);
         let Some(keep) = sip_probe_granule_eval(SipProbeGranuleEvalArgs {
             flags,
             hash_only: f.hash_only.load(Ordering::Relaxed),
@@ -228,10 +251,10 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
     st: *mut CSiftSipStats,
 ) -> u16 {
     unsafe {
-        let (Some(f), Some(kv), st_opt) = (sip.as_ref(), keys.as_ref(), st.as_mut()) else {
+        let (Some(kv), st_opt) = (keys.as_ref(), st.as_mut()) else {
             return 0;
         };
-        if io_mask.is_null() {
+        if sip.is_null() || io_mask.is_null() {
             return 0;
         }
         let n = kv.len().min(VEC_LEN);
@@ -245,15 +268,13 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
             };
             (mask, ri)
         };
-        let flags = f.state_flags.load(Ordering::Acquire);
-        if (flags & SIP_FLAG_READY) == 0 {
+        let Some(SipRead { header: f, words: blocks, flags }) = SipRead::from_raw(sip, true) else {
             return record_rows(st_opt, rows_in, rows_in);
-        }
+        };
         if (flags & SIP_FLAG_EMPTY) != 0 {
             mask.fill(0);
             return record_rows(st_opt, rows_in, 0);
         }
-        let blocks = sip_blocks_slice(sip, f.n_blocks);
         if kv.ty() == SVEC_STRVIEW || kv.ty() == SVEC_DATUM {
             if (flags & SIP_FLAG_HAS_BLOOM) == 0 {
                 return record_rows(st_opt, rows_in, rows_in);

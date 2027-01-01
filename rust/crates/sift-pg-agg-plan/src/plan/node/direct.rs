@@ -1,7 +1,6 @@
 use crate::hooks::{
-    sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_key_expr_reset, sift_agg_par_node_summary,
-    sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip, sift_agg_star_close, sift_agg_star_one_pass,
-    sift_mem_allocset_create_export as sift_mem_allocset_create,
+    sift_agg_key_expr_reset, sift_agg_par_node_summary, sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip,
+    sift_agg_star_close, sift_agg_star_one_pass, sift_mem_allocset_create_export as sift_mem_allocset_create,
     sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_distinct_count,
     sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state,
 };
@@ -159,43 +158,13 @@ pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Resu
 }
 
 #[inline]
-pub(crate) fn first_new(
-    cx: NodeOpt<'_>,
-    desc: NodeOpt<'_>,
-    keys: NodeOpt<'_>,
-    half_hash: u64,
-) -> Result<Ptr, SiftError> {
-    Ok(unsafe {
-        c_try(|| {
-            sift_agg_first_new(
-                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.as_ptr().cast()),
-                desc,
-                &*keys.as_ptr().cast(),
-                half_hash,
-            )
-        })?
-    }
-    .cast())
-}
-
-#[inline]
-pub(crate) fn first_offer(first: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_agg_first_offer(first, slot)) }
-}
-
-#[inline]
-pub(crate) fn first_next(first: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<bool, SiftError> {
-    unsafe { c_try(|| sift_agg_first_next(first, slot)) }
-}
-
-#[inline]
 pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
     unsafe { c_try(|| if wide { crate::hooks::sift_agg_wide_overflow() } else { float_overflow_error() }) }
 }
 
 #[inline]
 pub(crate) fn rec_flush_ht(rec: Ptr, ht: Ptr, acc: Ptr, emit: Ptr, ctx: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), ht.cast(), acc.cast(), emit.cast(), ctx.cast())) }
+    unsafe { c_try(|| sift_rec_flush_ht(rec.cast(), &*ht.cast(), acc.cast(), emit.cast(), ctx.cast())) }
 }
 
 #[inline]

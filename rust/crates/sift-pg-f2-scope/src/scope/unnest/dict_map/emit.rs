@@ -4,9 +4,9 @@ use crate::f2::scope::unnest::dict_map::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
-    pipe_is_pure, pipe_run_host, sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
+    gather_rows, pipe_is_pure, pipe_run_host, sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
     sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan,
-    sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
+    sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather_nan,
 };
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec, CSiftVecParts};
 use core::mem::size_of;
@@ -269,21 +269,20 @@ unsafe fn resolve_2key_matches(
     }
 }
 #[inline]
-unsafe fn gather_fact_col(u: &CUnRun, fact: *const CSiftVec, slot: usize, m: u32) -> *mut CSiftVec {
+unsafe fn gather_fact_col(
+    u: &CUnRun,
+    fact: *const CSiftVec,
+    slot: usize,
+    m: u32,
+) -> Result<*mut CSiftVec, sift_host::SiftError> {
     unsafe {
         let len = slot + 1;
         let dst = opt_slice(u.em.out, len)[slot];
         let src = &opt_slice(fact, len)[slot];
-        sift_vec_gather(
-            dst,
-            opt_slice(u.em.out_valid, len)[slot],
-            opt_slice(u.em.out_data, len)[slot],
-            src,
-            u.em.pidx,
-            m,
-        );
-        sift_vec_gather_nan(dst, opt_slice(u.em.out_nan, len)[slot], src, u.em.pidx, m);
-        dst
+        gather_rows(dst, opt_slice(u.em.out_valid, len)[slot], opt_slice(u.em.out_data, len)[slot], src, u.em.pidx, m)?;
+        let nan = opt_slice(u.em.out_nan, len)[slot].cast::<[u64; VEC_WORDS]>();
+        sift_vec_gather_nan(dst.as_mut(), nan.as_mut(), src, opt_slice(u.em.pidx, m as usize))?;
+        Ok(dst)
     }
 }
 pub(crate) unsafe fn dict_emit_pairs_inner(
@@ -331,7 +330,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let nan_refused = opt_slice(u.em.nan_refused, em_ncols);
         for i in 0..em_ncols {
             if dm.fact_need[i] {
-                let out_i = gather_fact_col(u, fact, i, m);
+                let out_i = gather_fact_col(u, fact, i, m)?;
                 if nan_refused[i] && sift_rs_mask_has_nan((&*out_i).nan_ptr(), u.obs.mask.as_ptr(), u.obs.n_raw) {
                     return Err(crate::err_of_hint(
                         SiftStatus::ErrUnsupported,
@@ -354,28 +353,28 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             if u.eused[c] {
                 let slot = u.ncols as usize + c;
                 let len = slot + 1;
-                sift_vec_gather(
+                gather_rows(
                     opt_slice(u.em.out, len)[slot],
                     opt_slice(u.em.out_valid, len)[slot],
                     opt_slice(u.em.out_data, len)[slot],
                     &elems_s[c],
                     u.eidx,
                     m,
-                );
+                )?;
             }
         }
         for k in 0..(u.ntests as usize) {
             if u.flag_used[k] {
                 let slot = flag_slot(u, k);
                 let len = slot + 1;
-                sift_vec_gather(
+                gather_rows(
                     opt_slice(u.em.out, len)[slot],
                     opt_slice(u.em.out_valid, len)[slot],
                     opt_slice(u.em.out_data, len)[slot],
                     &u.flagv[k],
                     u.pidx,
                     m,
-                );
+                )?;
             }
         }
         let spec = &*u.spec;
@@ -426,7 +425,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             u_pg_un_emit_op(&mut u.em, 2, ptr::null(), ptr::null(), m, 0)?;
         }
         if u.row_slot >= 0 {
-            sift_un_emit_row_numbers(&mut u.em, m);
+            sift_un_emit_row_numbers(&u.em, m);
         }
         if u.obs.n_active == 0 {
             *handled_out = true;
@@ -488,7 +487,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 if !dm.dims[d].dim_1key {
                     let asl = dm.dims[d].attr_slot as usize;
                     if !dm.fact_need[asl] {
-                        let _ = gather_fact_col(u, fact, asl, m);
+                        gather_fact_col(u, fact, asl, m)?;
                     }
                 }
                 any_multi = true;

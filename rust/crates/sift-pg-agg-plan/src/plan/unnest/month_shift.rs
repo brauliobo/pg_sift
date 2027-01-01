@@ -50,7 +50,7 @@ fn match_date_var(expr: Expr<'_>, cols: &[CSiftAggCol], unit: u32) -> Option<Mon
     let index = usize::try_from(column(expr)? - 1).ok()?;
     let col = cols.get(index)?;
     // SAFETY: col is borrowed from the live input slice.
-    unsafe { sift_rs_un_is_plain_date_col(col) }.then_some(MonthColumn { unit, index })
+    sift_rs_un_is_plain_date_col(col).then_some(MonthColumn { unit, index })
 }
 fn match_month_trunc(expr: Expr<'_>, cols: &[CSiftAggCol]) -> Result<Option<MonthColumn>, SiftError> {
     let Some(call) = expr.and_then(PgRef::cast::<pg::FuncExpr>) else { return Ok(None) };
@@ -68,7 +68,7 @@ fn match_month_trunc(expr: Expr<'_>, cols: &[CSiftAggCol]) -> Result<Option<Mont
     let mut munit = 0;
     // SAFETY: The unit string belongs to this call and is freed after the lookup.
     let matched = unsafe {
-        let ok = sift_rs_un_month_unit_by_name(unit_str, &mut munit);
+        let ok = !unit_str.is_null() && sift_rs_un_month_unit_by_name(core::ffi::CStr::from_ptr(unit_str), &mut munit);
         mcxt_pfree(unit_str.cast())?;
         ok
     };
@@ -228,7 +228,7 @@ pub(super) unsafe fn month_expr_jexpr_inner(
         return Ok(None);
     };
     let pay = if let Some(attno) = m.variable {
-        let pay = unsafe { sift_rs_un_rdim_iv_pay(x, rdim, attno) };
+        let pay = sift_rs_un_rdim_iv_pay(x, rdim, attno);
         if pay < 0 {
             return Ok(None);
         }
@@ -267,7 +267,7 @@ fn extract_unit_month_inv(unit_node: Expr<'_>) -> Result<bool, SiftError> {
     let s = text_datum_to_cstr(value)?;
     // SAFETY: The unit string belongs to this call and is freed after the lookup.
     unsafe {
-        let ok = sift_rs_un_extract_unit_month_inv(s);
+        let ok = !s.is_null() && sift_rs_un_extract_unit_month_inv(core::ffi::CStr::from_ptr(s));
         mcxt_pfree(s.cast())?;
         Ok(ok)
     }

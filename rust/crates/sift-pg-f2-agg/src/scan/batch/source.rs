@@ -28,6 +28,7 @@ use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::leaf;
@@ -324,7 +325,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     sift_pg_base::guard::copy_opt(quals, ptr::addr_of_mut!(s.quals), 1);
                 }
                 let mut vctx = ptr::null_mut();
-                sift_pg_base::pg::error::pg_try(|e| sift_rs_vexpr_ctx_new(cx, &mut vctx, e))?;
+                sift_pg_base::pg::error::pg_try(|e| sift_rs_vexpr_ctx_new(McxtRef::from_raw(cx), &mut vctx, e))?;
                 s.vctx = vctx.cast();
                 let bm_bytes = VEC_WORDS * size_of::<u64>();
                 for i in 0..nc {

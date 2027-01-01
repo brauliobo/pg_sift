@@ -104,4 +104,6 @@ pub mod walk_verify_api;
 pub mod wbind;
 pub mod wmemo;
 pub mod wmemo_prefix_api;
+#[cfg(feature = "host-pg")]
+mod write;
 pub mod writer;

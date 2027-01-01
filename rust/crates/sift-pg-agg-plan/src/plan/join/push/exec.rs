@@ -542,7 +542,7 @@ fn push_explain(node_r: PgRef<'_, sys::Node>, es_r: PgRef<'_, sys::Node>) -> Res
         }
         if join_host::explainstate_analyze(es)? != 0 && st.ran {
             let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
-            sift_agg_explain_scan_stats(&raw const st.stats, &raw mut ex);
+            sift_agg_explain_scan_stats(&st.stats, &mut ex);
             join_host::ext::tail::explain_filter(es_r, &ex)?;
         }
         Ok(())

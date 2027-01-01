@@ -17,7 +17,7 @@ use sift_planner::tourn_sched::{
 };
 use std::sync::Mutex;
 static LAST_TOPN_STATS: Mutex<Option<SiftTournStats>> = Mutex::new(None);
-pub fn run_agg_explain(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_explain(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let scenario = fc_i32(fcinfo, 0)?;
     let fmt = fc_string(fcinfo, 1)?;
     let (_, v_null, nargs) = fc_arg(fcinfo, 2)?;
@@ -98,7 +98,7 @@ pub fn run_agg_explain(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, 
     let out = check_explain(verbose, fmt == "json", (&raw mut st).cast(), workers)?;
     Ok((str_to_text_datum(&out)?, false))
 }
-pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_topn(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo)?;
     let workers = fc_i32(fcinfo, 13)?;
     if !(1..=8).contains(&workers) {
@@ -238,7 +238,7 @@ pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> 
         let Some(w) = sift_rs_tourn_next(leader)? else {
             break;
         };
-        srf_put(rsi.cast(), &[i, w.tid + 1], &[false, false])?;
+        srf_put(rsi, &[i, w.tid + 1], &[false, false])?;
     }
     if let Ok(mut guard) = LAST_TOPN_STATS.lock() {
         *guard = Some(st);
@@ -259,7 +259,7 @@ fn range_bound(keys: &[(Vec<i64>, Vec<bool>)], col: usize, from: usize, to: usiz
     }
     b
 }
-pub fn run_topn_stats(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_topn_stats(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let st = LAST_TOPN_STATS.lock().ok().and_then(|g| *g).unwrap_or_default();
     let vals = [
         st.partitions_pruned,
@@ -271,11 +271,11 @@ pub fn run_topn_stats(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     let nulls = [false; 5];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_f64_order(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_f64_order(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let f = fc_f64(fcinfo, 0)?;
     Ok((f64_order_i64(f) as u64, false))
 }
-pub fn run_window_tail_tie(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_window_tail_tie(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let (vals, nulls) = read_i64_arr(fcinfo, 0)?;
     let gr = fc_i32(fcinfo, 1)?;
     if vals.is_empty() || gr <= 0 {
@@ -297,6 +297,6 @@ pub fn run_window_tail_tie(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u
         }
         zones.push(z);
     }
-    let idx = unsafe { sift_win_tail_tie_first(zones.as_ptr(), ng as u32) };
+    let idx = sift_win_tail_tie_first(&zones);
     Ok((u64::from(idx), false))
 }

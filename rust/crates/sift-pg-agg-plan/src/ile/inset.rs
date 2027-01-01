@@ -258,8 +258,9 @@ pub unsafe extern "C" fn sift_agg_text_cost(
         let sel =
             unsafe { planner::selectivity(planner::live(root)?, PgListRef::from_raw(quals.cast()), rw[0] as u32)? };
         let dc = dict_cost(text as *mut _, queries as *mut _)?;
-        Ok(unsafe {
-            crate::hooks::sift_rs_agg_text_cost_calc(tuples, g.granule_rows, sel, dc, g.cpu_operator_cost, touch)
-        })
+        let (cost, touched) =
+            sift_agg_exec::inset::text_bridge_cost(tuples, g.granule_rows, sel, dc, g.cpu_operator_cost);
+        unsafe { sift_pg_base::guard::write_opt(touch, touched) };
+        Ok(cost)
     })
 }

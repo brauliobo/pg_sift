@@ -1,12 +1,9 @@
-use crate::pg::externs::sift_par_host_pfree;
 use crate::win::datebin::CSiftWinxSpec;
 use crate::win::stream_abi::CSiftWinFrame;
-use crate::win::stream_step::{sift_window_free, sift_window_stats};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::c_int;
 use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
 use sift_agg_exec::win::plan::{
-    WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name,
-    winx_order_free, winx_value_oid_ok,
+    WinZoneEntry, win_parse_frame_options, win_tail_tie_first, winx_arg_oid_ok, winx_order_free, winx_value_oid_ok,
 };
 pub use sift_agg_exec::win_plan_exports_wire_types::{CSiftTournBound, CSiftWinZone};
 /// C-ABI mirror of `SiftTopNWinRow` (`src/agg/two/ffi.h`).
@@ -20,12 +17,7 @@ pub struct CSiftTopNWinRow {
     pub row_ord: u16,
     pub nulls: u8,
 }
-/* ---- Direct C-ABI exports (0 C lines!) ---- */
-pub unsafe fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32 {
-    if zones.is_null() || n <= 1 {
-        return 0;
-    }
-    let raw = unsafe { crate::guard::opt_slice(zones, n as usize) };
+pub fn sift_win_tail_tie_first(raw: &[CSiftWinZone]) -> u32 {
     let entries: Vec<WinZoneEntry> = raw.iter().map(|z| WinZoneEntry { max: z.max, has_null: z.has_null }).collect();
     win_tail_tie_first(&entries)
 }
@@ -33,18 +25,7 @@ pub fn sift_agg_winx_order_free(spec: &CSiftWinxSpec) -> bool {
     let kinds: Vec<u32> = spec.funcs.iter().map(|f| f.kind).collect();
     kinds.is_empty() || winx_order_free(spec.range_frame, &kinds)
 }
-/* ---- Window & Winx planning bridges ---- */
-pub unsafe fn sift_rs_winx_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
-    unsafe {
-        let Some(k) = (!name.is_null()).then(|| CStr::from_ptr(name).to_bytes()).and_then(winx_kind_by_name) else {
-            return false;
-        };
-        if let Some(dst) = kind_out.as_mut() {
-            *dst = k;
-        }
-        true
-    }
-}
+pub use sift_agg_exec::win::plan::win_prefix_func_ok as sift_rs_win_prefix_func_ok;
 pub fn sift_rs_winx_arg_oid_ok(oid: u32) -> bool {
     winx_arg_oid_ok(oid)
 }
@@ -81,27 +62,4 @@ pub fn sift_rs_win_parse_frame(
             exclude: desc.exclude,
         },
     ))
-}
-pub unsafe fn sift_rs_win_prefix_func_ok(name: *const c_char, rows_frame: bool) -> bool {
-    if name.is_null() {
-        return false;
-    }
-    win_prefix_func_ok(unsafe { CStr::from_ptr(name) }.to_bytes(), rows_frame)
-}
-/* ---- Top-N type checks & test tournament bridges ---- */
-/* ---- Window runner direct exports (`src/agg/par/ffi.h`) ---- */
-pub unsafe fn sift_agg_window_stats(r: *const *mut c_void) -> *const c_void {
-    if r.is_null() {
-        return core::ptr::null();
-    }
-    unsafe { sift_window_stats((*r).cast()).cast() }
-}
-pub unsafe fn sift_agg_window_close(r: *mut *mut c_void) {
-    if r.is_null() {
-        return;
-    }
-    unsafe {
-        sift_window_free((*r).cast());
-        sift_par_host_pfree(r.cast());
-    }
 }

@@ -1,14 +1,13 @@
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
-use crate::common::{vec_int_at, vec_is_valid};
-use crate::consts::{AGG_KEYS_ALL, SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
+use crate::consts::{AGG_KEYS_ALL, CMP_MAX_WORDS, SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact::{CompactGroups, sift_rs_group_compact_batch};
 use crate::group::compact_emit::{compact_key, compact_states, compact_text, compact_upsert, group_compact_free};
 use crate::group::dist_dict::sift_rs_group_dist_dict_filter;
-use crate::group::gid_compact::sift_rs_group_compact_gid_fold;
-use crate::group::gid_fold::{CCompactFoldFallback, CSliceFoldFallback, sift_rs_group_gid_fold_slice};
+use crate::group::gid_compact::{CompactInput, sift_rs_group_compact_gid_fold};
+use crate::group::gid_fold::{CSliceFoldFallback, sift_rs_group_gid_fold_slice};
 use crate::group::rec::CSiftAggStrIn;
 use crate::group::sets::{sift_rs_group_sets_parent, sift_rs_group_sets_plan, sift_rs_group_sets_pos};
 use crate::group::summary::sift_agg_group_bytes;
@@ -21,6 +20,7 @@ use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::SetIndex;
 use crate::spill::group::{group_slot_keys, group_slot_of};
+use crate::views::{BatchColumns, VecView};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -29,13 +29,14 @@ use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 pub unsafe fn group_dist_dict_rows_rs(
     g: &mut CSiftAggGroup,
     set: SetIndex,
     j: i32,
-    argvec: *const *mut CSiftVec,
+    input: crate::leaf::dist::DistinctInput<'_>,
     n: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -45,13 +46,13 @@ pub unsafe fn group_dist_dict_rows_rs(
             core::ptr::from_mut(g).cast(),
             g.set_ptr(set.ordinal() as usize).cast(),
             j,
-            argvec,
+            input.first,
             n,
             miss_rows.as_mut_ptr(),
             miss_slots.as_mut_ptr(),
         )?;
         for i in 0..n_miss as usize {
-            (sift_r3_dist_row_to_dist_pg(g, set, j, argvec, miss_rows[i], miss_slots[i]))?;
+            sift_r3_dist_row_to_dist_pg(g, set, input, miss_rows[i], &(*miss_slots[i]).key)?;
         }
         Ok(())
     }
@@ -99,7 +100,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
             let mut nulls = 0u64;
-            group_slot_keys(g, from, s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &mut nulls);
+            group_slot_keys(g, from, &s.key, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &mut nulls);
             let mut to_nulls = 0u64;
             for (k, &pk) in pos[..to_nk as usize].iter().enumerate() {
                 to_nulls |= ((nulls >> (pk as u32)) & 1) << k;
@@ -128,17 +129,6 @@ pub(crate) unsafe fn sets_fold_into_rs(
         Ok(())
     }
 }
-fn in_group_context(
-    cx: *mut sift_abi::HostMemCtx,
-    run: impl FnOnce() -> Result<(), sift_host::SiftError>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let result = run();
-        drop(_old_mcxt);
-        result
-    }
-}
 pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     use super::direct::try_pg;
     unsafe {
@@ -146,7 +136,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
             return Ok(());
         }
         g.fold_owed = false;
-        in_group_context(g.cx, || {
+        McxtRef::from_raw(g.cx).switch(|| {
             let fold = g.fold as usize;
             let fine = g.set_ptr(fold);
             let nsets = g.nsets() as usize;
@@ -222,7 +212,7 @@ pub(crate) unsafe fn native_group_compact_flush(
             return Ok(());
         }
         let spill_at = ((g.budget - g.dist_budget) / 4).min(sift_r3_sp_arena_limit());
-        in_group_context(g.cx, || {
+        McxtRef::from_raw(g.cx).switch(|| {
             let Some(c) = (*set).compact() else { return Ok(()) };
             let cap = if spill {
                 let denom = u64::from(g.stride) + size_of::<CSiftAggSlot64>() as u64 + 1;
@@ -248,19 +238,18 @@ pub(crate) unsafe fn native_group_compact_flush(
 }
 unsafe fn compact_state_fold_rs(
     g: &mut CSiftAggGroup,
-    a: *const CSiftAggCall,
+    input: CompactInput<'_>,
     state: *mut u64,
-    v: *const CSiftVec,
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (a_r, v_r) = (&*a, &*v);
-        if v_r.ty() == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
-            return host_result!(sift_rs_group_fold_row(g, a, state.cast(), v, ptr::null(), r));
+        let (a_r, v_r) = (input.call, input.vector);
+        if v_r.raw().ty() == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
+            return host_result!(sift_rs_group_fold_row(g, a_r, state.cast(), v_r.raw(), ptr::null(), r));
         }
-        if vec_is_valid(v_r, usize::from(r)) {
+        if v_r.is_valid(usize::from(r)) {
             if a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG {
-                let x = vec_int_at(v_r, usize::from(r));
+                let x = v_r.int_at(usize::from(r));
                 if a_r.arg.typid == INT8OID {
                     let s = ((i128::from(*state.add(2) as i64)) << 64) | i128::from(*state.add(1));
                     let sum = s.wrapping_add(i128::from(x));
@@ -270,7 +259,7 @@ unsafe fn compact_state_fold_rs(
                     *state.add(1) = (*state.add(1)).wrapping_add(x as u64);
                 }
             } else if a_r.kind == SAGG_MIN || a_r.kind == SAGG_MAX {
-                return fold_two_word_acc(g, a, state, v, r);
+                return fold_two_word_acc(g, a_r, state, v_r, r);
             }
             *state = (*state).wrapping_add(1);
         }
@@ -279,14 +268,14 @@ unsafe fn compact_state_fold_rs(
 }
 unsafe fn fold_two_word_acc(
     g: &mut CSiftAggGroup,
-    a: *const CSiftAggCall,
+    a: &CSiftAggCall,
     st_p: *mut u64,
-    v: *const CSiftVec,
+    v: VecView<'_>,
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut acc = Acc { n: *st_p as i64, v0: *st_p.add(1), v1: 0, aux: 0 };
-        host_result!(sift_rs_group_fold_row(g, a, &raw mut acc, v, ptr::null(), r))?;
+        host_result!(sift_rs_group_fold_row(g, a, &raw mut acc, v.raw(), ptr::null(), r))?;
         *st_p = acc.n as u64;
         *st_p.add(1) = acc.v0;
         Ok(())
@@ -296,29 +285,24 @@ unsafe fn compact_gid_fold_rs(
     c: &mut CompactGroups,
     g: &mut CSiftAggGroup,
     slots: &[usize],
-    argvec: *const *mut CSiftVec,
+    inputs: &[CompactInput<'_>],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gid_by_row = [0u32; VEC_LEN];
         let mut uniq = [0; VEC_LEN];
-        let n = slots.len();
-        let naggs = (&*g.spec).calls.len().max(1);
-        let mut fb = vec![CCompactFoldFallback { agg_idx: 0, wo: 0, is_f64_sum: false, all_valid: false }; naggs];
-        let n_fb = sift_rs_group_compact_gid_fold(c, g, slots, argvec, &mut gid_by_row, &mut uniq, &mut fb)?;
-        for item in fb.iter().take(n_fb) {
-            let j = item.agg_idx as usize;
-            let a = (*g.spec).calls.as_ptr().add(j);
-            let v = *argvec.add(j);
-            for k in 0..n {
+        let mut fallback = [0; CMP_MAX_WORDS];
+        let n_fb = sift_rs_group_compact_gid_fold(c, g, slots, inputs, &mut gid_by_row, &mut uniq, &mut fallback)?;
+        for &j in &fallback[..n_fb] {
+            let CompactInput { call: a, vector: v, offset } = inputs[j];
+            let float_sum = v.raw().ty() == SVEC_F64 && matches!(a.kind, SAGG_SUM | SAGG_AVG);
+            for k in 0..slots.len() {
                 let r = g.sel[k];
-                if !item.all_valid && !vec_is_valid(&*v, usize::from(r)) {
+                if !v.is_valid(usize::from(r)) {
                     continue;
                 }
-                let st_p = (&raw mut (&mut c.table.words_mut())
-                    [uniq[gid_by_row[usize::from(r)] as usize] + item.wo as usize])
-                    .cast::<u64>();
-                if item.is_f64_sum {
-                    crate::guard::call_host(|__eb| sift_rs_group_fold_row(g, a, st_p.cast(), v, ptr::null(), r, __eb))?;
+                let st_p = &raw mut c.table.words_mut()[uniq[gid_by_row[usize::from(r)] as usize] + offset];
+                if float_sum {
+                    host_result!(sift_rs_group_fold_row(g, a, st_p.cast(), v.raw(), ptr::null(), r))?;
                 } else {
                     fold_two_word_acc(g, a, st_p, v, r)?;
                 }
@@ -367,9 +351,9 @@ pub(crate) unsafe fn sift_rs_group_compact_flush(
 pub unsafe fn sift_rs_group_compact_batch_run(
     g: &mut CSiftAggGroup,
     set: SetIndex,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
+    bs: &CSiftBatchSel,
+    keyvec: BatchColumns<'_>,
+    argvec: BatchColumns<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let index = set;
@@ -383,19 +367,31 @@ pub unsafe fn sift_rs_group_compact_batch_run(
                 group_compact_flush_rs(g, index, action == 3)?;
                 Ok(false)
             }
-            4 => {
-                let Some(c) = (*set).compact_mut() else { return Ok(false) };
-                compact_gid_fold_rs(c, g, &slots[..usize::from(n)], argvec)?;
-                Ok(true)
-            }
             _ => {
                 let Some(c) = (*set).compact_mut() else { return Ok(false) };
-                for (k, &slot) in slots[..usize::from(n)].iter().enumerate() {
-                    let r = g.sel[k];
-                    for (j, &at) in c.state_at.iter().enumerate() {
-                        let Ok(at) = usize::try_from(at) else { continue };
-                        let state = &raw mut c.table.words_mut()[slot + at];
-                        compact_state_fold_rs(g, (*g.spec).calls.as_ptr().add(j), state, *argvec.add(j), r)?;
+                let calls = &*(*g.spec).calls;
+                let mut active = c.state_at.iter().enumerate().filter_map(|(j, &at)| {
+                    let offset = usize::try_from(at).ok()?;
+                    Some(argvec.column(j).map(|vector| CompactInput { call: &calls[j], vector, offset }))
+                });
+                let Some(first) = active.next() else { return Ok(true) };
+                let mut inputs = [first?; CMP_MAX_WORDS];
+                let mut count = 1;
+                for input in active {
+                    inputs[count] = input?;
+                    count += 1;
+                }
+                let inputs = &inputs[..count];
+                let slots = &slots[..usize::from(n)];
+                if action == 4 {
+                    compact_gid_fold_rs(c, g, slots, inputs)?;
+                } else {
+                    for (k, &slot) in slots.iter().enumerate() {
+                        let r = g.sel[k];
+                        for &input in inputs {
+                            let state = &raw mut c.table.words_mut()[slot + input.offset];
+                            compact_state_fold_rs(g, input, state, r)?;
+                        }
                     }
                 }
                 Ok(true)
@@ -423,15 +419,13 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                     let r = g.sel[k];
                     if group_row_takes_c(g, a, r) {
                         let acc = sift_r3_agg_set_ext(set, g.slots[k]).add(off);
-                        super::direct::try_pg(|| {
-                            crate::generic::exports::agg_gen_fold(
-                                g.r#gen,
-                                (j as i64) as core::ffi::c_int,
-                                acc.cast::<c_void>(),
-                                argvec.cast(),
-                                u64::from(r) as u16,
-                            );
-                        })?;
+                        crate::generic::eval::entries::agg_gen_fold_entry(
+                            &mut *g.r#gen,
+                            j as i32,
+                            &mut *acc.cast(),
+                            argvec.cast(),
+                            r,
+                        )?;
                     }
                 }
             } else {

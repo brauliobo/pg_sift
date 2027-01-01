@@ -9,7 +9,7 @@ pub use sift_pg_agg_exec::distinct_key::{
 };
 pub use sift_pg_agg_exec::expr_str::{sift_vx_out_init, sift_vx_strview};
 pub use sift_pg_agg_exec::filter_eval::{sift_clause_eval, sift_in_set_build};
-pub use sift_pg_agg_exec::gather::{sift_gather_width, sift_vec_gather};
+pub use sift_pg_agg_exec::gather::{gather_rows, sift_gather_width};
 pub use sift_pg_agg_exec::gen_eval::entries::renumber_vars_entry;
 pub use sift_pg_agg_exec::gen_exports::{
     agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound, sift_agg_gen_compile,
@@ -32,6 +32,4 @@ pub use sift_pg_agg_exec::misc::{
 };
 pub use sift_pg_agg_exec::periodic::{sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges};
 pub use sift_pg_agg_exec::safety::{agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe};
-pub use sift_pg_agg_exec::text::{
-    sift_rs_agg_search_key_first_cmp, sift_rs_agg_text_cost_calc, sift_rs_text_recheck_page, sift_rs_text_union_pick,
-};
+pub use sift_pg_agg_exec::text::{sift_rs_text_recheck_page, sift_rs_text_union_pick};

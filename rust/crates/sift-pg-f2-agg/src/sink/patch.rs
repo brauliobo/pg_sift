@@ -579,7 +579,7 @@ unsafe fn put_patch(
             set_valid_bit(v_valid, ju, !isnull);
             return Ok(());
         }
-        sift_f2_pull_put_nan(p, col, u32::from(j), isnull, tag);
+        sift_f2_pull_put_nan(p, col, u32::from(j), isnull, tag)?;
         let nan_ptr = opt_slice(pf::<*const *mut u64>(p, OFF_NAN), idx + 1)[idx];
         if tag != 0 && tag != SIFT_COLTAG_JNULL && !(!nan_ptr.is_null() && tag == SIFT_COLTAG_UNSURE) {
             pull_unholdable_impl(p.cast())?;

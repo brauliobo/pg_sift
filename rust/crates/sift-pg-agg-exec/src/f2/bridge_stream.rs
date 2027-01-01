@@ -234,7 +234,13 @@ pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
         }
     }
 }
-pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut CSiftF2Pull, i: c_int, j: u32, isnull: bool, tag: u8) {
+pub unsafe fn sift_f2_pull_put_nan(
+    p_raw: *mut CSiftF2Pull,
+    i: c_int,
+    j: u32,
+    isnull: bool,
+    tag: u8,
+) -> Result<(), sift_host::SiftError> {
     let idx = i as usize;
     let word = (j >> 6) as usize;
     let bit = 1u64 << (j & 63);
@@ -242,18 +248,17 @@ pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut CSiftF2Pull, i: c_int, j: u32, is
         let p = &*p_raw.cast::<CSiftF2Pull>();
         let nan_p = *p.nan.add(idx);
         if nan_p.is_null() {
-            return;
+            return Ok(());
         }
         if isnull && tag == SIFT_COLTAG_UNSURE {
-            *nan_p.add(word) |= bit;
             let v = &mut *p.vec.add(idx);
-            if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() }) {
-                *v = next;
-            }
+            *v = CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() })?;
+            *nan_p.add(word) |= bit;
         } else {
             *nan_p.add(word) &= !bit;
         }
     }
+    Ok(())
 }
 const _: () = {
     assert!(size_of::<CSiftTidBridge>() == 240);

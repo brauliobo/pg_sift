@@ -43,7 +43,7 @@ pub struct CSiftAggPgExpr {
     pub nin: c_int,
     pub inputs: [CSiftAggPgIn; MAX_COLS],
     pub step: CSiftAggStep,
-    pub val_cache: *mut ValueCache,
+    pub val_cache: *mut ValueCache<'static>,
     pub coal: CSiftCoalescePlan,
     pub vals: [usize; VEC_LEN],
     pub isnull: [bool; VEC_LEN],

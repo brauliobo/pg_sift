@@ -31,8 +31,6 @@ pub mod regroup_run;
 #[cfg(feature = "host-pg")]
 pub mod rolling;
 #[cfg(feature = "host-pg")]
-pub mod spill;
-#[cfg(feature = "host-pg")]
 pub mod spill_run;
 #[cfg(feature = "host-pg")]
 pub mod stream;

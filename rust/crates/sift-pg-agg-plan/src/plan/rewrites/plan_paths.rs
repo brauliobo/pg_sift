@@ -62,9 +62,9 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
             (false, false, false, 0, 0, 0, 0)
         };
         let iu = !p.spec.ext.is_null() && (*p.spec.ext).unnest;
-        let open_ok = if ho && !hz { sift_agg_open_scan_ok(&raw const p.spec) } else { true };
+        let open_ok = if ho && !hz { sift_agg_open_scan_ok(&p.spec) } else { true };
         let bcols = (zbits >> 32) as i32;
-        let batch_fits = !hz || bcols == 0 || { sift_agg_spec_batch_fits(&raw const p.spec, bcols) };
+        let batch_fits = !hz || bcols == 0 || sift_agg_spec_batch_fits(&p.spec, bcols);
         let scan_rows_ok = ho_ord && ((obits >> 8) & 1) != 0;
         let par_ok = ho && if iu { hj && ((jbits >> 4) & 1) != 0 } else { (pbits & 1) != 0 };
         use sift_planner::analytical_plan::FormatLackCode;
@@ -276,7 +276,7 @@ pub fn add_join_path_impl(
         if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
             let rkind = ((nodes::relation(rel.cast())[0] >> 16) & 0xFF) as u32;
             let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL { 1 } else { 0 };
-            if sift_agg_two_dim_deferred(&raw const ap.spec, mode) == ap.dead_dim_idx {
+            if sift_agg_two_dim_deferred(&ap.spec, mode) == ap.dead_dim_idx {
                 let (ns, nt) = single_adjust_dead_dim_cost(
                     ap.spec.derived_list_uncovered_share,
                     ap.dead_dim_startup,

@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_rows_init_pg(
     cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     base_typid_out: *mut u32,
     text_items_out: *mut u32,
     simd_key0_out: *mut bool,
@@ -32,7 +32,7 @@ pub unsafe fn sift_r3_rows_init_pg(
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_rows_init(
                 cx.cast(),
-                spec.cast(),
+                ptr::from_ref(spec).cast(),
                 base_typid_out.cast(),
                 &mut tuple_desc,
                 &mut sort_state,
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_rows_text_datum(p: *const u8, len: u32, sbuf: *mut u8) -> 
     Ok(text_datum)
 }
 pub unsafe fn sift_r3_rows_key_datum(
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     base_typid: u32,
     k: i32,
     v: *const CSiftVec,
@@ -140,7 +140,7 @@ pub unsafe fn sift_r3_rows_key_datum(
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_rows_datum_key(
                 i64::from(k),
-                spec.cast(),
+                ptr::from_ref(spec).cast(),
                 v.cast(),
                 sbuf.cast(),
                 u64::from(base_typid),

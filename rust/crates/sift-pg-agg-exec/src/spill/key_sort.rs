@@ -3,7 +3,7 @@ use sift_abi::bytes::word_at_le;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{PgMcxtGuard, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::sys::pg::{
     BYTEAOID, ByteaLessOperator, DatumGetPointer, InvalidOid, TUPLESORT_NONE, Tuplesortstate, VARDATA_ANY,
     VARSIZE_ANY_EXHDR, tuplesort_begin_datum, tuplesort_end, tuplesort_getdatum, tuplesort_performsort,
@@ -28,16 +28,15 @@ impl SpillKeySort {
     /// # Safety
     /// The current memory context after `switch(cx)` must be live, and stay so for as long as the value is used. What
     /// a value that is not ended still holds goes away with `cx`.
-    pub unsafe fn begin(cx: *mut sift_abi::HostMemCtx, work_kb: i32) -> Result<Self, SiftError> {
+    pub unsafe fn begin(cx: McxtRef<'_>, work_kb: i32) -> Result<Self, SiftError> {
         // SAFETY: `cx` is live, and the operator orders values of this type.
-        let state = unsafe {
-            let _in = PgMcxtGuard::switch(cx);
-            guard(|| {
+        let state = cx.switch(|| {
+            guard(|| unsafe {
                 let order = (BYTEAOID, ByteaLessOperator, InvalidOid);
                 let none = core::ptr::null_mut();
                 tuplesort_begin_datum(order.0, order.1, order.2, false, work_kb, none, TUPLESORT_NONE as i32)
-            })?
-        };
+            })
+        })?;
         Ok(Self { state, record: Vec::new(), rows: 0, last: None, again: false })
     }
     pub fn put(&mut self, hash: u64, row: &[u8]) -> Result<(), SiftError> {

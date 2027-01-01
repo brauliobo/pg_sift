@@ -400,7 +400,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             {
                 return Ok(false);
             }
-            let rdim = sift_agg_cells_range_dim(x);
+            let rdim = sift_agg_cells_range_dim(&*x);
             if sr.nbins > 1
                 || !sr.text_queries.is_null()
                 || !sr.jsonqual.is_null()
@@ -472,7 +472,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
                 let eslot = if a.kind == SAGG_COUNT { lookup_elem_slot(&ext, &a.arg) } else { -1 };
                 if a.nxcols == 0 && eslot >= 0 && a.arg.src == SAGG_SRC_DIM {
                     dims |= 1u64 << (eslot as u32);
-                } else if !sift_agg_cells_agg_ok(spec, a, true) {
+                } else if !sift_agg_cells_agg_ok(xr, a, true) {
                     return Ok(false);
                 }
             }

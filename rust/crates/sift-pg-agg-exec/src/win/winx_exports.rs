@@ -1,10 +1,11 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::win::datebin::{CSiftWinxBatch, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD};
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::win::datebin::{CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_LAG, SWX_LEAD};
+use crate::win::partsort::CSiftAggBatch;
 use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell};
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
-pub(crate) fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
+pub(crate) fn create(s: &CSiftWinxSpec) -> Result<RsWinx, SiftError> {
     let funcs = s.funcs.to_vec();
     let nfuncs = funcs.len();
     let mut cell_of_func = vec![-1i32; nfuncs];
@@ -33,26 +34,12 @@ pub(crate) fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
         ));
     }
     let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };
-    let mut w = Box::new(RsWinx {
-        n_part: s.n_part as usize,
-        n_ord: s.n_ord as usize,
+    Ok(RsWinx {
         range_frame: s.range_frame,
         max_pending,
         funcs,
         st: CSiftWinxStats::default(),
-        batch_part: vec![ptr::null(); s.n_part as usize],
-        batch_ord: vec![ptr::null(); s.n_ord as usize],
-        batch_arg: vec![ptr::null(); nfuncs],
-        batch_filter: vec![ptr::null(); s.nfilters as usize],
-        batch: CSiftWinxBatch {
-            n: 0,
-            part: ptr::null_mut(),
-            ord: ptr::null_mut(),
-            arg: ptr::null_mut(),
-            filter: ptr::null_mut(),
-            tag: ptr::null(),
-            mask: ptr::null(),
-        },
+        batch_filter: vec![[0; sift_vec::VEC_WORDS]; s.nfilters as usize],
         pos: 0,
         eof: false,
         have_prev: false,
@@ -85,24 +72,23 @@ pub(crate) fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
         emit_tag: 0,
         emit_buf: vec![CSiftWinxVal::default(); nfuncs],
         need_int_check: false,
-    });
-    w.batch.part = w.batch_part.as_mut_ptr();
-    w.batch.ord = w.batch_ord.as_mut_ptr();
-    w.batch.arg = w.batch_arg.as_mut_ptr();
-    w.batch.filter = w.batch_filter.as_mut_ptr();
-    Ok(w)
-}
-pub unsafe fn sift_rs_winx_drop(p: *mut RsWinx) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p) };
+    })
 }
 #[derive(Debug)]
-pub(crate) enum Step<'a> {
+pub(super) enum Step {
     Done,
-    Emit(u64, &'a [CSiftWinxVal]),
+    Emit,
     NeedBatch,
     CheckInterrupts,
 }
-pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
+pub(super) unsafe fn step(
+    w: &mut RsWinx,
+    batch: &CSiftAggBatch,
+    cols: &[CSiftVec],
+    part: &[i32],
+    ord: &[i32],
+    args: &[i32],
+) -> Result<Step, SiftError> {
     unsafe {
         let until = w.st.rows + 1;
         while !w.eof && w.st.rows < until {
@@ -110,16 +96,17 @@ pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
                 w.need_int_check = false;
                 return Ok(Step::CheckInterrupts);
             }
-            if w.pos == w.batch.n {
+            if w.pos == u32::from(batch.n) {
                 return Ok(Step::NeedBatch);
             }
             let r = w.pos as usize;
-            if !w.batch.mask.is_null() && (((*w.batch.mask.add(r >> 6)) >> (r & 63)) & 1) == 0 {
+            if !batch.mask.is_null() && (((*batch.mask.add(r >> 6)) >> (r & 63)) & 1) == 0 {
                 w.pos += 1;
                 continue;
             }
-            let new_part = !w.have_prev || !RsWinx::keys_match(&w.batch_part[..w.n_part], &w.prev_part, r);
-            let new_peer = if new_part { false } else { !RsWinx::keys_match(&w.batch_ord[..w.n_ord], &w.prev_ord, r) };
+            let key = |&slot: &i32| RsWinx::vec_i64(&cols[slot as usize], r);
+            let new_part = !w.have_prev || !RsWinx::keys_match(part.iter().map(key), &w.prev_part);
+            let new_peer = if new_part { false } else { !RsWinx::keys_match(ord.iter().map(key), &w.prev_ord) };
             if (new_part || new_peer) && !w.flush_one(until)? {
                 break;
             }
@@ -137,16 +124,16 @@ pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
             }
             w.have_prev = true;
             if new_part {
-                RsWinx::read_keys(&w.batch_part[..w.n_part], &mut w.prev_part, r);
+                RsWinx::read_keys(part.iter().map(key), &mut w.prev_part);
             }
             if new_part || new_peer {
-                RsWinx::read_keys(&w.batch_ord[..w.n_ord], &mut w.prev_ord, r);
+                RsWinx::read_keys(ord.iter().map(key), &mut w.prev_ord);
             }
-            let tag = if !w.batch.tag.is_null() { *w.batch.tag.add(r) } else { w.st.rows_in };
+            let tag = if !batch.tag.is_null() { *batch.tag.add(r) } else { w.st.rows_in };
             w.part_idx += 1;
             w.st.rows_in += 1;
-            w.row_cells(r);
-            w.row_fold(r)?;
+            w.row_cells(r, cols, args);
+            w.row_fold(r, cols, args)?;
             if w.range_frame {
                 w.pend_row(tag, w.part_idx)?;
             } else {
@@ -161,7 +148,7 @@ pub(crate) unsafe fn step(w: &mut RsWinx) -> Result<Step<'_>, SiftError> {
         }
         if w.emit_ready {
             w.emit_ready = false;
-            Ok(Step::Emit(w.emit_tag, &w.emit_buf))
+            Ok(Step::Emit)
         } else {
             Ok(Step::Done)
         }

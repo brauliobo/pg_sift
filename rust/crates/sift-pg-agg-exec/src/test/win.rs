@@ -4,14 +4,15 @@ use crate::consts::{
 };
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::pg::{
-    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array, pg_cur_mcxt,
+    SrfOut, TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array, pg_cur_mcxt,
     pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr, read_text_arr, srf_put,
 };
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWinFuncSpec, CSiftWinStats, CSiftWinVal, CSiftWindowSpec};
-use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats};
+use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step, sift_window_free};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::sync::Mutex;
 #[derive(Copy, Clone, Default)]
 struct LastWinStats {
@@ -33,6 +34,7 @@ static LAST_WIN_STATS: Mutex<LastWinStats> = Mutex::new(LastWinStats {
     granules_total: 0,
 });
 struct WinSrcState {
+    error: Option<sift_host::SiftError>,
     n: usize,
     pos: usize,
     batch: usize,
@@ -111,15 +113,20 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
             }
             let p_data = if s.keys_i32 { s.p32.as_mut_ptr().cast() } else { s.p64.as_mut_ptr().cast() };
             let o_data = if s.keys_i32 { s.o32.as_mut_ptr().cast() } else { s.o64.as_mut_ptr().cast() };
-            let set_vec = |dst: &mut CSiftVec, data: *mut u8, valid: *mut u64| {
-                if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { len: n as u16, data, valid, ..dst.parts() }) {
-                    *dst = v;
-                }
-            };
-            set_vec(&mut s.pv, p_data, s.pvalid.as_mut_ptr());
-            set_vec(&mut s.ov, o_data, s.ovalid.as_mut_ptr());
-            set_vec(&mut s.av, s.a64.as_mut_ptr().cast(), s.avalid.as_mut_ptr());
-            set_vec(&mut s.afv, s.f64v.as_mut_ptr().cast(), s.afvalid.as_mut_ptr());
+            for (dst, data, valid) in [
+                (&mut s.pv, p_data, s.pvalid.as_mut_ptr()),
+                (&mut s.ov, o_data, s.ovalid.as_mut_ptr()),
+                (&mut s.av, s.a64.as_mut_ptr().cast(), s.avalid.as_mut_ptr()),
+                (&mut s.afv, s.f64v.as_mut_ptr().cast(), s.afvalid.as_mut_ptr()),
+            ] {
+                *dst = match CSiftVec::from_parts(CSiftVecParts { len: n as u16, data, valid, ..dst.parts() }) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        s.error = Some(e);
+                        return false;
+                    }
+                };
+            }
             let b = &mut *out;
             b.n = n as u16;
             *b.part = &s.pv;
@@ -162,7 +169,7 @@ unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nul
     })
 }
 struct WinEmitCtx {
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: SrfOut,
     funcs: Vec<CSiftWinFuncSpec>,
     failed: bool,
 }
@@ -292,7 +299,7 @@ fn parse_win_func(text: &str) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     f.range_frame = !rows;
     Ok((f, use_arg, use_argf))
 }
-pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_window(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let rsi = init_srf(fcinfo)?;
         let (part, pn) = read_i64_arr(fcinfo, 0)?;
@@ -346,6 +353,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         };
         let make_vec = CSiftVec::empty_typed;
         let mut src = Box::new(WinSrcState {
+            error: None,
             n: np,
             pos: 0,
             batch,
@@ -399,7 +407,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         }
         spec.offset = offset;
         spec.limit = limit;
-        let mut emit_ctx = Box::new(WinEmitCtx { rsi: rsi.cast(), funcs, failed: false });
+        let mut emit_ctx = Box::new(WinEmitCtx { rsi, funcs, failed: false });
         let cx = pg_cur_mcxt()?;
         let (datum, is_null, _) = fc_arg(fcinfo, 0)?;
         if !is_null {
@@ -407,7 +415,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
             let parent = McxtRef::from_raw(cx);
             let child = PgMemCtx::small(parent, c"window datum copy test")?;
             parent.switch(|| -> TestResult<()> {
-                crate::leaf::sift_r3_datum_copy_in(child.mcxt().as_ptr(), datum, false, -1)?;
+                crate::leaf::sift_r3_datum_copy_in(child.mcxt(), datum, false, -1)?;
                 if pg_cur_mcxt()? != cx {
                     return Err(sift_host::SiftError::invariant("window datum copy changed the caller memory context"));
                 }
@@ -416,7 +424,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         }
         let max_bytes = (pg_work_mem_kb()?.max(64) as u64) * 1024;
         let w_ptr = sift_rs_window_create(
-            cx,
+            McxtRef::from_raw(cx),
             &spec,
             max_bytes,
             Some(wsrc_next_cb),
@@ -438,8 +446,11 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
                 }
             }
         }
-        let ws: CSiftWinStats = *sift_window_stats(w_ptr);
+        let ws: CSiftWinStats = (*w_ptr).st;
         sift_window_free(w_ptr);
+        if let Some(e) = src.error.take() {
+            return Err(e);
+        }
         if let Ok(mut guard) = LAST_WIN_STATS.lock() {
             *guard = LastWinStats {
                 rows_in: ws.rows_in,
@@ -454,7 +465,7 @@ pub fn run_window(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)
         Ok((0, false))
     }
 }
-pub fn run_window_stats(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_window_stats(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let st = LAST_WIN_STATS.lock().map(|g| *g).unwrap_or_default();
     let vals = [
         st.rows_in,

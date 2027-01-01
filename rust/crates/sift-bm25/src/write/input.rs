@@ -23,6 +23,10 @@ impl<R: ByteSource> Input<R> {
         Self { source, next: 0, buf: vec![0; memory].into(), at: 0, end: 0 }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.at == self.end && self.next == self.source.len()
+    }
+
     pub(super) fn byte(&mut self) -> Result<u8, SiftError> {
         if self.at == self.end {
             self.fill()?;

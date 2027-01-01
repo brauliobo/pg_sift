@@ -124,7 +124,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
                 return false;
             }
             let dr = &*dim;
-            let ok = if dr.shape.nkeys > 0 { sift_agg_ldim_keys_unique(dim) } else { dr.nrows == 1 };
+            let ok = if dr.shape.nkeys > 0 { sift_agg_ldim_keys_unique(dr) } else { dr.nrows == 1 };
             if !ok {
                 return false;
             }

@@ -30,10 +30,9 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
     FSUM_BITS, FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_NINF, FSUM_PINF, FSUM_POS_ZERO,
 };
-pub unsafe fn group_key_datums_rs(
+pub unsafe fn sift_rs_group_key_datums(
     g: &CSiftAggGroup,
     set: &CAggSet,
-    _ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     values: *mut u64,
     isnull: *mut bool,
@@ -192,13 +191,9 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &Acc) -> ScalarAggFast {
     }
 }
 
-unsafe fn finish_scalar_agg_datum(
-    g: &CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *const Acc,
-) -> Result<(u64, bool), SiftError> {
+unsafe fn finish_scalar_agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc) -> Result<(u64, bool), SiftError> {
     unsafe {
-        match try_scalar_agg_datum(&*a, &*acc) {
+        match try_scalar_agg_datum(a, acc) {
             ScalarAggFast::Datum(v, isnull) => Ok((v, isnull)),
             ScalarAggFast::Int64Numeric(x) => c_try(|| (crate::abi::pg_sys::int64_to_numeric(x).addr() as u64, false)),
             ScalarAggFast::Fallback => {
@@ -206,8 +201,8 @@ unsafe fn finish_scalar_agg_datum(
                 crate::guard::call_host(|eb| {
                     super::leaves::sift_pg_group_datum(
                         core::ptr::from_ref(g).cast(),
-                        a.cast(),
-                        acc.cast(),
+                        ptr::from_ref(a).cast(),
+                        ptr::from_ref(acc).cast(),
                         &mut val,
                         &mut null_flag,
                         eb,
@@ -219,29 +214,24 @@ unsafe fn finish_scalar_agg_datum(
     }
 }
 
-pub(crate) unsafe fn agg_datum(
-    g: *const CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *const Acc,
-    mask: u32,
-) -> Result<(u64, bool), SiftError> {
+pub unsafe fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u32) -> Result<(u64, bool), SiftError> {
     unsafe {
-        let kind = (*a).kind;
+        let kind = a.kind;
         let datum = match kind {
-            SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT => acc_count(&*a, &*acc) as u64,
+            SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT => acc_count(a, acc) as u64,
             SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT => {
-                return finish_scalar_agg_datum(&*g, a, acc);
+                return finish_scalar_agg_datum(g, a, acc);
             }
-            SAGG_GROUPING => sift_rs_grouping_value((*g).spec.cast(), (*a).arg.attno, mask) as u32 as u64,
+            SAGG_GROUPING => sift_rs_grouping_value(g.spec.cast(), a.arg.attno, mask) as u32 as u64,
             SAGG_ARG_MAX | SAGG_ARG_MIN => {
-                if (*acc).n == 0 || (*acc).aux != 0 {
+                if acc.n == 0 || acc.aux != 0 {
                     return Ok((0, true));
                 }
-                int_datum((*a).arg.typid, (*acc).v1)?
+                int_datum(a.arg.typid, acc.v1)?
             }
-            _ if agg_is_ext(kind, (*a).arg.typid) => {
+            _ if agg_is_ext(kind, a.arg.typid) => {
                 let (mut iv, mut fv, mut p, mut len) = (0i64, 0.0f64, ptr::null(), 0u32);
-                match sift_rs_group_ext_final(a.cast(), &*acc, &mut iv, &mut fv, &mut p, &mut len) {
+                match sift_rs_group_ext_final(ptr::from_ref(a).cast(), acc, &mut iv, &mut fv, &mut p, &mut len) {
                     tag if tag < 0 => return Err(SiftError::range("value out of range: overflow")),
                     0 => return Ok((0, true)),
                     1 => iv as u64,
@@ -250,7 +240,7 @@ pub(crate) unsafe fn agg_datum(
                     _ => text_datum(p.cast(), len)?,
                 }
             }
-            _ => return finish_scalar_agg_datum(&*g, a, acc),
+            _ => return finish_scalar_agg_datum(g, a, acc),
         };
         Ok((datum, false))
     }
@@ -268,7 +258,7 @@ pub unsafe fn sift_rs_group_tlht_next(
             *acc_out = ptr::null();
             return Ok(());
         }
-        (sift_rs_group_key_datums(g, set, bht, &*s, values, isnull, AGG_KEYS_ALL))?;
+        sift_rs_group_key_datums(g, set, &*s, values, isnull, AGG_KEYS_ALL)?;
         *acc_out = (*bht).state_ptr(s).cast();
         Ok(())
     }
@@ -296,17 +286,13 @@ pub unsafe fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErr
         let n = sift_rs_group_bulk_view(core::ptr::from_mut(g).cast(), &mut keys, &mut nulls, &mut accs);
         let result = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
-            let (calls, naggs, nkeys) = (spec.calls.as_ptr(), spec.calls.len(), spec.keys.len());
+            let (naggs, nkeys) = (spec.calls.len(), spec.keys.len());
             for r in 0..n as usize {
                 let null_mask = *nulls.add(r);
                 let state = rec_state_rs(g, keys.add(r * nkeys), ptr::null(), null_mask)?;
-                for j in 0..naggs {
-                    super::sift_r3_cells_merge_acc(
-                        g,
-                        calls.add(j),
-                        state.add(*g.off.add(j) as usize).cast(),
-                        accs.add(r * naggs + j),
-                    )?;
+                for (j, call) in spec.calls.iter().enumerate() {
+                    let dst = &mut *state.add(*g.off.add(j) as usize).cast();
+                    super::sift_r3_cells_merge_acc(g, call, dst, &*accs.add(r * naggs + j))?;
                 }
                 sift_rs_group_spill_if_over(g)?;
             }
@@ -340,16 +326,10 @@ pub unsafe fn sift_rs_group_bulk_next(
                 (int_datum(spec.keys[k].typid, *key.add(k)).map(|v| *values.add(k) = v))?;
             }
         }
-        for j in 0..spec.calls.len() {
+        let states = crate::guard::opt_slice(acc, spec.calls.len());
+        for (j, (call, state)) in spec.calls.iter().zip(states).enumerate() {
             let dst = spec.keys.len() + j;
-            (sift_rs_group_agg_datum(
-                g,
-                spec.calls.as_ptr().add(j),
-                acc.add(j),
-                set.mask,
-                values.add(dst),
-                isnull.add(dst),
-            ))?;
+            (*values.add(dst), *isnull.add(dst)) = agg_datum(g, call, state, set.mask)?;
         }
         *got_out = true;
         Ok(())
@@ -443,65 +423,29 @@ pub unsafe fn sift_rs_group_fold_rec(
         crate::common::status(sift_rs_group_spill_if_over(g), err)
     }
 }
-pub unsafe fn sift_rs_group_key_datums(
-    g: &CSiftAggGroup,
-    set: &CAggSet,
-    ht: *const CSiftSaltedHT,
-    s: &CSiftAggSlot64,
-    values: *mut u64,
-    isnull: *mut bool,
-    want: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { group_key_datums_rs(g, set, ht, s, values, isnull, want) }
-}
-pub unsafe fn sift_rs_group_agg_datum(
-    g: &CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *const Acc,
-    mask: u32,
-    val_out: *mut u64,
-    isnull_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { agg_datum(g, a, acc, mask).map(|v| (*val_out, *isnull_out) = v) }
-}
 pub unsafe fn sift_rs_group_raise_overflow(
     g: &CSiftAggGroup,
     mask: u32,
-    acc: *const Acc,
+    acc: &[Acc],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spec = &*g.spec;
-        for j in 0..spec.calls.len() {
-            let a = spec.calls.as_ptr().add(j);
-            if group_call_may_overflow(a.cast()) {
-                agg_datum(g, a, acc.add(j), mask)?;
+        for (a, state) in (*g.spec).calls.iter().zip(acc) {
+            if group_call_may_overflow(ptr::from_ref(a).cast()) {
+                agg_datum(g, a, state, mask)?;
             }
         }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_group_ht_any(
-    g: &CSiftAggGroup,
-    mask: u32,
-    ht: *const CSiftSaltedHT,
-    fn_cb: *mut c_void,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let callback = crate::abi::pg_leaves::fn_ptr(fn_cb.cast());
-        *found_out = native_group_ht_any(g, mask, ht, callback)?;
         Ok(())
     }
 }
 pub(crate) unsafe fn native_group_ht_any(
     g: &CSiftAggGroup,
     mask: u32,
-    ht: *const CSiftSaltedHT,
+    ht: &CSiftSaltedHT,
     callback: super::GroupAccFn,
 ) -> Result<bool, SiftError> {
     unsafe {
-        for slot in (*ht).groups() {
-            let acc = (*ht).state_ptr(slot);
+        for slot in ht.groups() {
+            let acc = ht.state_ptr(slot);
             if super::direct::try_pg(|| callback(core::ptr::from_ref(g).cast(), mask, acc.cast()))? {
                 return Ok(true);
             }

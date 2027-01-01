@@ -261,7 +261,7 @@ pub use sift_pg_agg_exec::par::pin_run::sift_agg_pin_fold_words;
 pub use sift_pg_agg_exec::par::pin_workers::sift_par_unnest_shape;
 pub use sift_pg_agg_exec::pipe::exec::sift_agg_key_takes_nan;
 pub use sift_pg_agg_exec::pipe::gate::sift_agg_gate_reads;
-pub use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
+pub use sift_pg_agg_exec::scan::gather::{gather_rows, sift_gather_width, sift_vec_gather_nan};
 pub use sift_pg_agg_exec::scan::vet::{sift_rs_agg_tid_mask, sift_rs_agg_vet_mask};
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_arm;
 pub use sift_pg_agg_exec::two::fold::sift_rs_two_fold_empty as sift_two_fold_empty;

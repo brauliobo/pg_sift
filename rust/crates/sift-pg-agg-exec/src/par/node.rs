@@ -220,17 +220,16 @@ pub unsafe fn lookup_share(
 pub unsafe extern "C" fn sift_agg_par_node_summary(pn: *const CSiftAggParNode, o: *mut CSiftAggParSummary) {
     unsafe {
         let pn = &*pn;
-        let name = sift_agg_par_strategy_name((*pn.spec).par_strategy);
-        sift_rs_par_worker_to_summary(
-            name,
+        let summary = sift_rs_par_worker_to_summary(
+            sift_agg_par_strategy_name((*pn.spec).par_strategy),
             pn.have_total,
             pn.escalated,
             u64::from(pn.radix_parts),
             pn.ring_recs,
             pn.ring_bytes,
-            &raw const pn.total,
-            o,
+            &pn.total,
         );
+        sift_pg_base::guard::write_opt(o, summary);
     }
 }
 /// The shape of a parallel aggregate before its parts, children and lookup tables are known.

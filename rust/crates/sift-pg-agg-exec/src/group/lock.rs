@@ -1,6 +1,5 @@
 pub use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT as CSiftSaltedHt};
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::ptr;
 use sift_agg_group::{LOCK_SET_MAX, LockSet};
 use sift_vec::VEC_LEN;
 /// C-ABI mirror of `SiftLockSet` in `src/agg/gen/gen.h`.
@@ -13,76 +12,56 @@ pub struct CSiftLockSet {
     pub v: [i64; LOCK_SET_MAX],
 }
 #[inline]
-fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
-    if ((key[1] >> 32) & 1) != 0 {
-        return None;
-    }
-    let v = (u128::from(key[1] as u32) << 64) | u128::from(key[0]);
-    let bits = u32::from(ps.width[0]) * 8;
-    let mut u = (v >> u32::from(ps.shift[0])) as u64;
-    if bits < 64 {
-        let mask = (1u64 << bits) - 1;
-        u &= mask;
-        if ps.sign[0] && ((u >> (bits - 1)) & 1) != 0 {
-            u |= !mask;
-        }
-    }
-    Some(u as i64)
-}
-#[inline]
-fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, packed: bool, ps: Option<&CSiftPackSpec>) -> Option<i64> {
+fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackSpec>) -> Option<i64> {
     if ht.key_is_wide() {
         if (slot.key[1] & 1) != 0 {
             return None;
         }
-        let wide_ref = slot.key[0] as *const u8;
-        if wide_ref.is_null() {
+        if slot.key[0] == 0 {
             return None;
         }
-        let val = unsafe { ptr::read_unaligned(wide_ref.add(4).cast::<i64>()) };
-        return Some(val);
+        // SAFETY: this occupied slot belongs to the wide table, which owns its length-prefixed key.
+        let bytes = unsafe {
+            let mut len = 0;
+            let data = crate::abi::inline::sift_ht_wide_key(ht, slot, &mut len);
+            crate::guard::opt_slice(data, len as usize)
+        };
+        return Some(i64::from_ne_bytes(*bytes.first_chunk()?));
     }
-    if packed {
-        return ps.and_then(|spec| unpack_key0(spec, slot.key));
+    if let Some(spec) = pack {
+        return spec.unpack(slot.key, 0);
     }
     if slot.key[1] == 0 { Some(slot.key[0] as i64) } else { None }
 }
-pub unsafe fn sift_lock_set_build(
-    ls: *mut CSiftLockSet,
-    ht: *const CSiftSaltedHt,
-    packed: bool,
-    ps: *const CSiftPackSpec,
+pub fn sift_lock_set_build(
+    dst: &mut CSiftLockSet,
+    table: &CSiftSaltedHt,
+    pack: Option<&CSiftPackSpec>,
     int_key0: bool,
 ) {
-    unsafe {
-        if ls.is_null() || ht.is_null() {
-            return;
-        }
-        let (dst, table, pack_ref) = (&mut *ls, &*ht, ps.as_ref());
-        let mut lock_set = LockSet::new();
-        let (mut keys, mut ok) = (Vec::new(), int_key0);
-        if ok {
-            for slot in table.groups() {
-                match slot_key0(table, slot, packed, pack_ref) {
-                    Some(x) => keys.push(Some(x)),
-                    None => {
-                        ok = false;
-                        break;
-                    }
+    let mut lock_set = LockSet::new();
+    let (mut keys, mut ok) = (Vec::new(), int_key0);
+    if ok {
+        for slot in table.groups() {
+            match slot_key0(table, slot, pack) {
+                Some(x) => keys.push(Some(x)),
+                None => {
+                    ok = false;
+                    break;
                 }
             }
         }
-        if ok {
-            lock_set.build_from_values(&keys);
-        } else {
-            lock_set.build_from_values(&[]);
-        }
-        dst.built = lock_set.is_built();
-        dst.usable = lock_set.is_usable();
-        let vals = lock_set.values();
-        dst.n = vals.len() as u8;
-        dst.v[..vals.len()].copy_from_slice(vals);
     }
+    if ok {
+        lock_set.build_from_values(&keys);
+    } else {
+        lock_set.build_from_values(&[]);
+    }
+    dst.built = lock_set.is_built();
+    dst.usable = lock_set.is_usable();
+    let vals = lock_set.values();
+    dst.n = vals.len() as u8;
+    dst.v[..vals.len()].copy_from_slice(vals);
 }
 pub unsafe fn sift_lock_set_rows(
     ls: *const CSiftLockSet,

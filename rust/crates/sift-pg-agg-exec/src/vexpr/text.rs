@@ -1,100 +1,53 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_arms};
+use sift_agg_exec::inset::text_union_pick_arms;
+use sift_host::SiftError;
 /// C-ABI mirror of `SiftPageMatch` (`src/bm25/ffi.h`).
 pub use sift_pg_base::abi::shared_types::CSiftPageMatch;
 const _: () = {
     assert!(core::mem::size_of::<CSiftPageMatch>() == 208);
 };
-pub unsafe fn sift_rs_agg_text_cost_calc(
-    tuples: f64,
-    granule_rows: f64,
-    sel: f64,
-    dict_cost: f64,
-    cpu_op_cost: f64,
-    touch_out: *mut f64,
-) -> f64 {
-    let (cost, touch) = text_bridge_cost(tuples, granule_rows, sel, dict_cost, cpu_op_cost);
-    unsafe { sift_pg_base::guard::write_opt(touch_out, touch) };
-    cost
-}
-pub fn sift_rs_agg_search_key_first_cmp(tuples: f64, sel: f64, postings: f64) -> bool {
-    search_key_first(tuples, sel, postings)
-}
-pub unsafe fn sift_rs_text_recheck_page(
-    pm: *mut CSiftPageMatch,
-    recheck_ctx: *mut c_void,
-    recheck_fn: unsafe fn(*mut c_void, u32, c_int, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let page = &mut *pm;
-                if !page.recheck {
-                    return Ok(());
-                }
-                let blk = page.blk;
-                for w in 0..SIFT_OFFMASK_WORDS {
-                    let mut bits = page.offmask[w] & !page.sure[w];
-                    while bits != 0 {
-                        let bit = bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let mut matched = false;
-                        crate::guard::call_host(|eb| {
-                            recheck_fn(recheck_ctx, blk, (w * 64 + bit + 1) as i32, &mut matched, eb)
-                        })?;
-                        if !matched {
-                            page.offmask[w] &= !(1u64 << bit);
-                        }
-                    }
-                }
-                Ok(())
-            })(),
-            err,
-        )
+pub fn sift_rs_text_recheck_page(
+    page: &mut CSiftPageMatch,
+    mut recheck: impl FnMut(u32, u64) -> Result<bool, SiftError>,
+) -> Result<(), SiftError> {
+    if !page.recheck {
+        return Ok(());
     }
+    for (w, (mask, sure)) in page.offmask.iter_mut().zip(page.sure).enumerate() {
+        let mut bits = *mask & !sure;
+        while bits != 0 {
+            let bit = bits.trailing_zeros();
+            bits &= bits - 1;
+            if !recheck(page.blk, w as u64 * 64 + u64::from(bit) + 1)? {
+                *mask &= !(1u64 << bit);
+            }
+        }
+    }
+    Ok(())
 }
-pub unsafe fn sift_rs_text_union_pick(
-    narms: c_int,
-    has: *const bool,
-    pms: *const CSiftPageMatch,
-    out_page: *mut CSiftPageMatch,
+pub fn sift_rs_text_union_pick(
+    has: &[bool],
+    pages: &[CSiftPageMatch],
+    dst: &mut CSiftPageMatch,
     matched_indices: &mut [c_int],
-    nmatched_out: &mut c_int,
-) -> bool {
-    let n = narms.max(0) as usize;
-    if n == 0 || has.is_null() || pms.is_null() || out_page.is_null() {
-        return false;
-    }
-    let (has_s, pms_s, dst, idx_s, n_out) = unsafe {
-        (
-            crate::guard::opt_slice(has, n),
-            crate::guard::opt_slice(pms, n),
-            &mut *out_page,
-            matched_indices,
-            &mut *nmatched_out,
-        )
-    };
+) -> Option<usize> {
+    let n = pages.len();
     let mut blks = [0u32; 32];
     let mut masks = [[0u64; SIFT_OFFMASK_WORDS]; 32];
     let picked = if n <= 32 {
-        for (i, pm) in pms_s.iter().enumerate() {
+        for (i, pm) in pages.iter().enumerate() {
             blks[i] = pm.blk;
             masks[i] = pm.offmask;
         }
-        text_union_pick_arms(has_s, &blks[..n], &masks[..n], idx_s)
+        text_union_pick_arms(has, &blks[..n], &masks[..n], matched_indices)
     } else {
-        let bv: Vec<u32> = pms_s.iter().map(|pm| pm.blk).collect();
-        let mv: Vec<[u64; SIFT_OFFMASK_WORDS]> = pms_s.iter().map(|pm| pm.offmask).collect();
-        text_union_pick_arms(has_s, &bv, &mv, idx_s)
+        let bv: Vec<u32> = pages.iter().map(|pm| pm.blk).collect();
+        let mv: Vec<[u64; SIFT_OFFMASK_WORDS]> = pages.iter().map(|pm| pm.offmask).collect();
+        text_union_pick_arms(has, &bv, &mv, matched_indices)
     };
-    let Some((min_blk, nm, offmask)) = picked else {
-        return false;
-    };
+    let (min_blk, nm, offmask) = picked?;
     dst.blk = min_blk;
     dst.offmask = offmask;
-    *n_out = nm as i32;
-    true
+    Some(nm)
 }

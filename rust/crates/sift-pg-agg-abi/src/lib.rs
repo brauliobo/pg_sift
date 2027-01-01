@@ -101,7 +101,7 @@ pub use sift_pg_core::sys::common as sys_common;
 #[cfg(feature = "host-pg")]
 const _: () = {
     use core::mem::{align_of, offset_of, size_of};
-    use sift_pg_agg_exec::{distinct::dict_seen, group::dist, win::partsort};
+    use sift_pg_agg_exec::win::partsort;
     macro_rules! check_view {
         ($view:ty, $layout:ty, [$($field:ident),+]) => {
             assert!(size_of::<$view>() == size_of::<$layout>());
@@ -116,6 +116,4 @@ const _: () = {
     );
     check_view!(core_sip_pg::SipBatch, partsort::CSiftAggBatch, [n, col, mask, tag]);
     check_view!(core_sip_pg::CSiftAggSource, partsort::CSiftAggSource, [next, skip, fetch, close]);
-    check_view!(dist::GroupDictSrc, dict_seen::CSiftDictSrc, [n, off, bytes]);
-    assert!(offset_of!(dist::GroupDictSrc, r#gen) == offset_of!(dict_seen::CSiftDictSrc, gen_id));
 };

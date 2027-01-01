@@ -9,7 +9,7 @@ use crate::test::pg::{
     TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, pg_check_interrupts,
     pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr, srf_put,
 };
-use crate::vexpr::host::sift_ht_init_str;
+use crate::vexpr::host::{sift_ht_init_str, sift_ht_upsert_str};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostCallInfo;
@@ -26,10 +26,6 @@ use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::sys::pg::ERRCODE_DIVISION_BY_ZERO;
 use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use std::collections::{BTreeMap, HashSet};
-#[inline]
-unsafe fn sift_ht_upsert_str(ht: *mut CSiftSaltedHT, v: *const CSiftStrView, found: *mut bool) -> *mut c_void {
-    unsafe { crate::vexpr::host::sift_ht_upsert_str(ht, v, found) }.cast()
-}
 #[inline]
 unsafe fn sift_agg_group_finish(g: *mut sift_abi::handles::SiftAggGroup) {
     unsafe { crate::host::sift_agg_group_finish(g.cast()) }
@@ -120,7 +116,7 @@ pub fn run_ht_grow() -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_ht_ext(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_ht_ext(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0)?;
     let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
@@ -183,7 +179,7 @@ pub fn run_ht_ext(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_dist_set(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_dist_set(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0)?;
     let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
@@ -224,7 +220,7 @@ pub fn run_dist_set(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_ht_text_groups(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_ht_text_groups(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let (strs, _) = read_text_arr(fcinfo, 0)?;
         let collid = fc_oid(fcinfo, 1)?;
@@ -249,7 +245,7 @@ pub fn run_ht_text_groups(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> 
         Ok((groups, false))
     }
 }
-pub fn run_salted_ht(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_salted_ht(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0)?;
     let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
@@ -323,7 +319,7 @@ pub fn run_salted_ht(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_agg_cost(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_cost(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let g_eff = fc_f64(fcinfo, 0)?;
     let b_dec = fc_f64(fcinfo, 1)?;
     let n_groups = fc_f64(fcinfo, 2)?;
@@ -348,7 +344,7 @@ pub fn run_agg_cost(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let nulls = [false; 3];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_stream_exec(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0)?;
     let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
@@ -389,7 +385,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_apipe(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let mut p = CAdaptivePipeline::default();
     p.init();
     p.add(0, 0, 1, 0);
@@ -408,7 +404,7 @@ pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let nulls = [false; 7];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_apipe_filter(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let (ad, bd, barrier) = (read_i64_arr(fcinfo, 0)?.0, read_i64_arr(fcinfo, 1)?.0, fc_bool(fcinfo, 2)?);
     let na = ad.len();
     let mut p = CAdaptivePipeline::default();
@@ -454,7 +450,7 @@ pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let nulls = [false; 3];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_sip_adapt(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_sip_adapt(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let n1 = fc_i32(fcinfo, 0)?.max(0) as u64;
     let n2 = fc_i32(fcinfo, 2)?.max(0) as u64;
     let total = (n1 + n2) * 2048;
@@ -462,7 +458,7 @@ pub fn run_sip_adapt(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let nulls = [false; 8];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_sip(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_sip(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0)?;
     let cases = fc_i32(fcinfo, 1)?;
     let mut rng = AggSuiteRng::new(seed as u64);
@@ -494,7 +490,7 @@ pub fn run_sip(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-pub fn run_sip_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_sip_filter(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo)?;
     let (fact, fnl) = read_i64_arr(fcinfo, 0)?;
     let (dim, dnl) = read_i64_arr(fcinfo, 1)?;
@@ -513,16 +509,16 @@ pub fn run_sip_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     for (i, (&v, &nl)) in fact.iter().zip(fnl.iter()).enumerate() {
         let pass = !nl && if as_i32 { sip.probe_i64(i64::from(v as i32)) } else { sip.probe_i64(v) };
         let row = [(i + 1) as u64, u64::from(pass)];
-        srf_put(rsi.cast(), &row, &[false, false])?;
+        srf_put(rsi, &row, &[false, false])?;
     }
     Ok((0, false))
 }
-pub fn run_du_bucket(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_du_bucket(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let k = fc_i64(fcinfo, 0)? as u64;
     let v = fc_i32(fcinfo, 1)? as u32;
     Ok(((du64_pair_hash(k, v) >> 58) as i32 as u64, false))
 }
-pub fn run_du_stats(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_du_stats(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let st = unsafe {
         let s = sift_du_stats;
         sift_du_stats = CSiftDuStats::default();
@@ -549,7 +545,7 @@ pub fn run_du_stats(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     let nulls = [false; 16];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
-pub fn run_sorts(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_sorts(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let kind = fc_string(fcinfo, 0)?;
     let n = fc_i64(fcinfo, 1)?.max(0) as u64;
     let mem_kb = fc_i32(fcinfo, 2)?.max(1) as usize;
@@ -578,7 +574,7 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     }
     Ok((took, false))
 }
-pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let (vals, vnull) = read_i64_arr(fcinfo, 0)?;
         let (_, k_isnull, _) = fc_arg(fcinfo, 1)?;
@@ -681,7 +677,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             let nk = usize::from(keyed);
             let out = [if keyed { values[0] } else { 0 }, values[nk], if naggs > 1 { values[nk + 1] } else { 0 }];
             let on = [!keyed || nulls[0], nulls[nk], naggs < 2];
-            srf_put(rsi.cast(), &out, &on)?;
+            srf_put(rsi, &out, &on)?;
         }
         Ok((0, true))
     }

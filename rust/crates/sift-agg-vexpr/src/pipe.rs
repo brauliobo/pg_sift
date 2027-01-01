@@ -329,7 +329,7 @@ pub trait PipeHost {
     fn reach_groups_eval_and_update(&mut self, b: Self::Batch, rowwise: bool) -> Result<(), Self::Err>;
 
     fn found_apply(&mut self, d: usize, b: Self::Batch) -> u16;
-    fn null_payload(&mut self, d: usize, b: Self::Batch);
+    fn null_payload(&mut self, d: usize, b: Self::Batch) -> Result<(), Self::Err>;
 
     /// Evaluates key expressions (if any), fills `SiftStarProbe`, and runs `restrict_part` if `nparts > 1`.
     fn probe_prepare(&mut self, d: usize, b: Self::Batch) -> Result<u16, Self::Err>;
@@ -337,7 +337,7 @@ pub trait PipeHost {
     /// Runs direct probe + apply + mark + count_active + payload gather for unique/filtering dim.
     /// `use_pre` uses `gather_pre_match` instead of `sift_star_probe`.
     /// Returns `true` if `stage(d + 1, b)` should proceed.
-    fn probe_direct(&mut self, d: usize, b: Self::Batch, use_pre: bool) -> bool;
+    fn probe_direct(&mut self, d: usize, b: Self::Batch, use_pre: bool) -> Result<bool, Self::Err>;
 
     /// Multi-match / ON-condition expansion cursor lifecycle.
     fn expand_begin(&mut self, d: usize) -> Self::Cursor;
@@ -348,7 +348,7 @@ pub trait PipeHost {
         cur: &mut Self::Cursor,
         mark_and_skip: bool,
         dst_idx: &mut [u32; VEC_LEN],
-    ) -> Option<(u32, Self::Batch)>;
+    ) -> Result<Option<(u32, Self::Batch)>, Self::Err>;
 
     /// Accumulates `hit[idx[i]] |= (nb->own.mask bit i)` and marks matched dim rows if requested.
     fn expand_on_record_hits(
@@ -363,7 +363,12 @@ pub trait PipeHost {
     /// Applies SEMI/ANTI filter from `hit` to `b->bs` and returns new `n_active`.
     fn expand_on_filter_rows(&mut self, b: Self::Batch, n: u32, hit: &[u8], want: bool) -> u16;
     /// Builds pairs batch for unmatched fact rows of LEFT/FULL ON-condition join.
-    fn expand_on_unmatched_batch(&mut self, d: usize, b: Self::Batch, hit: &[u8]) -> Option<Self::Batch>;
+    fn expand_on_unmatched_batch(
+        &mut self,
+        d: usize,
+        b: Self::Batch,
+        hit: &[u8],
+    ) -> Result<Option<Self::Batch>, Self::Err>;
 
     fn unmatched_next(
         &mut self,
@@ -437,7 +442,7 @@ fn reach_groups<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: H::Batch) -> Result<()
 fn expand_plain<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch) -> Result<(), H::Err> {
     let mut cur = h.expand_begin(d);
     let mut idx = [0u32; VEC_LEN];
-    while let Some((_, nb)) = h.expand_next(d, b, &mut cur, true, &mut idx) {
+    while let Some((_, nb)) = h.expand_next(d, b, &mut cur, true, &mut idx)? {
         stage(h, pm, d + 1, nb)?;
     }
     Ok(())
@@ -451,7 +456,7 @@ fn expand_on<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, dm: &DimMeta, b: H
     let mut idx = [0u32; VEC_LEN];
     {
         let mut cur = h.expand_begin(d);
-        while let Some((m, nb)) = h.expand_next(d, b, &mut cur, false, &mut idx) {
+        while let Some((m, nb)) = h.expand_next(d, b, &mut cur, false, &mut idx)? {
             reach_raising(h, pm, d as i32, dm.gate_first_on, dm.gate_first_col_on, nb)?;
             h.resid_filter(d as i32, nb)?;
             h.expand_on_record_hits(d, nb, m, &idx[..m as usize], &mut hit, dm.has_matched);
@@ -464,13 +469,13 @@ fn expand_on<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, dm: &DimMeta, b: H
         let want = dm.mode == JMODE_SEMI_EQUI;
         let active = h.expand_on_filter_rows(b, n_raw as u32, &hit, want);
         if active > 0 {
-            h.null_payload(d, b);
+            h.null_payload(d, b)?;
             stage(h, pm, d + 1, b)?;
         }
         return Ok(());
     }
     if mode_keeps_fact(dm.mode) {
-        if let Some(nb) = h.expand_on_unmatched_batch(d, b, &hit) {
+        if let Some(nb) = h.expand_on_unmatched_batch(d, b, &hit)? {
             stage(h, pm, d + 1, nb)?;
         }
     }
@@ -510,7 +515,7 @@ pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch
         && !probe_reads_empty(pm.probe_empty, dm.nnull)
     {
         if mode_keeps_fact(dm.mode) || mode_anti(dm.mode) || dm.mode == JMODE_FULL_EQUI {
-            h.null_payload(d, b);
+            h.null_payload(d, b)?;
             stage(h, pm, d + 1, b)?;
         }
         return Ok(());
@@ -524,14 +529,14 @@ pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch
     }
     if dm.has_dim && dm.nkeys == 0 && !h.resid_has(d as i32) && mode_filters(dm.mode) {
         if (dm.nrows > 0) != mode_anti(dm.mode) {
-            h.null_payload(d, b);
+            h.null_payload(d, b)?;
             stage(h, pm, d + 1, b)?;
         }
         return Ok(());
     }
 
     if ((pm.pre_mask >> d) & 1) != 0 {
-        if h.probe_direct(d, b, true) {
+        if h.probe_direct(d, b, true)? {
             stage(h, pm, d + 1, b)?;
         }
         return Ok(());
@@ -544,7 +549,7 @@ pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch
         expand_on(h, pm, d, &dm, b)
     } else if !dm.unique_keys && !mode_filters(dm.mode) {
         expand_plain(h, pm, d, b)
-    } else if h.probe_direct(d, b, false) {
+    } else if h.probe_direct(d, b, false)? {
         stage(h, pm, d + 1, b)
     } else {
         Ok(())

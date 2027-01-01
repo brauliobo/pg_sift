@@ -67,7 +67,7 @@ impl<'a> Evaluation<'a> {
         // SAFETY: `new` requires a live vector behind every input pointer.
         unsafe { &*self.inputs[idx] }
     }
-    fn cache(&mut self) -> Option<&mut ValueCache> {
+    fn cache(&mut self) -> Option<&mut ValueCache<'static>> {
         // SAFETY: the cache belongs to `x`, which is borrowed mutably.
         unsafe { self.x.val_cache.as_mut() }
     }
@@ -98,7 +98,7 @@ impl<'a> Evaluation<'a> {
     }
     fn eval_for_cache(&mut self, r: u16) -> Result<(u64, bool, usize), SiftError> {
         // SAFETY: the cache context is live for the lifetime of `self.x`.
-        let cx = self.cache().and_then(|c| unsafe { PgRef::from_raw(c.context()) });
+        let cx = self.cache().and_then(|c| unsafe { PgRef::from_raw(c.context().as_ptr()) });
         self.eval_mask(&[1], r, cx)?;
         let (val, isnull) = (self.eval_row_val(r), self.eval_row_is_null(r));
         let bytes = if self.x.eval_byval || isnull { 0 } else { executor::datum_size(val, 0, self.typlen())? as usize };
@@ -320,7 +320,7 @@ impl ExprEvalHost for Evaluation<'_> {
         unsafe { self.x.val_cache.as_ref() }.is_some_and(ValueCache::is_disabled)
     }
     fn teardown_val_cache(&mut self) -> Result<(), SiftError> {
-        if let Some(cx) = self.cache().map(|c| c.context()) {
+        if let Some(cx) = self.cache().map(|c| c.context().as_ptr()) {
             executor::delete_context(cx.cast())?;
             executor::free(self.x.val_cache.cast())?;
             self.x.val_cache = ptr::null_mut();

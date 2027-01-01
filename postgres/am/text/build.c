@@ -298,15 +298,6 @@ BM25_REQUEST_BEGIN(bm25_pg_included_columns, Bm25PgIncludedColumns)
 			((AttrNumber *) a->attributes)[c] = idx->rd_index->indkey.values[nk + c];
 		}
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_heap_columns, Bm25PgHeapColumns)
-		Relation idx = a->index, h = a->heap;
-		a->standard = h->rd_rel->relam == HEAP_TABLE_AM_OID;
-		for (int c = 0; c < (int) a->count; c++) {
-			AttrNumber an = idx->rd_index->indkey.values[a->keys + c];
-			((AttrNumber *) a->attributes)[c] = an;
-			((Oid *) a->types)[c] = TupleDescAttr(RelationGetDescr(h), an - 1)->atttypid;
-		}
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_read_attributes, Bm25PgReadAttributes)
 		Relation h = a->heap;
 		int n = (int) a->rows, nc = (int) a->columns;

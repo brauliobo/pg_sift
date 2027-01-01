@@ -350,7 +350,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             || sp_r.text_indexoid != 0
             || sp_r.topk != 0
             || !sp_r.scope_weights.is_null()
-            || sift_agg_elem_ord_slot((&raw const x.elem).cast()) >= 0
+            || sift_agg_elem_ord_slot(&x.elem) >= 0
             || x.ntests > 0
             || x.elem.semi
             || !x.elem_where.is_null()

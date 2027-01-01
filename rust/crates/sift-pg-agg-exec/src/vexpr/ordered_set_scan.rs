@@ -1,6 +1,4 @@
-use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
-use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::{pg_list_len, pg_run, pg_run_void};
@@ -14,19 +12,22 @@ use crate::host::{
 };
 use crate::pipe::exec::{pipe_new_inner, pipe_run_inner};
 use crate::scan::direct::{
-    open_scan_batch_quals, open_scan_close, open_scan_filter, open_scan_inputs, open_scan_next, open_scan_source,
+    ScanVectors, batch_cols_err, load_scan_vectors, next_column_batch, open_scan_batch_quals, open_scan_close,
+    open_scan_filter, open_scan_inputs, open_scan_source,
 };
-use crate::scan::open::{CSiftAggInCol, sift_rs_open_scan_bind_slots, sift_rs_open_scan_slot_of};
+use crate::scan::open::sift_rs_open_scan_bind_slots;
 use crate::scan::stats::{sift_agg_explain_scan_stats, sift_rs_explain_merge_budget};
-use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::CSiftAggRows;
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
+use crate::win::partsort::CSiftAggBatch;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{AggGenAgg, SiftAggState};
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::Aggref;
 use sift_pg_base::zero::FromZeros;
@@ -110,25 +111,33 @@ pub struct ExplainStateSnap {
     pub par_heap_reread_rows: u64,
     pub par_topk_dropped: u64,
 }
-fn explain_text(es: *mut PgExplainState, label: &CStr, val: *const c_char) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyText(label.as_ptr(), val, es)) }
+#[derive(Copy, Clone)]
+struct ExplainOut<'a>(PgRef<'a, PgExplainState>);
+impl<'a> ExplainOut<'a> {
+    fn as_ptr(self) -> *mut PgExplainState {
+        self.0.as_ptr()
+    }
+    fn text(self, label: &CStr, val: &CStr) -> Result<(), SiftError> {
+        // SAFETY: `self.0` is live for `'a`, and `label`/`val` are NUL-terminated.
+        unsafe { c_try(|| ExplainPropertyText(label.as_ptr(), val.as_ptr(), self.0.as_ptr())) }
+    }
+    fn int(self, label: &CStr, val: i64) -> Result<(), SiftError> {
+        // SAFETY: `self.0` is live for `'a`.
+        unsafe { c_try(|| ExplainPropertyInteger(label.as_ptr(), ptr::null(), val, self.0.as_ptr())) }
+    }
+    fn uint(self, label: &CStr, val: u64) -> Result<(), SiftError> {
+        // SAFETY: `self.0` is live for `'a`.
+        unsafe { c_try(|| ExplainPropertyUInteger(label.as_ptr(), ptr::null(), val, self.0.as_ptr())) }
+    }
 }
-fn explain_int(es: *mut PgExplainState, label: &CStr, val: i64) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyInteger(label.as_ptr(), ptr::null(), val, es)) }
-}
-fn explain_uint(es: *mut PgExplainState, label: &CStr, val: u64) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyUInteger(label.as_ptr(), ptr::null(), val, es)) }
-}
-unsafe fn explain_doc_reads_inner(
-    spec: *const CSiftAggSpec,
-    desc: *mut sift_abi::PgTupleDesc,
-    es: *mut PgExplainState,
+fn explain_doc_reads_inner(
+    sp: &CSiftAggSpec,
+    desc: Option<PgRef<'_, sift_abi::PgTupleDesc>>,
+    es: ExplainOut<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*spec;
         let mut expansion: Vec<String> = Vec::new();
-        if !sp.ext.is_null() {
-            let ext = &*sp.ext;
+        if let Some(ext) = sp.ext.as_ref() {
             if ext.unnest && !ext.row_tests {
                 let name = match ext.elem.r#fn {
                     0 => "unnest",
@@ -165,15 +174,16 @@ unsafe fn explain_doc_reads_inner(
                     lappend(list, dup.cast())
                 })?;
             }
-            c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es))?;
+            c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es.as_ptr()))?;
         }
+        let desc_p = desc.map_or(ptr::null_mut(), PgRef::as_ptr);
         if !sp.jmembers.is_null() {
             let nm = pg_list_len(sp.jmembers.cast())?;
             if nm > 0 {
                 let mut buf = String::new();
                 for m in 1..=nm {
                     let (mut name, mut path, mut ty) = (ptr::null(), ptr::null_mut(), ptr::null());
-                    c_try(|| sift_explain_member(spec, desc, m as i32, &mut name, &mut path, &mut ty))?;
+                    c_try(|| sift_explain_member(sp, desc_p, m as i32, &mut name, &mut path, &mut ty))?;
                     if m > 1 {
                         buf.push_str(", ");
                     }
@@ -190,92 +200,93 @@ unsafe fn explain_doc_reads_inner(
                     buf.push_str(ty);
                 }
                 let cstr = std::ffi::CString::new(buf).unwrap_or_default();
-                explain_text(es, c"JSONB Fields Read", cstr.as_ptr())?;
+                es.text(c"JSONB Fields Read", &cstr)?;
             }
         }
-        if !sp.ext.is_null() {
-            let ext = &*sp.ext;
-            if ext.unnest && ext.elem.vread != 0 {
-                let att =
-                    sift_pg_base::guard::cstr_or_empty(sift_explain_attribute(desc, c_int::from(ext.elem.attno) - 1));
-                let text = std::ffi::CString::new(format!("{att}.*.value")).unwrap_or_default();
-                explain_text(es, c"Expanded Value Source", text.as_ptr())?;
-            }
+        if let Some(ext) = sp.ext.as_ref()
+            && ext.unnest
+            && ext.elem.vread != 0
+        {
+            let att =
+                sift_pg_base::guard::cstr_or_empty(sift_explain_attribute(desc_p, c_int::from(ext.elem.attno) - 1));
+            let text = std::ffi::CString::new(format!("{att}.*.value")).unwrap_or_default();
+            es.text(c"Expanded Value Source", &text)?;
         }
         Ok(())
     }
 }
-fn explain_parts_inner(sp: &CSiftAggSpec, es: *mut PgExplainState) -> Result<(), SiftError> {
+fn explain_parts_inner(sp: &CSiftAggSpec, es: ExplainOut<'_>) -> Result<(), SiftError> {
     if sp.parts.is_empty() {
         return Ok(());
     }
     let parts_none = i64::from(sp.parts_none);
-    explain_int(es, c"Partitions Considered", i64::from(sp.parts.count()) - parts_none)?;
+    es.int(c"Partitions Considered", i64::from(sp.parts.count()) - parts_none)?;
     let removed = i64::from(sp.parts_removed) + parts_none;
     if removed > 0 {
-        explain_int(es, c"Partitions Removed", removed)?;
+        es.int(c"Partitions Removed", removed)?;
     }
     if sp.part_finish {
-        explain_text(es, c"Group Finalization", c"Per partition".as_ptr())?;
+        es.text(c"Group Finalization", c"Per partition")?;
     }
     Ok(())
 }
-unsafe fn explain_preagg_inner(
+fn explain_preagg_inner(
     sp: &CSiftAggSpec,
     st: &CSiftAggScanStats,
-    es: *mut PgExplainState,
+    es: ExplainOut<'_>,
     analyze: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let oid = if st.derived_preagg_oid != 0 { st.derived_preagg_oid } else { sp.derived_preagg };
-        if oid != 0 && (!analyze || st.derived_preagg_used) {
-            let name = c_try(|| get_rel_name(oid))?;
-            explain_text(es, c"Derived Index", name)?;
+    let oid = if st.derived_preagg_oid != 0 { st.derived_preagg_oid } else { sp.derived_preagg };
+    if oid != 0 && (!analyze || st.derived_preagg_used) {
+        let name = unsafe { c_try(|| get_rel_name(oid))? };
+        if !name.is_null() {
+            es.text(c"Derived Index", unsafe { CStr::from_ptr(name) })?;
         }
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe extern "C" fn exec_agg_explain(
     node: *mut sift_abi::PgCustomScanState,
     ancestors: *mut sift_abi::PgList,
-    es: *mut PgExplainState,
+    es_raw: *mut PgExplainState,
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     pg_run_void(|| unsafe {
+        let es = ExplainOut(PgRef::from_raw(es_raw).ok_or_else(|| SiftError::invariant("missing explain state"))?);
         let mut s = ExplainStateSnap::default();
-        sift_explain_snapshot(node.cast(), es, &mut s);
+        sift_explain_snapshot(node.cast(), es.as_ptr(), &mut s);
         if !s.fallback.is_null() && (s.analyze || (s.eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0) {
-            return explain_text(es, c"Aggregate Source", c"PostgreSQL".as_ptr());
+            return es.text(c"Aggregate Source", c"PostgreSQL");
         }
         let sp = &*s.spec;
         let st = &*s.stats;
         let heap_reread_rows = st.heap_reread_rows + s.par_heap_reread_rows;
-        c_try(|| sift_agg_explain_index(es, sp.source_relid(0), sp.source_is_table(0)))?;
-        explain_parts_inner(&*s.spec, es)?;
-        c_try(|| sift_explain_sources(node.cast(), es))?;
+        c_try(|| sift_agg_explain_index(es.as_ptr(), sp.source_relid(0), sp.source_is_table(0)))?;
+        explain_parts_inner(sp, es)?;
+        c_try(|| sift_explain_sources(node.cast(), es.as_ptr()))?;
         if s.analyze && st.global_order_reads > 0 {
-            explain_text(es, c"Read Order", c"Global index order".as_ptr())?;
-            c_try(|| crate::topn::explain::sift_agg_topn_explain_fetches(es, st.global_order_fetches))?;
+            es.text(c"Read Order", c"Global index order")?;
+            c_try(|| crate::topn::explain::sift_agg_topn_explain_fetches(es.as_ptr(), st.global_order_fetches))?;
         }
         if s.analyze && st.run_heads > 0 {
-            explain_uint(es, c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;
+            es.uint(c"Storage Units Answered From Ordered Run Heads", st.run_heads)?;
         }
         if s.analyze
             && let Some(rows) = s.rows.cast::<CSiftAggRows>().as_ref()
         {
             let coded = rows.coded_out();
             if coded > 0 {
-                explain_uint(es, c"Rows Skipped Using Encoded Sort Keys", coded)?;
+                es.uint(c"Rows Skipped Using Encoded Sort Keys", coded)?;
             }
             if s.verbose {
                 let simd_pruned = rows.simd_pruned();
                 if simd_pruned > 0 {
-                    explain_uint(es, c"Top-N SIMD Pruned Rows", simd_pruned)?;
+                    es.uint(c"Top-N SIMD Pruned Rows", simd_pruned)?;
                 }
             }
         }
         if !sp.rows {
-            c_try(|| sift_explain_aggregates(node.cast(), ancestors.cast(), es))?;
+            c_try(|| sift_explain_aggregates(node.cast(), ancestors.cast(), es.as_ptr()))?;
             if s.analyze && (!s.topk.is_null() || (!s.par.is_null() && sp.topk > 0)) {
                 let dropped = if s.par_ran {
                     s.par_topk_dropped
@@ -284,17 +295,17 @@ pub unsafe extern "C" fn exec_agg_explain(
                 } else {
                     0
                 };
-                explain_uint(es, c"Groups Dropped By Top-N", dropped)?;
+                es.uint(c"Groups Dropped By Top-N", dropped)?;
             }
         }
         if sp.text_indexoid != 0 && s.analyze {
-            explain_int(es, c"Candidate Row Batches", st.chunks as i64)?;
-            explain_int(es, c"Candidate Tuple IDs", st.bridge_tids as i64)?;
-            explain_int(es, c"Candidate Rows Read", st.bridge_rows as i64)?;
+            es.int(c"Candidate Row Batches", st.chunks as i64)?;
+            es.int(c"Candidate Tuple IDs", st.bridge_tids as i64)?;
+            es.int(c"Candidate Rows Read", st.bridge_rows as i64)?;
         }
         let has_unnest = !sp.ext.is_null() && (*sp.ext).unnest;
         if s.analyze && (has_unnest || !sp.jmembers.is_null() || heap_reread_rows > 0) {
-            explain_uint(es, c"Rows Reread From Heap", heap_reread_rows)?;
+            es.uint(c"Rows Reread From Heap", heap_reread_rows)?;
         }
         let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
@@ -305,186 +316,121 @@ pub unsafe extern "C" fn exec_agg_explain(
             sift_agg_group_spill_stats(s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
             ex.spill_partitions = sift_agg_group_spill_parts(g_r);
         }
-        c_try(|| sift_explain_group_stats(node.cast(), es, ex.spill_count))?;
-        explain_preagg_inner(&*s.spec, &*s.stats, es, s.analyze)?;
-        if s.nsources > 0 {
-            explain_doc_reads_inner(s.src0_spec, s.src0_desc.cast(), es)?;
+        c_try(|| sift_explain_group_stats(node.cast(), es.as_ptr(), ex.spill_count))?;
+        explain_preagg_inner(sp, st, es, s.analyze)?;
+        if s.nsources > 0
+            && let Some(src0_spec) = s.src0_spec.as_ref()
+        {
+            explain_doc_reads_inner(src0_spec, PgRef::from_raw(s.src0_desc.cast()), es)?;
         }
         if s.star_passes > 1 {
-            explain_int(es, c"Lookup Passes", i64::from(s.star_passes))?;
+            es.int(c"Lookup Passes", i64::from(s.star_passes))?;
         }
         if !s.star.is_null() {
             let kf = sift_agg_star_key_filters(s.star);
             if kf > 0 {
-                explain_int(es, c"Join Key Filters", i64::from(kf))?;
+                es.int(c"Join Key Filters", i64::from(kf))?;
             }
             let (mut hits, mut built) = (0u32, 0u32);
             if sift_agg_star_cache(s.star, &mut hits, &mut built) {
                 let msg = std::ffi::CString::new(format!("{hits} hit, {built} built")).unwrap_or_default();
-                explain_text(es, c"Lookup Cache", msg.as_ptr())?;
+                es.text(c"Lookup Cache", &msg)?;
             }
         }
         if s.star_shared > 0 {
-            explain_int(es, c"Shared Lookup Relations", i64::from(s.star_shared))?;
+            es.int(c"Shared Lookup Relations", i64::from(s.star_shared))?;
         }
         c_try(|| {
             sift_explain_devices(
                 node.cast(),
-                es,
+                es.as_ptr(),
                 if s.star.is_null() { ptr::null() } else { sift_agg_star_found_stats(s.star).cast() },
             )
         })?;
         if !s.star.is_null() {
             let lr = sift_agg_star_leaf_reads(s.star);
             if lr > 0 {
-                explain_int(es, c"Parent Index Leaf Reads", lr as i64)?;
+                es.int(c"Parent Index Leaf Reads", lr as i64)?;
             }
         }
-        sift_agg_explain_scan_stats(s.stats, &mut ex);
+        if let Some(stats) = s.stats.as_ref() {
+            sift_agg_explain_scan_stats(stats, &mut ex);
+        }
         if !s.par.is_null() {
             crate::par::node_exec::sift_agg_par_node_explain(s.par.cast(), &mut ex);
             ex.par_strategy = sift_agg_explain_parallel_strategy(sp.par_strategy);
-            explain_text(es, c"Parallel Strategy", ex.par_strategy)?;
+            if !ex.par_strategy.is_null() {
+                es.text(c"Parallel Strategy", CStr::from_ptr(ex.par_strategy))?;
+            }
         }
-        sift_rs_explain_merge_budget(
-            &mut ex,
-            s.exec_budget_total,
-            s.exec_budget_peak,
-            s.exec_budget_comp_peak,
-            sp.derived_preagg,
-        );
+        let comp_peak = (!s.exec_budget_comp_peak.is_null())
+            .then(|| sift_pg_base::guard::opt_slice(s.exec_budget_comp_peak, ex.mem_comp_peak.len()));
+        sift_rs_explain_merge_budget(&mut ex, s.exec_budget_total, s.exec_budget_peak, comp_peak, sp.derived_preagg);
         if s.verbose && !sp.serial_because.is_null() {
-            explain_text(es, c"Parallel Restriction", sp.serial_because)?;
+            es.text(c"Parallel Restriction", CStr::from_ptr(sp.serial_because))?;
         }
         if s.analyze {
             let simd_name = sift_simd_level_name(sift_active_simd());
-            c_try(|| crate::host::sift_agg_explain(es, &mut ex, simd_name, 0, 0))?;
+            c_try(|| crate::host::sift_agg_explain(es.as_ptr(), &mut ex, simd_name, 0, 0))?;
         }
         Ok(())
     });
 }
-const OPEN_SCAN_MAX_COLS: usize = 256;
-#[repr(C)]
-struct OpenScanRunCtx {
-    ncols: c_int,
-    indexoid: u32,
-    cols: *mut CSiftAggInCol,
-    vec: [CSiftVec; OPEN_SCAN_MAX_COLS],
-    fact: [*mut CSiftVec; OPEN_SCAN_MAX_COLS],
-}
-unsafe extern "C" fn open_scan_bq_col(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe {
-        let os = &mut *arg.cast::<OpenScanRunCtx>();
-        let sl = sift_rs_open_scan_slot_of(os.cols, &mut os.ncols, c);
-        if sl < 0 {
-            let oid = os.indexoid;
-            pg_run_void(|| {
-                Err(SiftError::invariant(format!(
-                    "the aggregate scan of relation {oid} reads more columns than a batch holds"
-                )))
-            });
-            return core::ptr::null();
-        }
-        &raw const os.vec[sl as usize]
-    }
-}
-pub unsafe fn open_scan_run_inner(
-    spec: *const CSiftAggSpec,
-    group: *mut c_void,
-    ops: *const c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stats: *mut CSiftAggScanStats,
+pub fn open_scan_run_inner(
+    spec: &CSiftAggSpec,
+    group: Option<PgRef<'_, c_void>>,
+    ops: &crate::abi::win_topn::CSiftStoreOps,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
+    heap: &HostRel,
+    index: Option<&HostRel>,
+    stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut init_a =
-            SiftCoreBArgs { p0: estate.cast(), p1: heap.cast(), p2: index.cast(), ..SiftCoreBArgs::default() };
-        open_scan_inputs(&mut init_a)?;
-        let inp = init_a.p0;
-        let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
-        let indexoid = init_a.u0 as u32;
-        let mut os = Box::new(OpenScanRunCtx {
-            ncols: init_a.i0 as i32,
-            indexoid,
-            cols: cols_ptr,
-            vec: FromZeros::new_zeroed(),
-            fact: [ptr::null_mut(); OPEN_SCAN_MAX_COLS],
-        });
-        let fits0 = sift_rs_open_scan_bind_slots(cols_ptr, &mut os.ncols, spec, ptr::null_mut(), ptr::null_mut());
-        if !fits0 {
-            return Err(SiftError::invariant(format!(
-                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-            )));
+        let inp = open_scan_inputs(estate, heap, index)?;
+        let vectors: Box<ScanVectors> = Box::new(core::array::from_fn(|_| Default::default()));
+        if !sift_rs_open_scan_bind_slots(&mut inp.col, &mut inp.ncols, spec, None, None) {
+            return Err(batch_cols_err(inp.indexoid));
         }
-        let mut bq = ptr::null_mut();
-        if !(*spec).vqual.is_null() {
-            let mut bqa = SiftCoreBArgs {
-                p0: void_ptr(spec),
-                p1: inp,
-                p2: void_ptr(open_scan_bq_col as *const ()),
-                p3: (&raw mut *os).cast(),
-                ..SiftCoreBArgs::default()
-            };
-            open_scan_batch_quals(&mut bqa)?;
-            bq = bqa.p0;
+        let bq = if !spec.vqual.is_null() { open_scan_batch_quals(spec, inp, &vectors)? } else { None };
+        let ncols = inp.ncols.max(0) as usize;
+        let mut ftypes = [0u32; SIFT_AGG_MAX_COLS];
+        for (ft, col) in ftypes.iter_mut().zip(&inp.col[..ncols]) {
+            *ft = col.r#type;
         }
-        let ncols = os.ncols.max(0) as usize;
-        let mut ftypes = [0u32; OPEN_SCAN_MAX_COLS];
-        for (i, ft) in ftypes.iter_mut().enumerate().take(ncols) {
-            *ft = (*cols_ptr.add(i)).r#type;
+        let cur_cx = sift_pg_base::pg::McxtRef::from_raw(crate::abi::vec::sift_host_current_mcxt());
+        let pipe = pipe_new_inner(cur_cx, spec, group, None, &ftypes[..ncols])?;
+        let key_slots = sift_pg_base::guard::opt_slice_mut((*pipe).key_slot, spec.keys.len());
+        let arg_slots = sift_pg_base::guard::opt_slice_mut((*pipe).arg_slot, spec.vectors());
+        if !sift_rs_open_scan_bind_slots(&mut inp.col, &mut inp.ncols, spec, Some(key_slots), Some(arg_slots)) {
+            return Err(batch_cols_err(inp.indexoid));
         }
-        let cur_cx: *mut u8 = crate::abi::vec::sift_host_current_mcxt().cast();
-        let pipe = pipe_new_inner(cur_cx.cast(), spec, group.cast(), ptr::null_mut(), os.ncols, ftypes.as_ptr())?;
-        let fits1 = sift_rs_open_scan_bind_slots(cols_ptr, &mut os.ncols, spec, (*pipe).key_slot, (*pipe).arg_slot);
-        if !fits1 {
-            return Err(SiftError::invariant(format!(
-                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-            )));
+        let mut fact = [None; SIFT_AGG_MAX_COLS];
+        for (slot, vec) in fact[..ncols].iter_mut().zip(vectors.iter()) {
+            *slot = PgRef::from_raw(vec.as_ptr());
         }
-        for i in 0..ncols {
-            os.fact[i] = &raw mut os.vec[i];
-        }
-        let mut oa = SiftCoreBArgs {
-            p0: ops.cast_mut(),
-            p1: estate.cast(),
-            p2: inp,
-            i0: i64::from(os.ncols),
-            ..SiftCoreBArgs::default()
-        };
-        open_scan_source(&mut oa)?;
-        let src = oa.p0;
+        let src = open_scan_source(ops, estate, inp)?;
         let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         let run_res: Result<(), SiftError> = (|| {
             loop {
-                let mut na = SiftCoreBArgs {
-                    p0: src,
-                    p1: os.vec.as_mut_ptr().cast(),
-                    i0: i64::from(os.ncols),
-                    ..SiftCoreBArgs::default()
-                };
-                open_scan_next(&mut na)?;
-                if !na.b0 {
+                let mut batch: CSiftAggBatch = FromZeros::new_zeroed();
+                if !next_column_batch(src, &mut batch)? {
                     break;
                 }
-                let b_n = na.u0 as u16;
-                let b_mask = na.p2.cast::<u64>();
-                bs.n_raw = b_n;
-                bs.n_active = sift_rs_build_batch_sel_mask(b_mask, b_n, bs.mask.as_mut_ptr(), &mut bs.all_active);
+                load_scan_vectors(&vectors[..ncols], sift_pg_base::guard::opt_slice(batch.col, ncols));
+                bs.n_raw = batch.n;
+                bs.n_active =
+                    sift_rs_build_batch_sel_mask(batch.mask, batch.n, bs.mask.as_mut_ptr(), &mut bs.all_active);
                 bs.has_sel = false;
-                if !bq.is_null() {
-                    let mut fa = SiftCoreBArgs { p0: bq, p1: (&raw mut bs).cast(), ..SiftCoreBArgs::default() };
-                    open_scan_filter(&mut fa)?;
+                if let Some(bq_ref) = bq {
+                    open_scan_filter(bq_ref, &mut bs)?;
                 }
-                let stats = &mut *stats;
                 stats.batches += 1;
                 stats.rows += u64::from(bs.n_active);
-                pipe_run_inner(pipe, os.fact.as_ptr(), &mut bs)?;
+                pipe_run_inner(&mut *pipe, &fact[..ncols], &mut bs)?;
             }
             Ok(())
         })();
-        let mut ca = SiftCoreBArgs { p0: src, ..SiftCoreBArgs::default() };
-        let close_res = open_scan_close(&mut ca);
+        let close_res = open_scan_close(src);
         run_res?;
         close_res
     }
@@ -497,12 +443,12 @@ pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
     pg_run(false, || unsafe { PgRef::from_raw(a) }.map_or(Ok(false), osa_eligible))
 }
 /// Whether the aggregate takes a row, whose first argument may be NULL.
-///
-/// # Safety
-/// `ga` is a prepared aggregate, and `nulls` has a flag for its first argument.
-pub unsafe fn osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> Result<bool, SiftError> {
-    unsafe { Ok(c_try(|| sift_ordered_hypothetical(ga))? || !*nulls) }
+pub fn osa_takes(ga: &AggGenAgg, first_null: bool) -> Result<bool, SiftError> {
+    Ok(unsafe { c_try(|| sift_ordered_hypothetical(ga))? } || !first_null)
 }
 pub unsafe fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
-    pg_run(false, || unsafe { osa_takes(ga, nulls) })
+    pg_run(false, || match unsafe { (ga.as_ref(), nulls.as_ref()) } {
+        (Some(ga), Some(&first_null)) => osa_takes(ga, first_null),
+        _ => Ok(false),
+    })
 }

@@ -1,42 +1,36 @@
 use super::budget::Budget;
 use super::host;
-use super::open_segment::TextSegment;
-use super::pg_syms::{pg_try, vacuum_delay_point};
+use super::pg_syms::vacuum_delay_point;
 use super::wread::WbufReader;
 use crate::analyze::RsAnalyzer;
 use crate::bm25::{
-    sift_lane_extents, sift_lane_flag_sealed, sift_maint_replace, sift_mem_budget_bytes, sift_mem_maint_kb,
-    sift_store_meta_has_flag, sift_store_new_gen, sift_wt_expect, sift_wt_finish,
+    sift_index_pages, sift_lane_extents, sift_lane_flag_sealed, sift_maint_replace, sift_mem_budget_bytes,
+    sift_mem_maint_kb, sift_store_meta_has_flag, sift_store_new_gen, sift_wt_expect, sift_wt_finish,
 };
 use crate::consts::{SIFT_SEG_POSITIONS, SIFT_WBUF_FORMAT_POS};
 use crate::dispatch::live::index_analyzer_config;
 use crate::guard::opt_slice;
-use crate::host::unwrap_or_raise;
 use crate::index_access::row_texts::{KNOB_NO_HEAP_POSITIONS, RowTexts};
 use crate::index_access::safe_requests::test_setting;
 use crate::index_access::sorted_docs::{SortedDocs, sort_docs};
 use crate::index_access::{check_interrupts, in_context};
-use crate::inv_api::{
-    CSiftInvBuf, inv_add, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields, sift_inv_fits, sift_inv_full,
-    sift_inv_small_doc, sift_inv_spill, sift_inv_write,
-};
-use crate::inv_driver::RowAttributes;
-use crate::runs::CSiftRun;
-use crate::runs::entry::sift_runs_write;
-use crate::runs::segs_api::sift_run_from_segment;
-use crate::seg_abi::{CSiftScoreRef, CSiftSegSink};
+use crate::inv_driver::buffer_terms;
+use crate::seg_abi::CSiftScoreRef;
 use crate::text_index::TextIndex;
+use crate::write::{IndexWorkspace, SegmentSpill, TableColumns, TargetPages, segment_format};
 use crate::{SiftSegEntry, SiftTermFreq};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::HostWriteTarget;
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
+use sift_bm25::read::{SegmentMeta, SegmentSink, StoredLiveness, stream_documents};
+use sift_bm25::segment::batch::{DocBatch, PostingBatch};
 use sift_bm25::wbuf_pack::pack_sorted_doc;
+use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
+use sift_pg_base::pg::pages::Runs;
 use sift_pg_base::pg::{McxtRef, guard};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg;
 
 pub(super) fn now() -> i64 {
@@ -51,104 +45,75 @@ pub(super) fn score_ref(index: &TextIndex) -> CSiftScoreRef {
 }
 
 /// Documents gathered in memory and the sorted runs that they went to when it was full.
-struct GatheredDocs<'cx> {
-    inv: *mut CSiftInvBuf,
-    runs: Vec<*mut CSiftRun>,
-    cx: McxtRef<'cx>,
+struct GatheredDocs<'t> {
+    work: IndexWorkspace<'t>,
+    fields: usize,
+    spec: SegmentSpec,
+    buffer: InvertedBuffer,
+    runs: Vec<Run<SegmentSpill>>,
 }
 
-impl<'cx> GatheredDocs<'cx> {
-    fn new(index: &TextIndex, budget: usize, cx: McxtRef<'cx>, positions: bool) -> Result<Self, SiftError> {
+impl<'t> GatheredDocs<'t> {
+    fn new(
+        index: &TextIndex,
+        budget: usize,
+        cx: McxtRef<'t>,
+        positions: bool,
+        score: &CSiftScoreRef,
+    ) -> Result<Self, SiftError> {
         // SAFETY: the index is open.
-        let fields = unsafe { index_analyzer_config(index.as_ptr()) }?.nfields;
-        // SAFETY: the buffer lives in `cx`.
-        let inv = pg_try(|| unsafe {
-            let inv = sift_inv_create(budget, cx.as_ptr(), positions);
-            sift_inv_f21(inv, sift_store_meta_has_flag(index.as_ptr(), SIFT_META_BM25_64BIT));
-            if fields > 0 {
-                sift_inv_fields(inv, c_int::from(fields));
-            }
-            inv
-        })?;
-        Ok(Self { inv, runs: Vec::new(), cx })
+        let fields = unsafe { index_analyzer_config(index.as_ptr()) }?.nfields.max(0) as usize;
+        // SAFETY: the index is open.
+        let large = guard(|| unsafe { sift_store_meta_has_flag(index.as_ptr(), SIFT_META_BM25_64BIT) })?;
+        let work = IndexWorkspace { budget, columns: TableColumns::open(index, cx)?, progress: None };
+        let attributes = work.layout();
+        let (format, stored) = segment_format(large, fields, attributes);
+        let spec =
+            SegmentSpec { generation: 0, format, positions, k1: score.k1, b: score.b, fields: stored, attributes };
+        let buffer = InvertedBuffer::new(&SegmentSpec { fields, ..spec }, budget)?;
+        Ok(Self { work, fields, spec, buffer, runs: Vec::new() })
     }
 
-    fn is_empty(&self) -> bool {
-        // SAFETY: the buffer lives as long as `cx`.
-        unsafe { sift_inv_empty(self.inv) }
+    fn spill(&mut self) -> Result<(), SiftError> {
+        self.runs.push(self.buffer.spill(&self.work)?);
+        Ok(())
     }
 
-    /// # Safety
-    /// Raises an error: call it in a guard.
-    unsafe fn spill(&mut self) {
-        // SAFETY: the buffer lives as long as `cx`.
-        let run = unsafe { sift_inv_spill(self.inv) };
-        self.runs.push(run);
-    }
-
-    /// Adds a document. A large one that was read from the table goes to a buffer that has room for it.
-    ///
-    /// # Safety
-    /// As [`Self::spill`].
-    unsafe fn add(&mut self, key: u64, terms: &mut [SiftTermFreq<'_>], dl: u32, text_len: Option<usize>) {
-        // SAFETY: as above.
-        unsafe {
-            if let Some(length) = text_len
-                && length >= sift_inv_small_doc(&*self.inv)
-                && !self.is_empty()
-                && !sift_inv_fits(self.inv, terms.len() as c_int, length)
-            {
-                self.spill();
-            }
-            unwrap_or_raise(inv_add(self.inv, key, terms, dl, RowAttributes::default(), false));
+    /// Adds a document. The buffer goes to a run first when it has no room for it.
+    fn add(&mut self, key: u64, terms: &[SiftTermFreq<'_>], length: u32) -> Result<(), SiftError> {
+        let mut terms = buffer_terms(terms);
+        while self.buffer.add(key, &mut terms, length)? == Added::Full {
+            self.spill()?;
         }
+        Ok(())
     }
 
-    /// # Safety
-    /// As [`Self::spill`].
-    unsafe fn spill_when_full(&mut self) {
-        // SAFETY: as above.
-        unsafe {
-            if sift_inv_full(self.inv) {
-                self.spill();
-            }
-        }
-    }
-
-    /// Adds the documents of `seg` as they are.
-    fn add_segment(&mut self, seg: &TextSegment<'_>, score: &CSiftScoreRef) -> Result<(), SiftError> {
-        // SAFETY: the segment is open.
-        let run = pg_try(|| unsafe { sift_run_from_segment(seg.as_ptr(), score, self.cx.as_ptr()) })?;
-        self.runs.extend((!run.is_null()).then_some(run));
+    /// Adds the live documents of a stored segment as they are.
+    fn add_segment(&mut self, index: &TextIndex, entry: &SiftSegEntry) -> Result<(), SiftError> {
+        let (pages, entry) = (sift_index_pages(index).with_runs(Runs::Maintenance), (*entry).into());
+        let meta = SegmentMeta::open(pages, &entry)?;
+        let mut live = StoredLiveness::new(pages, &meta, &entry)?;
+        self.runs.extend(Run::from_segment(pages, &meta, self.fields, &mut live, &self.work)?);
         Ok(())
     }
 
     /// Writes a segment; `None` when there is no document.
-    fn write(
-        &mut self,
-        index: &TextIndex,
-        writer: &HostWriteTarget,
-        score: &CSiftScoreRef,
-    ) -> Result<Option<SiftSegEntry>, SiftError> {
-        let empty = self.is_empty();
-        if self.runs.is_empty() && empty {
+    fn write(&mut self, index: &TextIndex, target: &HostWriteTarget) -> Result<Option<SiftSegEntry>, SiftError> {
+        if self.runs.is_empty() && self.buffer.is_empty() {
             return Ok(None);
         }
-        let mut written = SiftSegEntry::default();
-        // SAFETY: the buffer and the runs live as long as `cx`.
-        pg_try(|| unsafe {
-            if self.runs.is_empty() {
-                let generation = sift_store_new_gen(index.as_ptr());
-                sift_inv_write(self.inv, writer.as_ptr(), generation, score, &mut written);
-                return;
+        // SAFETY: the index is open.
+        let generation = guard(|| unsafe { sift_store_new_gen(index.as_ptr()) })?;
+        let (spec, pages) = (SegmentSpec { generation, ..self.spec }, TargetPages::new(target));
+        let written = if self.runs.is_empty() {
+            self.buffer.write(pages, spec, &self.work)
+        } else {
+            if !self.buffer.is_empty() {
+                self.spill()?;
             }
-            if !empty {
-                self.spill();
-            }
-            let (list, count) = (self.runs.as_mut_ptr(), self.runs.len() as c_int);
-            sift_runs_write(list, count, writer.as_ptr(), sift_store_new_gen(index.as_ptr()), score, &mut written);
-        })?;
-        Ok(Some(written))
+            merge_runs(mem::take(&mut self.runs), pages, spec, &self.work)
+        };
+        written.map(|(entry, _)| Some(entry.into()))
     }
 }
 
@@ -176,13 +141,13 @@ fn sort_buffer<'a>(
 
 /// Gathers the documents in the order of their rows. Those with positions in the write buffer (`stored`)
 /// are taken from there, and the others from the text of their row.
-fn gather<'cx>(
+fn gather<'t>(
     index: &TextIndex,
     docs: &mut SortedDocs<'_>,
     mut texts: Option<&mut RowTexts<'_>>,
     stored: bool,
-    cx: McxtRef<'cx>,
-) -> Result<GatheredDocs<'cx>, SiftError> {
+    cx: McxtRef<'t>,
+) -> Result<GatheredDocs<'t>, SiftError> {
     let mut prefixes = if stored || texts.is_none() {
         // SAFETY: the index is open.
         let config = unsafe { index_analyzer_config(index.as_ptr()) }?;
@@ -192,40 +157,35 @@ fn gather<'cx>(
     };
     let (space, memory) = (docs.space(), sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
     let left = if space.quick { memory - (memory - memory / 4).min(space.kb as usize * 1024) } else { memory / 2 };
-    let mut runs = GatheredDocs::new(index, left, cx, texts.is_some() || stored)?;
-    pg_try(|| {
-        loop {
-            if let Some(texts) = texts.as_mut().filter(|_| !stored) {
-                unwrap_or_raise(texts.prime(docs));
-            }
-            let Some(doc) = unwrap_or_raise(docs.next()) else { break };
-            unwrap_or_raise(check_interrupts());
-            let (key, mut terms, mut dl, mut text_len) = (doc.key, doc.terms, u32::from(doc.dl), None);
-            if let Some(texts) = &mut texts {
-                if stored {
-                    if !unwrap_or_raise(texts.exists(key)) {
-                        continue;
-                    }
-                } else {
-                    let Some(row) = unwrap_or_raise(texts.terms(key)) else { continue };
-                    (terms, dl, text_len) = (row.terms, row.dl, Some(row.text_len));
+    let mut runs = GatheredDocs::new(index, left, cx, texts.is_some() || stored, &score_ref(index))?;
+    loop {
+        if let Some(texts) = texts.as_mut().filter(|_| !stored) {
+            texts.prime(docs)?;
+        }
+        let Some(doc) = docs.next()? else { break };
+        check_interrupts()?;
+        let (key, mut terms, mut length) = (doc.key, doc.terms, u32::from(doc.dl));
+        if let Some(texts) = &mut texts {
+            if stored {
+                if !texts.exists(key)? {
+                    continue;
                 }
-            }
-            if let Some(prefixes) = &mut prefixes {
-                terms = unwrap_or_raise(prefixes.expand_prefixes(terms));
-            }
-            // SAFETY: the guard is around this loop.
-            unsafe { runs.add(key, terms, dl, text_len) };
-            if let Some(texts) = texts.as_mut().filter(|_| text_len.is_some()) {
-                texts.reset_analyzer();
-            }
-            // SAFETY: as above.
-            unsafe { runs.spill_when_full() };
-            if let Some(prefixes) = &mut prefixes {
-                prefixes.reset();
+            } else {
+                let Some(row) = texts.terms(key)? else { continue };
+                (terms, length) = (row.terms, row.dl);
             }
         }
-    })?;
+        if let Some(prefixes) = &mut prefixes {
+            terms = prefixes.expand_prefixes(terms)?;
+        }
+        runs.add(key, terms, length)?;
+        if let Some(texts) = texts.as_mut().filter(|_| !stored) {
+            texts.reset_analyzer();
+        }
+        if let Some(prefixes) = &mut prefixes {
+            prefixes.reset();
+        }
+    }
     Ok(runs)
 }
 
@@ -264,7 +224,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
         budget.check()?;
         let mut runs = gather(index, &mut docs, texts.as_mut(), stored, cx)?;
         texts.map(RowTexts::close).transpose()?;
-        let written = runs.write(index, writer, &score_ref(index))?;
+        let written = runs.write(index, writer)?;
         budget.check()?;
         drop(docs);
         // SAFETY: the new segment is complete, and nothing reads the write buffer again.
@@ -287,22 +247,29 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
     })
 }
 
-struct Healer<'h, 'a, 'cx> {
+/// Adds the documents of a segment without positions, from the texts of their rows.
+struct Healer<'h, 'a, 't> {
     texts: &'h mut RowTexts<'a>,
-    runs: &'h mut GatheredDocs<'cx>,
+    runs: &'h mut GatheredDocs<'t>,
 }
 
-unsafe extern "C" fn heal_docs_cb(arg: *mut c_void, keys: *const u64, _dl: *const u16, _fdl: *const u16, n: c_int) {
-    // SAFETY: `heal` passes its healer, and the stream `n` keys.
-    unsafe {
-        let Healer { texts, runs } = &mut *arg.cast::<Healer<'_, '_, '_>>();
-        for &key in opt_slice(keys, n.max(0) as usize) {
-            unwrap_or_raise(check_interrupts());
-            let Some(row) = unwrap_or_raise(texts.terms(key)) else { continue };
-            runs.add(key, row.terms, row.dl, Some(row.text_len));
-            texts.reset_analyzer();
-            runs.spill_when_full();
+impl SegmentSink for Healer<'_, '_, '_> {
+    fn docs(&mut self, docs: &DocBatch<'_>) -> Result<(), SiftError> {
+        for &key in docs.keys {
+            check_interrupts()?;
+            let Some(row) = self.texts.terms(key)? else { continue };
+            self.runs.add(key, row.terms, row.dl)?;
+            self.texts.reset_analyzer();
         }
+        Ok(())
+    }
+
+    fn term(&mut self, _: &[u8], _: u32) -> Result<(), SiftError> {
+        Ok(())
+    }
+
+    fn postings(&mut self, _: &PostingBatch<'_>) -> Result<(), SiftError> {
+        Ok(())
     }
 }
 
@@ -316,23 +283,20 @@ pub(super) fn heal(
     cx: McxtRef<'_>,
 ) -> Result<Option<SiftSegEntry>, SiftError> {
     let half = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2;
-    let mut runs = GatheredDocs::new(index, half, cx, true)?;
+    let mut runs = GatheredDocs::new(index, half, cx, true, score)?;
     for entry in inputs {
-        let mut seg = TextSegment::open(index, entry, cx, true)?;
         if (entry.flags & SIFT_SEG_POSITIONS) != 0 {
-            runs.add_segment(&seg, score)?;
+            runs.add_segment(index, entry)?;
             continue;
         }
-        let mut sink = CSiftSegSink::new_zeroed();
-        sink.docs = Some(heal_docs_cb);
-        let mut healer = Healer { texts: &mut texts, runs: &mut runs };
-        // SAFETY: the function of the sink takes a healer.
-        unsafe { seg.stream(half, &sink, (&raw mut healer).cast()) }?;
-        if !runs.is_empty() {
-            // SAFETY: in a guard.
-            pg_try(|| unsafe { runs.spill() })?;
+        let (pages, entry) = (sift_index_pages(index).with_runs(Runs::Maintenance), (*entry).into());
+        let meta = SegmentMeta::open(pages, &entry)?;
+        let mut live = StoredLiveness::new(pages, &meta, &entry)?;
+        stream_documents(pages, &meta, &mut live, &mut Healer { texts: &mut texts, runs: &mut runs })?;
+        if !runs.buffer.is_empty() {
+            runs.spill()?;
         }
     }
     texts.close()?;
-    runs.write(index, writer, score)
+    runs.write(index, writer)
 }

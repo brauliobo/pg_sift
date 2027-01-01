@@ -54,18 +54,6 @@ pub struct CSiftWinxSpec {
     pub funcs: CountedArray<CSiftWinxFunc>,
     pub max_pending: u64,
 }
-/// C-ABI mirror of `SiftWinxBatch` (`src/agg/engine.h`, size 56).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftWinxBatch {
-    pub n: u32,
-    pub part: *mut *const CSiftVec,
-    pub ord: *mut *const CSiftVec,
-    pub arg: *mut *const CSiftVec,
-    pub filter: *mut *const u64,
-    pub tag: *const u64,
-    pub mask: *const u64,
-}
 pub fn sift_datebin_init(b: &mut CSiftDateBin, stride: &CSiftInterval16, origin: i64) {
     let (db, iv) = (&mut *b, stride);
     db.origin = origin;
@@ -112,7 +100,11 @@ pub unsafe extern "C" fn sift_datebin_batch(
         let db = &*b;
         let (sel, v) = (&*bs, &*in_v);
         if db.stride_status == SDB_OK && !db.date_source && !db.out_date && v.ty() != SVEC_I32 {
-            return sift_datebin_batch_run(b, bs, in_v, out, err_row);
+            if out.is_null() {
+                return SDB_OK;
+            }
+            let dst = crate::guard::opt_slice_mut(out, usize::from(sel.n_raw).min(sift_vec::VEC_LEN));
+            return sift_datebin_batch_run(db, sel, v, dst, err_row.as_mut());
         }
         let n_words = usize::from(sel.n_raw).div_ceil(64);
         for w in 0..n_words {

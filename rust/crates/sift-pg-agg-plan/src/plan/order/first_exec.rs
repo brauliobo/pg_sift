@@ -1,5 +1,4 @@
 use super::first_path::{FIRST_STATES, FirstExecState, keys_unpack};
-use crate::hooks::{sift_agg_first_free, sift_agg_first_stats};
 use crate::pg::NodeOpt;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::node::ca::{self, CustomOp, NodeOp, RescanOp, ScanSlotOp};
@@ -9,10 +8,10 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
+use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstStats, First};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
 use sift_pg_sys::pg::{Plan, ScanState};
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
@@ -56,7 +55,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
             child,
             keys,
             cx: ptr::null_mut(),
-            first: ptr::null_mut(),
+            first: None,
             sorted: ptr::null_mut(),
             done: CSiftAggFirstStats::default(),
             bound,
@@ -73,8 +72,8 @@ pub unsafe extern "C" fn sift_ca_first_begin(
 unsafe fn first_release(st: &mut FirstExecState) {
     // SAFETY: `st` holds handles allocated in `first_run` that are released once here.
     unsafe {
-        if !st.first.is_null() {
-            sift_agg_first_free(st.first);
+        if let Some(first) = st.first.take() {
+            first.finish();
         }
         if !st.sorted.is_null() {
             sift_bsort_end(st.sorted.cast());
@@ -82,7 +81,6 @@ unsafe fn first_release(st: &mut FirstExecState) {
         if !st.cx.is_null() {
             sift_r3_mcxt_delete(st.cx);
         }
-        st.first = ptr::null_mut();
         st.sorted = ptr::null_mut();
         st.cx = ptr::null_mut();
         st.ran = false;
@@ -101,25 +99,19 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
             let cx = qcx_ref.child(c"sift agg first")?;
             st.cx = cx.as_ptr();
             cx.switch(|| -> Result<(), SiftError> {
-                st.first = crate::plan::node::direct::first_new(
-                    PgRef::from_raw(st.cx.cast()),
-                    PgRef::from_raw(desc.cast()),
-                    PgRef::from_raw((&raw const st.keys) as *mut sift_abi::PgNode),
-                    half_hash,
-                )?;
+                st.first = Some(First::new(&*st.cx, &*desc.cast(), &st.keys, half_hash)?);
                 Ok(())
             })?;
             Ok(cx)
         })?;
+        let first = st.first.as_mut().ok_or_else(|| SiftError::invariant("missing first-row state"))?;
         loop {
             let row = ca::node_op(NodeOp::Next(child))?;
             if !slot_has_row(row.cast()) {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
-            ptm_ref.switch(|| {
-                crate::plan::node::direct::first_offer(PgRef::from_raw(st.first), PgRef::from_raw(row.cast()))
-            })?;
+            ptm_ref.switch(|| pg_try_call(|| first.offer(&*row.cast())))??;
             crate::plan::node::reset_expr(PgRef::from_raw(n0.context))?;
         }
         if st.keys.nsort > 0 {
@@ -129,16 +121,18 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
                 let bound = if st.bound > 0 { i64::from(st.bound) } else { -1 };
                 st.sorted =
                     ca::rescan_op(RescanOp::BlockSort(st_cx, desc_ref, &st.keys, half_kb * 1024, bound))?.cast();
-                while crate::plan::node::direct::first_next(PgRef::from_raw(st.first), PgRef::from_raw(group.cast()))? {
-                    crate::plan::node::direct::bsort_put_slot(
-                        PgRef::from_raw(st.sorted),
-                        PgRef::from_raw(group.cast()),
-                    )?;
+                if let Some(first) = st.first.as_mut() {
+                    while pg_try_call(|| first.next(&*group.cast()))?? {
+                        crate::plan::node::direct::bsort_put_slot(
+                            PgRef::from_raw(st.sorted),
+                            PgRef::from_raw(group.cast()),
+                        )?;
+                    }
                 }
                 crate::plan::dim::keyed::drop_slot(group.cast())?;
-                st.done = *sift_agg_first_stats(st.first.cast());
-                sift_agg_first_free(st.first);
-                st.first = ptr::null_mut();
+                if let Some(first) = st.first.take() {
+                    st.done = first.finish();
+                }
                 crate::plan::node::direct::bsort_finish(st.sorted)
             })?;
         }
@@ -161,10 +155,8 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
                     first_run(PgRef::from_raw(ss.cast()), &mut st)?;
                 }
                 crate::plan::node::clear_slot(slot.cast())?;
-                if st.sorted.is_null() {
-                    let has_next = McxtRef::from_raw(st.cx).switch(|| {
-                        crate::plan::node::direct::first_next(PgRef::from_raw(st.first), PgRef::from_raw(slot))
-                    })?;
+                if let Some(first) = st.first.as_mut() {
+                    let has_next = McxtRef::from_raw(st.cx).switch(|| pg_try_call(|| first.next(&*slot.cast())))??;
                     return Ok(if has_next { slot } else { ptr::null_mut() });
                 }
                 if st.bound > 0 && st.emitted == st.bound {
@@ -224,7 +216,7 @@ pub unsafe extern "C" fn sift_ca_first_explain(
     rs_void(|| unsafe {
         let snap = FIRST_STATES.with(|m| {
             m.borrow().get(&(node as usize)).map(|st| {
-                let s = if !st.first.is_null() { *sift_agg_first_stats(st.first.cast()) } else { st.done };
+                let s = st.first.as_ref().map_or(st.done, First::stats);
                 (st.keys.nkey, st.keys.nord, st.bound, s)
             })
         });

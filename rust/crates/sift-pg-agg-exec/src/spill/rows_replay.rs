@@ -8,7 +8,7 @@ use crate::spill::rows::{RowFile, rows_mut, rows_unlock};
 use core::ptr;
 use sift_agg_exec::spilled_rows::{ColumnValues, RowBatch};
 use sift_host::SiftError;
-use sift_pg_base::pg::{PgMcxtGuard, check_interrupts};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, check_interrupts};
 fn gone() -> SiftError {
     SiftError::invariant("the spilled rows of a group are gone")
 }
@@ -71,7 +71,8 @@ unsafe fn use_file(g: &mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFi
 }
 unsafe fn sort_file(g: &CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
     // SAFETY: the group ends the sort before its memory goes.
-    let mut sort = unsafe { SpillKeySort::begin(g.cx, (g.budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
+    let mut sort =
+        unsafe { SpillKeySort::begin(McxtRef::from_raw(g.cx), (g.budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
     let rows = file.open()?;
     while let Some((hash, row)) = rows.next()? {
         sort.put(hash, row)?;

@@ -1,20 +1,19 @@
-use crate::two::plan_exports::opt_slice;
 use sift_agg_exec::unnest::dead::{
     compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak, test_dim_direct_key_status,
     test_dim_outer_header_ok, test_dim_outer_key_ok,
 };
 #[derive(Debug)]
-pub struct SiftRsUnRecfnLayoutArgs<'a0, 'a1, 'a2> {
+pub struct SiftRsUnRecfnLayoutArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub fn_kind: u32,
     pub ncols: i32,
     pub ord_slot: i32,
-    pub col_types: *const u32,
-    pub col_kinds: *const bool,
+    pub col_types: &'a3 [u32],
+    pub col_kinds: &'a4 [bool],
     pub kind_slot_out: &'a0 mut i32,
     pub desc_natts_out: &'a1 mut i32,
     pub has_late_out: &'a2 mut bool,
 }
-pub unsafe fn sift_rs_un_recfn_layout(
+pub fn sift_rs_un_recfn_layout(
     SiftRsUnRecfnLayoutArgs {
         fn_kind,
         ncols,
@@ -24,15 +23,12 @@ pub unsafe fn sift_rs_un_recfn_layout(
         kind_slot_out,
         desc_natts_out,
         has_late_out,
-    }: SiftRsUnRecfnLayoutArgs<'_, '_, '_>,
+    }: SiftRsUnRecfnLayoutArgs<'_, '_, '_, '_, '_>,
 ) {
-    unsafe {
-        let lay =
-            compute_recfn_layout(fn_kind, ncols, ord_slot, opt_slice(col_types, ncols), opt_slice(col_kinds, ncols));
-        *kind_slot_out = lay.kind_slot;
-        *desc_natts_out = lay.desc_natts;
-        *has_late_out = lay.has_late;
-    }
+    let lay = compute_recfn_layout(fn_kind, ncols, ord_slot, col_types, col_kinds);
+    *kind_slot_out = lay.kind_slot;
+    *desc_natts_out = lay.desc_natts;
+    *has_late_out = lay.has_late;
 }
 pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {
     numeric_f8_needs_tiebreak(fv)

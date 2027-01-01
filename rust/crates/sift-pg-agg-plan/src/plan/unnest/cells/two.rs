@@ -408,7 +408,7 @@ pub unsafe fn two_inner_ok(
         let mut dead_left_dim = -1;
         let mut mapped_rcol = -1;
         let dims_ok = if !allow_ext {
-            sift_agg_cells_filter_dims(x_ptr)
+            x_ptr.as_ref().is_some_and(sift_agg_cells_filter_dims)
         } else {
             filter_dims_ok_inner(
                 &*inner_ptr,
@@ -436,7 +436,7 @@ pub unsafe fn two_inner_ok(
         {
             return Ok(false);
         }
-        let rdim = sift_agg_cells_range_dim(x_ptr);
+        let rdim = x_ptr.as_ref().map_or(-1, sift_agg_cells_range_dim);
         if !inner.vqual.is_null() && !cells_vqual_ok_inner(&*inner_ptr, rdim)? {
             return Ok(false);
         }

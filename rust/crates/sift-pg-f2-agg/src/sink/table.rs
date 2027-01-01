@@ -115,7 +115,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 } else {
                     nulls = true;
                 }
-                sift_f2_pull_put_nan(p, i, j, isnull, tag);
+                sift_f2_pull_put_nan(p, i, j, isnull, tag)?;
                 if !isnull {
                     let cell = view_cell(cv, row_at);
                     pull_put_cell_impl(p, v_type, v_data, j, &cell, is_bools)?;

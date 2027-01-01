@@ -6,7 +6,6 @@ use crate::group::compact_emit::group_compact_bytes;
 use crate::group::rec::group_bulk_bytes;
 use crate::hash::twolevel::sift_tlht_bytes;
 use crate::host::{sift_gspill_bytes, sift_gspill_nparts, sift_gspill_puts};
-use crate::leaf::sift_distinct_stats;
 use crate::shared::exec::CSiftAggBudget;
 use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
 use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
@@ -87,9 +86,8 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
         let g = &*g_raw.cast::<CSiftAggGroup>();
         let (mut p, mut b) = (g.dist_spill_puts, g.dist_spill_bytes);
         for set in g.sets() {
-            let dist = set.dstate.dist.cast_const();
-            if !dist.is_null() {
-                let st = &*sift_distinct_stats(dist.cast());
+            if let Some(dist) = &set.dstate.dist {
+                let st = dist.counter().stats();
                 p += st.spilled_records;
                 b += st.spilled_bytes;
             }
@@ -108,9 +106,8 @@ pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let mut parts = g.dist_spill_parts;
         for set in g.sets() {
-            let dist = set.dstate.dist.cast_const();
-            if !dist.is_null() {
-                parts += u64::from((*sift_distinct_stats(dist.cast())).passes);
+            if let Some(dist) = &set.dstate.dist {
+                parts += u64::from(dist.counter().stats().passes);
             }
             let sp = set.spill.cast_const();
             if !sp.is_null() && sift_gspill_puts(sp.cast()) > 0 {

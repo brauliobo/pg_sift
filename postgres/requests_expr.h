@@ -659,16 +659,6 @@ typedef struct
 extern SiftStatus bm25_pg_included_columns(Bm25PgIncludedColumns *a, SiftErrBuf *err);
 typedef struct
 {
-	bool standard;
-	int64 keys, count;
-	void *index;
-	void *heap;
-	void *attributes;
-	void *types;
-} Bm25PgHeapColumns;
-extern SiftStatus bm25_pg_heap_columns(Bm25PgHeapColumns *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 rows, columns;
 	void *heap;
 	void *offsets;

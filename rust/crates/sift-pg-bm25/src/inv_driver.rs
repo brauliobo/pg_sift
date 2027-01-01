@@ -8,12 +8,21 @@ use sift_host::SiftError;
 #[derive(Debug)]
 pub struct RsInvBuf(pub(crate) InvDriver);
 
+/// The terms of a document as a buffer takes them.
+pub(crate) fn buffer_terms<'t>(terms: &[SiftTermFreq<'t>]) -> Vec<InvTermInput<'t>> {
+    let input = |t: &SiftTermFreq<'t>| InvTermInput {
+        term: t.term(),
+        hash: t.hash,
+        tf: t.tf,
+        pos: t.positions(),
+        r#ref: t.r#ref,
+    };
+    terms.iter().map(input).collect()
+}
+
 /// Runs `add` with the terms, and keeps in them where the buffer found each one.
 fn with_inputs<R>(terms: &mut [SiftTermFreq<'_>], add: impl FnOnce(&mut [InvTermInput<'_>]) -> R) -> R {
-    let mut inputs: Vec<_> = terms
-        .iter()
-        .map(|t| InvTermInput { term: t.term(), hash: t.hash, tf: t.tf, pos: t.positions(), r#ref: t.r#ref })
-        .collect();
+    let mut inputs = buffer_terms(terms);
     let result = add(&mut inputs);
     terms.iter_mut().zip(&inputs).for_each(|(term, input)| term.r#ref = input.r#ref);
     result
@@ -91,10 +100,6 @@ pub fn sift_rs_ib_add(
         }
         b.0.add_attrs(host, key, inputs, dl, values, nulls, pool_max, run_docs_limit, dict_max)
     })
-}
-
-pub fn sift_rs_ib_write(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<(), SiftError> {
-    b.0.write_segment(host)
 }
 
 pub fn sift_rs_ib_spill(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<SpillRunMeta, SiftError> {

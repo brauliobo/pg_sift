@@ -9,7 +9,7 @@ use crate::plan::consts::{
     SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
     SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
@@ -24,13 +24,13 @@ pub use sift_plan_ir::par_coord_records::SiftRsParChunkBudgetArgs;
 use sift_plan_ir::par_coord_records::{
     SIFT_PAR_DIST_FLAT_SHARE, SIFT_PAR_LOCAL_BYTES, SIFT_PAR_POOL_BIG, SIFT_PAR_POOL_BIG_GROUPS, SIFT_PAR_POOL_SAFETY,
 };
-pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
+pub fn sift_agg_par_strategy_name(strategy: c_int) -> &'static CStr {
     match strategy {
-        SAGG_P_TWO_STAGE => c"two-stage".as_ptr(),
-        SAGG_P_RADIX_GROUPED => c"radix".as_ptr(),
-        SAGG_P_RADIX_UNGROUPED_DIST => c"radix distinct".as_ptr(),
-        SAGG_P_ROWS => c"row Top-N".as_ptr(),
-        _ => c"serial".as_ptr(),
+        SAGG_P_TWO_STAGE => c"two-stage",
+        SAGG_P_RADIX_GROUPED => c"radix",
+        SAGG_P_RADIX_UNGROUPED_DIST => c"radix distinct",
+        SAGG_P_ROWS => c"row Top-N",
+        _ => c"serial",
     }
 }
 pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32 {

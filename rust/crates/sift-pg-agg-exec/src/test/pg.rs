@@ -25,24 +25,28 @@ use std::ffi::CString;
 
 pub type TestResult<T> = Result<T, sift_host::SiftError>;
 
-pub fn fc_arg(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(u64, bool, i32)> {
+/// Handle to the PostgreSQL `ReturnSetInfo` initialized for a test SRF call.
+#[derive(Copy, Clone, Debug)]
+pub struct SrfOut(core::ptr::NonNull<ReturnSetInfo>);
+
+pub fn fc_arg(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(u64, bool, i32)> {
     let (mut val, mut isnull, mut count) = (0u64, false, 0i32);
-    call_host(|_| unsafe { sift_check_arg(fcinfo, idx, &mut count, &mut isnull, &mut val) })?;
+    call_host(|_| unsafe { sift_check_arg(fcinfo.as_ptr(), idx, &mut count, &mut isnull, &mut val) })?;
     Ok((val, isnull, count))
 }
-pub fn fc_i64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<i64> {
+pub fn fc_i64(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<i64> {
     Ok(fc_arg(fcinfo, idx)?.0 as i64)
 }
-pub fn fc_i32(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<i32> {
+pub fn fc_i32(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<i32> {
     Ok(fc_arg(fcinfo, idx)?.0 as i32)
 }
-pub fn fc_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<u32> {
+pub fn fc_oid(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<u32> {
     Ok(fc_arg(fcinfo, idx)?.0 as u32)
 }
-pub fn fc_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<bool> {
+pub fn fc_bool(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<bool> {
     Ok(fc_arg(fcinfo, idx)?.0 != 0)
 }
-pub fn fc_f64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<f64> {
+pub fn fc_f64(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<f64> {
     Ok(f64::from_bits(fc_arg(fcinfo, idx)?.0))
 }
 pub fn datum_to_string(datum: u64) -> TestResult<String> {
@@ -50,7 +54,7 @@ pub fn datum_to_string(datum: u64) -> TestResult<String> {
     call_host(|err| unsafe { sift_check_cstring(datum, &mut p, err) })?;
     Ok(unsafe { sift_pg_base::cstr::cstr_lossy(p).into_owned() })
 }
-pub fn fc_string(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<String> {
+pub fn fc_string(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<String> {
     let (d, isnull, _) = fc_arg(fcinfo, idx)?;
     if isnull {
         return Ok(String::new());
@@ -74,7 +78,7 @@ pub fn deconstruct_arr(arr_datum: u64, oid: u32) -> TestResult<(*const u64, *con
     Ok((vals.cast_const(), nulls.cast_const(), count.max(0) as usize))
 }
 fn read_arr<T: Default>(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     idx: i32,
     oid: u32,
     conv: impl Fn(u64) -> TestResult<T>,
@@ -94,22 +98,22 @@ fn read_arr<T: Default>(
         Ok((vals, nulls.to_vec()))
     }
 }
-pub fn read_i64_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<i64>, Vec<bool>)> {
+pub fn read_i64_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<i64>, Vec<bool>)> {
     read_arr(fcinfo, idx, INT8OID, |v| Ok(v as i64))
 }
-pub fn read_i32_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<i32>, Vec<bool>)> {
+pub fn read_i32_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<i32>, Vec<bool>)> {
     read_arr(fcinfo, idx, INT4OID, |v| Ok(v as i32))
 }
-pub fn read_f64_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<f64>, Vec<bool>)> {
+pub fn read_f64_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<f64>, Vec<bool>)> {
     read_arr(fcinfo, idx, FLOAT8OID, |v| Ok(f64::from_bits(v)))
 }
-pub fn read_bool_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<bool>, Vec<bool>)> {
+pub fn read_bool_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<bool>, Vec<bool>)> {
     read_arr(fcinfo, idx, BOOLOID, |v| Ok(v != 0))
 }
-pub fn read_text_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<String>, Vec<bool>)> {
+pub fn read_text_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<String>, Vec<bool>)> {
     read_arr(fcinfo, idx, TEXTOID, datum_to_string)
 }
-pub fn read_raw_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32, oid: u32) -> TestResult<(Vec<u64>, Vec<bool>)> {
+pub fn read_raw_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32, oid: u32) -> TestResult<(Vec<u64>, Vec<bool>)> {
     let (d, isnull, _) = fc_arg(fcinfo, idx)?;
     if isnull {
         return Ok((Vec::new(), Vec::new()));
@@ -117,18 +121,20 @@ pub fn read_raw_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32, oid: u32) -> 
     let (dp, np, n) = deconstruct_arr(d, oid)?;
     unsafe { Ok((sift_pg_base::guard::opt_slice(dp, n).to_vec(), sift_pg_base::guard::opt_slice(np, n).to_vec())) }
 }
-pub fn init_srf(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<*mut ReturnSetInfo> {
+pub fn init_srf(fcinfo: &sift_abi::HostCallInfo) -> TestResult<SrfOut> {
     let mut rsi = ptr::null_mut();
-    call_host(|err| unsafe { sift_check_srf(fcinfo, &mut rsi, err) })?;
-    Ok(rsi)
+    call_host(|err| unsafe { sift_check_srf(fcinfo.as_ptr(), &mut rsi, err) })?;
+    core::ptr::NonNull::new(rsi)
+        .map(SrfOut)
+        .ok_or_else(|| sift_host::SiftError::invariant("sift_check_srf returned null ReturnSetInfo"))
 }
-pub fn srf_put(rsi: *mut ReturnSetInfo, vals: &[u64], nulls: &[bool]) -> TestResult<()> {
-    call_host(|err| unsafe { sift_check_put(rsi, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), err) })
+pub fn srf_put(rsi: SrfOut, vals: &[u64], nulls: &[bool]) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_put(rsi.0.as_ptr(), vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), err) })
 }
-pub fn form_tuple(fcinfo: *mut sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> TestResult<u64> {
+pub fn form_tuple(fcinfo: &sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> TestResult<u64> {
     let mut out = 0u64;
     call_host(|err| unsafe {
-        sift_check_record(fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), &mut out, err)
+        sift_check_record(fcinfo.as_ptr(), vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut(), &mut out, err)
     })?;
     Ok(out)
 }
@@ -211,10 +217,10 @@ pub fn pg_jsonb_exists(datum: u64, key: &str) -> TestResult<bool> {
 pub fn pg_numeric_is_nan(datum: u64) -> TestResult<bool> {
     unsafe { pg_try_call(|| crate::abi::pg_sys::numeric_is_nan(crate::abi::pg_leaves::u64_p(datum))) }
 }
-pub fn pg_read_jsonb_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<u64>, Vec<bool>)> {
+pub fn pg_read_jsonb_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<u64>, Vec<bool>)> {
     read_raw_arr(fcinfo, idx, JSONBOID)
 }
-pub fn pg_read_numeric_arr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<u64>, Vec<bool>)> {
+pub fn pg_read_numeric_arr(fcinfo: &sift_abi::HostCallInfo, idx: i32) -> TestResult<(Vec<u64>, Vec<bool>)> {
     read_raw_arr(fcinfo, idx, NUMERICOID)
 }
 #[unsafe(no_mangle)]
@@ -225,6 +231,8 @@ pub unsafe extern "C" fn sift_rs_test_sql_dispatch(
     is_null_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: PostgreSQL passes a valid `FunctionCallInfo` for the duration of this SQL call.
+    let fcinfo = unsafe { &*fcinfo };
     let res: TestResult<(u64, bool)> = match id {
         1 => run_ht_grow(),
         2 => run_ht_ext(fcinfo),

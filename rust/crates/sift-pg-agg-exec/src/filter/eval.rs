@@ -1,6 +1,6 @@
 use crate::abi::vec::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::views::VecView;
+use crate::views::{BatchColumns, VecView};
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
@@ -9,6 +9,7 @@ use sift_agg_exec::filter::{
     ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask, init_active_mask,
     intersect_mask_live, mark_all_valid_rows, op_holds,
 };
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
@@ -296,9 +297,12 @@ fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     eq == (p.op == FILTER_SPO_EQ)
 }
 pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
-    let cl = &*c;
-    let n = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
-    cl.pred[..n].iter().any(|p| p.vec == vec)
+    c.predicates().iter().any(|p| p.vec == vec)
+}
+impl CSiftClause {
+    fn predicates(&self) -> &[CSiftPred] {
+        &self.pred[..(self.npred.max(0) as usize).min(self.pred.len())]
+    }
 }
 #[inline]
 fn eval_dict32_fast(
@@ -360,144 +364,180 @@ pub unsafe extern "C" fn sift_clause_eval(
     out: *mut u64,
 ) {
     unsafe {
-        let (cl, n_rows, words, mut res) = {
-            let cl = &*c;
-            let n_rows = (n_raw as usize).min(VEC_LEN);
-            let words = n_rows.div_ceil(64);
-            let act = (!active.is_null()).then(|| crate::guard::opt_slice(active, words));
-            let mut res = [0u64; VEC_WORDS];
-            init_active_mask(n_rows, act, &mut res);
-            (cl, n_rows, words, res)
-        };
-        let npred = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS).min(cl.pred.len());
-        for group_preds in cl.pred.get(..npred).unwrap_or_default().chunk_by(|a, b| a.group != 0 && a.group == b.group)
-        {
-            let mut any = [0u64; VEC_WORDS];
-            for p in group_preds {
-                let v = VecView::with_len(&*(*vecs.add(p.vec as usize)), n_rows);
-                let (valid, nan) = (v.valid(), v.nan());
-                if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
-                    eval_null_pred_mask(words, v.raw().all_valid, valid, nan, p.op == SPO_NOT_NULL, &res, &mut any);
-                } else if nan.is_none()
-                    && p.kind == SPK_STR
-                    && v.ty() == SVEC_DICT32
-                    && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
-                    && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
-                    && eval_dict32_fast(
-                        p,
-                        &v,
-                        words,
-                        &res,
-                        &mut any,
-                        matches!(p.op, SPO_NE | SPO_NOT_IN),
-                        matches!(p.op, SPO_IN | SPO_NOT_IN),
-                    )
-                {
-                } else if nan.is_none()
-                    && p.op <= FILTER_SPO_GE
-                    && ((p.kind == SPK_INT && matches!(v.ty(), SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
-                        || (p.kind == SPK_F64 && v.ty() == SVEC_F64))
-                {
-                    let col = match v.ty() {
-                        SVEC_I32 => ScalarCol::I32(v.i32s()),
-                        SVEC_I64 | SVEC_NUM64 => ScalarCol::I64(v.i64s()),
-                        SVEC_BOOL => ScalarCol::Bool(v.u8s()),
-                        _ => ScalarCol::F64(v.f64s()),
-                    };
-                    eval_scalar_cmp_mask(words, v.raw().all_valid, valid, col, p.op, p.i, p.f, &res, &mut any);
-                } else {
-                    for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
-                        let mut rows = rw & !*aw;
-                        while rows != 0 {
-                            let bit = rows.trailing_zeros() as usize;
-                            rows &= rows - 1;
-                            if pred_holds(p, &v, 64 * w + bit) {
-                                *aw |= 1u64 << bit;
-                            }
+        let rows = (n_raw as usize).min(VEC_LEN);
+        let act = (!active.is_null()).then(|| opt_slice(active, rows.div_ceil(64)));
+        let Ok(res) = evaluate((*c).predicates(), rows, act, |i| {
+            Ok::<_, core::convert::Infallible>(VecView::with_len(&**vecs.add(i), rows))
+        });
+        crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&res);
+    }
+}
+
+fn evaluate<'a, E>(
+    preds: &[CSiftPred],
+    rows: usize,
+    active: Option<&[u64]>,
+    column: impl Fn(usize) -> Result<VecView<'a>, E>,
+) -> Result<[u64; VEC_WORDS], E> {
+    let mut res = [0; VEC_WORDS];
+    let words = init_active_mask(rows, active, &mut res);
+    for group_preds in preds.chunk_by(|a, b| a.group != 0 && a.group == b.group) {
+        let mut any = [0u64; VEC_WORDS];
+        for p in group_preds {
+            let v = column(p.vec as usize)?;
+            let (valid, nan) = (v.valid(), v.nan());
+            if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
+                eval_null_pred_mask(words, v.raw().all_valid, valid, nan, p.op == SPO_NOT_NULL, &res, &mut any);
+            } else if nan.is_none()
+                && p.kind == SPK_STR
+                && v.ty() == SVEC_DICT32
+                && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
+                && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
+                && eval_dict32_fast(
+                    p,
+                    &v,
+                    words,
+                    &res,
+                    &mut any,
+                    matches!(p.op, SPO_NE | SPO_NOT_IN),
+                    matches!(p.op, SPO_IN | SPO_NOT_IN),
+                )
+            {
+            } else if nan.is_none()
+                && p.op <= FILTER_SPO_GE
+                && ((p.kind == SPK_INT && matches!(v.ty(), SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
+                    || (p.kind == SPK_F64 && v.ty() == SVEC_F64))
+            {
+                let col = match v.ty() {
+                    SVEC_I32 => ScalarCol::I32(v.i32s()),
+                    SVEC_I64 | SVEC_NUM64 => ScalarCol::I64(v.i64s()),
+                    SVEC_BOOL => ScalarCol::Bool(v.u8s()),
+                    _ => ScalarCol::F64(v.f64s()),
+                };
+                eval_scalar_cmp_mask(words, v.raw().all_valid, valid, col, p.op, p.i, p.f, &res, &mut any);
+            } else {
+                for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
+                    let mut rows = rw & !*aw;
+                    while rows != 0 {
+                        let bit = rows.trailing_zeros() as usize;
+                        rows &= rows - 1;
+                        if pred_holds(p, &v, 64 * w + bit) {
+                            *aw |= 1u64 << bit;
                         }
                     }
                 }
             }
-            if !intersect_mask_live(words, &mut res, &any) {
-                break;
-            }
         }
-        crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&res);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_clause_pred_reach(
-    c: *const CSiftClause,
-    idx: c_int,
-    vecs: *const *mut CSiftVec,
-    n_raw: u32,
-    active: *const u64,
-    out: *mut u64,
-) {
-    unsafe {
-        let cl = &*c;
-        let n_rows = (n_raw as usize).min(VEC_LEN);
-        let words = n_rows.div_ceil(64);
-        let idx_u = idx as usize;
-        let mut group_start = idx_u;
-        if let Some(cur_pred) = cl.pred.get(idx_u)
-            && cur_pred.group != 0
-        {
-            while group_start > 0 && cl.pred.get(group_start - 1).is_some_and(|p| p.group == cur_pred.group) {
-                group_start -= 1;
-            }
-        }
-        if group_start == 0 {
-            let act = (!active.is_null()).then(|| crate::guard::opt_slice(active, words));
-            let mut tmp = [0u64; VEC_WORDS];
-            init_active_mask(n_rows, act, &mut tmp);
-            crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&tmp);
-        } else {
-            let mut prefix = *cl;
-            prefix.npred = group_start as i32;
-            sift_clause_eval(&prefix, vecs, n_raw, active, out);
-        }
-        if group_start < idx_u {
-            let (mut or_pre, cnt) = (*cl, idx_u - group_start);
-            or_pre.npred = cnt as i32;
-            if let (Some(dst_p), Some(src_p)) = (or_pre.pred.get_mut(..cnt), cl.pred.get(group_start..idx_u)) {
-                dst_p.copy_from_slice(src_p);
-            }
-            let mut or_true = [0u64; VEC_WORDS];
-            sift_clause_eval(&or_pre, vecs, n_raw, out, or_true.as_mut_ptr());
-            let dst = crate::guard::opt_slice_mut(out, VEC_WORDS);
-            for (dw, &tw) in dst.iter_mut().zip(or_true.iter()).take(words) {
-                *dw &= !tw;
-            }
+        if !intersect_mask_live(words, &mut res, &any) {
+            break;
         }
     }
+    Ok(res)
 }
+
+#[derive(Debug)]
+pub struct FilterBatch<'a> {
+    clauses: &'a [CSiftClause],
+    columns: BatchColumns<'a>,
+    rows: usize,
+    active: &'a [u64; VEC_WORDS],
+}
+
+impl<'a> FilterBatch<'a> {
+    /// # Safety
+    /// Predicate payloads and present columns must remain readable for the batch.
+    pub unsafe fn new(
+        clauses: &'a [CSiftClause],
+        columns: &'a [*mut CSiftVec],
+        batch: &'a crate::CSiftBatchSel,
+    ) -> Self {
+        let rows = usize::from(batch.n_raw).min(VEC_LEN);
+        // SAFETY: the caller retains all present columns for the batch.
+        let columns = unsafe { BatchColumns::new(columns, rows) };
+        Self { clauses, columns, rows, active: &batch.mask }
+    }
+
+    pub fn clauses(&self) -> impl Iterator<Item = FilterClause<'_>> {
+        self.clauses.iter().map(|c| FilterClause { predicates: c.predicates(), batch: self })
+    }
+
+    pub fn union_rows(&self, gates: u64, all_true: u64) -> Result<[u64; VEC_WORDS], SiftError> {
+        union_rows(self.active, gates, all_true, |i| {
+            let clause = self.clauses.get(i).ok_or_else(|| SiftError::invariant("invalid filter gate"))?;
+            evaluate(clause.predicates(), self.rows, None, |j| self.columns.column(j))
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct FilterClause<'a> {
+    predicates: &'a [CSiftPred],
+    batch: &'a FilterBatch<'a>,
+}
+
+impl FilterClause<'_> {
+    pub fn inputs(&self) -> impl Iterator<Item = (usize, c_int)> + '_ {
+        self.predicates.iter().enumerate().map(|(i, p)| (i, p.vec))
+    }
+
+    pub fn matches(&self) -> Result<[u64; VEC_WORDS], SiftError> {
+        evaluate(self.predicates, self.batch.rows, Some(self.batch.active), |i| self.batch.columns.column(i))
+    }
+
+    pub fn reach(&self, idx: usize) -> Result<[u64; VEC_WORDS], SiftError> {
+        let pred = self.predicates.get(idx).ok_or_else(|| SiftError::invariant("invalid filter predicate"))?;
+        let mut start = idx;
+        while pred.group != 0 && start > 0 && self.predicates[start - 1].group == pred.group {
+            start -= 1;
+        }
+        let column = |i| self.batch.columns.column(i);
+        let mut live = evaluate(&self.predicates[..start], self.batch.rows, Some(self.batch.active), column)?;
+        if start < idx {
+            let matched = evaluate(&self.predicates[start..idx], self.batch.rows, Some(&live), column)?;
+            for (word, hit) in live.iter_mut().zip(matched).take(self.batch.rows.div_ceil(64)) {
+                *word &= !hit;
+            }
+        }
+        Ok(live)
+    }
+}
+fn union_rows<E>(
+    active: &[u64; VEC_WORDS],
+    mut gates: u64,
+    all_true: u64,
+    evaluate_gate: impl Fn(usize) -> Result<[u64; VEC_WORDS], E>,
+) -> Result<[u64; VEC_WORDS], E> {
+    if gates & all_true != 0 {
+        return Ok(*active);
+    }
+    let mut dst = [0; VEC_WORDS];
+    while gates != 0 {
+        let ci = gates.trailing_zeros() as usize;
+        gates &= gates - 1;
+        let bits = evaluate_gate(ci)?;
+        for w in 0..VEC_WORDS {
+            dst[w] |= bits[w] & active[w];
+        }
+    }
+    Ok(dst)
+}
+
 pub unsafe extern "C" fn sift_clause_union_rows(
     clauses: *const CSiftClause,
     vecs: *const *mut CSiftVec,
     n_raw: u32,
     active: *const u64,
-    mut gates: u64,
+    gates: u64,
     all_true: u64,
     out: *mut u64,
 ) {
     unsafe {
-        let (act, dst) = (crate::guard::opt_slice(active, VEC_WORDS), crate::guard::opt_slice_mut(out, VEC_WORDS));
-        if (gates & all_true) != 0 {
-            dst.copy_from_slice(act);
-            return;
-        }
-        dst.fill(0);
-        let mut bits = [0u64; VEC_WORDS];
-        while gates != 0 {
-            let ci = gates.trailing_zeros() as usize;
-            gates &= gates - 1;
-            bits.fill(0);
-            sift_clause_eval(clauses.add(ci), vecs, n_raw, core::ptr::null(), bits.as_mut_ptr());
-            for w in 0..VEC_WORDS {
-                dst[w] |= bits[w] & act[w];
-            }
-        }
+        let Ok(result) = union_rows(&*active.cast::<[u64; VEC_WORDS]>(), gates, all_true, |i| {
+            let mut bits = [0; VEC_WORDS];
+            sift_clause_eval(clauses.add(i), vecs, n_raw, core::ptr::null(), bits.as_mut_ptr());
+            Ok::<_, core::convert::Infallible>(bits)
+        });
+        crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&result);
     }
 }
 const _: () = {

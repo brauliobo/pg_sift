@@ -17,7 +17,6 @@ use sift_col_am::osa::{
     group_order_sweep_eligible,
 };
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
 use sift_pg_agg_abi::externs::sift_apc_rank_cxt_new;
 use sift_pg_agg_exec::shared::externs::vector as vx;
@@ -291,11 +290,10 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             }) {
                 return SiftStatus::Ok;
             }
-            let mut lead = CSiftAggSweepLead::default();
-            let key_ptr = ptr::from_ref(&sp.keys[first.pos.max(0) as usize]);
-            if !sift_agg_sweep_lead_col(spec.cast(), key_ptr.cast(), first.pos, &mut lead) {
+            let key = &sp.keys[first.pos.max(0) as usize];
+            let Some(mut lead) = sift_agg_sweep_lead_col(sp, key, first.pos) else {
                 return SiftStatus::Ok;
-            }
+            };
             if lead.bin.is_null() {
                 let mut spread_freq: f64 = Default::default();
                 let mut spread_distinct: f64 = Default::default();

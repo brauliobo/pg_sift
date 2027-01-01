@@ -10,13 +10,9 @@ use sift_pg_agg_exec::abi::vec::{CSiftI128, CSiftInterval16};
 use sift_pg_agg_exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
 use sift_pg_agg_exec::gpu::dict::{CSiftVkTopk, dict_code_in, sift_gpu_units_rank};
 use sift_pg_agg_exec::group::ext::sift_agg_ext_kind;
-use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan};
 use sift_pg_agg_exec::par::distinct_emit::sift_par_distinct_bits_or;
 use sift_pg_agg_exec::spill::set::sift_spill_nparts;
-use sift_pg_agg_exec::win::carry::{
-    CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_drop, sift_rs_win_carry_take,
-    sift_rs_win_carry_type_ok,
-};
+use sift_pg_agg_exec::win::carry::{CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_type_ok};
 use sift_pg_agg_exec::win::datebin::{
     CSiftNumAvg, sift_datebin_init, sift_datebin_message, sift_datebin_one, sift_numavg_exact,
 };
@@ -27,30 +23,18 @@ use sift_pg_col::f2::gpu_plan::CSiftGpuDictView;
 fn pack_plan_roundtrip_signed_and_null() {
     let widths = [1u8, 2, 4, 4];
     let signs = [false, true, true, true];
-    let mut ps = CSiftPackSpec { nk: 0, width: [0; 12], sign: [false; 12], shift: [0; 12] };
-    // SAFETY: valid slices and output pointer.
-    assert!(unsafe { sift_pack_plan(widths.as_ptr(), signs.as_ptr(), 4, &mut ps) });
+    let ps = CSiftPackSpec::plan(&widths, &signs).unwrap();
     assert_eq!(ps.shift[0..4], [0, 8, 24, 56]);
-
     let vals = [1i64, -321, 0, -42_000];
-    let nulls = 1u64 << 2;
-    let mut key = CSiftInlineKey16::default();
-    // SAFETY: valid input arrays and output pointer.
-    let h = unsafe { sift_pack_key(&ps, vals.as_ptr(), nulls, &mut key) };
-    assert_ne!(h, 0);
-
-    let mut out = 0i64;
-    // SAFETY: valid pointers.
-    assert!(unsafe { sift_pack_get(&ps, &key, 0, &mut out) });
-    assert_eq!(out, 1);
-    // SAFETY: valid pointers.
-    assert!(unsafe { sift_pack_get(&ps, &key, 1, &mut out) });
-    assert_eq!(out, -321);
-    // SAFETY: valid pointers.
-    assert!(!unsafe { sift_pack_get(&ps, &key, 2, &mut out) });
-    // SAFETY: valid pointers.
-    assert!(unsafe { sift_pack_get(&ps, &key, 3, &mut out) });
-    assert_eq!(out, -42_000);
+    for nulls in 0..16 {
+        let (key, hash) = ps.pack(&vals, nulls);
+        assert_ne!(hash, 0);
+        for (i, &value) in vals.iter().enumerate() {
+            assert_eq!(ps.unpack(key.u64s, i), (nulls & (1 << i) == 0).then_some(value));
+        }
+    }
+    assert!(CSiftPackSpec::plan(&[8, 8], &[true, true]).is_none());
+    assert!(CSiftPackSpec::plan(&widths, &signs[..3]).is_none());
 }
 
 #[test]
@@ -130,14 +114,10 @@ fn win_carry_and_par_distinct_bits_or() {
     let mut typids = [INT4OID];
     let spec = CSiftWinCarrySpec { nvars: 1, slot: slots.as_mut_ptr(), typid: typids.as_mut_ptr(), max_bytes: 65_536 };
     // SAFETY: valid spec pointer.
-    let c = unsafe { sift_rs_win_carry_create(&spec) };
-    assert!(!c.is_null());
+    let mut c = unsafe { sift_rs_win_carry_create(&spec) };
     let mut vals = [0usize];
     let mut nulls = [false];
-    // SAFETY: valid pointers.
-    assert!(!unsafe { sift_rs_win_carry_take(c.cast(), 42, vals.as_mut_ptr(), nulls.as_mut_ptr()) });
-    // SAFETY: frees handle created above.
-    unsafe { sift_rs_win_carry_drop(c) };
+    assert!(!c.take(42, &mut vals, &mut nulls));
 
     let a = [0b1010u64, 0b0011u64];
     let b = [0b0101u64, 0b1100u64];

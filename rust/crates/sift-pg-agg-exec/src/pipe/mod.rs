@@ -17,6 +17,8 @@ pub mod sql_host;
 #[cfg(feature = "host-pg")]
 pub mod stream_exec;
 #[cfg(feature = "host-pg")]
+pub mod stream_host;
+#[cfg(feature = "host-pg")]
 pub mod stream_plan;
 #[cfg(feature = "host-pg")]
 pub mod stream_step;

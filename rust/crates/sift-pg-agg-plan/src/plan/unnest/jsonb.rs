@@ -260,7 +260,11 @@ pub unsafe fn seed_recordset(
         let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
         for (c, (nm, t)) in names_iter.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
             let s = node_inspect(nm)?.cstr;
-            let leaf = sift_agg_unnest_member_leaf(&p.leaves, att, e.group_leaf, s);
+            let leaf = if s.is_null() {
+                -1
+            } else {
+                sift_agg_unnest_member_leaf(&p.leaves, att, e.group_leaf, core::ffi::CStr::from_ptr(s))
+            };
             let kind = kinds.next().is_some_and(|v| v != 0);
             if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, &schema.cols()[leaf as usize])) {
                 return Ok(false);

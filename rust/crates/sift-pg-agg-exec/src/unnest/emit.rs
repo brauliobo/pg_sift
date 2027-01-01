@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
                     }
                 }
             }
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            *vec = CSiftVec::from_parts(CSiftVecParts {
                 data: buf.data[c].as_mut_ptr().cast(),
                 valid: buf.valid[c].as_mut_ptr(),
                 sel: core::ptr::null_mut(),
@@ -163,9 +163,7 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
                 typid: if buf.types[c] == UNNEST_VEC_DATUM { buf.typids[c] } else { 0 },
                 typlen: buf.typlen[c],
                 typbyval: buf.typbyval[c],
-            }) {
-                *vec = v;
-            }
+            })?;
         }
         let result = flush(&buf.pidx[..m], &buf.eidx[..m], &vecs[..nel]);
         buf.clear();

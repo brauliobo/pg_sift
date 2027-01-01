@@ -74,6 +74,10 @@ impl Validity<'_> {
     }
 
     pub fn expand_column<T: Copy + Default>(self, count: usize, out: &mut [T], nulls: &mut [bool]) {
+        if matches!(self, Self::All) {
+            nulls.fill(false);
+            return;
+        }
         for (i, null) in nulls.iter_mut().enumerate() {
             *null = !self.contains(i);
         }

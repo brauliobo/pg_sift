@@ -2,7 +2,7 @@ use crate::abi::agg::{CSiftAggDerive, SIFT_AGG_MAX_CASE};
 use crate::abi::vec::CSiftGranuleDict;
 use crate::consts::SVD_STRLEN;
 pub use crate::consts::SVD_URL_HOST;
-use crate::vexpr::expr_str::{sift_vx_url_host, sift_vx_utf8_len};
+use crate::vexpr::expr_str::sift_vx_utf8_len;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -162,8 +162,8 @@ unsafe fn fill_strs_impl(
                     dest[i].write(nullref);
                 } else {
                     let v = par_str_at(ld, cv, r);
-                    let slot = dest[i].write(nullref);
-                    let _ = sift_vx_url_host(v.p, v.len, &mut slot.p, &mut slot.len);
+                    let (host, matched) = sift_agg_vexpr::url_host(crate::guard::opt_slice(v.p, v.len as usize));
+                    dest[i].write(CSiftStrRef { p: if matched { host.as_ptr() } else { v.p }, len: host.len() as u32 });
                 }
             });
             return;

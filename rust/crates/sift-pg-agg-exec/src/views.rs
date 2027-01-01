@@ -69,6 +69,56 @@ impl<'a> DictView<'a> {
     }
 }
 
+/// A batch can omit columns for aggregates such as count(*).
+#[derive(Clone, Copy, Debug)]
+pub struct BatchColumns<'a> {
+    columns: &'a [*mut CSiftVec],
+    rows: usize,
+}
+impl<'a> BatchColumns<'a> {
+    /// # Safety
+    /// Each present vector and its data cover the batch rows and stay shared for 'a.
+    pub unsafe fn new(columns: &'a [*mut CSiftVec], rows: usize) -> Self {
+        Self { columns, rows }
+    }
+
+    pub fn column(self, i: usize) -> Result<VecView<'a>, sift_host::SiftError> {
+        // SAFETY: the batch owns the vector and all its lanes for the duration of the view.
+        unsafe {
+            let raw = self
+                .columns
+                .get(i)
+                .and_then(|p| p.as_ref())
+                .ok_or_else(|| sift_host::SiftError::invariant("missing group input column"))?;
+            Ok(VecView::with_len(raw, self.rows))
+        }
+    }
+
+    pub fn keys(self, indices: &[i32]) -> Result<GroupKeyColumns<'a>, sift_host::SiftError> {
+        let Some((&first, rest)) = indices.split_first() else {
+            return Err(sift_host::SiftError::invariant("missing group key"));
+        };
+        if indices.len() > crate::consts::SIFT_PACK_MAX_KEYS {
+            return Err(sift_host::SiftError::invariant("too many compact group keys"));
+        }
+        let mut keys = [self.column(first as usize)?; crate::consts::SIFT_PACK_MAX_KEYS];
+        for (slot, &index) in keys[1..indices.len()].iter_mut().zip(rest) {
+            *slot = self.column(index as usize)?;
+        }
+        Ok(GroupKeyColumns { keys, len: indices.len() })
+    }
+}
+#[derive(Debug)]
+pub struct GroupKeyColumns<'a> {
+    keys: [VecView<'a>; crate::consts::SIFT_PACK_MAX_KEYS],
+    len: usize,
+}
+impl<'a> GroupKeyColumns<'a> {
+    pub fn columns(&self) -> &[VecView<'a>] {
+        &self.keys[..self.len]
+    }
+}
+
 /// Zero-cost borrowed immutable view over a `CSiftVec`.
 #[derive(Copy, Clone, Debug)]
 pub struct VecView<'a> {

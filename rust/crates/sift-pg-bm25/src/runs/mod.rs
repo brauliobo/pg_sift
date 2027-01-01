@@ -15,11 +15,11 @@ pub use cuts_shrink::{
     sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts, sift_rs_r3_runs_seek_range,
     sift_rs_r3_runs_shrink,
 };
-pub(crate) use io::{batch_pos_limit, io_put_rs};
+pub(crate) use io::io_put_rs;
 #[cfg(feature = "host-pg")]
 pub(crate) use io::{io_put_attrs_rs, io_varint_rs};
 pub use io::{sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, sift_runs_reader_mem};
-pub use merge_docs::{sift_rs_r3_batch_flush, sift_rs_r3_batch_put, sift_rs_r3_runs_merge_docs};
+pub use merge_docs::sift_rs_r3_runs_merge_docs;
 pub use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
 pub use reader::{
     sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_reader_next_term,

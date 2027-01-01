@@ -53,7 +53,7 @@ pub unsafe fn unnest_member_type_inner(
             return Ok(0);
         }
         let leaf = if !name.is_null() {
-            sift_agg_unnest_member_leaf(&p.leaves, att, group, name)
+            sift_agg_unnest_member_leaf(&p.leaves, att, group, core::ffi::CStr::from_ptr(name))
         } else {
             sift_agg_elems_leaf(&p.leaves, att, group)
         };
@@ -105,14 +105,18 @@ unsafe fn fn_seed(
                 Ok(r.execute(50)?.u64s[0] != 0)
             }
             SAGG_E_OBJECT_KEYS => {
-                if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
+                let key_c = (!key.is_null()).then(|| core::ffi::CStr::from_ptr(key));
+                if !sift_rs_un_seed_object_keys(&p.leaves, e, key_c, att) {
                     return Ok(false);
                 }
                 *names = list_make1(make_string_cstr(c"jsonb_object_keys".as_ptr())?)?.cast();
                 Ok(true)
             }
             SAGG_E_MEMBERS => Ok(members_seed_inner(&p.leaves, e, key, att)),
-            _ => Ok(sift_rs_un_seed_each(&p.leaves, e, key, att)),
+            _ => {
+                let key_c = (!key.is_null()).then(|| core::ffi::CStr::from_ptr(key));
+                Ok(sift_rs_un_seed_each(&p.leaves, e, key_c, att))
+            }
         }
     }
 }

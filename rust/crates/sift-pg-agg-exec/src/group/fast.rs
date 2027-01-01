@@ -92,91 +92,58 @@ unsafe fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftErr
     }
     unsafe { batch_room_grow(wb, need) }
 }
-pub unsafe fn sift_pack_plan(width: *const u8, sign: *const bool, nk: c_int, ps: *mut CSiftPackSpec) -> bool {
-    unsafe {
-        let mut spec = CSiftPackSpec {
-            nk,
+impl CSiftPackSpec {
+    pub fn plan(widths: &[u8], signs: &[bool]) -> Option<Self> {
+        let n = widths.len();
+        if n != signs.len() || !(2..=SIFT_PACK_MAX_KEYS).contains(&n) {
+            return None;
+        }
+        let mut spec = Self {
+            nk: n as i32,
             width: [0; SIFT_PACK_MAX_KEYS],
             sign: [false; SIFT_PACK_MAX_KEYS],
             shift: [0; SIFT_PACK_MAX_KEYS],
         };
-        if nk < 2 || (nk as usize) > SIFT_PACK_MAX_KEYS {
-            *ps = spec;
-            return false;
-        }
-        let n = nk as usize;
-        let (ws, ss) = (crate::guard::opt_slice(width, n), crate::guard::opt_slice(sign, n));
-        spec.width[..n].copy_from_slice(ws);
-        spec.sign[..n].copy_from_slice(ss);
-        let ok = inline_pack_plan(&spec.width[..n], &mut spec.shift[..n]);
-        *ps = spec;
-        ok
+        spec.width[..n].copy_from_slice(widths);
+        spec.sign[..n].copy_from_slice(signs);
+        inline_pack_plan(widths, &mut spec.shift[..n]).then_some(spec)
+    }
+
+    #[inline]
+    pub fn pack(&self, values: &[i64], nulls: u64) -> (CSiftInlineKey16, u64) {
+        let n = self.nk as usize;
+        let (u64s, hash) = inline_pack_key(&self.width[..n], &self.shift[..n], &values[..n], nulls);
+        (CSiftInlineKey16 { u64s }, hash)
+    }
+
+    #[inline]
+    pub fn unpack(&self, key: [u64; 2], i: usize) -> Option<i64> {
+        inline_pack_get(self.width[i], self.shift[i], self.sign[i], key, i)
     }
 }
-pub unsafe fn sift_pack_key(ps: *const CSiftPackSpec, x: *const i64, nulls: u64, k: &mut CSiftInlineKey16) -> u64 {
-    let (spec, vals) = unsafe {
-        let spec = &*ps;
-        (spec, crate::guard::opt_slice(x, spec.nk.max(0) as usize))
-    };
-    let n = spec.nk as usize;
-    let (u64s, h) = inline_pack_key(&spec.width[..n], &spec.shift[..n], vals, nulls);
-    *k = CSiftInlineKey16 { u64s };
-    h
-}
-pub unsafe fn sift_pack_batch(
-    ps: *const CSiftPackSpec,
-    kv: *const *mut CSiftVec,
-    sel: *const u16,
-    n: u16,
-    hash: *mut u64,
-    keys: *mut CSiftInlineKey16,
+pub fn sift_pack_batch(
+    spec: &CSiftPackSpec,
+    views: &[VecView<'_>],
+    sel: &[u16],
+    hashes: &mut [u64],
+    keys: &mut [CSiftInlineKey16],
 ) {
-    let n_u = usize::from(n);
-    let (spec, kvs, sel_s, hash_s, keys_s) = unsafe {
-        let spec = &*ps;
-        let nk = spec.nk as usize;
-        (
-            spec,
-            crate::guard::opt_slice(kv, nk),
-            crate::guard::opt_slice(sel, n_u),
-            crate::guard::opt_slice_mut(hash, n_u),
-            crate::guard::opt_slice_mut(keys, n_u),
-        )
-    };
     let nk = spec.nk as usize;
-    let max_row = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
-    let mut views = [None; SIFT_PACK_MAX_KEYS];
-    for i in 0..nk {
-        views[i] = Some(unsafe { VecView::with_len(&*kvs[i], max_row) });
-    }
-    for k in 0..n_u {
+    let views = &views[..nk];
+    let (hashes, keys) = (&mut hashes[..sel.len()], &mut keys[..sel.len()]);
+    for (k, &row) in sel.iter().enumerate() {
         let mut x = [0i64; SIFT_PACK_MAX_KEYS];
         let mut nulls = 0u64;
-        let r = usize::from(sel_s[k]);
-        for (i, xi) in x.iter_mut().enumerate().take(nk) {
-            let (valid, val) = match views[i] {
-                Some(v) => {
-                    let valid = v.is_valid(r);
-                    (valid, if valid { v.int_at(r) } else { 0 })
-                }
-                None => (false, 0),
-            };
-            *xi = val;
-            nulls |= u64::from(!valid) << i;
+        let r = usize::from(row);
+        for (i, (v, xi)) in views.iter().zip(&mut x[..nk]).enumerate() {
+            if v.is_valid(r) {
+                *xi = v.int_at(r);
+            } else {
+                nulls |= 1 << i;
+            }
         }
-        let (u64s, h) = inline_pack_key(&spec.width[..nk], &spec.shift[..nk], &x[..nk], nulls);
-        keys_s[k] = CSiftInlineKey16 { u64s };
-        hash_s[k] = h;
+        (keys[k], hashes[k]) = spec.pack(&x, nulls);
     }
-}
-pub unsafe fn sift_pack_get(ps: *const CSiftPackSpec, k: *const CSiftInlineKey16, i: c_int, x: &mut i64) -> bool {
-    let idx = i as usize;
-    let (spec, key) = unsafe { (&*ps, &*k) };
-    let Some(val) = inline_pack_get(spec.width[idx], spec.shift[idx], spec.sign[idx], key.u64s, idx) else {
-        return false;
-    };
-    *x = val;
-    true
 }
 pub(crate) unsafe fn wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) -> Result<(), SiftError> {
     let r = usize::from(rows);

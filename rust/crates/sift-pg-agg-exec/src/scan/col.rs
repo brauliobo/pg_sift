@@ -1,30 +1,30 @@
-use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
-use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_in, pg_bms_next, pg_run_void};
 use crate::host::{sift_agg_input_holds, sift_agg_source_usable, sift_rs_col_scan_opfamily_clause};
 use crate::scan::direct::{
-    alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type, explain_column_scan,
-    filter_column_batch, next_column_batch, open_column_run, pull_qual_columns,
+    ScanVectors, alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
+    explain_column_scan, load_scan_vectors, next_column_batch, open_column_run, open_scan_filter, pull_qual_columns,
 };
 use crate::scan::open::CSiftAggInCol;
-use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::bridge_ast::PgAstBridge;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::win::partsort::CSiftAggBatch;
+use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
+use sift_abi::{HostPlannerInfo, PgCustomScanState};
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_agg_vexpr::col_scan::{col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible};
 use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM};
 use sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT;
-use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo, ScanState};
 unsafe extern "C" {
     fn sift_scan_pg_relation(
         root: *mut c_void,
@@ -109,6 +109,11 @@ unsafe extern "C" {
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 #[repr(C)]
 struct ColScanStateRs {
+    run: ColScanRun,
+    held: ScanVectors,
+}
+#[repr(C)]
+struct ColScanRun {
     priv_list: *mut c_void,
     attnos: *mut i16,
     nattrs: c_int,
@@ -120,7 +125,6 @@ struct ColScanStateRs {
     cx: *mut c_void,
     src: *mut c_void,
     in_data: CSiftAggInput,
-    held: [CSiftVec; SIFT_AGG_MAX_COLS],
     bq: *mut c_void,
     sel: *mut CSiftBatchSel,
     b: CSiftAggBatch,
@@ -129,12 +133,8 @@ struct ColScanStateRs {
     ran: bool,
 }
 fn col_scan_add_attr_rs(in_data: &mut CSiftAggInput, relid: u32, heapoid: u32, att: i16) -> Result<c_int, SiftError> {
+    let (typid, typmod, collid) = column_type(heapoid, att)?;
     unsafe {
-        let mut a = SiftCoreBArgs { u0: u64::from(heapoid), i0: i64::from(att), b0: false, ..SiftCoreBArgs::default() };
-        column_type(&mut a)?;
-        let typid = a.u0 as u32;
-        let typmod = a.i0 as i32;
-        let collid = a.u1 as u32;
         if typid == NUMERICOID {
             let mut pos: c_int = -1;
             for i in 0..(in_data.nkeys.max(0) as usize) {
@@ -175,22 +175,20 @@ fn col_scan_add_attr_rs(in_data: &mut CSiftAggInput, relid: u32, heapoid: u32, a
         c_try(|| sift_scan_pg_value(in_data, relid, att, typid, typmod, collid))
     }
 }
-unsafe fn col_scan_add_bq_cols_rs(
+fn col_scan_add_bq_cols_rs(
     in_data: &mut CSiftAggInput,
     relid: u32,
     heapoid: u32,
-    bq_clauses: *const u8,
+    bq_clauses: PgListRef<'_, c_void>,
 ) -> Result<bool, SiftError> {
-    let mut pa = SiftCoreBArgs { p0: void_ptr(bq_clauses), ..SiftCoreBArgs::default() };
-    pull_qual_columns(&mut pa)?;
-    let attrs = pa.p0;
-    let mut x = pg_bms_next(attrs.cast(), -1)?;
+    let attrs = pull_qual_columns(bq_clauses)?;
+    let mut x = pg_bms_next(attrs, -1)?;
     while x >= 0 {
         let att = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if att <= 0 || col_scan_add_attr_rs(in_data, relid, heapoid, att)? < 0 {
             return Ok(false);
         }
-        x = pg_bms_next(attrs.cast(), x)?;
+        x = pg_bms_next(attrs, x)?;
     }
     Ok(true)
 }
@@ -212,31 +210,17 @@ fn col_scan_covered_rs(
     *in_data = with;
     Ok(true)
 }
-unsafe extern "C" fn col_scan_held_col_rs(arg: *mut c_void, col: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe {
-        let st = &*arg.cast::<ColScanStateRs>();
-        let attno = (*col).attno;
-        for i in 0..(st.in_data.ncols.max(0) as usize) {
-            if st.in_data.col[i].attno == attno {
-                return &raw const st.held[i];
-            }
-        }
-        ptr::null()
-    }
-}
 /// Adds the paths that read the columns of a relation through its index.
-///
-/// # Safety
-/// The nodes belong to the running planner.
-pub unsafe fn col_scan_rel_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut RelOptInfo,
-    rte: *mut RangeTblEntry,
+pub fn col_scan_rel_paths(
+    root: PgRef<'_, HostPlannerInfo>,
+    rel: PgRef<'_, RelOptInfo>,
+    rte: PgRef<'_, RangeTblEntry>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut relid = 0;
         let mut rinfos = ptr::null_mut();
-        let f = c_try(|| sift_scan_pg_relation(root.cast(), rel, rte, &mut relid, &mut rinfos))?;
+        let f =
+            c_try(|| sift_scan_pg_relation(root.as_ptr().cast(), rel.as_ptr(), rte.as_ptr(), &mut relid, &mut rinfos))?;
         let eligible = col_scan_rel_eligible(
             (f & (1 << 0)) != 0,
             (f & (1 << 1)) != 0,
@@ -254,13 +238,9 @@ pub unsafe fn col_scan_rel_paths(
         if !eligible {
             return Ok(());
         }
-        let mut sa = SiftCoreBArgs { p0: root.cast(), p1: rel.cast(), ..SiftCoreBArgs::default() };
-        alloc_column_sources(&mut sa)?;
-        let srcs = sa.p0.cast::<CSiftAggRelSource>();
-        let nsrc = sa.i0.max(0) as usize;
-        for s_idx in 0..nsrc {
-            let src = &*srcs.add(s_idx);
-            if src.is_table || !sift_agg_source_usable(core::ptr::from_ref(src)) {
+        let srcs = alloc_column_sources(root, rel)?;
+        for src in srcs {
+            if src.is_table || !sift_agg_source_usable(ptr::from_ref(src)) {
                 continue;
             }
             let mut test_in = src.input;
@@ -274,7 +254,7 @@ pub unsafe fn col_scan_rel_paths(
                 let mut batch = ptr::null_mut();
                 if !c_try(|| {
                     sift_scan_pg_clause(
-                        root.cast(),
+                        root.as_ptr().cast(),
                         ri,
                         (&raw mut test_in).cast(),
                         (&raw const src.input).cast(),
@@ -295,7 +275,7 @@ pub unsafe fn col_scan_rel_paths(
                         crate::abi::pg_leaves::u64_p(b.list_append(bq_clauses as usize as u64, batch as usize as u64)?);
                 }
                 let mut opfam = false;
-                sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam)?;
+                sift_rs_col_scan_opfamily_clause(root.as_ptr(), src.ix, clause, relid, &mut opfam)?;
                 pushed_rinfos =
                     crate::abi::pg_leaves::u64_p(b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?);
                 has_opfamily |= opfam;
@@ -304,27 +284,21 @@ pub unsafe fn col_scan_rel_paths(
             if !has_non_opfamily || has_opfamily {
                 continue;
             }
-            if !vexpr_clauses.is_null() {
+            let vx_list: PgListRef<'_, c_void> = PgListRef::from_raw(vexpr_clauses.cast());
+            if !vx_list.is_empty() {
                 test_in = src.input;
-                let mut vc = SiftCoreBArgs {
-                    p0: vexpr_clauses.cast(),
-                    p1: (&raw mut test_in).cast::<c_void>(),
-                    u0: u64::from(relid),
-                    b0: true,
-                    ..SiftCoreBArgs::default()
-                };
-                check_column_clauses(&mut vc)?;
-                if !vc.b0 {
+                if !check_column_clauses(vx_list, relid, &mut *(&raw mut test_in).cast())? {
                     continue;
                 }
             }
-            if !bq_clauses.is_null()
-                && !col_scan_add_bq_cols_rs(&mut *(&raw mut test_in).cast(), relid, src.heapoid, bq_clauses)?
+            let bq_list: PgListRef<'_, c_void> = PgListRef::from_raw(bq_clauses.cast());
+            if !bq_list.is_empty()
+                && !col_scan_add_bq_cols_rs(&mut *(&raw mut test_in).cast(), relid, src.heapoid, bq_list)?
             {
                 continue;
             }
             let mut count = 0;
-            let atts_ptr = c_try(|| sift_scan_pg_attrs(rel, src.heapoid, &mut count))?;
+            let atts_ptr = c_try(|| sift_scan_pg_attrs(rel.as_ptr(), src.heapoid, &mut count))?;
             let nread = count as usize;
             let atts = crate::guard::opt_slice(atts_ptr, nread);
             let mut slots = vec![0i32; nread.max(1)];
@@ -332,7 +306,15 @@ pub unsafe fn col_scan_rel_paths(
             sift_host_free(atts_ptr);
             let mut costs = [0.0f64; 15];
             c_try(|| {
-                sift_scan_pg_price(root, rel, src, bq_clauses.cast(), pushed_rinfos.cast(), cover, costs.as_mut_ptr())
+                sift_scan_pg_price(
+                    root.as_ptr(),
+                    rel.as_ptr(),
+                    src,
+                    bq_clauses.cast(),
+                    pushed_rinfos.cast(),
+                    cover,
+                    costs.as_mut_ptr(),
+                )
             })?;
             let fetch = if cover {
                 0.0
@@ -343,19 +325,34 @@ pub unsafe fn col_scan_rel_paths(
                 cover, costs[0], costs[1], costs[2], costs[3], costs[4], costs[5], costs[6], costs[8], costs[10], fetch,
             );
             c_try(|| {
-                sift_scan_pg_add(rel, src.reloid, relid, cover, vexpr_clauses.cast(), bq_clauses.cast(), startup, total)
+                sift_scan_pg_add(
+                    rel.as_ptr(),
+                    src.reloid,
+                    relid,
+                    cover,
+                    vexpr_clauses.cast(),
+                    bq_clauses.cast(),
+                    startup,
+                    total,
+                )
             })?;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_agg_col_scan_rel_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     rel: *mut RelOptInfo,
     _rti: u32,
     rte: *mut RangeTblEntry,
 ) {
-    pg_run_void(|| unsafe { col_scan_rel_paths(root, rel, rte) });
+    pg_run_void(|| unsafe {
+        let (Some(root), Some(rel), Some(rte)) = (PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(rte))
+        else {
+            return Ok(());
+        };
+        col_scan_rel_paths(root, rel, rte)
+    });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
@@ -374,28 +371,30 @@ pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
     out
 }
 pub unsafe extern "C" fn sift_col_scan_begin_rs(
-    node: *mut sift_abi::PgCustomScanState,
+    node: *mut PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
-    let node = node.cast::<c_void>();
     pg_run_void(|| unsafe {
+        let node_ref = PgRef::from_raw(node).ok_or_else(|| SiftError::invariant("missing col scan node"))?;
         let (mut private, mut atts, mut values, mut nulls) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut count = 0;
-        let ctx =
-            c_try(|| sift_scan_pg_begin(node, estate, &mut private, &mut atts, &mut count, &mut values, &mut nulls))?;
+        let ctx = c_try(|| {
+            sift_scan_pg_begin(node.cast(), estate, &mut private, &mut atts, &mut count, &mut values, &mut nulls)
+        })?;
         let st = pg_alloc_in::<ColScanStateRs>(ctx.cast(), 1, 0, true)?;
-        (*st).priv_list = private;
-        (*st).attnos = atts;
-        (*st).nattrs = count;
-        (*st).fvals = values;
-        (*st).fnull = nulls;
-        let mut set = SiftCoreBArgs { p0: node, p1: st.cast::<c_void>(), b0: true, ..SiftCoreBArgs::default() };
-        bind_column_state(&mut set)
+        (*st).run.priv_list = private;
+        (*st).run.attnos = atts;
+        (*st).run.nattrs = count;
+        (*st).run.fvals = values;
+        (*st).run.fnull = nulls;
+        let st_ref = PgRef::from_raw(st.cast()).ok_or_else(|| SiftError::invariant("missing col scan state"))?;
+        bind_column_state(node_ref, st_ref);
+        Ok(())
     });
 }
-unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), SiftError> {
+fn col_scan_run_rs(ss: PgRef<'_, ScanState>, st: &mut ColScanRun, held: &ScanVectors) -> Result<(), SiftError> {
     unsafe {
         let mut b = PgAstBridge;
         let priv_p = st.priv_list as usize as u64;
@@ -411,7 +410,7 @@ unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), Si
         let mut heapoid = 0;
         st.cx = c_try(|| {
             sift_scan_pg_open(
-                ss.cast(),
+                ss.as_ptr().cast(),
                 &mut in_data,
                 vexpr_clauses.cast(),
                 raw_bq.cast(),
@@ -422,9 +421,8 @@ unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), Si
                 &mut heapoid,
             )
         })?;
-        if !bq_clauses.is_null()
-            && !col_scan_add_bq_cols_rs(&mut in_data, scanrelid, heapoid, bq_clauses.cast_const().cast())?
-        {
+        let bq_list: PgListRef<'_, c_void> = PgListRef::from_raw(bq_clauses.cast());
+        if !bq_list.is_empty() && !col_scan_add_bq_cols_rs(&mut in_data, scanrelid, heapoid, bq_list)? {
             return Err(SiftError::invariant(format!("columnar scan batch qual columns of index {indexoid} missing")));
         }
         if cover {
@@ -452,21 +450,11 @@ unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), Si
             }
         }
         st.in_data = in_data;
-        let mut oa2 = SiftCoreBArgs {
-            p0: ss.cast(),
-            p1: (&raw mut st.in_data).cast::<c_void>(),
-            p2: vexpr_ptr,
-            p3: bq_clauses,
-            p4: core::ptr::from_mut(st).cast::<c_void>(),
-            u0: col_scan_held_col_rs as *const () as usize as u64,
-            u1: st.cx as usize as u64,
-            b0: true,
-            ..SiftCoreBArgs::default()
-        };
-        open_column_run(&mut oa2)?;
-        st.src = oa2.p0;
-        st.sel = oa2.p1.cast::<CSiftBatchSel>();
-        st.bq = oa2.p2;
+        let cx_ref = McxtRef::from_raw(st.cx.cast());
+        let (src, sel, bq) = open_column_run(ss, &mut st.in_data, PgRef::from_raw(vexpr_ptr), bq_list, held, cx_ref)?;
+        st.src = src;
+        st.sel = sel;
+        st.bq = bq;
         st.ran = true;
         Ok(())
     }
@@ -481,49 +469,36 @@ struct SipEmitReq {
     fetches: *mut u64,
     nattrs: c_int,
 }
-pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut sift_pg_base::sys::pg::ScanState) -> *mut sift_abi::HostSlot {
-    let ss = ss.cast::<c_void>();
+pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let mut g = SiftCoreBArgs { p0: ss, u0: 0, ..SiftCoreBArgs::default() };
-        column_state(&mut g)?;
-        let st = &mut *g.p1.cast::<ColScanStateRs>();
+        let ss_ref = PgRef::from_raw(ss).ok_or_else(|| SiftError::invariant("missing scan state"))?;
+        let ss_opaque =
+            PgRef::from_raw(ss.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing scan state"))?;
+        let state = column_state::<ColScanStateRs>(ss_opaque);
+        let (st, held) = (&mut (*state).run, &(*state).held);
         if !st.ran {
-            col_scan_run_rs(ss.cast(), st)?;
+            col_scan_run_rs(ss_ref, st, held)?;
         }
-        while !st.src.is_null() {
+        while let Some(src_ref) = PgRef::from_raw(st.src.cast::<CSiftAggSource>()) {
             if !st.in_batch {
                 let mut pulled = false;
-                while !st.src.is_null() {
-                    let mut na = SiftCoreBArgs {
-                        p0: st.src,
-                        p1: (&raw mut st.b).cast::<c_void>(),
-                        u0: 1,
-                        ..SiftCoreBArgs::default()
-                    };
-                    next_column_batch(&mut na)?;
-                    if !na.b0 {
+                while let Some(cur_src) = PgRef::from_raw(st.src.cast::<CSiftAggSource>()) {
+                    if !next_column_batch(cur_src, &mut st.b)? {
                         break;
                     }
-                    if !st.bq.is_null() {
+                    if let Some(bq_ref) = PgRef::from_raw(st.bq) {
                         let ncols = st.in_data.ncols.max(0) as usize;
-                        for i in 0..ncols {
-                            st.held[i] = *st.b.col.add(i);
-                        }
+                        load_scan_vectors(&held[..ncols], crate::guard::opt_slice(st.b.col, ncols));
                         let sel = &mut *st.sel;
                         sel.n_raw = st.b.n;
-                        let src_mask = if st.b.mask.is_null() {
-                            None
-                        } else {
-                            Some(crate::guard::opt_slice(st.b.mask, sift_vec::VEC_WORDS))
-                        };
+                        let src_mask =
+                            (!st.b.mask.is_null()).then(|| crate::guard::opt_slice(st.b.mask, sift_vec::VEC_WORDS));
                         let (act, all) = fill_stream_batch_sel(&mut sel.mask, src_mask, st.b.n);
                         sel.n_active = act;
                         sel.all_active = all;
                         sel.has_sel = false;
-                        let mut fa =
-                            SiftCoreBArgs { p0: st.bq, p1: st.sel.cast::<c_void>(), u0: 2, ..SiftCoreBArgs::default() };
-                        filter_column_batch(&mut fa)?;
+                        open_scan_filter(bq_ref, sel)?;
                         if sel.n_active == 0 {
                             continue;
                         }
@@ -547,7 +522,9 @@ pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut sift_pg_base::sys::pg::S
                 fetches: &raw mut st.fetches,
                 nattrs: st.nattrs,
             };
-            out = c_try(|| sift_scan_pg_emit(ss, (&raw mut req).cast(), st.src, &mut st.b, &mut st.pos))?;
+            out = c_try(|| {
+                sift_scan_pg_emit(ss.cast(), (&raw mut req).cast(), src_ref.as_ptr().cast(), &mut st.b, &mut st.pos)
+            })?;
             if !out.is_null() {
                 return Ok(());
             }
@@ -557,53 +534,47 @@ pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut sift_pg_base::sys::pg::S
     });
     out.cast()
 }
-unsafe fn col_scan_release_rs(node: *mut u8, rescan: bool) {
+fn col_scan_release_rs(node: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, rescan: bool) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| sift_scan_pg_release(&mut st.src, &mut st.cx, node.as_ptr().cast(), rescan))?;
+    }
+    st.bq = ptr::null_mut();
+    st.sel = ptr::null_mut();
+    st.slots = ptr::null_mut();
+    st.cols = ptr::null_mut();
+    st.in_batch = false;
+    st.ran = false;
+    Ok(())
+}
+pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe {
-        let mut g = SiftCoreBArgs { p0: node.cast(), u0: 0, ..SiftCoreBArgs::default() };
-        column_state(&mut g)?;
-        if !g.p1.is_null() {
-            let st = &mut *g.p1.cast::<ColScanStateRs>();
-            c_try(|| sift_scan_pg_release(&mut st.src, &mut st.cx, node.cast(), rescan))?;
-            st.bq = ptr::null_mut();
-            st.sel = ptr::null_mut();
-            st.slots = ptr::null_mut();
-            st.cols = ptr::null_mut();
-            st.in_batch = false;
-            st.ran = false;
-        }
-        Ok(())
+        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
+        let Some(opaque_ref) = PgRef::from_raw(node.cast::<c_void>()) else { return Ok(()) };
+        let Some(st) = column_state::<ColScanStateRs>(opaque_ref).as_mut() else { return Ok(()) };
+        col_scan_release_rs(node_ref, &mut st.run, false)
     });
 }
-pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut sift_abi::PgCustomScanState) {
-    let node = node.cast::<c_void>();
-    unsafe { col_scan_release_rs(node.cast(), false) };
-}
-pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut sift_abi::PgCustomScanState) {
-    let node = node.cast::<c_void>();
-    unsafe { col_scan_release_rs(node.cast(), true) };
+pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut PgCustomScanState) {
+    pg_run_void(|| unsafe {
+        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
+        let Some(opaque_ref) = PgRef::from_raw(node.cast::<c_void>()) else { return Ok(()) };
+        let Some(st) = column_state::<ColScanStateRs>(opaque_ref).as_mut() else { return Ok(()) };
+        col_scan_release_rs(node_ref, &mut st.run, true)
+    });
 }
 pub unsafe extern "C" fn sift_col_scan_explain_rs(
-    node: *mut sift_abi::PgCustomScanState,
+    node: *mut PgCustomScanState,
     _ancestors: *mut sift_abi::PgList,
     es: *mut sift_abi::PgExplainState,
 ) {
-    let node = node.cast::<c_void>();
     pg_run_void(|| unsafe {
-        let mut g = SiftCoreBArgs { p0: node, u0: 0, ..SiftCoreBArgs::default() };
-        column_state(&mut g)?;
-        let st = &*g.p1.cast::<ColScanStateRs>();
+        let node_ref = PgRef::from_raw(node.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing node"))?;
+        let es_ref = PgRef::from_raw(es).ok_or_else(|| SiftError::invariant("missing explain state"))?;
+        let st = &(*column_state::<ColScanStateRs>(node_ref)).run;
         let mut b = PgAstBridge;
         let ints = b.list_nth(st.priv_list as usize as u64, 0)?;
         let oid = b.list_nth_int(ints, 0)? as u32;
         let cover = b.list_nth_int(ints, 2)? != 0;
-        let mut ex = SiftCoreBArgs {
-            p0: es.cast(),
-            u0: 2,
-            u1: u64::from(oid),
-            u2: st.fetches,
-            b0: st.ran && !cover,
-            ..SiftCoreBArgs::default()
-        };
-        explain_column_scan(&mut ex)
+        explain_column_scan(es_ref, oid, st.ran && !cover, st.fetches)
     });
 }

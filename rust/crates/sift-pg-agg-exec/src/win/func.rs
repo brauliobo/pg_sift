@@ -19,39 +19,32 @@ use crate::win::stream_abi::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::get_func_name;
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
-unsafe fn add_arg_col(
-    inp: *mut CSiftAggInput,
-    v: *const sift_pg_base::sys::pg::Var,
-    kind: u32,
-) -> Result<i32, SiftError> {
+fn add_arg_col(inp: &mut CSiftAggInput, v: PgRef<'_, c_void>, kind: u32) -> Result<i32, SiftError> {
+    let inp_p = ptr::from_mut(inp);
     unsafe {
         if sift_agg_exec::win::plan::win_func_is_value_kind(kind) {
-            let slot = c_try(|| sift_agg_input_add_text(inp, v))?;
+            let slot = c_try(|| sift_agg_input_add_text(inp_p, v.as_ptr().cast()))?;
             if slot >= 0 {
                 return Ok(slot);
             }
-            c_try(|| sift_agg_input_add_value(inp, v.cast()))
+            c_try(|| sift_agg_input_add_value(inp_p, v.as_ptr().cast()))
         } else {
-            c_try(|| sift_agg_input_add_var(inp, v.cast()))
+            c_try(|| sift_agg_input_add_var(inp_p, v.as_ptr().cast()))
         }
     }
 }
-unsafe fn lag_value(
-    n: *const sift_abi::PgNode,
-    typid: u32,
-    arg_type: u32,
-    fs: &mut CSiftWinFuncSpec,
-) -> Result<bool, SiftError> {
-    if node_tag(n.cast()) != PWT_TAG_CONST {
+fn lag_value(n: PgRef<'_, c_void>, typid: u32, arg_type: u32, fs: &mut CSiftWinFuncSpec) -> Result<bool, SiftError> {
+    if node_tag(n.as_ptr().cast()) != PWT_TAG_CONST {
         return Ok(false);
     }
-    let cf = node_fields(1, n.cast())?;
+    let cf = node_fields(1, n.as_ptr().cast())?;
     if (cf[0] as u32) != typid {
         return Ok(false);
     }
@@ -83,8 +76,8 @@ unsafe fn lag_value(
     }
     Ok(true)
 }
-pub unsafe fn win_pg_catalog_name(wf: *const c_void) -> Result<*mut core::ffi::c_char, SiftError> {
-    let fnoid = node_fields(9, wf.cast())?[0] as u32;
+pub fn win_pg_catalog_name(wf: PgRef<'_, c_void>) -> Result<*mut core::ffi::c_char, SiftError> {
+    let fnoid = node_fields(9, wf.as_ptr().cast())?[0] as u32;
     unsafe {
         if c_try(|| get_func_namespace(fnoid))? != PG_CATALOG_NAMESPACE {
             return Ok(ptr::null_mut());
@@ -92,26 +85,25 @@ pub unsafe fn win_pg_catalog_name(wf: *const c_void) -> Result<*mut core::ffi::c
         c_try(|| get_func_name(fnoid))
     }
 }
-unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
+fn kind_of(wf: PgRef<'_, c_void>) -> Result<Option<u32>, SiftError> {
     unsafe {
         let name = win_pg_catalog_name(wf)?;
-        let mut k = 0u32;
-        if name.is_null() || !sift_rs_win_func_kind_by_name(name, &raw mut k) {
+        if name.is_null() {
             return Ok(None);
         }
-        Ok(Some(k))
+        Ok(sift_rs_win_func_kind_by_name(core::ffi::CStr::from_ptr(name)))
     }
 }
-unsafe fn int4_arg(
-    inp: *mut CSiftAggInput,
-    n: *const sift_abi::PgNode,
+fn int4_arg(
+    inp: &mut CSiftAggInput,
+    n: PgRef<'_, c_void>,
     fs: &mut CSiftWinFuncSpec,
     slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let tag = node_tag(n.cast());
+    let tag = node_tag(n.as_ptr().cast());
     unsafe {
         if tag == PWT_TAG_CONST {
-            let cf = node_fields(1, n.cast())?;
+            let cf = node_fields(1, n.as_ptr().cast())?;
             if (cf[0] as u32) != INT4OID {
                 return Ok(false);
             }
@@ -121,8 +113,8 @@ unsafe fn int4_arg(
             return Ok(true);
         }
         if tag == PWT_TAG_VAR {
-            let slot = c_try(|| sift_agg_input_add_var(inp, n.cast()))?;
-            if slot < 0 || (*inp).col[slot as usize].typid != INT4OID {
+            let slot = c_try(|| sift_agg_input_add_var(ptr::from_mut(inp), n.as_ptr().cast()))?;
+            if slot < 0 || inp.col[slot as usize].typid != INT4OID {
                 return Ok(false);
             }
             *slot_out = slot;
@@ -131,22 +123,21 @@ unsafe fn int4_arg(
     }
     Ok(false)
 }
-pub unsafe fn sift_agg_win_func_spec(
-    inp: *mut CSiftAggInput,
-    wf: *const sift_pg_base::sys::pg::WindowFunc,
-    fr: *const CSiftWinFrameSpec,
-    s: *mut CSiftAggWindowSpec,
+pub fn sift_agg_win_func_spec(
+    inp: &mut CSiftAggInput,
+    wf: PgRef<'_, c_void>,
+    fr: &CSiftWinFrameSpec,
+    s: &mut CSiftAggWindowSpec,
     f: c_int,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let (s, fr) = (&mut *s, &*fr);
             let fu = f as usize;
             let fs = &mut *s.win.funcs.add(fu);
             *fs = FromZeros::new_zeroed();
             *s.arg_slot.add(fu) = -1;
             *s.arg2_slot.add(fu) = -1;
-            let wff = node_fields(9, wf.cast())?;
+            let wff = node_fields(9, wf.as_ptr().cast())?;
             let wintype = wff[1] as u32;
             let winstar = wff[3] != 0;
             let args: *const sift_abi::PgList = u64_p(wff[4]);
@@ -154,7 +145,7 @@ pub unsafe fn sift_agg_win_func_spec(
             if wff[5] != 0 {
                 return Ok(false);
             }
-            let Some(mut kind) = kind_of(wf.cast())? else {
+            let Some(mut kind) = kind_of(wf)? else {
                 return Ok(false);
             };
             if kind == SWIN_COUNT && winstar {
@@ -168,7 +159,8 @@ pub unsafe fn sift_agg_win_func_spec(
                 fs.frame_end = fr.frame_end;
             }
             if kind == SWIN_NTILE {
-                if nargs != 1 || !int4_arg(inp, list_nth_ptr(args, 0).cast(), fs, &mut *s.arg_slot.add(fu))? {
+                let Some(a0) = PgRef::from_raw(list_nth_ptr(args, 0).cast()) else { return Ok(false) };
+                if nargs != 1 || !int4_arg(inp, a0, fs, &mut *s.arg_slot.add(fu))? {
                     return Ok(false);
                 }
                 if !fs.nth_const {
@@ -196,15 +188,15 @@ pub unsafe fn sift_agg_win_func_spec(
             if no_arg_kind || expected_bad || nargs > 3 {
                 return Ok(false);
             }
-            let a = list_nth_ptr(args, 0);
-            if node_tag(a.cast()) != PWT_TAG_VAR {
+            let Some(a_ref) = PgRef::from_raw(list_nth_ptr(args, 0).cast::<c_void>()) else { return Ok(false) };
+            if node_tag(a_ref.as_ptr().cast()) != PWT_TAG_VAR {
                 return Ok(false);
             }
-            let slot = add_arg_col(inp, a.cast(), kind)?;
-            if slot < 0 || !sift_agg_exec::win::plan::win_func_arg_vec_ok(kind, (*inp).col[slot as usize].r#type) {
+            let slot = add_arg_col(inp, a_ref, kind)?;
+            if slot < 0 || !sift_agg_exec::win::plan::win_func_arg_vec_ok(kind, inp.col[slot as usize].r#type) {
                 return Ok(false);
             }
-            let col = &(*inp).col[slot as usize];
+            let col = &inp.col[slot as usize];
             *s.arg_slot.add(fu) = slot;
             *s.arg_typid.add(fu) = col.typid;
             *s.arg_scale.add(fu) = col.scale;
@@ -214,8 +206,11 @@ pub unsafe fn sift_agg_win_func_spec(
             if !sift_agg_exec::win::frame_math::win_func_arg_type_ok(kind, col.typid) {
                 return Ok(false);
             }
-            if kind == SWIN_NTH_VALUE && !int4_arg(inp, list_nth_ptr(args, 1).cast(), fs, &mut *s.arg2_slot.add(fu))? {
-                return Ok(false);
+            if kind == SWIN_NTH_VALUE {
+                let Some(a1) = PgRef::from_raw(list_nth_ptr(args, 1).cast()) else { return Ok(false) };
+                if !int4_arg(inp, a1, fs, &mut *s.arg2_slot.add(fu))? {
+                    return Ok(false);
+                }
             }
             if kind == SWIN_LAG || kind == SWIN_LEAD {
                 fs.offset = 1;
@@ -232,8 +227,11 @@ pub unsafe fn sift_agg_win_func_spec(
                     }
                     fs.offset = ov as u32;
                 }
-                if nargs > 2 && !lag_value(list_nth_ptr(args, 2).cast(), *s.arg_typid.add(fu), fs.arg_type, fs)? {
-                    return Ok(false);
+                if nargs > 2 {
+                    let Some(a2) = PgRef::from_raw(list_nth_ptr(args, 2).cast()) else { return Ok(false) };
+                    if !lag_value(a2, *s.arg_typid.add(fu), fs.arg_type, fs)? {
+                        return Ok(false);
+                    }
                 }
             }
             let rt = sift_rs_win_func_result_oid(kind, *s.arg_typid.add(fu));

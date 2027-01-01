@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 }
                 if is_parallel_worker() {
                     let z: CSiftAggScanStats = FromZeros::new_zeroed();
-                    sift_agg_par_fold_stats(wk, st_r, &raw const z);
+                    sift_agg_par_fold_stats(wk, st_r, &z);
                     wk.workers = 1;
                 }
                 par_reader_close(rd)
@@ -395,7 +395,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             pn.radix_parts = h.radix_nparts;
             let exchange = h.coord().filter(|_| !is_parallel_worker());
             if let Some(c) = exchange {
-                let sname = sift_pg_base::guard::opt_cstr(sift_agg_par_strategy_name(h.strategy as i32)).unwrap_or("?");
+                let sname = sift_agg_par_strategy_name(h.strategy as i32).to_str().unwrap_or("?");
                 let sp = c.parts_spilled();
                 elog_str(
                     PG_DEBUG1,
@@ -433,6 +433,8 @@ pub unsafe fn sift_agg_par_node_explain(par: *const CSiftAggParNode, ex: *mut CS
     unsafe {
         let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
         sift_agg_par_node_summary(par, &raw mut ps);
-        sift_rs_par_summary_to_explain(&raw const ps, ex);
+        if let Some(ex) = ex.as_mut() {
+            sift_rs_par_summary_to_explain(&ps, ex);
+        }
     }
 }

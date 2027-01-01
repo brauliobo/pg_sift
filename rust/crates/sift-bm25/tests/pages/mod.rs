@@ -114,15 +114,17 @@ impl Liveness for Dead {
     }
 }
 
+use sift_bm25::segment::attributes::AttributeState;
 pub struct Work {
     pub budget: usize,
     pub checks: Cell<u64>,
     pub stop_after: u64,
+    pub unreadable: bool,
 }
 
 impl Work {
     pub fn new(budget: usize) -> Self {
-        Self { budget, checks: Cell::new(0), stop_after: u64::MAX }
+        Self { budget, checks: Cell::new(0), stop_after: u64::MAX, unreadable: false }
     }
 }
 
@@ -140,5 +142,36 @@ impl Workspace for Work {
     fn check(&self) -> Result<(), SiftError> {
         self.checks.set(self.checks.get() + 1);
         if self.checks.get() > self.stop_after { Err(SiftError::invalid("stopped")) } else { Ok(()) }
+    }
+
+    fn read_attributes(
+        &self,
+        block: u32,
+        offsets: &[u16],
+        values: &mut [i64],
+        states: &mut [AttributeState],
+    ) -> Result<(), SiftError> {
+        for (at, (value, state)) in values.iter_mut().zip(states).enumerate() {
+            let key = u64::from(block) << 16 | u64::from(offsets[at % offsets.len()]);
+            if key % UNREADABLE != 0 || !self.unreadable {
+                (*value, *state) = stored_value(key, at / offsets.len());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One row in so many cannot be read.
+pub const UNREADABLE: u64 = 97;
+
+/// Column 0 has small numbers and nulls, column 1 is no integer, column 2 has numbers of any size from the second half on.
+pub fn stored_value(key: u64, column: usize) -> (i64, AttributeState) {
+    let far = key >> 16 > 800;
+    match column {
+        0 if key % 7 == 0 => (0, AttributeState::Null),
+        0 => (key as i64 % 1000 - 500, AttributeState::Value),
+        1 => (0, AttributeState::Unknown),
+        _ if far => (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) as i64, AttributeState::Value),
+        _ => (0, AttributeState::Null),
     }
 }

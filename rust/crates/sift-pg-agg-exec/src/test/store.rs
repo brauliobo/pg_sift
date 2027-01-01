@@ -72,7 +72,7 @@ const fn store_att_class(vec_type: u32) -> c_int {
         _ => SAGG_C_DATUM,
     }) as i32
 }
-pub fn run_store_ops(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_store_ops(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let relid = fc_oid(fcinfo, 0)?;
         let is_table = fc_bool(fcinfo, 1)?;
@@ -117,7 +117,7 @@ pub fn run_store_ops(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
         Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
     }
 }
-pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_store_rows(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let rsi = init_srf(fcinfo)?;
         let relid = fc_oid(fcinfo, 0)?;
@@ -269,7 +269,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                 let out_vals =
                     [batch_num as u64, u64::from(b.n), tid_p as usize as u64, row_arr, fetched_arr.unwrap_or(0)];
                 let out_nulls = [false, false, false, false, fetched_arr.is_none()];
-                srf_put(rsi.cast(), &out_vals, &out_nulls)?;
+                srf_put(rsi, &out_vals, &out_nulls)?;
             }
         }
         if let Some(cf) = (*src).close {
@@ -317,10 +317,10 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
         g.calls += 1;
     }
 }
-pub fn run_agg_guards(_fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_guards(_fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     Ok((check_guards()? as u64, false))
 }
-pub fn run_agg_query_rls(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_query_rls(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0)?;
     let cs = CString::new(sql).unwrap_or_default();
     Ok((u64::from(check_rls(cs.as_ptr().cast_mut())?), false))
@@ -354,7 +354,7 @@ fn spi_run_lines(sql: &str, bridges: i32) -> TestResult<Vec<String>> {
     restored?;
     Ok(lines)
 }
-pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_check(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0)?;
     let node = fc_string(fcinfo, 1)?;
     let (_, b_null, _) = fc_arg(fcinfo, 2)?;
@@ -515,7 +515,7 @@ fn filter_ids(
     }
     Ok(ids)
 }
-pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_filter(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let indexoid = fc_oid(fcinfo, 0)?;
     let where_s = fc_string(fcinfo, 1)?;
     let (p_val, p_null, _) = fc_arg(fcinfo, 2)?;
@@ -541,7 +541,7 @@ pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
 pub extern "C" fn sift_rs_test_f64_order(value: f64) -> i64 {
     sift_agg_exec::topn::tourn::f64_order_i64(value)
 }
-pub fn run_agg_card(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_agg_card(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0)?;
     if let Ok(mut g) = CARD_RESULT.lock() {
         *g = CardResult::default();

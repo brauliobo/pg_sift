@@ -196,7 +196,7 @@ pub unsafe fn plain_batch_inner(
             }
             if is_gen_kind(a.kind) {
                 let generator = &*(*g).r#gen.cast::<CAggGen>();
-                let ga = opt_slice(generator.agg, (&*generator.spec).calls.len())[j];
+                let ga = generator.calls()[j];
                 let call = &*ga;
                 if call.hll_vec {
                     let index = call.col[(*call.arg).col as usize].vec as usize;

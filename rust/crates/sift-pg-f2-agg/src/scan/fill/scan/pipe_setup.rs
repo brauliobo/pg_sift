@@ -19,6 +19,7 @@ use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
 pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
@@ -61,7 +62,7 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
                 dv.cond[i] = ptr::addr_of!((*col).vec);
             }
             let esz = if dr.kind == SVD_NUM_EXPR { SIZEOF_SIFT_I256 } else { size_of::<CSiftStrView>() };
-            sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), ptr::null_mut(), esz)?;
+            sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), McxtRef::from_raw(ptr::null_mut()), esz)?;
         }
         for i in 0..spec.keys.len() {
             let drv = spec.keys[i].derive;

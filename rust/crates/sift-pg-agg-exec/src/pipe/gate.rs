@@ -1,7 +1,8 @@
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::views::PipeView;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::borrow::PgRef;
 pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     let g = &*g;
     let mut reads = g.raise_groups || !g.raise_jexpr.is_null() || !g.filter_col.is_null() || !g.exists_err.is_null();
@@ -13,14 +14,8 @@ pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     }
     reads
 }
-pub unsafe fn sift_rs_pipe_bind_cells(
-    p: *mut CSiftAggPipe,
-    fact: *const *mut CSiftVec,
-    dist_agg: i32,
-    dist_arg: *mut CSiftVec,
-) -> bool {
+pub unsafe fn sift_rs_pipe_bind_cells(p: &CSiftAggPipe, fact_s: &[Option<PgRef<'_, CSiftVec>>]) -> bool {
     unsafe {
-        let p = &mut *p;
         if p.njoined != 0 || !p.sink.is_null() || !p.rows.is_null() {
             return false;
         }
@@ -30,19 +25,16 @@ pub unsafe fn sift_rs_pipe_bind_cells(
         };
         let nkeys = spec.keys.len();
         let nvec = spec.vectors();
-        let fact_s = opt_slice(fact, pv.nfact());
         let key_slots = pv.key_slots();
         let arg_slots = pv.arg_slots(nvec);
+        let fact = |s: i32| fact_s[s as usize].map_or(core::ptr::null_mut(), PgRef::as_ptr);
         let keyvec = opt_slice_mut(p.keyvec, nkeys);
         for (dst, &s) in keyvec.iter_mut().zip(key_slots) {
-            *dst = fact_s[s as usize];
+            *dst = fact(s);
         }
         let argvec = opt_slice_mut(p.argvec, nvec);
         for (dst, &s) in argvec.iter_mut().zip(arg_slots) {
-            *dst = if s < 0 { core::ptr::null_mut() } else { fact_s[s as usize] };
-        }
-        if dist_agg >= 0 {
-            argvec[dist_agg as usize] = dist_arg;
+            *dst = if s < 0 { core::ptr::null_mut() } else { fact(s) };
         }
         true
     }

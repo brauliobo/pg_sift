@@ -387,7 +387,7 @@ pub unsafe fn pg_realloc_bytes(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8
 }
 #[inline]
 pub fn set_err(err: *mut SiftErrBuf, status: sift_abi::SiftStatus, msg: &str) {
-    crate::abi::vec::write_err_buf(err, status, msg, None, None);
+    crate::abi::vec::write_err_buf(unsafe { err.as_mut() }, status, msg, None, None);
 }
 pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     result.map_or_else(|e| unsafe { crate::guard::write_error(err, &e) }, |()| SiftStatus::Ok)

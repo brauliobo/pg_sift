@@ -62,14 +62,16 @@ fn keytab_compact_str_and_dist_cell_ops() {
     assert_eq!(hashes[2], u64::from(tag_a));
     assert_eq!(code_ent[0], u64::from(tag_a));
 
-    let mut tab = [0u64; 16]; // cap=8, sw=2, cw=1, cshift=32
-    let (base, is_empty) = compact_str_probe(&tab, 7, 1, 32, dict_bytes, tag_b, b"beta");
-    assert!(is_empty);
-    tab[base] = u64::from(tag_b) | (5u64 << 32);
-    tab[base + 1] = 4u64 | (1u64 << 32);
-    assert_eq!(compact_str_find_off(&tab, 7, 1, 32, tag_b, 5), base);
-    assert_eq!(compact_str_probe(&tab, 7, 1, 32, dict_bytes, tag_b, b"beta"), (base, false));
-
+    for stride in [2, 4, 8, 16] {
+        let mut tab = vec![0u64; 8 * stride];
+        let (base, is_empty) = compact_str_probe(&tab, 7, stride, dict_bytes, tag_b, b"beta");
+        assert!(is_empty);
+        assert_eq!(base, (tag_b as usize & 7) * stride);
+        tab[base] = u64::from(tag_b) | (5u64 << 32);
+        tab[base + 1] = 4u64 | (1u64 << 32);
+        assert_eq!(compact_str_find_off(&tab, 7, stride, tag_b, 5), base);
+        assert_eq!(compact_str_probe(&tab, 7, stride, dict_bytes, tag_b, b"beta"), (base, false));
+    }
     let slot_w = [42u64, 7u64 | (1u64 << 32)];
     assert_eq!(compact_strk_slot_key(&slot_w, 0, 1), (42, false));
     assert_eq!(compact_strk_slot_key(&slot_w, 1, 1), (7, true));

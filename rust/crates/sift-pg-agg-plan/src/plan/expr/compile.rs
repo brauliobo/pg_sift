@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgArray, PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -120,7 +121,7 @@ pub fn pgexpr_reset_cache(x: Option<&mut CSiftAggPgExpr>) -> Result<(), SiftErro
     // SAFETY: `x` owns its `val_cache` and the cache's memory context.
     unsafe {
         if let Some(cache) = x.and_then(|x| x.val_cache.as_mut()) {
-            crate::plan::host::pg::reset_context(cache.context().cast())?;
+            crate::plan::host::pg::reset_context(cache.context().as_ptr().cast())?;
             *cache = ValueCache::new(cache.context(), cache.is_text())?;
         }
     }
@@ -197,11 +198,12 @@ pub fn pgexpr_open(
         && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
         && expr_cache_ok(u64_pm(ps.as_ptr()), e.expose_provenance() as u64)?
     {
-        let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache>() as u64)?.cast::<ValueCache>();
+        let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache<'static>>() as u64)?
+            .cast::<ValueCache<'static>>();
         let ccx = crate::plan::host::pg::create_context(cx_p, c"sift expr cache".as_ptr().cast())?;
         let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
-        // SAFETY: `cache` was just allocated with `size_of::<ValueCache>()` bytes in `cx`.
-        unsafe { cache.write(ValueCache::new(ccx.cast(), is_text)?) };
+        // SAFETY: `cache` was just allocated with `size_of::<ValueCache<'static>>()` bytes in `cx`.
+        unsafe { cache.write(ValueCache::new(McxtRef::from_raw(ccx.cast()), is_text)?) };
         xr.val_cache = cache;
     }
     Ok(x)

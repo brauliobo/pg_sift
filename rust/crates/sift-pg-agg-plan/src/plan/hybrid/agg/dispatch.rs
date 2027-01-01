@@ -262,9 +262,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 })?;
                 if let Some((have_total, escalated, strategy, par_workers, totals)) = par_snap {
                     if have_total {
-                        let sname =
-                            if escalated { c"radix".as_ptr() } else { sift_agg_par_strategy_name(strategy as c_int) };
-                        hyb_explain_cstr(es, c"Parallel Strategy", core::ffi::CStr::from_ptr(sname))?;
+                        let sname = if escalated { c"radix" } else { sift_agg_par_strategy_name(strategy as c_int) };
+                        hyb_explain_cstr(es, c"Parallel Strategy", sname)?;
                         chunks = totals.chunks;
                         bridge_tids = totals.bridge_tids;
                         gs = totals.grans_seen;

@@ -307,7 +307,7 @@ unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, le
     let out = unsafe { &mut *arg.cast::<Vec<CRadixOutRec>>() };
     out.push(unsafe { ptr::read_unaligned(rec.cast::<CRadixOutRec>()) });
 }
-pub fn run_radix_par(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_radix_par(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let seed = fc_i64(fcinfo, 0)? as u64;
         let workers = fc_i32(fcinfo, 1)?;

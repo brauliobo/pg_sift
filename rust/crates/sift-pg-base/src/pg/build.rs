@@ -164,9 +164,9 @@ impl<'a> OwnedTupleSlot<'a> {
     }
 
     /// A slot for the rows of a table, of the kind that its access method reads into.
-    pub fn for_table(cx: McxtRef<'a>, table: &'a HostRel) -> Result<Self, PgError> {
+    pub fn for_table(cx: McxtRef<'a>, table: &HostRel) -> Result<Self, PgError> {
         let table = ptr::from_ref(table).cast_mut().cast();
-        // SAFETY: the table is open for as long as the slot lives, and no list registers the slot.
+        // SAFETY: the table is open, the slot keeps its descriptor pinned, and no list registers the slot.
         Self::made(cx, || unsafe { pg::table_slot_create(table, ptr::null_mut()) }.cast())
     }
 

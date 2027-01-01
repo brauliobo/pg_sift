@@ -1,6 +1,7 @@
 //! Texts into a segment.
 use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch};
 use sift_bm25::inv_buf::InvTermInput;
+use sift_bm25::segment::attributes::AttributeLayout;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, merge_runs};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
 use sift_host::SiftError;
@@ -34,9 +35,17 @@ impl Recipe {
         analyzer
     }
 
-    pub const fn spec(&self, generation: u64) -> SegmentSpec {
+    pub fn spec(&self, generation: u64) -> SegmentSpec {
         let Self { positions, k1, b, .. } = *self;
-        SegmentSpec { generation, format: FORMAT, positions, k1, b, fields: FIELDS }
+        SegmentSpec {
+            generation,
+            format: FORMAT,
+            positions,
+            k1,
+            b,
+            fields: FIELDS,
+            attributes: AttributeLayout::default(),
+        }
     }
 
     /// The words the index makes of a text, in order.

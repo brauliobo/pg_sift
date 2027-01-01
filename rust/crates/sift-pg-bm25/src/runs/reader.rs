@@ -305,3 +305,46 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
         Ok((rd, positions, ndocs))
     }
 }
+
+#[cfg(feature = "host-pg")]
+pub(crate) struct BuildInput<'a> {
+    io: &'a mut CRunIO,
+    positions: bool,
+}
+
+#[cfg(feature = "host-pg")]
+impl sift_bm25::write::RunInput for BuildInput<'_> {
+    fn byte(&mut self) -> Result<u8, SiftError> {
+        io_byte_rs(self.io)
+    }
+
+    fn number(&mut self) -> Result<u64, SiftError> {
+        io_get_varint_rs(self.io)
+    }
+
+    fn term_positions(&mut self) -> Result<bool, SiftError> {
+        let present = self.number()? != 0;
+        if present && !self.positions {
+            return Err(SiftError::invariant("sift: corrupt build run (positions in a run without)"));
+        }
+        Ok(present)
+    }
+
+    #[cfg(feature = "testing")]
+    fn merged_term(count: u32, df: u64) -> Result<(), SiftError> {
+        crate::planner_maintenance::segment_diagnostics::test_merge_term_rs(count, df)
+    }
+}
+
+#[cfg(feature = "host-pg")]
+impl CRunReader {
+    /// # Safety
+    /// The reader must be open and its run must stay open until the input is consumed.
+    pub(crate) unsafe fn build_input(&mut self) -> Result<sift_bm25::write::Run<BuildInput<'_>>, SiftError> {
+        use sift_bm25::segment::attributes::AttributeLayout;
+        use sift_bm25::write::{Run, RunInfo};
+        let attributes = AttributeLayout::new(io::attr_cols(self.attr_layout), attr_intlike(self.attr_layout))?;
+        let info = RunInfo { docs: self.dleft, fields: self.nf as usize, attributes };
+        Ok(Run { info, bytes: BuildInput { io: &mut self.io, positions: self.haspos } })
+    }
+}

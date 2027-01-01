@@ -105,8 +105,12 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(host: *const CSiftAggProjHost) ->
         rel: h.rel,
         store: h.store,
         heap: h.heap,
-        preds: h.preds.cast(),
-        npreds: h.npreds,
+        preds: unsafe {
+            sift_pg_base::abi::counted::CountedArray::from_slice(sift_pg_base::guard::opt_slice(
+                h.preds.cast(),
+                h.npreds.max(0) as usize,
+            ))?
+        },
         store_ncols: store.ncols,
         time_cols: store.spec.time_cols.map(|col| col as i16),
     })
@@ -242,8 +246,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
     read: *mut c_void,
     pps: *const c_void,
     spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-    preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
-    npreds: c_int,
+    preds: &[sift_pg_agg_exec::f2_proj::CSiftProjPred],
     seek_cx: *mut HostMemCtx,
 ) -> Result<(*mut c_void, bool), SiftError> {
     unsafe {
@@ -257,10 +260,10 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
             let ks_p = &raw mut seek.keys;
             let plan_p = &raw mut seek.plan;
             let mut spr = expr::F2AsSeekPrepare {
-                length: npreds,
+                length: preds.len() as c_int,
                 spec: crate::common::host_arg(pps),
                 relation: crate::common::host_arg(spec),
-                predicates: crate::common::host_arg(preds),
+                predicates: crate::common::host_arg(preds.as_ptr()),
                 keys: ks_p.cast(),
                 ..Default::default()
             };

@@ -306,10 +306,9 @@ fn key_of_batch_row(
         unsafe {
             sift_distinct_row_key_res(
                 &mut st.kb,
-                st.nkeys as i32,
-                st.ktyp[side].as_ptr(),
-                st.key_values.as_ptr(),
-                st.key_nulls.as_ptr(),
+                &st.ktyp[side][..st.nkeys],
+                &st.key_values[..st.nkeys],
+                &st.key_nulls[..st.nkeys],
             )?;
         }
     }

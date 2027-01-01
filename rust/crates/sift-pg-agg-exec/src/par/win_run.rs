@@ -37,7 +37,7 @@ use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinStats, CSiftWinVal, CSiftWindowSpec, SIFT_WIN_NO_LIMIT, SWIN_MODE_WINDOW,
 };
 use crate::win::stream_step::sift_window_free;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -46,6 +46,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub type SiftAggParWinEmitFn = unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinVal, *const bool);
@@ -181,7 +182,7 @@ pub unsafe fn sift_par_win_spill_open(
             for k in 0..n_ord_u {
                 out_peers[k] = peers[k].as_mut_ptr();
             }
-            s.sp = c_try(|| sift_win_spill_begin(scx.cast(), &raw const ps, max_bytes))?;
+            s.sp = c_try(|| sift_win_spill_begin(McxtRef::from_raw(scx.cast()), &ps, max_bytes))?;
             Ok(ptr::from_mut(s))
         })
     }
@@ -198,7 +199,7 @@ pub unsafe fn sift_par_win_spill_put(
         let s = &*s;
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
         let mut cell = [0i64; SIFT_AGG_MAX_COLS];
-        let mut cp = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
+        let mut cp = [&[][..]; SIFT_AGG_MAX_COLS];
         let n_ord = s.win.n_ord.max(0) as usize;
         let ord_col = opt_slice(s.ord_col, n_ord);
         let ord = opt_slice(ord, n_ord);
@@ -218,10 +219,12 @@ pub unsafe fn sift_par_win_spill_put(
                 state[cu] = sift_rs_par_win_cell_of(s.vtype[cu], arg[f], arg_null[f] != 0, &raw mut cell[cu]);
             }
         }
-        for c in 0..(s.ncols as usize) {
-            cp[c] = (&raw const cell[c]).cast();
+        let nc = s.ncols as usize;
+        for c in 0..nc {
+            let bytes = opt_slice(ptr::from_ref(&cell[c]).cast(), size_of::<i64>());
+            cp[c] = &bytes[..sift_win_ps_elem_size(s.vtype[c])];
         }
-        sift_win_spill_put(s.sp, tag, state.as_ptr(), cp.as_ptr())
+        sift_win_spill_put(&mut *s.sp, tag, &state[..nc], &cp[..nc])
     }
 }
 unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bool {
@@ -231,7 +234,7 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
             let out = &mut *out;
             check_interrupts()?;
             c_try(|| MemoryContextReset(s.bcx))?;
-            let m = c_try(|| sift_win_spill_read(s.sp, VEC_LEN as u16, &raw mut s.out))?;
+            let m = c_try(|| sift_win_spill_read(&mut *s.sp, VEC_LEN as u16, &s.out))?;
             if m == 0 {
                 return Ok(false);
             }
@@ -293,7 +296,7 @@ pub unsafe fn sift_par_win_spill_start(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            c_try(|| sift_win_spill_sort((*s).sp))?;
+            c_try(|| sift_win_spill_sort(&mut *(*s).sp))?;
             let engine = c_try(|| {
                 sift_window_create(
                     (*s).cx,

@@ -4,9 +4,9 @@ use crate::hooks::{
     GroupHashes, agg_hash_bytes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_dist_tiers,
     group_filter_use, group_presize_room as sift_rs_group_presize_room, sift_ht_presize, sift_ht_reserve_batch,
     sift_ht_upsert_batch, sift_ht_upsert_wide_lazy, sift_lock_compact, sift_lock_set_build, sift_lock_set_rows,
-    sift_pack_batch, sift_pack_plan, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
-    sift_rs_group_rows_if_over, sift_rs_group_rows_split, sift_rs_group_wide_row_bytes, sift_str_batch_upsert,
-    sift_tlht_bytes, sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
+    sift_pack_batch, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows, sift_rs_group_rows_if_over,
+    sift_rs_group_rows_split, sift_rs_group_wide_row_bytes, sift_str_batch_upsert, sift_tlht_bytes,
+    sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
 };
 use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::group::genkeys::genkeys_apply_res;
@@ -19,10 +19,11 @@ use sift_agg_vexpr::agg_root::group_pack_oid_width;
 use sift_agg_vexpr::group::{plan_code_epoch, plan_wide_chunk, presize_target, wide_slice_cap};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16;
-use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftTwoLevelHT, CSiftVec};
+use sift_pg_agg_exec::abi::vec::CSiftPackSpec;
 use sift_pg_agg_exec::group::fast::{sift_rs_wide_batch_upsert, wide_batch_build, wide_dict_upsert};
 use sift_pg_agg_exec::leaf::grp_compact::{sift_rs_group_compact_batch_run, sift_rs_group_gid_fold_slice_run};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -46,7 +47,7 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
     unsafe {
         let d = &*kv.dict_ptr().cast::<CSiftGranuleDict>();
         let ncodes = d.n + 1;
-        c_try(|| sift_ht_reserve_batch(&raw mut set.ht, u32::from(n).min(ncodes)))?;
+        c_try(|| sift_ht_reserve_batch(&mut set.ht, u32::from(n).min(ncodes)))?;
 
         let (new_cap, need_grow, new_epoch, zero_all) = plan_code_epoch(ncodes, grp.code_cap, grp.code_epoch_cur);
         if need_grow {
@@ -88,14 +89,14 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
                     let key = sift_pg_agg_exec::views::DictView::new(d).entry(ci);
                     let len = (key.len() as u32).to_ne_bytes();
                     for bytes in [len.as_slice(), key] {
-                        c_try(|| crate::hooks::sift_hbytes_put(buf, bytes.as_ptr().cast(), bytes.len()))?;
+                        c_try(|| crate::hooks::sift_hbytes_put(buf, bytes))?;
                     }
                 }
                 let bytes = crate::guard::opt_slice(buf.buf, buf.len as usize);
                 let hash = hash1(agg_hash_bytes(bytes) ^ u64::from(null));
                 let slot = c_try(|| {
                     sift_ht_upsert_wide_lazy(
-                        &raw mut set.ht,
+                        &mut set.ht,
                         hash,
                         if bytes.is_empty() { ptr::null() } else { bytes.as_ptr() },
                         bytes.len() as u32,
@@ -128,19 +129,11 @@ pub unsafe fn grouped_slots_inner(
             return Ok(GroupHashes::Inline);
         }
         if st.packed {
-            let mut kvs = [ptr::null_mut::<CSiftVec>(); SIFT_PACK_MAX_KEYS];
-            let nk = (st.nk as usize).min(SIFT_PACK_MAX_KEYS);
-            for (i, slot) in kvs.iter_mut().enumerate().take(nk) {
-                *slot = keys[st.kidx[i] as usize];
-            }
-            sift_pack_batch(
-                (&raw const st.pack),
-                kvs.as_ptr(),
-                grp.sel.as_ptr(),
-                n,
-                grp.hash.as_mut_ptr(),
-                grp.ikey.as_mut_ptr(),
-            );
+            let sel = &grp.sel[..usize::from(n)];
+            let rows = sel.iter().copied().max().map_or(0, |r| usize::from(r) + 1);
+            let columns = sift_pg_agg_exec::views::BatchColumns::new(keys, rows);
+            let packed = columns.keys(&st.kidx[..st.nk as usize])?;
+            sift_pack_batch(&st.pack, packed.columns(), sel, &mut grp.hash, &mut grp.ikey);
         } else if st.wide && st.nk == 1 && k0.ty() == SVEC_STRVIEW {
             c_try(|| {
                 sift_str_batch_upsert(
@@ -188,7 +181,7 @@ pub unsafe fn grouped_slots_inner(
         let slots = grp.slots.as_mut_ptr();
         c_try(|| {
             if st.tlht.is_null() {
-                sift_ht_upsert_batch(&raw mut st.ht, hashes, keys.cast(), u32::from(n), slots);
+                sift_ht_upsert_batch(&mut st.ht, hashes, keys.cast(), u32::from(n), slots);
             } else {
                 sift_tlht_upsert_batch(st.tlht.cast(), hashes, keys.cast(), u32::from(n), slots);
             }
@@ -248,7 +241,7 @@ unsafe fn batch_rows_inner(
             return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         }
         if !set.lock.built {
-            sift_lock_set_build(&mut set.lock, (&raw const set.ht), set.packed, &set.pack, k0.ty() == SVEC_I64);
+            sift_lock_set_build(&mut set.lock, &set.ht, set.packed.then_some(&set.pack), k0.ty() == SVEC_I64);
         }
         if !set.lock.usable || k0.ty() != SVEC_I64 {
             return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
@@ -270,7 +263,20 @@ unsafe fn grouped_batch_inner(
         let (st, bsel) = (&*set, &*bs);
         let row_cap = if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(&*g) } else { VEC_LEN as u16 };
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set);
-        if sift_rs_group_compact_batch_run(&mut *g, index, bs, keyvec, argvec)? {
+        let spec = &*(*g).spec;
+        let columns = |ptr, count| {
+            sift_pg_agg_exec::views::BatchColumns::new(
+                sift_pg_base::guard::opt_slice(ptr, count),
+                usize::from(bsel.n_raw),
+            )
+        };
+        if sift_rs_group_compact_batch_run(
+            &mut *g,
+            index,
+            bsel,
+            columns(keyvec, spec.keys.len()),
+            columns(argvec, spec.calls.len()),
+        )? {
             return Ok(());
         }
         let (grp, st) = (&mut *g, &mut *set);
@@ -390,21 +396,18 @@ pub unsafe fn update_slice_inner(
     }
 }
 pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
-    unsafe {
-        let nk = set.nk.max(0) as usize;
-        if nk > SIFT_PACK_MAX_KEYS {
-            return false;
-        }
-        let mut width = [0u8; SIFT_AGG_MAX_KEYS];
-        let mut sign = [false; SIFT_AGG_MAX_KEYS];
-        for i in 0..nk {
-            let typid = spec.keys[set.kidx[i] as usize].typid;
-            let (w, s) = group_pack_oid_width(typid);
-            width[i] = w;
-            sign[i] = s;
-        }
-        sift_pack_plan(width.as_ptr(), sign.as_ptr(), set.nk, (&raw mut set.pack))
+    let nk = set.nk as usize;
+    if nk > SIFT_PACK_MAX_KEYS {
+        return false;
     }
+    let mut width = [0u8; SIFT_PACK_MAX_KEYS];
+    let mut sign = [false; SIFT_PACK_MAX_KEYS];
+    for (i, &index) in set.kidx[..nk].iter().enumerate() {
+        (width[i], sign[i]) = group_pack_oid_width(spec.keys[index as usize].typid);
+    }
+    let Some(pack) = CSiftPackSpec::plan(&width[..nk], &sign[..nk]) else { return false };
+    set.pack = pack;
+    true
 }
 pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), SiftError> {
     unsafe {

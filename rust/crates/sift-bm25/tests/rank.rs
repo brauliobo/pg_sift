@@ -34,7 +34,15 @@ impl Corpus {
         let mut analyzer = Analyzer::new(config);
         analyzer.set_positions(positions);
         let (k1, b) = (1.2_f32, 0.75_f32);
-        let spec = SegmentSpec { generation: 1, format: 11, positions, k1, b, fields: fields.len() };
+        let spec = SegmentSpec {
+            generation: 1,
+            format: 11,
+            positions,
+            k1,
+            b,
+            fields: fields.len(),
+            attributes: Default::default(),
+        };
 
         // Split documents across two segments so multi-segment IDF/avgdl/merging is always exercised.
         let mid = docs.len() / 2;

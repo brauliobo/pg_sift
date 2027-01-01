@@ -80,7 +80,6 @@ pub(crate) struct RowTexts<'a> {
 pub(crate) struct RowTerms<'t> {
     pub terms: &'t mut [SiftTermFreq<'t>],
     pub dl: u32,
-    pub text_len: usize,
 }
 
 /// The analyzer options of an index whose positions come from the table, else `None`.
@@ -143,7 +142,7 @@ fn analyze<'t>(
     scratch: McxtRef<'_>,
 ) -> Result<Option<RowTerms<'t>>, PgError> {
     let document = scratch.switch(|| analyzer.document(text, unique_key))?;
-    Ok(document.map(|document| RowTerms { terms: document.terms, dl: document.length, text_len: text.len() }))
+    Ok(document.map(|document| RowTerms { terms: document.terms, dl: document.length }))
 }
 
 impl<'a> RowTexts<'a> {

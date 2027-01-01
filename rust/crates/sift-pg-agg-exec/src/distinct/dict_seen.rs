@@ -1,6 +1,5 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use core::ffi::{c_char, c_void};
-use core::ptr;
+use core::ffi::c_char;
 use sift_ht::distinct::{DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc};
 const DICTSEEN_MIN_CAP_PG: usize = 256 * 1024;
 const DICTSEEN_MAX_CAP_PG: usize = PG_MAX_ALLOC_SIZE / 4;
@@ -8,55 +7,90 @@ const DICTSEEN_MAX_CAP_PG: usize = PG_MAX_ALLOC_SIZE / 4;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDictSrc {
-    pub gen_id: u64,
+    pub r#gen: u64,
     pub n: u32,
     pub off: *const u32,
     pub bytes: *const c_char,
 }
+impl CSiftDictSrc {
+    /// # Safety
+    /// The offsets and byte storage must stay live for the borrow.
+    pub unsafe fn view(&self) -> Option<DictSrc<'_>> {
+        if self.off.is_null() {
+            return None;
+        }
+        let n = self.n as usize;
+        let offsets = unsafe { crate::guard::opt_slice(self.off, n + 1) };
+        let total = offsets[n] as usize;
+        let bytes =
+            if self.bytes.is_null() { &[] } else { unsafe { crate::guard::opt_slice(self.bytes.cast(), total) } };
+        Some(DictSrc { gen_id: self.r#gen, offsets, bytes })
+    }
+}
+
+#[derive(Default, Debug)]
+struct Pending {
+    data: Vec<u8>,
+    lens: Vec<u32>,
+}
+
+impl Pending {
+    fn writer(&mut self) -> impl FnMut(&[u8]) + '_ {
+        self.data.clear();
+        self.lens.clear();
+        |bytes| {
+            self.data.extend_from_slice(bytes);
+            self.lens.push(bytes.len() as u32);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct SiftRsDictSeen {
     inner: DictSeen,
-    pending_data: Vec<u8>,
-    pending_lens: Vec<u32>,
-    cursor_idx: usize,
-    cursor_off: usize,
+    pending: Pending,
 }
+
 impl SiftRsDictSeen {
-    fn reset_pending(&mut self) {
-        self.pending_data.clear();
-        self.pending_lens.clear();
-        self.cursor_idx = 0;
-        self.cursor_off = 0;
+    pub fn new(cap_bytes: u64) -> Self {
+        let cap = (cap_bytes as usize).clamp(DICTSEEN_MIN_CAP_PG, DICTSEEN_MAX_CAP_PG);
+        Self { inner: DictSeen::with_exact_cap(cap), pending: Pending::default() }
+    }
+
+    pub fn batch(&mut self, src: &DictSrc<'_>, codes: &[u32], take: &[u64], valid: Option<&[u64]>) -> bool {
+        self.inner.add_batch(src, codes, take, valid, codes.len(), self.pending.writer())
+    }
+
+    pub fn part(&mut self, src: &DictSrc<'_>) {
+        self.inner.add_whole_part(src, self.pending.writer());
+    }
+
+    pub fn exact(&mut self) -> Option<u64> {
+        self.inner.exact(self.pending.writer())
+    }
+
+    pub fn drain(&mut self) {
+        self.inner.drain(self.pending.writer());
+    }
+
+    pub fn pending(&self) -> impl Iterator<Item = &[u8]> {
+        let mut data = self.pending.data.as_slice();
+        self.pending.lens.iter().map(move |&len| {
+            let (key, rest) = data.split_at(len as usize);
+            data = rest;
+            key
+        })
+    }
+
+    pub fn count(&self) -> u64 {
+        self.inner.count()
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.inner.memory_bytes() as u64
     }
 }
-unsafe fn to_dict_src<'a>(src: *const CSiftDictSrc) -> Option<DictSrc<'a>> {
-    unsafe {
-        let s = src.as_ref()?;
-        let n = s.n as usize;
-        if s.off.is_null() {
-            return None;
-        }
-        let offsets = crate::guard::opt_slice(s.off, n + 1);
-        let total = offsets[n] as usize;
-        let bytes =
-            if total == 0 || s.bytes.is_null() { &[] } else { crate::guard::opt_slice(s.bytes.cast::<u8>(), total) };
-        Some(DictSrc { gen_id: s.gen_id, offsets, bytes })
-    }
-}
-pub fn sift_rs_dictseen_create(cap_bytes: u64) -> *mut SiftRsDictSeen {
-    let clamped = (cap_bytes as usize).clamp(DICTSEEN_MIN_CAP_PG, DICTSEEN_MAX_CAP_PG);
-    let state = Box::new(SiftRsDictSeen {
-        inner: DictSeen::with_exact_cap(clamped),
-        pending_data: Vec::new(),
-        pending_lens: Vec::new(),
-        cursor_idx: 0,
-        cursor_off: 0,
-    });
-    Box::into_raw(state)
-}
-pub unsafe extern "C" fn sift_rs_dictseen_drop(p: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<SiftRsDictSeen>()) };
-}
+
 pub unsafe fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
     unsafe {
         let Some(s) = src.as_ref() else {
@@ -69,116 +103,4 @@ pub unsafe fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
         let total = (*s.off.add(n)) as usize;
         n <= DICTSEEN_MAX_CODES && total <= DICTSEEN_MAX_BYTES
     }
-}
-pub unsafe fn sift_rs_dictseen_batch(
-    d: *mut SiftRsDictSeen,
-    src: *const CSiftDictSrc,
-    code: *const u32,
-    take: *const u64,
-    valid: *const u64,
-    n_raw: u16,
-) -> bool {
-    unsafe {
-        let Some(st) = d.as_mut() else {
-            return false;
-        };
-        let Some(dsrc) = to_dict_src(src) else {
-            return false;
-        };
-        if !dsrc.fits() {
-            return false;
-        }
-        st.reset_pending();
-        let n_rows = n_raw as usize;
-        let n_words = n_rows.div_ceil(64);
-        let (codes, take_s) = (crate::guard::opt_slice(code, n_rows), crate::guard::opt_slice(take, n_words));
-        let valid_s =
-            if n_words == 0 || valid.is_null() { None } else { Some(crate::guard::opt_slice(valid, n_words)) };
-        let mut tmp_data = core::mem::take(&mut st.pending_data);
-        let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-        let ok = st.inner.add_batch(&dsrc, codes, take_s, valid_s, n_rows, |bytes| {
-            tmp_data.extend_from_slice(bytes);
-            tmp_lens.push(bytes.len() as u32);
-        });
-        st.pending_data = tmp_data;
-        st.pending_lens = tmp_lens;
-        ok
-    }
-}
-pub unsafe fn sift_rs_dictseen_part(d: *mut SiftRsDictSeen, src: *const CSiftDictSrc) {
-    unsafe {
-        let Some(st) = d.as_mut() else {
-            return;
-        };
-        let Some(dsrc) = to_dict_src(src) else {
-            return;
-        };
-        st.reset_pending();
-        let mut tmp_data = core::mem::take(&mut st.pending_data);
-        let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-        st.inner.add_whole_part(&dsrc, |bytes| {
-            tmp_data.extend_from_slice(bytes);
-            tmp_lens.push(bytes.len() as u32);
-        });
-        st.pending_data = tmp_data;
-        st.pending_lens = tmp_lens;
-    }
-}
-pub unsafe fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: &mut u64) -> bool {
-    unsafe {
-        let Some(st) = d.as_mut() else {
-            return false;
-        };
-        st.reset_pending();
-        let mut tmp_data = core::mem::take(&mut st.pending_data);
-        let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-        let exact = st.inner.exact(|bytes| {
-            tmp_data.extend_from_slice(bytes);
-            tmp_lens.push(bytes.len() as u32);
-        });
-        st.pending_data = tmp_data;
-        st.pending_lens = tmp_lens;
-        let cnt = exact.unwrap_or_else(|| st.inner.count());
-        *count = cnt;
-        exact.is_some()
-    }
-}
-pub unsafe fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
-    let Some(st) = (unsafe { d.as_mut() }) else {
-        return;
-    };
-    st.reset_pending();
-    let mut tmp_data = core::mem::take(&mut st.pending_data);
-    let mut tmp_lens = core::mem::take(&mut st.pending_lens);
-    st.inner.drain(|bytes| {
-        tmp_data.extend_from_slice(bytes);
-        tmp_lens.push(bytes.len() as u32);
-    });
-    st.pending_data = tmp_data;
-    st.pending_lens = tmp_lens;
-}
-pub unsafe fn sift_rs_dictseen_next_emit(d: *mut SiftRsDictSeen, bytes_out: &mut *const u8, len_out: &mut u32) -> bool {
-    unsafe {
-        let Some(st) = d.as_mut() else {
-            return false;
-        };
-        if st.cursor_idx >= st.pending_lens.len() {
-            st.reset_pending();
-            return false;
-        }
-        let len = st.pending_lens[st.cursor_idx];
-        let off = st.cursor_off;
-        st.cursor_idx += 1;
-        st.cursor_off = off + len as usize;
-        let ptr_val = if len == 0 { ptr::null() } else { st.pending_data.as_ptr().add(off) };
-        *bytes_out = ptr_val;
-        *len_out = len;
-        true
-    }
-}
-pub unsafe fn sift_rs_dictseen_count(d: *const SiftRsDictSeen) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |st| st.inner.count())
-}
-pub unsafe fn sift_rs_dictseen_bytes(d: *const SiftRsDictSeen) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |st| st.inner.memory_bytes() as u64)
 }

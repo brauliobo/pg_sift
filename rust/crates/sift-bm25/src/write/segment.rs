@@ -15,9 +15,9 @@ use crate::abi_consts::SIFT_SEG_POSITIONS;
 use crate::bitmap::ContainerType;
 use crate::dict::block::DecodedTermMeta;
 use crate::dict::{SIFT_TERM_INLINE, SIFT_TERM_POS};
-use crate::posting::SIFT_GROUPED_MIN_DF;
 use crate::posting::postw_driver::PostwDriver;
 use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK};
+use crate::segment::attributes::AttributeLayout;
 use crate::segment::batch::{DocBatch, PostingBatch};
 use crate::segment::header::SegmentHeader;
 use crate::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
@@ -40,6 +40,7 @@ pub struct SegmentSpec {
     pub k1: f32,
     pub b: f32,
     pub fields: usize,
+    pub attributes: AttributeLayout,
 }
 
 /// Writes a segment: first its documents, then its terms, both in ascending order.
@@ -70,7 +71,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
             work,
             out: StreamWriter::new(sink, PageId::new(SIFT_PT_DATA, spec.generation)),
             header: SegmentHeader::default(),
-            documents: Documents::new(spec.format, spec.fields, work.budget() / 8, work)?,
+            documents: Documents::new(spec.format, spec.fields, spec.attributes, work.budget() / 8, work)?,
             reported: 0,
             terms: None,
         })
@@ -193,7 +194,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
     /// Ends the documents before the first term.
     fn terms(&mut self) -> Result<&mut Terms<W>, SiftError> {
         if self.terms.is_none() {
-            self.documents.finish(&mut self.out)?;
+            self.documents.finish(&mut self.out, self.work)?;
             let start = self.out.tell();
             self.work.docs_written(self.documents.count)?;
             let (average, of_fields) = self.documents.averages();
@@ -221,7 +222,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
 
     fn postings(&self, average: f32, of_fields: [f32; SIFT_MAX_FIELDS]) -> PostwDriver {
         let SegmentSpec { k1, b, format, .. } = self.spec;
-        let mut postings = PostwDriver::new(true, k1, b, average, of_fields, SIFT_GROUPED_MIN_DF as u32);
+        let mut postings = PostwDriver::new(true, k1, b, average, of_fields, self.work.grouped_min_df());
         postings.enable_spool(self.work.budget() / 8);
         postings.ctype = if format >= SIFT_SEGFMT_PACKED { ContainerType::Packed } else { ContainerType::Auto };
         postings.posblk = format >= SIFT_SEGFMT_POSBLK;

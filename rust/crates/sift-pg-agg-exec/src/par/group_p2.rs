@@ -45,7 +45,7 @@ fn fold_chunk(sp: &CSiftParGroupSpec, c: &mut CompactTable, partial: bool, chunk
         let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
         rem = &rem[pgk_parse(sp, partial, rem, &mut r, &mut h32)..];
         // SAFETY: the texts of a parsed row point into its record.
-        if !unsafe { pgk_add(c, sp, &r, Some(&h32)) } {
+        if !unsafe { pgk_add::<false>(c, sp, &r, Some(&h32)) } {
             return false;
         }
     }

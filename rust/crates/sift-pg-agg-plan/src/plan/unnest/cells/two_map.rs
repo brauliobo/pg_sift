@@ -519,7 +519,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         }
         let mut inner_cov = TwoCover { elem: inner_elem_dims, ..TwoCover::default() };
         let (mut outer_cov, mut common_outer_cov) = (TwoCover::default(), TwoCover::default());
-        let rdim = sift_agg_cells_range_dim(inner.ext);
+        let rdim = inner.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
         let jexpr_keys = PgSet::from_raw(ext.jexpr_keys.cast());
         for i in 0..inner.keys.count() {
             let ik = &inner.keys[i as usize];

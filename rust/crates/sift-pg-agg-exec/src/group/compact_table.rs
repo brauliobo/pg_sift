@@ -35,15 +35,16 @@ fn slot_words(need: usize) -> usize {
 impl CompactLayout {
     /// `text_alone`: the only key is a text. `None`: a slot would be longer than `max_words`.
     pub fn new(kw: usize, sums: usize, text_alone: bool, key1_u32: bool, max_words: usize) -> Option<Self> {
-        let strm = text_alone && kw == 1 && sums == 0;
+        let strm = text_alone && kw == 1;
         let need = kw + 1 + sums;
         let cnt_hi = strm || (key1_u32 && kw == 2 && slot_words(need - 1) < slot_words(need));
-        let need = need - usize::from(cnt_hi);
+        let sum0 = kw + usize::from(!cnt_hi || strm);
+        let need = sum0 + sums;
         let cshift = if cnt_hi { 32 } else { 0 };
         (kw > 0 && need <= max_words).then_some(Self {
             kw,
             sw: slot_words(need),
-            sum0: if cnt_hi { kw } else { kw + 1 },
+            sum0,
             cw: if cnt_hi { 1 } else { kw },
             cshift,
             cinc: 1 << cshift,
@@ -178,23 +179,21 @@ impl CompactTable {
     /// Like [`find`](Self::find) with a key of one word, and counts the row.
     #[inline(always)]
     pub fn count_word(&mut self, key: u64) -> usize {
-        let CompactLayout { sw, cw, cshift, cinc, last_mask, .. } = self.layout;
-        let mut i = hash1(key) as usize & (self.cap - 1);
+        let mask = self.cap - 1;
+        let mut i = hash1(key) as usize & mask;
+        let slots = &mut *self.slots;
         loop {
-            let at = i * sw;
-            let slot = &mut self.slots[at..at + sw];
-            let count = slot[cw];
-            if count >> cshift == 0 {
-                slot[0] = key;
-                slot[cw] = slot[cw].wrapping_add(cinc);
+            let at = i * self.layout.sw;
+            let [stored, count] = &mut slots[at..at + 2].as_chunks_mut::<2>().0[0];
+            if *count == 0 {
+                *stored = key;
                 self.count += 1;
-                return at;
+            } else if *stored != key {
+                i = (i + 1) & mask;
+                continue;
             }
-            if (slot[0] ^ key) & last_mask == 0 {
-                slot[cw] = count.wrapping_add(cinc);
-                return at;
-            }
-            i = (i + 1) & (self.cap - 1);
+            *count = count.wrapping_add(1);
+            return at;
         }
     }
     /// Room for `n` more groups. `false`: that takes more than `budget` bytes, or the memory is used up.
@@ -301,8 +300,9 @@ impl CompactTable {
         true
     }
     /// The number of a text, a new one when the table does not have it. `None`: the memory is used up.
+    #[inline]
     pub fn intern(&mut self, hash: u64, text: &[u8]) -> Option<u32> {
-        if !self.reserve_ids(1) {
+        if self.texts.len() >= self.ids.len() / 2 && !self.reserve_ids(1) {
             return None;
         }
         let mask = self.ids.len() - 1;
@@ -314,6 +314,9 @@ impl CompactTable {
             }
             i = (i + 1) & mask;
         }
+        self.insert_text(i, hash, text)
+    }
+    fn insert_text(&mut self, i: usize, hash: u64, text: &[u8]) -> Option<u32> {
         if !self.reserve_texts(1, text.len()) {
             return None;
         }
@@ -337,9 +340,9 @@ impl CompactTable {
         &self.bytes[(slot[0] >> 32) as usize..][..slot[1] as u32 as usize]
     }
     /// The slot of a text that is the only key, which the first caller claims as in [`find`](Self::find).
+    #[inline]
     pub fn find_text(&mut self, tag: u32, text: &[u8]) -> Option<usize> {
-        let CompactLayout { cw, cshift, .. } = self.layout;
-        let (at, is_new) = compact_str_probe(&self.slots, self.cap as u64 - 1, cw, cshift, &self.bytes, tag, text);
+        let (at, is_new) = compact_str_probe(&self.slots, self.cap as u64 - 1, self.layout.sw, &self.bytes, tag, text);
         if is_new {
             if !self.reserve_bytes(text.len()) {
                 return None;
@@ -353,6 +356,6 @@ impl CompactTable {
     }
     /// The slot whose text begins at `off`.
     pub fn slot_of_text(&self, tag: u32, off: u32) -> usize {
-        compact_str_find_off(&self.slots, self.cap as u64 - 1, self.layout.cw, self.layout.cshift, tag, off)
+        compact_str_find_off(&self.slots, self.cap as u64 - 1, self.layout.sw, tag, off)
     }
 }

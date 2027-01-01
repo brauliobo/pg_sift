@@ -13,8 +13,7 @@ use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
     fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_func_expr, make_opclause, memory_context_alloc_zero,
     pg_detoast_datum_packed, pull_vars_of_level, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive,
-    shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_open, table_slot_create,
-    tuplestore_putvalues,
+    shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::{
     PlanList, PlanNode, PlanQuery, PlanRoot, node_inspect, opt_node_ptr, plan_live,
@@ -177,7 +176,7 @@ pub(crate) unsafe fn build_wt_begin_rs(
             let opts = requests::BuildOptions::run_checked(|r| r.index = index.as_ptr().cast()).options;
             let wt = crate::bm25::sift_wt_begin(index.as_ptr(), if init_only { 2 } else { 0 });
             if !init_only {
-                crate::bm25::sift_wt_bulk_pages(wt, bulk_pages_bytes);
+                crate::bm25::sift_wt_bulk_pages(&*wt, bulk_pages_bytes);
             }
             crate::bm25::sift_store_init_meta(wt, opts.cast(), analyzer_hash, analyzer_cfg);
             *out_wt = wt;
@@ -212,45 +211,6 @@ pub(crate) unsafe fn build_mem_tracker_rs(
                 }
                 #[cfg(not(feature = "testing"))]
                 let _ = slot;
-            }
-        })
-    }
-}
-pub(crate) unsafe fn attr_src_alloc_rs(
-    wt: *mut HostWriteTarget,
-    mcxt: *mut HostMemCtx,
-    heap_out: &mut *mut HostRel,
-    slot_out: &mut *mut sift_abi::HostSlot,
-    attnos_out: *mut i16,
-    types_out: *mut u32,
-    ncols_out: &mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let idx = crate::bm25::sift_wt_index(wt);
-            let info = unwrap_or_raise(index_info(&*idx));
-            let nc = (info.natts - info.nkeyatts).clamp(0, 8);
-            *ncols_out = nc;
-            if nc > 0 {
-                let h = table_open(info.heap_relid, ACCESS_SHARE_LOCK);
-                let a = requests::HeapColumns::run_checked(|r| {
-                    r.index = idx.cast();
-                    r.heap = h.cast();
-                    r.attributes = attnos_out.cast();
-                    r.types = types_out.cast();
-                    r.keys = i64::from(info.nkeyatts);
-                    r.count = i64::from(nc);
-                });
-                let sl = if !a.standard {
-                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-                    let s = table_slot_create(h, ptr::null_mut());
-                    drop(_old_mcxt);
-                    s
-                } else {
-                    ptr::null_mut()
-                };
-                *heap_out = h;
-                *slot_out = sl;
             }
         })
     }

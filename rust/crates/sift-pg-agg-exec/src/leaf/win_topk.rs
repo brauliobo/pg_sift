@@ -2,9 +2,9 @@ use crate::abi::vec::CSiftAggSlot64;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
 use crate::group::topk::CSiftAggTopKItem;
-use crate::leaf::first_cells::sift_r3_datum_copy_in;
 use crate::leaf::grp_compact::group_compact_key_datums_rs;
-use crate::leaf::grp_rec_out::group_key_datums_rs;
+use crate::leaf::grp_rec_out::sift_rs_group_key_datums;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut};
 use core::ffi::{c_int, c_void};
@@ -20,7 +20,7 @@ pub unsafe fn sift_r3_tf_put_strview(data: *mut u8, r: u16, d: usize) -> Result<
     }
 }
 pub unsafe fn sift_r3_tf_datum_copy(d: usize, typbyval: bool, typlen: i16) -> Result<usize, SiftError> {
-    let res = unsafe { sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen)? };
+    let res = unsafe { crate::abi::pg_sys::datum_copy_try(d as u64, typbyval, typlen.into())? };
     Ok(res as usize)
 }
 pub unsafe fn sift_r3_tf_flush(
@@ -262,20 +262,16 @@ pub unsafe fn sift_r3_ps_spill_begin(
     spec: *const CSiftWinPsSpec,
     max_bytes: u64,
 ) -> Result<*mut u8, sift_host::SiftError> {
-    unsafe { super::direct::try_pg(|| crate::win::spill_run::sift_win_spill_begin(cx, spec, max_bytes).cast()) }
-}
-pub unsafe fn sift_r3_ps_spill_put(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    tag: u64,
-    state: *const u8,
-    cell: *const *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::win::spill_run::sift_win_spill_put(sp.cast(), tag, state, cell.cast()) }
+    unsafe {
+        super::direct::try_pg(|| {
+            crate::win::spill_run::sift_win_spill_begin(McxtRef::from_raw(cx), &*spec, max_bytes).cast()
+        })
+    }
 }
 pub unsafe fn sift_r3_ps_spill_sort(sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
-            crate::win::spill_run::sift_win_spill_sort(sp.cast());
+            crate::win::spill_run::sift_win_spill_sort(&mut *sp.cast());
         })
     }
 }
@@ -284,7 +280,7 @@ pub unsafe fn sift_r3_ps_spill_read(
     m: u16,
     out: *mut CSiftWinSpillOut,
 ) -> Result<u16, sift_host::SiftError> {
-    unsafe { super::direct::try_pg(|| crate::win::spill_run::sift_win_spill_read(sp.cast(), m, out)) }
+    unsafe { super::direct::try_pg(|| crate::win::spill_run::sift_win_spill_read(&mut *sp.cast(), m, &*out)) }
 }
 pub unsafe fn sift_r3_ps_spill_end(sp: *mut sift_abi::handles::SiftAggSpec) {
     unsafe { crate::win::spill_run::sift_win_spill_end(sp.cast()) };
@@ -580,7 +576,7 @@ pub unsafe fn sift_r3_topk_cand_keys(
         if let Some(cslot) = cslot {
             group_compact_key_datums_rs(&*g, &*set, cslot, values, isnull, want)
         } else {
-            group_key_datums_rs(&*g, &*set, &(*set).ht, &*slot, values, isnull, want)
+            sift_rs_group_key_datums(&*g, &*set, &*slot, values, isnull, want)
         }
     }
 }

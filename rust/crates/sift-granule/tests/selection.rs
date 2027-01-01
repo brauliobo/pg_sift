@@ -17,7 +17,7 @@ fn point_reads_match_expanded_columns_for_every_byte_mask() {
     for mask in 0..=u8::MAX {
         for validity in [Validity::Bitmap(&[mask]), Validity::All, Validity::None] {
             let mut column = [1, 2, 3, 4, 5, 6, 7, 8];
-            let mut nulls = [false; 8];
+            let mut nulls = [true; 8];
             let count = (0..8).filter(|&i| validity.contains(i)).count();
             validity.expand_column(count, &mut column, &mut nulls);
             let mut value = 0;

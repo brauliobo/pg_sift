@@ -5,23 +5,23 @@ use crate::abi::vec::{
     CSiftBatchSel, CSiftGranuleDict, CSiftPackSpec, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64,
 };
 use crate::c::sift_host_limit_get;
-use crate::common::{agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid};
+use crate::common::{agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes};
 use crate::consts::{
     INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use crate::group::compact_table::{CompactLayout, CompactTable};
-use crate::group::fast::{CSiftInlineKey16, sift_pack_batch};
+use crate::group::fast::sift_pack_batch;
 use crate::group::str_keys::add_text_rows;
 use crate::group::table_mem::{TableBuf, TableMem};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::views::DictView;
+use crate::views::{BatchColumns, DictView, VecView};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
-use sift_ht::hash::{hash_bytes, hash1};
+use sift_ht::hash::hash_bytes;
 use sift_vec::VEC_LEN;
 const CMP_FIRST_CAP: u64 = 1024;
 const CMP_ROWS_MAX: u64 = 1u64 << 31;
@@ -288,15 +288,15 @@ impl<'a> TextKeys<'a> {
 unsafe fn compact_str_fits(
     c: &mut CompactGroups,
     g: &CSiftAggGroup,
-    kv: &CSiftVec,
+    kv: VecView<'_>,
     keys: Option<TextKeys<'_>>,
     n: usize,
     budget: u64,
 ) -> Result<bool, SiftError> {
-    if keys.is_none() && g.sel[..n].iter().any(|&r| unsafe { vec_is_valid(kv, usize::from(r)) }) {
+    if keys.is_none() && g.sel[..n].iter().any(|&r| kv.is_valid(usize::from(r))) {
         return Err(SiftError::invariant("invalid compact text vector"));
     }
-    let d_ptr = if kv.ty() == SVEC_DICT32 { kv.dict_ptr().cast::<CSiftKeyDict>() } else { ptr::null() };
+    let d_ptr = if kv.raw().ty() == SVEC_DICT32 { kv.raw().dict_ptr().cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
         c.use_dict(kd)?;
@@ -313,7 +313,7 @@ unsafe fn compact_str_fits(
     let mut nstr = 0;
     for &row in &g.sel[..n] {
         let r = usize::from(row);
-        if !unsafe { vec_is_valid(kv, r) } {
+        if !kv.is_valid(r) {
             continue;
         }
         match keys {
@@ -331,55 +331,48 @@ unsafe fn compact_str_fits(
     }
     Ok(c.peak(added, if c.table.layout.strm { 0 } else { nstr }) <= budget)
 }
-unsafe fn key_rows(
+fn count_keys(
+    c: &mut CompactGroups,
+    rows: &[u16],
+    slots: &mut [usize],
+    column: &VecView<'_>,
+    key: impl Fn(usize) -> u64,
+) {
+    for (slot, &row) in slots.iter_mut().zip(rows) {
+        let r = usize::from(row);
+        if column.is_valid(r) {
+            *slot = c.table.count_word(key(r));
+        } else {
+            *slot = c.table.null_group();
+            c.table.add_rows(*slot, 1);
+        }
+    }
+}
+fn key_rows(
     c: &mut CompactGroups,
     g: &mut CSiftAggGroup,
-    set: &CAggSet,
-    keyvec: *const *mut CSiftVec,
+    kvs: &[VecView<'_>],
     n: u16,
     text_id: impl Fn(&mut CompactGroups, usize) -> u32,
 ) {
     let kw = c.table.layout.kw;
-    if kw == 1 {
-        let kv = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
-        for k in 0..usize::from(n) {
-            let r = usize::from(g.sel[k]);
-            let valid = unsafe { vec_is_valid(kv, r) };
-            let x = if !valid {
-                0i64
-            } else if c.text_key.is_some() {
-                i64::from(text_id(c, r))
-            } else {
-                unsafe { vec_int_at(kv, r) }
-            };
-            g.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
-            g.hash[k] = hash1(x as u64);
-        }
-        return;
-    }
-    let nk = set.nk as usize;
-    let mut kvs = [ptr::null_mut::<CSiftVec>(); 12];
-    for (i, slot) in kvs.iter_mut().enumerate().take(nk) {
-        *slot = unsafe { *keyvec.add(set.kidx[i] as usize) };
-    }
     let Some(text_key) = c.text_key else {
         let Some(pack) = &c.pack else { return };
-        unsafe { sift_pack_batch(pack, kvs.as_ptr(), g.sel.as_ptr(), n, g.hash.as_mut_ptr(), g.ikey.as_mut_ptr()) };
+        sift_pack_batch(pack, kvs, &g.sel[..usize::from(n)], &mut g.hash, &mut g.ikey);
         return;
     };
     for k in 0..usize::from(n) {
         let r = usize::from(g.sel[k]);
         let mut nulls = 0u64;
-        for (i, &kv_ptr) in kvs.iter().enumerate().take(kw) {
-            let kv = unsafe { &*kv_ptr };
-            let valid = unsafe { vec_is_valid(kv, r) };
+        for (i, kv) in kvs.iter().enumerate().take(kw) {
+            let valid = kv.is_valid(r);
             nulls |= u64::from(!valid) << i;
             let val = if !valid {
                 0u64
             } else if i == text_key {
                 u64::from(text_id(c, r))
             } else {
-                unsafe { vec_int_at(kv, r) as u64 }
+                kv.int_at(r) as u64
             };
             c.row_keys[k * kw + i] = val;
         }
@@ -391,8 +384,8 @@ unsafe fn key_rows(
 pub unsafe fn sift_rs_group_compact_batch(
     g_raw: *mut CSiftAggGroup,
     set_raw: *mut CAggSet,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
+    bs: &CSiftBatchSel,
+    keyvec: BatchColumns<'_>,
     slots: &mut [usize; VEC_LEN],
 ) -> Result<(u16, u8), SiftError> {
     let (g, set) = unsafe { (&mut *g_raw, &mut *set_raw) };
@@ -409,27 +402,25 @@ pub unsafe fn sift_rs_group_compact_batch(
     let (Some(c), set) = (unsafe { ((*set_raw).compact_mut(), &*set_raw) }) else {
         return Ok((0, 0));
     };
-    let n = unsafe {
-        let bs = &*bs;
-        sift_simd::bits::mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw)
-    };
+    let n = sift_simd::bits::mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
     if (c.sums_of_32_bits || c.table.layout.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
         return Ok((0, 2));
     }
     let budget = if g.budget == u64::MAX { u64::MAX } else { g.budget - g.dist_budget };
-    let first = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
+    let columns = keyvec.keys(&set.kidx[..set.nk as usize])?;
+    let kvs = columns.columns();
+    let first = kvs[0].raw();
     let groups = if c.table.layout.strm && first.ty() == SVEC_DICT32 {
         u64::from(u32::from(n).min(unsafe { (*first.dict_ptr().cast::<CSiftGranuleDict>()).n }))
     } else {
         u64::from(n)
     };
     let reserve_ok = c.table.reserve(groups, budget);
-    let text_at = c.text_key.map(|key| set.kidx[key] as usize);
-    let keys = text_at.and_then(|at| unsafe { TextKeys::new(&**keyvec.add(at), usize::from((*bs).n_raw)) });
+    let text = c.text_key.map(|at| kvs[at]);
+    let keys = text.and_then(|v| unsafe { TextKeys::new(v.raw(), v.len()) });
     let str_ok = if !reserve_ok {
         false
-    } else if let Some(text_at) = text_at {
-        let skv = unsafe { &**keyvec.add(text_at) };
+    } else if let Some(skv) = text {
         let lim = unsafe { spill_arena_limit() };
         let str_budget = budget.min(lim);
         unsafe { compact_str_fits(c, g, skv, keys, usize::from(n), str_budget)? }
@@ -439,41 +430,39 @@ pub unsafe fn sift_rs_group_compact_batch(
     if !str_ok {
         return Ok((0, 3));
     }
-    if c.table.layout.strm {
-        let rows = usize::from(n);
-        unsafe { add_text_rows(c, first, &g.sel[..rows], &mut g.hash[..rows]) }?;
-        c.rows += u64::from(n);
-        return Ok((0, 1));
-    }
     let kw = c.table.layout.kw;
-    if kw == 1 && c.text_key.is_none() && first.all_valid && matches!(first.ty(), SVEC_I32 | SVEC_I64) {
-        let (data_i32, data_u64) = (first.data_mut_ptr().cast::<i32>(), first.data_mut_ptr().cast::<u64>());
-        let is_i32 = first.ty() == SVEC_I32;
-        for (slot, &row) in slots.iter_mut().zip(&g.sel[..usize::from(n)]) {
-            let r = usize::from(row);
-            // SAFETY: the column has a value for each selected row.
-            let key = unsafe { if is_i32 { i64::from(*data_i32.add(r)) as u64 } else { *data_u64.add(r) } };
-            *slot = c.table.count_word(key);
+    let rows = &g.sel[..usize::from(n)];
+    unsafe {
+        if c.table.layout.strm {
+            add_text_rows(c, first, rows, &mut g.hash[..rows.len()], slots)?;
+        } else if kw == 1 {
+            let col = kvs[0];
+            match first.ty() {
+                SVEC_I32 if first.all_valid => {
+                    let data = col.i32s();
+                    count_keys(c, rows, slots, &col, |r| data[r] as u64);
+                }
+                SVEC_I64 if first.all_valid => {
+                    let data = col.i64s();
+                    count_keys(c, rows, slots, &col, |r| data[r] as u64);
+                }
+                _ => count_keys(c, rows, slots, &col, |r| col.int_at(r) as u64),
+            }
+        } else {
+            match keys {
+                Some(TextKeys::Codes(codes, dict)) => key_rows(c, g, kvs, n, |c, r| c.code_id(dict, codes[r] as usize)),
+                Some(TextKeys::Views(views)) => key_rows(c, g, kvs, n, |c, r| c.text_id(views[r].as_bytes())),
+                None => key_rows(c, g, kvs, n, |_, _| CMP_NO_ID),
+            }
+            for (k, slot) in slots.iter_mut().enumerate().take(n.into()) {
+                let key = if c.row_keys.is_empty() { &g.ikey[k].u64s[..] } else { &c.row_keys[k * kw..][..kw] };
+                *slot = c.table.find(g.hash[k], key);
+                c.table.add_rows(*slot, 1);
+            }
         }
-    } else {
-        match keys {
-            Some(TextKeys::Codes(codes, dict)) => unsafe {
-                key_rows(c, g, set, keyvec, n, |c, r| c.code_id(dict, codes[r] as usize));
-            },
-            Some(TextKeys::Views(views)) => unsafe {
-                key_rows(c, g, set, keyvec, n, |c, r| c.text_id(views[r].as_bytes()));
-            },
-            None => unsafe { key_rows(c, g, set, keyvec, n, |_, _| CMP_NO_ID) },
-        }
-        if c.text_failed {
-            return Err(text_memory_error());
-        }
-        for (k, slot) in slots.iter_mut().enumerate().take(n.into()) {
-            let key = if c.row_keys.is_empty() { &g.ikey[k].u64s[..] } else { &c.row_keys[k * kw..][..kw] };
-            let is_null = kw == 1 && g.ikey[k].u64s[1] != 0;
-            *slot = if is_null { c.table.null_group() } else { c.table.find(g.hash[k], key) };
-            c.table.add_rows(*slot, 1);
-        }
+    }
+    if c.text_failed {
+        return Err(text_memory_error());
     }
     c.rows += u64::from(n);
     let (groups, has_sums) = (c.table.len(), c.state_at.iter().any(|&at| at >= 0));

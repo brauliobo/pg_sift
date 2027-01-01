@@ -1,9 +1,11 @@
+use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_leaves::p_u64;
 use crate::abi::pg_sys::BufFileWrite;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::generic::agg::{gen_carries_value, gen_sort_share_kb, gen_tmp_reset_thresh, gen_unbounded_builtin};
-use crate::generic::exports::{gen_agg_new, gen_attr_step, gen_can_spill_impl, gen_mem_bytes_impl};
+use crate::generic::exports::{gen_agg_new, gen_attr_step};
 use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
 use sift_abi::acc::Acc;
 use sift_pg_sys::pg::BufFileTell;
@@ -79,20 +81,30 @@ pub struct CAggGenAggHead {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAggGen {
-    pub spec: *const CSiftAggSpec,
-    pub cx: *mut c_void,
-    pub r#as: *mut c_void,
-    pub slot: *mut c_void,
-    pub natts: c_int,
+    pub(super) spec: *const CSiftAggSpec,
+    pub(super) cx: *mut c_void,
+    pub(super) r#as: *mut c_void,
+    pub(super) slot: *mut c_void,
+    pub(super) natts: c_int,
     pub tmp: *mut c_void,
-    pub res: *mut c_void,
-    pub results: *mut c_void,
-    pub agg: *mut *mut CAggGenAggHead,
+    pub(super) res: *mut c_void,
+    pub(super) results: *mut c_void,
+    pub(super) agg: *mut *mut CAggGenAggHead,
     pub limit: u64,
-    pub sorted: bool,
-    pub nested_bytes: u64,
-    pub last_direct: u64,
-    pub mem_checks: u32,
+    pub(super) sorted: bool,
+    pub(super) nested_bytes: core::cell::Cell<u64>,
+    pub(super) last_direct: core::cell::Cell<u64>,
+    pub(super) mem_checks: core::cell::Cell<u32>,
+}
+impl CAggGen {
+    pub fn spec(&self) -> &CSiftAggSpec {
+        // SAFETY: the executor keeps the spec and one call slot per aggregate until teardown.
+        unsafe { &*self.spec }
+    }
+
+    pub fn calls(&self) -> &[*mut CAggGenAggHead] {
+        unsafe { sift_pg_base::guard::opt_slice(self.agg, self.spec().calls.len()) }
+    }
 }
 #[inline]
 fn is_gen_call(a: &CSiftAggCall) -> bool {
@@ -151,17 +163,16 @@ pub fn anon_rec(ty: u32) -> Result<bool, SiftError> {
     let e = native_ast::element_type(u32::from(b))? as u32;
     Ok(e != 0 && (native_ast::base_type(u32::from(e))? as u32) == RECORDOID)
 }
-fn init_acc(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc) -> Result<(), SiftError> {
+fn init_acc(ag: &mut CAggGen, ga: *mut c_void, a: &mut Acc) -> Result<(), SiftError> {
     let f4 = crate::host::s1_aggregate_properties(ga)?;
     let initnull = ((f4.1 >> 32) & 1) != 0;
     let strict = (f4.3 & 1) != 0;
-    let a = unsafe { &mut *acc };
     a.n = AGGGEN_INIT;
     if initnull {
         a.n |= AGGGEN_NULL | if strict { AGGGEN_NOVAL } else { 0 };
     } else {
         let initval = crate::host::s1_aggregate_transition_state(ga)?.2;
-        a.v0 = crate::host::s1_copy_transition_value(ag, ga, initval)?;
+        a.v0 = crate::host::s1_copy_transition_value(ptr::from_mut(ag).cast(), ga, initval)?;
     }
     Ok(())
 }
@@ -178,19 +189,19 @@ fn begin_inputs(ga: *mut c_void, cx: *mut c_void, kb: c_int) -> Result<(), SiftE
     let _ = crate::host::s1_open_mode_table(ga, sort, cx as usize as u64, kb as u32 as u64)?;
     Ok(())
 }
-pub fn gen_advance(
-    ag: *mut c_void,
+pub unsafe fn gen_advance(
+    ag: &mut CAggGen,
     ga: *mut c_void,
-    acc: *mut Acc,
+    acc: &mut Acc,
     args: *const u64,
     nulls: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (a, gah) = (&mut *acc, &*ga.cast::<CAggGenAggHead>());
-        if (a.n & AGGGEN_INIT) == 0 {
+        let gah = &*ga.cast::<CAggGenAggHead>();
+        if (acc.n & AGGGEN_INIT) == 0 {
             init_acc(ag, ga, acc)?;
         }
-        let f = a.n;
+        let f = acc.n;
         let strict = (crate::host::s1_aggregate_properties(ga)?.3 & 1) != 0;
         let ntrans = gah.ntrans as usize;
         if strict {
@@ -200,8 +211,8 @@ pub fn gen_advance(
                 }
             }
             if (f & AGGGEN_NOVAL) != 0 {
-                a.v0 = crate::host::s1_copy_transition_value(ag, ga, *args)?;
-                a.n = f & !(AGGGEN_NOVAL | AGGGEN_NULL);
+                acc.v0 = crate::host::s1_copy_transition_value(ptr::from_mut(ag).cast(), ga, *args)?;
+                acc.n = f & !(AGGGEN_NOVAL | AGGGEN_NULL);
                 return Ok(());
             }
             if (f & AGGGEN_NULL) != 0 {
@@ -210,22 +221,25 @@ pub fn gen_advance(
         }
         for k in 0..ntrans {
             let (av, an) = (*args.add(k), *nulls.add(k));
-            let _ = crate::host::s1_set_transition_argument(ag, ga, (k + 1) as u64, av, u64::from(an))?;
+            let _ = crate::host::s1_set_transition_argument(
+                ptr::from_mut(ag).cast(),
+                ga,
+                (k + 1) as u64,
+                av,
+                u64::from(an),
+            )?;
         }
-        let _ = crate::host::s1_call_transition(ag, ga, (acc.cast::<c_void>()) as usize as u64, f as u64)?;
+        let _ = crate::host::s1_call_transition(ptr::from_mut(ag).cast(), ga, p_u64(ptr::from_mut(acc)), f as u64)?;
         Ok(())
     }
 }
-pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut Acc, s: *const Acc) -> Result<(), SiftError> {
-    let (da, sa, ga) = unsafe {
-        let ag = &*ag.cast::<CAggGen>();
-        (&mut *d, &*s, (*ag.agg.add(j as usize)).cast::<c_void>())
-    };
+pub unsafe fn gen_combine(ag: &mut CAggGen, j: c_int, da: &mut Acc, sa: &Acc) -> Result<(), SiftError> {
+    let ga = unsafe { (*ag.agg.add(j as usize)).cast::<c_void>() };
     if (sa.n & AGGGEN_INIT) == 0 {
         return Ok(());
     }
     if (da.n & AGGGEN_INIT) == 0 {
-        init_acc(ag, ga, d)?;
+        init_acc(ag, ga, da)?;
     }
     let f = da.n;
     let comb_strict = (crate::host::s1_aggregate_properties(ga)?.3 & 2) != 0;
@@ -233,25 +247,25 @@ pub fn gen_combine(ag: *mut c_void, j: c_int, d: *mut Acc, s: *const Acc) -> Res
         return Ok(());
     }
     if comb_strict && (f & AGGGEN_NULL) != 0 {
-        da.v0 = crate::host::s1_copy_transition_value(ag, ga, sa.v0)?;
+        da.v0 = crate::host::s1_copy_transition_value(ptr::from_mut(ag).cast(), ga, sa.v0)?;
         da.n = f & !(AGGGEN_NULL | AGGGEN_NOVAL);
         return Ok(());
     }
     let _ = crate::host::s1_call_combine(
-        ag,
+        ptr::from_mut(ag).cast(),
         ga,
-        (d.cast::<c_void>()) as usize as u64,
+        p_u64(ptr::from_mut(da)),
         sa.v0,
         u64::from((sa.n & AGGGEN_NULL) != 0),
         f as u64,
     )?;
     Ok(())
 }
-fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc, switch_tmp: bool) -> Result<(u64, bool), SiftError> {
-    if (unsafe { (*acc).n } & AGGGEN_INIT) == 0 {
+fn eval_final(ag: &mut CAggGen, ga: *mut c_void, acc: &mut Acc, switch_tmp: bool) -> Result<(u64, bool), SiftError> {
+    if (acc.n & AGGGEN_INIT) == 0 {
         init_acc(ag, ga, acc)?;
     }
-    let st = crate::host::s1_begin_final_call(ag, ga, (acc.cast::<c_void>()) as usize as u64)?;
+    let st = crate::host::s1_begin_final_call(ptr::from_mut(ag).cast(), ga, p_u64(ptr::from_mut(acc)))?;
     if st.2 == 0 {
         return Ok((st.0, st.1 != 0));
     }
@@ -259,20 +273,21 @@ fn eval_final(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc, switch_tmp: bool)
     let fstrict = ((st.0 >> 32) & 1) != 0;
     let mut anynull = st.1 != 0;
     for i in 1..nfinal {
-        if crate::host::s1_set_final_argument(ag, ga, i as u64)? != 0 {
+        if crate::host::s1_set_final_argument(ptr::from_mut(ag).cast(), ga, i as u64)? != 0 {
             anynull = true;
         }
     }
     if fstrict && anynull {
         return Ok((0, true));
     }
-    let out = crate::host::s1_call_final(ag, ga, (acc.cast::<c_void>()) as usize as u64, u64::from(switch_tmp))?;
+    let out =
+        crate::host::s1_call_final(ptr::from_mut(ag).cast(), ga, p_u64(ptr::from_mut(acc)), u64::from(switch_tmp))?;
     Ok((out.0, out.1 != 0))
 }
-pub fn gen_keep_result(
-    ag: *mut c_void,
+pub unsafe fn gen_keep_result(
+    ag: &mut CAggGen,
     ga: *mut c_void,
-    acc: *mut Acc,
+    acc: &mut Acc,
     mut value: u64,
     isnull: bool,
 ) -> Result<(), SiftError> {
@@ -282,7 +297,6 @@ pub fn gen_keep_result(
         let rbyval = (f4 & 1) != 0;
         let rlen = ((f4 >> 16) & 0xffff) as u16 as i16;
         if !isnull && !rbyval {
-            let ag = &mut *ag.cast::<CAggGen>();
             let (cx, tmp, res_cx, limit) = (ag.cx, ag.tmp, ag.res, ag.limit);
             let sz = crate::host::s1_datum_size(value, 0, i64::from(rlen as u16 as u64 as i16))?;
             let used = crate::host::s1_allocated(res_cx, 1)?;
@@ -321,78 +335,64 @@ pub fn gen_keep_result(
                 )?;
             }
         }
-        let a = &mut *acc;
-        a.v0 = value;
-        a.n = AGGGEN_DONE | if isnull { AGGGEN_RNULL } else { 0 } | if to_file { AGGGEN_FILE } else { 0 };
+        acc.v0 = value;
+        acc.n = AGGGEN_DONE | if isnull { AGGGEN_RNULL } else { 0 } | if to_file { AGGGEN_FILE } else { 0 };
         Ok(())
     }
 }
-pub fn gen_final(ag: *mut c_void, ga: *mut c_void, acc: *mut Acc) -> Result<(), SiftError> {
+pub unsafe fn gen_final(ag: &mut CAggGen, ga: *mut c_void, acc: &mut Acc) -> Result<(), SiftError> {
     let (res, isnull) = eval_final(ag, ga, acc, true)?;
-    gen_keep_result(ag, ga, acc, res, isnull)?;
     unsafe {
-        (*acc).n |= AGGGEN_INIT;
-        let tmp = (*ag.cast::<CAggGen>()).tmp;
-        let _ = crate::host::s1_reset_expression_context(tmp)?;
+        gen_keep_result(ag, ga, acc, res, isnull)?;
+    }
+    acc.n |= AGGGEN_INIT;
+    crate::host::s1_reset_expression_context(ag.tmp)?;
+    Ok(())
+}
+pub unsafe fn gen_state_put(ag: &mut CAggGen, j: c_int, acc: &Acc, buf: &mut CSiftHugeBytes) -> Result<(), SiftError> {
+    if gen_carries_value(acc.n) {
+        let ga = unsafe { *ag.agg.add(j as usize) };
+        crate::host::s1_serialize_state(ptr::from_mut(ag).cast(), ga.cast(), acc.v0, p_u64(ptr::from_mut(buf)))?;
     }
     Ok(())
 }
-fn gen_state_put(ag: *mut c_void, j: c_int, acc: *const Acc, buf: u64) -> Result<(), SiftError> {
-    let (a, ga) = unsafe {
-        let ag = &*ag.cast::<CAggGen>();
-        (&*acc, (*ag.agg.add(j as usize)).cast::<c_void>())
-    };
-    if !gen_carries_value(a.n) {
-        return Ok(());
-    }
-    let _ = crate::host::s1_serialize_state(ag, ga, a.v0, buf)?;
-    Ok(())
-}
-fn gen_state_take(
-    ag_u64: *mut c_void,
+pub unsafe fn gen_state_take(
+    ag: &mut CAggGen,
     j: c_int,
-    dst: *mut Acc,
-    src: *const Acc,
-    mut tail: u64,
-) -> Result<u64, SiftError> {
+    dst: &mut Acc,
+    src: &Acc,
+    tail: *const c_char,
+) -> Result<*const c_char, SiftError> {
     unsafe {
-        let (ag, ga, mut s) = {
-            let ag = &*ag_u64.cast::<CAggGen>();
-            (ag, *ag.agg.add(j as usize), *src)
-        };
-        let ga_u64 = ga.cast::<c_void>();
+        let ga = *ag.agg.add(j as usize);
+        let mut s = *src;
+        let mut at = p_u64(tail);
         if (*ga).sorted {
-            return Ok(if s.v1 != 0 {
-                crate::host::s1_take_ordered_state(ag_u64, ga_u64, (dst.cast::<c_void>()) as usize as u64, tail)?
-            } else {
-                tail
-            });
+            if s.v1 != 0 {
+                at = crate::host::s1_take_ordered_state(
+                    ptr::from_mut(ag).cast(),
+                    ga.cast(),
+                    p_u64(ptr::from_mut(dst)),
+                    at,
+                )?;
+            }
+        } else {
+            if gen_carries_value(s.n) {
+                (s.v0, at) = crate::host::s1_deserialize_state(ptr::from_mut(ag).cast(), ga.cast(), at)?;
+            }
+            gen_combine(ag, j, dst, &s)?;
+            crate::host::s1_reset_expression_context(ag.tmp)?;
         }
-        if gen_carries_value(s.n) {
-            let out = crate::host::s1_deserialize_state(ag_u64, ga_u64, tail)?;
-            s.v0 = out.0;
-            tail = out.1;
-        }
-        gen_combine(ag_u64, j, dst, &s)?;
-        let _ = crate::host::s1_reset_expression_context(ag.tmp.cast())?;
-        Ok(tail)
+        Ok(crate::abi::pg_leaves::u64_p(at))
     }
 }
-fn gen_release(ag: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let (ag, naggs) = {
-            let ag = &mut *ag.cast::<CAggGen>();
-            let n = (*ag.spec).calls.count();
-            (ag, n)
-        };
-        ag.mem_checks = 0;
-        for j in 0..naggs {
-            let ga = (*ag.agg.add(j as usize)).cast::<c_void>();
-            if !ga.is_null() {
-                let _ = crate::host::s1_osa_release(ga)?;
-            }
+pub fn gen_release(ag: &mut CAggGen) -> Result<(), SiftError> {
+    ag.mem_checks.set(0);
+    for &ga in ag.calls() {
+        if !ga.is_null() {
+            crate::host::s1_osa_release(ga.cast())?;
         }
-        Ok(())
     }
+    Ok(())
 }
 pub mod entries;

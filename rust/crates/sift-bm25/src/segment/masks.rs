@@ -234,14 +234,3 @@ impl Drop for PageMasksBuilder<'_> {
         }
     }
 }
-
-/// What a segment knows of a stored column of a document. The values stand in an array of their own.
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub enum AttributeState {
-    #[default]
-    Value = 0,
-    Null = 1,
-    /// The segment does not have it: the row must be read.
-    Unknown = 2,
-}

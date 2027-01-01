@@ -1,5 +1,3 @@
-use crate::two::plan_exports::{opt_slice, opt_slice_mut};
-use core::ffi::{CStr, c_char};
 use sift_agg_exec::unnest::exists::{
     cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param, find_test_info_idx,
     members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok, resolve_array_length_leaf, reuse_fixed_stream_check,
@@ -13,39 +11,36 @@ use sift_agg_exec::unnest::path::{
 pub fn sift_rs_un_path_commute_op(op: i32) -> i32 {
     commute_cmp_op(op)
 }
-pub unsafe fn sift_rs_un_path_expand_atom(
+pub fn sift_rs_un_path_expand_atom(
     atom: &PathAtomSpec,
     atom_idx: i32,
     neg: bool,
-    terms_out: *mut PathPredTerm,
-    max_terms: i32,
+    terms_out: &mut [PathPredTerm],
 ) -> i32 {
-    if terms_out.is_null() || max_terms <= 0 {
+    if terms_out.is_empty() {
         return -1;
     }
-    let Some(terms) = expand_atom_clause(&*atom, atom_idx.max(0) as usize, neg) else {
+    let Some(terms) = expand_atom_clause(atom, atom_idx.max(0) as usize, neg) else {
         return -1;
     };
-    if terms.len() > max_terms as usize {
+    if terms.len() > terms_out.len() {
         return -1;
     }
-    let dst = unsafe { crate::guard::opt_slice_mut(terms_out, terms.len()) };
-    dst.copy_from_slice(&terms);
+    terms_out[..terms.len()].copy_from_slice(&terms);
     terms.len() as i32
 }
 #[derive(Debug)]
-pub struct SiftRsUnPathCompileCnfArgs<'a0, 'a1, 'a2> {
+pub struct SiftRsUnPathCompileCnfArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub nodes: &'a0 [PathExprNode],
     pub atoms: &'a1 [PathAtomSpec],
     pub root_idx: i32,
     pub strict: bool,
-    pub clause_offs_out: *mut i32,
+    pub clause_offs_out: &'a3 mut [i32],
     pub max_clauses: i32,
-    pub terms_out: *mut PathPredTerm,
-    pub max_terms: i32,
+    pub terms_out: &'a4 mut [PathPredTerm],
     pub nclauses_out: &'a2 mut i32,
 }
-pub unsafe fn sift_rs_un_path_compile_cnf(
+pub fn sift_rs_un_path_compile_cnf(
     SiftRsUnPathCompileCnfArgs {
         nodes,
         atoms,
@@ -54,56 +49,41 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         clause_offs_out,
         max_clauses,
         terms_out,
-        max_terms,
         nclauses_out,
-    }: SiftRsUnPathCompileCnfArgs<'_, '_, '_>,
+    }: SiftRsUnPathCompileCnfArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
-    unsafe {
-        if clause_offs_out.is_null() || terms_out.is_null() || root_idx < 0 || max_clauses <= 0 || max_terms <= 0 {
-            return false;
-        }
-        let (rnodes, ratoms) = (nodes, atoms);
-        let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict) else {
-            return false;
-        };
-        let total_terms: usize = clauses.iter().map(Vec::len).sum();
-        if clauses.len() > max_clauses as usize || total_terms > max_terms as usize {
-            return false;
-        }
-        let (offs, dst) = (
-            crate::guard::opt_slice_mut(clause_offs_out, clauses.len() + 1),
-            crate::guard::opt_slice_mut(terms_out, total_terms),
-        );
-        let mut pos = 0usize;
-        for (ci, cl) in clauses.iter().enumerate() {
-            offs[ci] = pos as i32;
-            dst[pos..pos + cl.len()].copy_from_slice(cl);
-            pos += cl.len();
-        }
-        offs[clauses.len()] = pos as i32;
-        *nclauses_out = clauses.len() as i32;
-        true
+    if root_idx < 0 || max_clauses <= 0 || terms_out.is_empty() {
+        return false;
     }
+    let Some(clauses) = compile_path_filter_cnf(nodes, atoms, root_idx as usize, strict) else {
+        return false;
+    };
+    let total_terms: usize = clauses.iter().map(Vec::len).sum();
+    if clauses.len() > max_clauses as usize
+        || clauses.len() + 1 > clause_offs_out.len()
+        || total_terms > terms_out.len()
+    {
+        return false;
+    }
+    let mut pos = 0usize;
+    for (ci, cl) in clauses.iter().enumerate() {
+        clause_offs_out[ci] = pos as i32;
+        terms_out[pos..pos + cl.len()].copy_from_slice(cl);
+        pos += cl.len();
+    }
+    clause_offs_out[clauses.len()] = pos as i32;
+    *nclauses_out = clauses.len() as i32;
+    true
 }
-pub unsafe fn sift_rs_un_path_validate_ints(
-    vals: *const i64,
-    nvals: i32,
-    member_type: u32,
-    max_parts: i32,
-    out: *mut i64,
-) -> i32 {
-    unsafe {
-        if out.is_null() || max_parts <= 0 {
-            return -1;
-        }
-        let src = opt_slice(vals, nvals);
-        let Some(dedup) = validate_int_pattern(src, member_type, max_parts as usize) else {
-            return -1;
-        };
-        let dst = crate::guard::opt_slice_mut(out, dedup.len());
-        dst.copy_from_slice(&dedup);
-        dedup.len() as i32
+pub fn sift_rs_un_path_validate_ints(src: &[i64], member_type: u32, out: &mut [i64]) -> i32 {
+    if out.is_empty() {
+        return -1;
     }
+    let Some(dedup) = validate_int_pattern(src, member_type, out.len()) else {
+        return -1;
+    };
+    out[..dedup.len()].copy_from_slice(&dedup);
+    dedup.len() as i32
 }
 #[derive(Debug)]
 pub struct SiftRsUnExistsSubplanFlagsOkArgs {
@@ -165,20 +145,18 @@ pub fn sift_rs_un_exists_find_param(par_params: &[i32], param_id: i32) -> i32 {
     find_subplan_param(par_params, param_id).map_or(-1, |idx| idx as i32)
 }
 #[derive(Debug)]
-pub struct SiftRsUnExistsReuseFixedStreamArgs {
+pub struct SiftRsUnExistsReuseFixedStreamArgs<'a> {
     pub nfixed: i32,
     pub own_fn: u32,
     pub fn_kind: u32,
     pub same_array: bool,
-    pub own_names: *const *const c_char,
-    pub own_types: *const u32,
-    pub n_own: i32,
-    pub one_names: *const *const c_char,
-    pub one_types: *const u32,
-    pub n_one: i32,
-    pub map_out: *mut i32,
+    pub own_names: &'a [&'a [u8]],
+    pub own_types: &'a [u32],
+    pub one_names: &'a [&'a [u8]],
+    pub one_types: &'a [u32],
+    pub map_out: &'a mut [i32],
 }
-pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
+pub fn sift_rs_un_exists_reuse_fixed_stream(
     SiftRsUnExistsReuseFixedStreamArgs {
         nfixed,
         own_fn,
@@ -186,37 +164,12 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
         same_array,
         own_names,
         own_types,
-        n_own,
         one_names,
         one_types,
-        n_one,
         map_out,
-    }: SiftRsUnExistsReuseFixedStreamArgs,
+    }: SiftRsUnExistsReuseFixedStreamArgs<'_>,
 ) -> bool {
-    unsafe {
-        let (own_ptrs, own_t, one_ptrs, one_t) = (
-            opt_slice(own_names, n_own),
-            opt_slice(own_types, n_own),
-            opt_slice(one_names, n_one),
-            opt_slice(one_types, n_one),
-        );
-        let dst = opt_slice_mut(map_out, n_one);
-        let mut own_b: Vec<&[u8]> = Vec::with_capacity(own_ptrs.len());
-        for &p in own_ptrs {
-            if p.is_null() {
-                return false;
-            }
-            own_b.push(CStr::from_ptr(p).to_bytes());
-        }
-        let mut one_b: Vec<&[u8]> = Vec::with_capacity(one_ptrs.len());
-        for &p in one_ptrs {
-            if p.is_null() {
-                return false;
-            }
-            one_b.push(CStr::from_ptr(p).to_bytes());
-        }
-        reuse_fixed_stream_check(nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst)
-    }
+    reuse_fixed_stream_check(nfixed, own_fn, fn_kind, same_array, own_names, own_types, one_names, one_types, map_out)
 }
 pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {
     normalize_exists_fn(fn_kind)
@@ -247,18 +200,17 @@ pub fn sift_rs_un_select_elems_type(
     select_elems_leaf_type(fn_kind, holds_text, holds_i2, holds_i4, holds_i8)
 }
 #[derive(Debug)]
-pub struct SiftRsUnResolveLengthLeafArgs {
+pub struct SiftRsUnResolveLengthLeafArgs<'a> {
     pub is_table: bool,
     pub varattno: i16,
     pub elem_attno: i32,
     pub elem_group_leaf: i32,
     pub lane: i32,
-    pub index_keys: *const i32,
-    pub first_leaves: *const i32,
-    pub is_arrlen_head: *const bool,
-    pub ncols: i32,
+    pub index_keys: &'a [i32],
+    pub first_leaves: &'a [i32],
+    pub is_arrlen_head: &'a [bool],
 }
-pub unsafe fn sift_rs_un_resolve_length_leaf(
+pub fn sift_rs_un_resolve_length_leaf(
     SiftRsUnResolveLengthLeafArgs {
         is_table,
         varattno,
@@ -268,21 +220,18 @@ pub unsafe fn sift_rs_un_resolve_length_leaf(
         index_keys,
         first_leaves,
         is_arrlen_head,
-        ncols,
-    }: SiftRsUnResolveLengthLeafArgs,
+    }: SiftRsUnResolveLengthLeafArgs<'_>,
 ) -> i32 {
-    unsafe {
-        resolve_array_length_leaf(
-            is_table,
-            varattno,
-            elem_attno,
-            elem_group_leaf,
-            lane,
-            opt_slice(index_keys, ncols),
-            opt_slice(first_leaves, ncols),
-            opt_slice(is_arrlen_head, ncols),
-        )
-    }
+    resolve_array_length_leaf(
+        is_table,
+        varattno,
+        elem_attno,
+        elem_group_leaf,
+        lane,
+        index_keys,
+        first_leaves,
+        is_arrlen_head,
+    )
 }
 pub fn sift_rs_un_members_cast_type_ok(typid: u32) -> bool {
     members_cast_type_ok(typid)

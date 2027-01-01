@@ -217,7 +217,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
     }
     fn reach_groups_eval_and_update(&mut self, b: Self::Batch, rowwise: bool) -> Result<(), Self::Err> {
         if !self.allow_pg {
-            unsafe { crate::hooks::pipe_call_sink_rs(self.pipe.as_ptr(), b.as_ptr()) };
+            unsafe { crate::hooks::pipe_call_sink_rs(&mut *self.pipe.as_ptr(), &mut *b.as_ptr()) };
             return Ok(());
         }
         crate::hooks::pipe_reach_groups(self.pipe, b, rowwise)
@@ -240,13 +240,13 @@ impl<'a> PipeHost for PipeBridge<'a> {
             update_bs_count(bs)
         }
     }
-    fn null_payload(&mut self, d: usize, b: Self::Batch) {
+    fn null_payload(&mut self, d: usize, b: Self::Batch) -> Result<(), Self::Err> {
         let p = self.pipe.as_ptr();
         unsafe {
             let batch = b.as_ptr();
             let selection = &*(&*batch).bs;
             let n = u32::from(selection.n_raw);
-            sift_agg_pipe_null_payload(p, d as i32, self.p().dim[d], batch, n);
+            sift_agg_pipe_null_payload(&*p, d as i32, &mut *batch, n)
         }
     }
     fn probe_prepare(&mut self, d: usize, b: Self::Batch) -> Result<u16, Self::Err> {
@@ -294,7 +294,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
             Ok(active)
         }
     }
-    fn probe_direct(&mut self, d: usize, b: Self::Batch, use_pre: bool) -> bool {
+    fn probe_direct(&mut self, d: usize, b: Self::Batch, use_pre: bool) -> Result<bool, Self::Err> {
         let pipe_ptr = self.pipe.as_ptr();
         unsafe {
             let p = &mut *pipe_ptr;
@@ -322,10 +322,11 @@ impl<'a> PipeHost for PipeBridge<'a> {
             }
             let active = update_bs_count(bs);
             if active == 0 || mode_only_marks((&*dim).shape.mode as i32) {
-                return false;
+                return Ok(false);
             }
-            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, batch, match_ptr, u32::from(bs.n_raw));
-            true
+            let rows = opt_slice(match_ptr, bs.n_raw as usize);
+            sift_agg_pipe_gather_payload(p, d as i32, &*dim, batch, rows)?;
+            Ok(true)
         }
     }
     fn expand_begin(&mut self, d: usize) -> Expansion {
@@ -340,7 +341,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
         cur: &mut Self::Cursor,
         mark_and_skip: bool,
         out_idx: &mut [u32; VEC_LEN],
-    ) -> Option<(u32, Self::Batch)> {
+    ) -> Result<Option<(u32, Self::Batch)>, Self::Err> {
         let pipe_ptr = self.pipe.as_ptr();
         let dim = self.p().dim[d];
         let pr_ptr = &self.probes[d] as *const CSiftStarProbe;
@@ -350,7 +351,7 @@ impl<'a> PipeHost for PipeBridge<'a> {
             while !sift_star_cursor_done(&cur.0, pr_n) {
                 let m = sift_star_expand(dim, pr_ptr, ptr::null(), &mut cur.0, p.fact_idx, p.dim_row, VEC_LEN as u32);
                 if m == 0 {
-                    return None;
+                    return Ok(None);
                 }
                 if mark_and_skip {
                     if !(&*dim).matched.is_null() {
@@ -364,11 +365,13 @@ impl<'a> PipeHost for PipeBridge<'a> {
                 for (dst, &src) in out_idx.iter_mut().zip(fidx.iter()) {
                     *dst = u32::from(src);
                 }
-                let nb = sift_agg_pipe_pairs_batch(pipe_ptr, d as i32, b.as_ptr(), out_idx.as_ptr(), p.dim_row, m);
-                return PgRef::from_raw(nb).map(|batch| (m, batch));
+                let rows = opt_slice(p.dim_row, m as usize);
+                let nb =
+                    sift_agg_pipe_pairs_batch(&mut *pipe_ptr, d as i32, &*b.as_ptr(), &out_idx[..m as usize], rows)?;
+                return Ok(PgRef::from_raw(nb).map(|batch| (m, batch)));
             }
         }
-        None
+        Ok(None)
     }
     fn expand_on_record_hits(
         &mut self,
@@ -407,25 +410,23 @@ impl<'a> PipeHost for PipeBridge<'a> {
             active
         }
     }
-    fn expand_on_unmatched_batch(&mut self, d: usize, b: Self::Batch, hit: &[u8]) -> Option<Self::Batch> {
+    fn expand_on_unmatched_batch(
+        &mut self,
+        d: usize,
+        b: Self::Batch,
+        hit: &[u8],
+    ) -> Result<Option<Self::Batch>, Self::Err> {
         unsafe {
             let pr = &self.probes[d];
             let active = opt_slice(pr.active, VEC_WORDS);
             let mut idx = Vec::new();
             collect_unmatched_rows(active, u32::from(pr.n), hit, &mut idx);
             if idx.is_empty() {
-                return None;
+                return Ok(None);
             }
             let none = vec![0u32; idx.len()];
-            let nb = sift_agg_pipe_pairs_batch(
-                self.pipe.as_ptr(),
-                d as i32,
-                b.as_ptr(),
-                idx.as_ptr(),
-                none.as_ptr(),
-                idx.len() as u32,
-            );
-            PgRef::from_raw(nb)
+            let nb = sift_agg_pipe_pairs_batch(&mut *self.pipe.as_ptr(), d as i32, &*b.as_ptr(), &idx, &none)?;
+            Ok(PgRef::from_raw(nb))
         }
     }
     fn unmatched_next(
@@ -470,10 +471,9 @@ impl<'a> PipeHost for PipeBridge<'a> {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                })
-                .unwrap_or_else(|_| CSiftVec::empty_typed(ty));
+                })?;
             }
-            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, nb, dim_row, m);
+            sift_agg_pipe_gather_payload(&*pipe_ptr, d as i32, &*dim, batch, opt_slice(dim_row, m as usize))?;
             let own = &mut (&mut *nb).own;
             fill_active_mask(&mut own.mask, m);
             own.n_raw = m as u16;

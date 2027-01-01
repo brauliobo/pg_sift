@@ -3,6 +3,7 @@ use std::collections::BinaryHeap;
 
 use sift_abi::engine::CSiftSegEntry;
 use sift_abi::pg::BLCKSZ;
+use sift_abi::varint::unzigzag;
 use sift_host::SiftError;
 use sift_host::pg_consts_shared::MAX_MERGE_FANIN;
 use sift_page::{ByteSource, PageSink};
@@ -12,14 +13,18 @@ use super::output::{BATCH, Output, RUN_BUFFER, RunOutput, SegmentOutput};
 use super::segment::{RECORD_PIECE, SegmentSpec, SegmentWriter};
 use super::workspace::{Spool, Workspace, read_all};
 use crate::SIFT_MAX_FIELDS;
+use crate::abi_consts::SIFT_ATTR_MAXCOLS;
 use crate::runs::plan_shrink_runs;
-use crate::segment::batch::DocBatch;
+use crate::segment::attributes::AttributeLayout;
+use crate::segment::batch::{AttributeBatch, DocBatch};
 
 /// What a run holds. Plain data, for a process that opens the bytes by name.
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct RunInfo {
     pub docs: u64,
     pub fields: usize,
+    /// The stored columns whose values the documents bring along.
+    pub attributes: AttributeLayout,
 }
 
 /// Documents and their terms, sorted, on their way into a segment.
@@ -63,34 +68,94 @@ pub fn shrink_runs<W: Workspace>(
 }
 
 fn merge_to_run<W: Workspace>(runs: &[Run<W::Spool>], work: &W) -> Result<Run<W::Spool>, SiftError> {
-    let info =
-        RunInfo { docs: runs.iter().map(|run| run.info.docs).sum(), fields: runs.first().map_or(0, |r| r.info.fields) };
-    let mut output = RunOutput::new(work.run()?, info.fields, work.budget());
+    let docs = runs.iter().map(|run| run.info.docs).sum();
+    let info = RunInfo { docs, ..runs.first().map(|run| run.info).unwrap_or_default() };
+    let mut output = RunOutput::new(work.run()?, info, work.budget());
     merge(runs, &mut output, work)?;
     Ok(Run { info, bytes: output.finish()? })
 }
 
 /// How many runs can be read at once in half of the budget.
 fn fan_in<W: Workspace>(runs: &[Run<W::Spool>], work: &W) -> usize {
-    let reader =
-        size_of::<RunReader<&[u8]>>() + BLCKSZ + runs.iter().map(|run| run.bytes.reader_memory()).max().unwrap_or(0);
+    let reader = size_of::<RunReader<Input<&[u8]>>>()
+        + BLCKSZ
+        + runs.iter().map(|run| run.bytes.reader_memory()).max().unwrap_or(0);
     (work.budget() / 2 / reader).clamp(2, MAX_MERGE_FANIN)
 }
 
 fn merge<O: Output, W: Workspace>(runs: &[Run<W::Spool>], output: &mut O, work: &W) -> Result<(), SiftError> {
-    let fields = runs.first().map_or(0, |run| run.info.fields);
-    if runs.iter().any(|run| run.info.fields != fields) {
+    let buffer = (work.budget() / 2 / runs.len().max(1)).clamp(BLCKSZ, RUN_BUFFER);
+    let inputs = runs.iter().map(|run| Ok(Run { info: run.info, bytes: Input::new(read_all(&run.bytes)?, buffer) }));
+    merge_inputs(inputs.collect::<Result<Vec<_>, SiftError>>()?, output, work)
+}
+
+/// Sequential bytes of a sorted build run, positioned at its first document.
+pub trait RunInput {
+    fn byte(&mut self) -> Result<u8, SiftError>;
+    fn number(&mut self) -> Result<u64, SiftError>;
+    fn nulls(&mut self) -> Result<u8, SiftError> {
+        self.number().map(|bits| bits as u8)
+    }
+    fn term_positions(&mut self) -> Result<bool, SiftError> {
+        self.number().map(|flag| flag != 0)
+    }
+    fn merged_term(_count: u32, _df: u64) -> Result<(), SiftError> {
+        Ok(())
+    }
+    fn exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
+        for byte in dst {
+            *byte = self.byte()?;
+        }
+        Ok(())
+    }
+}
+
+impl<R: ByteSource> RunInput for Input<R> {
+    fn byte(&mut self) -> Result<u8, SiftError> {
+        self.byte()
+    }
+    fn number(&mut self) -> Result<u64, SiftError> {
+        self.number()
+    }
+    fn nulls(&mut self) -> Result<u8, SiftError> {
+        self.byte()
+    }
+    fn exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
+        self.exact(dst)
+    }
+}
+
+/// The build has already selected and opened a group that fits its merge budget.
+pub fn write_sorted_runs<R: RunInput, K: PageSink, W: Workspace>(
+    runs: Vec<Run<R>>,
+    sink: K,
+    spec: SegmentSpec,
+    work: &W,
+) -> Result<(CSiftSegEntry, K), SiftError> {
+    let mut writer = SegmentWriter::new(sink, spec, work)?;
+    merge_inputs(runs, &mut SegmentOutput::new(&mut writer, work.budget()), work)?;
+    writer.finish()
+}
+
+fn merge_inputs<O: Output, W: Workspace, R: RunInput>(
+    runs: Vec<Run<R>>,
+    output: &mut O,
+    work: &W,
+) -> Result<(), SiftError> {
+    let RunInfo { fields, attributes, .. } = runs.first().map(|run| run.info).unwrap_or_default();
+    if fields > SIFT_MAX_FIELDS || runs.iter().any(|run| run.info.fields != fields || run.info.attributes != attributes)
+    {
         return Err(SiftError::invariant("sift: a run has other fields than the one it is merged with"));
     }
-    let buffer = (work.budget() / 2 / runs.len().max(1)).clamp(BLCKSZ, RUN_BUFFER);
-    let mut readers = runs.iter().map(|run| RunReader::new(run, buffer)).collect::<Result<Vec<_>, SiftError>>()?;
-    merge_docs(&mut readers, fields, output, work)?;
+    let mut readers: Vec<_> = runs.into_iter().map(RunReader::new).collect();
+    merge_docs(&mut readers, fields, attributes.columns(), output, work)?;
     merge_terms(&mut readers, output, work)
 }
 
-fn merge_docs<R: ByteSource, O: Output, W: Workspace>(
+fn merge_docs<R: RunInput, O: Output, W: Workspace>(
     readers: &mut [RunReader<R>],
     fields: usize,
+    columns: usize,
     output: &mut O,
     work: &W,
 ) -> Result<(), SiftError> {
@@ -101,23 +166,34 @@ fn merge_docs<R: ByteSource, O: Output, W: Workspace>(
     let mut keys = Vec::with_capacity(BATCH);
     let mut lengths = Vec::with_capacity(BATCH);
     let mut field_lengths = Vec::with_capacity(BATCH * fields);
+    let mut values = Vec::with_capacity(BATCH * columns);
+    let mut nulls = Vec::with_capacity(BATCH);
     while let Some(Reverse((key, i))) = heads.pop() {
         keys.push(key);
         lengths.push(readers[i].length);
         field_lengths.extend_from_slice(&readers[i].field_lengths[..fields]);
+        values.extend_from_slice(&readers[i].values[..columns]);
+        nulls.push(readers[i].nulls);
         heads.extend(readers[i].next_doc()?.map(|key| Reverse((key, i))));
         if keys.len() == BATCH || heads.is_empty() {
-            output.docs(&DocBatch { keys: &keys, lengths: &lengths, field_lengths: &field_lengths })?;
+            output.docs(&DocBatch {
+                keys: &keys,
+                lengths: &lengths,
+                field_lengths: &field_lengths,
+                attributes: (columns > 0).then_some(AttributeBatch { values: &values, nulls: &nulls }),
+            })?;
             keys.clear();
             lengths.clear();
             field_lengths.clear();
+            values.clear();
+            nulls.clear();
             work.check()?;
         }
     }
     Ok(())
 }
 
-fn merge_terms<R: ByteSource, O: Output, W: Workspace>(
+fn merge_terms<R: RunInput, O: Output, W: Workspace>(
     readers: &mut [RunReader<R>],
     output: &mut O,
     work: &W,
@@ -127,6 +203,7 @@ fn merge_terms<R: ByteSource, O: Output, W: Workspace>(
         heads.extend(reader.next_term(Vec::new())?.map(|term| Reverse((term, i))));
     }
     let mut holders = Vec::with_capacity(readers.len());
+    let mut count = 0u32;
     while let Some(Reverse((term, i))) = heads.pop() {
         holders.push((term, i));
         while heads.peek().is_some_and(|Reverse((term, _))| *term == holders[0].0) {
@@ -137,6 +214,8 @@ fn merge_terms<R: ByteSource, O: Output, W: Workspace>(
         output.begin_term(&holders[0].0, df, positions)?;
         merge_postings(readers, holders.iter().map(|&(_, i)| i), positions, output, work)?;
         output.end_term()?;
+        count = count.wrapping_add(1);
+        R::merged_term(count, df)?;
         for (term, i) in holders.drain(..) {
             heads.extend(readers[i].next_term(term)?.map(|term| Reverse((term, i))));
         }
@@ -144,7 +223,7 @@ fn merge_terms<R: ByteSource, O: Output, W: Workspace>(
     Ok(())
 }
 
-fn merge_postings<R: ByteSource, O: Output, W: Workspace>(
+fn merge_postings<R: RunInput, O: Output, W: Workspace>(
     readers: &mut [RunReader<R>],
     holders: impl Iterator<Item = usize>,
     positions: bool,
@@ -175,7 +254,7 @@ fn merge_postings<R: ByteSource, O: Output, W: Workspace>(
     Ok(())
 }
 
-fn put_posting<R: ByteSource, O: Output>(
+fn put_posting<R: RunInput, O: Output>(
     reader: &mut RunReader<R>,
     key: u64,
     positions: bool,
@@ -211,12 +290,15 @@ enum Record {
 
 /// Reads a run in order. `length` is the one of the current document, or of the current posting.
 struct RunReader<R> {
-    input: Input<R>,
+    input: R,
     docs: u64,
     doc: u64,
     length: u16,
     field_lengths: [u16; SIFT_MAX_FIELDS],
     fields: usize,
+    attributes: AttributeLayout,
+    values: [i64; SIFT_ATTR_MAXCOLS],
+    nulls: u8,
     positions: bool,
     postings: u64,
     key: u64,
@@ -224,21 +306,24 @@ struct RunReader<R> {
     record: Record,
 }
 
-impl<R: ByteSource> RunReader<R> {
-    fn new<'s, S: Spool<Reader<'s> = R>>(run: &'s Run<S>, buffer: usize) -> Result<Self, SiftError> {
-        Ok(Self {
-            input: Input::new(read_all(&run.bytes)?, buffer),
+impl<R: RunInput> RunReader<R> {
+    fn new(run: Run<R>) -> Self {
+        Self {
+            input: run.bytes,
             docs: run.info.docs,
             doc: 0,
             length: 0,
             field_lengths: [0; SIFT_MAX_FIELDS],
             fields: run.info.fields,
+            attributes: run.info.attributes,
+            values: [0; SIFT_ATTR_MAXCOLS],
+            nulls: 0,
             positions: false,
             postings: 0,
             key: 0,
             tf: 0,
             record: Record::End,
-        })
+        }
     }
 
     fn next_doc(&mut self) -> Result<Option<u64>, SiftError> {
@@ -251,6 +336,13 @@ impl<R: ByteSource> RunReader<R> {
         for length in &mut self.field_lengths[..self.fields] {
             *length = self.input.number()? as u16;
         }
+        if !self.attributes.is_empty() {
+            self.nulls = self.input.nulls()?;
+            self.values = [0; SIFT_ATTR_MAXCOLS];
+            for column in self.attributes.with_value(self.nulls) {
+                self.values[column] = unzigzag(self.input.number()?);
+            }
+        }
         Ok(Some(self.doc))
     }
 
@@ -260,10 +352,13 @@ impl<R: ByteSource> RunReader<R> {
         if len == 0 {
             return Ok(None);
         }
+        if len > crate::SIFT_MAX_TERM_BYTES as u64 {
+            return Err(SiftError::invariant("sift: corrupt build run term length"));
+        }
         term.resize(len as usize, 0);
         self.input.exact(&mut term)?;
         self.postings = self.input.number()?;
-        self.positions = self.input.number()? != 0;
+        self.positions = self.input.term_positions()?;
         self.key = 0;
         Ok(Some(term))
     }

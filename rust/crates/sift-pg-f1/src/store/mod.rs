@@ -16,7 +16,7 @@ pub mod inspect_maint;
 pub mod inspect_ops;
 pub mod ops;
 #[cfg(feature = "host-pg")]
-pub(crate) mod pages;
+pub mod pages;
 pub mod relation_hooks;
 pub mod relocate;
 pub mod shims;

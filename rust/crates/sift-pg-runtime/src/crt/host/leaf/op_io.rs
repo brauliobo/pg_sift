@@ -193,9 +193,18 @@ impl CSiftWriteTarget {
     pub(crate) fn push_spare(&mut self, start: u32, nblocks: u32) -> Result<(), SiftError> {
         self.push_extent(Extents::Spare, CSiftExtent { start, nblocks })
     }
-    /// Writes one page of `pages` to each block of `blocks`, at most 16, with their WAL.
-    pub(crate) fn log_pages(&mut self, blocks: &[u32], pages: &mut [u8]) -> Result<(), SiftError> {
-        let n = blocks.len();
+    pub(crate) fn log_pages<'a>(
+        &mut self,
+        pages: impl Iterator<Item = (u32, &'a sift_page::PageBytes)>,
+    ) -> Result<(), SiftError> {
+        let mut blocks = [0; 16];
+        let mut srcs = [ptr::null_mut::<c_char>(); 16];
+        let mut n = 0;
+        for (block, page) in pages {
+            blocks[n] = block;
+            srcs[n] = page.as_ptr().cast_mut().cast();
+            n += 1;
+        }
         if self.paced {
             pace_crash::sift_f2_pace_pages(n as u64);
         }
@@ -215,11 +224,9 @@ impl CSiftWriteTarget {
             }
         }
         let mut bufs = [0i32; 16];
-        let mut srcs = [ptr::null_mut::<c_char>(); 16];
         unsafe {
-            for (i, (&blk, page)) in blocks.iter().zip(pages.chunks_exact_mut(BLCKSZ)).enumerate() {
+            for (i, &blk) in blocks[..n].iter().enumerate() {
                 bufs[i] = pg::sift_crt_pg_new_locked(self.index.cast(), u64::from(blk))? as i32;
-                srcs[i] = page.as_mut_ptr().cast();
             }
             let (to, from) = (bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast());
             let res = pg::sift_crt_pg_log_pages(self.index.cast(), to, from, n as i64);
@@ -243,14 +250,13 @@ impl CSiftWriteTarget {
     pub(crate) fn page_or(&self, local: *mut u8) -> Result<*mut u8, SiftError> {
         if self.is_bulk() { self.bulk_page() } else { Ok(local) }
     }
-    pub(crate) fn put_page(&mut self, page: &mut Page, blk: u32) -> Result<(), SiftError> {
-        if !self.is_bulk() {
-            return self.log_pages(&[blk], page);
-        }
-        let dst = self.bulk_page()?;
-        // SAFETY: a buffer of the bulk write holds a page, and is handed back to it at once.
+    pub(crate) fn put_page(&mut self, page: &sift_page::PageBytes, blk: u32) -> Result<(), SiftError> {
         unsafe {
-            dst.cast::<Page>().write(*page);
+            if !self.is_bulk() {
+                return self.log_pages(core::iter::once((blk, page)));
+            }
+            let dst = self.bulk_page()?;
+            sift_pg_base::guard::copy_opt(page.as_ptr(), dst, page.len());
             self.put_bulk(dst, blk)
         }
     }

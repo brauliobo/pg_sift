@@ -16,7 +16,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_pin_arenas_fit(has_strs: bool, words: u32, rows: u64, out_rec: u64, scratch_bytes: usize, nthreads: core::ffi::c_int, state_out: *mut usize, sink_out: *mut usize) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: core::ffi::c_int) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32;
-    #[cfg(feature = "host-pg")] [] safe fn sift_agg_par_strategy_name(strategy: core::ffi::c_int) -> *const core::ffi::c_char;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_par_strategy_name(strategy: core::ffi::c_int) -> &'static core::ffi::CStr;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_chunk_budget(rows: f64, groups_est: f64, nparticipants: core::ffi::c_int, radix_nparts: u32, naggs: core::ffi::c_int, nkeys: core::ffi::c_int, ndist: u32, lean_dist: bool, rec_hdr_size: usize, dist_rec_size: usize, agg_acc_size: usize, hash_mem_limit: u64) -> f64;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_ht_growth(count: u32, capacity: u32, grow_at: u32, inline_ext: bool, ext_cap: u32, ext_stride: u32, rows: u32) -> u64;

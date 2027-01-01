@@ -286,6 +286,18 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_wt_index: sift_pg_runtime::crt::host::io_stream::sift_wt_index,
     #[cfg(feature = "host-pg")]
+    sift_index_pages: crate::f1::store::pages::sift_index_pages,
+    #[cfg(feature = "host-pg")]
+    sift_target_expects: sift_pg_runtime::crt::host::target::sift_target_expects,
+    #[cfg(feature = "host-pg")]
+    sift_target_give_back: sift_pg_runtime::crt::host::target::sift_target_give_back,
+    #[cfg(feature = "host-pg")]
+    sift_target_is_bulk: sift_pg_runtime::crt::host::target::sift_target_is_bulk,
+    #[cfg(feature = "host-pg")]
+    sift_target_take: sift_pg_runtime::crt::host::target::sift_target_take,
+    #[cfg(feature = "host-pg")]
+    sift_target_write: sift_pg_runtime::crt::host::target::sift_target_write,
+    #[cfg(feature = "host-pg")]
     sift_wt_pace_worker: sift_pg_runtime::crt::host::io_stream::sift_wt_pace_worker,
     #[cfg(feature = "host-pg")]
     sift_explain_index: sift_pg_runtime::crt::host::misc::sift_explain_index,

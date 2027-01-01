@@ -13,7 +13,7 @@ use crate::group::cmp::CSiftArena;
 use crate::host::{sift_pin_slot_nrows, sift_rs_par_star_sel, sift_rs_par_star_slice, sift_un_pairs_new};
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::pin_workers::{
-    sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill, sift_rs_par_ts_shape, sift_un_slot_pairs,
+    sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill, sift_rs_par_ts_shape, slot_pairs,
 };
 use crate::par::tseries::{CSiftErr, CSiftParCol, CSiftParGroupBatch};
 use crate::par::wordsink::CSiftParWordShape;
@@ -261,7 +261,12 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
         let un = &*un;
         let slot = &un.w[w as usize];
         sift_par_words_reset(slot.words.cast());
-        sift_un_slot_pairs(slot.pairs.cast(), sl.cast(), un.left, slot.words.cast());
+        if let Err(e) = slot_pairs(slot.pairs.cast(), sl.cast(), un.left, slot.words.cast()) {
+            if let Some(err) = err.as_mut() {
+                super::tseries::vector_error(err, e);
+            }
+            return false;
+        }
         if sift_par_words_refused(slot.words.cast(), err.cast()) {
             return false;
         }

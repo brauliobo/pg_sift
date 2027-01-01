@@ -61,6 +61,16 @@ pub fn stream<S: PageSource + Clone>(
     Ok(())
 }
 
+/// Reads all live documents of a segment, without their terms.
+pub fn stream_documents<S: PageSource + Clone>(
+    source: S,
+    meta: &SegmentMeta,
+    live: &mut impl Liveness,
+    sink: &mut impl SegmentSink,
+) -> Result<(), SiftError> {
+    stream_docs(&mut Segment::new(source, meta)?, live, sink)
+}
+
 fn stream_docs<S: PageSource + Clone>(
     segment: &mut Segment<S, &SegmentMeta>,
     live: &mut impl Liveness,
@@ -89,7 +99,12 @@ fn stream_docs<S: PageSource + Clone>(
                 slots.zip(offsets()).for_each(|(slot, offset)| *slot = stored[offset]);
             }
             if keys.len() >= BATCH_DOCS {
-                sink.docs(&DocBatch { keys: &keys, lengths: &lengths, field_lengths: &field_lengths })?;
+                sink.docs(&DocBatch {
+                    keys: &keys,
+                    lengths: &lengths,
+                    field_lengths: &field_lengths,
+                    attributes: None,
+                })?;
                 keys.clear();
                 lengths.clear();
                 field_lengths.clear();
@@ -101,7 +116,7 @@ fn stream_docs<S: PageSource + Clone>(
     if keys.is_empty() {
         return Ok(());
     }
-    sink.docs(&DocBatch { keys: &keys, lengths: &lengths, field_lengths: &field_lengths })
+    sink.docs(&DocBatch { keys: &keys, lengths: &lengths, field_lengths: &field_lengths, attributes: None })
 }
 
 fn offsets_of(row: &OffsetMask) -> impl Iterator<Item = u16> {

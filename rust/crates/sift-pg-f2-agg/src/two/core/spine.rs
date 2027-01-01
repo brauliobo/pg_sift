@@ -160,7 +160,7 @@ pub(crate) unsafe fn two_preagg_joins_ok(
             {
                 if dr.shape.mode != TWO_SAGG_J_INNER_EQUI
                     || dr.shape.on
-                    || ((d as i32) == e.mapping_entity_dim && !sift_agg_ldim_keys_unique(dim))
+                    || ((d as i32) == e.mapping_entity_dim && !sift_agg_ldim_keys_unique(dr))
                 {
                     return false;
                 }

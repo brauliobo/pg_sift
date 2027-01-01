@@ -4,7 +4,8 @@ use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::sift_host_free;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
+use crate::win::stream_abi::PgSlice;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -116,7 +117,7 @@ pub struct CPartSort {
     pub ib_live: bool,
     pub eof: bool,
     pub col: [PsCol; SIFT_AGG_MAX_COLS],
-    pub tag: *mut u64,
+    pub(super) tag: PgSlice<u64>,
     pub n: u32,
     pub cap: u32,
     pub row_bytes: u64,
@@ -124,24 +125,171 @@ pub struct CPartSort {
     pub chunks: *mut PsChunk,
     pub sp: *mut c_void,
     pub bcx: *mut HostMemCtx,
-    pub ostate: [*mut u8; SIFT_AGG_MAX_COLS],
+    pub(super) ostate: [PgSlice<u8>; SIFT_AGG_MAX_COLS],
     pub speer: *mut [i64; VEC_LEN],
     pub spill_peer: *mut *mut i64,
-    pub perm: *mut u32,
-    pub peer: *mut *mut i64,
+    pub(super) perm: PgSlice<u32>,
+    peer: PgSlice<PgSlice<i64>>,
     pub opos: u32,
     pub part_no: i64,
-    pub ovec: *mut CSiftVec,
-    pub obuf: *mut *mut u8,
-    pub ovalid: *mut [u64; VEC_WORDS],
-    pub onan: *mut [u64; VEC_WORDS],
+    pub(super) ovec: PgSlice<CSiftVec>,
+    pub(super) obuf: PgSlice<*mut u8>,
+    ovalid: PgSlice<[u64; VEC_WORDS]>,
+    onan: PgSlice<[u64; VEC_WORDS]>,
     pub otag: [u64; VEC_LEN],
+}
+impl CPartSort {
+    pub(super) fn peer_mut(&mut self, k: usize) -> &mut [i64] {
+        &mut self.peer[k]
+    }
+    pub(super) fn seal_column(&mut self, c: usize, m: u16) -> Result<(), sift_host::SiftError> {
+        let valid = &mut self.ovalid[c];
+        let nan = &mut self.onan[c];
+        valid.fill(0);
+        nan.fill(0);
+        let mut has_nan = false;
+        for (i, &st) in self.ostate[c][..m as usize].iter().enumerate() {
+            if st == SIFT_CELL_STATE_VALUE {
+                valid[i >> 6] |= 1u64 << (i & 63);
+            } else if st == SIFT_CELL_STATE_NAN {
+                nan[i >> 6] |= 1u64 << (i & 63);
+                has_nan = true;
+            }
+        }
+        let v = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: self.obuf[c],
+                valid: valid.as_mut_ptr(),
+                nan: if has_nan { nan.as_mut_ptr() } else { ptr::null_mut() },
+                len: m,
+                all_valid: false,
+                dense: true,
+                r#type: self.col[c].r#type,
+                scale: self.spec.scale[c],
+                ..Default::default()
+            })
+        }?;
+        self.ovec[c] = v;
+        Ok(())
+    }
+    pub(super) fn synthetic_column(
+        &mut self,
+        slot: usize,
+        m: u16,
+        peers: Option<&[i64]>,
+    ) -> Result<(), sift_host::SiftError> {
+        let mu = m as usize;
+        let out_ptr: *mut i64 = self.obuf[slot].cast();
+        // SAFETY: `obuf[slot]` holds `VEC_LEN` `i64` elements allocated in `alloc_output_bufs`.
+        let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_ptr, mu) };
+        match peers {
+            None => out.fill(self.part_no),
+            Some(p) => out.copy_from_slice(&p[..mu]),
+        }
+        let v = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: out_ptr.cast(),
+                valid: ptr::null_mut(),
+                len: m,
+                all_valid: true,
+                dense: true,
+                r#type: SVEC_I64,
+                ..Default::default()
+            })
+        }?;
+        self.ovec[slot] = v;
+        Ok(())
+    }
+    pub(super) fn memory_batch(&mut self) -> Result<u16, sift_host::SiftError> {
+        let m = (self.n - self.opos).min(VEC_LEN as u32) as u16;
+        let (nc, no, opos, mu) = (self.spec.ncols as usize, self.spec.n_ord as usize, self.opos as usize, m as usize);
+        for c in 0..nc {
+            let (esz, src_data, src_valid, dst_data) =
+                (self.col[c].esz, self.col[c].data, self.col[c].valid, self.obuf[c]);
+            for i in 0..mu {
+                let row = self.perm[opos + i] as usize;
+                // SAFETY: `src_data`/`src_valid` hold `self.cap` rows and `dst_data` holds `VEC_LEN` rows.
+                unsafe {
+                    sift_pg_base::guard::copy_opt(src_data.add(row * esz), dst_data.add(i * esz), esz);
+                    self.ostate[c][i] = *src_valid.add(row);
+                }
+            }
+            self.seal_column(c, m)?;
+        }
+        for k in 0..no {
+            let mut pbuf = [0i64; VEC_LEN];
+            pbuf[..mu].copy_from_slice(&self.peer[k][opos..opos + mu]);
+            self.synthetic_column(nc + 1 + k, m, Some(&pbuf[..mu]))?;
+        }
+        for i in 0..mu {
+            self.otag[i] = self.tag[self.perm[opos + i] as usize];
+        }
+        self.opos += u32::from(m);
+        Ok(m)
+    }
+    pub(super) fn alloc_output_bufs(
+        &mut self,
+        cx: sift_pg_base::pg::McxtRef<'_>,
+        nc: usize,
+        no: usize,
+    ) -> Result<(), sift_host::SiftError> {
+        use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+        let cx_p = cx.as_ptr();
+        let nout = nc + 1 + no;
+        unsafe {
+            self.spill_peer = crate::abi::vec::allocate(cx_p, (no * size_of::<*mut i64>()).max(1), 8, false)?.cast();
+            self.speer = crate::abi::vec::allocate(cx_p, (no * size_of::<[i64; VEC_LEN]>()).max(1), 8, false)?.cast();
+        }
+        self.peer = PgSlice::alloc(cx, no, 0, 8)?;
+        self.ovec = PgSlice::alloc(cx, nout, 0, 8)?;
+        self.obuf = PgSlice::alloc(cx, nout, 0, 8)?;
+        self.ovalid = PgSlice::alloc(cx, nout, 0, 8)?;
+        self.onan = PgSlice::alloc(cx, nout, 0, 8)?;
+        for c in 0..nc {
+            self.ostate[c] = PgSlice::alloc(cx, VEC_LEN, 0, 1)?;
+        }
+        for i in 0..nout {
+            let esz = if i < nc { self.col[i].esz } else { 8 };
+            self.obuf[i] =
+                unsafe { crate::abi::vec::allocate(cx_p, esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast() };
+        }
+        Ok(())
+    }
+    pub(super) fn free_buffers(&mut self) {
+        let (nc, no) = (self.spec.ncols as usize, self.spec.n_ord as usize);
+        unsafe {
+            if self.cap > 0 {
+                for col in self.col.iter().take(nc) {
+                    sift_host_free(col.data);
+                    sift_host_free(col.valid);
+                }
+            }
+            for &b in &*self.obuf {
+                sift_host_free(b);
+            }
+            sift_host_free(self.spill_peer);
+            sift_host_free(self.speer);
+        }
+        for k in 0..no {
+            self.peer[k].free();
+        }
+        for c in 0..nc {
+            self.ostate[c].free();
+        }
+        self.tag.free();
+        self.perm.free();
+        self.peer.free();
+        self.ovec.free();
+        self.obuf.free();
+        self.ovalid.free();
+        self.onan.free();
+    }
 }
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::{
     sift_r3_datum_copy_in, sift_r3_datum_size, sift_r3_ps_collate_is_c, sift_r3_ps_datum_cmp, sift_r3_ps_spill_begin,
-    sift_r3_ps_spill_end, sift_r3_ps_spill_put, sift_r3_ps_spill_read, sift_r3_ps_spill_sort, sift_r3_ps_src_close,
-    sift_r3_ps_src_next, sift_r3_ps_varstr_cmp, sift_r3_ps_vtable,
+    sift_r3_ps_spill_end, sift_r3_ps_spill_read, sift_r3_ps_spill_sort, sift_r3_ps_src_close, sift_r3_ps_src_next,
+    sift_r3_ps_varstr_cmp, sift_r3_ps_vtable,
 };
 pub fn sift_win_ps_elem_size(t: u32) -> usize {
     match t {
@@ -155,7 +303,7 @@ pub fn sift_win_ps_elem_size(t: u32) -> usize {
 pub fn sift_win_ps_type_ok(t: u32) -> bool {
     matches!(t, SVEC_I32 | SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_BOOL | SVEC_DATUM)
 }
-pub unsafe fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<i32, sift_host::SiftError> {
+pub fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
             let c = sift_r3_ps_varstr_cmp(a.as_ptr(), a.len as i32, b.as_ptr(), b.len as i32, collid)?;
@@ -164,72 +312,72 @@ pub unsafe fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<
         Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
     }
 }
-pub unsafe fn cell_cmp(c: &PsCol, i: usize, j: usize, collid: u32) -> Result<i32, sift_host::SiftError> {
+pub fn cell_cmp(c: &PsCol, i: usize, j: usize, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
         match c.r#type {
-            SVEC_BOOL => {
-                let a = i32::from(*c.data.add(i) != 0);
-                let b = i32::from(*c.data.add(j) != 0);
-                Ok(a - b)
-            }
+            SVEC_BOOL => Ok(i32::from(*c.data.add(i) != 0) - i32::from(*c.data.add(j) != 0)),
             SVEC_I32 => {
-                let p = c.data.cast::<i32>();
-                let (a, b) = (*p.add(i), *p.add(j));
+                let (a, b) =
+                    (c.data.cast::<i32>().add(i).read_unaligned(), c.data.cast::<i32>().add(j).read_unaligned());
                 Ok(i32::from(a > b) - i32::from(a < b))
             }
             SVEC_F64 => {
-                let p = c.data.cast::<f64>();
-                Ok(f8_cmp(*p.add(i), *p.add(j)))
+                Ok(f8_cmp(c.data.cast::<f64>().add(i).read_unaligned(), c.data.cast::<f64>().add(j).read_unaligned()))
             }
             SVEC_NUM128 => {
-                let p = c.data.cast::<[u64; 2]>();
-                let ra = *p.add(i);
-                let rb = *p.add(j);
+                let (ra, rb) = (
+                    c.data.cast::<[u64; 2]>().add(i).read_unaligned(),
+                    c.data.cast::<[u64; 2]>().add(j).read_unaligned(),
+                );
                 let a = ((ra[1] as i64 as i128) << 64) | i128::from(ra[0]);
                 let b = ((rb[1] as i64 as i128) << 64) | i128::from(rb[0]);
                 Ok(i32::from(a > b) - i32::from(a < b))
             }
-            SVEC_STRVIEW => {
-                let p = c.data.cast::<CSiftStrView>();
-                sv_cmp(&*p.add(i), &*p.add(j), collid)
-            }
+            SVEC_STRVIEW => sv_cmp(
+                &c.data.cast::<CSiftStrView>().add(i).read_unaligned(),
+                &c.data.cast::<CSiftStrView>().add(j).read_unaligned(),
+                collid,
+            ),
             SVEC_DATUM => {
-                let p = c.data.cast::<u64>();
-                let r = sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j))?;
+                let r = sift_r3_ps_datum_cmp(
+                    c.cmp_fn.cast(),
+                    collid,
+                    c.data.cast::<u64>().add(i).read_unaligned(),
+                    c.data.cast::<u64>().add(j).read_unaligned(),
+                )?;
                 Ok(i32::from(r > 0) - i32::from(r < 0))
             }
             _ => {
-                let p = c.data.cast::<i64>();
-                let (a, b) = (*p.add(i), *p.add(j));
+                let (a, b) =
+                    (c.data.cast::<i64>().add(i).read_unaligned(), c.data.cast::<i64>().add(j).read_unaligned());
                 Ok(i32::from(a > b) - i32::from(a < b))
             }
         }
     }
 }
-pub unsafe fn key_cmp(ps: &CPartSort, k: &CSiftWinPsKey, i: usize, j: usize) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        let c = &ps.col[k.slot as usize];
-        let (si, sj) = (*c.valid.add(i), *c.valid.add(j));
-        if si == SIFT_CELL_STATE_NULL || sj == SIFT_CELL_STATE_NULL {
-            return Ok(if si == sj {
-                0
-            } else if (si == SIFT_CELL_STATE_NULL) == k.nulls_first {
-                -1
-            } else {
-                1
-            });
-        }
-        let r = if si != sj {
-            if si == SIFT_CELL_STATE_NAN { 1 } else { -1 }
-        } else if si == SIFT_CELL_STATE_NAN {
+pub fn key_cmp(ps: &CPartSort, k: &CSiftWinPsKey, i: usize, j: usize) -> Result<i32, sift_host::SiftError> {
+    let c = &ps.col[k.slot as usize];
+    let (si, sj) = unsafe { (*c.valid.add(i), *c.valid.add(j)) };
+    if si == SIFT_CELL_STATE_NULL || sj == SIFT_CELL_STATE_NULL {
+        return Ok(if si == sj {
             0
+        } else if (si == SIFT_CELL_STATE_NULL) == k.nulls_first {
+            -1
         } else {
-            cell_cmp(c, i, j, k.collid)?
-        };
-        Ok(if k.desc { -r } else { r })
+            1
+        });
     }
+    let r = if si != sj {
+        if si == SIFT_CELL_STATE_NAN { 1 } else { -1 }
+    } else if si == SIFT_CELL_STATE_NAN {
+        0
+    } else {
+        cell_cmp(c, i, j, k.collid)?
+    };
+    Ok(if k.desc { -r } else { r })
 }
-pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::SiftError> {
+pub fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
     unsafe {
         let cap_u = cap as usize;
         let fresh = ps.cap == 0;
@@ -246,19 +394,19 @@ pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::Sift
             pc.data = grow(pc.data.cast(), pc.esz * cap_u, align_of::<CSiftStrView>())?.cast();
             pc.valid = grow(pc.valid.cast(), cap_u, 1)?.cast();
         }
-        ps.tag = grow(ps.tag.cast(), cap_u * size_of::<u64>(), 8)?.cast();
-        ps.perm = grow(ps.perm.cast(), cap_u * size_of::<u32>(), 4)?.cast();
+        let cx_ref = McxtRef::from_raw(ps.cx);
+        ps.tag.realloc(cx_ref, cap_u, 8)?;
+        ps.perm.realloc(cx_ref, cap_u, 4)?;
         for k in 0..(ps.spec.n_ord as usize) {
-            let pp = ps.peer.add(k);
-            *pp = grow((*pp).cast(), cap_u * size_of::<i64>(), 8)?.cast();
+            ps.peer[k].realloc(cx_ref, cap_u, 8)?;
         }
         ps.cap = cap;
 
         Ok(())
     }
 }
-pub unsafe fn arena_copy(ps: &mut CPartSort, p: *const u8, len: u32) -> Result<*const u8, sift_host::SiftError> {
-    let len_u = len as usize;
+pub fn arena_copy(ps: &mut CPartSort, bytes: &[u8]) -> Result<*const u8, sift_host::SiftError> {
+    let len_u = bytes.len();
     unsafe {
         let mut ch = ps.chunks;
         if ch.is_null() || (*ch).used + len_u > PS_CHUNK {
@@ -273,7 +421,7 @@ pub unsafe fn arena_copy(ps: &mut CPartSort, p: *const u8, len: u32) -> Result<*
             ps.chunks = ch;
         }
         let dst = ch.cast::<u8>().add(size_of::<PsChunk>() + (*ch).used);
-        sift_pg_base::guard::copy_opt(p, dst, len_u);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, len_u);
         (*ch).used += len_u;
         Ok(dst)
     }
@@ -287,7 +435,7 @@ pub unsafe fn free_chunks(mut ch: *mut PsChunk) {
         }
     }
 }
-pub unsafe fn release_chunks(ps: &mut CPartSort) {
+pub fn release_chunks(ps: &mut CPartSort) {
     unsafe {
         free_chunks(ps.chunks);
         ps.chunks = ptr::null_mut();

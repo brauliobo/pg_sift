@@ -3,8 +3,7 @@ use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, sift_vexpr_const_set};
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use crate::guard::call_host;
 use crate::hooks::{
-    like_fold_ascii_inplace, like_has_high, sift_in_set_build, sift_like_parse, sift_vexpr_compile,
-    sift_vexpr_value_type, sift_vx_strview,
+    like_fold_ascii_inplace, like_has_high, sift_in_set_build, sift_like_parse, sift_vexpr_compile, sift_vx_strview,
 };
 use crate::plan::expr::vector_runtime::CSiftVexprPat;
 use core::ffi::{c_int, c_void};
@@ -512,11 +511,6 @@ impl ConvCtx<'_> {
         }
         Ok(set.cast())
     }
-}
-pub fn value_type_of(node: &CSiftVexprNode) -> Option<(u32, c_int)> {
-    let (mut xt, mut xs) = (0u32, 0);
-    // SAFETY: `node` is a valid `CSiftVexprNode` reference.
-    if unsafe { sift_vexpr_value_type(node, &mut xt, &mut xs) } { Some((xt, xs)) } else { None }
 }
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, size 41616).
 #[repr(C)]

@@ -115,8 +115,8 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     fn_kind: e.r#fn,
                     ncols: e.ncols,
                     ord_slot,
-                    col_types: e.col_type.as_ptr(),
-                    col_kinds: e.col_kind.as_ptr(),
+                    col_types: &e.col_type[..e.ncols as usize],
+                    col_kinds: &e.col_kind[..e.ncols as usize],
                     kind_slot_out: &mut kind_slot,
                     desc_natts_out: &mut desc_natts,
                     has_late_out: &mut has_late,
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                         crate::guard::opt_slice_mut(rv.typbyval, e.ncols as usize)[ci] = bv;
                     }
                     crate::guard::opt_slice_mut(rv.present, e.ncols as usize)[ci] = e.col_kind[ci];
-                    if sift_agg_elem_late(e_ptr, ci as c_int) {
+                    if sift_agg_elem_late(e, ci as c_int) {
                         let mut ir = requests::RecordFunction::default();
                         ir.i32s[0] = 2;
                         ir.i32s[1] = ci as i32;

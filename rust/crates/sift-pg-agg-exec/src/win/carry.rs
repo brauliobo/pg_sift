@@ -1,6 +1,6 @@
 use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
 use crate::views::VecView;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_agg_exec::win::carry::{WinCarryTable, win_carry_type_ok};
 /// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
@@ -15,7 +15,7 @@ pub use crate::win::partsort::CSiftAggBatch;
 pub fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
     win_carry_type_ok(typid, vec_type)
 }
-pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> *mut c_void {
+pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> WinCarryTable {
     let (col_slot, typid, max_bytes) = unsafe {
         let s = spec;
         let nvars = s.nvars as usize;
@@ -23,10 +23,7 @@ pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> *mut c_void 
         let tids = if nvars == 0 { &[] } else { crate::guard::opt_slice(s.typid, nvars) };
         (slots.iter().map(|&v| v as usize).collect(), tids.to_vec(), s.max_bytes)
     };
-    Box::into_raw(Box::new(WinCarryTable::new(col_slot, typid, max_bytes))).cast()
-}
-pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<WinCarryTable>()) };
+    WinCarryTable::new(col_slot, typid, max_bytes)
 }
 #[inline]
 fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {
@@ -36,17 +33,11 @@ fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {
         _ => v.i64s()[r] as usize,
     }
 }
-pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBatch) {
+pub unsafe fn sift_rs_win_carry_put(c: &mut WinCarryTable, batch: &CSiftAggBatch) {
     unsafe {
-        let (c, n_rows, mask, tags, col_ptr) = {
-            let c = &mut *p.cast::<WinCarryTable>();
-            let batch = &*b;
-            let n_rows = usize::from(batch.n);
-            let words = n_rows.div_ceil(64);
-            let mask = (!batch.mask.is_null()).then(|| crate::guard::opt_slice(batch.mask, words));
-            let tags = if n_rows == 0 { &[] } else { crate::guard::opt_slice(batch.tag, n_rows) };
-            (c, n_rows, mask, tags, batch.col)
-        };
+        let n_rows = usize::from(batch.n);
+        let mask = (!batch.mask.is_null()).then(|| crate::guard::opt_slice(batch.mask, n_rows.div_ceil(64)));
+        let tags = crate::guard::opt_slice(batch.tag, n_rows);
         let nvars = c.nvars();
         let mut row_vals = [0usize; 64];
         let mut row_nulls = [false; 64];
@@ -67,7 +58,7 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
                 (spill_vals.as_mut_slice(), spill_nulls.as_mut_slice())
             };
             for i in 0..nvars {
-                let v = VecView::with_len(&*col_ptr.add(c.col_slots()[i]), n_rows);
+                let v = VecView::with_len(&*batch.col.add(c.col_slots()[i]), n_rows);
                 let valid = v.is_valid(r);
                 nulls_s[i] = !valid;
                 vals_s[i] = if valid { datum_at(c.typids()[i], &v, r) } else { 0 };
@@ -75,15 +66,4 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
             c.insert_slot(tags[r], vals_s, nulls_s);
         }
     }
-}
-pub unsafe fn sift_rs_win_carry_take(p: *mut WinCarryTable, tag: u64, values: *mut usize, isnull: *mut bool) -> bool {
-    if p.is_null() {
-        return false;
-    }
-    let (c, vals, nulls) = unsafe {
-        let c = &mut *p.cast::<WinCarryTable>();
-        let nvars = c.nvars();
-        (c, crate::guard::opt_slice_mut(values, nvars), crate::guard::opt_slice_mut(isnull, nvars))
-    };
-    c.take(tag, vals, nulls)
 }

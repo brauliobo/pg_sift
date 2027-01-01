@@ -6,7 +6,7 @@ use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_emit_row_numbers};
 use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::scan::gather::{sift_vec_gather, sift_vec_gather_nan};
+use crate::scan::gather::{gather_rows, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::sweep::state::SDB_OK;
@@ -24,6 +24,7 @@ use sift_agg_exec::unnest::plan_exec::{
 };
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_vec::VEC_WORDS;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
 use sift_abi::agg::{SAGG_V_INT2, SAGG_V_RAW};
@@ -59,7 +60,7 @@ pub struct CSiftUnEmit {
     pub flag_used: *mut bool,
     pub flagv: *const CSiftVec,
     pub nan_refused: *mut bool,
-    pub arith: *mut c_void,
+    pub arith: *mut sift_plan_ir::abi_unnest_abi_types::CSiftUnArith,
     pub pg: *mut *mut c_void,
     pub pgslot: *mut *mut c_int,
     pub months: *mut c_void,
@@ -75,56 +76,45 @@ pub struct CSiftUnEmit {
     pub econtext: *mut sift_abi::PgExprContext,
 }
 sift_pg_base::from_zeros!(CSiftUnEmit);
-#[inline]
-unsafe fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *mut CSiftBatchSel) {
-    unsafe { crate::host::sift_agg_refuse_nan(v, bs) };
-}
 /* ---- Direct C-ABI exports for src/agg/unnest/pairs_host.c (0 C lines!) ---- */
-pub unsafe fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
-    if x.is_null() {
-        return false;
-    }
-    let xe = unsafe { &*x };
+pub fn sift_un_fn_late(xe: &CSiftAggExt) -> bool {
     let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_fn_late(xe.elem.semi, &modes[..nd])
 }
-pub unsafe fn sift_un_emit_row_numbers(em: *const CSiftUnEmit, m: u32) {
-    if em.is_null() {
-        return;
-    }
+pub unsafe fn sift_un_emit_row_numbers(e: &CSiftUnEmit, m: u32) {
+    let rs = e.row_slot as usize;
     unsafe {
-        let e = &*em;
-        let rs = e.row_slot as usize;
         sift_rs_un_emit_row_numbers(e.pidx, *e.out_data.add(rs), *e.out_valid.add(rs), e.outv.add(rs), m);
     }
 }
-pub unsafe fn sift_un_emit_gather_fact(em: *const CSiftUnEmit, fact: *const CSiftVec, m: u32) {
-    if em.is_null() || fact.is_null() {
-        return;
-    }
+unsafe fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(), sift_host::SiftError> {
+    let nc = e.ncols.max(0) as usize;
     unsafe {
-        let e = &*em;
         sift_rs_un_bs_set_all(e.obs, m);
-        for i in 0..(e.ncols.max(0) as usize) {
-            let out_i = *e.out.add(i);
-            sift_vec_gather(out_i, *e.out_valid.add(i), *e.out_data.add(i), fact.add(i), e.pidx, m);
-            sift_vec_gather_nan(out_i, *e.out_nan.add(i), fact.add(i), e.pidx, m);
-            if *e.nan_refused.add(i) {
-                sift_agg_refuse_nan(out_i, e.obs);
+        let (outs, valids, datas, nans, refused) = (
+            opt_slice(e.out, nc),
+            opt_slice(e.out_valid, nc),
+            opt_slice(e.out_data, nc),
+            opt_slice(e.out_nan, nc),
+            opt_slice(e.nan_refused, nc),
+        );
+        let rows = opt_slice(e.pidx, m as usize);
+        for i in 0..nc {
+            gather_rows(outs[i], valids[i], datas[i], &facts[i], e.pidx, m)?;
+            sift_vec_gather_nan(outs[i].as_mut(), nans[i].cast::<[u64; VEC_WORDS]>().as_mut(), &facts[i], rows)?;
+            if refused[i] {
+                crate::host::sift_agg_refuse_nan(outs[i], e.obs);
             }
         }
     }
+    Ok(())
 }
-pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> c_int {
-    if e.is_null() {
-        return 0;
-    }
-    let el = unsafe { &*e };
+#[inline]
+fn elem_int_bits(el: &crate::abi::spec::CSiftAggXElem, c: c_int) -> c_int {
     if el.r#fn != SAGG_E_EACH || c != 1 || el.vread < SAGG_V_INT2 {
-        return 0;
-    }
-    if el.vread == SAGG_V_INT2 {
+        0
+    } else if el.vread == SAGG_V_INT2 {
         16
     } else if el.vread == SAGG_V_INT4 {
         32
@@ -132,24 +122,11 @@ pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, 
         64
     }
 }
-pub unsafe fn sift_agg_elem_read_type(e: &crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
-    unsafe {
-        if c < 0 || (c as usize) >= 16 {
-            return 0;
-        }
-        let (el, cu) = (e, c as usize);
-        if el.col_valid_type[cu] != 0 {
-            el.col_valid_type[cu]
-        } else {
-            if sift_agg_elem_int_bits(e, c) > 0 { FLOAT8OID } else { el.col_type[cu] }
-        }
-    }
-}
-pub unsafe fn sift_agg_elem_late(e: *const crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
-    if e.is_null() || slot < 0 || (slot as usize) >= 16 {
+#[inline]
+fn elem_late(el: &crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
+    if slot < 0 || (slot as usize) >= 16 {
         return false;
     }
-    let el = unsafe { &*e };
     let su = slot as usize;
     el.col_leaf[su] != SIFT_AGG_ORD_LEAF
         && if el.r#fn >= SAGG_E_EACH {
@@ -158,23 +135,34 @@ pub unsafe fn sift_agg_elem_late(e: *const crate::abi::spec::CSiftAggXElem, slot
             el.r#fn == SAGG_E_MEMBERS && el.col_type[su] != TEXTOID
         }
 }
+pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> c_int {
+    unsafe { e.as_ref() }.map_or(0, |el| elem_int_bits(el, c))
+}
+pub fn sift_agg_elem_read_type(e: &crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
+    if c < 0 || (c as usize) >= 16 {
+        return 0;
+    }
+    let cu = c as usize;
+    if e.col_valid_type[cu] != 0 {
+        e.col_valid_type[cu]
+    } else if elem_int_bits(e, c) > 0 {
+        FLOAT8OID
+    } else {
+        e.col_type[cu]
+    }
+}
+pub fn sift_agg_elem_late(el: &crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
+    elem_late(el, slot)
+}
 pub unsafe fn sift_un_derive_clear(di: *const CSiftUnDeriveIns, read: *const *const c_void, on: *mut bool) {
     if di.is_null() {
         return;
     }
     unsafe {
         let d = &*di;
-        let late_mask = if d.late_elem.is_null() {
-            0u64
-        } else {
-            let (el, mut mask) = (&*d.late_elem, 0u64);
-            for i in 0..(el.ncols.clamp(0, 16)) {
-                if sift_agg_elem_late(d.late_elem, i) {
-                    mask |= 1u64 << (i as u32);
-                }
-            }
-            mask
-        };
+        let late_mask = d.late_elem.as_ref().map_or(0u64, |el| {
+            (0..el.ncols.clamp(0, 16)).filter(|&i| elem_late(el, i)).fold(0u64, |m, i| m | (1u64 << (i as u32)))
+        });
         sift_rs_un_derive_clear(
             d,
             late_mask,
@@ -184,49 +172,51 @@ pub unsafe fn sift_un_derive_clear(di: *const CSiftUnDeriveIns, read: *const *co
     }
 }
 pub unsafe fn sift_rs_un_gather_pair_vecs(
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
+    e: &CSiftUnEmit,
+    fact: Option<&[CSiftVec]>,
+    elems: &[CSiftVec],
     m: u32,
-) {
-    if em.is_null() {
-        return;
-    }
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let e = &*em;
-        let ncols = e.ncols.max(0) as usize;
-        let nel = e.nel.max(0) as usize;
-        let nderive = (*e.spec).nderive.max(0) as usize;
+        let (ncols, nel, nderive, ntests) = (
+            e.ncols.max(0) as usize,
+            e.nel.max(0) as usize,
+            (*e.spec).nderive.max(0) as usize,
+            e.ntests.max(0) as usize,
+        );
         let flag_base = ncols + nel + nderive;
-        sift_un_emit_gather_fact(em, fact, m);
-        for c in 0..nel {
-            if *e.eused.add(c) {
+        let total = flag_base + ntests;
+        let (outs, valids, datas) =
+            (opt_slice(e.out, total), opt_slice(e.out_valid, total), opt_slice(e.out_data, total));
+        if let Some(fact) = fact {
+            gather_fact(e, fact, m)?;
+        }
+        for (c, (&used, ev)) in opt_slice(e.eused, nel).iter().zip(elems).enumerate() {
+            if used {
                 let s = ncols + c;
-                sift_vec_gather(*e.out.add(s), *e.out_valid.add(s), *e.out_data.add(s), elems.add(c), e.eidx, m);
+                gather_rows(outs[s], valids[s], datas[s], ev, e.eidx, m)?;
             }
         }
-        for k in 0..(e.ntests.max(0) as usize) {
-            if *e.flag_used.add(k) {
+        for (k, (&used, fv)) in opt_slice(e.flag_used, ntests).iter().zip(opt_slice(e.flagv, ntests)).enumerate() {
+            if used {
                 let s = flag_base + k;
-                sift_vec_gather(*e.out.add(s), *e.out_valid.add(s), *e.out_data.add(s), e.flagv.add(k), e.pidx, m);
+                gather_rows(outs[s], valids[s], datas[s], fv, e.pidx, m)?;
             }
         }
     }
+    Ok(())
 }
-pub unsafe fn sift_rs_un_gather_pair_tail(em: *const CSiftUnEmit, m: u32) {
-    if em.is_null() {
-        return;
-    }
+pub unsafe fn sift_rs_un_gather_pair_tail(e: &CSiftUnEmit, m: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let e = &*em;
         if e.row_slot >= 0 {
-            sift_un_emit_row_numbers(em, m);
+            sift_un_emit_row_numbers(e, m);
         }
         if e.tid_slot >= 0 {
             let s = e.tid_slot as usize;
-            sift_vec_gather(*e.out.add(s), *e.out_valid.add(s), *e.out_data.add(s), e.tidv, e.pidx, m);
+            gather_rows(*e.out.add(s), *e.out_valid.add(s), *e.out_data.add(s), e.tidv, e.pidx, m)?;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_un_late_pair_derive_on(
     di: &CSiftUnDeriveIns,
@@ -318,17 +308,11 @@ pub fn sift_rs_un_col_pred(pred_kind: u32, col: &CSiftAggCol, col_class: u32, ex
         exact_unnest_keys,
     )
 }
-pub unsafe fn sift_rs_un_rows_from_heap(x: *mut CSiftAggExt) {
-    if x.is_null() {
-        return;
-    }
-    unsafe {
-        let xe = &mut *x;
-        xe.elem.group_leaf = -1;
-        let ns = xe.nstreams.clamp(0, xe.streams.len() as i32) as usize;
-        for s in 0..ns {
-            xe.streams[s].group_leaf = -1;
-        }
+pub fn sift_rs_un_rows_from_heap(xe: &mut CSiftAggExt) {
+    xe.elem.group_leaf = -1;
+    let ns = xe.nstreams.clamp(0, xe.streams.len() as i32) as usize;
+    for s in 0..ns {
+        xe.streams[s].group_leaf = -1;
     }
 }
 pub fn sift_rs_un_match_type(typid: u32, base_typid: u32) -> bool {
@@ -407,8 +391,9 @@ pub fn sift_rs_un_native_map_cost(
 pub fn sift_rs_un_cells_vqual_oid_ok(vartype: u32, elem_type: u32) -> bool {
     cells_vqual_array_oid_ok(vartype, elem_type, agg_class_of_oid(vartype), agg_class_of_oid(elem_type))
 }
-pub unsafe fn sift_rs_un_cells_spec_header_ok(
-    spec: *const CSiftAggSpec,
+pub fn sift_rs_un_cells_spec_header_ok(
+    ext: &CSiftAggExt,
+    sp: &CSiftAggSpec,
     allow_vqual: bool,
     allow_month: bool,
     kdim: c_int,
@@ -416,92 +401,51 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
     resid_len: c_int,
     null_cast_raises: bool,
 ) -> bool {
-    if spec.is_null() {
-        return false;
+    let nc = ext.elem.ncols.clamp(0, 16) as usize;
+    let mut lf = [0i32; 16];
+    let mut kd = [false; 16];
+    let mut ib = [0u32; 16];
+    for c in 0..nc {
+        lf[c] = ext.elem.col_leaf[c];
+        kd[c] = ext.elem.col_kind[c];
+        ib[c] = elem_int_bits(&ext.elem, c as i32) as u32;
     }
-    unsafe {
-        let sp = &*spec;
-        let has_ext = !sp.ext.is_null();
-        let (
-            unnest,
-            group_leaf,
-            ntests,
-            has_resid,
-            elem_left,
-            elem_semi,
-            elem_fn,
-            has_jexpr,
-            nrcol,
-            ncols,
-            leaves,
-            kinds,
-            int_bits,
-        ) = if has_ext {
-            let x = &*sp.ext;
-            let nc = x.elem.ncols.clamp(0, 16) as usize;
-            let mut lf = [0i32; 16];
-            let mut kd = [false; 16];
-            let mut ib = [0u32; 16];
-            for c in 0..nc {
-                lf[c] = x.elem.col_leaf[c];
-                kd[c] = x.elem.col_kind[c];
-                ib[c] = sift_agg_elem_int_bits(&x.elem, c as i32) as u32;
-            }
-            (
-                x.unnest,
-                x.elem.group_leaf,
-                x.ntests,
-                !x.resid.is_null(),
-                x.elem.left,
-                x.elem.semi,
-                x.elem.r#fn,
-                !x.jexpr.is_null(),
-                x.nrcol,
-                nc,
-                lf,
-                kd,
-                ib,
-            )
-        } else {
-            (false, -1, 0, false, false, false, 0, false, 0, 0, [0; 16], [false; 16], [0; 16])
-        };
-        cells_spec_header_ok(
-            allow_vqual,
-            allow_month,
-            sp.nbins,
-            sp.funcs.count(),
-            !sp.text_queries.is_null(),
-            !sp.jsonqual.is_null(),
-            !sp.vqual.is_null(),
-            !sp.genref.is_null(),
-            sp.constant_groups,
-            sp.lock_k,
-            sp.rows,
-            sp.affine,
-            sp.tid_range,
-            !sp.indexqual.is_null(),
-            sp.calls.count(),
-            sp.keys.count(),
-            has_ext,
-            unnest,
-            group_leaf,
-            ntests,
-            has_resid,
-            elem_left,
-            elem_semi,
-            null_cast_raises,
-            elem_fn,
-            kdim,
-            has_jexpr,
-            nrcol,
-            jexpr_len,
-            resid_len,
-            SIFT_AGG_MAX_KEYS as i32,
-            &leaves[..ncols],
-            &kinds[..ncols],
-            &int_bits[..ncols],
-        )
-    }
+    cells_spec_header_ok(
+        allow_vqual,
+        allow_month,
+        sp.nbins,
+        sp.funcs.count(),
+        !sp.text_queries.is_null(),
+        !sp.jsonqual.is_null(),
+        !sp.vqual.is_null(),
+        !sp.genref.is_null(),
+        sp.constant_groups,
+        sp.lock_k,
+        sp.rows,
+        sp.affine,
+        sp.tid_range,
+        !sp.indexqual.is_null(),
+        sp.calls.count(),
+        sp.keys.count(),
+        true,
+        ext.unnest,
+        ext.elem.group_leaf,
+        ext.ntests,
+        !ext.resid.is_null(),
+        ext.elem.left,
+        ext.elem.semi,
+        null_cast_raises,
+        ext.elem.r#fn,
+        kdim,
+        !ext.jexpr.is_null(),
+        ext.nrcol,
+        jexpr_len,
+        resid_len,
+        SIFT_AGG_MAX_KEYS as i32,
+        &lf[..nc],
+        &kd[..nc],
+        &ib[..nc],
+    )
 }
 /* ---- src/agg/exec/scan.c bridges ---- */
 pub fn sift_rs_exec_has_count_rows(spec: &CSiftAggSpec) -> bool {
@@ -545,34 +489,29 @@ pub fn sift_rs_exec_path_avg_bounds_ok(n: c_int, nulls: &[bool], vals: &[f64]) -
     let (ns, vs) = (nulls, vals);
     exec_path_avg_bounds_ok(ns, vs)
 }
-pub unsafe fn sift_rs_un_matches_native(x: &CSiftAggExt, base_rcol: *const u32, base_dim: *const u32) -> bool {
-    unsafe {
-        let xe = x;
-        let nr = xe.nrcol.max(0) as usize;
-        let br = opt_slice(base_rcol, nr);
-        for (i, &bt) in br.iter().enumerate() {
-            if xe.rcol[i].src == SAGG_SRC_ATTR
-                && !unnest_match_type(xe.rcol[i].typid, bt, agg_class_of_oid(xe.rcol[i].typid))
+pub fn sift_rs_un_matches_native(xe: &CSiftAggExt, br: &[u32], bd: &[u32]) -> bool {
+    let nr = xe.nrcol.max(0) as usize;
+    for (i, &bt) in br.iter().take(nr).enumerate() {
+        if xe.rcol[i].src == SAGG_SRC_ATTR
+            && !unnest_match_type(xe.rcol[i].typid, bt, agg_class_of_oid(xe.rcol[i].typid))
+        {
+            return false;
+        }
+    }
+    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    for d in 0..nd {
+        let dim = &xe.dim[d];
+        let nk = dim.nkeys.clamp(0, SIFT_STAR_MAX_KEYS as i32) as usize;
+        for k in 0..nk {
+            if dim.kx[k] == 0
+                && dim.fsrc[k] == SAGG_SRC_ATTR
+                && !unnest_match_type(dim.ftype[k], bd[d * SIFT_STAR_MAX_KEYS + k], agg_class_of_oid(dim.ftype[k]))
             {
                 return false;
             }
         }
-        let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-        let bd = opt_slice(base_dim, nd * SIFT_STAR_MAX_KEYS);
-        for d in 0..nd {
-            let dim = &xe.dim[d];
-            let nk = dim.nkeys.clamp(0, SIFT_STAR_MAX_KEYS as i32) as usize;
-            for k in 0..nk {
-                if dim.kx[k] == 0
-                    && dim.fsrc[k] == SAGG_SRC_ATTR
-                    && !unnest_match_type(dim.ftype[k], bd[d * SIFT_STAR_MAX_KEYS + k], agg_class_of_oid(dim.ftype[k]))
-                {
-                    return false;
-                }
-            }
-        }
-        true
     }
+    true
 }
 pub fn sift_rs_un_key_leaf(k: &CSiftAggCol, elem: &crate::abi::spec::CSiftAggXElem, index_card_leaf: c_int) -> c_int {
     let c = k;

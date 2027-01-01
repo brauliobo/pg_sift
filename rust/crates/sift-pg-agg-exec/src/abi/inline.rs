@@ -9,15 +9,15 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use crate::abi::win_topn::{CSiftCardStatsView, CSiftColCardStats, CSiftTextSlot};
 use crate::c::sift_host_limit_get;
-use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED, SIFT_AGG_ORD_LEAF, SIFT_DIST_CACHE_BYTES};
-use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes, CSiftRadixShape};
+use crate::consts::{SIFT_AGG_ORD_LEAF, SIFT_DIST_CACHE_BYTES};
+use crate::group::abi::{CSiftAggGroup, CSiftBytes, CSiftRadixShape};
 use crate::host::nan_rule;
 use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
 use crate::win::partsort::CSiftAggSource;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
@@ -77,7 +77,7 @@ pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
     unsafe { sift_fast_budget_close(b.cast(), u64::from(consumers)) != 0 }
 }
 #[inline]
-pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
+pub fn sift_tupdesc_finalize(td: &mut sift_abi::PgTupleDesc) {
     pwt_pg_entry(|| unsafe { c_try(|| sift_pwt_finalize(td)) });
 }
 #[inline]
@@ -116,29 +116,23 @@ pub fn sift_radix_parts(participants: c_int) -> u32 {
     target.max(16).min(128).next_power_of_two()
 }
 #[inline]
-pub unsafe fn sift_hbytes_init(b: *mut CSiftHugeBytes, cx: *mut HostMemCtx) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftHugeBytes>()).fill(0);
-        (*b).cx = cx;
-    }
+pub fn sift_hbytes_init(cx: &HostMemCtx) -> CSiftHugeBytes {
+    CSiftHugeBytes { cx: cx.as_ptr(), buf: ptr::null_mut(), len: 0, cap: 0 }
 }
 #[inline]
-pub unsafe fn sift_hbytes_free(b: *mut CSiftHugeBytes) {
-    unsafe {
-        if !(*b).buf.is_null() {
-            pfree((*b).buf.cast());
-        }
-        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftHugeBytes>()).fill(0);
+pub unsafe fn sift_hbytes_free(b: &mut CSiftHugeBytes) {
+    if !b.buf.is_null() {
+        unsafe { pfree(b.buf.cast()) };
     }
+    *b = CSiftHugeBytes { cx: b.cx, buf: ptr::null_mut(), len: 0, cap: 0 };
 }
 #[inline]
 pub fn sift_hbytes_reset(b: &mut CSiftHugeBytes) {
     b.len = 0;
 }
 #[inline]
-pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
+pub unsafe fn sift_hbytes_room(b: &mut CSiftHugeBytes, more: usize) -> &mut [MaybeUninit<u8>] {
     unsafe {
-        let b = &mut *b;
         let need = b.len.wrapping_add(more);
         if need < b.len {
             pwt_pg_entry::<()>(|| {
@@ -155,68 +149,54 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
             let ncap = core::iter::successors(Some(base), |&c| Some(if c <= usize::MAX / 2 { c * 2 } else { need }))
                 .find(|&c| c >= need)
                 .unwrap_or(need);
-            b.cap = ncap;
             b.buf = if b.buf.is_null() {
-                MemoryContextAllocExtended(b.cx, b.cap, MCXT_ALLOC_HUGE).cast()
+                MemoryContextAllocExtended(b.cx, ncap, MCXT_ALLOC_HUGE).cast()
             } else {
-                crate::common::pg_run(ptr::null_mut(), || repalloc_huge_try(b.buf.cast(), b.cap))
+                crate::common::pg_run(ptr::null_mut(), || repalloc_huge_try(b.buf.cast(), ncap))
             };
+            b.cap = ncap;
         }
-        let at = if b.buf.is_null() { ptr::null_mut() } else { b.buf.add(b.len) };
-        at
+        crate::guard::opt_slice_mut(b.buf.wrapping_add(b.len).cast(), more)
     }
 }
 #[inline]
-pub unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize) {
-    unsafe {
-        if n > 0 {
-            let dst = sift_hbytes_room(b, n);
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, n);
-        }
-        (*b).len += n;
-    }
+pub unsafe fn sift_hbytes_put(b: &mut CSiftHugeBytes, bytes: &[u8]) {
+    let n = bytes.len();
+    unsafe { sift_hbytes_room(b, n) }.write_copy_of_slice(bytes);
+    b.len += n;
 }
 #[inline]
-pub unsafe fn sift_bytes_init(b: *mut CSiftBytes, cx: *mut HostMemCtx) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftBytes>()).fill(0);
-        (*b).cx = cx;
-    }
+pub fn sift_bytes_init(cx: &HostMemCtx) -> CSiftBytes {
+    CSiftBytes { cx: cx.as_ptr(), buf: ptr::null_mut(), len: 0, cap: 0 }
 }
 #[inline]
 pub fn sift_bytes_reset(b: &mut CSiftBytes) {
     b.len = 0;
 }
 #[inline]
-pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
+pub unsafe fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUninit<u8>] {
     unsafe {
-        let b = &mut *b;
-        let need = u64::from(b.len) + u64::from(more);
+        let need = u64::from(b.len) + more as u64;
         if need > u64::from(b.cap) {
             if need > (PG_MAX_ALLOC_SIZE as u64) {
                 let msg = format!("a key of {} bytes is over 1 GB", need);
                 pwt_pg_entry::<()>(|| Err(ereport_err(0, &msg, None, Some("Group by or count a shorter value."))));
             }
             let cap = (u64::from(b.cap) * 2).max(need).max(64).min(PG_MAX_ALLOC_SIZE as u64) as u32;
-            b.cap = cap;
             b.buf = if b.buf.is_null() {
                 MemoryContextAlloc(b.cx, cap as usize).cast()
             } else {
                 crate::common::pg_run(ptr::null_mut(), || pg_realloc(b.buf.cast(), cap as usize))
             };
+            b.cap = cap;
         }
-        b.buf.add(b.len as usize)
+        crate::guard::opt_slice_mut(b.buf.wrapping_add(b.len as usize).cast(), more)
     }
 }
 #[inline]
-pub unsafe fn sift_bytes_put(b: *mut CSiftBytes, p: *const c_void, n: u32) {
-    unsafe {
-        if n > 0 {
-            let dst = sift_bytes_room(b, n);
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, n as usize);
-        }
-        (*b).len += n;
-    }
+pub unsafe fn sift_bytes_put(b: &mut CSiftBytes, bytes: &[u8]) {
+    unsafe { sift_bytes_room(b, bytes.len()) }.write_copy_of_slice(bytes);
+    b.len += bytes.len() as u32;
 }
 #[inline]
 pub unsafe fn sift_tslot_bytes(ts: *const CSiftTextSlot, len: *mut u32) -> *const c_char {
@@ -260,7 +240,7 @@ pub unsafe fn sift_dist_cache_seen(cache: *mut c_void, hash: u64, tag: u32, byte
     }
 }
 #[inline]
-pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
+pub unsafe fn sift_rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
     unsafe {
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
             let _ = c_try(|| {
@@ -270,7 +250,7 @@ pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftR
             });
         }
         sift_ht_init_ex(ht, slots, s.wide_key, s.ext_stride, s.ext_dist_off);
-        (*ht).set_inline_ext(s.inline_ext);
+        ht.set_inline_ext(s.inline_ext);
     }
 }
 #[repr(C)]
@@ -287,8 +267,7 @@ pub unsafe fn sift_ht_wide_key(_ht: *const CSiftSaltedHT, slot: *const CSiftAggS
     }
 }
 #[inline]
-pub unsafe fn group_acc_op(a: *const CSiftAggCall) -> u32 {
-    let c = unsafe { &*a };
+pub fn group_acc_op(c: &CSiftAggCall) -> u32 {
     match classify_acc_op(c.kind, c.arg.typid, c.arg.derive, agg_exact_float()) {
         AccOp::None => 0,
         AccOp::Count => 1,
@@ -346,35 +325,25 @@ pub fn fold_error(e: FoldErr) -> sift_host::SiftError {
     }
 }
 #[inline]
-pub unsafe fn group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
-    unsafe { crate::group::dist_tiered::group_dist_live_bytes(&*g) }
+pub unsafe fn group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
+    unsafe { crate::group::dist_tiered::group_dist_live_bytes(g) }
 }
 #[inline]
-pub unsafe fn group_dist_valued(g: *const CSiftAggGroup, slot: u32) -> bool {
+pub unsafe fn group_dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
     unsafe {
         let w = (slot >> 6) as usize;
-        let g = &*g;
         w < (g.dvalued_words as usize) && ((*g.dvalued.add(w) >> (slot & 63)) & 1) != 0
     }
 }
+pub use crate::group::dist_tiered::group_dist_fast;
 #[inline]
-pub unsafe fn group_dist_fast(set: *const CAggSet, k: u32) -> bool {
-    unsafe {
-        let ds = &(*set).dstate;
-        ds.phase == DIST_PHASE_FAST && (ds.tier.is_null() || *ds.tier.add(k as usize) != DIST_TIER_MOVED)
-    }
-}
-#[inline]
-pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
-    unsafe {
-        let e = &*el.cast::<crate::abi::spec::CSiftAggXElem>();
-        for c in 0..(e.ncols.max(0) as usize) {
-            if e.col_leaf[c] == SIFT_AGG_ORD_LEAF {
-                return c as i32;
-            }
+pub fn sift_agg_elem_ord_slot(e: &crate::abi::spec::CSiftAggXElem) -> c_int {
+    for c in 0..(e.ncols.max(0) as usize) {
+        if e.col_leaf[c] == SIFT_AGG_ORD_LEAF {
+            return c as i32;
         }
-        -1
     }
+    -1
 }
 #[inline]
 pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CSiftColCardStats {
@@ -392,13 +361,8 @@ pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CS
     }
 }
 #[inline]
-pub unsafe fn sift_agg_ext_piped(ext: *const CSiftAggExt) -> bool {
-    unsafe {
-        let Some(x) = ext.as_ref() else {
-            return false;
-        };
-        x.ndims > 0 || x.series.lo > 0
-    }
+pub fn sift_agg_ext_piped(ext: Option<&CSiftAggExt>) -> bool {
+    ext.is_some_and(|x| x.ndims > 0 || x.series.lo > 0)
 }
 #[inline]
 pub unsafe fn sift_agg_release_src_cx(src: *mut *mut CSiftAggSource, cx: *mut *mut HostMemCtx) {

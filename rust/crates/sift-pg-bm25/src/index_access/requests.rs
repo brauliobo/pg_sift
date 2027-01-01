@@ -55,8 +55,6 @@ request!(Lexize, bm25_pg_lexize, token: i64, dictionary: i64, length: i64, count
 request!(CacheAction, bm25_pg_cache_action, success: bool, action: i64, kind: i64, count: i64, context: *mut sift_abi::HostMemCtx, name: *mut core::ffi::c_char, callback: *mut u8, release: *mut c_void, reset: *mut c_void, value: u64);
 request!(FormKeys, bm25_pg_form_keys, slot: *mut sift_abi::HostSlot, info: *mut sift_abi::PgIndexInfo, heap: *mut sift_abi::HostRel, estate: *mut c_void, values: *mut u64, nulls: *mut bool);
 request!(ArrayInfo, bm25_pg_array_info, array: *mut u8, datum: u64, element: u64);
-request!(HeapColumns, bm25_pg_heap_columns, standard: bool, keys: i64, count: i64, index: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, attributes: *mut u8, types: *mut u8);
-request!(ReadAttributes, bm25_pg_read_attributes, rows: i64, columns: i64, heap: *mut sift_abi::HostRel, offsets: *mut u8, attributes: *mut u8, types: *mut u8, intlike: *mut c_void, values: *mut u64, status: *mut c_void, slot: *mut sift_abi::HostSlot, block: u64, use_table: bool);
 request!(DocumentSizes, bm25_pg_document_sizes, count: i64, index: *mut sift_abi::HostRel, values: *mut u64, nulls: *mut bool, sizes: *mut u8, columns: *mut u8, output: *mut u8);
 request!(BuildOptions, bm25_pg_build_options, index: *mut sift_abi::HostRel, options: *mut u8);
 request!(RunHome, bm25_pg_run_home, worker: i64, context: *mut sift_abi::HostMemCtx, fileset: *mut u8, home: *mut c_void, shared: *mut u8, budget: u64);

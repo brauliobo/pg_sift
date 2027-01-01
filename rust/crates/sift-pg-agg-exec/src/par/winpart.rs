@@ -1,5 +1,5 @@
 use crate::abi::agg::CSiftWinFuncSpec;
-use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::abi::vec::{SVEC_F64, SVEC_I32, SVEC_I64};
 use crate::c::sift_host_limit_get;
 use crate::win::stream_abi::{
     SIFT_WIN_FRAME_UNBOUNDED, SIFT_WIN_MAX_OFFSET, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_DENSE_RANK,
@@ -538,14 +538,7 @@ fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> b
         if flt {
             *v = CSiftWinVal::from_f64(s.sum_f / (s.count as f64));
         } else {
-            let sum = CSiftI128 { lo: s.sum as u64, hi: (s.sum >> 64) as i64 };
-            *ok = unsafe {
-                sift_win_avg_integer(
-                    crate::win::stream_abi::CWinI128 { lo: sum.lo, hi: sum.hi },
-                    s.count,
-                    core::ptr::from_mut(v).cast(),
-                )
-            };
+            *ok = sift_win_avg_integer(s.sum as i128, s.count, v);
         }
     } else {
         *v = s.mm;

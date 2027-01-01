@@ -135,7 +135,7 @@ pub unsafe fn group_merge_acc_run(
         }
         if is_gen_kind(call.kind) {
             let idx = a.offset_from((&*(*g).spec).calls.as_ptr()) as i32;
-            return c_try(|| agg_gen_combine((*g).r#gen.cast(), idx, d.cast(), s.cast()));
+            return agg_gen_combine(&mut *(*g).r#gen.cast(), idx, dst_c, src_c);
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
@@ -160,7 +160,7 @@ pub unsafe fn group_scan_sink_run(
         grp.dist_budget = 0;
         ca::phase(0)?;
         if !(*g).r#gen.is_null() {
-            c_try(|| agg_gen_unbound((*g).r#gen.cast()))?;
+            c_try(|| agg_gen_unbound(&mut *(*g).r#gen.cast()))?;
         }
         Ok(())
     }

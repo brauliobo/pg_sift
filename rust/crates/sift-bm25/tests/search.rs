@@ -255,7 +255,8 @@ fn keys(sb: u32, rows: &PageMasks) -> impl Iterator<Item = u64> {
 }
 
 fn write(analyzer: &Analyzer, docs: &[(u64, String)], generation: u64, positions: bool) -> (CSiftSegEntry, Pages) {
-    let spec = SegmentSpec { generation, format: 1, positions, k1: 1.2, b: 0.75, fields: 0 };
+    let spec =
+        SegmentSpec { generation, format: 1, positions, k1: 1.2, b: 0.75, fields: 0, attributes: Default::default() };
     let (work, mut words) = (Work::new(64 << 20), DocBagScratch::default());
     let mut buffer = InvertedBuffer::new(&spec, work.budget).unwrap();
     for (key, text) in docs {

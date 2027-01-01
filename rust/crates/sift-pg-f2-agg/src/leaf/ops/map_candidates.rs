@@ -219,11 +219,8 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
         if !pg.result_cx.is_null() {
             pg_mcxt_delete(pg.result_cx);
         }
-        if !pg.val_cache.is_null() {
-            let ccx = (*pg.val_cache).context();
-            if !ccx.is_null() {
-                pg_mcxt_delete(ccx);
-            }
+        if let Some(cache) = pg.val_cache.as_ref() {
+            pg_mcxt_delete(cache.context().as_ptr());
         }
     }
 }

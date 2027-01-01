@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
+use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats, First};
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, Path, PathTarget, PlannerInfo, Query, RelOptInfo, SortGroupClause};
@@ -36,8 +36,8 @@ pub struct FirstExecState {
     pub child: *mut PgNode,
     pub keys: CSiftAggFirstKeys,
     pub cx: *mut sift_abi::HostMemCtx,
-    pub first: *mut PgNode,
-    pub sorted: *mut PgNode,
+    pub first: Option<First>,
+    pub sorted: *mut sift_abi::PgNode,
     pub done: CSiftAggFirstStats,
     pub bound: i32,
     pub emitted: i32,

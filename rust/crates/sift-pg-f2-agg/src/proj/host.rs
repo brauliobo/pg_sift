@@ -34,7 +34,7 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_SLAB};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_agg_exec::f2_proj_pred::{sift_proj_preds_decidable, sift_proj_preds_pass};
+use sift_pg_agg_exec::f2_proj_pred::ProjectionRow;
 use sift_pg_f2_storage::manifest::core_ext_vis::sift_vis_f2_begin;
 use sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_desc;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
@@ -517,6 +517,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
                 s.vm_blk = INVALID_BLOCK_NUMBER;
             }
         }
+        let preds = sift_pg_base::guard::opt_slice(h.preds.cast(), h.npreds.max(0) as usize);
         for r in 0..bv.n() {
             if !(bv.is_live(r) || bv.is_maybe(r)) {
                 continue;
@@ -538,9 +539,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
 
                 *s.row.add(lf) = sift_r3_rs_cell_of_view(&*b.views.add(lf), r as c_int);
             }
-            let pass = sift_proj_preds_pass(h.preds.cast(), h.npreds, s.row)
-                || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row);
-            if pass {
+            if ProjectionRow::new(preds, s.row).accepts() {
                 let mut cr = expr::F2AsRow {
                     callback: crate::common::host_arg(s.fn_cb),
                     context: (s.arg).cast(),

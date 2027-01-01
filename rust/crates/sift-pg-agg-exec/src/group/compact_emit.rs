@@ -4,7 +4,6 @@ use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::consts::{SAGG_AVG, SAGG_SUM};
 use crate::group::compact::{CompactGroups, state_words};
-use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -38,10 +37,7 @@ pub fn compact_key(c: &CompactGroups, at: usize, i: usize) -> Option<i64> {
         let (value, present) = compact_strk_slot_key(&slot[..layout.kw], i, text_key);
         return present.then_some(value);
     }
-    let key = CSiftInlineKey16 { u64s: [slot[0], slot[1] & layout.last_mask] };
-    let mut value = 0;
-    // SAFETY: a key of two inline words was packed by this specification.
-    unsafe { sift_pack_get(c.pack()?, &key, i as c_int, &mut value) }.then_some(value)
+    c.pack()?.unpack([slot[0], slot[1] & layout.last_mask], i)
 }
 /// The text key of the group in the slot `at`, which [`compact_key`] gave the number `id`.
 pub fn compact_text(c: &CompactGroups, at: usize, id: i64) -> &[u8] {
@@ -67,8 +63,8 @@ pub(crate) unsafe fn compact_upsert(
             upsert_batch(ht, &hash, &key, 1, &mut result)?;
             return Ok(result);
         };
-        let buf = &raw mut (*g).kbuf;
-        (*buf).len = 0;
+        let buf = &mut (*g).kbuf;
+        buf.len = 0;
         let mut nulls = 0;
         for i in 0..set.nk as usize {
             let Some(value) = compact_key(c, at, i) else {
@@ -76,13 +72,12 @@ pub(crate) unsafe fn compact_upsert(
                 continue;
             };
             if i == text_key {
-                let text = compact_text(c, at, value);
-                crate::leaf::append_text_key(buf, text.as_ptr(), text.len() as u32)?;
+                crate::leaf::append_text_key(buf, compact_text(c, at, value))?;
             } else {
                 crate::leaf::append_bytes(buf, &value.to_ne_bytes())?;
             }
         }
-        crate::spill::group::insert_wide(ht, &*buf, nulls)
+        crate::spill::group::insert_wide(ht, buf, nulls)
     }
 }
 pub unsafe fn group_compact_bytes(set_raw: *const CAggSet) -> u64 {

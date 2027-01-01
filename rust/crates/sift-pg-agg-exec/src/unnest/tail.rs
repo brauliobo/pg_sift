@@ -3,7 +3,7 @@ use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::{SIFT_AGG_MAX_DERIVE, SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS};
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
 use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::scan::gather::sift_vec_gather;
+use crate::scan::gather::gather_rows;
 use crate::scan::stats::CSiftAggParWorkerStats;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -38,49 +38,38 @@ struct CSiftAggPgExprHead {
     pub slot: *mut sift_abi::HostSlot,
     pub nin: c_int,
 }
-/// Mirror of `SiftUnArith` (`src/agg/two/ffi.h`, `SIFT_AGG_MAX_CASE + 1 == 5`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftUnArithHdr {
-    pub nin: c_int,
-    pub r#in: [c_int; 5],
-    pub f64_flags: [bool; 5],
-}
 /* ---- 1. Direct C-ABI exports for month_shift.c & pairs_host.c (0 C lines!) ---- */
-pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
-    if dim.is_null() {
+pub unsafe fn sift_agg_ldim_keys_unique(d: &CSiftStarDim) -> bool {
+    if d.shape.nkeys == 0 {
+        return d.nrows <= 1;
+    }
+    if d.dense || d.unique_keys {
         return true;
     }
     unsafe {
-        let d = &*dim;
-        if d.shape.nkeys == 0 {
-            return d.nrows <= 1;
-        }
-        if d.dense || d.unique_keys {
-            return true;
-        }
+        let nrows = d.nrows as usize;
         let head = opt_slice(d.head, d.ht_cap as usize);
-        let next = d.next;
-        let null0 = d.null[0];
-        let col0 = d.col[0];
+        let next = opt_slice(d.next, nrows);
+        let null0 = opt_slice(d.null[0], nrows);
+        let col0 = opt_slice(d.col[0], nrows);
         for &h in head {
-            if h == 0 || *next.add((h - 1) as usize) == 0 {
+            if h == 0 || next[(h - 1) as usize] == 0 {
                 continue;
             }
             let mut ra = h;
             while ra != 0 {
                 let a = (ra - 1) as usize;
-                if *null0.add(a) == 0 {
-                    let mut rb = *next.add(a);
+                if null0[a] == 0 {
+                    let mut rb = next[a];
                     while rb != 0 {
                         let b = (rb - 1) as usize;
-                        if *null0.add(b) == 0 && *col0.add(a) == *col0.add(b) {
+                        if null0[b] == 0 && col0[a] == col0[b] {
                             return false;
                         }
-                        rb = *next.add(b);
+                        rb = next[b];
                     }
                 }
-                ra = *next.add(a);
+                ra = next[a];
             }
         }
         true
@@ -133,17 +122,15 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
         di.ncols = e.ncols;
         di.nel = e.nel;
         di.nderive = sp.nderive;
+        let (pgs, pgslots, ariths) = (opt_slice(e.pg, nd), opt_slice(e.pgslot, nd), opt_slice(e.arith, nd));
         for k in 0..nd {
-            let pg = sp.derive[k].kind == SVD_PG_EXPR;
-            if pg {
-                let pge = (*e.pg.add(k)).cast::<CSiftAggPgExprHead>();
-                di.nin[k] = (*pge).nin;
-                di.r#in[k] = *e.pgslot.add(k);
+            if sp.derive[k].kind == SVD_PG_EXPR {
+                let pge = &*pgs[k].cast::<CSiftAggPgExprHead>();
+                di.nin[k] = pge.nin;
+                di.r#in[k] = pgslots[k];
             } else {
-                let ar = e.arith.cast::<CSiftUnArithHdr>().add(k);
-                let ar = &*ar;
-                di.nin[k] = ar.nin;
-                di.r#in[k] = ar.r#in.as_ptr();
+                di.nin[k] = ariths[k].nin;
+                di.r#in[k] = ariths[k].r#in.as_ptr();
             }
         }
     }
@@ -154,8 +141,8 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
 fn col_is_plain_date(c: &CSiftAggCol) -> bool {
     is_plain_date_col(c.derive, c.src, c.attno, c.scale, c.jleaf, c.jtype, c.jsonb_cast, c.jmember, c.jint, c.typid)
 }
-pub unsafe fn sift_rs_un_is_plain_date_col(dc: *const CSiftAggCol) -> bool {
-    unsafe { dc.as_ref().is_some_and(col_is_plain_date) }
+pub fn sift_rs_un_is_plain_date_col(dc: &CSiftAggCol) -> bool {
+    col_is_plain_date(dc)
 }
 pub fn sift_rs_un_single_date_col(cols: &[CSiftAggCol]) -> c_int {
     let mut found: c_int = 0;
@@ -169,23 +156,17 @@ pub fn sift_rs_un_single_date_col(cols: &[CSiftAggCol]) -> c_int {
     }
     found
 }
-pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: c_int) -> c_int {
-    if x.is_null() {
+pub fn sift_rs_un_rdim_iv_pay(xe: &CSiftAggExt, rdim: c_int, attno: c_int) -> c_int {
+    if rdim < 0 || rdim >= xe.ndims || attno < 1 || attno > xe.nrcol || (attno as usize) > xe.rcol.len() {
         return -1;
     }
-    unsafe {
-        let xe = &*x;
-        if rdim < 0 || rdim >= xe.ndims || attno < 1 || attno > xe.nrcol || (attno as usize) > xe.rcol.len() {
-            return -1;
-        }
-        let ic = &xe.rcol[(attno - 1) as usize];
-        let rd = &xe.dim[rdim as usize];
-        let ptype = if ic.slot >= 0 && (ic.slot as usize) < SIFT_STAR_MAX_PAY { rd.ptype[ic.slot as usize] } else { 0 };
-        if rdim_iv_pay_ok(ic.derive, ic.src, ic.dim, rdim, ic.slot, ic.typid, ic.scale, rd.mode, rd.npay, ptype) {
-            ic.slot
-        } else {
-            -1
-        }
+    let ic = &xe.rcol[(attno - 1) as usize];
+    let rd = &xe.dim[rdim as usize];
+    let ptype = if ic.slot >= 0 && (ic.slot as usize) < SIFT_STAR_MAX_PAY { rd.ptype[ic.slot as usize] } else { 0 };
+    if rdim_iv_pay_ok(ic.derive, ic.src, ic.dim, rdim, ic.slot, ic.typid, ic.scale, rd.mode, rd.npay, ptype) {
+        ic.slot
+    } else {
+        -1
     }
 }
 pub fn sift_rs_un_filter_dist_only_notnull(spec: &CSiftAggSpec, fclause_1based: c_int) -> bool {
@@ -193,11 +174,7 @@ pub fn sift_rs_un_filter_dist_only_notnull(spec: &CSiftAggSpec, fclause_1based: 
     let ks: Vec<u32> = spec.calls.iter().map(|a| a.kind).collect();
     filter_dist_only_notnull(fclause_1based, &fcs, &ks)
 }
-pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
-    if x.is_null() {
-        return 0;
-    }
-    let xe = unsafe { &*x };
+pub fn sift_rs_un_ext_elem_slots(xe: &CSiftAggExt) -> u64 {
     let mut mask = 0u64;
     let nr = xe.nrcol.clamp(0, xe.rcol.len() as i32) as usize;
     for rc in &xe.rcol[..nr] {
@@ -284,7 +261,7 @@ pub unsafe fn sift_rs_un_late_elem_mask(e: *const CSiftAggXElem) -> u64 {
         let nc = el.ncols.clamp(0, 64);
         let mut mask = 0u64;
         for i in 0..nc {
-            if sift_agg_elem_late(e, i) {
+            if sift_agg_elem_late(el, i) {
                 mask |= 1u64 << (i as u32);
             }
         }
@@ -323,84 +300,81 @@ pub unsafe fn sift_rs_un_pairs_gather(
         bs,
         m,
     }: SiftRsUnPairsGatherArgs,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nc = ncols.max(0) as usize;
-        let ne = nel.max(0) as usize;
+        let (nc, ne) = (ncols.max(0) as usize, nel.max(0) as usize);
+        let total = nc + ne;
+        let (outs, out_valids, out_datas, facts, elem_s, ptypes) = (
+            opt_slice(out, total),
+            opt_slice(out_valid, total),
+            opt_slice(out_data, total),
+            opt_slice(fact, nc),
+            opt_slice(elems, ne),
+            opt_slice(pipe_types, total),
+        );
         for i in 0..nc {
-            sift_vec_gather(*out.add(i), *out_valid.add(i), *out_data.add(i), fact.add(i), pidx, m);
+            gather_rows(outs[i], out_valids[i], out_datas[i], &facts[i], pidx, m)?;
         }
-        for c in 0..ne {
+        for (c, ev) in elem_s.iter().enumerate() {
             if ((eused >> (c as u32)) & 1) == 0 {
                 continue;
             }
             let s = nc + c;
-            let ev = &*elems.add(c);
-            if ev.ty() == SVEC_DICT32 && !ev.dict_ptr().is_null() && *pipe_types.add(s) == SVEC_STRVIEW {
-                sift_rs_un_gather_dict_strview(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);
+            if ev.ty() == SVEC_DICT32 && !ev.dict_ptr().is_null() && ptypes[s] == SVEC_STRVIEW {
+                sift_rs_un_gather_dict_strview(outs[s], out_valids[s], out_datas[s], ev, eidx, m);
             } else {
-                sift_vec_gather(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);
+                gather_rows(outs[s], out_valids[s], out_datas[s], ev, eidx, m)?;
             }
         }
         sift_rs_un_bs_set_all(bs, m);
     }
+    Ok(())
 }
-pub unsafe fn sift_rs_un_non_attr_slot(
-    c: *const CSiftAggCol,
+pub fn sift_rs_un_non_attr_slot(
+    col: &CSiftAggCol,
     ncols: c_int,
     nel: c_int,
     nderive: c_int,
-    flag_used: *mut bool,
-    eused: *mut bool,
+    flag_used: Option<&mut [bool]>,
+    eused: Option<&mut [bool]>,
 ) -> c_int {
-    if c.is_null() {
-        return -1;
+    if col.src == SAGG_SRC_ATTR
+        && col.derive == 0
+        && col.jleaf == 0
+        && col.attno >= SIFT_AGG_XFLAG_VATT
+        && col.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as i32
+    {
+        let k = col.attno - SIFT_AGG_XFLAG_VATT;
+        if let Some(fu) = flag_used {
+            fu[k as usize] = true;
+        }
+        return ncols + nel + nderive + k;
     }
-    unsafe {
-        let col = &*c;
-        if col.src == SAGG_SRC_ATTR
-            && col.derive == 0
-            && col.jleaf == 0
-            && col.attno >= SIFT_AGG_XFLAG_VATT
-            && col.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as i32
+    if col.derive > 0 {
+        return ncols + nel + col.derive - 1;
+    }
+    if col.src == SAGG_SRC_ELEM {
+        if let Some(eu) = eused
+            && col.slot >= 0
         {
-            let k = col.attno - SIFT_AGG_XFLAG_VATT;
-            if !flag_used.is_null() {
-                *flag_used.add(k as usize) = true;
-            }
-            return ncols + nel + nderive + k;
+            eu[col.slot as usize] = true;
         }
-        if col.derive > 0 {
-            return ncols + nel + col.derive - 1;
-        }
-        if col.src == SAGG_SRC_ELEM {
-            if !eused.is_null() && col.slot >= 0 {
-                *eused.add(col.slot as usize) = true;
-            }
-            return ncols + col.slot;
-        }
-        -1
+        return ncols + col.slot;
     }
+    -1
 }
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */
-pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(stats: *mut CSiftAggScanStats, ws: *const CSiftAggParWorkerStats) {
-    if stats.is_null() || ws.is_null() {
-        return;
-    }
-    unsafe {
-        let st = &mut *stats;
-        let s = &*ws;
-        st.heap_reread_rows = st.heap_reread_rows.wrapping_add(s.heap_reread_rows);
-        st.heap_vet_rows = st.heap_vet_rows.wrapping_add(s.heap_vet_rows);
-        st.heap_rows_dead = st.heap_rows_dead.wrapping_add(s.heap_rows_dead);
-        st.heap_vet_blocks = st.heap_vet_blocks.wrapping_add(s.heap_vet_blocks);
-        st.rows = st.rows.wrapping_add(s.rows_scanned);
-        st.grans = st.grans.wrapping_add(s.grans_scanned);
-        st.grans_pruned_zone = st.grans_pruned_zone.wrapping_add(s.grans_pruned_zone);
-        st.grans_pruned_skip = st.grans_pruned_skip.wrapping_add(s.grans_pruned_skip);
-        st.grans_pruned_dict = st.grans_pruned_dict.wrapping_add(s.grans_pruned_dict);
-        for (dst, &src) in st.heap_vet_why.iter_mut().zip(s.heap_vet_why.iter()) {
-            *dst = dst.wrapping_add(src);
-        }
+pub fn sift_rs_par_accum_worker_to_scan_stats(st: &mut CSiftAggScanStats, s: &CSiftAggParWorkerStats) {
+    st.heap_reread_rows = st.heap_reread_rows.wrapping_add(s.heap_reread_rows);
+    st.heap_vet_rows = st.heap_vet_rows.wrapping_add(s.heap_vet_rows);
+    st.heap_rows_dead = st.heap_rows_dead.wrapping_add(s.heap_rows_dead);
+    st.heap_vet_blocks = st.heap_vet_blocks.wrapping_add(s.heap_vet_blocks);
+    st.rows = st.rows.wrapping_add(s.rows_scanned);
+    st.grans = st.grans.wrapping_add(s.grans_scanned);
+    st.grans_pruned_zone = st.grans_pruned_zone.wrapping_add(s.grans_pruned_zone);
+    st.grans_pruned_skip = st.grans_pruned_skip.wrapping_add(s.grans_pruned_skip);
+    st.grans_pruned_dict = st.grans_pruned_dict.wrapping_add(s.grans_pruned_dict);
+    for (dst, &src) in st.heap_vet_why.iter_mut().zip(s.heap_vet_why.iter()) {
+        *dst = dst.wrapping_add(src);
     }
 }

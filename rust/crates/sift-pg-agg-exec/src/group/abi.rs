@@ -44,14 +44,10 @@ pub struct CSiftMemTracker {
 }
 pub use crate::abi::agg::CSiftTextArena;
 pub use crate::abi::vec::CSiftBytes;
-/// C-ABI mirror of `AggDictSlot` (`src/agg/gen/gen.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CAggDictSlot {
-    pub g: *mut CSiftAggGroup,
-    pub set: *mut CAggSet,
-    pub slot: u32,
-    pub seen: *mut c_void,
+#[derive(Debug)]
+pub(crate) struct DictSlot {
+    pub(crate) seen: Option<crate::leaf::dist::DictCounter>,
     pub mixed: bool,
     pub direct: bool,
     pub direct_n: u64,
@@ -65,11 +61,11 @@ pub struct CAggCodeSlot {
 }
 /// C-ABI mirror of `AggDistState` (`src/agg/gen/gen.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CAggDistState {
     pub phase: u32,
-    pub dist: *mut c_void,
-    pub dict: *mut CAggDictSlot,
+    pub(crate) dist: Option<crate::leaf::dist::DistinctCounter>,
+    pub(crate) dict: *mut DictSlot,
     pub flat: *mut *mut c_void,
     pub flat_moved: *mut bool,
     pub gflat: *mut *mut c_void,
@@ -77,7 +73,7 @@ pub struct CAggDistState {
     pub dpairs: *mut *mut c_void,
     pub tiered: *mut *mut c_void,
     pub fused: *mut *mut c_void,
-    pub fused_spill: *mut *mut c_void,
+    pub(crate) fused_spill: *mut Option<crate::leaf::dist::FusedSpill>,
     pub fused_moved: *mut bool,
 }
 sift_pg_base::from_zeros!(CAggDistState);
@@ -230,7 +226,7 @@ pub struct CSiftAggGroup {
     pub code_cap: u32,
     pub code_epoch_cur: u32,
     pub tx: CSiftTextArena,
-    pub r#gen: *mut c_void,
+    pub r#gen: *mut crate::generic::eval::CAggGen,
     pub bulk: *mut c_void,
     pub frozen: bool,
     pub rows: *mut c_void,

@@ -166,7 +166,7 @@ unsafe fn heap_chunks(
         for c in 0..(u.nel as usize) {
             ev[c] = CSiftVec::from_parts(CSiftVecParts { r#type: u.st[0].etype[c], ..ev[c].parts() })?;
         }
-        let catch_err = !u.stream_rejected.is_null() || { sift_un_fn_late(u.x) };
+        let catch_err = !u.stream_rejected.is_null() || u.x.as_ref().is_some_and(sift_un_fn_late);
         let mut h = CUHeapIter { st: ptr::null(), it: ptr::null_mut(), done: true, _pad: [0; 7] };
         let mut ferr = ptr::null_mut();
         u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr)?;

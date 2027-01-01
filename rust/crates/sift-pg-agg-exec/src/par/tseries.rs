@@ -44,6 +44,14 @@ pub struct CSiftParCol {
 sift_pg_base::from_zeros!(CSiftParCol);
 pub use crate::par::group::CSiftParGroupBatch;
 pub use sift_pg_core::sys::runtime::shm_par::CShmErr as CSiftErr;
+pub(super) fn vector_error(err: &mut CSiftErr, error: sift_host::SiftError) {
+    *err = sift_pg_base::zero::FromZeros::new_zeroed();
+    err.code = sift_pg_core::sys::runtime::arena::SIFT_ERR_CORRUPT;
+    let message = error.to_string();
+    let len = message.len().min(err.msg.len() - 1);
+    err.msg[..len].copy_from_slice(&message.as_bytes()[..len]);
+}
+
 #[inline]
 fn arena_full(a: &CSiftArena, err: &mut CSiftErr) -> bool {
     unsafe {
@@ -93,7 +101,7 @@ unsafe fn bin_column(
             tseries_valid_from_isnull(&isnull_all[at..at + cnt], valid);
             let mut err_row = 0u32;
             let st = {
-                let Ok(in_vec) = CSiftVec::from_parts(CSiftVecParts {
+                let in_vec = match CSiftVec::from_parts(CSiftVecParts {
                     data: c.v.add(at).cast::<u8>().cast_mut(),
                     valid: valid_p,
                     sel: ptr::null_mut(),
@@ -107,8 +115,12 @@ unsafe fn bin_column(
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                }) else {
-                    return ptr::null();
+                }) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        vector_error(err, e);
+                        return ptr::null();
+                    }
                 };
                 sift_datebin_batch(&k.bin, bs, &in_vec, bins_p.add(at), &mut err_row)
             };

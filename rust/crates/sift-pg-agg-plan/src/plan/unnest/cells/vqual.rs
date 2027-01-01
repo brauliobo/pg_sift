@@ -240,12 +240,14 @@ unsafe fn spec_ok(
         if x.is_null() {
             return Ok(false);
         }
-        let dims_ok = if allow_month { filter_dims_f2(x, ldim_out, kdim_out)? } else { sift_agg_cells_filter_dims(x) };
+        let dims_ok =
+            if allow_month { filter_dims_f2(x, ldim_out, kdim_out)? } else { sift_agg_cells_filter_dims(&*x) };
         if !dims_ok {
             return Ok(false);
         }
         if !sift_rs_un_cells_spec_header_ok(
-            spec_ptr,
+            &*x,
+            spec,
             allow_vqual,
             allow_month,
             *kdim_out,
@@ -255,11 +257,11 @@ unsafe fn spec_ok(
         ) {
             return Ok(false);
         }
-        if !spec.vqual.is_null() && !cells_vqual_ok_inner(&*spec_ptr, sift_agg_cells_range_dim(x))? {
+        if !spec.vqual.is_null() && !cells_vqual_ok_inner(&*spec_ptr, sift_agg_cells_range_dim(&*x))? {
             return Ok(false);
         }
-        for j in 0..spec.calls.len() {
-            if !sift_agg_cells_agg_ok(spec_ptr, spec.calls.as_ptr().add(j), allow_month) {
+        for call in spec.calls.iter() {
+            if !sift_agg_cells_agg_ok(&*x, call, allow_month) {
                 return Ok(false);
             }
         }
@@ -269,7 +271,7 @@ unsafe fn spec_ok(
 pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
         let spec = &*spec_ptr;
-        let rdim = if !spec.ext.is_null() { sift_agg_cells_range_dim(spec.ext) } else { -1 };
+        let rdim = spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
         if !spec.ext.is_null() && elem_where_may_raise(PgListRef::from_raw((*spec.ext).elem_where.cast()))? {
             return Ok(true);
         }
@@ -319,7 +321,9 @@ pub unsafe fn sift_agg_elem_filter_only(
         for k in 0..spec.nderive as usize {
             let _ = derive_dims(spec, k, &mut other)?;
         }
-        other |= sift_rs_un_ext_elem_slots(spec.ext);
+        if let Some(ext) = spec.ext.as_ref() {
+            other |= sift_rs_un_ext_elem_slots(ext);
+        }
         let mut f = filter_cols(spec_ptr, false)?;
         while f != 0 {
             let idx = f.trailing_zeros() as usize;
@@ -350,7 +354,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
         if !spec_ok(spec_ptr, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec_ptr)? {
             ok = false;
         }
-        let rdim = if ok { sift_agg_cells_range_dim(spec.ext) } else { -1 };
+        let rdim = if ok { spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim) } else { -1 };
         if ok && kdim >= 0 {
             *dims |= 1u64;
         }

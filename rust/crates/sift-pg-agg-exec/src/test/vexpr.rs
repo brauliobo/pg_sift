@@ -298,7 +298,7 @@ fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i
         Ok((ok, ts_kind))
     }
 }
-pub fn run_vexpr_compiles(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_vexpr_compiles(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let text = fc_string(fcinfo, 0)?;
     let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
     let (ok, _) = compile_vx_text(&text, &mut prog)?;
@@ -321,7 +321,7 @@ fn parse_vx_i128(s: &str) -> (u64, i64) {
     }
     (acc as u64, (acc >> 64) as i64)
 }
-pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
+pub fn run_vexpr(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
         let rsi = init_srf(fcinfo)?;
         let text = fc_string(fcinfo, 0)?;
@@ -342,7 +342,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         let (md, mn) = read_bool_arr(fcinfo, 6)?;
         let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7)?;
         let opt_read = |idx: i32,
-                        f: fn(*mut sift_abi::HostCallInfo, i32) -> TestResult<(Vec<u64>, Vec<bool>)>|
+                        f: fn(&sift_abi::HostCallInfo, i32) -> TestResult<(Vec<u64>, Vec<bool>)>|
          -> TestResult<Option<(Vec<u64>, Vec<bool>)>> {
             let (_, isnull, _) = fc_arg(fcinfo, idx)?;
             if isnull { Ok(None) } else { Ok(Some(f(fcinfo, idx)?)) }
@@ -550,7 +550,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                         row[1] = str_to_text_datum(&txt)?;
                     }
                 }
-                srf_put(rsi.cast(), &row, &rnulls)?;
+                srf_put(rsi, &row, &rnulls)?;
             }
             Ok(())
         })();

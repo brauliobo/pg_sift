@@ -396,7 +396,7 @@ pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> Result<bool, SiftErro
             pg |= node_inspect(q.cast())?.tag == TAG_LIST;
             steps = lappend(steps, q.cast())?;
         }
-        if late && (pg || !sift_rs_un_input_of_joins(p.xseed)) {
+        if late && (pg || !p.xseed.as_ref().map_or(true, sift_rs_un_input_of_joins)) {
             return agg_refused_elem(
                 p,
                 c"a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first",

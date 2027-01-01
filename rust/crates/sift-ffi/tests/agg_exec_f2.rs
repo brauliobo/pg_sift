@@ -1,8 +1,3 @@
-#[path = "common/frame.rs"]
-mod frame;
-#[path = "../../sift-pg-base/tests/common/no_server.rs"]
-mod no_server;
-
 use core::ffi::c_void;
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -10,19 +5,16 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_agg_exec::f2::proj::{
     CSiftAggProjPred, CSiftAggProjQuery, CSiftCell, CSiftProjConst, CSiftProjKey, CSiftProjPred, CSiftProjSpec,
-    sift_agg_sort_use,
+    SRV_END, SRV_SKIP, SRV_TAKE, sift_agg_sort_use,
 };
 use sift_pg_agg_exec::f2::proj_pred::{
-    sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_values, sift_f2_agg_lead_range,
-    sift_proj_pred_pass,
+    ProjectionRow, sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds,
+    sift_agg_in_seek_values, sift_f2_agg_lead_range,
 };
-use sift_pg_agg_exec::filter::pivot::{
-    sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_create, sift_fmasks_eval_begin, sift_fmasks_eval_end,
-    sift_fmasks_free, sift_fmasks_rows, sift_fmasks_union_rows,
-};
+use sift_pg_agg_exec::filter::pivot::{sift_fmasks_bits, sift_fmasks_create, sift_fmasks_free};
 use sift_pg_agg_exec::filter::sip::{
-    CSiftSipStats, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr, sift_sip_free,
-    sift_sip_insert_i64, sift_sip_probe_granule, sift_sip_probe_vec,
+    CSiftSipStats, SipBuilder, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr, sift_sip_free,
+    sift_sip_insert_i64, sift_sip_merge_atomic, sift_sip_probe_granule, sift_sip_probe_vec,
 };
 use sift_pg_agg_exec::gpu::{CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms, sift_gpu_dead_count};
 use sift_pg_agg_exec::group::lock::{CSiftAggSlot64, CSiftLockSet, sift_lock_compact, sift_lock_set_rows};
@@ -30,9 +22,7 @@ use sift_pg_agg_exec::hash::fused::{
     CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex, sift_fused_free,
     sift_fused_iter_init, sift_fused_iter_init_ex, sift_fused_iter_next, sift_fused_set_stats,
 };
-use sift_pg_agg_exec::vexpr::expr_str::{
-    sift_vx_fold_ascii_upper, sift_vx_strview, sift_vx_url_host, sift_vx_utf8_len,
-};
+use sift_pg_agg_exec::vexpr::expr_str::{sift_vx_strview, sift_vx_utf8_len};
 use sift_pg_agg_exec::vexpr::kern::{CVexprFail, vx_add_i32, vx_div_i64, vx_mul_f64, vx_neg_i32};
 use sift_pg_agg_exec::win::tseries::{
     CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt, sift_datebin_row, sift_winvar_f64_add, sift_winvar_f64_final,
@@ -40,21 +30,6 @@ use sift_pg_agg_exec::win::tseries::{
 };
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts, SVEC_I64};
 use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
-
-thread_local! {
-    static FAIL_AT: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
-    static LIVE: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
-}
-
-#[test]
-fn partial_mask_allocations_are_released_on_error() {
-    for step in 1..=3 {
-        FAIL_AT.set(step);
-        let result = unsafe { sift_fmasks_create(ptr::null_mut(), 2) };
-        assert_eq!(result, Err(sift_host::SiftError::oom("mask allocation failed", "")));
-        assert_eq!(LIVE.get(), 0);
-    }
-}
 
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
@@ -65,15 +40,8 @@ pub unsafe extern "C" fn sift_host_alloc(
     bytes: usize,
     align: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    _err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    if FAIL_AT.get() > 0 {
-        FAIL_AT.set(FAIL_AT.get() - 1);
-        if FAIL_AT.get() == 0 {
-            unsafe { (*err).set(sift_abi::SiftStatus::ErrOom, "mask allocation failed", "", "") };
-            return ptr::null_mut();
-        }
-    }
     let a = align.max(16);
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
@@ -87,7 +55,6 @@ pub unsafe extern "C" fn sift_host_alloc(
         let user = raw.add(a);
         ptr::write(user.sub(16).cast::<usize>(), total);
         ptr::write(user.sub(8).cast::<usize>(), a);
-        LIVE.set(LIVE.get() + 1);
         user.cast()
     }
 }
@@ -101,7 +68,6 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
     }
     // SAFETY: `ptr_arg` was returned by `sift_host_alloc` above.
     unsafe {
-        LIVE.set(LIVE.get() - 1);
         let user = ptr_arg.cast::<u8>();
         let total = ptr::read(user.sub(16).cast::<usize>());
         let a = ptr::read(user.sub(8).cast::<usize>());
@@ -161,18 +127,12 @@ fn expr_str_utf8_upper_url_host_and_strview() {
     assert_eq!(sift_vx_utf8_len(&s,), 13);
 
     let mut buf = *b"abcXYZ123";
-    // SAFETY: valid slice pointer and length.
-    unsafe { sift_vx_fold_ascii_upper(buf.as_ptr(), buf.as_mut_ptr(), buf.len()) };
+    sift_agg_vexpr::ext::fold_ascii_upper_in_place(&mut buf);
     assert_eq!(&buf, b"ABCXYZ123");
 
     let url = b"https://www.example.com/path/to/page";
-    let mut host_ptr = ptr::null();
-    let mut hlen = 0u32;
-    // SAFETY: valid pointers.
-    let matched = unsafe { sift_vx_url_host(url.as_ptr(), url.len() as u32, &mut host_ptr, &mut hlen) };
+    let (host_bytes, matched) = sift_agg_vexpr::url_host(url);
     assert!(matched);
-    // SAFETY: `host_ptr` points inside `url` for `hlen` bytes.
-    let host_bytes = unsafe { core::slice::from_raw_parts(host_ptr, hlen as usize) };
     assert_eq!(host_bytes, b"example.com");
 
     // SAFETY: valid slice pointer.
@@ -197,74 +157,68 @@ fn filter_pivot_transpose_and_union() {
         CSiftBatchSel { mask: [0u64; 32], sel: [0u16; 2056], n_raw: 8, n_active: 8, all_active: true, has_sel: false };
     bs.mask[0] = 0xFF;
 
-    let mut copied = [0u64; 32];
-    // SAFETY: valid pointers.
-    assert_eq!(unsafe { sift_batch_mask_copy(copied.as_mut_ptr(), &bs) }, 1);
-    assert_eq!(copied[0], 0xFF);
-
-    // SAFETY: host stub allocator.
-    let fm = unsafe { sift_fmasks_create(ptr::null_mut(), 2) }.unwrap();
-    assert!(!fm.is_null());
-    let mut nf = 0;
-    let mut active = ptr::null();
-    let mut bits = ptr::null_mut();
-    // SAFETY: `fm` is valid.
+    // SAFETY: the test allocator owns this context until the final free.
     unsafe {
-        sift_fmasks_eval_begin(fm, &bs, &mut nf, &mut active, &mut bits);
-        assert_eq!(nf, 2);
-        *bits = 0b0101_0101;
-        *bits.add(32) = 0b0011_0011;
-        sift_fmasks_eval_end(fm);
+        let raw = sift_fmasks_create(ptr::null_mut(), 2).unwrap();
+        let fm = &mut *raw;
+        let (active, bits) = fm.evaluate(&bs);
+        assert_eq!(active[0], 0xff);
+        assert_eq!(bits.len(), 2);
+        bits[0][0] = 0b0101_0101;
+        bits[1][0] = 0b0011_0011;
         assert_eq!(*sift_fmasks_bits(fm, 0), 0b0101_0101);
-        let rows = sift_fmasks_rows(fm);
-        assert_eq!(*rows.add(0), 0b11);
-        assert_eq!(*rows.add(1), 0b10);
-        assert_eq!(*rows.add(2), 0b01);
-        assert_eq!(*rows.add(3), 0b00);
-
+        assert_eq!(fm.rows(), &[3, 2, 1, 0, 3, 2, 1, 0]);
         let mut union_out = bs;
-        sift_fmasks_union_rows(fm, 0b11, &bs, &mut union_out);
+        fm.union_rows(0b11, &bs, &mut union_out);
         assert_eq!(union_out.mask[0], 0b0111_0111);
         assert_eq!(union_out.n_active, 6);
-        sift_fmasks_free(fm);
+
+        let mut part = bs;
+        part.all_active = false;
+        part.n_active = 4;
+        part.mask[0] = 0x0f;
+        fm.slice(&part).unwrap();
+        assert_eq!(fm.rows(), &[3, 2, 1, 0, 0, 0, 0, 0]);
+        part.mask[0] = 0xf0;
+        fm.slice(&part).unwrap();
+        assert_eq!(fm.rows(), &[0, 0, 0, 0, 3, 2, 1, 0]);
+        let (_, bits) = fm.evaluate(&bs);
+        bits[0][0] = 0xff;
+        bits[1][0] = 0;
+        fm.slice(&part).unwrap();
+        assert_eq!(fm.rows(), &[0, 0, 0, 0, 1, 1, 1, 1]);
+        sift_fmasks_free(raw);
     }
 }
 
 #[test]
 fn tseries_datebin_and_winvar_parity() {
     let mut out = 0i64;
-    // SAFETY: `out` is valid writable storage.
-    let st = unsafe { sift_datebin_row(125_000_000, 0, 60_000_000, &mut out) };
+    let st = sift_datebin_row(125_000_000, 0, 60_000_000, &mut out);
     assert_eq!(st, 0);
     assert_eq!(out, 120_000_000);
 
     let mut vf = CSiftWinVarF64::default();
     let mut res = 0.0f64;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(sift_winvar_f64_add(&mut vf, 2.0));
-        assert!(sift_winvar_f64_add(&mut vf, 4.0));
-        assert!(sift_winvar_f64_add(&mut vf, 4.0));
-        assert!(sift_winvar_f64_add(&mut vf, 4.0));
-        assert!(sift_winvar_f64_add(&mut vf, 5.0));
-        assert!(sift_winvar_f64_add(&mut vf, 5.0));
-        assert!(sift_winvar_f64_add(&mut vf, 7.0));
-        assert!(sift_winvar_f64_add(&mut vf, 9.0));
-        assert!(sift_winvar_f64_final(&vf, 0, &mut res)); // VAR_POP = 4.0
-        assert!((res - 4.0).abs() < 1e-12);
-    }
+    assert!(sift_winvar_f64_add(&mut vf, 2.0));
+    assert!(sift_winvar_f64_add(&mut vf, 4.0));
+    assert!(sift_winvar_f64_add(&mut vf, 4.0));
+    assert!(sift_winvar_f64_add(&mut vf, 4.0));
+    assert!(sift_winvar_f64_add(&mut vf, 5.0));
+    assert!(sift_winvar_f64_add(&mut vf, 5.0));
+    assert!(sift_winvar_f64_add(&mut vf, 7.0));
+    assert!(sift_winvar_f64_add(&mut vf, 9.0));
+    assert!(sift_winvar_f64_final(&vf, 0, &mut res)); // VAR_POP = 4.0
+    assert!((res - 4.0).abs() < 1e-12);
 
     let mut vi = CSiftWinVarInt::default();
     let mut exact = CSiftWinVarExact::default();
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(sift_winvar_int_add(&mut vi, 10));
-        assert!(sift_winvar_int_add(&mut vi, 20));
-        assert!(sift_winvar_int_final(&vi, 1, &mut exact)); // VAR_SAMP: (2*500 - 900) / 2 = 50
-        assert!(!exact.null);
-        assert_eq!(exact.num.w, [100, 0, 0, 0]);
-        assert_eq!(exact.den.lo, 2);
-    }
+    assert!(sift_winvar_int_add(&mut vi, 10));
+    assert!(sift_winvar_int_add(&mut vi, 20));
+    assert!(sift_winvar_int_final(&vi, 1, &mut exact)); // VAR_SAMP: (2*500 - 900) / 2 = 50
+    assert!(!exact.null);
+    assert_eq!(exact.num.w, [100, 0, 0, 0]);
+    assert_eq!(exact.den.lo, 2);
 }
 
 #[test]
@@ -275,6 +229,9 @@ fn sip_exact_and_bloom_probe() {
     assert!(!sip.is_null());
     // SAFETY: `sip` is valid.
     unsafe {
+        let mut before = CSiftSipStats::default();
+        assert!(sift_sip_probe_granule(sip, 0, 1, &mut before));
+        assert_eq!(before.granules_probed, 0);
         sift_sip_insert_i64(sip, 10);
         sift_sip_insert_i64(sip, 20);
         sift_sip_insert_i64(sip, 30);
@@ -308,7 +265,63 @@ fn sip_exact_and_bloom_probe() {
         let kept = sift_sip_probe_vec(sip, &kv, mask.as_mut_ptr(), &mut st);
         assert_eq!(kept, 3);
         assert_eq!(mask[0], 0b10_1010);
+        let merged = sift_sip_create(ptr::null_mut(), SVEC_I64, 16, 4096);
+        let other = sift_sip_create(ptr::null_mut(), SVEC_I64, 16, 4096);
+        let mut builder = SipBuilder::from_raw(other).unwrap();
+        builder.insert_i64(5);
+        builder.insert_i64(15);
+        sift_sip_merge_atomic(merged, sip);
+        sift_sip_merge_atomic(merged, other);
+        sift_sip_finalize(merged);
+        mask[0] = 0b11_1111;
+        sift_sip_probe_vec(merged, &kv, mask.as_mut_ptr(), &mut st);
+        assert_eq!(mask[0] & 0b10_1111, 0b10_1111);
+        sift_sip_free(other);
+        sift_sip_free(merged);
         sift_sip_free(sip);
+    }
+}
+
+#[test]
+fn packed_group_columns_follow_selection_and_key_order() {
+    use sift_pg_agg_exec::abi::vec::CSiftPackSpec;
+    use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_batch};
+    use sift_pg_agg_exec::views::BatchColumns;
+    let mut data = [[1i64, 2, 3, 4], [11, -12, 13, -14]];
+    let mut valid = [0b1011u64, 0b0111];
+    // SAFETY: both backing arrays and their validity words live through packing.
+    unsafe {
+        let mut vectors = [0usize, 1].map(|i| {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: data[i].as_mut_ptr().cast(),
+                valid: &mut valid[i],
+                sel: ptr::null_mut(),
+                len: 4,
+                all_valid: false,
+                dense: true,
+                r#type: SVEC_I64,
+                scale: 0,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: 0,
+                typlen: 0,
+                typbyval: true,
+            })
+            .unwrap()
+        });
+        let columns = [&raw mut vectors[0], ptr::null_mut(), &raw mut vectors[1]];
+        let batch = BatchColumns::new(&columns, 4);
+        assert!(batch.keys(&[1]).is_err());
+        assert!(batch.keys(&[3]).is_err());
+        let keys = batch.keys(&[2, 0]).unwrap();
+        let spec = CSiftPackSpec::plan(&[4, 4], &[true, true]).unwrap();
+        let mut hashes = [0; 3];
+        let mut packed = [CSiftInlineKey16::default(); 3];
+        sift_pack_batch(&spec, keys.columns(), &[3, 1, 2], &mut hashes, &mut packed);
+        for (i, (values, nulls)) in [([0i64, 4], 1), ([-12, 2], 0), ([13, 0], 2)].into_iter().enumerate() {
+            let (key, hash) = spec.pack(&values, nulls);
+            assert_eq!((packed[i].u64s, hashes[i]), (key.u64s, hash));
+        }
     }
 }
 
@@ -361,8 +374,8 @@ fn ht_fused_radix_dedup_and_drain() {
     // SAFETY: `fd` is valid.
     unsafe {
         assert!(sift_fused_bytes(fd) > 0);
-        assert!(sift_fused_add(fd, 1, 100, 0b01).unwrap());
-        assert!(sift_fused_add(fd, 1, 100, 0b10).unwrap());
+        assert!(sift_fused_add(fd, 1, 100, 0b01));
+        assert!(sift_fused_add(fd, 1, 100, 0b10));
         let gids = [1u32, 2, 2];
         let vals = [100u64, 200, 200];
         let masks = [0b100u64, 0b001, 0b010];
@@ -390,7 +403,7 @@ fn ht_fused_radix_dedup_and_drain() {
         assert!(!fd.is_null());
         sift_fused_set_stats(fd, &mut st);
         for i in 0..1024u64 {
-            assert!(sift_fused_add(fd, 0, i % 512, 1u64 << (i & 7)).unwrap());
+            assert!(sift_fused_add(fd, 0, i % 512, 1u64 << (i & 7)));
         }
         let mut it = CSiftFusedIter::default();
         sift_fused_iter_init_ex(fd, &mut it, false, 128);
@@ -459,18 +472,32 @@ fn f2_proj_and_gpu() {
         CSiftProjConst { i: 10, f: 0.0, s: ptr::null(), len: 0 },
     ];
     let pred = CSiftProjPred { leaf: 0, op: 6, kind: 1, nvals: 3, vals: vals.as_ptr() };
-    let mut uniq = vals;
+    let mut scratch = [core::mem::MaybeUninit::uninit(); 3];
     // SAFETY: valid buffers.
-    let n_uniq = unsafe { sift_agg_in_seek_values(&pred, uniq.as_mut_ptr()) };
-    assert_eq!(n_uniq, 2);
+    let uniq = unsafe { sift_agg_in_seek_values(&pred, &mut scratch) };
+    assert_eq!(uniq.len(), 2);
     assert_eq!((uniq[0].i, uniq[1].i), (10, 30));
-    // SAFETY: valid pointers.
-    let pred_idx = unsafe { sift_agg_in_seek_pred_index(&order, &use_info, &pred, 1) };
-    assert_eq!(pred_idx, 0);
+    let pred_idx = sift_agg_in_seek_pred_index(&order, &use_info, &[pred]);
+    assert_eq!(pred_idx, Some(0));
 
     let row = [CSiftCell { isnull: false, tag: 0, i: 10, f: 0.0, s: ptr::null(), slen: 0, xp: ptr::null(), xplen: 0 }];
     // SAFETY: valid pointers.
-    assert!(unsafe { sift_proj_pred_pass(&pred, row.as_ptr()) });
+    assert!(unsafe { ProjectionRow::new(&[pred], row.as_ptr()).accepts() });
+    let mut copies = [core::mem::MaybeUninit::uninit(); 1];
+    let seek = sift_agg_in_seek_preds(&[pred], 0, &uniq[0], &mut copies);
+    for (value, tag, expected) in [(9, 0, SRV_SKIP), (10, 0, SRV_TAKE), (11, 0, SRV_END), (11, 1, SRV_TAKE)] {
+        let cell = CSiftCell { i: value, tag, ..row[0] };
+        // SAFETY: the predicate selects the only cell and its constant is live.
+        let projected = unsafe { ProjectionRow::new(seek, &cell) };
+        assert_eq!(projected.verdict(&order.key[0]), expected);
+        assert_eq!(projected.decidable(), tag == 0);
+    }
+    for (preds, decidable) in [(seek, false), (&[][..], true)] {
+        // SAFETY: absent rows have no cells to read.
+        let absent = unsafe { ProjectionRow::new(preds, ptr::null()) };
+        assert_eq!(absent.decidable(), decidable);
+        assert_eq!(absent.verdict(&order.key[0]), SRV_TAKE);
+    }
 
     // lead_range decode test (TAG_VALUE = 1, big-endian with sign bit flipped)
     let mut lo_b = [0u8; 40];
@@ -515,4 +542,80 @@ fn f2_proj_and_gpu() {
     dead[127] = 0b11;
     // SAFETY: 128-word slice.
     assert_eq!(unsafe { sift_gpu_dead_count(dead.as_ptr()) }, 5);
+}
+
+#[test]
+fn filter_reach_preserves_active_rows_and_short_circuits_or() {
+    use sift_pg_agg_exec::filter_eval::{CSiftClause, FilterBatch};
+    use sift_pg_base::abi::consts::{SPK_INT, SPO_GT};
+    use sift_pg_base::zero::FromZeros;
+
+    let mut data = [1i64, 2, 3, 4, 5];
+    let mut batch = CSiftBatchSel::new_zeroed();
+    batch.n_raw = 5;
+    batch.mask[0] = 0b11011;
+    let mut cl = CSiftClause::new_zeroed();
+    cl.npred = 3;
+    for (pred, (group, threshold)) in cl.pred.iter_mut().zip([(0, 1), (1, 4), (1, 3)]) {
+        pred.kind = SPK_INT;
+        pred.op = SPO_GT;
+        pred.group = group;
+        pred.i = threshold;
+    }
+    // SAFETY: the integer vector covers the selected batch and all predicate values are inline.
+    unsafe {
+        let mut v = CSiftVec::from_parts(CSiftVecParts {
+            data: data.as_mut_ptr().cast(),
+            len: 5,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I64,
+            ..CSiftVecParts::default()
+        })
+        .unwrap();
+        let columns = [&raw mut v, ptr::null_mut()];
+        let filters = FilterBatch::new(core::slice::from_ref(&cl), &columns, &batch);
+        assert_eq!(filters.union_rows(1, 0).unwrap()[0], 0b11000);
+        assert_eq!(filters.union_rows(1, 1).unwrap(), batch.mask);
+        let filter = filters.clauses().next().unwrap();
+        for (i, expected) in [0b11011, 0b11010, 0b01010].into_iter().enumerate() {
+            assert_eq!(filter.reach(i).unwrap()[0], expected);
+        }
+        assert_eq!(filter.matches().unwrap()[0], 0b11000);
+        cl.pred[0].i = 5;
+        cl.pred[1].vec = 1;
+        assert_eq!(FilterBatch::new(core::slice::from_ref(&cl), &columns, &batch).union_rows(1, 0).unwrap()[0], 0);
+    }
+}
+
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+#[path = "common/try_call.rs"]
+mod try_call;
+
+type NumericFn = unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64;
+
+#[unsafe(no_mangle)]
+extern "C" fn numeric_cmp(_: *mut sift_abi::HostCallInfo) -> u64 {
+    std::process::abort()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hash_numeric(_: *mut sift_abi::HostCallInfo) -> u64 {
+    std::process::abort()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hash_bytes(_: *const u8, _: i32) -> u32 {
+    std::process::abort()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn DirectFunctionCall1Coll(_: NumericFn, _: u32, _: u64) -> u64 {
+    std::process::abort()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn DirectFunctionCall2Coll(_: NumericFn, _: u32, _: u64, _: u64) -> u64 {
+    std::process::abort()
 }

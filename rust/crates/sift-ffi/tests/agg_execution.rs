@@ -52,10 +52,7 @@ pub extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_free(_ptr: *mut c_void) {}
 
-use sift_pg_agg_exec::distinct::dict_seen::{
-    CSiftDictSrc, sift_dictseen_fits, sift_rs_dictseen_batch, sift_rs_dictseen_count, sift_rs_dictseen_create,
-    sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact, sift_rs_dictseen_next_emit,
-};
+use sift_pg_agg_exec::distinct::dict_seen::{CSiftDictSrc, SiftRsDictSeen, sift_dictseen_fits};
 use sift_pg_agg_exec::distinct::key::{sift_distinct_f64_bits, sift_distinct_type_ok, sift_dkey_datum_type};
 use sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes;
 use sift_pg_agg_exec::f2::prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
@@ -102,9 +99,11 @@ fn gather_width_and_rows() {
     let idx = [3u32, u32::MAX, 1, 0];
     let mut out_vals = [0i64; 4];
     let mut out_valid = [0u64; VEC_WORDS];
+    let mut out = src;
     // SAFETY: all buffers are stack-allocated and valid for 4 elements.
-    let out =
-        unsafe { gather_rows(out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4) }.unwrap();
+    unsafe {
+        gather_rows(&mut out, out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4).unwrap();
+    }
     assert_eq!(out_vals, [40, 0, 20, 10]);
     assert_eq!(out_valid[0], 0b1101);
     assert_eq!(out.len(), 4);
@@ -114,38 +113,30 @@ fn gather_width_and_rows() {
 fn dictseen_pull_emit_cycle() {
     let off = [0u32, 3, 6, 9];
     let bytes = b"fooBarBaz";
-    let src = CSiftDictSrc { gen_id: 7, n: 3, off: off.as_ptr(), bytes: bytes.as_ptr().cast::<c_char>() };
+    let src = CSiftDictSrc { r#gen: 7, n: 3, off: off.as_ptr(), bytes: bytes.as_ptr().cast::<c_char>() };
     // SAFETY: `src` points to valid static dictionary slices.
     assert!(unsafe { sift_dictseen_fits(&src) });
 
-    let d = sift_rs_dictseen_create(1024 * 1024);
-    let codes = [0u32, 2, 0, 1];
-    let take = [0b1011u64]; // rows 0, 1, 3 -> codes 0, 2, 1
-    // SAFETY: `d` is live and all slices match `n_raw = 4`.
-    assert!(unsafe { sift_rs_dictseen_batch(d, &src, codes.as_ptr(), take.as_ptr(), ptr::null(), 4) });
-
-    let mut cnt = 0u64;
-    // SAFETY: `d` and `cnt` are valid.
-    assert!(unsafe { sift_rs_dictseen_exact(d, &mut cnt) });
-    assert_eq!(cnt, 3);
-    // SAFETY: `d` is valid.
-    assert_eq!(unsafe { sift_rs_dictseen_count(d) }, 3);
-
-    // SAFETY: drains all 3 resident strings into pull queue.
-    unsafe { sift_rs_dictseen_drain(d) };
-    let mut drained = Vec::new();
-    let mut p = ptr::null();
-    let mut len = 0u32;
-    // SAFETY: pulls every emitted string from `d`.
-    while unsafe { sift_rs_dictseen_next_emit(d, &mut p, &mut len) } {
-        // SAFETY: `p` is valid for `len` bytes while queue has not been reset.
-        let s = unsafe { core::slice::from_raw_parts(p, len as usize) };
-        drained.push(s.to_vec());
-    }
+    let mut d = SiftRsDictSeen::new(1024 * 1024);
+    let src = unsafe { src.view() }.unwrap();
+    assert!(d.batch(&src, &[0, 2, 0, 1], &[0b1011], None));
+    assert_eq!(d.exact(), Some(3));
+    assert_eq!(d.count(), 3);
+    d.drain();
+    let mut drained = d.pending().map(<[u8]>::to_vec).collect::<Vec<_>>();
     drained.sort();
     assert_eq!(drained, vec![b"Bar".to_vec(), b"Baz".to_vec(), b"foo".to_vec()]);
-    // SAFETY: drops `d` once.
-    unsafe { sift_rs_dictseen_drop(d.cast()) };
+    d.drain();
+    assert_eq!(d.pending().count(), 0);
+
+    let offsets = [0u32, 0, 3, 6];
+    let part = CSiftDictSrc { r#gen: 8, n: 3, off: offsets.as_ptr(), bytes: bytes.as_ptr().cast() };
+    let part = unsafe { part.view() }.unwrap();
+    d.part(&part);
+    d.drain();
+    let mut keys = d.pending().collect::<Vec<_>>();
+    keys.sort();
+    assert_eq!(keys, [b"".as_slice(), b"Bar", b"foo"]);
 }
 
 #[test]
@@ -402,11 +393,12 @@ fn a_compact_table_without_memory_refuses_and_keeps_its_groups() {
 #[test]
 fn invalid_gather_does_not_overwrite_the_previous_batch() {
     let src = CSiftVec::empty_typed(u32::MAX);
+    let mut out = CSiftVec::empty_typed(SVEC_I64);
     let mut valid = [u64::MAX; VEC_WORDS];
     let mut data = [42i64];
     // SAFETY: the only row is a missing row and the destination covers one lane.
     unsafe {
-        assert!(gather_rows(valid.as_mut_ptr(), data.as_mut_ptr().cast(), &src, &u32::MAX, 1).is_err());
+        gather_rows(&mut out, valid.as_mut_ptr(), data.as_mut_ptr().cast(), &src, &u32::MAX, 1).unwrap_err();
     }
     assert_eq!(data, [42]);
     assert_eq!(valid, [u64::MAX; VEC_WORDS]);

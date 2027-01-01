@@ -1,7 +1,7 @@
 use crate::abi::spec::{CSiftAggExt, CSiftAggXCmp, SIFT_AGG_XCMPS};
 use crate::guard::opt_slice;
 
-use crate::scan::gather::sift_vec_gather;
+use crate::scan::gather::gather_rows;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::ops::cmp_to_simd_op;
 use core::ffi::{c_int, c_void};
@@ -34,7 +34,7 @@ unsafe fn eval_cmp_rows(
     lo: u32,
     hi: u32,
     out: &mut [u64],
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ev = &*e;
         let op = cmp_to_simd_op(cmp.op);
@@ -43,7 +43,7 @@ unsafe fn eval_cmp_rows(
             let a = ev.data_mut_ptr().cast::<u8>().add((at as usize) * 8);
             let mut g = CSiftVec::default();
             let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
-            sift_vec_gather(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt);
+            gather_rows(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt)?;
             let mut bits = [0u64; VEC_WORDS];
             let rows = cnt as usize;
             if ev.ty() == SVEC_F64 {
@@ -65,6 +65,7 @@ unsafe fn eval_cmp_rows(
             }
         }
     }
+    Ok(())
 }
 pub unsafe fn eval_keep_cmps(
     buf: &mut RowTestsScratch,
@@ -82,27 +83,29 @@ pub unsafe fn eval_keep_cmps(
         let xt = &x.test[k];
         let ncmps = xt.ncmps.max(0) as usize;
         let par_ptr = if use_par { buf.par.as_ptr() } else { ptr::null() };
-        let apply_cmp_group = |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| {
-            for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
-                let cmp = xt.cmp[c];
-                if cmp.group != target_group {
-                    continue;
+        let apply_cmp_group =
+            |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| -> Result<(), sift_host::SiftError> {
+                for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
+                    let cmp = xt.cmp[c];
+                    if cmp.group != target_group {
+                        continue;
+                    }
+                    let mut arm = core::mem::take(&mut buf.arm);
+                    eval_cmp_rows(buf, &cmp, ev.add(cmp.elem as usize), outer_c, par_ptr, lo, hi, &mut arm)?;
+                    if into_any {
+                        bitset_or_range(&mut buf.any, &arm, lo, hi);
+                    } else {
+                        bitset_and_range(&mut buf.keep, &arm, lo, hi);
+                    }
+                    buf.arm = arm;
                 }
-                let mut arm = core::mem::take(&mut buf.arm);
-                eval_cmp_rows(buf, &cmp, ev.add(cmp.elem as usize), outer_c, par_ptr, lo, hi, &mut arm);
-                if into_any {
-                    bitset_or_range(&mut buf.any, &arm, lo, hi);
-                } else {
-                    bitset_and_range(&mut buf.keep, &arm, lo, hi);
-                }
-                buf.arm = arm;
-            }
-        };
-        apply_cmp_group(buf, 0, false);
+                Ok(())
+            };
+        apply_cmp_group(buf, 0, false)?;
         for g_idx in 0..n_ors {
             bitset_fill_range(&mut buf.any, lo, hi, 0);
             or_arm(g_idx, &mut buf.any)?;
-            apply_cmp_group(buf, g_idx as c_int + 1, true);
+            apply_cmp_group(buf, g_idx as c_int + 1, true)?;
             bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
         }
         Ok(())

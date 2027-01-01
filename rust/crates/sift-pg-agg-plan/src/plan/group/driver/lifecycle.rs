@@ -32,8 +32,7 @@ use sift_pg_agg_exec::common::budget_update;
 use sift_pg_agg_exec::group::dist::sift_rs_group_dist_init;
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
 use sift_pg_agg_exec::leaf::grp_rec_out::{
-    sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_key_datums,
-    sift_rs_group_tlht_next,
+    agg_datum, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_key_datums, sift_rs_group_tlht_next,
 };
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -65,7 +64,7 @@ pub unsafe fn group_new_run(
         sift_rs_group_dist_init(g)?;
         c_try(|| {
             group_filter_init(g);
-            sift_hbytes_init(&raw mut (*g).kbuf, cx);
+            (*g).kbuf = sift_hbytes_init(&*cx);
         })?;
         let original = &*spec;
         let grp = &mut *g;
@@ -108,7 +107,7 @@ pub unsafe fn group_new_run(
             }
         }
         if original.calls.iter().any(|call| matches!(call.kind, 16 | 17)) {
-            (*g).r#gen = c_try(|| agg_gen_new(spec.cast(), cx.cast(), (*g).budget))?.cast();
+            (*g).r#gen = agg_gen_new(original, &*cx, (*g).budget)?;
         }
         if !gk.is_null() {
             let rem = budget.saturating_sub((*g).dist_budget);
@@ -132,11 +131,11 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         sift_rs_group_rows_drain(&mut *g)?;
         host_result!(sift_rs_group_dist_finish(g))?;
         host_result!(sift_rs_group_bulk_settle(&mut *g))?;
-        c_try(|| group_sets_settle(g))?;
+        c_try(|| group_sets_settle(&mut *g))?;
         sift_rs_group_spill_if_over(&mut *g)?;
         sift_rs_group_mem_check(&mut *g, true)?;
         if !(*g).r#gen.is_null() {
-            c_try(|| agg_gen_finish((*g).r#gen.cast(), g.cast()))?;
+            agg_gen_finish(&mut *(*g).r#gen, &mut *g)?;
             sift_rs_group_mem_check(&mut *g, true)?;
         }
         let grp = &mut *g;
@@ -246,7 +245,8 @@ pub(crate) unsafe fn tables_next_inner(
                             ht_ptr = ptr::null();
                             break;
                         }
-                        ht_ptr = sift_rs_group_spill_next(st)?;
+                        sift_rs_group_spill_next(st)?;
+                        ht_ptr = st.out;
                         if ht_ptr.is_null() {
                             break;
                         }
@@ -258,7 +258,7 @@ pub(crate) unsafe fn tables_next_inner(
                     };
                     {
                         st.emit_at += 1;
-                        sift_rs_group_key_datums(grp, st, ht_ptr.cast(), slot, values, isnull, u32::MAX)?;
+                        sift_rs_group_key_datums(grp, st, slot, values, isnull, u32::MAX)?;
                         ht.state(slot).as_ptr().cast::<Acc>()
                     }
                 };
@@ -267,15 +267,9 @@ pub(crate) unsafe fn tables_next_inner(
                     continue;
                 }
                 let mask = st.mask;
-                for j in 0..naggs {
-                    sift_rs_group_agg_datum(
-                        grp,
-                        spec.calls.as_ptr().add(j).cast(),
-                        acc_ptr.add(j).cast(),
-                        mask,
-                        values.add(nkeys + j),
-                        isnull.add(nkeys + j),
-                    )?;
+                let states = sift_pg_base::guard::opt_slice(acc_ptr, naggs);
+                for (j, (call, state)) in spec.calls.iter().zip(states).enumerate() {
+                    (*values.add(nkeys + j), *isnull.add(nkeys + j)) = agg_datum(grp, call, state, mask)?;
                 }
                 return Ok(true);
             }
@@ -326,7 +320,7 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             sift_r3_mcxt_delete(grp.tx.chunks);
         }
         if !grp.r#gen.is_null() {
-            c_try(|| agg_gen_free(grp.r#gen.cast()))?;
+            agg_gen_free(&mut *grp.r#gen)?;
         }
         let grp = &mut *g;
         for set in grp.sets() {

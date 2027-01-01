@@ -177,7 +177,7 @@ unsafe fn fill_dim_batch(
         }
     }
     unsafe {
-        let _ = sift_rs_topn_sort_win_ord(dord.as_mut_ptr(), dn as i32);
+        sift_rs_topn_sort_win_ord(&mut dord[..dn]);
         let mut last_tid = u64::MAX;
         let mut buf: i32 = INVALID_BUFFER;
         let mut cur_blk: u32 = INVALID_BLOCK_NUMBER;
@@ -271,7 +271,7 @@ unsafe fn fill_row_batch(
                 return Ok(0);
             }
             if b.has_fact_heap {
-                let _ = sift_rs_topn_sort_win_ord(fact_ord.as_mut_ptr(), n as i32);
+                sift_rs_topn_sort_win_ord(&mut fact_ord[..n]);
                 for item in fact_ord.iter().take(n) {
                     let (p, source) = (item.pos as usize, item.src);
                     let src = &*sources.add(source as usize);

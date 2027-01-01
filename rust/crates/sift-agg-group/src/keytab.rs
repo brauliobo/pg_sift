@@ -114,7 +114,12 @@ pub const fn compact_str_h32(h: u64) -> u32 {
 #[inline]
 #[must_use]
 pub fn compact_str_tag(bytes: &[u8]) -> u32 {
-    compact_str_h32(hash1(hash_lenpfx(bytes)))
+    let key = if bytes.len() <= 8 {
+        sift_abi::bytes::word_at_le(bytes) ^ (bytes.len() as u64).rotate_right(8)
+    } else {
+        hash_lenpfx(bytes)
+    };
+    compact_str_h32(hash1(key))
 }
 
 /// Hashes a `DICT32` batch into `hashes`, caching computed `h32` tags in `code_ent`.
@@ -152,12 +157,12 @@ pub fn hash_dict32_compact_batch(
 
 /// Finds an existing slot index (`0..cap`) in compact string table `tab` by `(h32, arena_off)`.
 #[must_use]
-pub fn compact_str_find_off(tab: &[u64], mask: u64, cw: usize, cshift: u32, h32: u32, off: u32) -> usize {
+pub fn compact_str_find_off(tab: &[u64], mask: u64, stride: usize, h32: u32, off: u32) -> usize {
     let mut i = u64::from(h32) & mask;
     loop {
-        let base = (i as usize) * 2;
+        let base = (i as usize) * stride;
         let w0 = tab[base];
-        let cnt = tab[base + cw] >> cshift;
+        let cnt = tab[base + 1] >> 32;
         if (w0 as u32) == h32 && ((w0 >> 32) as u32) == off && cnt != 0 {
             return base;
         }
@@ -167,20 +172,13 @@ pub fn compact_str_find_off(tab: &[u64], mask: u64, cw: usize, cshift: u32, h32:
 
 /// Probes compact string table `tab` for `(h32, bytes)`, returning `(slot_word_offset, is_empty)`.
 #[must_use]
-pub fn compact_str_probe(
-    tab: &[u64],
-    mask: u64,
-    cw: usize,
-    cshift: u32,
-    arena: &[u8],
-    h32: u32,
-    bytes: &[u8],
-) -> (usize, bool) {
+#[inline]
+pub fn compact_str_probe(tab: &[u64], mask: u64, stride: usize, arena: &[u8], h32: u32, bytes: &[u8]) -> (usize, bool) {
     let len = bytes.len() as u32;
     let mut i = u64::from(h32) & mask;
     loop {
-        let base = (i as usize) * 2;
-        if (tab[base + cw] >> cshift) == 0 {
+        let base = (i as usize) * stride;
+        if (tab[base + 1] >> 32) == 0 {
             return (base, true);
         }
         let w0 = tab[base];

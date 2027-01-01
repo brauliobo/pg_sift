@@ -23,7 +23,6 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric_export(
         )
     }
 }
-pub use sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_stats;
 pub use sift_pg_agg_exec::compat::execution_kernels::host_shims::sift_agg_scaled_numeric as host_shims_sift_agg_scaled_numeric;
 pub use sift_pg_agg_exec::compat::execution_kernels::leaf::dist::sift_r3_dist_hash_budget;
 pub use sift_pg_agg_exec::compat::execution_kernels::open_scan_ffi::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
@@ -42,9 +41,6 @@ pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
 pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };
-pub unsafe fn sift_agg_first_free(a0: *mut sift_abi::PgNode) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_free(a0.cast()) }
-}
 pub unsafe fn sift_agg_rows_end(a0: NodeOpt<'_>) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.as_ptr().cast()) }
 }

@@ -108,16 +108,7 @@ typedef struct SiftTextArena
 } SiftTextArena;
 #define sift_tarena_resize ((void * (*)(SiftTextArena *ar, void *p, Size room, Size need)) sift_vtbl_agg_exec_host_pg[175])
 typedef int (*SiftTextCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
-typedef struct AggDictSlot
-{
-	struct SiftAggGroup *g;
-	struct AggSet *set;
-	uint32		slot;
-	SiftDictSeen *seen;
-	bool		mixed;			/* some of its strings went to the set of the group, not to seen: the count is that of the two together */
-	bool		direct;			/* what seen holds is all the strings, and direct_n their number */
-	uint64		direct_n;
-} AggDictSlot;
+typedef struct AggDictSlot AggDictSlot;
 typedef struct AggCodeSlot
 {
 	SiftAggSlot64 *slot;

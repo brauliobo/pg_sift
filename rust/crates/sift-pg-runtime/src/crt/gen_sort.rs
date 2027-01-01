@@ -172,7 +172,7 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn keep_f8_result(&mut self, sid: u32, val: f64) -> Result<(), SiftError> {
         let d = executor::float8(f64::from_bits(val.to_bits()))?;
-        gen_keep_result(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), d, false)
+        self.keep_datum_result(sid, d, false)
     }
     fn bsort_next_slot(&mut self) -> Result<Option<u32>, SiftError> {
         if executor::sort_get_slot(self.s.ts.cast(), self.s.get.cast())? == 0 {
@@ -204,7 +204,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
     fn keep_datum_result(&mut self, sid: u32, val: u64, isnull: bool) -> Result<(), SiftError> {
-        gen_keep_result(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), val, isnull)
+        unsafe { gen_keep_result(&mut *self.ag, self.s.ga.cast(), &mut *self.acc_ptr(sid), val, isnull) }
     }
     fn slot_disc_val(&mut self) -> Result<(u64, bool), SiftError> {
         let out = executor::slot_value(self.s.get.cast(), (self.s.base + 1) as u64 as i64)?;
@@ -222,7 +222,7 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
     fn finish_group(&mut self, sid: u32) -> Result<(), SiftError> {
-        gen_final(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid))?;
+        unsafe { gen_final(&mut *self.ag, self.s.ga.cast(), &mut *self.acc_ptr(sid))? };
         let ga_cx = unsafe { (*self.s.ga).cx };
         let _ = unsafe { executor::rescan_expression_context(PgRef::from_raw(ga_cx.cast())) }?;
         Ok(())
@@ -269,9 +269,13 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(false)
     }
     fn advance_current(&mut self, sid: u32) -> Result<(), SiftError> {
-        gen_advance(self.ag.cast(), self.s.ga.cast(), self.acc_ptr(sid), self.args.as_ptr(), self.nulls.as_ptr())?;
-        let tmp = unsafe { (*self.ag).tmp };
-        let _ = executor::reset_expression_context(tmp.cast())?;
+        let tmp = unsafe {
+            let acc = self.acc_ptr(sid);
+            let ag = &mut *self.ag;
+            gen_advance(ag, self.s.ga.cast(), &mut *acc, self.args.as_ptr(), self.nulls.as_ptr())?;
+            ag.tmp
+        };
+        executor::reset_expression_context(tmp.cast())?;
         Ok(())
     }
     fn emit_each_f8(&mut self, sid: u32, val: f64) -> Result<(), SiftError> {

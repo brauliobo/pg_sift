@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_group_mem_check(g: &mut CSiftAggGroup, exact: bool) -> Res
         if g.dist_put.is_some() {
             return Ok(());
         }
-        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut g.mt).cast(), exact)
+        crate::leaf::spill_stream::sift_r3_sp_mem_check(&mut g.mt, exact)
     }
 }
 pub unsafe fn group_spill_own(g: &mut CSiftAggGroup) {
@@ -51,7 +51,7 @@ pub unsafe fn group_spill_own(g: &mut CSiftAggGroup) {
         }
         g.own_recs = true;
         for set in g.sets_mut() {
-            sift_r3_sp_install_own_cbs(ptr::from_mut(set).cast());
+            sift_r3_sp_install_own_cbs(set);
         }
     }
 }
@@ -123,7 +123,6 @@ pub(crate) unsafe fn release_set_text(g: &mut CSiftAggGroup, ht: &CSiftSaltedHT)
     unsafe {
         let calls = &*(*g.spec).calls;
         let offsets = opt_slice(g.off, calls.len());
-        let tx = (&raw mut g.tx).cast();
         for (call, &offset) in calls.iter().zip(offsets) {
             if !is_text_slot(call) {
                 continue;
@@ -132,8 +131,8 @@ pub(crate) unsafe fn release_set_text(g: &mut CSiftAggGroup, ht: &CSiftSaltedHT)
             for s in ht.groups() {
                 let ts = ptr::read_unaligned(ht.state(s)[jo..].as_ptr().cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
-                    crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
-                        tx,
+                    crate::abi::handles::resize_text(
+                        &mut g.tx,
                         core::ptr::with_exposed_provenance_mut(ts.v0 as usize),
                         (ts.pad >> 8) as usize,
                         0,
@@ -174,19 +173,19 @@ pub(crate) unsafe fn native_group_spill_set(
             return Ok(());
         }
         crate::group::dist_ops::group_dist_enter_spill(gp, set)?;
-        let ht: *mut CSiftSaltedHT = &raw mut (*set).ht;
         if !group_dist_groups_in_pairs(&*g, &*set) {
             if (*set).spill.is_null() {
                 crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, &mut *set, io_bgt)?;
             }
-            if g.may_overflow && crate::leaf::spill_stream::sift_r3_sp_ht_any_overflow(g, (*set).mask, ht)? {
+            if g.may_overflow && crate::leaf::spill_stream::sift_r3_sp_ht_any_overflow(g, (*set).mask, &(*set).ht)? {
                 g.spill_overflow = true;
             }
-            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht((*set).spill.cast(), ht)?;
+            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(&*set)?;
         }
-        release_set_text(g, &*ht)?;
+        let ht = &mut (*set).ht;
+        release_set_text(g, ht)?;
         crate::hash::table::sift_ht_clear(ht);
-        crate::hash::table::shrink_to(&mut *ht, cap)?;
+        crate::hash::table::shrink_to(ht, cap)?;
         g.spilled = true;
         Ok(())
     }
@@ -344,7 +343,7 @@ pub unsafe fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), Sift
                     sift_r3_sp_ht_destroy((&raw mut set.ht).cast())?;
                 }
                 if !set.spill.is_null() {
-                    set.it = sift_r3_sp_gspill_iter_begin(set.spill.cast(), iter_budget)?.cast();
+                    sift_r3_sp_gspill_iter_begin(set, iter_budget)?;
                 }
             }
         }
@@ -401,7 +400,7 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
         Ok(bytes)
     }
 }
-pub unsafe fn sift_rs_group_spill_next(set: &mut CAggSet) -> Result<*const CSiftSaltedHT, sift_host::SiftError> {
+pub unsafe fn sift_rs_group_spill_next(set: &mut CAggSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         set.emit_at = 0;
         set.out = if set.it.is_null() {
@@ -409,6 +408,6 @@ pub unsafe fn sift_rs_group_spill_next(set: &mut CAggSet) -> Result<*const CSift
         } else {
             crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(set.it.cast()))?
         };
-        Ok(set.out)
+        Ok(())
     }
 }

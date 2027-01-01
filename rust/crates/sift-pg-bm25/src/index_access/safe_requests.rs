@@ -4,7 +4,9 @@ use crate::SiftSegEntry;
 use crate::index_access::host::system::Bm25aIndexInfo;
 use crate::seg_abi::SIFT_ATTR_MAXCOLS;
 use core::ffi::{CStr, c_char, c_int};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use core::marker::PhantomData;
+use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
+use sift_bm25::segment::attributes::AttributeState;
 use sift_host::SiftError;
 use std::ffi::CString;
 
@@ -21,6 +23,31 @@ pub(super) use fields;
 fields!(bool, i64, u64, &HostRel, &c_char, Option<&c_char>, Option<&SiftSegEntry>, &mut Bm25aIndexInfo);
 fields!(&mut [u32; SIFT_ATTR_MAXCOLS], &mut [i16; SIFT_ATTR_MAXCOLS]);
 fields!(&mut [u32; MAX_LISTED_INDEXES]);
+
+/// The start of a slice, for C. Its length goes in another field.
+#[repr(transparent)]
+struct Items<'a, T>(*const T, PhantomData<&'a [T]>);
+impl<'a, T> Items<'a, T> {
+    const fn of(items: &'a [T]) -> Self {
+        Self(items.as_ptr(), PhantomData)
+    }
+}
+#[repr(transparent)]
+struct ItemsMut<'a, T>(*mut T, PhantomData<&'a mut [T]>);
+impl<'a, T> ItemsMut<'a, T> {
+    const fn of(items: &'a mut [T]) -> Self {
+        Self(items.as_mut_ptr(), PhantomData)
+    }
+}
+fields!(
+    Items<'_, bool>,
+    Items<'_, u16>,
+    Items<'_, i16>,
+    Items<'_, u32>,
+    ItemsMut<'_, i64>,
+    ItemsMut<'_, AttributeState>
+);
+fields!(Option<&HostSlot>);
 
 macro_rules! safe_request {
     ($name:ident $(<$life:lifetime>)?, $call:ident, $($field:ident : $ty:ty),+) => {
@@ -94,15 +121,56 @@ pub(crate) fn index_info(relation: &HostRel) -> Result<Bm25aIndexInfo, SiftError
 safe_request!(IncludedColumns<'a>, bm25_pg_included_columns, keys: i64, count: i64, index: &'a HostRel,
     types: &'a mut [u32; SIFT_ATTR_MAXCOLS], attributes: &'a mut [i16; SIFT_ATTR_MAXCOLS]);
 /// The columns that an index stores beside its keys.
+#[derive(Debug)]
 pub(crate) struct StoredColumns {
     pub count: usize,
     pub types: [u32; SIFT_ATTR_MAXCOLS],
+    /// Their numbers in the table.
+    pub attributes: [i16; SIFT_ATTR_MAXCOLS],
 }
 pub(crate) fn stored_columns(index: &HostRel) -> Result<StoredColumns, SiftError> {
     let (mut types, mut attributes) = ([0; SIFT_ATTR_MAXCOLS], [0; SIFT_ATTR_MAXCOLS]);
     let request = IncludedColumns { keys: 0, count: 0, index, types: &mut types, attributes: &mut attributes };
     let count = request.run()?.count as usize;
-    Ok(StoredColumns { count, types })
+    Ok(StoredColumns { count, types, attributes })
+}
+
+safe_request!(ReadAttributes<'a>, bm25_pg_read_attributes, rows: i64, columns: i64, heap: &'a HostRel,
+    offsets: Items<'a, u16>, attributes: Items<'a, i16>, types: Items<'a, u32>, intlike: Items<'a, bool>,
+    values: ItemsMut<'a, i64>, status: ItemsMut<'a, AttributeState>, slot: Option<&'a HostSlot>, block: u64,
+    use_table: bool);
+/// Reads `columns` of the rows at `offsets` of a page: all rows of a column, then the next. Only `integers` are read.
+/// A table that is not a heap needs a `slot` of its kind.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_attributes(
+    heap: &HostRel,
+    slot: Option<&HostSlot>,
+    columns: &StoredColumns,
+    integers: &[bool; SIFT_ATTR_MAXCOLS],
+    block: u32,
+    offsets: &[u16],
+    values: &mut [i64],
+    states: &mut [AttributeState],
+) -> Result<(), SiftError> {
+    let cells = offsets.len() * columns.count;
+    if columns.count > SIFT_ATTR_MAXCOLS || values.len() != cells || states.len() != cells {
+        return Err(SiftError::invariant("sift: no room for the stored columns of a page"));
+    }
+    let request = ReadAttributes {
+        rows: offsets.len() as i64,
+        columns: columns.count as i64,
+        heap,
+        offsets: Items::of(offsets),
+        attributes: Items::of(&columns.attributes),
+        types: Items::of(&columns.types),
+        intlike: Items::of(integers),
+        values: ItemsMut::of(values),
+        status: ItemsMut::of(states),
+        slot,
+        block: block.into(),
+        use_table: slot.is_some(),
+    };
+    request.run().map(drop)
 }
 
 safe_request!(CheckHeap<'a>, bm25_pg_check_heap, heap: &'a HostRel);

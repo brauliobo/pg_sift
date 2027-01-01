@@ -630,15 +630,16 @@ unsafe fn run_one_cohort(
             }
             if !cov.is_null() && nstream > 0 && nstream <= 32 {
                 let c = &mut *cov.cast::<CSiftTwoCoverage>();
-                let _ = sift_rs_two_remap_cov_masks(
-                    c.entries,
-                    c.nentries,
+                let ents = crate::guard::opt_slice_mut(c.entries, c.nentries.max(0) as usize);
+                if let Some((all_mask, partial)) = sift_rs_two_remap_cov_masks(
+                    ents,
                     opt_slice(stream_pos.as_ptr(), (ncohort as c_int).max(0) as usize),
                     ncohort as c_int,
                     nstream,
-                    &mut c.all_arms_mask,
-                    &mut c.partial_arms,
-                );
+                ) {
+                    c.all_arms_mask = all_mask;
+                    c.partial_arms = partial;
+                }
             }
             let sf = c_try(|| {
                 sift_cohort_stream(

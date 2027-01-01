@@ -289,8 +289,8 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
             at += 1;
         }
         if at as i32 == el.ncols {
-            let leaf = if el.group_leaf >= 0 {
-                sift_agg_unnest_member_leaf(&p.leaves, el.attno, el.group_leaf, name)
+            let leaf = if el.group_leaf >= 0 && !name.is_null() {
+                sift_agg_unnest_member_leaf(&p.leaves, el.attno, el.group_leaf, core::ffi::CStr::from_ptr(name))
             } else {
                 -1
             };

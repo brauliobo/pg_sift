@@ -203,8 +203,14 @@ pub use crate::abi::handles::sift_host_realloc_huge;
 #[cfg(not(feature = "host-pg"))]
 pub use sift_pg_base::abi::externs::{sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(feature = "host-pg")]
-pub fn write_err_buf(err: *mut SiftErrBuf, status: SiftStatus, msg: &str, detail: Option<&str>, hint: Option<&str>) {
-    if let Some(eb) = unsafe { err.as_mut() } {
+pub fn write_err_buf(
+    err: Option<&mut SiftErrBuf>,
+    status: SiftStatus,
+    msg: &str,
+    detail: Option<&str>,
+    hint: Option<&str>,
+) {
+    if let Some(eb) = err {
         eb.set(status, msg, detail.unwrap_or(""), hint.unwrap_or(""));
     }
 }

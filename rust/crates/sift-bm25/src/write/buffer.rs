@@ -10,7 +10,8 @@ use crate::inv_buf::InvTermInput;
 use crate::inv_driver::{InvDriver, InvHost, POOL_MAX_BLOCKS};
 use crate::seg_abi_consts::SIFT_SEGFMT_F21;
 use crate::seg_read_plan::sift_rs_seg_postings;
-use crate::segment::batch::DocBatch;
+use crate::segment::attributes::AttributeLayout;
+use crate::segment::batch::{AttributeBatch, DocBatch};
 
 const BUDGET_MAX: usize = 2 << 30;
 
@@ -27,6 +28,7 @@ pub enum Added {
 pub struct InvertedBuffer {
     driver: InvDriver,
     largest: u64,
+    attributes: AttributeLayout,
 }
 
 impl InvertedBuffer {
@@ -37,7 +39,14 @@ impl InvertedBuffer {
         let mut driver = InvDriver::new(budget, spec.positions, postings, largest, POOL_MAX_BLOCKS);
         driver.set_f21(large, postings, largest);
         driver.set_fields(spec.fields as i32)?;
-        Ok(Self { driver, largest })
+        Ok(Self { driver, largest, attributes: AttributeLayout::default() })
+    }
+
+    /// Lets the documents of an empty buffer bring the values of their stored columns.
+    pub fn with_attributes(mut self, layout: AttributeLayout) -> Result<Self, SiftError> {
+        self.driver.set_attrs(layout.columns() as u16)?;
+        self.attributes = layout;
+        Ok(self)
     }
 
     pub const fn is_empty(&self) -> bool {
@@ -46,11 +55,36 @@ impl InvertedBuffer {
 
     /// Adds a document of `length` words. An empty buffer takes a document of any size.
     pub fn add(&mut self, key: u64, terms: &mut [InvTermInput<'_>], length: u32) -> Result<Added, SiftError> {
+        self.add_with_attributes(key, terms, length, &[], 0)
+    }
+
+    /// Adds a document with a value for each stored column. A bit in `nulls` says that there is none.
+    pub fn add_with_attributes(
+        &mut self,
+        key: u64,
+        terms: &mut [InvTermInput<'_>],
+        length: u32,
+        values: &[i64],
+        nulls: u8,
+    ) -> Result<Added, SiftError> {
+        if values.len() != self.attributes.columns() {
+            return Err(SiftError::invariant("sift: a document without a value for each stored column"));
+        }
         if !self.is_empty() && (self.driver.is_full(POOL_MAX_BLOCKS, u32::MAX, self.largest) || !self.fits(terms)) {
             return Ok(Added::Full);
         }
         self.driver.resolve_only(terms);
-        self.driver.add_attrs(&mut Unlimited, key, terms, length, &[], 0, POOL_MAX_BLOCKS, u32::MAX, self.largest)?;
+        self.driver.add_attrs(
+            &mut Unlimited,
+            key,
+            terms,
+            length,
+            values,
+            nulls,
+            POOL_MAX_BLOCKS,
+            u32::MAX,
+            self.largest,
+        )?;
         Ok(Added::Yes)
     }
 
@@ -61,27 +95,35 @@ impl InvertedBuffer {
         spec: SegmentSpec,
         work: &W,
     ) -> Result<(CSiftSegEntry, K), SiftError> {
-        let mut writer = SegmentWriter::new(sink, spec, work)?;
-        self.write_to(SegmentOutput::new(&mut writer, work.budget()), work)?;
-        writer.finish()
+        self.driver.write_to_segment(sink, spec, work)
     }
 
     /// Writes the documents as a run and empties the buffer.
     pub fn spill<W: Workspace>(&mut self, work: &W) -> Result<Run<W::Spool>, SiftError> {
-        let info = RunInfo { docs: u64::from(self.driver.ndocs), fields: self.driver.nf as usize };
-        let out = self.write_to(RunOutput::new(work.run()?, info.fields, work.budget()), work)?;
-        Ok(Run { info, bytes: out.finish()? })
-    }
-
-    fn write_to<O: Output, W: Workspace>(&mut self, out: O, work: &W) -> Result<O, SiftError> {
-        let mut sorted = Sorted { out, work };
+        let fields = self.driver.nf as usize;
+        let info = RunInfo { docs: u64::from(self.driver.ndocs), fields, attributes: self.attributes };
+        let mut sorted = Sorted { out: RunOutput::new(work.run()?, info, work.budget()), work };
         self.driver.write_segment(&mut sorted)?;
-        Ok(sorted.out)
+        Ok(Run { info, bytes: sorted.out.finish()? })
     }
 
     fn fits(&self, terms: &[InvTermInput<'_>]) -> bool {
         let text = terms.iter().map(|t| t.term.len() + t.pos.map_or(0, <[u8]>::len)).sum();
         self.driver.fits(terms.len() as i32, text, POOL_MAX_BLOCKS)
+    }
+}
+
+impl InvDriver {
+    /// Writes a build buffer with its existing admission budget and term references.
+    pub fn write_to_segment<K: PageSink, W: Workspace>(
+        &mut self,
+        sink: K,
+        spec: SegmentSpec,
+        work: &W,
+    ) -> Result<(CSiftSegEntry, K), SiftError> {
+        let mut writer = SegmentWriter::new(sink, spec, work)?;
+        self.write_segment(&mut Sorted { out: SegmentOutput::new(&mut writer, work.budget()), work })?;
+        writer.finish()
     }
 }
 
@@ -106,10 +148,11 @@ impl<O: Output, W: Workspace> InvHost for Sorted<'_, O, W> {
         keys: &[u64],
         dl: &[u16],
         fdl: Option<&[u16]>,
-        _attrs: Option<&[i64]>,
-        _nulls: Option<&[u8]>,
+        attrs: Option<&[i64]>,
+        nulls: Option<&[u8]>,
     ) -> Result<(), SiftError> {
-        self.out.docs(&DocBatch { keys, lengths: dl, field_lengths: fdl.unwrap_or_default() })
+        let attributes = attrs.zip(nulls).map(|(values, nulls)| AttributeBatch { values, nulls });
+        self.out.docs(&DocBatch { keys, lengths: dl, field_lengths: fdl.unwrap_or_default(), attributes })
     }
 
     fn segw_begin_term(&mut self, term: &[u8], df: u32, haspos: bool) -> Result<(), SiftError> {

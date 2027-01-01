@@ -1,9 +1,9 @@
 use crate::abi::vec::{CSiftI128, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::win::datebin::{
-    CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal,
-    SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_RANK, SWX_ROW_NUMBER, SWX_SUM,
-    SWX_VAR_POP, sift_numavg_exact,
+    CSiftWinVarF64, CSiftWinVarInt, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats, CSiftWinxVal, SWX_AVG, SWX_COUNT,
+    SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_RANK, SWX_ROW_NUMBER, SWX_SUM, SWX_VAR_POP,
+    sift_numavg_exact,
 };
 use crate::win::tseries::{sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final};
 use core::mem::size_of;
@@ -52,11 +52,7 @@ pub struct WinxState {
     have_first: bool,
     pub ring: Vec<WinxCell>,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct WinxKey {
-    value: i64,
-    null: bool,
-}
+pub type WinxKey = Option<i64>;
 #[inline]
 pub const fn winx_has_cell(k: u32) -> bool {
     k == SWX_LAG || k == SWX_LEAD
@@ -90,17 +86,11 @@ pub fn sift_winx_lead_fits(spec: &CSiftWinxSpec) -> bool {
 }
 #[derive(Debug)]
 pub struct RsWinx {
-    pub n_part: usize,
-    pub n_ord: usize,
     pub range_frame: bool,
     pub max_pending: u64,
     pub funcs: Vec<CSiftWinxFunc>,
     pub st: CSiftWinxStats,
-    pub batch_part: Vec<*const CSiftVec>,
-    pub batch_ord: Vec<*const CSiftVec>,
-    pub batch_arg: Vec<*const CSiftVec>,
-    pub batch_filter: Vec<*const u64>,
-    pub batch: CSiftWinxBatch,
+    pub batch_filter: Vec<[u64; sift_vec::VEC_WORDS]>,
     pub pos: u32,
     pub eof: bool,
     pub have_prev: bool,
@@ -136,18 +126,16 @@ pub struct RsWinx {
 }
 impl RsWinx {
     #[inline]
-    unsafe fn vec_i64(v_ptr: *const CSiftVec, r: usize) -> Option<i64> {
+    pub(super) unsafe fn vec_i64(v: &CSiftVec, r: usize) -> Option<i64> {
         unsafe {
-            let v = &*v_ptr;
             if !crate::common::vec_is_valid(v, r) {
                 return None;
             }
             Some(v.int_at(r))
         }
     }
-    unsafe fn cell_at(arg_type: u32, v_ptr: *const CSiftVec, r: usize) -> WinxCell {
+    fn cell_at(arg_type: u32, v: &CSiftVec, r: usize) -> WinxCell {
         unsafe {
-            let v = &*v_ptr;
             if crate::common::vec_is_nan(v, r) {
                 return WinxCell { nan: true, ..WinxCell::default() };
             }
@@ -216,9 +204,9 @@ impl RsWinx {
                 v.null = s.n + s.nans < if is_sample { 2 } else { 1 };
                 v.nan = !v.null;
             } else if fn_spec.arg_type == SVEC_F64 {
-                v.null = !unsafe { sift_winvar_f64_final(&raw const s.vf, vk, &mut v.f) };
+                v.null = !sift_winvar_f64_final(&s.vf, vk, &mut v.f);
             } else {
-                let fits = unsafe { sift_winvar_int_final(&raw const s.vi, vk, &raw mut v.var) };
+                let fits = sift_winvar_int_final(&s.vi, vk, &mut v.var);
                 if !fits {
                     return Err(range_error("window: the variance of more rows than 256 bits hold"));
                 }
@@ -268,7 +256,7 @@ impl RsWinx {
         }
         Ok(v)
     }
-    pub unsafe fn row_fold(&mut self, r: usize) -> Result<(), SiftError> {
+    pub(super) fn row_fold(&mut self, r: usize, cols: &[CSiftVec], args: &[i32]) -> Result<(), SiftError> {
         unsafe {
             let nf = self.funcs.len();
             for f in 0..nf {
@@ -278,15 +266,14 @@ impl RsWinx {
                 }
                 if fn_spec.kind == SWX_FIRST_VALUE {
                     if !self.fs[f].have_first {
-                        self.fs[f].first = Self::cell_at(fn_spec.arg_type, self.batch_arg[f], r);
+                        self.fs[f].first = Self::cell_at(fn_spec.arg_type, &cols[args[f] as usize], r);
                         self.fs[f].have_first = true;
                         self.fs[f].dirty = true;
                     }
                     continue;
                 }
                 if fn_spec.filter >= 0 {
-                    let fbits = self.batch_filter[fn_spec.filter as usize];
-                    let word = *fbits.add(r >> 6);
+                    let word = self.batch_filter[fn_spec.filter as usize][r >> 6];
                     if ((word >> (r & 63)) & 1) == 0 {
                         continue;
                     }
@@ -296,7 +283,7 @@ impl RsWinx {
                     self.fs[f].dirty = true;
                     continue;
                 }
-                let v = &*self.batch_arg[f];
+                let v = &cols[args[f] as usize];
                 if crate::common::vec_is_nan(v, r) {
                     self.fs[f].nans += 1;
                     self.fs[f].dirty = true;
@@ -317,7 +304,7 @@ impl RsWinx {
                     SVEC_F64 => {
                         let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r));
                         if winx_is_var(fn_spec.kind) {
-                            if !sift_winvar_f64_add(&raw mut s.vf, x) {
+                            if !sift_winvar_f64_add(&mut s.vf, x) {
                                 return Err(range_error("value out of range: overflow"));
                             }
                         } else if is_sum && s.n == 0 {
@@ -342,7 +329,7 @@ impl RsWinx {
                     _ => {
                         let x = v.int_at(r);
                         if winx_is_var(fn_spec.kind) {
-                            if !sift_winvar_int_add(&raw mut s.vi, x) {
+                            if !sift_winvar_int_add(&mut s.vi, x) {
                                 return Err(range_error("window: the sum of squares needs more than 256 bits"));
                             }
                         } else if is_sum {
@@ -358,7 +345,7 @@ impl RsWinx {
             Ok(())
         }
     }
-    pub unsafe fn row_cells(&mut self, r: usize) {
+    pub(super) fn row_cells(&mut self, r: usize, cols: &[CSiftVec], args: &[i32]) {
         let j = self.part_idx - 1;
         let nf = self.funcs.len();
         for f in 0..nf {
@@ -367,7 +354,7 @@ impl RsWinx {
                 continue;
             }
             let cidx = self.cell_of_func[f].max(0) as usize;
-            let own = unsafe { Self::cell_at(fn_spec.arg_type, self.batch_arg[f], r) };
+            let own = Self::cell_at(fn_spec.arg_type, &cols[args[f] as usize], r);
             if fn_spec.kind == SWX_LEAD || fn_spec.offset == 0 {
                 self.cells[cidx] = own;
             } else {
@@ -558,29 +545,12 @@ impl RsWinx {
         self.dense = 1;
         self.st.partitions += 1;
     }
-    pub unsafe fn keys_match(vecs: &[*const CSiftVec], prev: &[WinxKey], r: usize) -> bool {
-        for (k, &vp) in vecs.iter().enumerate() {
-            match unsafe { Self::vec_i64(vp, r) } {
-                None => {
-                    if !prev[k].null {
-                        return false;
-                    }
-                }
-                Some(val) => {
-                    if prev[k].null || val != prev[k].value {
-                        return false;
-                    }
-                }
-            }
-        }
-        true
+    pub(super) fn keys_match(keys: impl Iterator<Item = WinxKey>, prev: &[WinxKey]) -> bool {
+        keys.eq(prev.iter().copied())
     }
-    pub unsafe fn read_keys(vecs: &[*const CSiftVec], dst: &mut [WinxKey], r: usize) {
-        for (k, &vp) in vecs.iter().enumerate() {
-            match unsafe { Self::vec_i64(vp, r) } {
-                None => dst[k] = WinxKey { value: 0, null: true },
-                Some(val) => dst[k] = WinxKey { value: val, null: false },
-            }
+    pub(super) fn read_keys(keys: impl Iterator<Item = WinxKey>, dst: &mut [WinxKey]) {
+        for (slot, key) in dst.iter_mut().zip(keys) {
+            *slot = key;
         }
     }
 }

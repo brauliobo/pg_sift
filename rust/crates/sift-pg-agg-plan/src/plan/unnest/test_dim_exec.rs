@@ -1,7 +1,7 @@
 use crate::abi::consts::SSC_STR;
 use crate::hooks::{
-    SiftRsUnDimFilterOnArgs, agg_class_of_oid, sift_gather_width, sift_rs_un_dim_apply_res, sift_rs_un_dim_filter_on,
-    sift_rs_un_dim_pay_vec_type, sift_vec_gather,
+    SiftRsUnDimFilterOnArgs, agg_class_of_oid, gather_rows, sift_gather_width, sift_rs_un_dim_apply_res,
+    sift_rs_un_dim_filter_on, sift_rs_un_dim_pay_vec_type,
 };
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::CSiftStarProbe;
@@ -400,7 +400,7 @@ pub unsafe fn dim_test_bind_inner(
 }
 
 #[inline]
-unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
+unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) -> Result<(), SiftError> {
     // SAFETY: caller ensures `src` buffers cover `[at..at + cnt)`.
     unsafe {
         let mut parts = src.parts();
@@ -411,10 +411,9 @@ unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
             parts.valid = parts.valid.add((at / 64) as usize);
         }
         parts.len = cnt as u16;
-        if let Ok(v) = CSiftVec::from_parts(parts) {
-            *dst = v;
-        }
+        *dst = CSiftVec::from_parts(parts)?;
     }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -430,9 +429,9 @@ unsafe fn gather_star_col(
     pdata: NodeOpt<'_>,
     pvalid: &mut [u64],
     out: &mut CSiftVec,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+        *out = CSiftVec::from_parts(CSiftVecParts {
             data: pdata.as_ptr().cast(),
             valid: pvalid.as_mut_ptr(),
             len: cnt as u16,
@@ -442,13 +441,11 @@ unsafe fn gather_star_col(
             typlen,
             typbyval,
             ..Default::default()
-        }) {
-            *out = v;
-        }
+        })?;
         if dim.is_null() || ((*dim).nrows == 0 && (*dim).lazy.is_null()) || matches.is_empty() {
             let fill_len = SIFT_VEC_WORDS.min(pvalid.len());
             pvalid[..fill_len].fill(0);
-            return;
+            return Ok(());
         }
         if ptype == SVEC_STRVIEW {
             sift_star_gather_str(
@@ -476,6 +473,7 @@ unsafe fn gather_star_col(
             );
         }
     }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -493,7 +491,7 @@ unsafe fn gather_bound_fact_col(
         return Err(SiftError::invariant(msg.to_owned()));
     }
     // SAFETY: `slot >= 0`, `col` holds `slot + 1` vectors, `gdata`/`gvalid`/`idx` are valid for `cnt`.
-    unsafe { sift_vec_gather(out, gvalid.as_mut_ptr(), gdata.as_ptr().cast(), col.add(slot as usize), idx, cnt) };
+    unsafe { gather_rows(out, gvalid.as_mut_ptr(), gdata.as_ptr().cast(), col.add(slot as usize), idx, cnt)? };
     Ok(())
 }
 
@@ -578,16 +576,16 @@ unsafe fn eval_pred(
         for i in 0..nin as usize {
             let c = &pr.col[i];
             if c.src == SAGG_SRC_ELEM {
-                slice_vec(&mut iv[i], &crate::guard::opt_slice(ev, c.slot as usize + 1)[c.slot as usize], at, cnt);
+                slice_vec(&mut iv[i], &crate::guard::opt_slice(ev, c.slot as usize + 1)[c.slot as usize], at, cnt)?;
             } else if c.src == SAGG_SRC_ATTR {
-                sift_vec_gather(
+                gather_rows(
                     &mut iv[i],
                     pr.gvalid[i].as_mut_ptr(),
                     pr.gdata[i].cast(),
                     col.add(pr.attr_slot[i] as usize),
                     idx,
                     cnt,
-                );
+                )?;
             } else {
                 let (sd, sm) = dim_and_match(x, dr, star, mdims, c.dim)?;
                 gather_star_col(
@@ -602,7 +600,7 @@ unsafe fn eval_pred(
                     PgRef::from_raw(pr.pdata[i].cast()),
                     &mut pr.pvalid[i],
                     &mut iv[i],
-                );
+                )?;
             }
             inp[i] = &raw const iv[i];
         }
@@ -730,14 +728,14 @@ pub unsafe fn dim_test_eval_inner(
                                         PgRef::from_raw(lk.k_pdata[c][j].cast()),
                                         &mut lk.k_pvalid[c][j],
                                         &mut kin_v[j],
-                                    );
+                                    )?;
                                 } else if rc.src == SAGG_SRC_ELEM {
                                     slice_vec(
                                         &mut kin_v[j],
                                         &crate::guard::opt_slice(ev, rc.slot as usize + 1)[rc.slot as usize],
                                         at,
                                         cnt,
-                                    );
+                                    )?;
                                 } else {
                                     gather_bound_fact_col(
                                         rcol_slot[ri],
@@ -762,7 +760,7 @@ pub unsafe fn dim_test_eval_inner(
                                 &crate::guard::opt_slice(ev, xd.fslot[c] as usize + 1)[xd.fslot[c] as usize],
                                 at,
                                 cnt,
-                            );
+                            )?;
                         } else if xd.fsrc[c] == SAGG_SRC_DIM {
                             let fd = xd.fdim[c];
                             let sd = if fd < x.nmain { mdims[fd as usize] } else { star_dim(star, fd)? };
@@ -783,20 +781,20 @@ pub unsafe fn dim_test_eval_inner(
                                 PgRef::from_raw(lk.key_pdata[c].cast()),
                                 &mut lk.key_pvalid[c],
                                 &mut kv[c],
-                            );
+                            )?;
                         } else {
                             let kas = lk.key_attr_slot[c];
                             if kas < 0 || lk.gdata[c].is_null() {
                                 return Err(SiftError::invariant("test_dim key attribute slot is bound"));
                             }
-                            sift_vec_gather(
+                            gather_rows(
                                 &mut kv[c],
                                 lk.gvalid[c].as_mut_ptr(),
                                 lk.gdata[c].cast(),
                                 col.add(kas as usize),
                                 idx,
                                 cnt,
-                            );
+                            )?;
                         }
                         pr.key[c] = &raw const kv[c];
                     }

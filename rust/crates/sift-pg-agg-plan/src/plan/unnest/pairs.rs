@@ -192,7 +192,9 @@ unsafe fn un_slot_of(
     let nderive = view.spec().map_or(0, |s| s.nderive);
     // SAFETY: `em.pipe` and `layout.index`/`layout.arg` are valid during `sift_un_setup`.
     unsafe {
-        let s = sift_rs_un_non_attr_slot(c, em.ncols, em.nel, nderive, em.flag_used, em.eused);
+        let flag_used = (!em.flag_used.is_null()).then(|| opt_slice_mut(em.flag_used, em.ntests.max(0) as usize));
+        let eused = (!em.eused.is_null()).then(|| opt_slice_mut(em.eused, em.nel.max(0) as usize));
+        let s = sift_rs_un_non_attr_slot(&*c, em.ncols, em.nel, nderive, flag_used, eused);
         if s >= 0 {
             return Ok(s);
         }
@@ -400,7 +402,12 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     })
 }
 
-pub unsafe fn un_pairs_emit(p: NodeOpt<'_>, fact: *const CSiftVec, elems: *const CSiftVec, m: u32) {
+pub unsafe fn un_pairs_emit(
+    p: NodeOpt<'_>,
+    fact: *const CSiftVec,
+    elems: *const CSiftVec,
+    m: u32,
+) -> Result<(), SiftError> {
     // SAFETY: caller provides a live `SiftUnPairs` and `fact`/`elems` vectors for `m` rows.
     unsafe {
         let up = &mut *p.as_ptr().cast::<SiftUnPairs>();
@@ -418,9 +425,10 @@ pub unsafe fn un_pairs_emit(p: NodeOpt<'_>, fact: *const CSiftVec, elems: *const
             eidx: up.eidx.as_ptr(),
             bs: &mut up.bs,
             m,
-        });
+        })?;
         crate::hooks::sift_agg_pipe_run(up.pipe, up.out.as_ptr(), &raw mut up.bs);
     }
+    Ok(())
 }
 
 #[inline]

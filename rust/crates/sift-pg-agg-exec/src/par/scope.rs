@@ -493,10 +493,10 @@ pub unsafe fn sift_agg_par_run(
                                 sift_agg_par_node_end(pn);
                             })?;
                             for i in 0..=launched {
-                                sift_rs_par_accum_worker_to_scan_stats(
-                                    stats,
-                                    ParHdr::from_raw((*pn).hdr).stats(i as u32),
-                                );
+                                if let Some(stats) = stats.as_mut() {
+                                    let worker = ParHdr::from_raw((*pn).hdr).stats(i as u32);
+                                    sift_rs_par_accum_worker_to_scan_stats(stats, &*worker);
+                                }
                                 if i > 0 {
                                     sift_pwt_accum(us.cast(), (i - 1) as usize);
                                 }

@@ -2,8 +2,7 @@ use super::native;
 use super::util::{rel_card_leaf_impl, rel_card_view_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, RELKIND_INDEX};
 use crate::hooks::{
-    sift_rs_agg_search_key_first_cmp, sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges,
-    sift_rs_text_recheck_page, sift_rs_text_union_pick,
+    sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{list_append, list_first, list_len, pg_alloc_in, pg_globals, u64_ptr};
@@ -18,7 +17,7 @@ use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList, PgNode};
 use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -399,7 +398,7 @@ fn search_key_first<'p>(plan: Planning<'p>, rel: Relation<'p>, postings: f64) ->
                 && key_clause(plan.root(), clause.node(), rel.relid(), key as i16, family)?
             {
                 let sel = planner::selectivity(plan.root(), clauses, rel.relid())?;
-                return Ok(sift_rs_agg_search_key_first_cmp(rel.tuples(), sel, postings));
+                return Ok(sift_agg_exec::inset::search_key_first(rel.tuples(), sel, postings));
             }
         }
     }
@@ -446,52 +445,29 @@ fn empty_page_match() -> CSiftPageMatch {
         recheck: false,
     }
 }
-struct TextRecheckCtx<'a> {
-    t: &'a RsAggText,
-    plan: *mut PgNode,
-}
-unsafe fn text_row_cb(arg: *mut c_void, blk: u32, off: c_int, ok_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `text_arm_next` passes `&TextRecheckCtx` live for `sift_rs_text_recheck_page`.
-    unsafe {
-        let rc = &*arg.cast::<TextRecheckCtx<'_>>();
-        let t = rc.t;
-        let mut ro = [0u64; 8];
-        let st = McxtRef::from_raw(t.tmp.cast()).switch(|| {
-            native::sift_ile_visibility(
-                1,
-                (t.vis) as usize as u64,
-                t.heap.cast(),
-                t.index.cast(),
-                t.info,
-                t.slot,
-                t.estate.cast(),
-                u64::from(blk),
-                off as u64,
-                rc.plan as *mut _,
-                ro.as_mut_ptr(),
-                err,
-            )
-        });
-        let mut dummy = [0u64; 8];
-        let _ = native::sift_ile_reset(2, (t.tmp) as usize as u64, 0, dummy.as_mut_ptr(), err);
-        if st == SiftStatus::Ok {
-            *ok_out = ro[0] != 0;
-        }
-        st
-    }
-}
 fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {
     let has = native::rank_bool(6, t.iters[i], (&raw mut t.arm_pm[i]).cast(), 0, 0)?;
     t.arm_has[i] = has;
     if has && t.arm_pm[i].recheck {
-        let mut pm = t.arm_pm[i];
-        let mut rc = TextRecheckCtx { t, plan: t.plans[i] };
-        // SAFETY: `rc` and `pm` live for the duration of `sift_rs_text_recheck_page`.
-        let res = unsafe {
-            sift_pg_base::host_result!(sift_rs_text_recheck_page(&mut pm, (&raw mut rc).cast(), text_row_cb))
-        };
-        t.arm_pm[i] = pm;
-        res?;
+        sift_rs_text_recheck_page(&mut t.arm_pm[i], |blk, off| {
+            let cx = unsafe { McxtRef::from_raw(t.tmp.cast()) };
+            let result = cx.switch(|| {
+                native::visibility_bool(
+                    1,
+                    t.vis,
+                    t.heap.cast(),
+                    t.index.cast(),
+                    t.info,
+                    t.slot,
+                    t.estate.cast(),
+                    u64::from(blk),
+                    off,
+                    t.plans[i],
+                )
+            });
+            let reset = leaf::reset_context(t.tmp);
+            result.and_then(|visible| reset.map(|_| visible))
+        })?;
     }
     Ok(())
 }
@@ -542,19 +518,10 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
             while !native::rank_bool(10, (&raw mut t.page).cast(), (&raw mut t.word).cast(), key.cast::<c_void>(), 0)? {
                 let n = t.plans.len();
                 let mut matched = vec![0i32; n.max(1)];
-                let mut nm: c_int = 0;
-                let ok = sift_rs_text_union_pick(
-                    n as i32,
-                    t.arm_has.as_ptr(),
-                    t.arm_pm.as_ptr(),
-                    &mut t.page,
-                    &mut matched[..n],
-                    &mut nm,
-                );
-                if !ok {
+                let Some(nm) = sift_rs_text_union_pick(&t.arm_has, &t.arm_pm, &mut t.page, &mut matched) else {
                     return Ok(false);
-                }
-                for &idx in &matched[..(nm.max(0) as usize)] {
+                };
+                for &idx in &matched[..nm] {
                     text_arm_next(t, idx as usize)?;
                 }
                 t.word = 0;
