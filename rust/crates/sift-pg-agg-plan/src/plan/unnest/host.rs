@@ -57,8 +57,6 @@ pub(crate) mod requests {
     request!(RelationPaths { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut PgNode, arg6: *mut PgNode, arg7: *mut PgNode, f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(VectorExpr { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PipeExec { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, i32s: [i32;8] });
-    request!(TupleExec { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, arg5: *mut PgNode, u64s: [u64;4], i32s: [i32;8] });
-    request!(RecordFunction { arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
 }
 /* ---- List & Bitmapset convenience wrappers ---- */
 pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};

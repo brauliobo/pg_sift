@@ -257,15 +257,11 @@ pub fn pgexpr_info(
     let out = r.execute()?;
     Ok((out.i32s[0], out.arg0.cast(), out.arg1.cast()))
 }
-pub fn clause_bind(quals: *const sift_abi::PgList, spec: &CSiftAggSpec) -> Result<Option<CSiftClause>, SiftError> {
+pub fn clause_bind(quals: PgListRef<'_, PgNode>, spec: &CSiftAggSpec) -> Result<Option<CSiftClause>, SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
+    let cx = unsafe { McxtRef::from_raw(super::host::mcxt_current()?) };
     let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut r = requests::TupleExec::default();
-    r.i32s[0] = 0;
-    r.arg0 = super::host::mcxt_current()?.cast();
-    r.arg1 = quals as *mut PgNode;
-    r.arg2 = core::ptr::from_ref(spec).cast_mut().cast();
-    r.arg3 = (&raw mut clause).cast();
-    Ok((r.execute()?.u64s[0] != 0).then_some(clause))
+    Ok(crate::plan::qual::clause::bind_existing(cx, quals, spec, &mut clause)?.then_some(clause))
 }
 pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
     Ok(rel_card_view_impl(relid, is_table)?.cast())

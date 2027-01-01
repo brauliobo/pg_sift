@@ -281,28 +281,23 @@ unsafe fn elem_pg_step(p: &mut CAggPlan, clause: NodeOpt<'_>) -> Result<*mut PgN
 }
 pub fn unnest_elem_clause_exec_inner(
     cx: Option<sift_pg_base::pg::McxtRef<'_>>,
-    quals: *const sift_abi::PgList,
-    params: *mut PgNode,
-    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+    qual: NodeOpt<'_>,
+    params: Option<PgRef<'_, sift_pg_sys::pg::ParamListInfoData>>,
+    estate: Option<PgRef<'_, sift_pg_sys::pg::EState>>,
     allow_unbound: bool,
 ) -> Result<Option<(CSiftClause, [c_int; SIFT_AGG_MAX_FCOLS], c_int)>, SiftError> {
     let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut cols = [0; SIFT_AGG_MAX_FCOLS];
     let mut tmp: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut r = requests::TupleExec::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = i32::from(allow_unbound);
-    r.arg0 = match cx {
-        Some(cx) => cx.as_ptr(),
-        None => mcxt_current()?,
-    }
-    .cast();
-    r.arg1 = quals as *mut PgNode;
-    r.arg2 = (&raw mut tmp).cast();
-    r.arg3 = params;
-    r.arg4 = estate.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-    r.arg5 = (&raw mut clause).cast();
-    if r.execute()?.u64s[0] == 0 {
+    use crate::plan::qual::clause::{ParamSource, bind_clause};
+    use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgListRef};
+    let source = ParamSource::Executor { params, estate, allow_unbound };
+    let cx = match cx {
+        Some(cx) => cx,
+        None => unsafe { McxtRef::from_raw(mcxt_current()?) },
+    };
+    let quals = unsafe { PgListRef::from_raw(list_make1(qual.as_ptr())?.cast()) };
+    if !bind_clause(source, cx, quals, &mut tmp, &mut clause)? {
         return Ok(None);
     }
     for (slot, field) in cols[..tmp.nfcols as usize].iter_mut().zip(&tmp.fcol) {
@@ -316,9 +311,7 @@ unsafe fn elem_native_step(p: &mut CAggPlan, clause: NodeOpt<'_>, late: &mut boo
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        let Some((_, col, nvec)) =
-            unnest_elem_clause_exec_inner(None, list_make1(q)?.cast(), ptr::null_mut(), None, false)?
-        else {
+        let Some((_, col, nvec)) = unnest_elem_clause_exec_inner(None, PgRef::from_raw(q), None, None, false)? else {
             return Ok(ptr::null_mut());
         };
         for i in 0..nvec as usize {

@@ -203,11 +203,22 @@ pub fn pg_layout() -> Result<u64, SiftError> {
     out[0] = u64::from(utf8 || maxl == 1);
     Ok(out[0])
 }
-pub fn spec_column(a0: *mut PgNode, a1: u64, a2: u64, a3: *mut PgNode, i0: i64) -> Result<(), SiftError> {
+pub fn spec_column(
+    spec: &sift_pg_agg_abi::agg::CSiftAggSpec,
+    ty: u32,
+    typmod: i32,
+    attno: i32,
+) -> Result<sift_pg_agg_abi::core_expr_str::CSiftAggCol, SiftError> {
+    let mut col = sift_pg_agg_abi::core_expr_str::CSiftAggCol::default();
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0, a3], u[1] = [a1, a2], i = [14, i0]);
-    let _ = op_d(10, ap)?;
-    Ok(())
+    pack!(
+        ap,
+        p = [ptr::from_ref(spec).cast_mut().cast::<PgNode>(), ptr::from_mut(&mut col).cast::<PgNode>()],
+        u[1] = [u64::from(ty), typmod as u32 as u64],
+        i = [14, i64::from(attno)]
+    );
+    op_d(10, ap)?;
+    Ok(col)
 }
 pub fn packed_bytes(a0: u64, a1: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];

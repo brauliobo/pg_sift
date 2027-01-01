@@ -73,19 +73,3 @@ impl requests::PipeExec {
         Ok(r)
     }
 }
-impl requests::TupleExec {
-    pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        use exec::runtime;
-        runtime::tuple_exec(&mut r)?;
-        Ok(r)
-    }
-}
-impl requests::RecordFunction {
-    pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        use exec::runtime;
-        runtime::record_function(&mut r)?;
-        Ok(r)
-    }
-}

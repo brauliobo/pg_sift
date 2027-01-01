@@ -619,7 +619,7 @@ pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &
     }
 
     let quals = list_nth(inner.filter.cast(), fclause - 1)?;
-    let Some(cl) = clause_bind(quals.cast(), inner)? else {
+    let Some(cl) = clause_bind(unsafe { PgListRef::from_raw(quals.cast()) }, inner)? else {
         return Ok(false);
     };
     if cl.npred != 1 || cl.pred[0].op != SPO_EQ || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT) {

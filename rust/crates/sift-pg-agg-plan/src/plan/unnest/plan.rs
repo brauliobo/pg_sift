@@ -23,7 +23,7 @@ use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_len, list_make2,
-    list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, requests,
+    list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::pgexpr_item;
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -258,13 +258,16 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
             return if test_dims_vqual_raises { agg_refuse_where(p) } else { Ok(true) };
         }
         let mut clause = <sift_pg_agg_abi::core_filter_eval::CSiftClause as FromZeros>::new_zeroed();
-        let mut cr = requests::TupleExec::default();
-        cr.i32s[0] = 2;
-        cr.arg0 = mcxt_current()?.cast();
-        cr.arg1 = p.spec.indexqual.cast();
-        cr.arg2 = ptr::from_ref(&p.spec).cast_mut().cast();
-        cr.arg3 = (&raw mut clause).cast();
-        if cr.execute()?.u64s[0] == 0 {
+        use crate::plan::qual::clause::{ParamSource, bind_clause};
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let quals = PgListRef::from_raw(p.spec.indexqual.cast());
+        if !bind_clause(
+            ParamSource::Planner { canon: None },
+            McxtRef::from_raw(mcxt_current()?),
+            quals,
+            &mut p.spec,
+            &mut clause,
+        )? {
             return agg_refuse_where(p);
         }
         (*ext).r#where = p.spec.indexqual.cast();

@@ -5,8 +5,8 @@ use crate::pg::node_ptr;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM};
 use crate::plan::common::pg_call_ret;
-use crate::plan::consts::SAGG_E_EACH;
 use crate::plan::expr::compile::{vn_rewrite_aggs_opts_impl, vn_rewrite_target_opts_impl};
+use crate::plan::host::pg;
 use crate::plan::host::unnest::ops::{clear_var_nulling, set_var_no};
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
@@ -17,12 +17,12 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat, list_concat_copy,
     list_copy, list_first, list_len, list_make1, list_make2, list_nth, make_bool_const, mcxt_alloc, mutator_recurse,
-    node_children, node_inspect, pg_copy, pull_var_clause, requests,
+    node_children, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::plan::quals_in_order_inner;
-use crate::plan::unnest::recordset::{recfn_values_inner, recfn_view};
+use crate::plan::unnest::recordset::{Record, recfn_values_inner};
 use crate::plan::unnest::test_eval::elem_eval_inner;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -34,7 +34,9 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::unnest_late_records::ToExec;
 
 fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
@@ -301,17 +303,17 @@ pub fn late_where_plan_inner(p: &CAggPlan) -> Result<*mut PgNode, SiftError> {
 
 #[derive(Debug)]
 struct LateItem {
-    filter: *mut PgNode,
+    filter: *mut sys::ExprState,
     raises: bool,
-    args: Vec<*mut PgNode>,
+    args: Vec<*mut sys::ExprState>,
 }
 
 #[derive(Debug)]
 pub struct SiftAggLateProbe {
     items: Vec<LateItem>,
-    rec: *const PgNode,
-    member: *mut PgNode,
-    r#where: *mut PgNode,
+    rec: *const sift_abi::handles::SiftAggRecFn,
+    member: *mut sys::TupleTableSlot,
+    r#where: *mut sys::ExprState,
 }
 
 pub unsafe extern "C" fn sift_agg_late_probe_open(
@@ -321,45 +323,27 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
     rec: *const c_void,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let mut er = requests::TupleExec::default();
-        er.i32s[0] = 3;
-        er.arg0 = estate.cast();
-        let qcx = er.execute()?.arg0;
-        let qcx_ref = McxtRef::from_raw(qcx.cast());
+        let estate = estate.cast::<sys::EState>();
+        let qcx_ref = McxtRef::from_raw((*estate).es_query_cxt.cast());
         qcx_ref.switch(|| -> Result<*mut c_void, SiftError> {
-            let rv = recfn_view(PgRef::from_raw(rec.cast()))?;
-            let mut sr = requests::TupleExec::default();
-            sr.i32s[0] = 5;
-            sr.arg0 = estate.cast();
-            sr.arg1 = rv.desc.cast();
-            let member = sr.execute()?.arg0.cast();
-            let where_state = if !r#where.is_null() {
-                let mut wr = requests::TupleExec::default();
-                wr.i32s[0] = 6;
-                wr.arg0 = r#where as *mut PgNode;
-                wr.arg1 = estate.cast();
-                wr.execute()?.arg0.cast()
-            } else {
+            let rv = Record::from_raw(rec.cast())?;
+            let member = pg::extra_slot(estate.cast(), rv.desc())?.cast();
+            let where_state = if r#where.is_null() {
                 ptr::null_mut()
+            } else {
+                pg_try_call(|| sys::ExecPrepareQual(r#where.cast_mut().cast(), estate))?
             };
             let items_iter = crate::plan::unnest::host::list_ptrs(items.cast());
             let mut built = Vec::with_capacity(items_iter.len());
             for it in items_iter {
                 let it_len = list_len(it)?;
                 let args_node = if it_len == 2 { list_nth(it, 1)? } else { ptr::null_mut() };
-                let mut qr = requests::TupleExec::default();
-                qr.i32s[0] = 6;
-                qr.arg0 = list_make1(list_first(it)?)?;
-                qr.arg1 = estate.cast();
-                let filter = qr.execute()?.arg0.cast();
+                let quals = list_make1(list_first(it)?)?;
+                let filter = pg_try_call(|| sys::ExecPrepareQual(quals.cast(), estate))?;
                 let args_iter = crate::plan::unnest::host::list_ptrs(args_node);
                 let mut args = Vec::with_capacity(args_iter.len());
                 for arg in args_iter {
-                    let mut ar = requests::TupleExec::default();
-                    ar.i32s[0] = 7;
-                    ar.arg0 = arg;
-                    ar.arg1 = estate.cast();
-                    args.push(ar.execute()?.arg0.cast());
+                    args.push(pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate))?);
                 }
                 built.push(LateItem { filter, raises: it_len == 1, args });
             }
@@ -376,30 +360,28 @@ unsafe fn set_member_slot(
 ) -> Result<(), SiftError> {
     // SAFETY: `lp.rec` and `lp.member` are valid PG handles; `k` is within the recfn batch.
     unsafe {
-        let rv = recfn_view(PgRef::from_raw(lp.rec.cast()))?;
-        let v = i32::from(*rv.r#fn >= SAGG_E_EACH);
-        let i = k as usize;
-        let mut r = requests::TupleExec::default();
-        r.i32s[0] = 10;
-        r.i32s[1] = v;
-        r.i32s[2] = i32::from(crate::guard::opt_slice(*rv.val_null, i + 1)[i]);
-        r.arg0 = lp.member.cast();
-        r.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-        if v == 1 {
-            r.u64s[0] = crate::guard::opt_slice(*rv.key, i + 1)[i];
+        let econtext = econtext.ok_or_else(|| SiftError::invariant("missing late probe expression context"))?;
+        let (key, value, is_null) = Record::from_raw(lp.rec)?.row(k as usize);
+        let slot = lp.member;
+        pg::clear_tuple(slot.cast())?;
+        let i = usize::from(key.is_some());
+        if let Some(key) = key {
+            *(*slot).tts_values = key as _;
+            *(*slot).tts_isnull = false;
         }
-        r.u64s[1] = crate::guard::opt_slice(*rv.val, i + 1)[i];
-        r.execute()?;
+        *(*slot).tts_values.add(i) = value as _;
+        *(*slot).tts_isnull.add(i) = is_null;
+        let slot = pg_try_call(|| sys::ExecStoreVirtualTuple(slot))?;
+        (*econtext.as_ptr().cast::<sys::ExprContext>()).ecxt_innertuple = slot;
         Ok(())
     }
 }
 
-fn exec_qual(state: NodeOpt<'_>, econtext: Option<PgRef<'_, PgExprContext>>) -> Result<bool, SiftError> {
-    let mut r = requests::TupleExec::default();
-    r.i32s[0] = 8;
-    r.arg0 = state.as_ptr();
-    r.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-    Ok(r.execute()?.u64s[0] != 0)
+fn exec_qual(
+    state: Option<PgRef<'_, sys::ExprState>>,
+    econtext: Option<PgRef<'_, PgExprContext>>,
+) -> Result<bool, SiftError> {
+    Ok(pg::exec_qual(state.as_ptr().cast(), econtext.as_ptr().cast(), ptr::null_mut())? != 0)
 }
 
 pub unsafe fn late_probe_check_inner(
@@ -414,18 +396,14 @@ pub unsafe fn late_probe_check_inner(
         let lp = owned.get().ok_or_else(|| SiftError::invariant("late probe already dropped"))?;
         set_member_slot(lp, econtext, k)?;
         for li in &lp.items {
-            if !exec_qual(PgRef::from_raw(li.filter.cast()), econtext)? {
+            if !exec_qual(PgRef::from_raw(li.filter), econtext)? {
                 continue;
             }
             if li.raises {
                 throw_errdata(err)?;
             }
             for &arg in &li.args {
-                let mut er = requests::TupleExec::default();
-                er.i32s[0] = 9;
-                er.arg0 = arg;
-                er.arg1 = econtext.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-                er.execute()?;
+                pg::eval_switch(arg.cast(), econtext.as_ptr().cast())?;
             }
         }
         Ok(())
@@ -456,7 +434,7 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         *late_out = late_arr.cast();
         if has_where {
             recfn_values_inner(
-                PgRef::from_raw(rec.cast()),
+                Record::from_raw(rec.cast())?,
                 None,
                 sift_pg_base::pg::McxtRef::from_raw(cx),
                 ev,
@@ -472,7 +450,7 @@ pub unsafe extern "C" fn sift_agg_late_keep(
                 let words = crate::guard::opt_slice_mut(keep, nel.div_ceil(64) as usize);
                 for k in 0..nel {
                     set_member_slot(l, econtext, k)?;
-                    if exec_qual(PgRef::from_raw(l.r#where.cast()), econtext)? {
+                    if exec_qual(PgRef::from_raw(l.r#where), econtext)? {
                         words[(k >> 6) as usize] |= 1u64 << (k & 63);
                     }
                 }
@@ -481,7 +459,7 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         if !has_where {
             if !rec.is_null() {
                 recfn_values_inner(
-                    PgRef::from_raw(rec.cast()),
+                    Record::from_raw(rec.cast())?,
                     (!keep.is_null()).then(|| crate::guard::opt_slice(keep, nel.div_ceil(64) as usize)),
                     sift_pg_base::pg::McxtRef::from_raw(cx),
                     ev,
@@ -499,7 +477,7 @@ pub unsafe extern "C" fn sift_agg_late_keep(
                 let k = idx as u32;
                 if !slot.is_null() {
                     set_member_slot(l, econtext, k)?;
-                    if exec_qual(PgRef::from_raw(l.r#where.cast()), econtext)? {
+                    if exec_qual(PgRef::from_raw(l.r#where), econtext)? {
                         words[(k >> 6) as usize] |= 1u64 << (k & 63);
                     } else {
                         words[(k >> 6) as usize] &= !(1u64 << (k & 63));

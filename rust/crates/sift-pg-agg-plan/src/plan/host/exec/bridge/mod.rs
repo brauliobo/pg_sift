@@ -60,7 +60,7 @@ unsafe extern "C" {
 pub struct SiftAggJsonValue {
     text: *const c_void,
     tlen: u32,
-    pub(super) value: u64,
+    pub(in crate::plan) value: u64,
 }
 #[repr(C)]
 #[derive(Debug)]

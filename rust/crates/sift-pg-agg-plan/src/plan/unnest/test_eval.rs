@@ -11,7 +11,6 @@ use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
 use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, lappend, list_first, list_len, list_make1, list_nth, make_bool_expr, node_inspect,
-    requests,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner};
@@ -169,7 +168,7 @@ fn elem_eval_open_exec(
     cx: McxtRef<'_>,
     quals: PgListRef<'_, sift_pg_sys::pg::Node>,
     params: Option<PgRef<'_, sift_pg_sys::pg::ParamListInfoData>>,
-    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+    estate: Option<PgRef<'_, sift_pg_sys::pg::EState>>,
 ) -> Result<SiftAggElemEval, SiftError> {
     let quals_iter = crate::plan::unnest::host::list_ptrs(quals.as_ptr().cast());
     let mut steps = Vec::with_capacity(quals_iter.len());
@@ -194,13 +193,8 @@ fn elem_eval_open_exec(
             }
             st.pg = pgexpr_open(cx, list_first(q.cast())?, &pin[..nin as usize])?.cast();
         } else {
-            let Some((clause, cols, nvec)) = unnest_elem_clause_exec_inner(
-                Some(cx),
-                list_make1(q)?.cast(),
-                params.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
-                estate,
-                false,
-            )?
+            let Some((clause, cols, nvec)) =
+                unnest_elem_clause_exec_inner(Some(cx), unsafe { PgRef::from_raw(q) }, params, estate, false)?
             else {
                 return Err(SiftError::invariant(
                     "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
@@ -417,11 +411,13 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     spec: *const CSiftAggSpec,
 ) -> *mut SiftAggRowTests {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let mut er = requests::TupleExec::default();
-        er.i32s[0] = 4;
-        er.arg0 = spec as *mut PgNode;
-        let er_out = er.execute()?;
-        let (estate, params, x) = (er_out.arg0, er_out.arg1, (*spec).ext);
+        use crate::plan::host::{client::fd_ptr, fields::*};
+        let exec = fd_ptr(spec.cast(), FD_SIFTAGGSPEC_EXEC);
+        let ps = PgRef::from_raw(exec).and_then(|ex| PgRef::from_raw(fd_ptr(ex.as_ptr(), FD_SIFTAGGEXEC_PS)));
+        let estate = ps
+            .and_then(|ps| PgRef::from_raw(fd_ptr(ps.as_ptr(), FD_PLANSTATE_STATE).cast::<sift_pg_sys::pg::EState>()));
+        let params = estate.and_then(|es| PgRef::from_raw((*es.as_ptr()).es_param_list_info));
+        let x = (*spec).ext;
         let mut t = SiftAggRowTests {
             cx,
             x,
@@ -438,12 +434,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
             let parts = list_first(tq.cast())?;
             for quals in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                 let eval = if !quals.is_null() {
-                    Some(elem_eval_open_exec(
-                        McxtRef::from_raw(cx),
-                        PgListRef::from_raw(quals.cast()),
-                        PgRef::from_raw(params.cast()),
-                        PgRef::from_raw(estate.cast()),
-                    )?)
+                    Some(elem_eval_open_exec(McxtRef::from_raw(cx), PgListRef::from_raw(quals.cast()), params, estate)?)
                 } else {
                     None
                 };
@@ -455,8 +446,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                     Some(elem_eval_open_exec(
                         McxtRef::from_raw(cx),
                         PgListRef::from_raw(list_make1(unnest_or_arms_inner(arms.cast())?)?.cast()),
-                        PgRef::from_raw(params.cast()),
-                        PgRef::from_raw(estate.cast()),
+                        params,
+                        estate,
                     )?)
                 } else {
                     None
@@ -475,7 +466,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                         ext.test[k].ndims,
                         PgRef::from_raw(fourth),
                         PgListRef::from_raw(fifth.cast()),
-                        PgRef::from_raw(params),
+                        params.and_then(|p| PgRef::from_raw(p.as_ptr().cast())),
                     )?);
                 }
             }

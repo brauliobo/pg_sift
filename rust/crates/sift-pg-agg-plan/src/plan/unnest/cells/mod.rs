@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgListRef;
 #[cfg(feature = "host-pg")]
 pub mod two;
 #[cfg(feature = "host-pg")]
@@ -78,7 +79,9 @@ pub unsafe fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> Re
         return Ok(-1);
     }
 
-    let Some(cl) = clause_bind(list_nth(spec.filter.cast(), fclause - 1)?.cast(), spec)? else {
+    let Some(cl) =
+        clause_bind(unsafe { PgListRef::from_raw(list_nth(spec.filter.cast(), fclause - 1)?.cast()) }, spec)?
+    else {
         return Ok(-1);
     };
     if cl.npred != 1 || cl.pred[0].op != SPO_NOT_NULL {
@@ -96,7 +99,7 @@ pub unsafe fn filter_cols(spec: &CSiftAggSpec, skip_dist_nn: bool) -> Result<u64
         for (f, filt) in
             crate::plan::unnest::host::list_ptrs(spec.filter.cast()).take(spec.nfilters.max(0) as usize).enumerate()
         {
-            let bound = clause_bind(filt.cast(), spec)?;
+            let bound = clause_bind(PgListRef::from_raw(filt.cast()), spec)?;
             if skip_dist_nn && filter_dist_only_notnull(spec, f as c_int)? {
                 continue;
             }

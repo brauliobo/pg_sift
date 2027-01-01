@@ -17,7 +17,6 @@ use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TE
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
 use sift_pg_base::pg::McxtRef;
@@ -30,11 +29,21 @@ const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
+enum FilterSpec<'a> {
+    Existing(&'a CSiftAggSpec),
+    Extend(&'a mut CSiftAggSpec),
+}
+impl FilterSpec<'_> {
+    fn get(&self) -> &CSiftAggSpec {
+        match self {
+            Self::Existing(s) => s,
+            Self::Extend(s) => s,
+        }
+    }
+}
 struct FBuild<'a> {
     cx: McxtRef<'a>,
-    spec: &'a mut CSiftAggSpec,
-    detached: Option<([CSiftAggCol; SIFT_AGG_MAX_FCOLS], c_int)>,
-    add: bool,
+    spec: FilterSpec<'a>,
     params: bool,
     exec_params: bool,
     allow_unbound: bool,
@@ -44,12 +53,6 @@ struct FBuild<'a> {
     canon: Option<PgRef<'a, StringInfoData>>,
 }
 impl FBuild<'_> {
-    fn columns(&mut self) -> (&mut [CSiftAggCol; SIFT_AGG_MAX_FCOLS], &mut c_int) {
-        match &mut self.detached {
-            Some((fcol, count)) => (fcol, count),
-            None => (&mut self.spec.fcol, &mut self.spec.nfcols),
-        }
-    }
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.canon.is_some() && !bytes.is_empty() {
             let _ = ast::bytes_put(self.canon.as_ptr().cast(), bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
@@ -62,17 +65,10 @@ impl FBuild<'_> {
         let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
         let vartype = pg_fields::var_type(var_p) as u32;
         let vartypmod = native_ast::typmod(var_p)? as i32;
-        let mut col = CSiftAggCol::default();
-        let _ = ast::spec_column(
-            ptr::from_mut(self.spec).cast(),
-            u64::from(vartype),
-            vartypmod as u32 as u64,
-            (&mut col as *mut CSiftAggCol).cast(),
-            i64::from(varattno),
-        )?;
-        let add = self.add;
-        let (fcol, count) = self.columns();
-        let nf = *count as usize;
+        let col = ast::spec_column(self.spec.get(), vartype, vartypmod, varattno)?;
+        let spec = self.spec.get();
+        let nf = spec.nfcols as usize;
+        let fcol = &spec.fcol;
         for (i, existing) in fcol.iter().take(nf).enumerate() {
             // SAFETY: both are live columns for the comparison.
             let (a, b) = unsafe {
@@ -82,11 +78,12 @@ impl FBuild<'_> {
                 return Ok(i as i32);
             }
         }
-        if !add || nf >= SIFT_AGG_MAX_FCOLS {
+        let FilterSpec::Extend(spec) = &mut self.spec else { return Ok(-1) };
+        if nf >= SIFT_AGG_MAX_FCOLS {
             return Ok(-1);
         }
-        fcol[nf] = col;
-        *count = (nf + 1) as i32;
+        spec.fcol[nf] = col;
+        spec.nfcols += 1;
         Ok(nf as i32)
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
@@ -281,7 +278,7 @@ impl FBuild<'_> {
                 crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), vals_bytes)?.cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
-            let col_scale = self.columns().0[p.vec as usize].scale;
+            let col_scale = self.spec.get().fcol[p.vec as usize].scale;
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
@@ -450,7 +447,7 @@ impl FBuild<'_> {
                                     }
                                 } else {
                                     let cval = ast::const_value(a1.cast())?;
-                                    let sc = self.columns().0[pred.vec as usize].scale;
+                                    let sc = self.spec.get().fcol[pred.vec as usize].scale;
                                     ok = self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
                                 }
                             }
@@ -481,7 +478,7 @@ impl FBuild<'_> {
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
                     let cval = ast::const_value(arg.cast())?;
                     let vec = (cval as i32) - 1;
-                    let nf = *self.columns().1;
+                    let nf = self.spec.get().nfcols;
                     if vec >= 0 && vec < nf {
                         pred.op = SPO_EQ;
                         pred.kind = SPK_INT;
@@ -550,7 +547,6 @@ pub enum ParamSource<'a> {
     None { canon: Option<PgRef<'a, StringInfoData>> },
     Planner { canon: Option<PgRef<'a, StringInfoData>> },
     Executor { params: Option<PgRef<'a, ParamListInfoData>>, estate: Option<PgRef<'a, EState>>, allow_unbound: bool },
-    Detached,
 }
 pub fn bind_clause<'a>(
     source: ParamSource<'a>,
@@ -559,12 +555,26 @@ pub fn bind_clause<'a>(
     spec: &'a mut CSiftAggSpec,
     out: &mut CSiftClause,
 ) -> Result<bool, SiftError> {
-    let detached = matches!(source, ParamSource::Detached);
+    build_filter(source, cx, quals, FilterSpec::Extend(spec), out)
+}
+pub fn bind_existing(
+    cx: McxtRef<'_>,
+    quals: PgListRef<'_, PgNode>,
+    spec: &CSiftAggSpec,
+    out: &mut CSiftClause,
+) -> Result<bool, SiftError> {
+    build_filter(ParamSource::None { canon: None }, cx, quals, FilterSpec::Existing(spec), out)
+}
+fn build_filter<'a>(
+    source: ParamSource<'a>,
+    cx: McxtRef<'a>,
+    quals: PgListRef<'_, PgNode>,
+    spec: FilterSpec<'a>,
+    out: &mut CSiftClause,
+) -> Result<bool, SiftError> {
     let mut b = FBuild {
         cx,
-        detached: detached.then(|| (spec.fcol, spec.nfcols)),
         spec,
-        add: !detached,
         params: matches!(source, ParamSource::Planner { .. }),
         exec_params: matches!(source, ParamSource::Executor { .. }),
         allow_unbound: false,
@@ -578,7 +588,6 @@ pub fn bind_clause<'a>(
         ParamSource::Executor { params, estate, allow_unbound } => {
             (b.param_list, b.estate, b.allow_unbound) = (params, estate, allow_unbound);
         }
-        ParamSource::Detached => {}
     }
     b.build_clause(quals, out)
 }

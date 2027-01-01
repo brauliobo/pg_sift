@@ -85,15 +85,15 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
     s: *const c_void,
     o: *mut c_void,
 ) -> bool {
-    // SAFETY: forwarded to `bind_clause_c`.
     unsafe {
-        bind_clause_c(
-            s1_filter::ParamSource::Detached,
-            cx.cast(),
-            PgRef::from_raw(q.cast()),
-            PgRef::from_raw(s.cast_mut().cast()),
-            PgRef::from_raw(o.cast()),
-        )
+        s1_pg_call(false, || {
+            s1_filter::bind_existing(
+                McxtRef::from_raw(cx.cast()),
+                PgListRef::from_raw(q.cast()),
+                &*s.cast(),
+                &mut *o.cast(),
+            )
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {

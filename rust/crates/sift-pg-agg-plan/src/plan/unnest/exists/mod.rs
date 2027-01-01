@@ -36,7 +36,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_commutator, get_negator, lappend,
-    list_first, list_len, list_make1, list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit,
+    list_first, list_len, list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit,
     mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -624,8 +624,8 @@ fn outer_cmp(
     out.outer_type = col.typid;
     Ok(true)
 }
-fn elem_clause_ok(q: *mut sift_pg_sys::pg::Expr) -> Result<bool, SiftError> {
-    Ok(unnest_elem_clause_exec_inner(None, list_make1(q.cast())?.cast(), ptr::null_mut(), None, true)?.is_some())
+fn elem_clause_ok(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(unnest_elem_clause_exec_inner(None, q, None, None, true)?.is_some())
 }
 
 fn add_cmp(p: &mut CAggPlan, b: &mut TestBuilt, clause: NodeOpt<'_>, group: c_int) -> Result<bool, SiftError> {
@@ -665,7 +665,7 @@ unsafe fn add_or(
             }
         }
         b.ors = lappend(b.ors.cast(), arms)?.cast();
-        Ok(arms.is_null() || elem_clause_ok(unnest_or_arms_inner(arms.cast())?.cast())?)
+        Ok(arms.is_null() || elem_clause_ok(PgRef::from_raw(unnest_or_arms_inner(arms.cast())?.cast()))?)
     }
 }
 
@@ -728,7 +728,7 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, 
                 return Ok(false);
             }
             let q = elem_qual_inner(p, PgRef::from_raw(clause.as_ptr().cast()), true)?;
-            if q.is_null() || !elem_clause_ok(q.cast())? {
+            if q.is_null() || !elem_clause_ok(PgRef::from_raw(q.cast()))? {
                 return Ok(false);
             }
             b.quals = lappend(b.quals.cast(), q)?.cast();
