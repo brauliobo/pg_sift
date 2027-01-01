@@ -62,6 +62,7 @@
 5	fn	open_table
 2	fn	owned
 2	fn	part_shard_hash
+3	fn	pieces
 3	fn	prog_xact_cb
 4	fn	put
 8	fn	reads_paid

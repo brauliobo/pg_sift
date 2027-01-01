@@ -17,7 +17,6 @@
 1	const	SIFT_STR_MEMO_MAX
 8	fn	add_int_hashed
 4	fn	begin_batch
-11	fn	blob_enc
 4	fn	btree_unique
 13	fn	capture_derived
 6	fn	check_dup_hop_err
@@ -25,6 +24,7 @@
 2	fn	col_mode
 3	fn	default
 22	fn	default
+4	fn	dictionary
 2	fn	entry_word
 2	fn	fill_col_modes
 2	fn	fmt
@@ -43,10 +43,12 @@
 11	fn	scope_users_vec
 5	fn	set_list_slot
 7	fn	sift_col_hear_may_make
+8	fn	sift_col_key_preds
 8	fn	sift_col_swap_origin
 10	fn	sift_conn_parents
 12	fn	sift_conn_route_serving
 6	fn	sift_f2_kll_type_ok
+3	fn	sift_flip7_types_numeric_key_slow
 7	fn	sift_granule_exc_payload
 10	fn	sift_granule_open
 10	fn	sift_granule_open_part
@@ -74,7 +76,6 @@
 8	fn	take_journals_loop
 3	fn	text_datum_bytes
 9	fn	to_cr3
-14	fn	width_of
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
 1	sql	Create or drop the scope indexes of its table instead.
 6	struct	CArena
@@ -106,10 +107,6 @@
 12	struct	CSiftDynStats
 18	struct	CSiftDynZone
 5	struct	CSiftGpuDictView
-6	struct	CSiftGpuIn
-21	struct	CSiftGpuPlan
-25	struct	CSiftGpuQueryFull
-5	struct	CSiftGpuZoneCmp
 14	struct	CSiftIxScan
 26	struct	CSiftPartParts
 5	struct	CSiftPartReadPage
@@ -125,8 +122,6 @@
 11	struct	CSiftSwapOrigin
 15	struct	CSiftVec
 15	struct	CSiftVecParts
-13	struct	CSiftVkChunk
-6	struct	CSiftVkGranule
 6	struct	CStrMemo
 8	struct	CStrMemoEnt
 6	struct	CVariantExcEntry
@@ -183,7 +178,6 @@
 1	text	\"%\" is a scope key store, managed by sift
 1	text	allocation size overflow
 1	text	allocation size overflow
-1	text	invalid GPU chunk blo
 1	text	invalid sketches option \"%\": %
 1	text	missing joined scope table
 1	text	not fired by the event trigger manage

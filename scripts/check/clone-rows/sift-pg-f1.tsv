@@ -101,6 +101,7 @@
 2	fn	conn_slot_word_rs
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
+9	fn	create_context
 3	fn	crun_key
 11	fn	cseg_dict_try
 19	fn	cseg_gorder_tids_group_range_try
@@ -167,7 +168,6 @@
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 2	fn	point_keys
-3	fn	push
 7	fn	raise_damage_index
 7	fn	raise_ereport
 6	fn	rdr_vis_pg_cb
@@ -264,7 +264,6 @@
 13	fn	sift_rs_f1_rdr_unit_head
 19	fn	sift_rs_f1_rdr_vet
 10	fn	sift_rs_maint_merge_settled
-15	fn	sift_rs_maint_worker_step
 16	fn	sift_scope_groups
 16	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
