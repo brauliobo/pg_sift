@@ -369,9 +369,10 @@ pub(super) unsafe fn participate(
     if !wc.is_null() {
         unsafe {
             (*wc).cx = cx;
+            (*wc).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         }
     }
-    let mut cx_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
+    let mut cx_mcxt = wc.is_null().then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
     let out = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CSiftHandoffWriter>(), true)
         .cast::<CSiftHandoffWriter>();
     let mem = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CMemTracker>(), true).cast::<CMemTracker>();
@@ -611,6 +612,7 @@ pub(super) unsafe fn participate(
         if !wc.is_null() {
             (*wc).out = ptr::null_mut();
             (*wc).cx = ptr::null_mut();
+            (*wc).mcxt.take();
         }
         close_probe(&pm);
         cx_mcxt.take();
