@@ -41,8 +41,8 @@ postgres/am/table/page.c	allocate	f1_delta_changes
 postgres/am/table/page.c	callback	dc_oldest_cb dm_oldest_cb f1_set_rel_pathlist insp_fl insp_lw insp_pr insp_qm
 postgres/am/table/page.c	loop	SIFT_PG_ACCESSOR f1_tbl_vector_price
 postgres/am/table/page.c	loop*6 write*2	sift_page_edit_end
-postgres/am/scope/memo.c	allocate	member_of_group sift_store_pg_column
-postgres/am/scope/memo.c	allocate loop	sift_sc_parent
+postgres/am/scope/memo.c	allocate	member_of_group
+postgres/am/scope/memo.c	loop	sift_sc_parent
 postgres/am/scope/memo.c	allocate*4 loop	sift_store_pg_tomb
 postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs sift_store_pg_catalog
 postgres/am/scope/memo.c	read*4	sift_store_pg_buffer
@@ -63,7 +63,6 @@ postgres/am/table/keystore.c	loop*2 read*2	sift_table_pg_copy_storage
 postgres/am/table/keystore.c	read	ks_hdr_extents sift_ks_drop_file_read_try
 postgres/am/table/keystore.c	sql	sift_col_value_store_drop_unused sift_values_handler
 postgres/am/table/keystore.c	write	sift_ks_drop_file_write_try sift_table_pg_xlog_register
-postgres/am/col/names.c	allocate	sift_cm_th_list_to_ptr_array
 postgres/am/col/names.c	allocate loop	sift_cm_names_spi_oids
 postgres/am/col/names.c	loop	sift_cm_names_parse_options
 postgres/am/col/names.c	read	sift_cm_root_tuples

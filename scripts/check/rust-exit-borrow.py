@@ -15,6 +15,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "bench/steps")]
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from lint_file_cache import apply_nice, map_files

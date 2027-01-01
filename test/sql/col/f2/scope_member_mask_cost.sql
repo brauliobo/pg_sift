@@ -19,7 +19,9 @@ CREATE TABLE labels (dim int NOT NULL, raw_key text NOT NULL, category text, sub
 CREATE TABLE facts (id int PRIMARY KEY, member_id int NOT NULL, dt date NOT NULL, dim int NOT NULL,
     kind text, color text, area text, amount float8 NOT NULL, removed_at timestamp, metrics jsonb NOT NULL);
 INSERT INTO members SELECT m, 'r' || m%4 FROM generate_series(1, 96) m;
+-- Pair lists far longer than the summary's members: the plans below depend on what the member mask costs
 INSERT INTO owners SELECT 1+(m-1)%78, m, NULL FROM generate_series(1, 234000) m;
+-- The team pairs are as long, for the second summary
 INSERT INTO teams SELECT 1+(m-1)%981, m, NULL FROM generate_series(1, 234000) m;
 INSERT INTO owners SELECT 1,m,NULL FROM generate_series(1,96) m ON CONFLICT DO NOTHING;
 INSERT INTO teams SELECT 1,m,NULL FROM generate_series(1,16) m ON CONFLICT DO NOTHING;
@@ -75,6 +77,8 @@ $q$,lo,hi) INTO p;
     RETURN p->0->'Plan';
 END $$;
 
+SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
+\if :pg18
 SELECT 'short', p->>'Custom Plan Provider'
 FROM pg_temp.member_plan('07', '01-09') p;
 SELECT 'mixed', p->>'Custom Plan Provider',
@@ -83,6 +87,7 @@ FROM pg_temp.member_plan('07', '04-07') p;
 SELECT 'whole', p->>'Custom Plan Provider', p->>'Scope Source',
        p #>> '{Scope Summary Work,L1 Mask Scans}'
 FROM pg_temp.member_plan('01', '02-01') p;
+\endif
 
 DROP TABLE facts, owners, teams, labels, members;
 DROP EXTENSION pg_sift_test, pg_sift;

@@ -3,8 +3,8 @@ use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
     SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
-    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try,
-    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals,
+    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try, text_datum_cstring_try,
+    text_datum_slice_try, zone_bind_quals,
 };
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;

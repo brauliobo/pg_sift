@@ -73,7 +73,6 @@ PG_FUNCTION_INFO_V1(sift_parse_query);
 PG_FUNCTION_INFO_V1(sift_field_query);
 PG_FUNCTION_INFO_V1(sift_segments);
 PG_FUNCTION_INFO_V1(sift_segment_postings);
-PG_FUNCTION_INFO_V1(sift_verify);
 PG_FUNCTION_INFO_V1(sift_facet_counts);
 PG_FUNCTION_INFO_V1(sift_version);
 PG_FUNCTION_INFO_V1(sift_build_info);

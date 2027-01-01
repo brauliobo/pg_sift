@@ -183,11 +183,11 @@ first_types = {}   # the argument types of the first CREATE seen for a name, in 
 
 
 def unwrapped(stmts):
-    """the statements, and the operators and operator classes that a DO block creates when they are not there yet (the parts of a release can run again)"""
+    """the statements, and what a DO block creates or renames behind a check (the parts of a release can run again)"""
     for s in stmts:
         yield s
         if re.match(r"DO\s+'", s):
-            for m in re.finditer(r'\bTHEN\s+(CREATE\s+OPERATOR\b[^;]*);', s, re.I):
+            for m in re.finditer(r'\bTHEN\s+((?:CREATE\s+OPERATOR|ALTER\s+FUNCTION)\b[^;]*);', s, re.I):
                 yield m.group(1).strip()
 
 

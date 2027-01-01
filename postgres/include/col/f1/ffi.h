@@ -213,12 +213,6 @@ typedef struct SiftCWbufHint
 	uint64		ref_gen;		/* the write buffer whose directory entry is marked as one that holds references (SIFT_COL_FORMAT_REFBUF) */
 	uint16		format;			/* the format of the buffer gen: the head of its pages (SIFT_COL_FORMAT_WBUFKEY) */
 } SiftCWbufHint;
-typedef struct SiftCWbufKeys
-{
-	int			leaf;
-	int64		lo;
-	int64		hi;
-} SiftCWbufKeys;
 #ifdef SIFT_TESTING
 extern int sift_test_wbuf_key_leaf;
 #endif
@@ -231,7 +225,6 @@ extern bool sift_cwbuf_pending(Oid *index);
 extern bool sift_col_maint_make_room(Relation index);
 #define sift_cwbuf_arena_gc_wanted ((bool (*)(void)) sift_vtbl_f1_host_pg[20])
 extern void sift_cwbuf_arena_gc(void);
-typedef struct SiftCWbufToken SiftCWbufToken;
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_cwbuf_fail_grow;

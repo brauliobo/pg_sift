@@ -4,6 +4,7 @@ SET sift.async_maintenance = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 CREATE TABLE t (id int, score int) WITH (autovacuum_enabled = off);
+-- Enough rows that a build fills its first row buffer and has to replace it
 INSERT INTO t SELECT g, g % 101 FROM generate_series(1, 100000) g;
 CREATE INDEX t_base ON t USING sift_col (id, score);
 

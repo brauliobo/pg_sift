@@ -68,8 +68,6 @@ rust/crates/sift-pg-core/src/sys/runtime/quarantine.rs	sift_rs_quar_warn_due	WAR
 rust/crates/sift-pg-core/src/sys/shm/col_track.rs	sift_rs_col_track_bump_gen	TRACK_CACHE	borrow_mut	1
 rust/crates/sift-pg-core/src/sys/shm/col_track.rs	sift_rs_col_track_end_xact	TRACK_CACHE	borrow_mut	1
 rust/crates/sift-pg-f1/src/dml/aux_bulk.rs	pls_cache_drop	PLS_CACHE	borrow_mut	1
-rust/crates/sift-pg-f1/src/dml/core_gscan.rs	load_reg_relids	F1_LOADS	borrow	1
-rust/crates/sift-pg-f1/src/dml/core_gscan.rs	load_reg_take_relid	F1_LOADS	borrow_mut	1
 rust/crates/sift-pg-f1/src/dml/gcache.rs	sift_rs_f1_gcache_drop	F1_GCACHES	borrow_mut	1
 rust/crates/sift-pg-f1/src/dml/gcache.rs	with_gcache	F1_GCACHES	borrow_mut	1
 rust/crates/sift-pg-f1/src/dml/mvcc.rs	clear_chain_hops_for_st	CHAIN_HOPS	borrow_mut	1

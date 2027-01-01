@@ -818,8 +818,16 @@ SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_sugg
 	if (sample) {
 	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsHeapTuple);
 	int quota = (count + Max(sample->nranges, 1) - 1) / Max(sample->nranges, 1), range = -1, got = 0, hit;
-	for (int i = 0; i < sample->nrows && docs < count; i++)
-	(void) (sample->rows[i].range != range ? ((range = sample->rows[i].range), (got = 0)) : 0, got < quota ? (ExecStoreHeapTuple(sample->rows[i].tuple, slot, false), (hit = suggest_doc(tree, walk, &mt, slot, attno, doc_cx)), (got += hit), (docs += hit)) : 0);
+	for (int i = 0; i < sample->nrows && docs < count; i++) {
+		got = sample->rows[i].range == range ? got : 0;
+		range = sample->rows[i].range;
+		if (got >= quota)
+			continue;
+		ExecStoreHeapTuple(sample->rows[i].tuple, slot, false);
+		hit = suggest_doc(tree, walk, &mt, slot, attno, doc_cx);
+		got += hit;
+		docs += hit;
+	}
 	ExecDropSingleTupleTableSlot(slot);
 	} else {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
