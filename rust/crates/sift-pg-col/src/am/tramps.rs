@@ -5,11 +5,8 @@ use crate::admin::{
 pub use crate::am::connection_api::{col_track_entry_try, sift_col_track_ctid};
 pub use crate::am::index_api::{sift_col_am_oid, sift_col_is_index, sift_col_is_index_oid, sift_col_rekey};
 pub(super) use crate::am::index_options::SIFT_KLL_COLUMNS_PER_PART;
-use crate::am::relation_access::{attribute_info, cm_opt_str_raw, cm_rel_info};
-use crate::host::agg::{
-    sift_rs_col_is_scope_journal, sift_rs_col_key_cut_auto, sift_rs_col_key_order_auto,
-    sift_rs_col_key_order_auto_pending, sift_rs_col_paths_unresolved,
-};
+use crate::am::relation_access::{attribute_info, cm_rel_info, option_text};
+use crate::host::agg::sift_rs_col_is_scope_journal;
 use crate::host::table::{
     sift_rs_col_amoptions, sift_rs_col_drain_writers, sift_rs_col_flush_held, sift_rs_col_key_cut_strip,
     sift_rs_col_ops_of_major, sift_rs_col_option_error, sift_rs_col_route_ambeginscan, sift_rs_col_route_ambuild,
@@ -22,6 +19,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftColFormatOps;
 use sift_abi::pg::JSONBOID;
+use sift_col_am::am_orch::{key_cut_is_auto, key_order_is_auto, key_order_is_auto_pending, paths_is_unresolved};
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -84,8 +82,8 @@ macro_rules! col_opt_str {
     ($name:ident, $id:expr, $def:expr) => {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(index: *mut sift_abi::HostRel) -> *const c_char {
-            let (p, _) = unsafe { cm_opt_str_raw(&*index, $id) };
-            if p.is_null() { $def } else { p }
+            let (p, _) = unsafe { option_text(&*index, $id) };
+            p.map_or($def, core::ffi::CStr::as_ptr)
         }
     };
 }
@@ -168,54 +166,43 @@ pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
 }
 pub unsafe extern "C" fn sift_col_options_order_array_group(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {
-        let (p, _) = cm_opt_str_raw(&*index, 11);
-        if !p.is_null() && *p != 0 {
-            return p;
-        }
-        let (ko, _) = cm_opt_str_raw(&*index, 25);
-        if ko.is_null() { c"".as_ptr() } else { ko }
+        option_text(&*index, 11)
+            .0
+            .filter(|p| !p.is_empty())
+            .or_else(|| option_text(&*index, 25).0)
+            .unwrap_or(c"")
+            .as_ptr()
     }
 }
 pub unsafe extern "C" fn sift_col_options_order_array_columns(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {
-        let (p, _) = cm_opt_str_raw(&*index, 12);
-        if !p.is_null() {
-            return p;
-        }
-        let (ko, _) = cm_opt_str_raw(&*index, 24);
-        ko
+        option_text(&*index, 12).0.or_else(|| option_text(&*index, 24).0).map_or(ptr::null(), core::ffi::CStr::as_ptr)
     }
 }
 pub unsafe extern "C" fn sift_col_options_key_order_auto(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_rs_col_key_order_auto(sift_col_options_key_order(index)) }
+    unsafe { key_order_is_auto(option_text(&*index, 7).0.and_then(|p| p.to_str().ok()).unwrap_or("")) }
 }
 pub unsafe extern "C" fn sift_col_key_order_auto_pending(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_rs_col_key_order_auto_pending(sift_col_options_key_order(index)) }
+    unsafe { key_order_is_auto_pending(option_text(&*index, 7).0.and_then(|p| p.to_str().ok()).unwrap_or("")) }
 }
 pub unsafe extern "C" fn sift_col_is_scope_journal(index: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_rs_col_is_scope_journal(sift_col_options_row_key(index), sift_col_options_connect(index)) }
 }
 pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel) -> *const c_char {
     unsafe {
-        let (kc, _) = cm_opt_str_raw(&*index, 22);
-        let v = if !kc.is_null() {
-            kc
-        } else {
-            let (kk, _) = cm_opt_str_raw(&*index, 26);
-            if !kk.is_null() { kk } else { c"".as_ptr() }
-        };
-        sift_rs_col_key_cut_strip(v)
+        let v = option_text(&*index, 22).0.or_else(|| option_text(&*index, 26).0).unwrap_or(c"");
+        sift_rs_col_key_cut_strip(v.as_ptr())
     }
 }
 pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
-        let (kc_p, kc_off) = cm_opt_str_raw(&*index, 22);
-        let (_, kk_off) = cm_opt_str_raw(&*index, 26);
-        sift_rs_col_key_cut_auto(kc_off as i32, kk_off as i32, kc_p)
+        let (kc_p, kc_off) = option_text(&*index, 22);
+        let (_, kk_off) = option_text(&*index, 26);
+        key_cut_is_auto(kc_off as i32, kk_off as i32, kc_p.map(|p| p.to_str().unwrap_or("")))
     }
 }
 pub unsafe fn sift_col_paths_unresolved(index: &sift_abi::HostRel) -> bool {
-    unsafe { sift_rs_col_paths_unresolved(sift_col_options_paths_raw(index.as_ptr())) }
+    unsafe { paths_is_unresolved(option_text(index, 0).0.and_then(|p| p.to_str().ok()).unwrap_or("")) }
 }
 pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) -> bool {
     unsafe {

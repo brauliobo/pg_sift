@@ -108,6 +108,11 @@ pub unsafe fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, 
         (option_string.value.cast(), option_string.offset)
     }
 }
+/// The field must name a string and the index options must stay unchanged while borrowed.
+pub(super) unsafe fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
+    let (p, off) = unsafe { cm_opt_str_raw(index, field) };
+    ((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }), off)
+}
 #[inline]
 pub unsafe fn cm_pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
     unsafe {

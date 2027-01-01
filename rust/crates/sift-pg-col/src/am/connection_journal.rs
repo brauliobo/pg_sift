@@ -1,7 +1,7 @@
 use crate::am::index_maintenance::{cm_peek_format, sift_r3_lock_rel_name_try};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
-    SIFT_META_QUARANTINED, attribute_info, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_get_attnum,
+    SIFT_META_QUARANTINED, attribute_info, cm_pstrdup, cm_rel_info, option_text, sift_cpg_get_attnum,
     sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::host::table::sift_rs_col_ops_of_major;
@@ -60,9 +60,8 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel)
         let ops = cm_col_ops(index)?;
         let flags = access::sift_cm_format_flags(ops.cast_mut());
         let major = flags.major as u16;
-        let (rk_p, _) = cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
-        let tctid = crate::host::agg::sift_rs_col_track_ctid(flags.tracks_addresses, rk);
+        let rk = option_text(index, 21).0.unwrap_or(c"auto");
+        let tctid = crate::host::agg::sift_rs_col_track_ctid(flags.tracks_addresses, rk.as_ptr());
         out.format_major = major;
         out.track_ctid = tctid;
         if major != COL_FORMAT2_MAJOR && !tctid {
@@ -200,14 +199,13 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                     if !(cand.is_sift_col && cand.is_ready && cand.is_valid) {
                         return Ok(());
                     }
-                    let (rk_p, _) = cm_opt_str_raw(&*idx, 21);
-                    let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
-                    let auto_or_off = crate::host::agg::sift_rs_col_conn_rk_auto_or_off(rk);
-                    cand.track_changes = cm_pstrdup(rk)?;
+                    let rk = option_text(&*idx, 21).0.unwrap_or(c"auto");
+                    let auto_or_off = sift_col_am::am_orch::conn_rk_is_auto_or_off(rk.to_str().unwrap_or(""));
+                    cand.track_changes = cm_pstrdup(rk.as_ptr())?;
                     if !auto_or_off {
                         for k in 0..info.nkeys as usize {
                             let aq = attribute_info(info.desc, (k + 1) as i16);
-                            if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(rk) {
+                            if sift_pg_base::cstr::cstr_bytes(aq.name) == rk.to_bytes() {
                                 cand.tracks_key = *info.keys.add(k) == key;
                                 break;
                             }
@@ -220,10 +218,10 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                         cand.f2_jid_uninspected_ok =
                             crate::host::f2_store::resolve_identity(parent.as_ptr(), idx, key, false)?.status == 0;
                     }
-                    if crate::host::agg::sift_rs_col_conn_cand_wants_major(
+                    if sift_col_am::am_orch::conn_cand_wants_service_major(
                         auto_or_off,
                         cand.f2_jid_uninspected_ok,
-                        rk,
+                        rk.to_str().unwrap_or(""),
                         cand.covers_key_col,
                         cand.tracks_key,
                     ) {
@@ -324,11 +322,9 @@ pub unsafe fn sift_r3_conn_format_major_try(index: &HostRel) -> Result<u16, Sift
 
 pub unsafe fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let (rk_p, _) = cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
-        let (cn_p, _) = cm_opt_str_raw(index, 8);
-        let cn = if cn_p.is_null() { c"".as_ptr() } else { cn_p };
-        if crate::host::agg::sift_rs_col_is_scope_journal(rk, cn) {
+        let rk = option_text(index, 21).0.unwrap_or(c"auto");
+        let cn = option_text(index, 8).0.unwrap_or(c"");
+        if crate::host::agg::sift_rs_col_is_scope_journal(rk.as_ptr(), cn.as_ptr()) {
             return Ok(true);
         }
         let (mut cc_i1, mut cc_p2, mut cc_u0) = (0i64, ptr::null_mut(), 0u64);

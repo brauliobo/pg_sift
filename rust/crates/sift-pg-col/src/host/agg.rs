@@ -1,9 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub use crate::am::orchestration::{
-    sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len, sift_rs_col_conn_cand_wants_major,
-    sift_rs_col_conn_parent_err, sift_rs_col_conn_rk_auto_or_off, sift_rs_col_is_scope_journal,
-    sift_rs_col_key_cut_auto, sift_rs_col_key_order_auto, sift_rs_col_key_order_auto_pending,
-    sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
+    sift_rs_col_bpchar_pad_spaces, sift_rs_col_conn_parent_err, sift_rs_col_is_scope_journal,
+    sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
 #[cfg(feature = "host-pg")]
 pub use crate::scope::journal_guard::sift_rs_scope_hop_attrs;

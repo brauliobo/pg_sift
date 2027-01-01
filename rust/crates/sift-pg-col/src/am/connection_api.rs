@@ -1,7 +1,7 @@
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_opt_str_raw, cm_rel_info, sift_cpg_index_close,
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_index_close,
     sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks,
     sift_cpg_table_close, sift_r3_raise_err_try,
 };
@@ -71,8 +71,7 @@ pub unsafe extern "C" fn sift_col_parse_compression(
 ) {
     unsafe {
         pg_result(index, || {
-            let (opt, _) = cm_opt_str_raw(&*index, 1);
-            let opt = if opt.is_null() { c"".as_ptr() } else { opt };
+            let opt = option_text(&*index, 1).0.unwrap_or(c"").as_ptr();
             let dst = if !policies.is_null() {
                 policies
             } else {
@@ -303,12 +302,12 @@ pub unsafe extern "C" fn sift_chain_root(
     if root != 0 { root } else { off }
 }
 pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const c_char {
-    let (p, _) = unsafe { cm_opt_str_raw(&*index, 2) };
-    if p.is_null() { c"".as_ptr() } else { p }
+    let (p, _) = unsafe { option_text(&*index, 2) };
+    p.unwrap_or(c"").as_ptr()
 }
 pub unsafe extern "C" fn sift_col_options_paths(index: *mut HostRel) -> *const c_char {
-    let (p, _) = unsafe { cm_opt_str_raw(&*index, 0) };
-    let s = if p.is_null() { c"".as_ptr() } else { p };
+    let (p, _) = unsafe { option_text(&*index, 0) };
+    let s = p.unwrap_or(c"").as_ptr();
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }
 pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {

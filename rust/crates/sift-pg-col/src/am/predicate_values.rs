@@ -1,6 +1,6 @@
 use crate::am::index_options::{SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_r3_raise_err_try};
-use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
+use crate::host::agg::sift_rs_col_bpchar_pad_spaces;
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
 use crate::leaves::{access, values};
@@ -50,7 +50,8 @@ unsafe fn pred_key_value_inner(argtype: u32, typmod: i32, d: usize, v: &mut Sift
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
                 host_result!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1))?;
                 let mut s: *const c_char = c_p0.cast();
-                let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as i32);
+                let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), c_i1.max(0) as usize);
+                let mut len = sift_col_am::am_orch::bpchar_trimmed_len(bytes) as i32;
                 let char_len =
                     host_out(0i64, |o, eb| access::sift_cm_text_length((s as *mut u8).cast(), len as i64, o, eb))?;
                 let pad = sift_rs_col_bpchar_pad_spaces(typmod, char_len as i32);

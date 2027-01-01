@@ -3,10 +3,10 @@ use crate::am::index_options::{
 };
 use crate::am::predicate_values::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_pfree,
-    sift_cpg_rel_close, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text,
+    sift_cpg_pfree, sift_cpg_rel_close, sift_r3_raise_err_try,
 };
-use crate::host::agg::{sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
+use crate::host::agg::{sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
 use crate::host::f1::sift_col_row_key_on;
 use crate::host::sys::{
     sift_col_att_leaves, sift_col_shred_drop_present, sift_col_shred_keeps_image, sift_col_shred_leaf,
@@ -62,9 +62,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         r.json = palloc_cur_res(slots, true)?;
         r.name = palloc_cur_res(slots, true)?;
         r.ret = palloc_cur_res(slots, true)?;
-        let (paths_raw_p, _) = cm_opt_str_raw(index, 0);
-        let paths_raw = if paths_raw_p.is_null() { c"".as_ptr() } else { paths_raw_p };
-        let paths_unresolved = sift_rs_col_paths_unresolved(paths_raw);
+        let paths_unresolved = crate::am::tramps::sift_col_paths_unresolved(index);
         let shred_out = crate::shred::host::col_shred_create_try(mcxt.as_ptr(), index, present)?;
         r.shred = shred_out.cast();
         let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
@@ -157,8 +155,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         )?;
         r.nscope = nsp;
         n = n_after_scope;
-        let (ret_opt_p, _) = cm_opt_str_raw(index, 17);
-        let ret_opt = if ret_opt_p.is_null() { c"".as_ptr() } else { ret_opt_p };
+        let ret_opt = option_text(index, 17).0.unwrap_or(c"").as_ptr();
         let rerr =
             host_out(ptr::null(), |o, eb| sift_rs_col_am_return_walk(ret_opt, ptr::from_mut(r).cast(), desc.cast(), o, eb))?;
         if !rerr.is_null() {
@@ -196,14 +193,13 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             defs.cast(),
             names.cast(),
         ))?;
+        let rk = option_text(index, 21).0.unwrap_or(c"auto");
         if sift_col_row_key_on(index.as_ptr()) {
-            let (rk_p, _) = cm_opt_str_raw(index, 21);
-            let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
-            let rk_b = sift_pg_base::cstr::cstr_bytes(rk);
+            let rk_b = rk.to_bytes();
             let Some(id) = (0..n).find(|&i| sift_pg_base::cstr::cstr_bytes(*names.add(i as usize)) == rk_b) else {
-                let rks = sift_pg_base::cstr::cstr_lossy(rk);
+                let rks = rk.to_string_lossy();
                 let why = sift_pg_base::cstr::cstring_lossy(format!("\"{rks}\" is not a column of the index"));
-                return host_result!(sift_rs_col_option_error(c"track_changes".as_ptr(), rk, why.as_ptr()))
+                return host_result!(sift_rs_col_option_error(c"track_changes".as_ptr(), rk.as_ptr(), why.as_ptr()))
                     .map(|()| None);
             };
             for a in 1..=natts {
@@ -213,9 +209,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             }
             r.rowkey = true;
         }
-        let (rk_p, _) = cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
-        r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk);
+        r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk.as_ptr());
         r.meta = CSiftColIndexMeta {
             indexoid: index.oid(),
             heapoid: info.heap_oid,
