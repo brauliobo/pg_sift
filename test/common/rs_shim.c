@@ -46,13 +46,6 @@ __attribute__((weak)) sigjmp_buf *PG_exception_stack = NULL;
 __attribute__((weak)) ErrorContextCallback *error_context_stack = NULL;
 __attribute__((weak)) volatile uint32 InterruptHoldoffCount = 0;
 __attribute__((weak)) char *BufferBlocks = NULL;
-__attribute__((weak)) QuarEntry sift_quar_local[QUAR_LOCAL];
-
-__attribute__((weak)) QuarShm *
-sift_quar_table(void)
-{
-	return NULL;
-}
 
 #ifdef SIFT_TESTING
 __attribute__((weak)) SiftExecDictStats sift_exec_dict_stats;
