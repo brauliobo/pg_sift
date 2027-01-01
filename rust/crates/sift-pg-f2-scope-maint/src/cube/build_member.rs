@@ -171,8 +171,7 @@ impl<'a> MemberCursor<'a> {
         }
         if self.pos.is_multiple_of(MEMBER_PAGE) {
             sift_pg_base::pg::error::check_interrupts()?;
-            let sought = self.file.seek(SpillPos::after(self.pos * MEMBER_KEY_BYTES as u64));
-            sought.map_err(|_| SiftError::invariant("scope membership run: seek failed"))?;
+            self.file.seek(SpillPos::after(self.pos * MEMBER_KEY_BYTES as u64))?;
             let keys = MEMBER_PAGE.min(self.end - self.pos) as usize;
             self.file.read(&mut self.page[..keys * MEMBER_KEY_BYTES])?;
         }
@@ -233,7 +232,7 @@ unsafe fn merge_runs(mr: &mut SiftMembershipsC, mut file: SpillFile) -> Result<S
         }
         file = out;
     }
-    file.rewind().map_err(|_| SiftError::invariant("scope membership run: rewind failed"))?;
+    file.rewind()?;
     Ok(file)
 }
 pub unsafe fn sift_rs_f2a_sbld_member_sort(mr: &mut SiftMembershipsC) -> Result<(), SiftError> {
