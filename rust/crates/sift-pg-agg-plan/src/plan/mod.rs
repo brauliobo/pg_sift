@@ -6,6 +6,8 @@ pub mod cost;
 pub mod cte;
 pub mod dim;
 pub mod expr;
+#[cfg(feature = "host-pg")]
+pub(crate) mod fields;
 pub mod fuse;
 pub mod group;
 #[cfg(feature = "host-pg")]

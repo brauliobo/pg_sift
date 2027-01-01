@@ -1,6 +1,9 @@
 use super::*;
+use crate::pg::{opt_abi, planner_node, required_node};
+use crate::plan::fields::{child, list_node, required};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::query::records::{CteHead, FromHead, JoinAlias, SetHead};
 
 impl<'pg> sift_plan_ir::query::reader::ExprReader for PgCteHost<'pg> {
@@ -40,16 +43,18 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(query_tail(q))
     }
     fn cte_fields(&self, cte: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<CteHead<NodeOpt<'pg>>, SiftError> {
-        let query = child(cte, FD_CTE_QUERY);
+        let pg_cte = required::<sys::CommonTableExpr>(cte)?;
+        let query = opt_abi(pg_cte.ctequery());
         let name_eq = rte.is_some() && leaf::cstr_eq_ref(leaf::node_name(cte), leaf::node_name(rte));
-        let flags = u64::from(fd_get(cte.as_ptr(), FD_CTE_REC) == 0)
+        let flags = u64::from(!pg_cte.cterecursive())
             | (u64::from(node_tags(query.as_ptr()).1 == NK_QUERY) << 1)
             | (u64::from(name_eq) << 3);
-        let refcount = fd_get(cte.as_ptr(), FD_CTE_REFCOUNT);
-        Ok(CteHead { flags, query, refcount, name: child(cte, FD_CTE_NAME) })
+        let refcount = pg_cte.cterefcount() as u64;
+        Ok(CteHead { flags, query, refcount, name: crate::plan::fields::Child::node_opt(pg_cte.ctename()) })
     }
     fn from_fields(&self, from: NodeOpt<'pg>) -> Result<FromHead<NodeOpt<'pg>>, SiftError> {
-        Ok(FromHead { list: child(from, FD_FROM_LIST), quals: child(from, FD_FROM_QUALS) })
+        let from_expr = required::<sys::FromExpr>(from)?;
+        Ok(FromHead { list: list_node(from_expr.fromlist()), quals: opt_abi(from_expr.quals()) })
     }
     fn fold_constants(&self, node: NodeOpt<'pg>, depth: i32) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         let (ok, result) = fold_expression(node, 2, depth)?;
@@ -77,17 +82,18 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(rewrite_join(join))
     }
     fn set_fields(&self, setop: NodeOpt<'pg>) -> Result<SetHead<NodeOpt<'pg>>, SiftError> {
-        let union_all = fd_get(setop.as_ptr(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
-            && fd_get(setop.as_ptr(), FD_SET_COMBINE_ALL) != 0;
-        Ok(SetHead { union_all, larg: child(setop, FD_SET_COMBINE_LARG), rarg: child(setop, FD_SET_COMBINE_RARG) })
+        let operation = required::<sys::SetOperationStmt>(setop)?;
+        let union_all = operation.op().0 as u64 == PG_SET_COMBINE_UNION && operation.all();
+        Ok(SetHead { union_all, larg: opt_abi(operation.larg()), rarg: opt_abi(operation.rarg()) })
     }
     fn join_alias(&self, join: NodeOpt<'pg>) -> Result<JoinAlias, SiftError> {
         let a = join.as_ptr();
-        let unaliased = fd_get(a, FD_JOIN_ALIAS) == 0 && fd_get(a, FD_JOIN_USING) == 0;
-        Ok(JoinAlias { rtindex: read::join_index(crate::pg::planner_node(&a)) as u32, unaliased })
+        let join_expr = required_node::<sys::JoinExpr>(&a)?;
+        let unaliased = join_expr.alias().is_none() && join_expr.using_clause().is_empty();
+        Ok(JoinAlias { rtindex: read::join_index(planner_node(&a)) as u32, unaliased })
     }
     fn range_function(&self, function: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(child(function, FD_RTF_EXPR))
+        Ok(child!(function, RangeTblFunction, funcexpr))
     }
     fn equal(&self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(expressions::equal(a, b)? != 0)

@@ -1,33 +1,28 @@
 #![cfg(feature = "host-pg")]
-use super::leaf::{child, node_list};
-use crate::pg::NodeOpt;
+use super::leaf::node_list;
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::abi::join;
 use crate::plan::bridge::ast_helpers;
-use crate::plan::bridge::pg_ast::pg_equal;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_equal};
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::leaf::{
-    FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST, FD_FROM_QUALS,
-    FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE, FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE,
-    FD_OPER_ARGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_RTABLE, FD_Q_TLIST, FD_RELABEL_ARG, FD_RTE_EREF,
-    FD_RTE_JTYPE, FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
-    FD_TE_EXPR, FD_TE_RESNO, FD_VAR_LVLSUP, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC, NK_OP, NK_QUERY,
-    NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID,
-    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, fd_ptr, fd_set, fd_set_ptr,
+    NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER,
+    PG_JOIN_LEFT, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
     node_tags, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{WalkCtrl, make_null_const_like, make_tle, make_var, mutate, walk_children, walk_expr};
+use crate::plan::fields::{child, field, list_node, required, set_fields, typed, write_fields};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
+use crate::plan::unnest::host::list_set_nth;
 use crate::plan::unnest::jsonb;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::unnest::host::list_set_nth;
+use sift_pg_sys::pg as sys;
 use sift_vec::cte_plan::lateral_engine::{
     InlineSite, LateralExt, UnnestMove, run_drop_level, run_inline_laterals, run_inline_mappings,
     run_lateral_raising_ok, run_place_dimension_unnests,
@@ -66,11 +61,19 @@ fn split_null_mut_rec<'pg>(
             let v = expressions::copy_node(current)?;
             if read::var_levelsup(v.as_ptr()) as i32 == depth {
                 let vno = read::var_no(v.as_ptr()) as u32;
-                let nr = super::leaf::child(v, FD_VAR_NULLING);
+                let nr = child!(v, Var, varnullingrels);
                 if vno == dim_rti {
-                    fd_set_ptr(v.as_ptr(), FD_VAR_NULLING, expressions::bitmap_union(nr, dim_null)?.as_ptr());
+                    set_fields!(
+                        v.as_ptr(),
+                        Var,
+                        varnullingrels = expressions::bitmap_union(nr, dim_null)?.as_ptr().cast()
+                    );
                 } else if vno == elem_rti {
-                    fd_set_ptr(v.as_ptr(), FD_VAR_NULLING, expressions::bitmap_union(nr, elem_null)?.as_ptr());
+                    set_fields!(
+                        v.as_ptr(),
+                        Var,
+                        varnullingrels = expressions::bitmap_union(nr, elem_null)?.as_ptr().cast()
+                    );
                 }
             }
             return Ok(Some(v));
@@ -105,7 +108,7 @@ fn inline_mut_rec<'pg>(
                 && col_expr.is_some()
             {
                 let col = expressions::copy_node(col_expr)?;
-                let vnull = super::leaf::child(current, FD_VAR_NULLING);
+                let vnull = child!(current, Var, varnullingrels);
                 let r = if spec.dim_rti != 0 && spec.outer_oj != 0 {
                     let e_null = expressions::bitmap_delete(expressions::bitmap_copy(vnull)?, u64::from(spec.rti))?;
                     let d_null = expressions::bitmap_delete(
@@ -185,28 +188,35 @@ fn always_read_rec<'pg>(n: NodeOpt<'pg>, rti: u32, always: &mut NodeOpt<'pg>) ->
             }
         }
     } else if k == NK_FUNC || k == NK_OP {
-        let args = child(n, if k == NK_FUNC { FD_FE_ARGS } else { FD_OPER_ARGS });
+        let args = if k == NK_FUNC {
+            child!(n, FuncExpr, args)
+        } else {
+            crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()))
+        };
         for a in node_list(args).iter() {
             always_read_rec(a, rti, always)?;
         }
     } else if k == NK_RELABEL {
-        always_read_rec(crate::plan::cte::leaf::child(n, FD_RELABEL_ARG), rti, always)?;
+        always_read_rec(child!(n, RelabelType, arg), rti, always)?;
     } else if k == NK_CVIO {
-        always_read_rec(crate::plan::cte::leaf::child(n, FD_CVIO_ARG), rti, always)?;
+        always_read_rec(child!(n, CoerceViaIO, arg), rti, always)?;
     }
     Ok(())
 }
 
 fn agg_args_walk<'pg>(node: NodeOpt<'pg>, rti: u32, always: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
     super::tree::visit_nodes(node, None, |agg, k| {
-        let n = agg.as_ptr();
         if k == NK_QUERY {
             return Ok(WalkCtrl::Skip);
         }
-        if k == NK_AGGREF && fd_get(n, FD_AGG_LVLSUP) == 0 {
-            if fd_ptr(n, FD_AGG_FILTER).is_null() {
-                for te in node_list(child(agg, sift_plan_ir::field_ids::FD_AGGREF_ARGS)).iter() {
-                    always_read_rec(super::leaf::child(te, super::leaf::FD_TE_EXPR), rti, always)?;
+        if k == NK_AGGREF {
+            let agg = required::<sys::Aggref>(agg)?;
+            if agg.agglevelsup() != 0 {
+                return Ok(WalkCtrl::Recurse);
+            }
+            if agg.aggfilter().is_none() {
+                for te in agg.args().of::<sys::TargetEntry>() {
+                    always_read_rec(opt_abi(te.expr()), rti, always)?;
                 }
             }
             return Ok(WalkCtrl::Skip);
@@ -224,25 +234,23 @@ fn lifted_expr<'pg>(e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
 
 fn output_of(s: NodeOpt<'_>, rte: NodeOpt<'_>, e: NodeOpt<'_>, name: &str) -> Result<i16, SiftError> {
     let mut at = 0usize;
-    let tlist = super::leaf::child(s, FD_Q_TLIST);
-    for o_node in super::leaf::node_list(super::leaf::child(s, super::leaf::FD_Q_TLIST)).iter() {
-        let o = o_node.as_ptr();
-        let rj = read::tle_resjunk(crate::pg::planner_node(&o)) != 0;
-        if !rj && pg_equal(super::leaf::child(o_node, super::leaf::FD_TE_EXPR), e)? {
-            return Ok(read::tle_resno(crate::pg::planner_node(&o)) as i16);
+    let query = required::<sys::Query>(s)?;
+    let tlist = list_node(query.target_list());
+    for o in query.target_list().of::<sys::TargetEntry>().filter(|o| !o.resjunk()) {
+        if pg_equal(opt_abi(o.expr()), e)? {
+            return Ok(o.resno());
         }
-        if !rj {
-            at += 1;
-        }
+        at += 1;
     }
     let te = make_tle(expressions::copy_node(e)?, (at + 1) as i16, Some(name), false)?;
     let new_tl = expressions::insert(tlist, at as u64, te)?.as_ptr();
-    fd_set_ptr(s.as_ptr(), FD_Q_TLIST, new_tl);
-    let eref = fd_ptr(rte.as_ptr(), FD_RTE_EREF);
-    let sn = with_cstr(name, |sp| expressions::make_string(sp).map(|p: NodeOpt<'_>| p.as_ptr()))?;
-    fd_set_ptr(eref, FD_ALIAS_COLNAMES, p_lappend(fd_ptr(eref, FD_ALIAS_COLNAMES), sn)?);
+    write_fields!(query, targetList = new_tl.cast());
+    let alias =
+        required::<sys::RangeTblEntry>(rte)?.eref().ok_or_else(|| SiftError::invariant("missing output alias"))?;
+    let sn = with_cstr(name, |sp| expressions::make_string(sp))?;
+    write_fields!(alias, colnames = p_lappend(alias.colnames().as_ptr().cast(), sn.as_ptr())?.cast());
     for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
-        fd_set(o, FD_TE_RESNO, (idx + 1) as u64);
+        set_fields!(o, TargetEntry, resno = (idx + 1) as _);
     }
     Ok(read::tle_resno(crate::pg::tagged(te).and_then(|node| node.cast())) as i16)
 }
@@ -265,7 +273,7 @@ fn hoist_mut<'pg>(node: NodeOpt<'pg>, rti: u32, s: NodeOpt<'pg>, rte: NodeOpt<'p
                 return Ok(Some(v));
             }
             let cp = expressions::copy_node(current)?;
-            fd_set(cp.as_ptr(), FD_VAR_LVLSUP, lvl - 1);
+            set_fields!(cp.as_ptr(), Var, varlevelsup = (lvl - 1) as _);
             return Ok(Some(cp));
         }
         Ok(None)
@@ -286,9 +294,13 @@ fn gate_each_expr<'pg>(elem_rti: u32, dim_rti: u32, e: NodeOpt<'pg>) -> Result<N
         return Ok(e);
     }
     let nt = expressions::new_null_test()?.as_ptr();
-    fd_set_ptr(nt, FD_NTEST_ARG, make_var(elem_rti, 1, TEXTOID, -1, PL_DEFAULT_COLLATION_OID, 0)?.as_ptr());
-    fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL);
-    fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64);
+    set_fields!(
+        nt,
+        NullTest,
+        arg = make_var(elem_rti, 1, TEXTOID, -1, PL_DEFAULT_COLLATION_OID, 0)?.as_ptr().cast(),
+        nulltesttype = sys::NullTestType::IS_NOT_NULL,
+        location = -1,
+    );
     checks::case_when(u64_p(nt), e)
 }
 
@@ -308,7 +320,8 @@ fn reads_walk_rec(node: NodeOpt<'_>, rti: u32, jrti: u32, around: NodeOpt<'_>, l
 /// A place in the join tree: a field of a join, or an item of a list.
 #[derive(Clone, Copy, Debug)]
 enum Slot<'pg> {
-    Field(NodeOpt<'pg>, u16),
+    Left(NodeOpt<'pg>),
+    Right(NodeOpt<'pg>),
     Item(NodeOpt<'pg>, i32),
 }
 
@@ -325,7 +338,7 @@ impl<'pg> PgAstHost for LatHost<'pg> {
 }
 
 fn range_entry(query: NodeOpt<'_>, rti: u32) -> NodeOpt<'_> {
-    node_list(child(query, FD_Q_RTABLE)).get((rti as usize).saturating_sub(1))
+    node_list(child!(query, Query, rtable)).get((rti as usize).saturating_sub(1))
 }
 
 /// Replaces `query` in place with its rewrite under `spec`.
@@ -339,9 +352,9 @@ fn inline_into<'pg>(query: NodeOpt<'pg>, spec: &InlineSpec<'pg>, qtw_flags: u64)
 fn casts_unnested_jsonb(list: NodeOpt<'_>, rti: i32) -> Result<bool, SiftError> {
     walk_expr(list.as_ptr(), false, &mut |n| {
         if node_tags(n).1 == NK_FUNC
-            && matches!(read::func_id(crate::pg::planner_node(&n)) as u32, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB)
+            && matches!(read::func_id(planner_node(&n)) as u32, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB)
         {
-            let a0 = p_list_nth(read::func_args(crate::pg::planner_node(&n)).cast(), 0);
+            let a0 = p_list_nth(read::func_args(planner_node(&n)).cast(), 0);
             if node_tags(a0).1 == NK_VAR && read::var_levelsup(a0) == 0 && read::var_no(a0) as i32 == rti {
                 return Ok(WalkCtrl::Stop);
             }
@@ -353,12 +366,12 @@ fn casts_unnested_jsonb(list: NodeOpt<'_>, rti: i32) -> Result<bool, SiftError> 
 fn collect_sublinks_into<'pg>(n: NodeOpt<'pg>, drop_level: bool, out: &mut NodeOpt<'pg>) -> Result<(), SiftError> {
     super::tree::visit_nodes(n, None, |x, k| {
         if k == NK_SUBLINK {
-            let sub = child(x, FD_SL_SUBSELECT);
+            let sub = child!(x, SubLink, subselect);
             if sub.is_some() && node_tags(sub.as_ptr()).1 == NK_QUERY {
                 *out = expressions::append(*out, sub)?;
             }
             if drop_level {
-                collect_sublinks_into(child(x, FD_SL_TESTEXPR), drop_level, out)?;
+                collect_sublinks_into(child!(x, SubLink, testexpr), drop_level, out)?;
                 return Ok(WalkCtrl::Skip);
             }
         }
@@ -375,25 +388,33 @@ impl<'pg> LateralExt for LatHost<'pg> {
     type Slot = Slot<'pg>;
     fn slot_node(&self, at: Slot<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         Ok(match at {
-            Slot::Field(node, field) => child(node, field),
+            Slot::Left(node) => child!(node, JoinExpr, larg),
+            Slot::Right(node) => child!(node, JoinExpr, rarg),
             Slot::Item(list, index) => node_list(list).get(index as usize),
         })
     }
     fn join_slots(&self, join: NodeOpt<'pg>) -> Result<(Slot<'pg>, Slot<'pg>), SiftError> {
-        Ok((Slot::Field(join, FD_JOIN_LARG), Slot::Field(join, FD_JOIN_RARG)))
+        Ok((Slot::Left(join), Slot::Right(join)))
     }
     fn item_slot(&self, list: NodeOpt<'pg>, index: i32) -> Result<Slot<'pg>, SiftError> {
         Ok(Slot::Item(list, index))
     }
     fn write_slot(&self, at: Slot<'pg>, node: NodeOpt<'pg>) -> Result<(), SiftError> {
         match at {
-            Slot::Field(join, field) => fd_set_ptr(join.as_ptr(), field, node.as_ptr()),
-            Slot::Item(list, index) => list_set_nth(list, index, node)?,
+            Slot::Left(join) => {
+                set_fields!(join.as_ptr(), JoinExpr, larg = node.as_ptr().cast());
+            }
+            Slot::Right(join) => {
+                set_fields!(join.as_ptr(), JoinExpr, rarg = node.as_ptr().cast());
+            }
+            Slot::Item(list, index) => list_set_nth(unsafe { PgRef::from_raw(list.as_ptr()) }, index, unsafe {
+                PgRef::from_raw(node.as_ptr())
+            })?,
         }
         Ok(())
     }
     fn limit_is_one(&self, query: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let ev = pg::evaluate_node(0, child(query, FD_Q_LIMIT_CNT).as_ptr())?;
+        let ev = pg::evaluate_node(0, child!(query, Query, limit_count).as_ptr())?;
         if ev.ok == 0 || ev.node.is_null() || node_tags(ev.node).1 != NK_CONST {
             return Ok(false);
         }
@@ -404,12 +425,13 @@ impl<'pg> LateralExt for LatHost<'pg> {
         let (rti, jrti) = (rti as u32, jrti as u32);
         let (mut whole, mut read_cols, mut always) = (false, None, None);
         let raising = super::leaf::p_i32s_to_bms(raising)?;
-        let tl = child(query, FD_Q_TLIST);
-        let hv = child(query, FD_Q_HAVING);
+        let pg_query = required::<sys::Query>(query)?;
+        let tl = list_node(pg_query.target_list());
+        let hv = opt_abi(pg_query.having_qual());
         for input in [tl, hv] {
             cols_walk_rec(input, rti, jrti, raising, 0, &mut whole, &mut read_cols)?;
         }
-        for sgc in node_list(child(query, super::leaf::FD_Q_GCLAUSE)).iter() {
+        for sgc in node_list(list_node(pg_query.group_clause())).iter() {
             let e = expressions::sort_expression(sgc, tl)?;
             let ug = checks::ungroup_expr(query, e)?;
             always_read_rec(ug, rti, &mut always)?;
@@ -432,9 +454,9 @@ impl<'pg> LateralExt for LatHost<'pg> {
     }
     fn apply_inline(&self, site: InlineSite<NodeOpt<'pg>, Slot<'pg>>, raising: &[i32]) -> Result<(), SiftError> {
         let InlineSite { query, at, rti, join, rte, fromless } = site;
-        let sub = child(rte, FD_RTE_SUBQUERY);
-        let jrti = fd_get(join.as_ptr(), FD_JOIN_RTI) as u32;
-        let targets = node_list(child(sub, FD_Q_TLIST));
+        let sub = child!(rte, RangeTblEntry, subquery);
+        let jrti = field!(join, JoinExpr, rtindex) as u32;
+        let targets = node_list(child!(sub, Query, target_list));
         let mut cols: Vec<NodeOpt<'pg>> = Vec::new();
         if !fromless {
             let found_att = output_of(sub, rte, expressions::bool_const(1)?, "sift_found")?;
@@ -443,16 +465,17 @@ impl<'pg> LateralExt for LatHost<'pg> {
             for &idx in raising {
                 let index = (idx - 1) as usize;
                 let te = targets.get(index);
-                let orig = child(te, FD_TE_EXPR);
+                let orig = child!(te, TargetEntry, expr);
                 let hoisted = hoist_mut(orig, rti as u32, sub, rte)?;
                 cols[index] = checks::case_when(u64_p(found.as_ptr()), hoisted)?;
-                fd_set_ptr(te.as_ptr(), FD_TE_EXPR, make_null_const_like(orig)?);
+                set_fields!(te.as_ptr(), TargetEntry, expr = make_null_const_like(orig)?.cast());
             }
         } else {
-            let sub_quals = child(child(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
-            let jtype = fd_get(join.as_ptr(), FD_JOIN_TYPE);
+            let sub_quals = child!(child!(sub, Query, jointree), FromExpr, quals);
+            let pg_join = required::<sys::JoinExpr>(join)?;
+            let jtype = pg_join.jointype().0 as u64;
             for te in targets.iter() {
-                let e = lifted_expr(child(te, FD_TE_EXPR))?;
+                let e = lifted_expr(child!(te, TargetEntry, expr))?;
                 let col = if sub_quals.is_some() && jtype == PG_JOIN_LEFT {
                     checks::case_when(u64_p(lifted_expr(sub_quals)?.as_ptr()), e)?
                 } else {
@@ -461,9 +484,9 @@ impl<'pg> LateralExt for LatHost<'pg> {
                 cols.push(col);
             }
             if jtype == PG_JOIN_INNER {
-                let qjt = child(query, FD_Q_JOINTREE);
-                let mut conds = expressions::implicit_and_list(child(qjt, FD_FROM_QUALS))?;
-                let jq = child(join, FD_JOIN_QUALS);
+                let qjt = child!(query, Query, jointree);
+                let mut conds = expressions::implicit_and_list(child!(qjt, FromExpr, quals))?;
+                let jq = child!(join, JoinExpr, quals);
                 if jq.is_some() {
                     conds = expressions::append(conds, jq)?;
                 }
@@ -471,12 +494,12 @@ impl<'pg> LateralExt for LatHost<'pg> {
                     conds = expressions::append(conds, lifted_expr(sub_quals)?)?;
                 }
                 let conds = if conds.is_none() { None } else { expressions::explicit_ands(conds)? };
-                fd_set_ptr(qjt.as_ptr(), FD_FROM_QUALS, conds.as_ptr());
+                set_fields!(qjt.as_ptr(), FromExpr, quals = conds.as_ptr().cast());
             }
             if jrti != 0 {
-                fd_set(range_entry(query, jrti).as_ptr(), FD_RTE_JTYPE, PG_JOIN_INNER);
+                set_fields!(range_entry(query, jrti).as_ptr(), RangeTblEntry, jointype = sys::JoinType::JOIN_INNER);
             }
-            self.write_slot(at, child(join, FD_JOIN_LARG))?;
+            self.write_slot(at, opt_abi(pg_join.larg()))?;
         }
         inline_into(query, &InlineSpec { rti: rti as u32, outer_oj: 0, elem_rti: 0, dim_rti: 0, cols }, 0)
     }
@@ -499,7 +522,11 @@ impl<'pg> LateralExt for LatHost<'pg> {
         if !jsonb::unnest_rte_function_inner(function, argument, &mut ur)? {
             return Ok(None);
         }
-        let read = crate::plan::bridge::pg_ast::pg_list_from([child(query, FD_Q_TLIST), child(query, FD_Q_HAVING)])?;
+        let pg_query = required::<sys::Query>(query)?;
+        let read = crate::plan::bridge::pg_ast::pg_list_from([
+            list_node(pg_query.target_list()),
+            opt_abi(pg_query.having_qual()),
+        ])?;
         let cast = casts_unnested_jsonb(read, rti)?;
         p_list_free(read.as_ptr());
         let each = matches!(ur.r#fn, crate::plan::consts::SAGG_E_EACH | crate::plan::consts::SAGG_E_EACH_TEXT);
@@ -515,27 +542,29 @@ impl<'pg> LateralExt for LatHost<'pg> {
     ) -> Result<(), SiftError> {
         let subquery = expressions::copy_node(sub)?;
         let s = subquery.as_ptr();
-        let nrt = node_list(child(query, FD_Q_RTABLE)).len() as i32;
+        let nrt = node_list(child!(query, Query, rtable)).len() as i32;
         pg::ast_offset_vars(s, i64::from(nrt), 0)?;
         pg::ast_increment_levels(s, -1, 1)?;
-        let map = node_list(child(child(subquery, FD_Q_JOINTREE), FD_FROM_LIST)).get(0);
-        let elem = child(map, FD_JOIN_LARG);
-        let elem_rti = fd_get(elem.as_ptr(), FD_RTR_RTI) as u32;
-        let dim_rti = fd_get(child(map, FD_JOIN_RARG).as_ptr(), FD_RTR_RTI) as u32;
-        let is_left = fd_get(outer.as_ptr(), FD_JOIN_TYPE) == PG_JOIN_LEFT;
+        let sub = required::<sys::Query>(subquery)?;
+        let map = opt_abi(sub.jointree().and_then(|j| j.fromlist().get(0)));
+        let join = required::<sys::JoinExpr>(map)?;
+        let elem = opt_abi(join.larg());
+        let elem_rti = field!(elem, RangeTblRef, rtindex) as u32;
+        let dim_rti = field!(opt_abi(join.rarg()), RangeTblRef, rtindex) as u32;
+        let is_left = field!(outer, JoinExpr, jointype.0) as u64 == PG_JOIN_LEFT;
         let mut cols = Vec::new();
-        for te in node_list(child(subquery, FD_Q_TLIST)).iter() {
-            let e = child(te, FD_TE_EXPR);
+        for te in node_list(list_node(sub.target_list())).iter() {
+            let e = child!(te, TargetEntry, expr);
             cols.push(if is_left { gate_each_expr(elem_rti, dim_rti, e)? } else { e });
         }
-        fd_set_ptr(outer.as_ptr(), FD_JOIN_RARG, elem.as_ptr());
-        fd_set_ptr(map.as_ptr(), FD_JOIN_LARG, outer.as_ptr());
+        set_fields!(outer.as_ptr(), JoinExpr, rarg = elem.as_ptr().cast());
+        set_fields!(map.as_ptr(), JoinExpr, larg = outer.as_ptr().cast());
         self.write_slot(at, map)?;
         pg::ast_combine_tables(query.as_ptr(), s)?;
-        fd_set(range_entry(query, elem_rti).as_ptr(), FD_RTE_LATERAL, 1);
+        set_fields!(range_entry(query, elem_rti).as_ptr(), RangeTblEntry, lateral = true);
         let spec = InlineSpec {
             rti: rti as u32,
-            outer_oj: if is_left { fd_get(outer.as_ptr(), FD_JOIN_RTI) as u32 } else { 0 },
+            outer_oj: if is_left { field!(outer, JoinExpr, rtindex) as u32 } else { 0 },
             elem_rti: if is_left { elem_rti } else { 0 },
             dim_rti: if is_left { dim_rti } else { 0 },
             cols,
@@ -543,10 +572,10 @@ impl<'pg> LateralExt for LatHost<'pg> {
         inline_into(query, &spec, QTW_IGNORE_CTE_SUBQUERIES)
     }
     fn unnest_argument(&self, function: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
-        let f = child(function, FD_RTF_EXPR);
+        let f = child!(function, RangeTblFunction, funcexpr);
         let unnest = node_tags(f.as_ptr()).1 == NK_FUNC
             && read::func_id(crate::pg::tagged(f).and_then(|node| node.cast())) as u32 == F_UNNEST_ANYARRAY;
-        Ok(unnest.then(|| node_list(child(f, FD_FE_ARGS)).get(0)))
+        Ok(unnest.then(|| node_list(child!(f, FuncExpr, args)).get(0)))
     }
     fn apply_place_dimension(
         &self,
@@ -555,10 +584,14 @@ impl<'pg> LateralExt for LatHost<'pg> {
     ) -> Result<(), SiftError> {
         let UnnestMove { query, at, urti, join, member, array } = site;
         let crossed = super::leaf::p_i32s_to_bms(crossed)?;
-        let nulling = expressions::bitmap_copy(child(array, FD_VAR_NULLING))?;
-        fd_set_ptr(array.as_ptr(), FD_VAR_NULLING, expressions::bitmap_remove(nulling, crossed)?.as_ptr());
-        self.write_slot(at, child(join, FD_JOIN_LARG))?;
-        fd_set_ptr(join.as_ptr(), FD_JOIN_LARG, self.slot_node(member)?.as_ptr());
+        let nulling = expressions::bitmap_copy(child!(array, Var, varnullingrels))?;
+        set_fields!(
+            array.as_ptr(),
+            Var,
+            varnullingrels = expressions::bitmap_remove(nulling, crossed)?.as_ptr().cast()
+        );
+        self.write_slot(at, child!(join, JoinExpr, larg))?;
+        set_fields!(join.as_ptr(), JoinExpr, larg = self.slot_node(member)?.as_ptr().cast());
         self.write_slot(member, join)?;
         if crossed.is_some() {
             ast_helpers::add_nulling_relids_impl(query, urti as u32, crossed)?;
@@ -579,9 +612,10 @@ impl<'pg> LateralExt for LatHost<'pg> {
         let mut bad = checks::dropped_raises(query, l2)? != 0;
         p_list_free(l2.as_ptr());
         if !bad {
-            let own = child(join, FD_JOIN_QUALS);
-            fd_set(join.as_ptr(), FD_JOIN_QUALS, 0);
-            let jrti = fd_get(join.as_ptr(), FD_JOIN_RTI) as u32;
+            let pg_join = typed::<sys::JoinExpr>(join);
+            let own = opt_abi(pg_join.and_then(|v| v.quals()));
+            set_fields!(join.as_ptr(), JoinExpr, quals = core::ptr::null_mut());
+            let jrti = pg_join.map_or(0, |v| v.rtindex() as u32);
             let found = (|| -> Result<bool, SiftError> {
                 for ch in walk_children(query, true, QTW_IGNORE_JOINALIASES)? {
                     if reads_walk_rec(ch, rti as u32, jrti, around, 0)? {
@@ -590,14 +624,14 @@ impl<'pg> LateralExt for LatHost<'pg> {
                 }
                 Ok(false)
             })();
-            fd_set_ptr(join.as_ptr(), FD_JOIN_QUALS, own.as_ptr());
+            set_fields!(join.as_ptr(), JoinExpr, quals = own.as_ptr().cast());
             bad = found?;
         }
         p_bms_free(around.as_ptr());
         Ok(bad)
     }
     fn set_join_inner(&self, query: NodeOpt<'pg>, jrti: i32) -> Result<(), SiftError> {
-        fd_set(range_entry(query, jrti as u32).as_ptr(), FD_RTE_JTYPE, PG_JOIN_INNER);
+        set_fields!(range_entry(query, jrti as u32).as_ptr(), RangeTblEntry, jointype = sys::JoinType::JOIN_INNER);
         Ok(())
     }
     fn collect_sublinks(&self, query: NodeOpt<'pg>, drop_level: bool) -> Result<NodeOpt<'pg>, SiftError> {

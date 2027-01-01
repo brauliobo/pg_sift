@@ -31,7 +31,7 @@ rust/crates/sift-pg-agg-plan/src/plan/bridge/pg/mod.rs	23
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/tail.rs	36
 rust/crates/sift-pg-agg-plan/src/plan/bridge/rewrite.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/cte/engines/rewrite_ast.rs	17
+rust/crates/sift-pg-agg-plan/src/plan/cte/engines/rewrite_ast.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/cte/exports.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/dim/cache.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/dim/keyed_open.rs	1

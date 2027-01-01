@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_target_series_nonempty_ex_rs,
@@ -9,18 +8,17 @@ use crate::plan::cte::engines::{
 use crate::plan::cte::fold::folded_query_cached_rs;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
-    FD_FE_ARGS, FD_Q_HAS_SRFS, FD_Q_JOINTREE, FD_Q_SETOPS, FD_RTR_RTI, NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK,
-    NK_SUBPLAN, NK_VAR, child, fd_get, node_tags, p_bms_empty, p_bms_free, p_bms_member, p_list_free,
+    NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK, NK_SUBPLAN, NK_VAR, node_tags, p_bms_empty, p_bms_free, p_bms_member,
+    p_list_free,
 };
 use crate::plan::cte::tree::{WalkCtrl, visit_nodes};
+use crate::plan::fields::{child, field, list_node};
 use crate::plan::host::client::read;
 use crate::plan::host::scope::shape::checks;
 use core::cell::RefCell;
-
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
 use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
-
 use sift_vec::cte_plan::left_engine::{
     LeftExt, run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond,
     run_lat_subq_after_body, run_left_nonempty_walk, run_projection_source, run_quals_ec_safe, run_rte_subquery,
@@ -88,7 +86,7 @@ impl<'pg> LeftExt for LeftHost<'_, 'pg> {
         let mut has_uncond = false;
         let mut bad = false;
         let mut host = PgCteHost::default();
-        visit_nodes(child(func, FD_FE_ARGS), None, |n, k| {
+        visit_nodes(child!(func, FuncExpr, args), None, |n, k| {
             if bad {
                 return Ok(WalkCtrl::Stop);
             }
@@ -134,7 +132,7 @@ impl<'pg> LeftExt for LeftHost<'_, 'pg> {
         let mut host = PgCteHost::default();
         Ok(run_series_nonempty_direct(&mut host, sub, outer)?
             || (run_target_series_nonempty_direct(sub, outer)? && run_values_query_quiet_direct(sub, outer)?)
-            || (!cross && fd_get(sub.as_ptr(), FD_Q_HAS_SRFS) != 0))
+            || (!cross && field!(sub, Query, has_target_srfs)))
     }
 }
 
@@ -155,11 +153,11 @@ pub fn run_right_grouped_barrier_rs<'pg>(
     if node.is_none() || node_tags(node.as_ptr()).1 != NK_RTR {
         return Ok(false);
     }
-    let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, fd_get(node.as_ptr(), FD_RTR_RTI) as i32, true)? else {
+    let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, field!(node, RangeTblRef, rtindex) as i32, true)? else {
         return Ok(false);
     };
     let mut host = LeftHost::default();
-    let so = child(sub, FD_Q_SETOPS);
+    let so = child!(sub, Query, set_operations);
     if so.is_some() && !run_grouped_setop(&mut host, sub, &sub_stack, so, 0)? {
         return Ok(false);
     }
@@ -186,9 +184,7 @@ pub fn run_left_column_nonconstant_rs<'pg>(
 }
 
 fn ec_clause(node: NodeOpt<'_>) -> Result<sift_vec::cte_plan::left_lat_engine::EcClause<NodeOpt<'_>>, SiftError> {
-    use super::leaf::{
-        FD_NTEST_ARG, FD_OPER_ARGS, NK_CONST, NK_NULLTEST, NK_OP, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, node_list,
-    };
+    use super::leaf::{NK_CONST, NK_NULLTEST, NK_OP, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, node_list};
     use super::tree::unwrap_relabel;
     use crate::plan::host::cte::expressions;
     use sift_vec::cte_plan::left_lat_engine::EcClause;
@@ -205,13 +201,15 @@ fn ec_clause(node: NodeOpt<'_>) -> Result<sift_vec::cte_plan::left_lat_engine::E
             not_null: test == PG_NTEST_IS_NOT_NULL,
             is_null: test == PG_NTEST_IS_NULL,
             row: read::null_row(crate::pg::tagged(node).and_then(|node| node.cast())) != 0,
-            arg: unwrap_relabel(child(node, FD_NTEST_ARG)),
+            arg: unwrap_relabel(child!(node, NullTest, arg)),
         });
     }
     if kind != NK_OP {
         return Ok(EcClause::Unsupported);
     }
-    let args = node_list(child(node, FD_OPER_ARGS));
+    let args = node_list(
+        crate::pg::tagged(node).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
+    );
     if args.len() != 2 {
         return Ok(EcClause::Unsupported);
     }
@@ -270,7 +268,7 @@ impl<'pg> LeftLatCx<'pg> {
             return Ok((false, false));
         }
         let mut host = LeftHost::default();
-        let jt = child(self.lat_q, FD_Q_JOINTREE);
+        let jt = child!(self.lat_q, Query, jointree);
         if !sift_vec::cte_plan::left_engine::run_from_contains_rti(&mut host, jt, lat_rti)?
             || !run_lat_join_after_uncond(&mut host, jt, lat_rti, true)?
         {

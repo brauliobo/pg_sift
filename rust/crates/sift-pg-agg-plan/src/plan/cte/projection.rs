@@ -1,23 +1,21 @@
 #![cfg(feature = "host-pg")]
-use super::leaf::child;
-use crate::pg::NodeOpt;
 
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
-    FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS,
-    FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR,
-    FD_TE_SGREF, NK_COALESCE, NK_CONST, NK_DISTINCT, NK_JOIN, NK_OP, NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP,
+    NK_COALESCE, NK_CONST, NK_DISTINCT, NK_JOIN, NK_OP, NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP,
     PG_RTE_NAMEDTUPLESTORE, PG_RTE_RESULT, PG_RTE_TABLEFUNC, PG_SET_COMBINE_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID,
-    fd_get, node_tags, p_bms_member, pg_is_18_plus,
+    node_tags, p_bms_member,
 };
 use crate::plan::cte::left::{run_left_column_nonconstant_rs, run_projection_source_rs, run_right_grouped_barrier_rs};
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, make_null_const_like};
+use crate::plan::fields::{child, field, list_node, required, set_fields, typed};
 use crate::plan::host::client::read;
+use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{client, cte};
-use core::ffi::c_void;
 use sift_host::SiftError;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_driver::run_has_agg_or_window;
 use sift_plan_ir::cte::projection_driver::{
     CteProjectionHost, ProjExprWalkItems, ProjJoinEqInfo, ProjTleInfo, QueryFilterItems,
@@ -26,26 +24,26 @@ use sift_plan_ir::pg_ast::PgAstRead;
 use std::collections::BTreeSet;
 impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     fn tle_info(&self, te: NodeOpt<'pg>) -> ProjTleInfo<NodeOpt<'pg>> {
-        let p = te.as_ptr().cast::<c_void>();
-        let expr = child(te, FD_TE_EXPR);
+        let Some(target) = typed::<sys::TargetEntry>(te) else { return ProjTleInfo::default() };
+        let expr = opt_abi(target.expr());
         ProjTleInfo {
-            resno: read::tle_resno(crate::pg::planner_node(&p.cast())) as i16,
-            resjunk: read::tle_resjunk(crate::pg::planner_node(&p.cast())) != 0,
-            ressortgroupref: fd_get(p.cast(), FD_TE_SGREF) as u32,
+            resno: target.resno(),
+            resjunk: target.resjunk(),
+            ressortgroupref: target.ressortgroupref(),
             is_const: node_tags(expr.as_ptr().cast()).1 == NK_CONST,
             expr,
         }
     }
     fn tle_expr_by_resno(&self, tlist: NodeOpt<'pg>, resno: i16) -> (bool, NodeOpt<'pg>) {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64).ok().flatten();
-        (te.is_some(), te.and_then(|entry| child(Some(entry), FD_TE_EXPR)))
+        (te.is_some(), child!(te, TargetEntry, expr))
     }
     fn rte_extra_exprs(&self, rte: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, bool) {
-        let p = rte.as_ptr().cast::<c_void>();
-        let rk = read::rte_kind(crate::pg::planner_node(&p.cast()));
-        let g = if pg_is_18_plus() && rk == PG_RTE_GROUP { child(rte, FD_RTE_GROUPEXPRS) } else { None };
+        let Some(entry) = typed::<sys::RangeTblEntry>(rte) else { return Default::default() };
+        let rk = entry.rtekind().0 as u64;
+        let g = if rk == PG_RTE_GROUP { crate::plan::fields::group_expressions(rte) } else { None };
         let is_other = matches!(rk, PG_RTE_TABLEFUNC | PG_RTE_RESULT | PG_RTE_NAMEDTUPLESTORE);
-        (child(rte, FD_RTE_FUNCS), child(rte, FD_RTE_VALUES), child(rte, FD_RTE_TABLEFUNC), g, is_other)
+        (list_node(entry.functions()), list_node(entry.values_lists()), opt_abi(entry.tablefunc()), g, is_other)
     }
     fn relids_in_jointree(&mut self, n: NodeOpt<'pg>) -> Result<BTreeSet<u32>, SiftError> {
         let bms_node = expressions::jointree_relids(n, 1)?;
@@ -63,7 +61,9 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         if !is_eq {
             return Ok(ProjJoinEqInfo::default());
         }
-        let args = super::leaf::node_list(child(inner, super::leaf::FD_OPER_ARGS));
+        let args = super::leaf::node_list(
+            crate::pg::tagged(inner).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
+        );
         if args.len() != 2 {
             return Ok(ProjJoinEqInfo { is_eq_op: true, ..ProjJoinEqInfo::default() });
         }
@@ -123,7 +123,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
                 Ok(WalkCtrl::Skip)
             }
             NK_COALESCE if want_coalesce => {
-                let args = child(current, FD_COALESCE_ARGS);
+                let args = child!(current, CoalesceExpr, args);
                 if self.list_len(args) == 2 {
                     let a0 = self.list_nth(args, 0);
                     let a1 = self.list_nth(args, 1);
@@ -140,8 +140,13 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     }
     fn collect_query_proj_exprs(&mut self, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let mut out = Vec::new();
-        for &f in &[FD_Q_TLIST, FD_Q_LIMIT_OFF, FD_Q_LIMIT_CNT, FD_Q_WCLAUSE] {
-            let v = child(q, f);
+        let query = required::<sys::Query>(q)?;
+        for v in [
+            list_node(query.target_list()),
+            opt_abi(query.limit_offset()),
+            opt_abi(query.limit_count()),
+            list_node(query.window_clause()),
+        ] {
             if v.is_some() {
                 out.push(v);
             }
@@ -162,8 +167,8 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
             && expressions::has_window(expr)? == 0)
     }
     fn replace_te_with_null(&mut self, te: NodeOpt<'pg>) -> Result<(), SiftError> {
-        let nc = make_null_const_like(child(te, FD_TE_EXPR))?;
-        client::fd_set_ptr(te.as_ptr().cast(), FD_TE_EXPR, nc);
+        let nc = make_null_const_like(child!(te, TargetEntry, expr))?;
+        set_fields!(te.as_ptr(), TargetEntry, expr = nc.cast());
         Ok(())
     }
     fn collect_query_sublinks_and_joins(
@@ -174,10 +179,11 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         let mut joins = Vec::new();
         super::tree::query_parts(q, |node, kind| {
             if kind == NK_SUBLINK {
+                let link = typed::<sys::SubLink>(node);
                 sublinks.push((
-                    fd_get(node.as_ptr(), FD_SL_TYPE) == PG_SL_ANY,
-                    child(node, FD_SL_SUBSELECT),
-                    child(node, FD_SL_TESTEXPR),
+                    link.map_or(0, |v| v.sub_link_type().0 as u64) == PG_SL_ANY,
+                    opt_abi(link.and_then(|v| v.subselect())),
+                    opt_abi(link.and_then(|v| v.testexpr())),
                 ));
             } else if kind == NK_JOIN {
                 joins.push(node);
@@ -186,7 +192,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         Ok(QueryFilterItems { sublinks, joins })
     }
     fn setop_is_union(&self, setop: NodeOpt<'pg>) -> bool {
-        client::fd_get(setop.as_ptr().cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+        field!(setop, SetOperationStmt, op.0) as u64 == PG_SET_COMBINE_UNION
     }
     fn var_nulling_has(&self, var: NodeOpt<'pg>, rti: u32) -> bool {
         p_bms_member(read::var_nulling(var.as_ptr()).cast(), rti as i32)

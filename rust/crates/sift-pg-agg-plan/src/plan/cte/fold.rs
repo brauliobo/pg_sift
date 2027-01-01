@@ -1,28 +1,25 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
-use crate::pg::NodeOpt;
-
+use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
-    FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE,
-    FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
-    FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SCALAR_ARR_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT,
-    NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    fd_ptr, fd_set_ptr, node_tags, p_lappend, p_list_free, p_list_nth, with_folded_cache_mut,
+    FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT, NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE,
+    PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, node_tags, p_lappend, p_list_free, with_folded_cache_mut,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks, walk_expr,
 };
+use crate::plan::fields::{child, required, set_fields};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{client, cte, pg};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::body_driver::run_groups_raise;
 use sift_plan_ir::cte::fold_driver::{CteFoldHost, run_folded_query};
 use sift_plan_ir::pg_ast::QueryTree;
@@ -66,7 +63,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     fn spine_fold_blocked(&mut self, n: Self::Node, depth: i32) -> Result<bool, SiftError> {
         let p = n.as_ptr();
         Ok(planner_replaces(p.cast())?
-            || safety::outer_refs_node_impl(crate::pg::planner_node(&p), depth)?
+            || safety::outer_refs_node_impl(planner_node(&p), depth)?
             || self.contain_volatile(n)?
             || !no_sql_func(Some(n))?)
     }
@@ -76,20 +73,21 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             let (_, k, _) = node_tags(x);
             match k {
                 NK_FUNC => {
-                    let fid = read::func_id(crate::pg::planner_node(&x)) as u32;
+                    let fid = read::func_id(planner_node(&x)) as u32;
                     if fid >= PL_FIRST_NORMAL_OID && fid != jbo {
                         return Ok(WalkCtrl::Stop);
                     }
                 }
                 NK_CVIO => {
-                    let rt = fd_get(x, FD_CVIO_RETTYPE) as u32;
-                    let at = pg::expression_info(fd_ptr(x, FD_CVIO_ARG))?.ty as u32;
+                    let node = required_node::<sys::CoerceViaIO>(&x)?;
+                    let rt = node.resulttype();
+                    let at = pg::expression_info(node.arg().as_ptr().cast())?.ty as u32;
                     if rt >= PL_FIRST_NORMAL_OID || at >= PL_FIRST_NORMAL_OID {
                         return Ok(WalkCtrl::Stop);
                     }
                 }
                 NK_ROWCMP => {
-                    let opnos = fd_ptr(x, FD_ROWCMP_OPNOS);
+                    let opnos = required_node::<sys::RowCompareExpr>(&x)?.opnos().as_ptr().cast();
                     if client::list_oids(opnos).any(|oid| oid >= PL_FIRST_NORMAL_OID) {
                         return Ok(WalkCtrl::Stop);
                     }
@@ -101,7 +99,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                     }
                 }
                 NK_SAOP => {
-                    if (fd_get(x, FD_SCALAR_ARR_OPNO) as u32) >= PL_FIRST_NORMAL_OID {
+                    if (required_node::<sys::ScalarArrayOpExpr>(&x)?.opno() as u32) >= PL_FIRST_NORMAL_OID {
                         return Ok(WalkCtrl::Stop);
                     }
                 }
@@ -119,10 +117,11 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn query_fold_list3(&mut self, q: Self::Node) -> Result<Self::Node, SiftError> {
         let p = q.as_ptr();
+        let query_ref = required_node::<sys::Query>(&p)?;
         let list = [
-            read::query_target_list(crate::pg::planner_node(&p)).cast(),
-            fd_ptr(p, FD_Q_JOINTREE),
-            fd_ptr(p, FD_Q_HAVING),
+            read::query_target_list(planner_node(&p)).cast(),
+            query_ref.jointree().as_ptr().cast::<PgNode>(),
+            query_ref.having_qual().as_ptr().cast::<PgNode>(),
         ]
         .into_iter()
         .try_fold(ptr::null_mut(), p_lappend)?;
@@ -130,12 +129,13 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn rte_fold_list5(&mut self, rte: Self::Node) -> Result<Option<Self::Node>, SiftError> {
         let r = rte.as_ptr();
+        let entry = required_node::<sys::RangeTblEntry>(&r)?;
         let (vl, fn_, sq, ts, tf) = (
-            fd_ptr(r, FD_RTE_VALUES),
-            fd_ptr(r, FD_RTE_FUNCS),
-            fd_ptr(r, FD_RTE_SEC_QUALS),
-            fd_ptr(r, FD_RTE_TABLESAMPLE),
-            fd_ptr(r, FD_RTE_TABLEFUNC),
+            entry.values_lists().as_ptr().cast::<PgNode>(),
+            entry.functions().as_ptr().cast::<PgNode>(),
+            entry.security_quals().as_ptr().cast::<PgNode>(),
+            entry.tablesample().as_ptr().cast::<PgNode>(),
+            entry.tablefunc().as_ptr().cast::<PgNode>(),
         );
         if vl.is_null() && fn_.is_null() && sq.is_null() && ts.is_null() && tf.is_null() {
             return Ok(None);
@@ -147,10 +147,15 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         let rte_sz = (expressions::plan_sizes()? >> 48) & 0xffff;
         let frte = expressions::alloc_zero(rte_sz)?.cast::<PgNode>();
         expressions::copy_bytes((frte).cast(), rte.as_ptr(), rte_sz)?;
-        let fields = [FD_RTE_VALUES, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE, FD_RTE_TABLEFUNC];
-        for (index, field) in fields.into_iter().enumerate() {
-            fd_set_ptr(frte, field, client::list_ptr(parts.as_ptr().cast(), index as i64).cast::<c_void>());
-        }
+        set_fields!(
+            frte,
+            RangeTblEntry,
+            values_lists = client::list_ptr(parts.as_ptr().cast(), 0).cast(),
+            functions = client::list_ptr(parts.as_ptr().cast(), 1).cast(),
+            securityQuals = client::list_ptr(parts.as_ptr().cast(), 2).cast(),
+            tablesample = client::list_ptr(parts.as_ptr().cast(), 3).cast(),
+            tablefunc = client::list_ptr(parts.as_ptr().cast(), 4).cast(),
+        );
         unsafe { PgRef::from_raw(frte) }.ok_or_else(|| SiftError::invalid("missing folded range table entry"))
     }
     fn query_finish_folded(
@@ -161,19 +166,23 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     ) -> Result<Self::Node, SiftError> {
         let fq_copy = expressions::shallow_query(Some(q))?;
         let fq = fq_copy.as_ptr();
-        fd_set_ptr(fq, FD_Q_TLIST, client::list_ptr(parts.as_ptr().cast(), 0));
-        fd_set_ptr(fq, FD_Q_JOINTREE, client::list_ptr(parts.as_ptr().cast(), 1).cast::<c_void>());
-        fd_set_ptr(fq, FD_Q_HAVING, client::list_ptr(parts.as_ptr().cast(), 2).cast::<c_void>());
-        fd_set_ptr(fq, FD_Q_RTABLE, rtes.iter().copied().map(PgRef::as_ptr).try_fold(ptr::null_mut(), p_lappend)?);
+        set_fields!(
+            fq,
+            Query,
+            targetList = client::list_ptr(parts.as_ptr().cast(), 0).cast(),
+            jointree = client::list_ptr(parts.as_ptr().cast(), 1).cast(),
+            havingQual = client::list_ptr(parts.as_ptr().cast(), 2).cast(),
+            rtable = rtes.iter().copied().map(PgRef::as_ptr).try_fold(ptr::null_mut(), p_lappend)?.cast(),
+        );
         Ok(fq_copy)
     }
     fn rte_has_top_jsonb_srf(&mut self, rte: Self::Node) -> Result<bool, SiftError> {
-        let rtf = p_list_nth(client::fd_ptr(rte.as_ptr(), FD_RTE_FUNCS), 0).cast::<c_void>();
-        let fe = fd_ptr(rtf.cast(), FD_RTF_EXPR);
+        let functions = required::<sys::RangeTblEntry>(Some(rte))?.functions();
+        let fe = functions.of::<sys::RangeTblFunction>().next().and_then(|f| f.funcexpr()).as_ptr().cast();
         if node_tags(fe).1 != NK_FUNC {
             return Ok(false);
         }
-        let fid = read::func_id(crate::pg::planner_node(&fe));
+        let fid = read::func_id(planner_node(&fe));
         Ok((cte::procedure_flags(fid)? & 16) != 0)
     }
     fn own_raises_lookup(
@@ -183,7 +192,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         flags: u8,
     ) -> Result<Option<(bool, bool)>, SiftError> {
         let bit = 1u8 << flags;
-        Ok(with_folded_cache_mut(crate::pg::opt_abi(Some(cache)), |fc| {
+        Ok(with_folded_cache_mut(opt_abi(Some(cache)), |fc| {
             let en = fc.entries.get(&Some(orig_q))?;
             if (en.own_known & bit) == 0 {
                 return None;
@@ -200,7 +209,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         raises: bool,
         pre_scan: bool,
     ) -> Result<(), SiftError> {
-        let _ = with_folded_cache_mut(crate::pg::opt_abi(Some(cache)), |fc| {
+        let _ = with_folded_cache_mut(opt_abi(Some(cache)), |fc| {
             if let Some(en) = fc.entries.get_mut(&Some(orig_q)) {
                 let bit = 1u8 << flags;
                 en.own_known |= bit;
@@ -230,51 +239,48 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             let copied = expressions::copy_node(Some(f))?.ok_or_else(|| SiftError::invalid("missing query check"))?;
             let c = copied.as_ptr();
 
-            let tail = ctx
-                .ancestors
-                .iter()
-                .map(|n| n.map_or(ptr::null_mut(), PgRef::as_ptr))
-                .try_fold(ptr::null_mut(), p_lappend)?;
-            jsonb::strip_srfs(
-                Some(copied),
-                unsafe { PgRef::from_raw(tail) },
-                ctx.owner,
-                ctx.body,
-                crate::pg::opt_abi(ctx.name),
-            )?;
-            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
+            let tail = ctx.ancestors.iter().copied().try_fold(None, expressions::append)?;
+            jsonb::strip_srfs(Some(copied), tail, ctx.owner, ctx.body, crate::pg::opt_abi(ctx.name))?;
+            set_fields!(c, Query, cteList = ptr::null_mut());
             strip_sublinks(Some(copied), true)?;
             copied
         } else {
             let copied = expressions::shallow_query(Some(f))?;
             let c = copied.as_ptr();
-            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
+            set_fields!(c, Query, cteList = ptr::null_mut());
             if has_dummy_rte {
                 let dummy = dummy_cte_rte(None)?;
                 let mut rt = ptr::null_mut();
                 for r in self.cells(self.query_info(f).rtable).flatten() {
-                    let rk = read::rte_kind(crate::pg::planner_node(&r.as_ptr().cast()));
-                    let replace =
-                        rk == PG_RTE_SUBQUERY || (rk == PG_RTE_CTE && fd_get(r.as_ptr(), FD_RTE_SELF_REF) == 0);
+                    let rk = read::rte_kind(planner_node(&r.as_ptr().cast()));
+                    let replace = rk == PG_RTE_SUBQUERY
+                        || (rk == PG_RTE_CTE
+                            && !planner_node::<sys::RangeTblEntry>(&r.as_ptr()).is_some_and(|v| v.self_reference()));
                     rt = p_lappend(rt, if replace { dummy } else { r.as_ptr() })?;
                 }
-                fd_set_ptr(c, FD_Q_RTABLE, rt);
+                set_fields!(c, Query, rtable = rt.cast());
                 free_rt = true;
             }
             copied
         };
         let no_quals = expressions::shallow_query(Some(query))?;
-        fd_set_ptr(no_quals.as_ptr(), FD_Q_JOINTREE, ptr::null_mut::<PgNode>());
+        set_fields!(no_quals.as_ptr(), Query, jointree = ptr::null_mut());
         Ok(RaiseCheck { query, no_quals, free_rtable: free_rt, needs_copy })
     }
     fn rte_exprs_may_raise(&mut self, check: &Self::Check) -> Result<bool, SiftError> {
         for rte in self.cells(self.query_info(check.query).rtable).flatten() {
-            for fld in [FD_RTE_FUNCS, FD_RTE_VALUES, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE, FD_RTE_TABLEFUNC] {
-                let v = fd_ptr(rte.as_ptr(), fld);
+            let entry = required::<sys::RangeTblEntry>(Some(rte))?;
+            for v in [
+                entry.functions().as_ptr().cast::<PgNode>(),
+                entry.values_lists().as_ptr().cast::<PgNode>(),
+                entry.security_quals().as_ptr().cast::<PgNode>(),
+                entry.tablesample().as_ptr().cast::<PgNode>(),
+                entry.tablefunc().as_ptr().cast::<PgNode>(),
+            ] {
                 if !v.is_null()
                     && safety::query_expr_may_raise_impl(
                         crate::pg::required_node(&check.no_quals.as_ptr().cast())?,
-                        crate::pg::planner_node(&v),
+                        planner_node(&v),
                     )?
                 {
                     return Ok(true);
@@ -303,22 +309,21 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         )? {
             return Ok(true);
         }
-        let lc = super::leaf::child(Some(check.query), FD_Q_LIMIT_CNT);
-        let lo = super::leaf::child(Some(check.query), FD_Q_LIMIT_OFF);
-        if safety::limit_raises_impl(crate::pg::planner_node(&lc.as_ptr()))?
-            || safety::limit_raises_impl(crate::pg::planner_node(&lo.as_ptr()))?
+        let lc = child!(Some(check.query), Query, limit_count);
+        let lo = child!(Some(check.query), Query, limit_offset);
+        if safety::limit_raises_impl(planner_node(&lc.as_ptr()))?
+            || safety::limit_raises_impl(planner_node(&lo.as_ptr()))?
         {
             return Ok(true);
         }
         let l5 = crate::plan::bridge::pg_ast::pg_list_from([
-            super::leaf::child(Some(check.query), super::leaf::FD_Q_RTABLE),
-            super::leaf::child(Some(check.query), FD_Q_JOINTREE),
-            super::leaf::child(Some(check.query), FD_Q_SETOPS),
+            child!(Some(check.query), Query, rtable),
+            child!(Some(check.query), Query, jointree),
+            child!(Some(check.query), Query, set_operations),
             lo,
             lc,
         ])?;
-        let qr =
-            safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, crate::pg::planner_node(&l5.as_ptr()))?;
+        let qr = safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, planner_node(&l5.as_ptr()))?;
         p_list_free(l5.as_ptr());
         Ok(qr)
     }
@@ -337,7 +342,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     }
     fn cleanup_own_raises_chk(&mut self, check: Self::Check) -> Result<(), SiftError> {
         if check.free_rtable {
-            p_list_free(read::query_rtable(crate::pg::planner_node(&check.query.as_ptr().cast())).cast());
+            p_list_free(read::query_rtable(planner_node(&check.query.as_ptr().cast())).cast());
         }
         if !check.needs_copy {
             pg::free(check.query.as_ptr())?;
@@ -346,5 +351,3 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         Ok(())
     }
 }
-
-use sift_pg_base::pg::borrow::PgRefOpt;

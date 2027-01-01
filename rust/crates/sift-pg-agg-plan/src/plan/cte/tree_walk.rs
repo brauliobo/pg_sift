@@ -143,101 +143,70 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
     deep_expr_fallback(node, cx.skip_const_list, cx.target, &mut cb, &mut cx.err)
 }
 
-/// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
-/// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
 fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
-    let q = q.as_ptr();
     use crate::plan::consts::{
         QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
         QTW_IGNORE_RT_SUBQUERIES_INT,
     };
-    use crate::plan::host::client::{fd_ptr, ptr_list_ptrs, read};
-    use crate::plan::host::fields::FD_RANGETBLENTRY_GROUPEXPRS;
-
+    use crate::plan::fields::{Child, group_expressions, typed};
+    use sift_pg_sys::pg::{CmdType, Query, RangeTblEntry};
     const QTW_EXAMINE_RTES_AFTER: i32 = 0x20;
     const QTW_EXAMINE_SORTGROUP: i32 = 0x80;
     const QTW_IGNORE_GROUPEXPRS: i32 = 0x100;
-
-    if read::query_command_type(crate::pg::planner_node(&q)) != 1 {
+    let q = typed::<Query>(q)?;
+    if q.command_type() != CmdType::CMD_SELECT {
         return None;
     }
-
     macro_rules! walk {
-        ($n:expr) => {{
-            let child: *mut PgNode = ($n).cast();
-            if !child.is_null() && deep_walk_rs(unsafe { borrow_node(child) }, 1, cx) {
+        ($($n:expr),+) => {{
+            $(if let Some(child) = $n.node_opt() && deep_walk_rs(Some(child), 1, cx) {
                 return Some(true);
-            }
+            })+
         }};
     }
-
-    walk!(read::query_target_list(crate::pg::planner_node(&q)));
-    walk!(read::query_jointree(crate::pg::planner_node(&q)));
-    walk!(read::query_set_operations(crate::pg::planner_node(&q)));
-    walk!(read::query_having_qual(crate::pg::planner_node(&q)));
-    walk!(read::query_limit_offset(crate::pg::planner_node(&q)));
-    walk!(read::query_limit_count(crate::pg::planner_node(&q)));
-    walk!(read::query_window_clause(crate::pg::planner_node(&q)));
-    if (flags & QTW_EXAMINE_SORTGROUP) != 0 {
-        walk!(read::query_distinct_clause(crate::pg::planner_node(&q)));
-        walk!(read::query_group_clause(crate::pg::planner_node(&q)));
-        walk!(read::query_sort_clause(crate::pg::planner_node(&q)));
+    walk!(q.target_list(), q.jointree(), q.set_operations(), q.having_qual());
+    walk!(q.limit_offset(), q.limit_count(), q.window_clause());
+    if flags & QTW_EXAMINE_SORTGROUP != 0 {
+        walk!(q.distinct_clause(), q.group_clause(), q.sort_clause());
     }
-    if (flags & QTW_IGNORE_CTE_SUBQUERIES_INT) == 0 {
-        walk!(read::query_cte_list(crate::pg::planner_node(&q)));
+    if flags & QTW_IGNORE_CTE_SUBQUERIES_INT == 0 {
+        walk!(q.cte_list());
     }
-    if (flags & QTW_IGNORE_RANGE_TABLE_INT) == 0 {
-        let rte_group = sift_pg_sys::pg_layout().sift_rte_group;
-        for &rte in ptr_list_ptrs(read::query_rtable(crate::pg::planner_node(&q)).cast_const()) {
-            if rte.is_null() {
-                continue;
-            }
-            if (flags & QTW_EXAMINE_RTES_BEFORE) != 0 {
-                match cx.v.visit(unsafe { borrow_node(rte) }) {
-                    Ok(WalkCtrl::Stop) => return Some(true),
-                    Ok(_) => {}
-                    Err(e) => {
-                        cx.err = Some(e);
-                        return Some(true);
-                    }
-                }
-            }
-            match read::rte_kind(crate::pg::planner_node(&rte)) as i32 {
-                0 => walk!(read::rte_tablesample(crate::pg::planner_node(&rte))),
-                1 => {
-                    if (flags & QTW_IGNORE_RT_SUBQUERIES_INT) == 0 {
-                        walk!(read::rte_subquery(crate::pg::planner_node(&rte)));
-                    }
-                }
-                2 => {
-                    if (flags & QTW_IGNORE_JOINALIASES_INT) == 0 {
-                        walk!(read::rte_joinaliasvars(crate::pg::planner_node(&rte)));
-                    }
-                }
-                3 => walk!(read::rte_functions(crate::pg::planner_node(&rte))),
-                4 => walk!(crate::pg::node_ptr(read::rte_tablefunc(crate::pg::planner_node(&rte)))),
-                5 => walk!(read::rte_values_lists(crate::pg::planner_node(&rte))),
-                k if k == rte_group => {
-                    if (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
-                        walk!(fd_ptr(rte, FD_RANGETBLENTRY_GROUPEXPRS));
-                    }
-                }
-                _ => {}
-            }
-            walk!(read::rte_security_quals(crate::pg::planner_node(&rte)));
-            if (flags & QTW_EXAMINE_RTES_AFTER) != 0 {
-                match cx.v.visit(unsafe { borrow_node(rte) }) {
-                    Ok(WalkCtrl::Stop) => return Some(true),
-                    Ok(_) => {}
-                    Err(e) => {
-                        cx.err = Some(e);
-                        return Some(true);
-                    }
-                }
-            }
+    if flags & QTW_IGNORE_RANGE_TABLE_INT != 0 {
+        return Some(false);
+    }
+    let rte_group = sift_pg_sys::pg_layout().sift_rte_group;
+    for rte in q.rtable().of::<RangeTblEntry>() {
+        let entry = crate::pg::opt_abi(Some(rte));
+        if flags & QTW_EXAMINE_RTES_BEFORE != 0 && visit_entry(cx, entry) {
+            return Some(true);
+        }
+        match rte.rtekind().0 as i32 {
+            0 => walk!(rte.tablesample()),
+            1 if flags & QTW_IGNORE_RT_SUBQUERIES_INT == 0 => walk!(rte.subquery()),
+            2 if flags & QTW_IGNORE_JOINALIASES_INT == 0 => walk!(rte.joinaliasvars()),
+            3 => walk!(rte.functions()),
+            4 => walk!(rte.tablefunc()),
+            5 => walk!(rte.values_lists()),
+            k if k == rte_group && flags & QTW_IGNORE_GROUPEXPRS == 0 => walk!(group_expressions(entry)),
+            _ => {}
+        }
+        walk!(rte.security_quals());
+        if flags & QTW_EXAMINE_RTES_AFTER != 0 && visit_entry(cx, entry) {
+            return Some(true);
         }
     }
     Some(false)
+}
+
+fn visit_entry<V: WalkVisitor>(cx: &mut DeepWalkState<V>, entry: NodeOpt<'_>) -> bool {
+    match cx.v.visit(entry) {
+        Ok(ctrl) => ctrl == WalkCtrl::Stop,
+        Err(e) => {
+            cx.err = Some(e);
+            true
+        }
+    }
 }
 
 #[cold]

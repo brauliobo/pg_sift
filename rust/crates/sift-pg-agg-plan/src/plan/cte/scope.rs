@@ -1,52 +1,51 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::{keys_src, safety};
-use crate::pg::NodeOpt;
-
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::{
-    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE,
-    FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL, NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN,
-    NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF, NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION,
-    PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, fd_ptr, p_list_free, p_list_vec,
+    NK_BOOL, NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF, NK_SUBLINK,
+    NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS, QTW_EXAMINE_RTES_BEFORE,
+    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, p_list_free, p_list_vec,
 };
 use crate::plan::cte::read::run_cte_readers_raise_alike_rs;
 use crate::plan::cte::tree::{WalkCtrl, visit_nodes};
+use crate::plan::fields::{child, field, required, typed};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{client, pg};
 use core::ffi::c_void;
-
 use sift_host::SiftError;
-
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
 
 impl<'pg> CteScopeHost for PgCteHost<'pg> {
     fn plain_scope_rel(&mut self, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let r = rte.as_ptr().cast::<c_void>();
-        if fd_get(r.cast(), FD_RTE_RELKIND) != PG_RELKIND_RELATION
-            || !fd_ptr(r.cast(), FD_RTE_TABLESAMPLE).is_null()
-            || fd_get(r.cast(), FD_RTE_SEC_QUALS) != 0
-            || fd_get(r.cast(), FD_RTE_LATERAL) != 0
+        let Some(entry) = typed::<sys::RangeTblEntry>(rte) else { return Ok(false) };
+        if u64::from(entry.relkind() as u8) != PG_RELKIND_RELATION
+            || entry.tablesample().is_some()
+            || !entry.security_quals().is_empty()
+            || entry.lateral()
         {
             return Ok(false);
         }
-        let relid = read::rte_relid(crate::pg::planner_node(&r.cast()));
+        let relid = read::rte_relid(planner_node(&r.cast()));
         let has_sub = pg::has_subclass(relid)? != 0;
         let has_rls = safety::relid_has_rls_impl(relid as u32)?;
-        Ok(!(fd_get(r.cast(), FD_RTE_INH) != 0 && has_sub) && !has_rls)
+        Ok(!(entry.inh() && has_sub) && !has_rls)
     }
     fn sublink_info(&self, sl: NodeOpt<'pg>) -> ScopeSublinkInfo<NodeOpt<'pg>> {
         if sl.is_none() {
             return ScopeSublinkInfo::default();
         }
-        let t = client::fd_get(sl.as_ptr().cast(), FD_SL_TYPE);
+        let link = typed::<sys::SubLink>(sl);
+        let t = link.map_or(0, |v| v.sub_link_type().0 as u64);
         ScopeSublinkInfo {
             is_any_or_exists: t == PG_SL_ANY || t == PG_SL_EXISTS,
-            subselect: super::leaf::child(sl, FD_SL_SUBSELECT),
-            testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
+            subselect: opt_abi(link.and_then(|v| v.subselect())),
+            testexpr: opt_abi(link.and_then(|v| v.testexpr())),
         }
     }
     fn collect_sublinks(
@@ -75,7 +74,7 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
     }
     fn tle_expr_by_resno(&self, tlist: NodeOpt<'pg>, resno: i16) -> NodeOpt<'pg> {
         let te = expressions::target_by_resno(tlist, resno as i64 as u64).ok().flatten()?;
-        super::leaf::child(Some(te), super::leaf::FD_TE_EXPR)
+        child!(Some(te), TargetEntry, expr)
     }
     fn dim_input_leaves(&mut self, expr: NodeOpt<'pg>) -> Result<DimInputLeaves<NodeOpt<'pg>>, SiftError> {
         let mut vars = Vec::new();
@@ -95,8 +94,9 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
     }
     fn dim_query_check_items(&mut self, q: NodeOpt<'pg>) -> Result<DimQueryCheckItems<NodeOpt<'pg>>, SiftError> {
         let sorts_or_derives_raise = checks::sorts_raise(q)? != 0 || checks::derives_raising(q)? != 0;
-        let lc = super::leaf::child(q, FD_Q_LIMIT_CNT);
-        let lo = super::leaf::child(q, FD_Q_LIMIT_OFF);
+        let query = required::<sys::Query>(q)?;
+        let lc = opt_abi(query.limit_count());
+        let lo = opt_abi(query.limit_offset());
         let limit_count_raises = checks::limit_raises(lc)? != 0;
         let limit_offset_raises = checks::limit_raises(lo)? != 0;
         let mut rtes = Vec::new();
@@ -164,7 +164,7 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
         Ok(ok)
     }
     fn setop_is_union(&self, setop: NodeOpt<'pg>) -> bool {
-        client::fd_get(setop.as_ptr().cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+        field!(setop, SetOperationStmt, op.0) as u64 == PG_SET_COMBINE_UNION
     }
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         keys_src::rel_scannable_impl(relid)

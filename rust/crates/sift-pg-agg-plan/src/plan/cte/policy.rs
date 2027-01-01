@@ -1,9 +1,8 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::keys_src;
+use crate::pg::planner_node;
 use crate::plan::bridge::query_tree::PlannerTree;
-use crate::plan::cte::leaf::{
-    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
-};
+use crate::plan::cte::leaf::{NK_VAR, PG_RTE_RELATION, node_tags, p_list_free, p_list_len, p_list_nth};
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -11,6 +10,7 @@ use crate::plan::host::scope::shape;
 use crate::plan::host::{client, inspect, pg};
 use core::ffi::c_void;
 use sift_host::SiftError;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
 use sift_plan_ir::pg_ast::PgVarInfo;
 use std::collections::HashSet;
@@ -21,7 +21,7 @@ impl CtePolicyHost for PlannerTree<'_> {
     fn collect_agg_fact_oids(&mut self, stmt: Self::Node) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = client::fd_ptr(stmt.as_ptr(), FD_PSTMT_RTABLE);
+        let rtable = crate::pg::required_node::<sys::PlannedStmt>(&stmt.as_ptr())?.rtable().as_ptr().cast();
         let rlen = p_list_len(rtable);
         stmt_walk(stmt, &mut |plan, _| {
             let p = plan.as_ptr();
@@ -36,11 +36,11 @@ impl CtePolicyHost for PlannerTree<'_> {
                     }
                     p_list_free(list.cast());
                 } else {
-                    let srid = fd_get(p, FD_SCAN_RELID) as usize;
+                    let srid = planner_node::<sys::Scan>(&p).map_or(0, |v| v.scanrelid() as usize);
                     if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
                         let rte = p_list_nth(rtable, srid - 1).cast::<c_void>();
-                        if read::rte_kind(crate::pg::planner_node(&rte.cast())) == PG_RTE_RELATION {
-                            let oid = read::rte_relid(crate::pg::planner_node(&rte.cast())) as u32;
+                        if read::rte_kind(planner_node(&rte.cast())) == PG_RTE_RELATION {
+                            let oid = read::rte_relid(planner_node(&rte.cast())) as u32;
                             if seen.insert(oid) {
                                 out.push(oid);
                             }

@@ -1,26 +1,20 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::NodeOpt;
-
-use crate::plan::bridge::pg_ast::pg_list_from;
-use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
+use crate::pg::{NodeOpt, opt_abi, planner_node, planner_operator, required_node};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::fold::fold_expression;
-use crate::plan::cte::leaf::{
-    FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
-    FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free,
-};
+use crate::plan::cte::leaf::{NK_CONST, NK_RELABEL, NK_SAOP, node_tags, p_list_free};
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
     WalkCtrl, collect_and_clauses, planner_replaces, remap_reader_expr, unwrap_relabel, walk_expr,
 };
-use crate::plan::host::client;
+use crate::plan::fields::{child, list_node, typed};
 use crate::plan::host::client::read;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{cte, pg};
 use sift_host::SiftError;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
-
 use sift_plan_ir::pg_ast::PgAstRead;
 use std::collections::BTreeSet;
 impl<'pg> CteBarrierHost for PgCteHost<'pg> {
@@ -32,9 +26,16 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
     fn op_info(&mut self, expr: NodeOpt<'pg>) -> Result<BarrierOpInfo<NodeOpt<'pg>>, SiftError> {
         let p = expr.as_ptr();
         let is_sa = node_tags(p).1 == NK_SAOP;
-        let opno = fd_get(p, if is_sa { FD_SCALAR_ARR_OPNO } else { FD_OPER_NO }) as u32;
-        let args =
-            super::leaf::node_list(super::leaf::child(expr, if is_sa { FD_SCALAR_ARR_ARGS } else { FD_OPER_ARGS }));
+        let opno = if is_sa {
+            required_node::<sys::ScalarArrayOpExpr>(&p)?.opno() as u32
+        } else {
+            planner_operator(&p).map_or(0, |v| v.opno() as u32)
+        };
+        let args = super::leaf::node_list(if is_sa {
+            child!(expr, ScalarArrayOpExpr, args)
+        } else {
+            crate::pg::tagged(expr).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()))
+        });
         if args.len() != 2 {
             return Ok(BarrierOpInfo::default());
         }
@@ -64,7 +65,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
             builtin_immutable: (op_fl & 1) != 0,
             hashjoinable: (op_fl & 2) != 0,
             mergejoinable: (op_fl & 4) != 0,
-            use_or: is_sa && fd_get(p, FD_SCALAR_ARR_USEOR) != 0,
+            use_or: is_sa && planner_node::<sys::ScalarArrayOpExpr>(&p).is_some_and(|v| v.use_or()),
             same_arg_types: t0 == t1,
             same_elem_type,
             rhs_elem_valid,
@@ -145,7 +146,8 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         Ok(self.bms_members(bms_node).into_iter().collect())
     }
     fn nulltest_info(&self, nt: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
-        (client::fd_get(nt.as_ptr().cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
+        let node = typed::<sys::NullTest>(nt);
+        (node.is_some_and(|v| v.argisrow()), opt_abi(node.and_then(|v| v.arg())))
     }
     fn unwrap_relabel(&self, n: NodeOpt<'pg>) -> NodeOpt<'pg> {
         unwrap_relabel(n)

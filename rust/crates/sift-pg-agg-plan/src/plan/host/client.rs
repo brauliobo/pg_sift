@@ -126,7 +126,6 @@ pub(crate) mod read {
         var_location: Var => pg_var_location;
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
-        rte_tablefunc: RangeTblEntry => pg_rte_tablefunc;
     }
     pointers! { PgList;
         path_keys: Path => pg_path_keys;
@@ -572,4 +571,9 @@ pub fn list_replace(l: *const PgList, idx: i64, value: *mut PgNode) {
 }
 pub(crate) fn contains_ptr(l: *const PgList, v: *const PgNode) -> u64 {
     u64::from(ptr_list_ptrs(l).contains(&v.cast_mut()))
+}
+
+pub fn child(node: crate::pg::NodeOpt<'_>, field: u16) -> crate::pg::NodeOpt<'_> {
+    let parent = node?;
+    unsafe { crate::pg::borrow_node(field_pointer(parent.as_ptr(), field)) }
 }

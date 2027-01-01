@@ -1,27 +1,26 @@
 #![cfg(feature = "host-pg")]
 
-use crate::pg::NodeOpt;
-
+use crate::pg::{NodeOpt, opt_abi, planner_node};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
+use crate::plan::cte::engines::run_values_query_quiet_direct;
+use crate::plan::cte::fold::{OwnRaisesCxRs, folded_query_cached_rs};
 use crate::plan::cte::leaf::{
-    FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
-    FD_JOIN_TYPE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS, FD_Q_HAS_SRFS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
-    FD_Q_LIMIT_OFF, FD_RTE_CTE_LVL, FD_RTE_FUNCS, FD_RTE_LATERAL, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY, FD_RTE_TABLEFUNC,
-    FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTR_RTI, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TYPE, NK_JOIN, NK_QUERY,
-    NK_RTR, NK_SUBLINK, NK_VAR, PG_JOIN_FULL, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION,
-    PG_SET_COMBINE_UNION, PG_SL_EXISTS, cstr_string, fd_get, fd_ptr, node_tags, p_bms_free, p_bms_member,
-    p_bms_members, p_list_free, p_list_len, p_list_member_ptr, p_list_nth, p_list_slice,
+    NK_QUERY, NK_SUBLINK, NK_VAR, PG_JOIN_FULL, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION,
+    PG_SET_COMBINE_UNION, PG_SL_EXISTS, cstr_string, node_list, node_tags, p_bms_free, p_bms_member, p_bms_members,
+    p_list_free, p_list_len, p_list_member_ptr, p_list_nth, p_list_slice,
 };
+use crate::plan::cte::left::{LeftHost, LeftLatCx};
+use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr};
+use crate::plan::fields::{child, field, list_node, typed};
+use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
-use crate::plan::host::{client, snapshot};
+use crate::plan::host::snapshot;
 use core::cell::RefCell;
-
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRef;
-
-use crate::plan::bridge::pg_ast::pg_list_from;
-use crate::plan::cte::leaf::{child, node_list};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::barrier_driver::{run_mat_barrier_props, run_query_mat_barrier};
 use sift_plan_ir::cte::body_driver::{
     ColReachParams, run_check_body, run_col_reaches_rel, run_from_covers_uncond, run_grouped_bounds_ok, run_lhs_rels,
@@ -40,14 +39,6 @@ use sift_plan_ir::pg_ast::PgAstRead;
 use sift_vec::cte_plan::left_engine::run_left_spine_ok;
 use sift_vec::cte_plan::read_engine::ReadEngine;
 use sift_vec::cte_plan::read_engine::{AggregateBranch, QuietReader, ReaderHost};
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::cte::fold::{OwnRaisesCxRs, folded_query_cached_rs};
-use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr};
-use crate::plan::host::client::read;
-
-use crate::plan::cte::engines::run_values_query_quiet_direct;
-use crate::plan::cte::left::{LeftHost, LeftLatCx};
 
 // =========================================================================
 // ReadEngine host & `run_cte_readers_raise_alike_rs` (replaces agg_plan_pl_cte_c.c)
@@ -89,62 +80,52 @@ fn independent_agg_branch_rs(
     flags: u8,
     full_join_leaves: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let subquery = if cte.is_some() { child(cte, FD_CTE_QUERY) } else { child(rte, FD_RTE_SUBQUERY) };
-    let sub = subquery.as_ptr();
-    let jt = fd_ptr(q.as_ptr(), FD_Q_JOINTREE);
-    if (flags & 3) != 3
-        || fd_get(rte.as_ptr(), FD_RTE_LATERAL) != 0
-        || sub.is_null()
-        || !fd_ptr(sub, FD_Q_LIMIT_CNT).is_null()
-        || !fd_ptr(sub, FD_Q_LIMIT_OFF).is_null()
-        || fd_get(sub, FD_Q_HAS_SRFS) != 0
-        || jt.is_null()
+    let Some(entry) = typed::<sys::RangeTblEntry>(rte) else { return Ok(false) };
+    let sub = if let Some(cte) = cte {
+        typed::<sys::CommonTableExpr>(Some(cte)).and_then(|c| c.ctequery()).and_then(|q| q.cast::<sys::Query>())
+    } else {
+        entry.subquery()
+    };
+    let Some(sub) = sub else { return Ok(false) };
+    if flags & 3 != 3
+        || entry.lateral()
+        || sub.limit_count().is_some()
+        || sub.limit_offset().is_some()
+        || sub.has_target_srfs()
     {
         return Ok(false);
     }
-    let fl = fd_ptr(jt, FD_FROM_LIST);
-    if p_list_len(fl) != 1 {
+    let Some(jt) = typed::<sys::Query>(q).and_then(|q| q.jointree()) else { return Ok(false) };
+    if jt.fromlist().len() != 1 {
         return Ok(false);
     }
-    let j = p_list_nth(fl, 0);
-    if node_tags(j).1 != NK_JOIN {
-        return Ok(false);
+    let Some(join) = jt.fromlist().get(0).and_then(|n| n.cast::<sys::JoinExpr>()) else { return Ok(false) };
+    match u64::from(join.jointype().0) {
+        PG_JOIN_FULL if p_bms_member(full_join_leaves.as_ptr(), rti as i32) => (),
+        kind @ (PG_JOIN_LEFT | PG_JOIN_RIGHT) if jt.quals().is_none() => {
+            let Some(left) = join.larg().and_then(|n| n.cast::<sys::RangeTblRef>()) else { return Ok(false) };
+            let Some(right) = join.rarg().and_then(|n| n.cast::<sys::RangeTblRef>()) else { return Ok(false) };
+            let side = if kind == PG_JOIN_LEFT { left } else { right };
+            if side.rtindex() as u32 != rti {
+                return Ok(false);
+            }
+        }
+        _ => return Ok(false),
     }
-    let jtype = fd_get(j, FD_JOIN_TYPE);
-    if jtype == PG_JOIN_FULL {
-        if !p_bms_member(full_join_leaves.as_ptr(), rti as i32) {
-            return Ok(false);
-        }
-    } else {
-        let la = fd_ptr(j, FD_JOIN_LARG);
-        let ra = fd_ptr(j, FD_JOIN_RARG);
-        if !fd_ptr(jt, FD_FROM_QUALS).is_null() || node_tags(la).1 != NK_RTR || node_tags(ra).1 != NK_RTR {
-            return Ok(false);
-        }
-        let ok_side = (jtype == PG_JOIN_LEFT && fd_get(la, FD_RTR_RTI) as u32 == rti)
-            || (jtype == PG_JOIN_RIGHT && fd_get(ra, FD_RTR_RTI) as u32 == rti);
-        if !ok_side {
-            return Ok(false);
-        }
-    }
-    if fd_get(sub, FD_Q_HAS_AGGS) != 0 || !fd_ptr(sub, FD_Q_GCLAUSE).is_null() {
+    if sub.has_aggs() || !sub.group_clause().is_empty() {
         return Ok(true);
     }
-    let join_tree = child(subquery, FD_Q_JOINTREE);
-    let sjt = join_tree.as_ptr();
-    if sjt.is_null()
-        || !fd_ptr(sjt, FD_FROM_QUALS).is_null()
-        || !fd_ptr(sub, FD_Q_HAVING).is_null()
-        || p_list_len(fd_ptr(sjt, FD_FROM_LIST)) != 1
-    {
+    let Some(sjt) = sub.jointree() else { return Ok(false) };
+    if sjt.quals().is_some() || sub.having_qual().is_some() || sjt.fromlist().len() != 1 {
         return Ok(false);
     }
-    let first = node_list(child(join_tree, FD_FROM_LIST)).get(0);
-    let sj = first.as_ptr();
-    if node_tags(sj).1 != NK_JOIN || fd_get(sj, FD_JOIN_TYPE) != PG_JOIN_LEFT || fd_get(sj, FD_JOIN_QUALS) == 0 {
+    let Some(sj) = sjt.fromlist().get(0).and_then(|n| n.cast::<sys::JoinExpr>()) else { return Ok(false) };
+    if u64::from(sj.jointype().0) != PG_JOIN_LEFT || sj.quals().is_none() {
         return Ok(false);
     }
-    let skip = if cte.is_some() { fd_get(rte.as_ptr(), FD_RTE_CTE_LVL) as usize } else { 0 };
+    let first = opt_abi(Some(sj));
+    let subquery = opt_abi(Some(sub));
+    let skip = if cte.is_some() { entry.ctelevelsup() as usize } else { 0 };
     let mut sub_stack = vec![subquery];
     if skip < stack.len() {
         sub_stack.extend_from_slice(&stack[skip..]);
@@ -158,22 +139,23 @@ fn post_srf_whole_reader_rs(
     rti: u32,
     body: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    use super::leaf::FD_Q_RTABLE;
     let mut srf_rtis = None;
-    let table = node_list(child(body, FD_Q_RTABLE));
+    let query = typed::<sys::Query>(body);
+    let table = node_list(query.and_then(|v| list_node(v.rtable())));
     for (idx, rte) in table.iter().enumerate() {
-        let funcs = child(rte, FD_RTE_FUNCS);
+        let funcs = child!(rte, RangeTblEntry, functions);
         if read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast())) == PG_RTE_FUNCTION
             && checks::query_expr_raises(body, funcs)? != 0
         {
             srf_rtis = expressions::bitmap_add(srf_rtis, (idx + 1) as u64)?;
         } else {
+            let entry = typed::<sys::RangeTblEntry>(rte);
             let fields = pg_list_from([
                 funcs,
-                child(rte, FD_RTE_VALUES),
-                child(rte, FD_RTE_SEC_QUALS),
-                child(rte, FD_RTE_TABLESAMPLE),
-                child(rte, FD_RTE_TABLEFUNC),
+                entry.and_then(|v| list_node(v.values_lists())),
+                entry.and_then(|v| list_node(v.security_quals())),
+                opt_abi(entry.and_then(|v| v.tablesample())),
+                opt_abi(entry.and_then(|v| v.tablefunc())),
             ])?;
             let raises = checks::query_expr_raises(body, fields)? != 0;
             p_list_free(fields.as_ptr());
@@ -186,7 +168,7 @@ fn post_srf_whole_reader_rs(
     if srf_rtis.is_none() {
         return Ok(false);
     }
-    let targets = child(body, super::leaf::FD_Q_TLIST);
+    let targets = query.and_then(|v| list_node(v.target_list()));
     let conditions = node_list(rconds);
     for cond in conditions.iter() {
         if checks::query_qual_raises(f, cond)? != 0 {
@@ -202,7 +184,7 @@ fn post_srf_whole_reader_rs(
                 if att > 0
                     && let Some(te) = expressions::target_by_resno(targets, att as u64)?
                 {
-                    let vn = expressions::varnos(child(Some(te), super::leaf::FD_TE_EXPR))?;
+                    let vn = expressions::varnos(child!(Some(te), TargetEntry, expr))?;
                     bvars = expressions::bitmap_extend(bvars, vn)?;
                     p_bms_free(vn.as_ptr());
                 }
@@ -254,9 +236,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
     }
     fn set_combine_props(&self, a: NodeOpt<'pg>, c: i32, io_u8: &mut [u8]) -> Result<(), SiftError> {
         let h = PgCteHost::default();
-        run_setop_props(&h, a, c as u8, io_u8, &|s| {
-            client::fd_get(s.as_ptr(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
-        });
+        run_setop_props(&h, a, c as u8, io_u8, &|s| field!(s, SetOperationStmt, op.0) as u64 == PG_SET_COMBINE_UNION);
         Ok(())
     }
     fn fj_leaves(&self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -442,7 +422,11 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
         let mut pairs = Vec::new();
         super::tree::query_parts(query, |node, kind| {
             if kind == NK_SUBLINK {
-                pairs.push((child(node, FD_SL_SUBSELECT), fd_get(node.as_ptr(), FD_SL_TYPE) != PG_SL_EXISTS));
+                let link = typed::<sys::SubLink>(node);
+                pairs.push((
+                    opt_abi(link.and_then(|v| v.subselect())),
+                    link.map_or(0, |v| v.sub_link_type().0 as u64) != PG_SL_EXISTS,
+                ));
             }
         })?;
         Ok(pairs)
@@ -532,7 +516,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
             self.parents_top_first,
             self.owner,
             self.body,
-            crate::pg::opt_abi(self.name_ptr),
+            opt_abi(self.name_ptr),
             self.safe_queries,
             &mut fr,
             &mut dr,
@@ -546,15 +530,8 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
     fn postagg_mat_ok(&self, a: NodeOpt<'pg>, stack: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
         let mut h = PgCteHost::default();
         let stk = pg_list_from(stack.iter().copied())?;
-        let ok = run_postagg_mat_dep_ok(
-            &mut h,
-            a,
-            stk,
-            self.owner,
-            self.body,
-            crate::pg::opt_abi(self.name_ptr),
-            self.where_raises,
-        )?;
+        let ok =
+            run_postagg_mat_dep_ok(&mut h, a, stk, self.owner, self.body, opt_abi(self.name_ptr), self.where_raises)?;
         p_list_free(stk.as_ptr());
         Ok(ok)
     }
@@ -600,7 +577,7 @@ impl<'pg> ReaderHost<PgRef<'pg, PgNode>> for ReadHost<'pg> {
                     && (vno as usize) <= rlen
                 {
                     let lrte = p_list_nth(rt, (vno - 1) as usize);
-                    if read::rte_kind(crate::pg::planner_node(&lrte)) == PG_RTE_RELATION {
+                    if read::rte_kind(planner_node(&lrte)) == PG_RTE_RELATION {
                         return Ok(WalkCtrl::Stop);
                     }
                     if att > 0 {
@@ -782,8 +759,15 @@ fn run_try_one<'pg>(
         rest_raises: rest,
         st: RefCell::default(),
     };
-    let mut eng =
-        ReadEngine::new(max_steps, max_copies, fd_get(cte.as_ptr(), FD_CTE_REFCOUNT) as i32, &rc, sflags, owner, body);
+    let mut eng = ReadEngine::new(
+        max_steps,
+        max_copies,
+        field!(cte, CommonTableExpr, cterefcount) as i32,
+        &rc,
+        sflags,
+        owner,
+        body,
+    );
     let (ok, copies, serial_append, fj_order, keep_mat, fold_inputs) = eng.run_try_readers(&host, top, has_fj_out)?;
     let mut st = host.st.into_inner();
     let mat_barriers = if keep_mat && want_mb {
@@ -828,7 +812,7 @@ pub fn run_cte_readers_raise_alike_rs<'pg>(
     want_fr: bool,
     want_dr: bool,
 ) -> Result<ReadersRaiseOut<'pg>, SiftError> {
-    let body = crate::plan::cte::leaf::child(cte, FD_CTE_QUERY);
+    let body = child!(cte, CommonTableExpr, ctequery);
     let mut h = PgCteHost::default();
     let ancestors = run_find_ancestors(&mut h, top, owner)?;
     let parents_tf = run_parents_top_first(&mut h, ancestors)?;

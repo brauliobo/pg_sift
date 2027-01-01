@@ -54,8 +54,8 @@ pub struct NamedCte {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteCopies {
-    read: *mut PgNode,
-    copies: c_int,
+    pub(crate) read: *mut PgNode,
+    pub(crate) copies: c_int,
 }
 use crate::plan::abi::rewrite::CSiftAggResolver;
 #[repr(C)]

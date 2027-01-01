@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut PgNode, q: *mut PgNode, q
 }
 pub fn sift_cte_fold_consts(n: NodeOpt<'_>) -> Result<(bool, *mut PgNode), SiftError> {
     let (ok, value) = run_fold_consts(&mut PlannerTree::default(), n, 0, 0)?;
-    Ok((ok, value.map_or(core::ptr::null_mut(), PgRef::as_ptr)))
+    Ok((ok, value.as_ptr()))
 }
 pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut PgNode {
     planner_entry(|| folded_cache_new().map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr))

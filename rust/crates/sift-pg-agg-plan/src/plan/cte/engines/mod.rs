@@ -1,30 +1,22 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+use crate::pg::{NodeOpt, borrow_node, opt_abi, planner_node};
 use crate::plan::cte::leaf;
+use crate::plan::fields::{child, field, list_node, required, set_fields, set_node, typed};
+use sift_pg_sys::pg as sys;
 mod rewrite_ast;
-use super::leaf::{
-    FD_FE_ARGS, FD_OPER_ARGS, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS,
-    FD_Q_TLIST, FD_TE_EXPR, FD_VAR_NULLING, child, node_list,
-};
+use super::leaf::node_list;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMP, F_GENERATE_SERIES_INT4_INT4, F_GENERATE_SERIES_INT4_INT4_INT4, F_GENERATE_SERIES_INT8_INT8,
     F_GENERATE_SERIES_INT8_INT8_INT8, F_GENERATE_SERIES_NUMERIC_NUMERIC, F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC,
-    F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL, F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, FD_CTE_NAME,
-    FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_CTEST_COLL, FD_CTEST_TYPID, FD_CTEST_TYPMOD, FD_FE_COLLID,
-    FD_FE_RETSET, FD_FE_RETTYPE, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_ALIAS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
-    FD_JOIN_RTI, FD_JOIN_TYPE, FD_JOIN_USING, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_RETSET,
-    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_LATERAL, FD_RTE_SEC_BARRIER,
-    FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_EXPR, FD_SET_COMBINE_ALL,
-    FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN,
-    NK_LIST, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR, NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT,
-    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL,
-    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION,
-    PL_FIRST_NORMAL_OID, fd_get, fd_ptr, fd_set, node_tags, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_free, p_list_len, p_list_nth, p_list_nth_oid, pg_is_18_plus,
+    F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL, F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, NK_CONST,
+    NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_RTE, NK_RTR,
+    NK_SETOP, NK_SUBLINK, NK_VAR, PG_CMD_SELECT, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT,
+    PG_LIMIT_COUNT, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION,
+    PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, node_tags, p_bms_free, p_bms_member,
+    p_bms_members, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_oid, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, mutate, planner_replaces, series_subst_mutator, unwrap_relabel, visit_nodes,
@@ -34,8 +26,6 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 pub(crate) use checks::resolve_values as resolve_values_rtes_rs;
-use core::ffi::c_void;
-use core::ptr;
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
 use sift_plan_ir::cte::props_driver::{
@@ -45,73 +35,60 @@ use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
 use sift_plan_ir::query::records::{
     ConstHead, FuncHead, JoinHead, NodeInfo, OpHead, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };
-use sift_vec::cte_plan::series_engine::{SeriesEval, SeriesExt, SeriesInterval};
-
 use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::cte_plan::series_engine::{SeriesEval, SeriesExt, SeriesInterval};
 use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok, run_values_query_inspect,
 };
 pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
-    let q = q.as_ptr();
-    let query = crate::pg::planner_node(&q);
-    if q.is_null() {
-        return 0;
-    }
-    let jt = read::query_jointree(query);
-    let fl = if !jt.is_null() {
-        read::from_list(crate::pg::planner_node(&jt.cast())).cast::<c_void>()
-    } else {
-        ptr::null_mut()
-    };
-    let f0 = if p_list_len(fl.cast()) == 1 { p_list_nth(fl.cast(), 0).cast::<c_void>() } else { ptr::null_mut() };
-    let rt = read::query_rtable(query).cast::<c_void>();
-    let rlen = p_list_len(rt.cast());
-    let rti0 = if !f0.is_null() && node_tags(f0.cast()).1 == NK_RTR {
-        read::range_index(crate::pg::planner_node(&f0.cast())) as usize
-    } else {
-        0
-    };
-    let f0_fn = rti0 >= 1
-        && rti0 <= rlen
-        && read::rte_kind(crate::pg::planner_node(&p_list_nth(rt.cast(), rti0 - 1).cast())) == PG_RTE_FUNCTION;
-    let jq = if !jt.is_null() { read::from_quals(crate::pg::planner_node(&jt.cast())) } else { ptr::null_mut() };
-    let flags_arr = [
-        read::query_command_type(query) == PG_CMD_SELECT,
-        !read::query_set_operations(query).is_null(),
-        !read::query_limit_count(query).is_null(),
-        !read::query_limit_offset(query).is_null(),
-        !read::query_having_qual(query).is_null(),
-        !jt.is_null(),
-        !jq.is_null(),
-        read::query_has_aggs(query) != 0,
-        !read::query_group_clause(query).is_null(),
-        !read::query_grouping_sets(query).is_null(),
-        read::query_has_window_funcs(query) != 0,
-        !read::query_distinct_clause(query).is_null(),
-        read::query_has_sub_links(query) != 0,
-        !read::query_row_marks(query).is_null(),
-        read::query_has_target_srfs(query) != 0,
-        !read::query_cte_list(query).is_null(),
-        !read::query_sort_clause(query).is_null(),
-        read::query_has_modifying_cte(query) != 0,
-        read::query_has_row_security(query) != 0,
-        !jt.is_null() && fl.is_null(),
-        !f0.is_null(),
-        rti0 != 0,
-        !f0.is_null() && node_tags(f0.cast()).1 == NK_JOIN,
-        f0_fn,
-        rlen == 0,
-        rlen == 1,
-        rlen == 3,
-        !jq.is_null() && node_tags(jq.cast()).1 == NK_CONST,
-        read::query_limit_option(query) == PG_LIMIT_COUNT,
-        rlen == 1 && rti0 == 1 && f0_fn,
+    typed::<sys::Query>(q).map_or(0, query_flags)
+}
+fn query_flags(q: sift_pg_base::pg::borrow::PgRef<'_, sys::Query>) -> u64 {
+    let jt = q.jointree();
+    let fl = jt.map(|j| j.fromlist()).unwrap_or_default();
+    let first = (fl.len() == 1).then(|| fl.get(0)).flatten();
+    let index = first.and_then(|n| n.cast::<sys::RangeTblRef>()).map_or(0, |r| r.rtindex() as usize);
+    let range = q.rtable();
+    let len = range.len();
+    let function = index
+        .checked_sub(1)
+        .and_then(|i| range.get(i))
+        .and_then(|r| r.cast::<sys::RangeTblEntry>())
+        .is_some_and(|r| u64::from(r.rtekind().0) == PG_RTE_FUNCTION);
+    let quals = jt.and_then(|j| j.quals());
+    let flags = [
+        u64::from(q.command_type().0) == PG_CMD_SELECT,
+        q.set_operations().is_some(),
+        q.limit_count().is_some(),
+        q.limit_offset().is_some(),
+        q.having_qual().is_some(),
+        jt.is_some(),
+        quals.is_some(),
+        q.has_aggs(),
+        !q.group_clause().is_empty(),
+        !q.grouping_sets().is_empty(),
+        q.has_window_funcs(),
+        !q.distinct_clause().is_empty(),
+        q.has_sub_links(),
+        !q.row_marks().is_empty(),
+        q.has_target_srfs(),
+        !q.cte_list().is_empty(),
+        !q.sort_clause().is_empty(),
+        q.has_modifying_cte(),
+        q.has_row_security(),
+        jt.is_some() && fl.is_empty(),
+        first.is_some(),
+        index != 0,
+        first.is_some_and(|n| n.cast::<sys::JoinExpr>().is_some()),
+        function,
+        len == 0,
+        len == 1,
+        len == 3,
+        quals.is_some_and(|n| n.cast::<sys::Const>().is_some()),
+        u64::from(q.limit_option().0) == PG_LIMIT_COUNT,
+        len == 1 && index == 1 && function,
     ];
-    let mut packed = 0u64;
-    for (sh, cond) in flags_arr.into_iter().enumerate() {
-        packed |= u64::from(cond) << sh;
-    }
-    packed
+    flags.into_iter().enumerate().fold(0, |bits, (i, b)| bits | (u64::from(b) << i))
 }
 pub(super) fn rewrite_tag(node: NodeOpt<'_>, strip: bool) -> Result<NodeInfo<NodeOpt<'_>>, SiftError> {
     let current = if strip { unwrap_relabel(node) } else { node };
@@ -143,24 +120,26 @@ pub(super) fn rewrite_tag(node: NodeOpt<'_>, strip: bool) -> Result<NodeInfo<Nod
     Ok(NodeInfo { tag, node: current })
 }
 pub(super) fn query_head(q: NodeOpt<'_>) -> QueryHead<NodeOpt<'_>> {
+    let Some(query) = typed::<sys::Query>(q) else { return QueryHead::default() };
     QueryHead {
-        flags: pack_qflags_rs(q),
-        rtable: child(q, FD_Q_RTABLE),
-        jointree: child(q, FD_Q_JOINTREE),
-        tlist: child(q, FD_Q_TLIST),
+        flags: query_flags(query),
+        rtable: list_node(query.rtable()),
+        jointree: opt_abi(query.jointree()),
+        tlist: list_node(query.target_list()),
     }
 }
 pub(super) fn query_tail(q: NodeOpt<'_>) -> QueryTail<NodeOpt<'_>> {
+    let Some(query) = typed::<sys::Query>(q) else { return QueryTail::default() };
     QueryTail {
-        setops: child(q, FD_Q_SETOPS),
-        ctes: child(q, FD_Q_CTES),
-        having: child(q, FD_Q_HAVING),
-        sort: child(q, FD_Q_SCLAUSE),
+        setops: opt_abi(query.set_operations()),
+        ctes: list_node(query.cte_list()),
+        having: opt_abi(query.having_qual()),
+        sort: list_node(query.sort_clause()),
     }
 }
 pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
-    let a = rte.as_ptr();
-    let kind = match read::rte_kind(crate::pg::planner_node(&a)) {
+    let Some(entry) = typed::<sys::RangeTblEntry>(rte) else { return RteHead::default() };
+    let kind = match read::rte_kind(Some(entry)) {
         PG_RTE_VALUES => 1,
         PG_RTE_SUBQUERY => 2,
         PG_RTE_CTE => 3,
@@ -170,61 +149,56 @@ pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
         _ => 0,
     };
     let flags = u64::from(kind)
-        | (u64::from(fd_get(a, FD_RTE_LATERAL) != 0) << 4)
-        | (u64::from(fd_get(a, FD_RTE_SEC_QUALS) != 0) << 5)
-        | (u64::from(fd_get(a, FD_RTE_SELF_REF) != 0) << 6)
-        | (u64::from(!fd_ptr(a, FD_RTE_VALUES).is_null()) << 7)
-        | (u64::from(fd_get(a, FD_RTE_SEC_BARRIER) != 0) << 8);
+        | (u64::from(entry.lateral()) << 4)
+        | (u64::from(!entry.security_quals().is_empty()) << 5)
+        | (u64::from(entry.self_reference()) << 6)
+        | (u64::from(!entry.values_lists().is_empty()) << 7)
+        | (u64::from(entry.security_barrier()) << 8);
     let payload = match kind {
-        2 => FD_RTE_SUBQUERY,
-        1 => FD_RTE_VALUES,
-        4 => FD_RTE_FUNCS,
-        6 => FD_RTE_GROUPEXPRS,
-        _ => FD_RTE_CTENAME,
+        2 => opt_abi(entry.subquery()),
+        1 => list_node(entry.values_lists()),
+        4 => list_node(entry.functions()),
+        6 => crate::plan::fields::group_expressions(rte),
+        _ => crate::plan::fields::Child::node_opt(entry.ctename()),
     };
-    let ctelevelsup = fd_get(a, FD_RTE_CTE_LVL) as u32;
-    RteHead { kind, flags, payload: child(rte, payload), ctelevelsup, node: rte }
+    let ctelevelsup = entry.ctelevelsup() as u32;
+    RteHead { kind, flags, payload, ctelevelsup, node: rte }
 }
 pub(super) fn rewrite_join(join: NodeOpt<'_>) -> JoinHead<NodeOpt<'_>> {
-    let kind = match fd_get(join.as_ptr(), FD_JOIN_TYPE) {
+    let Some(pg_join) = typed::<sys::JoinExpr>(join) else { return JoinHead::default() };
+    let kind = match pg_join.jointype().0 as u64 {
         PG_JOIN_INNER => 0,
         PG_JOIN_LEFT => 1,
         PG_JOIN_FULL => 2,
         PG_JOIN_RIGHT => 3,
         _ => 4,
     };
-    let [larg, rarg, quals] = [FD_JOIN_LARG, FD_JOIN_RARG, FD_JOIN_QUALS].map(|field| child(join, field));
+    let [larg, rarg, quals] = [opt_abi(pg_join.larg()), opt_abi(pg_join.rarg()), opt_abi(pg_join.quals())];
     JoinHead { kind, larg, rarg, quals }
 }
 pub(super) fn rewrite_const(node: NodeOpt<'_>) -> ConstHead {
     let a = node.as_ptr();
-    let constant = crate::pg::planner_node(&a);
+    let constant = planner_node(&a);
     let is_null = read::const_isnull(constant) != 0;
     let typid = read::const_type(constant) as u32;
     let datum = read::const_value(constant);
     ConstHead { is_null, typid, datum, is_true: !is_null && typid == BOOLOID && datum != 0 }
 }
 pub(super) fn target_head(target: NodeOpt<'_>) -> TleHead<NodeOpt<'_>> {
-    let a = target.as_ptr();
-    let typed_a = crate::pg::planner_node(&a);
-    TleHead {
-        expr: child(target, FD_TE_EXPR),
-        resno: read::tle_resno(typed_a) as i16,
-        resjunk: read::tle_resjunk(typed_a) != 0,
-        sortgroupref: read::tle_sortgroupref(typed_a) as u32,
-    }
+    let Some(t) = typed::<sys::TargetEntry>(target) else { return TleHead::default() };
+    TleHead { expr: opt_abi(t.expr()), resno: t.resno(), resjunk: t.resjunk(), sortgroupref: t.ressortgroupref() }
 }
 pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
-    let a = var.as_ptr();
+    let Some(v) = typed::<sys::Var>(var) else { return VarHead::default() };
     VarHead {
-        varno: read::var_no(a) as u32,
-        attno: read::var_attno(a) as i16,
-        levelsup: read::var_levelsup(a) as u32,
-        nullingrels: child(var, FD_VAR_NULLING),
+        varno: v.varno() as u32,
+        attno: v.varattno(),
+        levelsup: v.varlevelsup(),
+        nullingrels: set_node(v.varnullingrels()),
     }
 }
 pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>, SiftError> {
-    let args = child(node, FD_OPER_ARGS);
+    let args = crate::pg::tagged(node).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()));
     let cells = node_list(args);
     let opno = read::op_no(node.as_ptr()) as u32;
     let hashjoin = cells.len() == 2 && {
@@ -234,11 +208,12 @@ pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>,
     Ok(OpHead { args, opno, builtin: opno < PL_FIRST_NORMAL_OID, hashjoin })
 }
 pub(super) fn rewrite_function(node: NodeOpt<'_>) -> Result<FuncHead<NodeOpt<'_>>, SiftError> {
-    let funcid = read::func_id(crate::pg::tagged(node).and_then(|node| node.cast())) as u32;
+    let expr = required::<sys::FuncExpr>(node)?;
+    let funcid = expr.funcid();
     Ok(FuncHead {
-        args: child(node, FD_FE_ARGS),
+        args: list_node(expr.args()),
         funcid,
-        retset: fd_get(node.as_ptr(), FD_FE_RETSET) != 0,
+        retset: expr.funcretset(),
         jsonb_srf: is_jsonb_srf_oid_rs(funcid)?,
     })
 }
@@ -271,12 +246,15 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             if bad {
                 return Ok(WalkCtrl::Stop);
             }
-            if k == NK_QUERY || (k == NK_OP && fd_get(n.as_ptr(), FD_OPER_RETSET) != 0) {
+            if k == NK_QUERY
+                || (k == NK_OP
+                    && crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).is_some_and(|v| v.opretset()))
+            {
                 bad = true;
                 return Ok(WalkCtrl::Stop);
             }
-            if k == NK_FUNC && fd_get(n.as_ptr(), FD_FE_RETSET) != 0 {
-                let na = node_list(child(n, FD_FE_ARGS)).len();
+            if k == NK_FUNC && field!(n, FuncExpr, funcretset) {
+                let na = node_list(child!(n, FuncExpr, args)).len();
                 let id = read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32;
                 let ok = (na == 2
                     && matches!(
@@ -341,9 +319,14 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
     }
     fn case_test(&self, call: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         let ct = expressions::new_case_test()?;
-        fd_set(ct.as_ptr(), FD_CTEST_TYPID, fd_get(call.as_ptr(), FD_FE_RETTYPE));
-        fd_set(ct.as_ptr(), FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
-        fd_set(ct.as_ptr(), FD_CTEST_COLL, fd_get(call.as_ptr(), FD_FE_COLLID));
+        let expr = required::<sys::FuncExpr>(call)?;
+        set_fields!(
+            ct.as_ptr(),
+            CaseTestExpr,
+            typeId = (expr.funcresulttype() as u64) as _,
+            typeMod = -1,
+            collation = (expr.funccollid() as u64) as _,
+        );
         Ok(ct)
     }
     fn series_kind(&self, funcid: u32) -> Result<u64, SiftError> {
@@ -475,7 +458,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
     }
 }
 fn expr_of(target: NodeOpt<'_>) -> NodeOpt<'_> {
-    child(target, FD_TE_EXPR)
+    child!(target, TargetEntry, expr)
 }
 pub fn run_resolve_rte_values_rows_rs<'pg>(
     q: NodeOpt<'pg>,

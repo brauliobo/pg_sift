@@ -17,6 +17,8 @@ pub mod engines;
 #[cfg(feature = "host-pg")]
 pub mod exports;
 #[cfg(feature = "host-pg")]
+pub(crate) mod fields;
+#[cfg(feature = "host-pg")]
 pub mod fold;
 #[cfg(feature = "host-pg")]
 pub mod gsets_prune;

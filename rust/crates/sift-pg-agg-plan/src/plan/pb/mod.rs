@@ -186,10 +186,7 @@ fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
     ) || (include_float4 && funcid == F_FLOAT8_FLOAT4)
 }
 
-/// A planner node handle as the PostgreSQL type that its tag names.
-pub(crate) fn typed<T: PgNodeType>(node: NodeOpt<'_>) -> Option<PgRef<'_, T>> {
-    expr_ref(node).and_then(PgRef::cast)
-}
+pub(crate) use crate::plan::fields::typed;
 
 /// A planner node handle as the PostgreSQL node it is.
 pub(crate) fn expr_ref(node: NodeOpt<'_>) -> Expr<'_> {

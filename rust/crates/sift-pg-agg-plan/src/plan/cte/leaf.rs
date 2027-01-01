@@ -30,18 +30,15 @@ pub fn node_tags(n: *mut PgNode) -> (u32, u8, u8) {
 #[inline]
 pub(crate) fn node_name(node: NodeOpt<'_>) -> Option<PgRef<'_, c_char>> {
     use sift_pg_sys::pg::NodeTag;
-    let parent = node?;
-    let tag = node_tags(parent.as_ptr()).0;
-    let field = if tag == NodeTag::T_CommonTableExpr.0 as u32 {
-        FD_CTE_NAME
-    } else if tag == NodeTag::T_RangeTblEntry.0 as u32 {
-        FD_RTE_CTENAME
-    } else if tag == NodeTag::T_Alias.0 as u32 {
-        FD_ALIAS_NAME
-    } else {
-        return None;
-    };
-    unsafe { PgRef::from_raw(fd_ptr(parent.as_ptr(), field).cast()) }
+    use sift_pg_sys::pg::{Alias, CommonTableExpr, RangeTblEntry};
+    let parent = crate::pg::tagged(node)?;
+    let name = match parent.tag() {
+        NodeTag::T_CommonTableExpr => parent.cast::<CommonTableExpr>()?.ctename(),
+        NodeTag::T_RangeTblEntry => parent.cast::<RangeTblEntry>()?.ctename(),
+        NodeTag::T_Alias => parent.cast::<Alias>()?.aliasname(),
+        _ => None,
+    }?;
+    unsafe { PgRef::from_raw(name.as_ptr()) }
 }
 
 pub fn cstr_eq_ref(a: Option<PgRef<'_, c_char>>, b: Option<PgRef<'_, c_char>>) -> bool {
@@ -192,9 +189,7 @@ pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
     ap_host::ptr_list_ptrs(l.cast())
 }
 
-pub fn child<'pg>(node: NodeOpt<'pg>, field: u16) -> NodeOpt<'pg> {
-    unsafe { borrow_node(ap_host::field_pointer(node.as_ptr(), field)) }
-}
+pub use ap_host::child;
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
 }

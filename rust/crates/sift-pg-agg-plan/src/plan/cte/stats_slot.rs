@@ -1,9 +1,9 @@
 use crate::plan::cte::adaptive_keys::probe_once_stats_hook_rs;
-use crate::plan::cte::leaf::{FD_VSD_REL, fd_set_ptr};
+
 use crate::plan::host::pg;
 use crate::plan::pb::exports::planner_entry;
 use core::mem::MaybeUninit;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -26,7 +26,7 @@ impl StatsSlot {
         attnum: i16,
     ) -> Result<(), SiftError> {
         let out = self.0.as_ptr().cast::<PgNode>();
-        fd_set_ptr(out, FD_VSD_REL, rel.as_ptr());
+        unsafe { core::ptr::addr_of_mut!((*out.cast::<pg_sys::VariableStatData>()).rel).write(rel.as_ptr()) };
         pg::attribute_statistics(crate::pg::opt_abi(Some(rte)), unsafe { PgRef::from_raw(out) }, i64::from(attnum))
     }
 
@@ -38,7 +38,7 @@ impl StatsSlot {
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<bool, SiftError> {
-        let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+        let root_p: *mut PgNode = root.as_ptr().cast();
         unsafe {
             sift_pg_base::pg::pg_try_call(|| hook(root_p.cast(), rte.as_ptr().cast(), attnum, self.0.as_ptr().cast()))
         }
@@ -58,8 +58,9 @@ pub unsafe extern "C" fn probe_once_relation_stats(
     let Some(out) = NonNull::new(stats.cast()) else { return false };
     #[cfg(feature = "testing")]
     let (slot, saved) = {
-        let slot = crate::plan::cte::leaf::fd_addr(stats, FD_VSD_REL).cast::<MaybeUninit<*mut pg_sys::RelOptInfo>>();
-        let poison = ptr::without_provenance_mut(0x7f7f_7f7f_7f7f);
+        let slot = unsafe { core::ptr::addr_of_mut!((*stats.cast::<pg_sys::VariableStatData>()).rel) }
+            .cast::<MaybeUninit<*mut pg_sys::RelOptInfo>>();
+        let poison = core::ptr::without_provenance_mut(0x7f7f_7f7f_7f7f);
         // SAFETY: preserve the field as uninitialized storage, including when PostgreSQL never wrote it.
         (slot, unsafe { slot.replace(MaybeUninit::new(poison)) })
     };
@@ -73,3 +74,5 @@ pub unsafe extern "C" fn probe_once_relation_stats(
     }
     answered
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

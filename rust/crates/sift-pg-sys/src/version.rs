@@ -83,3 +83,19 @@ of_live! {
 
 /// Whether a disabled path is one that costs more (17), not one that is counted.
 pub const DISABLED_PATHS_COST_MORE: bool = cfg!(feature = "pg17");
+
+#[cfg(not(feature = "pg17"))]
+of_live! {
+    group_expressions(entry: *const pg::RangeTblEntry) -> *mut pg::List => (*entry).groupexprs;
+    has_group_rte(query: *const Query) -> bool => (*query).hasGroupRTE;
+}
+
+#[cfg(feature = "pg17")]
+pub unsafe fn group_expressions(_: *const pg::RangeTblEntry) -> *mut pg::List {
+    null_mut()
+}
+
+#[cfg(feature = "pg17")]
+pub unsafe fn has_group_rte(_: *const Query) -> bool {
+    false
+}
