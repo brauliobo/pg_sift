@@ -22,6 +22,7 @@ use crate::root::pg_callbacks::{
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_impl, sift_rs_col_log_create};
+use crate::store::ops::CSiftDirSnapshot;
 use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog};
 use crate::tomb::page_access::{tomb_peek_keys_rs, tomb_set_format_rs};
 use crate::track::{SiftTombC, sift_col_track_ctid};
@@ -606,13 +607,11 @@ pub unsafe extern "C" fn sift_conn_depend(child_index: *mut sift_abi::HostRel, p
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
     let index_p = index.as_ptr();
     let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index_p, 0, false, false)? };
-    let mut k = CSiftTombKeys::default();
-    let res = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k) };
+    let res = unsafe { tomb_peek_keys_rs(index, snap.cast::<CSiftDirSnapshot>().as_ref()) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
     }
-    let (n, cov) = res?;
-    Ok((k, n, cov))
+    res
 }
 impl SiftDependScanC {
     pub(crate) unsafe fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {

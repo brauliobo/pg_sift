@@ -390,7 +390,7 @@ pub(crate) fn set_stamp_horizon(stamp: &mut crate::abi::bm::SiftConnStampC, hz: 
 }
 pub(crate) fn track_segment_inserted(index: &HostRel, e: &SiftSegEntry, xmin: u32) -> Result<u64, SiftError> {
     let seg = ptr::from_ref(e);
-    if unsafe { sift_tomb_is_seg(seg.cast()) } {
+    if sift_tomb_is_seg(&(*e).into()) {
         return Ok(0);
     }
     if e.kind == SIFT_SEG_IMMUTABLE {
