@@ -48,7 +48,7 @@ pub(crate) mod raw_direct {
             let mask = sift_pg_base::guard::opt_slice_mut(bits, words);
             u64::from(crate::engine::pg::src_docs::sift_f1_src_filter_types(src, &*ptr2.cast(), types as u32, mask))
         };
-        pub(crate) f1_src_put_f8_int(ptr: *mut SiftF1Src, num: i64, num2: i64, value: f64) -> ((), ()) => crate::engine::pg::src_docs::sift_f1_src_put_f8_int(ptr.cast(), num as c_int, num2 as c_int, value);
+        pub(crate) f1_src_put_f8_int(ptr: *mut SiftF1Src, num: i64, num2: i64, value: f64) -> ((), ()) => crate::engine::pg::src_docs::sift_f1_src_put_f8_int(ptr.cast::<crate::abi::src::SiftF1SrcC>().as_mut(), num as c_int, num2 as c_int, value);
         pub(crate) f1_att_leaf(lay: *const SiftSrcLayout, col: i64) -> (*mut SiftSrcLeaf, ptr::null_mut()) => crate::store_run::sift_f1_att_leaf(lay.cast(), col as c_int).cast::<sift_abi::handles::SiftSrcLeaf>().cast_mut();
         pub(crate) col_choices_say(ptr: *mut HostRel) -> ((), ()) => crate::build::pg::choices_par::sift_col_choices_say(&*ptr);
         pub(crate) col_pagg_hash(ptr: *mut HostRel) -> (u64, 0) => u64::from(crate::root::rel::sift_col_pagg_hash(ptr));
@@ -174,12 +174,12 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) col_unit_net_rows(unit: *const SiftColUnit) -> u64 => crate::store::eng::sift_col_unit_net_rows(&*unit.cast()) as i64 as u64;
     pub(crate) f1_found_leaf(rel: *mut HostRel, lay: *const SiftSrcLayout, attno: i64) -> *mut SiftSrcLeaf => crate::conn::pg::walk::sift_f1_found_leaf(rel, lay.cast(), attno as c_int).cast::<SiftSrcLeaf>().cast_mut();
     pub(crate) f1_src_bridge_unit(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::store::eng_tbl::sift_f1_src_bridge_unit(&mut *ptr.cast()));
-    pub(crate) f1_src_text_pass(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_text_pass(ptr.cast()));
+    pub(crate) f1_src_text_pass(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_text_pass(&mut *ptr.cast()));
     pub(crate) f1_src_read_types(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_read_types(&mut *ptr.cast(), num as c_int);
     pub(crate) f1_src_read_presence(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_jsonb::sift_f1_src_read_presence(&mut *ptr.cast(), num as c_int);
-    pub(crate) f1_src_put_num_match(ptr: *mut SiftF1Src, num: i64, value: u64, num2: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_put_num_match(ptr.cast(), num as c_int, value as u32, num2 as c_int);
-    pub(crate) f1_src_fill_docs(ptr: *mut SiftF1Src, ptr2: *const SiftAggBatch) -> () => crate::engine::pg::src_docs::sift_f1_src_fill_docs(ptr.cast(), ptr2.cast());
-    pub(crate) f1_src_tid_narrow(ptr: *mut SiftF1Src, ptr2: *mut SiftAggBatch) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(ptr.cast(), ptr2.cast()));
+    pub(crate) f1_src_put_num_match(ptr: *mut SiftF1Src, num: i64, value: u64, num2: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_put_num_match(ptr.cast::<crate::abi::src::SiftF1SrcC>().as_mut(), num as c_int, value as u32, num2 as c_int);
+    pub(crate) f1_src_fill_docs(ptr: *mut SiftF1Src, ptr2: *const SiftAggBatch) -> () => crate::engine::pg::src_docs::sift_f1_src_fill_docs(ptr.cast::<crate::abi::src::SiftF1SrcC>().as_mut(), ptr2.cast::<crate::abi::ws::SiftAggBatchC>().as_ref());
+    pub(crate) f1_src_tid_narrow(ptr: *mut SiftF1Src, ptr2: *mut SiftAggBatch) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(&mut *ptr.cast(), &mut *ptr2.cast()));
     pub(crate) f1_src_bridge_begin(ptr: *mut SiftF1Src, bridge: *const SiftTidBridge) -> () => crate::store::eng_tbl::sift_f1_src_bridge_begin(&mut *ptr.cast(), bridge.as_ref());
     pub(crate) parallel_quals(ptr: *mut HostRel, keys: *const ScanKeyData, nkeys: i64) -> *mut PgList => sift_pg_col::fold_driver::sift_srcfold_scankey_quals(ptr, keys.cast_mut(), nkeys as c_int);
     pub(crate) col_log_create(ptr: *mut HostRel) -> () => crate::root::tomblog::sift_col_log_create(ptr);

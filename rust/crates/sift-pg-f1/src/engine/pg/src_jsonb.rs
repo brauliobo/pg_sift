@@ -67,9 +67,8 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const S
     }
     out.cast()
 }
-pub unsafe fn sift_f1_src_tid_narrow(s_p: *mut SiftF1SrcC, b_p: *mut SiftAggBatchC) -> bool {
+pub unsafe fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC, b: &mut SiftAggBatchC) -> bool {
     unsafe {
-        let (s, b) = (&mut *s_p, &mut *b_p);
         if b.mask != s.mask.as_ptr() {
             sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask);
         }
@@ -221,11 +220,10 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
-pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
+pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC) -> bool {
     let mut out = true;
     unsafe {
         pg_global::result(|| {
-            let s = &mut *s_p;
             for ti in 0..s.ntexts as usize {
                 let t_leaf = s.texts[ti].leaf;
                 let q = &*s.texts[ti].q.cast::<SiftTextQualC>();

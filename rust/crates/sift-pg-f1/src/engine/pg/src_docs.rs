@@ -253,11 +253,11 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
         let nd = s.ndocs as usize;
         let bn = b.n as usize;
         let nw = nwords(c_int::from(b.n));
-        let b_tags = opt_slice(b.tag, bn);
         let atts = s.doc_att;
         let mut vals = [0usize; SIFT_AGG_MAX_COLS];
         let mut nulls = [false; SIFT_AGG_MAX_COLS];
-        for (r, &tag) in b_tags.iter().enumerate() {
+        for r in 0..bn {
+            let tag = opt_slice(b.tag, bn)[r];
             if !b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r) {
                 continue;
             }
@@ -353,12 +353,9 @@ unsafe fn put_exception(s: &mut SiftF1SrcC, i: usize, r: usize) -> Result<(), Si
         Ok(())
     }
 }
-pub unsafe fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_int, r: u32, n: c_int) {
+pub unsafe fn sift_f1_src_put_num_match(s: Option<&mut SiftF1SrcC>, i: c_int, r: u32, n: c_int) {
     unsafe {
-        if s_p.is_null() {
-            return;
-        }
-        let s = &mut *s_p;
+        let Some(s) = s else { return };
         let idx = i as usize;
         let nu = n as usize;
         let ru = r as usize;
@@ -381,12 +378,9 @@ pub unsafe fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_int, r: u32, 
         opt_slice_mut(s.valid[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
     }
 }
-pub unsafe fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
+pub unsafe fn sift_f1_src_put_f8_int(s: Option<&mut SiftF1SrcC>, i: c_int, n: c_int, f: f64) {
     unsafe {
-        if s_p.is_null() {
-            return;
-        }
-        let s = &mut *s_p;
+        let Some(s) = s else { return };
         let (idx, nu) = (i as usize, n as usize);
         ptr::write_unaligned(s.data[idx].cast::<i64>().add(nu), 0);
         if s.r#in.col[idx].jsonb_cast {
@@ -429,20 +423,17 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAgg
         });
     }
 }
-pub unsafe fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
-    if s.is_null() || b.is_null() {
-        return;
+pub unsafe fn sift_f1_src_fill_docs(s: Option<&mut SiftF1SrcC>, b: Option<&SiftAggBatchC>) {
+    if let (Some(s), Some(b)) = (s, b) {
+        unsafe { pg_global::result(|| fill_docs_impl(s, b)) };
     }
-    unsafe { pg_global::result(|| fill_docs_impl(&mut *s, &*b)) };
 }
 pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
-    vs: *mut SiftF1SrcC,
-    vb: *mut SiftAggBatchC,
+    s: &mut SiftF1SrcC,
+    b: &mut SiftAggBatchC,
     docs: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = &mut *vs.cast::<SiftF1SrcC>();
-        let b = &mut *vb.cast::<SiftAggBatchC>();
         s.reread.fill(0);
         if docs {
             fill_docs_impl(s, b)?;
@@ -500,13 +491,13 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         let nc = s.r#in.ncols as usize;
         let bn = b.n as usize;
         let nw = nwords(c_int::from(b.n));
-        let b_tags = opt_slice(b.tag, bn);
         for i in 0..nc {
             if s.col_mem[i].is_null() {
                 continue;
             }
             let poison = sift_f1_member_poison(s.col_mem[i]);
-            for (r, &tag) in b_tags.iter().enumerate() {
+            for r in 0..bn {
+                let tag = opt_slice(b.tag, bn)[r];
                 if !src_bit(opt_slice(poison, nw), r) || (!b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r)) {
                     continue;
                 }

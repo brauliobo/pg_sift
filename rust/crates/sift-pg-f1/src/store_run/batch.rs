@@ -555,11 +555,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                 if !docs_before_quals && vet_from >= 0 && !src_vet_batch(sp, out)? {
                     continue;
                 }
-                crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows(
-                    ptr::from_mut(sp).cast(),
-                    ptr::from_mut(out).cast(),
-                    !docs_before_quals,
-                )?;
+                crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows(sp, out, !docs_before_quals)?;
                 f1_src_fill_elems_impl(ptr::from_mut(sp).cast(), out)?;
                 *got_out = true;
                 return Ok(());
