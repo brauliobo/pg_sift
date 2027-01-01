@@ -1,8 +1,6 @@
 //! Integration tests for planner IR, cost, scope, CTE driver, fuse,
 //! JSONB safety, calendar grain, and refusal FFI entrypoints in `sift-ffi`.
 
-use core::ffi::c_char;
-
 use sift_plan_ir::pg_oid;
 
 use sift_pg_agg_plan::plan::cost::scope::{
@@ -97,18 +95,8 @@ fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
         assert!(!sift_rs_scope_dim_set_elem_ok(1, pg_oid::TEXT, true, false));
 
         // 6. Calendar grain, date_trunc, JSONB const checks.
-        let mut stride = 0i64;
-        let month_s = b"Month";
-        assert!(sift_rs_date_trunc_unit(month_s.as_ptr().cast::<c_char>(), month_s.len(), &mut stride,));
-        assert_eq!(stride, -1);
-        let (mut keep, mut stays) = (0i32, 0i32);
-        assert!(sift_rs_calendar_grain_unit(
-            false,
-            month_s.as_ptr().cast::<c_char>(),
-            month_s.len(),
-            &mut keep,
-            &mut stays,
-        ));
+        assert_eq!(sift_rs_date_trunc_unit(b"Month"), Some(-1));
+        let (keep, stays) = sift_rs_calendar_grain_unit(false, b"Month").unwrap();
         assert_eq!((keep, stays), (0x3, 0x6));
         let (mut oc, mut ok, mut os) = (0u8, 0i32, 0i32);
         assert!(sift_rs_calendar_grain_step(SiftRsCalendarGrainStepArgs {

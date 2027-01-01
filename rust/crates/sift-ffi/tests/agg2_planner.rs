@@ -267,14 +267,8 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert!(peel_shift_ts(&mut t2, 0, 0, 10, false));
     assert_eq!((t2.lo, t2.hi), (90, 91));
 
-    let (mut yv, mut yf) = (0i64, false);
-    // SAFETY: valid C string and out pointers.
-    assert!(unsafe { sift_rs_tb_parse_year_numeric(c"2025.00".as_ptr(), &mut yv, &mut yf) });
-    assert_eq!((yv, yf), (2025, false));
-    let (mut mo, mut dy, mut tm, mut mlo) = (0i32, 0i32, 0i64, 0i64);
-    // SAFETY: valid C string and out pointers.
-    assert!(unsafe { sift_rs_tb_trunc_unit(c"quarter".as_ptr(), &mut mo, &mut dy, &mut tm, &mut mlo) });
-    assert_eq!(mo, 3);
+    assert_eq!(sift_rs_tb_parse_year_numeric(c"2025.00"), Some((2025, false)));
+    assert_eq!(sift_rs_tb_trunc_unit(c"quarter").map(|step| step.month), Some(3));
     let tb = CSiftTimeBound {
         attno: 1,
         vartype: DATEOID,

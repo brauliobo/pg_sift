@@ -34,11 +34,10 @@ fn grain_unit_from_const(args: PgListRef<'_, sys::Node>, is_field: bool) -> Resu
         let mut name_p = ptr::null_mut();
         planner::call_host(|e| planner::sift_pg_plan_text_datum_get_cstring_7_0(&mut name_p, datum, e))?;
         let name = name_p.cast::<c_char>();
-        let (mut keep, mut stays) = (0i32, 0i32);
-        let len = if name.is_null() { 0 } else { CStr::from_ptr(name).to_bytes().len() };
-        let ok = sift_rs_calendar_grain_unit(is_field, name, len, &mut keep, &mut stays);
+        let unit =
+            (!name.is_null()).then(|| sift_rs_calendar_grain_unit(is_field, CStr::from_ptr(name).to_bytes())).flatten();
         sift_host_free(name);
-        Ok(ok.then_some((keep, stays)))
+        Ok(unit)
     }
 }
 fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainChain>, SiftError> {
@@ -194,11 +193,7 @@ pub fn date_trunc_unit(node: Option<PgRef<'_, sys::Node>>) -> Result<Option<i64>
     let Some(datum) = node.and_then(text_const_datum) else {
         return Ok(None);
     };
-    planner::with_text_datum(datum, |name| {
-        let mut stride = 0;
-        let known = unsafe { sift_rs_date_trunc_unit(name.as_ptr(), name.to_bytes().len(), &mut stride) };
-        known.then_some(stride)
-    })
+    planner::with_text_datum(datum, |name| sift_rs_date_trunc_unit(name.to_bytes()))
 }
 /// What `expr` truncates to a unit, and the length of the unit in microseconds.
 pub fn date_trunc_source(

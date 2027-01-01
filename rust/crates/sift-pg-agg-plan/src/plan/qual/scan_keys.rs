@@ -8,7 +8,7 @@ use crate::plan::qual::time_bounds::{
     sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
     sift_rs_tb_trunc_unit,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
@@ -90,10 +90,9 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
             let mut v = val as u64;
             planner::call_host(|e| planner::sift_pg_plan_datum_get_cstring(&mut v, e))?;
             let s = crate::pg::u64_ptr::<c_char>(v);
-            let (mut y, mut frac) = (0i64, false);
-            let ok = sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac);
+            let year = (!s.is_null()).then(|| sift_rs_tb_parse_year_numeric(CStr::from_ptr(s))).flatten();
             sift_host_free(s);
-            return Ok(ok.then_some((y, frac)));
+            return Ok(year);
         }
         Ok(None)
     }
@@ -238,13 +237,10 @@ pub fn tb_peel_trunc<'a>(
         let Some(unit_d) = text_const_datum(strip_relabel_node(arg0)) else {
             return Ok(None);
         };
-        let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
-        let ok = planner::with_text_datum(unit_d, |us| {
-            sift_rs_tb_trunc_unit(us.as_ptr(), &mut month, &mut day, &mut time, &mut margin_lo)
-        })?;
-        if !ok {
+        let Some(step) = planner::with_text_datum(unit_d, sift_rs_tb_trunc_unit)? else {
             return Ok(None);
-        }
+        };
+        let (month, day, time, margin_lo) = (step.month, step.day, step.time, step.margin_lo);
         let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
         let margin_hi = sift_plan_ir::agg2_time_bounds::trunc_margin_hi(is_tz, month, day, time);
         sift_rs_tb_safe_intersect(

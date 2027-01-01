@@ -1,7 +1,7 @@
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use sift_plan_ir::agg2_time_bounds::{
     TimeInterval, init_op_interval, parse_year_f64, parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date,
-    peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step,
+    peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step, TruncUnitStep,
 };
 /// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -34,41 +34,11 @@ pub fn sift_rs_tb_parse_year_f64(d: f64, year_out: &mut i64, has_frac_out: &mut 
     *has_frac_out = f;
     true
 }
-pub unsafe fn sift_rs_tb_parse_year_numeric(s: *const c_char, year_out: &mut i64, has_frac_out: &mut bool) -> bool {
-    if s.is_null() {
-        return false;
-    }
-    let Ok(st) = unsafe { CStr::from_ptr(s) }.to_str() else {
-        return false;
-    };
-    let Some((y, f)) = parse_year_numeric_str(st) else {
-        return false;
-    };
-    *year_out = y;
-    *has_frac_out = f;
-    true
+pub fn sift_rs_tb_parse_year_numeric(s: &CStr) -> Option<(i64, bool)> {
+    parse_year_numeric_str(s.to_str().ok()?)
 }
-pub unsafe fn sift_rs_tb_trunc_unit(
-    unit: *const c_char,
-    month_out: &mut i32,
-    day_out: &mut i32,
-    time_out: &mut i64,
-    margin_lo_out: &mut i64,
-) -> bool {
-    if unit.is_null() {
-        return false;
-    }
-    let Ok(u) = unsafe { CStr::from_ptr(unit) }.to_str() else {
-        return false;
-    };
-    let Some(st) = trunc_unit_step(u) else {
-        return false;
-    };
-    *month_out = st.month;
-    *day_out = st.day;
-    *time_out = st.time;
-    *margin_lo_out = st.margin_lo;
-    true
+pub fn sift_rs_tb_trunc_unit(unit: &CStr) -> Option<TruncUnitStep> {
+    trunc_unit_step(unit.to_str().ok()?)
 }
 pub fn sift_rs_tb_init_op(typ: u32, strat: c_int, k: i64, ti_out: &mut TimeInterval) -> bool {
     let Some(ti) = init_op_interval(typ, strat, k) else {

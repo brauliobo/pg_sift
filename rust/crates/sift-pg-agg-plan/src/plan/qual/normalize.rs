@@ -1,4 +1,3 @@
-use core::ffi::c_char;
 use sift_abi::agg::{CELL_DAY, CELL_MONTH, CELL_YEAR};
 use sift_plan_ir::{TimeGrain, pg_oid};
 pub const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
@@ -9,56 +8,32 @@ const DATEBIN_MONTH: i64 = -1;
 const DATEBIN_WEEK: i64 = -2;
 const DATEBIN_QUARTER: i64 = -3;
 const DATEBIN_YEAR: i64 = -4;
-pub unsafe fn sift_rs_date_trunc_unit(name_ptr: *const c_char, name_len: usize, stride_out: *mut i64) -> bool {
-    unsafe {
-        if name_ptr.is_null() || name_len == 0 || stride_out.is_null() {
-            return false;
-        }
-        let bytes = crate::guard::opt_slice(name_ptr.cast::<u8>(), name_len);
-        let Ok(raw) = core::str::from_utf8(bytes) else {
-            return false;
-        };
-        let lower = raw.to_ascii_lowercase();
-        let stride = match lower.as_str() {
-            "microseconds" => 1,
-            "milliseconds" => 1_000,
-            _ => match TimeGrain::from_name(&lower) {
-                Some(TimeGrain::Second) => 1_000_000,
-                Some(TimeGrain::Minute) => DATEBIN_MINUTE,
-                Some(TimeGrain::Hour) => DATEBIN_HOUR,
-                Some(TimeGrain::Day) => DATEBIN_DAY,
-                Some(TimeGrain::Week) => DATEBIN_WEEK,
-                Some(TimeGrain::Month) => DATEBIN_MONTH,
-                Some(TimeGrain::Quarter) => DATEBIN_QUARTER,
-                Some(TimeGrain::Year) => DATEBIN_YEAR,
-                None => return false,
-            },
-        };
-        *stride_out = stride;
-        true
-    }
+pub fn sift_rs_date_trunc_unit(name: &[u8]) -> Option<i64> {
+    let lower = core::str::from_utf8(name).ok()?.to_ascii_lowercase();
+    Some(match lower.as_str() {
+        "microseconds" => 1,
+        "milliseconds" => 1_000,
+        _ => match TimeGrain::from_name(&lower)? {
+            TimeGrain::Second => 1_000_000,
+            TimeGrain::Minute => DATEBIN_MINUTE,
+            TimeGrain::Hour => DATEBIN_HOUR,
+            TimeGrain::Day => DATEBIN_DAY,
+            TimeGrain::Week => DATEBIN_WEEK,
+            TimeGrain::Month => DATEBIN_MONTH,
+            TimeGrain::Quarter => DATEBIN_QUARTER,
+            TimeGrain::Year => DATEBIN_YEAR,
+        },
+    })
 }
-pub unsafe fn sift_rs_calendar_grain_unit(
-    is_field: bool,
-    name_ptr: *const c_char,
-    name_len: usize,
-    keep_out: &mut i32,
-    stays_out: &mut i32,
-) -> bool {
-    if name_ptr.is_null() || name_len == 0 {
-        return false;
-    }
-    let bytes = unsafe { crate::guard::opt_slice(name_ptr.cast::<u8>(), name_len) };
-    let Ok(raw) = core::str::from_utf8(bytes) else {
-        return false;
-    };
-    let lower = raw.to_ascii_lowercase();
-    let (keep, stays) = if is_field {
+/// The cells of a calendar grain that a unit keeps and those that stay exact.
+pub fn sift_rs_calendar_grain_unit(is_field: bool, name: &[u8]) -> Option<(i32, i32)> {
+    let lower = core::str::from_utf8(name).ok()?.to_ascii_lowercase();
+    Some(if is_field {
         match lower.as_str() {
             "day" | "dow" | "isodow" | "doy" | "week" | "isoyear" => (CELL_DAY, 0),
             "month" | "quarter" => (CELL_DAY | CELL_MONTH, 0),
             "year" | "decade" | "century" | "millennium" => (CELL_ALL, 0),
-            _ => return false,
+            _ => return None,
         }
     } else {
         match lower.as_str() {
@@ -69,12 +44,9 @@ pub unsafe fn sift_rs_calendar_grain_unit(
             "quarter" => (CELL_DAY | CELL_MONTH, CELL_YEAR),
             "year" => (CELL_ALL, CELL_YEAR),
             "decade" | "century" | "millennium" => (CELL_ALL, 0),
-            _ => return false,
+            _ => return None,
         }
-    };
-    *keep_out = keep;
-    *stays_out = stays;
-    true
+    })
 }
 #[derive(Debug)]
 pub struct SiftRsCalendarGrainStepArgs<'a0, 'a1, 'a2> {
