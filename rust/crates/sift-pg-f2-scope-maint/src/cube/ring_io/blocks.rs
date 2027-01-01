@@ -48,7 +48,7 @@ impl TopKBlocks {
         unsafe {
             sift_f2a_allocset_create(
                 sift_pg_base::pg::context(self.parent_cx),
-                c"sift scope ring blocks".as_ptr(),
+                c"sift scope ring blocks",
                 &mut self.cx,
             )?;
             let loaded = self.load_fences();

@@ -74,14 +74,14 @@ impl Deref for CRowBuf {
 impl CRowBuf {
     /// # Safety
     /// `arrays` must hold what a row buffer promises, and nothing else may use them while it lives.
-    pub const unsafe fn from_arrays(arrays: RowBufArrays) -> Self {
+    pub const fn from_arrays(arrays: RowBufArrays) -> Self {
         Self(arrays)
     }
 
     /// # Safety
     /// The arrays must hold what a row buffer promises when the borrow ends.
     #[inline]
-    pub const unsafe fn arrays_mut(&mut self) -> &mut RowBufArrays {
+    pub const fn arrays_mut(&mut self) -> &mut RowBufArrays {
         &mut self.0
     }
 

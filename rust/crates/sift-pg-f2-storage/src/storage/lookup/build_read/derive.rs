@@ -71,7 +71,7 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
             return;
         }
         (crate::host::bindings().preagg.sift_gran_deps_add_fk)(&raw mut refs.deps, fk);
-        sift_rdep_add_i64(&raw mut b.rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b.spec64, fk, g);
+        sift_rdep_add_i64(Some(&mut b.rdep), SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b.spec64, fk, g);
         if !key.attribute.is_null() {
             let mh = (crate::host::bindings().preagg.sift_map_key_hash)(
                 b.spec_sig,

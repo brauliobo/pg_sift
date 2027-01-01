@@ -6,9 +6,9 @@ use crate::f2::api_slot_vac::{
 };
 use crate::f2::vm::vacuum_map;
 use crate::host::{
-    pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if, sift_f2_par_plan_stream,
-    sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget, sift_f2_store_morsel_stream,
-    sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel, sift_f2_store_scan_open,
+    count_store_morsel_rows, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if,
+    sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget,
+    sift_f2_store_morsel_stream, sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_open,
     sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current, sift_rs_shm_tid_lease_floor, sift_stage_find_delete,
     store_open_impl,
 };
@@ -315,14 +315,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut CTestPlanProbe, 
             unsafe { sift_f2_scan_morsel(&*p.index.cast(), rp.cast(), 0, ng) };
         } else {
             unsafe {
-                sift_f2_store_scan_morsel(
-                    p.table.cast(),
-                    rp.cast(),
-                    0,
-                    ng,
-                    (sift_rs_test_plan_count_batch as *mut u8).cast(),
-                    arg.cast(),
-                );
+                p.rows += count_store_morsel_rows(p.table.cast(), rp.cast(), 0, ng);
             }
         }
     }

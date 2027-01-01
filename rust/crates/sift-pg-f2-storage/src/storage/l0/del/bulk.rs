@@ -1,7 +1,7 @@
 use super::pend::stamp::sift_r3_pend_del_unpair;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::common::{limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge};
+use crate::f2::storage::common::{limit_err, raw_slice, raw_slice_mut, scope_alloc_huge};
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs};
 use crate::f2::storage::l0::del::{INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB};
@@ -9,10 +9,9 @@ use crate::f2::storage::l0::delvec::dv::CDvImage;
 use crate::f2::storage::l0::delvec::v2_append::sift_r3_dv_write_delta;
 use crate::f2::storage::l0::delvec::{
     CDvAppend, CDvMark, SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
-    sift_r3_dv_image_read,
+    with_dv_image,
 };
 use crate::f2::storage::part::base::sift_r3_part_open_desc;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::del_route::{count_unresolved, dv_delta_updated_section_flags, lf_view_raced};
@@ -80,14 +79,14 @@ pub(super) unsafe fn collect_unresolved_waiting<'a>(
     }
 }
 
-pub(super) struct PartLocateHit<'a> {
-    pub marks: &'a [CDvMark],
-    pub dead_rows: Option<&'a CDvImage>,
+pub(crate) struct PartLocateHit<'a> {
+    pub marks: Vec<CDvMark>,
+    pub dead_rows: Option<&'a CDvImage<'a>>,
     pub grows: &'a [u16],
     pub unaborted: bool,
 }
 
-pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
+pub(crate) unsafe fn sift_rs_del_locate_part_with_cs<T>(
     rel: &HostRel,
     d: &CSiftPartDesc,
     part_id: u64,
@@ -96,27 +95,15 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     tid_max: u64,
     done: &mut [bool],
     rm: Option<&CSiftCdRemapMap>,
-    visit: impl FnOnce(PartLocateHit<'_>) -> Result<c_int, sift_host::SiftError>,
-) -> Result<c_int, sift_host::SiftError> {
+    visit: impl FnOnce(PartLocateHit<'_>) -> Result<T, sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
     unsafe {
         let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
         let dir = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, part)?)?;
-        let ng = (&*part).hdr().ngranules;
-        let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
-        for (i, granule) in dir[..ng as usize].iter().enumerate() {
-            grows.add(i).write(granule.nrows);
-        }
-        let mut unaborted = false;
-        let mut dead = ptr::null_mut();
-        if d.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_r3_dv_image_read(rel, ptr::from_ref(d).cast(), grows, &mut unaborted, &mut dead)?;
-        }
-        let (mk, nm) = sift_r3_del_locate_with_cs(rel, &*part, &dir, cs, tid_min, tid_max, done, dead.as_ref(), rm)?;
-        visit(PartLocateHit {
-            marks: raw_slice(mk, nm as usize),
-            dead_rows: dead.as_ref(),
-            grows: raw_slice(grows, ng as usize),
-            unaborted,
+        let grows: Vec<_> = dir.iter().map(|g| g.nrows).collect();
+        with_dv_image(rel, d, &grows, |dead_rows, unaborted| {
+            let marks = sift_r3_del_locate_with_cs(rel, &*part, &dir, cs, tid_min, tid_max, done, dead_rows, rm)?;
+            visit(PartLocateHit { marks, dead_rows, grows: &grows, unaborted })
         })
     }
 }

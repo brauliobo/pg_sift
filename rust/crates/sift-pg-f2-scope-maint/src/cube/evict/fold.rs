@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
         let mut fold_cx = b.fold_cx;
         if fold_cx.is_null() {
-            sift_f2a_allocset_create(sift_pg_base::pg::context(b.mcxt), c"scope member folds".as_ptr(), &mut fold_cx)?;
+            sift_f2a_allocset_create(sift_pg_base::pg::context(b.mcxt), c"scope member folds", &mut fold_cx)?;
             b.fold_cx = fold_cx;
         } else {
             sift_f2a_mcxt_reset(fold_cx);

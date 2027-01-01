@@ -2,12 +2,11 @@ use crate::c::sift_host_free;
 use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/granule/filter.h` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CVmDirtySet {
     pub nheap_blocks: u32,
     pub _pad0: u32,
@@ -78,24 +77,19 @@ fn overlaps_impl(ds: &CVmDirtySet, blocks: &[u64], nonempty: &[u64], lo: u32, hi
     }
     false
 }
-pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
+pub unsafe fn sift_vm_dirty_init(nheap_blocks: u32) -> CVmDirtySet {
     unsafe {
-        let init = |err: &mut sift_abi::SiftErrBuf| {
-            crate::guard::run_ffi(err, || {
-                let nwords = vm_words(u64::from(nheap_blocks));
-                let ne_words = vm_words(nwords as u64);
-                let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
-                let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-                ds.write(CVmDirtySet { nheap_blocks, _pad0: 0, blocks, nonempty, all_dirty: false, _pad1: [0; 7] });
-                Ok(())
-            })
-        };
-        pg_global::call(init);
+        pg_global::result_out(CVmDirtySet::default(), |d| {
+            let nwords = vm_words(u64::from(nheap_blocks));
+            d.blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast();
+            d.nonempty = pg_alloc_cur(vm_words(nwords as u64) * size_of::<u64>(), true)?.cast();
+            d.nheap_blocks = nheap_blocks;
+            Ok(())
+        })
     }
 }
-pub unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
+pub unsafe fn sift_vm_dirty_mark_tail(d: &mut CVmDirtySet, from_blk: u32) {
     unsafe {
-        let d = &mut *ds;
         let nwords = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nwords);
         let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nwords as u64));
@@ -106,12 +100,8 @@ pub unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
         }
     }
 }
-pub unsafe fn sift_vm_dirty_scan_words(ds: *mut CVmDirtySet, base: u32, words: &[u64], nwords: c_int) {
-    if nwords <= 0 || words.is_empty() {
-        return;
-    }
+pub unsafe fn sift_vm_dirty_scan_words(d: &mut CVmDirtySet, base: u32, words: &[u64]) {
     unsafe {
-        let d = &mut *ds;
         let nw = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice_mut(d.blocks, nw);
         let nonempty = sift_pg_base::guard::opt_slice_mut(d.nonempty, vm_words(nw as u64));
@@ -141,25 +131,11 @@ pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
                 sift_host_free(d.blocks);
             }
         }
-        *d = CVmDirtySet {
-            nheap_blocks: 0,
-            _pad0: 0,
-            blocks: ptr::null_mut(),
-            nonempty: ptr::null_mut(),
-            all_dirty: false,
-            _pad1: [0; 7],
-        };
+        *d = CVmDirtySet::default();
     }
 }
-pub(crate) unsafe fn sift_vm_dirty_collect(
-    ds: *const CVmDirtySet,
-    lo: u32,
-    hi: u32,
-    out: *mut u32,
-    max: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_vm_dirty_collect(d: &CVmDirtySet, lo: u32, hi: u32, out: &mut [u32]) -> c_int {
     unsafe {
-        let d = &*ds;
         if d.all_dirty || hi >= d.nheap_blocks {
             return -1;
         }
@@ -172,10 +148,10 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         while last >= w {
             let mut bits = dirty_in_word(blocks, w, lo, hi);
             while bits != 0 {
-                if n == max {
+                if n as usize == out.len() {
                     return -1;
                 }
-                out.add(n as usize).write(w * 64 + bits.trailing_zeros());
+                out[n as usize] = w * 64 + bits.trailing_zeros();
                 n += 1;
                 bits &= bits - 1;
             }

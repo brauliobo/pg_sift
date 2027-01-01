@@ -10,8 +10,7 @@ use crate::scope::store::pg::{
     sift_pg_collect_derived_list, sift_pg_collect_derived_oids, sift_pg_lineage_lock_try, sift_pg_lineage_unlock,
     sift_pg_probe_preagg_floor, sift_pg_transform_abort, sift_pg_transform_attach_draft,
     sift_pg_transform_find_lineage_ref, sift_pg_transform_has_folded_check, sift_pg_transform_prepare_generic,
-    sift_pg_transform_read_part_ev, sift_pg_transform_root_exists, sift_pg_transform_to_scope_log,
-    sift_pg_visit_derived_summary,
+    sift_pg_transform_root_exists, sift_pg_transform_to_scope_log, sift_pg_visit_derived_summary,
 };
 use crate::scope::store::pg_leaf::{enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_part_open};
 use crate::scope::store::prebuilt_lineage::{
@@ -287,19 +286,12 @@ pub(crate) unsafe fn lineage_retired_lossless(
             if pt.is_null() {
                 continue;
             }
-            let (mut flags, mut nsrc, mut found) = (0u32, 0u32, false);
-            let mut srcs = ptr::null_mut();
-            sift_pg_transform_read_part_ev(rel, pt, &mut flags, &mut srcs, &mut nsrc, &mut found)?;
-            if !found {
-                continue;
-            }
+            let part = sift_pg_col::host::types::OpenPart::borrow(pt)?;
+            let Some((flags, sources)) = crate::host::transform_sources(rel, part.into())? else { continue };
             xf_fl.push(flags);
             xf_off.push(xf_sr.len() as u32);
-            xf_len.push(nsrc);
-            if nsrc > 0 && !srcs.is_null() {
-                xf_sr.extend_from_slice(sift_pg_base::guard::opt_slice(srcs, nsrc as usize));
-                sift_host_free(srcs);
-            }
+            xf_len.push(sources.len() as u32);
+            xf_sr.extend(sources);
         }
         let mut log = CSiftLineageLog::default();
         read_lineage(rel, &mut log)?;

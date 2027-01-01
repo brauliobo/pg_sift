@@ -6,12 +6,11 @@ pub mod log;
 pub mod ops;
 pub mod resolve;
 pub mod root_cache;
-use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_compact::xform_wire::{RootParseErr, XformEvCache, parse_root_bytes_layout};
+use sift_f2_compact::xform_wire::{ParsedRootLayout, XformEvCache};
 sift_pg_base::pg_backend_local! {
     static EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
@@ -61,17 +60,18 @@ const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
-pub(crate) unsafe fn sift_rs_xform_parse_root(raw: *mut u8, len: u64) -> Result<CSiftTransformRootView, RootParseErr> {
+pub(crate) fn root_view(bytes: &[u8], layout: ParsedRootLayout) -> CSiftTransformRootView {
+    let (header, rest) = bytes.split_at(size_of::<CSiftTransformRoot>());
+    let dir_header = &rest[..size_of::<CSiftTransformDirHdr>()];
+    // SAFETY: these two fixed-size wire records contain only integers and may be unaligned.
     unsafe {
-        let layout = parse_root_bytes_layout(opt_slice(raw, len as usize))?;
-        Ok(CSiftTransformRootView {
-            root: raw.cast::<CSiftTransformRoot>().read_unaligned(),
-            dir_hdr: raw.add(size_of::<CSiftTransformRoot>()).cast::<CSiftTransformDirHdr>().read_unaligned(),
-            dir: if layout.ndir > 0 { raw.add(layout.dir_off).cast() } else { ptr::null() },
-            out_idx: if layout.nout_idx > 0 { raw.add(layout.out_idx_off).cast() } else { ptr::null() },
-            backing: raw.cast(),
-            cache_pin: ptr::null_mut(),
-        })
+        CSiftTransformRootView {
+            root: header.as_ptr().cast::<CSiftTransformRoot>().read_unaligned(),
+            dir_hdr: dir_header.as_ptr().cast::<CSiftTransformDirHdr>().read_unaligned(),
+            dir: if layout.ndir > 0 { bytes[layout.dir_off..].as_ptr().cast() } else { ptr::null() },
+            out_idx: if layout.nout_idx > 0 { bytes[layout.out_idx_off..].as_ptr().cast() } else { ptr::null() },
+            ..CSiftTransformRootView::default()
+        }
     }
 }
 #[repr(C)]

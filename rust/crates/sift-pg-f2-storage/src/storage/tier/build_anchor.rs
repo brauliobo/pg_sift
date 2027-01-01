@@ -1,5 +1,5 @@
 use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK};
-use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
+use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{corrupt_err, oom_err};
@@ -128,67 +128,29 @@ pub unsafe extern "C" fn sift_tier_host_read(
     }
 }
 pub unsafe fn sift_tier_release_extents(
-    p_0: &HostRel,
-    p_1: u64,
-    p_2: *const c_void,
-    p_3: c_int,
-    p_4: *const u64,
-    p_5: c_int,
-    p_6: bool,
-    p_7: &mut *mut CExtent,
-) -> c_int {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), 0, |out| {
-            sift_rs_tier_release_extents(p_0, p_1, p_2.cast(), p_3, p_4, p_5, p_6, p_7, out)
-        })
-    }
-}
-
-pub unsafe fn sift_rs_tier_release_extents(
     rel: &HostRel,
     part_id: u64,
-    parts: *const CSiftPartDesc,
-    nparts: c_int,
-    gens: *const u64,
-    ngens: c_int,
+    parts: &[CSiftPartDesc],
+    gens: &[u64],
     dropped: bool,
-    out_ptr: &mut *mut CExtent,
-    n_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
-        let parts_p = parts.cast::<CSiftPartDesc>();
-        for i in 0..(nparts.max(0) as usize) {
-            let pgen = (*parts_p.add(i)).part_gen;
-            by_gen.push((pgen, i));
+) -> Result<sift_pg_core::sys::root::extent::SiftExtVec, sift_host::SiftError> {
+    let mut by_gen: Vec<_> = parts.iter().collect();
+    by_gen.sort_unstable_by_key(|p| p.part_gen);
+    let mut checked = false;
+    let mut released = crate::storage::compact::Released::default();
+    for &g in gens {
+        let Ok(pos) = by_gen.binary_search_by_key(&g, |p| p.part_gen) else { continue };
+        let part = by_gen[pos];
+        if !dropped
+            && (part.ext_flags & SIFT_PART_EXT_REMOTE != 0 || part.flags & SIFT_PART_FLAG_PACKED_SLOT as u16 != 0)
+        {
+            continue;
         }
-        sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |&(g, _)| g);
-        let gslice = if ngens <= 0 || gens.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize)
-        };
-        let mut v = ptr::null_mut();
-        let mut n: c_int = 0;
-        let mut checked = false;
-        let mut released = crate::storage::compact::Released::new(&mut v, &mut n);
-        for &g in gslice {
-            let Ok(pos) = by_gen.binary_search_by_key(&g, |&(pg, _)| pg) else {
-                continue;
-            };
-            let dp = parts_p.add(by_gen[pos].1);
-            let (flags, eflags) = ((*dp).flags, (*dp).ext_flags);
-
-            if !dropped && ((eflags & SIFT_PART_EXT_REMOTE) != 0 || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
-            {
-                continue;
-            }
-            sift_f2d_tier_release_one_try(rel, part_id as u32, &*dp.cast(), dropped, &mut checked, &mut released)?;
+        unsafe {
+            sift_f2d_tier_release_one_try(rel, part_id as u32, part, dropped, &mut checked, &mut released)?;
         }
-        *out_ptr = v;
-        *n_out = n;
-        Ok(())
     }
+    Ok(released)
 }
 /* ---- 4. core/f2/manifest/anchor.c ---- */
 pub fn sift_mf_anchor_evict() -> bool {

@@ -1,14 +1,14 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::core::{CompactGroupRef, sift_compact_l0_pressure};
-use crate::f2::storage::compact::runner::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
     sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain, sift_rs_vac_req_push,
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
+use crate::storage::build::compact_hooks::CompactRanges;
+use crate::storage::compact::plan::sift_rs_compact_plan_groups;
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
-use crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut;
 use crate::storage::compact::runner::vac::maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
 use crate::storage::compact::runner::vac::run_types::{sift_f2_fold_due_raw, sift_f2_vac_output_budget};
 use core::cell::{Cell, RefCell};
@@ -22,7 +22,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
@@ -40,39 +40,8 @@ const MAINT_REQUEST_STAT: c_int = 12;
 const REQUEST_QUEUED: c_int = 0;
 const REQUEST_UPGRADED: c_int = 2;
 const REQUEST_EVICTED: c_int = 3;
-/// C-ABI mirror of `SiftRefreshPolicy` (`src/core/ffi.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRefreshPolicy {
-    pub dirty: u64,
-    pub trigger: f64,
-    pub delay_ms: c_int,
-    pub base: u32,
-    pub flags: u8,
-    pub _pad: [u8; 7],
-}
-/// C-ABI mirror of `SiftMaintReq` (`src/core/ffi.h`, 104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVacuumMaintRequest {
-    pub db: u32,
-    pub rel: u32,
-    pub kind: c_int,
-    pub tier: c_int,
-    pub urgency: u32,
-    pub _pad0: u32,
-    pub part_id: u64,
-    pub wake_backoff: bool,
-    pub _pad1: [u8; 7],
-    pub not_before: i64,
-    pub prepared_xid: u32,
-    pub _pad2: u32,
-    pub horizon: u64,
-    pub part_key: [u8; 40],
-}
-sift_pg_base::from_zeros!(CVacuumMaintRequest);
-const _: () = assert!(size_of::<CSiftRefreshPolicy>() == 32);
-const _: () = assert!(size_of::<CVacuumMaintRequest>() == 104);
+use crate::host::CMaintReq;
+pub use sift_maint::sched::request::CRefreshPolicy as CSiftRefreshPolicy;
 #[derive(Default)]
 struct PressureCache {
     loc: CRelFileLocator,
@@ -85,28 +54,23 @@ sift_pg_base::pg_backend_local! {
     static PRESSURE_CACHE: RefCell<PressureCache> = RefCell::new(PressureCache::default());
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_my_db_rel, sift_f2v_naptime_ms,
-    sift_f2v_rel_is_index, sift_f2v_req_check, sift_f2v_stat_add,
+    sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_naptime_ms, sift_f2v_rel_is_index,
+    sift_f2v_req_check, sift_f2v_stat_add,
 };
 use crate::f2::storage::compact::runner::vac::maint_api::sift_manifest_read_parts;
 use crate::storage::compact::runner::rust_deps::sift_plan_cache_directory;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_meta_version, sift_f2v_read_col_delta_anchor};
-pub(crate) unsafe fn vac_maint_enq_one_try(
-    req_p: *mut CVacuumMaintRequest,
-    kind: c_int,
-    db: u32,
-    is_prepare: bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn vac_maint_enq_one_try(req: &mut CMaintReq, is_prepare: bool) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
-            let req = req_p;
+            let (kind, db) = (req.kind as i32, req.db);
             if kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
                 (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
             } else {
                 if is_prepare {
-                    (*req).prepared_xid = GetTopTransactionIdIfAny();
+                    req.prepared_xid = GetTopTransactionIdIfAny();
                 }
-                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(req.cast()) as i32;
+                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(req) as i32;
                 if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
                     sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
                 }
@@ -138,16 +102,16 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
         });
     }
 }
-unsafe fn maint_request_opts(rel: &HostRel, req: CVacuumMaintRequest) -> bool {
+unsafe fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
     unsafe {
-        let chk = sift_f2v_req_check(rel.as_ptr(), req.kind);
+        let chk = sift_f2v_req_check(rel.as_ptr(), req.kind as i32);
         if chk == 0 {
             return true;
         }
         if chk < 0 || !(crate::host::bindings().maint.sift_maint_here_available)() {
             return false;
         }
-        if req.kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+        if req.kind as i32 == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
             (crate::host::bindings().maint.sift_maint_note_tail_deferred)(req.db);
             return true;
         }
@@ -161,20 +125,10 @@ unsafe fn maint_request_opts(rel: &HostRel, req: CVacuumMaintRequest) -> bool {
             cx = (crate::host::bindings().crt.sift_cache_create_context)(c"sift cache maintenance requests".as_ptr());
             ASKED_CX.with(|c| c.set(cx));
         }
-        let inserted = pg_result_out(rel.as_ptr(), false, |ins| {
-            sift_rs_vac_req_push(
-                req.db,
-                req.rel,
-                req.kind,
-                req.part_id,
-                (&raw const req).cast(),
-                size_of::<CVacuumMaintRequest>(),
-                ins,
-            )
-        });
+        let inserted = sift_rs_vac_req_push(req);
         if inserted {
-            let dst = pg_alloc(cx.as_ref(), size_of::<CVacuumMaintRequest>(), false);
-            sift_pg_base::guard::copy_opt((&raw const req).cast::<u8>(), dst, size_of::<CVacuumMaintRequest>());
+            let dst = pg_alloc(cx.as_ref(), size_of::<CMaintReq>(), false);
+            sift_pg_base::guard::copy_opt((&raw const req).cast::<u8>(), dst, size_of::<CMaintReq>());
         }
         true
     }
@@ -184,19 +138,17 @@ unsafe fn init_maint_req(
     kind: c_int,
     tier: c_int,
     part_id: u64,
-    key_lo: *const u8,
-) -> CVacuumMaintRequest {
+    key_lo: Option<&[u8; 40]>,
+) -> CMaintReq {
     unsafe {
-        let (mut db, mut relid) = (0u32, 0u32);
-        sift_f2v_my_db_rel(rel, &mut db, &mut relid);
-        let mut req: CVacuumMaintRequest = FromZeros::new_zeroed();
-        req.db = db;
-        req.rel = relid;
-        req.kind = kind;
+        let mut req = CMaintReq::default();
+        req.db = sift_pg_base::pg::externs::MyDatabaseId;
+        req.rel = rel.oid();
+        req.kind = kind as u32;
         req.tier = tier;
         req.part_id = part_id;
-        if !key_lo.is_null() {
-            sift_pg_base::guard::copy_opt(key_lo, req.part_key.as_mut_ptr(), 40);
+        if let Some(key) = key_lo {
+            req.part_key.raw = *key;
         }
         req
     }
@@ -208,12 +160,12 @@ pub unsafe fn sift_f2_vac_request_parts(
     tier: c_int,
     urgency: u32,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&[u8; 40]>,
     wake_backoff: bool,
     horizon: u64,
 ) -> bool {
     unsafe {
-        let mut req = init_maint_req(rel, kind, tier, part_id, if part_id != 0 { key_lo } else { ptr::null() });
+        let mut req = init_maint_req(rel, kind, tier, part_id, key_lo.filter(|_| part_id != 0));
         req.urgency = urgency;
         req.wake_backoff = wake_backoff;
         req.horizon = horizon;
@@ -223,20 +175,14 @@ pub unsafe fn sift_f2_vac_request_parts(
 unsafe fn queue_refresh_inner(index: &HostRel, base: u32, mut policy: CSiftRefreshPolicy, urgency: u32, wake: bool) {
     unsafe {
         policy.base = base;
-        let (mut db, mut relid) = (0u32, 0u32);
-        sift_f2v_my_db_rel(index, &mut db, &mut relid);
-        let mut req: CVacuumMaintRequest = FromZeros::new_zeroed();
-        req.db = db;
-        req.rel = relid;
-        req.kind = DERIVED_REFRESH_KIND;
+        let mut req = CMaintReq::default();
+        req.db = sift_pg_base::pg::externs::MyDatabaseId;
+        req.rel = index.oid();
+        req.kind = DERIVED_REFRESH_KIND as u32;
         req.tier = SIFT_MAINT_TIER_DEFAULT;
         req.urgency = urgency;
         req.wake_backoff = wake;
-        sift_pg_base::guard::copy_opt(
-            (&raw const policy).cast::<u8>(),
-            req.part_key.as_mut_ptr(),
-            size_of::<CSiftRefreshPolicy>(),
-        );
+        req.part_key.set_refresh(policy);
         let _ = maint_request_opts(index, req);
     }
 }
@@ -246,9 +192,9 @@ pub unsafe extern "C" fn sift_f2_queue_refresh(index: *mut HostRel, base: u32, p
 pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
     unsafe { queue_refresh_inner(&*index, base, policy, 1000, true) };
 }
-pub unsafe fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: *const u8) {
+pub unsafe fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: &[u8; 40]) {
     unsafe {
-        let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, key_lo);
+        let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, Some(key_lo));
         req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
         let _ = maint_request_opts(rel, req);
     }
@@ -258,15 +204,14 @@ pub unsafe fn sift_f2_maint_request_tier(
     kind: c_int,
     tier: c_int,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&[u8; 40]>,
 ) -> bool {
     unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
 }
 /// Asks the maintenance for work of `kind` on the relation, or on one partition of it by id and lower key.
 pub fn maint_request(rel: &HostRel, kind: c_int, part: Option<(u64, &[u8; 40])>) -> Result<bool, SiftError> {
-    let (part_id, key_lo) = part.map_or((0, ptr::null()), |(id, key)| (id, key.as_ptr()));
-    // SAFETY: the call holds no value that an error has to drop.
-    unsafe { pg_try_call(|| sift_f2_maint_request(rel.as_ptr(), kind, part_id, key_lo)) }
+    let (id, key) = part.map_or((0, None), |(id, key)| (id, Some(key)));
+    unsafe { pg_try_call(|| sift_f2_maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, id, key)) }
 }
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
@@ -274,10 +219,32 @@ pub unsafe extern "C" fn sift_f2_maint_request(
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe { sift_f2_vac_request_parts(&*rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false, 0) }
+    unsafe {
+        sift_f2_vac_request_parts(
+            &*rel,
+            kind,
+            SIFT_MAINT_TIER_DEFAULT,
+            0,
+            part_id,
+            key_lo.cast::<[u8; 40]>().as_ref(),
+            false,
+            0,
+        )
+    }
 }
 pub unsafe extern "C" fn sift_f2_maint_wake(rel: *mut HostRel, kind: c_int, part_id: u64, key_lo: *const u8) -> bool {
-    unsafe { sift_f2_vac_request_parts(&*rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true, 0) }
+    unsafe {
+        sift_f2_vac_request_parts(
+            &*rel,
+            kind,
+            SIFT_MAINT_TIER_DEFAULT,
+            1000,
+            part_id,
+            key_lo.cast::<[u8; 40]>().as_ref(),
+            true,
+            0,
+        )
+    }
 }
 /* ---- vacuum/plan.c ---- */
 pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
@@ -332,7 +299,7 @@ unsafe fn part_settled(rel: &HostRel, part: &CSiftPartDesc, horizon: u64) -> boo
     }
 }
 
-unsafe fn plan_with_ranges(
+unsafe fn plan_with_ranges<'a>(
     rel: &HostRel,
     part_id: u64,
     spec: &CSiftPartSpec,
@@ -340,21 +307,30 @@ unsafe fn plan_with_ranges(
     budget: u64,
     cut: &CSiftCompactCut,
     chain: &mut CSiftCompactChain,
-    ngroups: &mut c_int,
-) -> *mut CSiftCompactGroup {
+) -> &'a mut [CSiftCompactGroup] {
     unsafe {
         chain.rel = rel.as_ptr();
         chain.part_id = part_id;
-        chain.ranges = sift_compact_ranges_begin(rel, part_id as u32, spec, parts);
-        let groups = sift_compact_plan_chained_cut(parts.as_ptr(), parts.len() as c_int, budget, cut, chain, ngroups);
-        sift_compact_ranges_end(chain.ranges);
-        groups
+        pg_result_out(rel.as_ptr(), &mut [][..], |out| {
+            let ranges = CompactRanges::open(rel, part_id as u32, spec, parts)?;
+            let groups = sift_rs_compact_plan_groups(
+                sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()),
+                parts,
+                None,
+                budget,
+                Some(cut),
+                Some(chain),
+                ranges,
+            )?;
+            *out = groups.leak();
+            Ok(())
+        })
     }
 }
 
-pub unsafe fn sift_f2_vac_plan_partition(
+pub unsafe fn sift_f2_vac_plan_partition<'a>(
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
     parts: &[CSiftPartDesc],
     horizon: u64,
@@ -363,12 +339,10 @@ pub unsafe fn sift_f2_vac_plan_partition(
     mode: c_int,
     compact: u8,
     budget: u64,
-    ngroups: &mut c_int,
     settle_deltas: &mut bool,
     selected: bool,
-) -> *mut CSiftCompactGroup {
+) -> &'a mut [CSiftCompactGroup] {
     unsafe {
-        let np = parts.len() as c_int;
         let np_u = parts.len().max(1);
         let folds = pg_alloc(None, np_u * size_of::<u64>(), false).cast::<u64>();
         let settled = pg_alloc(None, np_u, true).cast::<bool>();
@@ -386,10 +360,8 @@ pub unsafe fn sift_f2_vac_plan_partition(
         *settle_deltas = false;
         let orig_crowded = chain.l0_crowded;
         if (crate::host::bindings().crt.sift_worker_paced)() || sift_f2v_is_autovac() {
-            let (mut db, mut relid) = (0u32, 0u32);
-            sift_f2v_my_db_rel(rel, &mut db, &mut relid);
             let now = GetCurrentTimestamp();
-            let built = (crate::host::bindings().maint.sift_maint_last_run)(relid, BUILD_REQUEST_KIND as u32);
+            let built = (crate::host::bindings().maint.sift_maint_last_run)(rel.oid(), BUILD_REQUEST_KIND as u32);
             let defer = pg_result_out(rel.as_ptr(), false, |d_out| {
                 sift_rs_vac_defer_l2_tiered(e.total_bytes, e.total_rows, e.total_dead, now, built, d_out)
             });
@@ -398,7 +370,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
             let (mut npages, mut aflags, mut head) = (0u32, 0u16, 0u32);
             sift_f2v_read_col_delta_anchor(rel, e, &mut npages, &mut aflags, &mut head);
-            let sp = &*spec;
+            let sp = spec;
             *settle_deltas = fold != 2
                 && sift_f2v_rel_is_index(rel)
                 && sp.preagg_decl.is_null()
@@ -408,12 +380,10 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 chain.nfold = crate::storage::compact::runner::pg_try::sift_col_delta_fold_gens(
                     rel,
                     e,
-                    parts.as_ptr(),
-                    np,
+                    parts,
                     horizon,
                     fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
-                    folds,
-                    0,
+                    sift_pg_base::guard::opt_slice_mut(folds.cast(), parts.len()),
                 );
             }
             chain.dirty_time = aflags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
@@ -423,62 +393,30 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 *settled.add(i) = part_settled(rel, part, horizon);
             }
         }
-        let mut filtered = ptr::null_mut();
-        let mut nfiltered: c_int = 0;
-        let mut settled_crowded = false;
-        let mut applied = false;
-        let l0_max = sift_f2c_l0_max() as u32;
-        pg_result(rel.as_ptr(), || {
-            sift_rs_vac_filter_settled_l0(
-                parts.as_ptr(),
-                settled,
-                np,
-                l0_max,
-                &mut filtered,
-                &mut nfiltered,
-                &mut settled_crowded,
-                &mut applied,
-            )
-        });
-        let groups = if applied {
-            chain.l0_crowded |= settled_crowded;
-            let g1 = plan_with_ranges(
-                rel,
-                e.part_id,
-                &*spec,
-                opt_slice(filtered, nfiltered.max(0) as usize),
-                budget,
-                &cut,
-                &mut chain,
-                ngroups,
-            );
-            pg_free(filtered);
-            if *ngroups == 0 {
-                pg_free(g1);
+        let settled_flags = opt_slice(settled, parts.len());
+        let mut groups = if let Some((filtered, crowded)) =
+            sift_rs_vac_filter_settled_l0(parts, settled_flags, sift_f2c_l0_max() as u32)
+        {
+            chain.l0_crowded |= crowded;
+            let g1 = plan_with_ranges(rel, e.part_id, spec, &filtered, budget, &cut, &mut chain);
+            if g1.is_empty() {
+                pg_free(g1.as_mut_ptr());
                 chain.l0_crowded = orig_crowded;
-                plan_with_ranges(rel, e.part_id, &*spec, parts, budget, &cut, &mut chain, ngroups)
+                plan_with_ranges(rel, e.part_id, spec, parts, budget, &cut, &mut chain)
             } else {
                 g1
             }
         } else {
-            plan_with_ranges(rel, e.part_id, &*spec, parts, budget, &cut, &mut chain, ngroups)
+            plan_with_ranges(rel, e.part_id, spec, parts, budget, &cut, &mut chain)
         };
-        if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0 {
+        if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && !groups.is_empty() {
             for (i, part) in parts.iter().enumerate() {
                 if part.level != 0 {
                     *settled.add(i) = part_settled(rel, part, horizon);
                 }
             }
-            pg_result(rel.as_ptr(), || {
-                sift_rs_vac_drop_hopeless_light(
-                    mode,
-                    compact,
-                    groups,
-                    ngroups,
-                    parts,
-                    opt_slice(settled, np.max(0) as usize),
-                )
-            });
+            let keep = sift_rs_vac_drop_hopeless_light(mode, compact, groups, parts, opt_slice(settled, parts.len()));
+            groups = &mut groups[..keep];
         }
         pg_free(settled);
         pg_free(folds);
@@ -488,49 +426,51 @@ pub unsafe fn sift_f2_vac_plan_partition(
 }
 pub unsafe fn sift_f2_vac_planned_groups(
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
     horizon: u64,
     cut: CSiftCompactCut,
     keep_dead: bool,
     mode: c_int,
     compact: u8,
-    settle: *mut bool,
-    l2_groups: *mut c_int,
+    settle: Option<&mut bool>,
+    l2_groups: Option<&mut c_int>,
 ) -> c_int {
     unsafe {
-        let mut np: c_int = 0;
-        let mut ngroups: c_int = 0;
         let mut settle_deltas = false;
-        let parts = sift_manifest_read_parts(rel, e, &mut np);
+        let owned = sift_manifest_read_parts(rel, e);
+        let parts = owned.as_deref().unwrap_or_default();
         let groups = sift_f2_vac_plan_partition(
             rel,
             spec,
             e,
-            opt_slice(parts, np.max(0) as usize),
+            parts,
             horizon,
             cut,
             keep_dead,
             mode,
             compact,
             sift_f2_vac_plan_budget(u64::MAX),
-            &mut ngroups,
             &mut settle_deltas,
             false,
         );
         let mut runs: c_int = 0;
-        let descriptors = opt_slice(parts.cast(), np.max(0) as usize);
-        for g in opt_slice(groups, ngroups.max(0) as usize) {
+        let descriptors = opt_slice(parts.as_ptr().cast(), parts.len());
+        let ngroups = groups.len() as c_int;
+        for g in groups.iter() {
             let group = CompactGroupRef { gens: opt_slice(g.gens, g.n.max(0) as usize), join: g.join };
             if mode != SIFT_COMPACT_LIGHT || g.drain_l1 || group.is_l0(descriptors, false, 0.0) {
                 runs += 1;
             }
             pg_free(g.gens);
         }
-        pg_free(groups);
-        pg_free(parts);
-        sift_pg_base::guard::write_opt(settle, settle_deltas);
-        sift_pg_base::guard::write_opt(l2_groups, ngroups - runs);
+        pg_free(groups.as_mut_ptr());
+        if let Some(settle) = settle {
+            *settle = settle_deltas;
+        }
+        if let Some(l2) = l2_groups {
+            *l2 = ngroups - runs;
+        }
         runs
     }
 }

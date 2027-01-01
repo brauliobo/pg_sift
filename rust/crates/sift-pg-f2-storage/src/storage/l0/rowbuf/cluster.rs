@@ -527,7 +527,7 @@ pub(super) fn group_stats(rb: &CRowBuf, spec: &CSiftPartSpec) -> (usize, usize, 
 pub(super) fn perm_apply(rb: &mut CRowBuf, perm: &[c_int], g0: usize, cross_out: Option<&mut bool>) -> bool {
     let (any_moved, cross) = perm_change_flags(perm, g0);
     if any_moved {
-        unsafe { sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr()) };
+        unsafe { sift_rowbuf_permute(rb, perm) };
     }
     if let Some(out) = cross_out {
         *out = cross;

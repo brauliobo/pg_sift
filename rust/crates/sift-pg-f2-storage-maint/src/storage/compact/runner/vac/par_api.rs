@@ -9,6 +9,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_pg_base::pg::{check_interrupts, guard};
+use sift_pg_f2_storage::storage::compact::vacuum_vm::CVmDirtySet;
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
 const SIFT_VM_BLOCKS_PER_PAGE: u32 = (SIFT_VM_MAPSIZE as u32) * 4;
 use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
@@ -48,22 +49,20 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
     unsafe {
         let (mut nblocks, mut nvm) = (0u32, 0u32);
         if heap.is_null() || !sift_f2v_vm_bounds(heap, &mut nblocks, &mut nvm) || nvm == 0 {
-            let ds_bytes = sift_pg_base::guard::opt_slice_mut(ds.cast::<u8>(), 32);
-            ds_bytes.fill(0);
-            if let Some(all_dirty) = ds_bytes.get_mut(24) {
-                *all_dirty = 1; // all_dirty = true (offset 24 in SiftVmDirtySet)
-            }
+            ds.cast::<CVmDirtySet>().write(CVmDirtySet { all_dirty: true, ..Default::default() });
             return 0;
         }
         limit = limit.min(nblocks);
-        sift_vm_dirty_init(ds.cast(), limit);
+        let ds = ds.cast::<CVmDirtySet>();
+        ds.write(sift_vm_dirty_init(limit));
+        let dirty = &mut *ds;
         let nwords = SIFT_VM_MAPSIZE / 8;
         let mut words = [0u64; 1024];
         let mut m = 0u32;
         while u64::from(m) * u64::from(SIFT_VM_BLOCKS_PER_PAGE) < u64::from(limit) {
             let base = m * SIFT_VM_BLOCKS_PER_PAGE;
             if m >= nvm {
-                sift_vm_dirty_mark_tail(ds.cast(), base);
+                sift_vm_dirty_mark_tail(dirty, base);
                 break;
             }
             sift_f2v_vm_read_page(heap, m, words.as_mut_ptr());
@@ -72,7 +71,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
                     *w >>= 1;
                 }
             }
-            sift_vm_dirty_scan_words(ds.cast(), base, &words[..nwords], nwords as i32);
+            sift_vm_dirty_scan_words(dirty, base, &words[..nwords]);
             m += 1;
         }
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
@@ -119,7 +118,11 @@ pub(crate) unsafe fn sift_maint_par_drain(
             let mut relid = 0u32;
             sift_f2v_par_env(rel, &mut max_m, &mut max_p, &mut blocked, &mut is_index, &mut relid);
             let table = !is_index;
-            let cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift partition compaction".as_ptr());
+            let cx = sift_mem_allocset_create(
+                sift_pg_base::pg::context(sift_f2d_current_mcxt()),
+                c"sift partition compaction",
+            )
+            .as_ptr();
             let queue_ref = &*queue;
             let window_ref = &*window;
             let mode = (crate::host::bindings().maint.sift_maint_step_lock)(

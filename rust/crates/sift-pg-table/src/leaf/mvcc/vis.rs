@@ -215,7 +215,7 @@ pub unsafe fn locate_visible_res<'r>(
     vis: &RefCell<CSiftTblVis>,
     hold_gb: bool,
     loc: &mut CSiftF2Loc,
-    out: (&mut u64, &mut bool, Option<&mut CSiftF2PackedTry>),
+    out: (&mut u64, &mut bool, Option<&mut dyn PackedHit>),
 ) -> Result<bool, SiftError> {
     let (mver, waiting, mut packed_p) = out;
     unsafe {
@@ -245,7 +245,7 @@ pub unsafe fn locate_visible_res<'r>(
                 vis_ok = check_visibility(&mut vis.borrow_mut(), tid, l)?;
                 Ok(())
             }),
-            packed_p.as_deref_mut(),
+            packed_p.as_mut().map(|p| &mut **p as &mut dyn PackedHit),
             &mut *loc,
             Some(mver),
         )?;
@@ -276,7 +276,7 @@ pub unsafe fn locate_visible_res<'r>(
                 return Ok(false);
             }
         }
-        if packed_p.is_some_and(|p| p.found) {
+        if packed_p.is_some_and(|p| p.found()) {
             return Ok(true);
         }
         if !vis_ok {

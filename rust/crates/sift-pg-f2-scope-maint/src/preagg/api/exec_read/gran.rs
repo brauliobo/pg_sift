@@ -458,9 +458,8 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     att_bloom: u64,
     input_leaves: *const sift_abi::PgBitmapset,
     cd_digests: *mut CdDigest,
-    work_cx: &sift_abi::HostMemCtx,
     gran_cx: &sift_abi::HostMemCtx,
-    corr: *mut CCorrRowBuf,
+    corr: &mut CorrRows,
     fold_rows_out: &mut u64,
     scanned_bytes_out: &mut u64,
 ) -> bool {
@@ -478,8 +477,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             local_dicts: ptr::null_mut(),
         };
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
-        sift_corr_row_init(corr, base_ref.rel, work_cx.as_ptr());
-        (*corr).enabled = true;
+
         let (mut dvi, mut fold_rows, mut scanned) = (0usize, 0u64, 0u64);
         let ng = (*bpart).hdr().ngranules;
         let cd_digests_s = sift_pg_base::guard::opt_slice_mut(cd_digests, (ng) as usize);
@@ -512,33 +510,23 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             }
             let view = sift_granule_open_part(base_ref.rel, bpart, bytes, gd.data_len, gd);
             sift_rowbuf_add_granule_cols(&mut *rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
-            let snap = sift_corr_row_snapshot_before_fold(
-                corr,
-                rb.cast(),
-                part.part_gen,
-                g,
-                sift_pg_f2_storage::storage::compact::CompactFold::NONE,
-            );
+            let snap = sift_corr_row_snapshot_before_fold(corr, &*rb.cast());
             if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);
                 return false;
             }
-            let mut dead: *mut *mut u64 = ptr::null_mut();
+            let mut dead = Vec::new();
             if let Some(dg) = dg.as_ref().filter(|dg| dg.ndead > 0) {
-                dead = host_alloc_bytes((ng as usize) * size_of::<*mut u64>(), true).cast();
-                let words = usize::from(gd.nrows).div_ceil(64);
-                let bits = host_alloc_array::<u64>(words, true);
-                let mask = opt_slice_mut(bits, words);
+                dead.resize(usize::from(gd.nrows).div_ceil(64), 0u64);
                 for &row in opt_slice(dg.rows, dg.ndead as usize) {
                     let row = row as usize;
-                    mask[row >> 6] |= 1u64 << (row & 63);
+                    dead[row >> 6] |= 1u64 << (row & 63);
                 }
-                opt_slice_mut(dead, ng as usize)[g as usize] = bits;
             }
-            sift_corr_row_diff_after_fold(corr, snap, rb.cast(), part.part_gen, g, 0, dead.cast());
+            sift_corr_row_diff_after_fold(corr, snap.as_ref(), &*rb.cast(), part.part_gen, g, 0, &dead);
             drop(_mcxt);
             MemoryContextReset(gran_cx.as_ptr());
-            if (*corr).overflow {
+            if corr.overflow {
                 return false;
             }
             fold_rows += u64::from(gd.nrows);
@@ -560,21 +548,10 @@ pub(crate) unsafe fn patch_cd_section_exec<'a>(
     by_granule: bool,
     src_gen: u64,
     gran_hi: u32,
-    corr: &CCorrRowBuf,
+    corr: &CorrRows,
 ) -> Option<&'a [u8]> {
     unsafe {
-        if corr.ncorrs > 0 {
-            let corrs = CSiftTransformPreaggCorrs {
-                complete: true,
-                _pad0: [0; 7],
-                max_seq: 0,
-                ncorrs: corr.ncorrs,
-                _pad1: 0,
-                corrs: corr.corrs.cast(),
-                payload: corr.payload,
-                payload_bytes: corr.payload_len,
-                _pad2: 0,
-            };
+        if !corr.corrs.is_empty() {
             let flt = SiftPreaggCorrFilterC {
                 src_gen,
                 gran_lo: 0,
@@ -591,7 +568,7 @@ pub(crate) unsafe fn patch_cd_section_exec<'a>(
                 ptr::null(),
                 ngranules,
                 by_granule,
-                &raw const corrs,
+                (&corr.corrs, &corr.payload),
                 &[flt],
             );
         }

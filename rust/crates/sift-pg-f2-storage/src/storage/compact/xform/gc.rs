@@ -2,8 +2,6 @@ use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CExtent, INVALID_BLOCK_NUMBER, sift_f2d_fsm_release_try};
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-use crate::f2::storage::abi::structs::CSiftPart;
-use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
     find_lineage_ref_try, note_root_read, parse_root_bytes_try, rcache_install_or_invalidate, rcache_lookup_part_try,
@@ -12,7 +10,7 @@ use crate::f2::storage::compact::runner::xform_log_api::{
 use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_event_full, sift_transform_event_free};
 use crate::f2::storage::compact::xform::log::write_root_merged_inner;
 use crate::f2::storage::compact::xform::ops::{
-    c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c, rust_out_to_c,
+    c_dir_to_rust, c_out_to_rust, read_xform_event_via_c, rust_dir_to_c, rust_out_to_c,
 };
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
@@ -29,24 +27,6 @@ use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
 use sift_host::SiftError;
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
-#[inline]
-unsafe fn sift_f2s_commit_lineage_cas(
-    rel: &HostRel,
-    new_ref: *mut CSiftManifestScopeRef,
-    old_ref: *const CSiftManifestScopeRef,
-    rel_ext: *mut CExtent,
-    nrel: c_int,
-) {
-    unsafe {
-        (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(
-            rel.as_ptr(),
-            new_ref,
-            old_ref,
-            rel_ext.cast(),
-            nrel,
-        )
-    };
-}
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_manifest_commit_scope;
 fn read_part_root_view_try(
     rel: &HostRel,
@@ -54,16 +34,18 @@ fn read_part_root_view_try(
     rv: &mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     let Some(section) = part.section(SEC_TRANSFORM_EVENT) else { return Ok(false) };
-    if unsafe { rcache_lookup_part_try(rel, part.header_blk(), part.part_gen(), rv) }? {
+    if rcache_lookup_part_try(rel, part.header_blk(), part.part_gen(), rv)? {
         return Ok(true);
     }
     let raw = section.read(rel)?.into_raw();
     note_root_read();
-    let Some(view) = (unsafe { parse_root_bytes_try(raw.cast(), raw.len() as u64) })? else { return Ok(false) };
+    let Some(view) = parse_root_bytes_try(unsafe { sift_pg_base::pg::PgSlice::from_raw(raw) })? else {
+        return Ok(false);
+    };
     *rv = view;
     Ok(true)
 }
-fn part_blocks_inner(
+pub(crate) fn part_blocks_inner(
     rel: &HostRel,
     part: PartViewRef<'_>,
     keep: Option<PartViewRef<'_>>,
@@ -95,41 +77,17 @@ fn part_blocks_inner(
         Ok(Some(all_ext))
     }
 }
-pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    keep: *const CSiftPart,
-    out_ext: &mut *mut CExtent,
-    out_n: &mut c_int,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if ok_out.is_null() {
-            return Err(invalid_err("null part_blocks_full arg"));
-        }
-        *ok_out = false;
-        let Some(part) = PartViewRef::from_ptr(part) else { return Ok(()) };
-        let Some(all_ext) = part_blocks_inner(rel, part, PartViewRef::from_ptr(keep))? else {
-            return Ok(());
-        };
-        let ext_ptr = if all_ext.is_empty() { ptr::null_mut() } else { pg_dup_slice(&all_ext)? };
-        *out_ext = ext_ptr;
-        *out_n = all_ext.len() as c_int;
-        *ok_out = true;
-        Ok(())
-    }
-}
 pub(crate) unsafe fn sift_rs_xform_verify_full(
     rel: &HostRel,
-    root_part: *const CSiftPart,
+    root_part: PartViewRef<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit(19);
-        let Some(section) = PartViewRef::from_ptr(root_part).and_then(|p| p.section(SEC_TRANSFORM_EVENT)) else {
+        let Some(section) = root_part.section(SEC_TRANSFORM_EVENT) else {
             return Ok(());
         };
         let raw = section.read(rel)?.into_raw();
-        let Some(mut rv) = parse_root_bytes_try(raw.cast(), raw.len() as u64)? else { return Ok(()) };
+        let Some(mut rv) = parse_root_bytes_try(sift_pg_base::pg::PgSlice::from_raw(raw))? else { return Ok(()) };
         let dir = opt_slice(rv.dir, rv.dir_hdr.ndir as usize);
         let res = (|| -> Result<(), SiftError> {
             for de in dir {
@@ -151,8 +109,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
     min_corr_ack_seq: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut meta_buf = [0u8; 512];
-        let _ = read_meta_dir_try(rel, &mut meta_buf)?;
+        let meta_buf = read_meta_dir_try(rel)?;
         let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if !(read_root_try(rel, &mut rv)?) || rv.dir_hdr.ndir == 0 {
             sift_transform_root_free(&mut rv);
@@ -209,7 +166,13 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
                     let nrel = rel_ext.len() as c_int;
                     pg_try_void(move || {
-                        sift_f2s_commit_lineage_cas(rel, nr_p, or_p, re_p, nrel);
+                        (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(
+                            rel.as_ptr(),
+                            nr_p,
+                            or_p,
+                            re_p.cast(),
+                            nrel,
+                        );
                     })?;
                 }
                 rcache_install_or_invalidate(rel, &new_ref, &wire);
@@ -227,14 +190,10 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
     gen_val: u64,
     header: u32,
     cut: u32,
-    to: *const CExtent,
-    nto: c_int,
-    applied_out: *mut bool,
+    to: &[CExtent],
+    applied_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if applied_out.is_null() {
-            return Err(invalid_err("null applied_out"));
-        }
         *applied_out = false;
         let (mut moved, mut old_ref) = (false, CSiftManifestScopeRef::default());
         let mut new_ref = CSiftManifestScopeRef::default();
@@ -244,8 +203,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let mut wire = Vec::new();
         {
             let _vac = VacReadGuard::begin(rel)?;
-            let mut meta_buf = [0u8; 512];
-            let _ = read_meta_dir_try(rel, &mut meta_buf)?;
+            let meta_buf = read_meta_dir_try(rel)?;
             if let Some(oref) = find_lineage_ref_try(rel, &meta_buf)? {
                 old_ref = oref;
                 with_open_part(rel, old_ref.header_blk, old_ref.meta_gen, |rp| {
@@ -265,7 +223,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                     rel,
                                     &*ep.as_ptr(),
                                     cut,
-                                    opt_slice(to, nto.max(0) as usize),
+                                    to,
                                     None,
                                 )?;
                                 let mut dc = dir.to_vec();
@@ -294,18 +252,14 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             }
         }
         if !moved {
-            if nto > 0 {
-                sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize))?;
+            if !to.is_empty() {
+                sift_f2d_fsm_release_try(rel, to)?;
             }
             return Ok(());
         }
         let mut release = opt_slice(mv.freed, mv.nfreed.max(0) as usize).to_vec();
         release.extend(old_root_ext);
-        let nr_p = &raw const new_ref;
-        let or_p = &raw const old_ref;
-        let nrel = release.len() as c_int;
-        let ext = if release.is_empty() { ptr::null() } else { release.as_ptr() };
-        let applied = pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, ext, nrel))?;
+        let applied = pg_try(|| sift_f2c_manifest_commit_scope(rel, &new_ref, &old_ref, &release))?;
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
                 let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize));

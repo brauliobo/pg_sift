@@ -14,7 +14,7 @@ rs_unsafe fn locate_checked_packed_res(
     store: &crate::types::CSiftF2Store,
     tid: u64,
     check: Option<&mut crate::types::RowCheck<'_>>,
-    packed: Option<&mut crate::leaf::CSiftF2PackedTry>,
+    packed: Option<&mut dyn crate::leaf::PackedHit>,
     loc: &mut CSiftF2Loc,
     version: Option<&mut u64>,
 ) -> Result<bool, sift_host::SiftError>;

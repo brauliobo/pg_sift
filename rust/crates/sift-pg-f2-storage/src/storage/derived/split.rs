@@ -16,7 +16,6 @@ use crate::f2::storage::part::base::api::sift_part_open_desc;
 use crate::host::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use core::cmp::Reverse;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_derived::dir_codec::{dirty_range_bisect_mid, range_count_dirty, range_has_dirty};
 
@@ -136,12 +135,7 @@ impl<'a> Lineage<'a> {
         let mut view = CSiftCompactLineageView::new_zeroed();
         // SAFETY: the relation and the part are open, and the view has the arrays that its header counts.
         Ok(guard(|| unsafe {
-            let known = sift_compact_lineage_read_for_ledger(
-                base,
-                part.part.as_ptr(),
-                ptr::from_ref(previous).cast(),
-                &raw mut view,
-            );
+            let known = sift_compact_lineage_read_for_ledger(base, part.part, Some(previous), &mut view);
             let granules = view.hdr.ngranules as usize;
             (known && !view.grans.is_null() && granules >= part.granules.len()).then(|| Self {
                 sources: opt_slice(view.sources, view.hdr.nsources as usize),

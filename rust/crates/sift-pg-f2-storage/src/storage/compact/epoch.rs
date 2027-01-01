@@ -1,9 +1,8 @@
 use crate::f2::storage::abi::SiftZone;
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftF2Rel, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
-use crate::f2::storage::compact::runner::pg_try::pg_try;
-use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_copy_row, sift_rowbuf_new};
+
 use crate::f2::storage::part::prune::sift_f2_rel_cut;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_compact::epoch::{self, CompactCut, EpochKind, PartTimes, epoch_of_time, parse_epoch_spec};
@@ -164,24 +163,4 @@ impl EpochCut {
         }
         Ok(split)
     }
-}
-
-/// Makes a buffer with these rows of `src`. It refers to the strings of `src`.
-///
-/// # Safety
-/// `src` and `spec` belong together, and `rows` are rows of `src`.
-pub unsafe fn copy_rows(
-    src: *const CSiftRowBuf,
-    spec: *const CSiftPartSpec,
-    rows: &[c_int],
-) -> Result<*mut CSiftRowBuf, SiftError> {
-    pg_try(move || unsafe {
-        let dst = sift_rowbuf_new(spec.cast());
-        let src_ref = &*src;
-        for &r in rows {
-            let (xmin, cmin) = (src_ref.xmins()[r as usize], src_ref.cmins()[r as usize]);
-            sift_rowbuf_copy_row(&mut *dst, src_ref, r, xmin, cmin, 0);
-        }
-        dst
-    })
 }

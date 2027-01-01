@@ -66,7 +66,7 @@ extern "C" fn end_layouts_of_sub(event: c_int, sub: u32, parent: u32, _: *mut c_
 pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         LAYOUTS_END.with(|known| call_at_end(known, Some(end_layouts), Some(end_layouts_of_sub)))?;
-        let loc = sift_r3_uniq_rel_locator(rel);
+        let loc = sift_r3_uniq_rel_locator(&*rel);
         let sub = xact::current_subxact();
         UNCOMMITTED_LAYOUTS.with(|c| {
             let mut v = c.borrow_mut();

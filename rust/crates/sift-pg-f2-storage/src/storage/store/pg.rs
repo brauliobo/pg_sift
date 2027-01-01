@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CColDef, CColPred};
 use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::host::{SiftScopeL2RootC, SiftScopeMetaC};
@@ -224,11 +223,6 @@ pub(crate) fn pg_decode_payloads(
             crate::f2::storage::root::view::sift_f2_decode_payloads(gview, phys, &mut *ptr::from_mut(v).cast());
         })
     }
-}
-pub(crate) unsafe fn pg_invoke_sink(sink: super::types_scan::BatchSink, b: &CScanBatchView) -> Result<(), SiftError> {
-    let emit = sift_pg_base::guard::require_cb(sink.function, "scan batch")?;
-    let b = ptr::from_ref(b).cast();
-    pg_try(move || unsafe { emit(sink.argument, b) })
 }
 pub unsafe fn pg_list_ptrs<T>(list: Option<&sift_abi::PgList>) -> Result<Vec<*mut T>, SiftError> {
     let list = list.map_or(ptr::null_mut(), |l| ptr::from_ref(l).cast_mut());

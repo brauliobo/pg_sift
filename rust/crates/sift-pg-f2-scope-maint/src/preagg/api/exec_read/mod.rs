@@ -26,16 +26,6 @@ unsafe fn sift_cdi_resize_elem_arr(
 ) -> *mut c_void {
     unsafe { crate::host::sift_cdi_resize_elem_arr(old.cast(), elem_sz, off, old_cnt, new_cnt, total, cx) }
 }
-use crate::host::sift_cdi_walk_group;
-#[inline]
-unsafe fn sift_hybrid_encode_col_dcodes(dict: *const SiftDictEnc, col: &CColIn, n: c_int) -> *const u32 {
-    unsafe { crate::host::sift_hybrid_encode_col_dcodes(dict.cast(), col, n) }
-}
-use crate::host::sift_rowbuf_add_granule_cols;
-#[inline]
-unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx) }
-}
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
@@ -43,8 +33,8 @@ use super::super::images::{Images, StringRows};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
-    CArrayLayout, CColDeltaGranMap, CColDeltaPatch, CCorrRowBuf, CDerivedBase, CDerivedPredicate, CDv, CDvGran,
-    CF2Store, CGranuleDict, CGranuleView, CPart, CPreaggIndexSpec, CPreaggPartInput, CRowBuf, CStrCell,
+    CArrayLayout, CColDeltaGranMap, CColDeltaPatch, CDerivedBase, CDerivedPredicate, CDv, CDvGran, CF2Store,
+    CGranuleDict, CGranuleView, CPart, CPreaggIndexSpec, CPreaggPartInput, CRowBuf, CStrCell, CorrRows,
     granule_hdr_chunk,
 };
 use super::build_read::sift_preagg_physical_columns;
@@ -54,17 +44,19 @@ use crate::abi::consts::{
 };
 /// C-ABI mirror of `SiftCell` (`src/col/granule/granule.h`, 56 bytes).
 use crate::abi::sift_types::CSiftCell;
+use crate::host::sift_cdi_walk_group;
 
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABLE};
 use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
+use crate::host::sift_rowbuf_add_granule_cols;
 use crate::host::{
     host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
     sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold, sift_dv_granule, sift_f2_store_attr_leaves,
     sift_granule_state_digest_col_patch, sift_rowbuf_rows,
 };
-use crate::shared::{CColIn, CPreaggGran, CSiftTransformPreaggCorrs, SiftPartDesc};
+use crate::shared::{CColIn, CPreaggGran, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -657,11 +649,11 @@ unsafe fn encode_dictionaries(
             {
                 sift_preagg_refresh_stats.dict_reverse_lookups += 1;
             }
-            let dc = sift_hybrid_encode_col_dcodes(dict, &*col, n);
-            (*col).dcode = dc;
-            if dc.is_null() {
+            let Some(codes) = crate::host::sift_hybrid_encode_col_dcodes(&*dict.cast(), col_ref, n as usize)? else {
+                (*col).dcode = core::ptr::null();
                 return Ok(false);
-            }
+            };
+            (*col).dcode = codes.into_raw().cast();
         }
         Ok(true)
     }

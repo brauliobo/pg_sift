@@ -1,6 +1,4 @@
-use crate::common::{
-    RecoveryInProgress, sift_agg_key_generic, sift_agg_par_end, two_preagg_batch_flush, two_preagg_try_granule,
-};
+use crate::common::{RecoveryInProgress, sift_agg_key_generic, two_preagg_batch_flush, two_preagg_try_granule};
 use crate::common::{call_eb, closed};
 use crate::consts::{
     SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY, SIFT_PREAGG_PART,
@@ -13,7 +11,6 @@ use crate::leaf::pg_req::{
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::scan::batch::bridge::CF2AggPart;
-use crate::scan::fill::CAggScan;
 use crate::scan::layout::{OrderedScan, ScanState};
 use crate::two::core::abi::{
     CSiftDerivedListBindCtx, CSiftPreaggStored, CSiftTwoCellsPlan, CSiftTwoExtPlan, CTwoPreaggCtx, CTwoUnRun,
@@ -606,13 +603,6 @@ pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
         if !pin.is_null() {
             crate::leaf::index_access::sift_f2as_pg_pin_slot_detach((&raw mut part.pin_slot).cast(), pin.cast());
         }
-    }
-}
-pub(crate) unsafe fn f2as_table_par_done_rs(arg: &mut CAggScan<'_>) {
-    unsafe {
-        let scan = &mut *arg;
-        sift_agg_par_end(scan.par.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast());
-        scan.par = None;
     }
 }
 pub(crate) unsafe fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {

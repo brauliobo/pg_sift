@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_f2_compact::vac::orch::{VacMaintCursor, VacPartInfo};
 
-pub use crate::storage::compact::runner::vac::maint_api::{CMaintCursor, sift_rs_vac_policy_and_job};
+pub use crate::storage::compact::runner::vac::maint_api::CMaintCursor;
 
 #[inline]
 pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {

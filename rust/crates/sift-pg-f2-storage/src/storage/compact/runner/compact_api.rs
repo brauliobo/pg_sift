@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CExtent, pg_alloc, sift_f2d_current_mcxt};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -15,11 +15,10 @@ use crate::host::CSiftLineageFoldBuf;
 use crate::host::CXidHorizonCache;
 use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
-    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out,
-    sift_f2c_compact_visit,
+    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit,
 };
 use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::sink::SettledRows;
@@ -42,18 +41,28 @@ fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
 }
 #[inline]
-pub unsafe fn sift_f2s_lineage_abort(rel: &HostRel, lineage: *mut c_void) {
-    unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel.as_ptr(), lineage) };
+pub(crate) unsafe fn sift_f2s_lineage_abort(rel: &HostRel, lineage: &mut LineagePrepared) {
+    unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel.as_ptr(), ptr::from_mut(lineage).cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
     sift_fsm_note_orphans, sift_manifest_batch_expect, sift_manifest_batch_put, sift_manifest_batch_retire,
 };
-struct MemTrackerGuard {
-    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
-    mem: *mut CMemTracker,
+pub(super) unsafe fn compact_memory(parent: &sift_abi::HostMemCtx, participants: c_int) -> CMemTracker {
+    let host = crate::host::bindings();
+    let name = c"f2_compact";
+    unsafe {
+        let cx = (host.crt.sift_mem_allocset_exact_create)(parent.as_ptr(), name.as_ptr());
+        let budget = (host.maint.sift_maint_worker_budget_bytes)(2 * participants, 1);
+        (host.crt.maintenance_tracker)(name, sift_pg_base::pg::context(cx), budget)
+    }
 }
-impl Drop for MemTrackerGuard {
+
+struct MemTrackerGuard<'a> {
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
+    mem: &'a mut CMemTracker,
+}
+impl Drop for MemTrackerGuard<'_> {
     fn drop(&mut self) {
         self.mcxt.take();
         unsafe {
@@ -62,66 +71,61 @@ impl Drop for MemTrackerGuard {
     }
 }
 
-pub unsafe fn sift_compact_write_slice(
+pub(super) struct CompactSlice<'a> {
+    pub part: &'a CSiftPartDesc,
+    pub dir: &'a [CGranuleDesc],
+    pub rows: &'a [u16],
+    pub lo: u32,
+    pub hi: u32,
+}
+
+pub(super) unsafe fn sift_compact_write_slice<'a>(
     rel: &HostRel,
     part_id: u64,
-    spec: *const CSiftPartSpec,
-    in_slices: *const CSiftCompactSlice,
-    nin: c_int,
-    cut: *const CSiftCompactCut,
+    spec: &CSiftPartSpec,
+    in_slices: impl ExactSizeIterator<Item = CompactSlice<'a>>,
+    cut: &CSiftCompactCut,
     bounds_hold: bool,
     horizon: u64,
     nparticipants: c_int,
-    res: *mut CSiftCompactResult,
-    wide: *mut SiftExtVec,
-    out: *mut CSiftPartDesc,
-    out_cap: c_int,
-    nout: *mut c_int,
+    res: &mut CSiftCompactResult,
+    wide: &mut SiftExtVec,
+    out: &mut [core::mem::MaybeUninit<CSiftPartDesc>],
+    nout: &mut c_int,
 ) -> c_int {
     unsafe {
         run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
             sift_f2c_compact_visit(38);
-            let old = sift_f2d_current_mcxt();
-            let mut mem: CMemTracker = FromZeros::new_zeroed();
+            let old = sift_pg_base::pg::context(sift_f2d_current_mcxt());
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
-            let mem_ptr = &raw mut mem;
+
             let hc_ptr = &raw mut hc;
-            let (cx, rel_ext_init, ci) = pg_try(move || {
+            let nin = in_slices.len() as c_int;
+            let (mut mem, rel_ext_init, ci) = pg_try(|| {
                 sift_host_pin_heap();
-                let cx = (crate::host::bindings().crt.sift_mem_allocset_exact_create)(old, c"f2_compact".as_ptr());
-                (crate::host::bindings().crt.sift_mem_init_sub)(
-                    mem_ptr,
-                    c"f2_compact".as_ptr(),
-                    cx,
-                    true,
-                    (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(2 * nparticipants, 1),
-                );
+                let mem = compact_memory(old, nparticipants);
+                let cx = mem.root_cx;
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
                 let re = pg_alloc(cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
                 let ci = pg_alloc(cx.as_ref(), (nin.max(1) as usize) * size_of::<CSiftCompactIn>(), true)
                     .cast::<CSiftCompactIn>();
-                (cx, re, ci)
+                (mem, re, ci)
             })?;
-            let mut _guard = MemTrackerGuard { mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cx)), mem: mem_ptr };
-            for (i, sl) in sift_pg_base::guard::opt_slice(in_slices, nin.max(0) as usize).iter().enumerate() {
+            let mut _guard =
+                MemTrackerGuard { mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(mem.root_cx)), mem: &mut mem };
+            for (i, sl) in in_slices.enumerate() {
                 let dst = &mut *ci.add(i);
                 dst.d = *sl.part;
-                dst.dir = sl.dir.cast_mut();
-                dst.ngranules = sl.count;
+                dst.dir = sl.dir.as_ptr().cast_mut();
+                dst.ngranules = sl.dir.len() as u32;
                 dst.g_lo = sl.lo;
                 dst.g_hi = sl.hi;
                 dst.share = true;
-                dst.dead = sift_compact_bits_of(
-                    rel,
-                    &dst.d,
-                    sift_pg_base::guard::opt_slice(sl.rows, sl.count as usize),
-                    &mut *hc_ptr,
-                )?;
+                dst.dead = sift_compact_bits_of(&*rel.as_ptr(), &dst.d, sl.rows, &mut *hc_ptr)?;
             }
-            let mut rel_ext = rel_ext_init;
-            let mut nrel: c_int = 0;
-            let mut written = ptr::null_mut();
+            let mut released = Released { ext: rel_ext_init, ..Default::default() };
+            let mut written = Outputs::new();
             let asked = Asked {
                 action: SIFT_COMPACT_TRY_JOIN,
                 bounds_hold,
@@ -132,14 +136,14 @@ pub unsafe fn sift_compact_write_slice(
             let job = CompactJob::new(
                 rel,
                 part_id,
-                &*spec,
-                &*cut,
+                spec,
+                cut,
                 asked,
-                Inputs::new(ci, nin),
-                Outputs::new(&raw mut written, nout),
-                Released::new(&raw mut rel_ext, &raw mut nrel),
-                &mut *res,
-                &mut *mem_ptr,
+                Inputs::new(sift_pg_base::guard::opt_slice_mut(ci, nin as usize)),
+                &mut written,
+                &mut released,
+                res,
+                _guard.mem,
                 &mut *hc_ptr,
             );
             let rep = write_outputs(
@@ -148,35 +152,33 @@ pub unsafe fn sift_compact_write_slice(
                 &mut SettledRows::default(),
             )?;
             let mut result = if rep.written { SIFT_COMPACT_PAR_DONE } else { SIFT_COMPACT_PAR_UNSETTLED };
-            if *nout > out_cap {
-                let (wr, no) = (written, *nout);
-                pg_try_void(move || sift_compact_release_outputs(rel, part_id, wr.cast(), no))?;
-                *nout = 0;
+            if written.len() > out.len() {
+                pg_try_void(|| sift_compact_release_outputs(rel, part_id, &mut written))?;
+                written.clear();
                 result = SIFT_COMPACT_PAR_OFF;
             }
-            if *nout > 0 {
-                sift_pg_base::guard::copy_opt(written, out, (*nout).max(0) as usize);
+            *nout = written.len() as c_int;
+            for (slot, part) in out.iter_mut().zip(written) {
+                slot.write(part);
             }
             _guard.mcxt.take();
             if result == SIFT_COMPACT_PAR_DONE {
-                if let Some(wide) = wide.as_mut() {
-                    wide.release_list().append_parts(rel_ext, nrel)?;
-                }
+                wide.release_list().drain(released.release_list())?;
             }
             Ok(result)
         })
     }
 }
 pub unsafe fn sift_compact_batch_write(
-    b: *mut CSiftCompactBatch,
-    source: *mut c_void,
+    b: &mut CSiftCompactBatch,
+    source: &sift_abi::handles::SiftSpool,
     n: c_int,
-    mem: *mut CMemTracker,
-    run: *mut CSiftCompactChunk,
-    res: *mut CSiftCompactResult,
+    mem: &mut CMemTracker,
+    run: &mut CSiftCompactChunk,
+    res: &mut CSiftCompactResult,
 ) -> bool {
     unsafe {
-        let rel = (*b).rel;
+        let rel = b.rel;
         run_pg_call_out(sift_pg_base::pg::held(rel), false, || {
             sift_f2c_compact_visit(39);
             let br = &*b;
@@ -185,35 +187,25 @@ pub unsafe fn sift_compact_batch_write(
             let total = entry.total_rows.saturating_sub(entry.total_dead);
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
             let hc_ptr = &raw mut hc;
-            let mut next: c_int = 0;
+
             let mut draft: CSiftTransformDraft = FromZeros::new_zeroed();
             let mut fbuf: CSiftLineageFoldBuf = FromZeros::new_zeroed();
             fbuf.cx = sift_f2d_current_mcxt();
             let horizon = br.horizon;
-            let (in_ptr, need_bridge, need_xform, inline_ok, rows) = pg_try(move || {
+            let (records, need_bridge, need_xform, inline_ok, rows) = pg_try(|| {
                 (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
                 let nb = (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel);
-                let nx = nb || sift_transform_has_preagg(sift_pg_base::pg::held(rel));
-                let ins = run_pg_call_out(&*rel, ptr::null_mut(), || {
+                let nx = nb || sift_transform_has_preagg(&*rel);
+                let records = run_pg_call_out(&*rel, &mut [][..], || {
                     sift_compact_read_inputs(&*rel, id, InputSource::Spool(source, n), &mut *hc_ptr)
                 });
-                let iok = nx
-                    && sift_transform_inline_ok(
-                        &*rel,
-                        nb,
-                        (&raw const (*ins).d).cast(),
-                        size_of::<CSiftCompactIn>(),
-                        n,
-                    );
-                let mut r_sum = 0u64;
-                for i in 0..n.max(0) as usize {
-                    let d = &(*ins.add(i)).d;
-                    r_sum += d.nrows - d.nrows.min(d.ndead);
-                }
-                (*run).derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(rel);
-                (ins, nb, nx, iok, r_sum)
+                let iok = nx && sift_transform_inline_ok(&*rel, nb, records.iter().map(|i| &i.d));
+                let r_sum: u64 = records.iter().map(|i| i.d.nrows.saturating_sub(i.d.ndead)).sum();
+                run.derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(rel);
+                (records, nb, nx, iok, r_sum)
             })?;
-            let mut ext: *mut CExtent = pg_alloc(None, size_of::<CExtent>(), false).cast();
+            let mut released =
+                Released { ext: pg_alloc(None, size_of::<CExtent>(), false).cast(), ..Default::default() };
             draft.inline_ok = inline_ok;
             let slack = if total > 0 { SIFT_PAG_BUDGET_SLACK * rows / total } else { SIFT_PAG_BUDGET_SLACK };
             let asked = Asked { action: SIFT_COMPACT_TRY_JOIN, bounds_hold: true, slack, ..Asked::default() };
@@ -223,14 +215,14 @@ pub unsafe fn sift_compact_batch_write(
                 &*br.spec,
                 &br.cut,
                 asked,
-                Inputs::new(in_ptr, n),
-                Outputs::new(&raw mut (*run).out, &raw mut (*run).nout),
-                Released::new(&raw mut ext, &raw mut next),
-                &mut *res,
-                &mut *mem,
+                Inputs::new(records),
+                &mut run.out,
+                &mut released,
+                res,
+                mem,
                 &mut *hc_ptr,
             );
-            job.derived = Some(&mut (*run).derived);
+            job.derived = Some(&mut run.derived);
             job.fold_buf = need_bridge.then_some(&mut fbuf);
             job.draft = need_xform.then_some(&mut draft);
             let mut host = PgCompact { job, online: None };
@@ -239,34 +231,38 @@ pub unsafe fn sift_compact_batch_write(
             let (done, gp) = (rep.written, rep.granules_preserved);
             let draft_ptr = &raw mut draft;
             let fbuf_ptr = &raw const fbuf;
-            let ext_ptr = &raw mut ext;
-            let next_ptr = &raw mut next;
-            pg_try_void(move || {
+            let ext_ptr = &raw mut released.ext;
+            let next_ptr = &raw mut released.n;
+            pg_try_void(|| {
                 if done && need_xform && !(*draft_ptr).embedded && (need_bridge || (*draft_ptr).populated) {
                     sift_compact_batch_record_xform(
-                        b,
-                        draft_ptr,
-                        (&raw const (*in_ptr).d).cast(),
-                        size_of::<CSiftCompactIn>(),
-                        n,
-                        (*run).out,
-                        (*run).nout,
+                        &mut *b,
+                        &mut *draft_ptr,
+                        records,
+                        &run.out,
                         gp,
-                        (*res).dead_dropped,
-                        (*res).aborted_dropped,
-                        if need_bridge { fbuf_ptr } else { ptr::null() },
+                        res.dead_dropped,
+                        res.aborted_dropped,
+                        need_bridge.then_some(&*fbuf_ptr),
                     );
                 }
-                for ci in sift_pg_base::guard::opt_slice(in_ptr, n.max(0) as usize) {
+                for ci in records.iter() {
                     if !done {
-                        sift_manifest_batch_put((*b).list.cast(), &ci.d);
+                        sift_manifest_batch_put(&mut *b.list.cast(), &*ptr::from_ref(&ci.d).cast());
                     } else {
-                        sift_manifest_batch_expect((*b).list.cast(), &ci.d, ci.dead.stream_len);
+                        sift_manifest_batch_expect(
+                            &mut *b.list.cast(),
+                            &*ptr::from_ref(&ci.d).cast(),
+                            ci.dead.stream_len,
+                        );
                         sift_dv_extents_push(&*rel, (&raw const ci.d).cast(), ext_ptr, next_ptr);
                     }
                 }
                 if done {
-                    sift_manifest_batch_retire((*b).list.cast(), *ext_ptr, *next_ptr);
+                    sift_manifest_batch_retire(
+                        &mut *b.list.cast(),
+                        sift_pg_base::guard::opt_slice(*ext_ptr, (*next_ptr).max(0) as usize),
+                    );
                 }
             })?;
             Ok(done)
@@ -291,26 +287,20 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
 ) -> bool {
     unsafe {
         run_pg_call_out(&*rel, false, || {
-            let old = sift_f2d_current_mcxt();
+            let old = sift_pg_base::pg::context(sift_f2d_current_mcxt());
             let holdoff = xact::interrupt_holdoff_count();
-            let mut mem: CMemTracker = FromZeros::new_zeroed();
-            let mem_ptr = &raw mut mem;
-            let (root, ext) = pg_try(move || {
+
+            let (mut mem, ext) = pg_try(|| {
                 sift_host_pin_heap();
-                let rcx = (crate::host::bindings().crt.sift_mem_allocset_exact_create)(old, c"f2_compact".as_ptr());
-                (crate::host::bindings().crt.sift_mem_init_sub)(
-                    mem_ptr,
-                    c"f2_compact".as_ptr(),
-                    rcx,
-                    true,
-                    (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(2, 1),
-                );
+                let mem = compact_memory(old, 1);
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
-                (rcx, pg_alloc(rcx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>())
+                let ext = pg_alloc(mem.root_cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
+                (mem, ext)
             })?;
-            let mut _outer_mem = MemTrackerGuard { mcxt: Some(PgMcxtGuard::switch(root)), mem: mem_ptr };
-            let (mut released, mut nreleased) = (ext, 0);
-            let (mut out, mut nout) = (ptr::null_mut::<CSiftPartDesc>(), 0);
+            let root = mem.root_cx;
+            let mut _outer_mem = MemTrackerGuard { mcxt: Some(PgMcxtGuard::switch(root)), mem: &mut mem };
+            let mut released = Released { ext, ..Default::default() };
+            let mut out = Outputs::new();
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
             let mut fold_buf: CSiftLineageFoldBuf = FromZeros::new_zeroed();
             let mut draft: CSiftTransformDraft = FromZeros::new_zeroed();
@@ -340,11 +330,11 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         &*spec,
                         &cut,
                         asked,
-                        Inputs::NONE,
-                        Outputs::new(&raw mut out, &raw mut nout),
-                        Released::new(&raw mut released, &raw mut nreleased),
+                        Inputs::empty(),
+                        &mut out,
+                        &mut released,
                         &mut *res,
-                        &mut *mem_ptr,
+                        _outer_mem.mem,
                         &mut hc,
                     );
                     job.derived = Some(&mut derived.0);
@@ -361,7 +351,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         if !fold.is_none() {
                             sift_f2c_fold_finish(fold, true, xact::interrupt_holdoff_count());
                         }
-                        let _ = (crate::host::bindings().crt.sift_mem_used)(mem_ptr);
+                        let _ = (crate::host::bindings().crt.sift_mem_used)(_outer_mem.mem);
                         (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel, (*rel).kind() != b'i', true);
                         (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast());
                     })?;
@@ -378,8 +368,8 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         sift_f2c_fold_finish(fold, held.committed, holdoff + 1);
                     }
                     if !held.committed {
-                        sift_f2s_lineage_abort(sift_pg_base::pg::held(rel), (&raw mut lineage).cast());
-                        sift_compact_release_outputs_quiet(&*rel, part_id, out.cast(), nout);
+                        sift_f2s_lineage_abort(sift_pg_base::pg::held(rel), &mut lineage);
+                        sift_compact_release_outputs_quiet(&*rel, part_id, &mut out);
                         let loc = (*rel).locator();
                         sift_fsm_note_orphans(&loc);
                     }

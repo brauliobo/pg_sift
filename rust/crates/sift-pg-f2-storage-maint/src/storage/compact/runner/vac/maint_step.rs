@@ -6,17 +6,15 @@ use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::host::sift_colz_cctx_release;
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call, run_pg_call_out};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
-use crate::storage::compact::runner::vac::maint::{run_maint_step_host, run_note_flushes_host};
+use crate::storage::compact::runner::vac::maint::{MaintHostCtx, run_maint_step_host, run_note_flushes_host};
 use crate::storage::compact::runner::vac::maint_api::*;
 use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request;
-use crate::storage::compact::runner::vac::run_types::CSiftColMeta;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::vac::maint_exec::MaintStepCtx;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
@@ -26,26 +24,21 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
         let store = sift_f2_store_open(rel);
         let cut_raw = sift_f2_store_cut(store.cast());
         let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
-        let mut hctx = MaintHostCtx {
-            rel: &*rel,
-            store,
-            claim: ptr::null(),
-            flush_entries: entries,
-            horizon: 0,
-            cut,
-            cx: ptr::null_mut(),
-            plan: ptr::null_mut(),
-            caller: ptr::null_mut(),
-            keep_dead: sift_f2v_keeps_dead(&*rel),
-            backpressure: false,
-            vac_read_active: false,
-        };
+        let keep_dead = sift_f2v_keeps_dead(&*rel);
         sift_f2_maint_note_parts(rel, entries, n, false);
         let l0_thr = l0_threshold(&*rel);
         let settle_min =
             if (crate::host::bindings().preagg.sift_derived_base_has_derived)(rel.cast()) { 1u32 } else { 2u32 };
         let waits = pg_result_out(rel, false, |out| {
-            *out = run_note_flushes_host(&mut hctx, opt_slice(entries, n.max(0) as usize), l0_thr, settle_min)?;
+            *out = run_note_flushes_host(
+                &*rel,
+                &*store,
+                cut,
+                keep_dead,
+                opt_slice(entries, n.max(0) as usize),
+                l0_thr,
+                settle_min,
+            )?;
             Ok(())
         });
         if waits && sift_f2_l0_crowded(&*rel) {
@@ -56,9 +49,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
 pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
     unsafe {
         run_pg_call(rel.as_ref(), || {
-            let mut meta: CSiftColMeta = FromZeros::new_zeroed();
-            let mp = &raw mut meta;
-            pg_try_void(move || sift_f2v_meta_read(&*rel, mp))?;
+            let meta = pg_try(move || sift_f2v_meta_read(&*rel))?;
             let index = sift_f2v_rel_is_index(&*rel);
             if (index && !sift_f2v_rel_indisvalid(&*rel))
                 || (meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0)
@@ -71,7 +62,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                     let mr = sift_f2v_maint_read_all(&*rel);
                     let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false);
                     for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
-                        if sift_l0_slab_due(&*rel, e, horizon).state != SIFT_SLAB_ABSENT {
+                        if sift_l0_slab_due(&*rel, &*e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
                         }
                         if sift_pend_del_worker_ready(&*rel, ptr::from_ref(e).cast(), true) {
@@ -103,8 +94,8 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
             let index = (*store_ref.host).host_kind == SIFT_F2_HOST_INDEX;
             let caller = sift_f2d_current_mcxt();
             let (cx, plan) = pg_try(move || {
-                let c1 = sift_mem_allocset_create(caller, c"sift compaction".as_ptr());
-                let c2 = sift_mem_allocset_create(caller, c"sift compaction plan".as_ptr());
+                let c1 = sift_mem_allocset_create(sift_pg_base::pg::context(caller), c"sift compaction").as_ptr();
+                let c2 = sift_mem_allocset_create(sift_pg_base::pg::context(caller), c"sift compaction plan").as_ptr();
                 (c1, c2)
             })?;
             let ring = MaintRing::open();
@@ -116,17 +107,15 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
             let l0_thr = pg_try(move || l0_threshold(&*rel))?;
             let mut hctx = MaintHostCtx {
                 rel: &*rel,
-                store,
-                claim,
-                flush_entries: ptr::null(),
+                store: store_ref,
+                claim: &*claim,
                 horizon,
                 cut,
-                cx,
-                plan,
-                caller,
+                cx: sift_pg_base::pg::context(cx),
+                plan: sift_pg_base::pg::context(plan),
                 keep_dead,
                 backpressure: false,
-                vac_read_active: false,
+                vac_read: None,
             };
             let cl = &*claim;
             let in_ctx = MaintStepCtx {
@@ -145,37 +134,32 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 vacuum_truncate: store_ref.opts.vacuum_truncate,
                 worker_paced: (crate::host::bindings().crt.sift_worker_paced)(),
             };
-            struct MaintStepGuard {
-                rel: *mut HostRel,
-                vac_active: *mut bool,
+            struct MaintStepGuard<'a> {
                 _ring: MaintRing,
                 mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
-                plan: *mut HostMemCtx,
-                cx: *mut HostMemCtx,
+                plan: &'a HostMemCtx,
+                cx: &'a HostMemCtx,
             }
-            impl Drop for MaintStepGuard {
+            impl Drop for MaintStepGuard<'_> {
                 fn drop(&mut self) {
                     unsafe {
-                        if *self.vac_active {
-                            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel);
-                        }
                         self.mcxt.take();
                         sift_colz_cctx_release();
-                        sift_f2d_mcxt_delete(self.plan);
-                        sift_f2d_mcxt_delete(self.cx);
+                        sift_f2d_mcxt_delete(self.plan.as_ptr());
+                        sift_f2d_mcxt_delete(self.cx.as_ptr());
                     }
                 }
             }
             let out = {
                 let _fin = MaintStepGuard {
-                    rel,
-                    vac_active: &raw mut hctx.vac_read_active,
                     _ring: ring,
                     mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(caller)),
-                    plan,
-                    cx,
+                    plan: hctx.plan,
+                    cx: hctx.cx,
                 };
-                sift_pg_base::pg::pg_try_call(|| run_maint_step_host(&mut hctx, &in_ctx)).flatten()?
+                let result = sift_pg_base::pg::pg_try_call(|| run_maint_step_host(&mut hctx, &in_ctx));
+                drop(hctx);
+                result.flatten()?
             };
             (crate::host::bindings().crt.sift_mem_release_os)((crate::host::bindings()
                 .maint
@@ -210,17 +194,12 @@ pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintCla
                     let e = &*mr.entries.add(i);
                     if (*claim).part_id == 0 || e.part_id == (*claim).part_id {
                         (*claim).part_key.raw = e.key_lo;
-                        let mut np: c_int = 0;
-                        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), e, &mut np);
-                        for j in 0..np.max(0) as usize {
-                            if (*parts.add(j)).level
-                                < crate::storage::compact::runner::pg_try::SIFT_MAX_PART_LEVEL as u8
-                            {
-                                found = true;
-                                break;
-                            }
-                        }
-                        pg_free(parts);
+                        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), &*e);
+                        found |= parts
+                            .as_deref()
+                            .unwrap_or_default()
+                            .iter()
+                            .any(|d| d.level < crate::storage::compact::runner::pg_try::SIFT_MAX_PART_LEVEL as u8);
                     }
                 }
                 pg_free(mr.entries);

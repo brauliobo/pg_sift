@@ -2,7 +2,6 @@ use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc};
-use crate::f2::storage::compact::xform::ops::{pg_dup_array, pg_dup_slice};
 use crate::f2::storage::granule::part::write_abi::{
     CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
     SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
@@ -26,6 +25,7 @@ use sift_f2_wire::page::{Crc32cHasher, PageWriter, SiftPageType};
 use sift_f2_wire::tags::SiftSecDirEntry;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::pg::{PgBox, borrow::PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CSiftPart;
@@ -310,16 +310,20 @@ unsafe fn keep_part<'a>(
 ) -> Result<PgBox<'a, CSiftPart>, SiftError> {
     let hdr = header.hdr;
     let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
-    let payload = pg_dup_array(&header.payload)?;
+    let payload = alloc_slice_current(&header.payload)?;
     // SAFETY: every duplicated array lives in the current memory context for the part's lifetime.
     let part = super::store_part(unsafe {
         CSiftPart::from_parts(sift_pg_col::host::types::CSiftPartParts {
             hdr,
             secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
-            extents: pg_dup_array(&header.extents)?,
-            pagestart: pg_dup_array(&starts.collect::<Vec<u64>>())?,
+            extents: alloc_slice_current(&header.extents)?,
+            pagestart: alloc_slice_current(&starts.collect::<Vec<u64>>())?,
             header_blk: header.block,
-            extlist_pages: pg_dup_slice(&header.extlist_pages)?,
+            extlist_pages: if header.extlist_pages.is_empty() {
+                ptr::null_mut()
+            } else {
+                alloc_slice_current(&header.extlist_pages)?
+            },
             nextlist_pages: header.extlist_pages.len() as c_int,
             inline_payload: payload.cast(),
             inline_len: header.payload.len() as u32,

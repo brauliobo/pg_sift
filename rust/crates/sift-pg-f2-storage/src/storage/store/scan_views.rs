@@ -707,16 +707,17 @@ pub(crate) unsafe fn store_scan_init_phys(p: &CSiftStorePart) -> Result<(), Sift
         Ok(())
     }
 }
-pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool, SiftError> {
+pub(crate) unsafe fn store_part_dicts_answer(
+    p: &CSiftStorePart,
+    offer: &super::scan::DictOffer<'_>,
+) -> Result<bool, SiftError> {
     unsafe {
         let pv = p.view();
         let o = pv.sv.opts;
         let Some(dict_leaves) = pv.sv.dict_leaves else {
             return Ok(false);
         };
-        if o.part_dict_sink.is_null()
-            || pv.scan.sink.function.is_none()
-            || !pv.sv.preds.is_empty()
+        if !pv.sv.preds.is_empty()
             || o.nzones != 0
             || !pv.sv.dyn_preds.is_empty()
             || !o.bridge.is_null()
@@ -778,7 +779,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
                 dicts[j].part = true;
             }
         }
-        super::op_dispatch_scan::offer_dicts(pv.scan, pv.desc, &dicts)
+        sift_pg_base::pg::pg_try_call(|| offer(pv.desc, &dicts))
     }
 }
 pub(crate) unsafe fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftError> {

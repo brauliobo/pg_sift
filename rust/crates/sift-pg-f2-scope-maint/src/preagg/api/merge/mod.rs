@@ -23,13 +23,10 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, f2c_phase_visit, sift_part_granule_dir, sift_part_open_desc,
 };
-use crate::host::{
-    sift_compact_lineage_dict_map, sift_compact_lineage_read_desc, sift_transform_preagg_corrs_free,
-    sift_transform_read_preagg_corrs,
-};
+use crate::host::{sift_compact_lineage_dict_map, sift_compact_lineage_read_desc, sift_transform_read_preagg_corrs};
 use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::preagg::dict::part_dictionary;
-use crate::shared::{CSiftCompactLineageGran, CSiftCompactLineageView, CSiftTransformPreaggCorrs, SiftPartDesc};
+use crate::shared::{CSiftCompactLineageGran, CSiftCompactLineageView, PreaggCorrsOut, SiftPartDesc};
 use core::cell::OnceCell;
 use core::ffi::{c_int, c_void};
 use core::ops::Range;
@@ -47,7 +44,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::bms_iter;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
-use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::compact::runner::xform_lineage_api::DictMapLookup;
 
 pub(crate) use global::merge_global;
 
@@ -78,14 +75,8 @@ impl<'a> MergeLineage<'a> {
         (!self.view.grans.is_null()).then(|| unsafe { opt_slice(self.view.grans, self.view.hdr.ngranules as usize) })
     }
 
-    /// The map from the codes that a source has for a column to those of the part. It is null if they are the same.
-    /// Returns `None` if a code of the source has no place in the part.
-    fn codes(&self, source: u32, leaf: c_int) -> Result<Option<*const u32>, SiftError> {
-        let (view, mut unmapped, mut ncodes) = (ptr::from_ref(self.view), false, 0);
-        // SAFETY: the view was filled.
-        let codes =
-            guard(|| unsafe { sift_compact_lineage_dict_map(view, source, leaf as u16, &mut unmapped, &mut ncodes) })?;
-        Ok(if unmapped { None } else { Some(codes) })
+    fn codes(&self, source: u32, leaf: c_int) -> DictMapLookup {
+        unsafe { sift_compact_lineage_dict_map(self.view, source, leaf as u16) }
     }
 
     /// The first granule of a source, if the granules of all sources were put behind each other.
@@ -102,7 +93,7 @@ struct PreaggMergeJob<'a> {
     lineage: MergeLineage<'a>,
     folded: FoldedDeltas<'a>,
     /// The rows that the merge dropped or changed.
-    corrections: Option<&'a CSiftTransformPreaggCorrs>,
+    corrections: Option<&'a PreaggCorrsOut>,
     previous: &'a SiftDerivedLedger,
     dir: OnceCell<&'a [CSiftGranuleDesc]>,
 }
@@ -267,8 +258,7 @@ unsafe fn merge_source(
     // SAFETY: the caller upholds the same contract, and the current context outlives the call.
     unsafe {
         let (cx, base_desc) = (McxtRef::from_raw(ptr::null_mut()), ptr::from_ref(desc).cast());
-        let ledger = ptr::from_ref(previous).cast();
-        if !guard(|| sift_compact_lineage_read_desc(&*base.rel, base_desc, part_id, ledger, &mut view))? {
+        if !guard(|| sift_compact_lineage_read_desc(&*base.rel, &*base_desc, part_id, Some(previous), &mut view))? {
             return Ok(false);
         }
         let lineage = MergeLineage::new(&view);
@@ -280,18 +270,18 @@ unsafe fn merge_source(
         let Some(folded) = FoldedDeltas::open(index.as_ptr(), spec, base.rel, base_part, &view)? else {
             return Ok(false);
         };
-        let mut stored = CSiftTransformPreaggCorrs::new_zeroed();
-        let has_corrections = guard(|| {
-            sift_col_meta_read(base.rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE != 0
-                && sift_transform_read_preagg_corrs(Some(&*base.rel), base_part.cast(), ledger, &mut stored)
-        })?;
-        let corrections = has_corrections.then_some(&stored);
+        let stored = if guard(|| sift_col_meta_read(base.rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE != 0)? {
+            sift_transform_read_preagg_corrs(&*base.rel, part.hdr().part_gen, previous)?
+        } else {
+            None
+        };
+        let corrections = stored.as_ref();
         let job = PreaggMergeJob { cubes, cx, part, lineage, folded, corrections, previous, dir: OnceCell::new() };
         let merged = job.merge(build)?;
         if merged && let Some(corrections) = corrections {
             build.ledger.corr_ack_seq = build.ledger.corr_ack_seq.max(corrections.max_seq);
         }
-        guard(|| sift_transform_preagg_corrs_free(&mut stored))?;
+
         Ok(merged)
     }
 }
@@ -341,7 +331,7 @@ fn carry_unread_columns(
         if link.flags & SIFT_DERIVED_BASE_DICT_REF != 0 {
             // SAFETY: the set belongs to the spec.
             for leaf in unsafe { bms_iter(spec.dict_leaves.cast()) } {
-                if lineage.codes(source, leaf)?.is_none_or(|codes| !codes.is_null()) {
+                if !matches!(lineage.codes(source, leaf), DictMapLookup::Identity) {
                     return Ok(false);
                 }
             }

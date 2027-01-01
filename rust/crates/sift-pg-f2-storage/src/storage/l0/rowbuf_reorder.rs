@@ -2,11 +2,10 @@ use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-pub type SiftRowDrop = unsafe fn(rb: *mut CRowBuf, r: c_int, arg: *mut c_void) -> bool;
 unsafe fn gather_array_in<T: Copy>(rb: &RowBufArrays, slot: *mut *mut T, src_start: &[u32], cnt: &[u32], total: usize) {
     let bytes = total.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
@@ -48,26 +47,18 @@ unsafe fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count
         }
     }
 }
-pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut CRowBuf, drop: Option<SiftRowDrop>, arg: *mut c_void) -> c_int {
+pub(crate) unsafe fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl FnMut(&mut CRowBuf, c_int) -> bool) {
     unsafe {
-        let Some(drop_fn) = drop else {
-            return 0;
-        };
-        if rb.is_null() {
-            return 0;
-        }
-        let n = (&*rb).rows();
-        let ncols = (&*rb).columns();
-        let ngroups = (&*rb).ngroups.max(0) as usize;
-        let mut total = if (&*rb).estart.is_null() { Vec::new() } else { vec![0u32; ncols] };
+        let n = rb.rows();
+        let ncols = rb.columns();
+        let ngroups = rb.ngroups.max(0) as usize;
+        let mut total = if rb.estart.is_null() { Vec::new() } else { vec![0u32; ncols] };
         let mut keep = 0usize;
-        let mut dropped: c_int = 0;
         for r in 0..n {
-            if drop_fn(rb, r as i32, arg) {
-                dropped += 1;
+            if drop_row(rb, r as i32) {
                 continue;
             }
-            let buf = (&mut *rb).arrays_mut();
+            let buf = rb.arrays_mut();
             for gi in 0..ngroups {
                 let (g, c0, c1, from, cnt) = {
                     let g = *buf.groups.add(gi) as usize;
@@ -101,14 +92,13 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut CRowBuf, drop: Option<SiftRowD
             }
             keep += 1;
         }
-        let buf = (&mut *rb).arrays_mut();
+        let buf = rb.arrays_mut();
         buf.n = keep as i32;
         for gi in 0..ngroups {
             let g = *buf.groups.add(gi) as usize;
             *(*buf.estart.add(g)).add(keep) = total[g];
             *buf.nelem.add(g) = total[g];
         }
-        dropped
     }
 }
 unsafe fn permute_slice<T: Copy>(
@@ -130,16 +120,13 @@ unsafe fn permute_slice<T: Copy>(
         *slot = to;
     }
 }
-pub unsafe fn sift_rowbuf_permute(rb: *mut CRowBuf, perm: *const c_int) {
+pub unsafe fn sift_rowbuf_permute(rb: &mut CRowBuf, perm_slice: &[c_int]) {
     unsafe {
-        if rb.is_null() || perm.is_null() {
-            return;
-        }
-        let buf = (&mut *rb).arrays_mut();
+        let buf = rb.arrays_mut();
         let n = buf.n.max(0) as usize;
         let cap = buf.max.max(1) as usize;
         let cx = buf.cx;
-        let perm_slice = sift_pg_base::guard::opt_slice(perm, n);
+        assert_eq!(perm_slice.len(), n);
         if !buf.estart.is_null() {
             let ngroups = buf.ngroups.max(0) as usize;
             for gi in 0..ngroups {

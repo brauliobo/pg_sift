@@ -76,7 +76,7 @@ pub(super) unsafe fn lf_attempt(
         let comb = combine_recs(sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize), recs_in)?;
         let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
-        let remapped = build_remapped_set(rm_ptr);
+        let remapped = build_remapped_set(rm_ptr.as_ref());
         let mut done = vec![false; comb.recs.len().max(1)];
         let mut work = Vec::new();
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
@@ -95,7 +95,7 @@ pub(super) unsafe fn lf_attempt(
         scan_parts_until_budget(&mut scan, c"sift del bulk lockfree part".as_ptr(), |left, d, hit, pcx| {
             let nm = hit.marks.len() as c_int;
             if nm > 0 {
-                let append = try_prepare_dv_delta(d, &hit, pcx.old)?;
+                let append = try_prepare_dv_delta(d, &hit, sift_pg_base::pg::context(pcx.old))?;
                 let mut w = LfWork { desc: *d, merged: None, append, orig_stream_len: 0, marks: nm };
                 if let Some(image) = hit.dead_rows {
                     w.orig_stream_len = image.header().stream_len;

@@ -155,113 +155,116 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<()
     vis.xc.snap = s.as_ptr();
     Ok(())
 }
-#[repr(C)]
-struct PkFetchCtx<'a> {
-    try_packed: CSiftF2PackedTry,
+struct PackedFetch<'a> {
     f: &'a FetchStateRs,
     slot: &'a sift_abi::HostSlot,
     tid: u64,
-    err: Option<SiftError>,
+    found: bool,
 }
-unsafe extern "C" fn ft_pk_hit_cb(
-    pin_p: *mut CSiftF2PartPin,
-    e: *const CSiftPartitionEntry,
-    hits: *const CSiftTidHashHit,
-    nh: c_int,
-    arg: *mut c_void,
-) -> bool {
-    unsafe {
-        let p = &mut *arg.cast::<PkFetchCtx<'_>>();
-        let f = p.f;
-        let (rel, pin) = (f.rel, &*pin_p);
-        for h in sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize) {
-            let block = h.row_idx / SIFT_ROW_PACK_ROWS;
-            let row = h.row_idx % SIFT_ROW_PACK_ROWS;
-            match crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |b| {
-                crate::row::pack_read::row_pack_holds(crate::row::pack_read::RowPackBlock::cached(b), row, p.tid)
-            }) {
-                Ok(true) => (),
-                Ok(false) => continue,
-                Err(err) => {
-                    p.err = Some(err);
-                    return true;
+impl PackedHit for PackedFetch<'_> {
+    fn found(&self) -> bool {
+        self.found
+    }
+    fn probe(
+        &mut self,
+        pin: &mut CSiftF2PartPin,
+        e: &CSiftPartitionEntry,
+        hits: &[sift_f2_part::tid_locate::TidHashHitC],
+        version: u64,
+    ) -> Result<bool, SiftError> {
+        unsafe {
+            let pin_p = ptr::from_mut(pin);
+            let f = self.f;
+            let rel = f.rel;
+            for h in hits {
+                let block = h.row_idx / SIFT_ROW_PACK_ROWS;
+                let row = h.row_idx % SIFT_ROW_PACK_ROWS;
+                if !crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |b| {
+                    crate::row::pack_read::row_pack_holds(crate::row::pack_read::RowPackBlock::cached(b), row, self.tid)
+                })? {
+                    continue;
                 }
-            }
-            let gd = &pin.granules()[h.granule_id as usize];
-            let xm = gd.min_xid as u32;
-            let mut vis = f.vis.borrow_mut();
-            let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
-                || (vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, vis.snap_xmin))
-                || ((gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
-                    && (xm < FIRST_NORMAL_XID
-                        || if vis.xc.is_mvcc {
-                            let st = sift_xid_cache_status(&mut vis.xc, xm);
-                            let cid = crate::leaf::snap_curcid_of(&*vis.snap);
-                            st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
-                        } else {
-                            sift_f2_pg_xid_nonmvcc_sees(&*vis.snap.cast(), xm, true)
-                        }));
-            let mut ver = p.try_packed.manifest_ver;
-            let res = (|| -> Result<(), SiftError> {
-                if !ins {
-                    return Ok(());
-                }
-                let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    sift_r3_pin_dv_granule(sift_pg_base::pg::held(vis.rel), pin_p.cast(), h.granule_id, output)
-                })?;
-                if !dvg.is_null() {
-                    return Ok(());
-                }
-                let pd = pend_dead_res(&mut vis, &*e, 0, p.tid)?;
-                drop(vis);
-                if pd || !entry_current_inner(&*rel, e.cast(), ver, &mut ver)? {
-                    return Ok(());
-                }
-                let gb: *mut c_void = if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                    sift_rs_f2_gcache_get(&*rel, &*f.store, pin, h.granule_id)?.as_ptr().cast()
-                } else {
-                    ptr::null_mut()
-                };
-                let inner = (|| -> Result<(), SiftError> {
-                    let mut gm = ptr::null();
-                    let ok_cd = if gb.is_null() {
-                        true
-                    } else {
-                        let mut ok = false;
-                        (sift_rs_col_delta_scan_point(f.delta.cast(), e.cast(), gb, ver, &mut gm, &mut ok))?;
-                        ok
-                    };
-                    if ok_cd {
-                        crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |blk| {
-                            let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
-                            sift_rs_f2_slot_store_packed(
-                                SlotStoreTarget { slot: p.slot, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
-                                SlotDeltaCtx { gb, map: pm, gm },
-                                PackedRowSource {
-                                    pin: pin_p.cast(),
-                                    granule_id: h.granule_id,
-                                    row: (u64::from(h.row_idx) - gd.row_base) as u16,
-                                    blk: blk.as_ptr().cast(),
-                                    blk_row: row,
-                                    tid: p.tid,
-                                },
-                            )
-                        })?;
-                        p.try_packed.found = true;
+                let gd = &pin.granules()[h.granule_id as usize];
+                let xm = gd.min_xid as u32;
+                let mut vis = f.vis.borrow_mut();
+                let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0
+                    || (vis.snap_xmin != 0 && sift_vis_part_inserts_settled(&pin.desc, vis.snap_xmin))
+                    || ((gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
+                        && (xm < FIRST_NORMAL_XID
+                            || if vis.xc.is_mvcc {
+                                let st = sift_xid_cache_status(&mut vis.xc, xm);
+                                let cid = crate::leaf::snap_curcid_of(&*vis.snap);
+                                st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
+                            } else {
+                                sift_f2_pg_xid_nonmvcc_sees(&*vis.snap.cast(), xm, true)
+                            }));
+                let mut ver = version;
+                let res = (|| -> Result<(), SiftError> {
+                    if !ins {
+                        return Ok(());
                     }
-                    Ok(())
+                    let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
+                        sift_r3_pin_dv_granule(sift_pg_base::pg::held(vis.rel), pin_p.cast(), h.granule_id, output)
+                    })?;
+                    if !dvg.is_null() {
+                        return Ok(());
+                    }
+                    let pd = pend_dead_res(&mut vis, e, 0, self.tid)?;
+                    drop(vis);
+                    if pd || !entry_current_inner(&*rel, ptr::from_ref(e).cast(), ver, &mut ver)? {
+                        return Ok(());
+                    }
+                    let gb: *mut c_void = if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+                        sift_rs_f2_gcache_get(&*rel, &*f.store, pin, h.granule_id)?.as_ptr().cast()
+                    } else {
+                        ptr::null_mut()
+                    };
+                    let inner = (|| -> Result<(), SiftError> {
+                        let mut gm = ptr::null();
+                        let ok_cd = if gb.is_null() {
+                            true
+                        } else {
+                            let mut ok = false;
+                            (sift_rs_col_delta_scan_point(
+                                f.delta.cast(),
+                                ptr::from_ref(e).cast(),
+                                gb,
+                                ver,
+                                &mut gm,
+                                &mut ok,
+                            ))?;
+                            ok
+                        };
+                        if ok_cd {
+                            crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |blk| {
+                                let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
+                                sift_rs_f2_slot_store_packed(
+                                    SlotStoreTarget { slot: self.slot, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
+                                    SlotDeltaCtx { gb, map: pm, gm },
+                                    PackedRowSource {
+                                        pin: pin_p.cast(),
+                                        granule_id: h.granule_id,
+                                        row: (u64::from(h.row_idx) - gd.row_base) as u16,
+                                        blk: blk.as_ptr().cast(),
+                                        blk_row: row,
+                                        tid: self.tid,
+                                    },
+                                )
+                            })?;
+                            self.found = true;
+                        }
+                        Ok(())
+                    })();
+                    if !gb.is_null() {
+                        sift_f2_gbuf_unref(gb);
+                    }
+                    inner
                 })();
-                if !gb.is_null() {
-                    sift_f2_gbuf_unref(gb);
-                }
-                inner
-            })();
-            if let Err(err) = res {
-                p.err = Some(err);
+                res?;
+                return Ok(true);
             }
-            return true;
+            Ok(false)
         }
-        false
     }
 }
 fn ft_attempt(
@@ -301,32 +304,15 @@ fn ft_attempt(
                 return Ok(-1);
             }
         } else {
-            let mut pk = PkFetchCtx {
-                try_packed: CSiftF2PackedTry {
-                    hit: if stype == SNAPSHOT_MVCC { (ft_pk_hit_cb as *const u8).cast() } else { ptr::null() },
-                    arg: ptr::null_mut(),
-                    manifest_ver: 0,
-                    found: false,
-                    _pad: [0; 7],
-                },
-                f,
-                slot: sl,
-                tid,
-                err: None,
-            };
-            pk.try_packed.arg = ptr::from_mut(&mut pk).cast();
+            let mut pk = PackedFetch { f, slot: sl, tid, found: false };
             let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
             let (mut lver, mut wait) = (0u64, false);
             let mut store = &*f.store;
-            let packed = (stype == SNAPSHOT_MVCC).then_some(&mut pk.try_packed);
+            let packed = (stype == SNAPSHOT_MVCC).then_some(&mut pk as &mut dyn PackedHit);
             let found =
                 locate_visible_res(&*rel, &mut store, tid, &f.vis, f.held, &mut loc, (&mut lver, &mut wait, packed))?;
-            let packed_found = pk.try_packed.found;
-            let packed_error = pk.err;
+            let packed_found = pk.found;
             f.store = ptr::from_ref(store).cast_mut();
-            if let Some(e) = packed_error {
-                return Err(e);
-            }
             if !found {
                 return Ok(0);
             }

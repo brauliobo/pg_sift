@@ -46,7 +46,7 @@ impl RewriteBatch {
         raw.cut = table.cut()?;
         raw.horizon = horizon;
         // SAFETY: the batch keeps its address and its entry until it ends.
-        guard(|| unsafe { sift_compact_batch_begin(&raw mut *raw, version) })?;
+        guard(|| unsafe { sift_compact_batch_begin(&mut raw, version) })?;
         Ok(Self { raw, entry, horizon })
     }
 
@@ -99,7 +99,7 @@ impl RewriteBatch {
 
     fn publish(&mut self) -> Result<bool, PgError> {
         // SAFETY: the batch is open.
-        Ok(guard(|| unsafe { sift_compact_batch_publish(&raw mut *self.raw) })??)
+        Ok(guard(|| unsafe { sift_compact_batch_publish(&mut self.raw) })??)
     }
 
     /// Frees what the batch holds. A cancel must not stop this halfway.
@@ -107,7 +107,7 @@ impl RewriteBatch {
         // SAFETY: the batch is open, and nothing uses it any more.
         guard(|| unsafe {
             pg::InterruptHoldoffCount += 1;
-            sift_compact_batch_end(&raw mut *self.raw);
+            sift_compact_batch_end(&mut self.raw);
             pg::InterruptHoldoffCount -= 1;
         })
     }

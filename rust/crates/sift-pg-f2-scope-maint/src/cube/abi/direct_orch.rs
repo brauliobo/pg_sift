@@ -330,7 +330,13 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep<'a>(
                     if i > 0 {
                         cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
                     }
-                    crate::host::sift_rdep_add_i64(rb, sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER, 0, cur_mem, pi);
+                    crate::host::sift_rdep_add_i64(
+                        Some(rb),
+                        sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
+                        0,
+                        cur_mem,
+                        pi,
+                    );
                     if !crate::f2::cube::mpost::serialize::sift_f2a_mpost_skip_gran_list(&mut cur, wr.use_v2) {
                         break;
                     }

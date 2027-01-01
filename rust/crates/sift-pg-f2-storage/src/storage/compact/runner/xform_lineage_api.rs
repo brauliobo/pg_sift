@@ -1,15 +1,13 @@
-use crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT;
 use crate::f2::storage::abi::base::sift_f2d_part_section;
-use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::digest::sift_col_lineage_write_allowed;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::lineage::{sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat};
-use crate::f2::storage::compact::skip::sift_rs_xform_capture_generic;
 use crate::f2::storage::compact::xform::batch::{sift_rs_lineage_read_part_sections, sift_transform_draft_free};
 use crate::f2::storage::compact::xform::capture::{
     sift_rs_granule_state_build_full, sift_rs_lineage_build_from_inputs, sift_rs_xform_capture_draft_direct,
     sift_rs_xform_collect_inline_inputs,
 };
+use crate::f2::storage::compact::xform::draft::write_draft_build_out;
 use crate::f2::storage::compact::xform::draft::{
     CSiftTransformDraft, sift_rs_xform_draft_add_folds, sift_rs_xform_draft_clone,
 };
@@ -18,14 +16,19 @@ use crate::f2::storage::compact::xform::resolve::{sift_transform_resolve_preagg,
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::format_exports::sift_part_open;
 use crate::host::CSiftLineageFoldBuf;
+use crate::host::SiftDerivedLedger;
+use crate::storage::abi::PartViewRef;
 use crate::storage::compact::CompactFold;
 use crate::storage::compact::runner::xform_log_api::{
     sift_transform_encode_inline, sift_transform_read_root, sift_transform_root_free,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+pub use sift_f2_compact::lineage_codec::DictMapLookup;
+use sift_f2_compact::skip_splice::{GenericDraftPartIn, capture_generic_draft_parts};
+use sift_f2_compact::xform_draft::DraftBuildOut;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -48,99 +51,44 @@ pub(crate) fn sift_xform_pg_visit(tag: c_int) {
 use crate::f2::storage::compact::runner::f2cv_op::{sift_transform_has_preagg, sift_transform_preagg_caps};
 use crate::f2::storage::compact::xform::capture::Sources;
 
-fn hybrid_sources<'a>(h: &'a CSiftHybridCtx<'_>) -> Sources<'a> {
+pub(crate) fn hybrid_sources<'a>(h: &'a CSiftHybridCtx<'_>) -> Sources<'a> {
     Sources::Hybrid(&h.in_parts, &h.dp)
 }
 
 use crate::storage::compact::runner::pg_leaves::{sift_f2c_fold_vtable, sift_xform_pg_meta_compat_has_lineage};
-#[inline]
-unsafe fn lineage_gmap_is_concat_c(v: *const CSiftCompactLineageView) -> bool {
-    unsafe { pg_global::result_out(false, |ok| sift_rs_lineage_gmap_is_concat(v, ok)) }
-}
-pub unsafe fn sift_compact_lineage_build_hybrid(
-    hx: &CSiftHybridCtx<'_>,
-    grans: &[CSiftHybridOutGran],
-    nrows: u64,
-    concat: bool,
-    res: *const CSiftCompactResult,
-    len_out: &mut u64,
-) -> *mut c_void {
-    unsafe {
-        sift_xform_pg_visit(0);
-        *len_out = 0;
-        let h = hx;
-        if h.in_parts.is_empty() || !sift_transform_has_preagg(h.rel) {
-            return ptr::null_mut();
-        }
-        sift_xform_pg_visit(1);
-        let all_settled_ok = (*res).aborted_dropped == 0 && h.single_out;
-        pg_result_out(h.rel.as_ptr(), ptr::null_mut::<u8>(), |out| {
-            sift_rs_lineage_build_from_inputs(
-                h.rel,
-                h.spec,
-                hybrid_sources(h),
-                h.fold,
-                all_settled_ok,
-                concat,
-                grans,
-                nrows,
-                out,
-                len_out,
-            )
-        })
-        .cast()
-    }
-}
-
-pub(crate) unsafe fn sift_compact_lineage_build_full(
+pub(crate) unsafe fn build_lineage<'a>(
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     whole_parts: bool,
     concat: bool,
-    out_nrows: u64,
-    len_out: &mut u64,
-) -> *mut c_void {
+    grans: &[CSiftHybridOutGran],
+    nrows: u64,
+) -> &'a [u8] {
     unsafe {
-        sift_xform_pg_visit(2);
-        *len_out = 0;
+        sift_xform_pg_visit(if matches!(sources, Sources::Hybrid(..)) { 0 } else { 2 });
         if sources.len() == 0 || !sift_transform_has_preagg(rel) {
-            return ptr::null_mut();
+            return &[];
         }
         sift_xform_pg_visit(1);
-        pg_result_out(rel.as_ptr(), ptr::null_mut::<u8>(), |out| {
-            sift_rs_lineage_build_from_inputs(
-                rel,
-                spec,
-                sources,
-                fold,
-                whole_parts,
-                concat,
-                &[],
-                out_nrows,
-                out,
-                len_out,
-            )
+        pg_result_out(rel.as_ptr(), &[][..], |out| {
+            *out = sift_rs_lineage_build_from_inputs(rel, spec, sources, fold, whole_parts, concat, grans, nrows)?;
+            Ok(())
         })
-        .cast()
     }
 }
 pub unsafe fn sift_transform_folded_bloom_cut(rel: &HostRel, fold: CompactFold, delta_cut: &mut u64) -> u64 {
     unsafe {
         sift_xform_pg_visit(27);
         *delta_cut = 0;
-        let vt = sift_f2c_fold_vtable();
-        if fold.is_none() || vt.is_null() {
-            return 0;
-        }
-        let v = &*vt;
+        let (Some(v), Some(state)) = (sift_f2c_fold_vtable(), fold.0) else { return 0 };
         if let Some(fw) = v.folded_watermark {
-            *delta_cut = fw(fold.as_ptr());
+            *delta_cut = fw(state.as_ptr().cast());
         }
         let mut bloom = 0u64;
         if let Some(fl) = v.folded_leaves {
-            let leaves = fl(fold.as_ptr());
+            let leaves = fl(state.as_ptr().cast());
             let store = sift_f2_store_open(rel.as_ptr());
             if !leaves.is_null() && !store.is_null() {
                 for c in 0..(*store).ncols {
@@ -153,69 +101,58 @@ pub unsafe fn sift_transform_folded_bloom_cut(rel: &HostRel, fold: CompactFold, 
         bloom
     }
 }
-pub(crate) unsafe fn sift_compact_granule_state_build(
+pub(crate) unsafe fn sift_compact_granule_state_build<'a>(
     rel: &HostRel,
     sources: Sources<'_>,
     fold: CompactFold,
-    len_out: *mut u64,
-) -> *mut c_void {
+) -> &'a [u8] {
     unsafe {
+        if matches!(sources, Sources::Hybrid(..)) {
+            sift_xform_pg_visit(4);
+        }
         sift_xform_pg_visit(3);
-        *len_out = 0;
-        let vt = sift_f2c_fold_vtable();
         if sources.len() == 0
             || fold.is_none()
-            || vt.is_null()
-            || (*vt).folded_granule_state.is_none()
+            || sift_f2c_fold_vtable().and_then(|v| v.folded_granule_state).is_none()
             || !sift_transform_has_preagg(rel)
         {
-            return ptr::null_mut();
+            return &[];
         }
-        pg_result_out(rel.as_ptr(), ptr::null_mut(), |sec| {
-            sift_rs_granule_state_build_full(rel, sources, fold, sec, len_out)
+        pg_result_out(rel.as_ptr(), &[][..], |out| {
+            *out = sift_rs_granule_state_build_full(rel, sources, fold)?;
+            Ok(())
         })
-    }
-}
-pub unsafe fn sift_compact_granule_state_build_hybrid(hx: &CSiftHybridCtx<'_>, len_out: &mut u64) -> *mut c_void {
-    unsafe {
-        sift_xform_pg_visit(4);
-        let h = hx;
-        sift_compact_granule_state_build(h.rel, hybrid_sources(h), h.fold, len_out)
     }
 }
 pub unsafe fn sift_compact_lineage_read_desc(
     rel: &HostRel,
-    desc: *const CSiftPartDesc,
+    desc: &CSiftPartDesc,
     part_id: u32,
-    previous: *const c_void,
-    out: *mut CSiftCompactLineageView,
+    previous: Option<&SiftDerivedLedger>,
+    out: &mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
         *out = FromZeros::new_zeroed();
         if sift_transform_resolve_preagg_desc(rel, desc, previous, out) {
-            if lineage_gmap_is_concat_c(out) {
-                (*out).hdr.flags |= u32::from(SIFT_CLNG_GRANULE_CONCAT);
-            }
+            out.mark_concat();
             return true;
         }
-        let part = sift_part_open_desc(rel.as_ptr(), desc.cast(), part_id);
+        let part = sift_part_open_desc(rel.as_ptr(), ptr::from_ref(desc).cast(), part_id);
+        let Some(part) = PartViewRef::from_ptr(part) else { return false };
         sift_compact_lineage_read_for_ledger(rel, part, previous, out)
     }
 }
 pub unsafe fn sift_compact_lineage_read_for_ledger(
     rel: &HostRel,
-    part: *const CSiftPart,
-    previous: *const c_void,
-    out: *mut CSiftCompactLineageView,
+    part: PartViewRef<'_>,
+    previous: Option<&SiftDerivedLedger>,
+    out: &mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
         sift_xform_pg_visit(5);
         *out = FromZeros::new_zeroed();
-        let Some(part) = crate::storage::abi::PartViewRef::from_ptr(part) else { return false };
         if sift_transform_resolve_preagg(rel, part, previous, out) {
-            if lineage_gmap_is_concat_c(out) {
-                (*out).hdr.flags |= u32::from(SIFT_CLNG_GRANULE_CONCAT);
-            }
+            out.mark_concat();
             return true;
         }
         pg_result_out(rel.as_ptr(), false, |ok| sift_rs_lineage_read_part_sections(rel, part, out, ok))
@@ -225,7 +162,7 @@ pub unsafe fn sift_compact_lineage_read_for_ledger(
 ///
 /// # Safety
 /// `rel` is open, and `part` is an open part of it.
-pub unsafe fn sift_compact_lineage_source_gens(rel: &HostRel, part: *const CSiftPart) -> Result<Vec<u64>, SiftError> {
+pub unsafe fn sift_compact_lineage_source_gens(rel: &HostRel, part: PartViewRef<'_>) -> Result<Vec<u64>, SiftError> {
     sift_xform_pg_visit(6);
     // SAFETY: the caller upholds the same contract, and the view stays in the current context.
     unsafe {
@@ -233,32 +170,22 @@ pub unsafe fn sift_compact_lineage_source_gens(rel: &HostRel, part: *const CSift
             return Ok(gens);
         }
         let mut view: CSiftCompactLineageView = FromZeros::new_zeroed();
-        if !guard(|| sift_compact_lineage_read_for_ledger(rel, part, ptr::null(), &mut view))? {
+        if !guard(|| sift_compact_lineage_read_for_ledger(rel, part, None, &mut view))? {
             return Ok(Vec::new());
         }
         Ok(opt_slice(view.sources, view.hdr.nsources as usize).iter().map(|source| source.src_gen).collect())
     }
 }
-pub unsafe fn sift_compact_lineage_dict_map(
-    v: *const CSiftCompactLineageView,
-    src_idx: u32,
-    leaf: u16,
-    unmapped: *mut bool,
-    ncodes: *mut u32,
-) -> *const u32 {
-    unsafe {
-        sift_xform_pg_visit(7);
-        pg_global::result_out(ptr::null(), |codes_ptr| {
-            sift_rs_lineage_dict_map(v, src_idx, leaf, unmapped, ncodes, codes_ptr)
-        })
-    }
+pub unsafe fn sift_compact_lineage_dict_map(view: &CSiftCompactLineageView, src_idx: u32, leaf: u16) -> DictMapLookup {
+    sift_xform_pg_visit(7);
+    unsafe { view.dict_map(src_idx, leaf) }
 }
 
 unsafe fn capture_draft_core(
-    d: *mut CSiftTransformDraft,
+    d: &mut CSiftTransformDraft,
     rel: &HostRel,
     part_id: u64,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     all_settled_ok: bool,
@@ -268,9 +195,8 @@ unsafe fn capture_draft_core(
     out_desc: &CSiftPartDesc,
     out_nrows: u64,
 ) {
-    let mut want_dicts = false;
     unsafe {
-        sift_transform_preagg_caps(rel, &mut want_dicts, ptr::null_mut());
+        let want_dicts = sift_transform_preagg_caps(rel).need_str_dicts;
         sift_transform_draft_free(d);
         if sources.len() == 0 {
             return;
@@ -298,7 +224,7 @@ unsafe fn capture_draft_core(
 }
 
 pub unsafe fn sift_transform_draft_capture_hybrid(
-    d: *mut CSiftTransformDraft,
+    d: &mut CSiftTransformDraft,
     hx: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     nrows: u64,
@@ -327,9 +253,9 @@ pub unsafe fn sift_transform_draft_capture_hybrid(
 }
 
 pub(crate) unsafe fn sift_transform_draft_capture_full(
-    d: *mut CSiftTransformDraft,
+    d: &mut CSiftTransformDraft,
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     whole_parts: bool,
@@ -343,125 +269,115 @@ pub(crate) unsafe fn sift_transform_draft_capture_full(
     }
 }
 
-pub(crate) unsafe fn sift_transform_capture_inline_full(
-    d: *mut CSiftTransformDraft,
-    cx: *mut HostMemCtx,
+pub(crate) unsafe fn sift_transform_capture_inline_full<'a>(
+    d: &mut CSiftTransformDraft,
+    cx: &HostMemCtx,
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     whole_parts: bool,
     concat: bool,
     part_gen: u64,
     out_nrows: u64,
-    len_out: &mut u64,
-) -> *mut c_void {
+) -> &'a [u8] {
     unsafe {
         let grow = sift_f2d_granule_rows();
         let ng = if out_nrows > 0 { out_nrows.div_ceil(grow) as u32 } else { 0 };
         let mut tmp: CSiftPartDesc = FromZeros::new_zeroed();
         tmp.part_gen = part_gen;
         tmp.ngranules = ng;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         sift_transform_draft_capture_full(d, rel, spec, sources, fold, whole_parts, concat, &tmp, out_nrows);
         drop(_mcxt);
-        let mut granule_only = false;
-        sift_transform_preagg_caps(rel, ptr::null_mut(), &mut granule_only);
-        if granule_only && ((*d).flags & SIFT_XFORM_F_EXACT_RUNS) == 0 {
-            (*d).embedded = true;
-            *len_out = 0;
-            return ptr::null_mut();
+        let granule_only = sift_transform_preagg_caps(rel).granule_only;
+        if granule_only && (d.flags & SIFT_XFORM_F_EXACT_RUNS) == 0 {
+            d.embedded = true;
+            return &[];
         }
-        sift_transform_encode_inline(d, ng, len_out)
+        sift_transform_encode_inline(d, ng)
     }
 }
-pub unsafe fn sift_transform_draft_add_folds(d: *mut CSiftTransformDraft, fold_buf: *const CSiftLineageFoldBuf) {
-    unsafe {
-        sift_xform_pg_visit(11);
-        if d.is_null() || fold_buf.is_null() {
-            return;
+pub unsafe fn sift_transform_draft_add_folds(d: &mut CSiftTransformDraft, fold_buf: Option<&CSiftLineageFoldBuf>) {
+    sift_xform_pg_visit(11);
+    if let Some(fb) = fold_buf {
+        unsafe {
+            pg_global::result(|| sift_rs_xform_draft_add_folds(d, fb));
         }
-        let fb = &*fold_buf;
-        pg_global::result(|| sift_rs_xform_draft_add_folds(d, fb.rows, fb.n, fb.ndel, fb.nupd, fb.overflow));
     }
 }
+
 #[derive(Debug)]
-pub struct SiftTransformDraftCaptureGenericArgs {
-    pub d: *mut CSiftTransformDraft,
-    pub rel: *mut HostRel,
+pub struct SiftTransformDraftCaptureGenericArgs<'a, I> {
+    pub d: &'a mut CSiftTransformDraft,
+    pub rel: &'a HostRel,
     pub part_id: u64,
-    pub inputs: *const c_char,
-    pub stride: usize,
-    pub nold: c_int,
-    pub outputs: *const CSiftPartDesc,
-    pub nnew: c_int,
+    pub inputs: I,
+    pub outputs: &'a [CSiftPartDesc],
     pub pure_granule_order: bool,
     pub dead_dropped: u64,
     pub aborted_dropped: u64,
     pub folded_deltas: bool,
-    pub fold_buf: *const CSiftLineageFoldBuf,
+    pub fold_buf: Option<&'a CSiftLineageFoldBuf>,
 }
-pub unsafe fn sift_transform_draft_capture_generic(
-    SiftTransformDraftCaptureGenericArgs {
-        d,
-        rel,
-        part_id,
-        inputs,
-        stride,
-        nold,
-        outputs,
-        nnew,
-        pure_granule_order,
-        dead_dropped,
-        aborted_dropped,
-        folded_deltas,
-        fold_buf,
-    }: SiftTransformDraftCaptureGenericArgs,
+
+fn draft_part(d: &CSiftPartDesc) -> GenericDraftPartIn {
+    GenericDraftPartIn {
+        part_gen: d.part_gen,
+        nrows: d.nrows,
+        ndead: d.ndead,
+        dv_gen: d.dv_gen,
+        ngranules: d.ngranules,
+        dv_settled: d.dv_blk != INVALID_BLOCK_NUMBER
+            && u32::from(d.flags) & sift_abi::format::SIFT_PART_FLAG_DV_SETTLED != 0,
+        key_lo: d.key_lo,
+    }
+}
+
+pub unsafe fn sift_transform_draft_capture_generic<'a>(
+    args: SiftTransformDraftCaptureGenericArgs<'_, impl Iterator<Item = &'a CSiftPartDesc>>,
 ) {
     unsafe {
         sift_xform_pg_visit(12);
-        sift_transform_draft_free(d);
-        if nold <= 0 {
+        sift_transform_draft_free(args.d);
+        let mut inputs = args.inputs.peekable();
+        if inputs.peek().is_none() {
             return;
         }
-        let dr = &mut *d;
-        dr.populated = true;
-        dr.part_id = part_id;
-        dr.nsrc = nold as u32;
-        dr.nout = nnew as u32;
-        pg_result(rel, || {
-            sift_rs_xform_capture_generic(
-                inputs.cast(),
-                stride,
-                nold,
-                outputs.cast(),
-                nnew,
-                pure_granule_order,
-                dead_dropped,
-                aborted_dropped,
-                folded_deltas,
-                &mut dr.flags,
-                (&raw mut dr.srcs).cast(),
-                (&raw mut dr.outs).cast(),
-                (&raw mut dr.runs).cast(),
-                &mut dr.nruns,
-            )
+        pg_result(args.rel.as_ptr(), || {
+            let parts = capture_generic_draft_parts(
+                &inputs.map(draft_part).collect::<Vec<_>>(),
+                &args.outputs.iter().map(draft_part).collect::<Vec<_>>(),
+                args.pure_granule_order,
+                args.dead_dropped,
+                args.aborted_dropped,
+                args.folded_deltas,
+            );
+            let built = DraftBuildOut {
+                flags: parts.flags,
+                srcs: parts.srcs,
+                outs: parts.outs,
+                runs: parts.runs,
+                ..Default::default()
+            };
+            write_draft_build_out(args.d, args.part_id, &built)
         });
-        sift_transform_draft_add_folds(d, fold_buf);
+        sift_transform_draft_add_folds(args.d, args.fold_buf);
     }
 }
 pub unsafe fn sift_transform_draft_clone(src: &CSiftTransformDraft) -> CSiftTransformDraft {
     unsafe {
         sift_xform_pg_visit(13);
-        pg_global::result_out(FromZeros::new_zeroed(), |dst| sift_rs_xform_draft_clone(src, dst))
+        pg_global::result_out(FromZeros::new_zeroed(), |dst| {
+            *dst = sift_rs_xform_draft_clone(src)?;
+            Ok(())
+        })
     }
 }
-pub unsafe fn sift_transform_inline_ok(
+pub unsafe fn sift_transform_inline_ok<'a>(
     rel: &HostRel,
     need_bridge: bool,
-    inputs: *const c_char,
-    stride: usize,
-    nold: c_int,
+    inputs: impl Iterator<Item = &'a CSiftPartDesc>,
 ) -> bool {
     unsafe {
         sift_xform_pg_visit(14);
@@ -472,8 +388,7 @@ pub unsafe fn sift_transform_inline_ok(
         if sift_xform_pg_meta_compat_has_lineage(rel, &mut compat) || (compat & SIFT_F24_LOGICAL_LINEAGE) != 0 {
             return false;
         }
-        for i in 0..nold.max(0) as usize {
-            let d = &*inputs.add(i * stride).cast::<CSiftPartDesc>();
+        for d in inputs {
             if d.header_blk != INVALID_BLOCK_NUMBER {
                 let p = sift_part_open(rel.as_ptr(), d.header_blk, d.part_gen, 0);
                 if !sift_f2d_part_section(p, SEC_TRANSFORM_EVENT).is_null() {
@@ -484,28 +399,18 @@ pub unsafe fn sift_transform_inline_ok(
         true
     }
 }
-pub unsafe fn sift_transform_collect_inline_inputs(
+pub unsafe fn sift_transform_collect_inline_inputs<'a>(
     rel: &HostRel,
-    inputs: *const c_char,
-    stride: usize,
-    nold: c_int,
-    out_drafts: &mut *mut CSiftTransformDraft,
-) -> c_int {
+    inputs: impl Iterator<Item = &'a CSiftPartDesc>,
+) -> Vec<CSiftTransformDraft> {
     unsafe {
         sift_xform_pg_visit(15);
         let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
         let has_root = sift_transform_read_root(rel.as_ptr(), &mut rv);
         let (out_idx, nout_idx) = if has_root { (rv.out_idx, rv.dir_hdr.nout_idx) } else { (ptr::null(), 0) };
-        let n = pg_result_out(rel.as_ptr(), 0, |n_out| {
-            sift_rs_xform_collect_inline_inputs(
-                rel,
-                inputs,
-                stride,
-                nold,
-                opt_slice(out_idx, nout_idx as usize),
-                out_drafts,
-                n_out,
-            )
+        let n = pg_result_out(rel.as_ptr(), Vec::new(), |out| {
+            *out = sift_rs_xform_collect_inline_inputs(rel, inputs, opt_slice(out_idx, nout_idx as usize))?;
+            Ok(())
         });
         sift_transform_root_free(&mut rv);
         n

@@ -274,39 +274,25 @@ pub unsafe extern "C" fn sift_aux_check(
     unsafe {
         let part = &*p;
         let bytes = sec.cast::<u8>();
+        let section = opt_slice(bytes, len as usize);
         match tag {
             SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG | SEC_RANGE_ZONES
             | SEC_VARIANT_EXC | SEC_POINT => {
                 let pc = aux_part_c(part);
-                sift_f2rs_aux_check_builtin(
-                    &pc,
-                    tag,
-                    sift_pg_base::guard::opt_slice(bytes, len as usize),
-                    len,
-                    Some(&AUX_HOOKS),
-                )
+                sift_f2rs_aux_check_builtin(&pc, tag, section, len, Some(&AUX_HOOKS))
             }
             SEC_PREAGG_CELL_COUNTS => {
                 let ok = sift_preagg_cell_counts_validate(sec.cast(), len, ptr::null_mut(), 0);
                 if ok { ptr::null() } else { c"preagg cell counts section is malformed".as_ptr() }
             }
             SEC_DERIVED_LIST => {
-                let mut h = [0u8; 168];
+                let mut h = sift_pg_f2_storage::storage::lookup::raw_map::CDerivedListHdr::default();
                 let mut dict: [CPartDict; 2] = FromZeros::new_zeroed();
                 {
-                    let err = sift_derived_list_decode(
-                        sec,
-                        len,
-                        c_int::from(part.ncols),
-                        &mut h,
-                        (&raw mut dict).cast::<CPartDict>(),
-                    );
-                    if !err.is_null() {
-                        return err;
+                    if let Err(why) = sift_derived_list_decode(section, c_int::from(part.ncols), &mut h, &mut dict) {
+                        return why.as_ptr();
                     }
-                    let n_out = u16::from_ne_bytes([h[106], h[107]]);
-                    let preagg_off = u32::from_ne_bytes([h[156], h[157], h[158], h[159]]);
-                    let preagg_len = u32::from_ne_bytes([h[160], h[161], h[162], h[163]]);
+                    let (preagg_off, preagg_len, n_out) = (h.preagg_off, h.preagg_len, h.n_out);
                     check_derived_preagg(
                         part,
                         bytes,
@@ -344,7 +330,7 @@ pub unsafe extern "C" fn sift_aux_check(
             }
             SEC_LOOKUP_ROUTE => sift_lookup_route_validate(sec, len),
             SEC_GRANULE_TSTRIDE => {
-                let slice = opt_slice(bytes, len as usize);
+                let slice = section;
                 check_tstride(slice, part.ngranules).map_or(ptr::null(), CStr::as_ptr)
             }
             SEC_KEY_MARKS => {

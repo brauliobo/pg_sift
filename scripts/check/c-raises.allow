@@ -359,7 +359,6 @@ sift_curl_c_setopt
 sift_distinct_decimal
 sift_distinct_varlena
 sift_distinct_wire
-sift_dv_write_streams
 sift_explain_aggregates
 sift_explain_group_stats
 sift_explain_member

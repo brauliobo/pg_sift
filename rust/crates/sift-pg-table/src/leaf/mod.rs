@@ -80,18 +80,16 @@ pub struct CSiftTblF2ExtraPrefix {
 sift_pg_base::from_zeros!(CSiftTblF2ExtraPrefix);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, pool) == 0);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, initialized) == 40);
-/// Mirror of `SiftF2PackedTry` (`src/table/f2/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PackedTry {
-    pub hit: *const c_void,
-    pub arg: *mut c_void,
-    pub manifest_ver: u64,
-    pub found: bool,
-    pub _pad: [u8; 7],
+pub trait PackedHit {
+    fn probe(
+        &mut self,
+        pin: &mut crate::types::CSiftF2PartPin,
+        entry: &crate::types::CSiftPartitionEntry,
+        hits: &[sift_f2_part::tid_locate::TidHashHitC],
+        version: u64,
+    ) -> Result<bool, sift_host::SiftError>;
+    fn found(&self) -> bool;
 }
-const _: () = assert!(core::mem::size_of::<CSiftF2PackedTry>() == 32);
-const _: () = assert!(offset_of!(CSiftF2PackedTry, found) == 24);
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`).
 pub use crate::types::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);

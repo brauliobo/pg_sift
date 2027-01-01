@@ -435,7 +435,12 @@ unsafe fn merge_projection(
     let mut lin = <CSiftCompactLineageView as sift_pg_base::zero::FromZeros>::new_zeroed();
     unsafe {
         let part = sift_r3_part_open_desc(&*base.rel, &*(&raw const src.part).cast(), src.part_id)?.into_raw();
-        if !sift_compact_lineage_read_for_ledger(&*base.rel, part, ptr::from_ref(prev).cast(), &mut lin) {
+        if !sift_compact_lineage_read_for_ledger(
+            &*base.rel,
+            crate::storage::part::base::api::open_part(part)?,
+            Some(prev),
+            &mut lin,
+        ) {
             return Ok(false);
         }
     }

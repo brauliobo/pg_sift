@@ -31,12 +31,12 @@ use crate::leaf::mvcc::{RowDeletes, locate_visible_res, pend_dead_res, row_vis_r
 pub use crate::leaf::slot_fetch::fetch::*;
 pub use crate::leaf::slot_fetch::ops::*;
 use crate::leaf::{
-    CSiftF2PackedTry, FIRST_NORMAL_XID, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF,
-    active_snap_state, cur_xid_sub_trigs, datum_copy_for_slot, datum_from_bytes, datum_from_f8, datum_from_int,
-    global_vis_test_for, granule_exc_payload, hold_location, lazy_granule_load, numeric_exception, sift_f2_pg_point,
-    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees, slot_getattr, slot_inspect,
-    slot_mark_nonempty, slot_set_nvalid, slot_set_tid, slot_store_virtual_tuple, slot_virtual_clear,
-    slot_virtual_getsysattr, slot_virtual_materialize, snap_details, snapshot_any, with_manifest_publish_shared,
+    FIRST_NORMAL_XID, PackedHit, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, active_snap_state,
+    cur_xid_sub_trigs, datum_copy_for_slot, datum_from_bytes, datum_from_f8, datum_from_int, global_vis_test_for,
+    granule_exc_payload, hold_location, lazy_granule_load, numeric_exception, sift_f2_pg_point, sift_f2_pg_top_xact_cx,
+    sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees, slot_getattr, slot_inspect, slot_mark_nonempty, slot_set_nvalid,
+    slot_set_tid, slot_store_virtual_tuple, slot_virtual_clear, slot_virtual_getsysattr, slot_virtual_materialize,
+    snap_details, snapshot_any, with_manifest_publish_shared,
 };
 use crate::row::orch::{sift_row_dead_to_all, sift_row_sysattr_read};
 use crate::row::pack_read::sift_row_pack_cell;
@@ -80,11 +80,6 @@ struct CSiftF2Cell {
     _pad2: [u8; 4],
 }
 sift_pg_base::from_zeros!(CSiftF2Cell);
-#[repr(C)]
-struct CSiftTidHashHit {
-    row_idx: u32,
-    granule_id: u32,
-}
 #[derive(Default)]
 struct SlotStateRs {
     rel: *mut HostRel,

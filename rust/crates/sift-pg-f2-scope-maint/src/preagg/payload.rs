@@ -145,7 +145,11 @@ impl<'a> Payload<'a> {
         compress_alg: c_int,
     ) -> Result<(), SiftError> {
         // SAFETY: the caller upholds the same contract.
-        let made = guard(|| unsafe { sift_dicts_section(dicts.cast(), ncols, compress_alg) })?;
+        let encs: Vec<_> = unsafe { opt_slice(dicts, ncols as usize) }
+            .iter()
+            .map(|d| unsafe { d.cast::<sift_pg_f2_storage::storage::abi::base::CDictEnc>().as_ref() })
+            .collect();
+        let made = guard(|| unsafe { sift_dicts_section(&encs, compress_alg, &Default::default()) })?;
         if made.len > 0 {
             // SAFETY: the buffer has its length, and nobody else has it.
             let bytes = unsafe { opt_slice(made.data.cast::<u8>(), made.len as usize) };

@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         }
         let cx = sift_host_current_mcxt();
         let mut repair_cx = ptr::null_mut();
-        sift_f2a_allocset_create(sift_pg_base::pg::context(cx), c"scope refresh key repair".as_ptr(), &mut repair_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cx), c"scope refresh key repair", &mut repair_cx)?;
         let _repair_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(repair_cx);
         let (mut exact_grans, mut after_part_grans) = (0u64, 0u64);
         let st = sift_rs_f2a_plan_key_repair(

@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             fresh_pcur = ContribCursor::open(fresh)?;
         }
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope patch key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope patch key", &mut key_cx)?;
         let mut fresh_ik = 0u32;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans.max(0) as usize) {

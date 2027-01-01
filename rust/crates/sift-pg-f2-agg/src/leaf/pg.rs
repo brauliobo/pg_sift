@@ -49,7 +49,7 @@ const _: () = {
     assert!(size_of::<CF2AggGran>() == 32);
     assert!(size_of::<CF2AggGranState>() == 224);
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
-    assert!(size_of::<CSiftStoreScanOpts>() == 280);
+    assert!(size_of::<CSiftStoreScanOpts>() == 264);
 };
 pub(crate) use sift_pg_f2_storage::manifest::col_delta::cd_att_bit;
 #[inline]

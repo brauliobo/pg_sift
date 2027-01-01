@@ -4,13 +4,15 @@ use crate::f2::consts::{
     F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
 };
 use crate::f2::storage::abi::SiftPartDesc;
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
-use crate::f2::storage::compact::runner::sift_rs_compact_ranges_overlap;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice, PgVec};
+
 use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
+
+use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
+use crate::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc};
+use crate::storage::build::compact_hooks::{CompactRanges, ranges_overlap};
+use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 use sift_f2_compact::epoch::{CompactCut, EpochKind};
@@ -21,59 +23,14 @@ use sift_f2_compact::plan::{
 use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_manifest::SiftPartDesc as ManifestPartDesc;
 use sift_host::SiftError;
-use sift_pg_base::pg::xact;
-/// C-ABI mirror of `SiftCompactGroup` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCompactGroup {
-    pub gens: *mut u64,
-    pub output_bytes: u64,
-    pub n: c_int,
-    pub join: bool,
-    pub drain_l1: bool,
-    pub keep_level: bool,
-    pub _pad: u8,
-}
-const _: () = assert!(size_of::<CCompactGroup>() == 24);
-/// C-ABI mirror of `SiftCompactCut` (40 bytes).
-pub use crate::f2::storage::part::prune::CCompactCut;
-const _: () = assert!(size_of::<CCompactCut>() == 40);
-/// C-ABI mirror of `SiftCompactPolicy` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCompactPolicy {
-    pub l0_threshold: c_int,
-    pub _pad: u32,
-    pub dead_scale: f64,
-}
-const _: () = assert!(size_of::<CCompactPolicy>() == 16);
-/// C-ABI mirror of `SiftCompactChain` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCompactChain {
-    pub policy: CCompactPolicy,
-    pub fold_gens: *const u64,
-    pub nfold: c_int,
-    pub dirty_time: u16,
-    pub l0_crowded: bool,
-    pub defer_l2_tiered: bool,
-    pub rewrite_dead: bool,
-    pub keep_dead: bool,
-    pub _pad0: [u8; 2],
-    pub mode: i32,
-    pub ranges: *mut c_void,
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-}
-const _: () = assert!(size_of::<CCompactChain>() == 64);
-use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
+use sift_pg_base::pg::xact;
 #[inline]
 pub fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
     let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
     (u32::from(d.flags) & flag) != 0 && d.time_min[slot] <= d.time_max[slot]
 }
-fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
+fn to_manifest_desc(d: &CSiftPartDesc) -> ManifestPartDesc {
     ManifestPartDesc {
         part_gen: d.part_gen,
         level: d.level,
@@ -109,13 +66,13 @@ fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
         member_bloom: d.member_bloom,
     }
 }
-fn to_compact_cut(c: &CCompactCut) -> CompactCut {
+fn to_compact_cut(c: &CSiftCompactCut) -> CompactCut {
     CompactCut {
         slot: c.slot.max(0) as usize,
         at: c.at,
         tier: c.tier,
         epoch_kind: EpochKind::from_code(c.epoch_kind as u32),
-        epoch_mult: c.epoch_mult as u32,
+        epoch_mult: c.epoch_mult,
         time_unit: c.time_unit,
     }
 }
@@ -127,7 +84,7 @@ fn to_compact_mode(m: i32) -> CompactMode {
         _ => CompactMode::Foreground,
     }
 }
-fn to_compact_chain(ch: &CCompactChain, fold_gens: &[u64], dead_pct: u64, allow_reorder: bool) -> CompactChain {
+fn to_compact_chain(ch: &CSiftCompactChain, fold_gens: &[u64], dead_pct: u64, allow_reorder: bool) -> CompactChain {
     CompactChain {
         policy: CompactPolicy {
             l0_threshold: ch.policy.l0_threshold,
@@ -145,36 +102,27 @@ fn to_compact_chain(ch: &CCompactChain, fold_gens: &[u64], dead_pct: u64, allow_
     }
 }
 struct PgPlanHooks<'a> {
-    c_parts: &'a [SiftPartDesc],
-    ranges: *mut c_void,
-    rel: *mut HostRel,
+    c_parts: &'a [CSiftPartDesc],
+    ranges: Option<CompactRanges<'a>>,
+    rel: Option<&'a HostRel>,
     part_id: u64,
     dead_pct: u64,
     allow_reorder: bool,
 }
 impl PlanHooks for PgPlanHooks<'_> {
     fn has_ranges(&self) -> bool {
-        !self.ranges.is_null()
+        self.ranges.is_some()
     }
     fn ranges_overlap(&mut self, a: usize, b: usize, pruning: bool) -> Result<bool, SiftError> {
-        let mut ov = false;
-        unsafe {
-            sift_rs_compact_ranges_overlap(
-                self.ranges,
-                (&raw const self.c_parts[a]).cast(),
-                (&raw const self.c_parts[b]).cast(),
-                pruning,
-                &mut ov,
-            )
-        }?;
-        Ok(ov)
+        unsafe { ranges_overlap(self.ranges.as_mut(), a, b, pruning) }
     }
     fn group_joinable(&mut self, idxs: &[usize]) -> Result<bool, SiftError> {
-        if self.rel.is_null() || idxs.len() < 2 {
+        let Some(rel) = self.rel else { return Ok(true) };
+        if idxs.len() < 2 {
             return Ok(true);
         }
-        let ptrs: Vec<*const SiftPartDesc> = idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
-        unsafe { sift_r3_compact_group_joinable_try(sift_pg_base::pg::held(self.rel), self.part_id, &ptrs) }
+        let parts: Vec<_> = idxs.iter().map(|&i| &self.c_parts[i]).collect();
+        unsafe { sift_r3_compact_group_joinable_try(rel, self.part_id, &parts) }
     }
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
         sift_compact_l0_due(count as i32, bytes, settled, crowded, threshold as i32)
@@ -203,61 +151,56 @@ impl PlanHooks for PgPlanHooks<'_> {
         (crate::host::bindings().preagg.f2c_phase_visit)(id);
     }
 }
-fn export_groups_to_pg(groups: &[CompactGroup]) -> Result<(*mut CCompactGroup, c_int), SiftError> {
-    unsafe {
-        let alloc_n = groups.len().max(1);
-        let raw = pg_alloc_cur(alloc_n * size_of::<CCompactGroup>(), false)?.cast::<CCompactGroup>();
-        for (idx, g) in groups.iter().enumerate() {
-            let gens_ptr = pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
-            if !g.gens.is_empty() {
-                sift_pg_base::guard::copy_opt(g.gens.as_ptr(), gens_ptr, g.gens.len());
-            }
-            let cg = CCompactGroup {
-                gens: gens_ptr,
-                output_bytes: g.output_bytes,
-                n: g.gens.len() as i32,
-                join: g.join,
-                drain_l1: g.drain_l1,
-                keep_level: g.keep_level,
-                _pad: 0,
-            };
-            raw.add(idx).write(cg);
-        }
-        Ok((raw, groups.len() as c_int))
+fn export_groups_to_pg<'a>(
+    cx: McxtRef<'a>,
+    groups: &[CompactGroup],
+) -> Result<PgSlice<'a, CSiftCompactGroup>, SiftError> {
+    let mut out = PgVec::with_capacity_in(cx, groups.len())?;
+    for group in groups {
+        out.push(CSiftCompactGroup {
+            gens: cx.copy_slice(&group.gens)?.into_raw().cast(),
+            output_bytes: group.output_bytes,
+            n: group.gens.len() as i32,
+            join: group.join,
+            drain_l1: group.drain_l1,
+            keep_level: group.keep_level,
+            _pad: 0,
+        })?;
     }
-}
-pub(crate) unsafe fn sift_rs_compact_candidates(parts: &[SiftPartDesc]) -> Result<(*mut u64, c_int), SiftError> {
-    unsafe {
-        let slice = parts;
-        let mparts: Vec<ManifestPartDesc> = slice.iter().map(to_manifest_desc).collect();
-        let pct = sift_dead_rewrite_pct.max(0) as u64;
-        let cands = compact_candidates(&mparts, pct);
-        let raw = pg_alloc_cur(cands.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
-        sift_pg_base::guard::write_slice(raw, cands.as_ref());
-        Ok((raw, cands.len() as c_int))
-    }
+    out.into_slice()
 }
 
-pub(crate) unsafe fn sift_rs_compact_plan_groups(
-    parts: &[SiftPartDesc],
-    before: Option<&[SiftPartDesc]>,
+pub(crate) unsafe fn sift_rs_compact_candidates<'a>(
+    cx: McxtRef<'a>,
+    parts: &[CSiftPartDesc],
+) -> Result<PgSlice<'a, u64>, SiftError> {
+    let parts: Vec<_> = parts.iter().map(to_manifest_desc).collect();
+    let pct = unsafe { sift_dead_rewrite_pct }.max(0) as u64;
+    cx.copy_slice(&compact_candidates(&parts, pct))
+}
+
+pub(crate) unsafe fn sift_rs_compact_plan_groups<'a>(
+    cx: McxtRef<'a>,
+    parts: &[CSiftPartDesc],
+    before: Option<&[CSiftPartDesc]>,
     budget: u64,
-    cut: *const CCompactCut,
-    chain: *const CCompactChain,
-) -> Result<(*mut CCompactGroup, c_int), SiftError> {
+    cut: Option<&CSiftCompactCut>,
+    chain_ref: Option<&CSiftCompactChain>,
+    ranges: Option<CompactRanges<'_>>,
+) -> Result<PgSlice<'a, CSiftCompactGroup>, SiftError> {
     unsafe {
         let parts_s = parts;
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
         let mbefore: Option<Vec<ManifestPartDesc>> = before.map(|bs| bs.iter().map(to_manifest_desc).collect());
-        let cut_val = cut.as_ref().map(to_compact_cut);
-        let chain_ref = chain.as_ref();
+        let cut_val = cut.map(to_compact_cut);
+
         let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);
         let chain_val = chain_ref
             .map(|ch| to_compact_chain(ch, opt_slice(ch.fold_gens, ch.nfold.max(0) as usize), dead_pct, allow_reorder));
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
-            ranges: chain_ref.map_or(ptr::null_mut(), |ch| ch.ranges),
-            rel: chain_ref.map_or(ptr::null_mut(), |ch| ch.rel),
+            ranges,
+            rel: chain_ref.and_then(|ch| ch.rel.as_ref()),
             part_id: chain_ref.map_or(0, |ch| ch.part_id),
             dead_pct,
             allow_reorder,
@@ -270,28 +213,22 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
             chain_val.as_ref(),
             &mut hooks,
         )?;
-        export_groups_to_pg(&groups)
+        export_groups_to_pg(cx, &groups)
     }
 }
-pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
-    parts_s: &[SiftPartDesc],
+pub unsafe fn sift_compact_plan_all_cut<'a>(
+    cx: McxtRef<'a>,
+    parts_s: &[CSiftPartDesc],
     budget: u64,
-    cut: *const CCompactCut,
-) -> Result<(*mut CCompactGroup, c_int), SiftError> {
+    cut: &CSiftCompactCut,
+) -> Result<PgSlice<'a, CSiftCompactGroup>, SiftError> {
     unsafe {
         (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_CMP_PLAN_ALL_CUT);
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
-        let cut_val = cut.as_ref().map(to_compact_cut);
+        let cut_val = to_compact_cut(cut);
         let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);
-        let mut hooks = PgPlanHooks {
-            c_parts: parts_s,
-            ranges: ptr::null_mut(),
-            rel: ptr::null_mut(),
-            part_id: 0,
-            dead_pct,
-            allow_reorder,
-        };
-        let groups = plan_compact_all_with_hooks(&mparts, budget, cut_val.as_ref(), &mut hooks)?;
-        export_groups_to_pg(&groups)
+        let mut hooks = PgPlanHooks { c_parts: parts_s, ranges: None, rel: None, part_id: 0, dead_pct, allow_reorder };
+        let groups = plan_compact_all_with_hooks(&mparts, budget, Some(&cut_val), &mut hooks)?;
+        export_groups_to_pg(cx, &groups)
     }
 }

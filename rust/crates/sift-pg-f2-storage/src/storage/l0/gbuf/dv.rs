@@ -56,7 +56,11 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
             let mut eb = SiftErrBuf::default();
             cx = {
                 let cur_cx = sift_r3_mcxt_current();
-                sift_r3_gb_cache_create_cx_in(cur_cx, c"sift cache f2 part pin dv".as_ptr(), &mut eb)
+                sift_r3_gb_cache_create_cx_in(
+                    sift_pg_base::pg::context(cur_cx),
+                    c"sift cache f2 part pin dv".as_ptr(),
+                    &mut eb,
+                )
             };
             if cx.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -245,10 +249,12 @@ fn pin_dv_cov_clean(
     }
 }
 pub unsafe fn sift_f2_pin_dv(p_0: &HostRel, p_1: *mut SiftF2PartPin) -> *const CDv {
-    unsafe { pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1.cast(), out)) }
+    unsafe {
+        pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| sift_r3_pin_dv(p_0, &*p_1.cast::<CSiftF2PartPin>(), out))
+    }
 }
-pub unsafe fn sift_r3_pin_dv(rel: &HostRel, pin_p: *mut c_void, out: *mut *const CDv) -> Result<(), SiftError> {
-    unsafe { *out = pin_dv_ensure(rel, &*pin_p.cast::<CSiftF2PartPin>(), None)? };
+pub unsafe fn sift_r3_pin_dv(rel: &HostRel, pin_p: &CSiftF2PartPin, out: *mut *const CDv) -> Result<(), SiftError> {
+    unsafe { *out = pin_dv_ensure(rel, pin_p, None)? };
     Ok(())
 }
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(

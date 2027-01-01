@@ -17,7 +17,7 @@ use crate::f2::storage::test_sql::host::{
     pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
+use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -433,21 +433,16 @@ pub fn sql_f2_drop_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
     let pgen = d.part_gen;
-    let mut ext = ptr::null_mut();
-    let mut nrel: c_int = 0;
-    unsafe {
-        sift_rs_tier_release_extents(
+    let release = unsafe {
+        sift_tier_release_extents(
             &*rel.raw(),
             entry.part_id,
-            parts.as_ptr().cast(),
-            parts.len() as c_int,
-            &pgen,
-            1,
+            sift_pg_base::guard::opt_slice(parts.as_ptr().cast(), parts.len()),
+            &[pgen],
             true,
-            &mut ext,
-            &mut nrel,
         )
     }?;
+    let (ext, nrel) = (release.ext.cast(), release.n);
     let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel.raw(),
         entry.part_id,

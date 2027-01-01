@@ -72,14 +72,17 @@ pub(super) static TABLE: StorageHost = StorageHost {
     },
     sift_f2_store_rel: crate::f2::storage::part::marks::sift_f2_store_rel,
     sift_f2_store_scan_close: |s| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_close(s.cast()) },
-    sift_f2_store_scan_morsel: |s, refp, first, n, sink, arg| unsafe {
-        crate::f2::storage::store::scan::sift_f2_store_scan_morsel(
-            &mut *s.cast(),
-            &*refp.cast(),
-            first,
-            n,
-            sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(sink, arg),
-        )
+    count_store_morsel_rows: |s, refp, first, n| unsafe {
+        let mut rows = 0;
+        crate::f2::storage::store::scan::sift_f2_store_scan_morsel(&mut *s.cast(), &*refp.cast(), first, n, |batch| {
+            for row in 0..batch.n as usize {
+                if batch.live.is_null() || (*batch.live.add(row / 64) >> (row % 64)) & 1 != 0 {
+                    rows += 1;
+                }
+            }
+            Ok(())
+        });
+        rows
     },
     sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(&*o).cast() },
     sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,

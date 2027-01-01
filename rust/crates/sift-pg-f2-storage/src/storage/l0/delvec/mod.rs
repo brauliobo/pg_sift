@@ -130,24 +130,6 @@ const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr32>() == 20);
 pub use crate::abi::consts::SIFT_H_RUNNING;
 pub use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY};
-/// C-ABI mirror of `SiftDvWalk` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvWalk {
-    pub rel: *mut HostRel,
-    dv_gen: u64,
-    pub granule_rows: *const u16,
-    pub bytes: *const c_char,
-    pub len: u32,
-    pub base_len: u32,
-    pub e: u32,
-    pub t: c_int,
-    pub tail: *mut CDv,
-    pub ent: *const CDvGranuleEntry,
-    pub patched: bool,
-    pub _pad: [u8; 7],
-}
-sift_pg_base::from_zeros!(CDvWalk);
 /// C-ABI mirror of `SiftDvMask` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -174,7 +156,6 @@ pub struct CDvHorizon {
     pub ops: CDvOps,
 }
 sift_pg_base::from_zeros!(CDvHorizon);
-const _: () = assert!(core::mem::size_of::<CDvWalk>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvMask>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvHorizon>() == 552);
 const _: () = assert!(core::mem::offset_of!(CDvHorizon, ops) == 528);

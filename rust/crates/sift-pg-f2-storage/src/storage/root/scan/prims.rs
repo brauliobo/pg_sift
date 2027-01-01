@@ -297,7 +297,6 @@ sift_pg_base::pg_extern! {
 }
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_slab_gate_reread_try();
-    pub(super) fn sift_f2s3_loc_packed_call_try(packed_fn: *const c_void, pin: *mut CSiftF2PartPin, entry: *const CSiftPartitionEntry, hits: *const TidHashHitC, nhits: c_int, arg: *mut c_void, taken_out: *mut bool);
 
     fn f2e_loc_load(rel: *mut HostRel, store: *mut sift_pg_table::types::CSiftF2Store, pin: *mut c_void, granule: u32, loader: *mut c_void, buffer: *mut *mut c_void);
     fn f2e_loc_rel(rel: *mut HostRel, metadata: *mut *mut c_void);

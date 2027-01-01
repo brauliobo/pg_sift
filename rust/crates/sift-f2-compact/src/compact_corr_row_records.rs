@@ -8,30 +8,8 @@ pub const SIFT_CORR_VAL_CHILD: u8 = 4;
 
 pub const SIFT_CORR_ROW_F_HAS_ELEMS: u16 = 1;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTransformCorrection {
-    pub consumer_identity: u64,
-    pub source_gen: u64,
-    pub src_granule: u32,
-    pub dst_idx: u16,
-    pub _pad0: u16,
-    pub dst_granule: u32,
-    pub kind: u16,
-    pub flags: u16,
-    pub payload_off: u32,
-    pub payload_len: u32,
-}
+use sift_f2_wire::transform_log::{SIFT_TRANSFORM_CORR_CAP, SiftTransformCorrection, transform_corr_payload_stride};
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCorrRowHdr {
-    pub nvals: u16,
-    pub flags: u16,
-    pub str_bytes: u32,
-}
-
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCorrVal {
     pub leaf: u16,
@@ -39,4 +17,40 @@ pub struct CCorrVal {
     pub isnull: u8,
     pub str_len: u32,
     pub val: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct CorrRows {
+    pub corrs: Vec<SiftTransformCorrection>,
+    pub payload: Vec<u8>,
+    pub overflow: bool,
+    pub enabled: bool,
+}
+
+impl CorrRows {
+    pub fn push(&mut self, hdr_flags: u16, vals: &[CCorrVal], strs: &[u8], mut record: SiftTransformCorrection) {
+        let off = self.payload.len();
+        let total = 8 + vals.len() * 16 + strs.len();
+        if vals.len() > usize::from(u16::MAX)
+            || off + total > SIFT_TRANSFORM_CORR_CAP as usize
+            || (self.corrs.len() + 1) * SiftTransformCorrection::WIRE_SIZE > SIFT_TRANSFORM_CORR_CAP as usize
+        {
+            self.overflow = true;
+            return;
+        }
+        self.payload.extend_from_slice(&(vals.len() as u16).to_le_bytes());
+        self.payload.extend_from_slice(&hdr_flags.to_le_bytes());
+        self.payload.extend_from_slice(&(strs.len() as u32).to_le_bytes());
+        for val in vals {
+            self.payload.extend_from_slice(&val.leaf.to_le_bytes());
+            self.payload.extend([val.kind, val.isnull]);
+            self.payload.extend_from_slice(&val.str_len.to_le_bytes());
+            self.payload.extend_from_slice(&val.val.to_le_bytes());
+        }
+        self.payload.extend_from_slice(strs);
+        record.payload_off = off as u32;
+        record.payload_len = total as u32;
+        self.payload.resize(off + transform_corr_payload_stride(record.payload_len) as usize, 0);
+        self.corrs.push(record);
+    }
 }

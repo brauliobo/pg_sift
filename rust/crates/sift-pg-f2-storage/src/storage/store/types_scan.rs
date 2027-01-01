@@ -66,7 +66,6 @@ pub struct StoreScanCallback<F> {
     pub(super) function: Option<F>,
     pub(super) argument: *mut c_void,
 }
-pub type BatchSink = StoreScanCallback<unsafe extern "C" fn(*mut c_void, *const c_void)>;
 pub type PendingLookup = StoreScanCallback<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
 pub(super) type Flush = StoreScanCallback<unsafe extern "C" fn(*mut c_void)>;
 macro_rules! scan_callback {
@@ -78,7 +77,6 @@ macro_rules! scan_callback {
         }
     };
 }
-scan_callback!(BatchSink);
 scan_callback!(PendingLookup);
 scan_callback!(Flush);
 #[repr(C)]
@@ -109,7 +107,6 @@ pub struct CSiftStoreScan {
     pub ncheck: c_int,
     pub possible: bool,
     pub _pad0: [u8; 3],
-    pub sink: BatchSink,
     pub replaying: bool,
     pub _pad1: [u8; 7],
     pub offer_decided: *mut bool,
@@ -124,8 +121,8 @@ pub struct CSiftStoreScan {
     pub pending: *mut sift_abi::HostPendingIndex,
 }
 const _: () = assert!(offset_of!(CSiftStoreScan, order) == 4264);
-const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4400);
-const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4424);
+const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4384);
+const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4408);
 /// Mirror of `SiftPartRead` (3632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

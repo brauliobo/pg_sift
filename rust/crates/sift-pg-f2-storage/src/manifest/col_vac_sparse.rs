@@ -175,8 +175,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
             vm,
             0,
             nheap - 1,
-            dirty_blks.as_mut_ptr(),
-            max_dirty as i32,
+            &mut dirty_blks[..max_dirty],
         );
         if ndirty_i < 0 {
             return Ok(());

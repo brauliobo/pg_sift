@@ -16,8 +16,7 @@ pub(crate) use crate::scope::store::pg::{
 };
 pub(crate) use crate::scope::store::pg::{
     sift_pg_scan_sibling_preagg_open, sift_pg_source_next, sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from,
-    sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
-    sift_pg_uncommitted_track_extents,
+    sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred, sift_pg_uncommitted_track_extents,
 };
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;

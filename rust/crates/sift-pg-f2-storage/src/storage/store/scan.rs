@@ -16,7 +16,7 @@ use super::types::{
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA, cd_att_bit, pg_alloc, pg_alloc0,
     pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
-use super::types_scan::{BatchSink, Flush, PendingLookup};
+use super::types_scan::PendingLookup;
 use crate::f2::manifest::mf::io::CSiftSourcePage;
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, source_next_inner};
 use crate::f2::storage::abi::base::CColPred;
@@ -29,8 +29,8 @@ use crate::f2::storage::part::prune::sift_f2_part_overlaps;
 use crate::host::CSiftStoreTimeWindow;
 use crate::host::{sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view};
 use crate::storage::store::pg::{
-    pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs, pg_pin_ensure_read_page,
-    pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
+    pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_list_ptrs, pg_pin_ensure_read_page, pg_pin_exc,
+    pg_pin_open_and_attach, pg_pin_zones,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -397,7 +397,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
 }
 pub unsafe fn sift_f2_store_part_next(p: Option<PgRef<'_, CSiftStorePart>>, b: &mut CScanBatchView) -> bool {
     run_store(None, false, || unsafe {
-        store_part_next_impl(p.ok_or_else(|| SiftError::invariant("missing scan part"))?, b)
+        store_part_next_impl(p.ok_or_else(|| SiftError::invariant("missing scan part"))?, b, None)
     })
 }
 pub unsafe fn sift_f2_store_scan_next_run(scan: &mut CSiftStoreScan, ordered: bool) -> *mut sift_abi::PgList {
@@ -459,18 +459,25 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
         });
     }
 }
-pub unsafe fn sift_f2_store_scan_sink(oref: &CSiftStoreScanOpts, sink: BatchSink) {
+pub type DictOffer<'a> = dyn Fn(&CSiftPartDesc, &[super::types::CSiftGranuleDict]) -> bool + 'a;
+pub unsafe fn scan_table(
+    oref: &CSiftStoreScanOpts,
+    mut emit: impl FnMut(&crate::host::CF2Batch) -> Result<(), SiftError>,
+    offer: Option<&DictOffer<'_>>,
+    finish: impl FnOnce(),
+) -> Result<(), SiftError> {
     unsafe {
-        run_store(None, (), || {
-            let is_table = (*(*oref.store).host).host_kind == SIFT_F2_HOST_TABLE;
-            if !is_table {
-                return super::op_dispatch_scan::run_scan(oref, sink);
-            }
+        sift_pg_base::pg::pg_try_call(|| {
             let s = store_scan_open_impl(oref)?;
             let mut errctx = [0u8; SIFT_ERRCTX_BYTES];
             pg_errctx_push(&mut errctx, &*oref.rel)?;
             let res = (|| -> Result<(), SiftError> {
-                (*s).sink = sink;
+                let mut replay = super::scan_part::Replay {
+                    scan: PgRef::from_raw(s).ok_or_else(|| SiftError::invariant("missing store scan"))?,
+                    emit: &mut emit,
+                    offer,
+                };
+                let handle = PgRef::from_raw(ptr::from_mut(&mut replay));
 
                 loop {
                     let run = sift_f2_store_scan_next_run(&mut *s, false);
@@ -480,7 +487,7 @@ pub unsafe fn sift_f2_store_scan_sink(oref: &CSiftStoreScanOpts, sink: BatchSink
                     if !oref.bound.is_null() {
                         let parts_buf = pg_list_ptrs::<CSiftStorePart>(run.as_ref())?;
                         for &p in &parts_buf {
-                            part_open_pin(&mut *p)?;
+                            part_open_pin(&mut *p, handle)?;
                         }
                         super::op_dispatch_scan::sort(&mut *run)?;
                     }
@@ -488,20 +495,20 @@ pub unsafe fn sift_f2_store_scan_sink(oref: &CSiftStoreScanOpts, sink: BatchSink
                     let mut b = CScanBatchView::default();
                     for p in parts_buf {
                         let part = PgRef::from_raw(p).ok_or_else(|| SiftError::invariant("missing scan part"))?;
-                        while store_part_next_impl(part, &mut b)? {
-                            pg_invoke_sink(sink, &b)?;
+                        while store_part_next_impl(part, &mut b, handle)? {
+                            sift_pg_base::pg::pg_try_call(|| (replay.emit)(b.batch()))??;
                         }
                     }
                 }
                 if !oref.pinwin.is_null() {
-                    super::op_dispatch_scan::finish_sink(Flush::from_raw(oref.pinwin_done, sink.argument))?;
+                    sift_pg_base::pg::pg_try_call(finish)?;
                 }
                 Ok(())
             })();
             sift_f2_store_scan_close(s);
             pg_errctx_pop(&mut errctx);
             res
-        });
+        })?
     }
 }
 pub unsafe fn sift_f2_store_morsel_set_cdview(
@@ -548,7 +555,7 @@ pub unsafe fn sift_f2_store_scan_morsel(
     refp: &CSiftParPartRef,
     first: u32,
     n: u32,
-    sink: BatchSink,
+    mut emit: impl FnMut(&crate::host::CF2Batch) -> Result<(), SiftError>,
 ) {
     unsafe {
         run_store(None, (), || {
@@ -567,8 +574,8 @@ pub unsafe fn sift_f2_store_scan_morsel(
                     if !((*p).remote_pf.is_null()) {
                         super::op_dispatch_scan::prefetch_advance(&mut *p, g)?;
                     }
-                    if granule_load(&*p, g)? && granule_batch(&*p, &mut b)? {
-                        pg_invoke_sink(sink, &b)?;
+                    if granule_load(&*p, g, None)? && granule_batch(&*p, &mut b)? {
+                        sift_pg_base::pg::pg_try_call(|| emit(b.batch()))??;
                     }
                     part_release_granule(&*p);
                 }

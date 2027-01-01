@@ -13,10 +13,10 @@ use crate::host::{
 };
 pub use crate::leaf::mvcc::vis::*;
 use crate::leaf::{
-    CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS,
-    SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, dvd_part_takes, hold_location, pdel_idx_has,
-    pdel_idx_may_hit_granule, ser_op, sift_f2_pg_gate, sift_f2_pg_phase_visit_tbl, sift_f2_pg_point,
-    sift_f2_pg_slot_tid, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
+    CSiftPendDelIndex, FIRST_NORMAL_XID, PackedHit, SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK,
+    SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF, dvd_part_takes, hold_location, pdel_idx_has, pdel_idx_may_hit_granule,
+    ser_op, sift_f2_pg_gate, sift_f2_pg_phase_visit_tbl, sift_f2_pg_point, sift_f2_pg_slot_tid, sift_f2_pg_xid_flags,
+    sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
 use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartitionEntry, CSiftTblVis};

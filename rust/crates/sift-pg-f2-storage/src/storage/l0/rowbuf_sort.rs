@@ -1,5 +1,5 @@
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::storage::common::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::raw_slice;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, Texts};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use core::cmp::Ordering;
@@ -75,29 +75,28 @@ impl<'a> SortPlan<'a> {
     }
 }
 #[inline]
-pub unsafe fn sift_rowbuf_cmp_val(rb: *const CRowBuf, c: c_int, r1: c_int, r2: c_int) -> c_int {
-    if rb.is_null() || c < 0 || r1 < 0 || r2 < 0 {
+pub fn sift_rowbuf_cmp_val(rb: Option<&CRowBuf>, c: c_int, r1: c_int, r2: c_int) -> c_int {
+    let Some(r) = rb else {
+        return 0;
+    };
+    if c < 0 || r1 < 0 || r2 < 0 {
         return 0;
     }
-    let r = unsafe { &*rb };
+
     match cmp_val_ord(r, c as usize, r1 as usize, r2 as usize) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_rowbuf_sort_perm(rb: *const CRowBuf, spec: *const CSiftPartSpec, perm: *mut c_int) {
+pub unsafe fn sift_rowbuf_sort_perm(r: &CRowBuf, sp: &CSiftPartSpec, perm_out: &mut [c_int]) {
     unsafe {
-        if rb.is_null() || spec.is_null() || perm.is_null() {
-            return;
-        }
-        let (r, sp) = (&*rb, &*spec);
+        assert_eq!(perm_out.len(), r.rows());
         if r.n <= 0 {
             return;
         }
-        let n = r.rows();
         let nsort = sp.nsort.max(0) as usize;
-        let (cols, perm_out) = (raw_slice(sp.sort_cols, nsort), raw_slice_mut(perm, n));
+        let cols = raw_slice(sp.sort_cols, nsort);
         if cols.is_empty() {
             let tids = r.tids();
             build_generic_perm(|a, b| tids[a].cmp(&tids[b]), perm_out);
@@ -136,8 +135,8 @@ pub unsafe extern "C" fn sift_rowbuf_sort(rb: *mut CRowBuf, spec: *const CSiftPa
             }
         }
         let mut perm: Vec<c_int> = vec![0; n];
-        sift_rowbuf_sort_perm(rb, spec, perm.as_mut_ptr());
-        sift_rowbuf_permute(rb, perm.as_ptr());
+        sift_rowbuf_sort_perm(r, sp, &mut perm);
+        sift_rowbuf_permute(&mut *rb, &perm);
         true
     }
 }

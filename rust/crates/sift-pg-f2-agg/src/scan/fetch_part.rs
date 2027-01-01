@@ -18,20 +18,6 @@ pub struct CSiftF2PartZone {
     pub min: i64,
     pub max: i64,
 }
-pub unsafe fn sift_f2_scan_configure(o: &sift_pg_table::types::CSiftStoreScanOpts) {
-    unsafe {
-        let state = scan_state(&*o.scan);
-        if !o.bridge.is_null() {
-            state.bridge.set(o.bridge.cast());
-            state.bridge_seen.set(o.bridge_seen);
-            state.bridge_skipped.set(o.bridge_skipped);
-        }
-        if o.nskip_gens > 0 {
-            state.skip_gens.set(o.skip_gens);
-            state.nskip_gens.set(o.nskip_gens);
-        }
-    }
-}
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
     unsafe { scan_state(&*scan.cast()).router.set(router) };
 }

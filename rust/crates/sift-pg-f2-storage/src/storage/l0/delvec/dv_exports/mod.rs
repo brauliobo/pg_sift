@@ -1,9 +1,9 @@
+pub(crate) use self::tail::merge_dv_image;
 pub mod tail;
 pub use self::tail::{
-    dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
-    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release, sift_r3_dv_walk_next,
+    dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_read_masks,
+    sift_r3_dv_read_stream, sift_r3_dv_release, with_dv_image,
 };
-pub use super::dv::sift_r3_dv_walk_begin;
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -11,7 +11,7 @@ use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
 use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv};
 use crate::storage::l0::delvec::dv::*;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -78,20 +78,6 @@ pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
         let g = &*g;
         scope_free(g.rows);
         scope_free(g.xmax);
-    }
-}
-pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
-    unsafe {
-        let w = &*w;
-        let tail = &*w.tail;
-        for i in 0..tail.ndirty as usize {
-            sift_dv_gran_free(tail.gran.add(i));
-        }
-        scope_free(tail.gran);
-        scope_free(w.tail);
-        if !w.bytes.is_null() {
-            scope_free(w.bytes.cast_mut());
-        }
     }
 }
 pub unsafe fn sift_r3_dv_row_deleted(

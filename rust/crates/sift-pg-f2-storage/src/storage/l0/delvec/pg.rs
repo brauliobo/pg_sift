@@ -15,13 +15,12 @@ use crate::f2::storage::build::du::{
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::granule::part::part_ngranules;
+use crate::f2::storage::l0::delvec::dv::DvWalk;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
-use crate::f2::storage::l0::delvec::dv_exports::{
-    sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_extents_push, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
-};
+use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_r3_dv_extents_push};
 use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl};
 use crate::f2::storage::l0::delvec::{
-    CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream, CDvWalk, CDvWriteFn,
+    CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream, CDvWriteFn,
     SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_MAGIC, SIFT_PART_FLAG_DV_SETTLED,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
@@ -352,12 +351,12 @@ unsafe fn dv_fold_prepare<'a>(
     rel: &HostRel,
     part_id: u64,
     d: &'a SiftPartDesc,
-    held: *mut sift_abi::HostMemCtx,
-    scratch: *mut sift_abi::HostMemCtx,
+    held: &sift_abi::HostMemCtx,
+    scratch: &sift_abi::HostMemCtx,
     stamp: CChainStamp,
 ) -> Result<DvFold<'a>, SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.as_ptr());
         let res = (|| -> Result<DvFold<'a>, SiftError> {
             let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
@@ -366,27 +365,20 @@ unsafe fn dv_fold_prepare<'a>(
             for i in 0..ngranules as usize {
                 *grows.add(i) = (*dir.add(i)).nrows;
             }
-            let mut w = <CDvWalk as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_r3_dv_walk_begin(&mut w, rel, &*ptr::from_ref(d).cast(), grows)?;
+            let grows = sift_pg_base::guard::opt_slice(grows, ngranules as usize);
+            let mut w = DvWalk::begin(rel, &*ptr::from_ref(d).cast(), grows)?;
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
             let mut builder = CDvBuilder::new(&hz.ops, ngranules, d.part_gen, dv_gen);
             let mut g = <CDvGran as sift_pg_base::zero::FromZeros>::new_zeroed();
             let walk_res: Result<(), SiftError> = (|| {
                 loop {
-                    let mut has_next = false;
-                    { sift_r3_dv_walk_next(&mut w, &mut g, &mut has_next) }?;
-                    if !has_next {
+                    if !w.next(&mut g)? {
                         break;
                     }
-                    let step = if w.patched {
-                        dvb_gran_impl(&mut builder, &g)
-                    } else {
-                        dvb_raw_impl(
-                            &mut builder,
-                            &*w.ent,
-                            sift_pg_base::guard::opt_slice(w.bytes.cast(), w.base_len as usize),
-                        )
+                    let step = match w.entry().filter(|_| !w.patched()) {
+                        Some(entry) => dvb_raw_impl(&mut builder, entry, w.base()),
+                        None => dvb_gran_impl(&mut builder, &g),
                     };
 
                     sift_dv_gran_free(&mut g);
@@ -395,9 +387,9 @@ unsafe fn dv_fold_prepare<'a>(
                 Ok(())
             })();
 
-            sift_dv_walk_end(&mut w);
+            drop(w);
             walk_res?;
-            let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held);
+            let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held.as_ptr());
             let (bytes, len) = dvb_finish_impl(&mut builder, &[])?;
             Ok(DvFold { part: d, stream: CDvStream { bytes, len, _pad: 0, dv_gen }, stamp })
         })();
@@ -454,7 +446,14 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                 if !{ dv_tail_stamp(rel, d, &mut stamp)? } {
                     continue;
                 }
-                let next = dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch.cast(), stamp)?;
+                let next = dv_fold_prepare(
+                    rel,
+                    part_id,
+                    d,
+                    sift_pg_base::pg::context(mem.0.root_cx),
+                    sift_pg_base::pg::context(scratch.cast()),
+                    stamp,
+                )?;
                 let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
 
                 reset_mcxt(scratch.cast());

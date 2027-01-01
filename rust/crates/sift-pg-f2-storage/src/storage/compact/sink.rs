@@ -3,49 +3,43 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::job::CompactJob;
 use crate::f2::storage::compact::runner::online::OnlineRun;
 use crate::host::CSiftLineageFoldBuf;
-use core::ffi::c_void;
+use crate::host::CXidHorizonCache;
 use sift_abi::HostRel;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 pub(crate) const SIFT_COMPACT_DICT_SHARE: usize = 8;
 pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftCompactRowFilter {
-    pub(crate) dead: *mut *mut u64,
-    pub(crate) settled: *mut u64,
+pub(crate) struct CompactRowFilter<'a> {
+    pub(crate) dead: &'a [u64],
+    pub(crate) settled: Option<&'a mut [u64]>,
     pub(crate) part_gen: u64,
     pub(crate) granule: u32,
     pub(crate) row0: u32,
-    pub(crate) hc: *mut c_void,
-    pub(crate) res: *mut CSiftCompactResult,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) wide: *mut SiftExtVec,
-    pub(crate) fold_buf: *mut CSiftLineageFoldBuf,
+    pub(crate) hc: &'a mut CXidHorizonCache,
+    pub(crate) res: &'a mut CSiftCompactResult,
+    pub(crate) rel: &'a HostRel,
+    pub(crate) wide: &'a mut SiftExtVec,
+    pub(crate) fold_buf: Option<&'a mut CSiftLineageFoldBuf>,
     pub(crate) keep_dead: bool,
-    pub(crate) _pad: [u8; 7],
 }
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
-const _: () = assert!(size_of::<CSiftCompactRowFilter>() == 80);
 pub(crate) use crate::f2::storage::abi::sift_granule_open_part;
 pub use crate::f2::storage::abi::sift_part_granule_dir;
 pub use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 pub use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
-pub use crate::f2::storage::compact::runner::compact_api::sift_f2s_lineage_abort;
+pub(crate) use crate::f2::storage::compact::runner::compact_api::sift_f2s_lineage_abort;
 pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_test_compact_delete_pending;
-pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
+pub(crate) use crate::f2::storage::compact::runner::hybrid::dict_api::read_granule;
 pub use crate::f2::storage::compact::runner::hybrid::emit_api::sift_manifest_new_gen;
 pub(crate) use crate::f2::storage::compact::runner::hybrid::init_api::sift_part_read_vers;
 pub(crate) use crate::f2::storage::compact::runner::pg_leaves::{
-    sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish, sift_f2c_fold_commit,
-    sift_f2c_fold_finish, sift_f2c_fold_folds_part, sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare,
-    sift_f2c_fold_row_tids_fn,
+    sift_f2c_col_delta_anchor_flags, sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part,
+    sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare,
 };
 pub(crate) use crate::f2::storage::compact::runner::rust_deps::{
-    sift_col_meta_maybe_upgrade_24, sift_compact_join_outputs, sift_compact_join_parts_at_level,
-    sift_f2_unnamed_path_ids, sift_manifest_find_entry, sift_manifest_require_owners,
+    sift_col_meta_maybe_upgrade_24, sift_f2_unnamed_path_ids, sift_manifest_find_entry, sift_manifest_require_owners,
 };
 pub use crate::f2::storage::compact::runner::rust_deps::{
     sift_f2_store_open, sift_fsm_meta_pool_drain, sift_manifest_commit,

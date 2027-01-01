@@ -3,10 +3,10 @@ use crate::consts::{SIFT_VET_VM, SK_ROW_HEADER};
 use crate::leaf::pg::sift_f2as_pg_agg_dyn_preds;
 use crate::leaf::pg::{
     CSiftStoreScanOpts, sift_f2as_pg_agg_par_attach, sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row,
-    sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_sink_fn, sift_f2as_pg_agg_spec_distinct,
+    sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_spec_distinct,
     sift_f2as_pg_agg_star_joins_none, sift_f2as_pg_call_chunk_fn, sift_f2as_pg_col_rel, sift_f2as_pg_err_raise,
-    sift_f2as_pg_part_dict_offer_fn, sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open,
-    sift_f2as_pg_store_scan_open, sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end,
+    sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_open, sift_f2as_pg_vet_begin,
+    sift_f2as_pg_vet_end,
 };
 use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::scan::fill::CAggScan;
@@ -374,9 +374,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
             table_merge_ext(agg_scan.spec, rel, &mut o)?;
             o.nan_leaves = alloc_table_nan_leaves(&*s.cast::<CAggScan<'_>>(), store_ref.ncols)?;
             o.dict_leaves = alloc_table_dict_leaves(agg_scan, store_ref.ncols)?;
-            if next_chunk.is_null() && sift_f2_agg_can_part_dict(agg_scan) {
-                o.part_dict_sink = sift_f2as_pg_part_dict_offer_fn().cast_mut();
-            }
+            let use_dict = next_chunk.is_null() && sift_f2_agg_can_part_dict(agg_scan);
             let (rows, group) = (agg_scan.rows.is_some(), agg_scan.group.is_some());
             let scope_member = agg_scan.scope_member_col;
             o.tids_unneeded = !rows && !agg_scan.members && !tid_range;
@@ -420,9 +418,26 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                     sift_f2as_pg_agg_par_attach(s.cast(), rel.as_ptr(), snapshot, store_ref.att_first, &mut o, eb);
                 })?;
             }
-            let sink_fn = sift_f2as_pg_agg_sink_fn();
+            let par = agg_scan.par;
+            let mut run = |opts: &CSiftStoreScanOpts| {
+                sift_pg_f2_storage::storage::store::scan::scan_table(
+                    opts,
+                    |batch| agg_scan.consume_batch(batch),
+                    use_dict.then_some(&|desc, dicts| {
+                        crate::scan::fill::scan::sift_f2_agg_part_dict_offer(
+                            s,
+                            ptr::from_ref(desc).cast(),
+                            dicts.as_ptr().cast(),
+                        )
+                    }),
+                    || crate::common::sift_agg_par_end(par.map_or(ptr::null_mut(), |h| h.as_ptr()).cast()),
+                )
+            };
             if reads && next_chunk.is_null() {
-                call_eb(|eb| sift_f2as_pg_store_scan_sink(&o, sink_fn, s, eb))?;
+                run(&o)?;
+                if !o.pinwin.is_null() {
+                    agg_scan.par = None;
+                }
             } else if reads {
                 let mut bridge = ptr::null();
                 while call_eb(|eb| sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, eb))? {
@@ -431,7 +446,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                     st.chunks += 1;
                     st.bridge_tids += ntids;
                     o.bridge = bridge.cast();
-                    call_eb(|eb| sift_f2as_pg_store_scan_sink(&o, sink_fn, s, eb))?;
+                    run(&o)?;
                 }
             }
             agg_scan.flush_grans();

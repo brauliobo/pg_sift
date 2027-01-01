@@ -29,19 +29,6 @@ pub struct SiftDropResult {
 }
 sift_pg_base::from_zeros!(SiftDropResult);
 const _: () = assert!(core::mem::size_of::<SiftDropResult>() == 32);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTtlPlan {
-    pub drop_gens: *mut u64,
-    pub ndrop: c_int,
-    pub mark_gens: *mut u64,
-    pub nmark: c_int,
-    pub unmark_gens: *mut u64,
-    pub nunmark: c_int,
-    pub npartial: c_int,
-    pub nkeep: c_int,
-}
-const _: () = assert!(core::mem::size_of::<SiftTtlPlan>() == 56);
 pub fn sift_drop_cutoff_units(clock_us: i64, unit: i64) -> i64 {
     let _ = core::mem::size_of::<FsmStats>();
     drop_cutoff_units(clock_us, unit)
@@ -58,43 +45,28 @@ pub fn sift_drop_time_dirty(flags: u16, slot: c_int) -> bool {
     let mask = if slot == 0 { SIFT_CDLA_DIRTY_TIME0 } else { SIFT_CDLA_DIRTY_TIME1 };
     flags & mask != 0
 }
-pub(crate) unsafe fn sift_drop_plan(
-    parts: *const SiftPartDesc,
-    np: c_int,
+pub(crate) fn sift_drop_plan(
+    parts: &[sift_pg_base::abi::CSiftPartDesc],
     slot: c_int,
     cutoff: i64,
     horizon: u64,
     time_dirty: bool,
     tally: &mut SiftDropResult,
-) -> *mut SiftTtlPlan {
-    unsafe {
-        let plan = sift_ttl_plan(parts.cast(), np, slot, if time_dirty { i64::MIN } else { cutoff }, horizon)
-            .cast::<SiftTtlPlan>();
-        if plan.is_null() || np <= 0 || parts.is_null() {
-            return plan;
-        }
-        let (plan_r, tally_r, parts_s) =
-            (&*plan, &mut *tally, sift_pg_base::guard::opt_slice(parts, np.max(0) as usize));
-        let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
-            sift_pg_base::guard::opt_slice(plan_r.drop_gens, plan_r.ndrop.max(0) as usize)
+) -> sift_f2_tier::policy::TtlPlan {
+    let plan = sift_ttl_plan(parts, slot, if time_dirty { i64::MIN } else { cutoff }, horizon);
+    let mut dropped = plan.drop_gens.iter().peekable();
+    for d in parts {
+        let v = sift_ttl_classify(d, slot, cutoff);
+        tally.parts_partial += i32::from(v == SIFT_TTL_PARTIAL);
+        if dropped.next_if_eq(&&d.part_gen).is_some() {
+            tally.parts_dropped += 1;
+            tally.rows_dropped += (d.nrows - d.ndead) as i64;
+            tally.bytes_reclaimed += d.nbytes as i64;
         } else {
-            &[]
-        };
-        let mut next = 0usize;
-        for d in parts_s {
-            let v = sift_ttl_classify((d as *const SiftPartDesc).cast(), slot, cutoff);
-            tally_r.parts_partial += i32::from(v == SIFT_TTL_PARTIAL);
-            if next < drop_gens.len() && drop_gens[next] == d.part_gen {
-                next += 1;
-                tally_r.parts_dropped += 1;
-                tally_r.rows_dropped += (d.nrows - d.ndead) as i64;
-                tally_r.bytes_reclaimed += d.nbytes as i64;
-            } else {
-                tally_r.parts_unsettled += i32::from(v == SIFT_TTL_EXPIRED);
-            }
+            tally.parts_unsettled += i32::from(v == SIFT_TTL_EXPIRED);
         }
-        plan
     }
+    plan
 }
 pub use sift_f2_compact::compact_core_wire_types::{SiftCompactCut, SiftCompactL0Pressure};
 #[derive(Clone, Copy, Debug)]

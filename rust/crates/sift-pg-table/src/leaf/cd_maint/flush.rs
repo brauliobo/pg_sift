@@ -466,7 +466,7 @@ pub unsafe fn cdf_flush_part_try(
                     if hi_p { SIFT_MK_COMPACT_PART as i32 } else { SIFT_MK_COMPACT_L2 },
                     if hi_p { SIFT_TIER_P1 } else { SIFT_TIER_P2 },
                     pid,
-                    klo.as_ptr(),
+                    Some(&klo),
                 );
             }
             *mo = moved;

@@ -1,5 +1,4 @@
 pub use crate::f2::consts::{SIFT_MK_COMPACT_PART, SIFT_MK_SLAB_FLUSH};
-use crate::f2::storage::abi::base::pg_free;
 pub use crate::f2::storage::abi::consts::SIFT_MK_TAIL_SHRINK;
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry};
 use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_crowded_count};
@@ -14,8 +13,8 @@ use crate::storage::compact::runner::vac::run_types::sift_f2_fold_due_raw;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
 pub use sift_f2_compact::vac::orch::{SIFT_MK_MERGE_PART, SIFT_MK_PEND_DEL_FOLD};
 pub use sift_maint::sched::request::{CMaintClaim, CMaintCursor};
 use sift_pg_base::pg::frame::pg_result;
@@ -27,25 +26,6 @@ pub use crate::f2::storage::abi::consts::SIFT_MK_L0_SETTLE;
 pub use crate::f2::storage::abi::consts::{SIFT_COMPACT_LIGHT, SIFT_MK_COMPACT_L2};
 pub const SIFT_COMPACT_L0_FANOUT: u32 = 6;
 pub use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;
-pub unsafe fn sift_rs_vac_policy_and_job(
-    raw_l0_threshold: c_int,
-    raw_dead_scale: f64,
-    pct: c_int,
-    maint_kind: c_int,
-    l0_out: *mut c_int,
-    scale_out: *mut f64,
-    job_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    let (thr, sc) = sift_f2_compact::vac::orch::resolve_compact_policy(raw_l0_threshold, raw_dead_scale, pct, 10);
-    unsafe {
-        sift_pg_base::guard::write_opt(l0_out, thr);
-        sift_pg_base::guard::write_opt(scale_out, sc);
-        if !job_out.is_null() {
-            *job_out = sift_f2_compact::vac::orch::maint_job_of(maint_kind);
-        }
-    }
-    Ok(())
-}
 pub const SIFT_COL_DELTA_HIGH_FOLD_PAGES: u32 = 64;
 pub use crate::f2::consts::SIFT_MSTEP_DONE;
 pub use crate::f2::storage::abi::consts::{
@@ -55,21 +35,6 @@ pub use crate::f2::storage::abi::consts::{
 pub use crate::storage::compact::runner::rust_deps::CSiftFsmQuarantinePeek;
 pub use sift_f2_compact::vac::orch::SIFT_JOB_MERGE;
 const _: () = assert!(size_of::<CSiftFsmQuarantinePeek>() == 56);
-#[derive(Debug)]
-pub struct MaintHostCtx<'r> {
-    pub rel: &'r HostRel,
-    pub store: *const CSiftF2Store,
-    pub claim: *const CMaintClaim,
-    pub flush_entries: *const CSiftPartitionEntry,
-    pub horizon: u64,
-    pub cut: CSiftCompactCut,
-    pub cx: *mut HostMemCtx,
-    pub plan: *mut HostMemCtx,
-    pub caller: *mut HostMemCtx,
-    pub keep_dead: bool,
-    pub backpressure: bool,
-    pub vac_read_active: bool,
-}
 pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub use crate::f2::storage::compact::runner::f2cv_vac_op::sift_manifest_read_range;
 pub use crate::storage::compact::runner::rust_deps::{
@@ -100,17 +65,8 @@ pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompa
     unsafe {
         let (mut p, mut pct) = (CSiftCompactPolicy::default(), 0);
         sift_f2v_policy_raw(&*rel, &mut p.l0_threshold, &mut p.dead_scale, &mut pct);
-        pg_result(rel, || {
-            sift_rs_vac_policy_and_job(
-                p.l0_threshold,
-                p.dead_scale,
-                pct,
-                0,
-                &mut p.l0_threshold,
-                &mut p.dead_scale,
-                ptr::null_mut(),
-            )
-        });
+        (p.l0_threshold, p.dead_scale) =
+            sift_f2_compact::vac::orch::resolve_compact_policy(p.l0_threshold, p.dead_scale, pct, 10);
         p
     }
 }
@@ -136,13 +92,10 @@ pub unsafe fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
                 if sift_manifest_find_entry(rel, e.part_id, e.key_lo.as_ptr(), (&raw mut fresh).cast())
                     && fresh.l0_count == 1
                 {
-                    let mut nparts: c_int = 0;
-                    let parts = sift_manifest_read_parts(rel, &fresh, &mut nparts);
+                    let owned = sift_manifest_read_parts(rel, &fresh);
+                    let parts = owned.as_deref().unwrap_or_default();
                     let scale = sift_f2_compact_policy(rel.as_ptr()).dead_scale;
-                    due = sift_pg_base::guard::opt_slice(parts.cast(), nparts.max(0) as usize)
-                        .iter()
-                        .any(|part| sift_compact_dead_l0(part, scale));
-                    pg_free(parts);
+                    due = parts.iter().any(|part| sift_compact_dead_l0(&*ptr::from_ref(part).cast(), scale));
                 }
                 due
             })
@@ -197,7 +150,7 @@ pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry
                 SIFT_TIER_P0,
                 urg,
                 e.part_id,
-                e.key_lo.as_ptr(),
+                Some(&e.key_lo),
                 true,
                 0,
             ),
@@ -207,7 +160,7 @@ pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry
                 SIFT_TIER_P1,
                 urg,
                 e.part_id,
-                e.key_lo.as_ptr(),
+                Some(&e.key_lo),
                 true,
                 0,
             ),
@@ -217,7 +170,7 @@ pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry
                 SIFT_TIER_P1,
                 0,
                 e.part_id,
-                e.key_lo.as_ptr(),
+                Some(&e.key_lo),
                 false,
                 0,
             ),
@@ -227,7 +180,7 @@ pub unsafe fn sift_f2_vac_request_compact(rel: &HostRel, e: &CSiftPartitionEntry
                 SIFT_TIER_P2,
                 0,
                 e.part_id,
-                e.key_lo.as_ptr(),
+                Some(&e.key_lo),
                 false,
                 0,
             ),
@@ -260,8 +213,8 @@ pub unsafe fn partition_compact_due(
                         keep_dead,
                         SIFT_COMPACT_LIGHT,
                         0,
-                        ptr::null_mut(),
-                        &mut l2_groups,
+                        None,
+                        Some(&mut l2_groups),
                     ) > 0
                 {
                     *kind = SIFT_MK_COMPACT_PART;
@@ -285,7 +238,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_parts(
     unsafe {
         for e in sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) {
             let _ = sift_f2_vac_request_compact(&*rel, e, false);
-            if after_fold && part_l0_head(&*rel, e) != INVALID_BLOCK_NUMBER {
+            if after_fold && part_l0_head(&*rel, &*e) != INVALID_BLOCK_NUMBER {
                 let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
             }
         }
@@ -302,7 +255,7 @@ pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut HostRel) -> bool 
                 tier,
                 if urgent { 5000 } else { 0 },
                 0,
-                ptr::null(),
+                None,
                 urgent,
                 0,
             )

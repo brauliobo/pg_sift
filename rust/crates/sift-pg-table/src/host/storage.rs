@@ -80,14 +80,12 @@ rs_unsafe fn sift_f2_store_pack_row(
 );
 c_unsafe fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel;
 rs_unsafe fn sift_f2_store_scan_close(s: *mut SiftStoreScan);
-rs_unsafe fn sift_f2_store_scan_morsel(
+rs_unsafe fn count_store_morsel_rows(
     s: *mut SiftStoreScan,
     refp: *const SiftParPartRef,
     first: u32,
     n: u32,
-    sink: *mut c_void,
-    arg: *mut c_void,
-);
+) -> u64;
 rs_unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut SiftStoreScan;
 rs_unsafe fn sift_f2_store_zones_exclude(
     rel: &HostRel,

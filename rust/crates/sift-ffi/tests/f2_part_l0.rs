@@ -407,8 +407,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     };
 
     // NaN sorts greater than finite numbers in PG order
-    // SAFETY: valid `rb`.
-    assert_eq!(unsafe { sift_rowbuf_cmp_val(&rb, 1, 1, 3) }, 1);
+    assert_eq!(sift_rowbuf_cmp_val(Some(&rb), 1, 1, 3), 1);
 
     let sort_cols = [0u16, 1u16];
     let spec = CSiftPartSpec {
@@ -421,7 +420,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     };
     let mut perm: [c_int; 4] = [0; 4];
     // SAFETY: valid `rb`, `spec`, `perm`.
-    unsafe { sift_rowbuf_sort_perm(&rb, &spec, perm.as_mut_ptr()) };
+    unsafe { sift_rowbuf_sort_perm(&rb, &spec, &mut perm) };
     assert_eq!(perm, [3, 1, 2, 0]);
 
     // SAFETY: sorts `rb` in place.
@@ -436,7 +435,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
 
     let rev = [3, 2, 1, 0];
     // SAFETY: valid permutation.
-    unsafe { sift_rowbuf_permute(&mut rb, rev.as_ptr()) };
+    unsafe { sift_rowbuf_permute(&mut rb, &rev) };
     // SAFETY: inspects permuted column 0.
     assert_eq!(unsafe { core::slice::from_raw_parts(*rb.i, rb.n as usize) }, &[30, 20, 10, 10]);
 

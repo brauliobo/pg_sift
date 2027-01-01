@@ -1,24 +1,16 @@
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::consts::{SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG};
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::abi::sift_part_granule_dir;
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
 use crate::f2::storage::l0::delvec::api::sift_dv_read;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::part::base::api::{sift_part_open_desc, sift_part_section};
-use core::ffi::{c_int, c_void};
+use crate::storage::compact::runner::drop_api::sift_manifest_read_parts;
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-#[inline]
-unsafe fn sift_manifest_read_parts(
-    rel: &sift_abi::HostRel,
-    entry: *const CSiftPartitionEntry,
-    nparts: *mut c_int,
-) -> *mut SiftPartDesc {
-    (unsafe { crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts(rel, entry, nparts) }).cast()
-}
-use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 pub(crate) unsafe fn sift_f2_granules_emit_part(
     rel: &sift_abi::HostRel,
     part_id: u64,
@@ -67,13 +59,12 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
 }
 pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fcinfo: &sift_abi::HostCallInfo) {
     unsafe {
-        let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
+        let mr = sift_manifest_read_range(rel);
         for i in 0..mr.n.max(0) as usize {
             let entry = &*mr.entries.add(i);
-            let mut np: c_int = 0;
-            let pd = sift_manifest_read_parts(rel, entry, &mut np);
-            for p in 0..np.max(0) as usize {
-                sift_f2_granules_emit_part(rel, entry.part_id, pd.add(p), fcinfo);
+            let parts = sift_manifest_read_parts(rel, entry);
+            for part in parts.as_deref().unwrap_or_default() {
+                sift_f2_granules_emit_part(rel, entry.part_id, ptr::from_ref(part).cast(), fcinfo);
             }
         }
     }

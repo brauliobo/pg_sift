@@ -123,7 +123,7 @@ pub struct CSiftMaintInputs {
 }
 crate::from_zeros!(CSiftMaintInputs);
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct CMemTracker {
     pub name: *const c_char,
     pub root_cx: *mut HostMemCtx,

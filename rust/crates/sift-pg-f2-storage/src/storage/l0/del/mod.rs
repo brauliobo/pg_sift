@@ -213,7 +213,7 @@ pub unsafe fn sift_del_bulk(
 ) -> c_int {
     unsafe {
         crate::storage::l0::del::delete::sift_del_bulk_range(
-            rel,
+            &*rel,
             part_id,
             key_lo,
             core::ptr::null(),

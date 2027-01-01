@@ -46,7 +46,6 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
 use sift_pg_f2_storage::storage::abi::base;
-use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::CDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
@@ -324,7 +323,7 @@ unsafe fn adjust_part(
                     }
                 }
                 let any_dead =
-                    o.dead::<CSiftDvGran>().as_ref().is_some_and(|d| d.ndead > 0) || baseline.is_some() || o.pend_hit();
+                    o.dead::<CDvGran>().as_ref().is_some_and(|d| d.ndead > 0) || baseline.is_some() || o.pend_hit();
                 let ev_res = eval_granule_live_cov(
                     par,
                     &o,

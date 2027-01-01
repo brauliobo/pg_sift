@@ -366,7 +366,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         let dead = alloc_typed::<u64>(ndead, false)?;
         let mut rows = [0u16; SIFT_GRANULE_ROWS];
         let mut n = 0usize;
-        let dv_ref = &*dv.cast::<sift_pg_f2_storage::storage::compact::exec::CSiftDv>();
+        let dv_ref = &*dv.cast::<sift_pg_f2_storage::storage::l0::delvec::CDv>();
         for k in 0..dv_ref.ndirty.max(0) as usize {
             let dg = dv_ref.gran.add(k);
             let dg_ref = &*dg;
@@ -428,7 +428,7 @@ pub(crate) struct F2AsRestScan {
     _pad1: [u8; 3],
     guard: CSiftVisF2Guard,
 }
-pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF2Batch) {
+pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *const CF2Batch) {
     unsafe {
         let s = &mut *arg;
         let (h, b) = (&*s.h, &*b_p);
@@ -586,14 +586,15 @@ pub(super) unsafe fn f2as_excl_scan_rest(
                     o.nskip_gens = nskip;
                     o.plan = plan.cast();
                     o.emit_maybe = true;
-                    pg_try(|eb| {
-                        scan::sift_pg_f2scan_f2_store_scan_sink(
-                            (&raw mut o).cast(),
-                            rest_cb.cast(),
-                            (&raw mut s).cast(),
-                            eb,
-                        )
-                    })?;
+                    sift_pg_f2_storage::storage::store::scan::scan_table(
+                        &o,
+                        |batch| {
+                            f2as_excl_rest_sink_rs(&mut s, batch);
+                            Ok(())
+                        },
+                        None,
+                        || {},
+                    )?;
                 }
             }
             Ok(())

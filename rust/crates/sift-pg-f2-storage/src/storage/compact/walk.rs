@@ -3,7 +3,7 @@ use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
 use crate::f2::storage::abi::structs::CSiftRowBuf;
 use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
-use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
+use crate::f2::storage::compact::sink::CompactRowFilter;
 use crate::f2::storage::root::stor::sift_f2d_compact_drop_row_wide_try;
 use core::ffi::c_int;
 
@@ -16,19 +16,16 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut CSiftCompactRowFilter) -> bool {
+pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut CompactRowFilter<'_>) -> bool {
     unsafe {
         let ru = r as usize;
         let row = f.row0.wrapping_add(r as u32);
         let xmin = one.xmins()[ru];
-        let is_dead = if !f.dead.is_null() {
-            let word_ptr = *f.dead.add(f.granule as usize);
-            !word_ptr.is_null() && ((*word_ptr.add((row >> 6) as usize) >> (row & 63)) & 1) != 0
-        } else {
-            false
-        };
+        let word = (row >> 6) as usize;
+        let bit = 1u64 << (row & 63);
+        let is_dead = !f.dead.is_empty() && f.dead[word] & bit != 0;
         let xst = if !(!f.keep_dead && is_dead) && xmin >= FIRST_NORMAL_TRANSACTION_ID {
-            (crate::host::bindings().crt.sift_xid_horizon_status)(f.hc.cast(), xmin)
+            (crate::host::bindings().crt.sift_xid_horizon_status)(f.hc, xmin)
         } else {
             0
         };
@@ -41,11 +38,13 @@ pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f:
             return false;
         }
         if (cls & 3) == 1 {
-            if (cls & 4) != 0 && !f.settled.is_null() {
-                *f.settled.add((row >> 6) as usize) |= 1u64 << (row & 63);
+            if (cls & 4) != 0
+                && let Some(settled) = &mut f.settled
+            {
+                settled[word] |= bit;
             }
             if (cls & 8) != 0 {
-                let fx = xid_fxid_at((*f.hc.cast::<crate::host::CXidHorizonCache>()).next.value, xmin);
+                let fx = xid_fxid_at(f.hc.next.value, xmin);
                 if fx > res.stripped {
                     res.stripped = fx;
                 }
@@ -62,9 +61,9 @@ pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f:
         } else {
             res.aborted_dropped += 1;
         }
-        if !f.fold_buf.is_null() {
+        if let Some(buf) = f.fold_buf.as_deref_mut() {
             (crate::host::bindings().scope.sift_f2s_lineage_fold_add)(
-                f.fold_buf.cast(),
+                buf,
                 f.part_gen,
                 one.tids()[ru],
                 f.granule,
@@ -72,7 +71,9 @@ pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f:
                 SIFT_LINEAGE_ROW_DEL,
             );
         }
-        sift_pg_base::pg::frame::pg_result(f.rel, || sift_f2d_compact_drop_row_wide_try(&*f.rel, one, r, &mut *f.wide));
+        sift_pg_base::pg::frame::pg_result(f.rel.as_ptr(), || {
+            sift_f2d_compact_drop_row_wide_try(f.rel, one, r, f.wide)
+        });
         true
     }
 }

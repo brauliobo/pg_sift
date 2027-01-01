@@ -136,10 +136,10 @@ pub struct CrtHost {
     pub sift_mem_delete_release: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostMemCtx), ()),
     pub sift_mem_reset_release: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostMemCtx), ()),
     pub sift_mem_end: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CMemTracker), ()),
-    pub sift_mem_init_sub: sift_pg_base::host_type!(
-        c_unsafe,
-        (*mut sift_pg_base::abi::engine::CMemTracker, *const c_char, *mut sift_abi::HostMemCtx, bool, usize),
-        ()
+    pub maintenance_tracker: sift_pg_base::host_type!(
+        rs_unsafe,
+        (&'static core::ffi::CStr, &sift_abi::HostMemCtx, usize),
+        sift_pg_base::abi::engine::CMemTracker
     ),
     pub sift_mem_maint_kb: sift_pg_base::host_type!(c_safe, (), i32),
     pub sift_mem_pressure: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CMemTracker, bool), i32),

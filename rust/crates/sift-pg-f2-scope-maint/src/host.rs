@@ -53,7 +53,7 @@ pub use sift_pg_f2_storage::storage::common::{
     host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, part_buf_reserve, read_u64_le,
 };
 pub use sift_pg_f2_storage::storage::compact::corr_row::{
-    sift_corr_row_diff_after_fold, sift_corr_row_init, sift_corr_row_snapshot_before_fold,
+    sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
 };
 pub use sift_pg_f2_storage::storage::compact::hybrid::exec::sift_dicts_section;
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::sift_derived_list_assemble;
@@ -69,15 +69,15 @@ pub use sift_pg_f2_storage::storage::compact::runner::xform_lineage_api::{
 };
 pub use sift_pg_f2_storage::storage::compact::runner::xform_log_api::{
     sift_transform_abort, sift_transform_max_seq_at_version, sift_transform_part_blocks, sift_transform_prepare_batch,
-    sift_transform_prune, sift_transform_read_part_event,
+    sift_transform_prune, transform_sources,
 };
 pub use sift_pg_f2_storage::storage::compact::runner::xform_rcache_api::{
     sift_transform_read_root, sift_transform_root_cache_repoint, sift_transform_root_free,
 };
-pub use sift_pg_f2_storage::storage::compact::xform::batch::{sift_transform_draft_free, sift_transform_event_free};
+pub use sift_pg_f2_storage::storage::compact::xform::batch::sift_transform_draft_free;
+pub use sift_pg_f2_storage::storage::compact::xform::ops::sift_transform_read_preagg_corrs;
 pub use sift_pg_f2_storage::storage::compact::xform::resolve::{
-    sift_transform_has_folded, sift_transform_preagg_corrs_free, sift_transform_read_preagg_corrs,
-    sift_transform_to_scope_log,
+    sift_transform_has_folded, sift_transform_to_scope_log,
 };
 pub use sift_pg_f2_storage::storage::cube::core::{
     sift_dset_filter_cube_row, sift_dset_filter_pick, sift_sday_null_leaves,

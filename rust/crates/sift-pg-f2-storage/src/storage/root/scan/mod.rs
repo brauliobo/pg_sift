@@ -9,10 +9,10 @@ enum PointLookup<'a> {
     Validation(core::cell::RefCell<&'a mut SiftCdiValidation>),
 }
 #[derive(Default)]
-struct PointCallbacks<'a, 'b> {
+struct PointCallbacks<'a, 'b, 'p> {
     lookup: PointLookup<'a>,
     check: Option<&'a mut sift_pg_table::types::RowCheck<'b>>,
-    packed: Option<&'a mut sift_pg_table::leaf::CSiftF2PackedTry>,
+    packed: Option<&'p mut dyn sift_pg_table::leaf::PackedHit>,
 }
 #[derive(Clone, Copy)]
 enum GranuleLoader {

@@ -67,23 +67,16 @@ impl Settle<'_, '_> {
 
     /// Seals all parts, or only settles and seals the ones named.
     fn seal(&self, entry: &SiftPartitionEntry, only: Option<&[u64]>, seal: &mut HorizonCache) -> Result<(), PgError> {
-        let gens = only.unwrap_or_default();
-        let named = if gens.is_empty() { ptr::null() } else { gens.as_ptr() };
-        // SAFETY: the partition is locked, and the entry and the list outlive the call.
-        guard(|| unsafe {
+        unsafe {
             sift_f2_vac_settle_or_seal_parts(
                 self.table.rel.handle(),
-                ptr::from_ref(entry).cast(),
-                only.is_none(),
-                named,
-                gens.len() as c_int,
-                only.is_some(),
+                &*ptr::from_ref(entry).cast(),
+                only,
                 self.limits.horizon,
-                core::ptr::from_mut(seal.cache()).cast(),
-                ptr::null(),
-                0,
-            );
-        })
+                seal.cache(),
+            )?
+        };
+        Ok(())
     }
 }
 

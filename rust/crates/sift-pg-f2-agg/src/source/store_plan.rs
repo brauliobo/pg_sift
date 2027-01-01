@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
                 o.snap.cast(),
                 emit.cast_mut(),
                 arg.cast(),
-                cbs[6].cast(),
+                cbs[5].cast(),
                 core::ptr::from_mut(s).cast(),
                 bytes as u64,
                 &raw mut r_value1,

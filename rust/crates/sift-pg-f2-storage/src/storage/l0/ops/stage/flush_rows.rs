@@ -159,7 +159,11 @@ unsafe fn write_part(
         }
         let publish = |part: &mut CPartDesc, committed: &mut bool| -> Result<Option<bool>, SiftError> {
             let Some((_lock, _)) = lock_range(rel, range)? else {
-                sift_f2d_compact_release_outputs_try(rel, range.part_id, ptr::from_mut(part).cast(), 1)?;
+                sift_f2d_compact_release_outputs_try(
+                    rel,
+                    range.part_id,
+                    core::slice::from_mut(&mut *ptr::from_mut(part).cast()),
+                )?;
                 return Ok(None);
             };
             let (lo, key_sig) = (&range.key_lo, sift_f2_spec_key_sig(spec));
@@ -170,7 +174,11 @@ unsafe fn write_part(
         if committed {
             *stored = rows.len();
         } else if published.is_err() {
-            sift_f2d_compact_release_outputs_quiet(rel, range.part_id, (&raw mut part).cast(), 1);
+            sift_f2d_compact_release_outputs_quiet(
+                rel,
+                range.part_id,
+                core::slice::from_mut(&mut *(&raw mut part).cast()),
+            );
         }
         let Some(is_table) = published? else {
             return Ok(Written { compressed, ..Written::as_slab(SIFT_L0_MOVED) });

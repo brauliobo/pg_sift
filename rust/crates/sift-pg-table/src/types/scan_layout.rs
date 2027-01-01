@@ -287,7 +287,6 @@ pub struct CSiftStoreScanOpts {
     pub ext_recheck: bool,
     pub _pad4: [u8; 4],
     pub pinwin: *mut c_void,
-    pub pinwin_done: *mut c_void,
     pub gran_sink: *mut c_void,
     pub gran_flush: *mut c_void,
     pub gran_arg: *mut c_void,
@@ -302,11 +301,10 @@ pub struct CSiftStoreScanOpts {
     pub bound_leaf: c_int,
     pub _pad7: u32,
     pub dict_leaves: *const bool,
-    pub part_dict_sink: *mut c_void,
 }
 sift_pg_base::from_zeros!(CSiftStoreScanOpts);
-const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 280);
-const _: () = assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
+const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 264);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, dict_leaves) == 256);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblVis {

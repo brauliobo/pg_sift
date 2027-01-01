@@ -1,28 +1,15 @@
 pub use crate::f2::storage::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
-use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use core::ptr;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
-pub use sift_f2_part::meta_ttl_abi_types::{SIFT_TTL_KEEP, SIFT_TTL_NO_BOUNDS, SiftPartDescC};
+pub use sift_f2_part::meta_ttl_abi_types::{SIFT_TTL_KEEP, SIFT_TTL_NO_BOUNDS};
 use sift_f2_tier::policy::{PartMeta, TtlVerdict, classify_ttl, plan_ttl};
 #[cfg(feature = "host-pg")]
 use sift_f2_tier::policy::{ttl_cut_gens, ttl_due_deletes};
 #[cfg(feature = "host-pg")]
 use sift_f2_tier::wire::TierPartRef;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTtlPlanC {
-    pub drop_gens: *mut u64,
-    pub ndrop: i32,
-    pub mark_gens: *mut u64,
-    pub nmark: i32,
-    pub unmark_gens: *mut u64,
-    pub nunmark: i32,
-    pub npartial: i32,
-    pub nkeep: i32,
-}
-fn desc_to_part_meta(d: &SiftPartDescC, slot: i32) -> PartMeta {
+use sift_pg_base::abi::CSiftPartDesc;
+fn desc_to_part_meta(d: &CSiftPartDesc, slot: i32) -> PartMeta {
     let slot_idx = if slot == 1 { 1usize } else { 0usize };
     let flag_bit = if slot_idx == 1 { SIFT_PART_FLAG_HAS_TIME1 } else { SIFT_PART_FLAG_HAS_TIME0 };
     let tmin = d.time_min[slot_idx];
@@ -52,71 +39,34 @@ fn verdict_to_c(v: TtlVerdict) -> i32 {
         TtlVerdict::NoBounds => SIFT_TTL_NO_BOUNDS,
     }
 }
-pub unsafe fn sift_ttl_classify(d: *const SiftPartDescC, slot: i32, cutoff: i64) -> i32 {
-    if d.is_null() {
-        return SIFT_TTL_NO_BOUNDS;
-    }
-    let meta = desc_to_part_meta(unsafe { &*d }, slot);
-    verdict_to_c(classify_ttl(&meta, cutoff))
+pub fn sift_ttl_classify(d: &CSiftPartDesc, slot: i32, cutoff: i64) -> i32 {
+    verdict_to_c(classify_ttl(&desc_to_part_meta(d, slot), cutoff))
 }
 #[cfg(feature = "host-pg")]
-pub fn sift_ttl_cut_gens(parts: &[SiftPartDescC], slot: i32, cutoff: i64, horizon: u64) -> Vec<u64> {
+pub fn sift_ttl_cut_gens(parts: &[CSiftPartDesc], slot: i32, cutoff: i64, horizon: u64) -> Vec<u64> {
     let metas: Vec<_> = parts.iter().map(|d| desc_to_part_meta(d, slot)).collect();
     ttl_cut_gens(&metas, cutoff, horizon)
 }
-fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
-    let dst = host_palloc(cap * 8, false).cast::<u64>();
-    if !vals.is_empty() && !dst.is_null() {
-        unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
-    }
-    dst
+pub fn sift_ttl_plan(parts: &[CSiftPartDesc], slot: i32, cutoff: i64, horizon: u64) -> sift_f2_tier::policy::TtlPlan {
+    let metas: Vec<_> = parts.iter().map(|d| desc_to_part_meta(d, slot)).collect();
+    plan_ttl(&metas, cutoff, horizon)
 }
-pub unsafe fn sift_ttl_plan(
-    parts: *const SiftPartDescC,
-    n: i32,
-    slot: i32,
-    cutoff: i64,
-    horizon: u64,
-) -> *mut SiftTtlPlanC {
-    unsafe {
-        let count = n.max(0) as usize;
-        let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
-            Vec::new()
-        } else {
-            sift_pg_base::guard::opt_slice(parts, count).iter().map(|d| desc_to_part_meta(d, slot)).collect()
-        };
-        let plan = plan_ttl(&metas, cutoff, horizon);
-        let cap = count.max(1);
-        let p = host_palloc(core::mem::size_of::<SiftTtlPlanC>(), true).cast::<SiftTtlPlanC>();
-        if p.is_null() {
-            return ptr::null_mut();
+pub fn ttl_updates(parts: &[CSiftPartDesc], plan: &sift_f2_tier::policy::TtlPlan) -> Vec<CSiftPartDesc> {
+    use sift_abi::format::SIFT_PART_EXT_EXPIRED;
+    let by_gen: std::collections::HashMap<_, _> = parts.iter().map(|p| (p.part_gen, p)).collect();
+    let mut updates = Vec::with_capacity(plan.mark_gens.len() + plan.unmark_gens.len());
+    for (gens, expired) in [(&plan.mark_gens, true), (&plan.unmark_gens, false)] {
+        for g in gens {
+            let mut part = *by_gen[g];
+            if expired {
+                part.ext_flags |= SIFT_PART_EXT_EXPIRED;
+            } else {
+                part.ext_flags &= !SIFT_PART_EXT_EXPIRED;
+            }
+            updates.push(part);
         }
-        ptr::write(
-            p,
-            SiftTtlPlanC {
-                drop_gens: alloc_gens_buf(cap, &plan.drop_gens),
-                ndrop: plan.drop_gens.len() as i32,
-                mark_gens: alloc_gens_buf(cap, &plan.mark_gens),
-                nmark: plan.mark_gens.len() as i32,
-                unmark_gens: alloc_gens_buf(cap, &plan.unmark_gens),
-                nunmark: plan.unmark_gens.len() as i32,
-                npartial: plan.npartial as i32,
-                nkeep: plan.nkeep as i32,
-            },
-        );
-        p
     }
-}
-pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
-    if plan.is_null() {
-        return;
-    }
-    unsafe {
-        host_pfree((*plan).drop_gens);
-        host_pfree((*plan).mark_gens);
-        host_pfree((*plan).unmark_gens);
-        host_pfree(plan);
-    }
+    updates
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_ttl_due_deletes(refs: &[SiftTierPartRefC], now: i64) -> Vec<u64> {

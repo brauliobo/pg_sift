@@ -123,7 +123,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
         let mut updated = Vec::new();
         let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0);
         append_pend_release_extents(&mut rel_ext, &mut nrel, pend_pages, npin, npend_pages, pend_rb.settled_pages)?;
-        let remapped = build_remapped_set(rm_ptr);
+        let remapped = build_remapped_set(rm_ptr.as_ref());
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
         let remaining = (0..comb.recs.len()).filter(|&i| !done[i]).count() as c_int;
         let (mut dv_gen_cur, mut gen_end) = (0u64, 0u64);
@@ -141,7 +141,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
         scan_parts_until_budget(&mut scan, c"sift del bulk part".as_ptr(), |left, d, hit, pcx| {
             let nm = hit.marks.len() as c_int;
             let mut push_ext = false;
-            let app = try_prepare_dv_delta(d, &hit, pcx.cx)?;
+            let app = try_prepare_dv_delta(d, &hit, sift_pg_base::pg::context(pcx.cx))?;
             if !app.is_null() {
                 sift_rs_del_apply_dv_delta(rel, d, app, &mut updated)?;
             } else if nm > 0 {

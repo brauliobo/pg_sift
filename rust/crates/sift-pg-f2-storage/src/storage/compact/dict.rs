@@ -1,16 +1,12 @@
 pub use crate::f2::storage::abi::base::CDictEnc;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR};
-use crate::f2::storage::abi::structs::{
-    CSiftColIn, CSiftColRemap, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf,
-};
-use crate::f2::storage::build::compact_hooks::sift_f2d_compact_open_input_try;
+use crate::f2::storage::abi::structs::{CSiftColIn, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::build::compact_hooks::sift_compact_open_input;
 use crate::f2::storage::build::delta_hooks::sift_f2d_rowbuf_values;
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::runner::pg_try::McxtOwnedGuard;
 use crate::f2::storage::granule::part::read::{StrDict, part_str_dict};
-use crate::f2::storage::part::base::api::open_part;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -33,7 +29,7 @@ pub(crate) struct DictMerge {
 /// What a string column of the written part points to.
 #[derive(Debug)]
 pub(crate) struct ColumnStrings {
-    strings: Vec<*const c_char>,
+    strings: Vec<Option<ptr::NonNull<c_char>>>,
     lens: Vec<u32>,
     coded: Option<CodedStrings>,
 }
@@ -52,22 +48,15 @@ impl DictMerge {
     pub(crate) unsafe fn plan(
         rel: &HostRel,
         part_id: u32,
-        at: &[*const CSiftPartDesc],
-        opened: &[*mut CSiftPart],
-        remaps: &[*const CSiftColRemap],
+        parts: &crate::storage::compact::job::Inputs<'_>,
         spec: &CSiftPartSpec,
-        keep_strings: *const bool,
+        keep: &[bool],
         max_bytes: usize,
     ) -> Result<Self, SiftError> {
-        let (nparts, ncols) = (at.len(), spec.ncols as usize);
+        let (nparts, ncols) = (parts.len(), spec.ncols as usize);
         // SAFETY: the caller passes a spec of `ncols` columns, and `keep_strings` null or with one flag for each.
-        let (kinds, sort_cols, keep) = unsafe {
-            (
-                opt_slice(spec.kinds, ncols),
-                opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
-                opt_slice(keep_strings, ncols),
-            )
-        };
+        let (kinds, sort_cols) =
+            unsafe { (opt_slice(spec.kinds, ncols), opt_slice(spec.sort_cols, spec.nsort.max(0) as usize)) };
         let remap_on = sift_compact_dict_remap.load(Ordering::Relaxed) && nparts > 0;
         let mut merge =
             Self { kinds: kinds.to_vec(), dicts: vec![None; ncols], maps: SourceCodeMaps::new(nparts, ncols) };
@@ -81,21 +70,15 @@ impl DictMerge {
             return Ok(merge);
         }
         let mut sizes = vec![0usize; ncols];
-        for (k, &desc) in at.iter().enumerate() {
-            let mut cx = ptr::null_mut();
-            // SAFETY: `desc` describes a part of `rel`; a part opened here lives in `cx`, which the guard deletes.
-            let part = match opened[k] {
-                part if part.is_null() => unsafe {
-                    sift_f2d_compact_open_input_try(rel, desc.cast(), part_id, &mut cx)?
-                },
-                part => part,
+        for (k, desc) in parts.descs().enumerate() {
+            let (part, _owned) = match parts.part(k) {
+                Some(part) => (part, None),
+                None => {
+                    let (part, cx) = unsafe { sift_compact_open_input(rel, desc, part_id)? };
+                    (part, Some(cx))
+                }
             };
-            // SAFETY: `cx` is null or the owned context created above.
-            let _opened_here = unsafe { McxtOwnedGuard::new(cx, false) };
-            // SAFETY: the part is open until the end of this turn.
-            let part = unsafe { open_part(part)? };
-            // SAFETY: a remap is null or has the physical column of every column.
-            let phys = unsafe { remaps[k].as_ref().map(|r| opt_slice(r.phys, ncols)) };
+            let phys = parts.remap(k).map(|r| unsafe { opt_slice(r.phys, ncols) });
             let mut held = 0usize;
             for (c, slot) in inputs.iter_mut().enumerate() {
                 let Some(dicts) = slot else { continue };
@@ -171,7 +154,7 @@ impl DictMerge {
                 res.dict_cols_remapped += 1;
                 res.dict_codes_remapped += u64::from(coded.nvalues);
             } else {
-                col.s = strings.strings.as_ptr();
+                col.s = strings.strings.as_ptr().cast();
                 col.slen = strings.lens.as_ptr();
             }
         }
@@ -194,28 +177,32 @@ impl ColumnStrings {
             nused += 1;
         }
         if nused == 0 || nused > sift_f2d_part_dict_max(nvalues) {
-            let (strings, lens) = codes
-                .iter()
-                .zip(nulls)
-                .map(|(&code, &null)| if null { (ptr::null(), 0) } else { string_parts(&dict[code as usize]) })
-                .unzip();
-            return Self { strings, lens, coded: None };
+            return Self::from_values(
+                codes.iter().zip(nulls).map(|(&code, &null)| (!null).then(|| &dict[code as usize])),
+            );
         }
-        let (strings, lens): (Vec<_>, Vec<_>) =
-            dict.iter().zip(&used).filter(|&(_, &used)| used).map(|(s, _)| string_parts(s)).unzip();
+        let mut column =
+            Self::from_values(dict.iter().zip(&used).filter(|&(_, &used)| used).map(|(value, _)| Some(value)));
         let codes = codes.iter().zip(nulls).map(|(&code, &null)| if null { 0 } else { rank[code as usize] }).collect();
         let enc = CDictEnc {
             n: nused,
             _pad: 0,
-            p: strings.as_ptr(),
-            len: lens.as_ptr(),
+            p: column.strings.as_ptr().cast(),
+            len: column.lens.as_ptr(),
             row_codes: ptr::null(),
             _tail: ptr::null(),
         };
-        Self { strings, lens, coded: Some(CodedStrings { codes, dict: vec![enc], nvalues }) }
+        column.coded = Some(CodedStrings { codes, dict: vec![enc], nvalues });
+        column
     }
-}
 
-fn string_parts(s: &[u8]) -> (*const c_char, u32) {
-    (s.as_ptr().cast(), s.len() as u32)
+    fn from_values<'a>(values: impl Iterator<Item = Option<&'a [u8]>>) -> Self {
+        let (strings, lens) = values
+            .map(|value| match value {
+                Some(bytes) => (Some(ptr::NonNull::from(bytes).cast()), bytes.len() as u32),
+                None => (None, 0),
+            })
+            .unzip();
+        Self { strings, lens, coded: None }
+    }
 }

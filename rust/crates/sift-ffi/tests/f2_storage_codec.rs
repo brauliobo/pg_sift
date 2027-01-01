@@ -49,8 +49,7 @@ use sift_pg_f2_storage::storage::meta::stats::{
     sift_col_stats_open, sift_col_stats_pass_prior, sift_ndv_add_i64,
 };
 use sift_pg_f2_storage::storage::meta::ttl::{
-    SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, SiftPartDescC, sift_ttl_classify, sift_ttl_plan,
-    sift_ttl_plan_free,
+    SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, sift_ttl_classify, sift_ttl_plan, ttl_updates,
 };
 use sift_pg_f2_storage::storage::meta::ux::{
     SiftF2Census, SiftF2Choices, SiftF2Codecs, SiftF2TableFacts, sift_f2_ux_build_extra, sift_f2_ux_choices,
@@ -408,7 +407,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         sift_host_free(parsed_ranges.cast());
         sift_tier_obj_free(&mut obj);
 
-        let mut d_exp = common::zeroed::<SiftPartDescC>();
+        let mut d_exp = common::zeroed::<sift_pg_base::abi::CSiftPartDesc>();
         d_exp.part_gen = 1;
         d_exp.flags = (1 << 9) | (1 << 7); // ALL_VISIBLE | HAS_TIME0
         d_exp.time_min[0] = 10;
@@ -424,11 +423,18 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!(sift_ttl_classify(&d_part, 0, 50), SIFT_TTL_PARTIAL);
         assert_eq!(sift_ttl_classify(&d_keep, 0, 50), SIFT_TTL_KEEP);
         let parts = [d_exp, d_part, d_keep];
-        let plan = sift_ttl_plan(parts.as_ptr(), 3, 0, 50, 100);
-        assert_eq!((*plan).ndrop, 1);
-        assert_eq!((*plan).npartial, 1);
-        assert_eq!((*plan).nkeep, 1);
-        sift_ttl_plan_free(plan);
+        let plan = sift_ttl_plan(&parts, 0, 50, 100);
+        assert_eq!(plan.drop_gens.len(), 1);
+        assert_eq!(plan.npartial, 1);
+        assert_eq!(plan.nkeep, 1);
+        assert!(ttl_updates(&parts, &plan).is_empty());
+        let expired = sift_abi::format::SIFT_PART_EXT_EXPIRED;
+        d_exp.max_xid = 100;
+        d_keep.ext_flags |= expired;
+        let parts = [d_keep, d_exp];
+        let plan = sift_ttl_plan(&parts, 0, 50, 100);
+        let updates = ttl_updates(&parts, &plan);
+        assert_eq!(updates.iter().map(|d| (d.part_gen, d.ext_flags)).collect::<Vec<_>>(), [(1, expired), (3, 0)]);
 
         let mut maps = common::zeroed::<SiftScopeMapMeasuresC>();
         maps.n = 1;

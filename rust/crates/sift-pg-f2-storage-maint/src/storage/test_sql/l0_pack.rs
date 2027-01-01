@@ -15,8 +15,8 @@ use crate::f2::storage::test_sql::host::{
     arg_i32, arg_i64, datum_record_i64s, err_msg, pg_usage,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
-use core::ffi::{c_int, c_void};
+use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -291,21 +291,14 @@ fn drain_parts(rel: *mut HostRel, batch: *mut c_void, e: &CSiftPartitionEntry, v
                         ng += 1;
                     }
                 }
-                let mut ext = ptr::null_mut();
-                let mut next: c_int = 0;
-                {
-                    sift_rs_tier_release_extents(
-                        &*rel,
-                        1,
-                        page.parts.as_ptr().cast(),
-                        page.n as c_int,
-                        gens.as_ptr(),
-                        ng as c_int,
-                        true,
-                        &mut ext,
-                        &mut next,
-                    )
-                }?;
+                let release = sift_tier_release_extents(
+                    &*rel,
+                    1,
+                    sift_pg_base::guard::opt_slice(page.parts.as_ptr().cast(), page.n as usize),
+                    &gens[..ng],
+                    true,
+                )?;
+                let (ext, next) = (release.ext, release.n);
                 if next > 0 {
                     requests::RetireBatch { batch: (batch).cast(), extents: (ext).cast(), count: i64::from(next) }
                         .run()?;

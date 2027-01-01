@@ -8,8 +8,8 @@ use super::types_scan::{
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
-    CColView, CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPart, CSiftPartDesc,
-    CSiftPartTailView, CSiftPartitionEntry,
+    CColView, CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPart, CSiftPartTailView,
+    CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::types::CSiftF2Spans;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
@@ -162,7 +162,7 @@ pub(super) unsafe fn take_pin(
     replay: unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftF2PartPin, u32),
     granule: u64,
     eligible: bool,
-    scan_arg: PgRef<'_, CSiftStoreScan>,
+    scan_arg: PgRef<'_, super::scan_part::Replay<'_>>,
 ) -> Result<bool, SiftError> {
     let (schema, entry, pin) =
         (ptr::from_ref(schema).cast_mut().cast(), ptr::from_ref(entry).cast_mut().cast(), ptr::from_mut(pin).cast());
@@ -289,7 +289,7 @@ pub(super) unsafe fn patch_granule(
 }
 pub(super) unsafe fn has_delta(rel: &HostRel, entry: &CSiftPartitionEntry) -> Result<bool, SiftError> {
     let entry = ptr::from_ref(entry).cast();
-    unsafe { pg_try(move || part_has_col_delta(rel, entry)) }
+    unsafe { pg_try(move || part_has_col_delta(rel, &*entry)) }
 }
 pub(super) unsafe fn matching_view(
     rel: &HostRel,
@@ -335,27 +335,6 @@ pub(super) unsafe fn init_scan(scan: &mut CSiftStoreScan) -> Result<bool, SiftEr
                 (&raw mut s.plan).cast(),
             );
             valid
-        })
-    }
-}
-pub(super) unsafe fn run_scan(
-    options: &CSiftStoreScanOpts,
-    sink: super::types_scan::BatchSink,
-) -> Result<(), SiftError> {
-    let arg = sink.argument;
-    let sink = sink.function.map_or(ptr::null(), |emit| emit as *const c_void);
-    let options = ptr::from_ref(options);
-    unsafe {
-        pg_try(move || {
-            let o = &*options;
-            if !o.bridge.is_null() || o.nskip_gens > 0 {
-                (crate::host::bindings().agg.sift_f2_scan_configure)(o);
-            }
-            if o.emit_maybe {
-                (crate::host::bindings().agg.sift_f2_scan_sink_maybe)(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
-            } else {
-                (crate::host::bindings().agg.sift_f2_scan_sink)(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
-            }
         })
     }
 }
@@ -421,20 +400,6 @@ pub(super) unsafe fn row_mask(
         pg_try(move || {
             let rm = &*mask;
             (rm.rows)(rm.arg, generation, granule as u32).cast_mut().cast()
-        })
-    }
-}
-pub(super) unsafe fn offer_dicts(
-    scan: &CSiftStoreScan,
-    desc: &CSiftPartDesc,
-    dicts: &[super::types::CSiftGranuleDict],
-) -> Result<bool, SiftError> {
-    let (sink, arg) = (unsafe { (*scan.o).part_dict_sink }, scan.sink.argument);
-    let (desc, dicts) = (ptr::from_ref(desc).cast(), dicts.as_ptr().cast());
-    unsafe {
-        pg_try(move || {
-            let f: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> bool = *(&raw const sink).cast();
-            f(arg, desc, dicts)
         })
     }
 }

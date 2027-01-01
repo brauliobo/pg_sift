@@ -17,9 +17,8 @@ unsafe fn rebuild_affected_em(
         let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let cur_cx = sift_host_current_mcxt();
         let (mut em_cx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope refresh em".as_ptr(), &mut em_cx)?;
-        let st =
-            sift_f2a_allocset_create(sift_pg_base::pg::context(em_cx), c"scope refresh em gran".as_ptr(), &mut gcx);
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope refresh em", &mut em_cx)?;
+        let st = sift_f2a_allocset_create(sift_pg_base::pg::context(em_cx), c"scope refresh em gran", &mut gcx);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
             return st;

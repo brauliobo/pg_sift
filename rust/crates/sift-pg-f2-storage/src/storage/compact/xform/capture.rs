@@ -2,17 +2,16 @@ use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
 use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
 use crate::f2::consts::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
 use crate::f2::storage::abi::base::{
-    INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, pg_free, sift_f2d_ensure_gstate_compat_try,
+    INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, sift_f2d_ensure_gstate_compat_try,
 };
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
 use crate::f2::storage::common::compact_visit;
-use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::dict::DictMerge;
 use crate::f2::storage::compact::digest::CTransformColDigest;
 use crate::f2::storage::compact::hybrid::dict::HybridDicts;
-use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
+use crate::f2::storage::compact::hybrid::emit::HybridInput;
 use crate::f2::storage::compact::job::Inputs;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_folded_bloom_cut;
@@ -20,14 +19,14 @@ use crate::f2::storage::compact::xform::batch::{sift_rs_xform_read_part_ev, sift
 use crate::f2::storage::compact::xform::draft::{
     CSiftTransformDraft, sift_rs_xform_draft_clone, write_draft_build_out,
 };
-use crate::f2::storage::compact::xform::ops::{c_out_to_rust, pg_dup_slice};
+use crate::f2::storage::compact::xform::ops::c_out_to_rust;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformOutEntry;
 use crate::f2::storage::part::granule_state::write_granule_states;
 use crate::guard::opt_slice;
 use crate::storage::compact::CompactFold;
 use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
 use crate::storage::compact::runner::xform_log_api::with_open_part;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::lineage_codec::HybridRunGran;
@@ -40,33 +39,32 @@ use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_wire::transform_log::SiftTransformColDigest;
 use sift_host::SiftError;
-fn fold_query(
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
+fn fold_query<'a>(
     rel: &HostRel,
     fold: CompactFold,
     op: c_int,
     part_gen: u64,
     granule: u32,
-) -> Result<(bool, u64, u64, u64, *mut CTransformColDigest, u32), SiftError> {
-    if fold.is_none() {
-        return Ok((false, 0, 0, 0, ptr::null_mut(), 0));
-    }
+) -> Result<(bool, u64, u64, u64, Option<PgSlice<'a, CTransformColDigest>>), SiftError> {
+    let Some(state) = fold.0 else {
+        return Ok((false, 0, 0, 0, None));
+    };
     unsafe {
-        let vt = sift_f2c_fold_vtable();
-        if vt.is_null() {
-            return Ok((false, 0, 0, 0, ptr::null_mut(), 0));
-        }
-        pg_try(move || {
-            let v = &*vt;
+        let Some(v) = sift_f2c_fold_vtable() else {
+            return Ok((false, 0, 0, 0, None));
+        };
+        let (b, u0, u1, u2, cols, ncols) = pg_try(move || {
             let (mut b, mut u0, mut u1, mut u2, mut cols, mut ncols) = (false, 0u64, 0u64, 0u64, ptr::null_mut(), 0u32);
             match op {
                 0 => {
                     if let Some(f) = v.folds_part {
-                        b = f(fold.as_ptr(), part_gen);
+                        b = f(state.as_ptr().cast(), part_gen);
                     }
                 }
                 1 => {
                     if let Some(f) = v.folded_part_digest {
-                        u0 = f(fold.as_ptr(), part_gen);
+                        u0 = f(state.as_ptr().cast(), part_gen);
                     }
                 }
                 2 => {
@@ -74,18 +72,28 @@ fn fold_query(
                 }
                 3 => {
                     if let Some(f) = v.folded_granule_state {
-                        b = f(fold.as_ptr(), part_gen, granule, &mut u0, &mut u1, &mut u2, &mut cols, &mut ncols);
+                        b = f(
+                            state.as_ptr().cast(),
+                            part_gen,
+                            granule,
+                            &mut u0,
+                            &mut u1,
+                            &mut u2,
+                            &mut cols,
+                            &mut ncols,
+                        );
                     }
                 }
                 _ => {}
             }
             (b, u0, u1, u2, cols, ncols)
-        })
+        })?;
+        Ok((b, u0, u1, u2, PgSlice::from_raw(ptr::slice_from_raw_parts_mut(cols, ncols as usize))))
     }
 }
 #[derive(Copy, Clone)]
 pub(crate) enum Sources<'a> {
-    Hybrid(&'a [CSiftHybridIn], &'a HybridDicts),
+    Hybrid(&'a [HybridInput<'a>], &'a HybridDicts),
     Merge(&'a Inputs<'a>, &'a DictMerge),
 }
 
@@ -108,7 +116,7 @@ impl<'a> Sources<'a> {
 
     fn part(self, i: usize) -> (&'a CSiftPartDesc, u32) {
         match self {
-            Self::Hybrid(parts, _) => (&parts[i].d, parts[i].ngranules),
+            Self::Hybrid(parts, _) => (&parts[i].d, parts[i].part.ngranules()),
             Self::Merge(inputs, _) => (inputs.desc(i), inputs.ngranules(i)),
         }
     }
@@ -134,29 +142,19 @@ impl<'a> Sources<'a> {
     }
 }
 
-pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
+pub(crate) unsafe fn sift_rs_lineage_build_from_inputs<'a>(
     rel: &HostRel,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     all_settled_ok: bool,
     concat: bool,
     grans: &[CSiftHybridOutGran],
     out_nrows: u64,
-    out_ptr: *mut *mut u8,
-    len_out: &mut u64,
-) -> Result<(), SiftError> {
+) -> Result<&'a [u8], SiftError> {
     unsafe {
-        if spec.is_null() || out_ptr.is_null() {
-            return Err(invalid_err("null lineage_build_from_inputs arg"));
-        }
-        *out_ptr = ptr::null_mut();
-        *len_out = 0;
         let n = sources.len();
-        if n == 0 {
-            return Ok(());
-        }
-        let kinds = source_kinds(&*spec);
+        let kinds = source_kinds(spec);
         let mut srcs = Vec::with_capacity(n);
         let mut changed: Vec<LineageDictInput<'_>> = Vec::new();
         let mut any_fold = false;
@@ -179,7 +177,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
             }
         }
         let (f_bloom, f_dgen) = if any_fold {
-            let (_, bloom, dgen, _, _, _) = fold_query(rel, fold, 2, 0, 0)?;
+            let (_, bloom, dgen, _, _) = fold_query(rel, fold, 2, 0, 0)?;
             (bloom, dgen)
         } else {
             (0, 0)
@@ -203,29 +201,16 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
             f_bloom,
             f_dgen,
         );
-        *out_ptr = pg_dup_slice(&wire)?;
-        *len_out = wire.len() as u64;
-        Ok(())
+        Ok(McxtRef::from_raw(crate::storage::abi::base::sift_f2d_current_mcxt()).alloc_slice(&wire)?)
     }
 }
-
-pub(crate) unsafe fn sift_rs_granule_state_build_full(
+pub(crate) unsafe fn sift_rs_granule_state_build_full<'a>(
     rel: &HostRel,
     sources: Sources<'_>,
     fold: CompactFold,
-    out_ptr: *mut *mut c_void,
-    len_out: *mut u64,
-) -> Result<(), SiftError> {
+) -> Result<&'a [u8], SiftError> {
     unsafe {
-        let (Some(op), Some(lo)) = (out_ptr.as_mut(), len_out.as_mut()) else {
-            return Err(invalid_err("null granule_state_build_full arg"));
-        };
-        *op = ptr::null_mut();
-        *lo = 0;
         let n = sources.len();
-        if n == 0 || fold.is_none() {
-            return Ok(());
-        }
         let mut entries: Vec<GranuleState> = Vec::new();
         let mut cols_buf: Vec<GranuleColDigest> = Vec::new();
         let mut slot_base = 0u32;
@@ -237,15 +222,13 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
                 && sd.ndead > 0;
             if fold_query(rel, fold, 0, sd.part_gen, 0)?.0 {
                 for g in 0..sng {
-                    let (ok, cut, h0, h1, cptr, cn) = fold_query(rel, fold, 3, sd.part_gen, g)?;
+                    let (ok, cut, h0, h1, columns) = fold_query(rel, fold, 3, sd.part_gen, g)?;
                     if !ok {
                         continue;
                     }
                     let col_off = cols_buf.len() as u32;
-                    if cn > 0 && !cptr.is_null() {
-                        cols_buf.extend_from_slice(opt_slice(cptr.cast(), cn as usize));
-                        pg_free(cptr);
-                    }
+                    let columns = columns.as_deref().unwrap_or_default();
+                    cols_buf.extend_from_slice(opt_slice(columns.as_ptr().cast(), columns.len()));
                     entries.push(GranuleState {
                         slot: slot_base + g,
                         flags: SIFT_GSTATE_HAS_DELTA
@@ -258,26 +241,26 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
                         ndead: 0,
                         dv_slice: SIFT_GSTATE_NO_DV_SLICE,
                         col_off,
-                        col_count: cn,
+                        col_count: columns.len() as u32,
                     });
                 }
             }
             slot_base = slot_base.wrapping_add(sng);
         }
         if entries.is_empty() {
-            return Ok(());
+            return Ok(&[]);
         }
         sift_f2d_ensure_gstate_compat_try(rel)?;
-        (*op, *lo) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
-        Ok(())
+        let (bytes, len) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
+        Ok(opt_slice(bytes.cast(), len as usize))
     }
 }
 
 pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
-    d: *mut CSiftTransformDraft,
+    d: &mut CSiftTransformDraft,
     rel: &HostRel,
     part_id: u64,
-    spec: *const CSiftPartSpec,
+    spec: &CSiftPartSpec,
     sources: Sources<'_>,
     fold: CompactFold,
     want_dicts: bool,
@@ -290,14 +273,11 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     out_nrows: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if d.is_null() || spec.is_null() {
-            return Err(invalid_err("null capture_draft_direct arg"));
-        }
         let n = sources.len();
         if n == 0 {
             return Ok(());
         }
-        let kinds = source_kinds(&*spec);
+        let kinds = source_kinds(spec);
         let mut srcs_in = Vec::with_capacity(n);
         let mut dicts_in: Vec<DraftDictInput<'_>> = Vec::new();
         let mut gran_folds: Vec<DraftGranFoldInput> = Vec::new();
@@ -334,24 +314,21 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                     && (sd.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
                     && sd.ndead > 0;
                 for g in 0..sng {
-                    let (ok, gcut, _, _, cptr, gncols) = fold_query(rel, fold, 3, sd.part_gen, g)?;
+                    let (ok, gcut, _, _, columns) = fold_query(rel, fold, 3, sd.part_gen, g)?;
                     if !ok {
                         continue;
                     }
                     let mut gbloom = 0u64;
-                    let mut col_digests = Vec::with_capacity(gncols as usize);
-                    if gncols > 0 && !cptr.is_null() {
-                        let ds = opt_slice(cptr, gncols as usize);
-                        for cd in ds {
-                            gbloom |= sift_f2d_cd_att_bit(cd.attnum);
-                            col_digests.push(SiftTransformColDigest {
-                                attnum: cd.attnum,
-                                reserved: [0; 3],
-                                hash_lo: cd.hash_lo,
-                                hash_hi: cd.hash_hi,
-                            });
-                        }
-                        pg_free(cptr);
+                    let columns = columns.as_deref().unwrap_or_default();
+                    let mut col_digests = Vec::with_capacity(columns.len());
+                    for cd in columns {
+                        gbloom |= sift_f2d_cd_att_bit(cd.attnum);
+                        col_digests.push(SiftTransformColDigest {
+                            attnum: cd.attnum,
+                            reserved: [0; 3],
+                            hash_lo: cd.hash_lo,
+                            hash_hi: cd.hash_hi,
+                        });
                     }
                     gran_folds.push(DraftGranFoldInput {
                         src_idx: i as u32,
@@ -365,7 +342,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
             }
         }
         let part_fold_bc = if any_fold {
-            let (_, bloom, cut, _, _, _) = fold_query(rel, fold, 2, 0, 0)?;
+            let (_, bloom, cut, _, _) = fold_query(rel, fold, 2, 0, 0)?;
             Some((bloom, cut))
         } else {
             None
@@ -422,30 +399,15 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
+pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs<'a>(
     rel: &HostRel,
-    inputs: *const c_char,
-    stride: usize,
-    nold: c_int,
+    inputs: impl Iterator<Item = &'a CSiftPartDesc>,
     out_idx: &[CSiftTransformOutEntry],
-
-    out_drafts: &mut *mut CSiftTransformDraft,
-    nout_out: *mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<Vec<CSiftTransformDraft>, SiftError> {
     unsafe {
-        if nout_out.is_null() {
-            return Err(invalid_err("null collect_inline_inputs arg"));
-        }
-        *out_drafts = ptr::null_mut();
-        *nout_out = 0;
-        let n = nold.max(0) as usize;
-        if n == 0 || inputs.is_null() {
-            return Ok(());
-        }
         let oi: Vec<OutIdxEntry> = out_idx.iter().map(c_out_to_rust).collect();
         let mut list: Vec<CSiftTransformDraft> = Vec::new();
-        for i in 0..n {
-            let d = &*inputs.add(i * stride).cast::<CSiftPartDesc>();
+        for d in inputs {
             if d.header_blk == INVALID_BLOCK_NUMBER {
                 continue;
             }
@@ -459,7 +421,6 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             if let Some(mut ev) =
                 with_open_part(rel, d.header_blk, d.part_gen, |part| sift_rs_xform_read_part_ev(rel, part))?
             {
-                let mut dr = CSiftTransformDraft::default();
                 let tmp = CSiftTransformDraft {
                     populated: true,
                     part_id: ev.hdr.part_id,
@@ -471,23 +432,20 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                     ndicts: ev.hdr.ndicts,
                     ncodes: ev.hdr.ncodes,
                     ncol_digests: ev.ncol_digests,
-                    srcs: ev.srcs.cast_mut(),
-                    outs: ev.outs.cast_mut(),
-                    runs: ev.runs.cast_mut(),
+                    srcs: ev.srcs.cast_mut().cast(),
+                    outs: ev.outs.cast_mut().cast(),
+                    runs: ev.runs.cast_mut().cast(),
                     states: crate::host::input_ptr(ev.states),
-                    dicts: ev.dicts.cast_mut(),
+                    dicts: ev.dicts.cast_mut().cast(),
                     codes: ev.codes.cast_mut(),
-                    col_digests: ev.col_digests.cast_mut(),
+                    col_digests: ev.col_digests.cast_mut().cast(),
                     ..CSiftTransformDraft::default()
                 };
-                let __r = sift_rs_xform_draft_clone(&tmp, &mut dr);
+                let draft = sift_rs_xform_draft_clone(&tmp);
                 sift_transform_event_free(&mut ev);
-                __r?;
-                list.push(dr);
+                list.push(draft?);
             }
         }
-        *out_drafts = pg_dup_slice(&list)?;
-        *nout_out = list.len() as i32;
-        Ok(())
+        Ok(list)
     }
 }

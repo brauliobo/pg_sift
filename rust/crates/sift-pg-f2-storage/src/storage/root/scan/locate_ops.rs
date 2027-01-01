@@ -14,9 +14,9 @@ use crate::storage::root::scan::loc::GranuleVisitor;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{
     GranSlotC, build_gran_interval_from_gdir, pack_order_key, point_granule, query_gran_interval,
     validate_dedup_hash_hits_gdir,
@@ -104,18 +104,17 @@ unsafe fn visit_desc(
     load_fn: Option<super::GranuleLoader>,
     mut visitor: GranuleVisitor<'_, '_>,
     range: Option<&crate::storage::part::prune::CF2KeyRange>,
-    packed_hit: super::HostCallback,
+    packed_hit: Option<(&mut dyn sift_pg_table::leaf::PackedHit, u64)>,
 ) -> Result<bool, SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
         if let GranuleVisitor::Point(a) = &visitor {
             a.parts.set(a.parts.get() + 1);
         }
-        let packed = !packed_hit.function.is_null() && (desc.ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
+        let packed = packed_hit.is_some() && (desc.ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
         if load_fn.is_none() && !packed {
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::default();
         let mut guard = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
         let pin = guard.as_mut();
         let ng = pin.granules().len() as u32;
@@ -154,31 +153,16 @@ unsafe fn visit_desc(
         }
         if possible && (hashed || (load_fn.is_some() && ng > GRAN_INDEX_MIN_GRANULES)) {
             let gids = if hashed {
-                let mut hits = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
+                let hits = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
                 let nh = hits.len();
                 let gd = pin.granules();
                 let mut out = vec![0u32; nh];
-                let ok_n = validate_dedup_hash_hits_gdir(&hits, gd, &mut out);
-                let mut packed_taken = false;
-                let pk_st = if ok_n.is_ok() && !packed_hit.function.is_null() && (eflags & SIFT_PART_EXT_ROW_PACK) != 0
+                let n_dedup = validate_dedup_hash_hits_gdir(&hits, gd, &mut out)
+                    .map_err(|_| corrupt_data_err("sift: an address hash entry names a row outside its granule"))?;
+                if let Some((hit, version)) = packed_hit
+                    && eflags & SIFT_PART_EXT_ROW_PACK != 0
+                    && hit.probe(pin, entry, &hits, version)?
                 {
-                    sift_f2s3_loc_packed_call_try(
-                        packed_hit.function,
-                        ptr::from_mut(pin),
-                        entry,
-                        hits.as_mut_ptr(),
-                        nh as c_int,
-                        packed_hit.argument,
-                        &mut packed_taken,
-                        &mut eb,
-                    )
-                } else {
-                    SiftStatus::Ok
-                };
-                let n_dedup =
-                    ok_n.map_err(|_| corrupt_data_err("sift: an address hash entry names a row outside its granule"))?;
-                sift_pg_base::pg::error::check_status(pk_st, &eb)?;
-                if packed_taken {
                     return Ok(true);
                 }
                 out.truncate(n_dedup);
@@ -292,7 +276,7 @@ unsafe fn visit_scan(
                     Some(loader),
                     GranuleVisitor::Scan(visitor),
                     None,
-                    super::HostCallback::default(),
+                    None,
                 ) {
                     Ok(stop) => stop,
                     Err(e) => {
@@ -417,13 +401,32 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     tid: u64,
     load_fn: Option<super::GranuleLoader>,
     point_arg: &super::loc::LocCbArg<'_, '_>,
-    packed_hit: super::HostCallback,
+    mut packed_hit: Option<&mut dyn sift_pg_table::leaf::PackedHit>,
     stable: bool,
     try_slabs: bool,
     loc: &mut CSiftF2Loc,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut found = false;
+        let version = view.manifest_version;
+        let mut probe = |entry: &CSiftPartitionEntry,
+                         desc: &CSiftPartDesc,
+                         tail: Option<&sift_pg_table::types::CSiftPartTailView>| {
+            visit_desc(
+                rel,
+                store,
+                entry,
+                desc,
+                tail,
+                tid,
+                tid,
+                true,
+                load_fn,
+                GranuleVisitor::Point(point_arg),
+                None,
+                packed_hit.as_mut().map(|hit| (&mut **hit as &mut dyn sift_pg_table::leaf::PackedHit, version)),
+            )
+        };
         if !stable || ix.matches(view) {
             let mut err_res = Ok(());
             let mut hint = None;
@@ -438,20 +441,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     hint = Some((hpi, hpj));
                     let entry = &view.partitions()[pi];
                     let tail = sift_f2s3_loc_tail_at(view, hpi);
-                    found = visit_desc(
-                        rel,
-                        store,
-                        entry,
-                        &desc,
-                        tail,
-                        tid,
-                        tid,
-                        true,
-                        load_fn,
-                        GranuleVisitor::Point(point_arg),
-                        None,
-                        packed_hit,
-                    )?;
+                    found = probe(entry, &desc, tail)?;
                 }
             }
             if !found {
@@ -470,20 +460,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                         }
                     };
                     let tail = sift_f2s3_loc_tail_at(view, slot.partition);
-                    match visit_desc(
-                        rel,
-                        store,
-                        entry,
-                        &desc,
-                        tail,
-                        tid,
-                        tid,
-                        true,
-                        load_fn,
-                        GranuleVisitor::Point(point_arg),
-                        None,
-                        packed_hit,
-                    ) {
+                    match probe(entry, &desc, tail) {
                         Ok(true) => {
                             hit_slot = Some((slot.partition, slot.part));
                             true
@@ -507,20 +484,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 let entry = &view.partitions()[i];
                 let hit = view.try_visit_parts(rel, i, |d| {
                     if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
-                        if visit_desc(
-                            rel,
-                            store,
-                            entry,
-                            d,
-                            None,
-                            tid,
-                            tid,
-                            true,
-                            load_fn,
-                            GranuleVisitor::Point(point_arg),
-                            None,
-                            packed_hit,
-                        )? {
+                        if probe(entry, d, None)? {
                             return Ok(core::ops::ControlFlow::Break(()));
                         }
                     }

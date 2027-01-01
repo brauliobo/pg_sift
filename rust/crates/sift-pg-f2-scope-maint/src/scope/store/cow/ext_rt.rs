@@ -23,7 +23,7 @@ use crate::scope::store::types::{
     CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, move_part_tail, sift_pg_fsm_release,
     sift_pg_horizon_vac_end, sift_pg_maint_step_active, sift_pg_maint_step_can_reserve_since,
     sift_pg_maint_step_lock_waiter, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
-    sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
+    sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_tail_write_preferred,
 };
 use crate::scope::store::unnamed::mark_published;
 use crate::scope::store::unnamed::mark_unpublished;
@@ -360,7 +360,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     oo: bool,
 ) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
     unsafe {
-        if !oo && let Some(blocks) = sift_pg_transform_part_blocks(rel, part_ptr, keep)? {
+        if !oo
+            && let Some(blocks) = crate::host::sift_transform_part_blocks(
+                rel,
+                sift_pg_col::host::types::OpenPart::borrow(part_ptr)?.into(),
+                keep.map(|p| sift_pg_col::host::types::OpenPart::borrow(p).map(Into::into)).transpose()?,
+            )?
+        {
             return Ok(blocks);
         }
         let mut all = sift_pg_part_blocks(part_ptr)?;

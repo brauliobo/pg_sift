@@ -1,5 +1,5 @@
 use crate::cd::api::{sift_col_delta_compact_stream, sift_col_delta_sorted_gens};
-use crate::host::sift_manifest_read_parts;
+use crate::host::manifest_sorted_gens;
 
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{
@@ -32,7 +32,6 @@ use sift_abi::HostRel;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::wire::xid_is_valid;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -47,9 +46,7 @@ struct GcHostCtx<'a> {
     t: Trail,
     npages: c_int,
     plan: CSiftColDeltaCompactPlan,
-    parts: *mut c_void,
     live: Vec<u64>,
-    np: c_int,
     hz: CSiftColDeltaHorizon,
     shrink_prefix: CSiftColDeltaAnchor,
 }
@@ -73,15 +70,8 @@ impl GcPassHost for GcHostCtx<'_> {
         }
     }
     fn close_trail(&mut self) {
-        unsafe {
-            let g = self;
-            trail_free(&mut g.t);
-            g.live.clear();
-            if !g.parts.is_null() {
-                sift_host_free(g.parts);
-                g.parts = ptr::null_mut();
-            }
-        }
+        trail_free(&mut self.t);
+        self.live.clear();
     }
     fn build_plan(&mut self) -> Result<(u32, u64, u32), sift_host::SiftError> {
         unsafe {
@@ -93,13 +83,7 @@ impl GcPassHost for GcHostCtx<'_> {
                 page: trail_page_cb,
                 skip: 0,
             };
-            g.parts =
-                sift_manifest_read_parts(sift_pg_base::pg::held(g.rel), ptr::from_ref(&g.e).cast(), &mut g.np).cast();
-            g.live = sift_col_delta_sorted_gens(
-                opt_slice(g.parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), g.np.max(0) as usize)
-                    .iter()
-                    .map(|p| p.part_gen),
-            );
+            g.live = manifest_sorted_gens(&*g.rel, &g.e);
             g.hz = cd_horizon(CFullTransactionId { value: g.ofx })?;
             let freeze = sift_pg_cd_rel_is_index(&*g.rel);
             crate::cd::compact::sift_rs_col_delta_compact_stream(
@@ -222,9 +206,7 @@ pub unsafe fn sift_rs_col_delta_gc(
         t: crate::cd::fold_orch::Trail::default(),
         npages: 0,
         plan: CSiftColDeltaCompactPlan::default(),
-        parts: ptr::null_mut(),
         live: Vec::new(),
-        np: 0,
 
         hz: CSiftColDeltaHorizon { ctx: ptr::null_mut(), status: dummy_hz },
         shrink_prefix: crate::cd::xlog::CSiftColDeltaAnchor::default(),
@@ -339,12 +321,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             page: trail_page_cb,
             skip: 0,
         };
-        let mut n = 0;
-        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(f.rel), f.pre_entry.cast(), &mut n);
-        f.pre_live = sift_col_delta_sorted_gens(
-            opt_slice(parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), n.max(0) as usize).iter().map(|p| p.part_gen),
-        );
-        sift_pg_base::guard::free_opt(parts);
+        f.pre_live = manifest_sorted_gens(&*f.rel, &*f.pre_entry.cast());
         sift_pg_cd_fo_hz_reinit(&mut *f.hz.ctx);
         let mut plan = CSiftColDeltaCompactPlan::default();
         sift_col_delta_compact_stream(&src, &f.gens, &f.pre_live, &f.hz, f.nrecords, false, &mut plan);

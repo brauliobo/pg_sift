@@ -5,7 +5,6 @@ use super::meta::SiftPreaggFamilyMeta;
 use crate::guard::opt_slice;
 use crate::preagg::api::abi::CPreaggIndexSpec;
 use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-use crate::shared::CSiftTransformPreaggCorrs;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -15,6 +14,7 @@ use sift_f2_preagg::corr_apply::{
     patch_contrib_sections,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_f2_wire::transform_log::SiftTransformCorrection;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::host::SiftPartDictC;
@@ -79,11 +79,10 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
     dicts: *const *const SiftDictEnc,
     ngranules: u32,
     by_granule: bool,
-    corrs: *const CSiftTransformPreaggCorrs,
+    (rows, payload): (&[SiftTransformCorrection], &[u8]),
     filters: &[SiftPreaggCorrFilterC],
 ) -> Option<&'a [u8]> {
     unsafe {
-        let corrs = corrs.as_ref().filter(|corrs| corrs.complete)?;
         if !spec.predicate.is_null() || section.is_empty() {
             return None;
         }
@@ -91,7 +90,6 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
             let ncols = spec.plan.ncols.max(0) as usize;
             let dicts: Vec<_> =
                 opt_slice(dicts, ncols).iter().map(|d| d.as_ref().map(|d| dict_enc_strings(d))).collect();
-            let rows = opt_slice(corrs.corrs, corrs.ncorrs as usize);
             let rows: Vec<CorrRecord> = rows.iter().map(CorrRecord::from).collect();
             let filters: Vec<CorrFilter> = filters.iter().map(CorrFilter::from).collect();
             copy_section(apply_corrections_section(ApplyCorrectionsSectionArgs {
@@ -101,7 +99,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
                 ngranules,
                 by_granule,
                 corrs: &rows,
-                payload: opt_slice(corrs.payload, corrs.payload_bytes as usize),
+                payload,
                 filters: &filters,
                 allow_seek: format_24_ext_write_allowed(),
             }))

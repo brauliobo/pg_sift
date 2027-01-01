@@ -13,7 +13,6 @@ pub mod lineage;
 pub mod plan;
 pub mod runner;
 pub mod sink;
-pub mod skip;
 pub mod vac_req_seal;
 pub mod vacuum_vm;
 pub mod walk;

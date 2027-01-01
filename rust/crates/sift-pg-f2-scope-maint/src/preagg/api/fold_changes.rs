@@ -1,6 +1,6 @@
 //! Folds what changed in a base part into its stored summary, instead of reading the part again.
 use super::super::payload::{Payload, PayloadSection, PayloadShape, open_payload};
-use super::abi::{CCorrRowBuf, CDvGran, CPart};
+use super::abi::{CDvGran, CPart, CorrRows};
 use super::build_cube::{CubeJob, count_reused};
 use super::build_read::sift_preagg_dv_granule_newly_dead;
 use super::cd_stamp::{part_deletes, sift_preagg_cd_begin, stamp_section};
@@ -27,7 +27,7 @@ use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::ast::bms_iter;
 use sift_pg_base::pg::mcxt::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
-use sift_pg_base::zero::FromZeros;
+
 use sift_pg_f2_storage::storage::abi::Deletes;
 use sift_pg_f2_storage::storage::part::base::api::part_section;
 
@@ -144,7 +144,7 @@ impl<'a> ChangeFold<'a> {
         let CubeJob { index, base, spec, part, .. } = *self.job;
         let (count, scratch) = (granules.len() as u32, PgMemCtx::growing(cx, c"sift preagg cd gran")?);
         let mut digests = sift_preagg_cd_begin(changes, count)?;
-        let mut corrections = CCorrRowBuf::new_zeroed();
+        let mut corrections = CorrRows { enabled: true, ..CorrRows::default() };
         let (mut rows, mut bytes) = (0, 0);
         // SAFETY: the caller upholds the same contract, and has the part open. The arrays have an entry for each
         // column and for each granule.
@@ -165,7 +165,6 @@ impl<'a> ChangeFold<'a> {
                     spec.att_bloom,
                     spec.input_leaves,
                     digests,
-                    sift_pg_base::pg::context(cx.as_ptr()),
                     sift_pg_base::pg::context(scratch.mcxt().as_ptr()),
                     &mut corrections,
                     &mut rows,

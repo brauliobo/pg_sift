@@ -96,37 +96,6 @@ pub struct PreaggHost {
     pub sift_preagg_decl_dim: sift_pg_base::host_type!(rs_unsafe, (*const SiftPreaggDecl, c_int), bool),
     pub sift_preagg_decl_distinct: sift_pg_base::host_type!(c_unsafe, (*const SiftPreaggDecl, c_int), bool),
     pub sift_progress_build_reused: sift_pg_base::host_type!(rs_safe, (u64, u64), ()),
-    pub sift_drop_add_tally: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *mut crate::f2::storage::compact::core::SiftDropResult,
-            *const crate::f2::storage::compact::core::SiftDropResult
-        ),
-        ()
-    ),
-    pub sift_drop_flag_parts: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *const crate::f2::storage::abi::SiftPartDesc,
-            c_int,
-            *const u64,
-            c_int,
-            bool,
-            *mut crate::f2::storage::abi::SiftPartDesc
-        ),
-        ()
-    ),
-    pub sift_drop_newest_xid: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::abi::SiftPartDesc, c_int, *const u64, c_int),
-        u64
-    ),
-    pub sift_drop_unique_granules: sift_pg_base::host_type!(rs_unsafe, (*mut u32, c_int), c_int),
-    pub sift_drop_vm_ranges: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::abi::SiftPartDesc, c_int, *const u64, c_int, *mut SiftVmClearRange),
-        c_int
-    ),
     pub sift_derived_sort_put: sift_pg_base::host_type!(rs_unsafe, (NonNull<SiftBlockSort>, &SiftDerivedRecord), Result<(), SiftError>),
     pub sift_preagg_distinct_unpack: sift_pg_base::host_type!(
         c_unsafe,

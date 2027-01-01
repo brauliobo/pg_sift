@@ -633,12 +633,6 @@ void sift_f2v_par_leader_ptrs(SiftParLeader *ldr, void **sh, void **pt) {
 	*sh = ldr->shared;
 	*pt = ldr->parts;
 }
-uint16 sift_f2c_derived_view_nout(const SiftDerivedListBuildView *view) { return view->header.n_out; }
-void sift_f2c_derived_cubes_fields(const SiftPreaggPart *part, const void **c, const void **sk, int *nc) {
-	*c = part->cube;
-	*sk = part->sketches;
-	*nc = part->hdr.ncubes;
-}
 void sift_f2c_hyb_copy_preagg_plan(SiftPreaggPlan *pa, const SiftPreaggPart *pp0, const SiftPreaggDecl *decl, int nc, bool extrema)
 {
 	pa->ncubes = pp0->hdr.ncubes;

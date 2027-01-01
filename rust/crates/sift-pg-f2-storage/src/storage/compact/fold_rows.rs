@@ -1,7 +1,6 @@
 //! The rows of a granule after the column deltas that a compaction folds into them.
 
 use crate::storage::compact::CompactFold;
-use core::ffi::c_int;
 
 use sift_f2_l0::rows::{Cell, ColumnSource, Kind, RowHead, Rows};
 use sift_host::SiftError;
@@ -10,7 +9,6 @@ use sift_pg_table::cd::fold_orch::sift_tbl_cd_fo_apply;
 use sift_pg_table::rows::{FoldRows, cell_of, host_cell, kind_of, new_rows};
 
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufGuard, sift_r3_rowbuf_add};
 
 struct BufferColumns<'a> {
@@ -86,23 +84,15 @@ pub(crate) unsafe fn fold_rows(
     (part_gen, granule, row0): (u64, u32, u32),
     rows: RowBufGuard,
     spec: &CSiftPartSpec,
-    released: (*mut *mut CExtent, *mut c_int),
+    released: &mut crate::storage::compact::Released,
 ) -> Result<RowBufGuard, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
-        if fold.is_none() || rows.n == 0 {
+        let Some(mut state) = fold.0.filter(|_| rows.n != 0) else {
             return Ok(rows);
-        }
+        };
         let mut folded = GranuleRows { buffer: rows, spec, rows: None };
-        sift_tbl_cd_fo_apply(
-            fold.as_ptr().cast(),
-            part_gen,
-            granule,
-            row0,
-            &mut folded,
-            released.0.cast(),
-            released.1,
-        )?;
+        sift_tbl_cd_fo_apply(state.as_mut(), part_gen, granule, row0, &mut folded, &mut released.ext, &mut released.n)?;
         match &folded.rows {
             Some(rows) => put_rows(rows, spec),
             None => Ok(folded.buffer),

@@ -117,7 +117,11 @@ unsafe fn retained_gens(
             let cx = McxtRef::from_raw(ptr::null_mut()).child(c"sift retain lineage")?;
             let made_from = cx.switch(|| {
                 let part = guard(|| sift_part_open_desc(base_rel.as_ptr(), &source.part, source.part_id))?;
-                sift_compact_lineage_source_gens(base_rel, part)
+                sift_compact_lineage_source_gens(
+                    base_rel,
+                    sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part)
+                        .ok_or_else(|| SiftError::invariant("missing source part"))?,
+                )
             });
             pg_mcxt_delete(cx.as_ptr());
             gens.extend(made_from?);

@@ -6,12 +6,12 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::part::prune::sift_f2_rel_cut;
 pub use crate::f2::storage::tier::step_run::sift_f2_tier_maintain;
 use crate::host::sift_colz_cctx_release;
+use crate::storage::compact::plan::sift_compact_plan_all_cut;
 use crate::storage::compact::runner::batch_api::sift_compact_batch_stage_try;
 use crate::storage::compact::runner::compact_api::sift_partition_compact_opts;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactGroup, SIFT_BLCKSZ, pg_try, pg_try_void, run_pg_call_out,
 };
-use crate::storage::compact::runner::plan_api::sift_compact_plan_all_cut;
 use crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy;
 use crate::storage::compact::runner::vac::par_api::CSiftMaintWindow;
 use crate::storage::compact::runner::vac::req_plan_api::{
@@ -43,7 +43,7 @@ pub(crate) const SIFT_F2_VACUUM_MERGE_ALL: c_int = 3;
 pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
 pub(crate) const SIFT_PHASE_WRITE: c_int = 2;
 pub(crate) const TRUNCATE_PHASE: c_int = 4;
-pub(crate) use crate::f2::consts::{SIFT_FSM_NCLASSES, SIFT_FSM_SLAB_FIRST};
+pub(crate) use crate::f2::consts::SIFT_FSM_SLAB_FIRST;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
@@ -110,7 +110,7 @@ impl<'r> RunHostCtx<'r> {
             vmode: 0,
             tr: ptr::null_mut(),
             errctx: ptr::null_mut(),
-            meta_before: sift_pg_base::zero::FromZeros::new_zeroed(),
+            meta_before: CSiftColMeta::default(),
             pass_gen_floor: 0,
             budget: 0,
             start: 0,
@@ -119,7 +119,7 @@ impl<'r> RunHostCtx<'r> {
             vac_hold: false,
             vac_read: ptr::null_mut(),
             window: ptr::null_mut(),
-            meta_after: sift_pg_base::zero::FromZeros::new_zeroed(),
+            meta_after: CSiftColMeta::default(),
         }
     }
 }
@@ -203,7 +203,7 @@ pub unsafe fn sift_f2_vac_stage_chunk(
     n: c_int,
 ) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        let written = sift_compact_batch_stage_try(batch, source, n)?;
+        let written = sift_compact_batch_stage_try(&mut *batch, &*source.cast(), n)?;
         release_chunk();
         Ok(written)
     }
@@ -245,7 +245,8 @@ pub unsafe fn sift_f2_vac_compact_group(
 ) -> bool {
     unsafe {
         let tmp = if cx.is_null() {
-            sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift vacuum compaction".as_ptr())
+            sift_mem_allocset_create(sift_pg_base::pg::context(sift_f2d_current_mcxt()), c"sift vacuum compaction")
+                .as_ptr()
         } else {
             ptr::null_mut()
         };
@@ -304,9 +305,8 @@ pub unsafe fn sift_f2_vac_compact_partition(
     progress: *mut bool,
 ) -> c_int {
     unsafe {
-        let mut np: c_int = 0;
         let mut ngroups: c_int = 0;
-        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), e, &mut np);
+        let owned = sift_manifest_read_parts(sift_pg_base::pg::held(rel), &*e);
         let mut settle_deltas = false;
         let er = &*e;
         let paced_ref = paced.as_ref();
@@ -324,46 +324,41 @@ pub unsafe fn sift_f2_vac_compact_partition(
         };
         let full_budget = sift_f2_vac_plan_budget(budget);
         let plan_budget = if spent > 0 { full_budget.min(rewrite_output_budget(spent)) } else { full_budget };
+        let descriptors = owned.as_deref().unwrap_or_default();
         let groups = if all {
-            sift_compact_plan_all_cut(
-                parts,
-                np,
-                (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(4, 1) as u64,
-                &cut,
-                &mut ngroups,
-            )
+            sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+                let planned = sift_compact_plan_all_cut(
+                    sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()),
+                    descriptors,
+                    (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(4, 1) as u64,
+                    &cut,
+                )?;
+                ngroups = planned.len() as c_int;
+                *out = planned.into_raw().cast();
+                Ok(())
+            })
         } else {
-            sift_f2_vac_plan_partition(
+            let group_slice = sift_f2_vac_plan_partition(
                 &*rel,
-                spec,
+                &*spec,
                 er,
-                sift_pg_base::guard::opt_slice(parts, np.max(0) as usize),
+                descriptors,
                 horizon,
                 cut,
                 keep_dead,
                 mode,
                 compact,
                 plan_budget,
-                &mut ngroups,
                 &mut settle_deltas,
                 paced_ref.is_some_and(|p| p.part_id != 0),
-            )
+            );
+            ngroups = group_slice.len() as c_int;
+            group_slice.as_mut_ptr()
         };
         if !all
             && ngroups == 0
             && plan_budget < full_budget
-            && sift_f2_vac_planned_groups(
-                &*rel,
-                spec,
-                er,
-                horizon,
-                cut,
-                keep_dead,
-                mode,
-                compact,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ) > 0
+            && sift_f2_vac_planned_groups(&*rel, &*spec, er, horizon, cut, keep_dead, mode, compact, None, None) > 0
         {
             return SIFT_MSTEP_MORE;
         }
@@ -374,7 +369,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 .maint
                 .sift_f2_step_budget)())
         {
-            let _ = sift_col_delta_gc(sift_pg_base::pg::held(rel), er.part_id, er.key_lo.as_ptr(), horizon);
+            let _ = sift_col_delta_gc(&*rel, er.part_id, &er.key_lo, horizon);
         }
         let (mut _mp, mut _fb, mut l0_max) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
@@ -408,8 +403,8 @@ pub unsafe fn sift_f2_vac_compact_partition(
             *out = run_compact_part_host(
                 &mut hctx,
                 &pctx,
-                parts,
-                np,
+                descriptors.as_ptr().cast_mut(),
+                descriptors.len() as c_int,
                 ngroups.max(0) as usize,
                 dead_scale,
                 &mut *written,
@@ -432,9 +427,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
             let f = pg_try(move || sift_f2_rel(rel))?;
-            let mut meta_before: CSiftColMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mb_ptr = &raw mut meta_before;
-            pg_try_void(move || sift_f2v_meta_read(&*rel, mb_ptr))?;
+            let meta_before = pg_try(move || sift_f2v_meta_read(&*rel))?;
             let capture_cutoff = stats.is_null();
             if stats.is_null() {
                 stats = pg_alloc(None, size_of::<IndexBulkDeleteResult>(), true).cast();
@@ -447,7 +440,10 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 pg_try_void(move || sift_f2v_vac_update_costs())?;
             }
             (crate::host::bindings().crt.sift_mem_trim_os)();
-            let cx = pg_try(move || sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compaction".as_ptr()))?;
+            let cx = pg_try(move || {
+                sift_mem_allocset_create(sift_pg_base::pg::context(sift_f2d_current_mcxt()), c"sift compaction")
+                    .as_ptr()
+            })?;
             let ring = MaintRing::open();
             let budget_owner = sift_f2v_is_autovac() && (crate::host::bindings().maint.sift_maint_step_begin)();
             let mut vac_read = false;

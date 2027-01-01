@@ -269,7 +269,7 @@ pub fn test_baseline_tail(base: &[u8]) -> Result<Vec<u8>, SiftError> {
 }
 pub unsafe fn sift_r3_dv_prepare_delta(
     d: &CSiftPartDesc,
-    img: &CDvImage,
+    img: &CDvImage<'_>,
     marks: &[CDvMark],
     cx: *mut HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {

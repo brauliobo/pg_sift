@@ -1,7 +1,5 @@
-use crate::f2::manifest::mf::io::CSiftManifestEdit;
-use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::consts::SIFT_FORMAT2_MAJOR;
-use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::compact::core::SiftDropResult;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
@@ -10,10 +8,8 @@ use crate::f2::storage::tier::policy::{
     WRONG_OBJECT_SQLSTATE, pg_ereport,
 };
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::size_of;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_pg_table::types::CSiftF2GranuleBuf;
 unsafe extern "C" {
 
     #[link_name = "sift_pg_check_interrupts"]
@@ -29,63 +25,11 @@ use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_p
 pub fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
 }
-#[inline]
-pub unsafe fn sift_f2v_drop_store_has_reclaim(store: *const CSiftF2Store) -> bool {
-    unsafe { (*(*store).host).reclaim_dead_blobs.is_some() }
-}
-pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
-    rel: &HostRel,
-    store: *mut CSiftF2Store,
-    gb: *mut CSiftF2GranuleBuf,
-    v: *mut T,
-) {
-    unsafe {
-        let gbr = &*gb.cast::<crate::f2::storage::store::types_scan::CSiftF2GranuleBuf>();
-        let nwords = usize::from(gbr.nrows).div_ceil(64).max(1);
-        let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
-        if let Ok(p) = crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false) {
-            sift_pg_base::guard::opt_slice_mut(p, nwords * size_of::<u64>()).fill(0xFF);
-            if let Some(f) = (*(*store).host).reclaim_dead_blobs {
-                f(rel.as_ptr(), store, (&raw const gbr.view).cast(), p.cast(), v.cast());
-            }
-            crate::c::sift_host_free(p);
-        }
-    }
-}
-pub unsafe fn sift_f2v_drop_commit_manifest(
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    drop_gens: *const u64,
-    ndrop: c_int,
-    upd: *const CSiftPartDesc,
-    nupd: c_int,
-    rel_ext: *const CExtent,
-    nrel: c_int,
-) {
-    let ed = CSiftManifestEdit {
-        part_id,
-        key_lo,
-        drop_gens,
-        ndrop,
-        update_parts: upd.cast(),
-        nupdate: nupd,
-        release: rel_ext,
-        nrelease: nrel,
-        ..Default::default()
-    };
-    unsafe {
-        let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(rel.as_ptr(), &ed);
-    }
-}
 pub unsafe fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel.as_ptr()).manifest_version }
 }
-pub unsafe fn sift_f2v_meta_read<T>(rel: &HostRel, out: *mut T) {
-    unsafe {
-        let m = sift_col_meta_read(rel.as_ptr());
-        sift_pg_base::guard::copy_opt((&raw const m).cast::<u8>(), out.cast::<u8>(), size_of::<SiftColMetaPageData>());
-    }
+pub unsafe fn sift_f2v_meta_read(rel: &HostRel) -> SiftColMetaPageData {
+    unsafe { sift_col_meta_read(rel.as_ptr()) }
 }
 pub unsafe fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
     unsafe { sift_col_meta_read(rel.as_ptr()).common.compat_flags }
@@ -248,7 +192,11 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
             let res = sift_pg_base::pg::guard(move || {
                 crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(
-                    &*rel, store, slot, cut, horizon,
+                    &*rel,
+                    &mut *store,
+                    slot,
+                    cut,
+                    horizon,
                 )
             })??;
             pg_try(move || {

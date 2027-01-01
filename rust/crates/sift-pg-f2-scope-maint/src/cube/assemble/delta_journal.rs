@@ -110,7 +110,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let mut dst =
             sift_rs_f2a_emit_stream_begin(&mut journal, &delta_em, pool_inline, sift_pg_base::pg::context(cur_cx))?;
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope delta journal key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope delta journal key", &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && !journal.kept.exceeded() && (ovi < ov_nkeys || ip < job.nplans) {

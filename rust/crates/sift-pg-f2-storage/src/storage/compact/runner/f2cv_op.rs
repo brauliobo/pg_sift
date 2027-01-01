@@ -4,7 +4,7 @@ pub use crate::storage::compact::runner::f2cv_vac_op::*;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{MaintQueue, SiftDerivedListBuildView, SiftPreaggCubeDesc, SiftPreaggPart};
+use sift_abi::handles::MaintQueue;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_sys::pg::{LWLock, ParallelContext};
@@ -12,7 +12,6 @@ use sift_pg_sys::pg::{LWLock, ParallelContext};
 thread_local! {
     pub static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
-use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
 unsafe extern "C" {
     pub fn sift_f2c_fanout() -> i64;
     pub fn sift_f2c_l0_fanout() -> i64;
@@ -83,13 +82,6 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
-    pub fn sift_f2c_derived_view_nout(view: *const SiftDerivedListBuildView) -> u16;
-    pub fn sift_f2c_derived_cubes_fields(
-        cubes: *const SiftPreaggPart,
-        c: *mut *const SiftPreaggCubeDesc,
-        sk: *mut *const c_void,
-        nc: *mut c_int,
-    );
     pub fn sift_f2c_preagg_am() -> u32;
     pub fn sift_f2c_preagg_heap(
         rel: *mut HostRel,
@@ -140,16 +132,6 @@ pub fn sift_f2v_keeps_dead(rel: &HostRel) -> bool {
     let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast()) };
     unsafe { sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i' && sift_pg_base::sys::pg_pg_class_hasindex(cls) }
 }
-#[inline]
-pub unsafe fn sift_f2v_my_db_rel(rel: &HostRel, db_out: *mut u32, rel_out: *mut u32) {
-    unsafe {
-        *db_out = sift_pg_base::pg::externs::MyDatabaseId;
-        *rel_out = sift_pg_base::sys::pg_relation_id(rel.as_ptr().cast());
-    }
-}
 pub fn sift_f2v_rel_is_index(rel: &HostRel) -> bool {
     rel.kind() == b'i'
-}
-pub unsafe fn sift_f2c_par_wait_attach(pcxt: *mut c_void) {
-    unsafe { WaitForParallelWorkersToAttach(pcxt.cast()) };
 }

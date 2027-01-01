@@ -140,12 +140,12 @@ sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(
     parent: &HostMemCtx,
-    name: *const c_char,
+    name: &core::ffi::CStr,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent.as_ptr(), name)
+            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent, name).as_ptr()
         })?;
         Ok(())
     }

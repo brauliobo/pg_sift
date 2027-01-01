@@ -10,42 +10,9 @@ use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_PHASE_RELOCATE: c_int = 3;
 pub const SIFT_COL_DELTA_FOLD_MIN_PAGES: u32 = 4;
 pub const SIFT_CDDIR_SOFT_FOLD_PAGES: u32 = 256;
+pub use crate::storage::l0::del::CSlabDue as CSiftSlabDue;
+pub use sift_f2_manifest::wire::SiftColMetaPageData as CSiftColMeta;
 pub use sift_pg_table::types::CSiftTailShrinkResult;
-/// C-ABI mirror of `SiftSlabDue` (`src/col/f2/del/slab.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftSlabDue {
-    pub state: c_int,
-    pub head: u32,
-    pub wait_xid: u64,
-}
-/// C-ABI mirror of `SiftColMetaPageData` (432 bytes, fields used in vacuum).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct CSiftColMeta {
-    pub common: [u8; 32],
-    pub _pad0: u32,
-    pub state_flags: u32,
-    pub next_gen: u64,
-    pub _pad1: u64,
-    pub manifest_version: u64,
-    pub _pad2: [u8; 12],
-    pub high_water: u32,
-    pub _pad3: u32,
-    pub npartitions: u32,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub _pad4: [u8; 32],
-    pub scope_dir_gen: u64,
-    pub _pad5: [u8; 24],
-    pub tier_dir_gen: u64,
-    pub jrnl_blk: u32,
-    pub _pad6: [u8; 44],
-    pub failures_consec: u32,
-    pub _pad7: [u8; 196],
-    pub total_l0: u64,
-}
-sift_pg_base::from_zeros!(CSiftColMeta);
 pub unsafe fn sift_f2_fold_due_raw(rel: &HostRel, npages: u32, flags: u16, bytes: u64) -> bool {
     unsafe {
         let (mut max_pages, mut _fb, mut _l0) = (0u32, 0u64, 0u32);

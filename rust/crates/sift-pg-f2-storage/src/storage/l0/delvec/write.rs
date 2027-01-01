@@ -46,7 +46,7 @@ pub struct CDvBuilder<'a> {
     flags: u16,
 }
 impl<'a> CDvBuilder<'a> {
-    pub(super) unsafe fn new(ops: &'a CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> Self {
+    pub(super) fn new(ops: &'a CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> Self {
         Self {
             ops,
             ngranules,
@@ -328,7 +328,7 @@ pub(super) unsafe fn serialize_dv(
     dir: &[CGranuleDesc],
     ops: &CDvOps,
 ) -> Result<(*mut c_char, u32), SiftError> {
-    let mut b = unsafe { CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen) };
+    let mut b = CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen);
     for granule in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) } {
         unsafe { dvb_gran_impl(&mut b, granule)? };
     }
@@ -465,7 +465,7 @@ unsafe fn dv_write_streams_body_impl<'a>(
     }
 }
 pub unsafe extern "C" fn sift_dvb_new(ops: &CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> *mut CDvBuilder<'_> {
-    Box::into_raw(Box::new(unsafe { CDvBuilder::new(ops, ngranules, part_gen, dv_gen) }))
+    Box::into_raw(Box::new(CDvBuilder::new(ops, ngranules, part_gen, dv_gen)))
 }
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder<'_>, p_1: *const CDvGran) {
     unsafe { pg_global::result(|| dvb_gran_impl(&mut *p_0, &*p_1)) };
@@ -487,18 +487,18 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_2: *const CDvOps,
     p_3: *mut u64,
 ) -> *mut c_char {
-    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_dvd_serialize(&*p_0, p_1, p_2, p_3, out)) }
+    unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_dvd_serialize(&*p_0, p_1, &*p_2, p_3, out)) }
 }
 pub unsafe fn sift_r3_dvd_serialize(
     dv: &CDv,
     dir: *const CGranuleDesc,
-    ops: *const CDvOps,
+    ops: &CDvOps,
     len_out: *mut u64,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
     unsafe {
         let dir = if dir.is_null() { &[] } else { sift_pg_base::guard::opt_slice(dir, dv.ngranules as usize) };
-        let (p, l) = serialize_dv(dv, dir, &*ops)?;
+        let (p, l) = serialize_dv(dv, dir, ops)?;
         *len_out = l as u64;
         *out = p;
         Ok(())

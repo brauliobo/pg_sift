@@ -19,8 +19,8 @@ pub mod storage {
     };
     pub mod compact {
         pub use sift_pg_f2_storage::storage::compact::{
-            core, corr_row, dict, digest, epoch, exec, hybrid, lineage, plan, sink, skip, vac_req_seal, vacuum_vm,
-            walk, xform,
+            core, corr_row, dict, digest, epoch, exec, hybrid, lineage, plan, sink, vac_req_seal, vacuum_vm, walk,
+            xform,
         };
         pub mod vac_orch;
         pub mod vac_run;

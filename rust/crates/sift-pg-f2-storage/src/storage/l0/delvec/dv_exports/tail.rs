@@ -70,17 +70,6 @@ pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_walk_next(
-    w: &mut CDvWalk,
-    g: &mut CDvGran,
-    out_more: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let more = dv_walk_next_impl(w, g)?;
-        *out_more = more;
-        Ok(())
-    }
-}
 pub unsafe fn sift_r3_dv_read_masks(
     rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
@@ -102,10 +91,10 @@ pub unsafe fn sift_r3_dv_read_masks(
             }
             let mut hc = CXidHorizonCacheBuf([0; 528]);
             sift_r3_dv_horizon_init_try(&mut hc, 0)?;
-            let mut walk = <CDvWalk as FromZeros>::new_zeroed();
-            sift_r3_dv_walk_begin(&mut walk, rel, &*desc.cast::<CSiftPartDesc>(), rows)?;
+            let rows = opt_slice(rows, ngranules as usize);
+            let mut walk = DvWalk::begin(rel, &*desc.cast::<CSiftPartDesc>(), rows)?;
             let mut g = <CDvGran as FromZeros>::new_zeroed();
-            while dv_walk_next_impl(&mut walk, &mut g)? {
+            while walk.next(&mut g)? {
                 let _ = gran_unabort(&mut g, &mut hc)?;
                 if g.ndead > 0 {
                     let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
@@ -118,7 +107,6 @@ pub unsafe fn sift_r3_dv_read_masks(
                 }
                 sift_dv_gran_free(&mut g);
             }
-            sift_dv_walk_end(&mut walk);
             Ok(())
         })();
         {
@@ -130,55 +118,52 @@ pub unsafe fn sift_r3_dv_read_masks(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_image_read(
-    rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    granule_rows: *const u16,
-    unaborted: &mut bool,
-    out: *mut *mut CDvImage,
-) -> Result<(), sift_host::SiftError> {
+pub fn with_dv_image<T>(
+    rel: &HostRel,
+    desc: &CSiftPartDesc,
+    granule_rows: &[u16],
+    visit: impl FnOnce(Option<&CDvImage<'_>>, bool) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    if desc.dv_blk == INVALID_BLOCK_NUMBER {
+        return visit(None, false);
+    }
     unsafe {
         sift_r3_dv_count_image_walk();
 
-        let mut w = <CDvWalk as FromZeros>::new_zeroed();
-        sift_r3_dv_walk_begin(&mut w, rel, &*desc.cast::<CSiftPartDesc>(), granule_rows)?;
+        let mut w = DvWalk::begin(rel, desc, granule_rows)?;
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
-        let h = &*w.bytes.cast::<CDvHeaderData>();
-        let cap = (h.ndirty_granules as usize) + ((*w.tail).ndirty as usize) + 1;
+        let cap = w.dirty_bound();
         let buf = alloc_huge(cap * size_of::<ImageGran>(), false)?.cast::<ImageGran>();
         let slots = sift_pg_base::guard::opt_slice_mut(buf.cast::<core::mem::MaybeUninit<ImageGran>>(), cap);
         let mut count = 0;
-        *unaborted = false;
+        let mut unaborted = false;
         let mut g = <CDvGran as FromZeros>::new_zeroed();
-        while dv_walk_next_impl(&mut w, &mut g)? {
+        while w.next(&mut g)? {
             let dropped = gran_unabort(&mut g, &mut hc)?;
-            let whole = !w.patched && !dropped;
-            *unaborted |= dropped;
+            let whole = w.entry().filter(|_| !w.patched() && !dropped).copied();
+            unaborted |= dropped;
             if g.ndead > 0 {
-                slots[count].write(if whole { ImageGran::Base(*w.ent) } else { ImageGran::Patch(g) });
+                slots[count].write(whole.map_or(ImageGran::Patch(g), ImageGran::Base));
                 count += 1;
             }
-            if g.ndead == 0 || whole {
+            if g.ndead == 0 || whole.is_some() {
                 sift_dv_gran_free(&mut g);
             }
         }
-        let img = scope_alloc(size_of::<CDvImage>(), false)?.cast::<CDvImage>();
-        img.write(CDvImage::new(opt_slice(w.bytes.cast(), w.base_len as usize), opt_slice(buf, count)));
-        w.bytes = ptr::null();
-        sift_dv_walk_end(&mut w);
-        *out = img;
-        Ok(())
+        let image = w.image(opt_slice(buf, count));
+        visit(Some(&image), unaborted)
     }
 }
 
-pub unsafe fn sift_r3_dv_image_merge(
-    img: Option<&CDvImage>,
+pub(crate) fn merge_dv_image(
+    img: Option<&CDvImage<'_>>,
     marks: &[CDvMark],
     part_gen: u64,
     dv_gen: u64,
     granule_rows: &[u16],
-) -> Result<(*mut c_char, u32), SiftError> {
+) -> Result<CDvStream, SiftError> {
+    // SAFETY: the image borrows validated granules throughout the build, and marks_sorted checks each row.
     unsafe {
         let mut slots = img.map_or(&[][..], CDvImage::slots).iter().peekable();
         let mut t = marks_sorted(marks, granule_rows)?;
@@ -232,6 +217,7 @@ pub unsafe fn sift_r3_dv_image_merge(
                 }
             }
         }
-        dvb_finish_impl(&mut b, &[])
+        let (bytes, len) = dvb_finish_impl(&mut b, &[])?;
+        Ok(CDvStream { dv_gen, bytes, len, _pad: 0 })
     }
 }

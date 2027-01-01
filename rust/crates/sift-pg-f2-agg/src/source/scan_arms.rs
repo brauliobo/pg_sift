@@ -3,8 +3,7 @@ use crate::consts::SPO_IN;
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_agg_arms_scan_run, sift_f2as_pg_agg_clause_eval,
     sift_f2as_pg_agg_fuse_dispatch, sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_set_bound,
-    sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_store_key_preds, sift_f2as_pg_arms_sink_fn, sift_f2as_pg_err_raise,
-    sift_f2as_pg_store_open, sift_f2as_pg_store_scan_sink,
+    sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_store_key_preds, sift_f2as_pg_err_raise, sift_f2as_pg_store_open,
 };
 use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::scan::fill::ScanSchema;
@@ -167,39 +166,38 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
     b_ptr: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { result_to_status(err, consume_arms(&mut *arg.cast(), &*b_ptr)) }
+}
+unsafe fn consume_arms(a: &mut ArmsCtx<'_>, b: &CF2Batch) -> Result<(), SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let (a, b) = (&mut *(arg.cast::<ArmsCtx<'_>>()), &*b_ptr);
-            let narms = (*a.cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
-            let lead = a.s;
-            let batch = crate::views::ScanBatchView::from_cf2(b, (*lead).schema.ncols());
-            let mut begun = 0;
-            let result: Result<(), SiftError> = (|| {
-                for i in 0..narms {
-                    (*lead.add(i)).start_batch(&batch)?;
-                    begun += 1;
-                }
-                let why = batch.vet_reason((*lead).batch_visible(&batch));
-                for off in (0..b.n).step_by(VEC_LEN) {
-                    let n = (VEC_LEN as c_int).min(b.n - off);
-                    (*(*lead).stats.as_ptr()).batches += 1;
-                    a.b = b_ptr;
-                    a.off = off;
-                    a.n = n;
-                    a.n_live = (*lead).vet_slice(&batch, why, off, n)?;
-                    a.live = (*lead).bs.mask;
-                    call_eb(|eb| {
-                        sift_f2as_pg_agg_fuse_dispatch(a.cohort, ptr::from_mut(a).cast(), &mut a.live, a.n_live, eb);
-                    })?;
-                }
-                Ok(())
-            })();
-            for i in 0..begun {
-                (*lead.add(i)).end_batch();
+        let narms = (*a.cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
+        let lead = a.s;
+        let batch = crate::views::ScanBatchView::from_cf2(b, (*lead).schema.ncols());
+        let mut begun = 0;
+        let result: Result<(), SiftError> = (|| {
+            for i in 0..narms {
+                (*lead.add(i)).start_batch(&batch)?;
+                begun += 1;
             }
-            result
+            let why = batch.vet_reason((*lead).batch_visible(&batch));
+            for off in (0..b.n).step_by(VEC_LEN) {
+                let n = (VEC_LEN as c_int).min(b.n - off);
+                (*(*lead).stats.as_ptr()).batches += 1;
+                a.b = b;
+                a.off = off;
+                a.n = n;
+                a.n_live = (*lead).vet_slice(&batch, why, off, n)?;
+                a.live = (*lead).bs.mask;
+                call_eb(|eb| {
+                    sift_f2as_pg_agg_fuse_dispatch(a.cohort, ptr::from_mut(a).cast(), &mut a.live, a.n_live, eb);
+                })?;
+            }
+            Ok(())
         })();
-        result_to_status(err, res)
+        for i in 0..begun {
+            (*lead.add(i)).end_batch();
+        }
+        result
     }
 }
 unsafe fn gate_pred_to_col(
@@ -482,9 +480,12 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                     nzones,
                     ..Default::default()
                 };
-                call_eb(|eb| {
-                    sift_f2as_pg_store_scan_sink(&o, sift_f2as_pg_arms_sink_fn(), ptr::from_mut(&mut a).cast(), eb);
-                })?;
+                sift_pg_f2_storage::storage::store::scan::scan_table(
+                    &o,
+                    |batch| consume_arms(&mut a, batch),
+                    None,
+                    || {},
+                )?;
                 (*scans).flush_grans();
             }
         } else {

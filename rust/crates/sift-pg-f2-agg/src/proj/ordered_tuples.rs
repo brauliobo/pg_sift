@@ -338,7 +338,7 @@ pub unsafe fn sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, Sift
         let schema = &*prefix.schema.cast::<CSiftColSchema>();
         let cbs = cbs_main();
         let kl_fn: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int =
-            *(&raw const cbs[10]).cast();
+            *(&raw const cbs[8]).cast();
 
         Ok(CColKeys {
             defs: schema.cols_ptr().cast(),

@@ -9,35 +9,26 @@ use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftRowBuf, CSiftRows};
 use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage_write_allowed};
-use crate::f2::storage::compact::hybrid::ops::{
-    CHybXidOut, sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides,
-};
+use crate::f2::storage::compact::hybrid::ops::{sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides};
 use crate::f2::storage::granule::core::{sift_colin_slice, sift_xid_to_fxid};
 use crate::f2::storage::granule::part::sift_exc_classify_col;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
 use crate::f2::storage::preagg::v2_add::sift_preagg_v2_finish;
 use crate::f2::storage::root::trampolines::sift_skip_build;
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_encode_col_dcodes;
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_encode;
-use core::ffi::{c_char, c_int};
+use crate::storage::preagg::v2_stage::CPreaggBudget;
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::handles::{SiftPreaggBuild, SiftPreaggPlan};
+
 pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CGranuleIn;
-/// C-ABI mirror of `SiftPreaggBudget` (`src/col/f2/preagg/v2.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CSiftPreaggBudget {
-    _head: [u8; 48],
-    slack: u64,
-    _tail: [u8; 8],
-}
-sift_pg_base::from_zeros!(CSiftPreaggBudget);
 /// C-ABI mirror of `SiftAuxBudget` (`src/col/f2/portable.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -52,36 +43,10 @@ struct CSiftAuxBudget {
     _pad: u32,
 }
 const _: () = assert!(size_of::<CGranuleIn>() == 96);
-const _: () = assert!(size_of::<CSiftPreaggBudget>() == 64);
 const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 use crate::host::sift_granule_encode_buf;
-#[inline]
-unsafe fn sift_preagg_v2_begin(
-    plan: *const SiftPreaggPlan,
-    ngranules: u32,
-    budget: *const CSiftPreaggBudget,
-) -> *mut SiftPreaggBuild {
-    (unsafe {
-        (crate::host::bindings().preagg.sift_preagg_v2_begin)(plan.cast(), ngranules, crate::host::input_ptr(budget))
-    })
-    .cast()
-}
-#[inline]
-pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
+pub unsafe fn sift_hybrid_row_key_bytes(h: &CSiftHybridCtx<'_>, rbr: &CSiftRowBuf, r: c_int, out: &mut [u8]) -> bool {
     unsafe {
-        let p = rec.cast::<crate::f2::storage::abi::granule::CGranuleHeader>().add(1).cast::<u32>();
-        (*p).wrapping_add(*p.add(1))
-    }
-}
-pub unsafe fn sift_hybrid_row_key_bytes(
-    h: &CSiftHybridCtx<'_>,
-    rb: *const CSiftRowBuf,
-    r: c_int,
-    out: *mut u8,
-    cut_out: *mut bool,
-) {
-    unsafe {
-        let rbr = &*rb;
         let km_ncols = usize::from(h.km.ncols);
         let mut vals: [SiftKeyValC; SIFT_KEY_COLS_MAX] = FromZeros::new_zeroed();
         let ru = r as usize;
@@ -102,30 +67,32 @@ pub unsafe fn sift_hybrid_row_key_bytes(
         let _ = sift_key_enc_tuple(
             &*(&raw const h.km).cast(),
             &vals[..km_ncols],
-            sift_pg_base::guard::opt_slice_mut(out.cast(), h.km.key_bytes as usize),
+            sift_pg_base::guard::opt_slice_mut(
+                out[..h.km.key_bytes as usize].as_mut_ptr().cast(),
+                h.km.key_bytes as usize,
+            ),
             &mut cut,
         );
-        if !cut_out.is_null() && cut {
-            *cut_out = true;
-        }
+        cut
     }
 }
 pub unsafe fn sift_hybrid_encode_slice(
     h: &CSiftHybridCtx<'_>,
-    rb: *mut CSiftRowBuf,
+    rb: &mut CSiftRowBuf,
     from: c_int,
     to: c_int,
     epoch_id: i64,
 ) -> CSiftHybridOutGran {
     unsafe {
         let sp = h.spec;
+        let encoders = h.dp.encoders();
         let nc = sp.ncols;
         let nc_u = nc.max(1) as usize;
         let cnt = to - from;
         let cols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let gcols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let mut rows: CSiftRows = FromZeros::new_zeroed();
-        let r_tmp = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(rb.cast(), cols, core::ptr::from_ref(h.spec));
+        let r_tmp = sift_rowbuf_rows(&*ptr::from_ref(rb).cast(), cols, core::ptr::from_ref(h.spec).cast());
         sift_pg_base::guard::copy_opt(
             (&raw const r_tmp).cast::<u8>(),
             (&raw mut rows).cast::<u8>(),
@@ -142,16 +109,19 @@ pub unsafe fn sift_hybrid_encode_slice(
                 from
             };
             let mut sl = sift_colin_slice(rc, sl_from);
-            let ddict = h.dp.encoders()[c];
-            if !ddict.is_null() && sl.dcode.is_null() {
+            if let Some(ddict) = encoders[c]
+                && sl.dcode.is_null()
+            {
                 let nv = if sl.group1 > 0 {
                     let gcol = &*rows.cols.add(usize::from(sl.group1) - 1).cast::<CColIn>();
                     (*gcol.eoff.add(to as usize) - *gcol.eoff.add(from as usize)) as i32
                 } else {
                     cnt
                 };
-                let dc = sift_hybrid_encode_col_dcodes(ddict, &sl, nv);
-                if !dc.is_null() {
+                if let Some(codes) = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
+                    Ok(sift_hybrid_encode_col_dcodes(&*ddict, &sl, nv as usize)?)
+                }) {
+                    let dc = codes.into_raw().cast();
                     *dcodes.add(c) = dc;
                     sl.dcode = dc;
                     sl.pdict = ddict;
@@ -161,18 +131,15 @@ pub unsafe fn sift_hybrid_encode_slice(
         }
         let mut ogr: CSiftHybridOutGran = FromZeros::new_zeroed();
         ogr.epoch_id = epoch_id;
-        let mut xinfo = CHybXidOut::default();
-        let format_24 = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
-            sift_rs_hyb_classify_xids(
-                rows.xmin.add(from as usize),
-                rows.cmin.add(from as usize),
-                cnt,
-                &mut xinfo,
-                (&raw mut ogr.vers).cast(),
+        let (xinfo, format_24) = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
+            let xinfo = sift_rs_hyb_classify_xids(
+                opt_slice(rows.xmin.add(from as usize), cnt as usize),
+                opt_slice(rows.cmin.add(from as usize), cnt as usize),
+                &mut ogr,
             )?;
-            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(Some(h.rel)))?)
+            Ok((xinfo, sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(Some(h.rel)))?))
         });
-        let codecs = h.dp.codecs;
+
         let gi = CGranuleIn {
             nrows: cnt,
             ncols: nc,
@@ -186,15 +153,21 @@ pub unsafe fn sift_hybrid_encode_slice(
             compress_alg: sp.compress_alg,
             tier: SIFT_TIER_COLD_L2,
             _pad1: 0,
-            dicts: h.dp.encoders().as_ptr().cast(),
-            part_fsst: if codecs.is_null() { ptr::null() } else { (*codecs).fsst.cast() },
-            part_cdict: if codecs.is_null() { ptr::null() } else { (*codecs).cdict.cast() },
+            dicts: encoders.as_ptr().cast(),
+            part_fsst: if h.dp.fsst.is_empty() { ptr::null() } else { h.dp.fsst.as_ptr().cast() },
+            part_cdict: if h.dp.cdict.is_empty() { ptr::null() } else { h.dp.cdict.as_ptr().cast() },
             framed: rows.ncol_ids > 0,
             framed_large: rows.ncol_ids == 0 && format_24 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
-            ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
+        if h.has_draft && sift_col_lineage_write_allowed(h.rel) {
+            sift_pg_base::pg::frame::global::result(|| {
+                if let Some(digests) = sift_col_digest_cols(h.rel, opt_slice(gcols, nc_u), cnt)? {
+                    ogr.out_col_digests = crate::storage::compact::xform::ops::pg_dup_slice(&digests)?
+                        .map_or(core::ptr::null_mut(), |data| data.into_raw().cast());
+                }
+                Ok(())
+            });
         }
         let mut gbuf: CPartBuf = FromZeros::new_zeroed();
         ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);
@@ -208,7 +181,8 @@ pub unsafe fn sift_hybrid_encode_slice(
         ogr.tids = tids_p;
         ogr.tix[0] = ogr.gd.tid_min;
         ogr.tix[1] = ogr.gd.tid_max;
-        ogr.tid_end = granule_tid_end(ogr.rec);
+        let tid_chunk = &*gbuf.data.add(16).cast::<crate::storage::abi::granule::CChunkRef>();
+        ogr.tid_end = tid_chunk.off.wrapping_add(tid_chunk.len);
         for r in 0..cnt.max(0) as usize {
             ogr.tix[2] |= tid_block_bit(*tids_p.add(r));
         }
@@ -216,25 +190,19 @@ pub unsafe fn sift_hybrid_encode_slice(
         for c in 0..nc.max(0) as usize {
             *encs.add(c) = chunks_base.add((c + 1) * 16 + 8).cast::<u16>().read_unaligned();
         }
-        let km_ncols = c_int::from(h.km.ncols);
         pg_result(h.rel.as_ptr(), || {
             sift_rs_hyb_encode_zones_and_strides(
                 opt_slice(gcols, nc.max(0) as usize),
-                nc,
                 cnt,
                 opt_slice(encs, nc.max(0) as usize),
-                sp.sort_cols,
-                km_ncols,
+                opt_slice(sp.sort_cols, usize::from(h.km.ncols)),
                 sp.time_col,
-                (&raw mut ogr.zones).cast(),
-                &mut ogr.km_broken,
-                (&raw mut ogr.tstrides).cast(),
-                &mut ogr.ntstrides,
+                &mut ogr,
             )
         });
         pg_free(encs);
-        sift_hybrid_row_key_bytes(h, rb, from, ogr.key_lo.as_mut_ptr(), &mut ogr.key_cut);
-        sift_hybrid_row_key_bytes(h, rb, to - 1, ogr.key_hi.as_mut_ptr(), &mut ogr.key_cut);
+        ogr.key_cut |= sift_hybrid_row_key_bytes(h, rb, from, &mut ogr.key_lo);
+        ogr.key_cut |= sift_hybrid_row_key_bytes(h, rb, to - 1, &mut ogr.key_hi);
         if !h.range_types.is_null() {
             let mut rzb: CPartBuf = FromZeros::new_zeroed();
             sift_pg_col::gran::tramps::gran_result(None, || {
@@ -275,15 +243,19 @@ pub unsafe fn sift_hybrid_encode_slice(
         ogr.excs = exb.data.cast();
         ogr.nexcs = (exb.len as usize / size_of::<CVariantExcSummary>()) as i32;
         if h.has_preagg {
-            let mut pab: CSiftPreaggBudget = FromZeros::new_zeroed();
+            let mut pab: CPreaggBudget = FromZeros::new_zeroed();
             pab.slack = h.slack;
-            let pa = sift_preagg_v2_begin((&raw const h.pa_plan).cast(), 1, &pab);
+            let pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(
+                ptr::from_ref(&h.pa_plan).cast(),
+                1,
+                ptr::from_mut(&mut pab).cast(),
+            );
             if !(crate::host::bindings().preagg.sift_preagg_v2_add_granule)(
                 pa.cast(),
                 0,
                 gcols.cast(),
                 cnt,
-                h.dp.encoders().as_ptr().cast(),
+                encoders.as_ptr().cast(),
                 u64::from(ogr.gd.data_len),
             ) {
                 ogr.gd.flags |= SIFT_GDESC_PREAGG_SKIP;
@@ -300,7 +272,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 }
             }
         }
-        want_skip |= h.in_parts.iter().any(|input| !input.skip_blob.is_null());
+        want_skip |= h.in_parts.iter().any(|input| !input.skip_blob.is_empty());
         if want_skip {
             let mut grows = rows;
             grows.cols = gcols.cast();
@@ -322,7 +294,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 (&raw const grows).cast(),
                 gstart.as_ptr(),
                 1,
-                h.dp.encoders().as_ptr().cast(),
+                encoders.as_ptr().cast(),
                 ptr::null(),
                 (&raw const saux).cast(),
                 &mut sbuf,
@@ -331,9 +303,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 ogr.rew_skip_len = sbuf.len;
             }
         }
-        if !h.derived.is_null() {
-            sift_hybrid_lookup_encode(h, gcols, &mut ogr);
-        }
+        sift_hybrid_lookup_encode(h, opt_slice(gcols, nc as usize), &mut ogr);
         for c in 0..nc.max(0) as usize {
             if !(*dcodes.add(c)).is_null() {
                 pg_free(*dcodes.add(c));

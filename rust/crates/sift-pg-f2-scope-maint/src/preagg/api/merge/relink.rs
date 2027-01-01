@@ -168,10 +168,11 @@ impl MergeRunHost for StoredRuns<'_, '_> {
     fn check_dict_remap(&mut self, si: u32) -> Result<Option<bool>, SiftError> {
         let mut needs_remap = false;
         for leaf in self.job.dict_leaves() {
-            let Some(codes) = self.job.lineage.codes(si, leaf)? else {
-                return Ok(None);
-            };
-            needs_remap |= !codes.is_null();
+            match self.job.lineage.codes(si, leaf) {
+                super::DictMapLookup::Identity => (),
+                super::DictMapLookup::Unmapped => return Ok(None),
+                super::DictMapLookup::Mapped { .. } => needs_remap = true,
+            }
         }
         Ok(Some(needs_remap))
     }
@@ -523,12 +524,12 @@ impl<'a> Relink<'_, 'a> {
                 None => certify_list_header(&mut hdr, Some(self.job.previous), &runs[0].record),
             }
             let mut list = CSecInput { tag: SiftSectionTag::SecDerivedList as u16, ..CSecInput::default() };
-            let (dicts, bytes) = (inputs.derived_dicts().as_ptr().cast(), summary.as_ptr().cast());
-            let header = *ptr::from_ref(&hdr).cast();
-            let (condition, len) = (lists[0].where_str, summary.len() as u64);
-            if !sift_derived_list_assemble(header, condition, dicts, bytes, len, (&raw mut list).cast()) {
-                return Ok(None);
-            }
+            let dicts =
+                inputs.derived_dicts().map(|d| d.cast::<sift_pg_f2_storage::storage::abi::base::CDictEnc>().as_ref());
+            let condition = lists[0].where_str.as_ref().map(|s| core::ffi::CStr::from_ptr(s));
+            let Some(bytes) = sift_derived_list_assemble(&hdr, condition, dicts, &summary)? else { return Ok(None) };
+            list.len = bytes.len() as u64;
+            list.data = bytes.into_raw().cast();
             let Some(list) = PayloadSection::from_input(list) else {
                 return Ok(None);
             };

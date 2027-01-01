@@ -20,7 +20,7 @@ use crate::f2::storage::part::vis::{
     sift_vis_granule_inserts_settled, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
 };
 use crate::storage::store::pg::{
-    pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule, pg_pin_ensure_read_page, pg_pin_exc,
+    pg_col_delta_granule, pg_exc_blocks_pred, pg_pin_dv_granule, pg_pin_ensure_read_page, pg_pin_exc,
     pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, sift_store_mvcc,
 };
 use core::ffi::{c_int, c_void};
@@ -185,7 +185,7 @@ pub(crate) unsafe fn part_read_begin(p: &mut CSiftStorePart) -> Result<(), SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn part_open_pin(p: &mut CSiftStorePart) -> Result<(), SiftError> {
+pub(super) unsafe fn part_open_pin(p: &mut CSiftStorePart, replay: Option<ReplayRef<'_>>) -> Result<(), SiftError> {
     unsafe {
         part_read_begin(p)?;
         let (rel, store, d, part_id, table_mode, has_gsink, has_bound, pcx) = {
@@ -204,7 +204,10 @@ pub(crate) unsafe fn part_open_pin(p: &mut CSiftStorePart) -> Result<(), SiftErr
         };
         let pin = pg_pin_open_and_attach(p, rel, store, d, part_id)?;
         store_scan_init_phys(p)?;
-        if table_mode && store_part_dicts_answer(p)? {
+        if table_mode
+            && let Some(offer) = replay.and_then(|r| (*r.as_ptr()).offer)
+            && store_part_dicts_answer(p, offer)?
+        {
             p.started = true;
             return Ok(());
         }
@@ -421,12 +424,24 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         Ok(wanted && !tid_excludes(pv.scan, remapped, gd.tid_min, gd.tid_max))
     }
 }
+pub(super) struct Replay<'a> {
+    pub offer: Option<&'a super::scan::DictOffer<'a>>,
+    pub scan: PgRef<'a, CSiftStoreScan>,
+    pub emit: &'a mut dyn FnMut(&crate::host::CF2Batch) -> Result<(), SiftError>,
+}
+type ReplayRef<'a> = PgRef<'a, Replay<'a>>;
+impl CScanBatchView {
+    pub(super) fn batch(&self) -> &crate::host::CF2Batch {
+        unsafe { &*ptr::from_ref(self).cast() }
+    }
+}
 unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: *mut CSiftF2PartPin, g: u32) {
     unsafe {
-        let s = arg.cast::<CSiftStoreScan>();
-        let _ = run_store(None, (), || {
+        let replay = &mut *arg.cast::<Replay<'_>>();
+        let scan = replay.scan;
+        let s = scan.as_ptr();
+        run_store(None, (), || {
             let desc = (&raw const (*pin).desc).cast::<CSiftPartDesc>();
-            let scan = PgRef::from_raw(s).ok_or_else(|| SiftError::invariant("missing replay scan"))?;
             let handle = part_new(scan, &*host.cast(), &*desc, None)?;
             let p = handle.as_ptr();
             part_read_begin(&mut *p)?;
@@ -442,11 +457,11 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
                 (*pr.spans.items)[1] = g + 1;
                 pr.g = g;
                 (*p).started = true;
-                (*s).replaying = true;
             }
+            (*s).replaying = true;
             let mut b = CScanBatchView::default();
-            while store_part_next_impl(handle, &mut b)? {
-                pg_invoke_sink((*s).sink, &b)?;
+            while store_part_next_impl(handle, &mut b, None)? {
+                (replay.emit)(b.batch())?;
             }
             (*s).replaying = false;
             part_close(handle);
@@ -454,11 +469,11 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
         });
     }
 }
-unsafe fn part_handed_over(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+unsafe fn part_handed_over(p: &CSiftStorePart, g: u32, replay: ReplayRef<'_>) -> Result<bool, SiftError> {
     unsafe {
         let pv = p.view();
         let o = pv.sv.opts;
-        if o.pinwin.is_null() || pv.scan.replaying {
+        if o.pinwin.is_null() {
             return Ok(false);
         }
         let mut eligible = o.bridge.is_null() && !pv.scan.tvis.serializable && sift_store_mvcc(&*pv.scan.tvis.snap);
@@ -489,7 +504,7 @@ unsafe fn part_handed_over(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError
             part_replay_cb,
             u64::from(g),
             eligible,
-            PgRef::from_raw(p.s).ok_or_else(|| SiftError::invariant("missing scan"))?,
+            replay,
         )
     }
 }
@@ -530,7 +545,11 @@ fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         Ok((bloom & cd_att_bit(attno)) == 0)
     }
 }
-pub(crate) unsafe fn granule_load(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+pub(super) unsafe fn granule_load(
+    p: &CSiftStorePart,
+    g: u32,
+    replay: Option<ReplayRef<'_>>,
+) -> Result<bool, SiftError> {
     unsafe {
         let pv = p.view();
         let o = pv.sv.opts;
@@ -568,7 +587,10 @@ pub(crate) unsafe fn granule_load(p: &CSiftStorePart, g: u32) -> Result<bool, Si
         if !o.grans.is_null() && !pv.scan.replaying {
             (*o.grans).scanned += 1;
         }
-        if mask.is_null() && part_handed_over(p, g)? {
+        if mask.is_null()
+            && let Some(replay) = replay
+            && part_handed_over(p, g, replay)?
+        {
             return Ok(false);
         }
         let gb =
@@ -581,11 +603,11 @@ pub(crate) unsafe fn granule_load(p: &CSiftStorePart, g: u32) -> Result<bool, Si
         Ok(true)
     }
 }
-unsafe fn part_load_granule(part: PgRef<'_, CSiftStorePart>) -> Result<bool, SiftError> {
+unsafe fn part_load_granule(part: PgRef<'_, CSiftStorePart>, replay: Option<ReplayRef<'_>>) -> Result<bool, SiftError> {
     unsafe {
         let p = part.as_ptr();
         if !(*p).started {
-            part_open_pin(&mut *p)?;
+            part_open_pin(&mut *p, replay)?;
         }
         let mut loaded = false;
         while !(*p).r.is_null() {
@@ -603,7 +625,7 @@ unsafe fn part_load_granule(part: PgRef<'_, CSiftStorePart>) -> Result<bool, Sif
             if !(*p).remote_pf.is_null() {
                 super::op_dispatch_scan::prefetch_advance(&mut *p, g)?;
             }
-            if granule_wanted(&*p, g)? && granule_load(&*p, g)? {
+            if granule_wanted(&*p, g)? && granule_load(&*p, g, replay)? {
                 loaded = true;
                 break;
             }
@@ -618,13 +640,14 @@ unsafe fn part_load_granule(part: PgRef<'_, CSiftStorePart>) -> Result<bool, Sif
         Ok(loaded)
     }
 }
-pub(crate) unsafe fn store_part_next_impl(
+pub(super) unsafe fn store_part_next_impl(
     part: PgRef<'_, CSiftStorePart>,
     b: &mut CScanBatchView,
+    replay: Option<ReplayRef<'_>>,
 ) -> Result<bool, SiftError> {
     unsafe {
         part_release_granule(&*part.as_ptr());
-        while part_load_granule(part)? {
+        while part_load_granule(part, replay)? {
             if granule_batch(&*part.as_ptr(), b)? {
                 return Ok(true);
             }

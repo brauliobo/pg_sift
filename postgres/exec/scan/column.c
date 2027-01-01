@@ -94,7 +94,6 @@ static void f2as_store_unit_cb(void *a, SiftPlanStream *st, const SiftPartitionE
 }
 static void f2as_ord_release_cb(void *a) { sift_r3_rs_cb_dispatch(3, a, NULL, NULL, NULL, 0); }
 static void f2as_pin_slot_cb(void *a) { sift_r3_rs_cb_dispatch(4, a, NULL, NULL, NULL, 0); }
-static void f2as_table_par_done(void *a) { sift_r3_rs_cb_dispatch(5, a, NULL, NULL, NULL, 0); }
 static void f2as_sort_put_key_cb(F2Scan *s, uint64 k) { sift_r3_rs_cb_dispatch(6, s, NULL, NULL, NULL, k); }
 static int f2as_key_leaf_cb(const void *idx, int att, const char *k, int len) { return sift_f2_key_leaf(sift_f2_rel((Relation) idx), att, k, len); }
 static int f2as_ord_row_qcmp(const void *a, const void *b, void *arg) { return ord_row_cmp(arg, a, b); }
@@ -177,19 +176,17 @@ SiftStatus sift_pg_f2scan_relation_get_descr(void *p_0, void **p_1, void **p_2, 
 		(*i32_1) = (int32) rel->rd_rel->relkind;
 		(*u64_0) = b_0 ? (uint64) RelationGetNumberOfBlocks(rel) : 0;
 	); }
-SiftStatus sift_pg_f2scan_agg_preagg_try_granule(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, void **p_10, void **p_11, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_f2scan_agg_preagg_try_granule(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*p_0) = (void *) f2as_ord_sink_cb;
 		(*p_1) = (void *) f2as_arms_sink_cb;
 		(*p_2) = (void *) sift_f2_agg_sink;
 		(*p_3) = (void *) sift_agg_preagg_try_granule;
-		(*p_4) = (void *) sift_f2_agg_part_dict_offer;
-		(*p_5) = (void *) f2as_hybrid_sink_cb;
-		(*p_6) = (void *) f2as_store_unit_cb;
-		(*p_7) = (void *) f2as_ord_release_cb;
-		(*p_8) = (void *) f2as_pin_slot_cb;
-		(*p_9) = (void *) f2as_table_par_done;
-		(*p_10) = (void *) f2as_key_leaf_cb;
-		(*p_11) = (void *) f2as_sort_put_key_cb;
+		(*p_4) = (void *) f2as_hybrid_sink_cb;
+		(*p_5) = (void *) f2as_store_unit_cb;
+		(*p_6) = (void *) f2as_ord_release_cb;
+		(*p_7) = (void *) f2as_pin_slot_cb;
+		(*p_8) = (void *) f2as_key_leaf_cb;
+		(*p_9) = (void *) f2as_sort_put_key_cb;
 	); }
 SiftStatus sift_pg_f2scan_value(void **p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*p_0) = (void *) f2as_vm_trusted_cb;

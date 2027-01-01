@@ -7,9 +7,8 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::{PG_FROZEN_XID, SIFT_KEY_BYTES_MAX};
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
+use crate::f2::storage::compact::hybrid::emit::HybridInput;
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
-use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
 use crate::f2::storage::l0::rowbuf::CGranuleKeyRange;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
@@ -17,66 +16,28 @@ use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_granule_key_range;
 use crate::host::{sift_f2_kll_add_granule, sift_f2_kll_add_section};
-use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
+use crate::storage::compact::hybrid::exec::sift_hybrid_remap_pass_granule;
 use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_bytes;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::PgSlice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_base::zero::FromZeros;
-/// C-ABI mirror of `SiftPartIn` (`src/col/f2/meta.h`, 112 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftPartIn {
-    pub(crate) part_id: u32,
-    pub(crate) _pad0: u32,
-    pub(crate) part_gen: u64,
-    pub(crate) level: u16,
-    pub(crate) ncols: u16,
-    pub(crate) flags: u32,
-    pub(crate) nrows: u64,
-    pub(crate) ngranules: u32,
-    pub(crate) granule_rows: u32,
-    pub(crate) min_xid: u64,
-    pub(crate) max_xid: u64,
-    pub(crate) sections: *const CCrcSecInput,
-    pub(crate) nsections: c_int,
-    pub(crate) inline_extent_cap: c_int,
-    pub(crate) _pad1: u32,
-    pub(crate) bulk_tail: bool,
-    pub(crate) _pad2: [u8; 3],
-    pub(crate) fmt21_flags: u32,
-    pub(crate) _tail: [u8; 28],
-}
-const _: () = assert!(size_of::<CSiftPartIn>() == 112);
+
 pub(crate) struct HybFill<'a> {
     pub(crate) hx: &'a CSiftHybridCtx<'a>,
     pub(crate) grans: &'a [CSiftHybridOutGran],
-    pub(crate) dir: *const CGranuleDesc,
-    pub(crate) res: *mut CSiftCompactResult,
+    pub(crate) dir: &'a [CGranuleDesc],
+    pub(crate) res: &'a mut CSiftCompactResult,
     pub(crate) at: u32,
-    pub(crate) loaded_g: u32,
-    pub(crate) rec: *mut c_char,
-    pub(crate) own_rec: bool,
+    pub(crate) loaded: Option<(u32, PgSlice<'a, u8>)>,
     pub(crate) held_max: u64,
 }
-use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
-use crate::f2::storage::compact::runner::hybrid::point_api::sift_part_read_granule_cols;
-use crate::host::sift_part_read_granule;
-#[inline]
-unsafe fn sift_granule_open(rel: &HostRel, rec: *const c_char, len: u32, gd: *const CGranuleDesc) -> CSiftGranuleView {
-    unsafe {
-        {
-            let _r = crate::host::sift_granule_open(rel.as_ptr(), rec, len, gd.cast());
-            core::ptr::read((&raw const _r))
-        }
-    }
-}
+use crate::f2::storage::compact::runner::hybrid::dict_api::read_granule;
 use crate::f2::storage::compact::sink::sift_granule_open_part;
+
+use crate::host::sift_part_read_granule_cols;
 use crate::storage::compact::runner::rust_deps::sift_f2_kll_begin;
 #[inline]
 pub(crate) unsafe fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
@@ -91,82 +52,63 @@ pub(crate) unsafe fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
 pub(crate) fn part_inline_sec_bytes(secs: &[CCrcSecInput]) -> u64 {
     secs.iter().map(|s| if s.tag == SEC_GRANULES || s.tag == SEC_DICTS { 0 } else { s.len }).sum()
 }
-pub(crate) unsafe fn hyb_fill_drop_rec(fr: &mut HybFill<'_>) {
-    unsafe {
-        if fr.own_rec && !fr.rec.is_null() {
-            pg_free(fr.rec);
+impl<'a> HybFill<'a> {
+    unsafe fn load(&mut self, og: &CSiftHybridOutGran) -> Result<PgSlice<'a, u8>, sift_host::SiftError> {
+        let hx = self.hx;
+        unsafe {
+            if og.spilled {
+                let len = og.gd.data_len as usize;
+                let buf = sift_f2d_alloc_huge(None, len.max(1), false)?;
+                let mut record = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(buf.cast::<u8>(), len))
+                    .ok_or_else(crate::storage::common::oom_err)?;
+                if len > 0 {
+                    let (fileno, foff) = sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(og.spill_off);
+                    sift_pg_base::c::buffile_seek(hx.spill_file, fileno, foff, 0)?;
+                    sift_pg_base::c::buffile_read_exact(hx.spill_file, record.as_mut_ptr().cast(), len)?;
+                }
+                Ok(record)
+            } else if og.remapped {
+                let (_, _, record) = sift_hybrid_remap_pass_granule(hx, usize::from(og.src_part), og.src_g, self.res)?
+                    .ok_or_else(|| sift_host::SiftError::invariant("missing remapped granule"))?;
+                Ok(record)
+            } else {
+                let input = &hx.in_parts[usize::from(og.src_part)];
+                read_granule(hx.rel, input.part, og.src_g, &input.dir[og.src_g as usize])
+            }
         }
-        fr.rec = ptr::null_mut();
-        fr.own_rec = false;
-        fr.loaded_g = u32::MAX;
     }
 }
 pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, out: *mut c_void) {
     unsafe {
         let fr = &mut *arg.cast::<HybFill<'_>>();
         let hx = &*fr.hx;
-        let dir = sift_pg_base::guard::opt_slice(fr.dir, fr.grans.len());
+        let dir = fr.dir;
         let (reset, steps) = sift_pg_base::pg::entry::run(hx.rel.as_ptr(), || {
             let (reset, steps) = sift_rs_hyb_fill_plan(dir, &mut fr.at, off, n);
             let cx = McxtRef::from_raw(sift_f2d_current_mcxt());
             Ok((reset, cx.copy_slice(&steps)?))
         });
         if reset {
-            hyb_fill_drop_rec(fr);
+            fr.loaded = None;
         }
         let out_b = out.cast::<u8>();
         for st in steps.iter() {
             if st.copy_len > 0 {
-                if fr.rec.is_null() || fr.loaded_g != st.gran_idx {
-                    let og = &fr.grans[st.gran_idx as usize];
-                    hyb_fill_drop_rec(fr);
-                    if !og.rec.is_null() {
-                        fr.rec = og.rec;
-                        fr.own_rec = false;
-                    } else if og.spilled && !hx.spill_file.is_null() {
-                        let data_len = og.gd.data_len as usize;
-                        let buf = sift_f2d_alloc_huge(None, data_len.max(1), false)
-                            .unwrap_or(ptr::null_mut())
-                            .cast::<c_char>();
-                        if data_len > 0 {
-                            let (fileno, foff) = sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(og.spill_off);
-                            pg_result(hx.rel.as_ptr(), || {
-                                sift_pg_base::c::buffile_seek(hx.spill_file, fileno, foff, 0)?;
-                                sift_pg_base::c::buffile_read_exact(hx.spill_file, buf.cast(), data_len)
-                            });
-                        }
-                        fr.rec = buf;
-                        fr.own_rec = true;
-                    } else if og.remapped {
-                        let mut gd: CGranuleDesc = FromZeros::new_zeroed();
-                        let _ = sift_hybrid_remap_pass_granule(
-                            fr.hx,
-                            c_int::from(og.src_part),
-                            og.src_g,
-                            &mut gd,
-                            ptr::null_mut(),
-                            &mut fr.rec,
-                            fr.res,
-                        );
-                        fr.own_rec = true;
+                let og = &fr.grans[st.gran_idx as usize];
+                let data = if og.rec.is_null() {
+                    if let Some((_, record)) = fr.loaded.as_ref().filter(|(g, _)| *g == st.gran_idx) {
+                        record.as_ptr()
                     } else {
-                        let mut gd: CGranuleDesc = FromZeros::new_zeroed();
-                        fr.rec = sift_part_read_granule(
-                            hx.rel.as_ptr(),
-                            hx.in_parts[usize::from(og.src_part)].part.cast(),
-                            og.src_g,
-                            (&raw mut gd).cast(),
-                        );
-                        fr.own_rec = true;
+                        fr.loaded = None;
+                        let record = sift_pg_base::pg::entry::run(hx.rel.as_ptr(), || Ok(fr.load(og)?));
+                        fr.loaded.insert((st.gran_idx, record)).1.as_ptr()
                     }
-                    fr.loaded_g = st.gran_idx;
-                    fr.held_max = fr.held_max.max(u64::from(dir[st.gran_idx as usize].data_len));
-                }
-                sift_pg_base::guard::copy_opt(
-                    fr.rec.cast::<u8>().add(st.in_rec_off),
-                    out_b.add(st.out_off),
-                    st.copy_len,
-                );
+                } else {
+                    fr.loaded = None;
+                    og.rec.cast::<u8>().cast_const()
+                };
+                fr.held_max = fr.held_max.max(u64::from(dir[st.gran_idx as usize].data_len));
+                sift_pg_base::guard::copy_opt(data.add(st.in_rec_off), out_b.add(st.out_off), st.copy_len);
             }
             if st.zero_len > 0 {
                 sift_pg_base::guard::opt_slice_mut(out_b.add(st.out_off + st.copy_len), st.zero_len)
@@ -217,13 +159,13 @@ unsafe fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGr
         } else {
             sift_part_read_granule_cols(
                 h.rel.as_ptr(),
-                h.in_parts[usize::from(ogr.src_part)].part.cast(),
+                h.in_parts[usize::from(ogr.src_part)].part.as_ptr().cast_mut().cast(),
                 ogr.src_g,
                 want,
                 (&raw mut gd).cast(),
             )
         };
-        let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
+        let v = crate::host::sift_granule_open(h.rel.as_ptr(), rec, gd.data_len, ptr::from_ref(&gd).cast());
         sift_pg_base::pg::frame::global::result(|| sift_r3_granule_key_range(h.spec, &v, &mut kr));
         if rec != ogr.rec {
             pg_free(rec);
@@ -265,20 +207,22 @@ pub(crate) unsafe fn part_key_bounds(
 }
 pub unsafe fn sift_hybrid_granule_key_bounds(
     h: &CSiftHybridCtx<'_>,
-    inp: &CSiftHybridIn,
+    inp: &HybridInput<'_>,
     g: u32,
 ) -> ([u8; SIFT_KEY_BYTES_MAX], [u8; SIFT_KEY_BYTES_MAX]) {
     unsafe {
-        let gd = &*inp.dir.add(g as usize);
-        let rec = sift_f2d_alloc_huge(None, gd.data_len as usize, false).unwrap_or(ptr::null_mut()).cast::<c_char>();
+        let gd = &inp.dir[g as usize];
+        let rec = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
+            Ok(read_granule(h.rel, inp.part, g, gd)?.into_raw().cast())
+        });
         let rb = sift_rowbuf_new(core::ptr::from_ref(h.spec).cast()).cast::<CSiftRowBuf>();
         let sp = h.spec;
         let want = pg_alloc(None, sp.ncols.max(1) as usize, true).cast::<bool>();
         for k in 0..sp.nsort.max(0) as usize {
             *want.add(usize::from(*sp.sort_cols.add(k))) = true;
         }
-        sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
-        let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
+
+        let v = sift_granule_open_part(h.rel, inp.part.as_ptr().cast_mut(), rec, gd.data_len, gd);
         sift_pg_base::pg::frame::global::result(|| {
             sift_r3_rowbuf_add_granule_ex(
                 &mut *rb,
@@ -294,7 +238,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         });
         let key = |r| {
             let mut key = [0u8; SIFT_KEY_BYTES_MAX];
-            sift_hybrid_row_key_bytes(h, &*rb, r, key.as_mut_ptr(), ptr::null_mut());
+            sift_hybrid_row_key_bytes(h, &*rb, r, &mut key);
             key
         };
         let (mut lo, mut hi) = ([0u8; SIFT_KEY_BYTES_MAX], [0u8; SIFT_KEY_BYTES_MAX]);
@@ -319,7 +263,7 @@ pub(crate) unsafe fn add_kll_section(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     part_gen: u64,
-    secs: *mut CCrcSecInput,
+    secs: &mut [CCrcSecInput],
     nsec: &mut c_int,
 ) {
     unsafe {
@@ -329,7 +273,7 @@ pub(crate) unsafe fn add_kll_section(
             return;
         };
         let want = pg_alloc(None, sp.ncols.max(1) as usize, true).cast::<bool>();
-        let scratch = sift_mem_allocset_create(cur, c"sift hybrid quantiles".as_ptr());
+        let scratch = sift_mem_allocset_create(sift_pg_base::pg::context(cur), c"sift hybrid quantiles").as_ptr();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let ncols = sp.ncols as usize;
         let kinds = sift_pg_base::guard::opt_slice(sp.kinds, ncols);
@@ -339,8 +283,11 @@ pub(crate) unsafe fn add_kll_section(
             wanted[usize::from(col)] = true;
         }
         for og in grans {
-            let part =
-                if og.is_pass { h.in_parts[usize::from(og.src_part)].part.cast::<CSiftPart>() } else { ptr::null() };
+            let part = if og.is_pass {
+                h.in_parts[usize::from(og.src_part)].part.as_ptr().cast_mut().cast::<CSiftPart>()
+            } else {
+                ptr::null()
+            };
             let mut gd = og.gd;
             let rec = if !part.is_null() {
                 sift_part_read_granule_cols(h.rel.as_ptr(), part.cast(), og.src_g, want, (&raw mut gd).cast())
@@ -354,7 +301,7 @@ pub(crate) unsafe fn add_kll_section(
         drop(_mcxt);
         sift_f2d_mcxt_delete(scratch);
         pg_free(want);
-        sift_f2_kll_add_section(&mut *kll, secs.cast(), nsec);
+        sift_f2_kll_add_section(&mut *kll, secs.as_mut_ptr().cast(), nsec);
     }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

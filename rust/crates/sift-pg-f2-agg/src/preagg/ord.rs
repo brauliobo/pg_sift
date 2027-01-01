@@ -306,7 +306,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             } = *s;
             let mut a = F2AsHybridArg { sink, arg, table: index.is_null(), vis: VisMap::new(None) };
             let cbs = cbs_main();
-            let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
+            let hybrid_cb = cbs[4]; // f2as_hybrid_sink_cb
             if a.table {
                 let q = &*q.cast::<CSiftStoreQuals>();
                 let mut store = ptr::null_mut();
@@ -333,7 +333,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     return;
                 }
                 if q.possible {
-                    let mut opts = CSiftStoreScanOpts {
+                    let opts = CSiftStoreScanOpts {
                         rel: heap,
                         store,
                         snap,
@@ -348,12 +348,15 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                         ..Default::default()
                     };
 
-                    pg_rs_call(ptr::null_mut(), |eb| {
-                        scan::sift_pg_f2scan_f2_store_scan_sink(
-                            (&raw mut opts).cast(),
-                            hybrid_cb.cast(),
-                            (&raw mut a).cast(),
-                            eb,
+                    sift_pg_base::pg::frame::global::result(|| {
+                        sift_pg_f2_storage::storage::store::scan::scan_table(
+                            &opts,
+                            |batch| {
+                                f2as_hybrid_sink_rs(&mut a, batch);
+                                Ok(())
+                            },
+                            None,
+                            || {},
                         )
                     });
                 }

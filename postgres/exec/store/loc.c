@@ -429,9 +429,6 @@ void sift_f2s3_loc_pin_uncache_if_over(SiftF2PartPin *pin) {
 			sift_f2_pin_uncache(pin);
 	}
 }
-SiftStatus sift_f2s3_loc_packed_call_try(SiftF2PackedHit packed_fn, SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHashHit *hits, int nhits, void *arg, bool *taken_out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*taken_out = packed_fn(pin, entry, hits, nhits, arg));
-}
 SiftF2GranuleLoader sift_f2s3_loc_gbuf_load_fn(void) { return sift_f2_gbuf_load; }
 void sift_f2s3_loc_visit_build(void)
 {
@@ -498,12 +495,6 @@ SiftStatus f2e_loc_plan(Relation rel, MemoryContext pins, bool retry, const Sift
 			SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
 		}
 	); }
-void f2e_loc_packed(SiftF2PackedTry *packed, uint64 version, SiftF2PackedHit *hit, void **arg) {
-	packed->manifest_ver = version;
-	*hit = packed->hit;
-	*arg = packed->arg;
-}
-void f2e_loc_found(const SiftF2PackedTry *packed, bool *found) { *found = packed->found; }
 void f2e_loc_candidates(void)
 {
 	sift_phase_visit(sift_resource_id(col_tid_locate, visit_candidates_visits, count));

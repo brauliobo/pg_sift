@@ -1,6 +1,5 @@
 pub(crate) mod scan;
 use crate::scan::batch::bridge::CF2AggPart;
-use crate::scan::fill::CAggScan;
 use crate::scan::layout::OrderedScan;
 use crate::scan::layout::ScanState;
 use core::ffi::{c_int, c_void};
@@ -168,8 +167,8 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_row(r: *mut expr::F2AsRow);
 }
 #[inline]
-pub(crate) fn cbs_main() -> [*mut c_void; 12] {
-    let mut callbacks = [ptr::null_mut(); 12];
+pub(crate) fn cbs_main() -> [*mut c_void; 10] {
+    let mut callbacks = [ptr::null_mut(); 10];
     let _ = unsafe {
         crate::leaf::pg_req::scan::sift_pg_f2scan_agg_preagg_try_granule(
             &raw mut callbacks[0],
@@ -182,8 +181,6 @@ pub(crate) fn cbs_main() -> [*mut c_void; 12] {
             &raw mut callbacks[7],
             &raw mut callbacks[8],
             &raw mut callbacks[9],
-            &raw mut callbacks[10],
-            &raw mut callbacks[11],
             &mut SiftErrBuf::default(),
         )
     };
@@ -429,7 +426,6 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
             2 => crate::proj::host::f2as_excl_store_unit_rs(a, b, c, d, core::ptr::with_exposed_provenance(u as usize)),
             3 => crate::preagg::ord::f2as_ord_release_rs(&mut *a.cast::<OrderedScan>()),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(&mut *a.cast::<CF2AggPart>()),
-            5 => crate::preagg::ord::f2as_table_par_done_rs(&mut *a.cast::<CAggScan<'_>>()),
             6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(&*a.cast()), u),
             7 => crate::proj::qual_store::f2as_proj_pick_cb_rs(a.cast()),
             8 => crate::proj::qual_store::f2as_proj_src_cb_rs(a.cast()),

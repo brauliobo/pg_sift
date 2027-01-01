@@ -10,6 +10,7 @@ use crate::f2::storage::l0::delvec::{
     CDvGranuleEntry, CDvHeaderData, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_entries_off,
     sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
+use crate::f2::storage::l0::gbuf::CSiftF2PartPin;
 use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
 use crate::f2::storage::part::base::api::sift_r3_part_read_section;
@@ -82,7 +83,7 @@ pub unsafe fn dv_settle_part_impl(
         let _pin_guard = PinReleaseGuard(pin);
         let mut scratch = ScratchCxGuard::enter(c"sift dv settle")?;
         let mut dv = ptr::null();
-        sift_r3_pin_dv(rel, pin, &mut dv)?;
+        sift_r3_pin_dv(rel, &*pin.cast::<CSiftF2PartPin>(), &mut dv)?;
         let (mut stripped, mut settled) = (0u64, ptr::null_mut());
         sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
         scratch._guard.take();

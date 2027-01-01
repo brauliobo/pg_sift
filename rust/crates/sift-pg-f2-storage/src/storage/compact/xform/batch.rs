@@ -4,11 +4,11 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftTransformEvent, CSiftTransformEventView,
 };
 use crate::f2::storage::common::compact_visit;
-use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
+use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::compact::runner::xform_log_api::{with_open_part, with_scratch_mcxt};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::ops::{
-    CSiftCompactLineageView, c_src_to_rust, opt_off_ptr, pg_dup_slice, rust_src_to_c, to_c_clng_hdr,
+    CSiftCompactLineageView, c_src_to_rust, pg_dup_slice, rust_src_to_c, section_start, to_c_clng_hdr,
 };
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
@@ -44,8 +44,10 @@ fn ev_cache_get_pg(loc: [u32; 3], gen_val: u64, header_blk: u32) -> Result<Optio
         let Some(bytes) = cache.get(loc, gen_val, header_blk) else {
             return Ok(None);
         };
-        let p = pg_dup_slice(bytes)?;
-        parse_event(unsafe { sift_pg_base::guard::opt_slice_mut(p, bytes.len()) }).map(Some)
+        let Some(mut copy) = pg_dup_slice(bytes)? else { return Ok(None) };
+        let ev = parse_event(&mut copy)?;
+        copy.leak();
+        Ok(Some(ev))
     })
 }
 fn parse_event(slice: &mut [u8]) -> Result<CSiftTransformEventView, SiftError> {
@@ -70,13 +72,15 @@ fn parse_event(slice: &mut [u8]) -> Result<CSiftTransformEventView, SiftError> {
             sift_pg_base::guard::copy_opt(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
             Ok(CSiftTransformEventView {
                 hdr,
-                srcs: opt_off_ptr(raw, lay.srcs_off, lay.nsrc),
-                outs: opt_off_ptr(raw, lay.outs_off, lay.nout),
-                runs: opt_off_ptr(raw, lay.runs_off, lay.nruns),
-                states: opt_off_ptr(raw, lay.states_off, lay.nstates),
-                dicts: opt_off_ptr(raw, lay.dicts_off, lay.ndicts),
-                codes: opt_off_ptr(raw, lay.codes_off, lay.ncodes),
-                col_digests: opt_off_ptr(raw, lay.col_digests_off, lay.ncol_digests),
+                srcs: section_start(slice, lay.srcs_off, lay.nsrc).map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                outs: section_start(slice, lay.outs_off, lay.nout).map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                runs: section_start(slice, lay.runs_off, lay.nruns).map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                states: section_start(slice, lay.states_off, lay.nstates)
+                    .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                dicts: section_start(slice, lay.dicts_off, lay.ndicts).map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                codes: section_start(slice, lay.codes_off, lay.ncodes).map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                col_digests: section_start(slice, lay.col_digests_off, lay.ncol_digests)
+                    .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
                 ncol_digests: lay.ncol_digests,
                 _pad0: 0,
                 backing: raw.cast(),
@@ -165,21 +169,17 @@ pub(crate) fn sift_rs_xform_read_part_ev(
     XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, bytes));
     Ok(Some(view))
 }
-pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
-    if d.is_null() {
-        return;
-    }
+pub unsafe fn sift_transform_draft_free(dr: &mut CSiftTransformDraft) {
     unsafe {
-        let dr = &mut *d;
         for p in [
-            dr.srcs,
-            dr.outs,
-            dr.runs,
-            dr.states,
-            dr.dicts,
+            dr.srcs.cast::<core::ffi::c_void>(),
+            dr.outs.cast(),
+            dr.runs.cast(),
+            dr.states.cast(),
+            dr.dicts.cast(),
             dr.codes.cast(),
-            dr.col_digests,
-            dr.corrs,
+            dr.col_digests.cast(),
+            dr.corrs.cast(),
             dr.corr_payload.cast(),
         ] {
             if !p.is_null() {
@@ -189,12 +189,8 @@ pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
         *dr = FromZeros::new_zeroed();
     }
 }
-pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
-    if v.is_null() {
-        return;
-    }
+pub unsafe fn sift_transform_event_free(vr: &mut CSiftTransformEventView) {
     unsafe {
-        let vr = &mut *v;
         if !vr.backing.is_null() {
             pg_free(vr.backing);
         }
@@ -214,13 +210,10 @@ fn source_generations(bytes: &[u8]) -> Result<&[u64], SiftError> {
 pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
     rel: &HostRel,
     part: PartViewRef<'_>,
-    out: *mut CSiftCompactLineageView,
-    ok_out: *mut bool,
+    out: &mut CSiftCompactLineageView,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if out.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null lineage_read_part_sections arg"));
-        }
         *ok_out = false;
         let (part_ng, part_nrows) = (part.ngranules(), part.nrows());
         if let Some(section) = part.section(SEC_COMPACT_LINEAGE) {
@@ -238,13 +231,16 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                     return Err(corrupt_err("The compaction lineage dictionary remap is out of range."));
                 }
                 LineageBlobCheck::Valid { hdr, sources_off, grans_off, dicts_off, codes_off } => {
-                    let base = blob.cast::<u8>();
                     let mut view = CSiftCompactLineageView {
                         hdr: to_c_clng_hdr(hdr),
-                        sources: opt_off_ptr(base, sources_off, hdr.nsources),
-                        grans: opt_off_ptr(base, grans_off, hdr.ngranules),
-                        dicts: opt_off_ptr(base, dicts_off, hdr.ndicts),
-                        codes: opt_off_ptr(base, codes_off, hdr.ncodes),
+                        sources: section_start(bslice, sources_off, hdr.nsources)
+                            .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                        grans: section_start(bslice, grans_off, hdr.ngranules)
+                            .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                        dicts: section_start(bslice, dicts_off, hdr.ndicts)
+                            .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
+                        codes: section_start(bslice, codes_off, hdr.ncodes)
+                            .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
                         gran_att_bloom: ptr::null(),
                         event_folded_gs: ptr::null_mut(),
                         backing: blob.cast(),
@@ -273,7 +269,8 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                                             reserved: g.reserved,
                                         })
                                         .collect();
-                                    view.grans = pg_dup_slice(&c_gmap)?;
+                                    view.grans = pg_dup_slice(&c_gmap)?
+                                        .map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
                                     view.hdr.ngranules = c_gmap.len() as u32;
                                     view.hdr.flags |= SIFT_CLNG_GRANULE_MAP;
                                 }
@@ -323,7 +320,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         }
         let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
         let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
-        let sptr = pg_dup_slice(&c_srcs)?;
+        let sptr = pg_dup_slice(&c_srcs)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
         if !c_srcs.is_empty() && sptr.is_null() {
             return Err(oom_err());
         }

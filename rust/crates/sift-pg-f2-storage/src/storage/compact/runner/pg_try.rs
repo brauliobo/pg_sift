@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, sift_f2d_mcxt_delete};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
@@ -9,7 +9,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
@@ -67,26 +68,10 @@ pub struct CSiftCompactIn {
     pub share: bool,
     pub _pad1: [u8; 7],
 }
-/// C-ABI mirror of `SiftCompactSlice` (`src/col/f2/f2.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactSlice {
-    pub part: *const CSiftPartDesc,
-    pub dir: *const CGranuleDesc,
-    pub rows: *const u16,
-    pub count: u32,
-    pub lo: u32,
-    pub hi: u32,
-    pub _pad: u32,
-}
 pub use sift_pg_table::types::CSiftCompactBatch;
-/// C-ABI mirror of `SiftCompactChunk` (`src/col/f2/compact/batch.h`, 296 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftCompactChunk {
-    pub out: *mut CSiftPartDesc,
-    pub nout: c_int,
-    pub _pad: u32,
+    pub out: Vec<CSiftPartDesc>,
     pub derived: CDerivedListBuildView,
 }
 /// C-ABI mirror of `SiftCompactFold` (`src/col/f2/f2.h`, 88 bytes).
@@ -143,8 +128,7 @@ const _: () = assert!(core::mem::size_of::<CCompactFoldCallbacks>() == 88);
 const _: () = assert!(core::mem::size_of::<CSiftCompactChain>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDead>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
-const _: () = assert!(core::mem::size_of::<CSiftCompactSlice>() == 40);
-const _: () = assert!(core::mem::size_of::<CSiftCompactChunk>() == 296);
+
 unsafe extern "C" {
     pub(crate) fn sift_maint_par_commit_lock() -> bool;
     pub(crate) fn sift_maint_par_commit_unlock(holdoff: u32);
@@ -158,16 +142,8 @@ use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_page_lock, sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
 };
-use crate::storage::compact::runner::rust_deps::sift_part_tail_read;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE};
 const SIFT_PARTENTRY_HAS_COL_DELTA_U32: u32 = 1 << 5;
-pub(crate) unsafe fn compact_filter_row_tramp(
-    rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf,
-    r: c_int,
-    arg: *mut c_void,
-) -> bool {
-    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(&mut *rb.cast(), r, &mut *arg.cast()) }
-}
 #[inline]
 pub(crate) fn rowbuf_row_cap() -> c_int {
     let (mut rows, mut elems) = (0, 0u32);
@@ -197,69 +173,57 @@ pub(crate) unsafe fn rowbuf_at_cap(r: &crate::f2::storage::abi::structs::CSiftRo
         false
     }
 }
-pub(crate) unsafe fn part_zones_time_bounds(
-    zones: *const c_void,
-    ng: u32,
-    cstride: usize,
-    gstride: usize,
-    time_cols: &[c_int],
-    tmin: *mut i64,
-    tmax: *mut i64,
+pub(crate) fn part_zones_time_bounds(
+    zones: &[crate::storage::abi::granule::CZone],
+    ng: usize,
+    time_cols: &[c_int; 2],
+    tmin: &mut [i64; 2],
+    tmax: &mut [i64; 2],
 ) -> u32 {
-    let mut flags = 0u32;
-    let base = zones.cast::<u8>();
-    unsafe {
-        for (s, &tc) in time_cols.iter().enumerate() {
-            if tc <= 0 {
-                continue;
-            }
-            *tmin.add(s) = i64::MAX;
-            *tmax.add(s) = i64::MIN;
-            for g in 0..ng as usize {
-                let idx = (tc as usize - 1) * cstride + g * gstride;
-                let zp = base.add(idx * 24);
-                let zflags = zp.add(20).cast::<u32>().read_unaligned();
-                if (zflags & SIFT_ZONE_NONE) == 0 {
-                    let zmin = zp.cast::<i64>().read_unaligned();
-                    let zmax = zp.add(8).cast::<i64>().read_unaligned();
-                    *tmin.add(s) = (*tmin.add(s)).min(zmin);
-                    *tmax.add(s) = (*tmax.add(s)).max(zmax);
-                }
-            }
-            flags |= if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
+    let mut flags = 0;
+    for (s, &tc) in time_cols.iter().enumerate() {
+        if tc <= 0 {
+            continue;
         }
+        tmin[s] = i64::MAX;
+        tmax[s] = i64::MIN;
+        let start = (tc as usize - 1) * ng;
+        for zone in &zones[start..start + ng] {
+            if zone.flags & SIFT_ZONE_NONE == 0 {
+                tmin[s] = tmin[s].min(zone.min);
+                tmax[s] = tmax[s].max(zone.max);
+            }
+        }
+        flags |= if s == 0 { SIFT_PART_FLAG_HAS_TIME0 } else { SIFT_PART_FLAG_HAS_TIME1 };
     }
     flags
 }
-unsafe fn read_tail(
-    rel: &HostRel,
-    e: *const CSiftPartitionEntry,
-) -> crate::f2::storage::abi::structs::CSiftPartTailView {
+unsafe fn read_tail(rel: &HostRel, e: &CSiftPartitionEntry) -> crate::f2::storage::abi::structs::CSiftPartTailView {
     let mut tail = FromZeros::new_zeroed();
-    unsafe { sift_part_tail_read(rel, e, &mut tail) };
+    unsafe {
+        crate::manifest::mf::rt_tail::sift_part_tail_read(rel.as_ptr(), core::ptr::from_ref(e).cast(), &mut tail)
+    };
     tail
 }
-pub(crate) unsafe fn part_l0_head(rel: &HostRel, e: *const CSiftPartitionEntry) -> u32 {
+pub(crate) unsafe fn part_l0_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
     unsafe {
-        let entry = &*e;
-        if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
-            return entry.l0_slab_blk;
+        if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            return e.l0_slab_blk;
         }
         read_tail(rel, e).l0_head
     }
 }
-pub unsafe fn part_pd_head(rel: &HostRel, e: *const CSiftPartitionEntry) -> u32 {
+pub unsafe fn part_pd_head(rel: &HostRel, e: &CSiftPartitionEntry) -> u32 {
     unsafe {
-        let entry = &*e;
-        if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
-            return entry.pend_del_blk;
+        if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            return e.pend_del_blk;
         }
         read_tail(rel, e).pd_head
     }
 }
-pub unsafe fn part_has_col_delta(rel: &HostRel, e: *const CSiftPartitionEntry) -> bool {
+pub unsafe fn part_has_col_delta(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
     unsafe {
-        let flags = (&*e).flags;
+        let flags = e.flags;
         if (flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
             return false;
         }
@@ -292,7 +256,10 @@ pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: Option<&Hos
     unsafe { pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), f) }
 }
 #[inline]
-pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, default: R, f: F) -> R {
+pub unsafe fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, default: R, f: F) -> R {
+    const {
+        assert!(!needs_drop::<R>());
+    }
     unsafe {
         pg_result_out(rel.as_ptr(), default, |out| {
             *out = f()?;
@@ -302,29 +269,11 @@ pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel:
 }
 /* ---- RAII Drop guards ---- */
 pub(crate) use sift_pg_base::pg::PgMcxtGuard as McxtSwitchGuard;
-#[derive(Debug)]
-pub struct McxtOwnedGuard {
-    cx: *mut HostMemCtx,
-    release_os: bool,
-}
-impl McxtOwnedGuard {
-    pub unsafe fn new(cx: *mut HostMemCtx, release_os: bool) -> Self {
-        Self { cx, release_os }
-    }
-    pub(crate) const fn cx(&self) -> *mut HostMemCtx {
-        self.cx
-    }
-}
-impl Drop for McxtOwnedGuard {
+pub(crate) struct ReleaseContext<'a>(pub(crate) Option<sift_pg_base::pg::PgMemCtx<'a>>);
+impl Drop for ReleaseContext<'_> {
     fn drop(&mut self) {
-        if !self.cx.is_null() {
-            unsafe {
-                if self.release_os {
-                    (crate::host::bindings().crt.sift_mem_delete_release)(self.cx);
-                } else {
-                    sift_f2d_mcxt_delete(self.cx);
-                }
-            }
+        if let Some(cx) = self.0.take() {
+            unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx.into_raw()) };
         }
     }
 }
@@ -368,38 +317,37 @@ impl Drop for DepHintGuard {
 
 pub unsafe fn sift_col_delta_fold_gens(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
-    parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
-    np: c_int,
+    e: &CSiftPartitionEntry,
+    parts: &[CSiftPartDesc],
     horizon: u64,
     all: bool,
-    out: *mut u64,
-    limit: c_int,
+    out: &mut [core::mem::MaybeUninit<u64>],
 ) -> c_int {
     unsafe {
+        assert_eq!(out.len(), parts.len());
         crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {
             r: rel.as_ptr().cast(),
-            e: e.cast(),
-            p: parts.cast(),
-            np,
+            e: core::ptr::from_ref(e).cast(),
+            p: parts.as_ptr().cast(),
+            np: parts.len() as c_int,
             hz: sift_pg_core::sys::common::CFullTransactionId { value: horizon },
             fs: all,
-            g: out,
-            ng: limit,
+            g: out.as_mut_ptr().cast(),
+            ng: 0,
         })
     }
 }
 pub unsafe fn sift_col_delta_gc(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &sift_f2_manifest::BoundBytes,
     horizon: u64,
 ) -> crate::host::CSiftColDeltaGc {
     unsafe {
         crate::host::sift_col_delta_gc(
             rel.as_ptr().cast(),
             part_id,
-            key_lo,
+            key_lo.as_ptr(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         )
     }

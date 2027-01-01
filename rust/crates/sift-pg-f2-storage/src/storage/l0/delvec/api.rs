@@ -4,11 +4,10 @@ use crate::f2::storage::l0::delvec::dv_delta_exports::{
     sift_r3_dv_refresh_desc, sift_r3_dv_stamp, sift_r3_dvd_deserialize, sift_r3_dvd_deserialize_packed,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{
-    dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_image_merge, sift_r3_dv_image_read,
-    sift_r3_dv_mask64, sift_r3_dv_read_stream, sift_r3_dv_row_deleted, sift_r3_dv_settle, sift_r3_dv_visible_rows,
-    sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
+    dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_mask64, sift_r3_dv_read_stream,
+    sift_r3_dv_row_deleted, sift_r3_dv_settle, sift_r3_dv_visible_rows,
 };
-use crate::f2::storage::l0::delvec::{CChainStamp, CDv, CDvGran, CDvImage, CDvMark, CDvOps, CDvWalk, CXidCacheBuf};
+use crate::f2::storage::l0::delvec::{CChainStamp, CDv, CDvGran, CDvOps, CXidCacheBuf};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -75,62 +74,6 @@ pub unsafe fn sift_dv_read(
 ) -> *mut CDv {
     let mut len = 0u32;
     unsafe { sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len) }
-}
-pub unsafe fn sift_dv_walk_begin(
-    w: &mut CDvWalk,
-    rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    granule_rows: *const u16,
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
-            sift_r3_dv_walk_begin(w, rel, &*desc.cast::<sift_pg_base::abi::CSiftPartDesc>(), granule_rows)
-        });
-    }
-}
-pub unsafe fn sift_dv_walk_next(w: *mut CDvWalk, g: *mut CDvGran) -> bool {
-    unsafe {
-        let rel = (*w).rel;
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |more| sift_r3_dv_walk_next(&mut *w, &mut *g, more))
-    }
-}
-pub unsafe fn sift_dv_image_read(
-    rel: &sift_abi::HostRel,
-    desc: *const CPartDesc,
-    granule_rows: *const u16,
-    unaborted: &mut bool,
-) -> *mut CDvImage {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null_mut(), |i| {
-            sift_r3_dv_image_read(rel, desc, granule_rows, unaborted, i)
-        })
-    }
-}
-
-pub unsafe fn sift_dv_image_merge(
-    img: *const CDvImage,
-    marks: *const CDvMark,
-    n: c_int,
-    part_gen: u64,
-    dv_gen: u64,
-    ngranules: u32,
-    granule_rows: *const u16,
-    len: &mut u32,
-) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |p| {
-            let (bytes, size) = sift_r3_dv_image_merge(
-                img.as_ref(),
-                sift_pg_base::guard::opt_slice(marks, n.max(0) as usize),
-                part_gen,
-                dv_gen,
-                sift_pg_base::guard::opt_slice(granule_rows, ngranules as usize),
-            )?;
-            *len = size;
-            *p = bytes;
-            Ok(())
-        })
-    }
 }
 pub unsafe extern "C" fn sift_dvd_deserialize(
     bytes: *const c_char,
@@ -201,7 +144,7 @@ pub unsafe extern "C" fn sift_dvd_serialize(dv: *const CDv, ops: *const CDvOps, 
     unsafe {
         let mut l = 0u64;
         let p = pg_global::result_out(ptr::null_mut(), |out| {
-            super::write::sift_r3_dvd_serialize(&*dv, ptr::null(), ops, &mut l, out)
+            super::write::sift_r3_dvd_serialize(&*dv, ptr::null(), &*ops, &mut l, out)
         });
         *len = l as u32;
         p

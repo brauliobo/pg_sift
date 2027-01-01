@@ -4,7 +4,7 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
 use crate::f2::storage::granule::core::sift_rs_granule_ints;
 use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
 use crate::f2::storage::l0::delvec::CDvMark;
-use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
+use crate::f2::storage::l0::delvec::dv_exports::with_dv_image;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
 use crate::f2::storage::l0::gbuf::{CSiftF2GranuleBuf, sift_f2_pin_tidx};
 use crate::f2::storage::l0::ops::CStageBy;
@@ -176,25 +176,19 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
             return Err(err_msg("a deletion vector and valid row ordinal are required"));
         }
-        let mut unaborted = false;
-        let mut image = ptr::null_mut();
-        sift_r3_dv_image_read(
-            &*rel.raw(),
-            (&raw const d).cast::<CPartDesc>(),
-            rows.as_ptr(),
-            &mut unaborted,
-            &mut image,
-        )?;
-        let mut append = ptr::null_mut();
-        if !unaborted {
+        let append = with_dv_image(&*rel.raw(), &d, &rows, |image, unaborted| {
+            let image = image.ok_or_else(|| err_msg("a deletion vector is required"))?;
+            if unaborted {
+                return Ok(ptr::null_mut());
+            }
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
             let cx = pg_xact_ctx(0)?.cur_cx;
-            append = sift_r3_dv_prepare_delta(&d, &*image, &[mark], cx)?;
-            if !append.is_null() {
-                crate::guard::call_host(|eb| {
-                    sift_r3_dv_write_delta(&*rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
-                })?;
-            }
+            sift_r3_dv_prepare_delta(&d, image, &[mark], cx)
+        })?;
+        if !append.is_null() {
+            crate::guard::call_host(|eb| {
+                sift_r3_dv_write_delta(&*rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
+            })?;
         }
         Ok(SqlRet::bool(!append.is_null()))
     }

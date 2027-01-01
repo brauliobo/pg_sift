@@ -66,8 +66,8 @@ pub use crate::shared::CDv;
 const _: () = assert!(size_of::<CDv>() == 48);
 const _: () = assert!(offset_of!(CDv, gran) == 40);
 /// C-ABI mirror of `SiftCorrRowBuf` (`src/col/f2/compact/corr_row.h`, 48 bytes).
-pub use crate::shared::CCorrRowBuf;
-const _: () = assert!(size_of::<CCorrRowBuf>() == 48);
+pub use crate::shared::CorrRows;
+
 /// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
 pub use crate::shared::CSiftColRemap;
 const _: () = assert!(size_of::<CSiftColRemap>() == 40);

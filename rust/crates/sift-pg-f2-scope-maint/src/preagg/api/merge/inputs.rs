@@ -13,7 +13,7 @@ use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::read_api::sift_derived_list_open;
 use crate::preagg::merge::{PartCodes, SiftPreaggMergeDictsC};
 use crate::preagg::payload::Payload;
-use crate::shared::{CPreaggPart, CSiftTransformPreaggCorrs, SiftPartDesc};
+use crate::shared::{CPreaggPart, PreaggCorrsOut, SiftPartDesc};
 use core::cell::Cell;
 use core::ffi::{CStr, c_int};
 use core::ops::Range;
@@ -37,7 +37,7 @@ unsafe extern "C" {
 /// Rows to take out of merged summaries, or to put into them.
 #[derive(Clone, Copy)]
 pub(super) struct Corrections<'a> {
-    pub rows: &'a CSiftTransformPreaggCorrs,
+    pub rows: &'a PreaggCorrsOut,
     pub filters: &'a [SiftPreaggCorrFilterC],
 }
 
@@ -162,10 +162,11 @@ impl<'a> MergeInputs<'a> {
             }
             self.dicts[leaf as usize] = dict;
             for part in 0..self.parts.len() {
-                let Some(codes) = job.lineage.codes(source_of(part), leaf)? else {
-                    return Ok(false);
+                *self.map_mut(part, leaf) = match job.lineage.codes(source_of(part), leaf) {
+                    super::DictMapLookup::Identity => ptr::null(),
+                    super::DictMapLookup::Unmapped => return Ok(false),
+                    super::DictMapLookup::Mapped { off, .. } => job.lineage.view.codes.wrapping_add(off as usize),
                 };
-                *self.map_mut(part, leaf) = codes;
             }
         }
         Ok(true)
@@ -245,15 +246,13 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Adds the strings of corrected rows that the dictionaries lack. Returns `false` if one cannot be added.
-    pub unsafe fn add_strings(&mut self, rows: &CSiftTransformPreaggCorrs) -> Result<bool, SiftError> {
+    pub unsafe fn add_strings(&mut self, rows: &PreaggCorrsOut) -> Result<bool, SiftError> {
         // SAFETY: the rows have their spans and their payload, and the dictionaries were just made.
         let missing = unsafe {
-            let spans = opt_slice(rows.corrs, rows.ncorrs as usize);
-            let spans: Vec<_> = spans.iter().map(|row| (row.payload_off, row.payload_len)).collect();
+            let spans: Vec<_> = rows.corrs.iter().map(|row| (row.payload_off, row.payload_len)).collect();
             let known: Vec<_> =
                 self.dicts.iter().map(|dict| dict.as_ref().map(|dict| dict_enc_strings(dict))).collect();
-            let payload = opt_slice(rows.payload.cast_const(), rows.payload_bytes as usize);
-            find_missing_corr_dict_strings(&spans, payload, &known)
+            find_missing_corr_dict_strings(&spans, &rows.payload, &known)
         };
         if missing.is_empty() {
             return Ok(true);
@@ -409,10 +408,21 @@ impl<'a> MergeInputs<'a> {
         let (Some(section), Some(Corrections { rows, filters })) = (merged, corrections) else {
             return Ok(merged);
         };
+        if !rows.complete {
+            return Ok(None);
+        }
         let (ngranules, by_granule) = (section_granules(section), granularity == SIFT_PREAGG_GRANULE as u8);
         // SAFETY: as above.
         Ok(unsafe {
-            sift_preagg_apply_corrections(self.spec, section, dicts.base, ngranules, by_granule, rows, filters)
+            sift_preagg_apply_corrections(
+                self.spec,
+                section,
+                dicts.base,
+                ngranules,
+                by_granule,
+                (&rows.corrs, &rows.payload),
+                filters,
+            )
         })
     }
 

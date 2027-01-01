@@ -81,7 +81,7 @@ pub unsafe fn sift_rowbuf_cluster_compact(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |m| {
-            sift_r3_rowbuf_cluster_ex(rb, spec, tier, ptr::null_mut(), orig_kinds, true, cross_granule_out, m)
+            sift_r3_rowbuf_cluster_ex(rb, &*spec, tier, None, orig_kinds, true, cross_granule_out.as_mut(), m)
         })
     }
 }

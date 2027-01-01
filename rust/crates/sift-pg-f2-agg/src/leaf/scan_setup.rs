@@ -309,9 +309,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
             let par = r_ptr7.cast::<sift_abi::handles::SiftAggParScan>().as_ref();
             (&mut *scan).par = par;
             if let Some(par) = par {
-                let cbs = cbs_main();
                 o.pinwin = sift_agg_par_window(par.as_ptr().cast());
-                o.pinwin_done = cbs[9]; // f2as_table_par_done
             }
         }
     }
@@ -462,17 +460,8 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         sift_f2as_pg_vet_end(vet, err);
     }
 }
-pub unsafe fn sift_f2as_pg_arms_sink_fn() -> *const c_void {
-    cbs_main()[1]
-}
-pub unsafe fn sift_f2as_pg_agg_sink_fn() -> *const c_void {
-    cbs_main()[2]
-}
 pub unsafe fn sift_f2as_pg_preagg_try_granule_fn() -> *const c_void {
     cbs_main()[3]
-}
-pub unsafe fn sift_f2as_pg_part_dict_offer_fn() -> *const c_void {
-    cbs_main()[4]
 }
 pub unsafe fn sift_f2as_pg_agg_store_key_preds(
     heap: *mut HostRel,

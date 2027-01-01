@@ -1,15 +1,14 @@
-use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
+use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::abi::structs::{
-    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybridCtx, CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf,
-    CSiftTransformEventView, CSiftTransformState,
+    CSiftCompactLineageGran, CSiftHybridCtx, CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
+
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_compact::digest::CompactLineageGran;
 use sift_f2_compact::hybrid::HybClassItem;
-use sift_f2_wire::transform_log::SiftTransformState;
+use sift_f2_compact::xform::CachedFoldedGs;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
@@ -20,10 +19,10 @@ use crate::f2::consts::{
     SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV,
     SIFT_GSTATE_NO_DV_SLICE,
 };
-use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
+use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
-use crate::f2::storage::build::pruning_hooks::{sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in};
+use crate::f2::storage::build::pruning_hooks::sift_f2d_meta_resolve_minor_try;
 use crate::f2::storage::part::granule_state::write_granule_states;
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 pub use sift_f2_compact::compact_digest_wire_types::CTransformColDigest;
@@ -33,9 +32,8 @@ fn digest_mix(h0: &mut u64, h1: &mut u64, data: &[u8]) {
     *h0 = sift_f2d_hash_bytes_ext(data, *h0);
     *h1 = sift_f2d_hash_bytes_ext(data, *h1);
 }
-unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
+unsafe fn digest_one_col(col: &CColIn, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
     unsafe {
-        let col = &*cols.cast::<CColIn>().add(c);
         let kind = col.kind;
         if col.group1 > 0 || !col.eoff.is_null() {
             return None;
@@ -103,87 +101,48 @@ unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -
         Some(CTransformColDigest { attnum, _pad: [0; 6], hash_lo: h0, hash_hi: h1 })
     }
 }
-pub unsafe fn sift_col_lineage_write_allowed(p_0: &HostRel) -> bool {
-    unsafe { pg_result_out(p_0.as_ptr(), false, |out| sift_rs_col_lineage_write_allowed(Some(p_0), out)) }
-}
-pub unsafe fn sift_rs_col_lineage_write_allowed(
-    rel: Option<&HostRel>,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_col_lineage_write_allowed(rel: &HostRel) -> bool {
     unsafe {
-        let Some(rel) = rel.filter(|_| sift_f2d_f24_ext_write_allowed()) else {
-            *ok_out = false;
-            return Ok(());
-        };
-        let minor = sift_f2d_meta_resolve_minor_try(rel)?;
-        *ok_out = minor >= SIFT_F2_FMT_2_4;
-        Ok(())
+        sift_f2d_f24_ext_write_allowed()
+            && pg_result_out(rel.as_ptr(), false, |ok| {
+                *ok = sift_f2d_meta_resolve_minor_try(rel)? >= SIFT_F2_FMT_2_4;
+                Ok(())
+            })
     }
 }
-pub unsafe fn sift_col_digest_cols(p_0: &HostRel, p_1: *const u8, p_2: c_int, p_3: c_int) -> *mut CTransformColDigest {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out))
-    }
-}
-pub unsafe fn sift_rs_col_digest_cols(
+pub unsafe fn sift_col_digest_cols(
     rel: &HostRel,
-    cols: *const u8,
-    ncols: c_int,
+    cols: &[CColIn],
     nrows: c_int,
-    out_ptr: *mut *mut CTransformColDigest,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<Vec<CTransformColDigest>>, sift_host::SiftError> {
     unsafe {
-        *out_ptr = ptr::null_mut();
-        if cols.is_null() || ncols <= 0 {
-            return Ok(());
+        if cols.is_empty() {
+            return Ok(None);
         }
-        let Some(store) = sift_f2d_store_open_try(rel)? else {
-            return Ok(());
-        };
-        let nc = ncols as usize;
-        let mut tmp = Vec::with_capacity(nc);
-        for c in 0..nc {
-            let att = sift_f2d_store_delta_attnum(store, c as i32);
-            let Some(d) = digest_one_col(cols, c, nrows, att) else {
-                return Ok(());
-            };
-            tmp.push(d);
-        }
-        let out = pg_alloc(None, nc * core::mem::size_of::<CTransformColDigest>(), false).cast::<CTransformColDigest>();
-        if !out.is_null() {
-            sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, nc);
-            *out_ptr = out;
-        }
-        Ok(())
+        let Some(store) = sift_f2d_store_open_try(rel)? else { return Ok(None) };
+        Ok(cols
+            .iter()
+            .enumerate()
+            .map(|(c, col)| digest_one_col(col, nrows, sift_f2d_store_delta_attnum(store, c as i32)))
+            .collect())
     }
 }
-pub unsafe fn sift_col_digest_rowbuf(p_0: &HostRel, p_1: *mut c_void, p_2: *const c_void) -> *mut CTransformColDigest {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out)
-        })
-    }
-}
-pub unsafe fn sift_rs_col_digest_rowbuf(
+pub unsafe fn sift_col_digest_rowbuf(
     rel: &HostRel,
-    rb: *mut CSiftRowBuf,
-    spec: *const CSiftPartSpec,
-    out_ptr: *mut *mut CTransformColDigest,
-) -> Result<(), sift_host::SiftError> {
+    rb: &mut CSiftRowBuf,
+    spec: &CSiftPartSpec,
+) -> Result<Option<Vec<CTransformColDigest>>, sift_host::SiftError> {
+    if rb.n <= 0 || rb.ncols <= 0 {
+        return Ok(None);
+    }
+    let mut cols = vec![CColIn::default(); rb.ncols as usize];
     unsafe {
-        *out_ptr = ptr::null_mut();
-        if rb.is_null() || spec.is_null() {
-            return Ok(());
-        }
-        let (n, ncols) = ((&*rb.cast::<CSiftRowBuf>()).n, (*spec.cast::<CSiftPartSpec>()).ncols);
-        if n <= 0 || ncols <= 0 {
-            return Ok(());
-        }
-        let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
-        let mut rcols = ptr::null();
-        sift_f2d_rowbuf_to_col_in(rb.cast(), cols_buf.as_mut_ptr(), spec.cast(), &mut rcols)?;
-        sift_rs_col_digest_cols(rel, rcols, ncols, n, out_ptr)?;
-        Ok(())
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
+            &*core::ptr::from_ref(rb).cast(),
+            cols.as_mut_ptr(),
+            core::ptr::from_ref(spec).cast(),
+        );
+        sift_col_digest_cols(rel, &cols, rb.n)
     }
 }
 pub unsafe fn sift_hybrid_match_col_lineage(
@@ -193,9 +152,9 @@ pub unsafe fn sift_hybrid_match_col_lineage(
     out: &mut [CSiftHybridOutGran],
 ) {
     unsafe {
-        let (draft, spec) = (hxr.draft, hxr.spec);
+        let spec = hxr.spec;
         let nc = (*spec).ncols;
-        if draft.is_null() || nc <= 0 {
+        if !hxr.has_draft || nc <= 0 {
             return;
         }
         let kb = usize::from(hxr.km.key_bytes);
@@ -272,78 +231,70 @@ pub unsafe fn sift_hybrid_match_col_lineage(
         }
     }
 }
-pub unsafe fn sift_rs_xform_build_folded_gs(
-    ev: *const CSiftTransformEventView,
-    nsrcs: u32,
-    srcs: *const u8,
-    out_ptr: &mut *mut c_void,
+pub(crate) fn build_folded_states(
+    event: &CachedFoldedGs,
+    view: &mut super::lineage::CSiftCompactLineageView,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out_ptr = ptr::null_mut();
-        if ev.is_null() {
-            return Ok(());
-        }
-        let evr = &*ev.cast::<CSiftTransformEventView>();
-        let (ver, hflags, nstates) = (evr.hdr.version, evr.hdr.flags, evr.hdr.nstates);
-        if ver < SIFT_TRANSFORM_VERSION_V2 || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0 || nstates == 0 {
-            return Ok(());
-        }
-        let srcs_p = srcs.cast::<CSiftCompactLineageSrc>();
-        let mut src_base = Vec::with_capacity(nsrcs as usize);
-        let mut base = 0u32;
-        for i in 0..(nsrcs as usize) {
-            src_base.push(base);
-            base += (*srcs_p.add(i)).ngranules;
-        }
-        let states = evr.states;
-        let cdigs = evr.col_digests.cast::<GranuleColDigest>();
-        let ncdigs = u64::from(evr.ncol_digests);
-        let mut entries: Vec<GranuleState> = Vec::new();
-        let mut cols_buf: Vec<GranuleColDigest> = Vec::new();
-        for st in sift_pg_base::guard::opt_slice(states, nstates as usize) {
-            if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
-                continue;
-            }
-            let (sidx, gran) = (st.src_idx, st.granule);
-            if sidx >= nsrcs {
-                continue;
-            }
-            let sng = (*srcs_p.add(sidx as usize)).ngranules;
-            if gran >= sng {
-                continue;
-            }
-            let dhi = st.delta_hash_hi;
-            let col_off = (dhi & 0xFFFF_FFFF) as u32;
-            let col_count = (dhi >> 32) as u32;
-            if col_count == 0 || u64::from(col_off) + u64::from(col_count) > ncdigs {
-                continue;
-            }
-            let out_off = cols_buf.len() as u32;
-            for c in 0..(col_count as usize) {
-                cols_buf.push(*cdigs.add((col_off as usize) + c));
-            }
-            let dv_gen = st.dv_gen;
-            entries.push(GranuleState {
-                slot: src_base[sidx as usize] + gran,
-                flags: SIFT_GSTATE_HAS_DELTA
-                    | SIFT_GSTATE_EXACT_DIGEST
-                    | if dv_gen != 0 { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 },
-                dv_gen,
-                delta_cut: st.delta_cut,
-                hash_lo: st.delta_hash_lo,
-                hash_hi: dhi,
-                ndead: st.ndead,
-                dv_slice: SIFT_GSTATE_NO_DV_SLICE,
-                col_off: out_off,
-                col_count,
-            });
-        }
-        if entries.is_empty() {
-            return Ok(());
-        }
-        (*out_ptr, _) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
-        Ok(())
+    if event.version < SIFT_TRANSFORM_VERSION_V2
+        || event.flags & SIFT_XFORM_F_COL_LINEAGE == 0
+        || event.states.is_empty()
+    {
+        return Ok(());
     }
+    let mut src_base = Vec::with_capacity(event.initial_srcs.len());
+    let mut base = 0u32;
+    for source in &event.initial_srcs {
+        src_base.push(base);
+        base += source.ngranules;
+    }
+    let mut entries: Vec<GranuleState> = Vec::new();
+    let mut cols_buf: Vec<GranuleColDigest> = Vec::new();
+    for st in &event.states {
+        if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
+            continue;
+        }
+        let (sidx, gran) = (st.src_idx, st.granule);
+        let Some(source) = event.initial_srcs.get(sidx as usize) else { continue };
+        if gran >= source.ngranules {
+            continue;
+        }
+        let dhi = st.delta_hash_hi;
+        let col_off = (dhi & 0xFFFF_FFFF) as u32;
+        let col_count = (dhi >> 32) as u32;
+        let Some(cols) = event.col_digests.get(col_off as usize..(col_off as usize).saturating_add(col_count as usize))
+        else {
+            continue;
+        };
+        if cols.is_empty() {
+            continue;
+        }
+        let out_off = cols_buf.len() as u32;
+        cols_buf.extend(cols.iter().map(|c| GranuleColDigest {
+            attnum: c.attnum,
+            reserved: c.reserved,
+            hash_lo: c.hash_lo,
+            hash_hi: c.hash_hi,
+        }));
+        let dv_gen = st.dv_gen;
+        entries.push(GranuleState {
+            slot: src_base[sidx as usize] + gran,
+            flags: SIFT_GSTATE_HAS_DELTA
+                | SIFT_GSTATE_EXACT_DIGEST
+                | if dv_gen != 0 { SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED } else { 0 },
+            dv_gen,
+            delta_cut: st.delta_cut,
+            hash_lo: st.delta_hash_lo,
+            hash_hi: dhi,
+            ndead: st.ndead,
+            dv_slice: SIFT_GSTATE_NO_DV_SLICE,
+            col_off: out_off,
+            col_count,
+        });
+    }
+    if entries.is_empty() {
+        return Ok(());
+    }
+    (view.event_folded_gs, _) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
+    Ok(())
 }
-const _: () = assert!(size_of::<CSiftTransformState>() == size_of::<SiftTransformState>());
 const _: () = assert!(size_of::<CSiftCompactLineageGran>() == size_of::<CompactLineageGran>());

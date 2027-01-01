@@ -381,7 +381,7 @@ pub unsafe fn sift_f2as_pg_ord_reg_release(pcx: *mut HostMemCtx, os: *mut c_void
         return;
     }
     unsafe {
-        super::pg_context::init_scan_callback(cb, cbs_main()[7], os);
+        super::pg_context::init_scan_callback(cb, cbs_main()[6], os);
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(pcx, cb.cast());
     };
 }
@@ -533,7 +533,7 @@ pub unsafe fn sift_f2as_pg_scan_sort_drain_begin(s: *mut c_void, err: *mut SiftE
         return;
     }
     let cbs = cbs_main();
-    let mut r = expr::F2AsDrain { scan: (s).cast(), emit: (cbs[11]).cast() };
+    let mut r = expr::F2AsDrain { scan: (s).cast(), emit: (cbs[9]).cast() };
     let _ = unsafe { sift_f2as_drain(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_scan_sort_end_pg(

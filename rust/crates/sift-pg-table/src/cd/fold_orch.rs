@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut FoldState, pg: u64) 
     }
 }
 pub unsafe fn sift_tbl_cd_fo_apply(
-    fold: *mut FoldState,
+    f: &mut FoldState,
     pg: u64,
     gid: u32,
     r0: u32,
@@ -415,10 +415,9 @@ pub unsafe fn sift_tbl_cd_fo_apply(
 ) -> Result<(), SiftError> {
     unsafe {
         let nrows = rows.count() as u32;
-        if nrows == 0 || !sift_tbl_cd_fo_folds_part(fold, pg) {
+        if nrows == 0 || !sift_tbl_cd_fo_folds_part(f, pg) {
             return Ok(());
         }
-        let f = &mut *fold;
         let pos = f.gens.partition_point(|&x| x < pg) as c_int;
         let part_id = f.trail.part_id;
         let trail = active_trail(&mut f.trail, &mut f.pre);

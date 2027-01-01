@@ -30,7 +30,6 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, PartLock, RelFields as _, guard};
 use sift_pg_col::am::index_api::sift_col_rel;
 use sift_pg_col::am::index_options::CSiftColRel;
-use sift_pg_core::sys::root::extent::ReleaseExtents;
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
@@ -59,7 +58,7 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
     remap: &CSiftColRemap,
     r0: c_int,
     r1: c_int,
-    released: &mut crate::storage::compact::Released<'_>,
+    released: &mut crate::storage::compact::Released,
 ) -> Result<(), SiftError> {
     unsafe {
         let store = store_open_impl(rel)?;
@@ -85,15 +84,7 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
             target: store.cast(),
             ..PartitionTier::new(1, ncols, rel.as_ptr())
         };
-        let st = r.partition_result().and_then(|()| {
-            if ev.n > 0 {
-                let (rel_ext, nrel) = released.variables();
-                if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-                    dst.append_parts(ev.ext.cast(), ev.n)?;
-                }
-            }
-            Ok(())
-        });
+        let st = r.partition_result().and_then(|()| released.release_list().append_parts(ev.ext, ev.n));
         if !ev.ext.is_null() {
             sift_host_free(ev.ext);
         }
@@ -120,9 +111,8 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
     unsafe {
         let store = store_open_impl(rel)?;
         let host = (*store).host;
-        let mut icx = ptr::null_mut();
-        let part = sift_compact_open_input(rel, &dst.d, part_id as u32, &mut icx);
-        let input_context = sift_pg_base::pg::PgMemCtx::from_owned(icx);
+        let (part, input_context) = sift_compact_open_input(rel, &dst.d, part_id as u32)?;
+        let part = part.as_ptr().cast_mut();
         let dir = WriteDeletes::granule_directory(rel, part.cast())?;
         let ng = part_ngranules(&*part);
         dst.ngranules = ng;
@@ -262,7 +252,11 @@ pub(crate) unsafe fn sift_f2d_fold_folds_granule(
     src_gen: u64,
     granule: u32,
 ) -> bool {
-    let mut r = StorageMetadata { value: src_gen, oid: granule, ..StorageMetadata::new(5, 4, fold.as_ptr()) };
+    let mut r = StorageMetadata {
+        value: src_gen,
+        oid: granule,
+        ..StorageMetadata::new(5, 4, fold.0.map_or(core::ptr::null(), |s| s.as_ptr().cast_const()))
+    };
     unsafe { r.inspect() };
     r.mode != 0
 }
@@ -404,11 +398,10 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
     d: &CSiftPartDesc,
     dropped: bool,
     checked: &mut bool,
-    released: &mut crate::storage::compact::Released<'_>,
+    released: &mut crate::storage::compact::Released,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let (ext_vec, ext_n) = released.variables();
             if !(*checked) && dropped && (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
                 require_owners_inner(rel)?;
                 *checked = true;
@@ -418,12 +411,10 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
             {
                 let part = sift_r3_part_open_desc(rel, &*core::ptr::from_ref(d).cast(), part_id)?.into_raw();
                 let blocks = borrow_part(part)?.blocks();
-                if let Some(mut dst) = ReleaseExtents::from_raw(ext_vec.cast(), ext_n) {
-                    dst.append(&blocks)?;
-                }
+                released.release_list().append(&blocks)?;
             }
             if dropped {
-                { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), ext_vec, ext_n) }?;
+                { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), &mut released.ext, &mut released.n) }?;
             }
             Ok(())
         })()

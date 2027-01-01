@@ -1,7 +1,7 @@
 use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
 use crate::f2::consts::F2T_CC_ALG_LZ4;
 use crate::f2::consts::SEC_POINT;
-use crate::f2::storage::abi::base::{CExtent, SEC_PREAGG, SIFT_CELL_INT, pg_free};
+use crate::f2::storage::abi::base::{CExtent, SEC_PREAGG, SIFT_CELL_INT};
 use crate::f2::storage::abi::consts::F2T_PREAGG_MAGIC;
 use crate::f2::storage::abi::consts::{F2T_POINT_MAGIC, F2T_POINT_NO_LEAF, F2T_POINT_ROW_BITS, F2T_POINT_VERSION};
 use crate::f2::storage::abi::granule::{
@@ -314,9 +314,9 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
             }
             // a compressed dictionary chunk, which only a damaged granule holds
             3 => {
-                let (validity, mut len) = ([0xB5u8; 8], 0);
-                let blob = sift_f2c_hyb_put_cc_ints([1i64; 40].as_ptr(), 40, -1, &mut len);
-                let raw = [&validity[..], sift_pg_base::guard::opt_slice(blob, len as usize)].concat();
+                let validity = [0xB5u8; 8];
+                let blob = sift_f2c_hyb_put_cc_ints(&[1i64; 40], -1)?;
+                let raw = [&validity[..], &blob].concat();
                 let (lz4, mut z) = (F2T_CC_ALG_LZ4 as c_int, vec![0u8; 2 * raw.len() + 64]);
                 let zl = sift_colz_compress(lz4, 0, raw.as_ptr().cast(), raw.len(), z.as_mut_ptr().cast(), z.len());
                 let mut payload = Vec::new();
@@ -326,7 +326,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 let (_buf, v) =
                     view_of(&payload, CChunkRef { off: 0, len: payload.len() as u32, enc, flags, nnonnull: 40 }, 64);
                 let mut head = Vec::new();
-                pg_free(remap_dict_chunk(&v, 1, -1, &mut head, |_| {}).data);
+                drop(remap_dict_chunk(&v, 1, -1, &mut head, |_| Ok(()))?);
                 if head == validity { Ok(()) } else { Err(err_msg("a remapped chunk header was read after its close")) }
             }
             _ => Err(err_msg("no such case")),

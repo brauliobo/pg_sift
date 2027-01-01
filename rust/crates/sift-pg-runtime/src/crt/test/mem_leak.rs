@@ -163,8 +163,7 @@ fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, 
 pub unsafe fn sift_leak_test_init() {
     let _ = unsafe { pg_leaf!(TestMemory; n1: 0, n0: 0).try_call() };
 }
-pub unsafe fn sift_memtrack_begin(t_ptr: *mut CMemTracker) {
-    let t = unsafe { &*(t_ptr) };
+pub unsafe fn sift_memtrack_begin(t: &CMemTracker) {
     unsafe {
         pg_global::result(|| {
             ensure_exit_hook();

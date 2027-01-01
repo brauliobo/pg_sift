@@ -353,7 +353,13 @@ impl HotFlush<'_, '_> {
         if !self.published {
             if let Some(part) = &mut self.part {
                 // SAFETY: the pages of the part are those that this flush wrote, and nothing names them.
-                unsafe { sift_compact_release_outputs_quiet(rel, self.part_id, ptr::from_mut(part).cast(), 1) };
+                unsafe {
+                    sift_compact_release_outputs_quiet(
+                        rel,
+                        self.part_id,
+                        core::slice::from_mut(&mut *ptr::from_mut(part).cast()),
+                    )
+                };
             }
             if let Some(slab) = self.slab {
                 self.reopen(slab);

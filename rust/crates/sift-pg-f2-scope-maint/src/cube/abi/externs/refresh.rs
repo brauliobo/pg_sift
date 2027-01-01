@@ -83,11 +83,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     unsafe {
         let spec = &*vspec;
         let mut cx = ptr::null_mut();
-        sift_f2a_allocset_create(
-            sift_pg_base::pg::context(xact::current_context()),
-            c"scope summary build".as_ptr(),
-            &mut cx,
-        )?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(xact::current_context()), c"scope summary build", &mut cx)?;
         let out_cx = crate::host::pg_mcxt_parent(cx);
         let b = sift_pg_base::pg::alloc_typed_in::<RustScopeBuild>(cx, 1, true)?;
         let work = sift_pg_base::pg::alloc_typed_in::<RustEndWork>(cx, 1, true)?;

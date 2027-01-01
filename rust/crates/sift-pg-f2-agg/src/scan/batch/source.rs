@@ -36,11 +36,11 @@ use sift_pg_f2_storage::storage::leaf;
 pub(super) use sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScanOpts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const _: () = {
-    assert!(size_of::<CSiftStoreScanOpts>() == 280);
+    assert!(size_of::<CSiftStoreScanOpts>() == 264);
     assert!(offset_of!(CSiftStoreScanOpts, leaves) == 48);
     assert!(offset_of!(CSiftStoreScanOpts, nleaves) == 64);
-    assert!(offset_of!(CSiftStoreScanOpts, zones) == 208);
-    assert!(offset_of!(CSiftStoreScanOpts, nzones) == 216);
+    assert!(offset_of!(CSiftStoreScanOpts, zones) == 200);
+    assert!(offset_of!(CSiftStoreScanOpts, nzones) == 208);
 };
 #[repr(C)]
 pub(super) struct HeapVet {

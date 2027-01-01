@@ -407,3 +407,14 @@ fn a_cut_on_the_second_time_column_splits_and_reads_its_bounds() {
         assert_eq!(epoch_of_part(&part, &cut, true), epoch, "slot {slot}");
     }
 }
+
+#[test]
+fn compact_tracker_keeps_its_context_after_the_closure_returns() {
+    let mut storage = 0usize;
+    let cx = (&raw mut storage).cast::<HostMemCtx>();
+    let init = move || unsafe { sift_pg_runtime::crt::memtrack::maintenance_tracker(c"f2_compact", &*cx, 4096) };
+    let tracker = init();
+    assert_eq!(tracker.root_cx, cx);
+    assert_eq!(tracker.budget, 4096);
+    assert!(tracker.owns_cx);
+}

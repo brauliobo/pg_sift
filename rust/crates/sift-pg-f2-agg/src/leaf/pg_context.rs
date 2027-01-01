@@ -291,7 +291,7 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
             return;
         }
         let cb = &raw mut part.pin_cb;
-        init_scan_callback(cb, cbs_main()[8], p);
+        init_scan_callback(cb, cbs_main()[7], p);
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast());
     }
 }
@@ -695,21 +695,6 @@ pub(crate) fn sift_f2as_pg_par_ref_unpack(
 }
 pub unsafe fn sift_f2as_pg_store_scan_open(o: *const CSiftStoreScanOpts, err: *mut SiftErrBuf) -> *mut c_void {
     unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*o.cast()).cast()) }
-}
-pub unsafe fn sift_f2as_pg_store_scan_sink(
-    o: *const CSiftStoreScanOpts,
-    sink: *const c_void,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) {
-    let _ = unsafe {
-        scan::sift_pg_f2scan_f2_store_scan_sink(
-            crate::common::host_arg(o),
-            crate::common::host_arg(sink),
-            arg.cast(),
-            err,
-        )
-    };
 }
 pub unsafe fn sift_f2as_pg_store_scan_close(sc: *mut c_void, err: *mut SiftErrBuf) {
     let _ = unsafe { scan::sift_pg_f2scan_f2_store_scan_close(sc.cast(), err) };

@@ -605,10 +605,15 @@ impl<'a> Planner<'a> {
         // SAFETY: `DirtyPlan::build` promises that the base is valid. What the view points to is in the scratch.
         let (found, sources, granules, blooms) = unsafe {
             let found = scratch.mcxt().switch(|| {
-                let previous = ptr::from_ref(previous).cast();
-                let desc = ptr::from_ref(part).cast();
+                let desc = &*ptr::from_ref(part).cast();
                 guard(|| {
-                    sift_compact_lineage_read_desc(&*self.inputs.base.rel, desc, source.part_id, previous, &mut lineage)
+                    sift_compact_lineage_read_desc(
+                        &*self.inputs.base.rel,
+                        desc,
+                        source.part_id,
+                        Some(previous),
+                        &mut lineage,
+                    )
                 })
             })?;
             let ngranules = if lineage.hdr.ngranules == part.ngranules { part.ngranules as usize } else { 0 };

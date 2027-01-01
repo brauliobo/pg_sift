@@ -1,7 +1,7 @@
-use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
+use crate::f2::storage::abi::base::{CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::invalid_err;
-use crate::f2::storage::compact::xform::ops::pg_dup_array;
+
+pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactGroup;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{dv_settle_part_impl, sift_dv_settle_due};
 use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
@@ -9,9 +9,9 @@ use crate::f2::storage::root::pg_prims::{
     VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts, mf_read_range, pace_pay,
     sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try, vac_delay_point,
 };
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::vac::request::{
@@ -21,49 +21,17 @@ use sift_f2_compact::vac::request::{
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, PartLock};
-/// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/int.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftVacSealable {
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub _pad: u32,
-}
-pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactGroup;
-const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
+
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
 use crate::f2::storage::compact::runner::vac::req_plan_api::vac_maint_enq_one_try;
 use crate::host::CMaintReq;
 sift_pg_base::pg_backend_local! {
-    static REQ_QUEUE: RefCell<MaintReqQueue> = RefCell::new(MaintReqQueue::new());
+    static REQ_QUEUE: RefCell<MaintReqQueue<CMaintReq>> = RefCell::new(MaintReqQueue::new());
 }
 /* ---- 1. vacuum/request.c ---- */
-pub(crate) unsafe fn sift_rs_vac_req_push(
-    db: u32,
-    rel: u32,
-    kind: c_int,
-    part_id: u64,
-    req_bytes: *const u8,
-    req_size: usize,
-    inserted_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if req_bytes.is_null() || req_size == 0 {
-            return Err(invalid_err("null req_bytes"));
-        }
-        let slice = opt_slice(req_bytes, req_size);
-        let key = AskedKey { rel, kind, part_id };
-        let inserted = REQ_QUEUE.with(|q| {
-            q.borrow_mut().insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
-                let (prev, incoming) = (prev.as_mut_ptr().cast::<CMaintReq>(), incoming.as_ptr().cast::<CMaintReq>());
-                let mut merged = prev.read_unaligned();
-                merged.merge(&incoming.read_unaligned());
-                prev.write_unaligned(merged);
-            })
-        });
-        sift_pg_base::guard::write_opt(inserted_out, inserted);
-        Ok(())
-    }
+pub(crate) fn sift_rs_vac_req_push(req: CMaintReq) -> bool {
+    let key = AskedKey { rel: req.rel, kind: req.kind as i32, part_id: req.part_id };
+    REQ_QUEUE.with(|q| q.borrow_mut().insert_or_merge(key, req, CMaintReq::merge))
 }
 pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     if mode == 0 {
@@ -74,7 +42,7 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     let is_prepare = mode == 2;
     for mut item in items {
         unsafe {
-            vac_maint_enq_one_try(item.raw.as_mut_ptr().cast(), item.key.kind, item.db, is_prepare)?;
+            vac_maint_enq_one_try(&mut item.request, is_prepare)?;
         }
     }
     Ok(())
@@ -97,14 +65,12 @@ struct RustSealHost<'a> {
     work: Vec<CPartDesc>,
     update: Vec<CPartDesc>,
     expect: Vec<CPartDesc>,
-    release: *mut CExtent,
-    nrelease: c_int,
+    release: crate::storage::compact::Released,
 }
 impl Drop for RustSealHost<'_> {
     fn drop(&mut self) {
-        if !self.release.is_null() {
-            unsafe { pg_free(self.release) };
-            self.release = ptr::null_mut();
+        if !self.release.ext.is_null() {
+            unsafe { pg_free(self.release.ext) };
         }
     }
 }
@@ -130,8 +96,8 @@ impl VacSealHost for RustSealHost<'_> {
                 self.part_id,
                 &mut self.work[part_idx],
                 self.dv_horizon,
-                &mut self.release,
-                &mut self.nrelease,
+                &mut self.release.ext,
+                &mut self.release.n,
             )
         }?;
         Ok(())
@@ -186,8 +152,7 @@ fn settle_or_seal_parts_impl(
             work: parts.to_vec(),
             update: Vec::new(),
             expect: Vec::new(),
-            release: ptr::null_mut(),
-            nrelease: 0,
+            release: Default::default(),
         };
         let nupd = apply_settle_or_seal_parts(&mut host, &sums, all, gens, settle_dv, has_hc, prechecked)?;
         if nupd > 0 {
@@ -198,8 +163,8 @@ fn settle_or_seal_parts_impl(
                 host.update.as_ptr(),
                 host.expect.as_ptr(),
                 host.update.len() as i32,
-                host.release,
-                host.nrelease
+                host.release.ext,
+                host.release.n
             ))?;
         }
         Ok(())
@@ -226,8 +191,7 @@ fn seal_one_partition(
             work: parts.to_vec(),
             update: Vec::new(),
             expect: Vec::new(),
-            release: ptr::null_mut(),
-            nrelease: 0,
+            release: Default::default(),
         };
         let scan = scan_unsealed_parts(&mut host, &sums)?;
         drop(host);
@@ -239,19 +203,23 @@ fn seal_one_partition(
     }
 }
 
-fn settle_or_seal_parts_entry(
+pub fn settle_or_seal_parts_entry(
     rel: &HostRel,
     cand: &CSiftPartitionEntry,
-    all: bool,
-    gens: &[u64],
-    settle_dv: bool,
-    dv_horizon: u64,
-    seal_hc: Option<&mut crate::host::CXidHorizonCache>,
-    prechecked: &[CSiftVacSealable],
+    only: Option<&[u64]>,
+    horizon: u64,
+    seal: &mut crate::host::CXidHorizonCache,
 ) -> Result<(), SiftError> {
-    let gs = if all { &[] } else { gens };
-    let pre_pairs: Vec<(u64, u32)> = prechecked.iter().map(|s| (s.part_gen, s.header_blk)).collect();
-    settle_or_seal_parts_impl(rel, cand, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
+    settle_or_seal_parts_impl(
+        rel,
+        cand,
+        only.is_none(),
+        only.unwrap_or_default(),
+        only.is_some(),
+        horizon,
+        Some(seal),
+        &[],
+    )
 }
 fn seal_parts_entry(
     rel: &HostRel,
@@ -295,109 +263,33 @@ fn seal_parts_entry(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftF2VacSettleOrSealPartsArgs {
-    pub rel: *mut HostRel,
-    pub cand: *const CSiftPartitionEntry,
-    pub all: bool,
-    pub gens: *const u64,
-    pub ngens: c_int,
-    pub settle_dv: bool,
-    pub dv_horizon: u64,
-    pub seal_hc: *mut c_void,
-    pub prechecked: *const CSiftVacSealable,
-    pub nprechecked: c_int,
+pub unsafe fn sift_f2_vac_seal_parts(rel: &HostRel, horizon: u64, target: Option<&CSiftPartitionEntry>) -> u64 {
+    let mut settled = 0;
+    unsafe { pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target, Some(&mut settled))) };
+    settled
 }
-pub unsafe fn sift_f2_vac_settle_or_seal_parts(
-    SiftF2VacSettleOrSealPartsArgs {
-        rel,
-        cand,
-        all,
-        gens,
-        ngens,
-        settle_dv,
-        dv_horizon,
-        seal_hc,
-        prechecked,
-        nprechecked,
-    }: SiftF2VacSettleOrSealPartsArgs,
-) {
-    unsafe {
-        pg_result(rel, || {
-            settle_or_seal_parts_entry(
-                &*rel,
-                &*cand,
-                all,
-                opt_slice(gens, ngens.max(0) as usize),
-                settle_dv,
-                dv_horizon,
-                seal_hc.cast::<crate::host::CXidHorizonCache>().as_mut(),
-                opt_slice(prechecked, nprechecked.max(0) as usize),
-            )
-        });
-    }
-}
-pub unsafe fn sift_f2_vac_seal_parts(
-    rel: &HostRel,
-    horizon: u64,
-    target: *const CSiftPartitionEntry,
-    settled_version: *mut u64,
-) {
-    unsafe {
-        sift_pg_base::guard::write_opt(settled_version, 0);
-        pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target.as_ref(), settled_version.as_mut()));
-    }
-}
-/* ---- 3. vacuum/plan.c ---- */
-
-pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
-    parts: *const CSiftPartDesc,
-    settled: *const bool,
-    np: c_int,
+pub(crate) fn sift_rs_vac_filter_settled_l0(
+    parts: &[CSiftPartDesc],
+    settled: &[bool],
     l0_max: u32,
-    filtered_out: *mut *mut CSiftPartDesc,
-    nfiltered_out: *mut c_int,
-    crowded_out: *mut bool,
-    applied_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (f_out, nf_out, cr_out, ap_out) =
-            (filtered_out.as_mut(), nfiltered_out.as_mut(), crowded_out.as_mut(), applied_out.as_mut());
-        let (Some(f_out), Some(nf_out), Some(cr_out), Some(ap_out)) = (f_out, nf_out, cr_out, ap_out) else {
-            return Err(invalid_err("null filter_settled_l0 arg"));
-        };
-        let n = np.max(0) as usize;
-        let (ps, ss) = (opt_slice(parts, n), opt_slice(settled, n));
-        let levels: Vec<u8> = ps.iter().map(|p| p.level).collect();
-        if let Some((indices, crowded)) = select_settled_l0_indices(&levels, ss, l0_max) {
-            let kept: Vec<CSiftPartDesc> = indices.into_iter().map(|i| ps[i]).collect();
-            *f_out = pg_dup_array(&kept)?;
-            *nf_out = kept.len() as i32;
-            *cr_out = crowded;
-            *ap_out = true;
-        } else {
-            *f_out = ptr::null_mut();
-            *nf_out = 0;
-            *cr_out = false;
-            *ap_out = false;
-        }
-        Ok(())
-    }
+) -> Option<(Vec<CSiftPartDesc>, bool)> {
+    let levels: Vec<_> = parts.iter().map(|p| p.level).collect();
+    let (indices, crowded) = select_settled_l0_indices(&levels, settled, l0_max)?;
+    Some((indices.into_iter().map(|i| parts[i]).collect(), crowded))
 }
 pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
     mode: c_int,
     compact_flags: u8,
-    groups: *mut CSiftCompactGroup,
-    ngroups_inout: &mut c_int,
+    gs: &mut [CSiftCompactGroup],
     parts: &[CSiftPartDesc],
     settled: &[bool],
-) -> Result<(), SiftError> {
+) -> usize {
     unsafe {
-        let ng = (*ngroups_inout).max(0) as usize;
+        let ng = gs.len();
         if ng == 0 {
-            return Ok(());
+            return 0;
         }
-        let (gs, ps, ss) = (opt_slice_mut(groups, ng), parts, settled);
+        let (ps, ss) = (parts, settled);
         let g_sums: Vec<(bool, usize, u64)> = gs
             .iter()
             .map(|g| {
@@ -416,7 +308,6 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
                 pg_free(gs[k].gens);
             }
         }
-        *ngroups_inout = out_idx as i32;
-        Ok(())
+        out_idx
     }
 }

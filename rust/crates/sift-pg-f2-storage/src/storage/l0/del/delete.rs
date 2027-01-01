@@ -2,9 +2,7 @@ use crate::c::sift_host_check_interrupts;
 pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::fmix64;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del::pend::tid_block_bit;
@@ -13,10 +11,8 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
 pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
@@ -35,7 +31,7 @@ struct DeletePart<'a> {
     rel: &'a HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
     dir: &'a [CGranuleDesc],
-    dead: Option<&'a CDvImage>,
+    dead: Option<&'a CDvImage<'a>>,
     remap: Option<&'a CSiftCdRemapMap>,
 }
 
@@ -355,23 +351,7 @@ fn locate_ordered_impl(
     }
 }
 
-pub unsafe fn sift_del_locate(
-    p_0: &HostRel,
-    p_1: *const sift_pg_col::host::types::CSiftPart,
-    p_2: *const CGranuleDesc,
-    p_3: *const CPendDelRec,
-    p_4: c_int,
-    p_5: *mut bool,
-    p_6: &mut *mut CDvMark,
-    p_7: *const CDvImage,
-    p_8: *const c_void,
-) -> c_int {
-    unsafe {
-        pg_result_out(p_0.as_ptr(), 0, |out| sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out))
-    }
-}
-
-pub(crate) unsafe fn sift_r3_del_locate_with_cs(
+pub(crate) fn sift_r3_del_locate_with_cs(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     dir: &[CGranuleDesc],
@@ -379,58 +359,19 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
     tid_min: u64,
     tid_max: u64,
     done: &mut [bool],
-    base: Option<&CDvImage>,
+    base: Option<&CDvImage<'_>>,
     rm: Option<&CSiftCdRemapMap>,
-) -> Result<(*mut CDvMark, c_int), SiftError> {
-    unsafe {
-        let target = DeletePart { rel, part, dir, dead: base, remap: rm };
-        let remaining = if tid_max != 0 && rm.is_none() {
-            let (from, to) = cs.range(tid_min, tid_max);
-            cs.order.ord[from..to].iter().filter(|&&idx| !done[idx as usize]).count()
-        } else {
-            done.iter().filter(|&&marked| !marked).count()
-        };
-        let mut mk: Vec<CDvMark> = Vec::new();
-        locate_ordered_impl(&target, cs, tid_min, tid_max, done, remaining, &mut mk)?;
-        if mk.is_empty() {
-            Ok((ptr::null_mut(), 0))
-        } else {
-            let cx = sift_r3_mcxt_current();
-            let bytes = mk.len() * core::mem::size_of::<CDvMark>();
-            let dst = sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?;
-            sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
-            Ok((dst.cast(), mk.len() as i32))
-        }
-    }
-}
-
-pub unsafe fn sift_r3_del_locate(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *mut bool,
-    marks_out: &mut *mut CDvMark,
-    base: *const CDvImage,
-    rm: *const c_void,
-    out_n: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
-        (*marks_out, *out_n) = sift_r3_del_locate_with_cs(
-            rel,
-            &*part,
-            sift_pg_base::guard::opt_slice(dir, (*part).hdr().ngranules as usize),
-            &cs,
-            0,
-            0,
-            sift_pg_base::guard::opt_slice_mut(done, cs.order.recs.len()),
-            base.as_ref(),
-            rm.cast::<CSiftCdRemapMap>().as_ref(),
-        )?;
-        Ok(())
-    }
+) -> Result<Vec<CDvMark>, SiftError> {
+    let target = DeletePart { rel, part, dir, dead: base, remap: rm };
+    let remaining = if tid_max != 0 && rm.is_none() {
+        let (from, to) = cs.range(tid_min, tid_max);
+        cs.order.ord[from..to].iter().filter(|&&idx| !done[idx as usize]).count()
+    } else {
+        done.iter().filter(|&&marked| !marked).count()
+    };
+    let mut mk: Vec<CDvMark> = Vec::new();
+    locate_ordered_impl(&target, cs, tid_min, tid_max, done, remaining, &mut mk)?;
+    Ok(mk)
 }
 
 pub unsafe fn sift_del_bulk_range(

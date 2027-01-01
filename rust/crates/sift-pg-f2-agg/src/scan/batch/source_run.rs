@@ -1,14 +1,12 @@
 use super::bridge::{agg_in_vec_parts, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
-use crate::common::result_to_status;
 use crate::preagg::ord::f2_table_datum_err;
-use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
+use crate::scan::fill::{SIFT_VEC_ALIGN, text_view_at};
 use crate::source::pred::CColView;
 use crate::stats::vis::VetPage;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
@@ -19,7 +17,6 @@ use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
@@ -363,51 +360,41 @@ pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
         Ok(n as c_int)
     }
 }
-unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
+unsafe fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) -> Result<(), SiftError> {
     unsafe {
-        pg_global::call(|eb| {
-            let res = (|| -> Result<(), SiftError> {
-                let s = &mut *arg.cast::<JoinSrc>();
-                let Some(bv) = b.as_ref().map(|raw| crate::views::ScanBatchView::from_ref(raw, join_src_ncols(s)))
-                else {
-                    return Ok(());
-                };
-                let bn = bv.n();
-                let words = bn.div_ceil(64).max(1);
-                let gcx = s.gran.cx;
-                s.par_tag = alloc_typed_in::<u64>(gcx, bn.max(1), false)?;
-                let bm_bytes = words * size_of::<u64>();
-                for i in 0..(s.in_r.ncols.max(0) as usize) {
-                    let w = src_col_width(s.in_r.col[i].r#type);
-                    s.gran.data[i] = palloc_aligned_in_checked(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true)?.cast();
-                    s.gran.valid[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
-                    s.gran.nan[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
-                    s.gran.has_nan[i] = false;
-                }
-                for m in 0..(s.in_r.nmasks.max(0) as usize) {
-                    s.gran.mbits[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
-                    s.gran.mvalid[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
-                }
-                let mut n = 0usize;
-                let gran_ptr = &raw mut s.gran;
-                let par_tag = opt_slice_mut(s.par_tag, bn);
-                for r in 0..bn {
-                    if !bv.is_live(r) {
-                        continue;
-                    }
-                    put_row_cols(s, &mut *gran_ptr, bv.views(), r, n)?;
-                    if let Some(slot) = par_tag.get_mut(n) {
-                        *slot = bv.tid(r).unwrap_or(0);
-                    }
-                    n += 1;
-                }
-                s.par_nrows = n as c_int;
-                s.par_pos = 0;
-                Ok(())
-            })();
-            let _ = SiftStatus::Ok;
-            result_to_status(eb, res)
-        });
+        let bv = crate::views::ScanBatchView::from_cf2(b, join_src_ncols(s));
+        let bn = bv.n();
+        let words = bn.div_ceil(64).max(1);
+        let gcx = s.gran.cx;
+        s.par_tag = alloc_typed_in::<u64>(gcx, bn.max(1), false)?;
+        let bm_bytes = words * size_of::<u64>();
+        for i in 0..(s.in_r.ncols.max(0) as usize) {
+            let w = src_col_width(s.in_r.col[i].r#type);
+            s.gran.data[i] = palloc_aligned_in_checked(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true)?.cast();
+            s.gran.valid[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+            s.gran.nan[i] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+            s.gran.has_nan[i] = false;
+        }
+        for m in 0..(s.in_r.nmasks.max(0) as usize) {
+            s.gran.mbits[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+            s.gran.mvalid[m] = palloc_aligned_in_checked(gcx, bm_bytes, 8, true)?.cast();
+        }
+        let mut n = 0usize;
+        let gran_ptr = &raw mut s.gran;
+        let par_tag = opt_slice_mut(s.par_tag, bn);
+        for r in 0..bn {
+            if !bv.is_live(r) {
+                continue;
+            }
+            put_row_cols(s, &mut *gran_ptr, bv.views(), r, n)?;
+            if let Some(slot) = par_tag.get_mut(n) {
+                *slot = bv.tid(r).unwrap_or(0);
+            }
+            n += 1;
+        }
+        s.par_nrows = n as c_int;
+        s.par_pos = 0;
+        Ok(())
     }
 }
 pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
@@ -417,17 +404,13 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             s.par_nrows = 0;
             s.par_pos = 0;
             host_mcxt_reset(s.gran.cx)?;
-            let s_ptr = ptr::from_mut(s).cast();
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
                     &mut *s.scan.cast(),
                     &*ptr::from_ref(pref).cast(),
                     g,
                     1,
-                    sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(
-                        crate::common::host_arg(par_gran_sink_cb as *const u8),
-                        s_ptr,
-                    ),
+                    |batch| fill_granule(s, batch),
                 )
             })?;
         }

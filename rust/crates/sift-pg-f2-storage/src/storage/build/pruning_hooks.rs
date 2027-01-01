@@ -1,8 +1,6 @@
-use crate::f2::storage::abi::base::CExtent;
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
@@ -42,49 +40,8 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {
     crate::f2::storage::granule::enc_str::dict::sift_part_dict_max(u64::from(nn))
 }
-pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as sift_f2d_meta_resolve_minor_try;
-#[inline]
-pub unsafe fn sift_f2d_rowbuf_to_col_in(
-    rb: *mut c_void,
-    cols_buf: *mut u8,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    out_cols: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
-        let n = spec.ncols.max(0) as usize;
-        let mut cols = vec![crate::f2::storage::abi::base::CColIn::default(); n];
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
-            &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>(),
-            &mut cols,
-            spec,
-        )?;
-        if !cols_buf.is_null() && n > 0 {
-            sift_pg_base::guard::copy_opt(
-                cols.as_ptr().cast(),
-                cols_buf,
-                n * size_of::<crate::f2::storage::abi::base::CColIn>(),
-            );
-        }
-        *out_cols = cols_buf.cast();
-        Ok(())
-    }
-}
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
-#[inline]
-pub unsafe fn sift_f2d_compact_release_part_try(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let exts = crate::f2::storage::part::base::api::open_part(part)?.blocks();
-        if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
-            dst.append(&exts)?;
-        }
-        Ok(())
-    }
-}
+pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as sift_f2d_meta_resolve_minor_try;
 #[inline]
 pub unsafe fn sift_f2d_mf_find_key_try(
     rel: &HostRel,
@@ -243,12 +200,10 @@ pub unsafe fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host:
                 crate::f2::storage::part::base::sift_r3_part_open(&*rel, r.header_blk, r.meta_gen, 0)?.into_raw();
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
-            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(
-                rel,
-                crate::f2::storage::part::base::api::open_part(part)?,
-            )?;
-            if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
-                crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, part)?;
+            let opened = crate::storage::part::base::api::open_part(part)?;
+            crate::storage::root::entry::sift_rs_f2_check_section_sums(rel, opened)?;
+            if r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE != 0 {
+                crate::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, opened.into())?;
             } else {
                 sift_pg_base::host_result!((crate::host::bindings().scope.sift_rs_f2b_ctree_verify)(
                     rel.as_ptr(),

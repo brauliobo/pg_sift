@@ -107,10 +107,8 @@ pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftE
     }
 }
 fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
-    let ap: *mut CTierPgOp = a;
     unsafe {
-        pg_try(move || {
-            let a = &mut *ap;
+        sift_pg_base::pg::pg_try_call(move || {
             match op {
                 12 => {
                     let e_ref = &*a.e;
@@ -123,41 +121,30 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 }
                 13 => {
                     let part_id = (&*a.e).part_id;
-                    let mut rel_ext = ptr::null_mut();
-                    let mut nrel = crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
-                        &*a.rel,
-                        part_id,
-                        a.p0,
-                        a.n0,
-                        a.p1.cast(),
-                        a.n1,
-                        a.b0,
-                        &mut rel_ext,
-                    );
-                    if a.b0 && a.n1 > 0 {
-                        nrel = crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
+                    let parts = sift_pg_base::guard::opt_slice(a.p0.cast(), a.n0 as usize);
+                    let gens = sift_pg_base::guard::opt_slice(a.p1.cast(), a.n1 as usize);
+                    let mut release = crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
+                        &*a.rel, part_id, parts, gens, a.b0,
+                    )?;
+                    if a.b0 && !gens.is_empty() {
+                        crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
                             &*a.rel,
-                            a.store,
+                            &mut *a.store,
                             part_id as u32,
-                            a.p0.cast(),
-                            a.n0,
-                            a.p1.cast(),
-                            a.n1,
-                            &mut rel_ext,
-                            nrel,
+                            parts,
+                            gens,
+                            &mut release,
                         );
                     }
-                    a.p2 = rel_ext.cast();
-                    a.n2 = nrel;
+                    a.p2 = release.ext.cast();
+                    a.n2 = release.n;
                 }
                 14 => {
                     crate::f2::storage::compact::runner::drop_api::sift_drop_clear_vm(
                         &*a.rel,
-                        a.p0.cast(),
-                        a.n0,
-                        a.p1.cast(),
-                        a.n1,
-                    );
+                        sift_pg_base::guard::opt_slice(a.p0.cast(), a.n0 as usize),
+                        sift_pg_base::guard::opt_slice(a.p1.cast(), a.n1 as usize),
+                    )?;
                     let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(
                         a.rel,
                         INVALID_BLOCK_NUMBER,
@@ -214,7 +201,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(&*a.rel, &*a.part.cast());
                 }
                 19 => {
-                    a.b0 = part_has_col_delta(sift_pg_base::pg::held(a.rel), a.e);
+                    a.b0 = part_has_col_delta(sift_pg_base::pg::held(a.rel), &*a.e);
                 }
                 20 => {
                     a.b0 = crate::host::sift_tbl_decoded(&*a.rel);
@@ -224,6 +211,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 }
                 _ => {}
             }
-        })
+            Ok(())
+        })?
     }
 }

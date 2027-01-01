@@ -93,7 +93,7 @@ pub(super) struct ExecutorSlot(NonNull<TupleTableSlot>);
 impl ExecutorSlot {
     /// # Safety
     /// `make` makes a new slot, or raises an error.
-    pub(super) unsafe fn new(make: impl FnOnce() -> *mut TupleTableSlot) -> Result<Self, SiftError> {
+    pub(super) fn new(make: impl FnOnce() -> *mut TupleTableSlot) -> Result<Self, SiftError> {
         NonNull::new(guard(make)?).map_or_else(|| no("slot"), |slot| Ok(Self(slot)))
     }
 

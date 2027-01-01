@@ -2,7 +2,7 @@ pub(super) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::c::sift_host_free;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
-use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current};
 use crate::f2::storage::build::du::{WriteDeletes, res_to_status, reset_mcxt};
@@ -127,20 +127,9 @@ impl ProjectionWrite {
             }
             sift_rowbuf_sort(rows, spec);
             let mut moved = false;
-            {
-                sift_r3_rowbuf_cluster_ex(
-                    rows,
-                    spec,
-                    tier,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    true,
-                    ptr::null_mut(),
-                    &mut moved,
-                )
-            }?;
-            let mut col_in = vec![CColIn::default(); spec.ncols.max(0) as usize];
-            let mut r = sift_rowbuf_rows(rows, &mut col_in, spec)?;
+            { sift_r3_rowbuf_cluster_ex(rows, spec, tier, None, ptr::null(), true, None, &mut moved) }?;
+            let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
+            let mut r = sift_rowbuf_rows(rows, col_in.as_mut_ptr().cast(), spec);
             r.bulk_tail = true;
             part_rows_writer_append_impl(&mut *self.writer, &*(&raw const r).cast())?;
             Ok(())

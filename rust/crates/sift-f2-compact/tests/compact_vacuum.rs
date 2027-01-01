@@ -170,9 +170,9 @@ fn vac_request_queue_seal_and_plan_helpers() {
     let mut q = MaintReqQueue::new();
     let k1 = AskedKey { rel: 10, kind: SIFT_MK_COMPACT_PART, part_id: 1 };
     let k2 = AskedKey { rel: 10, kind: SIFT_MK_SCOPE_REFRESH, part_id: 0 };
-    assert!(q.insert_or_merge(k1, 1, vec![1, 2], |a, b| a[0] |= b[0]));
-    assert!(!q.insert_or_merge(k1, 1, vec![4, 2], |a, b| a[0] |= b[0]));
-    assert!(q.insert_or_merge(k2, 1, vec![9], |_, _| {}));
+    assert!(q.insert_or_merge(k1, 1u32, |a, b| *a |= b));
+    assert!(!q.insert_or_merge(k1, 4, |a, b| *a |= b));
+    assert!(q.insert_or_merge(k2, 9, |_, _| {}));
     assert_eq!(q.count_asked(10, SIFT_MK_COMPACT_PART), 1);
     assert_eq!(q.count_asked(10, SIFT_MK_SCOPE_REFRESH), -1);
 
@@ -181,6 +181,7 @@ fn vac_request_queue_seal_and_plan_helpers() {
     assert_eq!(q.count_asked(10, SIFT_MK_SCOPE_REFRESH), -1);
     let drained = q.drain_all();
     assert_eq!(drained.len(), 1);
+    assert_eq!(drained[0].request, 9);
     assert!(q.is_empty());
 
     let parts = [

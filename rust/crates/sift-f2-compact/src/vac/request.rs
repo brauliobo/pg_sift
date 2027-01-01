@@ -20,22 +20,21 @@ pub struct AskedKey {
     pub part_id: u64,
 }
 
-/// One queued maintenance request storing its opaque C `SiftMaintReq` bytes.
+/// One queued maintenance request.
 #[derive(Clone, Debug)]
-pub struct QueuedReq {
+pub struct QueuedReq<T> {
     pub key: AskedKey,
-    pub db: u32,
-    pub raw: Vec<u8>,
+    pub request: T,
 }
 
 /// Per-backend transaction-local coalescing queue (`request.c`).
 #[derive(Debug, Default)]
-pub struct MaintReqQueue {
-    items: Vec<Option<QueuedReq>>,
+pub struct MaintReqQueue<T> {
+    items: Vec<Option<QueuedReq<T>>>,
     index: HashMap<AskedKey, usize>,
 }
 
-impl MaintReqQueue {
+impl<T: Default> MaintReqQueue<T> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -46,18 +45,18 @@ impl MaintReqQueue {
 
     /// Inserts `req` or merges it into the existing entry with the same `(rel, kind, part_id)`.
     /// Returns `true` when a new entry was inserted, `false` when merged into an existing one.
-    pub fn insert_or_merge<F>(&mut self, key: AskedKey, db: u32, raw: Vec<u8>, merge: F) -> bool
+    pub fn insert_or_merge<F>(&mut self, key: AskedKey, request: T, merge: F) -> bool
     where
-        F: FnOnce(&mut [u8], &[u8]),
+        F: FnOnce(&mut T, &T),
     {
         if let Some(&slot) = self.index.get(&key)
             && let Some(existing) = self.items.get_mut(slot).and_then(Option::as_mut)
         {
-            merge(&mut existing.raw, &raw);
+            merge(&mut existing.request, &request);
             return false;
         }
         let slot = self.items.len();
-        self.items.push(Some(QueuedReq { key, db, raw }));
+        self.items.push(Some(QueuedReq { key, request }));
         self.index.insert(key, slot);
         true
     }
@@ -77,7 +76,7 @@ impl MaintReqQueue {
     }
 
     /// Drains all queued requests in first-ask order and clears the queue.
-    pub fn drain_all(&mut self) -> Vec<QueuedReq> {
+    pub fn drain_all(&mut self) -> Vec<QueuedReq<T>> {
         self.index.clear();
         self.items.drain(..).flatten().collect()
     }

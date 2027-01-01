@@ -85,7 +85,7 @@ pub(super) fn refresh_run_stream_assembly(
             fresh_pcur = ContribCursor::open(fresh)?;
         }
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_create(cur_cx, c"scope refresh key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_create(cur_cx, c"scope refresh key", &mut key_cx)?;
         let (mut ik, mut ip, mut fresh_ik, mut out_ord, mut trim_step) = (0u32, 0u32, 0u32, 0u32, 0u32);
         let renumbered = |mut rf: SiftScopeGranRefC| {
             if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {

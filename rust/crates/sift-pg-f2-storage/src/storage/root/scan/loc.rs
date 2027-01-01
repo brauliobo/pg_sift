@@ -187,7 +187,7 @@ pub(super) unsafe fn loc_point_rs(
     live_only: bool,
     published: bool,
     range: Option<&crate::storage::part::prune::CF2KeyRange>,
-    mut callbacks: super::PointCallbacks<'_, '_>,
+    mut callbacks: super::PointCallbacks<'_, '_, '_>,
     loc: &mut CSiftF2Loc,
     version: Option<&mut u64>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -233,9 +233,6 @@ pub(super) unsafe fn loc_point_rs(
             (ptr::null_mut(), None)
         };
         if let Some(packed) = callbacks.packed {
-            let mut hit_out = ptr::null_mut();
-            let mut arg_out = ptr::null_mut();
-            f2e_loc_packed(packed, cv, &mut hit_out, &mut arg_out);
             let taken = sift_f2s3_loc_indexed_probe_rs(
                 rel,
                 store,
@@ -244,14 +241,12 @@ pub(super) unsafe fn loc_point_rs(
                 tid,
                 None,
                 &loc_arg,
-                super::HostCallback::from_raw(hit_out, arg_out),
+                Some(packed),
                 false,
                 false,
                 &mut *loc_ptr,
             )?;
-            let mut pk_found = false;
-            f2e_loc_found(packed, &mut pk_found);
-            found = taken && pk_found;
+            found = taken && packed.found();
         }
         if !found {
             for att in 0..2u32 {
@@ -375,7 +370,7 @@ pub(super) unsafe fn loc_point_rs(
                         tid,
                         gcache_get_fn,
                         &loc_arg,
-                        super::HostCallback::default(),
+                        None,
                         att != 0,
                         !published && plain,
                         &mut *loc_ptr,
@@ -482,13 +477,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_candidates();
-    fn f2e_loc_found(packed: *mut sift_pg_table::leaf::CSiftF2PackedTry, found: *mut bool);
-    fn f2e_loc_packed(
-        packed: *mut sift_pg_table::leaf::CSiftF2PackedTry,
-        version: u64,
-        hit: *mut *mut c_void,
-        arg: *mut *mut c_void,
-    );
 }
 sift_pg_base::pg_status! {
     fn f2e_loc_gate(published: bool);

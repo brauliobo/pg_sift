@@ -1,8 +1,9 @@
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{corrupt_err, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::{dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl};
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_gran_free;
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvWalk, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
+    CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
     INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK,
     SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, SiftR3DvdDeserializeArgs, dv_entries_off, dv_horizon_open,
     fxid_follows, fxid_is_valid, payload_bytes, read_dv_page, sift_r3_dv_horizon_status_try,
@@ -10,12 +11,14 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
+use core::mem::size_of;
+use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 #[derive(Copy, Clone)]
 pub(super) struct Tup {
     pub(super) granule: u32,
@@ -37,19 +40,16 @@ impl ImageGran {
     }
 }
 #[derive(Debug)]
-pub struct CDvImage {
-    bytes: *const [u8],
-    slots: *const [ImageGran],
+pub struct CDvImage<'a> {
+    bytes: &'a [u8],
+    slots: &'a [ImageGran],
 }
-impl CDvImage {
-    pub(super) unsafe fn new(bytes: &[u8], slots: &[ImageGran]) -> Self {
-        Self { bytes, slots }
-    }
+impl<'a> CDvImage<'a> {
     pub(super) fn bytes(&self) -> &[u8] {
-        unsafe { &*self.bytes }
+        self.bytes
     }
     pub(super) fn slots(&self) -> &[ImageGran] {
-        unsafe { &*self.slots }
+        self.slots
     }
     pub(crate) fn header(&self) -> &CDvHeaderData {
         unsafe { &*self.bytes().as_ptr().cast() }
@@ -261,115 +261,179 @@ pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Res
         Ok(true)
     }
 }
-pub unsafe fn sift_r3_dv_walk_begin(
-    w: &mut CDvWalk,
-    rel: &HostRel,
-    desc: &CSiftPartDesc,
-    granule_rows: *const u16,
-) -> Result<(), SiftError> {
-    unsafe {
+/// A walk over a part's deletion vector, granule by granule. The stream and the tail are chunks of the memory context
+/// the walk began in, freed with the walk.
+pub(crate) struct DvWalk<'r> {
+    dv_gen: u64,
+    granule_rows: &'r [u16],
+    stream: Option<NonNull<[u8]>>,
+    base_len: usize,
+    tail: NonNull<CDv>,
+    base_next: usize,
+    tail_next: usize,
+    entry: Option<usize>,
+    patched: bool,
+}
+impl<'r> DvWalk<'r> {
+    pub(crate) fn begin(rel: &HostRel, desc: &CSiftPartDesc, granule_rows: &'r [u16]) -> Result<Self, SiftError> {
         let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
-        let tail = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
-        *w = CDvWalk {
-            rel: rel.as_ptr(),
+        let mut len = 0u32;
+        let bytes = read_stream_impl(rel, desc, &mut len)?;
+        let stream = NonNull::new(bytes.cast::<u8>()).map(|b| NonNull::slice_from_raw_parts(b, len as usize));
+        let tail = NonNull::new(scope_alloc(size_of::<CDv>(), true)?.cast::<CDv>());
+        let mut walk = Self {
             dv_gen,
             granule_rows,
-            bytes: ptr::null(),
-            len: 0,
+            stream,
             base_len: 0,
-            e: 0,
-            t: 0,
-            tail,
-            ent: ptr::null(),
+            tail: tail.ok_or_else(|| SiftError::invariant("no memory for a deletion vector tail"))?,
+            base_next: 0,
+            tail_next: 0,
+            entry: None,
             patched: false,
-            _pad: [0; 7],
         };
-        let mut slen = 0u32;
-        let bytes = read_stream_impl(rel, desc, &mut slen)?;
-        w.bytes = bytes;
-        w.len = slen;
-        (*tail).gran = scope_alloc(core::mem::size_of::<CDvGran>(), true)?.cast();
-        let mut why = sift_dvd_check_stream(w.bytes, w.len, part_gen, dv_gen, &mut w.base_len);
-        if why.is_null() && w.base_len < w.len {
-            let hz = dv_horizon_open()?;
-            let ngranules = (*w.bytes.cast::<CDvHeaderData>()).ngranules;
-            why = dvd_read_tail_impl(
-                &mut *w.tail,
-                &raw_slice(w.bytes.cast(), w.len as usize)[w.base_len as usize..],
-                raw_slice(granule_rows, ngranules as usize),
-                &hz.ops,
-            )?;
+        // SAFETY: the walk owns the tail, and the stream has the length that was read.
+        unsafe {
+            walk.tail.as_mut().gran = scope_alloc(size_of::<CDvGran>(), true)?.cast();
+            let mut base_len = 0u32;
+            let mut why = sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &mut base_len);
+            walk.base_len = base_len as usize;
+            if why.is_null() && base_len < len {
+                let hz = dv_horizon_open()?;
+                let rows = walk.rows_of(walk.header().ngranules)?;
+                let stream = walk.stream.map_or(&[][..], |s| s.as_ref());
+                why = dvd_read_tail_impl(&mut *walk.tail.as_ptr(), &stream[base_len as usize..], rows, &hz.ops)?;
+            }
+            walk.damage(why)?;
         }
-        if !why.is_null() {
-            let msg = CStr::from_ptr(why).to_string_lossy();
-            return Err(corrupt_err(format!("The deletion vector {dv_gen} is damaged: {msg}.")));
+        Ok(walk)
+    }
+
+    pub(super) fn image<'a>(&'a self, slots: &'a [ImageGran]) -> CDvImage<'a> {
+        CDvImage { bytes: self.base(), slots }
+    }
+
+    /// The base stream: the header, the directory of the dirty granules and their rows.
+    pub(crate) fn base(&self) -> &[u8] {
+        &self.stream()[..self.base_len]
+    }
+
+    /// The base and the tail appended after it.
+    pub(crate) fn stream(&self) -> &[u8] {
+        // SAFETY: the walk owns the chunk until it is dropped.
+        self.stream.map_or(&[], |s| unsafe { s.as_ref() })
+    }
+
+    /// The directory entry of the granule of the last step, when the base has one.
+    pub(crate) fn entry(&self) -> Option<&CDvGranuleEntry> {
+        self.entry.and_then(|i| self.entries().ok()?.get(i))
+    }
+
+    /// The most granules the walk can name.
+    pub(super) fn dirty_bound(&self) -> usize {
+        self.header().ndirty_granules as usize + self.tail_granules().len() + 1
+    }
+
+    /// Whether the tail adds rows to the granule of the last step.
+    pub(crate) fn patched(&self) -> bool {
+        self.patched
+    }
+
+    fn header(&self) -> &CDvHeaderData {
+        // SAFETY: a stream that was read is at least a header long.
+        unsafe { &*self.stream().as_ptr().cast() }
+    }
+
+    fn entries(&self) -> Result<&[CDvGranuleEntry], SiftError> {
+        let (h, base) = (self.header(), self.base());
+        let off = dv_entries_off(h, base)?;
+        // SAFETY: the stream check bounds the directory of the dirty granules.
+        Ok(unsafe { opt_slice(base.as_ptr().add(off).cast(), h.ndirty_granules as usize) })
+    }
+
+    fn tail_granules(&self) -> &[CDvGran] {
+        // SAFETY: the walk owns the tail and its granules.
+        unsafe { opt_slice(self.tail.as_ref().gran, self.tail.as_ref().ndirty.max(0) as usize) }
+    }
+
+    fn rows_of(&self, ngranules: u32) -> Result<&'r [u16], SiftError> {
+        self.granule_rows
+            .get(..ngranules as usize)
+            .ok_or_else(|| corrupt_err(format!("The deletion vector {} has more granules than its part.", self.dv_gen)))
+    }
+
+    fn damage(&self, why: *const c_char) -> Result<(), SiftError> {
+        if why.is_null() {
+            return Ok(());
         }
-        Ok(())
+        // SAFETY: the checks return NUL-terminated static messages.
+        let msg = unsafe { CStr::from_ptr(why) }.to_string_lossy();
+        Err(corrupt_err(format!("The deletion vector {} is damaged: {msg}.", self.dv_gen)))
+    }
+
+    /// The next dirty granule, false at the end. The caller frees the granule it got.
+    pub(crate) fn next(&mut self, g: &mut CDvGran) -> Result<bool, SiftError> {
+        let (ents, tails) = (self.entries()?, self.tail_granules());
+        let (base, tail) = (ents.get(self.base_next), tails.get(self.tail_next));
+        let gid = match (base, tail) {
+            (None, None) => return Ok(false),
+            (Some(e), None) => e.granule_id,
+            (None, Some(t)) => t.granule_id,
+            (Some(e), Some(t)) => e.granule_id.min(t.granule_id),
+        };
+        let ngranules = self.header().ngranules;
+        if gid >= ngranules {
+            return Err(corrupt_err(format!(
+                "The deletion vector {} names granule {gid} of {ngranules}.",
+                self.dv_gen
+            )));
+        }
+        let rows = self.rows_of(ngranules)?;
+        let entry = base.filter(|e| e.granule_id == gid).map(|_| self.base_next);
+        let patched = tail.is_some_and(|t| t.granule_id == gid);
+        // SAFETY: the granule gets two fresh chunks, and the entry and the tail granule belong to the walk.
+        unsafe {
+            *g = CDvGran {
+                granule_id: gid,
+                granule_rows: rows[gid as usize],
+                _pad0: 0,
+                ndead: 0,
+                _pad1: 0,
+                rows: scope_alloc(1, false)?.cast(),
+                xmax: scope_alloc(1, false)?.cast(),
+                xid_max: 0,
+            };
+            if let Some(i) = entry {
+                scope_free(g.rows);
+                scope_free(g.xmax);
+                let prev = i.checked_sub(1).map(|p| &ents[p]);
+                let why = dvd_read_granule_impl(g, &ents[i], prev, self.header(), self.base(), rows)?;
+                self.damage(why)?;
+            }
+            if patched {
+                dvd_gran_union_impl(g, &self.tail_granules()[self.tail_next])?;
+            }
+        }
+        self.base_next += usize::from(entry.is_some());
+        self.tail_next += usize::from(patched);
+        (self.entry, self.patched) = (entry, patched);
+        Ok(true)
     }
 }
-pub(crate) unsafe fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool, SiftError> {
-    unsafe {
-        let h = &*w.bytes.cast::<CDvHeaderData>();
-        let ent_off = dv_entries_off(h, raw_slice(w.bytes.cast(), w.base_len as usize))?;
-        let (ent, tail) = (w.bytes.add(ent_off).cast::<CDvGranuleEntry>(), &*w.tail);
-        let e = w.e;
-        let t = w.t;
-        if e == h.ndirty_granules && t == tail.ndirty {
-            return Ok(false);
+impl Drop for DvWalk<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the walk owns these chunks and drops them once.
+        unsafe {
+            let tail = self.tail.as_ptr();
+            for i in 0..(*tail).ndirty.max(0) as usize {
+                sift_dv_gran_free((*tail).gran.add(i));
+            }
+            scope_free((*tail).gran);
+            scope_free(tail);
+            if let Some(stream) = self.stream {
+                scope_free(stream.as_ptr().cast::<u8>());
+            }
         }
-        let gid = if e == h.ndirty_granules {
-            (*tail.gran.add(t as usize)).granule_id
-        } else if t == tail.ndirty {
-            (*ent.add(e as usize)).granule_id
-        } else {
-            let (eg, tg) = ((*ent.add(e as usize)).granule_id, (*tail.gran.add(t as usize)).granule_id);
-            eg.min(tg)
-        };
-        let dv_gen = w.dv_gen;
-        if gid >= h.ngranules {
-            return Err(corrupt_err(format!("The deletion vector {dv_gen} names granule {gid} of {}.", h.ngranules)));
-        }
-        w.ent = if e < h.ndirty_granules && (*ent.add(e as usize)).granule_id == gid {
-            w.e += 1;
-            ent.add(e as usize)
-        } else {
-            ptr::null()
-        };
-        w.patched = t < tail.ndirty && (*tail.gran.add(t as usize)).granule_id == gid;
-        *g = CDvGran {
-            granule_id: gid,
-            granule_rows: *w.granule_rows.add(gid as usize),
-            _pad0: 0,
-            ndead: 0,
-            _pad1: 0,
-            rows: scope_alloc(1, false)?.cast(),
-            xmax: scope_alloc(1, false)?.cast(),
-            xid_max: 0,
-        };
-        let mut why: *const c_char = ptr::null();
-        if !w.ent.is_null() {
-            scope_free(g.rows);
-            scope_free(g.xmax);
-            let prev = (w.ent > ent).then(|| &*w.ent.sub(1));
-            why = dvd_read_granule_impl(
-                g,
-                &*w.ent,
-                prev,
-                h,
-                raw_slice(w.bytes.cast(), w.base_len as usize),
-                raw_slice(w.granule_rows, h.ngranules as usize),
-            )?;
-        }
-        if !why.is_null() {
-            let msg = CStr::from_ptr(why).to_string_lossy();
-            return Err(corrupt_err(format!("The deletion vector {dv_gen} is damaged: {msg}.")));
-        }
-        if w.patched {
-            let ti = w.t as usize;
-            w.t += 1;
-            dvd_gran_union_impl(g, &*tail.gran.add(ti))?;
-        }
-        Ok(true)
     }
 }
 fn extent_directory(page: &[u8], count: u32) -> Option<impl ExactSizeIterator<Item = CExtent> + Clone + '_> {

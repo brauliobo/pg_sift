@@ -43,12 +43,12 @@ pub use self::sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in;
 pub use self::sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx;
 #[inline]
 pub unsafe fn sift_r3_gb_cache_create_cx_in(
-    parent: *mut sift_abi::HostMemCtx,
+    parent: &sift_abi::HostMemCtx,
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> *mut sift_abi::HostMemCtx {
     let mut out = core::ptr::null_mut();
-    let st = unsafe { sift_r3_host_cache_create_child(parent, name, &mut out, err) };
+    let st = unsafe { sift_r3_host_cache_create_child(parent.as_ptr(), name, &mut out, err) };
     if st == SiftStatus::Ok { out } else { core::ptr::null_mut() }
 }
 #[inline]

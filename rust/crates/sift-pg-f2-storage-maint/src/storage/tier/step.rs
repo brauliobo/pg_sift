@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartHeaderData, SEC_VARIANT_EXC, S
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::{check_interrupts, sift_r3_host_alloc_exact_cx};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
+use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, ttl_updates};
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::ManifestRange;
 use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
@@ -22,7 +22,6 @@ use sift_abi::format::{SIFT_F2_FMT_2_4 as ABI_F2_FMT_2_4, SIFT_PART_EXT_EXPIRED,
 use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image_extents};
 use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
@@ -148,23 +147,15 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
         let parts = mf_read_parts(&*s.rel, e)?;
         let np = parts.len() as i32;
         let eff_cut = if time_dirty(s.rel, e, slot)? { i64::MIN } else { cutoff };
-        let plan_p = sift_ttl_plan(parts.as_ptr().cast_mut().cast(), np, slot, eff_cut, s.horizon);
-        struct PlanGuard(*mut crate::f2::storage::meta::ttl::SiftTtlPlanC);
-        impl Drop for PlanGuard {
-            fn drop(&mut self) {
-                unsafe { sift_ttl_plan_free(self.0) };
-            }
-        }
-        let _pg = PlanGuard(plan_p);
-        let plan = &mut *plan_p;
+        let mut plan = sift_ttl_plan(&parts, slot, eff_cut, s.horizon);
         let mut locked_rel = false;
-        if plan.ndrop > 0 {
+        if !plan.drop_gens.is_empty() {
             let mut lop = CTierPgOp { rel: s.rel, ..Default::default() };
             tier_op(10, &mut lop)?;
             if lop.b0 {
                 locked_rel = true;
             } else {
-                plan.ndrop = 0;
+                plan.drop_gens.clear();
             }
         }
         struct RelExclGuard(*mut sift_abi::HostRel, bool);
@@ -176,42 +167,27 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
             }
         }
         let _rg = RelExclGuard(s.rel, locked_rel);
-        let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
-        let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
-        for &g in opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) {
-            if let Some(&d) = by_gen.get(&g) {
-                let mut copy = *d;
-                copy.ext_flags |= SIFT_PART_EXT_EXPIRED;
-                upd.push(copy);
-            }
-        }
-        for &g in opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) {
-            if let Some(&d) = by_gen.get(&g) {
-                let mut copy = *d;
-                copy.ext_flags &= !SIFT_PART_EXT_EXPIRED;
-                upd.push(copy);
-            }
-        }
-        if plan.ndrop + (upd.len() as i32) > 0 {
+        let upd = ttl_updates(&parts, &plan);
+        if !plan.drop_gens.is_empty() || !upd.is_empty() {
             let mut rop = CTierPgOp {
                 rel: s.rel,
                 store: s.store,
                 e,
                 p0: parts.as_ptr().cast_mut().cast(),
                 n0: np,
-                p1: plan.drop_gens.cast(),
-                n1: plan.ndrop,
+                p1: plan.drop_gens.as_mut_ptr().cast(),
+                n1: plan.drop_gens.len() as c_int,
                 b0: true,
                 ..Default::default()
             };
             tier_op(13, &mut rop)?;
-            if plan.ndrop > 0 {
+            if !plan.drop_gens.is_empty() {
                 let mut vop = CTierPgOp {
                     rel: s.rel,
                     p0: parts.as_ptr().cast_mut().cast(),
                     n0: np,
-                    p1: plan.drop_gens.cast(),
-                    n1: plan.ndrop,
+                    p1: plan.drop_gens.as_mut_ptr().cast(),
+                    n1: plan.drop_gens.len() as c_int,
                     ..Default::default()
                 };
                 tier_op(14, &mut vop)?;
@@ -221,8 +197,8 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
                 rel: s.rel,
                 u0: e.part_id,
                 p0: e.key_lo.as_ptr() as *mut _,
-                p1: plan.drop_gens.cast(),
-                n0: plan.ndrop,
+                p1: plan.drop_gens.as_mut_ptr().cast(),
+                n0: plan.drop_gens.len() as c_int,
                 p2: upd.as_ptr() as *mut _,
                 n1: upd.len() as i32,
                 s0: rop.p2.cast(),
@@ -231,7 +207,7 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
                 ..Default::default()
             };
             tier_op(15, &mut cop)?;
-            if plan.ndrop > 0 {
+            if !plan.drop_gens.is_empty() {
                 crash_or_gate(1);
             }
             let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
@@ -240,7 +216,10 @@ fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Re
                 0,
                 &format!(
                     "sift: TTL of \"{rname}\" partition {}: {} parts dropped, {} marked, {} unmarked",
-                    e.part_id, plan.ndrop, plan.nmark, plan.nunmark
+                    e.part_id,
+                    plan.drop_gens.len() as c_int,
+                    plan.mark_gens.len(),
+                    plan.unmark_gens.len()
                 ),
                 None,
             );
@@ -258,7 +237,7 @@ pub(crate) fn ttl_cut(s: &Step, slot: c_int, cutoff: i64, listed: &CSiftPartitio
                 && !time_dirty(s.rel, e, slot)?
             {
                 let parts = mf_read_parts(&*s.rel, e)?;
-                gens = sift_ttl_cut_gens(opt_slice(parts.as_ptr().cast(), parts.len()), slot, cutoff, s.horizon);
+                gens = sift_ttl_cut_gens(&parts, slot, cutoff, s.horizon);
             }
             eopt
         };

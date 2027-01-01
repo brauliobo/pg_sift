@@ -374,7 +374,7 @@ pub(crate) fn base_readiness(base: &HostRel, snap: &HostSnap) -> Result<i32, Sif
 pub(crate) fn request_scope_refresh(rel: &HostRel, urgent: bool) -> Result<bool, SiftError> {
     let tier = if urgent { 1 } else { 2 };
     // SAFETY: the relation is open.
-    guard(|| unsafe { crate::host::sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, tier, 0, ptr::null()) })
+    guard(|| unsafe { crate::host::sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, tier, 0, None) })
         .map_err(Into::into)
 }
 /// As [`request_scope_refresh`], in the tier that the kind of work has.

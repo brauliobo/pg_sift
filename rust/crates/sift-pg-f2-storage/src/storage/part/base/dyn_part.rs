@@ -2,7 +2,6 @@ use crate::c::{CAbiHost, sift_host_check_interrupts};
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
@@ -11,6 +10,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::{CSiftPart, CSiftPartParts};
@@ -28,8 +28,8 @@ unsafe fn dicts_part(pin: &CPartIn, ds: &CSecInput) -> Result<*mut CSiftPart, Si
     let dir = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
     let fields = CSiftPartParts {
         hdr: CPartHeaderData { part_gen: pin.part_gen, ncols: pin.ncols, nsec: 1, ..CPartHeaderData::default() },
-        secdir: pg_dup_array(&[dir])?,
-        extents: pg_dup_array(&[])?,
+        secdir: alloc_slice_current(&[dir])?,
+        extents: alloc_slice_current(&[])?,
         inline_payload: ds.data.cast::<c_char>().cast_mut(),
         inline_len: ds.len as u32,
         ..CSiftPartParts::new_zeroed()

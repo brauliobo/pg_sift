@@ -326,14 +326,6 @@ typedef struct SiftRowPackCol
 StaticAssertDecl(sizeof(SiftRowPackCol) == 16, "SiftRowPackCol must be 16 bytes");
 typedef struct SiftRowPackBlk SiftRowPackBlk;
 extern void sift_tbl_f2_cost_hook_init(void);
-typedef bool (*SiftF2PackedHit) (SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHashHit *hits, int nhits, void *arg);
-typedef struct SiftF2PackedTry
-{
-	SiftF2PackedHit hit;
-	void	   *arg;
-	uint64		manifest_ver;
-	bool		found;
-} SiftF2PackedTry;
 extern void sift_vac_order_chunks(const SiftPartDesc **chosen, int n, bool *attached);
 typedef struct SiftScanWork
 {

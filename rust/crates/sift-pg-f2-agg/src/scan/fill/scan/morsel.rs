@@ -159,22 +159,19 @@ pub(crate) unsafe fn read_unit(
     unsafe {
         let hdr = unit.header().as_ptr().cast_const();
         let into = into.map_or(ptr::null_mut(), ptr::from_mut);
-        let s = ptr::from_mut(sr);
         sr.into = into.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
         if let Some(preagg) = sr.preagg {
             pg_try(|eb| leaf::preaggregate::agg_preagg_set_group(preagg.as_ptr().cast(), into.cast(), eb))?;
         }
         if sr.scan.is_none() {
             let store = sr.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate morsel"))?;
-            let mut sink_fn = ptr::null_mut();
-            pg_try(|eb| leaf::preaggregate::agg_preagg_try_granule(&mut sink_fn, 1, eb))?;
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel(
                     &mut *store.as_ptr().cast(),
                     &*hdr.cast(),
                     first,
                     n,
-                    sift_pg_f2_storage::storage::store::types_scan::BatchSink::from_raw(sink_fn.cast(), s.cast()),
+                    |batch| sr.consume_batch(batch),
                 )
             })?;
             sr.flush_grans();

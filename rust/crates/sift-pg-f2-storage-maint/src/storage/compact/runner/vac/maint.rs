@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset};
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftF2Store, CSiftPartitionEntry};
 use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::compact::core::sift_compact_light_maybe;
 use crate::f2::storage::compact::runner::part_io::{sift_compact_merge_due, sift_compact_merge_neighbours};
@@ -16,6 +16,7 @@ use crate::storage::compact::runner::vac::run_api::{
     sift_f2_vac_compact_partition, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
 use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::vac::maint_exec::{MaintStepCtx, MaintStepHost, MaintStepOut, run_maint_step, run_note_flushes};
 use sift_f2_compact::vac::orch::{CompactWalkHost, VacMaintCursor, VacPartInfo};
 use sift_f2_compact::visit::CompactVisit;
@@ -23,6 +24,19 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
+
+pub(super) struct MaintHostCtx<'r> {
+    pub rel: &'r HostRel,
+    pub store: &'r CSiftF2Store,
+    pub claim: &'r CMaintClaim,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub cx: &'r HostMemCtx,
+    pub plan: &'r HostMemCtx,
+    pub keep_dead: bool,
+    pub backpressure: bool,
+    pub vac_read: Option<VacReadGuard<'r>>,
+}
 
 struct PgMaintHost<'a, 'r> {
     ctx: &'a mut MaintHostCtx<'r>,
@@ -138,14 +152,14 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
         let raw = self.raw_for(e);
         let cr = &mut *self.ctx;
         let (rel, store, horizon, cut, cx, plan, keep_dead) =
-            (cr.rel, cr.store, cr.horizon, cr.cut, cr.cx, cr.plan, cr.keep_dead);
+            (cr.rel, cr.store, cr.horizon, cr.cut, cr.cx.as_ptr(), cr.plan.as_ptr(), cr.keep_dead);
         unsafe {
             pg_try(move || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan);
                 let (mut cd_w, mut prog) = (0u64, false);
                 let step = sift_f2_vac_fold_high_cd(
                     rel.as_ptr(),
-                    &(*store).spec,
+                    &store.spec,
                     &raw,
                     horizon,
                     cut,
@@ -169,14 +183,23 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     ) -> Result<(i32, bool), SiftError> {
         let raw = self.raw_for(e);
         let cr = &mut *self.ctx;
-        let (rel, store, horizon, cut, cx, claim, backpressure, keep_dead, plan) =
-            (cr.rel, cr.store, cr.horizon, cr.cut, cr.cx, cr.claim, cr.backpressure, cr.keep_dead, cr.plan);
+        let (rel, store, horizon, cut, cx, claim, backpressure, keep_dead, plan) = (
+            cr.rel,
+            cr.store,
+            cr.horizon,
+            cr.cut,
+            cr.cx.as_ptr(),
+            cr.claim,
+            cr.backpressure,
+            cr.keep_dead,
+            cr.plan.as_ptr(),
+        );
         let mut w = *written;
         let (step, w_out, prog) = unsafe {
             pg_try(move || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan);
                 #[cfg(feature = "testing")]
-                let settle = (*claim).kind as i32 == SIFT_MK_L0_SETTLE;
+                let settle = claim.kind as i32 == SIFT_MK_L0_SETTLE;
                 #[cfg(feature = "testing")]
                 let (mut l0_before, mut wal_before, mut fpi_before, out_before) = (0u64, 0u64, 0i64, w);
                 #[cfg(feature = "testing")]
@@ -186,7 +209,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
                 let mut prog = false;
                 let step = sift_f2_vac_compact_partition(
                     rel.as_ptr(),
-                    &(*store).spec,
+                    &store.spec,
                     &raw,
                     horizon,
                     cut,
@@ -216,7 +239,7 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
     fn request_tier(&mut self, kind: i32, tier: i32, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_maint_request_tier(rel, kind, tier, raw.part_id, raw.key_lo.as_ptr())) }
+        unsafe { pg_try(move || sift_f2_maint_request_tier(rel, kind, tier, raw.part_id, Some(&raw.key_lo))) }
     }
 }
 
@@ -235,9 +258,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn slab_flush_at(&mut self, e: &VacPartInfo, head: u32) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let (rel, store) = (self.ctx.rel, self.ctx.store);
-        unsafe {
-            pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, raw.key_lo.as_ptr(), &raw const (*store).spec, head))
-        }
+        unsafe { pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, raw.key_lo.as_ptr(), &store.spec, head)) }
     }
 
     fn pend_del_ready(&mut self, e: &VacPartInfo, is_p0: bool) -> Result<bool, SiftError> {
@@ -251,7 +272,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
         let (rel, store) = (self.ctx.rel, self.ctx.store);
         unsafe {
             pg_try_void(move || {
-                let _ = sift_del_bulk(rel, raw.part_id, raw.key_lo.as_ptr(), ptr::null(), 0, true, &(*store).spec);
+                let _ = sift_del_bulk(rel, raw.part_id, raw.key_lo.as_ptr(), ptr::null(), 0, true, &store.spec);
             })
         }
     }
@@ -386,8 +407,6 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn set_cursor(&mut self, cursor: &VacMaintCursor) -> Result<(), SiftError> {
         let cc = cur_to_c(cursor);
         let claim = self.ctx.claim;
-        // SAFETY: the context holds a live claim.
-        let claim = unsafe { &*claim };
         pg_try_void(move || (crate::host::bindings().maint.sift_maint_set_cursor)(claim, &cc))
     }
 
@@ -412,7 +431,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
         unsafe {
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-                sift_f2_vac_seal_parts(rel, horizon, &raw, ptr::null_mut());
+                sift_f2_vac_seal_parts(rel, horizon, Some(&raw));
                 let due = !backpressure
                     && sift_manifest_find_entry(rel, raw.part_id, raw.key_lo.as_ptr(), (&raw mut fresh).cast())
                     && sift_compact_merge_due(rel, &fresh);
@@ -453,21 +472,14 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     where
         F: FnOnce(&mut Self) -> Result<T, SiftError>,
     {
-        let rel = self.ctx.rel;
-        unsafe { pg_try_void(move || (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(rel.as_ptr()))? };
-        self.ctx.vac_read_active = true;
-        let res = f(self);
-        if self.ctx.vac_read_active {
-            self.ctx.vac_read_active = false;
-            let _ = unsafe {
-                pg_try_void(move || (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel.as_ptr()))
-            };
-        }
-        res
+        self.ctx.vac_read = Some(unsafe { VacReadGuard::begin(self.ctx.rel)? });
+        let result = f(self);
+        self.ctx.vac_read.take();
+        result
     }
 }
 
-pub(crate) unsafe fn run_maint_step_host(
+pub(super) fn run_maint_step_host(
     ctx: &mut MaintHostCtx<'_>,
     in_ctx: &MaintStepCtx,
 ) -> Result<MaintStepOut, SiftError> {
@@ -475,15 +487,17 @@ pub(crate) unsafe fn run_maint_step_host(
     run_maint_step(&mut host, in_ctx)
 }
 
-pub(crate) unsafe fn run_note_flushes_host(
-    ctx: &mut MaintHostCtx<'_>,
+pub(super) fn run_note_flushes_host(
+    rel: &HostRel,
+    store: &CSiftF2Store,
+    cut: CSiftCompactCut,
+    keep_dead: bool,
     entries: &[CSiftPartitionEntry],
     l0_threshold: u32,
     settle_min: u32,
 ) -> Result<bool, SiftError> {
     let infos: Vec<VacPartInfo> = entries.iter().map(entry_to_info).collect();
-    let (rel, store, cut, keep_dead) = (ctx.rel, ctx.store, ctx.cut, ctx.keep_dead);
-    let mut horizon = ctx.horizon;
+    let mut horizon = 0;
     let waits = run_note_flushes(
         &infos,
         l0_threshold,
@@ -492,7 +506,7 @@ pub(crate) unsafe fn run_note_flushes_host(
             let fe = entries[i];
             unsafe {
                 pg_try_void(move || {
-                    sift_f2_maint_request_settle(rel, fe.part_id, fe.key_lo.as_ptr());
+                    sift_f2_maint_request_settle(rel, fe.part_id, &fe.key_lo);
                 })
             }
         },
@@ -511,7 +525,7 @@ pub(crate) unsafe fn run_note_flushes_host(
                     if h == 0 {
                         h = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ptr(), false);
                     }
-                    let due = partition_compact_due(rel, &*store, &fe, h, cut, keep_dead, &mut k);
+                    let due = partition_compact_due(rel, store, &fe, h, cut, keep_dead, &mut k);
                     (due, k, h)
                 })?
             };
@@ -522,7 +536,7 @@ pub(crate) unsafe fn run_note_flushes_host(
             let fe = entries[i];
             unsafe {
                 pg_try_void(move || {
-                    let _ = sift_f2_vac_request_parts(rel, kind, tier, urg, fe.part_id, fe.key_lo.as_ptr(), true, hor);
+                    let _ = sift_f2_vac_request_parts(rel, kind, tier, urg, fe.part_id, Some(&fe.key_lo), true, hor);
                 })
             }
         },
@@ -535,6 +549,5 @@ pub(crate) unsafe fn run_note_flushes_host(
             }
         },
     )?;
-    ctx.horizon = horizon;
     Ok(waits)
 }

@@ -1,68 +1,52 @@
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::guard::opt_slice;
-use core::ffi::c_void;
 pub use sift_f2_compact::compact_xform_draft_abi_types::{
     CSiftLineageFoldedRow, CSiftLineageGranMap, CSiftLineagePartRef,
 };
 use sift_f2_compact::xform_draft::{DraftBuildOut, FoldedRowInput, build_fold_corrections};
-use sift_f2_wire::transform_log::{
-    SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
-    SiftTransformState,
-};
+use sift_f2_wire::transform_log::SiftTransformCorrection;
 use sift_host::SiftError;
 pub use sift_pg_table::types::CSiftTransformDraft;
-pub(crate) unsafe fn write_draft_build_out(
-    d: *mut CSiftTransformDraft,
+pub(crate) fn write_draft_build_out(
+    d: &mut CSiftTransformDraft,
     part_id: u64,
     built: &DraftBuildOut,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let d = &mut *d;
-        d.populated = true;
-        d.part_id = part_id;
-        d.flags = built.flags;
-        d.nsrc = built.srcs.len() as u32;
-        d.nout = built.outs.len() as u32;
-        d.nruns = built.runs.len() as u32;
-        d.nstates = built.states.len() as u32;
-        d.ndicts = built.dicts.len() as u32;
-        d.ncodes = built.codes.len() as u32;
-        d.ncol_digests = built.col_digests.len() as u32;
-        d.srcs = pg_dup_slice(&built.srcs)?.cast();
-        d.outs = pg_dup_slice(&built.outs)?.cast();
-        d.runs = pg_dup_slice(&built.runs)?.cast();
-        d.states = pg_dup_slice(&built.states)?.cast();
-        d.dicts = pg_dup_slice(&built.dicts)?.cast();
-        d.codes = pg_dup_slice(&built.codes)?;
-        d.col_digests = pg_dup_slice(&built.col_digests)?.cast();
-    }
+    d.populated = true;
+    d.part_id = part_id;
+    d.flags = built.flags;
+    d.nsrc = built.srcs.len() as u32;
+    d.nout = built.outs.len() as u32;
+    d.nruns = built.runs.len() as u32;
+    d.nstates = built.states.len() as u32;
+    d.ndicts = built.dicts.len() as u32;
+    d.ncodes = built.codes.len() as u32;
+    d.ncol_digests = built.col_digests.len() as u32;
+    d.srcs = pg_dup_slice(&built.srcs)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.outs = pg_dup_slice(&built.outs)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.runs = pg_dup_slice(&built.runs)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.states = pg_dup_slice(&built.states)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.dicts = pg_dup_slice(&built.dicts)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.codes = pg_dup_slice(&built.codes)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+    d.col_digests = pg_dup_slice(&built.col_digests)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
-    d: *mut CSiftTransformDraft,
-    rows: *const CSiftLineageFoldedRow,
-    nrows: u32,
-    ndel: u32,
-    nupd: u32,
-    overflow: bool,
+    dr: &mut CSiftTransformDraft,
+    fb: &crate::host::CSiftLineageFoldBuf,
 ) -> Result<(), SiftError> {
     unsafe {
-        if d.is_null() {
-            return Ok(());
-        }
-        let dr = &mut *d;
-        if overflow {
+        if fb.overflow {
             dr.fold_overflow = true;
             return Ok(());
         }
-        if nrows == 0 {
+        if fb.n == 0 {
             return Ok(());
         }
-        let mut frows = Vec::with_capacity(nrows as usize);
-        let rows_sl = opt_slice(rows, nrows as usize);
-        for r in rows_sl {
+        let rows = opt_slice(fb.rows, fb.n as usize);
+        let mut frows = Vec::with_capacity(rows.len());
+        for r in rows {
             frows.push(FoldedRowInput {
                 old_gen: r.old_gen,
                 tid: r.tid,
@@ -71,29 +55,39 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
                 flags: r.flags,
             });
         }
-        dr.nfolded_del = ndel;
-        dr.nfolded_upd = nupd;
-        let (new_corrs, new_pay) = build_fold_corrections(dr.corr_payload_bytes, &frows);
-        let old_corrs = {
-            let ptr: *const SiftTransformCorrection = dr.corrs.cast();
-            opt_slice(ptr, dr.ncorrections as usize)
-        };
+        dr.nfolded_del = fb.ndel;
+        dr.nfolded_upd = fb.nupd;
+        let (new_corrs, new_pay) = build_fold_corrections(0, &frows);
+        append_corrections(dr, &new_corrs, &new_pay)
+    }
+}
+pub(crate) unsafe fn append_corrections(
+    dr: &mut CSiftTransformDraft,
+    new_corrs: &[SiftTransformCorrection],
+    new_pay: &[u8],
+) -> Result<(), SiftError> {
+    unsafe {
+        let old_corrs = opt_slice(dr.corrs, dr.ncorrections as usize);
         let mut all_corrs = Vec::with_capacity(old_corrs.len() + new_corrs.len());
         all_corrs.extend_from_slice(old_corrs);
-        all_corrs.extend_from_slice(&new_corrs);
+        all_corrs.extend(
+            new_corrs
+                .iter()
+                .map(|row| SiftTransformCorrection { payload_off: row.payload_off + dr.corr_payload_bytes, ..*row }),
+        );
         let old_pay = opt_slice(dr.corr_payload, dr.corr_payload_bytes as usize);
         let mut all_pay = Vec::with_capacity(old_pay.len() + new_pay.len());
         all_pay.extend_from_slice(old_pay);
-        all_pay.extend_from_slice(&new_pay);
-        let corrs_p = pg_dup_slice(&all_corrs)?;
-        let pay_p = pg_dup_slice(&all_pay)?;
+        all_pay.extend_from_slice(new_pay);
+        let corrs_p = pg_dup_slice(&all_corrs)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
+        let pay_p = pg_dup_slice(&all_pay)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
         if !dr.corrs.is_null() {
             pg_free(dr.corrs);
         }
         if !dr.corr_payload.is_null() {
             pg_free(dr.corr_payload);
         }
-        dr.corrs = corrs_p.cast();
+        dr.corrs = corrs_p;
         dr.ncorrections = all_corrs.len() as u32;
         dr.corr_payload = pay_p;
         dr.corr_payload_bytes = all_pay.len() as u32;
@@ -103,37 +97,20 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_xform_draft_clone(
-    src: &CSiftTransformDraft,
-    dst_out: *mut CSiftTransformDraft,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_xform_draft_clone(src: &CSiftTransformDraft) -> Result<CSiftTransformDraft, SiftError> {
     unsafe {
-        if dst_out.is_null() {
-            return Err(invalid_err("null draft_clone arg"));
-        }
-        let s = *src;
-        let mut d = s;
-        {
-            unsafe fn dup_void<T: Copy>(p: *const c_void, n: u32) -> Result<*mut c_void, sift_host::SiftError> {
-                Ok(unsafe {
-                    pg_dup_slice({
-                        let ptr: *const T = p.cast();
-                        opt_slice(ptr, n as usize)
-                    })?
+        macro_rules! copy_sections {
+            ($($section:ident: $count:ident),*) => {
+                CSiftTransformDraft {
+                    $($section: pg_dup_slice(opt_slice(src.$section, src.$count as usize))?
+                        .map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr()),)*
+                    ..*src
                 }
-                .cast())
-            }
-            d.srcs = dup_void::<SiftTransformPart>(s.srcs, s.nsrc)?;
-            d.outs = dup_void::<SiftTransformPart>(s.outs, s.nout)?;
-            d.runs = dup_void::<SiftTransformRun>(s.runs, s.nruns)?;
-            d.states = dup_void::<SiftTransformState>(s.states, s.nstates)?;
-            d.dicts = dup_void::<SiftTransformDict>(s.dicts, s.ndicts)?;
-            d.codes = pg_dup_slice(opt_slice(s.codes, s.ncodes as usize))?;
-            d.col_digests = dup_void::<SiftTransformColDigest>(s.col_digests, s.ncol_digests)?;
-            d.corrs = dup_void::<SiftTransformCorrection>(s.corrs, s.ncorrections)?;
-            d.corr_payload = pg_dup_slice(opt_slice(s.corr_payload, s.corr_payload_bytes as usize))?;
-            *dst_out = d;
+            };
         }
-        Ok(())
+        Ok(copy_sections!(
+            srcs: nsrc, outs: nout, runs: nruns, states: nstates, dicts: ndicts, codes: ncodes,
+            col_digests: ncol_digests, corrs: ncorrections, corr_payload: corr_payload_bytes
+        ))
     }
 }

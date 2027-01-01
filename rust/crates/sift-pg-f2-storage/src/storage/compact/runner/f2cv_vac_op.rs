@@ -2,7 +2,7 @@ use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftManifestRead, CSiftPar
 #[cfg(feature = "testing")]
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec};
 use crate::storage::compact::runner::vac::maint_api::CMaintClaim;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -33,7 +33,7 @@ unsafe extern "C" {
 }
 #[cfg(feature = "testing")]
 #[inline]
-unsafe fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64) {
+unsafe fn sift_f2v_wal_usage(wal: &mut u64, fpi: &mut i64) {
     unsafe {
         *wal = sift_pg_base::pg::externs::pgWalUsage.wal_bytes;
         *fpi = sift_pg_base::pg::externs::pgWalUsage.wal_fpi;
@@ -80,7 +80,7 @@ pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
 pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
-use crate::host::sift_put_cc_ints;
+
 use crate::pg::externs::initStringInfo;
 #[repr(C)]
 struct CCacheCounts {
@@ -90,28 +90,29 @@ struct CCacheCounts {
 static ROOT_CACHE_COUNTS: CCacheCounts = CCacheCounts { hits: AtomicU64::new(0), misses: AtomicU64::new(0) };
 use sift_pg_table::common::SyncCacheKind;
 static ROOT_CACHE_KIND: OnceLock<SyncCacheKind> = OnceLock::new();
-pub(crate) unsafe fn sift_f2c_stringinfo_init<T>(si: *mut T) {
-    unsafe { initStringInfo(si.cast()) };
+pub(crate) unsafe fn sift_f2c_stringinfo_init<T>(si: &mut T) {
+    unsafe { initStringInfo(ptr::from_mut(si).cast()) };
 }
-pub unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, len_out: &mut u64) -> *mut u8 {
-    #[repr(C)]
-    struct CVacChunkOpts {
-        tier: c_int,
-        alg: c_int,
-        cdict: *const sift_abi::handles::ZstdCDict,
-    }
-    let mut out = sift_pg_sys::pg::StringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-    let opt = CVacChunkOpts {
-        tier: 3, // SIFT_TIER_COLD_L2
+pub fn sift_f2c_hyb_put_cc_ints<'a>(
+    codes: &[i64],
+    alg: c_int,
+) -> Result<sift_pg_base::pg::PgSlice<'a, u8>, sift_host::SiftError> {
+    use crate::storage::granule::enc::{put_cc_ints_impl, sb_init, sb_zeroed};
+    let mut out = sb_zeroed();
+    sb_init(&mut out)?;
+    let opt = crate::storage::abi::granule::CChunkOpts {
+        tier: crate::storage::abi::consts::SIFT_TIER_COLD_L2,
         alg,
+        dict: ptr::null(),
+        fsst: ptr::null(),
         cdict: ptr::null(),
+        framed: false,
+        framed_large: false,
+        _pad: [0; 6],
     };
-    unsafe {
-        sift_f2c_stringinfo_init(&mut out);
-        sift_put_cc_ints((&raw mut out).cast(), codes, n, (&raw const opt).cast());
-        *len_out = out.len as u64;
-    }
-    out.data.cast()
+    put_cc_ints_impl(&mut out, codes, &opt)?;
+    unsafe { sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.data.cast(), out.len as usize)) }
+        .ok_or_else(crate::storage::common::oom_err)
 }
 pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
     unsafe {
@@ -123,19 +124,16 @@ pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
         has
     }
 }
-pub(crate) unsafe fn sift_xform_pg_cache_register(
-    o: unsafe extern "C" fn(*mut c_void) -> u64,
-    e: unsafe extern "C" fn(*mut c_void) -> bool,
-    b: unsafe extern "C" fn(*mut c_void) -> usize,
-) {
+pub(crate) unsafe fn sift_xform_pg_cache_register() {
+    use super::xform_rcache_api::{rcache_bytes_cb, rcache_evict_one_cb, rcache_oldest_cb};
     let kind = ROOT_CACHE_KIND.get_or_init(|| {
         SyncCacheKind(crate::host::CCacheKind {
             name: c"transform_root".as_ptr(),
-            oldest: Some(o),
-            evict_one: Some(e),
+            oldest: Some(rcache_oldest_cb),
+            evict_one: Some(rcache_evict_one_cb),
             evict_all: None,
             counts: crate::host::input_ptr(&raw const ROOT_CACHE_COUNTS),
-            bytes: Some(b),
+            bytes: Some(rcache_bytes_cb),
             ctx: ptr::null_mut(),
         })
     });
@@ -170,7 +168,12 @@ pub unsafe fn sift_transform_has_preagg(rel: &HostRel) -> bool {
         found
     }
 }
-pub unsafe fn sift_transform_preagg_caps(rel: &HostRel, need_str_dicts: *mut bool, granule_only: *mut bool) {
+#[derive(Debug)]
+pub struct PreaggCaps {
+    pub need_str_dicts: bool,
+    pub granule_only: bool,
+}
+pub unsafe fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
     unsafe {
         let preagg_am = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_am();
         let heap = match sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
@@ -227,13 +230,12 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel, need_str_dicts: *mut boo
         if is_index {
             sift_pg_base::pg::externs::table_close(heap.cast(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
-        sift_pg_base::guard::write_opt(need_str_dicts, needs);
-        sift_pg_base::guard::write_opt(granule_only, found && gonly);
+        PreaggCaps { need_str_dicts: needs, granule_only: found && gonly }
     }
 }
-pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: &HostRel, store: *const CSiftF2Store) {
+pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: &HostRel, store: &CSiftF2Store) {
     unsafe {
-        if (*store).opts.vacuum_truncate {
+        if store.opts.vacuum_truncate {
             let _ = crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, false);
         }
         let m = sift_col_meta_read(rel.as_ptr());
@@ -261,7 +263,7 @@ pub unsafe fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, p
     }
 }
 pub unsafe fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
-    let mr = unsafe { sift_manifest_read_range(rel, ptr::null(), ptr::null()) };
+    let mr = unsafe { sift_manifest_read_range(rel) };
     #[cfg(feature = "testing")]
     crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| {
         if c.get() == 0 {
@@ -270,9 +272,9 @@ pub unsafe fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
     });
     mr
 }
-pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: *const CMaintClaim) -> CSiftManifestRead {
+pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: &CMaintClaim) -> CSiftManifestRead {
     unsafe {
-        if (*claim).part_id == 0 {
+        if claim.part_id == 0 {
             return sift_f2v_maint_read_all(rel);
         }
         let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
@@ -285,8 +287,8 @@ pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: *const CMaintClaim
         let vis = sift_test_manifest_dir_visits;
         let found = crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
             rel,
-            (*claim).part_id,
-            (*claim).part_key.raw.as_ptr(),
+            claim.part_id,
+            claim.part_key.raw.as_ptr(),
             entry.cast(),
         );
         #[cfg(feature = "testing")]
@@ -316,26 +318,16 @@ pub(crate) fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
     }
 }
 #[cfg(feature = "testing")]
-unsafe fn l0_bytes_rs(rel: &HostRel, e: *const CSiftPartitionEntry) -> u64 {
+unsafe fn l0_bytes_rs(rel: &HostRel, e: &CSiftPartitionEntry) -> u64 {
     unsafe {
-        let mut np: c_int = 0;
-        let parts = sift_manifest_read_parts(rel, e, &mut np);
-        let mut bytes = 0u64;
-        for d in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
-            if d.level == 0 {
-                bytes += d.nbytes;
-            }
-        }
-        if !parts.is_null() {
-            crate::c::sift_host_free(parts);
-        }
-        bytes
+        let parts = sift_manifest_read_parts(rel, e);
+        parts.as_deref().unwrap_or_default().iter().filter(|d| d.level == 0).map(|d| d.nbytes).sum()
     }
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_f2v_settle_log_before(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     l0_out: &mut u64,
     wal_out: &mut u64,
     fpi_out: &mut i64,
@@ -348,7 +340,7 @@ pub unsafe fn sift_f2v_settle_log_before(
 #[cfg(feature = "testing")]
 pub unsafe fn sift_f2v_settle_log_after(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     l0_before: u64,
     out_before: u64,
     out_after: u64,

@@ -86,11 +86,10 @@ pub(super) struct CGranIntervalIdx {
 }
 pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gcache_has_try, sift_f2s3_loc_hash_find_try,
-    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_open_try,
-    sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta,
-    sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
-    sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
-    sift_rs_f2_tid_dir_granules,
+    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
+    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try,
+    sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
+    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with_data(|s| s.by_loc.len() as i32)
@@ -332,7 +331,7 @@ pub unsafe fn locate_checked_packed_res(
     store: &sift_pg_table::types::CSiftF2Store,
     tid: u64,
     check: Option<&mut sift_pg_table::types::RowCheck<'_>>,
-    packed: Option<&mut sift_pg_table::leaf::CSiftF2PackedTry>,
+    packed: Option<&mut dyn sift_pg_table::leaf::PackedHit>,
     loc: &mut CSiftF2Loc,
     version: Option<&mut u64>,
 ) -> Result<bool, SiftError> {

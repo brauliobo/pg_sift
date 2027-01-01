@@ -343,7 +343,7 @@ pub struct CScopeKeyDecl {
 }
 /// C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CF2ScopeFuse {
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,

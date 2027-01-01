@@ -1,25 +1,22 @@
-use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_reset};
+use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftPartDesc, CSiftRows};
 use crate::f2::storage::compact::corr_row::{
-    sift_corr_row_attach_draft, sift_corr_row_capture_dead, sift_corr_row_diff_after_fold,
-    sift_corr_row_snapshot_before_fold,
+    capture_before_fold, sift_corr_row_attach_draft, sift_corr_row_diff_after_fold,
 };
 use crate::f2::storage::compact::epoch::{RowEpochs, part_flag};
 use crate::f2::storage::compact::fold_rows::fold_rows;
 use crate::f2::storage::compact::job::{AdoptedDicts, CompactJob, ReadGranule, opened};
-use crate::f2::storage::compact::runner::part_io::{
-    drop_empty_outputs, sift_compact_adopt_part_dicts, sift_compact_release_part,
-};
+use crate::f2::storage::compact::runner::part_io::drop_empty_outputs;
 use crate::f2::storage::compact::runner::pg_try::{
-    McxtOwnedGuard, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void, rowbuf_at_cap, rowbuf_elem_cap,
-    sift_f2c_compact_visit,
+    SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, rowbuf_at_cap, rowbuf_elem_cap, sift_f2c_compact_visit,
 };
 use crate::f2::storage::compact::runner::xform_lineage_api::{
-    sift_compact_granule_state_build, sift_compact_lineage_build_full, sift_transform_capture_inline_full,
+    build_lineage, sift_compact_granule_state_build, sift_transform_capture_inline_full,
     sift_transform_draft_capture_full,
 };
 use crate::f2::storage::compact::sink::*;
+use crate::f2::storage::compact::walk::sift_compact_filter_row;
 use crate::f2::storage::compact::walk::sift_compact_row_bytes_of;
 use crate::f2::storage::compact::xform::capture::Sources;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
@@ -32,20 +29,21 @@ use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
 use crate::f2::storage::root::stor::sift_f2d_compact_drop_cols_wide_try;
 use crate::guard::opt_slice_mut;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
-use sift_f2_compact::compact_exec::compute_granule_ends;
+
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
-use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
+use sift_pg_core::sys::root::extent::SiftExtVec;
 
 impl CompactJob<'_> {
     /// Writes `rows` as a part with the current memory context for what that needs.
     fn write_side(&mut self, rows: &mut RowBufGuard, at: FlushAt, flags: u32) -> Result<CSiftPartDesc, SiftError> {
         sift_f2c_compact_visit(35);
-        let (part_id, derived) = (self.part_id as u32, self.derived_ptr());
+        let (part_id, derived) =
+            (self.part_id as u32, self.derived.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast());
         let Self { rel, asked, inputs, outputs, res, fold, draft, plan, corr_buf, granules_preserved, merging, .. } =
             self;
         let merging = opened(merging)?;
@@ -56,7 +54,7 @@ impl CompactJob<'_> {
         let all_rows = nrows == plan.total_rows;
         let ninputs = inputs.len() as c_int;
         let ends = if all_rows && !at.reordered && ninputs > 1 {
-            pg_dup_slice(&compute_granule_ends(&inputs.descs().map(|d| d.nrows).collect::<Vec<_>>(), nrows))?
+            pg_dup_slice(&inputs.granule_ends(nrows))?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr())
         } else {
             ptr::null_mut()
         };
@@ -80,7 +78,7 @@ impl CompactJob<'_> {
         // SAFETY: the columns were made for the rows, and the strings stay until the part is written.
         let _strings = unsafe { dicts.finish(rows, opt_slice_mut(cols, ncols), res) };
         r.part_flags = flags;
-        r.adopt_dicts = merging.adopted.dicts();
+        r.adopt_dicts = merging.adopted.dicts.map_or(ptr::null(), |d| d.as_ptr().cast());
         r.adopt_str_dicts = !at.single_out;
         r.preagg_share = preagg.cast();
         r.derived = derived;
@@ -110,19 +108,14 @@ impl CompactJob<'_> {
             if traced {
                 match draft.as_deref_mut() {
                     None => {
-                        r.compact_lineage = sift_compact_lineage_build_full(
-                            rel,
-                            spec,
-                            sources,
-                            fold,
-                            whole_parts,
-                            false,
-                            nrows,
-                            &mut r.compact_lineage_len,
-                        );
+                        let lin = build_lineage(rel, spec, sources, fold, whole_parts, false, &[], nrows);
+                        if !lin.is_empty() {
+                            r.compact_lineage = lin.as_ptr().cast_mut().cast();
+                            r.compact_lineage_len = lin.len() as u64;
+                        }
                     }
                     Some(draft) if draft.inline_ok => {
-                        r.transform_event = sift_transform_capture_inline_full(
+                        let event = sift_transform_capture_inline_full(
                             draft,
                             cx,
                             rel,
@@ -133,13 +126,20 @@ impl CompactJob<'_> {
                             preserved,
                             part_gen,
                             nrows,
-                            &mut r.transform_event_len,
                         );
+                        if !event.is_empty() {
+                            r.transform_event = event.as_ptr().cast_mut().cast();
+                            r.transform_event_len = event.len() as u64;
+                        }
                     }
                     Some(_) => {}
                 }
                 if draft.is_some() || !r.compact_lineage.is_null() {
-                    r.granule_state = sift_compact_granule_state_build(rel, sources, fold, &mut r.granule_state_len);
+                    let gs = sift_compact_granule_state_build(rel, sources, fold);
+                    if !gs.is_empty() {
+                        r.granule_state = gs.as_ptr().cast_mut().cast();
+                        r.granule_state_len = gs.len() as u64;
+                    }
                 }
             }
             let raw_desc = crate::host::sift_part_write_rows(
@@ -152,7 +152,7 @@ impl CompactJob<'_> {
             );
             let desc: CSiftPartDesc = core::ptr::read((&raw const raw_desc).cast());
             if let Some(draft) = draft.as_deref_mut().filter(|d| traced && !d.populated) {
-                let _cx = PgMcxtGuard::switch(cx);
+                let _cx = PgMcxtGuard::switch(cx.as_ptr());
                 sift_transform_draft_capture_full(
                     draft,
                     rel,
@@ -164,7 +164,7 @@ impl CompactJob<'_> {
                     &desc,
                     nrows,
                 );
-                sift_corr_row_attach_draft(ptr::from_mut(draft).cast(), corr_buf);
+                sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_corr_row_attach_draft(draft, corr_buf));
             }
             desc
         })?;
@@ -251,16 +251,17 @@ impl SinkHost for PgCompact<'_> {
         let cx = merging.contexts.all();
         // SAFETY: the context of the merge is a live one.
         let scratch = pg_try(|| unsafe {
-            (crate::host::bindings().crt.sift_mem_allocset_exact_create)(cx, c"sift compact output".as_ptr())
+            (crate::host::bindings().crt.sift_mem_allocset_exact_create)(cx.as_ptr(), c"sift compact output".as_ptr())
         })?;
         // SAFETY: `scratch` is the owned memory context created above.
-        let scratch = unsafe { McxtOwnedGuard::new(scratch, false) };
+        let scratch =
+            unsafe { sift_pg_base::pg::PgMemCtx::from_owned(scratch) }.ok_or_else(crate::storage::common::oom_err)?;
         let (written, freed) = {
             // SAFETY: the guard keeps the context.
-            let _cx = unsafe { PgMcxtGuard::switch(scratch.cx()) };
+            let _cx = unsafe { PgMcxtGuard::switch(scratch.mcxt().as_ptr()) };
             let written = self.job.write_side(&mut rows, at, flags);
             // SAFETY: as above.
-            (written, unsafe { sift_f2c_mem_cx_allocated(scratch.cx(), true) })
+            (written, scratch.allocated())
         };
         drop(scratch);
         let desc = written?;
@@ -276,30 +277,39 @@ impl SinkHost for PgCompact<'_> {
     fn push_output(&mut self, adopt_dicts: bool) -> Result<(), SiftError> {
         let (rel, part_id) = (self.job.rel, self.job.part_id as u32);
         let merging = opened(&mut self.job.merging)?;
-        let (cx, pending) = (merging.contexts.all(), merging.pending);
+        let pending = merging.pending;
         if adopt_dicts && merging.adopted.is_none() {
             // SAFETY: the dictionaries are those of the part just written, kept until `end_sink`.
-            merging.adopted = pg_try(|| unsafe {
-                let mut own = ptr::null_mut();
-                let dicts = sift_compact_adopt_part_dicts(rel, &pending, part_id, cx, &mut own);
-                AdoptedDicts::new(dicts, own)
-            })?;
+            let _guard = merging.contexts.switch_to_all();
+            let (part, own) =
+                unsafe { crate::storage::build::compact_hooks::sift_compact_open_input(rel, &pending, part_id)? };
+            let dicts = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part)?;
+            merging.adopted = AdoptedDicts { dicts, cx: unsafe { own.into_raw().as_ref() } };
         }
-        // SAFETY: a merge begins without outputs, and only this function adds to them.
-        unsafe { self.job.outputs.push(cx, &mut merging.outputs_cap, pending) }
+        self.job.outputs.push(pending);
+        Ok(())
     }
     fn output_rows(&self, i: usize) -> u64 {
         self.job.outputs.as_slice()[i].nrows
     }
     fn join_outputs(&mut self, slots: &[usize]) -> Result<(), SiftError> {
-        let slots: Vec<c_int> = slots.iter().map(|&s| s as c_int).collect();
         let horizon = self.job.horizon_value();
         let CompactJob { rel, part_id, cut, asked, outputs, res, merging, .. } = &mut self.job;
         let spec = &opened(merging)?.spec;
-        let (out, slots, n) = (outputs.as_mut_slice().as_mut_ptr(), slots.as_ptr(), slots.len() as c_int);
-        // SAFETY: the slots are indexes of outputs.
         pg_try_void(|| unsafe {
-            sift_compact_join_outputs(rel, *part_id, out, slots, n, spec, *cut, asked.bounds_hold, horizon, *res);
+            sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+                crate::storage::build::delta_hooks::sift_f2d_compact_join_outputs_try(
+                    rel,
+                    *part_id,
+                    outputs.as_mut_slice(),
+                    slots,
+                    spec,
+                    cut,
+                    asked.bounds_hold,
+                    horizon,
+                    res,
+                )
+            })
         })
     }
     fn drop_empty_outputs(&mut self, from: usize) -> Result<(), SiftError> {
@@ -328,16 +338,14 @@ impl GranuleHost for PgCompact<'_> {
     }
     fn read_granule(&mut self, input: usize, g: u32) -> Result<i32, SiftError> {
         let (rel, inputs) = (self.job.rel, &self.job.inputs);
-        let (part, dir) = (inputs.part(input).0, inputs.dir(input));
+        let (input_part, dir) = (inputs.opened_part(input)?, inputs.dir(input));
+        let part = input_part.as_ptr().cast_mut();
         let desc = &dir[g as usize];
-        // SAFETY: the current context is that of the granule, which holds its bytes until the next one is read.
-        let bytes = unsafe { sift_f2d_alloc_huge(None, desc.data_len as usize, false)? }.cast::<c_char>();
-        // SAFETY: the input is open, and `desc` describes its granule `g`.
+        let bytes = read_granule(rel, input_part, g, desc)?.into_raw().cast();
         let read = pg_try(|| unsafe {
-            sift_part_read_granule_into(rel, part, g, ptr::null(), desc, bytes);
             let view = sift_granule_open_part(rel, part, bytes, desc.data_len, desc);
             let versions = sift_part_read_vers(rel.as_ptr(), part.cast(), dir.as_ptr().cast(), g);
-            ReadGranule::new(view, versions.cast())
+            ReadGranule::new(view, sift_pg_base::guard::opt_slice(versions.cast(), desc.nrows as usize))
         })?;
         let nrows = i32::from(read.nrows());
         opened(&mut self.job.merging)?.granule = read;
@@ -355,10 +363,10 @@ impl GranuleHost for PgCompact<'_> {
             sift_rowbuf_add_granule_mapped(
                 &mut probe,
                 granule.view(),
-                granule.versions().cast(),
+                granule.versions().first().map_or(ptr::null(), ptr::from_ref),
                 spec,
                 maps,
-                remap,
+                remap.map_or(ptr::null(), ptr::from_ref),
                 0,
                 nrows,
             );
@@ -374,8 +382,8 @@ impl GranuleHost for PgCompact<'_> {
         let merging = opened(merging)?;
         let (spec, granule, maps) = (&merging.spec, &merging.granule, merging.dicts.source(input));
         let (part_gen, remap, fold) = (inputs.desc(input).part_gen, inputs.remap(input), *fold);
-        let dead = if asked.keep_dead { ptr::null() } else { inputs.settled_table(input) };
-        let (ext, next) = released.variables();
+        let dead = if asked.keep_dead { &[] } else { inputs.settled_rows(input, g, r1 as u16) };
+
         let row0 = r0 as u32;
         let rows = {
             let _cx = merging.contexts.switch_to_all();
@@ -384,27 +392,34 @@ impl GranuleHost for PgCompact<'_> {
         };
         let rb = rows.as_ptr();
         // SAFETY: the granule is open and has the rows; the maps, columns and dead rows are those of its part.
-        let before = pg_try(|| unsafe {
-            let (view, versions) = (granule.view(), granule.versions().cast());
-            sift_rowbuf_add_granule_mapped(&mut *rb, view, versions, spec, maps, remap, r0, r1);
-            if let Some(remap) = remap.as_ref() {
+        let mut before = None;
+        pg_try_void(|| unsafe {
+            let (view, versions) = (granule.view(), granule.versions().first().map_or(ptr::null(), ptr::from_ref));
+            sift_rowbuf_add_granule_mapped(
+                &mut *rb,
+                view,
+                versions,
+                spec,
+                maps,
+                remap.map_or(ptr::null(), ptr::from_ref),
+                r0,
+                r1,
+            );
+            if let Some(remap) = remap {
                 sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
                     sift_f2d_compact_drop_cols_wide_try(rel, view, remap, r0, r1, released)
                 });
             }
-            if !asked.keep_dead {
-                sift_corr_row_capture_dead(corr_buf, rb, part_gen, g, row0, dead);
-            }
-            sift_corr_row_snapshot_before_fold(corr_buf, rb, part_gen, g, fold)
+            before = capture_before_fold(corr_buf, &*rb, part_gen, g, row0, dead, fold);
         })?;
         let rows = {
             let _cx = merging.contexts.switch_to_all();
             // SAFETY: the rows were made for the spec, and the list is that of the compaction.
-            unsafe { fold_rows(fold, (part_gen, g, row0), rows, spec, (ext, next))? }
+            unsafe { fold_rows(fold, (part_gen, g, row0), rows, spec, released)? }
         };
         let rb = rows.as_ptr();
         // SAFETY: as above.
-        pg_try_void(|| unsafe { sift_corr_row_diff_after_fold(corr_buf, before, rb, part_gen, g, row0, dead) })?;
+        unsafe { sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead) };
         let bytes = sift_compact_row_bytes_of(&rows);
         Ok((rows, bytes))
     }
@@ -417,32 +432,28 @@ impl GranuleHost for PgCompact<'_> {
         settled: Option<&mut [u64]>,
     ) -> Result<(), SiftError> {
         let CompactJob { rel, asked, inputs, released, res, horizon, fold_buf, merging, .. } = &mut self.job;
-        let (ext, next) = released.variables();
+
         let rb = rows.as_ptr();
         // SAFETY: the bitmaps have a bit for each row of the granule, and the list is that of the compaction.
-        let mut wide = SiftExtVec::default();
-        unsafe {
-            pg_try_void(|| {
-                let mut filter = CSiftCompactRowFilter {
-                    dead: inputs.settled_table(input).cast_mut().cast(),
-                    settled: settled.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr),
-                    part_gen: inputs.desc(input).part_gen,
-                    granule: g,
-                    row0: r0 as u32,
-                    hc: ptr::from_mut(*horizon).cast(),
-                    res: *res,
-                    rel: rel.as_ptr(),
-                    wide: &raw mut wide,
-                    fold_buf: fold_buf.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
-                    keep_dead: asked.keep_dead,
-                    _pad: [0; 7],
-                };
-                let _ = sift_rowbuf_drop_if(rb.cast(), Some(compact_filter_row_tramp), (&raw mut filter).cast());
-            })?;
-            if let Some(mut dst) = ReleaseExtents::from_raw(ext.cast(), next) {
-                dst.drain(wide.release_list())?;
-            }
-        }
+        let mut wide = pg_try(|| unsafe {
+            let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
+            let mut filter = CompactRowFilter {
+                dead: inputs.settled_rows(input, g, inputs.dir(input)[g as usize].nrows),
+                settled,
+                part_gen: inputs.desc(input).part_gen,
+                granule: g,
+                row0: r0 as u32,
+                hc: horizon,
+                res: *res,
+                rel,
+                wide: &mut wide,
+                fold_buf: fold_buf.as_deref_mut(),
+                keep_dead: asked.keep_dead,
+            };
+            sift_rowbuf_drop_if(&mut *rb, |rows, r| sift_compact_filter_row(rows, r, &mut filter));
+            wide
+        })?;
+        unsafe { released.release_list().drain(wide.release_list())? };
         opened(merging)?.order.read(input, rows.keys());
         Ok(())
     }
@@ -451,14 +462,14 @@ impl GranuleHost for PgCompact<'_> {
         merging.contexts.leave_granule();
         let cx = merging.contexts.granule();
         // SAFETY: the context of the granule is a live one.
-        let allocated = unsafe { sift_f2c_mem_cx_allocated(cx, false) };
+        let allocated = unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr(), false) };
         if last {
             // SAFETY: a stop point for tests.
             pg_try_void(|| unsafe { crate::storage::compact::runner::f2cv_op::sift_f2c_gate_rows() })?;
         }
         merging.granule = ReadGranule::none();
         // SAFETY: nothing refers to the granule any more.
-        unsafe { sift_f2d_mcxt_reset(cx) };
+        unsafe { sift_f2d_mcxt_reset(cx.as_ptr()) };
         (crate::host::bindings().crt.sift_mem_release_os)(allocated.saturating_sub(SIFT_MEM_INIT_BLOCK));
         self.job.inputs.set_read_up_to(input, g + 1);
         merging.order.set_done(input, last);
@@ -468,9 +479,7 @@ impl GranuleHost for PgCompact<'_> {
         let CompactJob { inputs, released, merging, .. } = &mut self.job;
         opened(merging)?.order.set_done(input, done);
         if done && !inputs.shared(input) {
-            let (part, (ext, next)) = (inputs.part(input).0, released.variables());
-            // SAFETY: the part is open, and all of its rows were read.
-            pg_try_void(|| unsafe { sift_compact_release_part(part, ext, next) })?;
+            unsafe { released.release_list() }.append(&inputs.opened_part(input)?.blocks())?;
         }
         Ok(())
     }

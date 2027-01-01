@@ -22,8 +22,7 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
 };
 use crate::f2::storage::l0::delvec::{
-    CChainStamp, CDvAppend, CDvStream, sift_r3_dv_image_merge, sift_r3_dv_prepare_delta, sift_r3_dv_stamp,
-    sift_r3_dv_write_streams_try,
+    CChainStamp, CDvAppend, merge_dv_image, sift_r3_dv_prepare_delta, sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
 };
 use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent};
@@ -40,11 +39,10 @@ use sift_pg_base::pg::{LockMode, PartLock};
 use std::collections::HashSet;
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
 use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL};
-pub(super) unsafe fn build_remapped_set(rm: *const CSiftCdRemapMap) -> HashSet<u64> {
+pub(super) unsafe fn build_remapped_set(rm: Option<&CSiftCdRemapMap>) -> HashSet<u64> {
     unsafe {
         let mut set = HashSet::new();
-        if !rm.is_null() {
-            let r = &*rm;
+        if let Some(r) = rm {
             for i in 0..r.n.max(0) as usize {
                 set.insert((*r.slot.add(i)).part_gen);
             }
@@ -91,8 +89,7 @@ pub(super) unsafe fn write_merged_dv(
         }
         let dv_gen = *dv_gen_cur;
         *dv_gen_cur += 1;
-        let (bytes, len) = sift_r3_dv_image_merge(hit.dead_rows, hit.marks, d.part_gen, dv_gen, hit.grows)?;
-        let stream = CDvStream { dv_gen, bytes, len, _pad: 0 };
+        let stream = merge_dv_image(hit.dead_rows, &hit.marks, d.part_gen, dv_gen, hit.grows)?;
         let mut next = *d;
         next.dv_blk = INVALID_BLOCK_NUMBER;
         sift_r3_dv_write_streams_try(rel, part_id, &[stream], &mut [&mut next], Some(guard))?;
@@ -273,14 +270,14 @@ pub(super) struct PartScanArgs<'a> {
 pub(super) unsafe fn try_prepare_dv_delta(
     d: &CSiftPartDesc,
     hit: &PartLocateHit<'_>,
-    dst_cx: *mut sift_abi::HostMemCtx,
+    dst_cx: &sift_abi::HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
     unsafe {
         if hit.marks.is_empty() || hit.unaborted || !dvd_part_takes(d) {
             return Ok(ptr::null_mut());
         }
         let image = hit.dead_rows.ok_or_else(|| SiftError::invariant("deletion vector missing for delta"))?;
-        sift_r3_dv_prepare_delta(d, image, hit.marks, dst_cx)
+        sift_r3_dv_prepare_delta(d, image, &hit.marks, dst_cx.as_ptr())
     }
 }
 unsafe fn scan_parts_until_budget<F>(

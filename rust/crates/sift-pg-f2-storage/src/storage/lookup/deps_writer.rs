@@ -69,10 +69,10 @@ fn emit_slot_append(
     let SlotAppendData { spool_bytes, rdep_fks, rdep_maps } = app;
     unsafe {
         for &fk in &rdep_fks {
-            sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
+            sift_rdep_add_i64(Some(rdep), SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
         }
         for &mh in &rdep_maps {
-            sift_rdep_add_hash(rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh, dst_g);
+            sift_rdep_add_hash(Some(rdep), SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64, mh, dst_g);
         }
     }
     drop(rdep_fks);
@@ -96,7 +96,7 @@ unsafe fn deps_replay_refs(
         let mut attr: *const DerivedStrHdr = ptr::null();
         unsafe {
             (crate::host::bindings().preagg.sift_gran_deps_add_fk)(gbuf, r.fk);
-            sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, r.fk, dst_slot);
+            sift_rdep_add_i64(Some(rdep), SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, r.fk, dst_slot);
             let Some(cache) = cache else { continue };
             if !(crate::host::bindings().preagg.sift_derived_cache_entity)(cache.as_ptr(), r.fk, (&raw mut attr).cast())
                 || attr.is_null()
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         };
         if !rdep.is_null() {
             for &cg in &cands {
-                sift_rdep_add_i64(rdep, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, cg);
+                sift_rdep_add_i64(rdep.as_mut(), SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0, cg);
             }
         }
         drop(cands);
