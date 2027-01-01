@@ -21,8 +21,8 @@ use crate::f2::storage::compact::xform::draft::{
 };
 use crate::f2::storage::compact::xform::ops::{c_out_to_rust, pg_dup_slice};
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformOutEntry;
-use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::guard::opt_slice;
+use crate::storage::compact::runner::xform_log_api::with_open_part;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -483,9 +483,9 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             if !oi.is_empty() && logged(d.part_gen) {
                 continue;
             }
-            let mut part = ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), d.header_blk, d.part_gen, 0, &mut part))?;
-            if let Some(mut ev) = sift_rs_xform_read_part_ev(rel, part)? {
+            if let Some(mut ev) =
+                with_open_part(rel, d.header_blk, d.part_gen, |part| sift_rs_xform_read_part_ev(rel, part))?
+            {
                 let mut dr = CSiftTransformDraft::default();
                 let tmp = CSiftTransformDraft {
                     populated: true,

@@ -1,7 +1,7 @@
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
+use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
-    sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::xform::root_cache::{
@@ -10,7 +10,7 @@ use crate::f2::storage::compact::xform::root_cache::{
     sift_rs_rcache_oldest, sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
 };
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
-use crate::f2::storage::part::base::api::sift_r3_part_blocks;
+use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 pub use crate::host::sift_cache_room;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
@@ -85,30 +85,15 @@ pub(crate) fn note_full_sort() {
     XFORM_FULL_SORTS.fetch_add(1, Ordering::Relaxed);
 }
 /* ---- Shared non-throwing Rust helpers for xform_log/gc/batch ---- */
-pub(crate) fn open_part_try(
+pub(crate) fn with_open_part<T>(
     rel: &HostRel,
     header_blk: u32,
     part_gen: u64,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
+    read: impl for<'a> FnOnce(PartViewRef<'a>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     let mut part = ptr::null_mut();
     unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, 0, &mut part)) }?;
-    Ok(part)
-}
-pub(crate) fn part_blocks_raw_try(
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<(*mut CExtent, c_int), SiftError> {
-    let (mut n, mut exts) = (0, ptr::null_mut());
-    unsafe { sift_r3_part_blocks(part, &mut n, &mut exts) }?;
-    Ok((exts, n))
-}
-pub(crate) fn read_sec_raw_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-) -> Result<(*mut c_void, u64), SiftError> {
-    let (mut len, mut raw) = (0u64, ptr::null_mut());
-    unsafe { sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw)) }?;
-    Ok((raw, len))
+    read(unsafe { open_part(part)? })
 }
 pub(crate) fn read_meta_dir_try(rel: &HostRel, meta_buf: &mut [u8; 512]) -> Result<(u64, u32, u32, u64), SiftError> {
     let mp = meta_buf.as_mut_ptr();
@@ -134,36 +119,34 @@ pub(crate) fn find_lineage_ref_try(
 }
 pub(crate) fn with_scratch_mcxt<T, F>(name: &core::ffi::CStr, f: F) -> Result<T, SiftError>
 where
-    F: FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
+    F: FnOnce(&HostMemCtx) -> Result<T, SiftError>,
 {
     unsafe {
         let caller = sift_f2d_current_mcxt();
         let cx = sift_f2d_mcxt_create(caller, name.as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = f(caller);
+        let res = f(&*caller);
         drop(_mcxt);
         sift_f2d_mcxt_delete(cx);
         res
     }
 }
-pub(crate) fn rcache_install_or_invalidate(rel: &HostRel, sref: &CSiftManifestScopeRef, raw: *mut u8, raw_len: u64) {
+pub(crate) fn rcache_install_or_invalidate(rel: &HostRel, sref: &CSiftManifestScopeRef, wire: &[u8]) {
     unsafe {
-        if !raw.is_null() {
+        if wire.is_empty() {
+            sift_transform_root_cache_invalidate(&rel.locator());
+        } else {
             let _ = rcache_install_try(
                 rel,
                 0,
                 INVALID_BLOCK_NUMBER,
                 sref,
-                raw.cast(),
-                raw_len,
+                wire.as_ptr(),
+                wire.len() as u64,
                 ptr::null(),
                 0,
                 ptr::null_mut(),
             );
-            pg_free(raw);
-        } else {
-            let loc = rel.locator();
-            sift_transform_root_cache_invalidate(&loc);
         }
     }
 }
@@ -430,12 +413,24 @@ pub(crate) unsafe fn read_root_try(rel: &HostRel, out: *mut CSiftTransformRootVi
             return Ok(false);
         }
         with_scratch_mcxt(c"sift transform root part", |caller| {
-            let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
-            let (raw, len) = read_sec_raw_try(rel.as_ptr(), part, SEC_TRANSFORM_EVENT)?;
-            let (ext, next) = part_blocks_raw_try(part)?;
-            let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
-            note_root_read();
-            rcache_install_try(rel, dir_gen, dir_blk, &sref, raw.cast(), len, ext, next, out)
+            with_open_part(rel, sref.header_blk, sref.meta_gen, |part| {
+                note_root_read();
+                let Some(section) = part.section(SEC_TRANSFORM_EVENT) else { return Ok(false) };
+                let raw = section.read(rel)?;
+                let ext = part.blocks();
+                let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller.as_ptr());
+                rcache_install_try(
+                    rel,
+                    dir_gen,
+                    dir_blk,
+                    &sref,
+                    raw.cast(),
+                    raw.len() as u64,
+                    ext.as_ptr(),
+                    ext.len() as c_int,
+                    out,
+                )
+            })
         })
     }
 }

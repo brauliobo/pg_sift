@@ -5,28 +5,28 @@ use crate::f2::storage::compact::xform::ops::{
     sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg, sift_rs_xform_source_gens,
     sift_rs_xform_to_scope_log,
 };
+use crate::host::SiftDerivedLedger;
+use crate::storage::abi::PartViewRef;
 use core::ffi::c_void;
-use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_transform_resolve_preagg(
     base_rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    p: PartViewRef<'_>,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(1);
-        let p = &*part;
         pg_result_out(base_rel.as_ptr().cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
-                p.hdr().part_gen,
-                p.header_blk,
-                p.hdr().ngranules,
-                p.hdr().nrows,
-                part.cast(),
-                previous,
+                p.part_gen(),
+                p.header_blk(),
+                p.ngranules(),
+                p.nrows(),
+                Some(p),
+                previous.cast::<SiftDerivedLedger>().as_ref(),
                 out,
                 ok,
             )
@@ -48,8 +48,8 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
                 d.header_blk,
                 d.ngranules,
                 d.nrows,
-                ptr::null(),
-                previous,
+                None,
+                previous.cast::<SiftDerivedLedger>().as_ref(),
                 out,
                 ok,
             )
@@ -63,8 +63,9 @@ pub unsafe fn sift_transform_source_gens(
 ) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(2);
-        let pgen = (*part).hdr().part_gen;
-        pg_result_out(base_rel.as_ptr().cast(), false, |ok| sift_rs_xform_source_gens(base_rel, part, pgen, gens, ok))
+        pg_result_out(base_rel.as_ptr(), false, |ok| {
+            sift_rs_xform_source_gens(base_rel, crate::storage::part::base::api::open_part(part)?, gens, ok)
+        })
     }
 }
 pub unsafe fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: *mut CSiftLineageLog) -> bool {
@@ -110,7 +111,7 @@ pub unsafe fn sift_transform_read_preagg_corrs(
         }
         let pgen = (*part).hdr().part_gen;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_read_preagg_corrs(base_rel.cast(), pgen, previous, out, ok)
+            sift_rs_xform_read_preagg_corrs(&*base_rel, pgen, previous.cast::<SiftDerivedLedger>().as_ref(), out, ok)
         })
     }
 }

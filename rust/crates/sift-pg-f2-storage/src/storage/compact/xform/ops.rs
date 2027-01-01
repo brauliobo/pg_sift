@@ -1,4 +1,5 @@
 use crate::f2::storage::common::compact_visit;
+use crate::storage::abi::PartViewRef;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{align_of, offset_of, size_of};
@@ -348,12 +349,12 @@ fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, S
         })
     }
 }
-struct PgResolveHost {
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    prev: *const c_void,
+struct PgResolveHost<'a> {
+    rel: &'a HostRel,
+    part: Option<PartViewRef<'a>>,
+    prev: Option<&'a SiftDerivedLedger>,
 }
-impl PgResolveHost {
+impl PgResolveHost<'_> {
     fn take_event(view: Option<CSiftTransformEventView>) -> Result<Option<XformEventData>, SiftError> {
         let Some(mut ev) = view else {
             return Ok(None);
@@ -363,17 +364,14 @@ impl PgResolveHost {
         res.map(Some)
     }
 }
-impl ResolveHost for PgResolveHost {
+impl ResolveHost for PgResolveHost<'_> {
     fn visit(&mut self, visit: CompactVisit) {
         compact_visit(visit);
     }
     fn read_cached_part_event(&mut self, part_gen: u64, header_blk: u32) -> Result<Option<XformEventData>, SiftError> {
-        unsafe {
-            let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
-                &*self.rel, part_gen, header_blk,
-            )?;
-            Self::take_event(view)
-        }
+        Self::take_event(crate::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
+            self.rel, part_gen, header_blk,
+        )?)
     }
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
         self.with_root(|_, rv_opt| {
@@ -392,7 +390,7 @@ impl ResolveHost for PgResolveHost {
         let mut rv = CSiftTransformRootView::default();
         let mut ok = false;
         unsafe {
-            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok))?;
+            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(self.rel.as_ptr(), &mut rv, &mut ok))?;
         }
         if !ok {
             return f(self, None);
@@ -406,23 +404,18 @@ impl ResolveHost for PgResolveHost {
         entry: &SiftTransformDirEntry,
         load_corrs: bool,
     ) -> Result<Option<XformEventData>, SiftError> {
-        read_xform_event_via_c(unsafe { &*self.rel }, entry, load_corrs)
+        read_xform_event_via_c(self.rel, entry, load_corrs)
     }
     fn read_part_event(&mut self) -> Result<Option<XformEventData>, SiftError> {
-        unsafe {
-            if self.part.is_null() {
-                return Ok(None);
-            }
-            let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(&*self.rel, self.part)?;
-            Self::take_event(view)
-        }
+        let Some(part) = self.part else { return Ok(None) };
+        Self::take_event(crate::storage::compact::xform::batch::sift_rs_xform_read_part_ev(self.rel, part)?)
     }
     fn ledger_has_src(&mut self, src_gen: u64) -> Result<bool, SiftError> {
-        if self.prev.is_null() {
-            return Ok(true);
-        }
+        let Some(prev) = self.prev else { return Ok(true) };
         let mut has = false;
-        unsafe { sift_pg_base::host_result!(sift_f2_pg_ledger_has_src_try(self.prev, src_gen, &mut has)) }?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2_pg_ledger_has_src_try(ptr::from_ref(prev).cast(), src_gen, &mut has))
+        }?;
         Ok(has)
     }
 }
@@ -433,8 +426,8 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     header_blk: u32,
     ngranules: u32,
     nrows: u64,
-    part: *const sift_abi::handles::SiftPart,
-    previous: *const c_void,
+    part: Option<PartViewRef<'_>>,
+    previous: Option<&SiftDerivedLedger>,
     out_view: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -443,14 +436,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             return Err(invalid_err("null resolve_preagg arg"));
         }
         *ok_out = false;
-        let cache_key = resolved_lineage_key(
-            base_rel,
-            part_gen,
-            header_blk,
-            ngranules,
-            nrows,
-            previous.cast::<SiftDerivedLedger>().as_ref(),
-        );
+        let cache_key = resolved_lineage_key(base_rel, part_gen, header_blk, ngranules, nrows, previous);
         let hit = RESOLVED_LINEAGE_CACHE.with(|c| {
             let cache = c.borrow();
             if let Some(entry) = cache.get(&cache_key) {
@@ -464,15 +450,15 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             *ok_out = true;
             return Ok(());
         }
-        let mut host = PgResolveHost { rel: base_rel.as_ptr().cast(), part: part.cast(), prev: previous };
+        let mut host = PgResolveHost { rel: base_rel, part, prev: previous };
         let Some(res) = resolve_preagg_chain(
             &mut host,
             part_gen,
             header_blk,
             ngranules,
             nrows,
-            !part.is_null(),
-            !previous.is_null(),
+            part.is_some(),
+            previous.is_some(),
         )?
         else {
             return Ok(());
@@ -498,8 +484,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
 }
 pub unsafe fn sift_rs_xform_source_gens(
     base_rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    part_gen: u64,
+    part: PartViewRef<'_>,
     gens_set: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -508,8 +493,8 @@ pub unsafe fn sift_rs_xform_source_gens(
             return Err(invalid_err("null source_gens ok_out"));
         }
         *ok_out = false;
-        let mut host = PgResolveHost { rel: base_rel.as_ptr().cast(), part, prev: ptr::null() };
-        let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
+        let mut host = PgResolveHost { rel: base_rel, part: Some(part), prev: None };
+        let Some(gens) = collect_source_gens_bfs(&mut host, part.part_gen())? else {
             return Ok(());
         };
         for g in gens {
@@ -530,7 +515,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         };
         *lo = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok = false;
-        let mut host = PgResolveHost { rel: rel.as_ptr(), part: ptr::null(), prev: ptr::null() };
+        let mut host = PgResolveHost { rel, part: None, prev: None };
         let Some(built) = build_scope_log_wire(&mut host)? else {
             return Ok(());
         };
@@ -591,7 +576,7 @@ pub unsafe fn sift_rs_xform_has_folded(
         return Err(invalid_err("null folded_out"));
     }
     let ret_slice = retired;
-    let mut host = PgResolveHost { rel: rel.as_ptr(), part: ptr::null(), prev: ptr::null() };
+    let mut host = PgResolveHost { rel, part: None, prev: None };
     let (folded, add_rows) = check_has_folded_events(&mut host, ret_slice, deltas_only, !rows_inout.is_null())?;
     unsafe {
         *folded_out = folded;
@@ -602,9 +587,9 @@ pub unsafe fn sift_rs_xform_has_folded(
     Ok(())
 }
 pub unsafe fn sift_rs_xform_read_preagg_corrs(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &HostRel,
     part_gen: u64,
-    previous: *const c_void,
+    previous: Option<&SiftDerivedLedger>,
     out: *mut CSiftTransformPreaggCorrs,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -614,8 +599,8 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
         }
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
-        let mut host = PgResolveHost { rel: base_rel.cast(), part: ptr::null(), prev: previous };
-        let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, !previous.is_null())? else {
+        let mut host = PgResolveHost { rel: base_rel, part: None, prev: previous };
+        let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, previous.is_some())? else {
             return Ok(());
         };
         let corrs_ptr = pg_dup_slice(&res.corrs)?;

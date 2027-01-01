@@ -13,9 +13,9 @@ use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use crate::storage::compact::runner::xform_rcache_api::{
-    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, open_part_try, parse_root_bytes_try,
-    part_blocks_raw_try, rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try,
-    read_meta_dir_try, read_root_try, read_sec_raw_try, with_scratch_mcxt,
+    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, parse_root_bytes_try,
+    rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try, read_meta_dir_try,
+    read_root_try, with_open_part, with_scratch_mcxt,
 };
 pub use crate::storage::compact::runner::xform_rcache_api::{sift_transform_read_root, sift_transform_root_free};
 use core::cell::Cell;
@@ -59,7 +59,9 @@ pub unsafe fn sift_transform_read_part_event(
                 return Err(crate::f2::storage::common::invalid_err("null read_part_ev arg"));
             }
             *out = FromZeros::new_zeroed();
-            if let Some(view) = sift_rs_xform_read_part_ev(rel, part)? {
+            if let Some(part) = crate::storage::abi::PartViewRef::from_ptr(part)
+                && let Some(view) = sift_rs_xform_read_part_ev(rel, part)?
+            {
                 *out = view;
                 *ok = true;
             }

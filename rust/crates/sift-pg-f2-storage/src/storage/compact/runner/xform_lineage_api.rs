@@ -217,6 +217,7 @@ pub unsafe fn sift_compact_lineage_read_for_ledger(
     unsafe {
         sift_xform_pg_visit(5);
         *out = FromZeros::new_zeroed();
+        let Some(part) = crate::storage::abi::PartViewRef::from_ptr(part) else { return false };
         if sift_transform_resolve_preagg(rel, part, previous, out) {
             if lineage_gmap_is_concat_c(out) {
                 (*out).hdr.flags |= u32::from(SIFT_CLNG_GRANULE_CONCAT);
