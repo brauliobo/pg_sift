@@ -1,11 +1,13 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::bm25_kern::{
-    SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs, bm25_simd_io, expand_scalar_rs,
-    for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs, tf_decode_scalar_rs, ub_accum_slot,
+    SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs,
+    bm25_simd_io, expand_scalar_rs, for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs,
+    tf_decode_scalar_rs, ub_accum_slot,
 };
 use crate::seg_abi::OffsetMask;
 use core::arch::aarch64::*;
 use core::ffi::c_int;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 bm25_simd_io! {
     load "neon" load_u8x8([u8; 8]) -> uint8x8_t = vld1_u8;
@@ -47,7 +49,10 @@ fn lanes4_neon(k: u32) -> uint32x4_t {
 #[target_feature(enable = "neon")]
 unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     const WEIGHT: [u8; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
-    let (c_pages, sc_pages) = unsafe { prune_gt_slices(cand, scores, npages) };
+    let np = npages.max(0) as usize;
+    let (c_pages, sc_pages) = unsafe {
+        prune_gt_slices(opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS), opt_slice(scores, np * SIFT_KERN_SLOTS))
+    };
     let (th, wt, mut n) = (vdupq_n_f32(thr), load_u8x8(&WEIGHT), 0i32);
     for (c_pg, sc_pg) in c_pages.iter_mut().zip(sc_pages) {
         let sc_b = sc_pg.as_chunks::<8>().0;
@@ -74,7 +79,14 @@ unsafe extern "C" fn prune_gt_neon(cand: *mut u64, scores: *const f32, npages: c
 #[inline(never)]
 #[target_feature(enable = "neon")]
 unsafe extern "C" fn max_merge_neon(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
-    let (sc_pages, oth_pages, m_pages) = unsafe { max_merge_slices(scores, other, mask, npages) };
+    let np = npages.max(0) as usize;
+    let (sc_pages, oth_pages, m_pages) = unsafe {
+        max_merge_slices(
+            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
+            opt_slice(other, np * SIFT_KERN_SLOTS),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+        )
+    };
     for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
         let (sc_b, oth_b) = (sc_pg.as_chunks_mut::<8>().0, oth_pg.as_chunks::<8>().0);
         let mut nz = bytes_nz_neon(m_pg);
@@ -99,12 +111,13 @@ unsafe extern "C" fn knorm_neon(
     bm: *const SiftBm25,
 ) {
     unsafe {
+        let np = npages.max(0) as usize;
+        let rows = opt_slice(dl, np);
         for_each_knorm_byte(
-            knorm,
-            dl,
-            mask,
-            npages,
-            bm,
+            opt_slice_mut(knorm, np * SIFT_KERN_SLOTS),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+            &*bm,
+            |page, len| opt_slice(rows[page], len),
             |pm| bytes_nz_neon(pm),
             |kp, row, s, k, c0, c1| {
                 let (vc0, vc1) = (vdupq_n_f32(c0), vdupq_n_f32(c1));

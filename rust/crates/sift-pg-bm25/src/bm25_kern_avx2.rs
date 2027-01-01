@@ -1,13 +1,13 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SiftAttrCodes, SiftBm25, SiftBm25Kernels,
+    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftAttrCodes, SiftBm25, SiftBm25Kernels,
     attr_mask_scalar_rs, block_sel_slices, bm25_simd_io, call_expand, expand_scalar_rs, for_each_knorm_byte,
     max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
 };
 use crate::seg_abi::OffsetMask;
 use core::arch::x86_64::*;
 use core::ffi::c_int;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 tf_decode_slot!(
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -49,7 +49,15 @@ unsafe extern "C" fn bm25_sel_avx2(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe { block_sel_slices(scores, mask, cand, knorm, npages) };
+    let np = npages.max(0) as usize;
+    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe {
+        block_sel_slices(
+            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+            opt_slice(cand, np * SIFT_OFFMASK_WORDS),
+            opt_slice(knorm, np * SIFT_KERN_SLOTS),
+        )
+    };
     let (vw, one) = (_mm256_set1_ps(w), _mm256_set1_ps(1.0));
     let mut r = 0usize;
     for (((sc_pg, kn_pg), m_pg), c_pg) in sc_pages.iter_mut().zip(kn_pages).zip(m_pages).zip(c_pages) {
@@ -85,7 +93,13 @@ unsafe extern "C" fn bm25_sel_avx2(
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn prune_gt_avx2(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
-    let (c_pages, sc_pages) = unsafe { prune_gt_slices(cand, scores, npages) };
+    let np = npages.max(0) as usize;
+    let (c_pages, sc_pages) = unsafe {
+        prune_gt_slices(
+            opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS),
+            opt_slice(scores, np * SIFT_KERN_SLOTS),
+        )
+    };
     let th = _mm256_set1_ps(thr);
     let mut n = 0i32;
     for (c_pg, sc_pg) in c_pages.iter_mut().zip(sc_pages) {
@@ -131,12 +145,13 @@ unsafe extern "C" fn knorm_avx2(
     bm: *const SiftBm25,
 ) {
     unsafe {
+        let np = npages.max(0) as usize;
+        let rows = opt_slice(dl, np);
         for_each_knorm_byte(
-            knorm,
-            dl,
-            mask,
-            npages,
-            bm,
+            opt_slice_mut(knorm, np * SIFT_KERN_SLOTS),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+            &*bm,
+            |page, len| opt_slice(rows[page], len),
             |pm| bytes_nz_avx2(pm),
             |kp, row, s, k, c0, c1| {
                 let f = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(dl8_avx2(row, s, k)));
@@ -150,7 +165,14 @@ unsafe extern "C" fn knorm_avx2(
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn max_merge_avx2(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
-    let (sc_pages, oth_pages, m_pages) = unsafe { max_merge_slices(scores, other, mask, npages) };
+    let np = npages.max(0) as usize;
+    let (sc_pages, oth_pages, m_pages) = unsafe {
+        max_merge_slices(
+            opt_slice_mut(scores, np * SIFT_KERN_SLOTS),
+            opt_slice(other, np * SIFT_KERN_SLOTS),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+        )
+    };
     for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
         let (sc_b, oth_b) = (sc_pg.as_chunks_mut::<8>().0, oth_pg.as_chunks::<8>().0);
         let mut nz = bytes_nz_avx2(m_pg);
@@ -177,7 +199,16 @@ unsafe extern "C" fn select_gt_avx2(
     npages: c_int,
     theta: f32,
 ) -> c_int {
-    let (slot, vals, sc_pages, m_pages) = unsafe { select_gt_slices(slot, vals, scores, mask, npages) };
+    let np = npages.max(0) as usize;
+    let slots = np * SIFT_KERN_SLOTS;
+    let (slot, vals, sc_pages, m_pages) = unsafe {
+        select_gt_slices(
+            opt_slice_mut(slot, slots),
+            opt_slice_mut(vals, slots),
+            opt_slice(scores, slots),
+            opt_slice(mask, np * SIFT_OFFMASK_WORDS),
+        )
+    };
     let th = _mm256_set1_ps(theta);
     let mut n = 0usize;
     for (p, (sc_pg, m_pg)) in sc_pages.iter().zip(m_pages).enumerate() {
@@ -214,7 +245,19 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
     pos: u32,
     nwords: c_int,
 ) -> c_int {
-    unsafe { call_expand(out, mask, base, rankbits, pos, nwords, |o, inp| sift_simd::bm25::expand_pdep_avx2(o, inp)) }
+    let nw = nwords.max(0) as usize;
+    let total: u32 = unsafe { opt_slice(base, nw) }.iter().map(|b| b.count_ones()).sum();
+    let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
+    unsafe {
+        call_expand(
+            opt_slice_mut(out, nw),
+            opt_slice(mask, nw),
+            opt_slice(base, nw),
+            opt_slice(rankbits, rb),
+            pos,
+            |o, inp| sift_simd::bm25::expand_pdep_avx2(o, inp),
+        )
+    }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]

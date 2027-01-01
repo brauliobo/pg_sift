@@ -2,7 +2,6 @@ pub use crate::bitmap_abi::SiftBm25;
 #[cfg(not(feature = "simd-none"))]
 use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
-use core::ptr;
 pub(crate) use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_simd::bm25::TfPosition;
 pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
@@ -148,27 +147,23 @@ pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
     table
 };
 #[inline(always)]
-pub(crate) unsafe fn ld64(p: *const u8) -> u64 {
-    unsafe { ptr::read_unaligned(p.cast::<u64>()) }
+pub(crate) fn ld64(p: &[u8]) -> u64 {
+    u64::from_le_bytes(p[..8].try_into().unwrap())
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
-pub(crate) unsafe fn block_sel_slices<'a>(
-    scores: *mut f32,
-    mask: *const u64,
-    cand: *const u64,
-    knorm: *const f32,
-    npages: c_int,
+pub(crate) fn block_sel_slices<'a>(
+    scores: &'a mut [f32],
+    mask: &'a [u64],
+    cand: &'a [u64],
+    knorm: &'a [f32],
 ) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask], &'a [OffsetMask]) {
-    let np = npages.max(0) as usize;
-    unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0,
-            sift_pg_base::guard::opt_slice(knorm, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
-            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
-            sift_pg_base::guard::opt_slice(cand, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
-        )
-    }
+    (
+        scores.as_chunks_mut::<SIFT_KERN_SLOTS>().0,
+        knorm.as_chunks::<SIFT_KERN_SLOTS>().0,
+        mask.as_chunks::<SIFT_OFFMASK_WORDS>().0,
+        cand.as_chunks::<SIFT_OFFMASK_WORDS>().0,
+    )
 }
 #[cfg(not(feature = "simd-none"))]
 macro_rules! bm25_simd_io {
@@ -204,55 +199,34 @@ macro_rules! ub_accum_slot {
 pub(crate) use ub_accum_slot;
 #[cfg(not(feature = "simd-none"))]
 #[inline(always)]
-pub(crate) unsafe fn prune_gt_slices<'a>(
-    cand: *mut u64,
-    scores: *const f32,
-    npages: c_int,
+pub(crate) fn prune_gt_slices<'a>(
+    cand: &'a mut [u64],
+    scores: &'a [f32],
 ) -> (&'a mut [OffsetMask], &'a [[f32; SIFT_KERN_SLOTS]]) {
-    let np = npages.max(0) as usize;
-    unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS).as_chunks_mut::<SIFT_OFFMASK_WORDS>().0,
-            sift_pg_base::guard::opt_slice(scores, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
-        )
-    }
+    (cand.as_chunks_mut::<SIFT_OFFMASK_WORDS>().0, scores.as_chunks::<SIFT_KERN_SLOTS>().0)
 }
 #[cfg(not(feature = "simd-none"))]
 #[inline(always)]
-pub(crate) unsafe fn max_merge_slices<'a>(
-    scores: *mut f32,
-    other: *const f32,
-    mask: *const u64,
-    npages: c_int,
+pub(crate) fn max_merge_slices<'a>(
+    scores: &'a mut [f32],
+    other: &'a [f32],
+    mask: &'a [u64],
 ) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
-    let np = npages.max(0) as usize;
-    unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0,
-            sift_pg_base::guard::opt_slice(other, np * SIFT_KERN_SLOTS).as_chunks::<SIFT_KERN_SLOTS>().0,
-            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
-        )
-    }
+    (
+        scores.as_chunks_mut::<SIFT_KERN_SLOTS>().0,
+        other.as_chunks::<SIFT_KERN_SLOTS>().0,
+        mask.as_chunks::<SIFT_OFFMASK_WORDS>().0,
+    )
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
-pub(crate) unsafe fn select_gt_slices<'a>(
-    slot: *mut u16,
-    vals: *mut f32,
-    scores: *const f32,
-    mask: *const u64,
-    npages: c_int,
+pub(crate) fn select_gt_slices<'a>(
+    slot: &'a mut [u16],
+    vals: &'a mut [f32],
+    scores: &'a [f32],
+    mask: &'a [u64],
 ) -> (&'a mut [u16], &'a mut [f32], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
-    let np = npages.max(0) as usize;
-    let slots = np * SIFT_KERN_SLOTS;
-    unsafe {
-        (
-            sift_pg_base::guard::opt_slice_mut(slot, slots),
-            sift_pg_base::guard::opt_slice_mut(vals, slots),
-            sift_pg_base::guard::opt_slice(scores, slots).as_chunks::<SIFT_KERN_SLOTS>().0,
-            sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0,
-        )
-    }
+    (slot, vals, scores.as_chunks::<SIFT_KERN_SLOTS>().0, mask.as_chunks::<SIFT_OFFMASK_WORDS>().0)
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
@@ -267,66 +241,50 @@ pub(crate) fn select_gt_tail(slot: &mut [u16], vals: &mut [f32], n: &mut usize, 
 }
 #[cfg(not(feature = "simd-none"))]
 #[inline(always)]
-pub(crate) unsafe fn for_each_knorm_byte(
-    knorm: *mut f32,
-    dl: *const *const u16,
-    mask: *const u64,
-    npages: c_int,
-    bm: *const SiftBm25,
+pub(crate) fn for_each_knorm_byte<'a>(
+    knorm: &'a mut [f32],
+    mask: &'a [u64],
+    bm: &SiftBm25,
+    mut row_at: impl FnMut(usize, usize) -> &'a [u16],
     mut bytes_nz: impl FnMut(&OffsetMask) -> u64,
     mut on_byte: impl FnMut(&mut [f32; 8], &[u16], usize, u32, f32, f32),
 ) {
-    let np = npages.max(0) as usize;
-    unsafe {
-        let (c0, c1) = ((*bm).c0, (*bm).c1);
-        let kn_pages =
-            sift_pg_base::guard::opt_slice_mut(knorm, np * SIFT_KERN_SLOTS).as_chunks_mut::<SIFT_KERN_SLOTS>().0;
-        let m_pages = sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS).as_chunks::<SIFT_OFFMASK_WORDS>().0;
-        let dl_ptrs = sift_pg_base::guard::opt_slice(dl, np);
-        for ((kp, pm), &row_ptr) in kn_pages.iter_mut().zip(m_pages).zip(dl_ptrs) {
-            let mut nz = bytes_nz(pm);
-            if nz == 0 {
-                continue;
-            }
-            let hb = 63 - nz.leading_zeros() as usize;
-            let last = hb * 8 + 31 - (((pm[hb >> 3] >> ((hb & 7) * 8)) & 0xFF) as u32).leading_zeros() as usize;
-            let row = sift_pg_base::guard::opt_slice(row_ptr, last + 1);
-            let kp_b = kp.as_chunks_mut::<8>().0;
-            while nz != 0 {
-                let b = (nz.trailing_zeros() as usize) & 63;
-                let k = ((pm[b >> 3] >> ((b * 8) & 63)) & 0xFF) as u32;
-                on_byte(&mut kp_b[b], row, b * 8, k, c0, c1);
-                nz &= nz - 1;
-            }
+    let (c0, c1) = (bm.c0, bm.c1);
+    let kn_pages = knorm.as_chunks_mut::<SIFT_KERN_SLOTS>().0;
+    let m_pages = mask.as_chunks::<SIFT_OFFMASK_WORDS>().0;
+    for (page, (kp, pm)) in kn_pages.iter_mut().zip(m_pages).enumerate() {
+        let mut nz = bytes_nz(pm);
+        if nz == 0 {
+            continue;
+        }
+        let hb = 63 - nz.leading_zeros() as usize;
+        let last = hb * 8 + 31 - (((pm[hb >> 3] >> ((hb & 7) * 8)) & 0xFF) as u32).leading_zeros() as usize;
+        let row = row_at(page, last + 1);
+        let kp_b = kp.as_chunks_mut::<8>().0;
+        while nz != 0 {
+            let b = (nz.trailing_zeros() as usize) & 63;
+            let k = ((pm[b >> 3] >> ((b * 8) & 63)) & 0xFF) as u32;
+            on_byte(&mut kp_b[b], row, b * 8, k, c0, c1);
+            nz &= nz - 1;
         }
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn call_expand(
-    dst: *mut u64,
-    mask: *const u64,
-    base: *const u64,
-    rankbits: *const u64,
+pub(crate) fn call_expand(
+    dst: &mut [u64],
+    mask: &[u64],
+    base: &[u64],
+    rankbits: &[u64],
     pos: u32,
-    nwords: c_int,
     f: impl FnOnce(&mut [u64], &sift_simd::bm25::ExpandPdep<'_>) -> u32,
 ) -> c_int {
-    let nw = nwords.max(0) as usize;
-    if nw == 0 {
+    if dst.is_empty() {
         return 0;
     }
-    unsafe {
-        let base_s = sift_pg_base::guard::opt_slice(base, nw);
-        let total: u32 = base_s.iter().map(|b| b.count_ones()).sum();
-        let rb_words = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
-        let input = sift_simd::bm25::ExpandPdep {
-            mask: sift_pg_base::guard::opt_slice(mask, nw),
-            base: base_s,
-            rankbits: sift_pg_base::guard::opt_slice(rankbits, rb_words),
-            pos,
-        };
-        f(sift_pg_base::guard::opt_slice_mut(dst, nw), &input) as i32
-    }
+    let total: u32 = base.iter().map(|b| b.count_ones()).sum();
+    let rb_words = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
+    let input = sift_simd::bm25::ExpandPdep { mask, base, rankbits: &rankbits[..rb_words.min(rankbits.len())], pos };
+    f(dst, &input) as i32
 }
 #[inline(always)]
 pub(crate) fn bm25_one(w: f32, tf: u8, knorm: f32) -> f32 {
@@ -341,7 +299,19 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
     pos: u32,
     nwords: c_int,
 ) -> c_int {
-    unsafe { call_expand(out, mask, base, rankbits, pos, nwords, sift_simd::bm25::expand_pdep_scalar) }
+    let nw = nwords.max(0) as usize;
+    let total: u32 = unsafe { sift_pg_base::guard::opt_slice(base, nw) }.iter().map(|b| b.count_ones()).sum();
+    let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
+    unsafe {
+        call_expand(
+            sift_pg_base::guard::opt_slice_mut(out, nw),
+            sift_pg_base::guard::opt_slice(mask, nw),
+            sift_pg_base::guard::opt_slice(base, nw),
+            sift_pg_base::guard::opt_slice(rankbits, rb),
+            pos,
+            sift_simd::bm25::expand_pdep_scalar,
+        )
+    }
 }
 pub(crate) unsafe extern "C" fn knorm_scalar_rs(
     knorm: *mut f32,
@@ -489,7 +459,7 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
             let mut pass = !0u64;
             for i in 0..64.min(nslots_u - w * 64) {
                 let bit = ((w * 64 + i) as u64) * u64::from(wbits);
-                let raw = ld64(row.add((bit >> 3) as usize));
+                let raw = ld64(sift_pg_base::guard::opt_slice(row.add((bit >> 3) as usize), 8));
                 let code = (raw >> (bit & 7)) & lim;
                 let ok = if !codes.table.is_null() {
                     *codes.table.add(code.min(codes.unk) as usize) != 0
