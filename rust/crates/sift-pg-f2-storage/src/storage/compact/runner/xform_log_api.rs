@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_transform_has_preagg, sift_xform_pg_has_scope_dep};
 unsafe fn has_derived_dependents(rel: &sift_abi::HostRel) -> bool {
-    unsafe { sift_transform_has_preagg(rel.as_ptr()) || sift_xform_pg_has_scope_dep(rel) }
+    unsafe { sift_transform_has_preagg(rel) || sift_xform_pg_has_scope_dep(rel) }
 }
 pub unsafe fn sift_transform_dep_hint_begin(rel: &sift_abi::HostRel) {
     let (val, oid) = unsafe { (has_derived_dependents(rel), rel.oid()) };
@@ -45,9 +45,7 @@ pub fn sift_transform_dep_hint_end() {
     DEP_HINT_VAL.with(|c| c.set(false));
 }
 pub unsafe fn sift_transform_needed(rel: &sift_abi::HostRel) -> bool {
-    unsafe {
-        sift_transform_has_preagg(rel.as_ptr()) || (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr())
-    }
+    unsafe { sift_transform_has_preagg(rel) || (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr()) }
 }
 pub unsafe fn sift_transform_read_part_event(
     rel: &sift_abi::HostRel,
@@ -139,14 +137,14 @@ pub unsafe fn sift_transform_max_seq_at_version(rel: &sift_abi::HostRel, max_man
 /// # Safety
 /// `rel` is open and locked for writing.
 pub unsafe fn sift_transform_prune(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     named: &[u64],
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
 ) -> Result<(), SiftError> {
     sift_xform_pg_visit(21);
     // SAFETY: the caller upholds the same contract.
-    unsafe { sift_rs_xform_prune_full(&*rel, named, min_preagg_version, min_corr_ack_seq) }
+    unsafe { sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq) }
 }
 pub unsafe extern "C" fn sift_transform_move_event(
     rel: *mut sift_abi::HostRel,

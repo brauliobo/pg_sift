@@ -182,7 +182,7 @@ pub struct CSiftHybridCtx<'a> {
     pub derived_cubes: *const c_void,
     pub has_tstride: bool,
     pub any_tid_hash: bool,
-    pub fold: *mut c_void,
+    pub fold: crate::storage::compact::CompactFold,
     pub fold_release: *mut c_void,
     pub nfold_release: c_int,
     pub wide: sift_pg_core::sys::root::extent::SiftExtVec,

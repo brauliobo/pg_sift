@@ -22,7 +22,8 @@ use sift_pg_table::types::CSiftF2Rel;
 
 pub use self::am::{CIndexBuildResult, sift_f2_ambuild, sift_f2_ambuildempty, sift_f2_forget_file};
 pub use self::outs::Outs;
-pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
+pub(super) use self::run::ScanRow;
+pub(super) use self::sample::BuildSample;
 pub use self::sample::{CColSample, sample_plan};
 use super::pg::build::{
     sift_r3_bld_derived_view_end, sift_r3_bld_f2_rel_try, sift_r3_bld_manifest_commit_try,
@@ -98,7 +99,7 @@ pub struct Build {
     written: Vec<CPartDesc>,
     pub budget: usize,
     pub count: u64,
-    tick: u32,
+    tick: crate::manifest::prog_vm_rt::CSiftF2RowTicker,
     pub participants: c_int,
     unique: Option<KeySort<'static>>,
     pub hand: Option<Hand>,
@@ -112,7 +113,7 @@ pub struct Build {
     pub stage: Option<BuildStage>,
     /// Whether a part is small enough to be packed with others.
     pub tiny: bool,
-    pub fuse: *mut c_void,
+    pub fuse: *mut sift_abi::handles::SiftF2ScopeFuse,
     pub scopes_fused: u32,
     pub parts_written: c_int,
     pub stats: Box<[AtomicU64; 15]>,
@@ -122,7 +123,7 @@ pub struct Build {
 impl Build {
     /// # Safety
     /// The relations must be open for as long as the build, in whose current memory context it allocates.
-    pub unsafe fn begin(heap: *mut HostRel, index: *mut HostRel, participants: c_int) -> Result<Self, SiftError> {
+    pub unsafe fn begin(heap: &HostRel, index: &HostRel, participants: c_int) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it.
         let (cx, rel): (_, &'static CSiftF2Rel) =
             unsafe { (sift_r3_mcxt_current(), &*sift_r3_bld_f2_rel_try(index).cast()) };
@@ -136,8 +137,8 @@ impl Build {
         };
         let first = CBuildRange { lo: [0; SIFT_BOUND_BYTES], id: 1 };
         let mut build = Self {
-            heap,
-            index,
+            heap: heap.as_ptr(),
+            index: index.as_ptr(),
             rel,
             derived,
             rows: new_rows(&rel.spec)?,
@@ -150,7 +151,7 @@ impl Build {
             written: Vec::with_capacity(SIFT_PARTLIST_CAP),
             budget: 0,
             count: 0,
-            tick: 0,
+            tick: crate::manifest::prog_vm_rt::CSiftF2RowTicker { pending: 0 },
             participants,
             unique: None,
             hand: None,
@@ -209,7 +210,7 @@ impl Build {
             self.outs = Some(Outs::own(self.ranges.len())?);
         }
         // SAFETY: the relation is open for as long as the build, which owns the context; the caller promises the rest.
-        self.stage = Some(unsafe { BuildStage::new((self.index, self.f()), plan, shared, stats, self.cx)? });
+        self.stage = Some(unsafe { BuildStage::new((&*self.index, self.f()), plan, shared, stats, self.cx)? });
         // SAFETY: `close` takes them back.
         unsafe { sift_r3_st_stats_set_cur(stats.cast()) };
         Ok(())
@@ -240,7 +241,7 @@ impl Build {
             }
         }
         // SAFETY: the index is open.
-        unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) }
+        unsafe { sift_r3_bld_manifest_new_gen_try(&*self.index, 1) }
     }
 
     /// The generation for the next part of `range`.
@@ -251,7 +252,7 @@ impl Build {
         self.gens_taken.resize(self.ranges.len(), false);
         if core::mem::replace(&mut self.gens_taken[range], true) {
             // SAFETY: the index is open.
-            return unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) };
+            return unsafe { sift_r3_bld_manifest_new_gen_try(&*self.index, 1) };
         }
         Ok(gens.first + range as u64)
     }
@@ -269,7 +270,7 @@ impl Build {
             ..CManifestEdit::new_zeroed()
         };
         // SAFETY: the index is open, and the edit points to live parts.
-        unsafe { sift_r3_bld_manifest_commit_try(self.index, &edit) }
+        unsafe { sift_r3_bld_manifest_commit_try(&*self.index, &edit) }
     }
 
     /// Marks rows of the parts of `range` as deleted.
@@ -280,7 +281,7 @@ impl Build {
         let (count, spec) = (ended.len() as c_int, &self.rel.spec);
         let mut blk = 0;
         // SAFETY: the index is open.
-        unsafe { sift_r3_del_route(self.index, range.id, range.lo.as_ptr(), ended.as_ptr(), count, spec, &mut blk) }
+        unsafe { sift_r3_del_route(&*self.index, range.id, range.lo.as_ptr(), ended.as_ptr(), count, spec, &mut blk) }
     }
 
     /// Commits the parts written so far, and what the heap has deleted from them when the run is complete.

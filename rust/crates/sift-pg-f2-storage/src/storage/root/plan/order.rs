@@ -78,25 +78,21 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         });
     }
 }
-pub unsafe extern "C" fn sift_col_sample_collect(heap: *mut HostRel, sample: *mut CSiftColSample, budget: usize) {
+pub unsafe fn sift_col_sample_collect(heap: &HostRel, sample: *mut CSiftColSample, budget: usize) {
     unsafe {
-        pg_rs_call(heap, |eb| sift_f2s3_order_collect_try(heap, sample, budget, eb));
+        pg_rs_call(heap.as_ptr(), |eb| sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget, eb));
     }
 }
-pub unsafe extern "C" fn sift_f2_resolve_auto(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    sample: *const CSiftColSample,
-) -> u32 {
+pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: *const CSiftColSample) -> u32 {
     unsafe {
-        pg_rs_call_out(index, 0u32, |out, eb| {
+        pg_rs_call_out(index.as_ptr(), 0u32, |out, eb| {
             run_ffi(eb, || {
-                let prelude = order_auto_prelude(&*heap, &*index, &*sample)?;
+                let prelude = order_auto_prelude(heap, index, &*sample)?;
                 let paths_pending = prelude.paths_pending;
                 let mut deferred = false;
                 if prelude.pending {
                     let mut cands = [CAutoCandInfo::default(); 32];
-                    let nc = order_cands(&*heap, &*index, &mut cands)?;
+                    let nc = order_cands(heap, index, &mut cands)?;
                     let ncu = usize::try_from(nc).unwrap_or(0);
                     let rows = u32::try_from((*sample).nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
                     let mut sum = Vec::with_capacity(ncu);
@@ -106,7 +102,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                         let mut vals = vec![0i64; total];
                         let mut nulls = vec![true; total];
                         sift_pg_base::host_result!(sift_f2s3_order_sample_vals_try(
-                            heap,
+                            heap.as_ptr(),
                             sample,
                             hatts.as_ptr(),
                             nc,
@@ -160,8 +156,8 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                         let e_hatt = if ent >= 0 { cands[ent as usize].hatt } else { 0 };
                         let t_hatt = if tm >= 0 { cands[tm as usize].hatt } else { 0 };
                         sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_set_key_order(
-                            heap,
-                            index.cast(),
+                            heap.as_ptr(),
+                            index.as_ptr().cast(),
                             e_hatt,
                             t_hatt,
                         ))?;

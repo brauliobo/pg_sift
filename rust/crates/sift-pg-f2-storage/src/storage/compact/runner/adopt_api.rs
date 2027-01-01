@@ -16,6 +16,7 @@ use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_dv_walk
 use crate::f2::storage::l0::delvec::{CDvGran, CDvMark, CDvWalk};
 use crate::guard::opt_slice;
 use crate::host::CXidHorizonCache;
+use crate::storage::compact::CompactFold;
 use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_row_tids_fn;
 use crate::storage::compact::runner::pg_try::{
     McxtOwnedGuard, McxtSwitchGuard, SIFT_COMPACT_ADOPT_MAX, pg_try, pg_try_void, run_pg_call, run_pg_call_out,
@@ -52,7 +53,7 @@ struct AdoptReadState {
     icx: *mut HostMemCtx,
     caller_cx: *mut HostMemCtx,
     row_tids: RowTidsFn,
-    fold: *mut c_void,
+    fold: CompactFold,
 }
 impl Drop for AdoptReadState {
     fn drop(&mut self) {
@@ -75,8 +76,8 @@ sift_pg_base::pg_extern! {
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub use crate::pg::externs::sift_manifest_new_gen;
 #[inline]
-pub unsafe fn sift_part_granule_dir(rel: *mut HostRel, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel, part) }).cast()
+pub unsafe fn sift_part_granule_dir(rel: &HostRel, part: *const CSiftPart) -> *mut CGranuleDesc {
+    (unsafe { crate::host::sift_part_granule_dir(rel.as_ptr(), part) }).cast()
 }
 use crate::f2::storage::common::check_interrupts;
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_adopt_limit;
@@ -171,12 +172,12 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
                 let mut icx_raw: *mut HostMemCtx = ptr::null_mut();
                 *part_ptr = sift_compact_open_input(&*rel, &*d, part_id, &mut icx_raw);
                 *icx_ptr = icx_raw;
-                *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
+                *dir_ptr = sift_part_granule_dir(sift_pg_base::pg::held(rel), *part_ptr);
             }
             let tids = sift_part_read_tids(rel, (*part_ptr).cast(), (*dir_ptr).cast(), gid);
             if let Some(cb) = row_tids {
                 let n = if nrows != 0 { u32::from(nrows) } else { u32::from((*(*dir_ptr).add(gid as usize)).nrows) };
-                cb(fold, (*d).part_gen, gid, tids, n);
+                cb(fold.as_ptr(), (*d).part_gen, gid, tids, n);
             }
             drop(_mcxt);
             tids
@@ -189,17 +190,17 @@ pub unsafe fn sift_compact_collect_meanwhile(
     d: &CSiftPartDesc,
     committed: *const *const u64,
     now: *const CSiftDv,
-    fold: *mut c_void,
+    fold: CompactFold,
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel.as_ptr(), || {
+        run_pg_call(Some(rel), || {
             if now.is_null() || del.is_null() {
                 return Err(invalid_err("null collect_meanwhile arg"));
             }
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
             (crate::host::bindings().crt.sift_xid_horizon_init)(&mut hc, CFullTransactionId { value: 0 });
-            let row_tids = if !fold.is_null() { sift_f2c_fold_row_tids_fn() } else { None };
+            let row_tids = if !fold.is_none() { sift_f2c_fold_row_tids_fn() } else { None };
             let mut st = AdoptReadState {
                 rel: rel.as_ptr(),
                 part_id: u64::from(part_id),
@@ -262,11 +263,11 @@ pub unsafe fn sift_compact_collect_settled_dead(
     grows: *const u16,
     settled: *const *const u64,
     row_tids: RowTidsFn,
-    fold: *mut c_void,
+    fold: CompactFold,
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel.as_ptr(), || {
+        run_pg_call(Some(rel), || {
             if del.is_null() || settled.is_null() {
                 return Ok(());
             }
@@ -314,11 +315,11 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
     settled: *const *const u64,
     hc: *mut c_void,
     row_tids: RowTidsFn,
-    fold: *mut c_void,
+    fold: CompactFold,
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel.as_ptr(), || {
+        run_pg_call(Some(rel), || {
             if d.is_null() || (*d).dv_blk == INVALID_BLOCK_NUMBER || all.is_null() || del.is_null() {
                 return Ok(());
             }
@@ -392,7 +393,7 @@ pub unsafe fn sift_compact_adopt_deletes(
     nout: c_int,
 ) -> bool {
     unsafe {
-        run_pg_call_out(rel.as_ptr(), false, || {
+        run_pg_call_out(rel, false, || {
             if del.is_null() {
                 return Err(invalid_err("null adopt_deletes arg"));
             }
@@ -420,7 +421,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                     let done_ptr = done.as_mut_ptr();
                     let (ng, dir, nmarks, marks_ptr) = pg_try(move || {
                         let part = sift_part_open_desc(rel.as_ptr(), outk.cast(), part_id as u32);
-                        let dir = sift_part_granule_dir(rel.as_ptr(), part);
+                        let dir = sift_part_granule_dir(rel, part);
                         let ng = (*part).hdr().ngranules;
                         let base = if (*outk).dv_blk != INVALID_BLOCK_NUMBER {
                             let grows_c = crate::f2::storage::abi::base::pg_alloc(
@@ -439,7 +440,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         };
                         let mut marks_out = ptr::null_mut();
                         let nm = sift_del_locate(
-                            rel.as_ptr(),
+                            rel,
                             part,
                             dir,
                             twice_ptr,
@@ -521,13 +522,13 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
     unsafe {
         let mut icx: *mut HostMemCtx = ptr::null_mut();
         let part = sift_compact_open_input(&*rel, &*d, part_id as u32, &mut icx);
-        let dir = sift_part_granule_dir(rel, part);
+        let dir = sift_part_granule_dir(sift_pg_base::pg::held(rel), part);
         let tids = sift_part_read_tids(rel, part.cast(), dir.cast(), 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;
         sift_f2d_mcxt_delete(icx);
         let recs: Vec<CPendDelRec> = (0..n).map(|i| CPendDelRec { tid: *tids.add(i), xmax, cmax: 0 }).collect();
         let _ = sift_del_bulk(
-            rel,
+            sift_pg_base::pg::held(rel),
             part_id,
             key_lo,
             if recs.is_empty() { ptr::null() } else { recs.as_ptr() },
@@ -563,13 +564,13 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
     unsafe {
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = FromZeros::new_zeroed();
         if !sift_manifest_find_entry(&*rel, part_id, key_lo, (&raw mut e).cast()) {
-            run_pg_call(rel, || {
+            run_pg_call(rel.as_ref(), || {
                 Err(SiftError::invalid(format!("sift test: partition {part_id} is not in the manifest")))
             });
             return;
         }
         let mut nparts = 0;
-        let parts = sift_manifest_read_parts(rel, &e, &mut nparts);
+        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), &e, &mut nparts);
         let mut at = 0usize;
         while at + 1 < nparts.max(0) as usize && (*parts.add(at)).part_gen != part_gen {
             at += 1;

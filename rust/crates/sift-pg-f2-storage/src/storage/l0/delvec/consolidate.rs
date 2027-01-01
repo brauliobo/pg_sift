@@ -78,7 +78,7 @@ pub unsafe fn dv_settle_part_impl(
         let mut store = ptr::null_mut();
         sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut())?;
         let mut pin = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_pin_open(rel.as_ptr(), store, d, part_id, true, &mut pin))?;
+        sift_pg_base::host_result!(sift_r3_pin_open(rel, store, d, part_id, true, &mut pin))?;
         let _pin_guard = PinReleaseGuard(pin);
         let mut scratch = ScratchCxGuard::enter(c"sift dv settle")?;
         let mut dv = ptr::null();

@@ -132,7 +132,6 @@ extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_ent
 extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
 extern void sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
 #define sift_col_meta_upgrade_minor ((void (*)(Relation rel, uint16 target_minor, uint64 add_compat_flags)) sift_vtbl_f2_storage_storage_root_rel[1])
-extern void sift_col_meta_maybe_upgrade_24(Relation rel);
 #define sift_col_meta_tail_apply ((void (*)(Page page, uint64 set_flag, uint64 clear_mask, void *wire, Size syn_bytes, Size crc_off, Size crc_from)) sift_vtbl_f2_storage_host_pg[37])
 typedef struct SiftStrChunk SiftStrChunk;
 typedef struct SiftStrArena

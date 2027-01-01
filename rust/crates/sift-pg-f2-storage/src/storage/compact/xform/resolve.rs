@@ -87,19 +87,19 @@ pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs
     }
 }
 pub unsafe fn sift_transform_read_preagg_corrs(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: Option<&sift_abi::HostRel>,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftTransformPreaggCorrs,
 ) -> bool {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        if base_rel.is_null() || part.is_null() {
+        let Some(base_rel) = base_rel.filter(|_| !part.is_null()) else {
             return false;
-        }
+        };
         let pgen = (*part).hdr().part_gen;
-        pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_read_preagg_corrs(&*base_rel, pgen, previous.cast::<SiftDerivedLedger>().as_ref(), out, ok)
+        pg_result_out(base_rel.as_ptr().cast(), false, |ok| {
+            sift_rs_xform_read_preagg_corrs(base_rel, pgen, previous.cast::<SiftDerivedLedger>().as_ref(), out, ok)
         })
     }
 }

@@ -147,14 +147,7 @@ impl F2ScanPin {
     ) -> Result<Self, SiftError> {
         let mut raw = ptr::null_mut();
         unsafe {
-            sift_r3_pin_open(
-                rel.as_ptr(),
-                ptr::from_ref(store).cast_mut(),
-                ptr::from_ref(desc).cast(),
-                pid,
-                uncached,
-                &mut raw,
-            )
+            sift_r3_pin_open(rel, ptr::from_ref(store).cast_mut(), ptr::from_ref(desc).cast(), pid, uncached, &mut raw)
         }?;
         let pin = unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| SiftError::invariant("missing opened pin"))?;
         hold(Hold::Pin(pin))?;
@@ -255,13 +248,13 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
     }
 }
 pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
-    unsafe { sift_r3_stage_flush_with_deletes(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
     let cx = unsafe {
         alloc_exact_mcxt(&*crate::leaf::sift_f2_pg_top_xact_cx().as_ptr().cast(), c"sift table parallel scan units")
     }?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<ParImage, SiftError> {
-        let store = store_open_impl(rel.as_ptr())?;
+        let store = store_open_impl(rel)?;
         let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
         let mut view = ptr::null();
         let fr = unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }?;

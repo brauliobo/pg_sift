@@ -274,7 +274,7 @@ pub fn read_image_inner(
     unsafe {
         sift_mf_pg_phase_visit(1);
         copy.copy_from_slice(&**PgBuf::read(rel, blk, Lock::Share)?.page());
-        sift_f2_pg_page_expect_try(rel.as_ptr(), copy.as_ptr(), blk, ptype, generation, part_id)?;
+        sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id)?;
         let got_magic = u32::from_ne_bytes([
             copy[SIFT_PAGE_DATA_OFFSET],
             copy[SIFT_PAGE_DATA_OFFSET + 1],

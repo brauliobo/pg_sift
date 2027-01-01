@@ -75,7 +75,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
 ) -> Result<LocPinGuard, sift_host::SiftError> {
     let p = sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, err| unsafe {
         crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-            rel.as_ptr(),
+            rel,
             ptr::from_ref(store).cast_mut(),
             ptr::from_ref(desc).cast(),
             part_id,
@@ -99,6 +99,9 @@ impl Drop for LocPinGuard {
 }
 pub(super) struct GranuleBuffer(NonNull<c_void>);
 impl GranuleBuffer {
+    pub(super) fn data(&self) -> &sift_pg_table::types::CSiftF2GranuleBuf {
+        unsafe { self.0.cast().as_ref() }
+    }
     pub(super) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }
@@ -124,13 +127,11 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
         Ok(hits.iter().map(|h| TidHashHitC { row_idx: h.row_idx, granule_id: h.granule_id }).collect())
     }
 }
-pub(super) unsafe fn sift_f2s3_loc_tidx_try(
-    rel: &HostRel,
-    pin: &mut CSiftF2PartPin,
-) -> Result<*const TidIndexEntryC, sift_host::SiftError> {
-    let mut out = core::ptr::null();
-    unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel.as_ptr(), ptr::from_mut(pin).cast(), &mut out) }?;
-    Ok(out.cast())
+pub(super) unsafe fn sift_f2s3_loc_tidx_try<'a>(
+    rel: &'a HostRel,
+    pin: &'a CSiftF2PartPin,
+) -> Result<&'a [TidIndexEntryC], sift_host::SiftError> {
+    unsafe { crate::storage::l0::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin }) }
 }
 pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     rel: &HostRel,
@@ -170,9 +171,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
             return Ok(false);
         }
         if one_block {
-            let mut tidx = core::ptr::null();
-            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel.as_ptr(), ptr::from_mut(pin).cast(), &mut tidx)?;
-            let te = &*tidx.cast::<TidIndexEntryC>().add(g as usize);
+            let te = &sift_f2s3_loc_tidx_try(rel, pin)?[g as usize];
             if (te.blk_bloom & sift_f2_part::tid_locate::tid_block_bit(lo)) == 0 {
                 return Ok(false);
             }
@@ -225,7 +224,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     unsafe {
         let pin_raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
             crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-                rel.as_ptr(),
+                rel,
                 ptr::from_ref(store).cast_mut(),
                 ptr::from_ref(desc).cast(),
                 entry.part_id as u32,
@@ -248,7 +247,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         let gb = crate::host::sift_rs_f2_gcache_get(rel, store, &*pin, granule)?.as_ptr().cast();
         loc.gb = gb;
         let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
-            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel.as_ptr(), pg.0, granule, out)
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pg.0, granule, out)
         })?;
         if !dg.is_null() {
             let mut dead = false;
@@ -276,9 +275,9 @@ pub(super) fn sift_f2s3_loc_stage_flush_if_try(rel: &HostRel, tid: u64) -> Resul
     unsafe {
         use crate::f2::storage::l0::ops::stage::stage_exports::{sift_r3_stage_flush, sift_r3_stage_holds_in};
         let mut holds = false;
-        sift_r3_stage_holds_in(rel.as_ptr(), tid, tid, &mut holds)?;
+        sift_r3_stage_holds_in(rel, tid, tid, &mut holds)?;
         if holds {
-            sift_r3_stage_flush(rel.as_ptr())?;
+            sift_r3_stage_flush(rel)?;
         }
         Ok(holds)
     }

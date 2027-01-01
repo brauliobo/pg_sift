@@ -251,12 +251,12 @@ pub unsafe extern "C" fn sift_f2_pin_open(
 ) -> *mut c_void {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
-            sift_r3_pin_open(rel, store, d, part_id, false, pin, eb)
+            sift_r3_pin_open(&*rel, store, d, part_id, false, pin, eb)
         })
     }
 }
 pub unsafe fn sift_r3_pin_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
     part_id: u32,

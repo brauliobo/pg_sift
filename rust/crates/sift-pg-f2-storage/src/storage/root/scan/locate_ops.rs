@@ -125,7 +125,7 @@ unsafe fn visit_desc(
         let hashed = point && !sift_part_section(part_p, SEC_TID_HASH).is_null();
         let candidate = if in_part && point && !packed && ng <= GRAN_INDEX_MIN_GRANULES {
             let tidx = sift_f2s3_loc_tidx_try(rel, pin)?;
-            point_granule(opt_slice(tidx, ng as usize), lo)
+            point_granule(tidx, lo)
         } else {
             -2
         };

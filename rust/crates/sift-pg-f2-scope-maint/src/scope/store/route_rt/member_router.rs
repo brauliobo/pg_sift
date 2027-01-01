@@ -262,8 +262,8 @@ pub struct SiftF2ScopeBuildRouterArgs {
 pub unsafe fn sift_f2_scope_build_router(
     SiftF2ScopeBuildRouterArgs { rel, ord, snap, keys, nkeys, km, span, mcxt }: SiftF2ScopeBuildRouterArgs,
 ) -> *mut CScopeRouter {
-    let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     unsafe {
+        let st = CSiftScopeStorage::new(&*rel, &*rel);
         sift_f2_scope_build_router_storage(SiftF2ScopeBuildRouterStorageArgs {
             storage_ptr: &st,
             ord,
@@ -501,8 +501,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
     unsafe {
         crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw))
     };
-    let nscopes = unsafe { sift_f2s_nscopes(&*store_raw.cast()) };
-    let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
+    let (nscopes, st) = unsafe { (sift_f2s_nscopes(&*store_raw.cast()), CSiftScopeStorage::new(&*rel, &*rel)) };
     for i in 0..npreds.max(0) as usize {
         let pred = unsafe { &*preds.add(i) };
         if pred.op != SIFT_COL_CMP_IN as i32 {

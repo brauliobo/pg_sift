@@ -15,8 +15,8 @@ unsafe fn connect_resolve_impl(heap: &HostRel, index: &HostRel) -> Result<(), Si
         sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_resolve(heap.as_ptr(), index.as_ptr().cast()))
     }
 }
-pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || connect_resolve_impl(&*heap, &*index))) };
+pub unsafe fn sift_f2_connect_resolve(heap: &HostRel, index: &HostRel) {
+    unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || connect_resolve_impl(heap, index))) };
 }
 pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {

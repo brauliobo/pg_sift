@@ -62,7 +62,7 @@ pub fn find_manifest_entry_res(
     unsafe {
         let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
         let mut found = false;
-        (sift_r3_del_manifest_find_entry_try(rel.as_ptr(), pid, key_lo.as_ptr(), (&raw mut e).cast(), &mut found))?;
+        (sift_r3_del_manifest_find_entry_try(rel, pid, key_lo.as_ptr(), (&raw mut e).cast(), &mut found))?;
         Ok(if found { Some(e) } else { None })
     }
 }

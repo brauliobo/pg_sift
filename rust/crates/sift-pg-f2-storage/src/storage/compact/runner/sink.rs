@@ -50,7 +50,7 @@ impl CompactJob<'_> {
             self;
         let merging = opened(merging)?;
         let preagg = merging.preagg_share(at.epoch, asked.slack).map_or(ptr::null_mut(), ptr::from_mut);
-        let (dicts, spec, fold) = (&merging.dicts, &merging.spec, fold.as_ptr());
+        let (dicts, spec, fold) = (&merging.dicts, &merging.spec, *fold);
         let tier = if at.level >= u16::from(SIFT_MAX_PART_LEVEL) { SIFT_TIER_COLD_L2 } else { SIFT_TIER_WARM_L1 };
         let nrows = rows.n as u64;
         let all_rows = nrows == plan.total_rows;
@@ -334,7 +334,7 @@ impl GranuleHost for PgCompact<'_> {
         let bytes = unsafe { sift_f2d_alloc_huge(None, desc.data_len as usize, false)? }.cast::<c_char>();
         // SAFETY: the input is open, and `desc` describes its granule `g`.
         let read = pg_try(|| unsafe {
-            sift_part_read_granule_into(rel.as_ptr(), part, g, ptr::null(), desc, bytes);
+            sift_part_read_granule_into(rel, part, g, ptr::null(), desc, bytes);
             let view = sift_granule_open_part(rel, part, bytes, desc.data_len, desc);
             let versions = sift_part_read_vers(rel.as_ptr(), part.cast(), dir.as_ptr().cast(), g);
             ReadGranule::new(view, versions.cast())
@@ -373,7 +373,7 @@ impl GranuleHost for PgCompact<'_> {
         let CompactJob { rel, asked, inputs, released, fold, corr_buf, merging, .. } = &mut self.job;
         let merging = opened(merging)?;
         let (spec, granule, maps) = (&merging.spec, &merging.granule, merging.dicts.source(input));
-        let (part_gen, remap, fold) = (inputs.desc(input).part_gen, inputs.remap(input), fold.as_ptr());
+        let (part_gen, remap, fold) = (inputs.desc(input).part_gen, inputs.remap(input), *fold);
         let dead = if asked.keep_dead { ptr::null() } else { inputs.settled_table(input) };
         let (ext, next) = released.variables();
         let row0 = r0 as u32;

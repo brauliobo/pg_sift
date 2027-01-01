@@ -34,7 +34,7 @@ unsafe fn run_key_units_impl(
                 sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                 if u.l0 {
                     crate::storage::build::pruning_hooks::sift_f2d_check_l0_try(
-                        rel.as_ptr(),
+                        rel,
                         spec_ptr,
                         (&raw const u.entry).cast(),
                     )?;

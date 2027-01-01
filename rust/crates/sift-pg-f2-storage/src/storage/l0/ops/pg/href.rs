@@ -125,7 +125,7 @@ impl HeapRowProjector<'_> {
             let tid = ptr::from_ref(tid).cast();
             guard(|| {
                 if staged {
-                    sift_f2_write_row(index, f, cx, tid, values, isnull, cells, elem, ptr::null_mut());
+                    sift_f2_write_row(self.index, f, cx, tid, values, isnull, cells, elem, ptr::null_mut());
                 } else {
                     sift_f2_row(index, f, cx, tid, values, isnull, cells, elem, key);
                 }

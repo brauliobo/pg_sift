@@ -127,7 +127,7 @@ impl OwnerSpillHost for RsOwnerSpill {
 pub(crate) fn require_owners_inner(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let meta = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| {
-            sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+            sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
         if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
             let is_idx = sift_f2_pg_rel_is_index(rel);
@@ -143,8 +143,8 @@ pub(crate) fn require_owners_inner(rel: &HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_manifest_require_owners(rel: *mut HostRel) {
-    pg_call_res(rel, || require_owners_inner(unsafe { &*rel }));
+pub fn sift_manifest_require_owners(rel: &HostRel) {
+    pg_call_res(Some(rel), || require_owners_inner(rel));
 }
 pub(crate) fn prepare_owners_inner(
     rel: &HostRel,
@@ -265,7 +265,7 @@ pub(crate) fn rehome_owners_inner(
     Ok(!found)
 }
 pub fn sift_manifest_rehome_owners(rel: &HostRel, cut: u32, cursor: &mut u64, moved: &mut c_int) -> bool {
-    pg_call_res(rel.as_ptr(), || rehome_owners_inner(rel, cut, cursor, moved))
+    pg_call_res(Some(rel), || rehome_owners_inner(rel, cut, cursor, moved))
 }
 /* ---- Commit Combiner (`combine.c`) ---- */
 struct CombineCtx<'a> {
@@ -279,7 +279,7 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
     unsafe {
         let c = &mut *ctx.cast::<CombineCtx<'_>>();
         let rel = c.rel;
-        pg_call_res(rel.as_ptr(), || {
+        pg_call_res(Some(rel), || {
             let delta_ptrs = opt_slice(deltas, n as usize);
             let mut keys = Vec::with_capacity(n as usize);
             for &dp in delta_ptrs {
@@ -429,7 +429,7 @@ pub(crate) fn commit_combined_inner(
                 self.0.abort();
             }
         }
-        let mut guard = GuardAbort(UncommittedGuard::new(rel.as_ptr()));
+        let mut guard = GuardAbort(UncommittedGuard::new(rel));
         if (d.nrelease as usize) > SIFT_MC_MAX_RELEASE {
             let mut ext = Vec::with_capacity(d.nrelease as usize);
             for &b in &ch.old {

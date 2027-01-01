@@ -39,18 +39,18 @@ pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_p
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 #[inline]
 pub unsafe fn sift_f2d_pin_zones_try(
-    index: *mut HostRel,
+    index: &HostRel,
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: &mut *mut CZone,
 ) -> Result<(), sift_host::SiftError> {
-    let zones = unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(&*index, &mut *pin.cast(), leaf) }?;
+    let zones = unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, &mut *pin.cast(), leaf) }?;
     *out_ptr = zones.map_or(ptr::null_mut(), |z| z.as_ptr().cast_mut());
     Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
-    index: *mut HostRel,
+    index: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -64,7 +64,7 @@ pub unsafe fn sift_f2d_skip_open_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
-    index: *mut HostRel,
+    index: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     skip: *mut c_void,
     sq: *mut c_void,
@@ -83,7 +83,7 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_lazy_granule_load_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     lg: *mut c_void,
     chunks: *const c_int,
     nc: c_int,
@@ -143,11 +143,11 @@ pub unsafe fn sift_f2d_compact_release_part_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_find_key_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     key: *const u8,
     out_entry: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(&*rel, key, out_entry.cast()) }
+    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key, out_entry.cast()) }
 }
 #[inline]
 pub fn sift_f2d_limit_defaults_attnum() -> i64 {
@@ -162,12 +162,12 @@ pub fn sift_f2d_limit_defaults_total_bytes() -> u64 {
     crate::c::limit_of(c"defaults_total_bytes", 64 << 20) as u64
 }
 pub(crate) unsafe fn read_col_meta_page_res(
-    rel: *mut HostRel,
+    rel: &HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, sift_host::SiftError> {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     unsafe {
         crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
-            &*rel,
+            rel,
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -179,7 +179,7 @@ pub(crate) unsafe fn read_col_meta_page_res(
     Ok(meta)
 }
 pub unsafe fn sift_f2d_key_trusted_gen_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     hash_out: &mut u32,
     change_gen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -189,7 +189,7 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
     Ok(())
 }
 pub unsafe fn sift_f2d_part_pd_head_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const c_void,
     head_out: &mut u32,
     err: &mut SiftErrBuf,
@@ -198,7 +198,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(&*rel, entry.cast(), &mut tv)?;
+            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
             *head_out = tv.pd_head();
             Ok(())
         })
@@ -228,7 +228,7 @@ impl Drop for TempCxGuard {
     }
 }
 pub unsafe fn sift_f2d_check_l0_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const CSiftPartitionEntry,
 ) -> Result<(), sift_host::SiftError> {
@@ -236,13 +236,13 @@ pub unsafe fn sift_f2d_check_l0_try(
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check l0".as_ptr())?;
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(&*rel, entry.cast(), &mut tv)?;
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
         let part_id = (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id;
         if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let (spec, snap) = (&*spec, ptr::null_mut());
             let mut rows = sift_pg_table::rows::new_rows(spec)?;
             crate::f2::storage::l0::ops::slab::read_slab(
-                &*rel,
+                rel,
                 part_id,
                 tv.l0_head(),
                 spec,
@@ -277,7 +277,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let meta = read_col_meta_page_res(rel)?;
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check objects".as_ptr())?;
@@ -285,7 +285,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let dir = sift_f2_manifest::scopedir::read_scope_dir(
             &crate::c::CAbiHost,
-            sift_host::RelHandle::from_raw(rel),
+            sift_host::RelHandle::from_raw(rel.as_ptr()),
             &meta,
         )?;
         for r in dir.refs {
@@ -300,13 +300,16 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
             crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(
-                &*rel,
+                rel,
                 crate::f2::storage::part::base::api::open_part(part)?,
             )?;
             if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
-                crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(&*rel, part)?;
+                crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, part)?;
             } else {
-                sift_pg_base::host_result!((crate::host::bindings().scope.sift_rs_f2b_ctree_verify)(rel, part))?;
+                sift_pg_base::host_result!((crate::host::bindings().scope.sift_rs_f2b_ctree_verify)(
+                    rel.as_ptr(),
+                    part
+                ))?;
             }
             drop(_part_mcxt);
             crate::f2::storage::common::pg_mcxt_reset(part_cx.cx);

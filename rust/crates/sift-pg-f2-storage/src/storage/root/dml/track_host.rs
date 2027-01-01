@@ -124,7 +124,7 @@ unsafe fn setup_target(
         t.index = c.index_oid;
         let spec = c.spec;
         let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx.as_ptr(), spec.cast(), output, eb)
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec.cast(), output, eb)
         })?;
         t.stage = st;
         t.cells = c.cells;

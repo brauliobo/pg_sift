@@ -32,16 +32,22 @@ pub struct PreaggSection<'a> {
 
 /// Names the damaged part of `rel` in a corruption error without a report of its own; other errors stay as they are.
 #[cold]
-unsafe fn name_part(rel: *mut HostRel, part: *const CSiftPart, error: SiftError) -> SiftError {
+unsafe fn name_part(rel: Option<&HostRel>, part: *const CSiftPart, error: SiftError) -> SiftError {
     let unnamed = matches!(error.kind(), SiftErrorKind::CorruptIndex { .. }) && error.report().is_none();
-    if !unnamed || rel.is_null() || part.is_null() {
+    if !unnamed || rel.is_none() || part.is_null() {
         return error;
     }
     let text = format!("{}\0", error.damage_text());
     // SAFETY: as for `PreaggSection::new`; `text` is NUL-terminated and dropped by this frame.
     let raised: Result<Infallible, _> = unsafe {
         let part_gen = (*part.cast::<CPart>()).hdr().part_gen;
-        guard(|| (crate::host::bindings().preagg.sift_host_derived_seg_corrupt)(rel, part_gen, text.as_ptr().cast()))
+        guard(|| {
+            (crate::host::bindings().preagg.sift_host_derived_seg_corrupt)(
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                part_gen,
+                text.as_ptr().cast(),
+            )
+        })
     };
     match raised {
         Err(named) => named.into(),
@@ -52,7 +58,7 @@ unsafe fn name_part(rel: *mut HostRel, part: *const CSiftPart, error: SiftError)
 ///
 /// # Safety
 /// `part` is an open part of the open relation `rel`. The result lives in the current memory context.
-pub unsafe fn open_section(rel: *mut HostRel, part: *const CSiftPart, tag: u16) -> Result<*mut CPreaggPart, SiftError> {
+pub unsafe fn open_section(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<*mut CPreaggPart, SiftError> {
     // SAFETY: as required of the caller.
     unsafe {
         let section = sift_f2d_part_section(part, tag);
@@ -68,7 +74,7 @@ pub unsafe fn open_section(rel: *mut HostRel, part: *const CSiftPart, tag: u16) 
 ///
 /// # Safety
 /// As [`open_section`].
-pub unsafe fn open_preagg(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CPreaggPart, SiftError> {
+pub unsafe fn open_preagg(rel: &HostRel, part: *const CSiftPart) -> Result<*mut CPreaggPart, SiftError> {
     // SAFETY: as required of the caller.
     unsafe { open_section(rel, part, SiftSectionTag::SecPreagg as u16) }
 }
@@ -78,7 +84,7 @@ pub unsafe fn open_preagg(rel: *mut HostRel, part: *const CSiftPart) -> Result<*
 /// # Safety
 /// As [`open_section`].
 pub unsafe fn open_within(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     tag: u16,
     off: u64,
@@ -86,16 +92,16 @@ pub unsafe fn open_within(
     nvirtual: c_int,
 ) -> Result<*mut CPreaggPart, SiftError> {
     // SAFETY: as required of the caller.
-    unsafe { open_embedded(&*rel, part, tag, off, len, nvirtual).map_err(|e| name_part(rel, part, e)) }
+    unsafe { open_embedded(rel, part, tag, off, len, nvirtual).map_err(|e| name_part(Some(rel), part, e)) }
 }
 
 impl<'a> PreaggSection<'a> {
     /// # Safety
     /// `part` was opened through `rel` by [`open_section`]. Both stay open for `'a`, and only this backend reads `part`.
     #[inline]
-    pub unsafe fn new(rel: *mut HostRel, part: *const CPreaggPart) -> Self {
+    pub unsafe fn new(rel: &'a HostRel, part: &'a CPreaggPart) -> Self {
         // SAFETY: as required of the caller.
-        Self { rel: unsafe { &*rel }, part: unsafe { &*part } }
+        Self { rel, part }
     }
 
     /// The descriptor, the granule directory and the read state of `cube`.
@@ -119,7 +125,7 @@ impl<'a> PreaggSection<'a> {
 
     fn named<T>(&self, result: Result<T, SiftError>) -> Result<T, SiftError> {
         // SAFETY: by `new`.
-        result.map_err(|e| unsafe { name_part(self.rel.as_ptr(), self.part.part, e) })
+        result.map_err(|e| unsafe { name_part(Some(self.rel), self.part.part, e) })
     }
 
     /// Reads granule `g` of `cube`. With `borrow` its cells live in the section until all readers let them go,
@@ -267,7 +273,8 @@ pub unsafe fn distinct_values(gran: &CPreaggGran, r: &SiftPreaggDistRef) -> Resu
         return Ok(patched_values(gran, r));
     }
     // SAFETY: as required of the caller.
-    unsafe { PreaggSection::new(gran.rel, gran.pp) }.values(u64::from(r.off), u64::from(r.len))
+    unsafe { PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp) }
+        .values(u64::from(r.off), u64::from(r.len))
 }
 
 /// [`distinct_values`] of many cells, read together where they are stored together. Null references give null.
@@ -280,7 +287,8 @@ pub unsafe fn distinct_values_batch(
     out: &mut [*const u8],
 ) -> Result<(), SiftError> {
     // SAFETY: as required of the caller.
-    let (section, refs) = unsafe { (PreaggSection::new(gran.rel, gran.pp), |i: usize| refs[i].as_ref()) };
+    let (section, refs) =
+        unsafe { (PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp), |i: usize| refs[i].as_ref()) };
     let n = out.len();
     let stored = |i: usize| {
         refs(i)

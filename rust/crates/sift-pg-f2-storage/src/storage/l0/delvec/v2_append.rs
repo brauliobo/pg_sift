@@ -378,18 +378,18 @@ pub unsafe fn sift_r3_dv_read_coverage(
     }
 }
 pub unsafe fn sift_r3_dv_write_delta(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(&*rel, d, append)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(rel, d, append)) }
 }
-pub unsafe fn sift_dv_stream_untailed(p_0: *mut HostRel, p_1: u32, p_2: *mut u32) -> bool {
+pub unsafe fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: *mut u32) -> bool {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), false, |out, eb| {
             crate::guard::run_ffi(eb, || {
-                (*p_2, *out) = sift_r3_dv_stream_untailed_try(&*p_0, p_1)?;
+                (*p_2, *out) = sift_r3_dv_stream_untailed_try(p_0, p_1)?;
                 Ok(())
             })
         })

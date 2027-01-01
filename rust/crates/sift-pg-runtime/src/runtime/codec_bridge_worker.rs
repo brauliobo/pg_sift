@@ -58,11 +58,7 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     c: *const SiftCc,
     dst: *mut i64,
 ) -> bool {
-    unsafe {
-        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
-            sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)
-        })
-    }
+    unsafe { decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode(h, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_head_a(
     a: *mut CShmArena,
@@ -98,9 +94,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
-            sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)
-        })
+        decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_sel(h, idx, m, dst))
     }
 }
 pub unsafe extern "C" fn sift_cc_get_a(
@@ -141,7 +135,7 @@ pub unsafe extern "C" fn sift_cc_filter_a(
 ) -> bool {
     unsafe {
         decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
-            sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, ptr::null(), bits)
+            sift_rs_cc_filter_live(h, lo, hi, ptr::null(), bits)
         })
     }
 }
@@ -155,7 +149,7 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
 ) -> bool {
     unsafe {
         decode_in_worker(&mut *a, &mut *err, c.cast::<CSiftCc>().as_ref(), |h| {
-            sift_rs_cc_filter_member_live(ptr::from_ref(h).cast(), member, nmember, ptr::null(), bits)
+            sift_rs_cc_filter_member_live(h, member, nmember, ptr::null(), bits)
         })
     }
 }

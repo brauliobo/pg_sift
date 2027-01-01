@@ -142,7 +142,7 @@ SiftStatus sift_r3_col_ops_buildphasename_try(void *p0, int64 phase, void **out,
 	CF_TRY(err, const SiftColFormatOps *ops = p0;
 	(*out = ops->ambuildphasename(phase)));
 }
-SiftStatus sift_cm_proj_quote_ident(bool b0, uint64 source, void *p0, void **result_out, SiftErrBuf *eb) {
+SiftStatus sift_cm_proj_quote_ident(bool b0, uint64 source, const void *p0, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = (void *) (b0 ? quote_qualified_identifier(sift_namespace_name(get_rel_namespace(
 																			sift_rel_must_exist((Oid) source))),
 																		sift_rel_name((Oid) source))
@@ -189,12 +189,12 @@ SiftStatus sift_cm_attribute_expr(bool b0, int64 i1, uint64 aq, int64 i2, uint64
 	CF_TRY(eb, (*result_out = b0 ? (void *) makeVar(1, (AttrNumber) i1, (Oid) aq, (int32) i2, (Oid) u1, 0)
 								 : copyObject(list_nth(RelationGetIndexExpressions(idx), (int) i1))));
 }
-SiftStatus sift_cm_auto_parents(uint64 u0, void *stmt, void **out_p1, int64 *out_i1, SiftErrBuf *eb) {
+SiftStatus sift_cm_auto_parents(uint64 u0, const void *stmt, void **out_p1, int64 *out_i1, SiftErrBuf *eb) {
 	CF_TRY(eb, Oid child = (Oid) u0;
 	int cap = 16, n = 0;
 	uint64 *arr = NULL;
 	Bitmapset *cols = NULL;
-	foreach_node(IndexElem, elem, ((IndexStmt *) stmt)->indexParams) {
+	foreach_node(IndexElem, elem, ((const IndexStmt *) stmt)->indexParams) {
 	AttrNumber a = elem->name ? get_attnum(child, elem->name) : InvalidAttrNumber;
 	if (a > 0 && sift_conn_integer_type(get_atttype(child, a)))
 	cols = bms_add_member(cols, a);
@@ -231,9 +231,9 @@ SiftStatus sift_cm_check_acl(uint64 u0, bool sift_rs_col_sql_requires_maintain, 
 		if (get_rel_relkind(relid) != '\0' && sift_api_am_by_oid(get_rel_relam(relid), &am))(void)(
 			sift_rs_col_sql_requires_maintain ? (sift_check_maintain(relid), 0) : (sift_check_inspect(relid), 0)));
 }
-SiftStatus sift_r3_lock_child_relid_try(void *stmt, int mode, uint32 *out_oid, SiftErrBuf *err)
+SiftStatus sift_r3_lock_child_relid_try(const void *stmt, int mode, uint32 *out_oid, SiftErrBuf *err)
 {
-	CF_TRY(err, (*out_oid = RangeVarGetRelidExtended(((IndexStmt *) stmt)->relation, (LOCKMODE) mode,
+	CF_TRY(err, (*out_oid = RangeVarGetRelidExtended(((const IndexStmt *) stmt)->relation, (LOCKMODE) mode,
 													 RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL)));
 }
 SiftStatus sift_r3_conn_specs_try(void *index, void **out_specs, SiftErrBuf *err) { CF_TRY(err, (*out_specs = sift_conn_specs(index))); }
@@ -278,7 +278,7 @@ SiftStatus sift_r3_opt_expand_key_order_try(void **op, void *p1, int i1, bool au
 	}
 	sift_rs_col_expand_ko_offsets(o->ko_name, n, autochosen, &o->ko_lead, &o->ko_last, &o->ko_group, &o->ko_key), (o->ko_auto = autochosen), SET_VARSIZE(o, dst - (char *) o), (*op = o));
 }
-SiftStatus sift_cm_file_view(void *idx, void *p1, void **result_out, SiftErrBuf *eb) {
+SiftStatus sift_cm_file_view(void *idx, const void *p1, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, Relation v = idx;
 	Size osz = v->rd_options ? VARSIZE(v->rd_options) : 0;
 		   Relation nv = memcpy(palloc(MAXALIGN(sizeof(RelationData)) + osz), v, sizeof(RelationData));
@@ -342,7 +342,7 @@ SiftStatus sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb) {
 SiftStatus sift_cm_major(void *p0, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_meta_resolve_major(p0))); }
 SiftStatus sift_cm_not_null(uint64 u0, int64 key, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_att_notnull_validated((Oid) u0, (AttrNumber) key))); }
 SiftStatus sift_cm_open_inspect(uint64 oid, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_col_open_inspect((Oid) oid, NULL))); }
-SiftStatus sift_cm_option_notice(void *new_name, void *old_name, SiftErrBuf *eb) { CF_TRY(eb, (void) (new_name ? sift_relopt_alias_notice(old_name, new_name) : sift_relopt_removed_notice(old_name), 0)); }
+SiftStatus sift_cm_option_notice(const void *new_name, const void *old_name, SiftErrBuf *eb) { CF_TRY(eb, (void) (new_name ? sift_relopt_alias_notice(old_name, new_name) : sift_relopt_removed_notice(old_name), 0)); }
 SiftStatus sift_cm_or_constant(void *p0, void **out_p2, bool *out_b0, uint64 *out_u0, uint64 *out_u1, SiftErrBuf *eb) {
 	CF_TRY(eb, const Node *q = p0;
 	const List *args = IsA(q, OpExpr) ? ((const OpExpr *) q)->args : IsA(q, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) q)->useOr ? ((const ScalarArrayOpExpr *) q)->args : NIL;

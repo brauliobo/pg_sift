@@ -472,12 +472,7 @@ pub(super) unsafe fn rel_holds_check(
     unsafe {
         let Some(entry) = entry else {
             let mut holds = false;
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
-                rel.as_ptr(),
-                0,
-                u64::MAX,
-                &mut holds,
-            )?;
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX, &mut holds)?;
             return Ok(holds);
         };
         let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);

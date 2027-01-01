@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try<'cx>(
         sift_pg_base::host_result!(granules::sift_cm_gpw_col_stats_finish(
             builder.map_or(ptr::null_mut(), |b| b.into_raw().cast()),
             dicts.len() as i64,
-            dicts.as_ptr().cast_mut().cast(),
+            dicts.as_ptr().cast(),
             i64::from(ng),
             &mut data,
             &mut len

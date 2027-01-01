@@ -145,11 +145,7 @@ struct UniqueKeys {
 }
 
 impl UniqueKeys {
-    /// # Safety
-    /// `index` must be open and have the relation `f`.
-    unsafe fn new(index: *mut HostRel, f: &CSiftF2Rel, all: &Layout) -> Result<Option<Self>, SiftError> {
-        // SAFETY: the caller promises it.
-        let index = unsafe { &*index };
+    fn new(index: &HostRel, f: &CSiftF2Rel, all: &Layout) -> Result<Option<Self>, SiftError> {
         if !order_is_unique(index, f)? {
             return Ok(None);
         }
@@ -222,7 +218,7 @@ impl BuildStage {
     /// `index` and `f` must be open for as long as the stage, `cx` must live as long, `stats` must be null or the
     /// statistics of the build, and what is `shared` must stay attached.
     pub unsafe fn new(
-        (index, f): (*mut HostRel, *const CF2Rel),
+        (index, f): (&HostRel, *const CF2Rel),
         plan: StagePlan,
         shared: Option<SharedStage>,
         stats: *mut u8,

@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         } else if kind != RELKIND_RELATION || chk.detail == 0 {
             return Ok(());
         }
-        let store = store_open_impl(rel.as_ptr())?;
+        let store = store_open_impl(rel)?;
         if store.is_null() {
             return Ok(());
         }

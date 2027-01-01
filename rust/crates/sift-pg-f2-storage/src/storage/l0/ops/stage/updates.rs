@@ -112,7 +112,7 @@ pub unsafe fn sift_r3_stage_drain_updates(
         sift_r3_l0_phase_visit(5);
         if let Some(rel) = rel {
             if !st.updates.is_empty() {
-                guard(|| sift_cdi_restore_updates(rel.as_ptr(), st))?;
+                guard(|| sift_cdi_restore_updates(rel, st))?;
             }
         } else {
             while !st.updates.is_empty() {

@@ -12,7 +12,7 @@ pub unsafe extern "C" fn sift_stage_get(
     rel: *mut sift_abi::HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> *mut sift_pg_table::types::CTxnStage {
-    unsafe { pg_rs_call_out(rel, ptr::null_mut(), |st, eb| sift_r3_stage_get(rel, spec.cast(), st, eb)) }
+    unsafe { pg_rs_call_out(rel, ptr::null_mut(), |st, eb| sift_r3_stage_get(&*rel, spec.cast(), st, eb)) }
 }
 pub unsafe fn sift_stage_host_staged(st: *mut sift_pg_table::types::CTxnStage, bytes: u64) {
     unsafe { pg_global::result(|| sift_r3_stage_host_staged(st, bytes)) };
@@ -37,10 +37,10 @@ pub unsafe extern "C" fn sift_stage_dead(
     snap: *mut sift_abi::HostSnap,
     n: *mut c_int,
 ) -> *mut u64 {
-    unsafe { pg_result_out(rel, ptr::null_mut(), |d| sift_r3_stage_dead(rel, snap, n, d)) }
+    unsafe { pg_result_out(rel, ptr::null_mut(), |d| sift_r3_stage_dead(&*rel, snap, n, d)) }
 }
 pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_flush(rel)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_flush(&*rel)) };
 }
 pub unsafe fn sift_stage_flush_all() {
     unsafe { pg_global::result(|| sift_r3_stage_flush_all()) };

@@ -63,7 +63,7 @@ extern "C" fn end_layouts_of_sub(event: c_int, sub: u32, parent: u32, _: *mut c_
         _ => {}
     });
 }
-pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         LAYOUTS_END.with(|known| call_at_end(known, Some(end_layouts), Some(end_layouts_of_sub)))?;
         let loc = sift_r3_uniq_rel_locator(rel);
@@ -90,8 +90,7 @@ pub fn sift_r3_stage_del_pages(st: &CTxnStage) -> Result<BudgetVec<u32>, SiftErr
 }
 
 /// Checks the pages, which are sorted, for conflicts with other transactions.
-pub unsafe fn sift_r3_stage_conflict_in(rel: *mut HostRel, pages: &[u32]) -> Result<(), SiftError> {
-    let rel = unsafe { &*rel };
+pub unsafe fn sift_r3_stage_conflict_in(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
     pages.chunk_by(|a, b| a == b).try_for_each(|page| check_serializable(rel, Some(page[0])))
 }
 

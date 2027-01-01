@@ -256,7 +256,7 @@ extern void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const 
 								 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode);
 extern Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta);
 extern void sift_ios_end(SiftExtentReadStream *ios);
-#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[70])
+#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[49])
 #define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
 typedef struct SiftBlockCacheKey
 {
@@ -385,7 +385,6 @@ typedef struct SiftFsmPageData
 StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header is 24 bytes");
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
 struct SiftBulkRun;
-extern void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out);
 extern bool sift_fsm_try_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out);
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
@@ -806,7 +805,6 @@ typedef struct SiftStructRead
 	struct SiftStructRead *outer;
 } SiftStructRead;
 #define sift_struct_read_begin ((void (*)(Relation rel, SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[272])
-#define sift_struct_read_lock ((void (*)(Relation rel, SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[274])
 #define sift_struct_read_end ((void (*)(SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[273])
 #define sift_struct_read_meta ((Buffer (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[275])
 struct SiftColMetaPageData;

@@ -214,7 +214,10 @@ fn cursor_ints(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[i64],
         if cur.cc.is_null() {
             chunk_ints_impl(&cur.chunk, k0, k1, opt_slice_mut(out, n.max(0) as usize))?;
         } else {
-            let rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(cur.cc);
+            let rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(
+                cur.cc.cast::<sift_abi::handles::SiftCc>().as_ref(),
+            )
+            .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
             if n == cur.chunk.nnonnull {
                 sift_rs_cc_decode(rs, out)?;
             } else {

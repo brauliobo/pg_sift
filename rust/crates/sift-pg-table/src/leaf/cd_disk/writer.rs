@@ -32,7 +32,7 @@ pub unsafe fn cdd_extract_blk_try(
 ) -> Result<u32, SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        (sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+        (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
         let n = sift_cddir_cov_extract_page(
             sift_pg_base::guard::opt_slice(page.cast(), sift_abi::SIFT_RS_BLCKSZ),
             ord,
@@ -65,7 +65,7 @@ fn expect_cd_page(
     pid: u32,
     kind: &str,
 ) -> Result<u32, SiftError> {
-    unsafe { sift_f2_pg_page_expect_try(rel.as_ptr(), page.as_ptr().cast_mut(), blk, ptype, 0, pid) }?;
+    unsafe { sift_f2_pg_page_expect_try(rel, page.as_ptr().cast_mut(), blk, ptype, 0, pid) }?;
     let info = cd_page_inspect(page);
     if !info.sum_ok {
         return Err(cd_corrupt_err(rel, &format!("Block {blk} of the {kind} does not match its checksum.")));
@@ -84,7 +84,7 @@ impl Drop for LockedDir {
 impl LockedDir {
     fn read(rel: &HostRel, blk: u32, pid: u32, mode: c_int) -> Result<Self, SiftError> {
         let (mut buf, mut page) = (0, ptr::null_mut());
-        unsafe { sift_f2_pg_blk_read_try(rel.as_ptr(), blk, mode, &mut buf, &mut page)? };
+        unsafe { sift_f2_pg_blk_read_try(rel, blk, mode, &mut buf, &mut page)? };
         let locked = Self { buf, page: page.cast() };
         expect_cd_page(rel, locked.bytes(), blk, SIFT_PT_COL_DELTA_DIR, pid, "column delta directory")?;
         let why = unsafe { sift_cddir_page_check(page.cast()) };
@@ -117,7 +117,7 @@ pub(crate) fn append_in_place_rs(
     unsafe {
         let (rel, pid) = (&*d.rel, (*d.entry).part_id as u32);
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        (sift_f2_pg_blk_read_try(rel.as_ptr(), head, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page))?;
+        (sift_f2_pg_blk_read_try(rel, head, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page))?;
         let (mut dbuf, mut part) = (0i32, CSiftColDeltaBatch::default());
         let b_ptr = ptr::from_mut(b);
         let mut batch: *const CSiftColDeltaBatch = b_ptr;
@@ -133,7 +133,7 @@ pub(crate) fn append_in_place_rs(
             }
             if dir_head != INVALID_BLOCK_NUMBER {
                 let mut dpage = ptr::null_mut();
-                (sift_f2_pg_blk_read_try(rel.as_ptr(), dir_head, BUFFER_LOCK_EXCLUSIVE, &mut dbuf, &mut dpage))?;
+                (sift_f2_pg_blk_read_try(rel, dir_head, BUFFER_LOCK_EXCLUSIVE, &mut dbuf, &mut dpage))?;
                 if !sift_rs_cddir_cov_can_widen_last(
                     sift_pg_base::guard::opt_slice(dpage.cast(), sift_abi::SIFT_RS_BLCKSZ),
                     opt_slice((*b_ptr).bytes, nbytes.min(room) as usize),
@@ -226,7 +226,7 @@ pub(crate) fn set_dir_prefix(page: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], prefix: 
 fn lock_tail_buf_rs(rel: &sift_abi::HostRel, tb: u32, pid: u32) -> Result<i32, SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        (sift_f2_pg_blk_read_try(rel.as_ptr(), tb, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page))?;
+        (sift_f2_pg_blk_read_try(rel, tb, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page))?;
         let w = sift_part_tail_page_check(rel, page.cast(), tb, pid, 0);
         if !w.is_null() {
             sift_f2_pg_buf_unlock_release(buf);

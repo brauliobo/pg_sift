@@ -42,7 +42,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
         let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), out, eb)
+            sift_r3_stage_get(&*rel.raw(), (&raw const spec).cast(), out, eb)
         })?;
         (*stage_ptr).row_source = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
@@ -83,7 +83,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 }
 pub fn sql_f2_stage_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    unsafe { sift_r3_stage_flush(rel.raw()) }?;
+    unsafe { sift_r3_stage_flush(&*rel.raw()) }?;
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_stage_rows(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -139,7 +139,7 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let spec = make_test_spec(false);
     let mut out_blk = INVALID_BLOCK_NUMBER;
     unsafe {
-        sift_r3_del_route(rel.raw(), part_id, lo.as_ptr(), recs.as_ptr(), count, (&raw const spec), &mut out_blk)
+        sift_r3_del_route(&*rel.raw(), part_id, lo.as_ptr(), recs.as_ptr(), count, (&raw const spec), &mut out_blk)
     }?;
     Ok(SqlRet::Void)
 }
@@ -171,7 +171,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let granule = arg_i32(fcinfo, 4)? as u32;
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
-        let rows = dir_rows_vec(rel.raw(), part)?;
+        let rows = dir_rows_vec(rel.host(), part)?;
         let ng = (&*part).hdr().ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
             return Err(err_msg("a deletion vector and valid row ordinal are required"));
@@ -192,7 +192,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             append = sift_r3_dv_prepare_delta(&d, &*image, &[mark], cx)?;
             if !append.is_null() {
                 crate::guard::call_host(|eb| {
-                    sift_r3_dv_write_delta(rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
+                    sift_r3_dv_write_delta(&*rel.raw(), (&raw const d).cast::<CPartDesc>(), append, eb)
                 })?;
             }
         }
@@ -206,8 +206,8 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
         let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
         let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-            let rows = dir_rows_vec(rel.raw(), p)?;
+            let p = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+            let rows = dir_rows_vec(rel.host(), p)?;
             let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
             let dv_ref = &*dv;
             let grans = sift_pg_base::guard::opt_slice(dv_ref.gran, dv_ref.ndirty.max(0) as usize);
@@ -477,7 +477,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             let ds = sift_pg_base::guard::opt_slice(dicts_ref.d, dicts_ref.n.max(0) as usize);
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
-                                    let d = part_dict_load_rs(rel.raw(), part_ptr, i32::from(dc.col), kind as u16)?;
+                                    let d = part_dict_load_rs(rel.host(), part_ptr, i32::from(dc.col), kind as u16)?;
                                     let tidx = { sift_f2_pin_tidx(rel.raw(), pin.cast()) }.cast::<CTidIndexEntry>();
                                     let tidx_ref = &*tidx;
                                     let loaded = ds.iter().filter(|x| x.n != 0).count();

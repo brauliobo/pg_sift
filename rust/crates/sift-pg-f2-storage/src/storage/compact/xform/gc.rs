@@ -31,13 +31,21 @@ use sift_host::SiftError;
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
 #[inline]
 unsafe fn sift_f2s_commit_lineage_cas(
-    rel: *mut HostRel,
+    rel: &HostRel,
     new_ref: *mut CSiftManifestScopeRef,
     old_ref: *const CSiftManifestScopeRef,
     rel_ext: *mut CExtent,
     nrel: c_int,
 ) {
-    unsafe { (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(rel, new_ref, old_ref, rel_ext.cast(), nrel) };
+    unsafe {
+        (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(
+            rel.as_ptr(),
+            new_ref,
+            old_ref,
+            rel_ext.cast(),
+            nrel,
+        )
+    };
 }
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_manifest_commit_scope;
 fn read_part_root_view_try(
@@ -201,7 +209,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
                     let nrel = rel_ext.len() as c_int;
                     pg_try_void(move || {
-                        sift_f2s_commit_lineage_cas(rel.as_ptr(), nr_p, or_p, re_p, nrel);
+                        sift_f2s_commit_lineage_cas(rel, nr_p, or_p, re_p, nrel);
                     })?;
                 }
                 rcache_install_or_invalidate(rel, &new_ref, &wire);
@@ -297,7 +305,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let or_p = &raw const old_ref;
         let nrel = release.len() as c_int;
         let ext = if release.is_empty() { ptr::null() } else { release.as_ptr() };
-        let applied = pg_try(move || sift_f2c_manifest_commit_scope(rel.as_ptr(), nr_p, or_p, ext, nrel))?;
+        let applied = pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, ext, nrel))?;
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
                 let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize));

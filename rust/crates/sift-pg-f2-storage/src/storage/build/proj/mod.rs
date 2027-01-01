@@ -150,14 +150,14 @@ pub unsafe fn sift_rs_proj_cursor_on(
     Ok(())
 }
 pub unsafe fn sift_rs_proj_cursor_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const c_void,
     part_id: u32,
     spec: *const sift_abi::handles::SiftAggSpec,
     dead_only: bool,
     out: &mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
-    let source = unsafe { ProjSource::Part(&*rel, &*d.cast(), part_id) };
+    let source = unsafe { ProjSource::Part(rel, &*d.cast(), part_id) };
     *out = create_cursor_impl(source, spec, dead_only)?;
     Ok(())
 }

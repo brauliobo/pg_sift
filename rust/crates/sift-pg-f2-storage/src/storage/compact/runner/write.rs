@@ -45,7 +45,7 @@ impl WriteHost for PgCompact<'_> {
             asked.keep_level,
         );
         // SAFETY: the fold is open.
-        let folds = |d: &CSiftPartDesc| unsafe { sift_f2c_fold_folds_part(fold.as_ptr(), d.part_gen) };
+        let folds = |d: &CSiftPartDesc| unsafe { sift_f2c_fold_folds_part(*fold, d.part_gen) };
         let folding = !fold.is_none() && inputs.descs().any(folds);
         res.nparts_in = inputs.len() as c_int;
         *plan = InputPlan {
@@ -131,7 +131,7 @@ impl WriteHost for PgCompact<'_> {
                 horizon,
                 asked.slack,
                 *mem,
-                if plan.folding { fold.as_ptr() } else { ptr::null_mut() },
+                if plan.folding { *fold } else { crate::storage::compact::CompactFold::NONE },
                 derived,
                 asked.action == SIFT_COMPACT_JOIN_ONLY,
                 draft.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
@@ -203,7 +203,7 @@ impl WriteHost for PgCompact<'_> {
             ptr::null()
         } else {
             // SAFETY: the fold is open.
-            pg_try(|| unsafe { sift_f2c_fold_leaves(fold.as_ptr()) })?
+            pg_try(|| unsafe { sift_f2c_fold_leaves(*fold) })?
         };
         let budget = mem.budget;
         let remaps = inputs.remaps();

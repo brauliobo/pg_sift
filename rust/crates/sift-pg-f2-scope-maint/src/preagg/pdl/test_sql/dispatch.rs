@@ -118,7 +118,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     next.legacy = legacy;
                     next.validated = Default::default();
                     unsafe {
-                        let mut guard = UncommittedGuard::new(index);
+                        let mut guard = UncommittedGuard::new(&*index);
                         sift_derived_ledger_write(index.cast(), &next, ledger, &mut guard);
                     }
                     let _ = sift_pdl_pg_col_meta_read(index, (meta as *mut CColMetaPageData).cast())?;
@@ -150,7 +150,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 }
             }
             unsafe {
-                let mut guard = UncommittedGuard::new(index);
+                let mut guard = UncommittedGuard::new(&*index);
                 sift_derived_ledger_write(index.cast(), &next, ledger, &mut guard);
             }
             Ok(next.header.total_linked_rows)

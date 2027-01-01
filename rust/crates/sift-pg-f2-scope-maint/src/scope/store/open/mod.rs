@@ -87,10 +87,7 @@ impl<'a> ScopeRead<'a, '_> {
         self.summary.as_deref().unwrap_or(self.base)
     }
     fn storage(&self) -> CSiftScopeStorage {
-        CSiftScopeStorage {
-            summary_gen: self.summary_gen,
-            ..CSiftScopeStorage::new(self.base.as_ptr(), self.summaries().as_ptr())
-        }
+        CSiftScopeStorage { summary_gen: self.summary_gen, ..CSiftScopeStorage::new(self.base, self.summaries()) }
     }
     fn key_map(&self) -> *mut CSiftKeyMap {
         KeyCodes::as_ptr(self.key_map)

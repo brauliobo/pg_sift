@@ -282,7 +282,12 @@ pub unsafe extern "C" fn sift_preagg_record_open(
 ) -> *mut c_void {
     unsafe {
         run_pg_res(ptr::null_mut(), || {
-            Ok(open_section(rel, part.cast(), sift_preagg_record_section(stored.as_ref(), record.as_ref(), o))?.cast())
+            Ok(open_section(
+                sift_pg_base::pg::held(rel),
+                part.cast(),
+                sift_preagg_record_section(stored.as_ref(), record.as_ref(), o),
+            )?
+            .cast())
         })
     }
 }

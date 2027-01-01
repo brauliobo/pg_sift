@@ -348,7 +348,7 @@ unsafe fn change_of(stmt: &sift_pg_sys::pg::Node, relid: u32) -> Result<Option<N
         let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =
             (0i64, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u64);
         host_result!(access::sift_cm_names_change_info(
-            ptr::from_ref(stmt).cast_mut().cast(),
+            ptr::from_ref(stmt),
             u64::from(relid),
             &mut st_i0,
             &mut st_p1,
@@ -414,7 +414,13 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mu
             let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =
                 (0i64, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u64);
             host_result!(access::sift_cm_names_change_info(
-                stmt, 0, &mut st_i0, &mut st_p1, &mut st_p2, &mut st_p3, &mut st_u1
+                stmt.cast(),
+                0,
+                &mut st_i0,
+                &mut st_p1,
+                &mut st_p2,
+                &mut st_p3,
+                &mut st_u1
             ))?;
             if st_i0 == 1 {
                 let ch = NameChange {

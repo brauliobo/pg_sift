@@ -120,7 +120,7 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
     }
 }
 pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
-    pg_call_res(rel, || unsafe {
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         let buf = crate::manifest::rt::io_meta::blk_new_inner(&*rel, blk)?;
         let page = buf_page(buf);
         let pd_lower = u16::from_ne_bytes(*image.add(12).cast::<[u8; 2]>()) as usize;
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
     bit_or: *const u64,
     nwords: c_int,
 ) -> bool {
-    pg_call_res(rel, || unsafe {
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         if (nwords as usize) > SIFT_VM_WORDS_PER_PAGE {
             return Err(SiftError::invariant("a page of the map has no more words than its changes name"));
         }
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
     })
 }
 pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
-    pg_call_res(rel, || unsafe {
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
         let page = &mut *buf_page(vmbuf).cast::<[u8; SIFT_RS_BLCKSZ]>();
         let bits = if page_is_new(page) { 0 } else { vm_page_bits(page, vblock) };
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
     })
 }
 pub unsafe extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
-    pg_call_res(rel, || unsafe {
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
         let page = &mut *buf_page(vmbuf).cast::<[u8; SIFT_RS_BLCKSZ]>();
         if vm_page_clear_words(page, opt_slice(words, SIFT_VM_WORDS_PER_PAGE)) {
@@ -348,7 +348,7 @@ fn redo_vm_clear(record: WalRecord<'_>) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut sift_pg_sys::pg::XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     let record = unsafe { WalRecord::new(r.cast()) };
-    pg_call_res(ptr::null_mut(), || match record.op() {
+    pg_call_res(None, || match record.op() {
         SIFT_XLOG_VM_SET => redo_vm_set(record),
         SIFT_XLOG_VM_CLEAR => redo_vm_clear(record),
         SIFT_XLOG_MF_INIT => redo_mf_init(record),
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     let (mut text, record) = unsafe { (WalText::new(out_buf.cast()), WalRecord::new(r.cast())) };
-    pg_call_res(ptr::null_mut(), || text.push(&describe_record(record)));
+    pg_call_res(None, || text.push(&describe_record(record)));
 }
 /* ---- SIFT_TESTING SQL dispatch ---- */
 #[cfg(feature = "testing")]

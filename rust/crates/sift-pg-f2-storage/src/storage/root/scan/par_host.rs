@@ -181,9 +181,9 @@ where
             cdview_len: size_of::<u64>() as u32,
         };
         if !in_rec && sift_stage_has_pending(rel.as_ptr()) {
-            sift_r3_stage_flush(rel.as_ptr())?;
+            sift_r3_stage_flush(rel)?;
         }
-        sift_r3_stage_stream_dead(rel.as_ptr(), snap.map_or(ptr::null_mut(), HostSnap::as_ptr), |ids| {
+        sift_r3_stage_stream_dead(rel, snap.map_or(ptr::null_mut(), HostSnap::as_ptr), |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
@@ -517,11 +517,11 @@ pub(super) unsafe fn par_plan_build_rs(
             return Ok(());
         }
         if !recovery && sift_stage_has_pending(irel.cast()) {
-            sift_r3_stage_flush(irel.cast())?;
+            sift_r3_stage_flush(sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()))?;
         }
         let mut ns: c_int = 0;
         let mut staged = ptr::null_mut();
-        sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
+        sift_r3_stage_dead(sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()), snap, &mut ns, &mut staged)?;
         let mut units: Vec<CollectedUnit> = Vec::new();
         let mut shared_si = ptr::null_mut();
         let wr = host_result!(f2e_parallel_units(

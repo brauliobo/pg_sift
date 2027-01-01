@@ -6,7 +6,7 @@ pub unsafe fn cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 {
     unsafe { opt_slice(cd.items, cd.n as usize)[index as usize].part_id }
 }
 pub unsafe fn cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
-    unsafe { sift_r3_stage_conflict_in(rel.as_ptr(), pages) }
+    unsafe { sift_r3_stage_conflict_in(rel, pages) }
 }
 pub unsafe fn cdf_compact_stage_try(cd: &mut CSiftColDeltaStage, pr: bool) -> Result<(), SiftError> {
     let before = if !cd.records.is_null() { unsafe { crate::leaf::cd_mcxt_allocated(&*cd.records) } } else { 0 };
@@ -149,7 +149,7 @@ fn cdf_table_fallback(
     let store_p = ptr::from_ref(store).cast_mut();
     unsafe {
         let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&store.spec).cast(), &mut ts)?;
+        sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
         let cur = sift_r3_mcxt_current();
         let mut rcx = sift_pg_base::pg::PgMemCtx::growing(&*cur, c"sift col_delta fallback row")?;
         let bag = crate::leaf::FlushBag::open(rel)?;
@@ -279,7 +279,7 @@ fn cdf_run_stable(
     unsafe {
         let mut found = false;
         (sift_r3_del_manifest_find_entry_try(
-            rel.as_ptr(),
+            rel,
             e.part_id,
             e.key_lo.as_ptr(),
             ptr::from_mut(locked).cast(),
@@ -337,13 +337,7 @@ pub unsafe fn cdf_flush_part_try(
             let mut locked: CSiftPartitionEntry = FromZeros::new_zeroed();
             let mut found = false;
             if attempt == 0 {
-                sift_r3_del_manifest_find_entry_try(
-                    rel.as_ptr(),
-                    pid,
-                    klo.as_ptr(),
-                    ptr::from_mut(&mut e).cast(),
-                    &mut found,
-                )?;
+                sift_r3_del_manifest_find_entry_try(rel, pid, klo.as_ptr(), ptr::from_mut(&mut e).cast(), &mut found)?;
             }
             let fast = attempt == 0 && found && sift_rs_cdf_run_fast_check(cd, &ord[lo as usize..], e.manifest_gen);
             if fast {
@@ -353,7 +347,7 @@ pub unsafe fn cdf_flush_part_try(
                 let parts_opt = {
                     let _g = StructReadGuard::begin(rel)?;
                     sift_r3_del_manifest_find_entry_try(
-                        rel.as_ptr(),
+                        rel,
                         pid,
                         klo.as_ptr(),
                         ptr::from_mut(&mut e).cast(),
@@ -468,7 +462,7 @@ pub unsafe fn cdf_flush_part_try(
             if sift_f2_fold_due(rel.as_ptr(), core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
                 let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
                 sift_f2_maint_request_tier(
-                    rel.as_ptr(),
+                    rel,
                     if hi_p { SIFT_MK_COMPACT_PART as i32 } else { SIFT_MK_COMPACT_L2 },
                     if hi_p { SIFT_TIER_P1 } else { SIFT_TIER_P2 },
                     pid,

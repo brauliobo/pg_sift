@@ -95,14 +95,14 @@ pub(crate) fn read_meta_inline_inner<'a>(
     }
 }
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
-    pg_call_res(rel, || read_meta_inner(unsafe { &*rel }))
+    pg_call_res(unsafe { rel.as_ref() }, || read_meta_inner(unsafe { &*rel }))
 }
 pub unsafe extern "C" fn sift_col_meta_read_inline(
     rel: *mut HostRel,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) -> SiftColMetaPageData {
-    pg_call_res(rel, || unsafe {
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         let (meta, entries) = read_meta_inline_inner(&*rel, &*sift_pg_base::pg::mcxt_current())?;
         sift_pg_base::guard::write_opt(n, entries.as_ref().map_or(0, |v| v.len() as c_int));
         if let Some(out) = inline_entries.as_mut() {
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
 }
 pub unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, burst: bool) {
     unsafe {
-        pg_call_res(rel.as_ptr(), || {
+        pg_call_res(Some(rel), || {
             let mut c = leaf::RootRefreshInfo::default();
             (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel.as_ptr(), &mut c)))?;
             if c.recovery {

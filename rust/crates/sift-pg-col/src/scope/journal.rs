@@ -409,7 +409,7 @@ pub(super) fn journals_changed(
                 break;
             }
             // The third hop may synchronously request the groups changed by the second.
-            let group_tags;
+            let mut group_tags;
             let mut tags = ptr::null_mut();
             if let Some(keys) = keys
                 && j.skey[idx] != 0
@@ -425,7 +425,7 @@ pub(super) fn journals_changed(
                         changed: sift_pg_base::guard::opt_slice(k[1].keys, k[1].n as usize),
                     };
                     tags = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-                        super::ffi::sift_sc_lazy_tags(att, ptr::from_ref(&group_tags).cast_mut().cast(), out, eb)
+                        super::ffi::sift_sc_lazy_tags(att, ptr::from_mut(&mut group_tags).cast(), out, eb)
                     })?;
                 } else {
                     tags = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {

@@ -37,14 +37,14 @@ const META_POOL_RETRY_EVERY: u32 = 8;
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 
 pub unsafe fn sift_fsm_rehome_cut(rel: &HostRel, top: u32, end: u32) -> u32 {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         sift_f2_pg_phase_visit(11);
         sift_rs_fsm_rehome_cut(rel, top, end)
     })
 }
 
 pub unsafe extern "C" fn sift_fsm_check(rel: &HostRel) -> CSiftFsmStats {
-    pg_call_res(rel.as_ptr(), || sift_rs_fsm_check(rel))
+    pg_call_res(Some(rel), || sift_rs_fsm_check(rel))
 }
 
 /// Forgets what this backend remembers about the allocator of a relation.
@@ -69,7 +69,7 @@ fn quarantine_backpressure(rel: &HostRel, min_blocks: u64, extra_blocks: u64) ->
 }
 
 pub fn sift_fsm_quarantine_backpressure_min(rel: &HostRel, min_blocks: u64) -> bool {
-    pg_call_res(rel.as_ptr(), || quarantine_backpressure(rel, min_blocks, 0))
+    pg_call_res(Some(rel), || quarantine_backpressure(rel, min_blocks, 0))
 }
 
 /// Whether the freed blocks that nobody can reuse yet, with `extra_blocks` more, are too many.
@@ -78,7 +78,7 @@ pub fn under_backpressure(rel: &HostRel, extra_blocks: u64) -> Result<bool, Sift
 }
 
 pub fn sift_fsm_quarantine_backpressure(rel: &HostRel) -> bool {
-    pg_call_res(rel.as_ptr(), || under_backpressure(rel, 0))
+    pg_call_res(Some(rel), || under_backpressure(rel, 0))
 }
 
 /// A run for each block.
@@ -155,7 +155,7 @@ pub(crate) fn release_unpublished_quiet(rel: &HostRel, runs: &mut Vec<CSiftExten
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(rel: &HostRel, blocks: *const u32, n: *mut c_int) {
     // SAFETY: C passes a count and as many blocks.
     let (n, blocks) = unsafe { (&mut *n, opt_slice(blocks, (*n).max(0) as usize)) };
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let mut runs = single_blocks(blocks);
         let released = release_unpublished(rel, &mut runs);
         *n = runs.len() as c_int;
@@ -230,7 +230,7 @@ pub fn meta_pool_drain(rel: &HostRel) -> Result<(), SiftError> {
 }
 
 pub unsafe fn sift_fsm_meta_pool_drain(rel: &HostRel) {
-    pg_call_res(rel.as_ptr(), || meta_pool_drain(rel));
+    pg_call_res(Some(rel), || meta_pool_drain(rel));
 }
 
 fn meta_page_from_pool(rel: &HostRel) -> Result<Option<u32>, SiftError> {
@@ -258,7 +258,7 @@ pub(crate) fn alloc_meta_page_top(rel: &HostRel) -> Result<u32, SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: &HostRel) -> u32 {
-    pg_call_res(rel.as_ptr(), || alloc_meta_page_top(rel))
+    pg_call_res(Some(rel), || alloc_meta_page_top(rel))
 }
 
 /// Makes room for the release of `n` structure pages.
@@ -315,7 +315,7 @@ pub fn release(rel: &HostRel, extents: &[CSiftExtent], safexid: u64) -> Result<(
 pub unsafe extern "C" fn sift_fsm_release(rel: &HostRel, ext: *const CSiftExtent, n: c_int, safexid: u64) {
     // SAFETY: C passes a count and as many extents.
     let extents = unsafe { opt_slice(ext, n.max(0) as usize) };
-    pg_call_res(rel.as_ptr(), || release(rel, extents, safexid));
+    pg_call_res(Some(rel), || release(rel, extents, safexid));
 }
 
 /// Frees everything that can be freed, and returns how many blocks.
@@ -334,9 +334,9 @@ pub fn reclaim_rel(rel: &HostRel, exclusive: bool, keep_empty: bool) -> Result<u
 }
 
 pub unsafe fn sift_fsm_reclaim(rel: &HostRel) -> u64 {
-    pg_call_res(rel.as_ptr(), || reclaim_rel(rel, false, false))
+    pg_call_res(Some(rel), || reclaim_rel(rel, false, false))
 }
 
 pub unsafe fn sift_fsm_reclaim_exclusive(rel: &HostRel, keep_empty: bool) -> u64 {
-    pg_call_res(rel.as_ptr(), || reclaim_rel(rel, true, keep_empty))
+    pg_call_res(Some(rel), || reclaim_rel(rel, true, keep_empty))
 }

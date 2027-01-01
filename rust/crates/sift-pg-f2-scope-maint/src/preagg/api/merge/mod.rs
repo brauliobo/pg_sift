@@ -283,7 +283,7 @@ unsafe fn merge_source(
         let mut stored = CSiftTransformPreaggCorrs::new_zeroed();
         let has_corrections = guard(|| {
             sift_col_meta_read(base.rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE != 0
-                && sift_transform_read_preagg_corrs(base.rel, base_part.cast(), ledger, &mut stored)
+                && sift_transform_read_preagg_corrs(Some(&*base.rel), base_part.cast(), ledger, &mut stored)
         })?;
         let corrections = has_corrections.then_some(&stored);
         let job = PreaggMergeJob { cubes, cx, part, lineage, folded, corrections, previous, dir: OnceCell::new() };

@@ -73,7 +73,7 @@ fn ft_new<'a>(
     held: bool,
 ) -> Result<PgRef<'a, F2FetchShell>, SiftError> {
     let (rel_p, par_p) = (rel.as_ptr(), ptr::from_ref(par).cast_mut());
-    let store = store_open_impl(rel_p)?;
+    let store = store_open_impl(rel)?;
     let natts = crate::leaf::aux::rel_natts(rel)?.max(1) as usize;
     let rowcx = crate::leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
@@ -200,7 +200,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                     return Ok(());
                 }
                 let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    sift_r3_pin_dv_granule(vis.rel, pin_p.cast(), h.granule_id, output)
+                    sift_r3_pin_dv_granule(sift_pg_base::pg::held(vis.rel), pin_p.cast(), h.granule_id, output)
                 })?;
                 if !dvg.is_null() {
                     return Ok(());
@@ -270,12 +270,14 @@ fn ft_attempt(
         let mut row = if !f.gb.is_null() && stype == SNAPSHOT_MVCC && !f.vis.borrow().serializable {
             let g = &*f.gb;
             let gd = &g.gdesc;
-            if tid >= gd.tid_min && tid <= gd.tid_max { sift_f2_gbuf_row_of(f.gb.cast(), tid) } else { -1 }
+            if tid >= gd.tid_min && tid <= gd.tid_max { sift_f2_gbuf_row_of(&*f.gb.cast(), tid) } else { -1 }
         } else {
             -1
         };
         if row >= 0 {
-            let holds = sift_pg_base::guard::result_out(false, |output| sift_r3_stage_holds_in(rel, tid, tid, output))?;
+            let holds = sift_pg_base::guard::result_out(false, |output| {
+                sift_r3_stage_holds_in(sift_pg_base::pg::held(rel), tid, tid, output)
+            })?;
             if holds || !entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)? {
                 row = -1;
             }
@@ -395,14 +397,14 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
 }
 pub unsafe fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = sift_stage_peek(rel.as_ptr());
+        let s = sift_stage_peek(rel);
         let hp = if s.is_null() { 0 } else { (*s).host_pending };
         *any = hp > 0;
-        sift_r3_stage_flush_host_pending(rel.as_ptr())
+        sift_r3_stage_flush_host_pending(rel)
     }
 }
 pub(crate) unsafe fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef<'_, F2FetchShell>, SiftError> {
-    unsafe { sift_r3_stage_flush_host_pending(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush_host_pending(rel) }?;
     let cur = unsafe { &*sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
     ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, true)
@@ -426,7 +428,7 @@ pub(crate) unsafe fn ft_filter_page_try(
     vb: u32,
     m: &mut [u64; SIFT_TBL_OFFMASK_WORDS],
 ) -> Result<c_int, SiftError> {
-    unsafe { sift_r3_stage_flush(f.rel) }?;
+    unsafe { sift_r3_stage_flush(sift_pg_base::pg::held(f.rel)) }?;
     ft_snap(f, snap)?;
     if f.page_cx.is_null() {
         f.page_cx = crate::leaf::alloc_mcxt(unsafe { &*f.cx }, c"sift f2 filter page")?.as_ptr().cast();
@@ -464,9 +466,9 @@ pub(crate) unsafe fn fetch_one(
         sift_pg_base::pg::check_interrupts()?;
     }
     let holds =
-        sift_pg_base::guard::result_out(false, |output| unsafe { sift_r3_stage_holds_in(f.rel, tid, tid, output) })?;
+        sift_pg_base::guard::result_out(false, |output| unsafe { sift_r3_stage_holds_in(&*f.rel, tid, tid, output) })?;
     if holds {
-        unsafe { sift_r3_stage_flush(f.rel) }?;
+        unsafe { sift_r3_stage_flush(&*f.rel) }?;
     }
     let res = with_manifest_publish_shared(unsafe { &*f.rel }, || ft_attempt(f, tid, snap, slot, true))?;
     Ok(res > 0)
@@ -494,14 +496,14 @@ pub(crate) unsafe fn ft_index_finish_try(
     Ok(())
 }
 pub(crate) unsafe fn ft_fetch_order_try(rel: &HostRel, tid: u64) -> Result<u64, SiftError> {
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     Ok(unsafe { sift_f2_locate_order(rel, &*store, tid) })
 }
 pub(crate) unsafe fn with_tx_fetch<T>(
     rel: &sift_abi::HostRel,
     run: impl FnOnce(&mut FetchStateRs) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
     let rid = crate::leaf::rel_id(rel);
     let kept = FT_TX.with(|cell| {

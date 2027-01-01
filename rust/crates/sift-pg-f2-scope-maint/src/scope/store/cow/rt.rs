@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: &HostRel, len: u64) -> u6
     let room = (SIFT_PAGE_PAYLOAD as u64) - maxalign((SIFT_PART_HDR_SIZE + size_of::<CSiftSecDirEntry>()) as u64);
     let npages = if maxalign(len) <= room { 0 } else { payload_pages(len) };
     let ninline = (room / (size_of::<CSiftExtent>() as u64)) as u32;
-    unsafe { sift_pg_part_write_cost(rel.as_ptr(), npages, ninline) }
+    unsafe { sift_pg_part_write_cost(rel, npages, ninline) }
 }
 
 struct CowBatchIn<'a> {
@@ -383,7 +383,7 @@ pub(crate) unsafe fn repack(
                 / size_of::<CSiftExtent>()) as u32;
             let cost = publication_cost
                 + batch_cost
-                + sift_pg_part_write_cost(rel.as_ptr(), payload_pages(hdr_len + maxalign(dir_size)), ninline);
+                + sift_pg_part_write_cost(rel, payload_pages(hdr_len + maxalign(dir_size)), ninline);
             if !sift_pg_maint_can_write_since(cost, true, started) {
                 return Ok(false);
             }

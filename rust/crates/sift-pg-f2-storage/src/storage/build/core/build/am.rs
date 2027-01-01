@@ -89,8 +89,8 @@ impl Build {
 }
 
 unsafe fn build_index(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     info: *mut PgIndexInfo,
 ) -> Result<*mut CIndexBuildResult, SiftError> {
     // SAFETY: PostgreSQL hands over open relations and the description of the index.
@@ -131,11 +131,7 @@ unsafe fn build_index(
     }
 }
 
-pub unsafe fn sift_f2_ambuild(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut PgIndexInfo,
-) -> *mut CIndexBuildResult {
+pub unsafe fn sift_f2_ambuild(heap: &HostRel, index: &HostRel, info: *mut PgIndexInfo) -> *mut CIndexBuildResult {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |result| {
             *result = build_index(heap, index, info)?;
@@ -145,9 +141,9 @@ pub unsafe fn sift_f2_ambuild(
 }
 
 pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut HostRel) {
-    unsafe { pg_global::result(|| sift_r3_bld_ambuildempty_try(index)) };
+    unsafe { pg_global::result(|| sift_r3_bld_ambuildempty_try(&*index)) };
 }
 
-pub unsafe fn sift_f2_forget_file(rel: *mut HostRel) {
+pub unsafe fn sift_f2_forget_file(rel: &HostRel) {
     unsafe { pg_global::result(|| sift_r3_bld_forget_file_try(rel)) };
 }

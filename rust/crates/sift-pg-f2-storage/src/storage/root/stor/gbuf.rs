@@ -217,8 +217,8 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut Si
 pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
         Resource::Buffer(&*gb).owner_op(2);
-        let g = sift_f2_gbuf_ref(gb.cast());
-        sift_f2_gbuf_hold(g.cast())
+        sift_f2_gbuf_ref(&*gb.cast());
+        sift_f2_gbuf_hold(gb)
     }
 }
 pub unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, p
         let to_drop_gb: Vec<(*mut HostMemCtx, usize)> = XACT_GBUFS.with(|v| {
             v.borrow_mut()
                 .extract_if(.., |&mut g| sub.release(&mut (*g).subid, (*g).ext_holds, &mut (*g).on_xact))
-                .map(|gb| ((*gb).cx, sift_f2_gbuf_bytes(gb.cast())))
+                .map(|gb| ((*gb).cx, sift_f2_gbuf_bytes(&*gb.cast())))
                 .collect()
         });
         for (cx, bytes) in to_drop_gb {
@@ -528,7 +528,7 @@ unsafe fn gbuf_make_inner(
                 )?;
             } else {
                 gb.gdesc = gdir[g as usize];
-                sift_f2_gbuf_init_sliced(rel.as_ptr(), gb_ptr.cast(), ptr::null(), load_chunks);
+                sift_f2_gbuf_init_sliced(rel, gb_ptr.cast(), ptr::null(), load_chunks);
             }
             let gdesc = gb.gdesc;
             let ncols = part_ncols(&*part);
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
             sift_r3_lazy_granule_load(rel, &mut *(*gb).lazy, &[SIFT_COL_TID_IDX])?;
             Ok(gb)
         });
-        let _ = sift_f2_gbuf_tids(gb.cast());
+        let _ = sift_f2_gbuf_tids(&*gb.cast());
         gb.cast()
     }
 }

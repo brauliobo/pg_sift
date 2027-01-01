@@ -232,14 +232,14 @@ pub(crate) unsafe fn part_zones_time_bounds(
     flags
 }
 unsafe fn read_tail(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
 ) -> crate::f2::storage::abi::structs::CSiftPartTailView {
     let mut tail = FromZeros::new_zeroed();
     unsafe { sift_part_tail_read(rel, e, &mut tail) };
     tail
 }
-pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
+pub(crate) unsafe fn part_l0_head(rel: &HostRel, e: *const CSiftPartitionEntry) -> u32 {
     unsafe {
         let entry = &*e;
         if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
@@ -248,7 +248,7 @@ pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEnt
         read_tail(rel, e).l0_head
     }
 }
-pub unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
+pub unsafe fn part_pd_head(rel: &HostRel, e: *const CSiftPartitionEntry) -> u32 {
     unsafe {
         let entry = &*e;
         if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
@@ -257,7 +257,7 @@ pub unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> 
         read_tail(rel, e).pd_head
     }
 }
-pub unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
+pub unsafe fn part_has_col_delta(rel: &HostRel, e: *const CSiftPartitionEntry) -> bool {
     unsafe {
         let flags = (&*e).flags;
         if (flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
@@ -288,13 +288,13 @@ pub fn pg_try_void<F: FnOnce()>(f: F) -> Result<(), SiftError> {
     pg_try(f)
 }
 #[inline]
-pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
-    unsafe { pg_result(rel, f) }
+pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: Option<&HostRel>, f: F) {
+    unsafe { pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), f) }
 }
 #[inline]
-pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel: *mut HostRel, default: R, f: F) -> R {
+pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, default: R, f: F) -> R {
     unsafe {
-        pg_result_out(rel, default, |out| {
+        pg_result_out(rel.as_ptr(), default, |out| {
             *out = f()?;
             Ok(())
         })
@@ -328,19 +328,19 @@ impl Drop for McxtOwnedGuard {
         }
     }
 }
-pub(crate) struct PageLockGuard {
-    rel: *mut HostRel,
+pub(crate) struct PageLockGuard<'a> {
+    rel: &'a HostRel,
     blkno: u32,
 }
-impl PageLockGuard {
-    pub(crate) unsafe fn acquire(rel: *mut HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
-        let got = unsafe { pg_try(move || sift_f2c_page_lock(&*rel, blkno, nowait))? };
+impl<'a> PageLockGuard<'a> {
+    pub(crate) unsafe fn acquire(rel: &'a HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
+        let got = unsafe { pg_try(move || sift_f2c_page_lock(rel, blkno, nowait))? };
         Ok(got.then(|| Self { rel, blkno }))
     }
 }
-impl Drop for PageLockGuard {
+impl Drop for PageLockGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_f2c_page_unlock(&*self.rel, self.blkno) };
+        sift_f2c_page_unlock(self.rel, self.blkno);
     }
 }
 pub(crate) struct CommitLockGuard {
@@ -367,7 +367,7 @@ impl Drop for DepHintGuard {
 }
 
 pub unsafe fn sift_col_delta_fold_gens(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
     np: c_int,
@@ -378,7 +378,7 @@ pub unsafe fn sift_col_delta_fold_gens(
 ) -> c_int {
     unsafe {
         crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {
-            r: rel.cast(),
+            r: rel.as_ptr().cast(),
             e: e.cast(),
             p: parts.cast(),
             np,
@@ -390,14 +390,14 @@ pub unsafe fn sift_col_delta_fold_gens(
     }
 }
 pub unsafe fn sift_col_delta_gc(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     horizon: u64,
 ) -> crate::host::CSiftColDeltaGc {
     unsafe {
         crate::host::sift_col_delta_gc(
-            rel.cast(),
+            rel.as_ptr().cast(),
             part_id,
             key_lo,
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },

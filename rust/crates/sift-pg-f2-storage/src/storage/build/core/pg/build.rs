@@ -1,19 +1,18 @@
-use crate::abi::sift_types::CSiftCell;
 use crate::f2::manifest::mf::rt_edit::split_empty_inner;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
-use crate::f2::manifest::prog_vm_rt::{sift_f2_progress_phase, sift_f2_progress_rows_flush};
+use crate::f2::manifest::prog_vm_rt::sift_f2_progress_phase;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::build::bl::sift_hot_chain_ends_try;
 use crate::f2::storage::build::bl::{
-    sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set, sift_f2_progress_row,
+    sift_bl_set_col_building, sift_bl_stats_monotonic, sift_bl_stats_on_error, sift_bl_stats_set,
 };
 use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
 use crate::f2::storage::l0::rowbuf::CRows;
 use crate::f2::storage::root::dml::heap_probe::sift_heap_probe_ended;
-use crate::f2::storage::root::rel::rel::{sift_f2_key_of, sift_f2_rel, sift_f2_row};
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::guard::call_host;
 pub use crate::storage::build::core::pg::ambuild::*;
 pub use crate::storage::build::core::pg::sample::*;
@@ -26,30 +25,27 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_tbl_is_table;
 use sift_pg_base::pg::guard;
-use sift_pg_col::am::index_api::sift_col_rel;
+
 use sift_pg_sys::pg;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
-pub unsafe fn sift_r3_bld_f2_rel_try(index: *mut HostRel) -> *const CF2Rel {
-    unsafe { sift_f2_rel(index).cast() }
+pub unsafe fn sift_r3_bld_f2_rel_try(index: &HostRel) -> *const CF2Rel {
+    unsafe { sift_f2_rel(index.as_ptr()).cast() }
 }
-pub unsafe fn sift_r3_bld_manifest_commit_try(
-    index: *mut HostRel,
-    edit: *const CManifestEdit,
-) -> Result<(), SiftError> {
-    unsafe { manifest_commit_inner(&*index, &*edit.cast()).map(|_| ()) }
+pub unsafe fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: *const CManifestEdit) -> Result<(), SiftError> {
+    unsafe { manifest_commit_inner(index, &*edit.cast()).map(|_| ()) }
 }
-pub unsafe fn sift_r3_bld_manifest_new_gen_try(index: *mut HostRel, n: c_int) -> Result<u64, SiftError> {
-    new_gen_inner(unsafe { &*index }, n as u32)
+pub unsafe fn sift_r3_bld_manifest_new_gen_try(index: &HostRel, n: c_int) -> Result<u64, SiftError> {
+    new_gen_inner(index, n as u32)
 }
 pub unsafe fn sift_r3_bld_manifest_split_empty_try(
-    index: *mut HostRel,
+    index: &HostRel,
     bounds: *const [u8; SIFT_BOUND_BYTES],
     nbounds: c_int,
 ) -> Result<u64, SiftError> {
-    unsafe { split_empty_inner(&*index, sift_pg_base::guard::opt_slice(bounds, nbounds.max(0) as usize)) }
+    unsafe { split_empty_inner(index, sift_pg_base::guard::opt_slice(bounds, nbounds.max(0) as usize)) }
 }
 pub unsafe fn sift_r3_bld_part_write_rows_try(
-    index: *mut HostRel,
+    index: &HostRel,
     pid: u32,
     pgen: u64,
     level: u16,
@@ -65,23 +61,16 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
 pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {
     sift_f2_progress_phase(phase);
 }
-pub unsafe fn sift_r3_bld_f2_progress_row(tick: *mut c_void) {
-    unsafe { sift_f2_progress_row(tick.cast()) };
-}
-pub unsafe fn sift_r3_bld_f2_progress_rows_flush(tick: *mut c_void) {
-    unsafe { sift_f2_progress_rows_flush(tick.cast()) };
-}
 pub unsafe fn sift_r3_bld_read_ended_try(
-    heap: *mut HostRel,
-    tid: *const c_void,
+    heap: &HostRel,
+    at: CItemPointerData,
     xmin: &mut u32,
     cmin: &mut u32,
-    del: *mut CPendDelRec,
+    del: &mut CPendDelRec,
     held_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let at = unsafe { *tid.cast::<CItemPointerData>() };
-    *held_out = if guard(|| unsafe { sift_tbl_is_table(heap) })? {
-        guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, del.cast()) })?
+    *held_out = if guard(|| unsafe { sift_tbl_is_table(heap.as_ptr()) })? {
+        guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, ptr::from_mut(del).cast()) })?
     } else {
         unsafe { read_ended_heap(heap, at, xmin, cmin, del) }?
     };
@@ -90,15 +79,15 @@ pub unsafe fn sift_r3_bld_read_ended_try(
 
 /// Whether the dead version of a row of a heap at `at` was ended by a transaction that did not abort, and by whom.
 unsafe fn read_ended_heap(
-    heap: *mut HostRel,
+    heap: &HostRel,
     at: CItemPointerData,
     xmin: &mut u32,
     cmin: &mut u32,
-    del: *mut CPendDelRec,
+    del: &mut CPendDelRec,
 ) -> Result<bool, SiftError> {
     unsafe {
         let buffer = guard(|| {
-            let buffer = pg::ReadBuffer(heap.cast(), at.block());
+            let buffer = pg::ReadBuffer(heap.as_ptr().cast(), at.block());
             pg::LockBuffer(buffer, pg::BufferLockMode::BUFFER_LOCK_SHARE);
             buffer
         })?;
@@ -116,43 +105,12 @@ unsafe fn read_ended_heap(
                 held = xmax != 0 && !pg::TransactionIdDidAbort(xmax);
                 let own = pg::TransactionIdIsCurrentTransactionId(xmax);
                 let cmax = if own { pg::HeapTupleHeaderGetCmax(last) } else { 0 };
-                del.write(CPendDelRec { tid: at.to_u64(), xmax, cmax });
+                *del = CPendDelRec { tid: at.to_u64(), xmax, cmax };
             }
             pg::UnlockReleaseBuffer(buffer);
             held
         })?)
     }
-}
-
-pub unsafe fn sift_r3_bld_f2_row_try(
-    index: *mut HostRel,
-    f: *const CF2Rel,
-    rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    cells: *mut CSiftCell,
-    elem: *mut *mut CSiftCell,
-    key: *mut u8,
-    tid64_out: &mut u64,
-) -> Result<(), SiftError> {
-    *tid64_out = unsafe { (*tid.cast::<CItemPointerData>()).to_u64() };
-    let f = f.cast_mut().cast();
-    Ok(guard(|| unsafe { sift_f2_row(index, f, rowcxt, tid.cast(), values.cast(), isnull, cells, elem, key) })?)
-}
-pub unsafe fn sift_r3_bld_f2_key_of_try(
-    index: *mut HostRel,
-    f: *const CF2Rel,
-    cells: *mut CSiftCell,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    key: *mut u8,
-) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe {
-        let columns = sift_col_rel(index).cast_const().cast();
-        sift_f2_key_of(columns, f.cast(), cells, tid.cast(), values.cast(), isnull, key)
-    })?)
 }
 
 pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {

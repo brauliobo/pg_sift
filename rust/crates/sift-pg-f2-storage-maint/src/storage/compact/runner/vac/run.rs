@@ -235,7 +235,7 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                     vr.horizon,
                     sift_f2v_keeps_dead(vr.rel),
                 );
-                vr.mr = sift_manifest_read_range(vr.rel.as_ptr(), ptr::null(), ptr::null());
+                vr.mr = sift_manifest_read_range(vr.rel, ptr::null(), ptr::null());
                 let run_sweep =
                     full || !hand_off_entries(vr.rel.as_ptr(), vr.spec, &vr.mr, vr.horizon, vr.cut, backpressure);
                 (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
@@ -593,7 +593,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
                 let vr = &mut *v;
                 let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
                 if sift_f2v_rel_indisvalid(vr.rel) && (changed || vr.meta_after != vr.meta_before) {
-                    sift_col_meta_note_ok(vr.rel.as_ptr(), SIFT_JOB_VACUUM, vr.start, false);
+                    sift_col_meta_note_ok(vr.rel, SIFT_JOB_VACUUM, vr.start, false);
                     let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
                 }
             })
@@ -728,7 +728,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
         || unsafe {
             pg_try(move || {
                 let er = &*e;
-                let gc = sift_col_delta_gc(rel.as_ptr(), er.part_id, er.key_lo.as_ptr(), horizon);
+                let gc = sift_col_delta_gc(rel, er.part_id, er.key_lo.as_ptr(), horizon);
                 if gc.bytes_written > 0 {
                     sift_f2_trace_step(1, gc.bytes_written);
                 }
@@ -777,7 +777,7 @@ pub(crate) unsafe fn run_hand_off_host(
         },
         |i| unsafe {
             let e: *const CSiftPartitionEntry = &entries[i];
-            pg_try(move || sift_l0_slab_due(rel.as_ptr(), e, horizon).state)
+            pg_try(move || sift_l0_slab_due(rel, e, horizon).state)
         },
         |i| unsafe {
             let e = &entries[i];
@@ -802,7 +802,7 @@ pub(crate) unsafe fn run_hand_off_host(
                     .sift_f2_step_budget)())
                 {
                     let er = &*e;
-                    let _ = sift_col_delta_gc(rel.as_ptr(), er.part_id, er.key_lo.as_ptr(), horizon);
+                    let _ = sift_col_delta_gc(rel, er.part_id, er.key_lo.as_ptr(), horizon);
                 }
             })
         },

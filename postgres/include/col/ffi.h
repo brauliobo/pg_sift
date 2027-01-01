@@ -149,8 +149,6 @@ typedef struct SiftColSample
 } SiftColSample;
 typedef bool (*SiftColSampleVisit) (TupleTableSlot *slot, int range, void *arg);
 extern void sift_col_sample_visit(Relation heap, const SiftColSample *sample, SiftColSampleVisit visit, void *arg);
-extern void sift_col_sample_collect(Relation heap, SiftColSample *sample, Size budget);
-extern uint32 sift_f2_resolve_auto(Relation heap, Relation index, const SiftColSample *sample);
 extern bool sift_col_options_key_cut_auto(Relation index);
 extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
 extern void sift_col_set_option(Relation index, const char *name, const char *value);

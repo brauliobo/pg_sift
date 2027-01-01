@@ -216,7 +216,14 @@ impl ProjectionWrite {
                 )?;
             }
             let mut cur = ptr::null_mut();
-            sift_rs_proj_cursor_open(base.rel, (&raw const src).cast(), part_id, base_spec.cast(), false, &mut cur)?;
+            sift_rs_proj_cursor_open(
+                sift_pg_base::pg::held(base.rel),
+                (&raw const src).cast(),
+                part_id,
+                base_spec.cast(),
+                false,
+                &mut cur,
+            )?;
             if remap.is_null() {
                 sift_proj_cursor_columns(cur, want.as_ptr());
             } else {

@@ -26,8 +26,8 @@ pub unsafe fn sift_stage_host_dropped(st: *mut CTxnStage, bytes: u64) {
 pub unsafe fn sift_stage_set_bulk(st: *mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
     unsafe { ((*st).bulk_rows, (*st).bulk_budget) = (flush_rows, budget_bytes) };
 }
-pub unsafe fn sift_stage_peek(rel: *mut HostRel) -> *const CTxnStage {
-    unsafe { stage_of(&*rel) }
+pub unsafe fn sift_stage_peek(rel: &HostRel) -> *const CTxnStage {
+    unsafe { stage_of(rel) }
 }
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
     unsafe { stage_of(&*rel).as_ref().map_or(0, |st| st.rows.len() as u64) }
@@ -117,7 +117,7 @@ unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut 
         unsafe { pg_global::result(|| on_sub_end(event == SUBXACT_EVENT_COMMIT_SUB, sub, parent)) };
     }
 }
-pub unsafe fn sift_r3_stage_discard(rel: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
     let st = stage_find(&loc);
     if !st.is_null() {
@@ -126,14 +126,14 @@ pub unsafe fn sift_r3_stage_discard(rel: *mut HostRel) -> Result<(), SiftError> 
     Ok(())
 }
 pub unsafe fn sift_r3_stage_get(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     out: *mut *mut CTxnStage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let st = stage_of(&*rel);
+            let st = stage_of(rel);
             let sgen = (*spec.cast::<sift_pg_base::abi::CSiftPartSpec>()).r#gen;
             if !st.is_null() {
                 let cur_gen = (*st).spec.r#gen;
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_stage_get(
                     *out = st;
                     return Ok(());
                 }
-                flush_rows_and_deletes_impl(&*rel, &mut *st, false, true)?;
+                flush_rows_and_deletes_impl(rel, &mut *st, false, true)?;
                 drop_stage(st)?;
             }
             STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;

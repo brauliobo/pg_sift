@@ -90,7 +90,7 @@ unsafe fn stream_emit_page_impl(
             }
             let mut run = ptr::null_mut();
             let rel = w.rel;
-            sift_pg_base::pg::guard(|| bulk::sift_fsm_alloc_bulk_extent(rel, want, &mut w.cur_ext, &mut run))?;
+            sift_pg_base::pg::guard(|| bulk::sift_fsm_alloc_bulk_extent(&*rel, want, &mut w.cur_ext, Some(&mut run)))?;
             w.bulk_run = ptr::NonNull::new(run);
             w.cur_ext_blk = 0;
             let idx = w.nextents as usize;
@@ -217,7 +217,7 @@ unsafe fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZ
     }
 }
 pub(crate) unsafe fn part_stream_release_parts_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     descs: *const CPartDesc,
     nparts: c_int,

@@ -75,12 +75,11 @@ pub struct ScopeSource<'r> {
 impl<'r> ScopeSource<'r> {
     /// The scope of `base` whose summary `summaries` stores: `None` for the index itself.
     pub fn of(base: &'r HostRel, summaries: Option<&'r HostRel>, ord: i32) -> Result<Self, SiftError> {
-        let (base, summaries) = (base.as_ptr(), summaries.unwrap_or(base).as_ptr());
         let mut store = ptr::null_mut();
-        let storage = CSiftScopeStorage::new(base, summaries);
+        let storage = CSiftScopeStorage::new(base, summaries.unwrap_or(base));
         // SAFETY: the index is open; its store lives with it.
         let store = unsafe {
-            sift_pg_f2_store_open(base.cast::<sift_abi::HostRel>().as_ref(), &mut store)?;
+            sift_pg_f2_store_open(Some(base), &mut store)?;
             store.cast::<CF2Store>().as_ref()
         };
         Ok(Self { storage, store: store.ok_or_else(|| SiftError::invariant("an index without a store"))?, ord })

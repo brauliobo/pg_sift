@@ -35,8 +35,8 @@ use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
 use sift_abi::handles::SiftRangeZone;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-unsafe fn sift_range_zone_read(rel: *mut HostRel, part: *const CSiftPart, n_out: *mut c_int) -> *mut SiftRangeZone {
-    (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) }).cast_mut()
+unsafe fn sift_range_zone_read(rel: &HostRel, part: *const CSiftPart, n_out: *mut c_int) -> *mut SiftRangeZone {
+    (unsafe { crate::host::sift_range_zone_read(rel.as_ptr(), part.cast(), n_out) }).cast_mut()
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_hyb_copy_preagg_plan;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
@@ -262,7 +262,7 @@ pub(crate) unsafe fn init_inputs(
             if !sift_f2d_part_section(part, SEC_ROW_PACK).is_null() {
                 inp.force_rewrite = true;
             }
-            let dir = pg_try(move || sift_part_granule_dir(rel, part))?;
+            let dir = pg_try(move || sift_part_granule_dir(sift_pg_base::pg::held(rel), part))?;
             inp.dir = dir;
             let ng = (&*part).hdr().ngranules;
             inp.ngranules = ng;
@@ -288,7 +288,7 @@ pub(crate) unsafe fn init_inputs(
             inp.zones = input_section_try(&*rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
             inp.tid_end = input_section_try(&*rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
             pg_try_void(|| sift_hybrid_lookup_open(h, inp))?;
-            inp.pp = open_preagg(rel, part)?.cast();
+            inp.pp = open_preagg(sift_pg_base::pg::held(rel), part)?.cast();
             pg_try_void(|| {
                 if !inp.pp.is_null() {
                     inp.pa_blob = sift_part_read_section(rel, part, SEC_PREAGG, &mut inp.pa_len);
@@ -296,7 +296,7 @@ pub(crate) unsafe fn init_inputs(
                 inp.cs_blob = sift_part_read_section(rel, part, SEC_COL_STATS, &mut inp.cs_len);
                 inp.ms_blob = sift_part_read_section(rel, part, SEC_MERGEABLE_STATS, &mut inp.ms_len);
                 inp.skip_blob = sift_part_read_section(rel, part, SEC_SKIP_INDEX, &mut inp.skip_len);
-                inp.rz = sift_range_zone_read(rel, part, &mut inp.nrz).cast();
+                inp.rz = sift_range_zone_read(sift_pg_base::pg::held(rel), part, &mut inp.nrz).cast();
             })?;
             let (excs, ex_len) = pg_try(move || {
                 let mut l = 0u64;

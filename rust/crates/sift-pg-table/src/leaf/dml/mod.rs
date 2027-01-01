@@ -141,7 +141,7 @@ pub(super) unsafe fn bi_stage_bulk_try<'a>(
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'a, crate::types::CTxnStage>, SiftError> {
     unsafe {
         let mut ts = ptr::null_mut();
-        sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&s.spec).cast(), &mut ts)?;
+        sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts)?;
         let b = sift_stage_bulk_budget();
         let rows = sift_batch_flush_rows(b, bi_rbytes(s));
         sift_stage_set_bulk(ts, rows, b);
@@ -341,15 +341,15 @@ pub unsafe fn dml_publish_staged_try(
         true
     };
     if !ok || x.has_exclusion {
-        unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+        unsafe { sift_r3_stage_flush(rel) }?;
     }
     Ok(())
 }
 pub unsafe fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_stage_flush_with_deletes(rel.as_ptr())?;
-        sift_r3_stage_discard(rel.as_ptr())?;
-        let s = store_open_impl(rel.as_ptr())?;
+        sift_r3_stage_flush_with_deletes(rel)?;
+        sift_r3_stage_discard(rel)?;
+        let s = store_open_impl(rel)?;
         if (*tbl_extra(&*s).get()).has_unique {
             sift_tbl_rowlock_staged_written(rel.as_ptr());
         }
@@ -389,7 +389,7 @@ pub(super) fn dml_stage_ver(
             );
         }
         let mut ts = ptr::null_mut();
-        unsafe { sift_r3_stage_get(rel_p, ptr::from_ref(&s.spec).cast(), &mut ts) }?;
+        unsafe { sift_r3_stage_get(sift_pg_base::pg::held(rel_p), ptr::from_ref(&s.spec).cast(), &mut ts) }?;
         unsafe { crate::leaf::stage_add_packed(rel, &mut *ts, key, pk, by, &cells, &elems) }
     })();
     unsafe { pg_mcxt_reset(s.row_cx) };
@@ -457,7 +457,7 @@ pub unsafe fn dml_tuple_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel.as_ptr())?;
+    let s = store_open_impl(rel)?;
     let mut k = [0u8; SIFT_BOUND_BYTES];
     let fr = (opts & TABLE_INSERT_FROZEN) != 0;
     crate::leaf::ser_insert_check(rel)?;
@@ -478,7 +478,7 @@ pub unsafe fn dml_multi_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), SiftError> {
-    let s = store_open_impl(rel.as_ptr())?;
+    let s = store_open_impl(rel)?;
     let n = slots.len() as c_int;
     let pub_on = unsafe { sift_tbl_check_publication(rel.as_ptr()) };
     let fr = (opts & TABLE_INSERT_FROZEN) != 0;
@@ -488,7 +488,7 @@ pub unsafe fn dml_multi_insert_try(
         unsafe { bi_bulk_insert_try(rel, &*s, slots, cid, fr) }?;
         let x = unsafe { &*tbl_extra(&*s).get() };
         if x.has_exclusion {
-            unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+            unsafe { sift_r3_stage_flush(rel) }?;
         }
         if x.has_unique {
             if unsafe { sift_stage_rows(rel.as_ptr()) } == 0 {
@@ -500,7 +500,7 @@ pub unsafe fn dml_multi_insert_try(
                 let nr = sift_rs_f2_dml_coalesce_tids(&ts, n, &mut lo, &mut hi);
                 for i in 0..nr.max(0) as usize {
                     if !sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub) {
-                        unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+                        unsafe { sift_r3_stage_flush(rel) }?;
                         unsafe { sift_tbl_rowlock_staged_written(rel.as_ptr()) };
                         break;
                     }

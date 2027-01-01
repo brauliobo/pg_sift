@@ -27,7 +27,7 @@ sift_pg_base::pg_status! {
 pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_part_inserts_visible(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::HostSnap, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::trampolines::sift_part_inserts_visible(&*p_0, &*p_1, p_2.as_ref());
     pub(crate) sift_pg_f2scan_l0_slab_stamp(p_0: *mut sift_abi::HostRel, u32_0: u32, u64_0: u64, u64_1: *mut u64, u64_2: *mut u64) => {
-        let cs = sift_pg_f2_storage::storage::l0::ops::slab::sift_l0_slab_stamp(p_0, u64_0, u32_0);
+        let cs = sift_pg_f2_storage::storage::l0::ops::slab::sift_l0_slab_stamp(sift_pg_base::pg::held(p_0), u64_0, u32_0);
         *u64_1 = cs.count as u64;
         *u64_2 = cs.pages as u64;
     };
@@ -45,7 +45,7 @@ pg_try_status_fns! {
     };
     pub(crate) sift_pg_f2scan_col_delta_part_att_bloom(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, p_3: *mut sift_pg_base::abi::CSiftPartDesc, p_4: *mut sift_abi::handles::SiftTblVis, _b_0: bool, u64_0: u64, u64_1: *mut u64) => *u64_1 = sift_pg_table::cd::api_io::sift_col_delta_part_att_bloom(p_0, p_1, p_2, p_3.cast(), p_4, u64_0, *u64_1);
     pub(crate) sift_pg_f2scan_col_delta_scan_set_view(p_0: *mut sift_abi::handles::SiftColDeltaScan, p_1: *mut sift_abi::handles::SiftPlanSnapshot) => { let _ = sift_pg_table::cd::scan::sift_col_delta_scan_set_view(p_0.cast(), p_1.cast()); };
-    pub(crate) sift_pg_f2scan_dv_read(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut u16, p_3: *mut *mut sift_abi::handles::SiftDv, u32_0: u32) => *p_3 = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_read(p_0, p_1.cast(), u32_0, p_2).cast();
+    pub(crate) sift_pg_f2scan_dv_read(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut u16, p_3: *mut *mut sift_abi::handles::SiftDv, u32_0: u32) => *p_3 = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_read(sift_pg_base::pg::held(p_0), p_1.cast(), u32_0, p_2).cast();
     pub(crate) sift_pg_f2scan_dv_conflict_out(p_0: *mut sift_abi::handles::SiftDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap) => sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_conflict_out(p_0.cast(), &*p_1, p_2);
     pub(crate) sift_pg_f2scan_dv_visible_rows(p_0: *mut sift_abi::handles::SiftDvGran, p_1: *mut sift_abi::HostSnap, p_2: *mut u16, u32_0: *mut u32, u32_1: u32) => *u32_0 = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_visible_rows(p_0.cast(), p_1, p_2, u32_1 as u16) as u32;
     pub(crate) sift_pg_f2scan_dv_refresh_desc(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc) => { let _ = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_refresh_desc(&*p_0, p_1.cast()); };

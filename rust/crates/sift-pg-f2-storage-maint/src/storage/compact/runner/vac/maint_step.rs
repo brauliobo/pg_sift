@@ -55,7 +55,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
 }
 pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
     unsafe {
-        run_pg_call(rel, || {
+        run_pg_call(rel.as_ref(), || {
             let mut meta: CSiftColMeta = FromZeros::new_zeroed();
             let mp = &raw mut meta;
             pg_try_void(move || sift_f2v_meta_read(&*rel, mp))?;
@@ -71,10 +71,10 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                     let mr = sift_f2v_maint_read_all(&*rel);
                     let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false);
                     for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
-                        if sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT {
+                        if sift_l0_slab_due(&*rel, e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
                         }
-                        if sift_pend_del_worker_ready(rel, ptr::from_ref(e).cast(), true) {
+                        if sift_pend_del_worker_ready(&*rel, ptr::from_ref(e).cast(), true) {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e.part_id, e.key_lo.as_ptr());
                         }
                         let _ = sift_f2_vac_request_compact(&*rel, e, false);
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
 }
 pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMaintClaim) -> c_int {
     unsafe {
-        run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
+        run_pg_call_out(&*rel, SIFT_MSTEP_DONE, || {
             let store = pg_try(move || sift_f2_store_open(rel))?;
             let store_ref = &*store;
             let index = (*store_ref.host).host_kind == SIFT_F2_HOST_INDEX;
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 if out.standby_skipped {
                     (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
                 } else if out.note_ok {
-                    sift_col_meta_note_ok(rel, out.job_kind, start, is_flush);
+                    sift_col_meta_note_ok(sift_pg_base::pg::held(rel), out.job_kind, start, is_flush);
                 }
             })?;
             let _ = pg_alloc;
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
 #[cfg(feature = "testing")]
 pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintClaim) -> bool {
     unsafe {
-        run_pg_call_out(rel, false, || {
+        run_pg_call_out(&*rel, false, || {
             let _vac = VacReadGuard::begin(&*rel)?;
             pg_try(move || {
                 let mr = sift_f2v_plan_cache_dir(&*rel);
@@ -211,7 +211,7 @@ pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintCla
                     if (*claim).part_id == 0 || e.part_id == (*claim).part_id {
                         (*claim).part_key.raw = e.key_lo;
                         let mut np: c_int = 0;
-                        let parts = sift_manifest_read_parts(rel, e, &mut np);
+                        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), e, &mut np);
                         for j in 0..np.max(0) as usize {
                             if (*parts.add(j)).level
                                 < crate::storage::compact::runner::pg_try::SIFT_MAX_PART_LEVEL as u8

@@ -150,7 +150,7 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
 fn read_col_meta(rel: &HostRel) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
     let meta =
         sift_pg_base::guard::host_out(sift_f2_manifest::wire::SiftColMetaPageData::default(), |output, eb| unsafe {
-            crate::host::sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+            crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
     Ok(meta)
 }

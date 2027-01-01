@@ -61,13 +61,18 @@ impl<'a> Oldest<'a> {
         (page_type, generation, part_id): (u16, u64, u32),
         read: impl FnOnce(&[u8; BLCKSZ]) -> T,
     ) -> Result<T, PgError> {
-        let rel = self.table.rel.as_raw();
         let (mut buffer, mut page) = (0i32, ptr::null_mut());
         // SAFETY: the page stays pinned and locked until it is read.
         unsafe {
             guard(|| {
-                sift_f2_pg_blk_read_try(rel, block, BUFFER_LOCK_SHARE, &raw mut buffer, &raw mut page)?;
-                sift_f2_pg_page_expect_try(rel, page, block, page_type, generation, part_id)
+                sift_f2_pg_blk_read_try(
+                    self.table.rel.handle(),
+                    block,
+                    BUFFER_LOCK_SHARE,
+                    &raw mut buffer,
+                    &raw mut page,
+                )?;
+                sift_f2_pg_page_expect_try(self.table.rel.handle(), page, block, page_type, generation, part_id)
             })??;
             let found = read(&*page.cast());
             guard(|| sift_f2_pg_buf_unlock_release(buffer))?;
@@ -101,7 +106,9 @@ impl<'a> Oldest<'a> {
         let rel = self.table.rel.as_raw();
         // SAFETY: the table is open; the callback gets this value back.
         unsafe {
-            if head == INVALID_BLOCK_NUMBER || !guard(|| sift_l0_slab_is_dir(rel, part_id, head))? {
+            if head == INVALID_BLOCK_NUMBER
+                || !guard(|| sift_l0_slab_is_dir(sift_pg_base::pg::held(rel), part_id, head))?
+            {
                 return self.chain(part_id, head, SIFT_PT_L0_SLAB);
             }
             guard(|| sift_l0_dir_pages(rel, part_id, head, note_slab_page, ptr::from_mut(self).cast()))?;

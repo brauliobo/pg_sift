@@ -324,7 +324,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                 ctx.comp_ix = scr.ix;
             } else {
                 let comp_gran = sift_pg_base::pg::mem::alloc_typed::<CPreaggGran>(1, false)?;
-                comp_gran.write(PreaggSection::new(read_rel.cast(), ctx.pb.pp).granule(
+                comp_gran.write(PreaggSection::new(&*read_rel.cast(), &*ctx.pb.pp).granule(
                     ctx.pb.comp_cube,
                     read_slot,
                     true,

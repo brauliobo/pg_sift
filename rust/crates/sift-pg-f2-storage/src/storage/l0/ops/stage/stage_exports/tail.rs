@@ -63,14 +63,14 @@ pub unsafe fn sift_r3_stage_cancel_tid(st: *mut CTxnStage, tid: u64, out: *mut b
     Ok(())
 }
 pub unsafe fn sift_r3_stage_find_insert(
-    rel: *mut HostRel,
+    rel: &HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let st = stage_of(&*rel);
+        let st = stage_of(rel);
         let version = if st.is_null() { None } else { (*st).rows.version_at(tid)? };
         if let Some(version) = version {
             (*xmin, *cmin) = version;
@@ -79,9 +79,9 @@ pub unsafe fn sift_r3_stage_find_insert(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_holds_in(rel: *mut HostRel, lo: u64, hi: u64, out: *mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_holds_in(rel: &HostRel, lo: u64, hi: u64, out: *mut bool) -> Result<(), SiftError> {
     unsafe {
-        let st = stage_of(&*rel);
+        let st = stage_of(rel);
         *out = !st.is_null()
             && (!(*st).updates.is_empty()
                 || ((*st).host_pending > 0 && sift_r3_stg_host_holds_in(st, lo, hi))
@@ -99,14 +99,14 @@ pub unsafe fn sift_r3_stage_rows_among(rel: &HostRel, tids: &[u64], held: &mut [
     Ok(())
 }
 pub unsafe fn sift_r3_stage_stream_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut sift_abi::HostSnap,
     emit: impl FnMut(&mut [u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe { sift_r3_stage_del_stream(stage_of(&*rel).as_mut().map(|st| &mut st.dels), snap, emit) }
+    unsafe { sift_r3_stage_del_stream(stage_of(rel).as_mut().map(|st| &mut st.dels), snap, emit) }
 }
 pub unsafe fn sift_r3_stage_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut sift_abi::HostSnap,
     n_out: *mut c_int,
     out: *mut *mut u64,
@@ -114,7 +114,7 @@ pub unsafe fn sift_r3_stage_dead(
     unsafe {
         *n_out = 0;
         *out = ptr::null_mut();
-        let Some(st) = stage_of(&*rel).as_ref().filter(|st| !st.dels.is_empty()) else {
+        let Some(st) = stage_of(rel).as_ref().filter(|st| !st.dels.is_empty()) else {
             return Ok(());
         };
         let dead = scope_alloc(st.dels.len() * 8, false)?.cast::<u64>();
@@ -129,26 +129,26 @@ pub unsafe fn sift_r3_stage_dead(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_flush(rel: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_flush(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let st = stage_of(&*rel);
+        let st = stage_of(rel);
         if !st.is_null() {
-            sift_r3_stage_drain_updates(Some(&*rel), &mut *st)?;
-            flush_stage_rows_impl(&*rel, &mut *st, false)?;
+            sift_r3_stage_drain_updates(Some(rel), &mut *st)?;
+            flush_stage_rows_impl(rel, &mut *st, false)?;
         }
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_flush_host_pending(rel: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_flush_host_pending(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let st = stage_of(&*rel);
+        let st = stage_of(rel);
         if !st.is_null() && (*st).host_pending > 0 { sift_r3_stage_flush(rel) } else { Ok(()) }
     }
 }
-pub unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_stage_flush_with_deletes(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let st = stage_of(&*rel);
-        if st.is_null() { Ok(()) } else { flush_rows_and_deletes_impl(&*rel, &mut *st, false, true) }
+        let st = stage_of(rel);
+        if st.is_null() { Ok(()) } else { flush_rows_and_deletes_impl(rel, &mut *st, false, true) }
     }
 }
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), SiftError> {

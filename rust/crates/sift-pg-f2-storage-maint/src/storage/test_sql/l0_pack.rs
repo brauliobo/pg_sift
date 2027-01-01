@@ -115,7 +115,7 @@ pub fn sql_spec_owns_declarations(fcinfo: *mut sift_abi::HostCallInfo) -> Result
     sc.call()?;
     let f2rel = sc.store.cast::<CSiftF2Rel>();
     let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_stage_get(rel.raw(), (&raw const (*f2rel).spec).cast(), out, eb)
+        sift_r3_stage_get(&*rel.raw(), (&raw const (*f2rel).spec).cast(), out, eb)
     })?;
     let (store_spec, store_cx, stage_spec, stage_cx) = unsafe {
         let sp = &*stage_ptr;
@@ -129,7 +129,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
         let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), out, eb)
+            sift_r3_stage_get(&*rel.raw(), (&raw const spec).cast(), out, eb)
         })?;
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
@@ -138,7 +138,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             let key = encode_row_key(i64::from(i), tid);
             sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), tid)?;
         }
-        sift_r3_stage_flush(rel.raw())?;
+        sift_r3_stage_flush(&*rel.raw())?;
         Ok(SqlRet::Void)
     }
 }

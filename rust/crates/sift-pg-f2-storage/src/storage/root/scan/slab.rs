@@ -135,7 +135,7 @@ pub(super) unsafe fn slab_hydrated_rs<'a>(
 ) -> Result<&'a CSiftPlanSnapshot, sift_host::SiftError> {
     unsafe {
         if flush_stage && sift_stage_has_pending(rel.as_ptr()) {
-            sift_r3_stage_flush(rel.as_ptr())?;
+            sift_r3_stage_flush(rel)?;
         }
         let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             let (callback, arg) = keys.map_or((ptr::null_mut(), ptr::null_mut()), |keys| {

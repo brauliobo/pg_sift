@@ -321,7 +321,11 @@ pub unsafe extern "C" fn scan_slab(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) {
-    run_pg(rel, || unsafe { scan_slab_impl(&*rel, &*s, &*f, &*schema, &*e, l0_head, px.as_ref(), snap.as_ref()) });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || scan_slab_impl(open, &*s, &*f, &*schema, &*e, l0_head, px.as_ref(), snap.as_ref()));
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -446,10 +450,14 @@ pub unsafe extern "C" fn walk_units(
     fn_cb: *const c_void,
     arg: *mut c_void,
 ) {
-    run_pg(rel, || unsafe {
-        let st = crate::guard::opt_slice(staged, nstaged.max(0) as usize);
-        walk_units_impl(&*rel, &*s, &*plan, snap.as_ref(), st, want_px, fn_cb, arg)
-    });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || {
+            let st = crate::guard::opt_slice(staged, nstaged.max(0) as usize);
+            walk_units_impl(open, &*s, &*plan, snap.as_ref(), st, want_px, fn_cb, arg)
+        });
+    }
 }
 #[repr(C)]
 struct CollectCtx {
@@ -458,51 +466,64 @@ struct CollectCtx {
     snap: *mut HostSnap,
 }
 unsafe extern "C" fn collect_unit_cb(s: *mut HostF2Scan, rel: *mut HostRel, u: *const CF2Unit, arg: *mut c_void) {
-    run_pg(rel, || unsafe {
-        let (s_ref, rel_ref) = (&*s, &*rel);
-        let c = &*arg.cast::<CollectCtx>();
-        let ur = &*u;
-        let (f_ref, schema_ref, e_ref) = (&*c.f, &*c.schema, &*ur.e);
-        if ur.d.is_null() {
-            let l0_head = if ur.tv.is_null() { INVALID_BLK } else { (*ur.tv).l0_head };
-            return scan_slab_impl(rel_ref, s_ref, f_ref, schema_ref, e_ref, l0_head, ur.px.as_ref(), c.snap.as_ref());
-        }
-        let d_ref = &*ur.d;
-        let tv_opt = ur.tv.as_ref();
-        let patched = tv_opt.is_some_and(|t| t.has_col_delta);
-        scan_pg_set(s_ref, 2, ur.d as usize);
-        scan_pg_set(s_ref, 1, 0);
-        let info = CScanPgInfo::load(s_ref);
-        let mut answered = false;
-        if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
-            let clean = info.flag(FLG_WHOLE_PARTS) && ur.px.is_null() && d_ref.dv_blk == INVALID_BLK && !patched;
-            answered = super::op_dispatch_ops::scan_call_part_sink(s_ref, Some(d_ref), clean)?;
-        }
-        let info2 = CScanPgInfo::load(s_ref);
-        scan_pg_set(s_ref, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
-        if !answered {
-            scan_part(
-                rel_ref,
-                s_ref,
-                f_ref,
-                schema_ref,
-                e_ref,
-                tv_opt,
-                ur.manifest_ver,
-                d_ref,
-                ur.px.as_ref(),
-                c.snap.as_ref(),
-            )?;
-        }
-        Ok(())
-    });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || {
+            let (s_ref, rel_ref) = (&*s, open);
+            let c = &*arg.cast::<CollectCtx>();
+            let ur = &*u;
+            let (f_ref, schema_ref, e_ref) = (&*c.f, &*c.schema, &*ur.e);
+            if ur.d.is_null() {
+                let l0_head = if ur.tv.is_null() { INVALID_BLK } else { (*ur.tv).l0_head };
+                return scan_slab_impl(
+                    rel_ref,
+                    s_ref,
+                    f_ref,
+                    schema_ref,
+                    e_ref,
+                    l0_head,
+                    ur.px.as_ref(),
+                    c.snap.as_ref(),
+                );
+            }
+            let d_ref = &*ur.d;
+            let tv_opt = ur.tv.as_ref();
+            let patched = tv_opt.is_some_and(|t| t.has_col_delta);
+            scan_pg_set(s_ref, 2, ur.d as usize);
+            scan_pg_set(s_ref, 1, 0);
+            let info = CScanPgInfo::load(s_ref);
+            let mut answered = false;
+            if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
+                let clean = info.flag(FLG_WHOLE_PARTS) && ur.px.is_null() && d_ref.dv_blk == INVALID_BLK && !patched;
+                answered = super::op_dispatch_ops::scan_call_part_sink(s_ref, Some(d_ref), clean)?;
+            }
+            let info2 = CScanPgInfo::load(s_ref);
+            scan_pg_set(s_ref, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
+            if !answered {
+                scan_part(
+                    rel_ref,
+                    s_ref,
+                    f_ref,
+                    schema_ref,
+                    e_ref,
+                    tv_opt,
+                    ur.manifest_ver,
+                    d_ref,
+                    ur.px.as_ref(),
+                    c.snap.as_ref(),
+                )?;
+            }
+            Ok(())
+        });
+    }
 }
 pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan, s: *mut HostF2Scan) {
     unsafe {
         let (s_ref, scan_ref) = (&*s, &*scan);
         let meta = scan_meta_load(s_ref, scan_ref);
         let rel = meta.rel;
-        run_pg(rel, || {
+        run_pg(rel.as_ref(), || {
             let rel_ref = &*rel;
             let schema_ref = &*meta.schema;
             scan_pg_set(s_ref, 0, 1);
@@ -523,7 +544,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
                 }
             }
             let (mut nstaged, mut staged) = (0i32, ptr::null_mut());
-            sift_r3_stage_dead(rel, meta.snap, &mut nstaged, &mut staged)?;
+            sift_r3_stage_dead(sift_pg_base::pg::held(rel), meta.snap, &mut nstaged, &mut staged)?;
             if !info.flag(FLG_COMPILED) {
                 super::filters::compile(s_ref, schema_ref)?;
             }

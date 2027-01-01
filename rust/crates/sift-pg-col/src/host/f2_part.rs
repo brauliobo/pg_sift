@@ -407,7 +407,7 @@ host_group! { f2_part: F2PartHost {
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_pin_dv_granule(
-        rel: *mut sift_abi::HostRel,
+        rel: &sift_abi::HostRel,
         pin_p: *mut c_void,
         g: u32,
         out: *mut *const crate::host::types::CDvGran) -> Result<(), sift_host::SiftError>;

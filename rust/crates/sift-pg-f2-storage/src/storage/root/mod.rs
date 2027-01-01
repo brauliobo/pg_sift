@@ -1,5 +1,6 @@
 use core::ffi::c_void;
 
+#[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HostCallback {
     function: *const c_void,
@@ -32,8 +33,7 @@ pub mod tail;
 pub mod trampolines;
 pub mod view;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
-    api::sift_alp_put as *const (),
+pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
     entry::sift_f2_key_trusted_gen as *const (),
     entry::sift_f2_pending_index_head as *const (),
     entry::sift_f2_spec_key_sig as *const (),

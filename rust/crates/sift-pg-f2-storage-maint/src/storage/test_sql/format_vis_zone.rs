@@ -171,7 +171,7 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
             let ver = (*p).hdr().version;
             let (mut nex, mut nvalid) = (0i32, 0i32);
-            if let Some((ptr, len)) = part_read_sec_rs(rel.raw(), p, SEC_VARIANT_EXC)? {
+            if let Some((ptr, len)) = part_read_sec_rs(rel.host(), p, SEC_VARIANT_EXC)? {
                 let cnt = (len as usize) / size_of::<CVariantExcSummary>();
                 nex = cnt as i32;
                 if cnt > 0 {
@@ -302,8 +302,8 @@ pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let rel = open_idx_share_nolock(fcinfo)?;
         let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
         let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-        let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-        let dir = part_granule_dir_rs(rel.raw(), part)?;
+        let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+        let dir = part_granule_dir_rs(rel.host(), part)?;
         let vs = part_section_rs(part, SiftSectionTag::SecVers as u16);
         let (ng, mut single) = ((*part).hdr().ngranules as usize, 0i32);
         if ng > 0 && !dir.is_null() {
@@ -337,10 +337,10 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             for e in &entries {
                 let parts = mf_read_parts(&*rel.raw(), e)?;
                 for d in &parts {
-                    let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, e.part_id as u32)?;
-                    let dir = part_granule_dir_rs(rel.raw(), part)?;
+                    let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, e.part_id as u32)?;
+                    let dir = part_granule_dir_rs(rel.host(), part)?;
                     let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
-                        let rows = dir_rows_vec(rel.raw(), part)?;
+                        let rows = dir_rows_vec(rel.host(), part)?;
                         let mut dv_out = ptr::null_mut();
                         let mut slen = 0u32;
                         sift_r3_dv_read_stream(
@@ -354,7 +354,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     } else {
                         ptr::null_mut()
                     };
-                    let tix_ptr = part_read_sec_rs(rel.raw(), part, SEC_TID_INDEX)?
+                    let tix_ptr = part_read_sec_rs(rel.host(), part, SEC_TID_INDEX)?
                         .map_or(ptr::null(), |(p, _)| p.cast::<CF2tTidIndexEntry>());
                     let mut seen = *d;
                     if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
@@ -363,7 +363,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     sift_rs_vis_f2_part(&mut *guard_ptr.cast(), &*(&raw const *e).cast(), &*(&raw const seen).cast())?;
                     let ng = (*part).hdr().ngranules;
                     for g in 0..ng {
-                        let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
+                        let tids = part_read_tids_rs(rel.host(), part, dir, g)?;
                         let nrows = (*dir.add(g as usize)).nrows;
                         let dg = if !dv.is_null() && !stale { sift_dv_granule(dv, g) } else { ptr::null() };
                         let mut sel = [0u64; F2T_DV_MASK_WORDS];

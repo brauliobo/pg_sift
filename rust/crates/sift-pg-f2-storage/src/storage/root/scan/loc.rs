@@ -139,15 +139,14 @@ pub(super) unsafe fn loc_cb_inner(
         if a.live_only {
             let mut r: c_int = -1;
             loop {
-                let mut nxt: c_int = -1;
-                crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb.as_ptr(), a.tid, r, &mut nxt)?;
+                let nxt = crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb.data(), a.tid, r)?;
                 if nxt < 0 {
                     break;
                 }
                 r = nxt;
                 let dg = sift_pg_base::guard::result_out(ptr::null(), |output| {
                     crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                        a.rel.as_ptr(),
+                        a.rel,
                         ptr::from_mut(pin_p).cast(),
                         gran_id,
                         output,
@@ -175,13 +174,14 @@ pub(super) unsafe fn loc_cb_inner(
                 }
             }
         } else {
-            crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb.as_ptr(), a.tid, -1, &mut row)?;
+            row = crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb.data(), a.tid, -1)?;
         }
         if row < 0 {
             return Ok(false);
         }
         (*a.loc).entry = *entry;
-        (*a.loc).gb = crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_ref(gb.as_ptr());
+        crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_ref(gb.data());
+        (*a.loc).gb = gb.as_ptr();
         (*a.loc).row = row as u16;
         Ok(true)
     }

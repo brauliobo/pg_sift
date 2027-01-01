@@ -424,7 +424,7 @@ unsafe fn resolve_phys_leaf(map: Option<&CSiftF2ColMap>, ncols: c_int, leaf: c_i
 unsafe fn load_group_leaves_cb(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
     unsafe {
         let p = &*ctx.cast::<CSiftStorePart>();
-        run_store(ptr::null_mut(), (), || {
+        run_store(None, (), || {
             let (s, o, r) = (&*p.s, &*(*p.s).o, &*p.r);
             let (map, ncols, ls) = (
                 (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>().as_ref(),
@@ -510,7 +510,7 @@ pub(crate) unsafe fn store_deferred_load_leaves(
 ) {
     unsafe {
         let p = &*ctx.cast::<CSiftStorePart>();
-        run_store(ptr::null_mut(), (), || {
+        run_store(None, (), || {
             if nleaves <= 0 {
                 return Ok(());
             }
@@ -548,7 +548,7 @@ pub(crate) unsafe fn store_deferred_load_leaves(
 }
 pub(crate) unsafe fn store_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int) {
     let p = unsafe { &*ctx.cast::<CSiftStorePart>() };
-    run_store(ptr::null_mut(), (), || {
+    run_store(None, (), || {
         let (s, o, r) = unsafe { (&*p.s, &*(*p.s).o, &*p.r) };
         let res = unsafe {
             let ncols = (*s.store).ncols;
@@ -587,7 +587,7 @@ pub(crate) unsafe fn store_deferred_leaf_zone(
 ) -> bool {
     unsafe {
         let p = &*ctx.cast::<CSiftStorePart>();
-        run_store(ptr::null_mut(), false, || {
+        run_store(None, false, || {
             let (s, o, r, pin) = (&*p.s, &*(*p.s).o, &*p.r, p.pin);
             if r.gb.is_null() || pin.is_null() || leaf < 0 || leaf >= (*s.store).ncols {
                 return Ok(false);

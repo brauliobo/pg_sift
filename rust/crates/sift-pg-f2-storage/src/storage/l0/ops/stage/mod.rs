@@ -197,7 +197,7 @@ unsafe fn flush_rows_and_deletes_impl(
         }
         flush_stage_rows_impl(rel, st, at_end)?;
         sift_r3_stage_flush_deletes(rel, st, at_end)?;
-        sift_r3_stage_conflict_in(rel.as_ptr(), &pages)
+        sift_r3_stage_conflict_in(rel, &pages)
     }
 }
 

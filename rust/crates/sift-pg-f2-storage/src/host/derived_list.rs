@@ -44,10 +44,10 @@ pub struct SiftDerivedListPart {
 }
 
 impl SiftDerivedListPart {
-    pub fn new(cx: *mut HostMemCtx, source: *mut HostRel, part: *const CSiftPart, hdr: SiftDerivedListHdr) -> Self {
+    pub fn new(cx: *mut HostMemCtx, source: &HostRel, part: *const CSiftPart, hdr: SiftDerivedListHdr) -> Self {
         Self {
             cx,
-            source,
+            source: source.as_ptr(),
             part,
             hdr,
             dict: [SiftPartDictC::default(); 2],
@@ -68,7 +68,7 @@ impl SiftDerivedListPart {
     /// # Safety
     /// `where_str` is null or a string that outlives the part.
     pub unsafe fn stamped(
-        source: *mut HostRel,
+        source: &HostRel,
         hdr: &SiftDerivedListHdr,
         where_str: *mut c_char,
         stamps: Option<&[SiftConnStamp; 2]>,

@@ -206,7 +206,7 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
                 &mut spec_key,
             )?
         };
-        let section = PreaggSection::new(read_rel.cast(), ctx.pb.pp);
+        let section = PreaggSection::new(sift_pg_base::pg::held(read_rel.cast()), &*ctx.pb.pp);
         if ctx.pb.nn_check_cube >= 0 {
             let nulls = section.null_dims(ctx.pb.nn_check_cube, read_slot)?;
             if !nulls.is_some_and(|gn| gran_nulls_none_have_mask(&gn, ppr.hdr.flags, ctx.pb.nn_check_dim_mask)) {

@@ -118,7 +118,7 @@ fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -
             if !reserved {
                 drop(lock);
                 // SAFETY: the index is open.
-                unsafe { sift_r3_stage_flush(index.as_ptr())? };
+                unsafe { sift_r3_stage_flush(index)? };
                 published = true;
                 continue;
             }

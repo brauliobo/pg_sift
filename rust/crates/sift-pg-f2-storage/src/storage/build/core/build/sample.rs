@@ -20,8 +20,8 @@ use crate::f2::consts::{SIFT_BUILD_MAX_PARTS, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_
 use crate::f2::storage::abi::consts::{SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_F2_PHASE_SAMPLE};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_phase, sift_r3_bld_manifest_split_empty_try,
-    sift_r3_bld_sample_plan_try, sift_r3_bld_sample_visit_try, sift_r3_bld_stats_monotonic,
+    sift_r3_bld_f2_progress_phase, sift_r3_bld_manifest_split_empty_try, sift_r3_bld_sample_plan_try,
+    sift_r3_bld_sample_visit_try, sift_r3_bld_stats_monotonic,
 };
 use crate::f2::storage::build::core::staging::pool_memory;
 use crate::f2::storage::build::core::{
@@ -70,7 +70,7 @@ fn sample_capacity(est_bytes: f64, budget: usize) -> c_int {
 ///
 /// # Safety
 /// The relation must be open.
-pub unsafe fn sample_plan(heap: *mut HostRel, budget: usize, is_concurrent: bool) -> Result<CColSample, SiftError> {
+pub unsafe fn sample_plan(heap: &HostRel, budget: usize, is_concurrent: bool) -> Result<CColSample, SiftError> {
     let (mut pages, mut tuples, mut toast_pages) = (0, 0.0, 0);
     // SAFETY: the caller promises it.
     unsafe { sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages)? };
@@ -126,8 +126,12 @@ impl<'a> BuildSample<'a> {
         })
     }
 
+    pub(in crate::storage::build::core) fn width(&self) -> usize {
+        use sift_pg_base::pg::RelFields as _;
+        unsafe { (*self.build.index).column_count() }
+    }
     /// Takes a row from the `range`th range of blocks.
-    pub fn add(&mut self, row: ScanRow, range: usize) -> Result<(), SiftError> {
+    pub fn add(&mut self, row: ScanRow<'_>, range: usize) -> Result<(), SiftError> {
         let share = self.rows_bytes * (range + 1) / self.ranges;
         let key = if self.rows.mem_bytes() < share && !self.rows.at_limit(0) {
             let (tid, key) = self.build.read_row(row)?;
@@ -174,20 +178,22 @@ impl<'a> BuildSample<'a> {
 }
 
 impl Build {
-    fn read_key(&mut self, row: ScanRow) -> Result<RowKey, SiftError> {
+    fn read_key(&mut self, row: ScanRow<'_>) -> Result<RowKey, SiftError> {
         let mut key = [0; SIFT_BOUND_BYTES];
-        // SAFETY: the scan hands over a live row, and the build has a cell for each column.
-        unsafe {
-            sift_r3_bld_f2_key_of_try(
-                self.index,
-                self.f(),
+        let f = self.f().cast();
+        // SAFETY: the scan hands over a live row and the build has a cell for each column.
+        sift_pg_base::pg::guard(|| unsafe {
+            let columns = sift_pg_col::am::index_api::sift_col_rel(self.index).cast_const().cast();
+            crate::storage::root::rel::rel::sift_f2_key_of(
+                columns,
+                f,
                 self.cells.as_mut_ptr(),
-                row.tid.cast(),
-                row.values.cast(),
-                row.isnull,
+                row.tid,
+                row.values.as_ptr().cast(),
+                row.isnull.as_ptr(),
                 key.as_mut_ptr(),
-            )?;
-        }
+            )
+        })?;
         Ok(key)
     }
 
@@ -221,7 +227,7 @@ impl Build {
         // SAFETY: the relations are open, and nothing else uses the sample while the scan hands it rows.
         unsafe {
             let cx = sift_r3_mcxt_current();
-            sift_r3_bld_sample_visit_try(heap, info, plan, ptr::from_mut(&mut sample).cast(), cx)?;
+            sift_r3_bld_sample_visit_try(sift_pg_base::pg::held(heap), info, plan, &mut sample, cx)?;
         }
         (crate::host::bindings().crt.sift_progress_build_count)(sample.keys.len() as u64, plan.capacity as u64);
         let row = sample.row_bytes()?;
@@ -274,7 +280,7 @@ impl Build {
                 pg_mcxt_delete(cx);
                 return Ok(());
             }
-            let first = sift_r3_bld_manifest_split_empty_try(self.index, bounds.as_ptr(), bounds.len() as c_int)?;
+            let first = sift_r3_bld_manifest_split_empty_try(&*self.index, bounds.as_ptr(), bounds.len() as c_int)?;
             drop(in_sample);
             pg_mcxt_delete(cx);
             (bounds, first)

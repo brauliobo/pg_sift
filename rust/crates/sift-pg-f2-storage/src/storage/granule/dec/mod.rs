@@ -6,7 +6,7 @@ use crate::f2::storage::abi::granule::{
     SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CAlpRd, CArena, CArenaErr, CArenaScope, CKeyPresentHdr, CStrOwn, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT,
+    CArena, CArenaErr, CArenaScope, CKeyPresentHdr, CStrOwn, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT,
     SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16,
     SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16,
     SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_BLOCK,
@@ -20,12 +20,6 @@ use crate::f2::storage::abi::granule_gp::{
     exc_block_len, exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_colz_decompress,
     sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave, sift_r3_cc_decode_strs_dict_try,
     sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, view_hdr_chunks,
-};
-use crate::f2::storage::codec::core::{
-    sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop, sift_rs_cc_open,
-};
-use crate::f2::storage::codec::granule_float::{
-    sift_rs_alp_f8, sift_rs_alp_f8_sel, sift_rs_alp_rd_f8, sift_rs_alp_rd_open,
 };
 use crate::f2::storage::common::{
     corrupt_err, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc, scope_alloc_t, scope_free,
@@ -211,26 +205,23 @@ fn blob_len(raw: &[u8], what: &str) -> Result<u32, SiftError> {
     Ok(len)
 }
 pub fn cc_blob_ints_impl(raw: &[u8], nvals: u32, k0: c_int, k1: c_int, out: &mut [i64]) -> Result<(), SiftError> {
-    let len = blob_len(raw, "a codec blob")?;
-    unsafe {
-        let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
-            sift_rs_cc_open(raw[8..].as_ptr(), len as usize, false, true, nvals, rs, eb)
-        })?;
-        let m = k1 - k0;
-        let res = if m == nvals as i32 {
-            let mut all = vec![0i64; (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8];
-            let st2 = sift_rs_cc_decode(rs, all.as_mut_ptr());
-            if st2.is_ok() && m > 0 {
-                let n = m as usize;
-                out[..n].copy_from_slice(&all[..n]);
-            }
-            st2
-        } else {
-            sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out.as_mut_ptr())
-        };
-        sift_rs_cc_drop(rs);
-        res
-    }
+    decode_int_range(raw, nvals, k0, k1, out, &crate::c::CAbiHost)
+}
+pub fn decode_int_range(
+    raw: &[u8],
+    nvals: u32,
+    k0: c_int,
+    k1: c_int,
+    out: &mut [i64],
+    host: &impl sift_host::Host,
+) -> Result<(), SiftError> {
+    let chunk = chunks::open_rows(raw, nvals, host)?;
+    let dst = k1
+        .checked_sub(k0)
+        .and_then(|n| usize::try_from(n).ok())
+        .and_then(|n| out.get_mut(..n))
+        .ok_or_else(|| corrupt_err("invalid column chunk range"))?;
+    if k0 == 0 && dst.len() == nvals as usize { chunk.decode(dst) } else { chunk.decode_range(k0 as u32, dst) }
 }
 fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, SiftError> {
     unsafe {

@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_manifest_batch_begin(
     version: u64,
     key_sig: u32,
 ) -> *mut c_void {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         // SAFETY: the caller promises it.
         let batch = unsafe { ManifestBatch::begin(&*rel, &*before, version, key_sig) }?;
         let handle: *mut c_void = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() })).cast();
@@ -207,11 +207,11 @@ pub(crate) fn sift_manifest_batch_set_scope_ref(handle: &mut ManifestBatchHandle
 }
 pub fn sift_manifest_batch_put(handle: &mut ManifestBatchHandle, part: &SiftPartDesc) {
     let batch = &mut handle.batch;
-    pg_call_res(batch.rel.as_ptr(), || batch.put(part));
+    pg_call_res(Some(batch.rel), || batch.put(part));
 }
 pub fn sift_manifest_batch_publish(handle: &mut ManifestBatchHandle) -> bool {
     let batch = &mut handle.batch;
-    pg_call_res(batch.rel.as_ptr(), || batch.publish())
+    pg_call_res(Some(batch.rel), || batch.publish())
 }
 
 /// # Safety

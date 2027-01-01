@@ -98,7 +98,7 @@ impl WrDeadBuf<'_> {
             if fold {
                 let mut out_n = 0;
                 crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                    self.rel.as_ptr(),
+                    self.rel,
                     self.entry.part_id,
                     self.entry.key_lo.as_ptr(),
                     ptr::null(),
@@ -327,7 +327,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 let mut out_n = 0;
                 {
                     crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                        rel.as_ptr(),
+                        rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
                         ptr::null(),

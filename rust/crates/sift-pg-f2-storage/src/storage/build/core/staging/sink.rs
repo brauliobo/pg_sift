@@ -98,7 +98,7 @@ impl Drop for PartSink<'_> {
                 let _ = sift_r3_part_stream_free(writer);
             }
             if let Some(desc) = &self.unrecorded {
-                part_stream_release_parts_impl(self.build.index, self.build.ranges[self.range].id, desc, 1);
+                part_stream_release_parts_impl(&*self.build.index, self.build.ranges[self.range].id, desc, 1);
             }
         }
     }

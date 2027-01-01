@@ -92,14 +92,14 @@ pub unsafe fn sift_col_meta_recheck_version(rel: &sift_abi::HostRel) -> u64 {
     c
 }
 pub unsafe fn sift_col_meta_set_probed(rel: &HostRel, witness: u32, xid: u32) {
-    pg_call_res(rel.as_ptr(), || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
+    pg_call_res(Some(rel), || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
 }
 pub unsafe fn sift_col_meta_note_failure(rel: &HostRel, err: &sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {
         leaf::f2r_error_note(err, msg.as_mut_ptr(), msg.len(), &mut c);
-        pg_call_res(rel.as_ptr(), || {
+        pg_call_res(Some(rel), || {
             meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg })
         });
     }
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) {
-    pg_call_res(ptr::null_mut(), || unsafe {
+    pg_call_res(None, || unsafe {
         let entries = copy_inline_inner(&*page.cast(), &*sift_pg_base::pg::mcxt_current())?;
         *n = entries.as_ref().map_or(0, |v| v.len() as c_int);
         *inline_entries = entries.map_or(ptr::null_mut(), |v| v.into_raw().cast());
@@ -278,7 +278,7 @@ pub(super) fn build_pages([p0, p1, p2]: [&mut Page; 3], a: &BuildPagesArg) -> Re
 unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
     // SAFETY: PostgreSQL passes three pages of a new index and the argument of `f2r_write_pages`.
     let (pages, arg) = unsafe { ([p0, p1, p2].map(|page| &mut *page.cast::<Page>()), &*arg.cast::<BuildPagesArg>()) };
-    pg_call_res(ptr::null_mut(), || build_pages(pages, arg));
+    pg_call_res(None, || build_pages(pages, arg));
 }
 fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: u32) -> BuildPagesArg {
     let mut c = leaf::RootNewFormat::default();
@@ -287,7 +287,7 @@ fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: 
     check_pg(st, &eb);
     let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
-        pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
+        pg_call_res(None, || -> Result<(), SiftError> {
             Err(SiftError::host_sqlstate(
                 sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
                 "sift: packed ownership requires 8 KiB database pages",
@@ -305,7 +305,9 @@ pub unsafe extern "C" fn sift_col_meta_init(
     state_flags: u32,
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
-    pg_call_res(rel, || crate::f2::storage::root::rel::meta_ops::meta_init_inner(unsafe { &*rel }, &a));
+    pg_call_res(unsafe { rel.as_ref() }, || {
+        crate::f2::storage::root::rel::meta_ops::meta_init_inner(unsafe { &*rel }, &a)
+    });
 }
 pub unsafe extern "C" fn sift_col_meta_init_fork(
     rel: *mut HostRel,

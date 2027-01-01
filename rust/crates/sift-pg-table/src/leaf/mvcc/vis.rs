@@ -53,7 +53,7 @@ pub unsafe fn vis_deletes_try(
         {
             let ti = unsafe { pin_tidx_res(&*vr.rel, g)? };
             if pdel_idx_may_hit_granule(px, ti) {
-                let tids = unsafe { gbuf_tids_res(g)? };
+                let tids = unsafe { sift_r3_gbuf_tids(g)? };
                 for (r, &tid) in tids.iter().enumerate() {
                     if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { pdel_idx_has(px, tid) } {
                         sel[r / 64] &= !(1u64 << (r % 64));
@@ -91,7 +91,7 @@ pub(crate) unsafe fn dirty_point(
     entry: &CSiftPartitionEntry,
     mut mver: u64,
 ) -> Result<DirtyPoint, SiftError> {
-    let tid = unsafe { gbuf_tids_res(gb)?[usize::from(row)] };
+    let tid = unsafe { sift_r3_gbuf_tids(gb)?[usize::from(row)] };
     if mver == 0 {
         return Ok(DirtyPoint::Retry(tid));
     }
@@ -153,7 +153,7 @@ unsafe fn filt_gran_cb(
                 return Ok(());
             }
         }
-        for (r, &tid) in gbuf_tids_res(g)?.iter().enumerate() {
+        for (r, &tid) in sift_r3_gbuf_tids(g)?.iter().enumerate() {
             let off = (tid & 0xFFFF) as u32;
             if (tid >> 16) != u64::from(f.vb) || off == 0 || off > SIFT_TBL_ROWS_PER_VBLOCK {
                 continue;
@@ -180,7 +180,7 @@ pub unsafe fn filter_page_visit_try(
     let lo = u64::from(vb) << 16;
     unsafe { crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::Page(&*vr.snap, lo)) }?;
     let rel = vr.rel;
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(unsafe { &*rel })?;
     let mut f = PageFiltCtx { vb, want: offmask, seen: &mut visible, vis: vr, pdel, cx };
     unsafe {
         visit_granules_res(&*rel, &*store, lo, lo | 0xFFFF, &mut |gb, entry, pd_head| {
@@ -226,7 +226,7 @@ pub unsafe fn locate_visible_res<'r>(
         let stype = snap_type_of(snap);
         if stype != SNAPSHOT_ANY {
             let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-            if sift_stage_find_delete(rel.as_ptr(), tid, &mut xm, &mut cm, &mut hs, &mut sc)
+            if sift_stage_find_delete(rel, tid, &mut xm, &mut cm, &mut hs, &mut sc)
                 && chg_vis(&mut vis.borrow_mut(), xm, cm, false)?
             {
                 if stype == SNAPSHOT_DIRTY {
@@ -235,7 +235,7 @@ pub unsafe fn locate_visible_res<'r>(
                 return Ok(false);
             }
         }
-        let store = &*store_open_impl(rel.as_ptr())?;
+        let store = &*store_open_impl(rel)?;
         *store_slot = store;
         let mut found = locate_checked_packed_res(
             rel,
@@ -293,12 +293,12 @@ pub unsafe fn tuple_satisfies_try(
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut store = unsafe { &*store_open_impl(rel.as_ptr())? };
+    let mut store = unsafe { &*store_open_impl(rel)? };
     let tid = sift_f2_pg_slot_tid(slot);
     let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut wait = false;
-    unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
     sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
     let ok = unsafe {

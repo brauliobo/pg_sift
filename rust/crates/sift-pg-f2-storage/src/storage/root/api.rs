@@ -2,11 +2,9 @@ use crate::f2::storage::abi::base::CDictEnc;
 use crate::f2::storage::abi::sift_pg_raise_status;
 use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::types::SiftCfTest;
-use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::reclaim_vec;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftChunkOpts {
@@ -53,7 +51,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter(
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cf_cc_filter_live(
-                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.cast()).cast(),
+                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref()),
                 t,
                 ptr::null(),
                 dense,
@@ -66,35 +64,6 @@ pub unsafe extern "C" fn sift_cf_cc_filter(
         }
         f2e_filter_note(tag, handled);
         handled
-    }
-}
-pub unsafe extern "C" fn sift_alp_put(
-    s: *mut sift_pg_sys::pg::StringInfoData,
-    blob: *const sift_pg_sys::pg::StringInfoData,
-    vals: *const f64,
-    keys: *const i64,
-    nn: c_int,
-    npatch: u32,
-) {
-    unsafe {
-        let si = &*blob;
-        let mut ptr = ptr::null_mut();
-        let mut len = 0usize;
-        let mut cap = 0usize;
-        sift_rs_alp_put_bytes(
-            si.data.cast(),
-            si.len.max(0) as usize,
-            vals,
-            keys,
-            nn,
-            npatch,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-        );
-        append_owned(reclaim_vec(ptr, len, cap), |bytes, err| {
-            f2e_append_chunk(s.cast(), bytes.as_ptr(), bytes.len(), false, err)
-        });
     }
 }
 unsafe extern "C" {

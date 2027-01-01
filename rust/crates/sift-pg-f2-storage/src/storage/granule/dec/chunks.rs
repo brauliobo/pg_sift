@@ -237,8 +237,19 @@ pub(crate) fn cc_blob_open_impl(
     })
 }
 pub(crate) fn cc_blob_open_stack(slice: &[u8], nvals: u32) -> Result<sift_codec::CcChunk<'_>, SiftError> {
+    open_rows(slice, nvals, &crate::c::CAbiHost)
+}
+pub(super) fn open_rows<'a>(
+    slice: &'a [u8],
+    nvals: u32,
+    host: &impl sift_host::Host,
+) -> Result<sift_codec::CcChunk<'a>, SiftError> {
     let len = blob_len(slice, "a coded chunk")? as usize;
-    sift_codec::CcChunk::open_rows(&slice[8..8 + len], false, nvals, &crate::c::CAbiHost)
+    sift_codec::CcChunk::open_rows(&slice[8..8 + len], false, nvals, host)
+}
+pub(super) fn fixed_lanes(body: &[u8], nvals: u32) -> Result<[sift_codec::CcChunk<'_>; 2], SiftError> {
+    let second = 8 + maxalign(blob_len(body, "a coded chunk")? as usize);
+    Ok([cc_blob_open_stack(body, nvals)?, cc_blob_open_stack(&body[second..], nvals)?])
 }
 fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'a>>, SiftError> {
     if chunk_framed(c) {
@@ -336,6 +347,7 @@ pub(crate) fn chunk_ints_sel_impl(c: &CChunk, idxs: &[u32], dst: &mut [i64]) -> 
 pub fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [f64]) -> Result<(), SiftError> {
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
+        let out = out.get_mut(..n as usize).ok_or_else(|| corrupt_err("sift: short floating point output"))?;
         let out_ptr = out.as_mut_ptr();
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
@@ -350,13 +362,8 @@ pub fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [f64]) -> Resul
                 }
                 Ok(())
             }
-            SIFT_CENC_ALP | SIFT_CENC_ALP_RD => decode_f8_alp_family(c, |rd| {
-                if let Some(rd) = rd {
-                    sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out_ptr)
-                } else {
-                    sift_rs_alp_f8(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, k0 as u32, n as u32, out_ptr)
-                }
-            }),
+            SIFT_CENC_ALP_RD => open_alp_rd(c)?.decode_range(k0 as u32, out),
+            SIFT_CENC_ALP => open_alp(c)?.decode_range(k0 as u32, out),
             FLOAT_BYTE_STREAM_SPLIT => {
                 if chunk_framed(c) {
                     sift_rs_frames_f8(Frames::open(c), k0, k1, &mut out[..n.max(0) as usize])
@@ -372,41 +379,27 @@ pub fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [f64]) -> Resul
         }
     }
 }
-fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
-    let mut rd = CAlpRd::default();
-    unsafe { sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, c.nnonnull as u32, (&raw mut rd).cast()) }?;
-    Ok(rd)
-}
-fn decode_f8_alp_family(
-    c: &CChunk,
-    decode: impl FnOnce(Option<&CAlpRd>) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    if c.enc == SIFT_CENC_ALP_RD {
-        let rd = open_alp_rd(c)?;
-        decode(Some(&rd))
-    } else {
-        decode(None)
+fn alp_body(c: &CChunk) -> Result<&[u8], SiftError> {
+    if c.body.is_null() {
+        return Err(corrupt_err("null ALP chunk body"));
     }
+    Ok(unsafe { opt_slice(c.body.cast::<u8>(), c.body_len as usize) })
+}
+pub(crate) fn open_alp_rd(c: &CChunk) -> Result<sift_codec::AlpRd<'_>, SiftError> {
+    sift_codec::AlpRd::open(alp_body(c)?, c.nnonnull as u32)
+}
+fn open_alp(c: &CChunk) -> Result<sift_codec::AlpChunk<'_>, SiftError> {
+    sift_codec::AlpChunk::open(alp_body(c)?, c.nnonnull as u32, false, &crate::c::CAbiHost)
 }
 pub fn chunk_f8_sel_impl(c: &CChunk, idx: &[u32], out: &mut [f64]) -> Result<(), SiftError> {
     if idx.is_empty() {
         return Ok(());
     }
-    let out = &mut out[..idx.len()];
+    let out = out.get_mut(..idx.len()).ok_or_else(|| corrupt_err("sift: short floating point output"))?;
     unsafe {
         match c.enc {
-            SIFT_CENC_ALP_RD => {
-                let body = opt_slice(c.body.cast::<u8>(), c.body_len as usize);
-                sift_codec::AlpRd::open(body, c.nnonnull as u32)?.decode_sel(idx, out)
-            }
-            SIFT_CENC_ALP => sift_rs_alp_f8_sel(
-                c.body.cast(),
-                c.body_len,
-                c.nnonnull as u32,
-                idx.as_ptr(),
-                idx.len() as u32,
-                out.as_mut_ptr(),
-            ),
+            SIFT_CENC_ALP_RD => open_alp_rd(c)?.decode_sel(idx, out),
+            SIFT_CENC_ALP => open_alp(c)?.decode_sel(idx, out),
             FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => sift_rs_frames_f8_sel(Frames::open(c), idx, out),
             _ => {
                 for (&ix, value) in idx.iter().zip(out) {

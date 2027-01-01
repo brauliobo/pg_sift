@@ -114,7 +114,7 @@ pub fn with_cd_xlog_page(
 ) -> Result<(), SiftError> {
     let mut x = CSiftXlog::default();
     unsafe {
-        sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x)?;
+        sift_f2_pg_xlog_start_try(Some(rel), &mut x)?;
         let buf = if is_new { blk_new_inner(rel, blk_or_buf)? } else { blk_or_buf as i32 };
         let flags = if is_new { GENERIC_XLOG_FULL_IMAGE } else { 0 };
         let mut pg = ptr::null_mut();
@@ -304,7 +304,7 @@ impl FlushBag {
         let idxs = info.p2.cast::<*mut HostRel>();
         for &idx in unsafe { opt_slice(idxs, info.b as usize) } {
             if unsafe { sift_stage_has_pending(idx.cast()) } {
-                unsafe { sift_r3_stage_flush_with_deletes(idx.cast())? };
+                unsafe { sift_r3_stage_flush_with_deletes(sift_pg_base::pg::held(idx.cast::<sift_abi::HostRel>()))? };
             }
         }
         Ok(())

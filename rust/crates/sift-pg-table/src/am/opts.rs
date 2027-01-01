@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
                     return Ok(true);
                 }
                 7 => {
-                    let st = store_open_impl(rel.as_ptr())?;
+                    let st = store_open_impl(rel)?;
                     let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();
                     why = sift_preagg_decl_parse(value.as_ptr(), (*st).schema.cast(), true, &mut decl, &mut false);
                 }

@@ -24,11 +24,8 @@ use crate::abi::SIFT_CDCOL_IS_NULL;
 pub use sift_f2_part::granule_state::cd_att_bit;
 #[inline]
 fn mix_bytes(h0: &mut u64, h1: &mut u64, data: &[u8]) {
-    unsafe {
-        let len = data.len() as i32;
-        *h0 = sift_f2d_hash_bytes_ext(data.as_ptr(), len, *h0);
-        *h1 = sift_f2d_hash_bytes_ext(data.as_ptr(), len, *h1);
-    }
+    *h0 = sift_f2d_hash_bytes_ext(data, *h0);
+    *h1 = sift_f2d_hash_bytes_ext(data, *h1);
 }
 fn digest_patch(slot: &mut GranuleColDigest, patch: &CColDeltaPatch, value: Option<&[u8]>) {
     let (lo, hi) = (&mut slot.hash_lo, &mut slot.hash_hi);
@@ -151,7 +148,7 @@ pub fn write_granule_states(
 ///
 /// # Safety
 /// The relation is open, and `part` is null or an open part of it.
-pub unsafe fn read_granule_states(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut c_void, SiftError> {
+pub unsafe fn read_granule_states(rel: &HostRel, part: *const CSiftPart) -> Result<*mut c_void, SiftError> {
     const GRANULE_STATE_HEADER: usize = size_of::<GranuleStateHeader>();
     let invalid = || corrupt_err("The granule state section is invalid.");
     if part.is_null() {

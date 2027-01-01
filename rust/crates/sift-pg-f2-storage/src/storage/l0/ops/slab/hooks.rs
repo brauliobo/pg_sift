@@ -55,7 +55,7 @@ pub(crate) unsafe fn slab_publish(
         note_orphans(rel);
     } else if published.is_err() && !committed {
         // SAFETY: the relation is open, and nobody can read the part.
-        unsafe { sift_f2d_compact_release_outputs_quiet(rel.as_ptr(), part_id, (&raw mut part).cast(), 1) };
+        unsafe { sift_f2d_compact_release_outputs_quiet(rel, part_id, (&raw mut part).cast(), 1) };
     }
     published?;
     if has_part {

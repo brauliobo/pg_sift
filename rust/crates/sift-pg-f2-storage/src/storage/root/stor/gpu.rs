@@ -120,7 +120,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         let res = (|| -> Result<(), SiftError> {
             let q = &*q;
             let rel = q.rel.as_ptr();
-            let store = store_open_impl(rel)?;
+            let store = store_open_impl(sift_pg_base::pg::held(rel))?;
             let s0 = &*store;
             let kp = { stor_mcxt_alloc_zero(plan_cx.as_ref(), size_of::<KeyPrune>())? }.cast::<KeyPrune>();
             let mut fr = ColumnProjection {
@@ -209,7 +209,7 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
         let res = (|| -> Result<(), SiftError> {
             let q = &*q;
             let rel = q.rel.as_ptr();
-            let store = store_open_impl(rel)?;
+            let store = store_open_impl(sift_pg_base::pg::held(rel))?;
             let s0 = &*store;
             if !s0.host.is_null() && (*s0.host).needs_heap_vet.is_some() {
                 let mut meta = core::mem::MaybeUninit::<sift_f2_manifest::wire::SiftColMetaPageData>::uninit();
@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let rel = q.rel.as_ptr();
             let snap = q.snap.as_ptr();
             let w = { stor_mcxt_alloc_zero(plan_cx.as_ref(), size_of::<PlanWalk>())? }.cast::<PlanWalk>();
-            let store = store_open_impl(rel)?;
+            let store = store_open_impl(sift_pg_base::pg::held(rel))?;
             let mut pr = ColumnProjection { index: mcxt.cast(), ..ColumnProjection::new(8, 0, rel) };
             pr.buffer_result()?;
             let mut view = &*pr.predicate.cast::<CSiftPlanSnapshot>();

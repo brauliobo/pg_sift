@@ -83,10 +83,10 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
 }
 pub use sift_pg_table::types::StructReadGuard;
 pub unsafe extern "C" fn sift_struct_read_begin(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
-    pg_call_res(rel, || struct_read_push_inner(unsafe { &*rel }, unsafe { &mut *read }, false));
+    pg_call_res(unsafe { rel.as_ref() }, || struct_read_push_inner(unsafe { &*rel }, unsafe { &mut *read }, false));
 }
-pub unsafe extern "C" fn sift_struct_read_lock(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
-    pg_call_res(rel, || struct_read_push_inner(unsafe { &*rel }, unsafe { &mut *read }, true));
+pub unsafe fn sift_struct_read_lock(rel: &sift_abi::HostRel, read: *mut CSiftStructRead) {
+    pg_call_res(Some(rel), || struct_read_push_inner(rel, unsafe { &mut *read }, true));
 }
 pub unsafe extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
     if !read.is_null() {
@@ -101,7 +101,9 @@ pub fn mf_read_meta_inner(
     let mut meta = SiftColMetaPageData::default();
     if read.meta == INVALID_BUFFER {
         match inl {
-            None => unsafe { sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(read.rel, &mut meta)) }?,
+            None => unsafe {
+                sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(sift_pg_base::pg::held(read.rel), &mut meta))
+            }?,
             Some((inl_out, ninl_out)) => {
                 unsafe { sift_mf_pg_col_meta_read_inline_try(&*read.rel, &mut meta, inl_out, ninl_out) }?
             }
@@ -126,7 +128,7 @@ pub(crate) fn recheck_version_inner(r: &CSiftStructRead) -> Result<u64, SiftErro
     }
 }
 pub fn sift_mf_recheck_version(r: &CSiftStructRead) -> u64 {
-    pg_call_res(r.rel, || recheck_version_inner(r))
+    pg_call_res(unsafe { r.rel.as_ref() }, || recheck_version_inner(r))
 }
 pub fn read_dir_buf(rel: &sift_abi::HostRel, blk: u32, level: u16) -> Result<[u8; BLCKSZ], SiftError> {
     sift_mf_pg_phase_visit(2);
@@ -149,7 +151,7 @@ pub(crate) fn read_tree_paths_inner(rel: &sift_abi::HostRel, keys: &[BoundBytes]
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_rs_test_f2_middle_leaf(rel: &sift_abi::HostRel) -> u32 {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let t = read_tree_paths_inner(rel, &[])?;
         Ok(t.state.leaves[t.state.leaves.len() / 2].child_blk)
     })
@@ -267,7 +269,7 @@ pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
     lo: *const u8,
     hi: *const u8,
 ) -> CSiftManifestRead {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         read_range_guarded(unsafe { &*rel }, lo, hi, false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
     })
 }
@@ -288,7 +290,7 @@ pub(crate) fn manifest_pack_due_inner(rel: &sift_abi::HostRel) -> Result<bool, S
     Ok(due)
 }
 pub fn sift_manifest_pack_due(rel: &sift_abi::HostRel) -> bool {
-    pg_call_res(rel.as_ptr(), || manifest_pack_due_inner(rel))
+    pg_call_res(Some(rel), || manifest_pack_due_inner(rel))
 }
 pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo_b: &BoundBytes) -> Result<CSiftManifestRead, SiftError> {
     let guard = StructReadGuard::begin(rel)?;
@@ -313,7 +315,7 @@ pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo_b: &BoundBytes) -
     })
 }
 pub(crate) fn sift_manifest_read_leaf_from(rel: &sift_abi::HostRel, lo: &BoundBytes) -> CSiftManifestRead {
-    pg_call_res(rel.as_ptr(), || read_leaf_from_inner(rel, lo))
+    pg_call_res(Some(rel), || read_leaf_from_inner(rel, lo))
 }
 pub fn find_key_ver_inner(
     rel: &sift_abi::HostRel,
@@ -354,7 +356,7 @@ pub fn find_key_ver_inner(
     }
 }
 pub fn sift_manifest_find_key(rel: &sift_abi::HostRel, key: Option<&BoundBytes>) -> (u64, SiftPartitionEntry) {
-    pg_call_res(rel.as_ptr(), || find_key_ver_inner(rel, key, false))
+    pg_call_res(Some(rel), || find_key_ver_inner(rel, key, false))
 }
 /// The partition of `key`, which is often the one that `route` has from the key before.
 pub(crate) fn route_inner<'r>(
@@ -418,7 +420,7 @@ pub fn entry_current_inner(
 ) -> Result<bool, SiftError> {
     if version != 0 {
         let m = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
-            sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+            sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
         if m.manifest_version == version {
             if let Some(out) = ver_out {
@@ -462,7 +464,7 @@ pub fn lock_part_inner(
     Ok((ent, lock))
 }
 pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut sift_abi::HostRel, a: u64, b: u64, acquire: bool) {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let lo = a.min(b);
         let hi = a.max(b);
         let ids: &[u64] = if lo == hi { &[lo] } else { &[lo, hi] };
@@ -480,7 +482,7 @@ pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut sift_abi::HostRel, a:
 }
 pub unsafe extern "C" fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk {
     let r = unsafe { &*read };
-    pg_call_res(r.rel, || {
+    pg_call_res(unsafe { r.rel.as_ref() }, || {
         let (mut inl, mut ninl) = (ptr::null_mut(), 0i32);
         let meta = mf_read_meta_inner(r, Some((&mut inl, &mut ninl)))?;
         Ok(CSiftManifestWalk {
@@ -527,7 +529,7 @@ pub unsafe extern "C" fn sift_manifest_walk_partitions(
     arg: *mut c_void,
 ) -> bool {
     let w = unsafe { &*walk };
-    pg_call_res(w.rel, || {
+    pg_call_res(unsafe { w.rel.as_ref() }, || {
         walk_entries_inner(w, |ent| {
             pg_check_interrupts()?;
             let mut tv = CSiftPartTailView::none(false);
@@ -571,7 +573,7 @@ pub unsafe extern "C" fn sift_manifest_any_partition(
     match_cb: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let guard = StructReadGuard::begin(unsafe { &*rel })?;
         let walk = open_walk_from_read(unsafe { &*rel }, guard.as_ref())?;
         type MatchFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *const SiftPartitionEntry, *mut c_void) -> bool;

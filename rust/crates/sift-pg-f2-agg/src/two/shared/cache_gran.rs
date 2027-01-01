@@ -297,8 +297,11 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         if (used == 0 && nvalues == 0) || nvalues.max(1) * 8 > TWO_PG_MAX_ALLOC {
             return Ok(ptr::null_mut());
         }
-        let bytes: *mut u8 =
-            if used > 0 { PreaggSection::new(gran.rel, gran.pp).values(lo, span)? } else { ptr::null_mut() };
+        let bytes: *mut u8 = if used > 0 {
+            PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp).values(lo, span)?
+        } else {
+            ptr::null_mut()
+        };
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
         let mut values = vec![0i64; nvalues.max(1) as usize];
         let mut off = 0u32;

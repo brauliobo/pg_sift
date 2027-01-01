@@ -144,7 +144,7 @@ struct BuildHeader {
     parts_written: AtomicU32,
     entity_batches: AtomicI32,
     phase: UnsafeCell<[u64; 7]>,
-    stats: [AtomicU64; 15],
+    stats: UnsafeCell<[AtomicU64; 15]>,
 }
 
 const fn bufferalign(bytes: usize) -> usize {
@@ -209,7 +209,7 @@ impl BuildSegment {
             let slots = opt_slice(slots, self.participants as usize);
             let shared =
                 SharedStage { area, files: SharedFiles::new(header.files.get()), pool: &header.pool, slots, worker };
-            let stats = header.stats.as_ptr().cast_mut().cast();
+            let stats = header.stats.get().cast();
             build.begin_stage((self.spills_at_once, self.est_bytes), Some(shared), stats)
         }
     }
@@ -251,10 +251,10 @@ impl BuildSegment {
 ///
 /// # Safety
 /// `heap` must be open, and `info` that of an index of it.
-pub unsafe fn sift_r3_f2_build_workers(heap: *mut HostRel, info: *mut PgIndexInfo) -> Result<c_int, SiftError> {
+pub unsafe fn sift_r3_f2_build_workers(heap: &HostRel, info: *mut PgIndexInfo) -> Result<c_int, SiftError> {
     let (mut asked, mut blocks, mut rows) = (0, 0, 0.0);
     // SAFETY: the caller promises it.
-    unsafe { sift_r3_par_workers_info_try(&*heap, info, &mut asked, &mut blocks, &mut rows)? };
+    unsafe { sift_r3_par_workers_info_try(heap, info, &mut asked, &mut blocks, &mut rows)? };
     if asked < 1 || blocks == 0 {
         return Ok(0);
     }
@@ -355,7 +355,7 @@ impl Leader {
                 build.fuse_finish(flags.is_concurrent)?;
                 let (fuse, codecs) = (shared.fuse.swap(0, Ordering::Relaxed), shared.codecs.swap(0, Ordering::Relaxed));
                 if fuse != 0 {
-                    sift_r3_par_fuse_par_cleanup_try(area.address(fuse)?, area.as_ptr().cast())?;
+                    sift_r3_par_fuse_par_cleanup_try(area, fuse)?;
                     area.free(fuse)?;
                 }
                 if codecs != 0 {
@@ -368,7 +368,7 @@ impl Leader {
             (crate::host::bindings().crt.sift_progress_build_unit)();
             sift_r3_par_merge_worker_batches(shared.entity_batches.load(Ordering::Relaxed));
             let parts = shared.parts_written.load(Ordering::Relaxed) as c_int + build.parts_written;
-            sift_r3_bld_stats_set(shared.stats.as_ptr().cast(), shared.range_count as c_int, parts, launched);
+            sift_r3_bld_stats_set(shared.stats.get().cast(), shared.range_count as c_int, parts, launched);
             Ok(Some(CIndexBuildResult {
                 heap_tuples: heap_rows + shared.heap_rows.load(Ordering::Relaxed) as f64,
                 index_tuples: shared.index_rows.load(Ordering::Relaxed) as f64,
@@ -438,7 +438,7 @@ impl Leader {
                 let budget = build_budget(participants, if places.sort != 0 { 2 } else { 1 });
                 let pool = shared_pool_memory(budget, participants as usize);
                 let gens = build.ranges.len() as u64;
-                let first = sift_r3_bld_manifest_new_gen_try(build.index, gens as c_int)?;
+                let first = sift_r3_bld_manifest_new_gen_try(&*build.index, gens as c_int)?;
                 header.spills_at_once = spills_at_once(build.est_bytes, pool);
                 header.est_bytes = build.est_bytes as usize;
                 header.gens = CBuildGens { first, end: first + gens, next: AtomicU64::new(first + gens) };
@@ -461,7 +461,7 @@ impl Leader {
                 })?;
             } else {
                 let gens = GENS_PER_PARTICIPANT * participants;
-                let first = sift_r3_bld_manifest_new_gen_try(build.index, gens)?;
+                let first = sift_r3_bld_manifest_new_gen_try(&*build.index, gens)?;
                 header.gens = CBuildGens { first: 0, end: first + gens as u64, next: AtomicU64::new(first) };
                 header.commit_tranche = sift_r3_par_commit_tranche_try()?;
                 if let Some(lock) = LwLock::from_ptr(header.commit_lock.get().cast()) {
@@ -506,9 +506,9 @@ impl Leader {
             shared.merge(build)?;
             if !build.fuse.is_null() {
                 sift_r3_par_fuse_par_leader_try(
-                    build.fuse,
-                    shared.files.get().cast(),
-                    area.as_ptr().cast(),
+                    area,
+                    &*build.fuse,
+                    &shared.files,
                     shared.ranges().as_ptr(),
                     shared.outs(),
                     shared.range_count as c_int,
@@ -568,8 +568,7 @@ impl Leader {
                 let bytes = (crate::host::bindings().scope.sift_f2_scope_fuse_size)(build.fuse.cast());
                 let chunk = area.reserve(bytes)?;
                 shared.fuse.store(chunk, Ordering::Release);
-                let (at, files) = (area.address(chunk)?, shared.files.get().cast());
-                sift_r3_par_fuse_share_try(build.fuse, at, files, (*self.at).pcxt.cast())?;
+                sift_r3_par_fuse_share_try(&*build.fuse, area, chunk, &shared.files, (*self.at).pcxt.cast())?;
             }
         }
         Ok(())

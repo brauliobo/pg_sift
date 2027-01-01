@@ -94,7 +94,7 @@ unsafe fn emit_subpart(
             if vers.len == 0 {
                 return Ok(false);
             }
-            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(h.rel.as_ptr()))?)
+            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(Some(h.rel)))?)
         });
         let mut secs: [CCrcSecInput; 30] = FromZeros::new_zeroed();
         let mut nsec: c_int = 0;
@@ -215,7 +215,7 @@ unsafe fn emit_subpart(
                 sift_f2d_limit_skip_off_max(),
                 gtotal + dictsec.len,
                 fixed_inline,
-                !h.fold.is_null(),
+                !h.fold.is_none(),
                 all_concat,
                 secs.as_mut_ptr(),
                 &mut nsec,
@@ -230,7 +230,7 @@ unsafe fn emit_subpart(
                 3 => "A payload of the skipping indexes lies outside its section.",
                 _ => "A dictionary bitset of the skipping indexes holds a code the dictionary of the part does not.",
             };
-            run_pg_call(h.rel.as_ptr(), || Err(corrupt_err(msg)));
+            run_pg_call(Some(h.rel), || Err(corrupt_err(msg)));
         }
         if sift_hybrid_rebuild_point_dir(h, grans, nrows, gtotal, &mut pointsec) {
             sift_part_add_section(
@@ -266,7 +266,7 @@ unsafe fn emit_subpart(
                 );
             }
         }
-        if h.draft.is_null() || !h.fold.is_null() {
+        if h.draft.is_null() || !h.fold.is_none() {
             let (mut lin_len, mut gs_len) = (0u64, 0u64);
             let lin = if h.draft.is_null() {
                 sift_compact_lineage_build_hybrid(h, grans, nrows, all_concat, res, &mut lin_len)
@@ -323,7 +323,7 @@ unsafe fn emit_subpart(
             fmt21_flags,
             _tail: [0; 28],
         };
-        let mut d = sift_part_write(h.rel.as_ptr(), (&raw const inp).cast());
+        let mut d = sift_part_write(h.rel, (&raw const inp).cast());
         d.ext_flags |= ext_flags;
         d.time_min = tmin;
         d.time_max = tmax;

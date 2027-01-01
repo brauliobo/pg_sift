@@ -76,8 +76,8 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         }
         host_out(0u64, |o, eb| {
             values::sift_cm_types_values_to_datum(
-                ptr::from_ref(def).cast_mut().cast(),
-                vals.as_ptr().cast_mut().cast(),
+                ptr::from_ref(def),
+                vals.as_ptr(),
                 mcxt.as_ptr().cast(),
                 i64::from(typlen),
                 o,

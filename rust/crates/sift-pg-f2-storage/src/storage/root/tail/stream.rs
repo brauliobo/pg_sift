@@ -161,14 +161,7 @@ pub unsafe fn tail_dv_copy_rs(
                 let image = &mut imgs[j * BLCKSZ..][..BLCKSZ];
                 image.copy_from_slice(&**PgBuf::read(rel, sblk, Lock::Share)?.page());
                 let dst = image.as_mut_ptr();
-                sift_f2_pg_page_expect_try(
-                    rel.as_ptr(),
-                    dst,
-                    sblk,
-                    SiftPageType::Delvec as u16,
-                    dv_gen,
-                    SIFT_PART_ID_ANY,
-                )?;
+                sift_f2_pg_page_expect_try(rel, dst, sblk, SiftPageType::Delvec as u16, dv_gen, SIFT_PART_ID_ANY)?;
                 if idx == 0 && to.len() > 1 && j == 0 {
                     sift_pg_base::guard::copy_opt(
                         to[1..].as_ptr().cast::<u8>(),

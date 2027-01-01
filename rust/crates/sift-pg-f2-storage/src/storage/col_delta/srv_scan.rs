@@ -98,7 +98,11 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
 ) -> *mut CSiftCdRemapMap {
-    run_pg_out(rel, ptr::null_mut(), || unsafe { cdi_remap_load_inner(&*rel, &*entry, tv.as_ref(), snap_manifest_ver) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), ptr::null_mut(), || cdi_remap_load_inner(open, &*entry, tv.as_ref(), snap_manifest_ver))
+    }
 }
 /// # Safety
 /// The index, partition and part belong to one snapshot. The map
@@ -343,7 +347,7 @@ pub(crate) unsafe fn sift_cdi_scan_begin_part(
     part: &CSiftPart,
     snap: Option<&sift_abi::HostSnap>,
 ) -> *const CSiftColDeltaPartMap {
-    run_pg_out(rel.as_ptr(), ptr::null(), || unsafe {
+    run_pg_out(Some(rel), ptr::null(), || unsafe {
         scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap)
     })
 }
@@ -395,7 +399,7 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
     exc: &[CVariantExcSummary],
     nexc: &mut c_int,
 ) -> *const CVariantExcSummary {
-    run_pg_out(ptr::null_mut(), ptr::null(), || unsafe { map_exceptions_impl(s, map, schema, exc, nexc) })
+    run_pg_out(None, ptr::null(), || unsafe { map_exceptions_impl(s, map, schema, exc, nexc) })
 }
 
 pub(crate) unsafe fn sift_cdi_pin_exceptions(
@@ -413,7 +417,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
 ) -> (*const CVariantExcSummary, *const CSiftColDeltaPartMap) {
     unsafe {
         let exc = sift_f2_pin_exc(rel.as_ptr(), ptr::from_mut(pin).cast(), nexc);
-        run_pg_out(rel.as_ptr(), (exc, ptr::null()), || {
+        run_pg_out(Some(rel), (exc, ptr::null()), || {
             let point = match tv {
                 Some(tail) if tail.has_col_delta && only_g != u32::MAX && *nexc == 0 => {
                     point_map_impl(s, slot.as_deref_mut(), rel, schema, e, tail, ver, pin, snap, only_g)?
@@ -436,7 +440,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
     schema: &CSiftColSchema,
     npatch: &mut c_int,
 ) -> *const CVariantExcSummary {
-    run_pg_out(ptr::null_mut(), ptr::null(), || unsafe {
+    run_pg_out(None, ptr::null(), || unsafe {
         let mut info: CCdScanInfo = FromZeros::new_zeroed();
         sift_cd_pg_scan_info(s.as_ptr(), &mut info);
         let Some(map) = map.filter(|_| !info.cd.is_null()) else {
@@ -461,7 +465,7 @@ pub unsafe fn sift_cdi_map_patch(
     n: c_int,
     cx: &sift_abi::HostMemCtx,
 ) -> bool {
-    run_pg_out(ptr::null_mut(), false, || unsafe {
+    run_pg_out(None, false, || unsafe {
         let Some(granule) = map.and_then(|m| PartDeltas::new(m).granule(g)) else { return Ok(false) };
         let parent = sift_rs_cdi_schema_parent(schema, cx)?;
         let views = &mut views[..schema.ncols()];
@@ -481,7 +485,7 @@ pub unsafe fn sift_cdi_map_patch(
     })
 }
 pub unsafe extern "C" fn sift_cdi_map_remap_tids(map: *const CSiftColDeltaPartMap, g: u32, tids: *mut u64, n: c_int) {
-    run_pg(ptr::null_mut(), || unsafe {
+    run_pg(None, || unsafe {
         let gm = sift_cdi_map_granule(map, g);
         if !gm.is_null() {
             sift_rs_cdi_remap_tids(gm, tids, n)?;
@@ -496,7 +500,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
     g: u32,
     gm: *const CSiftColDeltaGranMap,
 ) -> *mut u64 {
-    run_pg_out(rel, ptr::null_mut(), || unsafe {
+    run_pg_out(unsafe { rel.as_ref() }, ptr::null_mut(), || unsafe {
         let reader = sift_pg_col::host::types::GranuleReader::borrow(&*rel, part.cast(), dir.cast())?;
         let mut tids = crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(reader, g)?;
         if gm.as_ref().is_some_and(|map| GranuleDeltas(map).moves_rows()) {

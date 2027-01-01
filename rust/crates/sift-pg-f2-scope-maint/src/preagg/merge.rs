@@ -62,7 +62,7 @@ impl SidecarReader {
     }
     pub(crate) fn sketch(&self, off: u32, len: u32) -> Result<Vec<u8>, SiftError> {
         unsafe {
-            let data = PreaggSection::new(self.rel, (*self.gran).pp).values(u64::from(off), u64::from(len))?;
+            let data = PreaggSection::new(&*self.rel, &*(*self.gran).pp).values(u64::from(off), u64::from(len))?;
             let bytes = opt_slice(data, len as usize).to_vec();
             free_opt(data);
             Ok(bytes)

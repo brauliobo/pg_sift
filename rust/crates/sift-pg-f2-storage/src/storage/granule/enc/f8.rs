@@ -3,7 +3,6 @@ use super::*;
 use sift_granule::enc::{F8Pick, choose_f8_picks};
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::string_info;
 struct F8Plan {
     primary: F8Pick,
@@ -84,25 +83,16 @@ fn put_alp(
     raw_cap: u64,
     is_f4: bool,
 ) -> Result<bool, SiftError> {
-    let nn = vals.len() as c_int;
     let keys: Vec<i64> = vals.iter().map(|&v| col_f8_key(v)).collect();
-    let npatch = unsafe { sift_alp_npatch(vals.as_ptr(), keys.as_ptr(), nn) };
     let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
     cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-    let mut blob = sb_zeroed();
-    let r = (|| {
-        sb_init(&mut blob)?;
-        let kind = if is_f4 { SIFT_CC_F4 } else { SIFT_CC_F8 };
-        cc_encode_to_sb(&mut blob, kind, &keys, &pol, None)?;
-        let patch_len = if npatch == 0 { 0 } else { maxalign_u64((npatch as u64) * 4) + (npatch as u64) * 8 };
-        let ok = 8 + (blob.len as u64) + patch_len < raw_cap;
-        if ok {
-            unsafe { host_result!(sift_r3_alp_put_try(s, &blob, vals.as_ptr(), keys.as_ptr(), nn, npatch))? };
-        }
-        Ok(ok)
-    })();
-    sb_free(&mut blob);
-    r
+    let kind = if is_f4 { SIFT_CC_F4 } else { SIFT_CC_F8 };
+    let (blob, _) = sift_rs_cc_encode(kind, &keys, None, Some(&pol))?;
+    let Some(bytes) = crate::storage::codec::granule_float::alp_bytes(&blob, vals, &keys, raw_cap) else {
+        return Ok(false);
+    };
+    sb_append(s, &bytes)?;
+    Ok(true)
 }
 fn put_f8_pick(
     s: &mut CStringInfoData,

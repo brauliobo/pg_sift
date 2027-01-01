@@ -69,7 +69,7 @@ pub(crate) unsafe fn classify_granules(hx: &mut CSiftHybridCtx<'_>) -> Result<Ve
                     0
                 };
                 let xpass = hybrid_granule_xid_passable(u32::from(gd.flags), dom_level, true, xid_valid, xst);
-                let folds = !hx.fold.is_null() && folds_granule(hx, p, g)?;
+                let folds = !hx.fold.is_none() && folds_granule(hx, p, g)?;
                 let (epoch_id, epoch_ok) = granule_epoch(hx, p, g)?;
                 let mut rewrite = part_rewrites || !xpass || row_dead || folds || !epoch_ok;
                 if let (false, Some(diffs)) = (rewrite, diffs) {

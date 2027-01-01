@@ -167,11 +167,7 @@ pub(crate) unsafe fn derived_reclaim_after(
         if lock_skipped || standby_skipped || sift_host_derived_step_budget_spent() {
             return SIFT_MSTEP_DONE;
         }
-        let moved = sift_host_derived_move_ready_tail(
-            index.cast::<sift_abi::HostRel>().as_ref(),
-            skip_gen_from,
-            &mut has_relocate,
-        );
+        let moved = sift_host_derived_move_ready_tail(&*index, skip_gen_from, &mut has_relocate);
         if !has_relocate {
             return SIFT_MSTEP_DONE;
         }

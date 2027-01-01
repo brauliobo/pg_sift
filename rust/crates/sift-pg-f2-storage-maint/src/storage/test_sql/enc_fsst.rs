@@ -381,7 +381,7 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         for i in 0..plan.npartitions() {
             let part_id = plan.partitions()[i].part_id;
             for d in plan.parts_vec(&*rel.raw(), i)? {
-                let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
+                let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, part_id as u32)?;
                 let dicts = part_dicts_rs(rel.raw(), part)?;
                 if !dicts.is_null() {
                     let ds = sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n.max(0) as usize);
@@ -408,10 +408,10 @@ pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         for i in 0..plan.npartitions() {
             let part_id = plan.partitions()[i].part_id;
             for d in plan.parts_vec(&*rel.raw(), i)? {
-                let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
+                let part = part_open_rs(rel.host(), d.header_blk, d.part_gen, part_id as u32)?;
                 let ng = (*part).hdr().ngranules;
                 for g in 0..ng {
-                    let (rec, gd, v) = open_part_granule_rs(rel.raw(), part, g)?;
+                    let (rec, gd, v) = open_part_granule_rs(rel.host(), part, g)?;
                     let crefs = granule_chunk_refs(&v, 64);
                     nchunks = nchunks.max(crefs.len());
                     for (c, cr) in crefs.iter().enumerate() {

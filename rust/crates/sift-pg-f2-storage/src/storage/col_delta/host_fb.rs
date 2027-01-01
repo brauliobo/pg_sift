@@ -144,7 +144,11 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
     }
 }
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(rel: *mut HostRel, s: *mut CSiftF2Store, cx: *mut HostMemCtx) {
-    run_pg(rel, || unsafe { host_load_options_impl(&*rel, &mut *s, McxtRef::from_raw(cx)) });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || host_load_options_impl(open, &mut *s, McxtRef::from_raw(cx)));
+    }
 }
 pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(rel: *mut HostRel, _store: *const CSiftF2Store) {
     let mut shred = ptr::null_mut();
@@ -234,9 +238,9 @@ impl RestoreGuard {
         }
     }
 }
-pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut CTxnStage) {
-    run_pg(index, || unsafe {
-        let restore = RestoreGuard::open(&*index)?;
+pub unsafe fn sift_cdi_restore_updates(index: &HostRel, st: *mut CTxnStage) {
+    run_pg(Some(index), || unsafe {
+        let restore = RestoreGuard::open(index)?;
         let st = st.as_mut().ok_or_else(|| SiftError::invariant("missing stage for column delta restore"))?;
         loop {
             check_interrupts()?;

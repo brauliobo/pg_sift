@@ -252,7 +252,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut dg = ptr::null();
-        crate::host::f2_part::sift_r3_pin_dv_granule(rel.as_ptr(), pin, gl, &mut dg)?;
+        crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)?;
         if dg.is_null() {
             return Ok(false);
         }

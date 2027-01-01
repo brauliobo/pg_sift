@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             *st_out = SIFT_SCOPE_STALE;
             return Ok(());
         }
-        let storage = CSiftScopeStorage::new(base.cast(), sum.cast());
+        let storage = CSiftScopeStorage::new(sift_pg_base::pg::held(base.cast()), sift_pg_base::pg::held(sum.cast()));
         let mut sref = CSiftManifestScopeRef::default();
         let mut hdr = SiftDerivedLinkHeader::default();
         let mut found = false;

@@ -502,7 +502,7 @@ unsafe fn lineage_prune_in_cx(
         let root_now = sift_pg_transform_root_exists(rel)?;
         let narr: Vec<u64> = named.into_iter().collect();
         if root_now {
-            return crate::host::sift_transform_prune(rel.as_ptr(), &narr, mver, mack);
+            return crate::host::sift_transform_prune(rel, &narr, mver, mack);
         }
         let mut got = false;
         let rs = sift_rs_f2b_lineage_read(rel.as_ptr(), log, &mut got);

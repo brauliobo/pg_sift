@@ -58,9 +58,9 @@ pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) 
         let br = &mut *b;
         sift_host_pin_heap();
         sift_fsm_meta_pool_drain(&*br.rel);
-        sift_col_meta_maybe_upgrade_24(br.rel);
+        sift_col_meta_maybe_upgrade_24(br.rel.as_ref());
         let ksig = sift_f2_spec_key_sig(br.spec);
-        br.list = sift_manifest_batch_begin(br.rel, br.entry, version, ksig).cast();
+        br.list = sift_manifest_batch_begin(sift_pg_base::pg::held(br.rel), br.entry, version, ksig).cast();
         br.outputs = sift_spool_budget(batch_output_budget(br.entry.as_ref())).cast();
         br.xform_cx = sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift compact xform".as_ptr());
     }
@@ -251,7 +251,7 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
             let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel, INVALID_BLOCK_NUMBER, stripped);
         })?;
         let _lineage_lock = if br.nxforms > 0 {
-            let Some(lg) = PageLockGuard::acquire(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg)? else {
+            let Some(lg) = PageLockGuard::acquire(&*rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg)? else {
                 return Ok(false);
             };
             Some(lg)
@@ -308,7 +308,7 @@ pub unsafe fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> Result<bo
 pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
     unsafe {
         let rel = (*b).rel;
-        run_pg_call(rel, || {
+        run_pg_call(rel.as_ref(), || {
             sift_f2c_compact_visit(34);
             let br = &mut *b;
             let slots = br.bridge_slots;

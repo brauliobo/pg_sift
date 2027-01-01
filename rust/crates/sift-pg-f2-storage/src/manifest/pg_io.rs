@@ -62,12 +62,12 @@ pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
     Ok(false)
 }
 #[inline]
-pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(rel: *mut sift_abi::HostRel, f: F) -> T {
+pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(rel: Option<&sift_abi::HostRel>, f: F) -> T {
     let mut out = T::default();
     let f_cell = core::cell::Cell::new(Some(f));
     let out_ref = &mut out;
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| {
             run_ffi(eb, || {
                 let func = f_cell.take().ok_or_else(|| SiftError::invariant("pg_call_res invoked more than once"))?;
                 *out_ref = func()?;

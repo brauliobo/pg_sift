@@ -113,7 +113,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut u8) -> *mut HostMemCtx;
+    pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *const u8) -> *mut HostMemCtx;
     pub fn sift_r3_host_read_next_fxid() -> u64;
     pub fn sift_r3_host_recovery_in_progress() -> bool;
     pub fn sift_shm_host_spin_lock(lock: *mut slock_t);

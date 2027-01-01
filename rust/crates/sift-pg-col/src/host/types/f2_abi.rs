@@ -304,9 +304,9 @@ sift_pg_base::from_zeros!(CSiftPartParts);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct CSiftPart {
-    hdr: CPartHeaderData,
+    hdr: sift_f2_wire::tags::SiftPartHeaderData,
     pub pin: *mut CSiftF2PartPin,
     secdir: *mut CSecDirEntry,
     extents: *mut CExtent,
@@ -324,8 +324,8 @@ pub struct CSiftPart {
     pub remote: *mut c_void,
     pub wide: *mut c_void,
     pub dicts: *mut c_void,
-    pub key_marks: *mut c_void,
-    pub key_marks_read: bool,
+    pub key_marks: core::cell::Cell<*mut c_void>,
+    pub key_marks_read: core::cell::Cell<bool>,
     pub read_uncached: bool,
     pub _pad3: [u8; 6],
     pub aux: *mut c_void,
@@ -400,8 +400,8 @@ impl CSiftPart {
             remote: p.remote,
             wide: p.wide,
             dicts: p.dicts,
-            key_marks: p.key_marks,
-            key_marks_read: p.key_marks_read,
+            key_marks: core::cell::Cell::new(p.key_marks),
+            key_marks_read: core::cell::Cell::new(p.key_marks_read),
             read_uncached: p.read_uncached,
             aux: p.aux,
             read_page: p.read_page,

@@ -80,12 +80,12 @@ pub use crate::storage::compact::runner::rust_deps::{
     sift_del_bulk, sift_f2_store_open, sift_fsm_quarantine_peek, sift_fsm_reclaim_maintenance, sift_fsm_stats_fast,
 };
 #[inline]
-pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
-    unsafe { (crate::host::bindings().scope.sift_f2s_bridge_prune)(rel) };
+pub unsafe fn sift_f2s_bridge_prune(rel: &HostRel) {
+    unsafe { (crate::host::bindings().scope.sift_f2s_bridge_prune)(rel.as_ptr()) };
 }
 #[inline]
-pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool) {
-    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(&*rel, job, start, is_flush) };
+pub unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, is_flush: bool) {
+    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(rel, job, start, is_flush) };
 }
 pub use crate::f2::storage::compact::runner::f2cv_op::{
     MaintRing, sift_f2v_keeps_dead, sift_f2v_maint_read_all, sift_f2v_maint_read_claim, sift_f2v_policy_raw,
@@ -128,7 +128,7 @@ pub unsafe fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
         if e.l0_count != 1 || e.total_dead == 0 {
             return false;
         }
-        run_pg_call_out(rel.as_ptr(), false, || {
+        run_pg_call_out(rel, false, || {
             let _vac = VacReadGuard::begin(rel)?;
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
@@ -137,7 +137,7 @@ pub unsafe fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {
                     && fresh.l0_count == 1
                 {
                     let mut nparts: c_int = 0;
-                    let parts = sift_manifest_read_parts(rel.as_ptr(), &fresh, &mut nparts);
+                    let parts = sift_manifest_read_parts(rel, &fresh, &mut nparts);
                     let scale = sift_f2_compact_policy(rel.as_ptr()).dead_scale;
                     due = sift_pg_base::guard::opt_slice(parts.cast(), nparts.max(0) as usize)
                         .iter()
@@ -245,7 +245,7 @@ pub unsafe fn partition_compact_due(
     kind: &mut c_int,
 ) -> bool {
     unsafe {
-        run_pg_call_out(rel.as_ptr(), false, || {
+        run_pg_call_out(rel, false, || {
             let _vac = VacReadGuard::begin(rel)?;
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_parts(
     unsafe {
         for e in sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) {
             let _ = sift_f2_vac_request_compact(&*rel, e, false);
-            if after_fold && part_l0_head(rel, e) != INVALID_BLOCK_NUMBER {
+            if after_fold && part_l0_head(&*rel, e) != INVALID_BLOCK_NUMBER {
                 let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
             }
         }

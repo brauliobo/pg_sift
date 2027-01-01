@@ -76,9 +76,7 @@ pub(crate) fn sift_f2i_pg_l0_crowded_try(rel: &HostRel) -> Result<bool, SiftErro
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_slab_rows_try(rel: &HostRel, part_id: u64, l0_head: u32) -> Result<u32, SiftError> {
-    unsafe {
-        pg_try_call(|| crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel.as_ptr(), part_id, l0_head) as u32)
-    }
+    unsafe { pg_try_call(|| crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32) }
 }
 pub(crate) fn pending_range(tids: impl Iterator<Item = u64>) -> (i64, Option<CSiftTidIndexEntry>) {
     let mut range = CSiftTidIndexEntry { tid_min: u64::MAX, tid_max: 0, blk_bloom: 0 };
@@ -102,8 +100,7 @@ pub(crate) fn pending_deletes(
     }
     unsafe {
         let mut n = 0;
-        let recs =
-            pg_try_call(|| crate::storage::l0::del::sift_pend_del_read_live(rel.as_ptr(), part_id, head, &mut n))?;
+        let recs = pg_try_call(|| crate::storage::l0::del::sift_pend_del_read_live(rel, part_id, head, &mut n))?;
         let summary = pending_range(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize).iter().map(|r| r.tid));
         pfree(recs.cast());
         Ok(summary)

@@ -784,7 +784,7 @@ static bool suggest_doc(void *tree, SiftStatus (*walk)(void *, const void *, boo
 	(void) (MemoryContextSwitchTo(old), MemoryContextReset(doc_cx));
 	return cont;
 }
-SiftStatus sift_cm_names_expression_refs(void *p1, void *text, void **out_p2, void **out_p3, int64 *out_i0, SiftErrBuf *eb) {
+SiftStatus sift_cm_names_expression_refs(const void *p1, const void *text, void **out_p2, void **out_p3, int64 *out_i0, SiftErrBuf *eb) {
 	CF_TRY(eb, ExprRefs refs = {.from = p1};
 	char *sql = psprintf("SELECT %s", (const char *) text);
 		   List *stmts = raw_parser(sql, RAW_PARSE_DEFAULT);
@@ -798,7 +798,7 @@ SiftStatus sift_cm_names_inheritors(uint64 relid, void **out_p0, int64 *out_i1, 
 	CF_TRY(eb, int n = 0;
 		   (((*out_p0 = oids_from_list(find_all_inheritors((Oid) relid, NoLock, NULL), &n)), (*out_i1 = n))));
 }
-SiftStatus sift_cm_names_lookup_list(void *text, void *p1, SiftErrBuf *eb) {
+SiftStatus sift_cm_names_lookup_list(const void *text, void *p1, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftListLookupDecl *d = sift_list_lookup_parse(text, "");
 		   *(CListLookupItem *) p1 =
 			   (CListLookupItem){d->list_path, d->fk, d->schema[0], d->relation[0], d->entity_pk, d->entity_attr,

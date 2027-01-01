@@ -49,7 +49,7 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<75> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<69> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
@@ -98,12 +98,12 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<75> = sift_pg_ba
     mf::rt_tail::sift_plan_ensure_hydrated as *const (),
     mf::rt_tail::sift_plan_hydrated_get as *const (),
     mf::rt_tail::sift_plan_hydrated_get_matching as *const (),
-    prog_vm_rt::sift_f2_choices as *const (),
-    prog_vm_rt::sift_f2_progress_heap as *const (),
+    vm_xlog_rt::sift_vm_apply_set as *const (),
+    rt::io_meta::sift_ios_exec_slices as *const (),
     prog_vm_rt::sift_f2_progress_phase as *const (),
     prog_vm_rt::sift_f2_progress_scopes as *const (),
     prog_vm_rt::sift_f2_progress_scopes_done as *const (),
-    prog_vm_rt::sift_f2_say_build as *const (),
+    vm_xlog_rt::sift_mf_xlog_init_page as *const (),
     prog_vm_rt::sift_f2_say_maintain as *const (),
     prog_vm_rt::sift_f2_trace_begin as *const (),
     prog_vm_rt::sift_f2_trace_end as *const (),
@@ -112,17 +112,11 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<75> = sift_pg_ba
     rt::bulk::sift_bulk_abort as *const (),
     rt::bulk::sift_bulk_run_begin as *const (),
     rt::bulk::sift_bulk_run_eligible as *const (),
-    rt::bulk::sift_bulk_run_file_private as *const (),
+    vm_xlog_rt::sift_vm_apply_clear as *const (),
     rt::bulk::sift_bulk_run_fresh as *const (),
     rt::bulk::sift_bulk_run_set_building as *const (),
     rt::bulk::sift_bulk_run_start_fresh as *const (),
     rt::bulk::sift_f2_pages_write as *const (),
     rt::bulk::sift_fsm_try_bulk_extent as *const (),
-    rt::io_meta::sift_blk_cover as *const (),
-    rt::io_meta::sift_blk_covered as *const (),
-    rt::io_meta::sift_ios_exec_slices as *const (),
-    vm_xlog_rt::sift_mf_xlog_init_page as *const (),
-    vm_xlog_rt::sift_vm_apply_clear as *const (),
     vm_xlog_rt::sift_vm_apply_clear_words as *const (),
-    vm_xlog_rt::sift_vm_apply_set as *const (),
 ]);

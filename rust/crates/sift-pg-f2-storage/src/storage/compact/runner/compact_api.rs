@@ -42,8 +42,8 @@ fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
 }
 #[inline]
-pub unsafe fn sift_f2s_lineage_abort(rel: *mut HostRel, lineage: *mut c_void) {
-    unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel, lineage) };
+pub unsafe fn sift_f2s_lineage_abort(rel: &HostRel, lineage: *mut c_void) {
+    unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel.as_ptr(), lineage) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
@@ -63,7 +63,7 @@ impl Drop for MemTrackerGuard {
 }
 
 pub unsafe fn sift_compact_write_slice(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     in_slices: *const CSiftCompactSlice,
@@ -113,7 +113,7 @@ pub unsafe fn sift_compact_write_slice(
                 dst.g_hi = sl.hi;
                 dst.share = true;
                 dst.dead = sift_compact_bits_of(
-                    &*rel,
+                    rel,
                     &dst.d,
                     sift_pg_base::guard::opt_slice(sl.rows, sl.count as usize),
                     &mut *hc_ptr,
@@ -130,7 +130,7 @@ pub unsafe fn sift_compact_write_slice(
                 ..Asked::default()
             };
             let job = CompactJob::new(
-                &*rel,
+                rel,
                 part_id,
                 &*spec,
                 &*cut,
@@ -177,7 +177,7 @@ pub unsafe fn sift_compact_batch_write(
 ) -> bool {
     unsafe {
         let rel = (*b).rel;
-        run_pg_call_out(rel, false, || {
+        run_pg_call_out(sift_pg_base::pg::held(rel), false, || {
             sift_f2c_compact_visit(39);
             let br = &*b;
             let entry = &*br.entry;
@@ -193,8 +193,8 @@ pub unsafe fn sift_compact_batch_write(
             let (in_ptr, need_bridge, need_xform, inline_ok, rows) = pg_try(move || {
                 (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
                 let nb = (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel);
-                let nx = nb || sift_transform_has_preagg(rel);
-                let ins = run_pg_call_out(rel, ptr::null_mut(), || {
+                let nx = nb || sift_transform_has_preagg(sift_pg_base::pg::held(rel));
+                let ins = run_pg_call_out(&*rel, ptr::null_mut(), || {
                     sift_compact_read_inputs(&*rel, id, InputSource::Spool(source, n), &mut *hc_ptr)
                 });
                 let iok = nx
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
     res: *mut CSiftCompactResult,
 ) -> bool {
     unsafe {
-        run_pg_call_out(rel, false, || {
+        run_pg_call_out(&*rel, false, || {
             let old = sift_f2d_current_mcxt();
             let holdoff = xact::interrupt_holdoff_count();
             let mut mem: CMemTracker = FromZeros::new_zeroed();
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 if held.committed {
                     pg_try_void(|| {
                         if !fold.is_none() {
-                            sift_f2c_fold_finish(fold.as_ptr(), true, xact::interrupt_holdoff_count());
+                            sift_f2c_fold_finish(fold, true, xact::interrupt_holdoff_count());
                         }
                         let _ = (crate::host::bindings().crt.sift_mem_used)(mem_ptr);
                         (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel, (*rel).kind() != b'i', true);
@@ -375,10 +375,10 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     _outer_mem.mcxt.take();
                     let _held = xact::hold_interrupts();
                     if !fold.is_none() {
-                        sift_f2c_fold_finish(fold.as_ptr(), held.committed, holdoff + 1);
+                        sift_f2c_fold_finish(fold, held.committed, holdoff + 1);
                     }
                     if !held.committed {
-                        sift_f2s_lineage_abort(rel, (&raw mut lineage).cast());
+                        sift_f2s_lineage_abort(sift_pg_base::pg::held(rel), (&raw mut lineage).cast());
                         sift_compact_release_outputs_quiet(&*rel, part_id, out.cast(), nout);
                         let loc = (*rel).locator();
                         sift_fsm_note_orphans(&loc);

@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_compact_bits_of(
             dead.stripped = dv_max_xid;
         }
         sift_f2d_compact_dv_walk_bits_try(
-            rel.as_ptr(),
+            rel,
             ptr::from_ref(dr).cast(),
             grows.len() as u32,
             grows.as_ptr(),
@@ -109,14 +109,7 @@ pub(crate) unsafe fn sift_compact_ranges_begin(
 ) -> *mut c_void {
     unsafe {
         pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| {
-            sift_f2d_compact_ranges_begin_try(
-                rel.as_ptr(),
-                part_id,
-                spec,
-                parts.as_ptr().cast(),
-                parts.len() as c_int,
-                out,
-            )
+            sift_f2d_compact_ranges_begin_try(rel, part_id, spec, parts.as_ptr().cast(), parts.len() as c_int, out)
         })
     }
 }

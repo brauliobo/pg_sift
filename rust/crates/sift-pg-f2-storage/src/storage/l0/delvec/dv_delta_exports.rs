@@ -170,7 +170,7 @@ pub fn sift_r3_dv_part_ndead(rel: &HostRel, d: &CSiftPartDesc, out: &mut u64) ->
     Ok(())
 }
 pub unsafe fn sift_r3_dv_refresh_desc(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *mut CPartDesc,
     out_len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_dv_refresh_desc(
         let dv_gen = d.dv_gen;
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
         let mut lsn = 0u64;
-        let h = dv_head_page(&*rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
+        let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
         d.ndead = h.ndead_total;
         d.dv_max_xid = h.xid_max;
         let fl = d.flags;

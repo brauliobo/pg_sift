@@ -6,26 +6,23 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CCcInfo, CChunkSplices, CKeyPresentHdr, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT, SIFT_ALP_RD_DICT,
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CC_F4, SIFT_CC_F8, SIFT_CC_INT, SIFT_CCM_LAYER,
-    SIFT_CCN_ALP, SIFT_CCN_CONST, SIFT_CCN_DELTA, SIFT_CCN_FORBIT, SIFT_CCN_RLE, SIFT_CCN_WRAP, SIFT_CELL_F8,
-    SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_FLOAT_RAW,
-    SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT,
-    SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW,
-    SIFT_CENC_UUID16, SIFT_CHINT_BOOL, SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_F4, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST,
-    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
-    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_RAW_MAX, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_UNKNOWN, SIFT_ENC_FRAMED, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_EQ_VALID,
-    SIFT_ENC_KEY_HAS_MASK, SIFT_ENC_MASK, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_EXC_MASK_MIN_ROWS,
-    SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
+    CChunkSplices, CKeyPresentHdr, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT, SIFT_ALP_RD_DICT, SIFT_CC_ALG_LZ4,
+    SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CC_F4, SIFT_CC_F8, SIFT_CC_INT, SIFT_CCM_LAYER, SIFT_CCN_ALP,
+    SIFT_CCN_CONST, SIFT_CCN_DELTA, SIFT_CCN_FORBIT, SIFT_CCN_RLE, SIFT_CCN_WRAP, SIFT_CELL_F8, SIFT_CELL_INT,
+    SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST,
+    SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN,
+    SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16,
+    SIFT_CHINT_BOOL, SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_F4, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST, SIFT_CHINT_NUM64,
+    SIFT_CHINT_UUID, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_HAS_KINDS,
+    SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_RAW_MAX, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN,
+    SIFT_ENC_FRAMED, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_EQ_VALID, SIFT_ENC_KEY_HAS_MASK,
+    SIFT_ENC_MASK, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_EXC_MASK_MIN_ROWS, SIFT_EXC_MASK_WORDS,
+    SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
     SIFT_NULL_SPARSE_MAX_DIV, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1, col_in_key_leaf, col_in_promo, col_in_xpay,
-    exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch, sift_cc_policy_default, sift_r3_alp_put_try,
-    tier_is_cold,
+    exc_block_len, exc_kind, host_colz_compress, sift_cc_policy_default, tier_is_cold,
 };
-use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_encode};
-use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_free,
-};
+use crate::f2::storage::codec::core::{CSiftCcInfo as CCcInfo, sift_rs_cc_encode};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc_str::{
     chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl, chunk_str_wide_impl, xp_len,
 };
@@ -112,18 +109,11 @@ pub(crate) fn cc_encode_to_sb(
     pol: &SiftCcPolicy,
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
-    let info = info.map_or(ptr::null_mut(), |info| ptr::from_mut(info).cast());
-    let blob = unsafe {
-        sift_rs_cc_encode(SiftRsCcEncodeArgs {
-            kind,
-            keys: keys.as_ptr(),
-            n: keys.len() as u32,
-            nulls: ptr::null(),
-            pol,
-            info,
-        })
-    }?;
-    sb_append_raw(out, blob.as_ptr(), blob.len())
+    let (blob, stats) = sift_rs_cc_encode(kind, keys, None, Some(pol))?;
+    if let Some(info) = info {
+        *info = stats;
+    }
+    sb_append(out, &blob)
 }
 #[inline]
 pub(crate) fn sb_zeroed() -> CStringInfoData {

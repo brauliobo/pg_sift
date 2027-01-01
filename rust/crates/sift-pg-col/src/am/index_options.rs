@@ -288,16 +288,11 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) ->
 }
 pub fn sift_r3_opt_alias_notice_try(old_name: &CStr, new_name: &CStr) -> Result<(), SiftError> {
     // SAFETY: the notice reads both names during this call.
-    unsafe {
-        host_result!(access::sift_cm_option_notice(
-            new_name.as_ptr().cast_mut().cast(),
-            old_name.as_ptr().cast_mut().cast()
-        ))
-    }
+    unsafe { host_result!(access::sift_cm_option_notice(new_name.as_ptr(), old_name.as_ptr())) }
 }
 pub fn sift_r3_opt_removed_notice_try(name: &CStr) -> Result<(), SiftError> {
     // SAFETY: no replacement name means a removal notice.
-    unsafe { host_result!(access::sift_cm_option_notice(ptr::null_mut(), name.as_ptr().cast_mut().cast())) }
+    unsafe { host_result!(access::sift_cm_option_notice(ptr::null_mut(), name.as_ptr())) }
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_opt_check_alter_gate_try(validate: bool);

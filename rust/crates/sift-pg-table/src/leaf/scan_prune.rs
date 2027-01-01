@@ -180,8 +180,7 @@ pub(crate) unsafe fn pr_granule_try(
     let preds;
     if unsafe {
         preds = sift_pg_base::guard::opt_slice(pm.preds, np);
-        let sets = (!pm.psets.is_null())
-            .then(|| sift_pg_base::guard::opt_slice_mut(pm.psets.cast(), np * size_of::<CSiftPredSet>()));
+        let sets = (!pm.psets.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(pm.psets, np));
         sift_f2_store_zones_exclude(&*rel, &*ptr::from_ref(st).cast(), &mut *pin_raw.cast(), preds, g, sets)
     } {
         return Ok(true);
@@ -378,7 +377,7 @@ pub(crate) unsafe fn pr_rows_try(
             }
             if !done {
                 if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                    unsafe { sift_r3_gbuf_decode(ptr::from_mut(gb).cast(), ph, SIFT_CELL_STR as c_int) }?;
+                    unsafe { sift_r3_gbuf_decode(gb, ph, SIFT_CELL_STR as c_int) }?;
                 }
                 let tg = unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] };
                 if !tags_has_wide_blob(unsafe { sift_pg_base::guard::opt_slice(tg, nrows) }) {
@@ -417,7 +416,7 @@ pub(crate) unsafe fn pr_rows_try(
             }
         } else {
             if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                unsafe { sift_r3_gbuf_decode(ptr::from_mut(gb).cast(), ph, kd as c_int) }?;
+                unsafe { sift_r3_gbuf_decode(gb, ph, kd as c_int) }?;
             }
             let v = CColView {
                 kind: kd,
@@ -455,7 +454,12 @@ unsafe extern "C" fn sp_flush_slab_cb(
         let tv = &*t;
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             let (ent, st) = (&*e, &*a.cast::<CSiftF2Store>());
-            sift_l0_slab_flush(r.cast(), ent.part_id, ent.key_lo.as_ptr(), ptr::from_ref(&st.spec));
+            sift_l0_slab_flush(
+                sift_pg_base::pg::held(r.cast::<sift_abi::HostRel>()),
+                ent.part_id,
+                ent.key_lo.as_ptr(),
+                ptr::from_ref(&st.spec),
+            );
         }
         false
     }

@@ -88,7 +88,7 @@ pub(crate) unsafe fn store_part_att_bloom(p: &CSiftStorePart, want_bloom: u64) -
 unsafe fn index_granule_vis(p: &CSiftStorePart) {
     unsafe {
         let pv = p.view();
-        run_store(pv.sv.rel.as_ptr(), (), || {
+        run_store(Some(pv.sv.rel), (), || {
             let gb = pv.read.buffer()?;
             let dead = pg_pin_dv_granule(pv.sv.rel, &mut *gb.pin, gb.granule_id)?;
             {
@@ -424,7 +424,7 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
 unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: *mut CSiftF2PartPin, g: u32) {
     unsafe {
         let s = arg.cast::<CSiftStoreScan>();
-        let _ = run_store(ptr::null_mut(), (), || {
+        let _ = run_store(None, (), || {
             let desc = (&raw const (*pin).desc).cast::<CSiftPartDesc>();
             let scan = PgRef::from_raw(s).ok_or_else(|| SiftError::invariant("missing replay scan"))?;
             let handle = part_new(scan, &*host.cast(), &*desc, None)?;

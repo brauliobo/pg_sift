@@ -200,7 +200,12 @@ pub unsafe fn sift_lookup_plan_ctx_init(
             lctx.route = lookup_route_open(&*index, ledger, view, McxtRef::from_raw(cx));
             return;
         }
-        let synth = SiftDerivedListPart::stamped(index, &vr.header, vr.where_str, Some(&lr.certified_lookup));
+        let synth = SiftDerivedListPart::stamped(
+            sift_pg_base::pg::held(index),
+            &vr.header,
+            vr.where_str,
+            Some(&lr.certified_lookup),
+        );
         if !verdict.is_null()
             && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(verdict.cast(), &synth, vr.snapshot)
             && verify_first_payload_identity(&*index, ledger, view, budget)
@@ -331,8 +336,7 @@ unsafe fn route_range_pruned(
         }
         if (rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
             let view = &*view_ptr;
-            let synth =
-                SiftDerivedListPart::stamped(index.as_ptr(), &view.header, view.where_str, Some(&rec.lookup_stamp));
+            let synth = SiftDerivedListPart::stamped(index, &view.header, view.where_str, Some(&rec.lookup_stamp));
             if !verdict.is_null()
                 && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(
                     verdict.cast(),

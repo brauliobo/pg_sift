@@ -381,7 +381,11 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         let gb = gbuf_load_or_open_sliced(&*s.rel, &*s.store, s.pin()?, g, (s.flags & SO_TYPE_ANALYZE) != 0, &*s.cx)?;
         hold(Hold::Granule(gb))?;
         let held = gb.as_ptr().cast::<c_void>();
-        s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 { sift_f2_gbuf_load_maint(s.rel, held).cast() } else { held.cast() };
+        s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 {
+            sift_f2_gbuf_load_maint(sift_pg_base::pg::held(s.rel), held).cast()
+        } else {
+            held.cast()
+        };
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
             let refresh = |index: &mut *mut c_void, snap: &sift_abi::HostSnap| -> Result<(), SiftError> {
@@ -423,9 +427,8 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             )?;
         }
         if n > 0 && s.has_range {
-            let mut tids = ptr::null();
-            sift_r3_gbuf_tids(s.gb.cast(), &mut tids)?;
-            for (r, &t) in sift_pg_base::guard::opt_slice(tids, usize::from(nrows)).iter().enumerate() {
+            let tids = sift_r3_gbuf_tids(&*s.gb)?;
+            for (r, &t) in tids.iter().enumerate() {
                 if t < s.mintid || t > s.maxtid {
                     s.sel[r / 64] &= !(1u64 << (r % 64));
                 }

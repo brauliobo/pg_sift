@@ -67,7 +67,7 @@ where
 {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        sift_f2_pg_col_meta_lock_try(rel.as_ptr(), i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE), &mut buf, &mut page)?;
+        sift_f2_pg_col_meta_lock_try(rel, i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE), &mut buf, &mut page)?;
         let mut cur = ptr::read(page.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>());
         if !f(&mut cur) {
             sift_f2_pg_buf_unlock_release(buf);
@@ -75,7 +75,7 @@ where
         }
         let mut x = crate::types::CSiftXlog::default();
         let r = (|| -> Result<(), SiftError> {
-            sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x)?;
+            sift_f2_pg_xlog_start_try(Some(rel), &mut x)?;
             let mut p0 = ptr::null_mut();
             sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0)?;
             let m = &mut *p0.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>();

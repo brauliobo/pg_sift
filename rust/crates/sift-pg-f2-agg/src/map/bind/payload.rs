@@ -149,7 +149,7 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let section = PreaggSection::new(or.rel(), cubes.cast());
+                let section = PreaggSection::new(sift_pg_base::pg::held(or.rel()), &*cubes.cast());
                 let sk = section.empty_granules(k as i32)?;
                 f64::from(sk) * gran_rows
             };
@@ -349,7 +349,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         };
         let dict_part = record.filter(|_| dict_gen != 0).map(|r| r.part);
         if let Some(desc) = dict_part.as_ref() {
-            dict = dict.with_source(rel, part.cast(), desc);
+            dict = dict.with_source(rel.as_ref(), part.cast(), desc);
         }
         drop(_mcxt);
         let need_rebind = !ce.is_null()

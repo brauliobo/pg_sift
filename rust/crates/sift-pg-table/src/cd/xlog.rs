@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
     let flags = crate::leaf::rel_flags(rel);
     if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
-        unsafe { sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut x) }?;
+        unsafe { sift_f2_pg_xlog_start_try(Some(rel), &mut x) }?;
         let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
         unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
         if dbuf != 0 {
@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
         if sift_f2_pg_rel_needs_wal(&*rel) && (flags & 32) == 0 {
             let dblk = sift_f2_pg_buf_blkno(dbuf);
             let mut x = crate::types::CSiftXlog::default();
-            sift_f2_pg_xlog_start_try(rel, &mut x)?;
+            sift_f2_pg_xlog_start_try(rel.as_ref(), &mut x)?;
             let (mut dp, mut tp) = (ptr::null_mut(), ptr::null_mut());
             sift_f2_pg_xlog_register_try(&mut x, dbuf, if is_new { 1 } else { 0 }, &mut dp)?;
             if has_tail {

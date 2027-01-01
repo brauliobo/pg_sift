@@ -177,7 +177,7 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
             let is_cold = w.tier >= crate::f2::storage::abi::granule_gp::SIFT_TIER_WARM_L1;
             let mut framed_large = false;
             if spec.ncol_ids == 0 && is_cold && !w.rel.is_null() && cnt >= GRANULE_FRAME_ROWS as i32 * 2 {
-                let minor = sift_r3_saux_meta_minor(w.rel)?;
+                let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;
                 framed_large = minor >= u32::from(SIFT_F2_FMT_2_4);
             }
             let mut gi = CGranuleIn {

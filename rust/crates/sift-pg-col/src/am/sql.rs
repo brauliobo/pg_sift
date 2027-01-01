@@ -268,8 +268,8 @@ unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
             let poid = host_out(0u64, |out, eb| {
                 access::sift_cm_relation_oid(
                     u64::from(hoid),
-                    spec.parent_schema.cast(),
-                    spec.parent_table.cast(),
+                    spec.parent_schema,
+                    spec.parent_table,
                     i64::from(NO_LOCK),
                     true,
                     out,

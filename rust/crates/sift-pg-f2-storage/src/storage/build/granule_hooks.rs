@@ -72,45 +72,41 @@ use crate::f2::storage::root::stor::{sift_f2d_uniq_filter_pg_hash_try, sift_f2d_
 /* ---- Marks hooks ---- */
 /// The key marks of a part, which live as long as the part.
 pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    rel: &HostRel,
+    part: &'p sift_pg_col::host::types::CSiftPart,
     spec: &CKeySpec,
 ) -> Result<Option<&'p HeldKeyMarks>, SiftError> {
     unsafe {
-        let p = &mut *part;
-        if !p.key_marks_read {
-            p.key_marks_read = true;
+        if !part.key_marks_read.get() {
             if sift_f2d_part_section(part, SEC_KEY_MARKS).is_null() {
+                part.key_marks_read.set(true);
                 return Ok(None);
             }
-            let memory = McxtRef::from_raw(sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast()));
+            let memory =
+                McxtRef::from_raw(sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr::from_ref(part).cast()));
             let section = memory.switch(|| {
                 sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?, SEC_KEY_MARKS)
             })?;
             let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
             let blob = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
-            let marks = HeldKeyMarks::open(blob.cast(), len, &*ptr::from_ref(spec).cast(), p.hdr().ngranules)
+            let marks = HeldKeyMarks::open(blob.cast(), len, &*ptr::from_ref(spec).cast(), part.hdr().ngranules)
                 .map_err(|error| SiftError::corrupt_index(format!("{}.", error.damage_text())))?;
-            p.key_marks = ptr::from_mut(memory.alloc(marks)?).cast();
+            part.key_marks.set(ptr::from_mut(memory.alloc(marks)?).cast());
+            part.key_marks_read.set(true);
         }
-        Ok(p.key_marks.cast::<HeldKeyMarks>().as_ref())
+        Ok(part.key_marks.get().cast::<HeldKeyMarks>().as_ref())
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_col_stats_granule(b: *mut c_void, c: c_int, nrows: c_int, nnull: u32, cref: *const CChunkRef) {
-    let r = unsafe { &*cref.cast::<CChunkRef>() };
+pub fn sift_f2d_col_stats_granule(
+    b: Option<&mut crate::storage::meta::stats::SiftColStatsBuilder>,
+    c: c_int,
+    nrows: c_int,
+    nnull: u32,
+    r: &CChunkRef,
+) {
     let cls = crate::f2::manifest::core_walk_meta::sift_rs_f2_codec_class(r.enc) as u8;
-    unsafe {
-        sift_col_stats_granule(
-            b.cast::<crate::storage::meta::stats::SiftColStatsBuilder>().as_mut(),
-            c,
-            nrows as u32,
-            nnull,
-            r.len,
-            r.enc,
-            cls,
-        )
-    };
+    sift_col_stats_granule(b, c, nrows as u32, nnull, r.len, r.enc, cls);
 }
 /// The cost of a test on a chunk of encoding `enc`, before it is measured.
 const fn cost_class(enc: u16) -> CostClass {
@@ -126,7 +122,7 @@ const fn cost_class(enc: u16) -> CostClass {
     }
 }
 pub unsafe fn sift_f2d_seed_filter_apply_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     d: *const CSiftPartDesc,
     preds: *const CColPred,
@@ -141,7 +137,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
             return Ok(());
         }
         let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let ok = crate::f2::storage::part::marks::sift_rs_part_col_stats(&*rel, &*part, &mut cs)?;
+        let ok = crate::f2::storage::part::marks::sift_rs_part_col_stats(rel, &*part, &mut cs)?;
 
         if !ok {
             return Ok(());

@@ -276,9 +276,9 @@ pub unsafe fn sift_rs_f2_gcache_get<'a>(
             });
             drop_g_slot(lookup.1);
             if let Some(cached_gb) = lookup.0 {
-                let gb = sift_f2_gbuf_ref(cached_gb.cast());
+                sift_f2_gbuf_ref(&*cached_gb.cast());
                 g_evict_to(limit, 0, None);
-                return PgRef::from_raw(gb.cast())
+                return PgRef::from_raw(cached_gb.cast())
                     .ok_or_else(|| sift_host::SiftError::invariant("missing cached granule"));
             }
         }

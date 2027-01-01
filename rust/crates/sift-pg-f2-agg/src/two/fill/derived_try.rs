@@ -136,7 +136,7 @@ unsafe fn bind_payload(
         if dict_gen != 0
             && let Some(r) = record.as_ref()
         {
-            dict = dict.with_source(rel, part.cast(), &r.part);
+            dict = dict.with_source(rel.as_ref(), part.cast(), &r.part);
         }
         let same_layout = ctx.bound
             && ctx.pb.stored == stored
@@ -174,7 +174,7 @@ unsafe fn bind_payload(
                 pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb))?;
                 {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
-                    pp = open_preagg(rel, part.cast())?;
+                    pp = open_preagg(sift_pg_base::pg::held(rel), part.cast())?;
                 }
                 schema_ok = bind_cubes(ctx, o, &dict, pp, ptr::null_mut(), ptr::null_mut(), ptr::null())?;
             }
@@ -287,8 +287,8 @@ unsafe fn bind_payload_cb(
                 if cand.nn_check_cube >= 0 {
                     let read_rel = two_preagg_read_rel(cand, offer);
                     let read_slot = stored_slot(rec.as_ref(), offer.g());
-                    let nulls =
-                        PreaggSection::new(read_rel.cast(), cand.pp).null_dims(cand.nn_check_cube, read_slot)?;
+                    let nulls = PreaggSection::new(sift_pg_base::pg::held(read_rel.cast()), &*cand.pp)
+                        .null_dims(cand.nn_check_cube, read_slot)?;
                     if !nulls.is_some_and(|gn| gran_nulls_none_have_mask(&gn, ppr.hdr.flags, cand.nn_check_dim_mask)) {
                         if try_fn.is_some() {
                             ctx.gran_data_rejected = true;

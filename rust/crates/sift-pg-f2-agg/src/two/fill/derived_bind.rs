@@ -324,7 +324,7 @@ pub(super) unsafe fn bind_cubes(
             let uncov = if !stored.is_null() || !derived.is_null() {
                 0.0
             } else {
-                let sk = PreaggSection::new(o.rel(), pp).empty_granules(k as i32)?;
+                let sk = PreaggSection::new(sift_pg_base::pg::held(o.rel()), &*pp).empty_granules(k as i32)?;
                 (f64::from(sk) / ng) * gran_rows
             };
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);

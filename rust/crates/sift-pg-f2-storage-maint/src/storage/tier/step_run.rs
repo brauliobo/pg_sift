@@ -249,7 +249,7 @@ pub unsafe fn sift_f2_tier_maintain(
     keep_dead: bool,
 ) {
     unsafe {
-        run_pg(rel, || {
+        run_pg(rel.as_ref(), || {
             let s = Step { rel, store, horizon, now: current_ts(), keep_dead };
             let mut ri = CTierPgOp { rel, ..Default::default() };
             crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);

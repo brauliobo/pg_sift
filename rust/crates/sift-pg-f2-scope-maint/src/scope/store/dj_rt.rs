@@ -175,7 +175,8 @@ pub(crate) unsafe fn commit_journal(
         } else {
             (0u64, 1u32)
         };
-        let cost = sift_pg_part_write_cost(rel.cast(), pages, ninline) + pub_cost;
+        let cost =
+            sift_pg_part_write_cost(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), pages, ninline) + pub_cost;
         if !sift_pg_maint_can_write_since(cost, true, started) {
             *ref_out = sift_pg_base::zero::FromZeros::new_zeroed();
             return Ok(());

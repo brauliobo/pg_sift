@@ -214,12 +214,8 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         );
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         let ledger_ref = &*ledger;
-        let lookup = SiftDerivedListPart::stamped(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            &hdr,
-            where_str,
-            Some(&ledger_ref.certified_lookup),
-        );
+        let Some(source) = index else { return false };
+        let lookup = SiftDerivedListPart::stamped(source, &hdr, where_str, Some(&ledger_ref.certified_lookup));
         if !ledger_ref.verdict.is_null() {
             current = sift_derived_list_stamps_current(ledger_ref.verdict.cast(), &lookup, snap);
         } else {
@@ -278,11 +274,11 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let where_str = read_list_hdr(index, &old.part, &mut hdr, &mut part);
         let has_stamps = (old.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0;
         let stamps = if v_cert { Some(&cert_stamps) } else { has_stamps.then_some(&old.lookup_stamp) };
-        let lookup = SiftDerivedListPart::stamped(index, &hdr, where_str, stamps);
+        let lookup = SiftDerivedListPart::stamped(&*index, &hdr, where_str, stamps);
         if v_cert {
             let mut cert_hdr = hdr;
             cert_hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-            let cert = SiftDerivedListPart::stamped(index, &cert_hdr, where_str, stamps);
+            let cert = SiftDerivedListPart::stamped(&*index, &cert_hdr, where_str, stamps);
             current = sift_derived_list_stamps_current(verdict.cast(), &cert, snap);
             sift_host_preagg_verdict_cert_set(verdict.cast(), &*snap, current);
         }

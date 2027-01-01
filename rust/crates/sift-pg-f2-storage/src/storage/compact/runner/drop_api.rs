@@ -105,7 +105,7 @@ pub unsafe fn sift_drop_wide_extents(
                 if d.is_null() || ((*d).ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                     continue;
                 }
-                let pin = sift_f2_pin_hold(sift_f2_pin_open(rel.as_ptr(), store, d, part_id).cast()).cast();
+                let pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, d, part_id).cast()).cast();
                 sift_part_wide_extents(rel.as_ptr(), store, pin, &mut v);
                 sift_f2_pin_unhold(pin.cast());
             }
@@ -152,7 +152,7 @@ unsafe fn commit_partition(
             sift_drop_time_dirty(anchor.flags, slot)
         };
         let mut np: c_int = 0;
-        let parts = sift_manifest_read_parts(rel.as_ptr(), e, &mut np);
+        let parts = sift_manifest_read_parts(rel, e, &mut np);
         for i in 0..np.max(0) as usize {
             if sift_ttl_classify(parts.add(i).cast(), slot, cutoff) == SIFT_TTL_EXPIRED {
                 let _ = sift_dv_refresh_desc(rel, parts.add(i).cast());
@@ -248,18 +248,18 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
         if sift_stage_has_pending(rel.as_ptr()) {
             sift_stage_flush(rel.as_ptr());
         }
-        let all = sift_manifest_read_range(rel.as_ptr(), ptr::null(), ptr::null());
+        let all = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         let old_cx = sift_f2d_current_mcxt();
         let part_cx = sift_mem_allocset_create(old_cx, c"sift drop partition".as_ptr());
         for i in 0..all.n.max(0) as usize {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
             let listed = all.entries.add(i);
             let skippable =
-                sift_drop_partition_skippable(&*listed.cast(), part_has_col_delta(rel.as_ptr(), listed), slot, cutoff);
+                sift_drop_partition_skippable(&*listed.cast(), part_has_col_delta(rel, listed), slot, cutoff);
             let mut flagged = false;
             if skippable {
                 let mut np: c_int = 0;
-                let ps = sift_manifest_read_parts(rel.as_ptr(), listed, &mut np);
+                let ps = sift_manifest_read_parts(rel, listed, &mut np);
                 for j in 0..np.max(0) as usize {
                     flagged |= ((*ps.add(j)).ext_flags & SIFT_PART_EXT_EXPIRED) != 0;
                 }
@@ -269,7 +269,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 let settled = PartLock::Compact.of(&*rel, (*listed).part_id).try_hold(LockMode::EXCLUSIVE)?;
                 if settled.is_none() {
                     let mut np: c_int = 0;
-                    let ps = sift_manifest_read_parts(rel.as_ptr(), listed, &mut np);
+                    let ps = sift_manifest_read_parts(rel, listed, &mut np);
                     let mut exp = 0;
                     for j in 0..np.max(0) as usize {
                         if sift_ttl_classify(ps.add(j).cast(), slot, cutoff) == SIFT_TTL_EXPIRED {
@@ -293,7 +293,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             }
             drop(_mcxt);
             sift_f2d_mcxt_reset(part_cx);
-            run_pg_call(rel.as_ptr(), vac_delay_point);
+            run_pg_call(Some(rel), vac_delay_point);
         }
         sift_f2d_mcxt_delete(part_cx);
         pg_free(all.entries);
@@ -311,13 +311,13 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
 #[inline]
 pub unsafe fn sift_manifest_read_parts(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
-    unsafe { (crate::host::bindings().preagg.sift_manifest_read_parts)(rel, e.cast(), np_out).cast() }
+    unsafe { (crate::host::bindings().preagg.sift_manifest_read_parts)(rel.as_ptr(), e.cast(), np_out).cast() }
 }
 #[inline]
-pub unsafe fn sift_manifest_read_range(rel: *mut sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead {
-    unsafe { sift_manifest_read_range_raw(rel, lo.cast(), hi.cast()) }
+pub unsafe fn sift_manifest_read_range(rel: &sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead {
+    unsafe { sift_manifest_read_range_raw(rel.as_ptr(), lo.cast(), hi.cast()) }
 }

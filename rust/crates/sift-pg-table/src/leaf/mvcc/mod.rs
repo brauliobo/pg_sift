@@ -63,12 +63,6 @@ unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result
     Ok(false)
 }
 #[inline]
-unsafe fn gbuf_tids_res(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftError> {
-    let mut ptr_out = ptr::null();
-    unsafe { sift_r3_gbuf_tids(ptr::from_ref(gb).cast_mut().cast(), &mut ptr_out) }?;
-    Ok(unsafe { sift_pg_base::guard::opt_slice(ptr_out, usize::from(gb.nrows)) })
-}
-#[inline]
 unsafe fn pin_dv_granule_res<'a>(
     rel: &HostRel,
     g: &'a CSiftF2GranuleBuf,
@@ -78,16 +72,13 @@ unsafe fn pin_dv_granule_res<'a>(
     }
     let mut out = ptr::null();
     unsafe {
-        sift_r3_pin_dv_granule(rel.as_ptr(), g.pin.cast(), g.granule_id, &mut out)?;
+        sift_r3_pin_dv_granule(rel, g.pin.cast(), g.granule_id, &mut out)?;
         Ok(out.as_ref())
     }
 }
-unsafe fn pin_tidx_res<'a>(rel: &HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
-    let mut out = ptr::null();
+unsafe fn pin_tidx_res<'a>(rel: &'a HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
     unsafe {
-        let count = (*g.pin).granules().len();
-        sift_r3_pin_tidx(rel.as_ptr(), g.pin.cast(), &mut out)?;
-        sift_pg_base::guard::opt_slice(out.cast(), count)
+        sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin: &*g.pin })?
             .get(g.granule_id as usize)
             .ok_or_else(|| SiftError::corrupt_other_data("granule outside the TID index"))
     }
@@ -144,7 +135,9 @@ pub(crate) unsafe fn pend_dead_res(
             return Ok(false);
         }
         let (mut xm, mut cm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-        if sift_stage_find_delete(v.rel, tid, &mut xm, &mut cm, &mut hs, &mut sc) && chg_vis(v, xm, cm, false)? {
+        if sift_stage_find_delete(sift_pg_base::pg::held(v.rel), tid, &mut xm, &mut cm, &mut hs, &mut sc)
+            && chg_vis(v, xm, cm, false)?
+        {
             return Ok(true);
         }
         sift_f2_pg_gate(SIFT_F2_GATE_POINT_DELETE);
@@ -206,7 +199,7 @@ pub(crate) unsafe fn row_vis_res(
 ) -> Result<bool, SiftError> {
     unsafe {
         let dvg = pin_dv_granule_res(&*v.rel, g)?;
-        let tid = gbuf_tids_res(g)?[usize::from(r)];
+        let tid = sift_r3_gbuf_tids(g)?[usize::from(r)];
         if !row_ins_res(v, g, r)? {
             return Ok(false);
         }
@@ -247,7 +240,7 @@ pub unsafe fn pending_index_head_res<'a>(
     snap: &sift_abi::HostSnap,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
     unsafe {
-        let staged = sift_stage_peek(rel.as_ptr()).as_ref().map_or(&[][..], |stage| &stage.dels[..]);
+        let staged = sift_stage_peek(rel).as_ref().map_or(&[][..], |stage| &stage.dels[..]);
         let stype = snap_type_of(snap);
         if (head == INVALID_BLOCK_NUMBER && staged.is_empty()) || stype == SNAPSHOT_ANY {
             return Ok(None);
@@ -260,7 +253,7 @@ pub unsafe fn pending_index_head_res<'a>(
         let res = (|| -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
             if head != INVALID_BLOCK_NUMBER {
                 sift_r3_pend_del_read_chain(
-                    rel.as_ptr(),
+                    rel,
                     pid,
                     head,
                     ptr::null_mut(),

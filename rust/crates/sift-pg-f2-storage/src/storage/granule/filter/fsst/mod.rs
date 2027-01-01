@@ -196,7 +196,10 @@ unsafe fn fsst_each_dense(
     let mut any = false;
     let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
     let nw = (nn as usize).div_ceil(64);
-    let lens_rs = unsafe { (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens) };
+    let lens_rs = unsafe {
+        (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens.cast::<sift_abi::handles::SiftCc>().as_ref())
+    }
+    .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
     for j in 0..nvals as usize {
         unsafe {
             let needle = predicate_bytes(p, j);
@@ -250,7 +253,9 @@ unsafe fn fsst_set_dense(
         };
         let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
         let nw = (nn as usize).div_ceil(64);
-        let lens_rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens);
+        let lens_rs =
+            (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens.cast::<sift_abi::handles::SiftCc>().as_ref())
+                .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
         let res: Result<bool, SiftError> = (|| {
             sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())?;
             dense_and(&mut probe[..nw], dense_live);

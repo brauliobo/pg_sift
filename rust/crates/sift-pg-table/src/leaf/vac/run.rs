@@ -200,7 +200,7 @@ impl<'a> Vacuum<'a> {
         let indexes = if skip_indexes { VacuumIndexes::none(rel, home) } else { VacuumIndexes::open(rel, home)? };
         let reading = Some(VacuumReadHold::begin(rel)?);
         // SAFETY: the table is open.
-        guard(|| unsafe { sift_r3_stage_flush(rel.as_raw()) })??;
+        guard(|| unsafe { sift_r3_stage_flush(sift_pg_base::pg::held(rel.as_raw())) })??;
         let partitions = Partitions::read(rel)?;
         progress.set_blocks(rel.blocks()?);
         let run = VacuumRun {
@@ -303,15 +303,15 @@ impl<'a> VacuumRun<'a> {
         // SAFETY: the table is open, and the key and the spec outlive each call.
         unsafe {
             let rows =
-                if settled && !aggressive { guard(|| sift_l0_slab_rows(rel, part_id, tail.l0_head))? } else { 0 };
+                if settled && !aggressive { guard(|| sift_l0_slab_rows(&*rel, part_id, tail.l0_head))? } else { 0 };
             let must = aggressive || !slab.certain || slab.xid < self.frozen;
             if vac_should_flush_l0(has_slab, must, has_deletes, slab.xid < horizon, settled, rows, FLUSH_ROWS) {
-                guard(|| sift_l0_slab_flush(rel, part_id, key, spec))?;
+                guard(|| sift_l0_slab_flush(sift_pg_base::pg::held(rel), part_id, key, spec))?;
             }
             if !step_spent() && has_deletes && (aggressive || self.waits_for_fold(part_id, tail.pd_head)?) {
-                guard(|| sift_del_bulk(rel, part_id, key, ptr::null(), 0, true, spec))?;
+                guard(|| sift_del_bulk(sift_pg_base::pg::held(rel), part_id, key, ptr::null(), 0, true, spec))?;
             }
-            guard(|| sift_dv_consolidate(rel, part_id, key))?;
+            guard(|| sift_dv_consolidate(sift_pg_base::pg::held(rel), part_id, key))?;
         }
         if !step_spent() && tail.has_col_delta {
             self.table.drop_old_column_updates(candidate, horizon)?;
@@ -504,10 +504,10 @@ impl<'a> VacuumRun<'a> {
 
     /// Gives pages back, and tells what the VACUUM did.
     fn finish_file(&mut self) -> Result<(), PgError> {
-        let (rel, table) = (self.table.rel.as_raw(), self.table.rel.handle());
+        let table = self.table.rel.handle();
         // SAFETY: the table is open.
         unsafe {
-            guard(|| sift_f2s_bridge_prune(rel))?;
+            guard(|| sift_f2s_bridge_prune(table))?;
             self.progress.phase(VacuumPhase::Truncate);
             let quarantined = guard(|| sift_fsm_stats_fast(table))?.quarantine_blocks > 0;
             if !(self.truncate && quarantined && self.reclaim(false)?) {
@@ -519,7 +519,7 @@ impl<'a> VacuumRun<'a> {
             let meta = self.table.meta()?;
             let removed = self.dead.removed();
             if removed > 0 || meta.manifest_version != self.version {
-                guard(|| sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, self.started, false))?;
+                guard(|| sift_col_meta_note_ok(table, SIFT_JOB_VACUUM, self.started, false))?;
             }
             if let Some(trace) = &self.trace {
                 let live = meta.total_rows.saturating_sub(meta.total_dead);

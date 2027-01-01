@@ -172,8 +172,12 @@ unsafe fn verify_null_sub_with_bins(
                 &mut rgran,
             )?;
         } else {
-            rgran =
-                PreaggSection::new(read_rel.cast(), ctx.pb.pp).granule(rcube, read_slot, true, rspec_ptr.as_ref())?;
+            rgran = PreaggSection::new(&*read_rel.cast(), &*ctx.pb.pp).granule(
+                rcube,
+                read_slot,
+                true,
+                rspec_ptr.as_ref(),
+            )?;
         }
         if rgran.ncells > 0 && subtract {
             let mut rdict = [<CSiftKeyDict as FromZeros>::new_zeroed(); SIFT_PREAGG_MAX_DIMS];

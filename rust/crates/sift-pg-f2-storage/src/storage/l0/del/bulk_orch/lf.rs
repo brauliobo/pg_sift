@@ -26,7 +26,7 @@ pub(super) unsafe fn lf_attempt(
     range_changed: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let state = crate::manifest::fsm::release_guard::UncommittedGuard::new(rel.as_ptr());
+        let state = crate::manifest::fsm::release_guard::UncommittedGuard::new(rel);
         let mut guard = BulkDeleteGuard::new(state);
         let vac_guard = Some(VacReadGuard::begin(rel)?);
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -51,7 +51,7 @@ pub(super) unsafe fn lf_attempt(
                 fold_pd = true;
                 sift_pg_base::guard::call_host(|err| {
                     sift_r3_pend_del_read_chain(
-                        rel.as_ptr(),
+                        rel,
                         part_id,
                         tv.pd_head(),
                         &mut settled,

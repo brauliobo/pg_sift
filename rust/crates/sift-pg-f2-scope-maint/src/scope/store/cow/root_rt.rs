@@ -131,8 +131,11 @@ impl CScopeStorageFull {
                             let ninline =
                                 ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - 2 * size_of::<CSiftSecDirEntry>())
                                     / size_of::<CSiftExtent>()) as u32;
-                            cost += sift_pg_part_write_cost(rel.cast(), payload_pages(l.len() + aligned_s1), ninline)
-                                + self.publication_cost;
+                            cost += sift_pg_part_write_cost(
+                                sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                                payload_pages(l.len() + aligned_s1),
+                                ninline,
+                            ) + self.publication_cost;
                             if sift_pg_maint_can_write_since(cost, true, started) {
                                 let tr: CScopeChunkTreeHdr = packed.read(0)?;
                                 let ov2 = tr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT;

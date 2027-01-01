@@ -243,14 +243,8 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
                 0
             };
             sift_host_derived_progress_phase(c"prepare".as_ptr(), 0);
-            let changed = sift_derived_refresh(
-                &*open.heap,
-                open.index.cast::<sift_abi::HostRel>().as_ref(),
-                base_buf.as_ptr().cast(),
-                true,
-                ptr::null(),
-                &mut step,
-            );
+            let changed =
+                sift_derived_refresh(&*open.heap, &*open.index, base_buf.as_ptr().cast(), true, ptr::null(), &mut step);
             sift_host_derived_progress_end_more(began, step == SIFT_MSTEP_MORE);
             let spent = sift_host_derived_step_budget_spent();
             let unch = LAST_REFRESH_PAYLOAD_UNCHANGED.load(Ordering::Relaxed);

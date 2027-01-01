@@ -60,7 +60,7 @@ fn staged_hits(index: &HostRel, key: &CUniqKey) -> Result<Vec<CUniqHit>, SiftErr
 /// Writes the new rows of this transaction to the index.
 pub(super) fn spill(index: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the index is open.
-    unsafe { sift_r3_stage_flush(index.as_ptr())? };
+    unsafe { sift_r3_stage_flush(index)? };
     sift_uniq_shm_release(&index.locator());
     Ok(())
 }

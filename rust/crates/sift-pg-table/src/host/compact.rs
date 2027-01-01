@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
 host_table! {
 compact CompactHost;
-rs_unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool);
+rs_unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, is_flush: bool);
 rs_unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64);
 rs_unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch);
 rs_unsafe fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> Result<bool, sift_host::SiftError>;
@@ -31,7 +31,7 @@ rs_unsafe fn sift_f2_fold_due(
     bytes: u64,
 ) -> bool;
 rs_unsafe fn sift_f2_maint_request_tier(
-    rel: *mut HostRel,
+    rel: &HostRel,
     kind: c_int,
     tier: c_int,
     part_id: u64,
@@ -74,10 +74,10 @@ rs_unsafe fn sift_f2_vac_stage_chunk(
     n: c_int,
 ) -> Result<u64, sift_host::SiftError>;
 c_unsafe fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool;
-rs_unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel);
+rs_unsafe fn sift_f2s_bridge_prune(rel: &HostRel);
 rs_unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool;
 rs_unsafe fn sift_manifest_read_parts(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut sift_pg_base::abi::sift_types::CSiftPartDesc;

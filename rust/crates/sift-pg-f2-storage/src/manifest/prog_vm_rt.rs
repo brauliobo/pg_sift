@@ -58,14 +58,14 @@ fn report(level: u32, message: &str, detail: Option<&str>, hint: Option<&str>) {
     unsafe { a.read() };
 }
 /* ---- Progress, Census & UX exports ---- */
-pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
-    pg_call_res(index, || {
+pub unsafe fn sift_f2_choices(index: &HostRel) -> SiftF2Choices {
+    pg_call_res(Some(index), || {
         let (key_order, paths, scope) = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 (
-                    sift_pg_col::am::tramps::sift_col_options_key_order_auto(index),
-                    sift_pg_col::am::tramps::sift_col_paths_redecide(index),
-                    (crate::host::bindings().scope.sift_f2_scoped)(index),
+                    sift_pg_col::am::tramps::sift_col_options_key_order_auto(index.as_ptr()),
+                    sift_pg_col::am::tramps::sift_col_paths_redecide(index.as_ptr()),
+                    (crate::host::bindings().scope.sift_f2_scoped)(index.as_ptr()),
                 )
             })?
         };
@@ -82,10 +82,10 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
+pub unsafe fn sift_f2_progress_heap(heap: &HostRel) {
     unsafe {
-        if sift_build_heap_total(&*heap) {
-            (crate::host::bindings().crt.sift_progress_build_phase)(c"scan".as_ptr(), (*heap).row_estimate() as u64);
+        if sift_build_heap_total(heap) {
+            (crate::host::bindings().crt.sift_progress_build_phase)(c"scan".as_ptr(), heap.row_estimate() as u64);
         }
     }
 }
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
     unsafe {
         sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
         if !(*heap).is_partition() {
-            pg_call_res(index, || {
+            pg_call_res(index.as_ref(), || {
                 let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
                 a.try_call()?;
                 let idx = [PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE];
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
 pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         if !(*heap).is_partition() {
-            pg_call_res(index, || {
+            pg_call_res(index.as_ref(), || {
                 let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
                 a.try_call()?;
                 pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n0));
@@ -207,24 +207,18 @@ fn f2_census(rel: &HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
         Ok(c)
     }
 }
-pub unsafe extern "C" fn sift_f2_say_build(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    start: i64,
-    rows: u64,
-    choices: SiftF2Choices,
-) {
-    pg_call_res(index, || unsafe {
+pub unsafe fn sift_f2_say_build(heap: &HostRel, index: &HostRel, start: i64, rows: u64, choices: SiftF2Choices) {
+    pg_call_res(Some(index), || unsafe {
         let us = GetCurrentTimestamp() - start;
         let env = cf2_env_flags();
         let notice_on = (env.n0 & 4) != 0;
         let async_on = (env.n0 & 8) != 0;
         let log_min = env.i1 as i32;
-        if async_on && !(*index).is_temporary() && notice_on {
+        if async_on && !index.is_temporary() && notice_on {
             let diag = (crate::host::bindings().maint.sift_maint_diag)();
             let reason = (crate::host::bindings().maint.sift_maint_worker_blocker)(&diag);
             if let Some(reason) = reason {
-                let msg = format!("sift_col index \"{}\": background maintenance is unavailable", (*index).name());
+                let msg = format!("sift_col index \"{}\": background maintenance is unavailable", index.name());
                 report(SAY_NOTICE, &msg, Some(&reason.to_string_lossy()), None);
             }
         }
@@ -234,8 +228,8 @@ pub unsafe extern "C" fn sift_f2_say_build(
         if !client && !server {
             return Ok(());
         }
-        let census = f2_census(&*index, true)?;
-        let (name, extra) = (c_text(&(*index).name()), c_text(&sift_f2_ux_build_extra(&census)));
+        let census = f2_census(index, true)?;
+        let (name, extra) = (c_text(&index.name()), c_text(&sift_f2_ux_build_extra(&census)));
         let mut line = [0; SIFT_UX_LINE];
         let op = SiftUxOp {
             am: c"sift_col".as_ptr(),
@@ -243,8 +237,8 @@ pub unsafe extern "C" fn sift_f2_say_build(
             extra: extra.as_ptr(),
             elapsed_us: us,
             rows,
-            bytes: u64::from(rel_nblocks(&*index)?) * (SIFT_RS_BLCKSZ as u64),
-            heap_bytes: u64::from(rel_nblocks(&*heap)?) * (SIFT_RS_BLCKSZ as u64),
+            bytes: u64::from(rel_nblocks(index)?) * (SIFT_RS_BLCKSZ as u64),
+            heap_bytes: u64::from(rel_nblocks(heap)?) * (SIFT_RS_BLCKSZ as u64),
             ..Default::default()
         };
         let line = sift_pg_base::cstr::cstr_lossy(sift_ux_build_line(line.as_mut_ptr(), line.len(), (&raw const op)));
@@ -252,7 +246,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
             report(LOG_SERVER_ONLY, &line, None, None);
         }
         if client {
-            let qa = pg_leaf!(Cf2QualifiedName; p0: index).try_run()?;
+            let qa = pg_leaf!(Cf2QualifiedName; p0: index.as_ptr()).try_run()?;
             let qname = sift_pg_base::cstr::cstr_lossy(qa.p1.cast());
             let detail = chose.then(|| format!("Chosen from the data: {}.", sift_f2_ux_choices(&choices)));
             let hint = format!("Inspect layout with SELECT * FROM sift.status('{qname}');");
@@ -262,7 +256,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
     });
 }
 pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut HostRel, job: c_int, census: bool) {
-    pg_call_res(index, || unsafe {
+    pg_call_res(unsafe { index.as_ref() }, || unsafe {
         let pages_before = u64::from(rel_nblocks(&*index)?);
         let before = if census { f2_census(&*index, true)? } else { SiftF2Census::default() };
         *t = CSiftF2Trace {
@@ -317,7 +311,7 @@ pub unsafe fn sift_f2_say_vacuum(tr: &CSiftF2Trace, elevel: c_int, tuples_remove
         if elevel != 17 {
             return;
         }
-        pg_call_res(tr.index, || {
+        pg_call_res(tr.index.as_ref(), || {
             let v = index_facts(tr, tuples_removed as u64, shrink_deferred)?;
             let mut line = [0; SIFT_UX_LINE];
             let line = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), &sift_f2_ux_vacuum_op(&v));
@@ -329,7 +323,7 @@ pub unsafe fn sift_f2_say_vacuum(tr: &CSiftF2Trace, elevel: c_int, tuples_remove
 pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
     unsafe {
         let tr = &*t;
-        pg_call_res(tr.index, || {
+        pg_call_res(tr.index.as_ref(), || {
             let v = index_facts(tr, 0, false)?;
             let log_min = cf2_env_flags().i1 as i32;
             let client = sift_ux_should_emit_timing(v.elapsed_us);

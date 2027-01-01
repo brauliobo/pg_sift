@@ -413,9 +413,8 @@ struct KeyCheck {
 }
 
 impl KeyCheck {
-    fn new(index: *mut HostRel, ncols: usize, budget: &Budget) -> Result<Self, SiftError> {
-        // SAFETY: the caller has the index open.
-        let nulls_are_equal = unsafe { (*index).index() }.is_some_and(|shape| shape.nulls_not_distinct);
+    fn new(index: &HostRel, ncols: usize, budget: &Budget) -> Result<Self, SiftError> {
+        let nulls_are_equal = index.index().is_some_and(|shape| shape.nulls_not_distinct);
         Ok(Self { ncols, nulls_are_equal, previous: BudgetVec::new(budget)?, key: BudgetVec::new(budget)? })
     }
 
@@ -511,7 +510,7 @@ impl BuildStage {
             // SAFETY: the context is that of the build, which outlives this call.
             let in_part = unsafe { PgMcxtGuard::switch(build.run_cx) };
             let (runs, ..) = self.runs_of(part, Reads::Keys)?;
-            let mut keys = KeyCheck::new(build.index, ncols, &self.scratch)?;
+            let mut keys = KeyCheck::new(unsafe { &*build.index }, ncols, &self.scratch)?;
             self.merge_runs(&runs, Reads::Keys, |row, _| {
                 if keys.is_exempt(row) || !keys.repeats(row)? {
                     return Ok(());

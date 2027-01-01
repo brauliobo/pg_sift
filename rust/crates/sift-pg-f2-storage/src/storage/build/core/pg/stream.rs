@@ -32,51 +32,74 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     index: &HostRel,
     ranges: c_int,
     npart: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::handles::SiftF2ScopeFuse, SiftError> {
     let (heap, index) = (heap.as_ptr(), index.as_ptr());
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_begin)(heap, index, ranges, npart) })?
         .cast())
 }
 pub unsafe fn sift_r3_bs_fuse_part_try(
-    fuse: *mut c_void,
+    fuse: &sift_abi::handles::SiftF2ScopeFuse,
     range: c_int,
     part_id: u64,
-    desc: *const CPartDesc,
+    desc: &CPartDesc,
 ) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
-        (crate::host::bindings().scope.sift_f2_scope_fuse_part)(fuse.cast(), range, part_id, desc.cast())
+        (crate::host::bindings().scope.sift_f2_scope_fuse_part)(
+            fuse.as_ptr().cast(),
+            range,
+            part_id,
+            ptr::from_ref(desc).cast(),
+        )
     })?)
 }
-pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: *mut c_void) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_flush)(fuse.cast()) })?)
+pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: &sift_abi::handles::SiftF2ScopeFuse) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_flush)(fuse.as_ptr().cast()) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_decide_try(
-    fuse: *mut c_void,
-    sc: *const c_void,
+    fuse: &sift_abi::handles::SiftF2ScopeFuse,
+    sc: Option<&crate::storage::codec::p1::CBuildSharedCodecs>,
     npart: c_int,
 ) -> Result<bool, SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_decide)(fuse.cast(), sc.cast(), npart) })?)
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().scope.sift_f2_scope_fuse_decide)(
+            fuse.as_ptr().cast(),
+            sc.map_or(ptr::null(), ptr::from_ref),
+            npart,
+        )
+    })?)
 }
 pub unsafe fn sift_r3_bs_fuse_attach_try(
     heap: &HostRel,
     index: &HostRel,
-    at: *mut c_void,
-    fs: *mut c_void,
+    area: crate::storage::build::core::staging::SharedArea,
+    chunk: u64,
+    files: &core::cell::UnsafeCell<pg::SharedFileSet>,
     who: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::handles::SiftF2ScopeFuse, SiftError> {
     let (heap, index) = (heap.as_ptr(), index.as_ptr());
-    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_attach)(heap, index, at, fs.cast(), who) })?
-        .cast())
+    let at = unsafe { area.address(chunk)? };
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().scope.sift_f2_scope_fuse_attach)(heap, index, at, &raw mut (*files.get()).fs, who)
+    })?
+    .cast())
 }
-pub unsafe fn sift_r3_bs_fuse_finish_try(fuse: *mut c_void, mode: c_int) -> Result<u32, SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_finish)(fuse.cast(), mode as u8) })?)
+pub unsafe fn sift_r3_bs_fuse_finish_try(
+    fuse: &sift_abi::handles::SiftF2ScopeFuse,
+    mode: c_int,
+) -> Result<u32, SiftError> {
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().scope.sift_f2_scope_fuse_finish)(fuse.as_ptr().cast(), mode as u8)
+    })?)
 }
-pub unsafe fn sift_r3_bs_fuse_end_try(fuse: *mut c_void, unwind: bool) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_bs_fuse_end_try(
+    fuse: &sift_abi::handles::SiftF2ScopeFuse,
+    unwind: bool,
+) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
         if unwind {
-            (crate::host::bindings().scope.sift_f2_scope_fuse_abort)(fuse.cast());
+            (crate::host::bindings().scope.sift_f2_scope_fuse_abort)(fuse.as_ptr().cast());
         } else {
-            (crate::host::bindings().scope.sift_f2_scope_fuse_end)(fuse.cast());
+            (crate::host::bindings().scope.sift_f2_scope_fuse_end)(fuse.as_ptr().cast());
         }
     })?)
 }

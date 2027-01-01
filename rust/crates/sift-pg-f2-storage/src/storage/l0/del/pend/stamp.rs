@@ -111,7 +111,7 @@ pub unsafe fn sift_pend_del_read(
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), core::ptr::null_mut(), |out, eb| {
             sift_r3_pend_del_read_chain(
-                p_0.as_ptr(),
+                p_0,
                 p_1,
                 p_2,
                 core::ptr::null_mut(),
@@ -141,7 +141,7 @@ pub struct SiftR3PendDelReadChainArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_pend_del_read_chain(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     head: u32,
     settled: *mut u32,
@@ -151,7 +151,6 @@ pub unsafe fn sift_r3_pend_del_read_chain(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let rel = &*rel;
             let recs = read_chain_impl(
                 rel,
                 part_id,

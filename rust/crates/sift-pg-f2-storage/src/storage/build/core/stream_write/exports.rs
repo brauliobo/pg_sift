@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.range_types = crate::f2::storage::granule::put::sift_range_zone_types(w.rel, (&dummy as *const CRows).cast());
         w.col_stats = crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
         if !w.rel.is_null() {
-            let minor = sift_r3_saux_meta_minor(w.rel)?;
+            let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 w.mstats = crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16).cast();
                 if spec.time_cols[0] > 0 {
@@ -122,9 +122,9 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         if has_km {
             let km =
                 crate::f2::storage::meta::key_marks::sift_key_marks_begin(ptr::from_mut(&mut w.km_spec).cast(), true);
-            w.km_builder = km.cast();
+            w.km_builder = km;
             if !w.rel.is_null() {
-                let minor = sift_r3_saux_meta_minor(w.rel)?;
+                let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
                     crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
                         km.as_mut(),

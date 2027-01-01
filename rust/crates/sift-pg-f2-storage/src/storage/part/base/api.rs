@@ -91,14 +91,10 @@ pub unsafe extern "C" fn sift_part_read_section(
         })
     }
 }
-pub unsafe fn sift_part_view_section(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    sec: *const CSecDirEntry,
-) -> *const c_void {
+pub unsafe fn sift_part_view_section(rel: &HostRel, part: *const CSiftPart, sec: *const CSecDirEntry) -> *const c_void {
     unsafe {
-        pg_result_out(rel, ptr::null(), |p| {
-            *p = section_of(open_part(part)?, (*sec).tag)?.view(&*rel)?.cast();
+        pg_result_out(rel.as_ptr(), ptr::null(), |p| {
+            *p = section_of(open_part(part)?, (*sec).tag)?.view(rel)?.cast();
             Ok(())
         })
     }

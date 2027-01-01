@@ -128,9 +128,11 @@ pub unsafe extern "C" fn sift_f2_slab_wanted(
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> bool {
-    run_pg_out(rel, false, || {
-        slab_wanted_impl(unsafe { &*rel }, unsafe { &*s }, unsafe { &*e }, unsafe { tv.as_ref() })
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), false, || slab_wanted_impl(open, &*s, &*e, tv.as_ref()))
+    }
 }
 pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
     ctx: *mut c_void,
@@ -141,7 +143,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
 ) {
     unsafe {
         let d = &*ctx.cast::<F2DeferredLoadCtx>();
-        run_pg(d.rel, || {
+        run_pg(d.rel.as_ref(), || {
             if nleaves <= 0 {
                 return Ok(());
             }
@@ -256,7 +258,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
 pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
     unsafe {
         let g = &*ctx.cast::<F2GroupLoadCtx>();
-        run_pg(g.rel, || {
+        run_pg(g.rel.as_ref(), || {
             let (rel_ref, schema_ref, lg_ref, gv_ref) = (&*g.rel, &*g.schema, &mut *g.lg, &*g.v);
             let nc = schema_ref.ncols_raw();
             let views_sl = opt_slice_mut(g.views, nc.max(1) as usize);

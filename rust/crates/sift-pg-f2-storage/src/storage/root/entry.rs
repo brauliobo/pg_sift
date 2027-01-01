@@ -192,7 +192,7 @@ fn key_column(attnum: i16, flags: u8) -> [u8; 4] {
 }
 fn compute_key_sig(cols: &[[u8; 4]]) -> u32 {
     let bytes = cols.as_flattened();
-    unsafe { sift_f2d_hash_bytes_u32(bytes.as_ptr(), bytes.len() as i32) }.max(1)
+    sift_f2d_hash_bytes_u32(bytes).max(1)
 }
 pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CSiftPartSpec) -> u32 {
     unsafe {
@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64,
         return Ok(0);
     }
     let (mut active_hash, mut change_gen) = (0u32, 0u64);
-    unsafe { sift_f2d_key_trusted_gen_read(rel.as_ptr(), &mut active_hash, &mut change_gen) }?;
+    unsafe { sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen) }?;
     Ok(if active_hash == 0 {
         0
     } else if active_hash == sig {
@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_f2_pending_dead(
 ) -> Result<Vec<u64>, sift_host::SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f2d_part_pd_head_try(rel.as_ptr(), core::ptr::from_ref(entry).cast(), output, eb)
+            sift_f2d_part_pd_head_try(rel, core::ptr::from_ref(entry).cast(), output, eb)
         })?;
         let mut dead = collect_unsorted_pending_dead(rel, entry.part_id, head, snap)?.unwrap_or_default();
         dead.sort_unstable();
@@ -391,5 +391,5 @@ pub fn sift_rs_f2_check_section_sums(rel: &HostRel, part: PartViewRef<'_>) -> Re
     Ok(())
 }
 pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_check_objects_try(rel.as_ptr()) }
+    unsafe { sift_f2d_check_objects_try(rel) }
 }

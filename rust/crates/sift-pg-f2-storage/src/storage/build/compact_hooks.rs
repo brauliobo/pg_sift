@@ -68,7 +68,7 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
 }
 
 pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const c_void,
     _ngranules: u32,
     grows: *const u16,
@@ -80,7 +80,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let _walk = ScratchCx::enter(c"sift compact dv walk".as_ptr())?;
         let mut w: CDvWalk = FromZeros::new_zeroed();
-        sift_r3_dv_walk_begin(&mut w, &*rel, &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
+        sift_r3_dv_walk_begin(&mut w, rel, &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
         let dr = &mut *dead;
         dr.stream_len = w.len;
         let hc_next = sift_f2d_xid_horizon_next(hc.cast());
@@ -161,7 +161,7 @@ pub struct CompactRanges {
     cx: *mut sift_abi::HostMemCtx,
 }
 pub unsafe fn sift_f2d_compact_ranges_begin_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     parts: *const c_void,
@@ -182,7 +182,7 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
             range.push(PartRangeEntry { marks: FromZeros::new_zeroed(), loaded: false });
         }
         let boxed = Box::into_raw(Box::new(CompactRanges {
-            rel,
+            rel: rel.as_ptr(),
             part_id,
             key_sig: sift_f2_spec_key_sig(spec),
             keys,
@@ -205,7 +205,7 @@ unsafe fn load_part_marks(r: &mut CompactRanges, idx: usize) -> Result<(), sift_
         if !r.range[idx].loaded {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
             let mut part_cx = ptr::null_mut();
-            let part = sift_f2d_compact_open_input_raw_try(r.rel, r.parts.add(idx).cast(), r.part_id, &mut part_cx)?;
+            let part = sift_f2d_compact_open_input_raw_try(&*r.rel, r.parts.add(idx).cast(), r.part_id, &mut part_cx)?;
             let res: Result<(), sift_host::SiftError> = (|| {
                 let sig = sift_rs_f2_part_key_sig(&*r.rel, crate::storage::part::base::api::open_part(part.cast())?)?;
                 if sig == r.key_sig {
@@ -286,7 +286,7 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     }
 }
 pub(crate) unsafe fn open_maint_part(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut CSiftPart, sift_host::SiftError> {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn open_maint_part(
     }
 }
 pub unsafe fn sift_f2d_compact_open_input_raw_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
     cx_out: &mut *mut sift_abi::HostMemCtx,
@@ -316,7 +316,7 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
 }
 pub use self::sift_f2d_compact_open_input_raw_try as sift_f2d_compact_open_input_try;
 pub unsafe fn sift_f2d_compact_adopt_dicts_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const c_void,
     part_id: u32,
     parent: *mut sift_abi::HostMemCtx,
@@ -327,13 +327,13 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
         let part = sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx_out)?;
         let p = crate::f2::storage::part::base::api::open_part(part)?;
-        *out_ds = crate::f2::storage::granule::part::read_exports::part_codec_dicts(&*rel, p)?
+        *out_ds = crate::f2::storage::granule::part::read_exports::part_codec_dicts(rel, p)?
             .map_or(ptr::null(), |d| d.as_ptr().cast());
         Ok(())
     }
 }
 pub unsafe fn sift_f2d_compact_release_outputs_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,
@@ -356,10 +356,10 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_compact_release_outputs_quiet(rel: *mut HostRel, part_id: u64, out: *mut u8, nout: c_int) {
+pub unsafe fn sift_f2d_compact_release_outputs_quiet(rel: &HostRel, part_id: u64, out: *mut u8, nout: c_int) {
     unsafe {
         if sift_f2d_compact_release_outputs_try(rel, part_id, out, nout).is_err() {
-            sift_fsm_note_orphans(&(*rel).locator());
+            sift_fsm_note_orphans(&(*rel.as_ptr()).locator());
         }
     }
 }

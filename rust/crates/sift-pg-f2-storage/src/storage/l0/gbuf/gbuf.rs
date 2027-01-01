@@ -19,12 +19,14 @@ use crate::f2::storage::l0::gbuf::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::handles::SiftF2PartPin;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_table::host::PinnedRead;
 fn gbuf_resync(gb: &CSiftF2GranuleBuf) {
     unsafe {
         if !gb.cached {
@@ -36,7 +38,7 @@ fn gbuf_resync(gb: &CSiftF2GranuleBuf) {
         }
     }
 }
-fn gbuf_tids_impl(gb: &CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
+pub unsafe fn sift_r3_gbuf_tids(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftError> {
     unsafe {
         let (cur_tids, nrows) = (gb.tids.get(), gb.nrows as usize);
         if cur_tids.is_null() {
@@ -53,9 +55,9 @@ fn gbuf_tids_impl(gb: &CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
             gbuf_resync(gb);
             let sorted = tids_are_sorted(tids_slice);
             gb.tids_sorted.set(sorted);
-            return Ok(tids);
+            return Ok(tids_slice);
         }
-        Ok(cur_tids)
+        Ok(raw_slice(cur_tids, nrows))
     }
 }
 fn tid_table_build(gb: &CSiftF2GranuleBuf) -> Result<(), SiftError> {
@@ -75,13 +77,10 @@ fn tid_table_build(gb: &CSiftF2GranuleBuf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn gbuf_row_next_impl(gb: &CSiftF2GranuleBuf, tid: u64, after: c_int) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn sift_r3_gbuf_row_next(gb: &CSiftF2GranuleBuf, tid: u64, after: c_int) -> Result<c_int, SiftError> {
     unsafe {
-        let tids_ptr = gbuf_tids_impl(gb)?;
-        let (sorted, tids) = {
-            let nr = gb.nrows as usize;
-            (gb.tids_sorted.get(), raw_slice(tids_ptr, nr))
-        };
+        let tids = sift_r3_gbuf_tids(gb)?;
+        let sorted = gb.tids_sorted.get();
         if sorted {
             return Ok(tid_row_next_sorted(tids, tid, after));
         }
@@ -96,7 +95,7 @@ fn gbuf_row_next_impl(gb: &CSiftF2GranuleBuf, tid: u64, after: c_int) -> Result<
     }
 }
 #[inline]
-fn chunk_ref_of(gb: &CSiftF2GranuleBuf, phys: c_int) -> &'static CChunkRef {
+fn chunk_ref_of(gb: &CSiftF2GranuleBuf, phys: c_int) -> &CChunkRef {
     unsafe {
         let hdr = gb.view.hdr;
         &*hdr.add(1).cast::<CChunkRef>().add((phys + 1) as usize)
@@ -216,22 +215,17 @@ fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mu
         Ok(())
     }
 }
-pub unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
     unsafe {
-        let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         let hold = gb.cache_hold;
         if !hold.is_null() && gb.refcnt.get() == 1 {
             sift_r3_gb_lru_hold(&*hold.cast());
         }
         gb.refcnt.set(gb.refcnt.get() + 1);
     }
-    gb_p
 }
-pub unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
-    unsafe {
-        let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
-        sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast())
-    }
+pub unsafe fn sift_f2_gbuf_bytes(gb: &CSiftF2GranuleBuf) -> usize {
+    unsafe { sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast()) }
 }
 pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
     unsafe {
@@ -256,17 +250,13 @@ pub unsafe extern "C" fn sift_f2_pin_tidx(
 ) -> *const sift_abi::ffi::CSiftTidIndexEntry {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
-            sift_r3_pin_tidx(p_0, p_1.cast(), core::ptr::from_mut(out).cast())
+            *out = sift_r3_pin_tidx(PinnedRead { rel: &*p_0, pin: &*p_1.cast() })?.as_ptr();
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_r3_pin_tidx(
-    rel: *mut HostRel,
-    pin_p: *mut c_void,
-    out: *mut *const c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Result<&[CSiftTidIndexEntry], SiftError> {
     unsafe {
-        let pin = &*pin_p.cast::<CSiftF2PartPin>();
         if pin.tidx.get().is_null() {
             let section = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx.cast());
@@ -281,43 +271,39 @@ pub unsafe fn sift_r3_pin_tidx(
             if !pin.uncached.get() {
                 (crate::host::bindings().crt.sift_cache_resync_context)(pin.cx.cast());
                 if !(crate::host::bindings().crt.sift_cache_commit)() {
-                    sift_f2_pin_uncache(pin_p.cast());
+                    sift_f2_pin_uncache(ptr::from_ref(pin).cast_mut().cast());
                 }
             }
         }
-        *out = pin.tidx.get();
-        Ok(())
+        Ok(raw_slice(pin.tidx.get().cast(), pin.granules().len()))
     }
 }
-pub unsafe fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
-    unsafe { pg_global::result_out(core::ptr::null(), |out| sift_r3_gbuf_tids(p_0, out)) }
-}
-pub unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void, out: *mut *const u64) -> Result<(), SiftError> {
-    unsafe { *out = gbuf_tids_impl(&*gb_p.cast::<CSiftF2GranuleBuf>())? };
-    Ok(())
-}
-pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
-    unsafe { pg_global::result_out(-1, |r| sift_r3_gbuf_row_next(gb_p, tid, after, r)) }
-}
-pub unsafe fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
-    unsafe { sift_f2_gbuf_row_next(gb_p, tid, -1) }
-}
-pub unsafe fn sift_r3_gbuf_row_next(
-    gb_p: *mut c_void,
-    tid: u64,
-    after: c_int,
-    out: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe { *out = gbuf_row_next_impl(&*gb_p.cast::<CSiftF2GranuleBuf>(), tid, after)? };
-    Ok(())
-}
-pub unsafe fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
+pub unsafe fn sift_f2_gbuf_tids(gb: &CSiftF2GranuleBuf) -> *const u64 {
     unsafe {
-        pg_global::call(|eb| sift_r3_gbuf_decode(gb_p, phys, kind, eb));
+        pg_global::result_out(core::ptr::null(), |out| {
+            *out = sift_r3_gbuf_tids(gb)?.as_ptr();
+            Ok(())
+        })
     }
 }
-pub unsafe fn sift_r3_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(&*gb_p.cast::<CSiftF2GranuleBuf>(), phys, kind)) }
+pub unsafe fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
+    unsafe {
+        pg_global::result_out(-1, |out| {
+            *out = sift_r3_gbuf_row_next(gb, tid, -1)?;
+            Ok(())
+        })
+    }
+}
+pub unsafe fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
+    unsafe { pg_global::call(|eb| sift_r3_gbuf_decode(gb, phys, kind, eb)) }
+}
+pub unsafe fn sift_r3_gbuf_decode(
+    gb: &CSiftF2GranuleBuf,
+    phys: c_int,
+    kind: c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(gb, phys, kind)) }
 }
 #[derive(Debug)]
 pub struct SiftR3GbufCellArgs {
@@ -403,13 +389,12 @@ pub unsafe fn sift_r3_gbuf_cell(
     }
 }
 pub unsafe fn sift_r3_pin_granule_tids(
-    rel: *mut HostRel,
-    pin_p: *mut c_void,
+    rel: &HostRel,
+    pin: &CSiftF2PartPin,
     g: u32,
-    out: *mut u64,
+    out: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let pin = &*pin_p.cast::<CSiftF2PartPin>();
         let (part, gd) = (pin.part_ptr().cast_const(), core::ptr::from_ref(&pin.granules()[g as usize]));
         let mut lg: CLazyGranule = FromZeros::new_zeroed();
         sift_r3_lazy_granule_open_desc(
@@ -426,7 +411,7 @@ pub unsafe fn sift_r3_pin_granule_tids(
             sift_pg_base::guard::opt_slice(lg.rec.cast::<u8>(), lg.gd.data_len as usize),
             Some(&lg.gd),
         )?;
-        sift_rs_granule_tids_head(&view, raw_slice_mut(out, usize::from(lg.gd.nrows)))?;
+        sift_rs_granule_tids_head(&view, out)?;
         Ok(())
     }
 }

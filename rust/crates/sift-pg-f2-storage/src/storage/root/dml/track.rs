@@ -126,8 +126,8 @@ pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallIn
     unsafe { pg_global::result(|| sift_f2s3_trk_trigger_try(&*fcinfo)) };
     0
 }
-pub unsafe extern "C" fn sift_f2_track_install(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) {
-    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || trk_install(&*heap, &*index, concurrent))) };
+pub unsafe fn sift_f2_track_install(heap: &HostRel, index: &HostRel, concurrent: bool) {
+    unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_install(heap, index, concurrent))) };
 }
 pub unsafe extern "C" fn sift_f2_track_swap_witness(
     heap: *mut HostRel,
@@ -148,8 +148,8 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || trk_seal(&*heap, &*index))) };
+pub unsafe fn sift_f2_track_seal(heap: &HostRel, index: &HostRel) {
+    unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_seal(heap, index))) };
 }
 pub unsafe fn sift_f2_track_seal_step(
     index: &HostRel,
@@ -274,27 +274,6 @@ pub unsafe extern "C" fn sift_f2_track_readiness(
         pg_rs_call_out(index, SIFT_SCOPE_TRACKING_UNSEALED, |out, eb| {
             run_ffi(eb, || {
                 (*out, _) = track_readiness(&*index, &*heap, snap.as_ref())?;
-                Ok(())
-            })
-        })
-    }
-}
-pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    snap: *mut HostSnap,
-    manifest_ver: *mut u64,
-    have_ver: *mut bool,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            run_ffi(eb, || {
-                let (readiness, version) = track_readiness(&*index, &*heap, snap.as_ref())?;
-                if let (Some(version), false) = (version, manifest_ver.is_null()) {
-                    *manifest_ver = version;
-                    *have_ver = true;
-                }
-                *out = readiness == SIFT_SCOPE_READY;
                 Ok(())
             })
         })

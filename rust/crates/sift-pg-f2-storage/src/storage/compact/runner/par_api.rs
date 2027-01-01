@@ -117,7 +117,7 @@ unsafe fn share_directories(rel: &sift_abi::HostRel, sh: *mut CompactParShared) 
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw = ptr::null_mut();
                 let part = sift_compact_open_input(rel, &*d, part_id, &mut cx_raw).cast::<CSiftPart>();
-                let dir = sift_part_granule_dir(rel.as_ptr(), part);
+                let dir = sift_part_granule_dir(rel, part);
                 (dir, cx_raw, (*part).hdr().ngranules)
             })?;
             if count != ng {
@@ -166,7 +166,7 @@ unsafe fn run_share(rel: &sift_abi::HostRel, sh: *mut CompactParShared, slots: *
         let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
         let store = sift_f2_store_open(rel.as_ptr());
         let result = sift_compact_write_slice(
-            rel.as_ptr(),
+            rel,
             u64::from(shared.part_id),
             &(*store).spec,
             sub,
@@ -292,7 +292,7 @@ pub unsafe fn sift_compact_par_write(
     nout: *mut c_int,
 ) -> c_int {
     unsafe {
-        run_pg_call_out(rel.as_ptr(), SIFT_COMPACT_PAR_OFF, || {
+        run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
             let nin_u = nin.max(0) as usize;
             let total: u64 = opt_slice(granules, nin_u).iter().map(|&g| u64::from(g)).sum();
             let (mut workers, mut max_maint, mut max_par, mut blocked, mut relid) = (0, 0, 0, false, 0u32);
@@ -383,7 +383,7 @@ pub unsafe fn sift_compact_par_write(
                 sift_fsm_note_orphans(&loc);
                 if !space && ab_nout > 0 {
                     let _ = pg_try_void(move || {
-                        sift_compact_release_outputs(rel.as_ptr(), part_id, ab_out.cast(), ab_nout);
+                        sift_compact_release_outputs(rel, part_id, ab_out.cast(), ab_nout);
                     });
                 }
                 return Err(err);
@@ -395,7 +395,7 @@ pub unsafe fn sift_compact_par_write(
             if (stopped & (1u32 << (SIFT_COMPACT_PAR_OFF as u32))) != 0 {
                 pg_try_void(move || {
                     (crate::host::bindings().crt.sift_par_end)(ldr.cast());
-                    sift_compact_release_outputs(rel.as_ptr(), part_id, out_p.cast(), nout_v);
+                    sift_compact_release_outputs(rel, part_id, out_p.cast(), nout_v);
                 })?;
                 pg_free(out_p);
                 *out = ptr::null_mut();
@@ -475,7 +475,7 @@ pub unsafe fn sift_compact_par_run(
             nout,
         );
         if par == SIFT_COMPACT_PAR_UNSETTLED {
-            sift_compact_release_outputs(rel.as_ptr(), part_id, (*out).cast(), *nout);
+            sift_compact_release_outputs(rel, part_id, (*out).cast(), *nout);
             *out = ptr::null_mut();
             *nout = 0;
         }

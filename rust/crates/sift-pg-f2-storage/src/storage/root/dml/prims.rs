@@ -52,7 +52,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         } else if action == 1 {
             let mut n = 0;
             crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                rel.as_ptr(),
+                rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
                 core::ptr::null(),
@@ -85,7 +85,7 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     unsafe {
         let mut r = 0;
         crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-            rel.as_ptr(),
+            rel,
             e.part_id,
             e.key_lo.as_ptr(),
             core::ptr::null(),

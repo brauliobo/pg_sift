@@ -127,7 +127,7 @@ fn tally_one_partition(
 }
 pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
     let (rel, space) = unsafe { ((*r).rel, &*sp) };
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let meta = col_meta_read(unsafe { &*rel })?;
         let crowded = unsafe { sift_f2i_pg_l0_crowded_try(&*rel)? };
         let mut t = F2Tally { l0_crowded: crowded, ..F2Tally::default() };
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             let out = &mut *res;
             let col = rel_info.am == SIFT_API_COL;
             if !col && rel_info.am != SIFT_API_TABLE {
@@ -255,7 +255,9 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
     }
 }
 pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
-    pg_call_res(rel, || Ok(inspect_partitions_with(unsafe { &*rel }, false, |_, _, _| Ok(true))?.parts))
+    pg_call_res(unsafe { rel.as_ref() }, || {
+        Ok(inspect_partitions_with(unsafe { &*rel }, false, |_, _, _| Ok(true))?.parts)
+    })
 }
 pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
     rel: *mut sift_abi::HostRel,
@@ -264,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
     reason: *const c_char,
 ) {
     unsafe {
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             if !already_flagged {
                 let mut xlog = PgXlog::start(&*rel)?;
                 let meta = xlog.register(PgBuf::lock_meta(&*rel, Lock::Exclusive)?)?;

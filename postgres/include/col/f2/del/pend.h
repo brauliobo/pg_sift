@@ -522,9 +522,6 @@ typedef struct SiftMetaNew
 	BlockNumber blk;
 	uint64		gen;
 } SiftMetaNew;
-extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
-extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
-extern void sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready);
 #ifdef SIFT_TESTING
 extern uint64 sift_pend_del_reads;
 #endif

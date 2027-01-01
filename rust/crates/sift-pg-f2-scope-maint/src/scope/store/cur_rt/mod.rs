@@ -301,9 +301,9 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     if !snap.is_some_and(|snap| unsafe { parts_match(base, pl, meta, &*snap.as_ptr(), true) }) {
         return false;
     }
-    let storage = CSiftScopeStorage::new(base.as_ptr().cast(), index.as_ptr().cast());
     let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
+        let storage = CSiftScopeStorage::new(base, index);
         sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
         sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version)
     }

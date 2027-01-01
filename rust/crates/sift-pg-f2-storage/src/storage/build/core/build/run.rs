@@ -1,11 +1,11 @@
 //! The scan of a build, and the runs that it writes when they are not staged.
 
 use crate::f2::storage::l0::ops::pg::calls::test_fails;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostIndexScan, PgIndexInfo, SiftErrBuf, SiftStatus};
+use sift_abi::{HostIndexScan, PgIndexInfo};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartSpec;
@@ -13,14 +13,12 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::rows::{HostRow, new_rows};
 
-use super::sample::BuildSample;
 use super::{Build, SIFT_PARTLIST_CAP, show_phase};
 use crate::f2::consts::{SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_WRITE};
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row, sift_r3_bld_f2_progress_rows_flush,
-    sift_r3_bld_f2_row_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_part_write_rows_try,
+    sift_r3_bld_f2_progress_phase, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_part_write_rows_try,
     sift_r3_bld_read_ended_try, sift_r3_bld_table_index_scan_try,
 };
 use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan;
@@ -35,13 +33,16 @@ use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
 use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use crate::f2::storage::l0::rows::{cluster, lend};
 use crate::f2::storage::l0::uniq::build::KeySort;
+use crate::manifest::prog_vm_rt::sift_f2_progress_rows_flush;
+use crate::storage::build::bl::sift_f2_progress_row;
+use crate::storage::root::rel::rel::sift_f2_row;
 
 /// A row as the scan of the heap hands it over.
 #[derive(Copy, Clone, Debug)]
-pub struct ScanRow {
-    pub tid: *const CItemPointerData,
-    pub values: *const u64,
-    pub isnull: *const bool,
+pub struct ScanRow<'a> {
+    pub tid: &'a CItemPointerData,
+    pub values: &'a [core::mem::MaybeUninit<u64>],
+    pub isnull: &'a [bool],
 }
 
 fn renew_rows(spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
@@ -71,7 +72,7 @@ impl Build {
         let (level, tier) = (SIFT_MAX_PART_LEVEL, SIFT_TIER_COLD_L2);
         let mut desc = CPartDesc::new_zeroed();
         // SAFETY: the index is open.
-        unsafe { sift_r3_bld_part_write_rows_try(self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
+        unsafe { sift_r3_bld_part_write_rows_try(&*self.index, part_id, part_gen, level, tier, &*lent, &mut desc)? };
         self.note_part(&desc);
         self.written.push(desc);
         if self.written.len() == SIFT_PARTLIST_CAP { self.commit_written(false) } else { Ok(()) }
@@ -139,24 +140,24 @@ impl Build {
     }
 
     /// Reads the cells of a row, and its key.
-    pub(super) fn read_row(&mut self, row: ScanRow) -> Result<(u64, RowKey), SiftError> {
-        let (mut key, mut tid) = ([0; SIFT_BOUND_BYTES], 0);
-        // SAFETY: the scan hands over a live row, and the build has a cell for each column.
-        unsafe {
-            sift_r3_bld_f2_row_try(
+    pub(super) fn read_row(&mut self, row: ScanRow<'_>) -> Result<(u64, RowKey), SiftError> {
+        let mut key = [0; SIFT_BOUND_BYTES];
+        let f = self.f().cast_mut().cast();
+        // SAFETY: the scan hands over a live row and the build has a cell for each column.
+        sift_pg_base::pg::guard(|| unsafe {
+            sift_f2_row(
                 self.index,
-                self.f(),
+                f,
                 self.row_cx,
-                row.tid.cast(),
-                row.values.cast(),
-                row.isnull,
+                row.tid,
+                row.values.as_ptr().cast(),
+                row.isnull.as_ptr(),
                 self.cells.as_mut_ptr(),
                 self.elems.as_mut_ptr(),
                 key.as_mut_ptr(),
-                &mut tid,
-            )?;
-        }
-        Ok((tid, key))
+            )
+        })?;
+        Ok((row.tid.to_u64(), key))
     }
 
     /// The cells that `read_row` read.
@@ -171,17 +172,17 @@ impl Build {
         unsafe { pg_mcxt_reset(self.row_cx) };
     }
 
-    fn add(&mut self, row: ScanRow, is_alive: bool) -> Result<(), SiftError> {
+    pub(in crate::storage::build::core) fn add(&mut self, row: ScanRow<'_>, is_alive: bool) -> Result<(), SiftError> {
         let mut del = CPendDelRec { tid: 0, xmax: 0, cmax: 0 };
         let (mut xmin, mut cmin) = (FROZEN_TRANSACTION_ID, 0);
         // SAFETY: the scan hands over a live row.
         unsafe {
             if let Some(unique) = self.unique.as_mut().filter(|_| is_alive) {
-                unique.add(row.values.cast(), row.isnull)?;
+                unique.add(row.values.as_ptr().cast(), row.isnull.as_ptr())?;
             }
             if !is_alive {
                 let mut held = false;
-                sift_r3_bld_read_ended_try(self.heap, row.tid.cast(), &mut xmin, &mut cmin, &mut del, &mut held)?;
+                sift_r3_bld_read_ended_try(&*self.heap, *row.tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
                 if !held {
                     return Ok(());
                 }
@@ -197,7 +198,7 @@ impl Build {
         self.forget_row();
         self.count += 1;
         // SAFETY: the ticker is a counter.
-        unsafe { sift_r3_bld_f2_progress_row(ptr::from_mut(&mut self.tick).cast()) };
+        unsafe { sift_f2_progress_row(&mut self.tick) };
         match &self.stage {
             Some(stage) if stage.is_full(&self.rows, self.ended.len()) => self.flush_stage(),
             None if self.is_run_full() => {
@@ -227,8 +228,8 @@ impl Build {
             let flags = sift_r3_bld_info_flags(info);
             if is_leader && flags.is_concurrent {
                 sift_pg_base::host_result!(sift_r3_f2_concurrent_build_scan(
-                    self.heap,
-                    self.index,
+                    &*self.heap,
+                    &*self.index,
                     scan,
                     (&raw mut scan).cast()
                 ))?;
@@ -237,12 +238,11 @@ impl Build {
                 self.unique = KeySort::new(&*self.heap, &*self.index, self.participants, sort)?;
             }
             let (heap, index) = (self.heap, self.index);
-            let build = ptr::from_mut(self).cast();
-            let count = sift_r3_bld_table_index_scan_try(heap, index, info, is_leader, build, scan)?;
+            let count = sift_r3_bld_table_index_scan_try(&*heap, &*index, info, is_leader, self, scan)?;
             if let Some(unique) = self.unique.take() {
                 unique.finish(!sort.is_null())?;
             }
-            sift_r3_bld_f2_progress_rows_flush(ptr::from_mut(&mut self.tick).cast());
+            sift_f2_progress_rows_flush(&mut self.tick);
             count
         };
         self.flush_stage()?;
@@ -267,35 +267,3 @@ impl Build {
         Ok(count)
     }
 }
-
-pub unsafe extern "C" fn sift_r3_build_cb(
-    build: *mut c_void,
-    tid: *const CItemPointerData,
-    values: *const u64,
-    isnull: *const bool,
-    is_alive: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `scan` gave its build to the scan that calls this.
-    let build = unsafe { &mut *build.cast::<Build>() };
-    // SAFETY: the caller hands over a place for the error.
-    unsafe { crate::guard::run_ffi(err, || build.add(ScanRow { tid, values, isnull }, is_alive)) }
-}
-
-pub unsafe extern "C" fn sift_r3_build_sample_row(
-    sample: *mut c_void,
-    tid: *const CItemPointerData,
-    values: *const u64,
-    isnull: *const bool,
-    range: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: the build gave its sample to the scan that calls this.
-    let sample = unsafe { &mut *sample.cast::<BuildSample<'_>>() };
-    // SAFETY: the caller hands over a place for the error.
-    unsafe { crate::guard::run_ffi(err, || sample.add(ScanRow { tid, values, isnull }, range as usize)) }
-}
-
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_build_core_build_run: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([sift_r3_build_cb as *const (), sift_r3_build_sample_row as *const ()]);

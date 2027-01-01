@@ -318,7 +318,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
             }
         }
         {
-            sift_f2d_lazy_granule_load_try(index.as_ptr(), ptr::from_mut(lg).cast(), &ch, 1)?;
+            sift_f2d_lazy_granule_load_try(index, ptr::from_mut(lg).cast(), &ch, 1)?;
             Ok(*lg.loaded.add(ch as usize))
         }
     }

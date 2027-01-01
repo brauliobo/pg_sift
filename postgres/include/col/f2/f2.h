@@ -131,7 +131,6 @@ StaticAssertDecl(SIFT_L0_HEAPREF_CAP * sizeof(SiftL0HeapRef) == SIFT_PAGE_PAYLOA
 StaticAssertDecl(SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_SLAB_FLUSH_ROWS, "the chain holds the rows at which it is flushed");
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_HEAPREF_HARD_ROWS, "the hard page ceiling holds the hard row ceiling");
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES <= SIFT_L0_SLAB_ADAPT_MAX_PAGES, "the hard page ceiling fits in the chain reader limit");
-#define sift_cdi_restore_updates ((void (*)(Relation index, SiftTxnStage *st)) sift_vtbl_f2_storage_host_pg[3])
 extern void sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg);
 #define SIFT_L0_GC_SLOTS			SIFT_COMB_MAX_SLOTS
 #define SIFT_L0_GC_MAX_BYTES		3584
@@ -550,14 +549,10 @@ extern bool sift_f2_holds_rows(Relation rel);
 extern SiftCell sift_f2_value_cell(SiftCellKind kind, const SiftColValue *v);
 extern void sift_f2_overflow_large_groups(const SiftColSchema *schema, int ncols, SiftCell *cells);
 extern void sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key);
-extern void sift_f2_write_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key);
 extern void sift_f2_key_of(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *tid, const Datum *values, const bool *isnull, uint8 *key);
-extern void sift_f2_track_install(Relation heap, Relation index, bool concurrent);
 extern bool sift_f2_track_swap_witness(Relation heap, Relation index, uint32 witness[2]);
-extern void sift_f2_track_seal(Relation heap, Relation index);
 extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 extern bool sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap);
-#define sift_f2_deletes_heard_ver ((bool (*)(Relation index, Relation heap, Snapshot snap, uint64 *manifest_ver, bool *have_ver)) sift_vtbl_f2_storage_host_pg[71])
 typedef enum ZoneVerdict
 {
 	Z_MAYBE,					/* the zone does not decide */

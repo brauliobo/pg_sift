@@ -49,8 +49,11 @@ leaf_try!(F2SlabView, |r| r.arg0 = crate::storage::root::scan::slab_view::sift_f
 .map_or(core::ptr::null(), core::ptr::from_ref)
 .cast::<sift_abi::HostRel>()
 .cast_mut());
-leaf_try!(L0SlabRows, |r| r.value0 =
-    crate::storage::l0::ops::slab::sift_l0_slab_rows(r.arg0, i64::from(r.index0) as u64, r.oid1));
+leaf_try!(L0SlabRows, |r| r.value0 = crate::storage::l0::ops::slab::sift_l0_slab_rows(
+    sift_pg_base::pg::held(r.arg0),
+    i64::from(r.index0) as u64,
+    r.oid1
+));
 leaf_try!(PartGranuleDir, |r| r.arg0 = crate::storage::abi::sift_part_granule_dir(&*r.arg0, r.arg1.cast()).cast());
 leaf_try!(PartReadSectionBytes, |r| crate::storage::part::base::api::sift_part_read_section_bytes(
     r.arg0,

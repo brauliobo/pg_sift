@@ -57,7 +57,7 @@ pub unsafe fn cds_map_key_now_try(
                 return Ok(None);
             }
             let (mut buf, mut pg) = (0i32, ptr::null_mut());
-            sift_f2_pg_blk_read_try(rel.as_ptr(), a.delta_head_blkno, BUFFER_LOCK_SHARE, &mut buf, &mut pg)?;
+            sift_f2_pg_blk_read_try(rel, a.delta_head_blkno, BUFFER_LOCK_SHARE, &mut buf, &mut pg)?;
             let tp = if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 { SIFT_PT_COL_DELTA_DIR } else { SIFT_PT_COL_DELTA };
             let exp = crate::leaf::cd_page_expect_snap(rel, &*pg.cast(), a.delta_head_blkno, tp, e.part_id as u32, 0);
             if exp.is_ok()
@@ -212,7 +212,7 @@ pub unsafe fn cds_point_read_try(
         let recovery = (rfl & (1 << 1)) != 0;
         let mut meta = SiftColMetaPageData::default();
         let cacheable = if !recovery && ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
-            sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(rel.as_ptr(), &mut meta))?;
+            sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(rel, &mut meta))?;
             meta.manifest_version == ver
         } else {
             false

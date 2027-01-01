@@ -211,7 +211,7 @@ impl<'a> PgCompact<'a> {
         }
         let (table, grows) = (table.as_ptr(), inputs.granule_rows(input));
         let row_tids = if fold.is_none() { None } else { sift_f2c_fold_row_tids_fn() };
-        let (fold, deletes) = (fold.as_ptr(), run.deletes(to));
+        let (fold, deletes) = (*fold, run.deletes(to));
         // SAFETY: the tables have an entry for each granule of the part, and a bitmap a bit for each of its rows.
         pg_try_void(|| unsafe {
             match to {
@@ -263,16 +263,16 @@ impl OnlineHost for PgCompact<'_> {
             );
             (crate::host::bindings().crt.sift_xid_horizon_init)(job.horizon, CFullTransactionId { value: horizon });
             sift_fsm_meta_pool_drain(rel);
-            sift_col_meta_maybe_upgrade_24(rel.as_ptr());
+            sift_col_meta_maybe_upgrade_24(Some(rel));
             if !sift_manifest_find_entry(rel, part_id, key_lo.as_ptr(), (&raw mut run.entry).cast()) {
                 return None;
             }
             job.asked.bounds_hold = (run.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
-                || bounds_hold(job.cut, sift_f2c_col_delta_anchor_flags(rel.as_ptr(), &run.entry));
+                || bounds_hold(job.cut, sift_f2c_col_delta_anchor_flags(rel, &run.entry));
             let mut nparts: c_int = 0;
-            let parts = sift_manifest_read_parts(rel.as_ptr(), &run.entry, &mut nparts);
+            let parts = sift_manifest_read_parts(rel, &run.entry, &mut nparts);
             let manifest = sift_pg_base::guard::opt_slice(parts.cast(), nparts.max(0) as usize);
-            let inputs = super::pg_try::run_pg_call_out(rel.as_ptr(), ptr::null_mut(), || {
+            let inputs = super::pg_try::run_pg_call_out(rel, ptr::null_mut(), || {
                 sift_compact_read_inputs(rel, part_id, InputSource::Manifest(manifest, gens), job.horizon)
             });
             job.inputs = Inputs::new(inputs, n);
@@ -285,17 +285,9 @@ impl OnlineHost for PgCompact<'_> {
             }
             let packed = inputs.descs().any(|d| d.flags & sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT as u16 != 0);
             if packed {
-                sift_manifest_require_owners(rel.as_ptr());
+                sift_manifest_require_owners(rel);
             }
-            job.fold = CompactFold::new(sift_f2c_fold_open(
-                rel.as_ptr(),
-                &run.entry,
-                parts,
-                nparts,
-                gens.as_ptr(),
-                n,
-                horizon,
-            ));
+            job.fold = CompactFold::new(sift_f2c_fold_open(rel, &run.entry, parts, nparts, gens.as_ptr(), n, horizon));
             job.asked.slack = sift_compact_preagg_slack(manifest, gens);
             pg_free(parts);
             if let Some(view) = job.derived.as_deref_mut() {
@@ -328,7 +320,7 @@ impl OnlineHost for PgCompact<'_> {
                 sift_derived_list_view_end(derived.cast());
             }
             if !fold.is_none() {
-                sift_f2c_fold_prepare(fold.as_ptr(), *part_id, run.target.key_lo.as_ptr(), out, nout);
+                sift_f2c_fold_prepare(*fold, *part_id, run.target.key_lo.as_ptr(), out, nout);
             }
         })
     }
@@ -425,7 +417,7 @@ impl OnlineHost for PgCompact<'_> {
                 return None;
             }
             let mut n = 0;
-            let parts = sift_manifest_read_parts(rel.as_ptr(), entry, &mut n);
+            let parts = sift_manifest_read_parts(rel, entry, &mut n);
             (!parts.is_null()).then(|| opt_slice(parts, n.max(0) as usize))
         })?;
         run.parts = parts.unwrap_or_default();
@@ -434,7 +426,7 @@ impl OnlineHost for PgCompact<'_> {
     fn recheck_input(&mut self, input: usize) -> Result<bool, SiftError> {
         let (job, run) = self.online()?;
         let CompactJob { rel, part_id, inputs, fold, .. } = job;
-        let (rel, part_id, fold) = (*rel, *part_id as u32, fold.as_ptr());
+        let (rel, part_id, fold) = (*rel, *part_id as u32, *fold);
         let (was, dead, grows) = (inputs.desc(input), inputs.dead(input), inputs.granule_rows(input));
         let of_input = |d: &&CSiftPartDesc| d.part_gen == run.target.gens[input];
         let Some(now) = run.parts.iter().find(of_input).filter(|now| now.header_blk == was.header_blk) else {
@@ -452,7 +444,7 @@ impl OnlineHost for PgCompact<'_> {
                 let scratch = McxtOwnedGuard::new(scratch, false);
                 let vector = pg_try(|| {
                     let _cx = PgMcxtGuard::switch(scratch.cx());
-                    sift_dv_read(rel.as_ptr(), ptr::from_ref(now).cast(), part_id, grows)
+                    sift_dv_read(rel, ptr::from_ref(now).cast(), part_id, grows)
                 })?;
                 pg_try_void(|| {
                     let committed = dead.committed.cast();
@@ -486,7 +478,7 @@ impl OnlineHost for PgCompact<'_> {
         // SAFETY: the fold is open, and the list is that of the compaction.
         pg_try(|| unsafe {
             sift_f2c_fold_commit(
-                fold.as_ptr(),
+                *fold,
                 &run.entry,
                 parts,
                 nparts,
@@ -560,11 +552,11 @@ impl OnlineHost for PgCompact<'_> {
         let fold = core::mem::replace(fold, CompactFold::NONE);
         // SAFETY: nothing of the compaction was published.
         pg_try_void(|| unsafe {
-            sift_f2s_lineage_abort(rel.as_ptr(), ptr::from_mut(run.lineage).cast());
+            sift_f2s_lineage_abort(rel, ptr::from_mut(run.lineage).cast());
             if !fold.is_none() {
-                sift_f2c_fold_finish(fold.as_ptr(), false, xact::interrupt_holdoff_count());
+                sift_f2c_fold_finish(fold, false, xact::interrupt_holdoff_count());
             }
-            sift_compact_release_outputs(rel.as_ptr(), part_id, out.cast(), nout);
+            sift_compact_release_outputs(rel, part_id, out.cast(), nout);
         })
     }
 }

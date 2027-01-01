@@ -128,7 +128,7 @@ unsafe fn new_list(
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name.as_ptr());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut list = SiftDerivedListPart::new(cx.cast(), rel.as_ptr(), part, hdr);
+        let mut list = SiftDerivedListPart::new(cx.cast(), rel, part, hdr);
         list.has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
         let place = host_alloc_array::<SiftDerivedListPart>(1, false);
         place.write(list);
@@ -200,7 +200,7 @@ unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
             return;
         }
         let len = sift_part_section_length(&*list.source, &*list.part, (*sec).tag);
-        let bytes = opt_slice(sift_part_view_section(list.source, list.part, sec).cast::<u8>(), len as usize);
+        let bytes = opt_slice(sift_part_view_section(&*list.source, list.part, sec).cast::<u8>(), len as usize);
         let open = if check_all { check_deps_section } else { open_deps_section };
         match open(bytes, (*list.part).hdr().ngranules, list.lookup_spec()) {
             Ok(section) => list.set_section(Some(section)),

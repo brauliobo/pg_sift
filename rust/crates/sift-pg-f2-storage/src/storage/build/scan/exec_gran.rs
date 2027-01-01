@@ -485,9 +485,11 @@ pub unsafe extern "C" fn scan_span(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) {
-    run_pg(rel, || unsafe {
-        scan_span_impl(&*rel, &*s, &*schema, &mut *pin, &*pp, lo, hi, px.as_ref(), snap.as_ref())
-    });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || scan_span_impl(open, &*s, &*schema, &mut *pin, &*pp, lo, hi, px.as_ref(), snap.as_ref()));
+    }
 }
 unsafe fn price_filter(
     rel: &HostRel,
@@ -600,21 +602,25 @@ pub unsafe extern "C" fn part_open_slot(
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {
-    run_pg_out(rel, false, || unsafe {
-        part_open_slot_impl(
-            &*rel,
-            &*s,
-            slot.as_mut(),
-            &*schema,
-            &*e,
-            tv.as_ref(),
-            ver,
-            &mut *pin,
-            snap.as_ref(),
-            only_g,
-            &mut *cx,
-        )
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), false, || {
+            part_open_slot_impl(
+                open,
+                &*s,
+                slot.as_mut(),
+                &*schema,
+                &*e,
+                tv.as_ref(),
+                ver,
+                &mut *pin,
+                snap.as_ref(),
+                only_g,
+                &mut *cx,
+            )
+        })
+    }
 }
 pub unsafe extern "C" fn part_open(
     rel: *mut HostRel,

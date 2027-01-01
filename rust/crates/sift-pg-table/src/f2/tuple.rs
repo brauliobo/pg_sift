@@ -29,12 +29,12 @@ fn scan_count(heap: &sift_abi::HostRel) -> u64 {
 #[cfg(feature = "testing")]
 impl BuildSnapshotRs {
     pub(crate) fn note(&mut self, heap: &sift_abi::HostRel) -> Result<(), SiftError> {
-        self.blocks = unsafe { crate::host::sift_f2_validation_heap_blocks(heap.as_ptr())? };
+        self.blocks = unsafe { crate::host::sift_f2_validation_heap_blocks(heap)? };
         self.scans = scan_count(heap);
         Ok(())
     }
     pub(crate) fn report(&self, heap: &sift_abi::HostRel, workers: u64) -> Result<(), SiftError> {
-        let blocks = workers + unsafe { crate::host::sift_f2_validation_heap_blocks(heap.as_ptr())? } - self.blocks;
+        let blocks = workers + unsafe { crate::host::sift_f2_validation_heap_blocks(heap)? } - self.blocks;
         let scans = scan_count(heap) - self.scans;
         let msg = format!("sift validation counters: blocks={blocks} leader_scans={scans}\0");
         unsafe { crate::common::sift_tbl_f2_pg_log(14, msg.as_ptr().cast()) };

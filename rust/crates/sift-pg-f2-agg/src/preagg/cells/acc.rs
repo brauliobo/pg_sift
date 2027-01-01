@@ -153,7 +153,7 @@ pub(super) unsafe fn cell_acc(
                 ASRC_HLL => {
                     let sk_ref = &*pag_sketch(cd, grp, ai.idx);
                     if sk_ref.len != 0 {
-                        let blob = PreaggSection::new((*gran).rel, (*gran).pp)
+                        let blob = PreaggSection::new(sift_pg_base::pg::held((*gran).rel), &*(*gran).pp)
                             .values(u64::from(sk_ref.off), u64::from(sk_ref.len))?;
                         if !sift_hll_check(blob, sk_ref.len) {
                             return Ok(false);

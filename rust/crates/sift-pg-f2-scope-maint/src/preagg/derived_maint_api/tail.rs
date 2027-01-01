@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     }
                     if nto > 0 {
                         guard.abort();
-                        *guard = UncommittedGuard::new(index);
+                        *guard = UncommittedGuard::new(&*index);
                     }
                 }
             }

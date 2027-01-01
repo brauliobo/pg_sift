@@ -479,7 +479,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
 /// # Safety
 /// `rel` is open, and `part` is an open part of it.
 pub(crate) unsafe fn sift_rs_xform_source_gens(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<Option<Vec<u64>>, SiftError> {
     // SAFETY: the caller upholds the same contract.
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_rs_xform_source_gens(
         (*part).hdr().part_gen
     };
     collect_source_gens_bfs(
-        &mut PgResolveHost { rel: unsafe { &*rel }, part: unsafe { PartViewRef::from_ptr(part) }, prev: None },
+        &mut PgResolveHost { rel, part: unsafe { PartViewRef::from_ptr(part) }, prev: None },
         part_gen,
     )
 }

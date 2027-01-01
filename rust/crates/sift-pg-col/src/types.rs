@@ -319,7 +319,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
         }
         call_host(|eb| {
             values::sift_cm_types_datum_to_values(
-                ptr::from_ref(def).cast_mut().cast(),
+                def,
                 vals.as_mut_ptr().cast(),
                 d as u64,
                 i64::from(attlen),

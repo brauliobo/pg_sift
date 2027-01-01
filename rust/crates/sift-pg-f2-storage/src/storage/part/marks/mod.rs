@@ -67,7 +67,7 @@ struct CKeyPred {
 pub struct F2KeyMarksStream {
     spec: CKeySpec,
     sort_cols: [u16; SIFT_KEY_COLS_MAX],
-    builder: *mut c_void,
+    builder: *mut SiftKeyMarksBuilder,
     prev: [CKeyVal; SIFT_KEY_COLS_MAX],
     prev_str: [Vec<u8>; SIFT_KEY_COLS_MAX],
     have_prev: bool,
@@ -82,10 +82,8 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_col_stats_granule, sift_f2d_part_key_marks_load_try, sift_f2d_seed_filter_apply_try,
 };
 use crate::f2::storage::build::hooks::{
-    sift_f2d_col_stats_ndv, sift_f2d_col_stats_set_ndv_exact, sift_f2d_key_marks_add, sift_f2d_key_marks_begin,
-    sift_f2d_key_marks_cap_subgran, sift_f2d_key_marks_enable_subgran, sift_f2d_key_marks_sound,
-    sift_f2d_key_plan_build, sift_f2d_ndv_add_bytes, sift_f2d_ndv_add_i64, sift_f2d_spec_int_keys, sift_key_tuple_cmp,
-    sift_part_add_section,
+    sift_f2d_key_marks_add, sift_f2d_key_marks_begin, sift_f2d_key_marks_sound, sift_f2d_key_plan_build,
+    sift_f2d_ndv_add_bytes, sift_f2d_spec_int_keys, sift_key_tuple_cmp, sift_part_add_section,
 };
 #[inline]
 const fn key_kind(kind: i32, hint: u8) -> u8 {
@@ -279,7 +277,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_enable_subgran(s: *mut F2KeyMarksStre
         let sr = &mut *s;
         sr.subgran = true;
         sr.sub_time_col = time_col;
-        sift_f2d_key_marks_enable_subgran(sr.builder, time_col);
+        crate::storage::meta::key_marks::sift_key_marks_enable_subgran(sr.builder.as_mut(), time_col);
     }
 }
 pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(s: *mut F2KeyMarksStream, max_sub_bytes: u64) {
@@ -288,7 +286,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(s: *mut F2KeyMarksStream,
             return;
         }
         let sr = &*s;
-        sift_f2d_key_marks_cap_subgran(sr.builder, max_sub_bytes);
+        crate::storage::meta::key_marks::sift_key_marks_cap_subgran(sr.builder.as_mut(), max_sub_bytes);
     }
 }
 pub unsafe fn sift_f2_marks_add_granule_sub(
@@ -395,16 +393,9 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(s: *mut F2KeyMarksStream,
             let tcol = c_int::from(sr.sub_time_col) - 1;
             let sub_width = if tcol >= 0 { width.max(tcol as usize + 1) } else { width };
             let sub_cols = opt_slice(gcols_p, sub_width);
-            sift_f2_marks_add_granule_sub(
-                sr.builder.cast::<SiftKeyMarksBuilder>().as_mut(),
-                &sr.spec,
-                &sr.sort_cols[..nc],
-                tcol,
-                sub_cols,
-                nrows,
-            );
+            sift_f2_marks_add_granule_sub(sr.builder.as_mut(), &sr.spec, &sr.sort_cols[..nc], tcol, sub_cols, nrows);
         }
-        sift_f2d_key_marks_add(sr.builder, &first[..nc], &last[..nc]);
+        sift_f2d_key_marks_add(sr.builder.as_mut(), &first[..nc], &last[..nc]);
         for (k, &lv) in last.iter().enumerate().take(nc) {
             sr.prev[k] = lv;
             if !lv.isnull && (sr.spec.cols[k].kind == SIFT_KK_TEXT || sr.spec.cols[k].kind == SIFT_KK_UUID) {
@@ -423,7 +414,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(s: *mut F2KeyMarksStream, ng: 
         let Some(sb) = sift_pg_base::guard::take_raw_box(s) else {
             return ptr::null_mut();
         };
-        let blob = crate::f2::storage::meta::key_marks::sift_key_marks_finish(sb.builder.cast(), len);
+        let blob = crate::f2::storage::meta::key_marks::sift_key_marks_finish(sb.builder, len);
         if !sb.ok {
             if !blob.is_null() {
                 pg_free(blob);
@@ -457,7 +448,7 @@ pub unsafe fn sift_rs_part_key_marks<'p>(
         if !sift_f2_part_key_spec(&f.spec, &mut spec) {
             return Ok(None);
         }
-        sift_f2d_part_key_marks_load_try(rel.as_ptr(), ptr::from_ref(part).cast_mut(), &spec)
+        sift_f2d_part_key_marks_load_try(rel, part, &spec)
     }
 }
 #[inline]

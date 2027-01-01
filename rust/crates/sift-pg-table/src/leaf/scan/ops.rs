@@ -10,7 +10,7 @@ pub unsafe fn sc_begin_try<'a>(
     fl: u32,
 ) -> Result<PgRef<'a, sift_abi::HostScan>, SiftError> {
     let by_ord = (fl & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
     let cx = unsafe { alloc_exact_mcxt(&*cur, c"sift f2 scan") }?;
     let rowcx = crate::leaf::alloc_mcxt(cx, c"sift f2 scan row")?;
@@ -72,7 +72,7 @@ pub unsafe fn sc_begin_try<'a>(
     let (shell, active_snap) = unsafe { scan_shell_alloc(rel, snap, fl, nk, k, pscan, state) }?;
     let rs = unsafe { &mut *raw_rs };
     rs.snap = active_snap.as_ptr();
-    unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { sift_rs_tbl_f2_vis_begin(&mut rs.vis.borrow_mut(), rel, &*rs.snap) };
     unsafe {
         sift_rs_col_delta_scan_begin(

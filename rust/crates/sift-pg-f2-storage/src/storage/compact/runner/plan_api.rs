@@ -168,7 +168,7 @@ pub unsafe fn sift_hybrid_lookup_encode(h: &CSiftHybridCtx<'_>, cols: *const CCo
     unsafe {
         let sp = h.spec;
         ogr.derived_sec = sift_f2c_derived_encode_gran(
-            h.rel.as_ptr(),
+            h.rel,
             sp.ncols,
             sp.preagg_decl.cast(),
             h.derived,

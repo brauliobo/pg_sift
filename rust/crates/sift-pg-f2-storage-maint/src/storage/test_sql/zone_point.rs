@@ -115,7 +115,7 @@ where
         for g in 0..ng {
             let mut zbuf = [0u8; size_of::<CZone>()];
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
-            part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zbuf)?;
+            part_read_sec_bytes_rs(rel.host(), part, &zs, off, &mut zbuf)?;
             let z = unsafe { ptr::read_unaligned(zbuf.as_ptr().cast::<CZone>()) };
             f(col_def, &z, g);
         }
@@ -266,7 +266,7 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             let Some(gs) = part.section(SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };
-            let dir = part_granule_dir_rs(rel.raw(), part.as_ptr())?;
+            let dir = part_granule_dir_rs(rel.host(), part.as_ptr())?;
             let dir_s = sift_pg_base::guard::opt_slice(dir, ng as usize);
             let ends_s = part_tid_ends(rel.host(), part)?;
             let hdrlen = size_of::<CGranuleHeader>() + (ncols + 1) * size_of::<CChunkRef>();
@@ -519,7 +519,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let cx = pg_xact_ctx(0)?.cur_cx;
     let mut out = String::new();
     for_each_part_rs(rel.raw(), |e, pd| unsafe {
-        let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+        let part = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let dir = sift_rs_point_dir_open(
             sift_pg_col::host::types::PartReader::borrow(&*rel.raw(), part)?,
             cx.cast::<sift_abi::HostMemCtx>().as_ref(),

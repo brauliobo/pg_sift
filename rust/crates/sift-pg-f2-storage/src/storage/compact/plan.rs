@@ -174,7 +174,7 @@ impl PlanHooks for PgPlanHooks<'_> {
             return Ok(true);
         }
         let ptrs: Vec<*const SiftPartDesc> = idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
-        unsafe { sift_r3_compact_group_joinable_try(self.rel, self.part_id, &ptrs) }
+        unsafe { sift_r3_compact_group_joinable_try(sift_pg_base::pg::held(self.rel), self.part_id, &ptrs) }
     }
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
         sift_compact_l0_due(count as i32, bytes, settled, crowded, threshold as i32)

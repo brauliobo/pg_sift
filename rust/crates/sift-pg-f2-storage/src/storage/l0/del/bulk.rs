@@ -127,7 +127,7 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     append: *const CDvAppend,
     updated: &mut Vec<CSiftPartDesc>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), ptr::from_ref(d).cast(), append))? };
+    unsafe { sift_pg_base::host_result!(sift_r3_dv_write_delta(rel, ptr::from_ref(d).cast(), append))? };
     let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
     if let Some(section_flags) = dv_delta_updated_section_flags(d.section_flags, sflags, SIFT_PART_DESC_DV_META.into())
     {

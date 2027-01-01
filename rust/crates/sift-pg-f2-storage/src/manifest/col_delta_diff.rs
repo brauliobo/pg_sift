@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_f2_diff_update(
     res: *mut CSiftF2DiffResult,
 ) {
     let index = unsafe { *env.cast::<*mut c_void>() };
-    super::pg_io::pg_call_res(index.cast(), || unsafe {
+    super::pg_io::pg_call_res(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }, || unsafe {
         res.write(sift_r3_diff_update_try(&*env.cast(), &*oldt, &*newt)?);
         Ok(())
     });

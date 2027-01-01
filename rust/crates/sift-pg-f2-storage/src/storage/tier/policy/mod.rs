@@ -162,14 +162,14 @@ pub fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<boo
     Ok(op.b1)
 }
 pub unsafe fn sift_tier_policy_of(rel: &HostRel, out: &mut CSiftTierPolicy) -> bool {
-    run_pg_out(rel.as_ptr(), false, || {
+    run_pg_out(Some(rel), false, || {
         let mut info = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
         unsafe { sift_tier_pg_info(1, &mut info) };
         policy_row_by_relid(info.u0 as u32, &mut *out)
     })
 }
 pub unsafe fn sift_ttl_policy_of(rel: &HostRel, out: *mut CSiftTtlPolicy) -> bool {
-    run_pg_out(rel.as_ptr(), false, || {
+    run_pg_out(Some(rel), false, || {
         let mut op = CTierPgOp { rel: rel.as_ptr(), p0: out.cast(), ..Default::default() };
         tier_op_c(2, &mut op)?;
         Ok(op.b1)
@@ -215,11 +215,15 @@ pub unsafe fn tier_refs_impl(rel: &HostRel, n_out: *mut c_int) -> Result<*const 
     }
 }
 pub unsafe extern "C" fn sift_tier_refs(rel: *mut HostRel, n: *mut c_int) -> *const SiftTierPartRefC {
-    run_pg_out(rel, ptr::null(), || unsafe { tier_refs_impl(&*rel, n) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), ptr::null(), || tier_refs_impl(open, n))
+    }
 }
 pub unsafe extern "C" fn sift_tier_ref_find(rel: *mut HostRel, part_gen: u64, out: *mut SiftTierPartRefC) -> bool {
     unsafe {
-        run_pg_out(rel, false, || {
+        run_pg_out(rel.as_ref(), false, || {
             let (spc, db, rnum, n, ver) = rel_refs_header(&*rel)?;
             if n == 0 {
                 return Ok(false);
@@ -247,7 +251,7 @@ pub unsafe fn sift_tier_ref_find_batch(
     found: *mut bool,
 ) -> c_int {
     unsafe {
-        run_pg_out(rel.as_ptr(), 0, || {
+        run_pg_out(Some(rel), 0, || {
             if n <= 0 {
                 return Ok(0);
             }

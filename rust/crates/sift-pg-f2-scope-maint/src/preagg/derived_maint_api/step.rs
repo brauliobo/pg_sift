@@ -454,7 +454,7 @@ unsafe fn refresh_try_catch(c: &mut RefreshTryCtx<'_>) {
 }
 pub(crate) unsafe fn sift_derived_refresh(
     heap: &sift_abi::HostRel,
-    index: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
     base: *const u8,
     populate: bool,
     info: *const sift_abi::PgIndexInfo,
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_derived_refresh(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_REFRESH);
     unsafe {
-        let ops = sift_derived_ops(index);
+        let ops = sift_derived_ops(Some(index));
         if populate && sift_vacuum_snapshot_blocked() {
             if !step.is_null() {
                 sift_host_derived_maint_skip_snapshot();
@@ -472,7 +472,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         }
         let mut meta_buf = [0u8; 512];
         let mut meta_snap = CRefreshMetaSnap::default();
-        sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
+        sift_host_derived_read_meta_snap(Some(index), meta_buf.as_mut_ptr().cast(), &mut meta_snap);
         let mut io_snap = [0u8; 256];
         let refresh_start = sift_host_derived_now_and_io(io_snap.as_mut_ptr().cast());
         let mut previous = SiftDerivedLedger::default();
@@ -489,16 +489,11 @@ pub(crate) unsafe fn sift_derived_refresh(
         let build_ref = &mut *build;
         build_ref.budget = sift_host_derived_maint_budget_bytes();
         build_ref.ledger.has_diag = true;
-        sift_host_derived_identity(base, index, &mut build_ref.ledger.header);
+        sift_host_derived_identity(base, Some(index), &mut build_ref.ledger.header);
         let mut plan: *const c_void = ptr::null();
         let mut current = false;
         if populate && !base_rel.is_null() && !has_build_op && info.is_null() {
-            sift_derived_ledger_read(
-                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                meta_buf.as_ptr().cast(),
-                &mut previous,
-                true,
-            );
+            sift_derived_ledger_read(index.as_ptr(), meta_buf.as_ptr().cast(), &mut previous, true);
             if sift_derived_same_base(&build_ref.ledger.header, &previous.header)
                 && previous.header.derived_state == SIFT_DERIVED_READY
             {
@@ -512,7 +507,7 @@ pub(crate) unsafe fn sift_derived_refresh(
                     &mut trows,
                 );
                 if checked_epochs_cb(
-                    index,
+                    Some(index),
                     &*base_rel.cast::<sift_abi::HostRel>(),
                     ops,
                     plan.cast(),
@@ -520,21 +515,21 @@ pub(crate) unsafe fn sift_derived_refresh(
                     meta_snap.derived_links,
                     &mut build_ref.ledger,
                 ) {
-                    current = derived_epochs_sufficient(index, ops, meta_buf.as_ptr().cast(), &previous);
+                    current = derived_epochs_sufficient(Some(index), ops, meta_buf.as_ptr().cast(), &previous);
                 }
             }
         }
         if !current {
-            sift_derived_previous(index, meta_buf.as_ptr().cast(), &mut previous);
+            sift_derived_previous(Some(index), meta_buf.as_ptr().cast(), &mut previous);
         }
         let same = sift_derived_same_base(&build_ref.ledger.header, &previous.header);
         let scope_snapshot = !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
         let same_mode = (build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
             == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
-        (*build).guard = UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
+        (*build).guard = UncommittedGuard::new(index);
         let mut ctx = RefreshTryCtx {
             heap: heap.as_ptr(),
-            index: index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            index: index.as_ptr(),
             base,
             base_rel,
             ops,
@@ -574,7 +569,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let build_ref = &*build;
         let eff_trigger = effective_refresh_trigger(sift_maint_step_active(), build_ref.trigger) as c_int;
         sift_host_derived_refresh_finish_obs(
-            index,
+            Some(index),
             base_rel.cast::<sift_abi::HostRel>().as_ref(),
             info.cast(),
             populate,

@@ -187,11 +187,9 @@ pub(crate) fn maybe_upgrade_24(rel: &HostRel) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
-    // SAFETY: C passes an open relation or null.
-    if let Some(open) = unsafe { rel.as_ref() } {
-        // SAFETY: as above.
-        unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
+pub unsafe fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
+    if let Some(open) = rel {
+        unsafe { pg_rs_call(open.as_ptr(), |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
     }
 }
 pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {

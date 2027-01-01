@@ -141,8 +141,8 @@ pub(crate) fn allocate_meta(rel: &HostRel, guard: Option<&mut UncommittedGuard>)
 impl UncommittedGuard {
     /// # Safety
     /// `rel` stays open, and the current memory context lives, until `disarm`, `abort` or `finish`.
-    pub unsafe fn new(rel: *mut HostRel) -> Self {
-        Self { rel, armed: true, ..Self::unarmed() }
+    pub unsafe fn new(rel: &HostRel) -> Self {
+        Self { rel: rel.as_ptr(), armed: true, ..Self::unarmed() }
     }
     /// A guard for a write whose blocks another guard tracks. It knows the current memory context.
     pub fn unarmed() -> Self {
@@ -250,7 +250,7 @@ impl UncommittedGuard {
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_init(g: *mut UncommittedGuard, rel: *mut HostRel) {
     // SAFETY: C passes room for a guard, and keeps to `new`.
-    unsafe { g.write(UncommittedGuard::new(rel)) };
+    unsafe { g.write(UncommittedGuard::new(&*rel)) };
 }
 pub extern "C" fn sift_uncommitted_guard_disarm(g: &mut UncommittedGuard) {
     g.disarm();

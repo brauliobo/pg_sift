@@ -563,6 +563,6 @@ pub unsafe fn sift_f2_scope_layout_storage(
     unsafe { sift_f2_scope_layout_storage_rs(&*storage, ord, &mut *out) }
 }
 pub(crate) fn sift_f2_scope_layout(rel: &HostRel, ord: i32, out: &mut CScopeLayoutFull) -> bool {
-    let storage = CSiftScopeStorage::new(rel.as_ptr().cast(), rel.as_ptr().cast());
+    let storage = CSiftScopeStorage::new(rel, rel);
     sift_f2_scope_layout_storage_rs(&storage, ord, out)
 }

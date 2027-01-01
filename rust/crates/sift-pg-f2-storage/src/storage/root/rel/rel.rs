@@ -433,8 +433,8 @@ pub unsafe extern "C" fn sift_f2_row(
 ) {
     row_entry!(index, f, rowcxt, tid, values, isnull, cells, elem, key, false);
 }
-pub unsafe extern "C" fn sift_f2_write_row(
-    index: *mut HostRel,
+pub unsafe fn sift_f2_write_row(
+    index: &HostRel,
     f: *mut CSiftF2Rel,
     rowcxt: *mut sift_abi::HostMemCtx,
     tid: *const sift_abi::ffi::CItemPointerData,
@@ -444,6 +444,7 @@ pub unsafe extern "C" fn sift_f2_write_row(
     elem: *mut *mut CSiftCell,
     key: *mut u8,
 ) {
+    let index = index.as_ptr();
     row_entry!(index, f, rowcxt, tid, values, isnull, cells, elem, key, true);
 }
 pub unsafe extern "C" fn sift_f2_href_row_bounds(

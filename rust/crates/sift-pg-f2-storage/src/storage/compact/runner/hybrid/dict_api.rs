@@ -55,14 +55,14 @@ const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftChunk>() == 88);
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
     gd: *const CGranuleDesc,
     dst: *mut c_char,
 ) {
-    unsafe { crate::host::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) };
+    unsafe { crate::host::sift_part_read_granule_into(rel.as_ptr(), part.cast(), g, want, gd.cast(), dst) };
 }
 use crate::f2::storage::compact::sink::sift_granule_open_part;
 #[inline]
@@ -152,7 +152,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             let gd = &*inp.dir.add(g as usize);
             let raw_rec =
                 sift_f2d_alloc_huge(None, gd.data_len as usize, false).unwrap_or(ptr::null_mut()).cast::<c_char>();
-            sift_part_read_granule_into(hx.rel.as_ptr(), inp.part, g, want, gd, raw_rec);
+            sift_part_read_granule_into(hx.rel, inp.part, g, want, gd, raw_rec);
             let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, gd.data_len, gd);
             let nchunks = hx.spec.ncols + 1;
             *raw_rec_out = raw_rec;

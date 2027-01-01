@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_f2_dyn_prune_granule(
     patches: Option<&CSiftColDeltaGranMap>,
     all_patched: bool,
 ) -> c_int {
-    run_store(rel.as_ptr(), 0, || unsafe {
+    run_store(Some(rel), 0, || unsafe {
         Ok(dyn_prune_granule_impl(rel, schema, pin, dyn_preds, g, patches, all_patched)? as i32)
     })
 }
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_store_granule_prune(
     out_decided: *mut bool,
     out_exceptions: *mut bool,
 ) -> c_int {
-    run_store(ptr::null_mut(), 0, || unsafe {
+    run_store(None, 0, || unsafe {
         let pr = &*p;
         let np = (*(*pr.s).o).npreds.max(0) as usize;
         let dec = (!out_decided.is_null()).then(|| crate::guard::opt_slice_mut(out_decided, np));

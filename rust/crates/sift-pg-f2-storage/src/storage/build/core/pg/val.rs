@@ -53,9 +53,9 @@ pub unsafe fn sift_r3_val_capture_try(
         copy
     })?)
 }
-pub unsafe fn sift_r3_val_heap_blocks(heap: *mut HostRel) -> Result<u64, SiftError> {
+pub unsafe fn sift_r3_val_heap_blocks(heap: &HostRel) -> Result<u64, SiftError> {
     let mut blocks = 0;
-    crate::guard::call_host(|err| unsafe { sift_bl_val_heap_blocks(heap, &mut blocks, err) })?;
+    crate::guard::call_host(|err| unsafe { sift_bl_val_heap_blocks(heap.as_ptr(), &mut blocks, err) })?;
     Ok(blocks)
 }
 pub unsafe fn sift_r3_val_open_temp_try() -> Result<c_int, SiftError> {
@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_val_log_done(
         };
         #[cfg(feature = "testing")]
         {
-            let hb = sift_r3_val_heap_blocks(heap.as_ptr())?;
+            let hb = sift_r3_val_heap_blocks(heap)?;
             log_s(format!(
                 "sift validation candidates: main_fork_blks={} blocks_selected={}",
                 worker_blocks.wrapping_add(hb).wrapping_sub(blocks_before),

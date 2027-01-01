@@ -235,7 +235,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let mut sd = *d;
             sd.flags = (sd.flags & !tier_mask) | side;
             sd.dv_blk = INVALID_BLOCK_NUMBER;
-            let part = open_maint_part(rel.as_ptr(), d, part_id as u32)?;
+            let part = open_maint_part(rel, d, part_id as u32)?;
             if split && cut.epoch_kind != 0 && w4b_mixed_time_nulls(rel, d, part, spec, cut)? {
                 return Ok(false);
             }
@@ -265,7 +265,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             return Ok(false);
         }
         let res = &mut *res_p.cast::<CCompactResult>();
-        res.new_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
+        res.new_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
         let mut kll = None;
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
@@ -284,7 +284,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let mut writer_bytes = 0u64;
         let out_level = if keep_level { level } else { (level + 1).min(SIFT_MAX_PART_LEVEL) };
         crate::f2::storage::granule::part::sift_r3_part_write_joined(
-            rel.as_ptr(),
+            rel,
             part_id as u32,
             res.new_gen,
             out_level,
@@ -319,7 +319,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             }
             dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
         }
-        let dv_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
+        let dv_gen = crate::f2::storage::build::core::pg::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
             opt_slice(dvin.as_ptr(), n.max(0) as usize),
@@ -376,11 +376,9 @@ pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {
 pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
-pub unsafe fn sift_f2d_corr_row_enabled_try(rel: *mut HostRel) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_f2d_corr_row_enabled_try(rel: Option<&HostRel>) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if rel.is_null() {
-            return Ok(false);
-        }
+        let Some(rel) = rel else { return Ok(false) };
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
         Ok((meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 && sift_transform_has_preagg(rel))
     }

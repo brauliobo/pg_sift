@@ -14,7 +14,7 @@ use sift_pg_base::pg::{McxtRef, RelFields as _};
 use sift_pg_sys::pg::ScanKeyData;
 pub(super) unsafe fn open_preagg(rel: &HostRel, part: &CSiftPart) -> Result<*mut c_void, SiftError> {
     let part = ptr::from_ref(part).cast_mut();
-    unsafe { crate::f2::storage::preagg::v2_read::section::open_preagg(rel.as_ptr(), part).map(<*mut _>::cast) }
+    unsafe { crate::f2::storage::preagg::v2_read::section::open_preagg(rel, part).map(<*mut _>::cast) }
 }
 pub(super) unsafe fn read_preagg(
     rel: &HostRel,
@@ -91,12 +91,12 @@ pub(super) unsafe fn scope_layout(
     out: &mut SiftScopeLayout,
     ord: c_int,
 ) -> Result<bool, SiftError> {
-    let (oid, rel_p, sum_p, out_p) = (rel.oid(), rel.as_ptr(), summary.as_ptr(), ptr::from_mut(out));
+    let (oid, out_p) = (rel.oid(), ptr::from_mut(out));
     unsafe {
         pg_try(move || {
             let mut ctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
             (crate::host::bindings().crt.sift_errctx_push)(&mut ctx, oid);
-            let storage = crate::host::CSiftScopeStorage::new(rel_p, sum_p);
+            let storage = crate::host::CSiftScopeStorage::new(rel, summary);
             let valid: bool = (crate::host::bindings().scope.sift_f2_scope_layout_storage)(&storage, ord, out_p.cast());
             (crate::host::bindings().crt.sift_errctx_pop)(&mut ctx);
             valid
@@ -218,11 +218,11 @@ pub(super) unsafe fn open_scope(
     meta: &mut SiftScopeMetaC,
     ord: c_int,
 ) -> Result<bool, SiftError> {
-    let (owner_p, base_p, meta_p) = (owner.as_ptr(), base.as_ptr(), ptr::from_mut(meta));
+    let (owner_p, meta_p) = (owner.as_ptr(), ptr::from_mut(meta));
     unsafe {
         pg_try(move || {
             (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(owner_p);
-            let storage = crate::host::CSiftScopeStorage::new(base_p, owner_p);
+            let storage = crate::host::CSiftScopeStorage::new(base, owner);
             (crate::host::bindings().scope.sift_scope_storage_open)(
                 &storage,
                 ord,
@@ -351,11 +351,10 @@ pub(super) unsafe fn build_storage_router(
     context: McxtRef<'_>,
     member: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let (index_p, sum_p, snap, keys_ptr, count, context) =
-        (index.as_ptr(), summary.as_ptr(), snap.as_ptr(), keys.as_ptr(), keys.len() as u32, context.as_ptr());
+    let (snap, keys_ptr, count, context) = (snap.as_ptr(), keys.as_ptr(), keys.len() as u32, context.as_ptr());
     unsafe {
         pg_try(move || {
-            let storage = crate::host::CSiftScopeStorage::new(index_p, sum_p);
+            let storage = crate::host::CSiftScopeStorage::new(index, summary);
             if member {
                 (crate::host::bindings().scope.sift_f2_scope_build_member_router_storage)(
                     &storage, ord, snap, keys_ptr, count, context,
@@ -388,19 +387,11 @@ pub(super) unsafe fn probe_members(
     keep: &mut [bool],
     ord: c_int,
 ) -> Result<bool, SiftError> {
-    let (index_p, sum_p, snap, keys_ptr, nkeys, members_ptr, nmembers, keep_ptr) = (
-        index.as_ptr(),
-        summary.as_ptr(),
-        snap.as_ptr(),
-        keys.as_ptr(),
-        keys.len() as u32,
-        members.as_ptr(),
-        members.len() as u32,
-        keep.as_mut_ptr(),
-    );
+    let (snap, keys_ptr, nkeys, members_ptr, nmembers, keep_ptr) =
+        (snap.as_ptr(), keys.as_ptr(), keys.len() as u32, members.as_ptr(), members.len() as u32, keep.as_mut_ptr());
     unsafe {
         pg_try(move || {
-            let storage = crate::host::CSiftScopeStorage::new(index_p, sum_p);
+            let storage = crate::host::CSiftScopeStorage::new(index, summary);
             (crate::host::bindings().scope.sift_f2_scope_probe_members)(
                 &storage,
                 ord,

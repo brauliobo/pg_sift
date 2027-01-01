@@ -253,8 +253,8 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
         let (p, s) = (&*spec.cast::<ProjBuildSpec>(), &*source);
         pg_result(index, || {
             sift_rs_proj_write_part(
-                heap,
-                index,
+                &*heap,
+                &*index,
                 base.cast(),
                 (&raw const p.spec).cast(),
                 (&raw const p.layout).cast(),

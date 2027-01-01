@@ -30,10 +30,8 @@ pub use sift_f2_compact::compact_digest_wire_types::CTransformColDigest;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: &[u8]) {
-    unsafe {
-        *h0 = sift_f2d_hash_bytes_ext(data.as_ptr(), data.len() as c_int, *h0);
-        *h1 = sift_f2d_hash_bytes_ext(data.as_ptr(), data.len() as c_int, *h1);
-    }
+    *h0 = sift_f2d_hash_bytes_ext(data, *h0);
+    *h1 = sift_f2d_hash_bytes_ext(data, *h1);
 }
 unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -> Option<CTransformColDigest> {
     unsafe {
@@ -106,18 +104,18 @@ unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -
     }
 }
 pub unsafe fn sift_col_lineage_write_allowed(p_0: &HostRel) -> bool {
-    unsafe { pg_result_out(p_0.as_ptr(), false, |out| sift_rs_col_lineage_write_allowed(p_0.as_ptr(), out)) }
+    unsafe { pg_result_out(p_0.as_ptr(), false, |out| sift_rs_col_lineage_write_allowed(Some(p_0), out)) }
 }
 pub unsafe fn sift_rs_col_lineage_write_allowed(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if rel.is_null() || !sift_f2d_f24_ext_write_allowed() {
+        let Some(rel) = rel.filter(|_| sift_f2d_f24_ext_write_allowed()) else {
             *ok_out = false;
             return Ok(());
-        }
-        let minor = sift_f2d_meta_resolve_minor_try(&*rel)?;
+        };
+        let minor = sift_f2d_meta_resolve_minor_try(rel)?;
         *ok_out = minor >= SIFT_F2_FMT_2_4;
         Ok(())
     }

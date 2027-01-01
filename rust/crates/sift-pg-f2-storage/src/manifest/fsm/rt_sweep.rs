@@ -139,7 +139,7 @@ pub(crate) fn track_alloc(rel: &HostRel) -> Result<(), SiftError> {
 /// The call raises the error: no Rust frame is above it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_track_alloc(rel: &HostRel) {
-    pg_call_res(rel.as_ptr(), || track_alloc(rel));
+    pg_call_res(Some(rel), || track_alloc(rel));
 }
 
 fn orphan_hint(rel: &HostRel) -> Result<OrphanHintSnapshot, SiftError> {
@@ -159,7 +159,7 @@ pub(crate) fn sweep_due(rel: &HostRel) -> Result<bool, SiftError> {
 }
 
 pub unsafe fn sift_fsm_sweep_due(rel: &HostRel) -> bool {
-    pg_call_res(rel.as_ptr(), || sweep_due(rel))
+    pg_call_res(Some(rel), || sweep_due(rel))
 }
 
 /// Records a sweep that began in that life of the hints.
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: &HostRel) {
     if sift_f2_pg_recovery() {
         return;
     }
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let life = orphan_hints_life()?;
         mark_swept(rel, life)?;
         shared::swept_clean_remember(&rel.locator(), life);
@@ -327,5 +327,5 @@ pub(crate) fn sweep_orphans(rel: &HostRel) -> Result<u64, SiftError> {
 }
 
 pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: &HostRel) -> u64 {
-    pg_call_res(rel.as_ptr(), || sweep_orphans(rel))
+    pg_call_res(Some(rel), || sweep_orphans(rel))
 }

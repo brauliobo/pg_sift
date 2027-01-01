@@ -185,7 +185,7 @@ pub(crate) unsafe fn gc_g_drop_entry(HostGSlot { c_entry: e_raw, gb, .. }: HostG
 pub(crate) unsafe fn gc_g_bytes(g: &CSiftF2GranuleBuf) -> usize {
     unsafe {
         if !g.cx.is_null() {
-            return sift_f2_gbuf_bytes(ptr::from_ref(g).cast());
+            return sift_f2_gbuf_bytes(g);
         }
         let ncols = usize::from(g.ncols);
         let nrows = usize::from(g.nrows);
@@ -248,7 +248,7 @@ pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
         sift_cache_adopt_in_raw((*gb).cx.cast(), gcx);
         sift_f2_gbuf_untrack_xact(&*gb.cast());
         (*gb).cached = true;
-        sift_f2_gbuf_ref(gb.cast());
+        sift_f2_gbuf_ref(&*gb);
         e.hold = CSiftLruHold { queue: F2_GC_EVICTION.as_ptr(), node: dlist::UNLINKED, tick: 0, refs: 1, _pad: 0 };
         (*gb).cache_hold = (&raw mut e.hold).cast();
         dlist::push_last(&raw mut (*F2_GC_EVICTION.as_ptr()).held, &raw mut e.hold.node);

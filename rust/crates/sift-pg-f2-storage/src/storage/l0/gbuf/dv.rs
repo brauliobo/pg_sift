@@ -257,12 +257,12 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
 ) -> *const CDvGran {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            crate::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1.cast(), p_2, out))
+            crate::guard::run_ffi(eb, || sift_r3_pin_dv_granule(&*p_0, p_1.cast(), p_2, out))
         })
     }
 }
 pub unsafe fn sift_r3_pin_dv_granule(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut *const CDvGran,
@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_pin_dv_granule(
             (cur, nul, clean)
         };
         if !is_cur {
-            if pin_dv_cov_clean(&*rel, pin, g, &mut have_slen, &mut cur_slen)? {
+            if pin_dv_cov_clean(rel, pin, g, &mut have_slen, &mut cur_slen)? {
                 *out = ptr::null();
                 return Ok(());
             }
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_pin_dv_granule(
             *out = ptr::null();
             return Ok(());
         }
-        let dv = pin_dv_ensure(&*rel, pin, have_slen, cur_slen)?;
+        let dv = pin_dv_ensure(rel, pin, have_slen, cur_slen)?;
         *out = if dv.is_null() { ptr::null() } else { sift_dv_granule(dv, g) };
         Ok(())
     }

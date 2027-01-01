@@ -241,13 +241,8 @@ where
     }
     Ok(())
 }
-pub fn part_open_rs(
-    rel: *mut HostRel,
-    header_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-) -> Result<*mut CSiftPart, SiftError> {
-    unsafe { sift_r3_part_open(&*rel, header_blk, part_gen, part_id) }.map(|part| part.into_raw())
+pub fn part_open_rs(rel: &HostRel, header_blk: u32, part_gen: u64, part_id: u32) -> Result<*mut CSiftPart, SiftError> {
+    unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id) }.map(|part| part.into_raw())
 }
 /// Opens a part for its only holder: reads keep what they decoded in it.
 pub fn part_open_desc_rs<'r>(
@@ -278,17 +273,12 @@ pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry>
     // SAFETY: the caller holds the open part.
     part_sections_rs(unsafe { &*part }).iter().find(|s| s.tag == tag).copied()
 }
-pub fn part_granule_dir_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
-    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(&*rel, part)? };
+pub fn part_granule_dir_rs(rel: &HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
     Ok(sift_r3_part_granule_dir(reader)?.into_raw().cast())
 }
-pub fn part_read_sec_rs(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    tag: u16,
-) -> Result<Option<(*mut u8, u64)>, SiftError> {
-    let section =
-        unsafe { sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?, tag)? };
+pub fn part_read_sec_rs(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<Option<(*mut u8, u64)>, SiftError> {
+    let section = unsafe { sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(rel, part)?, tag)? };
     Ok(section.map(|bytes| {
         let len = bytes.len() as u64;
         (bytes.into_raw().cast(), len)
@@ -296,7 +286,7 @@ pub fn part_read_sec_rs(
 }
 /// The decompressed bytes of a section, empty when the part has none with this tag.
 pub fn part_section_data_rs(rel: &RelGuard, part: &mut CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
-    let Some((ptr, len)) = part_read_sec_rs(rel.raw(), ptr::from_mut(part), tag)? else {
+    let Some((ptr, len)) = part_read_sec_rs(rel.host(), ptr::from_mut(part), tag)? else {
         return Ok(Vec::new());
     };
     // SAFETY: the reader returned an allocation of `len` bytes, and nothing else holds it.
@@ -307,7 +297,7 @@ pub fn part_section_data_rs(rel: &RelGuard, part: &mut CSiftPart, tag: u16) -> R
     }
 }
 pub fn part_read_sec_bytes_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     sec: &CSecDirEntry,
     off: u64,
@@ -316,7 +306,7 @@ pub fn part_read_sec_bytes_rs(
     unsafe { sift_f2d_part_read_sec_bytes_try(&*rel, sift_pg_col::host::types::OpenPart::borrow(part)?, sec, off, dst) }
 }
 pub fn part_read_granule_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     g: u32,
 ) -> Result<(*mut c_char, CGranuleDesc), SiftError> {
@@ -325,7 +315,7 @@ pub fn part_read_granule_rs(
     Ok((rec.into_raw().cast(), gd))
 }
 pub fn part_read_tids_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
@@ -371,7 +361,7 @@ pub fn part_dicts_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*const
     Ok(out)
 }
 pub fn part_dict_load_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     col: i32,
     kind: u16,
@@ -379,7 +369,7 @@ pub fn part_dict_load_rs(
     let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(&*rel, part)? };
     Ok(sift_r3_part_dict_load(reader, col, kind)?.map_or(ptr::null(), ptr::from_ref).cast::<CGranulePartDict>())
 }
-pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
+pub fn dir_rows_vec(rel: &HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
     unsafe {
         let dir = part_granule_dir_rs(rel, part)?;
         let ng = (*part).hdr().ngranules as usize;
@@ -499,7 +489,7 @@ pub fn manifest_commit_rs(
     Ok(c.part_id)
 }
 pub fn open_part_granule_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     g: u32,
 ) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {

@@ -306,7 +306,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
     unsafe {
         let mut np: c_int = 0;
         let mut ngroups: c_int = 0;
-        let parts = sift_manifest_read_parts(rel, e, &mut np);
+        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), e, &mut np);
         let mut settle_deltas = false;
         let er = &*e;
         let paced_ref = paced.as_ref();
@@ -374,7 +374,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 .maint
                 .sift_f2_step_budget)())
         {
-            let _ = sift_col_delta_gc(rel, er.part_id, er.key_lo.as_ptr(), horizon);
+            let _ = sift_col_delta_gc(sift_pg_base::pg::held(rel), er.part_id, er.key_lo.as_ptr(), horizon);
         }
         let (mut _mp, mut _fb, mut l0_max) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
     unsafe {
         let info_ref = &*info;
         let rel: *mut HostRel = info_ref.index.cast();
-        run_pg_call_out(rel, stats, || {
+        run_pg_call_out(sift_pg_base::pg::held(rel), stats, || {
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
             let f = pg_try(move || sift_f2_rel(rel))?;

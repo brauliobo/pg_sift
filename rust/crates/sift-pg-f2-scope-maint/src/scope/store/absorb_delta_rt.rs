@@ -352,10 +352,10 @@ pub(crate) unsafe fn diff_deltas(
 }
 pub(crate) use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapAbsPrefix;
 pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
-    base: *mut sift_abi::HostRel,
-    index: *mut HostRel,
+    base: &HostRel,
+    index: &HostRel,
     meta_ptr: &crate::cube::abi::SiftScopeMetaC,
-    plan_ptr: *const PlanSnapAbsPrefix,
+    plan: &PlanSnapAbsPrefix,
     min_absorb: u64,
     unread_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -366,18 +366,17 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     if !(absorbs_flags(meta.hdr.flags) && sift_pg_f24_ext_write_allowed()) {
         return Ok(());
     }
-    let st = CSiftScopeStorage::new(base.cast(), index.cast());
+    let st = CSiftScopeStorage::new(base, index);
     let mut store = ptr::null_mut();
-    unsafe { sift_pg_f2_store_open(base.cast::<sift_abi::HostRel>().as_ref(), &mut store) }?;
+    unsafe { sift_pg_f2_store_open(Some(base), &mut store) }?;
     let mut hz = 0u64;
-    unsafe { sift_pg_horizon_u64(base.cast::<sift_abi::HostRel>().as_ref(), &mut hz) }?;
+    unsafe { sift_pg_horizon_u64(Some(base), &mut hz) }?;
     let mut cfg = CScopeCfgFull::default();
     unsafe { sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast()) }?;
     let bloom = unsafe { counted_bloom(&*store, &cfg, meta) };
     let mut a = SiftScopeAbsorbedC::default();
     let rs = unsafe { sift_rs_f2a_scope_absorbed_read((*(&raw const meta.absorbed)).get(), &mut a) };
     rs?;
-    let plan = unsafe { &*plan_ptr };
     let mut unread = false;
     if bloom != 0 {
         for i in 0..plan.npartitions() {
@@ -386,15 +385,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             }
             let e = &plan.partitions()[i];
             unsafe {
-                sift_pg_deltas_unread_part(
-                    base.cast::<sift_abi::HostRel>().as_ref(),
-                    e,
-                    plan.manifest_version,
-                    a.seen,
-                    hz,
-                    bloom,
-                    &mut unread,
-                )
+                sift_pg_deltas_unread_part(Some(base), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)
             }?;
         }
     }
@@ -408,7 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             if plan.partitions()[i].total_dead == 0 {
                 continue;
             }
-            let _ = plan.try_visit_parts(unsafe { &*base }, i, |d| {
+            let _ = plan.try_visit_parts(base, i, |d| {
                 if ab >= min_absorb {
                     return Ok(core::ops::ControlFlow::Break(()));
                 }

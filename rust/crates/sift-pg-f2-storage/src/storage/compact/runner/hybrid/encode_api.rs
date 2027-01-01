@@ -170,7 +170,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 &mut xinfo,
                 (&raw mut ogr.vers).cast(),
             )?;
-            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(h.rel.as_ptr()))?)
+            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(Some(h.rel)))?)
         });
         let codecs = h.dp.codecs;
         let gi = CGranuleIn {

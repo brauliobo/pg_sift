@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
     unsafe {
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             let ent = &*entry;
             let Some(parts) = read_parts_vec(&*rel, ent, None, None, None, None)? else {
                 return Ok(ptr::null_mut());
@@ -173,7 +173,7 @@ pub fn read_col_delta_inner(
     Ok(a)
 }
 pub fn sift_manifest_read_col_delta(rel: &sift_abi::HostRel, entry: &SiftPartitionEntry) -> SiftColDeltaAnchor {
-    pg_call_res(rel.as_ptr(), || read_col_delta_inner(rel, entry))
+    pg_call_res(Some(rel), || read_col_delta_inner(rel, entry))
 }
 pub fn peek_head_inner(
     rel: &sift_abi::HostRel,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
     nscopes: *mut c_int,
 ) -> *mut SiftManifestScopeRef {
     unsafe {
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             let refs = read_scopes_inner(&*rel, &*meta)?;
             *nscopes = refs.len() as c_int;
             host_alloc_copy(&refs)
@@ -214,7 +214,7 @@ pub unsafe fn sift_manifest_read_tier(
     meta: &SiftColMetaPageData,
     ntier: &mut c_int,
 ) -> *mut SiftTierPartRef {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let dir = read_tier_dir(&CAbiHost, rel_handle(rel), meta)?;
         *ntier = dir.refs.len() as c_int;
         host_alloc_copy(&dir.refs)
@@ -227,7 +227,7 @@ pub fn sift_manifest_find_tier(
     out: Option<&mut core::mem::MaybeUninit<SiftTierPartRef>>,
     pages_read: Option<&mut core::mem::MaybeUninit<c_int>>,
 ) -> bool {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let (result, pages) = find_tier(&CAbiHost, rel_handle(rel), meta, part_gen)?;
         if let Some(p) = pages_read {
             p.write(pages as c_int);
@@ -248,7 +248,7 @@ pub fn sift_manifest_find_tier_batch(
     if gens.is_empty() {
         return 0;
     }
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let (results, _) = find_tier_batch(&CAbiHost, rel_handle(rel), meta, gens)?;
         let mut hits = 0;
         for (i, result) in results.into_iter().enumerate() {
@@ -267,7 +267,7 @@ pub fn sift_manifest_find_tier_batch(
 }
 pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64 {
     unsafe {
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             sift_mf_pg_phase_visit(12);
             sift_mf_pg_gate_try(2)?;
             if rel_nblocks(&*rel)? > 0 {
@@ -308,13 +308,15 @@ pub fn bump_counter_inner(rel: &sift_abi::HostRel, part_id: bool, n: u64) -> Res
 }
 pub(crate) unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
     unsafe { *got = want };
-    pg_call_res(arg.cast(), || bump_counter_inner(unsafe { &*arg.cast::<sift_abi::HostRel>() }, false, want))
+    pg_call_res(unsafe { arg.cast::<sift_abi::HostRel>().as_ref() }, || {
+        bump_counter_inner(unsafe { &*arg.cast::<sift_abi::HostRel>() }, false, want)
+    })
 }
 pub fn new_gen_inner(rel: &sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
     unsafe { sift_mf_pg_lease_take_gen_try(rel, n) }
 }
 pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
-    pg_call_res(rel, || new_gen_inner(unsafe { &*rel }, n))
+    pg_call_res(unsafe { rel.as_ref() }, || new_gen_inner(unsafe { &*rel }, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */
 pub fn sift_source_begin(c: &mut CSiftSourceCursor, e: &SiftPartitionEntry) {
@@ -425,7 +427,7 @@ pub unsafe extern "C" fn sift_source_next(
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> bool {
-    pg_call_res(rel, || unsafe { source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page) })
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe { source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page) })
 }
 pub(crate) unsafe fn part_tail_commit_heads_inner(
     rel: &sift_abi::HostRel,
@@ -450,7 +452,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         let cd = if e.set_col_delta { e.new_col_delta } else { view.col_delta };
         let mut meta = SiftColMetaPageData::default();
         if crate::manifest::mf::io::is_tail_backed(ent) && view.tail_blk != INVALID_BLOCK_NUMBER && !other {
-            { host_result!(crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel.as_ptr(), &mut meta)) }?;
+            { host_result!(crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta)) }?;
         }
         if sift_f2_manifest::tree_tail::can_commit_heads_in_place(
             crate::manifest::mf::io::is_tail_backed(ent),
@@ -499,5 +501,5 @@ pub unsafe fn sift_part_tail_commit_heads(
     tv: *const CSiftPartTailView,
     edit: *const crate::manifest::mf::io::CSiftManifestEdit,
 ) {
-    pg_call_res(rel.as_ptr(), || unsafe { part_tail_commit_heads_inner(rel, entry, tv, &*edit) });
+    pg_call_res(Some(rel), || unsafe { part_tail_commit_heads_inner(rel, entry, tv, &*edit) });
 }

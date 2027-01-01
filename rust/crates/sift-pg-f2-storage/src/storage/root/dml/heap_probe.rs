@@ -416,14 +416,18 @@ impl<'a> HeapVisibilityProbe<'a> {
         });
     }
 }
-pub unsafe extern "C" fn sift_heap_probe_ended(
-    heap: *mut HostRel,
+pub unsafe fn sift_heap_probe_ended(
+    heap: &HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
     del: *mut PendDelRecC,
 ) -> bool {
-    unsafe { pg_rs_call_out(heap, false, |out, eb| sift_f2s3_hp_ended_try(heap, tid, xmin, cmin, del, out, eb)) }
+    unsafe {
+        pg_rs_call_out(heap.as_ptr(), false, |out, eb| {
+            sift_f2s3_hp_ended_try(heap.as_ptr(), tid, xmin, cmin, del, out, eb)
+        })
+    }
 }
 unsafe extern "C" {
     fn f2e_probe_next(

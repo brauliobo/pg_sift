@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         host_result!(access::sift_cm_unchanged(
             index.as_ptr().cast(),
             heap.as_ptr().cast(),
-            ptr::from_ref(stamp).cast_mut().cast(),
+            stamp,
             snap.cast(),
             &mut has_fn,
             &mut unchanged

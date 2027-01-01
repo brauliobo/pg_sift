@@ -1,6 +1,7 @@
 //! The rows of a granule after the column deltas that a compaction folds into them.
 
-use core::ffi::{c_int, c_void};
+use crate::storage::compact::CompactFold;
+use core::ffi::c_int;
 
 use sift_f2_l0::rows::{Cell, ColumnSource, Kind, RowHead, Rows};
 use sift_host::SiftError;
@@ -81,7 +82,7 @@ impl FoldRows for GranuleRows<'_> {
 /// # Safety
 /// `fold` must be null or open, `rows` made for `spec`, and `released` a list of extents and its length.
 pub(crate) unsafe fn fold_rows(
-    fold: *mut c_void,
+    fold: CompactFold,
     (part_gen, granule, row0): (u64, u32, u32),
     rows: RowBufGuard,
     spec: &CSiftPartSpec,
@@ -89,11 +90,19 @@ pub(crate) unsafe fn fold_rows(
 ) -> Result<RowBufGuard, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
-        if fold.is_null() || rows.n == 0 {
+        if fold.is_none() || rows.n == 0 {
             return Ok(rows);
         }
         let mut folded = GranuleRows { buffer: rows, spec, rows: None };
-        sift_tbl_cd_fo_apply(fold.cast(), part_gen, granule, row0, &mut folded, released.0.cast(), released.1)?;
+        sift_tbl_cd_fo_apply(
+            fold.as_ptr().cast(),
+            part_gen,
+            granule,
+            row0,
+            &mut folded,
+            released.0.cast(),
+            released.1,
+        )?;
         match &folded.rows {
             Some(rows) => put_rows(rows, spec),
             None => Ok(folded.buffer),

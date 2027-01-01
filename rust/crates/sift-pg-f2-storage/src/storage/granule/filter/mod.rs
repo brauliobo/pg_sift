@@ -1,13 +1,13 @@
 pub mod eval;
 pub mod fsst;
-use super::dec::chunks::cc_blob_open_stack;
+use super::dec::chunks::{cc_blob_open_stack, open_alp_rd};
 use super::frame::{Frames, sift_rs_frames_int_filter};
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, GRANULE_FRAME_ROWS, SIFT_ENC_PART_DICT, SIFT_FSST_SLACK,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CAlpRd, CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle, CFsstPredCache, CR3ColDef,
+    CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle, CFsstPredCache, CR3ColDef,
     CR3DictPredCache, CStrMemo, FILTER_NONE, FILTER_NONNULL, FILTER_NOT_RANGE, FILTER_NOT_SET, FILTER_RANGE,
     FILTER_SET, FLOAT_BYTE_STREAM_SPLIT, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE,
     SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_NUM64, SIFT_CENC_RLE,
@@ -31,7 +31,6 @@ use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
 use crate::f2::storage::codec::cfilt::types::SiftCfResult;
 use crate::f2::storage::codec::core::sift_rs_cc_filter_live;
-use crate::f2::storage::codec::granule_float::{sift_rs_alp_rd_f8, sift_rs_alp_rd_open};
 use crate::f2::storage::common::{col_f8_key, corrupt_err, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free};
 use crate::f2::storage::granule::dec::{
     chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed, chunk_open_impl, run_in_arena,
@@ -398,13 +397,9 @@ unsafe fn float_dense(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nn = c.nnonnull as u32;
-        let alp_rd = c.enc == SIFT_CENC_ALP_RD;
-        let mut rd = CAlpRd::default();
+        let rd = (c.enc == SIFT_CENC_ALP_RD).then(|| open_alp_rd(c)).transpose()?;
         let bits = &mut dense[..(nn as usize).div_ceil(64)];
         bits.fill(0);
-        if alp_rd {
-            sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast())?;
-        }
         for base in (0..nn).step_by(GRANULE_FRAME_ROWS as usize) {
             let n = (nn - base).min(GRANULE_FRAME_ROWS);
             if !frame_is_live(live, base, nn) {
@@ -414,8 +409,8 @@ unsafe fn float_dense(
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_DECODED, 1);
             let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
-            if alp_rd {
-                sift_rs_alp_rd_f8((&raw const rd).cast(), base as i32, (base + n) as i32, f.as_mut_ptr())?;
+            if let Some(rd) = &rd {
+                rd.decode_range(base, &mut f[..n as usize])?;
             } else {
                 chunk_f8_impl(c, base as i32, (base + n) as i32, &mut f[..n as usize])?;
             }

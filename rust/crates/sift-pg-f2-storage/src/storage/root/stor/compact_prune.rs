@@ -43,7 +43,7 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
     row: c_int,
     ev: &mut sift_pg_core::sys::root::extent::SiftExtVec,
 ) -> Result<(), SiftError> {
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     let mut r = PartitionTier {
         partition: crate::host::input_ptr(rb),
         target: store.cast(),
@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
     released: &mut crate::storage::compact::Released<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let store = store_open_impl(rel.as_ptr())?;
+        let store = store_open_impl(rel)?;
         let host = (*store).host;
         if host.is_null() || (*host).release_wide_ref.is_none() {
             return Ok(());
@@ -118,7 +118,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
     dst: &mut CSiftCompactIn,
 ) -> Result<(), SiftError> {
     unsafe {
-        let store = store_open_impl(rel.as_ptr())?;
+        let store = store_open_impl(rel)?;
         let host = (*store).host;
         let mut icx = ptr::null_mut();
         let part = sift_compact_open_input(rel, &dst.d, part_id as u32, &mut icx);
@@ -173,7 +173,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_i
     let _vg = VacG(rel);
     let meta =
         sift_pg_base::guard::host_out(sift_f2_manifest::wire::SiftColMetaPageData::default(), |output, eb| unsafe {
-            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
     let (mut entries, _) =
         collect_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?;
@@ -244,7 +244,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_i
 pub unsafe fn sift_f2d_store_open_try<'a>(
     rel: &'a HostRel,
 ) -> Result<Option<&'a sift_pg_table::types::CSiftF2Store>, SiftError> {
-    store_open_impl(rel.as_ptr()).map(|p| unsafe { p.as_ref() })
+    store_open_impl(rel).map(|p| unsafe { p.as_ref() })
 }
 pub unsafe fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c: c_int) -> i16 {
     unsafe {

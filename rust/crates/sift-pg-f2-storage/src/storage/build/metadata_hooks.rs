@@ -77,16 +77,17 @@ pub unsafe fn sift_f2d_col_def_type(def: *const CColDef) -> c_int {
 }
 pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel.as_ptr())?;
+        let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
         if meta.common.format_minor < SIFT_F2_FMT_2_3 || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0 {
             sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
         }
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_meta_read_f2(rel: *mut HostRel) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
+pub unsafe fn sift_f2d_meta_read_f2(rel: Option<&HostRel>) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
     unsafe {
-        if !(crate::host::bindings().crt.sift_meta_is_f2)(rel) {
+        let Some(rel) = rel else { return Ok(None) };
+        if !(crate::host::bindings().crt.sift_meta_is_f2)(rel.as_ptr()) {
             return Ok(None);
         }
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
@@ -169,7 +170,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
         let store = sift_f2d_store_open_try(rel)?;
         let pin = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
             crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-                rel.as_ptr(),
+                rel,
                 store.map_or(ptr::null(), ptr::from_ref).cast_mut(),
                 desc,
                 part_id,

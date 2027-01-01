@@ -144,8 +144,8 @@ const _: () = assert!(core::mem::size_of::<CPointHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CPointCol>() == 32);
 use crate::storage::build::core::StreamWriter;
 #[inline]
-pub unsafe fn sift_r3_saux_meta_minor(rel: *mut HostRel) -> Result<u32, SiftError> {
-    let m = unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(&*rel)? };
+pub unsafe fn sift_r3_saux_meta_minor(rel: &HostRel) -> Result<u32, SiftError> {
+    let m = unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel)? };
     Ok(u32::from(m))
 }
 pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Result<(), SiftError> {
@@ -310,7 +310,7 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
         km_save_prev(w, &last)?;
         let rel = w.rel;
         if !rel.is_null() {
-            let minor = sift_r3_saux_meta_minor(rel.cast())?;
+            let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()))?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 let tcol = f.spec.time_cols[0] - 1;
                 let kslice = &key_cols[..ncols];
@@ -320,7 +320,7 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
                     0
                 });
                 sift_f2_marks_add_granule_sub(
-                    w.km_builder.cast::<crate::f2::storage::meta::key_marks::SiftKeyMarksBuilder>().as_mut(),
+                    w.km_builder.as_mut(),
                     &*spec_p.cast(),
                     kslice,
                     tcol,
@@ -329,7 +329,7 @@ pub(crate) fn sift_r3_stream_km_add(w: &mut StreamWriter<'_>, gcols: &[CColIn], 
                 );
             }
         }
-        sift_f2d_key_marks_add(w.km_builder, &first[..ncols], &last[..ncols]);
+        sift_f2d_key_marks_add(w.km_builder.as_mut(), &first[..ncols], &last[..ncols]);
         Ok(())
     }
 }

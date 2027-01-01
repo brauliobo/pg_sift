@@ -27,19 +27,14 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[inline]
-unsafe fn sift_part_dict_load(rel: *mut HostRel, part: *const CSiftPart, col: c_int, kind: c_int) -> *const CPartDict {
-    (unsafe { crate::host::sift_part_dict_load(rel, part, col, kind) }).cast()
+unsafe fn sift_part_dict_load(rel: &HostRel, part: *const CSiftPart, col: c_int, kind: c_int) -> *const CPartDict {
+    (unsafe { crate::host::sift_part_dict_load(rel.as_ptr(), part, col, kind) }).cast()
 }
 #[inline]
-unsafe fn sift_granule_open(
-    rel: *mut HostRel,
-    rec: *const c_char,
-    len: u32,
-    gd: *const CGranuleDesc,
-) -> CSiftGranuleView {
+unsafe fn sift_granule_open(rel: &HostRel, rec: *const c_char, len: u32, gd: *const CGranuleDesc) -> CSiftGranuleView {
     unsafe {
         {
-            let _r = crate::host::sift_granule_open(rel, rec, len, gd.cast());
+            let _r = crate::host::sift_granule_open(rel.as_ptr(), rec, len, gd.cast());
             core::ptr::read((&raw const _r))
         }
     }
@@ -103,7 +98,7 @@ unsafe fn build_point_rew_dicts(
                 pg_result(h.rel.as_ptr(), || sift_rs_hyb_pack_str_dict_flat(dict, &mut d.off, &mut d.bytes));
             } else if let Some(adopted) = dp.adopted(c) {
                 let kind = if adopted.zstd { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };
-                let s = sift_part_dict_load(h.rel.as_ptr(), h.in_parts[dom].part, c as c_int, c_int::from(kind));
+                let s = sift_part_dict_load(h.rel, h.in_parts[dom].part, c as c_int, c_int::from(kind));
                 if !s.is_null() {
                     let idx = (*ds).n as usize;
                     (*ds).n += 1;
@@ -137,7 +132,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                 let gr_rows = u32::from(og.gd.nrows);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
                 let mut v = if !og.rec.is_null() {
-                    let mut gv = sift_granule_open(hx.rel.as_ptr(), og.rec, og.gd.data_len, &og.gd);
+                    let mut gv = sift_granule_open(hx.rel, og.rec, og.gd.data_len, &og.gd);
                     gv.dicts = rew_dicts_p.cast();
                     gv
                 } else {

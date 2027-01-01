@@ -175,11 +175,14 @@ impl<'a> GranuleOffer<'a> {
     #[must_use]
     pub const unsafe fn with_source(
         mut self,
-        rel: *mut HostRel,
+        rel: Option<&HostRel>,
         part: *const CSiftPart,
         desc: &'a SiftPartDesc,
     ) -> Self {
-        self.0.rel = rel;
+        self.0.rel = match rel {
+            Some(r) => r.as_ptr(),
+            None => ::core::ptr::null_mut(),
+        };
         self.0.part = part;
         self.0.desc = ptr::from_ref(desc).cast();
         self

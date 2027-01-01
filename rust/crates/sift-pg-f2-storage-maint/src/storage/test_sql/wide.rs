@@ -245,7 +245,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let Some(gsec) = p.section(SEC_GRANULES) else {
                         continue;
                     };
-                    let (rec, gd) = part_read_granule_rs(rel.raw(), p.as_ptr(), pd.ngranules.saturating_sub(1))?;
+                    let (rec, gd) = part_read_granule_rs(rel.host(), p.as_ptr(), pd.ngranules.saturating_sub(1))?;
                     let tid_chunk: CChunkRef = ptr::read_unaligned(rec.byte_add(size_of::<CGranuleHeader>()).cast());
                     let rel_off = gd.data_off + u64::from(tid_chunk.off);
                     if corrupt_sec_offset(rel.host(), gsec, rel_off)? {
@@ -283,9 +283,9 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     } else {
                         let mut rhb = [0u8; size_of::<SiftRowPackHdr>()];
                         let mut ev2b = [0u8; size_of::<SiftRowPackBlockEntryV2>()];
-                        part_read_sec_bytes_rs(rel.raw(), p.as_ptr(), rsec.entry(), 0, &mut rhb)?;
+                        part_read_sec_bytes_rs(rel.host(), p.as_ptr(), rsec.entry(), 0, &mut rhb)?;
                         let rh = ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>());
-                        part_read_sec_bytes_rs(rel.raw(), p.as_ptr(), rsec.entry(), u64::from(rh.dir_off), &mut ev2b)?;
+                        part_read_sec_bytes_rs(rel.host(), p.as_ptr(), rsec.entry(), u64::from(rh.dir_off), &mut ev2b)?;
                         let ev2 = ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>());
                         u64::from(rh.data_off) + u64::from(ev2.base.off_qwords) * 8 + u64::from(ev2.base.comp_len / 2)
                     };

@@ -66,7 +66,7 @@ struct RewriteCounts {
 unsafe fn forget_file(rel: &HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
-        sift_f2_forget_file(rel.as_ptr());
+        sift_f2_forget_file(rel);
         sift_f2_gcache_forget(sloc);
         sift_col_delta_foreign_forget(sloc);
         sift_tbl_vm_recycle_drop_rel(&sloc);
@@ -99,8 +99,8 @@ pub unsafe fn am_set_new_filelocator_try(
     sift_xact_touch();
     let mut io = CSiftF2PgIo { cp0: ptr::from_ref(nl).cast(), a: pers as u8 as u32, ..Default::default() };
     c_op(1, &mut io)?;
-    unsafe { sift_r3_stage_flush_with_deletes(rel.as_ptr()) }?;
-    unsafe { sift_r3_stage_discard(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
+    unsafe { sift_r3_stage_discard(rel) }?;
     sift_fsm_cache_discard_rel(rel);
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
@@ -119,7 +119,7 @@ pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError>
     sift_tbl_rowlock_forget_rel(&sloc)?;
     c_op(3, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() })?;
     c_op(2, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() })?;
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     unsafe {
         sift_tbl_f2_tid_reset(&*store);
         sift_tbl_vm_lease_release(rel.as_ptr());
@@ -129,7 +129,7 @@ pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError>
 }
 pub unsafe fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_stage_flush_with_deletes(rel.as_ptr())?;
+        sift_r3_stage_flush_with_deletes(rel)?;
         forget_file(rel);
         c_op(5, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), cp0: ptr::from_ref(nl).cast(), ..Default::default() })?;
         Ok(())
@@ -175,7 +175,7 @@ fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
 fn rw_write_dels(r: &mut RewriteState<'_>) -> Result<(), SiftError> {
     unsafe {
         let rel = r.rel.as_ptr();
-        sift_r3_stage_flush(rel)?;
+        sift_r3_stage_flush(&*rel)?;
         sift_host::sort::sort_by(&mut r.dead[..], &mut |a, b| a.key.cmp(&b.key));
         let mut hi = r.dead[r.dead.len() - 1].key;
         increment_bound_key(&mut hi);
@@ -192,11 +192,11 @@ fn rw_write_dels(r: &mut RewriteState<'_>) -> Result<(), SiftError> {
             let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
             let next_lo = if m + 1 < mr.len() { mr[m + 1].key_lo.as_ptr() } else { ptr::null() };
             let _ok =
-                sift_l0_lock_range(rel, mr[m].part_id, mr[m].key_lo.as_ptr(), next_lo, ptr::from_mut(&mut e).cast());
+                sift_l0_lock_range(&*rel, mr[m].part_id, mr[m].key_lo.as_ptr(), next_lo, ptr::from_mut(&mut e).cast());
             let spec = ptr::from_ref(&r.store.spec);
-            let bsl = sift_del_route(rel, e.part_id, e.key_lo.as_ptr(), recs.as_ptr(), recs.len() as i32, spec);
+            let bsl = sift_del_route(&*rel, e.part_id, e.key_lo.as_ptr(), recs.as_ptr(), recs.len() as i32, spec);
             PartLock::Change.of(r.rel, e.part_id).release(LockMode::EXCLUSIVE);
-            sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
+            sift_del_route_finish(&*rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
             rest = &rest[split..];
         }
         r.counts.recently_dead += r.dead.len() as f64;
@@ -242,8 +242,8 @@ pub(super) fn scan_next_slot(sc: &sift_abi::HostScan, sl: &sift_abi::HostSlot) -
 fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts, SiftError> {
     unsafe {
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
-        let s_nt = store_open_impl(nt.as_ptr())?;
-        let s_ot = store_open_impl(ot.as_ptr())?;
+        let s_nt = store_open_impl(nt)?;
+        let s_ot = store_open_impl(ot)?;
         crate::leaf::ddl::ddl_adopt_layout_try(nt, &mut *s_nt, &*s_ot)?;
         let store = &*s_nt;
         crate::leaf::dml::bi_stage_bulk_try(nt, store)?;
@@ -343,8 +343,8 @@ fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts
         if !r.dead.is_empty() {
             rw_write_dels(&mut r)?;
         }
-        sift_r3_stage_flush_with_deletes(nt.as_ptr())?;
-        sift_r3_stage_discard(nt.as_ptr())?;
+        sift_r3_stage_flush_with_deletes(&*nt.as_ptr())?;
+        sift_r3_stage_discard(&*nt.as_ptr())?;
         Ok(r.counts)
     }
 }

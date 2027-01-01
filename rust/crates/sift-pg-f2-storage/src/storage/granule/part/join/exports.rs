@@ -4,7 +4,7 @@ use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
 pub unsafe fn sift_r3_part_write_joined(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
@@ -61,15 +61,14 @@ pub unsafe fn sift_r3_part_write_joined(
         for &p in &sources {
             let pg = p.ngranules();
             let ptix =
-                join_section(&*rel, p, SEC_TID_INDEX, (pg as u64) * core::mem::size_of::<CTidIndexEntry>() as u64)?
+                join_section(rel, p, SEC_TID_INDEX, (pg as u64) * core::mem::size_of::<CTidIndexEntry>() as u64)?
                     .as_ptr()
                     .cast::<CTidIndexEntry>();
-            let ptid_end = join_section(&*rel, p, SEC_TID_OFFSETS, (pg as u64) * 4)?.as_ptr().cast::<u32>();
-            let pz =
-                join_section(&*rel, p, SEC_ZONES, (nc as u64) * (pg as u64) * core::mem::size_of::<CZone>() as u64)?
-                    .as_ptr()
-                    .cast::<CZone>();
-            let pe_bytes = read_sec(&*rel, p, SEC_VARIANT_EXC)?;
+            let ptid_end = join_section(rel, p, SEC_TID_OFFSETS, (pg as u64) * 4)?.as_ptr().cast::<u32>();
+            let pz = join_section(rel, p, SEC_ZONES, (nc as u64) * (pg as u64) * core::mem::size_of::<CZone>() as u64)?
+                .as_ptr()
+                .cast::<CZone>();
+            let pe_bytes = read_sec(rel, p, SEC_VARIANT_EXC)?;
             let pe = pe_bytes.map_or(ptr::null(), |b| b.as_ptr().cast::<CVariantExcSummary>());
             let nexc = pe_bytes.map_or(0, |b| b.len() as u64 / core::mem::size_of::<CVariantExcSummary>() as u64);
             let pts = if has_tstride { Some(join_tstride(&*rel, p)?.as_ptr().cast::<c_char>()) } else { None };
@@ -168,7 +167,7 @@ pub unsafe fn sift_r3_part_write_joined(
             ),
         );
         let mut fill = JoinFill {
-            rel: &*rel,
+            rel: rel,
             src: &sources,
             first: &first,
             dir: opt_slice(dir, ng as usize),
@@ -226,7 +225,7 @@ pub unsafe fn sift_r3_part_write_joined(
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
             crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join(
-                &*rel,
+                rel,
                 src,
                 n,
                 dir,
@@ -252,7 +251,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut ext_flags = 0u8;
         if nrows <= u32::MAX as u64 && sources.iter().any(|&p| p.has(SEC_TID_HASH)) {
             let mut hlen = 0u64;
-            let hash = join_tid_hash(&*rel, &sources, fill.dir, nrows, &mut hlen)?;
+            let hash = join_tid_hash(rel, &sources, fill.dir, nrows, &mut hlen)?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
             sift_part_add_section(&mut secs, &mut nsec, CSecInput::optional(SEC_TID_HASH, hash.cast(), hlen));
         }
@@ -262,7 +261,7 @@ pub unsafe fn sift_r3_part_write_joined(
             }
         }
         if n == 1
-            && let Some(pt) = read_sec(&*rel, s0, SEC_POINT)?
+            && let Some(pt) = read_sec(rel, s0, SEC_POINT)?
         {
             sift_part_add_section(
                 &mut secs,
@@ -283,7 +282,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let src_refs: Vec<&sift_pg_col::host::types::CSiftPart> =
             sift_pg_base::guard::opt_slice(src, n.max(0) as usize).iter().map(|&p| &*p).collect();
         crate::f2::storage::part::marks::sift_rs_f2_marks_join(
-            &*rel,
+            rel,
             &src_refs,
             sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), secs.len()),
             &mut nsec,
@@ -300,7 +299,7 @@ pub unsafe fn sift_r3_part_write_joined(
             }
         }
         let skip_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_gpw_skip_join_try(rel, src.cast(), n, (&raw mut aux).cast(), &mut skipsec, output, eb)
+            sift_r3_gpw_skip_join_try(rel.as_ptr(), src.cast(), n, (&raw mut aux).cast(), &mut skipsec, output, eb)
         })?;
         if skip_ok {
             sift_aux_charge(Some(&mut aux), skipsec.len);
@@ -350,7 +349,7 @@ pub unsafe fn sift_r3_part_write_joined(
             ..CPartIn::default()
         };
         let mut d: CPartDesc = FromZeros::new_zeroed();
-        let res = crate::f2::storage::part::base::format_exports::sift_r3_part_write(&*rel, &pin).map(|desc| d = desc);
+        let res = crate::f2::storage::part::base::format_exports::sift_r3_part_write(rel, &pin).map(|desc| d = desc);
         fill.release();
         res?;
         let mut wb = fill.held_max + (SIFT_PAGE_PAYLOAD as u64);

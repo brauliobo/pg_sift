@@ -283,7 +283,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
             // SAFETY: the caller upholds the same contract.
             *section = guard(|| unsafe {
                 let entry = sift_part_section(part, SiftSectionTag::SecDerivedList as u16);
-                let list = sift_part_view_section(index, part, entry).cast::<c_char>();
+                let list = sift_part_view_section(&*index, part, entry).cast::<c_char>();
                 list.add((*stored.cubes()).sec_base as usize)
             })?;
         }

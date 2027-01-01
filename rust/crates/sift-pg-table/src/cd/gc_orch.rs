@@ -93,7 +93,8 @@ impl GcPassHost for GcHostCtx<'_> {
                 page: trail_page_cb,
                 skip: 0,
             };
-            g.parts = sift_manifest_read_parts(g.rel, ptr::from_ref(&g.e).cast(), &mut g.np).cast();
+            g.parts =
+                sift_manifest_read_parts(sift_pg_base::pg::held(g.rel), ptr::from_ref(&g.e).cast(), &mut g.np).cast();
             g.live = sift_col_delta_sorted_gens(
                 opt_slice(g.parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), g.np.max(0) as usize)
                     .iter()
@@ -339,7 +340,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             skip: 0,
         };
         let mut n = 0;
-        let parts = sift_manifest_read_parts(f.rel, f.pre_entry.cast(), &mut n);
+        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(f.rel), f.pre_entry.cast(), &mut n);
         f.pre_live = sift_col_delta_sorted_gens(
             opt_slice(parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), n.max(0) as usize).iter().map(|p| p.part_gen),
         );

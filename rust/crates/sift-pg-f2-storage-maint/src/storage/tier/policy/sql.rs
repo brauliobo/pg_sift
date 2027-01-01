@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
     endpoint: *const c_char,
 ) -> bool {
     unsafe {
-        run_pg_out(ptr::null_mut(), false, || {
+        run_pg_out(None, false, || {
             require_superuser("set a tier policy")?;
             let guard = open_f2_rel(relid, ACL_MAINTAIN, "sift.set_tier_policy()")?;
             let rel = guard.rel;
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
     }
 }
 pub unsafe extern "C" fn sift_rs_tier_sql_clear_policy(relid: u32) -> bool {
-    run_pg_out(ptr::null_mut(), false, || {
+    run_pg_out(None, false, || {
         require_superuser("clear a tier policy")?;
         let guard = open_f2_rel(relid, ACL_MAINTAIN, "sift.clear_tier_policy()")?;
         let (rel, mut old) = (guard.rel, CSiftTierPolicy::default());
@@ -279,21 +279,23 @@ fn set_ttl_flag(rel: *mut sift_abi::HostRel, on: bool) -> Result<(), SiftError> 
     tier_op(25, &mut op)
 }
 pub unsafe fn sift_ttl_rearm_rocompat(rel: *mut sift_abi::HostRel) -> bool {
-    run_pg_out(rel, false, || {
-        let mut pol = CSiftTtlPolicy::default();
-        let mut pop = CTierPgOp { rel, p0: (&raw mut pol).cast(), ..Default::default() };
-        tier_op(2, &mut pop)?;
-        if !pop.b1 {
-            return Ok(false);
-        }
-        let mut mo = CTierPgOp { rel, n0: 0, ..Default::default() };
-        tier_op(9, &mut mo)?;
-        if (mo.u2 & SIFT_ROCOMPAT_TTL) != 0 {
-            return Ok(false);
-        }
-        set_ttl_flag(rel, true)?;
-        Ok(true)
-    })
+    unsafe {
+        run_pg_out(rel.as_ref(), false, || {
+            let mut pol = CSiftTtlPolicy::default();
+            let mut pop = CTierPgOp { rel, p0: (&raw mut pol).cast(), ..Default::default() };
+            tier_op(2, &mut pop)?;
+            if !pop.b1 {
+                return Ok(false);
+            }
+            let mut mo = CTierPgOp { rel, n0: 0, ..Default::default() };
+            tier_op(9, &mut mo)?;
+            if (mo.u2 & SIFT_ROCOMPAT_TTL) != 0 {
+                return Ok(false);
+            }
+            set_ttl_flag(rel, true)?;
+            Ok(true)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
     relid: u32,
@@ -302,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
     retention: *const c_void,
 ) -> bool {
     unsafe {
-        run_pg_out(ptr::null_mut(), false, || {
+        run_pg_out(None, false, || {
             let mut pre = CTierPgOp { n0: 3, u0: u64::from(relid), ..Default::default() };
             tier_op(22, &mut pre)?;
             let guard = open_f2_rel(relid, SIFT_RETENTION_ACL, "sift.set_ttl()")?;
@@ -390,7 +392,7 @@ fn may_read_policy(relid: u32) -> bool {
     op.b0
 }
 pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_pg_sys::pg::ReturnSetInfo) {
-    run_pg(ptr::null_mut(), || {
+    run_pg(None, || {
         let mut all = CTierPgOp::default();
         tier_op(3, &mut all)?;
         let rows = unsafe {
@@ -454,7 +456,7 @@ fn open_test_target(relid: u32) -> Result<TierRelCloseGuard, SiftError> {
 }
 pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
     unsafe {
-        run_pg_out(ptr::null_mut(), 0, || {
+        run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
             let mut n = 0i32;
             let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
@@ -474,7 +476,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
 }
 pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 {
     unsafe {
-        run_pg_out(ptr::null_mut(), 0, || {
+        run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
             let mut n = 0i32;
             let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
@@ -526,7 +528,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
     }
 }
 pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64) -> i32 {
-    run_pg_out(ptr::null_mut(), 0, || {
+    run_pg_out(None, 0, || {
         let g = open_test_target(relid)?;
         let mut rref = SiftTierPartRefC::default();
         let mut pages = 0i32;
@@ -544,7 +546,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_point_pages(relid: u32, part_gen: u64
 }
 pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut c_char {
     unsafe {
-        run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
+        run_pg_out(None, ptr::null_mut(), || {
             let g = open_test_target(relid)?;
             let mut rref = SiftTierPartRefC::default();
             let mut fo = CTierPgOp {
@@ -573,7 +575,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -
     }
 }
 pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(offs: *const i64, lens: *const i64, n: c_int) -> *mut c_char {
-    run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
+    run_pg_out(None, ptr::null_mut(), || {
         let nu = n.max(0) as usize;
         let (os, ls) = unsafe { (crate::guard::opt_slice(offs, nu), crate::guard::opt_slice(lens, nu)) };
         let raw: Vec<SiftTierRawRangeC> =

@@ -479,10 +479,10 @@ pub(super) unsafe fn deltas_unread(
         let mut unread = false;
         crate::pg_try_fn(base.as_ptr().cast(), || {
             crate::scope::store::absorb::sift_rs_f2b_plan_deltas_unread(
-                base.as_ptr().cast(),
-                index.as_ptr(),
-                &*&raw const meta,
-                plan.cast(),
+                base,
+                index,
+                &meta,
+                &*plan.cast(),
                 min_absorb.into(),
                 &mut unread,
             )

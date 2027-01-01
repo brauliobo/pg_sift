@@ -486,7 +486,7 @@ pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let st = crate::host::sift_pend_del_stamp(rel.as_ptr(), part_id, head, 0);
+            let st = crate::host::sift_pend_del_stamp(rel, part_id, head, 0);
             sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),

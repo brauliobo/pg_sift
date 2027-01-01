@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_write_below(
-                Some(ix),
+                ix,
                 &*nx.cast(),
                 prev.cast::<SiftDerivedLedger>().as_ref(),
                 &mut *guard.cast(),
@@ -374,10 +374,8 @@ pub(crate) fn base_readiness(base: &HostRel, snap: &HostSnap) -> Result<i32, Sif
 pub(crate) fn request_scope_refresh(rel: &HostRel, urgent: bool) -> Result<bool, SiftError> {
     let tier = if urgent { 1 } else { 2 };
     // SAFETY: the relation is open.
-    guard(|| unsafe {
-        crate::host::sift_f2_maint_request_tier(rel.as_ptr(), SIFT_MK_SCOPE_REFRESH, tier, 0, ptr::null())
-    })
-    .map_err(Into::into)
+    guard(|| unsafe { crate::host::sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, tier, 0, ptr::null()) })
+        .map_err(Into::into)
 }
 /// As [`request_scope_refresh`], in the tier that the kind of work has.
 pub(crate) fn request_due_refresh(rel: &HostRel) -> Result<(), SiftError> {

@@ -8,7 +8,7 @@ pub unsafe fn dml_insert_spec_try(
     cid: u32,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel.as_ptr())?;
+    let s = store_open_impl(rel)?;
     let mut k = [0u8; SIFT_BOUND_BYTES];
     crate::leaf::ser_insert_check(rel)?;
     let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
@@ -23,12 +23,12 @@ pub unsafe fn dml_complete_spec_try(
     sl: &sift_abi::HostSlot,
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel.as_ptr())?;
+    let s = store_open_impl(rel)?;
     let t = sl.address().to_u64();
     let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
     if !ok {
         let mut ts = ptr::null_mut();
-        unsafe { sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
+        unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
         let (rid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
         if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
             sift_tbl_vm_orphan_note(rid);
@@ -43,7 +43,7 @@ pub unsafe fn dml_complete_spec_try(
         pgstat_count_delete(rel)?;
     } else {
         if nf {
-            unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+            unsafe { sift_r3_stage_flush(rel) }?;
             sift_tbl_rowlock_staged_flushed(rel, t)?;
         }
         if unsafe { sift_tbl_check_publication(rel.as_ptr()) } {
@@ -73,7 +73,7 @@ pub unsafe fn dml_tuple_delete_try(
     let (wait, mv) = flags;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 delete row")?;
-        let s = store_open_impl(rel.as_ptr())?;
+        let s = store_open_impl(rel)?;
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(s)
             .ok_or_else(|| SiftError::invariant("missing locked row store"))?;
         let blk = tid.block();
@@ -117,7 +117,7 @@ pub unsafe fn dml_tuple_delete_try(
                     sift_tbl_vm_clear(rel, blk);
                     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(pk))?;
                     let mut ts = ptr::null_mut();
-                    sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
+                    sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
                     let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
                     let by = stage_by(cur_x, cid)?;
                     if mv {
@@ -149,7 +149,7 @@ pub unsafe fn dml_tuple_update_try(
     let (tf, lm_p, ui_p) = out;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 update row")?;
-        let s = store_open_impl(rel.as_ptr())?;
+        let s = store_open_impl(rel)?;
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(s)
             .ok_or_else(|| SiftError::invariant("missing locked row store"))?;
         let blk = ot.block();
@@ -223,12 +223,7 @@ pub unsafe fn dml_tuple_update_try(
                     (*ptr::from_ref(&(*gb.pin).desc).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()).ext_flags;
                 if (ext_fl & SIFT_PART_EXT_SLAB) != 0 && loc.entry.l0_count < 6 {
                     sift_f2_gbuf_unhold(&*loc.gb.cast());
-                    sift_l0_slab_flush(
-                        rel.as_ptr(),
-                        loc.entry.part_id,
-                        loc.entry.key_lo.as_ptr(),
-                        ptr::from_ref(&(*s).spec),
-                    );
+                    sift_l0_slab_flush(rel, loc.entry.part_id, loc.entry.key_lo.as_ptr(), ptr::from_ref(&(*s).spec));
                     if let Some(found) = crate::leaf::cache::locate_cached(rel, store_ref, op)? {
                         loc = found;
                         hold_location(&loc)?;
@@ -269,13 +264,13 @@ pub unsafe fn dml_tuple_update_try(
                         let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
                         let np = dml_stage_ver(rel, &*s, sl, cur_x, cid, &mut nk_k)?;
                         let mut ts = ptr::null_mut();
-                        sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
+                        sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
                         let by_u = stage_by(cur_x, cid)?;
                         let by_0 = stage_by(cur_x, 0)?;
                         sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u)?;
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
                         crate::leaf::dml::dml_publish_staged_try(rel, &*s, np, &by_0, 0)?;
-                        let peek = sift_stage_peek(rel.as_ptr());
+                        let peek = sift_stage_peek(rel);
                         let bulk_rows = if peek.is_null() { 0 } else { (*peek).bulk_rows };
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
                             bi_stage_bulk_try(rel, &*s)?;

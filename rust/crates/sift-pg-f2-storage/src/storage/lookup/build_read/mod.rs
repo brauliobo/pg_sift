@@ -9,7 +9,7 @@ pub unsafe fn sift_derived_cache_probe(
 }
 #[inline]
 unsafe fn sift_host_lookup_begin_for_index(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     ncols: c_int,
     decl: *const c_void,
     view: *mut CDerivedListBuildView,
@@ -22,7 +22,7 @@ unsafe fn sift_host_lookup_begin_for_index(
 ) -> *mut sift_abi::HostLookupCache {
     unsafe {
         ((crate::host::bindings().preagg.sift_host_lookup_begin_for_index)(
-            index,
+            index.as_ptr(),
             ncols,
             decl,
             view,
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_derived_list_begin(
         let mut schema = ptr::null();
         let mut row_card = ptr::null_mut();
         let cache = sift_host_lookup_begin_for_index(
-            index,
+            sift_pg_base::pg::held(index),
             ncols,
             decl.cast(),
             view,

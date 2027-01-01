@@ -68,8 +68,8 @@ pub fn sift_r3_dv_meta_upgrade_v2(rel: &HostRel) -> Result<(), SiftError> {
 pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
     unsafe { DeleteMetadata::run_oid(3, 2, dv_blk).mode != 0 }
 }
-pub unsafe fn sift_r3_dv_fsm_alloc_meta(rel: *mut HostRel, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let (v, st) = unsafe { res_to_status(alloc_meta_page_top(&*rel), err) };
+pub unsafe fn sift_r3_dv_fsm_alloc_meta(rel: &HostRel, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
+    let (v, st) = unsafe { res_to_status(alloc_meta_page_top(rel), err) };
     if let Some(blk) = v {
         *out = blk;
     }
@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
 ) -> Result<(), SiftError> {
     unsafe {
         if op == 0 {
-            *out_ptr = store_open_impl(rel.as_ptr())?;
+            *out_ptr = store_open_impl(rel)?;
             return Ok(());
         }
         let mut r = WriteDeletes {

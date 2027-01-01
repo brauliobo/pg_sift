@@ -41,17 +41,17 @@ pub unsafe fn sift_l0_slab_flush_at(
     }
 }
 pub unsafe fn sift_l0_slab_flush(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const crate::abi::sift_types::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
+    unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
-pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
+pub unsafe fn sift_l0_slab_is_dir(rel: &sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |directory| {
-            *directory = SlabKind::of(&*rel, part_id as u32, blk)?.directory;
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |directory| {
+            *directory = SlabKind::of(rel, part_id as u32, blk)?.directory;
             Ok(())
         })
     }
@@ -77,17 +77,17 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
 /// # Safety
 /// `key_lo` points to a key and `key_hi` to one or nowhere, and `e` to room for an entry.
 pub unsafe fn sift_l0_lock_range(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
     e: *mut c_void,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |same| {
-            let lock = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |same| {
+            let lock = PartLock::Change.of(rel, part_id).hold(LockMode::EXCLUSIVE)?;
             let key_hi = key_hi.cast::<BoundBytes>().as_ref();
-            let (entry, is_same) = route_check_inner(&*rel, part_id, &*key_lo.cast(), key_hi)?;
+            let (entry, is_same) = route_check_inner(rel, part_id, &*key_lo.cast(), key_hi)?;
             e.cast::<sift_f2_manifest::SiftPartitionEntry>().write(entry);
             if is_same {
                 lock.keep();

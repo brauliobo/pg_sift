@@ -118,8 +118,7 @@ pub unsafe fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFil
     unsafe {
         pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
-            let st =
-                access::sift_cm_file_view(idx.as_ptr().cast(), ptr::from_ref(loc).cast_mut().cast(), &mut c_res, eb);
+            let st = access::sift_cm_file_view(idx.as_ptr().cast(), loc, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res.cast();
             }

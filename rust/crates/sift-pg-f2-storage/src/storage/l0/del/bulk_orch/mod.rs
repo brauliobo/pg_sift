@@ -85,7 +85,7 @@ pub(super) unsafe fn write_merged_dv(
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
         if *dv_gen_cur == *gen_end {
-            let g0 = sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), nwant as c_int)?;
+            let g0 = sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int)?;
             *dv_gen_cur = g0;
             *gen_end = g0 + nwant;
         }

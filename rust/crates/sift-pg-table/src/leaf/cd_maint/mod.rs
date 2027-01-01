@@ -384,7 +384,7 @@ pub unsafe fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, a
     unsafe { (*stage).flushing = true };
     let res = unsafe {
         sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
-            let st = store_open_impl(rel.as_ptr())?;
+            let st = store_open_impl(rel)?;
             let next = sift_f2d_read_next_fxid();
             sift_rs_col_delta_flush_stage_loop(rel.as_ptr(), st, txn.as_ptr(), &mut *stage, pr, next)
         })

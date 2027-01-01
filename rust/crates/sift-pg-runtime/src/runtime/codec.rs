@@ -19,8 +19,8 @@ use sift_pg_f2_storage::storage::codec::blob::{
     sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
 };
 use sift_pg_f2_storage::storage::codec::core::{
-    CSiftCcInfo, RsCcHandle, SiftRsCcEncodeArgs, sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel,
-    sift_rs_cc_encode, sift_rs_cc_filter_live,
+    CSiftCcInfo, RsCcHandle, sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_encode,
+    sift_rs_cc_filter_live,
 };
 use sift_pg_sys::pg::StringInfoData;
 const CC_UPGRADE_HINT: &CStr = c"Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing).";
@@ -288,9 +288,8 @@ unsafe fn cc_open_common(
         c.cast()
     }
 }
-pub unsafe fn sift_cc_rs_handle(c: *const c_void) -> *mut c_void {
-    let kept = unsafe { c.cast::<CSiftCc>().as_ref() }.and_then(|cc| cc.rs.as_deref());
-    kept.map_or(ptr::null_mut(), |handle| ptr::from_ref(handle).cast_mut().cast())
+pub unsafe fn sift_cc_rs_handle(c: Option<&SiftCc>) -> Option<&RsCcHandle> {
+    unsafe { (&*c?.as_ptr().cast::<CSiftCc>()).rs.as_deref() }
 }
 pub unsafe extern "C" fn sift_cc_open(mcxt: *mut HostMemCtx, blob: *const u8, len: usize, verify: bool) -> *mut c_void {
     unsafe { cc_open_common(mcxt, blob, len, verify, None) }
@@ -344,11 +343,30 @@ pub unsafe extern "C" fn sift_cc_encode(
     pol: *const SiftCcPolicy,
     info: *mut CSiftCcInfo,
 ) {
-    let args = SiftRsCcEncodeArgs { kind, keys, n, nulls, pol, info };
-    unsafe { append_or_raise(out, || sift_rs_cc_encode(args)) };
+    unsafe {
+        append_or_raise(out, || {
+            if n != 0 && keys.is_null() {
+                return Err(SiftError::invalid("sift_cc_encode: null keys pointer"));
+            }
+            let count = i32::try_from(n).map_err(|_| {
+                SiftError::limit(
+                    format!("too many rows for one column chunk: {n}"),
+                    "Split rows across multiple granules.",
+                )
+            })?;
+            let keys = sift_pg_base::view::slice_i32(keys, count);
+            let nulls =
+                (!nulls.is_null() && n != 0).then(|| sift_pg_base::view::slice_i32(nulls, n.div_ceil(64) as i32));
+            let (bytes, stats) = sift_rs_cc_encode(kind, keys, nulls, pol.as_ref())?;
+            if !info.is_null() {
+                info.write(stats);
+            }
+            Ok(bytes)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_decode(c: *const SiftCc, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode(h, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_head(c: *const SiftCc, w: u32, dst: *mut i64) {
     unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_head(w, dst)) }
@@ -360,12 +378,10 @@ pub unsafe extern "C" fn sift_cc_decode_f8(c: *const SiftCc, dst: *mut f64) {
     unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_f8(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_range(c: *const SiftCc, start: u32, n: u32, dst: *mut i64) {
-    unsafe {
-        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_range(ptr::from_ref(h).cast(), start, n, dst))
-    }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_range(h, start, n, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_sel(c: *const SiftCc, idx: *const u32, m: u32, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)) }
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_sel(h, idx, m, dst)) }
 }
 pub unsafe extern "C" fn sift_cc_get(c: *const SiftCc, row: u32) -> i64 {
     unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.get(row)) }
@@ -374,11 +390,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32(c: *const SiftCc, dst: *mut u32) -
     unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_off32(dst)) }
 }
 pub unsafe extern "C" fn sift_cc_filter(c: *const SiftCc, lo: i64, hi: i64, bits: *mut u64) {
-    unsafe {
-        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
-            sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, ptr::null(), bits)
-        })
-    };
+    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_filter_live(h, lo, hi, ptr::null(), bits)) };
 }
 pub unsafe extern "C" fn sift_cc_sum(c: *const SiftCc, bits: *const u64, sum: *mut i64) -> u64 {
     unsafe {

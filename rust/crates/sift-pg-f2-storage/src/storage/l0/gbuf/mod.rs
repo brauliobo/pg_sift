@@ -61,7 +61,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut pcopy = *part;
+        let mut pcopy = (*part).clone();
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::guard::run_ffi(err, || {
@@ -84,7 +84,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut pcopy = *part;
+        let mut pcopy = (*part).clone();
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::guard::run_ffi(err, || {

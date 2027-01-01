@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                             dirty.lookup_dirty = true;
                         } else {
                             let dlp = SiftDerivedListPart::stamped(
-                                index.as_ptr(),
+                                index,
                                 &lp.view.header,
                                 lp.view.where_str,
                                 Some(&ledger.certified_lookup),

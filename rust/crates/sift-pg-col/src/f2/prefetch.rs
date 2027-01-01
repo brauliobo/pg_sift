@@ -135,7 +135,7 @@ impl Prefetch<'_> {
             hdr_ranges[i] = CByteRange { off: gs_off + gd.data_off, len: hdrlen as u32, dst_off: (i * hdrlen) as u32 };
         }
         let mut hdrs = vec![0u8; ng * hdrlen];
-        let mut pcopy = *self.part;
+        let mut pcopy = self.part.clone();
         pcopy.read_page = ptr::null_mut();
         pcopy.read_page_mask = 0;
         let open = unsafe { OpenPart::borrow(ptr::from_ref(&pcopy))? };

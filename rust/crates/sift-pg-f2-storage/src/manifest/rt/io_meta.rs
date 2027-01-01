@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_ios_begin_range(
     expect_part_id: u32,
     mode: u32,
 ) {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let s = unsafe { &mut *ios };
         ios_reset_common(s, unsafe { &*rel }, expect_type, expect_gen, expect_part_id);
         s.extents = extents;
@@ -237,7 +237,7 @@ fn ios_next_inner(ios: &mut CSiftExtentReadStream, meta_out: Option<&mut CSiftIo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_next(ios: *mut CSiftExtentReadStream, meta: *mut CSiftIoBufMeta) -> i32 {
     let s = unsafe { &mut *ios };
-    pg_call_res(s.rel, || ios_next_inner(s, unsafe { meta.as_mut() }))
+    pg_call_res(unsafe { s.rel.as_ref() }, || ios_next_inner(s, unsafe { meta.as_mut() }))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
     expect_part_id: u32,
     mode: u32,
 ) {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let mut ios = <CSiftExtentReadStream as FromZeros>::new_zeroed();
         let (rel_ref, req_sl) = unsafe { (&*rel, opt_slice(reqs, nreqs as usize)) };
         ios_begin_reqs(&mut ios, rel_ref, req_sl, expect_type, expect_gen, expect_part_id, mode)?;
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_page_init_part(page: *mut u8, ptype: u32, generati
     }
 }
 pub unsafe extern "C" fn sift_blk_pin(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         if blk == INVALID_BLOCK_NUMBER {
             return Err(SiftError::corrupt_index(format!("A link names the invalid block number {blk}.")));
         }
@@ -323,24 +323,18 @@ pub(crate) fn blk_read_inner(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_read(rel: *mut sift_abi::HostRel, blk: u32, lockmode: c_int) -> i32 {
-    pg_call_res(rel, || blk_read_inner(unsafe { &*rel }, blk, lockmode))
+    pg_call_res(unsafe { rel.as_ref() }, || blk_read_inner(unsafe { &*rel }, blk, lockmode))
 }
 pub fn blk_new_inner(rel: &sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
     sift_f2r_pg_blk_new_raw_try(rel, blk)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_new(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
-    pg_call_res(rel, || blk_new_inner(unsafe { &*rel }, blk))
-}
-pub unsafe extern "C" fn sift_blk_covered(rel: *mut sift_abi::HostRel, blks: *const u32, n: c_int) -> bool {
-    pg_call_res(rel, || unsafe { blocks_exist(&*rel, opt_slice(blks, n.max(0) as usize)) })
+    pg_call_res(unsafe { rel.as_ref() }, || blk_new_inner(unsafe { &*rel }, blk))
 }
 /// Whether the file reaches as far as each of `blks`.
 pub(crate) fn blocks_exist(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<bool, SiftError> {
     blks.iter().max().map_or(Ok(true), |&last| Ok(last < rel_nblocks(rel)?))
-}
-pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *const u32, n: c_int) {
-    pg_call_res(rel, || unsafe { cover_blocks(&*rel, opt_slice(blks, n.max(0) as usize)) });
 }
 /// Extends the file as far as the last of `blks`.
 pub(crate) fn cover_blocks(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<(), SiftError> {
@@ -350,7 +344,7 @@ pub(crate) fn cover_blocks(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<(), 
     }
 }
 pub unsafe fn sift_blk_extend_logged(rel: &sift_abi::HostRel, nblocks: u32) {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         if rel_nblocks(rel)? >= nblocks {
             return Ok(());
         }
@@ -375,7 +369,7 @@ pub fn standby_recycled_inner(
     Ok(!sift_f2r_pg_recycled_failed_before(rel, blk, stamp))
 }
 pub unsafe fn sift_standby_recycled(rel: &sift_abi::HostRel, blk: u32, stamp: u64, snap_manifest_ver: u64) -> bool {
-    pg_call_res(rel.as_ptr(), || standby_recycled_inner(rel, blk, stamp, snap_manifest_ver))
+    pg_call_res(Some(rel), || standby_recycled_inner(rel, blk, stamp, snap_manifest_ver))
 }
 fn recycled_err(rel: &HostRel, blk: u32, ptype: u16, generation: u64, snap_manifest_ver: u64) -> SiftError {
     SiftError::host_sqlstate(
@@ -468,7 +462,9 @@ pub unsafe extern "C" fn sift_page_expect(
     part_id: u32,
 ) {
     let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
-    pg_call_res(rel, || page_expect_snap_inner(rel_ref, page_ref, blk, ptype as u16, generation, part_id, 0));
+    pg_call_res(unsafe { rel.as_ref() }, || {
+        page_expect_snap_inner(rel_ref, page_ref, blk, ptype as u16, generation, part_id, 0)
+    });
 }
 pub(crate) fn store_open_meta_inner<'a>(
     rel: &sift_abi::HostRel,
@@ -507,7 +503,7 @@ pub unsafe extern "C" fn sift_store_open_meta(
     for_write: bool,
 ) -> *const c_void {
     let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         store_open_meta_inner(rel_ref, page_ref, am, min_size, for_write).map(|hdr| hdr.as_ptr().cast())
     })
 }
@@ -546,7 +542,7 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<*mut u8, 
         nl.x.n = 0;
     }
     if nl.x.n == 0 {
-        unsafe { sift_f2_pg_xlog_start_try(nl.index, &mut nl.x) }?;
+        unsafe { sift_f2_pg_xlog_start_try(nl.index.as_ref(), &mut nl.x) }?;
     }
     let page = PgBuf::new_blk(unsafe { &*nl.index }, blk)?;
     let mut image = ptr::null_mut();
@@ -557,7 +553,7 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<*mut u8, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xlog_done(x: *mut CSiftXlog) {
     let xl = unsafe { &mut *x };
-    pg_call_res(xl.index, || xlog_done_inner(xl));
+    pg_call_res(unsafe { xl.index.as_ref() }, || xlog_done_inner(xl));
 }
 pub unsafe extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe { sift_f2r_pg_xlog_catch_rel(&mut *x, holdoff, extra) };
@@ -568,7 +564,7 @@ pub unsafe extern "C" fn sift_newlog_end(l: *mut CSiftNewPageLog) {
     if nl.x.n == 0 {
         return;
     }
-    pg_call_res(nl.index, || newlog_end_inner(nl));
+    pg_call_res(unsafe { nl.index.as_ref() }, || newlog_end_inner(nl));
 }
 /// Writes new pages in as few WAL records as hold them.
 pub(crate) fn sift_f2_pg_newlog_write(rel: &HostRel, blks: &[u32], images: &[u8]) -> Result<(), SiftError> {

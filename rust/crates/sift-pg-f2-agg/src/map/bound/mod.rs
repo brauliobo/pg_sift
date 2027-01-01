@@ -201,7 +201,7 @@ unsafe fn read_gran_rs(
             }
             let pb = &mr.pb;
             let rel = if !pb.stored.is_null() { (*pb.stored).index } else { o.rel() };
-            let section = PreaggSection::new(rel, pb.pp.cast());
+            let section = PreaggSection::new(sift_pg_base::pg::held(rel), &*pb.pp.cast());
             *gran_out = section.granule(pb.cube, map_stored_slot(pb.record.as_ref(), o.g()), true, None)?;
         }
         *old_cx_out = Some(guard);

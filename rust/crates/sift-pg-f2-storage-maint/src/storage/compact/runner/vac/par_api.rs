@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
     window_p: *mut CSiftMaintWindow,
 ) {
     unsafe {
-        crate::storage::compact::runner::pg_try::run_pg_call(rel, || {
+        crate::storage::compact::runner::pg_try::run_pg_call(rel.as_ref(), || {
             sift_f2v_visit(0);
             let queue = queue_p;
             let window = window_p;
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
 }
 pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool {
     unsafe {
-        run_pg_call_out(rel, false, || {
+        run_pg_call_out(&*rel, false, || {
             let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) = (0, 0, false, false, 0u32);
             sift_f2v_par_env(rel, &mut max_maint, &mut max_par, &mut blocked, &mut is_index, &mut relid);
             let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 1);

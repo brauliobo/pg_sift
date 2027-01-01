@@ -38,7 +38,6 @@ extern void (*const sift_vtbl_f2_storage_storage_root_scan[])(void);
 #include "utils/relcache.h"
 #include "core/f2/meta.h"
 #include "core/runtime.h"
-extern void sift_f2_connect_resolve(Relation heap, Relation index);
 extern void sift_f2_connect_build(Relation heap, Relation index);
 typedef struct F2RsNativeOrderColC
 {
@@ -60,7 +59,6 @@ typedef struct SiftPlanStream SiftPlanStream;
 typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntry *, const SiftPartTailView *, uint64, const SiftPartDesc *);
 extern Size sift_f2_plan_window(void);
 extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg);
-#define sift_f2_schema_hash_forget ((void (*)(Relation index)) sift_vtbl_f2_storage_host_pg[114])
 typedef struct SiftAuxPart
 {
 	uint32		ngranules;
@@ -104,7 +102,6 @@ typedef struct SiftHotWalk
 } SiftHotWalk;
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
-#define sift_heap_probe_ended ((bool (*)(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)) sift_vtbl_f2_storage_host_pg[170])
 extern uint32 sift_f2_spec_key_sig(const SiftPartSpec *spec);
 extern uint64 sift_f2_key_trusted_gen(Relation rel, uint32 sig);
 #define sift_f2_decode_view ((ColView (*)(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows)) sift_vtbl_f2_storage_host_pg[68])

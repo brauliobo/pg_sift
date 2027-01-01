@@ -415,7 +415,6 @@ StaticAssertDecl(offsetof(SiftExtentListPageData, ext) == 24, "SiftExtentListPag
 struct SiftUncommittedGuard;
 typedef struct SiftBulkRun SiftBulkRun;
 extern Oid	sift_bulk_run_set_building(Oid relid);
-extern bool sift_bulk_run_file_private(Relation rel);
 extern bool sift_bulk_run_eligible(Relation rel);
 extern SiftBulkRun *sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next);
 extern SiftBulkRun *sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next);
@@ -451,7 +450,7 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[317])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[170])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[7])
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 #define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[6])
@@ -552,9 +551,7 @@ extern void sift_vm_redo_test(XLogReaderState *r);
 #define SIFT_F2_PHASE_SCAN		11	/* scanning table */
 #define SIFT_F2_PHASE_TRACK		14	/* installing change tracking */
 #define sift_f2_ambuildphasename ((char *(*)(int64 phase)) sift_vtbl_f2_storage_host_pg[61])
-extern SiftF2Choices sift_f2_choices(Relation index);
 extern void sift_f2_progress_phase(int phase);
-extern void sift_f2_progress_heap(Relation heap);
 #ifdef SIFT_TESTING
 extern void sift_f2_build_add_derived_temp(uint64 bytes);
 #endif
@@ -565,7 +562,6 @@ typedef struct SiftF2RowTicker
 #define sift_f2_progress_rows_flush ((void (*)(SiftF2RowTicker *t)) sift_vtbl_f2_storage_host_pg[108])
 extern void sift_f2_progress_scopes(Relation heap, Relation index);
 extern void sift_f2_progress_scopes_done(Relation heap, Relation index);
-extern void sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows, SiftF2Choices choices);
 typedef struct SiftF2Trace
 {
 	Relation	index;
@@ -646,7 +642,6 @@ typedef struct SiftOwnerStats
 	uint64		peak;
 } SiftOwnerStats;
 extern SiftOwnerStats sift_owner_stats;
-#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[177])
 typedef struct SiftManifestBatch SiftManifestBatch;
 #define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[36])
 #define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[37])

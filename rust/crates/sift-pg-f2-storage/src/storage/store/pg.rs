@@ -130,7 +130,7 @@ pub(crate) unsafe fn pg_gbuf_ensure_chunks(
     unsafe {
         pg_try(move || {
             crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_ensure_chunks(
-                rel.as_ptr(),
+                rel,
                 gb,
                 chunks.as_ptr(),
                 chunks.len() as i32,
@@ -139,7 +139,6 @@ pub(crate) unsafe fn pg_gbuf_ensure_chunks(
     }
 }
 pub(crate) unsafe fn pg_gbuf_tids(gb: &mut CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
-    let gb = ptr::from_mut(gb).cast();
     unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_tids(gb)) }
 }
 pub(crate) unsafe fn pg_col_delta_granule(
@@ -211,9 +210,7 @@ pub(crate) unsafe fn pg_part_dict_load(
     let part = ptr::from_ref(part).cast_mut();
     // SAFETY: `rel` is open and caller supplies a live `part`.
     unsafe {
-        pg_try(move || {
-            crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load(rel.as_ptr(), part, col, kind).cast()
-        })
+        pg_try(move || crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load(rel, part, col, kind).cast())
     }
 }
 pub(crate) fn pg_decode_payloads(

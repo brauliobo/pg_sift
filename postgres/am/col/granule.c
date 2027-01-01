@@ -343,7 +343,6 @@ CmRangeAttribute sift_cm_range_attribute(void *p0, int64 i1) {
 	return result;
 }
 SiftStatus sift_cm_alloc_aligned(uint64 bytes, uint64 u1, void **result_out, SiftErrBuf *eb) { GRAN_TRY(eb, (*result_out = sift_alloc_aligned((size_t) bytes, (size_t) u1))); }
-SiftStatus sift_r3_alp_put_try(void *s, void *blob, void *vals, void *keys, int nn, uint32 npatch, SiftErrBuf *err) { GRAN_TRY(err, sift_alp_put(s, blob, vals, keys, (int) nn, (uint32) npatch)); }
 SiftStatus sift_r3_cc_open_rows_try(const uint8 *blob, size_t len, uint32 nrows, void **out_cc, SiftErrBuf *err) { GRAN_TRY(err, (*out_cc = sift_cc_open_rows(NULL, blob, (size_t) len, false, (uint32) nrows))); }
 SiftStatus sift_r3_ctest_make_try(void *def, void *p, void *out, SiftErrBuf *err) { GRAN_TRY(err, sift_ctest_make(def, NULL, p, out)); }
 SiftStatus sift_r3_ctype_is_c(uint32 collid, bool *out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_ctype_is_c((Oid) collid))); }
@@ -356,7 +355,7 @@ SiftStatus sift_r3_gpw_agg_totals_begin_try(int nc, void *cols, void **out, Sift
 SiftStatus sift_r3_gpw_agg_totals_finish_try(void *at, uint32 ng, uint64 *len_out, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_part_agg_totals_finish(at, (uint32) ng, len_out))); }
 SiftStatus sift_r3_gpw_buf_reserve_try(void *b, uint64 cap, SiftErrBuf *err) { GRAN_TRY(err, sift_part_buf_reserve(b, cap)); }
 SiftStatus sift_r3_gpw_col_stats_begin_try(uint16 nc, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_col_stats_begin((uint16) nc))); }
-SiftStatus sift_cm_gpw_col_stats_finish(void *p0, int64 i0, void *p1, int64 i1, void **out_p2, uint64 *out_u0, SiftErrBuf *eb) { GRAN_TRY(eb, (*out_p2 = sift_f2_col_stats_finish(p0, (int) i0, p1, (int) i1, out_u0))); }
+SiftStatus sift_cm_gpw_col_stats_finish(void *p0, int64 i0, const void *p1, int64 i1, void **out_p2, uint64 *out_u0, SiftErrBuf *eb) { GRAN_TRY(eb, (*out_p2 = sift_f2_col_stats_finish(p0, (int) i0, p1, (int) i1, out_u0))); }
 SiftStatus sift_r3_gpw_col_stats_granule_try(void *cs, int col_idx, void *col, int nv, uint32 nnull, void *cref, void *dict, SiftErrBuf *err) {
 	GRAN_TRY(err, sift_f2_col_stats_granule(cs, (int) col_idx, col, (int) nv, (uint32) nnull, cref, dict));
 }
@@ -755,7 +754,7 @@ SiftStatus sift_cm_shape_range_elem_oid(uint64 typid, uint64 *result_out, SiftEr
 							 ? tc->rngelemtype->type_id
 							 : InvalidOid);
 }
-SiftStatus sift_cm_types_datum_to_values(void *p0, void *p1, uint64 u0, int64 attlen, bool attbyval, SiftErrBuf *eb) {
+SiftStatus sift_cm_types_datum_to_values(const void *p0, void *p1, uint64 u0, int64 attlen, bool attbyval, SiftErrBuf *eb) {
 	CF_TRY(eb, const SiftColDef *def = p0;
 	SiftColValue *v = p1;
 	Datum d = (Datum) u0;
@@ -819,7 +818,7 @@ SiftStatus sift_cm_types_numeric_wide_key(uint64 value, int64 i1, int64 round, v
 		   (*result_out = DatumGetCString(
 				DirectFunctionCall1(numeric_out, flip7_num_past_keys(val) ? val : flip7_num_scaled((int) i1, val, (SiftColRound) round)))));
 }
-SiftStatus sift_cm_types_values_to_datum(void *p0, void *p1, void *cx, int64 typlen, uint64 *result_out, SiftErrBuf *eb) {
+SiftStatus sift_cm_types_values_to_datum(const void *p0, const void *p1, void *cx, int64 typlen, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, const SiftColDef *def = p0;
 		const SiftColValue *v = p1;

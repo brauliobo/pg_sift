@@ -50,7 +50,7 @@ impl<'a> FoldedDeltas<'a> {
         let known = lineage.event_folded_gs.cast_const();
         // SAFETY: the caller upholds the same contract.
         let states = unsafe {
-            GranuleStates::from_section(if known.is_null() { read_granule_states(base_rel, part)? } else { known })
+            GranuleStates::from_section(if known.is_null() { read_granule_states(&*base_rel, part)? } else { known })
         };
         Ok(states.map(|states| Self { index, att_bloom, states: Some(states) }))
     }
@@ -136,7 +136,7 @@ impl<'a> FoldedDeltas<'a> {
         // SAFETY: the caller has the index open.
         unsafe {
             let part = guard(|| sift_part_open_desc(self.index, &record.part, SIFT_DERIVED_PART_ID))?;
-            read_granule_states(self.index, part)
+            read_granule_states(sift_pg_base::pg::held(self.index), part)
         }
     }
 

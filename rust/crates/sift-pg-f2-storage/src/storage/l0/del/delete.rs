@@ -387,7 +387,7 @@ fn locate_ordered_impl(
 }
 
 pub unsafe fn sift_del_locate(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CGranuleDesc,
     p_3: *const CPendDelRec,
@@ -397,7 +397,9 @@ pub unsafe fn sift_del_locate(
     p_7: *const CDvImage,
     p_8: *const c_void,
 ) -> c_int {
-    unsafe { pg_result_out(p_0, 0, |out| sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)) }
+    unsafe {
+        pg_result_out(p_0.as_ptr(), 0, |out| sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out))
+    }
 }
 
 pub(crate) unsafe fn sift_r3_del_locate_with_cs(
@@ -434,7 +436,7 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
 }
 
 pub unsafe fn sift_r3_del_locate(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     recs: *const CPendDelRec,
@@ -448,7 +450,7 @@ pub unsafe fn sift_r3_del_locate(
     unsafe {
         let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
         (*marks_out, *out_n) = sift_r3_del_locate_with_cs(
-            &*rel,
+            rel,
             &*part,
             sift_pg_base::guard::opt_slice(dir, (*part).hdr().ngranules as usize),
             &cs,
@@ -463,7 +465,7 @@ pub unsafe fn sift_r3_del_locate(
 }
 
 pub unsafe fn sift_del_bulk_range(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const u8,
@@ -473,14 +475,14 @@ pub unsafe fn sift_del_bulk_range(
     p_7: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), 0, |out| {
             sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
 
 pub unsafe fn sift_r3_del_bulk_range(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -493,7 +495,7 @@ pub unsafe fn sift_r3_del_bulk_range(
     unsafe {
         let recs = sift_pg_base::guard::opt_slice(recs_in, n_in.max(0) as usize);
         *out_resolved = super::bulk_orch::del_bulk_range_orch(
-            &*rel,
+            rel,
             part_id,
             &*key_lo.cast(),
             key_hi.cast::<sift_f2_manifest::BoundBytes>().as_ref(),

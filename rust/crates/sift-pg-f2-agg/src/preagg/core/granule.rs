@@ -332,7 +332,11 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     if let Some(rr) = record.as_ref()
                         && (rr.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
                     {
-                        dict = dict.with_source((*pa).stored.index, (*pb_ptr).part.cast(), &rr.part);
+                        dict = dict.with_source(
+                            <*mut sift_abi::HostRel>::as_ref((*pa).stored.index),
+                            (*pb_ptr).part.cast(),
+                            &rr.part,
+                        );
                     }
                     (*pb_ptr).cube = best;
                     let _ = bind_cube(pa, o, cd, pp.sketches[best as usize].as_ptr(), allow_residual, pb_ptr)?;
@@ -478,10 +482,20 @@ unsafe fn read_and_fold_inner(
                 if (*pb.pp).wire_layout == SIFT_PAG_WIRE_SOA {
                     gran = read_soa_gran(pa, pb, &*o.rel(), o, o.g())?;
                 } else {
-                    gran = PreaggSection::new(o.rel(), pb.pp.cast()).granule(pb.cube, o.g(), true, None)?;
+                    gran = PreaggSection::new(sift_pg_base::pg::held(o.rel()), &*pb.pp.cast()).granule(
+                        pb.cube,
+                        o.g(),
+                        true,
+                        None,
+                    )?;
                 }
             } else {
-                gran = PreaggSection::new(o.rel(), pb.pp.cast()).granule(pb.cube, o.g(), false, None)?;
+                gran = PreaggSection::new(sift_pg_base::pg::held(o.rel()), &*pb.pp.cast()).granule(
+                    pb.cube,
+                    o.g(),
+                    false,
+                    None,
+                )?;
             }
             let par_view = crate::views::ParView::from_ref(par);
             if gran.pruned_all {
@@ -645,6 +659,6 @@ pub(super) unsafe fn read_soa_gran(
         let mut rspec: SiftPreaggReadSpec = FromZeros::new_zeroed();
         let mut rscratch = SoaReadSpecScratch::default();
         sift_agg_preagg_build_read_spec(pa.cast(), ptr::from_ref(pb).cast(), o, true, &mut rspec, &mut rscratch);
-        PreaggSection::new(rel.as_ptr(), pb.pp.cast()).granule(pb.cube, g, true, Some(&rspec))
+        PreaggSection::new(rel, &*pb.pp.cast()).granule(pb.cube, g, true, Some(&rspec))
     }
 }

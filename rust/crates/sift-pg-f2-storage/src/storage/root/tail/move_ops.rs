@@ -33,12 +33,12 @@ use sift_pg_base::zero::FromZeros;
 struct MetaMoveGuard(*mut HostRel);
 impl MetaMoveGuard {
     fn set(rel: &HostRel) -> Self {
-        Self(sift_fsm_meta_move_set(rel.as_ptr()))
+        Self(sift_fsm_meta_move_set(Some(rel)))
     }
 }
 impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
-        sift_fsm_meta_move_set(self.0);
+        sift_fsm_meta_move_set(unsafe { self.0.as_ref() });
     }
 }
 struct TailDvMove {

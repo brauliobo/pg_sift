@@ -11,7 +11,7 @@ unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, header_blk: u32, part_gen:
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
-    unsafe { crate::host::f2t_dir_rows(rel, part.cast()) }
+    unsafe { crate::host::f2t_dir_rows(&*rel, part.cast()) }
 }
 use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;

@@ -1,18 +1,10 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf};
 use crate::f2::storage::meta::key_marks::SiftKeyMarksBuilder;
 pub use crate::pg::externs::sift_r3_host_read_next_fxid;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
+pub use sift_pg_base::hash::{hash_bytes as sift_f2d_hash_bytes_u32, hash_bytes_seeded as sift_f2d_hash_bytes_ext};
 #[inline]
 pub fn sift_f2d_read_next_fxid() -> u64 {
     sift_pg_base::pg::xact::next_full_xid()
-}
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
-#[inline]
-pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
-    unsafe { hash_bytes_seeded(opt_slice(data, len.max(0) as usize), seed) }
 }
 pub use crate::f2::storage::part::base::api::sift_part_section as sift_f2d_part_section;
 pub use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_f2d_part_read_sec_try;
@@ -22,6 +14,9 @@ pub use crate::host::sift_colz_available as sift_f2d_colz_available;
 pub use crate::host::sift_colz_bound as sift_f2d_colz_bound;
 pub use crate::host::sift_colz_compress;
 pub use crate::host::sift_colz_decompress;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 pub fn sift_f2d_limit_skip_off_max() -> u64 {
     crate::c::limit_of(c"skip_off_max", i64::from(u32::MAX)) as u64
@@ -78,36 +73,18 @@ pub(crate) use crate::pg::externs::sift_r3_host_now_us;
 pub unsafe fn sift_f2d_key_marks_begin(
     spec: *const crate::f2::storage::part::marks::CKeySpec,
     exact: bool,
-) -> *mut c_void {
-    unsafe { crate::f2::storage::meta::key_marks::sift_key_marks_begin(spec.cast(), exact).cast() }
-}
-#[inline]
-pub unsafe fn sift_f2d_key_marks_enable_subgran(b: *mut c_void, time_col: u16) {
-    unsafe {
-        crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
-            b.cast::<SiftKeyMarksBuilder>().as_mut(),
-            time_col,
-        )
-    };
-}
-#[inline]
-pub unsafe fn sift_f2d_key_marks_cap_subgran(b: *mut c_void, max_sub_bytes: u64) {
-    unsafe {
-        crate::f2::storage::meta::key_marks::sift_key_marks_cap_subgran(
-            b.cast::<SiftKeyMarksBuilder>().as_mut(),
-            max_sub_bytes,
-        )
-    };
+) -> *mut SiftKeyMarksBuilder {
+    unsafe { crate::f2::storage::meta::key_marks::sift_key_marks_begin(spec.cast(), exact) }
 }
 #[inline]
 pub unsafe fn sift_f2d_key_marks_add(
-    b: *mut c_void,
+    b: Option<&mut SiftKeyMarksBuilder>,
     first: &[crate::f2::storage::part::marks::CKeyVal],
     last: &[crate::f2::storage::part::marks::CKeyVal],
 ) {
     unsafe {
         crate::f2::storage::meta::key_marks::sift_key_marks_add(
-            b.cast::<SiftKeyMarksBuilder>().as_mut(),
+            b,
             sift_pg_base::guard::opt_slice(first.as_ptr().cast(), first.len()),
             sift_pg_base::guard::opt_slice(last.as_ptr().cast(), last.len()),
         )
@@ -151,44 +128,16 @@ pub unsafe fn sift_f2d_spec_int_keys(spec: *const sift_abi::handles::SiftAggSpec
     unsafe { crate::f2::storage::l0::rowbuf::spec_int_keys(&*spec.cast()) }
 }
 #[inline]
-pub unsafe fn sift_f2d_col_stats_ndv(b: *mut c_void, c: c_int) -> *mut c_void {
-    unsafe {
-        crate::f2::storage::meta::stats::sift_col_stats_ndv(
-            b.cast::<crate::storage::meta::stats::SiftColStatsBuilder>().as_mut(),
-            c,
-        )
-        .map_or(core::ptr::null_mut(), |v| core::ptr::from_mut(v).cast())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_ndv_add_bytes(ndv: *mut c_void, p: *const u8, len: u32) {
+pub unsafe fn sift_f2d_ndv_add_bytes(
+    ndv: Option<&mut crate::storage::meta::stats::SiftNdvSketch>,
+    p: *const u8,
+    len: u32,
+) {
     if len > 0 && p.is_null() {
         return;
     }
     unsafe {
-        crate::f2::storage::meta::stats::sift_ndv_add_bytes(
-            ndv.cast::<crate::storage::meta::stats::SiftNdvSketch>().as_mut(),
-            sift_pg_base::guard::opt_slice(p.cast(), len as usize),
-        )
-    };
-}
-#[inline]
-pub unsafe fn sift_f2d_ndv_add_i64(ndv: *mut c_void, v: i64) {
-    unsafe {
-        crate::f2::storage::meta::stats::sift_ndv_add_i64(
-            ndv.cast::<crate::storage::meta::stats::SiftNdvSketch>().as_mut(),
-            v,
-        )
-    };
-}
-#[inline]
-pub unsafe fn sift_f2d_col_stats_set_ndv_exact(b: *mut c_void, c: c_int, n: u32) {
-    unsafe {
-        crate::f2::storage::meta::stats::sift_col_stats_set_ndv_exact(
-            b.cast::<crate::storage::meta::stats::SiftColStatsBuilder>().as_mut(),
-            c,
-            n,
-        )
+        crate::f2::storage::meta::stats::sift_ndv_add_bytes(ndv, sift_pg_base::guard::opt_slice(p.cast(), len as usize))
     };
 }
 pub(crate) use crate::f2::storage::granule::part::sift_part_add_section;
@@ -227,10 +176,6 @@ pub fn sift_f2d_granule_rows() -> u64 {
     crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows() as u64
 }
 #[inline]
-pub unsafe fn sift_f2d_hash_bytes_u32(data: *const u8, len: c_int) -> u32 {
-    unsafe { hash_bytes(opt_slice(data, len.max(0) as usize)) }
-}
-#[inline]
 pub unsafe fn sift_f2d_pend_del_read_live_try(
     rel: &HostRel,
     part_id: u64,
@@ -243,7 +188,7 @@ pub unsafe fn sift_f2d_pend_del_read_live_try(
     let mut r = ptr::null_mut();
     let st = unsafe {
         crate::f2::storage::l0::del::pend::sift_r3_pend_del_read_chain(
-            rel.as_ptr(),
+            rel,
             part_id,
             pd_head,
             &mut s,

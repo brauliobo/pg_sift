@@ -577,7 +577,8 @@ pub(super) unsafe fn fold_derived(
             if !need_live && (*pb.pp).wire_layout == SIFT_PAG_WIRE_SOA {
                 gran = read_soa_gran(pa, pb, &*pb.rel, &bound, g)?;
             } else {
-                gran = PreaggSection::new(pb.rel, pb.pp.cast()).granule(pb.cube, g, false, None)?;
+                gran = PreaggSection::new(sift_pg_base::pg::held(pb.rel), &*pb.pp.cast())
+                    .granule(pb.cube, g, false, None)?;
             }
             if !need_live && parts.is_null() && offer_view.gd().is_some() && par.stored.live && offer_view.has_patch() {
                 cost.ignored += count_unrelated_patch_rows(or.patch_ptr());

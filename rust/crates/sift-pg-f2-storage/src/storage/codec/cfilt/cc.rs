@@ -15,7 +15,7 @@ fn fill_ones(dst: &mut [u64], n: u32) {
     dst[i..].fill(0);
 }
 pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
-    rs_cc: *const RsCcHandle,
+    rs_cc: Option<&RsCcHandle>,
     t: *const SiftCfTest,
     live: *const u64,
     dense: *mut u64,
@@ -24,11 +24,10 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(handled_out, false);
-        if rs_cc.is_null() || t.is_null() {
+        let (Some(handle), Some(test)) = (rs_cc, t.as_ref()) else {
             return Err(corrupt_data("null cfilt chunk or test"));
-        }
-        let handle = &*rs_cc.cast::<RsCcHandle>();
-        let test = test_to_rust(&*t);
+        };
+        let test = test_to_rust(test);
         let n = handle.chunk.nrows();
         let tag = handle.chunk.tag() as u8;
         *tag_out = tag;

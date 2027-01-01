@@ -91,7 +91,11 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             horizon_active: true,
             active: true,
         };
-        { crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel.cast()) }?;
+        {
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(sift_pg_base::pg::held(
+                irel.cast::<sift_abi::HostRel>(),
+            ))
+        }?;
         let mut witness = 0u32;
         let mut own_trig = 0u32;
         let mut seal = false;

@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
             }
         }
         crate::preagg::derived_ledger_api::dir::sift_derived_ledger_write_below(
-            index.cast::<sift_abi::HostRel>().as_ref(),
+            &*index,
             next,
             Some(previous),
             guard,
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
                 c"A lookup routing directory part has no routing section.".as_ptr(),
             );
         }
-        *data_out = sift_part_view_section(index.as_ptr(), part, rsec);
+        *data_out = sift_part_view_section(index, part, rsec);
         *len_out = sift_part_section_length(index, &*part, (*rsec).tag);
     }
 }

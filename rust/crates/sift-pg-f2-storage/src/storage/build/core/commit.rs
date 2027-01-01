@@ -1,7 +1,7 @@
 //! The commit of the parts that a staged build wrote, and the summaries that are written along with them.
 
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_host::SiftError;
@@ -24,14 +24,14 @@ use crate::f2::storage::codec::p1::CBuildSharedCodecs;
 
 sift_pg_base::pg_backend_local! {
     /// The summaries that this worker has joined, for an exit that ends no build.
-    static ATTACHED: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static ATTACHED: Cell<*mut sift_abi::handles::SiftF2ScopeFuse> = const { Cell::new(ptr::null_mut()) };
 }
 
 unsafe extern "C-unwind" fn leave_attached(_code: c_int, _arg: pg::Datum) {
     let fuse = ATTACHED.replace(ptr::null_mut());
     if !fuse.is_null() {
         // SAFETY: the build that joined them did not end.
-        unsafe { pg_global::result(|| sift_r3_bs_fuse_end_try(fuse, true)) };
+        unsafe { pg_global::result(|| sift_r3_bs_fuse_end_try(&*fuse, true)) };
     }
 }
 
@@ -42,7 +42,7 @@ impl Build {
         // SAFETY: the fuse is null or live.
         unsafe {
             if !self.fuse.is_null() {
-                sift_r3_bs_fuse_part_try(self.fuse, range as c_int, id, desc)?;
+                sift_r3_bs_fuse_part_try(&*self.fuse, range as c_int, id, desc)?;
             }
             if let Some(outs) = &mut self.outs {
                 outs.record(range, desc, ended)?;
@@ -95,7 +95,7 @@ impl Build {
             if let Ok(parts) = outs.parts(at) {
                 // SAFETY: the index is open, and nobody else knows the parts.
                 unsafe {
-                    part_stream_release_parts_impl(self.index, range.id, parts.as_ptr(), parts.len() as c_int);
+                    part_stream_release_parts_impl(&*self.index, range.id, parts.as_ptr(), parts.len() as c_int);
                 }
             }
             // The error that ended the build is the one to report.
@@ -126,20 +126,26 @@ impl Build {
     ) -> Result<(), SiftError> {
         // SAFETY: the fuse is live, and the caller promises the rest.
         unsafe {
-            if !self.fuse.is_null() && !sift_r3_bs_fuse_decide_try(self.fuse, codecs.cast(), participants)? {
+            if !self.fuse.is_null() && !sift_r3_bs_fuse_decide_try(&*self.fuse, codecs.as_ref(), participants)? {
                 self.fuse_end(false)?;
             }
         }
         Ok(())
     }
 
-    /// Joins the summaries of the leader at `at`.
+    /// Joins the summaries of the leader in `area`.
     ///
     /// # Safety
-    /// `at` and `files` must be those that the leader shares.
-    pub unsafe fn fuse_attach(&mut self, at: *mut c_void, files: *mut c_void, who: c_int) -> Result<(), SiftError> {
+    /// `chunk` in `area` and `files` must be those that the leader shares.
+    pub unsafe fn fuse_attach(
+        &mut self,
+        area: super::staging::SharedArea,
+        chunk: u64,
+        files: &core::cell::UnsafeCell<pg::SharedFileSet>,
+        who: c_int,
+    ) -> Result<(), SiftError> {
         // SAFETY: the caller promises it, and the relations are open.
-        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(&*self.heap, &*self.index, at, files, who)? };
+        self.fuse = unsafe { sift_r3_bs_fuse_attach_try(&*self.heap, &*self.index, area, chunk, files, who)? };
         ATTACHED.set(self.fuse);
         // SAFETY: the callback only ends summaries that are still attached.
         guard(|| unsafe { pg::before_shmem_exit(Some(leave_attached), pg::Datum::default()) })?;
@@ -149,7 +155,7 @@ impl Build {
     /// Writes what the summaries still hold of the parts merged here.
     pub fn fuse_flush(&mut self) -> Result<(), SiftError> {
         // SAFETY: the fuse is live.
-        if self.fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_flush_try(self.fuse) } }
+        if self.fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_flush_try(&*self.fuse) } }
     }
 
     /// Publishes the summaries.
@@ -159,7 +165,7 @@ impl Build {
         }
         let state = if is_concurrent { SIFT_SCOPEREF_PREBUILT } else { SIFT_SCOPEREF_ACTIVE };
         // SAFETY: the fuse is live.
-        self.scopes_fused = unsafe { sift_r3_bs_fuse_finish_try(self.fuse, state as c_int)? };
+        self.scopes_fused = unsafe { sift_r3_bs_fuse_finish_try(&*self.fuse, state as c_int)? };
         self.fuse_end(false)
     }
 
@@ -167,7 +173,7 @@ impl Build {
         let fuse = core::mem::replace(&mut self.fuse, ptr::null_mut());
         ATTACHED.set(ptr::null_mut());
         // SAFETY: the fuse is live, and is not used again.
-        if fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_end_try(fuse, unwind) } }
+        if fuse.is_null() { Ok(()) } else { unsafe { sift_r3_bs_fuse_end_try(&*fuse, unwind) } }
     }
 
     /// Lets go of what the build shares with others.

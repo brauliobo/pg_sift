@@ -459,7 +459,7 @@ pub(crate) unsafe fn derived_ledger_write_cost(index: &sift_abi::HostRel, previo
     }
 }
 pub(crate) unsafe fn sift_derived_ledger_write_below(
-    index: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_derived_ledger_write_below(
             && ledger.header.total_linked_rows == prev.header.total_linked_rows
             && ledger.header.total_derived_bytes == prev.header.total_derived_bytes
         {
-            reuse_syn = crate::pg_result_val(index, || ledgers_equal(ledger, prev, true));
+            reuse_syn = crate::pg_result_val(Some(index), || ledgers_equal(ledger, prev, true));
         }
         sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
     }
@@ -485,15 +485,7 @@ pub unsafe extern "C" fn sift_derived_ledger_write(
     previous: *const SiftDerivedLedger,
     parts: &mut UncommittedGuard,
 ) {
-    unsafe {
-        sift_derived_ledger_write_below(
-            index.cast::<sift_abi::HostRel>().as_ref(),
-            &*ledger,
-            previous.as_ref(),
-            parts,
-            INVALID_BLOCK_NUMBER,
-        )
-    };
+    unsafe { sift_derived_ledger_write_below(&*index, &*ledger, previous.as_ref(), parts, INVALID_BLOCK_NUMBER) };
 }
 pub(crate) unsafe fn sift_derived_dir_write(
     index: *mut sift_abi::HostRel,

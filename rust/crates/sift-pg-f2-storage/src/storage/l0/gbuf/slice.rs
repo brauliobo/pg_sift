@@ -213,11 +213,11 @@ fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_int]) -> Res
         Ok(bytes_read)
     }
 }
-pub unsafe fn sift_f2_gbuf_ensure_chunks(p_0: *mut HostRel, p_1: *mut c_void, p_2: *const c_int, p_3: c_int) -> u64 {
+pub unsafe fn sift_f2_gbuf_ensure_chunks(p_0: &HostRel, p_1: *mut c_void, p_2: *const c_int, p_3: c_int) -> u64 {
     unsafe {
-        pg_result_out(p_0, 0, |out| {
+        pg_result_out(p_0.as_ptr(), 0, |out| {
             *out = ensure_chunks(
-                &*p_0,
+                p_0,
                 &*p_1.cast::<CSiftF2GranuleBuf>(),
                 sift_pg_base::guard::opt_slice(p_2, p_3.max(0) as usize),
             )?;
@@ -225,19 +225,19 @@ pub unsafe fn sift_f2_gbuf_ensure_chunks(p_0: *mut HostRel, p_1: *mut c_void, p_
         })
     }
 }
-pub unsafe fn sift_f2_gbuf_load_maint(rel: *mut HostRel, gb_p: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_f2_gbuf_load_maint(rel: &HostRel, gb_p: *mut c_void) -> *mut c_void {
     unsafe {
-        pg_result(rel, || {
+        pg_result(rel.as_ptr(), || {
             let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
             gb.maint_io.set(true);
             let chunks: Vec<c_int> = (0..gb.nchunks.get() as c_int).collect();
-            ensure_chunks(&*rel, gb, &chunks).map(|_| ())
+            ensure_chunks(rel, gb, &chunks).map(|_| ())
         })
     };
     gb_p
 }
-pub unsafe fn sift_f2_gbuf_init_sliced(p_0: *mut HostRel, p_1: *mut c_void, p_2: *const bool, p_3: bool) {
-    unsafe { pg_result(p_0, || init_sliced(&*p_0, p_1.cast(), p_2, p_3)) };
+pub unsafe fn sift_f2_gbuf_init_sliced(p_0: &HostRel, p_1: *mut c_void, p_2: *const bool, p_3: bool) {
+    unsafe { pg_result(p_0.as_ptr(), || init_sliced(p_0, p_1.cast(), p_2, p_3)) };
 }
 unsafe fn init_sliced(
     rel: &HostRel,

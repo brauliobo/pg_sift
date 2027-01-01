@@ -70,7 +70,7 @@ fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> R
         corrupt_pin_byte(pin, page_off)
     }
 }
-fn corrupt_chunk_byte(rel: *mut HostRel, part: *const CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
+fn corrupt_chunk_byte(rel: &HostRel, part: *const CSiftPart, col: i32, off: u32) -> Result<String, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
         let cref = ptr::read_unaligned(
@@ -84,7 +84,7 @@ fn corrupt_chunk_byte(rel: *mut HostRel, part: *const CSiftPart, col: i32, off: 
         let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
             return Err(err_msg("missing SEC_GRANULES"));
         };
-        corrupt_stream_byte(rel, part, gs.off + gd.data_off + u64::from(cref.off) + u64::from(off))?;
+        corrupt_stream_byte(rel.as_ptr(), part, gs.off + gd.data_off + u64::from(cref.off) + u64::from(off))?;
         Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
     }
 }
@@ -119,9 +119,9 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
     .run()?;
     Ok(ledger)
 }
-fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
-    let ledger = derived_ledger_read_rs(rel)?;
-    let pid = derived_part_id(rel)?;
+fn first_derived_part(rel: &HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
+    let ledger = derived_ledger_read_rs(rel.as_ptr())?;
+    let pid = derived_part_id(rel.as_ptr())?;
     for rec in &ledger.records[..] {
         if rec.part.part_gen == 0 {
             continue;
@@ -133,9 +133,9 @@ fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSift
     }
     Err(err_msg(if want_delvec { "the relation has no deletion vector" } else { "the relation has no derived part" }))
 }
-fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
-    let meta = col_meta_read(rel)?;
-    for r in read_scope_refs(rel, &meta)? {
+fn first_scope_part(rel: &HostRel) -> Result<*mut CSiftPart, SiftError> {
+    let meta = col_meta_read(rel.as_ptr())?;
+    for r in read_scope_refs(rel.as_ptr(), &meta)? {
         if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
             return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
         }
@@ -162,7 +162,7 @@ unsafe extern "C" fn first_wide_block_cb(
     }
     false
 }
-fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
+fn first_wide_block(part: *const CSiftPart, rel: &HostRel) -> Result<u32, SiftError> {
     unsafe {
         let (rec, gd, v) = open_part_granule_rs(rel, part, 0)?;
         let nchunks = i32::from((&*v.hdr).nchunks);
@@ -190,14 +190,14 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let what = match target {
         0 => {
             let (_, _, p) = first_part(&rel)?;
-            corrupt_chunk_byte(rel.raw(), p, col, off as u32)?
+            corrupt_chunk_byte(rel.host(), p, col, off as u32)?
         }
         1 => {
-            let p = first_derived_part(rel.raw(), false)?;
-            corrupt_chunk_byte(rel.raw(), p, col, off as u32)?
+            let p = first_derived_part(rel.host(), false)?;
+            corrupt_chunk_byte(rel.host(), p, col, off as u32)?
         }
         2 => {
-            let p = first_scope_part(rel.raw())?;
+            let p = first_scope_part(rel.host())?;
             let sec = part_section_rs(p, SEC_SCOPE_HDR)
                 .or_else(|| part_section_rs(p, SEC_SCOPE_ROOT))
                 .ok_or_else(|| err_msg("missing scope section"))?;
@@ -206,7 +206,7 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         }
         3 => {
             let (_, _, p) = first_part(&rel)?;
-            let blk = first_wide_block(p, rel.raw())?;
+            let blk = first_wide_block(p, rel.host())?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
             corrupt_pin_byte(pin, off as usize)?;
             "ok".to_owned()
@@ -224,7 +224,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let first_row = arg_i32(fcinfo, 1)?;
         let keep = arg_bool(fcinfo, 2)?;
-        let part = first_derived_part(rel.raw(), true)?;
+        let part = first_derived_part(rel.host(), true)?;
         let part_ref = &*part;
         let (header_blk, is_packed, pack_slot, secdir_off) =
             (part_ref.header_blk, part_ref.is_packed, part_ref.pack_slot as usize, part_ref.hdr().secdir_off as usize);

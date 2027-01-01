@@ -104,8 +104,8 @@ use self::part_section_length as sift_part_section_length;
 use self::part_view_section as sift_part_view_section;
 use crate::f2::storage::common::part_open_desc;
 #[inline]
-unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
-    unsafe { part_write(&*rel, part_in.cast()) }
+unsafe fn sift_part_write(rel: &sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
+    unsafe { part_write(rel, part_in.cast()) }
 }
 use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 fn hdr_identity(h: &CDerivedListHdr, where_str: *const c_char) -> RouteHdrIdentity {
@@ -148,7 +148,7 @@ unsafe fn open_route_sec(index: &sift_abi::HostRel, rr: &SiftDerivedRecord) -> O
             return None;
         }
         let len = sift_part_section_length(index, &*part, (*sec).tag);
-        let data = sift_part_view_section(index.as_ptr(), part, sec);
+        let data = sift_part_view_section(index, part, sec);
         let bytes = opt_slice(data.cast::<u8>(), len as usize);
         let is_v2 = bytes.len() >= 6 && u16::from_le_bytes([bytes[4], bytes[5]]) == SIFT_LOOKUP_ROUTE_VERSION_V2;
         if is_v2 {
@@ -314,7 +314,7 @@ unsafe fn load_fresh_rdep(index: &sift_abi::HostRel, part_desc: &SiftPartDesc, s
             return out;
         }
         let dlen = sift_part_section_length(index, &*part, (*deps_sec).tag);
-        let ddata = sift_part_view_section(index.as_ptr(), part, deps_sec);
+        let ddata = sift_part_view_section(index, part, deps_sec);
         let ng = (*part).hdr().ngranules;
         let bytes = opt_slice(ddata.cast::<u8>(), dlen as usize);
         let Ok(section) = open_deps_section(bytes, ng, spec64) else { return out };
@@ -536,7 +536,7 @@ pub unsafe fn lookup_route_finish(
                 let new_gen = sift_manifest_new_gen(index.as_ptr(), 1);
                 part_in.part_gen = new_gen;
                 fresh.link.derived_gen = new_gen;
-                fresh.part = sift_part_write(index.as_ptr(), &part_in);
+                fresh.part = sift_part_write(index, &part_in);
                 let guard = &mut (*build.cast::<SiftDerivedBuild<'_>>()).guard;
                 pg_global::result(|| guard.track_part(&fresh.part, SIFT_DERIVED_PART_ID));
                 (crate::host::bindings().preagg.sift_lookup_deps_note_written)(index.as_ptr(), true);

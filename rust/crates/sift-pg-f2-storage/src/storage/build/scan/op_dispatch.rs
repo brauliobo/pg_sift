@@ -69,12 +69,12 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
 pub(crate) use crate::host::sift_dict_pred_prepare;
 #[inline]
 pub unsafe fn sift_part_dict_load(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     col: c_int,
     kind: c_int,
 ) -> *const CSiftPartDict {
-    (unsafe { crate::host::sift_part_dict_load(rel.cast(), part, col, kind) }).cast()
+    (unsafe { crate::host::sift_part_dict_load(rel.as_ptr().cast(), part, col, kind) }).cast()
 }
 pub(super) use crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold;
 pub(super) struct PinGuard(*mut crate::f2::storage::abi::structs::CSiftF2PartPin);
@@ -489,8 +489,7 @@ pub(super) fn scan_read_part_dv(
                 for gg in 0..ng {
                     *rp.add(gg) = (*all_dir.add(gg)).nrows;
                 }
-                dv =
-                    crate::f2::storage::l0::delvec::api::sift_dv_read(rel.as_ptr(), from_ref(desc).cast(), part_id, rp);
+                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel, from_ref(desc).cast(), part_id, rp);
                 crate::c::sift_host_free(rp);
             }
             crate::c::sift_host_free(all_dir);

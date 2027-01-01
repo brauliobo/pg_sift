@@ -317,10 +317,9 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
         return;
     }
     RECYCLED_TRIED.store(true, Ordering::Relaxed);
-    let p = pg_call_res(ptr::null_mut(), || {
-        dsm_try(c"sift_standby_recycled", core::mem::size_of::<RecycledShm>(), recycled_init_cb)
-    })
-    .cast::<RecycledShm>();
+    let p =
+        pg_call_res(None, || dsm_try(c"sift_standby_recycled", core::mem::size_of::<RecycledShm>(), recycled_init_cb))
+            .cast::<RecycledShm>();
     RECYCLED_SHM.store(p, Ordering::Relaxed);
 }
 pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> bool {
@@ -484,8 +483,8 @@ pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {
         } else if base.is_null() && !WIDE_SHM_TRIED.load(Ordering::Relaxed) {
             /* MEM[MEM-SHM-27]: DSM wide stream I/O test counters */
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
-            base = pg_call_res(ptr::null_mut(), || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb))
-                .cast::<WideIoShmSlot>();
+            base =
+                pg_call_res(None, || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb)).cast::<WideIoShmSlot>();
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
             if !base.is_null() {
                 WIDE_SHM.store(base, Ordering::Relaxed);

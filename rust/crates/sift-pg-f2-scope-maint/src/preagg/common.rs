@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_dv_read(
     part_id: u32,
     grows: *const u16,
 ) -> *mut crate::shared::CDv {
-    unsafe { crate::host::sift_dv_read(rel, desc.cast(), part_id, grows) }
+    unsafe { crate::host::sift_dv_read(&*rel, desc.cast(), part_id, grows) }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_begin_raw(

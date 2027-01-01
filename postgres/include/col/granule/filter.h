@@ -20,8 +20,8 @@ typedef struct SiftVmDirtySet
 	uint64	   *nonempty;
 	bool		all_dirty;
 } SiftVmDirtySet;
-#define sift_vm_dirty_free ((void (*)(SiftVmDirtySet *ds)) sift_vtbl_f2_storage_host_pg[321])
-#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[322])
+#define sift_vm_dirty_free ((void (*)(SiftVmDirtySet *ds)) sift_vtbl_f2_storage_host_pg[200])
+#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[274])
 #ifndef SIFT_S49_STANDALONE
 #include "access/visibilitymapdefs.h"
 #include "storage/bufpage.h"
@@ -44,7 +44,6 @@ extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBul
 extern IndexBulkDeleteResult *sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out);
 extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);
 #define sift_f2_maint_request ((bool (*)(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)) sift_vtbl_f2_storage_host_pg[95])
-extern void sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uint8 *key_lo);
 extern SiftCompactPolicy sift_f2_compact_policy(Relation rel);
 extern void sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy);
 extern void sift_f2_queue_refresh_wake(Relation index, Oid base, SiftRefreshPolicy policy);
@@ -176,7 +175,6 @@ typedef struct SiftChunkOpts
 } SiftChunkOpts;
 #define sift_chunk_framed ((bool (*)(const SiftChunk *c)) sift_vtbl_f2_storage_host_pg[12])
 #define sift_put_cc_ints ((int (*)(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[67])
-extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
 #define sift_chunk_put ((void (*)(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[11])
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
@@ -343,11 +341,11 @@ typedef struct SiftVersV2Hdr
 	uint32		total_rows;		/* sum of nrows of granules stored in SEC_VERS */
 } SiftVersV2Hdr;
 StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
-#define sift_vers_v2_encode ((bool (*)(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len)) sift_vtbl_f2_storage_host_pg[311])
-#define sift_vers_v2_validate_hdr ((const char *(*)(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr)) sift_vtbl_f2_storage_host_pg[314])
-#define sift_vers_v2_validate ((const char *(*)(const void *sec, uint64 len, uint64 expect_rows)) sift_vtbl_f2_storage_host_pg[313])
+#define sift_vers_v2_encode ((bool (*)(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len)) sift_vtbl_f2_storage_host_pg[3])
+#define sift_vers_v2_validate_hdr ((const char *(*)(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr)) sift_vtbl_f2_storage_host_pg[114])
+#define sift_vers_v2_validate ((const char *(*)(const void *sec, uint64 len, uint64 expect_rows)) sift_vtbl_f2_storage_host_pg[96])
 #define sift_vers_v2_decode_slice ((bool (*)(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out)) sift_vtbl_f2_storage_host_pg[310])
-#define sift_vers_v2_maybe_compact ((bool (*)(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags)) sift_vtbl_f2_storage_host_pg[312])
+#define sift_vers_v2_maybe_compact ((bool (*)(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags)) sift_vtbl_f2_storage_host_pg[71])
 struct SiftColIn;
 struct SiftPart;
 struct SiftRows;

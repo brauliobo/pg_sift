@@ -65,18 +65,18 @@ pub(crate) fn slab_limits() -> (u32, u32) {
     let pages = (SIFT_L0_SLAB_MAX_PAGES * scale).min(SIFT_L0_SLAB_ADAPT_MAX_PAGES);
     (pages, SIFT_L0_SLAB_FLUSH_ROWS * scale * 2)
 }
-pub unsafe fn sift_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32) -> u64 {
+pub unsafe fn sift_l0_slab_rows(rel: &HostRel, part_id: u64, head: u32) -> u64 {
     unsafe {
-        pg_result_out(rel, 0, |rows| {
-            *rows = slab_rows(&*rel, part_id as u32, head)?;
+        pg_result_out(rel.as_ptr(), 0, |rows| {
+            *rows = slab_rows(rel, part_id as u32, head)?;
             Ok(())
         })
     }
 }
-pub unsafe fn sift_l0_slab_stamp(rel: *mut HostRel, part_id: u64, head: u32) -> CChainStamp {
+pub unsafe fn sift_l0_slab_stamp(rel: &HostRel, part_id: u64, head: u32) -> CChainStamp {
     unsafe {
-        pg_result_out(rel, CChainStamp::default(), |stamp| {
-            *stamp = slab_stamp(&*rel, part_id as u32, head)?;
+        pg_result_out(rel.as_ptr(), CChainStamp::default(), |stamp| {
+            *stamp = slab_stamp(rel, part_id as u32, head)?;
             Ok(())
         })
     }

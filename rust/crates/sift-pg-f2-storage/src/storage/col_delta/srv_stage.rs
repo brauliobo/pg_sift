@@ -227,7 +227,7 @@ pub unsafe fn sift_cdi_locate_published(
     tail: Option<&mut CSiftPartTailView>,
     range: Option<&CF2KeyRange>,
 ) -> bool {
-    run_pg_out(index.as_ptr(), false, || unsafe {
+    run_pg_out(Some(index), false, || unsafe {
         let pins = match st {
             Some(st) => stage_cache(st)?.visit_cx.as_ref(),
             None => None,
@@ -236,12 +236,16 @@ pub unsafe fn sift_cdi_locate_published(
     })
 }
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(index: *mut HostRel, st: *mut CTxnStage, tid: u64) {
-    run_pg(index, || unsafe {
-        if staged_move_find(&mut *st, tid)?.is_none() {
-            return Ok(());
-        }
-        stage_event(&*index, &mut *st, SIFT_STAGE_FLUSH)
-    });
+    unsafe {
+        let open = sift_pg_base::pg::held(index);
+
+        run_pg(Some(open), || {
+            if staged_move_find(&mut *st, tid)?.is_none() {
+                return Ok(());
+            }
+            stage_event(open, &mut *st, SIFT_STAGE_FLUSH)
+        });
+    }
 }
 use sift_table_f2::col_delta::chain::index_max_pages;
 unsafe fn stage_event(index: &HostRel, st: &mut CTxnStage, event: u64) -> Result<(), SiftError> {
@@ -428,7 +432,7 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
     unsafe {
         let (mut index, mut range) = (ptr::null_mut(), ptr::null());
         let f = sift_cd_pg_diff_env_info(env, &mut index, &mut range);
-        run_pg_out(index, false, || {
+        run_pg_out(index.as_ref(), false, || {
             let index = &*index;
             let (mut new_tid, mut xid, mut cmax, mut is_sub) = (0u64, 0u32, 0u32, false);
             sift_pg_base::host_result!(sift_cd_pg_upd_tuple_info(

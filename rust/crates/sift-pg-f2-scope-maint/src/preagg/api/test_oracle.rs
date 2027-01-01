@@ -7,7 +7,7 @@ unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, blk: u32, gen_val: u64, pi
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
-    unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
+    unsafe { crate::host::f2t_dir_rows(&*rel, p.cast()) }
 }
 use super::super::delta::SiftPreaggReadsC;
 use super::abi::{CDv, CGranuleView, CPart, CStrCell};

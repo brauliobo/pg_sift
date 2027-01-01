@@ -284,7 +284,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
         if span == 0 {
             return Ok(0);
         }
-        let bytes = PreaggSection::new(f.gran.rel, f.gran.pp).values(lo, span)?;
+        let bytes = PreaggSection::new(sift_pg_base::pg::held(f.gran.rel), &*f.gran.pp).values(lo, span)?;
         f.dist_off = lo;
         f.dist_bytes = bytes;
         Ok(span)
@@ -398,7 +398,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
             slot,
             spec_key,
         };
-        let section = PreaggSection::new(rel.as_ptr().cast(), pp);
+        let section = PreaggSection::new(rel, &*pp);
         let mut read = |borrow| -> Result<(), SiftError> {
             *out = section.granule(cube, slot, borrow, spec.as_ref())?;
             out.read_key = spec_key;

@@ -30,6 +30,7 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_free}
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
+use crate::storage::compact::CompactFold;
 use crate::storage::compact::runner::hybrid::dict_api::{sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule};
 use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
 use crate::storage::compact::runner::hybrid::encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
@@ -90,7 +91,7 @@ unsafe fn decode_rewrites(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let rec =
                     sift_f2d_alloc_huge(None, gd.data_len as usize, false).unwrap_or(ptr::null_mut()).cast::<c_char>();
-                sift_part_read_granule_into(h.rel.as_ptr(), inp.part, it.granule, ptr::null(), gd, rec);
+                sift_part_read_granule_into(h.rel, inp.part, it.granule, ptr::null(), gd, rec);
                 let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
                 let vers = sift_part_read_vers(h.rel.as_ptr(), inp.part.cast(), inp.dir.cast(), it.granule);
                 let nrows = i32::from((*v.hdr).nrows);
@@ -387,7 +388,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
     hc: &mut crate::host::CXidHorizonCache,
     slack: u64,
     mem: &mut CMemTracker,
-    fold: *mut c_void,
+    fold: CompactFold,
     derived: *mut c_void,
     copy_only: bool,
     draft: *mut CSiftTransformDraft,
@@ -398,7 +399,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
     nout: *mut c_int,
 ) -> bool {
     unsafe {
-        run_pg_call_out(rel.as_ptr(), false, || {
+        run_pg_call_out(rel, false, || {
             let split = cut_splits(cut, spec);
             if inputs.len() == 0 || spec.nsort == 0 || (split && !bounds_hold) {
                 return Ok(false);

@@ -266,7 +266,7 @@ impl<'a> Relink<'_, 'a> {
         build: &mut SiftDerivedBuild<'_>,
     ) -> Result<bool, SiftError> {
         // SAFETY: the index is open, and the guard ends here.
-        let mut stage = unsafe { UncommittedGuard::new(self.job.cubes.index.as_ptr()) };
+        let mut stage = unsafe { UncommittedGuard::new(self.job.cubes.index) };
         // SAFETY: the caller upholds the same contract.
         let written = unsafe { self.rewrite_staged(runs, scratch, &mut stage) };
         if matches!(written, Ok(true)) {

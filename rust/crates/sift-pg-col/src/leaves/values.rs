@@ -20,7 +20,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_shape_range_elem_oid(typid: u64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_shred_ctx_create(small: bool, parent: Handle, cached: bool, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_att_info(p0: Handle, out_u0: *mut u64, out_i0: *mut i64, out_p1: *mut Handle);
-    pub fn sift_cm_types_datum_to_values(p0: Handle, p1: Handle, u0: u64, attlen: i64, attbyval: bool, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_types_datum_to_values(p0: &sift_pg_core::abi::SiftColDef, p1: Handle, u0: u64, attlen: i64, attbyval: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_format_type(typid: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_key_numeric(key: i64, scale: i64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_datum_detoast(u0: u64, out_p0: *mut Handle, out_u1: *mut u64, out_u2: *mut u64, eb: ErrorBuf) -> Status;
@@ -30,6 +30,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_types_numeric_is_special_or_scale(value: u64, expected_scale: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_key_slow(value: u64, i1: i64, round: i64, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_wide_key(value: u64, i1: i64, round: i64, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_types_values_to_datum(p0: Handle, p1: Handle, cx: Handle, typlen: i64, out: *mut u64, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_types_values_to_datum(p0: *const sift_pg_core::abi::SiftColDef, p1: *const sift_pg_core::sys::root::col::abi::SiftColValue, cx: Handle, typlen: i64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_w128_numeric(txt: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
 }

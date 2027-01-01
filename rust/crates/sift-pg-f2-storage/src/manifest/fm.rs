@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
         }
         let mut dv_len = 0u32;
         let untailed = sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::l0::delvec::v2_append::sift_dv_stream_untailed(index.as_ptr(), dr.dv_blk, &mut dv_len)
+            crate::f2::storage::l0::delvec::v2_append::sift_dv_stream_untailed(index, dr.dv_blk, &mut dv_len)
         })?;
         g.dv_len = dv_len;
         g.moved = !untailed;

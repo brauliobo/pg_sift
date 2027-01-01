@@ -41,7 +41,7 @@ struct CKeyMarksHdr {
 }
 use super::check::*;
 use super::check_preagg::*;
-fn rewrite_dicts_unsorted(rel: *mut HostRel, part: *const CSiftPart, sec: &mut Vec<u8>) -> Result<String, SiftError> {
+fn rewrite_dicts_unsorted(rel: &HostRel, part: *const CSiftPart, sec: &mut Vec<u8>) -> Result<String, SiftError> {
     unsafe {
         let nents = u32::from_ne_bytes(sec[0..4].try_into().unwrap_or([0; 4])) as usize;
         let mut ents = Vec::with_capacity(nents);
@@ -183,7 +183,7 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                         }
                         None
                     })?,
-                    3 => rewrite_dicts_unsorted(rel.raw(), part, &mut data)?,
+                    3 => rewrite_dicts_unsorted(rel.host(), part, &mut data)?,
                     4 => {
                         let kb = (&*data.as_ptr().cast::<CKeyMarksHdr>()).key_bytes as usize;
                         data[size_of::<CKeyMarksHdr>()..size_of::<CKeyMarksHdr>() + kb].fill(0);
@@ -210,7 +210,7 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                         None
                     })?,
                     7 => {
-                        let (rec, gd) = part_read_granule_rs(rel.raw(), part, 0)?;
+                        let (rec, gd) = part_read_granule_rs(rel.host(), part, 0)?;
                         pg_free(rec);
                         let coff = gd.data_off as usize
                             + size_of::<CGranuleHeader>()
@@ -234,7 +234,7 @@ fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError
                     _ => return Err(err_msg("no such rewrite")),
                 });
             } else if tag2 == Some(sd.tag) {
-                let (rec, _gd) = part_read_granule_rs(rel.raw(), part, 0)?;
+                let (rec, _gd) = part_read_granule_rs(rel.host(), part, 0)?;
                 let new_crc = {
                     let nc = (&*rec.cast::<CGranuleHeader>()).nchunks as usize;
                     let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();

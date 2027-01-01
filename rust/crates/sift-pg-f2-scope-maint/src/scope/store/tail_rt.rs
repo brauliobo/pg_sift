@@ -189,7 +189,7 @@ unsafe fn relocate_tail_in_cx(
         if !(ok_cut && cut < hw && hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS as u32) {
             return Ok(());
         }
-        let pm = sift_fsm_meta_move_set_wrap(ix.as_ptr().cast());
+        let pm = sift_fsm_meta_move_set_wrap(Some(ix));
         let res = relocate_tail_exec(
             ix,
             prev,
@@ -204,7 +204,7 @@ unsafe fn relocate_tail_in_cx(
             &mut seen,
             moved_out,
         );
-        let _ = sift_fsm_meta_move_set_wrap(pm.cast());
+        let _ = sift_fsm_meta_move_set_wrap(pm.cast::<sift_abi::HostRel>().as_ref());
         res
     }
 }
@@ -377,7 +377,7 @@ unsafe fn relocate_tail_exec(
                     ),
                 ];
                 nx.uncount_payload(r);
-                let _ = sift_fsm_meta_move_set_wrap(pm.cast());
+                let _ = sift_fsm_meta_move_set_wrap(pm.cast::<sift_abi::HostRel>().as_ref());
                 let mut ng = 0u64;
                 sift_pg_manifest_new_gen(ix.as_ptr().cast(), 1, &mut ng)?;
                 let rt = &*rt_ptr;
@@ -399,7 +399,7 @@ unsafe fn relocate_tail_exec(
                 sift_pg_tail_write_below_cut(ix, rw, cut, guard, rw_cb, &mut w)?;
                 (*guard.cast::<UncommittedGuard>()).track_part(&*(&raw const ndesc).cast(), 0)?;
                 r.link.derived_gen = ng;
-                let _ = sift_fsm_meta_move_set_wrap(ix.as_ptr().cast());
+                let _ = sift_fsm_meta_move_set_wrap(Some(ix));
                 sift_pg_base::guard::copy_opt(
                     (&raw const ndesc).cast::<u8>(),
                     (&raw mut r.part).cast::<u8>(),

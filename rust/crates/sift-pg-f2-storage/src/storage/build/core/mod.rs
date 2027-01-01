@@ -154,7 +154,7 @@ pub(crate) struct StreamWriter<'a> {
     pub(super) agg_totals: *mut c_void,
     pub(super) km_spec: crate::storage::part::marks::CKeySpec,
     pub(super) has_km_spec: bool,
-    pub(super) km_builder: *mut c_void,
+    pub(super) km_builder: *mut crate::storage::meta::key_marks::SiftKeyMarksBuilder,
     pub(super) km_broken: bool,
     pub(super) has_prev_km: bool,
     pub(super) prev_km: [crate::storage::part::marks::CKeyVal; 8],

@@ -90,7 +90,7 @@ unsafe fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut S
                 (*pin).dv_current.set(false);
             }
             let mut dvg = ptr::null();
-            sift_r3_pin_dv_granule(rel.as_ptr(), pin.cast(), gb.granule_id, &mut dvg)?;
+            sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id, &mut dvg)?;
             if !dvg.is_null() {
                 let mut dead = false;
                 let e = sift_dv_find(dvg, loc.row, &mut dead);
@@ -115,7 +115,7 @@ unsafe fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut S
             rs.succ = r.successor.unwrap_or_default();
         }
         let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-        if sift_stage_find_delete(rel.as_ptr(), tid, &mut sxm, &mut scm, &mut hs, &mut sc) {
+        if sift_stage_find_delete(rel, tid, &mut sxm, &mut scm, &mut hs, &mut sc) {
             rs.xmax = sxm;
             rs.cmax = scm;
             rs.has_succ = hs;
@@ -213,7 +213,7 @@ fn locate_checked_rs(
     mut check: impl FnMut(&HostRel, u64, &CSiftF2Loc) -> Result<(), SiftError>,
 ) -> Result<Option<LocatedRow>, SiftError> {
     unsafe {
-        let store = store_open_impl(rel.as_ptr())?;
+        let store = store_open_impl(rel)?;
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let ok =
             locate_checked_packed_res(rel, &*store, tid, Some(&mut |loc| check(rel, tid, loc)), None, &mut loc, None)?;
@@ -301,12 +301,25 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
-                    sift_r3_stage_find_insert(io.p0.cast(), io.u64_0, &mut xn, &mut cn, &mut found)?;
+                    sift_r3_stage_find_insert(
+                        &*io.p0.cast::<sift_abi::HostRel>(),
+                        io.u64_0,
+                        &mut xn,
+                        &mut cn,
+                        &mut found,
+                    )?;
                     ctx.state.found = found;
                     ctx.state.xmin = xn;
                     ctx.state.cmin = cn;
                     let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
-                    if sift_stage_find_delete(io.p0.cast(), io.u64_0, &mut sxm, &mut scm, &mut hs, &mut sc) {
+                    if sift_stage_find_delete(
+                        &*io.p0.cast::<sift_abi::HostRel>(),
+                        io.u64_0,
+                        &mut sxm,
+                        &mut scm,
+                        &mut hs,
+                        &mut sc,
+                    ) {
                         ctx.state.xmax = sxm;
                         ctx.state.cmax = scm;
                         ctx.state.has_succ = hs;
@@ -331,7 +344,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.u32_1 = w.seen.cid;
         }
         7 => {
-            unsafe { sift_r3_stage_flush(io.p0.cast()) }?;
+            unsafe { sift_r3_stage_flush(&*io.p0.cast::<sift_abi::HostRel>()) }?;
         }
         8 => {
             io.b0 = unsafe { sift_vis_deleted(io.u32_0, io.u32_1, io.p0.cast()) };
@@ -385,7 +398,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(
     for i in 0..ndeltids {
         let item = unsafe { crate::f2::leaf_fast::delete_item_meta(i, delstate) }?;
         let mut held = false;
-        unsafe { sift_r3_stage_holds_in(rel.as_ptr(), item.tid, item.tid, &mut held) }?;
+        unsafe { sift_r3_stage_holds_in(rel, item.tid, item.tid, &mut held) }?;
         tids.push(item.tid);
         already.push(item.known);
         fspace.push(item.freespace);

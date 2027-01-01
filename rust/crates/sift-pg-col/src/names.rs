@@ -124,8 +124,7 @@ pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &Sift
             }
             NamesMode::ListLookup => {
                 let mut it = CListLookupItem::default();
-                host_result!(access::sift_cm_names_lookup_list(text.as_ptr().cast_mut().cast(), (&raw mut it).cast()))
-                    .ok()?;
+                host_result!(access::sift_cm_names_lookup_list(text.as_ptr(), (&raw mut it).cast())).ok()?;
                 let mut d = ListLookupItem {
                     list_path: cstr_or_empty(it.list_path).to_owned(),
                     fk: cstr_or_empty(it.fk).to_owned(),
@@ -223,8 +222,8 @@ unsafe fn rewrite_expr_try(text: &CStr, from: &CStr, to: &CStr) -> Result<*mut c
     // SAFETY: caller guarantees `text`, `from`, and `to` are valid C strings.
     unsafe {
         host_result!(access::sift_cm_names_expression_refs(
-            from.as_ptr().cast_mut().cast(),
-            text.as_ptr().cast_mut().cast(),
+            from.as_ptr(),
+            text.as_ptr(),
             &mut c_p2,
             &mut c_p3,
             &mut c_i0,

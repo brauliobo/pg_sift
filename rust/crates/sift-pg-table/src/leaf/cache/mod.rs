@@ -396,7 +396,7 @@ pub(crate) unsafe fn cc_read_pd_head_try(
 pub(crate) unsafe fn cc_stamp_read_try(rel: &HostRel, blk: u32) -> Result<CPageStamp, SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
-        sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
+        sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
         let stamp = stamp_of_page(&*page.cast(), blk);
         sift_f2_pg_buf_unlock_release(buf);
         Ok(stamp)
@@ -427,7 +427,7 @@ pub(crate) unsafe fn cc_pd_load_try(
         let res = (|| -> Result<(*mut PendDelLogRs, CPageStamp, bool, bool), SiftError> {
             let per = size_of::<CPendDelRec>() + size_of::<i32>() + 4 * (size_of::<u64>() + size_of::<i32>());
             let lim = sift_cache_limit_bytes() / per;
-            let count = sift_pend_del_stamp(rel.as_ptr(), e.part_id, head, SIFT_PD_CHAIN_ALL).count as usize;
+            let count = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count as usize;
             let mut log =
                 Box::new(PendDelLogRs { probe: None, n: 0, ix: PgRowIndex::empty(), deletes: ptr::null_mut() });
             let mut stamp = crate::f2::chain_cache::CPageStamp::default();
@@ -488,7 +488,7 @@ pub(crate) unsafe fn cc_pd_load_try(
                     let mut np: c_int = 0;
                     let mut recs = ptr::null_mut();
                     sift_r3_pend_del_read_chain(
-                        rel.as_ptr(),
+                        rel,
                         e.part_id,
                         head,
                         ptr::null_mut(),
@@ -507,11 +507,11 @@ pub(crate) unsafe fn cc_pd_load_try(
                     }
                     let mut buf = 0i32;
                     let mut page = ptr::null_mut();
-                    sift_f2_pg_blk_read_try(rel.as_ptr(), last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
+                    sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
                     stamp = stamp_of_page(&*page.cast(), last_blk);
                     sift_f2_pg_buf_unlock_release(buf);
                     sift_f2_pg_point(c"sift-pend-del-loaded");
-                    is_stable = sift_pend_del_stamp(rel.as_ptr(), e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
+                    is_stable = sift_pend_del_stamp(rel, e.part_id, head, SIFT_PD_CHAIN_ALL).count == n as u64;
                     if is_stable || tr == 4 {
                         log.n = n;
                         log.deletes = recs;

@@ -98,7 +98,7 @@ pub(super) unsafe fn read_stamps(
         return Ok(ptr::null_mut());
     }
     // SAFETY: the caller upholds the same contract.
-    let section = unsafe { read_granule_states(index.as_ptr(), part) }?;
+    let section = unsafe { read_granule_states(index, part) }?;
     if !section.is_null() {
         return Ok(section);
     }

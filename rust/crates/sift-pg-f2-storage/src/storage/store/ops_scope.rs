@@ -26,7 +26,7 @@ unsafe fn scope_time_span(
     quals: &[sift_pg_sys::pg::ScanKeyData],
 ) -> Result<CSiftScopeSpan, SiftError> {
     unsafe {
-        let s = store_open_impl(rel.as_ptr())?;
+        let s = store_open_impl(rel)?;
         let leaf = c_int::from((*s).spec.time_cols[0]) - 1;
         if leaf < 0 {
             return Ok(CSiftScopeSpan { all: true, ..Default::default() });
@@ -127,21 +127,33 @@ fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMem
     ScopeMemoKey { base_oid, summary_oid, ord, keys: ks.to_vec() }
 }
 pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
-    run_store(rel, false, || unsafe { super::op_dispatch_meta::scoped(&*rel) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), false, || super::op_dispatch_meta::scoped(open))
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_layout(
     rel: *mut sift_abi::HostRel,
     ord: c_int,
     out: *mut SiftScopeLayout,
 ) -> bool {
-    run_store(rel, false, || unsafe { super::op_dispatch_meta::scope_layout(&*rel, &*rel, &mut *out, ord) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), false, || super::op_dispatch_meta::scope_layout(open, open, &mut *out, ord))
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_derived_layout(
     base: *mut sift_abi::HostRel,
     summary: *mut sift_abi::HostRel,
     out: *mut SiftScopeLayout,
 ) -> bool {
-    run_store(base.cast(), false, || unsafe { super::op_dispatch_meta::scope_layout(&*base, &*summary, &mut *out, 0) })
+    unsafe {
+        run_store(base.cast::<sift_abi::HostRel>().as_ref(), false, || {
+            super::op_dispatch_meta::scope_layout(&*base, &*summary, &mut *out, 0)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> bool {
     sift_keymap_same_kind(key_type, typid) || (sift_scope_word_type(key_type) && typid == key_type)
@@ -163,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
     router: *mut *const sift_abi::handles::SiftScopeRouter,
 ) {
     unsafe {
-        run_store(rel, (), || {
+        run_store(rel.as_ref(), (), || {
             let mut errctx = [0u8; super::types::SIFT_ERRCTX_BYTES];
             pg_errctx_push(&mut errctx, &*rel)?;
             let res = (|| -> Result<(), SiftError> {
@@ -214,7 +226,7 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     extra: *mut sift_abi::PgGroupPathExtra,
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
-    run_store(ptr::null_mut(), (), || unsafe {
+    run_store(None, (), || unsafe {
         (crate::host::bindings().agg.scope_upper_paths)(scope_ops(), root, input_rel, output_rel, extra)
     });
 }
@@ -224,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
-    run_store(ptr::null_mut(), (), || unsafe {
+    run_store(None, (), || unsafe {
         (crate::host::bindings().agg.scope_topk_paths)(scope_ops(), root, input_rel, output_rel)
     });
 }
@@ -240,7 +252,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     summary: *mut u32,
 ) -> bool {
     // SAFETY: the planner gives relations of its query, and where the route goes; `summary` may be null.
-    run_store(ptr::null_mut(), false, || unsafe {
+    run_store(None, false, || unsafe {
         let atts = [fact_att, pairs_att];
         let route = (crate::host::bindings().agg.scope_route_key)(
             scope_ops(),
@@ -267,7 +279,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
     summary: *mut u32,
 ) -> bool {
     // SAFETY: the planner gives relations of its query, and where the route goes.
-    run_store(ptr::null_mut(), false, || unsafe {
+    run_store(None, false, || unsafe {
         let route = (crate::host::bindings().agg.scope_route_member)(scope_ops(), root, [fact, dim], ix, fact_att)?;
         if let Some(found) = route {
             (*ord, *summary) = found;
@@ -284,7 +296,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
     stats: &mut ScopeKeyStats,
 ) -> bool {
     unsafe {
-        run_store(ptr::null_mut(), false, || {
+        run_store(None, false, || {
             *stats = ScopeKeyStats::default();
             if summary_oid == 0 {
                 return Ok(false);
@@ -361,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
     hi: i64,
     want: c_int,
 ) -> bool {
-    run_store(ptr::null_mut(), true, || {
+    run_store(None, true, || {
         let mut in_reach = true;
         let _ = with_scope_meta(base_oid, summary_oid, ord, |_owner, meta| {
             in_reach = unsafe {
@@ -384,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     dirty_lookup_pages: *mut f64,
 ) -> bool {
     unsafe {
-        run_store(ptr::null_mut(), false, || {
+        run_store(None, false, || {
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
             let stamp = scope_memo_stamp(nkeys)?;
             if let Some((epoch, inval, cid)) = stamp {
@@ -478,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
         if nkeys <= 0 {
             return false;
         }
-        run_store(ptr::null_mut(), false, || {
+        run_store(None, false, || {
             let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
             let syn_ref = &mut syn;
             if !load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
@@ -530,10 +542,14 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
     nkeys: c_int,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
-    run_store(index, ptr::null(), || unsafe {
-        let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-        build_router_common(&*index, &*summary, ord, &*snap, ks, &*cx, false)
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(index);
+
+        run_store(Some(open), ptr::null(), || {
+            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
+            build_router_common(open, &*summary, ord, &*snap, ks, &*cx, false)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     index: *mut sift_abi::HostRel,
@@ -544,10 +560,14 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     nmembers: c_int,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
-    run_store(index, ptr::null(), || unsafe {
-        let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
-        build_router_common(&*index, &*summary, ord, &*snap, ms, &*cx, true)
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(index);
+
+        run_store(Some(open), ptr::null(), || {
+            let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
+            build_router_common(open, &*summary, ord, &*snap, ms, &*cx, true)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
     index: *mut sift_abi::HostRel,
@@ -560,12 +580,16 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
     nmembers: c_int,
     keep: *mut bool,
 ) -> bool {
-    run_store(index, false, || unsafe {
-        let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-        let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
-        let kp = crate::guard::opt_slice_mut(keep, nmembers.max(0) as usize);
-        super::op_dispatch_meta::probe_members(&*index, &*summary, &*snap, ks, ms, kp, ord)
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(index);
+
+        run_store(Some(open), false, || {
+            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
+            let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
+            let kp = crate::guard::opt_slice_mut(keep, nmembers.max(0) as usize);
+            super::op_dispatch_meta::probe_members(open, &*summary, &*snap, ks, ms, kp, ord)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_scope_router_counts(r: *const CSiftScopeRouter, kept: *mut i64, total: *mut i64) {
     unsafe {

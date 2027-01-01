@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         }
         let grows_ptr = grows.as_ptr();
         let st2 = crate::scope::store::pg::pg_try_copy(|| {
-            *dv_out = crate::host::sift_dv_read(base.as_ptr().cast(), d.cast(), part_id, grows_ptr).cast()
+            *dv_out = crate::host::sift_dv_read(base, d.cast(), part_id, grows_ptr).cast()
         });
         drop(grows);
         st2

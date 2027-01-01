@@ -24,6 +24,7 @@ use crate::f2::storage::compact::xform::ops::{c_out_to_rust, pg_dup_slice};
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformOutEntry;
 use crate::f2::storage::part::granule_state::write_granule_states;
 use crate::guard::opt_slice;
+use crate::storage::compact::CompactFold;
 use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
 use crate::storage::compact::runner::xform_log_api::with_open_part;
 use core::ffi::{c_char, c_int, c_void};
@@ -41,12 +42,12 @@ use sift_f2_wire::transform_log::SiftTransformColDigest;
 use sift_host::SiftError;
 fn fold_query(
     rel: &HostRel,
-    fold: *mut c_void,
+    fold: CompactFold,
     op: c_int,
     part_gen: u64,
     granule: u32,
 ) -> Result<(bool, u64, u64, u64, *mut CTransformColDigest, u32), SiftError> {
-    if fold.is_null() {
+    if fold.is_none() {
         return Ok((false, 0, 0, 0, ptr::null_mut(), 0));
     }
     unsafe {
@@ -60,12 +61,12 @@ fn fold_query(
             match op {
                 0 => {
                     if let Some(f) = v.folds_part {
-                        b = f(fold, part_gen);
+                        b = f(fold.as_ptr(), part_gen);
                     }
                 }
                 1 => {
                     if let Some(f) = v.folded_part_digest {
-                        u0 = f(fold, part_gen);
+                        u0 = f(fold.as_ptr(), part_gen);
                     }
                 }
                 2 => {
@@ -73,7 +74,7 @@ fn fold_query(
                 }
                 3 => {
                     if let Some(f) = v.folded_granule_state {
-                        b = f(fold, part_gen, granule, &mut u0, &mut u1, &mut u2, &mut cols, &mut ncols);
+                        b = f(fold.as_ptr(), part_gen, granule, &mut u0, &mut u1, &mut u2, &mut cols, &mut ncols);
                     }
                 }
                 _ => {}
@@ -137,7 +138,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     rel: &HostRel,
     spec: *const CSiftPartSpec,
     sources: Sources<'_>,
-    fold: *mut c_void,
+    fold: CompactFold,
     all_settled_ok: bool,
     concat: bool,
     grans: &[CSiftHybridOutGran],
@@ -161,7 +162,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         let mut any_fold = false;
         for i in 0..n {
             let (sd, sng) = sources.part(i);
-            let folded = if !fold.is_null() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
+            let folded = if !fold.is_none() { fold_query(rel, fold, 0, sd.part_gen, 0)?.0 } else { false };
             any_fold |= folded;
             srcs.push(LineageSrcInput {
                 part_gen: sd.part_gen,
@@ -211,7 +212,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
     rel: &HostRel,
     sources: Sources<'_>,
-    fold: *mut c_void,
+    fold: CompactFold,
     out_ptr: *mut *mut c_void,
     len_out: *mut u64,
 ) -> Result<(), SiftError> {
@@ -222,7 +223,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         *op = ptr::null_mut();
         *lo = 0;
         let n = sources.len();
-        if n == 0 || fold.is_null() {
+        if n == 0 || fold.is_none() {
             return Ok(());
         }
         let mut entries: Vec<GranuleState> = Vec::new();
@@ -278,7 +279,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     part_id: u64,
     spec: *const CSiftPartSpec,
     sources: Sources<'_>,
-    fold: *mut c_void,
+    fold: CompactFold,
     want_dicts: bool,
     allow_v2: bool,
     all_settled_ok: bool,
@@ -303,7 +304,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         let mut any_fold = false;
         for i in 0..n {
             let (sd, sng) = sources.part(i);
-            let (folded, delta_digest) = if !fold.is_null() {
+            let (folded, delta_digest) = if !fold.is_none() {
                 let f = fold_query(rel, fold, 0, sd.part_gen, 0)?.0;
                 if f { (true, fold_query(rel, fold, 1, sd.part_gen, 0)?.1) } else { (false, 0) }
             } else {

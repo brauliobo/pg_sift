@@ -312,7 +312,7 @@ unsafe fn keep_part<'a>(
     let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
     let payload = pg_dup_array(&header.payload)?;
     // SAFETY: every duplicated array lives in the current memory context for the part's lifetime.
-    let part = pg_dup_array(&[unsafe {
+    let part = super::store_part(unsafe {
         CSiftPart::from_parts(sift_pg_col::host::types::CSiftPartParts {
             hdr,
             secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
@@ -328,7 +328,7 @@ unsafe fn keep_part<'a>(
             remote: remote.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
             ..sift_pg_col::host::types::CSiftPartParts::new_zeroed()
         })
-    }?])?;
+    }?)?;
     let mut owned = unsafe { PgBox::from_raw(part) }.ok_or_else(|| SiftError::invariant("missing part allocation"))?;
     if remote.is_none() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.

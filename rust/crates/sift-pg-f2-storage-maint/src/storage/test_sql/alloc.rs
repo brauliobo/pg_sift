@@ -137,7 +137,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
 pub fn sql_f2_release_uncommitted(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     // SAFETY: `rel` is open until this returns, and the guard ends before.
-    let (index, mut guard) = unsafe { (&*rel.raw(), UncommittedGuard::new(rel.raw())) };
+    let (index, mut guard) = unsafe { (&*rel.raw(), UncommittedGuard::new(rel.host())) };
     let res = (0..arg_i32(fcinfo, 1)?).try_for_each(|_| guard.alloc_meta(index).map(drop));
     guard.abort();
     res?;
@@ -278,10 +278,10 @@ pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mut counts = [[0i32; 32]; 64];
         let mut nchunks = 0usize;
         for pd in &parts {
-            let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
+            let part = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
             let ng = (*part).hdr().ngranules;
             for g in 0..ng {
-                let (rec, _gd, v) = open_part_granule_rs(rel.raw(), part, g)?;
+                let (rec, _gd, v) = open_part_granule_rs(rel.host(), part, g)?;
                 let crefs = granule_chunk_refs(&v, 64);
                 nchunks = nchunks.max(crefs.len());
                 for (c, cr) in crefs.iter().enumerate() {
@@ -326,7 +326,7 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let mut total = 0i32;
         let mut flags = 0u32;
         for pd in &parts {
-            let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
+            let part = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
             let Some(zs) = part_section_rs(part, SEC_ZONES) else {
                 continue;
             };
@@ -334,7 +334,7 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             for g in 0..ng {
                 let mut zb = [0u8; size_of::<CZone>()];
                 let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
-                part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zb)?;
+                part_read_sec_bytes_rs(rel.host(), part, &zs, off, &mut zb)?;
                 let z = ptr::read_unaligned(zb.as_ptr().cast::<CZone>());
                 flags |= z.flags;
                 let v = {
@@ -366,16 +366,16 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let base = arg_i64(fcinfo, 4)?;
         let tid_base = arg_i64(fcinfo, 5)?;
         let mode = arg_i32(fcinfo, 6)?;
-        let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-        let dir = part_granule_dir_rs(rel.raw(), p)?;
+        let p = part_open_rs(rel.host(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+        let dir = part_granule_dir_rs(rel.host(), p)?;
         let ng = (*p).hdr().ngranules;
         let mut bad = 0u64;
         let mut rows = 0u64;
         let mut encs = String::new();
         for g in 0..ng {
-            let (_rec, gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
+            let (_rec, gd, v) = open_part_granule_rs(rel.host(), p, g)?;
             let nr = gd.nrows as usize;
-            let tids_ptr = part_read_tids_rs(rel.raw(), p, dir, g)?;
+            let tids_ptr = part_read_tids_rs(rel.host(), p, dir, g)?;
             let mut tids2 = vec![0u64; nr];
             let mut k = vec![0i64; nr];
             let mut m = vec![0i64; nr];

@@ -547,7 +547,7 @@ unsafe fn preagg_answered_impl(
     }
 }
 pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
-    run_store(ptr::null_mut(), 0, || {
+    run_store(None, 0, || {
         let st = store_from_oid_impl(relid)?;
         unsafe {
             if (*st).nkey >= 1 {
@@ -561,7 +561,7 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
     })
 }
 pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
-    run_store(ptr::null_mut(), false, || {
+    run_store(None, false, || {
         let st = store_from_oid_impl(relid)?;
         Ok(unsafe { (*st).spec.preagg })
     })
@@ -572,13 +572,13 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
     spec: *const sift_abi::handles::SiftAggSpec,
     quals: *mut sift_abi::PgList,
 ) -> f64 {
-    run_store(ptr::null_mut(), 0.0, || unsafe {
+    run_store(None, 0.0, || unsafe {
         preagg_answered_impl(relid, is_table, &PreaggSpec::from_raw(spec), quals.as_ref())
     })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::handles::SiftAggSpec) -> f64 {
-    run_store(ptr::null_mut(), 0.0, || {
+    run_store(None, 0.0, || {
         let spec = unsafe { PreaggSpec::from_raw(spec) };
         let sp = &spec.info;
         let scope_direct =
@@ -610,7 +610,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
     stored: f64,
     summary_oid_out: *mut u32,
 ) -> f64 {
-    run_store(ptr::null_mut(), 0.0, || {
+    run_store(None, 0.0, || {
         if !summary_oid_out.is_null() {
             unsafe { summary_oid_out.write(0) };
         }

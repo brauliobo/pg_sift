@@ -118,7 +118,7 @@ fn fmt_f64_17g(v: f64) -> String {
 
 fn leaves_of_granule(
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    rel: *mut HostRel,
+    rel: &HostRel,
     f: &CSiftF2Rel,
     schema: &CF2tColSchema,
     p: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -273,10 +273,10 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             let parts = mf_read_parts(&*rel.raw(), e)?;
             let pend = pending_dead_vec_rs(rel.raw(), e, snap)?;
             for pd in &parts {
-                let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+                let p = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
                 let mut dv = ptr::null_mut();
                 if pd.dv_blk != INVALID_BLOCK_NUMBER {
-                    let rows = dir_rows_vec(rel.raw(), p)?;
+                    let rows = dir_rows_vec(rel.host(), p)?;
                     let mut slen = 0u32;
                     sift_r3_dv_read_stream(
                         &*rel.raw(),
@@ -288,7 +288,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                 }
                 let ng = (*p).hdr().ngranules;
                 for g in 0..ng {
-                    leaves_of_granule(rsi.cast(), rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
+                    leaves_of_granule(rsi.cast(), rel.host(), f2rel, schema, p, g, dv, &pend, snap)?;
                 }
             }
         }
@@ -319,10 +319,10 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         let mut lists = 0u64;
         let mut blocks = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
-            let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+            let p = part_open_rs(rel.host(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
             let ng = (*p).hdr().ngranules;
             for g in 0..ng {
-                let (_rec, _gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
+                let (_rec, _gd, v) = open_part_granule_rs(rel.host(), p, g)?;
                 for c in 0..ncols {
                     if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
                         let col = i32::from(parents[c]);

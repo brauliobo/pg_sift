@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_col_hear_plan(
 ) -> CHearPlan {
     unsafe {
         pg_result_out(index, CHearPlan::default(), |out| {
-            let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| &*t).collect();
+            let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
             let plan = sift_rs_col_hear_plan(&*heap, &*index, &values)?;
             out.bad = plan.bad;
             for w in plan.make {
@@ -206,7 +206,9 @@ pub unsafe extern "C" fn sift_col_hear_plan(
             }
             for (list, items) in [(&mut out.enable, plan.enable), (&mut out.drop, plan.drop)] {
                 for t in items {
-                    host_result!(sift_r3_th_list_append_ptr(*list, ptr::from_ref(t).cast_mut().cast(), false, list))?;
+                    let item = crate::common::palloc_array::<CHearTrig>(1, false)?;
+                    item.write(t);
+                    host_result!(sift_r3_th_list_append_ptr(*list, item.cast(), false, list))?;
                 }
             }
             Ok(())

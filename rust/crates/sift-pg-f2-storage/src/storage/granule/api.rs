@@ -12,7 +12,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 #[inline]
 unsafe fn sift_manifest_read_parts(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
     unsafe {
         let desc = &*d;
         let part = sift_part_open_desc(rel.as_ptr(), d.cast(), part_id as u32);
-        let dir = sift_part_granule_dir(rel.as_ptr(), part);
+        let dir = sift_part_granule_dir(rel, part);
         let tstride = !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null();
         let ngranules = crate::f2::storage::granule::part::part_ngranules(&*part);
         let mut dv: *mut c_void = ptr::null_mut();
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
             for g in 0..ngranules as usize {
                 *rows.add(g) = (*dir.add(g)).nrows;
             }
-            dv = sift_dv_read(rel.as_ptr(), d.cast(), part_id as u32, rows).cast();
+            dv = sift_dv_read(rel, d.cast(), part_id as u32, rows).cast();
         }
         for g in 0..ngranules {
             let gd = &*dir.add(g as usize);
@@ -67,11 +67,11 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
 }
 pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fcinfo: &sift_abi::HostCallInfo) {
     unsafe {
-        let mr = sift_manifest_read_range(rel.as_ptr(), ptr::null(), ptr::null());
+        let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         for i in 0..mr.n.max(0) as usize {
             let entry = &*mr.entries.add(i);
             let mut np: c_int = 0;
-            let pd = sift_manifest_read_parts(rel.as_ptr(), entry, &mut np);
+            let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for p in 0..np.max(0) as usize {
                 sift_f2_granules_emit_part(rel, entry.part_id, pd.add(p), fcinfo);
             }

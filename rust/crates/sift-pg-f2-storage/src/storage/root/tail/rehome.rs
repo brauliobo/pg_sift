@@ -207,7 +207,9 @@ impl Host for RehomeHost<'_> {
     }
 
     fn meta_move(&mut self, on: bool) -> Result<(), SiftError> {
-        sift_fsm_meta_move_set(if on { self.rel.as_ptr() } else { ptr::null_mut() });
+        sift_fsm_meta_move_set(unsafe {
+            <*mut sift_abi::HostRel>::as_ref(if on { self.rel.as_ptr() } else { ptr::null_mut() })
+        });
         Ok(())
     }
 
@@ -313,7 +315,7 @@ impl Host for RehomeHost<'_> {
     }
 
     fn close_window(&mut self) -> Result<(), SiftError> {
-        sift_fsm_meta_move_set(ptr::null_mut());
+        sift_fsm_meta_move_set(None);
         self.lock = None;
         self.window_mcxt.take();
         Ok(())

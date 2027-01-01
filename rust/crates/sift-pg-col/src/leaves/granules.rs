@@ -41,7 +41,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_fold_vectors(p0: *mut SiftSrcFold, old_cx: *mut sift_abi::HostMemCtx, eb: ErrorBuf) -> Status;
     pub fn sift_cm_gp_phase_visit(i0: i64);
     pub fn sift_cm_gp_visit_read_ranges(rel: Handle, part: Handle, reqs: Handle, nreqs: u64, slices: Handle, dst_base: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_gpw_col_stats_finish(p0: Handle, i0: i64, p1: Handle, i1: i64, out_p2: *mut Handle, out_u0: *mut u64, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_gpw_col_stats_finish(p0: Handle, i0: i64, p1: *const Option<&sift_abi::handles::SiftDictEnc>, i1: i64, out_p2: *mut Handle, out_u0: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_gpw_join_fill_fn() -> Handle;
     pub fn sift_cm_gpw_meta_minor(b0: bool, rel: Handle, out_b1: *mut bool, out_u0: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_gpw_mstats_finish(p0: Handle, ng: u64, nrows: u64, out_p2: *mut Handle, out_u2: *mut u64, eb: ErrorBuf) -> Status;

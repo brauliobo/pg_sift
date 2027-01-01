@@ -1,5 +1,4 @@
 use super::*;
-use crate::f2::storage::meta::key_marks::SiftKeyMarksBuilder;
 use crate::f2::storage::root::stor::part_io::sift_r3_pf_abandon_quiet;
 use sift_abi::handles::SiftPartStreamWriter;
 use sift_pg_base::guard::opt_slice;
@@ -77,7 +76,7 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
         let mut fmt21_flags = 0u32;
         if w.vers.len > 0 {
             let allow_compact = if !w.rel.is_null() {
-                let minor = sift_r3_saux_meta_minor(w.rel)?;
+                let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;
                 minor >= u32::from(SIFT_F2_FMT_2_4)
             } else {
                 (crate::f2::storage::abi::base::sift_f2d_format_version() as u32) >= u32::from(SIFT_F2_FMT_2_4)
@@ -190,10 +189,10 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
         if !w.km_builder.is_null() {
             if !w.km_broken && ng >= 2 {
                 crate::f2::storage::meta::key_marks::sift_key_marks_cap_subgran(
-                    w.km_builder.cast::<SiftKeyMarksBuilder>().as_mut(),
+                    w.km_builder.as_mut(),
                     w.gdata_comp_bytes / 10,
                 );
-                marks = crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder.cast(), &mut marks_len);
+                marks = crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder, &mut marks_len);
                 marks = crate::f2::storage::meta::key_marks::sift_key_marks_sound(
                     marks,
                     marks_len,
@@ -213,8 +212,7 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                     marks = ptr::null_mut();
                 }
             } else {
-                let tmp =
-                    crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder.cast(), &mut marks_len);
+                let tmp = crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder, &mut marks_len);
                 scope_free(tmp);
             }
             w.km_builder = ptr::null_mut();
@@ -395,7 +393,7 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 w.extlist_n = w.nextents - (ninline as c_int);
             }
             let hdr_blk = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-                sift_r3_bs_fsm_alloc_meta_page_try(w.rel, output, eb)
+                sift_r3_bs_fsm_alloc_meta_page_try(sift_pg_base::pg::held(w.rel), output, eb)
             })?;
             w.hdr_blk = hdr_blk;
             crate::f2::storage::part::base::format_exports::sift_r3_part_write_header_page(
@@ -415,7 +413,12 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
             if !compressed.is_null() {
                 pg_mcxt_delete(compressed);
             }
-            crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps(w.rel, hdr_ver, pin.fmt21_flags, req_compat)?;
+            crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps(
+                w.rel.as_ref(),
+                hdr_ver,
+                pin.fmt21_flags,
+                req_compat,
+            )?;
             w.nextents = 0;
             w.extlist_blk = INVALID_BLOCK_NUMBER;
             w.extlist_n = 0;

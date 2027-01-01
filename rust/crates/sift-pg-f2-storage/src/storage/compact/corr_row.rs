@@ -1,6 +1,7 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::CSiftRowBuf;
+use crate::storage::compact::CompactFold;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
@@ -360,7 +361,7 @@ pub unsafe fn sift_rs_corr_row_init(
     unsafe {
         *buf = sift_pg_base::zero::FromZeros::new_zeroed();
         let use_cx = if !cx.is_null() { cx } else { sift_f2d_current_memctx() };
-        let enabled = sift_f2d_corr_row_enabled_try(rel.as_ptr())?;
+        let enabled = sift_f2d_corr_row_enabled_try(Some(rel))?;
         (*buf).cx = use_cx;
         (*buf).enabled = enabled;
         Ok(())
@@ -395,7 +396,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
     one: *const CSiftRowBuf,
     src_gen: u64,
     granule: u32,
-    fold: *mut c_void,
+    fold: CompactFold,
 ) -> *mut CorrSnap {
     unsafe {
         if buf.is_null() || one.is_null() {
@@ -406,7 +407,6 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         if !br.enabled || br.overflow || n == 0 {
             return ptr::null_mut();
         }
-        let fold = super::CompactFold::new(fold);
         if !fold.is_none() && !sift_f2d_fold_folds_granule(fold, src_gen, granule) {
             return ptr::null_mut();
         }

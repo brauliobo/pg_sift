@@ -456,7 +456,7 @@ fn prefix_rel_err(name: &str, err: SiftError) -> SiftError {
 }
 
 pub fn sift_manifest_split(rel: &sift_abi::HostRel, part_id: u64, klo: &BoundBytes, split_key: &BoundBytes) -> u64 {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let new_id = bump_counter_inner(rel, true, 1)?;
         let _ = run_change_inner(rel, &[part_id, new_id], None, false, |rel, t, ch, _cr| {
             let lf = find_leaf(t, klo);
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
 ) {
     unsafe {
         let rel = &*rel;
-        pg_call_res(rel.as_ptr(), || {
+        pg_call_res(Some(rel), || {
             let (klo, dlo) = (*keep_lo.cast::<BoundBytes>(), *drop_lo.cast::<BoundBytes>());
             let _ = run_change_inner(rel, &[keep_id, drop_id], None, false, |rel, t, ch, cr| {
                 let lk = find_leaf(t, &klo);

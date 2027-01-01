@@ -34,7 +34,7 @@ unsafe fn dicts_part(pin: &CPartIn, ds: &CSecInput) -> Result<*mut CSiftPart, Si
         inline_len: ds.len as u32,
         ..CSiftPartParts::new_zeroed()
     };
-    pg_dup_array(&[unsafe { CSiftPart::from_parts(fields)? }])
+    super::store_part(unsafe { CSiftPart::from_parts(fields)? })
 }
 pub(crate) fn dyn_part_build_sec_impl(
     rel: Option<&HostRel>,

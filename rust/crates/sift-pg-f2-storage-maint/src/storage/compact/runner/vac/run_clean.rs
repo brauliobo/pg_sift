@@ -28,26 +28,34 @@ use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn settle_due(rel: *mut HostRel, spec: *const CSiftPartSpec, horizon: u64, backpressure: bool) {
     unsafe {
-        let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
+        let mr = sift_manifest_read_range(sift_pg_base::pg::held(rel), ptr::null(), ptr::null());
         let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
         for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
             if (crate::host::bindings().maint.sift_maint_step_spent)(budget) {
                 break;
             }
-            let slab = sift_l0_slab_due(rel, e, horizon);
-            run_pg_call(rel, vac_delay_point);
+            let slab = sift_l0_slab_due(&*rel, e, horizon);
+            run_pg_call(rel.as_ref(), vac_delay_point);
             if !backpressure && slab.state == SIFT_SLAB_DUE {
                 let _ = sift_l0_slab_flush_at(&*rel, e.part_id, e.key_lo.as_ptr(), spec, slab.head);
             }
             if !(crate::host::bindings().maint.sift_maint_step_spent)(budget)
-                && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
+                && part_pd_head(&*rel, e) != INVALID_BLOCK_NUMBER
                 && (!sift_f2v_is_autovac()
-                    || sift_pend_del_foldable(rel, e.part_id, e.key_lo.as_ptr(), 0, false, ptr::null_mut()))
+                    || sift_pend_del_foldable(&*rel, e.part_id, e.key_lo.as_ptr(), 0, false, ptr::null_mut()))
             {
-                let _ = sift_del_bulk(rel, e.part_id, e.key_lo.as_ptr(), ptr::null(), 0, true, spec);
+                let _ = sift_del_bulk(
+                    sift_pg_base::pg::held(rel),
+                    e.part_id,
+                    e.key_lo.as_ptr(),
+                    ptr::null(),
+                    0,
+                    true,
+                    spec,
+                );
             }
             if !(crate::host::bindings().maint.sift_maint_step_spent)(budget) {
-                let _ = sift_dv_consolidate(rel, e.part_id, e.key_lo.as_ptr());
+                let _ = sift_dv_consolidate(sift_pg_base::pg::held(rel), e.part_id, e.key_lo.as_ptr());
             }
             (crate::host::bindings().maint.sift_f2_pace_pay)();
         }
@@ -120,7 +128,7 @@ pub(crate) unsafe fn defer_scopes(rel: *mut HostRel, scoped: bool) {
         if scoped {
             let _ = (crate::host::bindings().scope.sift_f2_scope_request_refresh)(rel);
         }
-        sift_f2s_bridge_prune(rel);
+        sift_f2s_bridge_prune(sift_pg_base::pg::held(rel));
     }
 }
 pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void, _level: c_int) {
@@ -133,7 +141,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
         } else {
             defer_scopes(rel, scoped);
         }
-        let _ = sift_fsm_tail_shrink(rel, false);
+        let _ = sift_fsm_tail_shrink(sift_pg_base::pg::held(rel), false);
         let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel: &*rel,
             store: &*sift_f2_store_open(rel),
@@ -144,7 +152,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
             skip_gen_from: 0,
             lock_skipped: ptr::null_mut(),
         });
-        let _ = sift_fsm_tail_shrink(rel, false);
+        let _ = sift_fsm_tail_shrink(sift_pg_base::pg::held(rel), false);
     }
 }
 fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
@@ -328,9 +336,9 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         let (mut _mp, mut budget, mut _l0) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut budget, &mut _l0);
         let mut np: c_int = 0;
-        let parts = sift_manifest_read_parts(rel, e, &mut np);
+        let parts = sift_manifest_read_parts(sift_pg_base::pg::held(rel), e, &mut np);
         let gens = pg_alloc(None, (np.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
-        let n = sift_col_delta_fold_gens(rel, e, parts, np, horizon, false, gens, 0);
+        let n = sift_col_delta_fold_gens(sift_pg_base::pg::held(rel), e, parts, np, horizon, false, gens, 0);
         let mut hctx = RunHostCtx::base(&*rel, spec, horizon, cut);
         hctx.e = e;
         hctx.cx = cx;
@@ -368,7 +376,7 @@ pub unsafe fn sift_compact_foreground(
     cd_written: *mut u64,
 ) -> c_int {
     unsafe {
-        run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
+        run_pg_call_out(&*rel, SIFT_MSTEP_DONE, || {
             sift_f2v_visit(2);
             let caller = sift_f2d_current_mcxt();
             let plan_cx = pg_try(move || sift_mem_allocset_create(caller, c"sift compaction plan".as_ptr()))?;
@@ -440,7 +448,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
 ) -> CSiftTailShrinkResult {
     unsafe {
         (crate::host::bindings().maint.sift_maint_stage)(TRUNCATE_PHASE as u32, 0, 2);
-        let shrink = sift_fsm_tail_shrink(rel, false);
+        let shrink = sift_fsm_tail_shrink(sift_pg_base::pg::held(rel), false);
         if shrink.standby_skipped {
             return shrink;
         }
@@ -457,7 +465,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
             lock_skipped: &mut reloc_busy,
         });
         (crate::host::bindings().maint.sift_maint_stage)(TRUNCATE_PHASE as u32, 1, 2);
-        let mut end = sift_fsm_tail_shrink(rel, false);
+        let mut end = sift_fsm_tail_shrink(sift_pg_base::pg::held(rel), false);
         if end.standby_skipped {
             return end;
         }

@@ -154,11 +154,11 @@ pub(crate) fn inspect_free_inner(rel: &sift_abi::HostRel) -> Result<CSiftF2Free,
     })
 }
 pub fn sift_f2_inspect_free(rel: &sift_abi::HostRel) -> CSiftF2Free {
-    pg_call_res(rel.as_ptr(), || inspect_free_inner(rel))
+    pg_call_res(Some(rel), || inspect_free_inner(rel))
 }
 pub(crate) fn col_meta_read(rel: &sift_abi::HostRel) -> Result<SiftColMetaPageData, SiftError> {
     sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
-        sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+        sift_f2_pg_col_meta_read_try(rel, output, eb)
     })
 }
 pub(crate) fn inspect_partitions_with<F>(
@@ -214,7 +214,7 @@ pub unsafe fn sift_f2_inspect_partitions(
     visit: Option<SiftF2PartitionFn>,
     arg: *mut c_void,
 ) -> CSiftF2Counts {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         inspect_partitions_with(rel, read_lists, |e, tail, parts| {
             let Some(cb) = visit else {
                 return Ok(true);
@@ -235,7 +235,7 @@ pub unsafe fn sift_f2_inspect_partitions(
     })
 }
 pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         let mut due = false;
         let _ = inspect_partitions_with(unsafe { &*rel }, true, |_e, _tail, parts| {
             let (l0_count, l0_bytes, settled) = tally_l0_backlog(parts);
@@ -255,7 +255,7 @@ pub unsafe fn sift_f2_quarantine_info(
     reason_len: usize,
 ) -> bool {
     unsafe {
-        pg_call_res(index.as_ptr(), || {
+        pg_call_res(Some(index), || {
             let Some(m) = sift_f2i_pg_col_meta_read_now_try(index)? else {
                 return Ok(false);
             };
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ref(), || {
             let sp = &mut *s;
             let derived = rel_info.am >= SIFT_API_PROJ && rel_info.am <= SIFT_API_SCOPE;
             let _hg = if derived { Some(InspectHorizonGuard::enter(&*rel)?) } else { None };
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
-    pg_call_res(rel, || {
+    pg_call_res(unsafe { rel.as_ref() }, || {
         if unsafe { sift_f2_pg_rel_is_derived(&*rel) } {
             let _hg = InspectHorizonGuard::enter(unsafe { &*rel })?;
             let meta = col_meta_read(unsafe { &*rel })?;

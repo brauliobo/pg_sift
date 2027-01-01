@@ -97,7 +97,9 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
         let mut plan = pgr_ptr3;
         let store = if heap.as_ptr() == base.cast() {
-            let opened = sift_pg_f2_storage::storage::store::store_open_impl(base.cast())?;
+            let opened = sift_pg_f2_storage::storage::store::store_open_impl(sift_pg_base::pg::held(
+                base.cast::<sift_abi::HostRel>(),
+            ))?;
             let store = opened.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate table store"))?;
             let mut svr_ptr3 = core::ptr::null_mut();
             pg_try(|eb| {

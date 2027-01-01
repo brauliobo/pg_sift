@@ -138,13 +138,13 @@ pub use crate::f2::storage::common::check_interrupts;
 pub use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
 pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 #[inline]
-pub fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
-    unsafe { pg_result(rel, f) };
+pub fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: Option<&HostRel>, f: F) {
+    unsafe { pg_result(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), f) };
 }
 #[inline]
-pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: *mut HostRel, init: T, f: F) -> T {
+pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: Option<&HostRel>, init: T, f: F) -> T {
     unsafe {
-        pg_result_out(rel, init, |out| {
+        pg_result_out(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), init, |out| {
             *out = f()?;
             Ok(())
         })

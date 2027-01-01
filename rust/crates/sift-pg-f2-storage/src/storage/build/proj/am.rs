@@ -192,8 +192,8 @@ fn spill_run_impl(
 }
 
 pub(crate) unsafe fn sift_rs_proj_write_part(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     base: *const u8,
     spec: *const sift_abi::handles::SiftAggSpec,
     layout: *const c_void,
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         let spec = &*spec.cast();
         let layout_ref = &*layout.cast::<crate::host::CSiftProjPartSpec>();
         let build = &mut *build.cast::<crate::host::SiftDerivedBuild<'_>>();
-        let mut write = ProjectionWrite::open(&*heap, &*index, base, layout_ref, &*part.cast(), part_id)?;
+        let mut write = ProjectionWrite::open(heap, index, base, layout_ref, &*part.cast(), part_id)?;
         let cursor = write.cursor;
         let budget = (build.budget / 2).max(65_536);
         let kinds = raw_slice(layout_ref.spec.kinds, layout_ref.spec.ncols.max(0) as usize);
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 while let Some(run) = runs.first_mut() {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
-                        write.flush(&*index, &layout_ref.spec, &mut *rows)?;
+                        write.flush(index, &layout_ref.spec, &mut *rows)?;
                         renew_rows(&mut rows, &*layout.cast(), budget)?;
                     }
 
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             }
             let rowbuf = &*rows;
             if rowbuf.n > 0 {
-                write.flush(&*index, &layout_ref.spec, &mut *rows)?;
+                write.flush(index, &layout_ref.spec, &mut *rows)?;
                 renew_rows(&mut rows, &*layout.cast(), budget)?;
             }
             if !rows.is_null() {

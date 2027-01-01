@@ -135,7 +135,7 @@ pub unsafe fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::
     unsafe { crate::leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let rid = crate::leaf::rel_id(rel);
     unsafe { sift_f2_rel_invalidate(rid) };
-    unsafe { sift_r3_stage_note_uncommitted_layout(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
     Ok(())
 }
 pub unsafe fn pth_add_leaves_try(
@@ -237,8 +237,8 @@ pub unsafe fn blob_read_extents_try(
                 let blk = ex.start + b;
                 let n = (target - done).min(SIFT_PAGE_PAYLOAD as usize);
                 let (mut buf, mut page) = (0i32, ptr::null_mut());
-                (sift_f2_pg_blk_read_try(rel.as_ptr(), blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
-                let exp = sift_f2_pg_page_expect_try(rel.as_ptr(), page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
+                (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+                let exp = sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0);
                 if let Err(e) = exp {
                     sift_f2_pg_buf_unlock_release(buf);
                     return Err(e);

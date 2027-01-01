@@ -463,7 +463,7 @@ pub(super) fn scan_dict_pred_load(
     unsafe {
         pg_try(move || {
             let kind = if is_fsst { SIFT_DICT_KIND_FSST } else { SIFT_DICT_KIND_STR };
-            let dict = sift_part_dict_load(rel.as_ptr(), part, col, kind as i32);
+            let dict = sift_part_dict_load(rel, part, col, kind as i32);
             let cf = &mut *cf_ptr;
             let loaded = !dict.is_null();
             let mut count = 0u64;
@@ -708,7 +708,7 @@ pub(super) fn scan_slab_rows<'a>(
     let snap_ptr = opt_snap(snap);
     // SAFETY: the scan has the relation, the entry and the snapshot open.
     unsafe {
-        let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel.as_ptr(), e))? } else { l0_head };
+        let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel, e))? } else { l0_head };
         read_slab(rel, e.part_id, head, &f.spec, snap_ptr, &Pick { tid: None, cols }, Some(&mut rows))?;
     }
     lend(rows, &f.spec)
@@ -750,7 +750,7 @@ pub(super) fn scan_unique_lookup<'a>(
         let mop = scan_meta_load(s, scan);
         let found = unique_lookup(scan, sift_pg_base::pg::McxtRef::from_raw(CScanPgInfo::load(s).cx))?;
         if found.is_none() && stage_exports::sift_stage_has_pending(mop.rel) {
-            stage_exports::sift_r3_stage_flush(mop.rel)?;
+            stage_exports::sift_r3_stage_flush(sift_pg_base::pg::held(mop.rel))?;
         }
         Ok(found)
     }

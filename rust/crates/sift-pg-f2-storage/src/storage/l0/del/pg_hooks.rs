@@ -54,7 +54,7 @@ pub unsafe fn del_manifest_find_entry(
     }
 }
 pub unsafe fn sift_r3_del_manifest_find_entry_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_del_manifest_find_entry_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *found_out = del_manifest_find_entry(&*rel, part_id, key_lo, out)?;
+            *found_out = del_manifest_find_entry(rel, part_id, key_lo, out)?;
             Ok(())
         })
     }

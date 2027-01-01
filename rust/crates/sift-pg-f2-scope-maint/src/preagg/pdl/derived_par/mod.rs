@@ -47,7 +47,7 @@ unsafe fn derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mu
         shared.attach_files(seg.cast())?;
         let build = palloc_pg(size_of::<SiftDerivedBuild<'_>>(), true)?.cast::<SiftDerivedBuild<'_>>();
         (*build).ledger.header.link_mode = config.link_mode;
-        (*build).guard = UncommittedGuard::new(worker.index);
+        (*build).guard = UncommittedGuard::new(&*worker.index);
         let built = build_as_worker(&worker, &shared, &base, build);
         (*build).guard.finish(built.is_ok());
         built?;

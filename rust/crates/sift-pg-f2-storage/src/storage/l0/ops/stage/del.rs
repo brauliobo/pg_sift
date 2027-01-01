@@ -23,7 +23,7 @@ pub(super) fn reindex(dels: &mut StagedDeletes) -> Result<(), SiftError> {
 }
 
 pub unsafe fn sift_stage_find_delete(
-    rel: *mut HostRel,
+    rel: &HostRel,
     tid: u64,
     xmax: *mut u32,
     cmax: *mut u32,

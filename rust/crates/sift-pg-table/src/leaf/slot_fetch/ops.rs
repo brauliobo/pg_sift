@@ -208,9 +208,7 @@ pub unsafe fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Resu
     }
 }
 pub(crate) fn granule_tid(gb: &CSiftF2GranuleBuf, row: u16) -> Result<u64, SiftError> {
-    let mut tids = ptr::null();
-    unsafe { sift_r3_gbuf_tids(ptr::from_ref(gb).cast_mut().cast(), &mut tids) }?;
-    unsafe { sift_pg_base::guard::opt_slice(tids, usize::from(gb.nrows)) }
+    unsafe { sift_r3_gbuf_tids(gb) }?
         .get(usize::from(row))
         .copied()
         .ok_or_else(|| SiftError::invariant("row outside fetch granule"))

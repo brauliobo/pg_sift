@@ -505,7 +505,7 @@ impl SiftCdiValidation {
     }
 }
 pub unsafe extern "C" fn sift_cdi_validation_begin(snapshot: *mut sift_abi::HostSnap) -> *mut SiftCdiValidation {
-    run_pg_out(ptr::null_mut(), ptr::null_mut(), || unsafe {
+    run_pg_out(None, ptr::null_mut(), || unsafe {
         let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
         let cx = sift_pg_base::pg::mcxt::mcxt_create_small(cur, c"sift validation remaps")?;
         let visit = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
@@ -576,21 +576,25 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
     }
 }
 pub unsafe extern "C" fn sift_cdi_validation_holds(index: *mut HostRel, c: *mut SiftCdiValidation, tid: u64) -> bool {
-    run_pg_out(index, false, || unsafe {
-        let val = &mut *c;
-        let store = crate::storage::store::store_open_impl(index)?;
-        let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
-        let found = crate::storage::root::scan::locate_ops::locate_validation(
-            &*val.visit,
-            &*index,
-            &*store,
-            tid,
-            val,
-            &mut loc,
-        )?;
-        if found && !loc.gb.is_null() {
-            crate::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(loc.gb);
-        }
-        Ok(found)
-    })
+    unsafe {
+        let open = sift_pg_base::pg::held(index);
+
+        run_pg_out(Some(open), false, || {
+            let val = &mut *c;
+            let store = crate::storage::store::store_open_impl(open)?;
+            let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
+            let found = crate::storage::root::scan::locate_ops::locate_validation(
+                &*val.visit,
+                open,
+                &*store,
+                tid,
+                val,
+                &mut loc,
+            )?;
+            if found && !loc.gb.is_null() {
+                crate::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(loc.gb);
+            }
+            Ok(found)
+        })
+    }
 }

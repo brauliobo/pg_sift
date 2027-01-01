@@ -137,10 +137,10 @@ pub fn sift_r3_part_write_version(
 ) -> Result<u16, sift_host::SiftError> {
     part_write_version_impl(rel, fmt21_flags)
 }
-pub unsafe fn sift_part_write_cost(rel: *mut sift_abi::HostRel, pages: u64, ninline: u32) -> u64 {
+pub unsafe fn sift_part_write_cost(rel: &sift_abi::HostRel, pages: u64, ninline: u32) -> u64 {
     unsafe {
-        pg_result_out(rel, 0, |out| {
-            *out = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline);
+        pg_result_out(rel.as_ptr(), 0, |out| {
+            *out = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
             Ok(())
         })
     }
@@ -350,7 +350,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
         if !admitted {
             return Ok(CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() });
         }
-        sift_r3_pf_publish_caps_try(rel_ptr, hdr_ver, fmt21_flags, req_compat)?;
+        sift_r3_pf_publish_caps_try(rel_ptr.as_ref(), hdr_ver, fmt21_flags, req_compat)?;
         let nbytes = if inline_stream { (fixed + inline_bytes) as u64 } else { stream_bytes + inline_bytes as u64 };
         let result = sift_part_build_desc(&pin, hdr_blk, nbytes, hdr_ver, fmt21_flags, None, None);
         if !pin.write_out.is_null() {

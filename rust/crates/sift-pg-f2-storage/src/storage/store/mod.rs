@@ -186,9 +186,9 @@ unsafe fn store_xact_keep(
     });
     Ok(s_ptr)
 }
-pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
+pub fn store_open_impl(rel: &sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
     unsafe {
-        let (loc, info_oid) = ((&*rel).locator(), (&*rel).oid());
+        let (loc, info_oid) = (rel.locator(), rel.oid());
         let relid = info_oid;
         let fast_hit = STORE_FAST.with(|f| {
             let b = f.borrow();
@@ -248,7 +248,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             });
             return Ok(h as *mut CSiftF2Store);
         }
-        let xs = store_xact_find(&*rel, relid)?;
+        let xs = store_xact_find(rel, relid)?;
         if !xs.is_null() {
             return Ok(xs);
         }
@@ -259,9 +259,9 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
                 let b = f.borrow();
                 (b.att_gen, b.idx_gen)
             });
-            let asig = store_att_sig(&*rel)?;
-            let isig = store_idx_sig(&*rel)?;
-            let bld_store = op_dispatch::build(&*rel)?;
+            let asig = store_att_sig(rel)?;
+            let isig = store_idx_sig(rel)?;
+            let bld_store = op_dispatch::build(rel)?;
             let s = bld_store.cast::<CSiftF2Store>();
             let i2_generation = xact::invalidation_count();
             if seen == i2_generation {
@@ -276,7 +276,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         let has_room = if limit == 0 || sz > limit { false } else { op_dispatch::cache_room(sz)? };
         if !has_room {
             op_dispatch::adopt_in_xact(&*cx)?;
-            return store_xact_keep(&*rel, relid, &*s, ag, ig, asig, isig);
+            return store_xact_keep(rel, relid, &*s, ag, ig, asig, isig);
         }
         op_dispatch::adopt_cache(&*cx)?;
         let tick = (crate::host::bindings().crt.sift_cache_tick)();
@@ -301,7 +301,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             if let Some(d) = dropped {
                 drop_slot_ctx(d.ctx, d.tick);
             }
-            return store_xact_keep(&*rel, relid, &*s, ag, ig, asig, isig);
+            return store_xact_keep(rel, relid, &*s, ag, ig, asig, isig);
         }
         STORE_FAST.with(|f| {
             let mut b = f.borrow_mut();
@@ -316,7 +316,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
 }
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let rel = OpenRel::<sift_abi::HostRel>::open(relid, LockMode::ACCESS_SHARE)?;
-    let res = store_open_impl(rel.as_ptr());
+    let res = store_open_impl(&rel);
     rel.keep_lock();
     res
 }
@@ -439,10 +439,14 @@ pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
     });
 }
 pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut CSiftF2Store {
-    run_store(rel, ptr::null_mut(), || store_open_impl(rel))
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), ptr::null_mut(), || store_open_impl(open))
+    }
 }
 pub unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, SiftError> {
-    let store = store_open_impl(rel.as_ptr())?;
+    let store = store_open_impl(rel)?;
     let scope = unsafe { (*store).opts.scope };
     if scope.is_null() {
         return Ok(None);
@@ -451,13 +455,13 @@ pub unsafe fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
-    run_store(ptr::null_mut(), (), || op_dispatch::invalidate(relid));
+    run_store(None, (), || op_dispatch::invalidate(relid));
 }
 pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with_data(|s| s.cached_handle(relid) as *mut CSiftF2Store)
 }
 pub unsafe fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
-    run_store(ptr::null_mut(), ptr::null_mut(), || store_from_oid_impl(relid))
+    run_store(None, ptr::null_mut(), || store_from_oid_impl(relid))
 }
 pub unsafe extern "C" fn sift_f2_cell_of_datum(
     store: *const CSiftF2Store,
@@ -467,7 +471,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
     spill: bool,
     c: *mut CSiftCell,
 ) {
-    run_store(ptr::null_mut(), (), || unsafe {
+    run_store(None, (), || unsafe {
         let headerless = (*store).headerless;
         let pi = attr_pack_info(None, att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(), 0)?;
         let pk = CSiftF2Packer {
@@ -509,7 +513,7 @@ pub unsafe fn sift_f2_store_pack_row(
     }: SiftF2StorePackRowArgs,
 ) {
     unsafe {
-        run_store(rel, (), || {
+        run_store(rel.as_ref(), (), || {
             let host_kind = (*(*store).host).host_kind;
             if host_kind == SIFT_F2_HOST_INDEX {
                 return crate::f2::storage::compact::runner::pg_try::pg_try(move || {
@@ -573,7 +577,7 @@ pub unsafe fn sift_f2_store_pack_row(
     }
 }
 pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
-    run_store(ptr::null_mut(), SIFT_CELL_STR as i32, || {
+    run_store(None, SIFT_CELL_STR as i32, || {
         let pi = unsafe { attr_pack_info(None, att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(), 0)? };
         if pi.is_num64 {
             Ok(SIFT_CELL_INT as i32)
@@ -593,7 +597,7 @@ pub unsafe extern "C" fn sift_f2_leaf_is_path(s: *const CSiftF2Store, leaf: c_in
 }
 pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut bool {
     unsafe {
-        run_store(ptr::null_mut(), ptr::null_mut(), || {
+        run_store(None, ptr::null_mut(), || {
             let (ncols, path_def) = ((*s).ncols.max(0) as usize, (*s).path_def);
             let keys = pg_alloc0(ptr::null_mut(), ncols.max(1))?.cast::<bool>();
             for c in 0..ncols {
@@ -608,7 +612,7 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
 }
 pub(crate) unsafe fn sift_f2_unnamed_path_ids(s: *const CSiftF2Store) -> *const CSiftPartColIdentity {
     unsafe {
-        run_store(ptr::null_mut(), ptr::null(), || {
+        run_store(None, ptr::null(), || {
             let (ncol_ids, src) =
                 ((*s).spec.ncol_ids.max(0) as usize, (*s).spec.col_ids.cast::<CSiftPartColIdentity>());
             let bytes = ncol_ids * size_of::<CSiftPartColIdentity>();

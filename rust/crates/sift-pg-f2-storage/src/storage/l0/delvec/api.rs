@@ -43,7 +43,7 @@ pub unsafe fn sift_dv_extents_push(rel: &sift_abi::HostRel, d: *const CPartDesc,
     unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_extents_push(rel, &*d.cast(), v, n)) };
 }
 pub unsafe fn sift_dv_settle_part(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     horizon: u64,
@@ -51,7 +51,7 @@ pub unsafe fn sift_dv_settle_part(
     nrelease: *mut c_int,
 ) {
     unsafe {
-        pg_result(rel, || dv_settle_part_impl(&*rel, part_id, d, horizon, release, nrelease));
+        pg_result(rel.as_ptr(), || dv_settle_part_impl(rel, part_id, d, horizon, release, nrelease));
     }
 }
 pub unsafe fn sift_dv_read_stream(
@@ -68,13 +68,13 @@ pub unsafe fn sift_dv_read_stream(
     }
 }
 pub unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
     part_id: u32,
     granule_rows: *const u16,
 ) -> *mut CDv {
     let mut len = 0u32;
-    unsafe { sift_dv_read_stream(&*rel, desc, part_id, granule_rows, &mut len) }
+    unsafe { sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len) }
 }
 pub unsafe fn sift_dv_walk_begin(
     w: &mut CDvWalk,
@@ -181,9 +181,7 @@ pub unsafe extern "C" fn sift_dv_part_ndead(rel: *mut sift_abi::HostRel, d: *con
     unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(&*rel, &*d.cast(), n)) }
 }
 pub unsafe fn sift_dv_refresh_desc(rel: &sift_abi::HostRel, d: *mut CPartDesc) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u32, |l| sift_r3_dv_refresh_desc(rel.as_ptr(), d, l))
-    }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u32, |l| sift_r3_dv_refresh_desc(rel, d, l)) }
 }
 pub unsafe fn sift_dv_dirty_granules(
     rel: &sift_abi::HostRel,
@@ -196,8 +194,8 @@ pub unsafe fn sift_dv_dirty_granules(
         pg_result_out(rel.as_ptr(), 0u32, |n| sift_r3_dv_dirty_granules(rel, d, granule_rows, ngranules, dirty_bits, n))
     }
 }
-pub unsafe fn sift_dv_consolidate(rel: *mut sift_abi::HostRel, part_id: u64, key_lo: *const u8) -> c_int {
-    unsafe { pg_result_out(rel, 0, |t| sift_r3_dv_consolidate(&*rel, part_id, key_lo, t)) }
+pub unsafe fn sift_dv_consolidate(rel: &sift_abi::HostRel, part_id: u64, key_lo: *const u8) -> c_int {
+    unsafe { pg_result_out(rel.as_ptr(), 0, |t| sift_r3_dv_consolidate(rel, part_id, key_lo, t)) }
 }
 pub unsafe extern "C" fn sift_dvd_serialize(dv: *const CDv, ops: *const CDvOps, len: *mut u32) -> *mut c_char {
     unsafe {

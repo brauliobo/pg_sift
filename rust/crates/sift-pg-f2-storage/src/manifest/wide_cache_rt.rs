@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) {
-    pg_call_res(ptr::null_mut(), || unsafe {
+    pg_call_res(None, || unsafe {
         let key = &*key_ptr;
         wide_stat_add(0, 1);
         wide_stat_add(2, u64::from(slice_len));

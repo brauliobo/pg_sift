@@ -142,7 +142,8 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         rspec.slice_wlen = &mut wlen;
         rspec.budget_work = &mut work;
         rspec.budget_all_blocks = &mut all_blocks;
-        let read = PreaggSection::new(rel, pb.pp.cast()).granule(pb.cube, slot, true, Some(&rspec));
+        let read =
+            PreaggSection::new(sift_pg_base::pg::held(rel), &*pb.pp.cast()).granule(pb.cube, slot, true, Some(&rspec));
         *gran = read?;
         if budget_exceeded {
             sift_agg_map_budget_note_reject(
@@ -231,7 +232,8 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         lspec.slice_wlen = &mut wlen;
         lspec.budget_work = &mut work;
         lspec.budget_all_blocks = &mut all_blocks;
-        let exceeds = PreaggSection::new(rel, pb.pp.cast()).exceeds_budget(pb.cube, slot, &lspec);
+        let exceeds =
+            PreaggSection::new(sift_pg_base::pg::held(rel), &*pb.pp.cast()).exceeds_budget(pb.cube, slot, &lspec);
         if !exceeds? {
             return Ok(false);
         }

@@ -186,7 +186,6 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_ctype_is_c(collid: u32, out: *mut bool);
     pub fn sift_r3_f2_iin_dict_try(p: *const CColPred, n: u32, off: *const u32, bytes: *const u8, bits: *mut u64, maybe_bits: *mut u64);
     pub fn sift_r3_ctest_make_try(def: *const CR3ColDef, p: *const CColPred, out: *mut CCTest);
-    pub fn sift_r3_alp_put_try(s: *mut CStringInfoData, blob: *const CStringInfoData, vals: *const f64, keys: *const i64, nn: c_int, npatch: u32);
     pub fn sift_r3_fsst_put_table_try(s: *mut CStringInfoData, t: *const SiftFsst);
 }
 sift_pg_base::pg_extern! {

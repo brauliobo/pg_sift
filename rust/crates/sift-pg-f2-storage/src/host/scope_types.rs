@@ -267,8 +267,14 @@ pub struct CSiftScopeStorage {
     pub publication_cost: u64,
 }
 impl CSiftScopeStorage {
-    pub fn new(base: *mut sift_abi::HostRel, summaries: *mut sift_abi::HostRel) -> Self {
-        Self { base, summaries, summary_gen: 0, build: core::ptr::null_mut(), publication_cost: 0 }
+    pub fn new(base: &sift_abi::HostRel, summaries: &sift_abi::HostRel) -> Self {
+        Self {
+            base: base.as_ptr(),
+            summaries: summaries.as_ptr(),
+            summary_gen: 0,
+            build: core::ptr::null_mut(),
+            publication_cost: 0,
+        }
     }
 }
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).

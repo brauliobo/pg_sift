@@ -214,7 +214,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(&*a.rel, &*a.part.cast());
                 }
                 19 => {
-                    a.b0 = part_has_col_delta(a.rel, a.e);
+                    a.b0 = part_has_col_delta(sift_pg_base::pg::held(a.rel), a.e);
                 }
                 20 => {
                     a.b0 = crate::host::sift_tbl_decoded(&*a.rel);

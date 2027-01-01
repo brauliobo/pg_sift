@@ -86,7 +86,7 @@ impl DictMerge {
             // SAFETY: `desc` describes a part of `rel`; a part opened here lives in `cx`, which the guard deletes.
             let part = match opened[k] {
                 part if part.is_null() => unsafe {
-                    sift_f2d_compact_open_input_try(rel.as_ptr(), desc.cast(), part_id, &mut cx)?
+                    sift_f2d_compact_open_input_try(rel, desc.cast(), part_id, &mut cx)?
                 },
                 part => part,
             };

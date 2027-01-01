@@ -518,7 +518,7 @@ unsafe fn ledger_write_body(
     }
 }
 pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
-    index: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
@@ -526,32 +526,17 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
     reuse_syn: bool,
 ) {
     unsafe {
-        let track = if sift_maint_step_active() && sift_host_derived_check_kind(index) == SIFT_AM_SCOPE {
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
+        let track = if sift_maint_step_active() && sift_host_derived_check_kind(Some(index)) == SIFT_AM_SCOPE {
+            index.as_ptr()
         } else {
             ptr::null_mut()
         };
         let old_track = sift_f2_track_metadata(track.as_ref());
-        let mut state = (
-            CManifestPublish::default(),
-            ptr::null_mut::<c_void>(),
-            UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())),
-            parts,
-        );
+        let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>(), UncommittedGuard::new(index), parts);
         run_with_try_with(
             &mut state,
             |(publish, diff, guard, parts)| {
-                ledger_write_body(
-                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                    ledger,
-                    previous,
-                    parts,
-                    below,
-                    reuse_syn,
-                    guard,
-                    publish,
-                    diff,
-                );
+                ledger_write_body(index.as_ptr(), ledger, previous, parts, below, reuse_syn, guard, publish, diff);
             },
             |(publish, diff, guard, _)| {
                 sift_manifest_publish_unlock(*publish);

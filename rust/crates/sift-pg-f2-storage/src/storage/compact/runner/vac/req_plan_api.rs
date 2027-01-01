@@ -131,7 +131,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
         }
     }
     unsafe {
-        run_pg_call(ptr::null_mut(), || {
+        run_pg_call(None, || {
             let _g = ResetAskedGuard;
             sift_rs_vac_req_drain(mode)?;
             Ok(())
@@ -246,21 +246,21 @@ pub unsafe extern "C" fn sift_f2_queue_refresh(index: *mut HostRel, base: u32, p
 pub unsafe extern "C" fn sift_f2_queue_refresh_wake(index: *mut HostRel, base: u32, policy: CSiftRefreshPolicy) {
     unsafe { queue_refresh_inner(&*index, base, policy, 1000, true) };
 }
-pub unsafe extern "C" fn sift_f2_maint_request_settle(rel: *mut HostRel, part_id: u64, key_lo: *const u8) {
+pub unsafe fn sift_f2_maint_request_settle(rel: &HostRel, part_id: u64, key_lo: *const u8) {
     unsafe {
-        let mut req = init_maint_req(&*rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, key_lo);
+        let mut req = init_maint_req(rel, SIFT_MK_L0_SETTLE, SIFT_MAINT_TIER_DEFAULT, part_id, key_lo);
         req.not_before = GetCurrentTimestamp() + i64::from(sift_f2v_naptime_ms()) * 1000;
-        let _ = maint_request_opts(&*rel, req);
+        let _ = maint_request_opts(rel, req);
     }
 }
 pub unsafe fn sift_f2_maint_request_tier(
-    rel: *mut HostRel,
+    rel: &HostRel,
     kind: c_int,
     tier: c_int,
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe { sift_f2_vac_request_parts(&*rel, kind, tier, 0, part_id, key_lo, false, 0) }
+    unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
 }
 /// Asks the maintenance for work of `kind` on the relation, or on one partition of it by id and lower key.
 pub fn maint_request(rel: &HostRel, kind: c_int, part: Option<(u64, &[u8; 40])>) -> Result<bool, SiftError> {
@@ -406,7 +406,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 && !sift_f2_fold_due_raw(rel, npages, aflags, e.total_bytes);
             if !*settle_deltas {
                 chain.nfold = crate::storage::compact::runner::pg_try::sift_col_delta_fold_gens(
-                    rel.as_ptr(),
+                    rel,
                     e,
                     parts.as_ptr(),
                     np,
@@ -502,7 +502,7 @@ pub unsafe fn sift_f2_vac_planned_groups(
         let mut np: c_int = 0;
         let mut ngroups: c_int = 0;
         let mut settle_deltas = false;
-        let parts = sift_manifest_read_parts(rel.as_ptr(), e, &mut np);
+        let parts = sift_manifest_read_parts(rel, e, &mut np);
         let groups = sift_f2_vac_plan_partition(
             rel,
             spec,

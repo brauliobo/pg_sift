@@ -244,7 +244,7 @@ pub fn reclaim_maintenance(rel: &HostRel) -> Result<(), SiftError> {
 }
 
 pub fn sift_fsm_reclaim_maintenance(rel: &HostRel) {
-    pg_call_res(rel.as_ptr(), || reclaim_maintenance(rel));
+    pg_call_res(Some(rel), || reclaim_maintenance(rel));
 }
 
 /// Frees everything that can be freed. Returns the blocks, and the end of the used ones when `want_hw` asks for it.

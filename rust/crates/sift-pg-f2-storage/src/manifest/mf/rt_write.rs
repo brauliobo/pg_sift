@@ -437,10 +437,10 @@ pub fn manifest_commit_inner(rel: &sift_abi::HostRel, edit: &CSiftManifestEdit) 
     }
 }
 pub unsafe extern "C" fn sift_manifest_commit(rel: *mut sift_abi::HostRel, edit: *const CSiftManifestEdit) -> u64 {
-    pg_call_res(rel, || manifest_commit_inner(unsafe { &*rel }, unsafe { &*edit }))
+    pg_call_res(unsafe { rel.as_ref() }, || manifest_commit_inner(unsafe { &*rel }, unsafe { &*edit }))
 }
 pub unsafe fn sift_manifest_commit_directory(rel: &sift_abi::HostRel, ed: &mut CSiftManifestEdit) -> u64 {
-    pg_call_res(rel.as_ptr(), || {
+    pg_call_res(Some(rel), || {
         let (_, e0) = find_key_ver_inner(rel, Some(&ZERO_BOUND), false)?;
         let mut locked = e0.part_id;
         let (ent, _lock) = lock_part_inner(rel, &mut locked, &ZERO_BOUND)?;

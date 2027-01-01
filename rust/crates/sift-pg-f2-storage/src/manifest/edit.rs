@@ -34,7 +34,7 @@ impl PgBuf {
         let mut buf = INVALID_BUFFER;
         // SAFETY: `rel` is open, and both results are places of this function.
         let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2_pg_blk_read_try(rel.as_ptr(), blk, lock as c_int, &mut buf, output, eb)
+            sift_f2_pg_blk_read_try(rel, blk, lock as c_int, &mut buf, output, eb)
         })?;
         Ok(Self { buf, page: page.cast(), lock })
     }
@@ -51,7 +51,7 @@ impl PgBuf {
         let mut buf = INVALID_BUFFER;
         // SAFETY: `rel` is open, and both results are places of this function.
         let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2_pg_col_meta_lock_try(rel.as_ptr(), lock as c_int, &mut buf, output, eb)
+            sift_f2_pg_col_meta_lock_try(rel, lock as c_int, &mut buf, output, eb)
         })?;
         Ok(Self { buf, page: page.cast(), lock })
     }
@@ -123,7 +123,7 @@ impl<'b> PgXlog<'b> {
     fn open(rel: &HostRel, kept: Option<&'b mut PgBuf>) -> Result<Self, SiftError> {
         let mut raw = CSiftXlog::default();
         // SAFETY: `rel` is open.
-        unsafe { sift_f2_pg_xlog_start_try(rel.as_ptr(), &mut raw) }?;
+        unsafe { sift_f2_pg_xlog_start_try(Some(rel), &mut raw) }?;
         Ok(Self { raw, kept })
     }
 

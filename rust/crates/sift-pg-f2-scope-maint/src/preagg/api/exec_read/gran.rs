@@ -512,7 +512,13 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             }
             let view = sift_granule_open_part(base_ref.rel, bpart, bytes, gd.data_len, gd);
             sift_rowbuf_add_granule_cols(&mut *rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
-            let snap = sift_corr_row_snapshot_before_fold(corr, rb.cast(), part.part_gen, g, ptr::null_mut());
+            let snap = sift_corr_row_snapshot_before_fold(
+                corr,
+                rb.cast(),
+                part.part_gen,
+                g,
+                sift_pg_f2_storage::storage::compact::CompactFold::NONE,
+            );
             if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);
                 return false;

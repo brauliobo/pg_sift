@@ -15,7 +15,6 @@ use crate::types::{CSiftF2GranuleBuf, CSiftPartitionEntry, CSiftTblVis};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_table_am::ddl_vac_engine::filter_vblock_granule_rows;
 
@@ -88,8 +87,7 @@ unsafe fn pg_visit_cb(
     unsafe {
         let gb = buffer.as_ptr().cast::<CSiftF2GranuleBuf>();
         let pg = &mut *pl.pg;
-        let mut tids = ptr::null();
-        sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
+        let tids = sift_r3_gbuf_tids(&*gb)?;
         let g = &*gb;
         let mut gm = ptr::null();
         sift_rs_col_delta_scan_granule(pg.delta.cast(), ptr::from_ref(e).cast(), g.pin.cast(), g.granule_id, &mut gm)?;
@@ -111,7 +109,6 @@ unsafe fn pg_visit_cb(
         if !gm.is_null() {
             sift_col_delta_part_map_hold_in(pg.patch_cx, pm.cast());
         }
-        let tids = sift_pg_base::guard::opt_slice(tids, usize::from(g.nrows));
         for (row, off) in filter_vblock_granule_rows(tids, g.tids_sorted.get(), pl.vb, pl.offs) {
             if row_vis_res(
                 &mut vis,
@@ -164,13 +161,8 @@ pub(crate) unsafe fn smp_sparse_part_try(
     col: &mut sift_table_am::page_sample::SampleSpanCollector,
 ) -> Result<(), SiftError> {
     let held = unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)? };
-    let pin = held.borrow()?;
-    let mut tidx_raw = ptr::null();
-    unsafe { sift_r3_pin_tidx(rel.as_ptr(), pin.as_ptr().cast(), &mut tidx_raw) }?;
-    if tidx_raw.is_null() {
-        col.push(flo, fhi);
-        return Ok(());
-    }
+    let pin = held.data();
+    let tidx = unsafe { sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin }) }?;
     let gdir = held.data().granules();
     let mut tids = Vec::new();
     'granules: for (g, gd) in gdir.iter().enumerate() {
@@ -179,7 +171,7 @@ pub(crate) unsafe fn smp_sparse_part_try(
         if nr == 0 {
             continue;
         }
-        let ti = unsafe { tidx_raw.cast::<CSiftTidIndexEntry>().add(g).read_unaligned() };
+        let ti = &tidx[g];
         let glo = ti.tid_min >> 16;
         let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
         if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
@@ -196,7 +188,7 @@ pub(crate) unsafe fn smp_sparse_part_try(
         if tids.is_empty() {
             tids.resize(SIFT_GRANULE_ROWS, 0u64);
         }
-        unsafe { sift_r3_pin_granule_tids(rel.as_ptr(), pin.as_ptr().cast(), g as u32, tids.as_mut_ptr()) }?;
+        unsafe { sift_r3_pin_granule_tids(rel, pin, g as u32, &mut tids) }?;
         for &t in tids.iter().take(nr as usize) {
             let blk = t >> 16;
             if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {

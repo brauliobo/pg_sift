@@ -347,7 +347,7 @@ pub fn sift_rs_part_prepare_sections(
     Ok(())
 }
 pub unsafe fn sift_rs_part_publish_caps(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
@@ -372,10 +372,11 @@ pub unsafe fn sift_rs_part_publish_caps(
         if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 {
             add_bits |= SIFT_F24_COMPACT_VERS;
         }
-        if rel.is_null() || add_bits == 0 || (*rel).blocks()? == 0 {
+        let Some(rel) = rel else { return Ok(()) };
+        if add_bits == 0 || rel.blocks()? == 0 {
             return Ok(());
         }
-        let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(rel)? else {
+        let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(Some(rel))? else {
             return Ok(());
         };
         let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0 && f25_allowed && fmt_minor >= SIFT_F2_FMT_2_4 {
@@ -393,7 +394,7 @@ pub unsafe fn sift_rs_part_publish_caps(
             SIFT_F2_FMT_2_0
         };
         if (compat_flags & add_bits) != add_bits || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor) {
-            sift_f2d_meta_upgrade_minor_try(&*rel, target_minor, add_bits)?;
+            sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits)?;
         }
         Ok(())
     }

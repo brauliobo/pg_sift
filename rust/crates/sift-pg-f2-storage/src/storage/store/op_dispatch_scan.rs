@@ -217,7 +217,6 @@ pub(super) unsafe fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Resul
     }
 }
 pub(super) unsafe fn decode_buffer(buffer: &mut CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    let buffer = ptr::from_mut(buffer).cast();
     unsafe {
         pg_try(move || {
             crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind);
@@ -290,7 +289,7 @@ pub(super) unsafe fn patch_granule(
 }
 pub(super) unsafe fn has_delta(rel: &HostRel, entry: &CSiftPartitionEntry) -> Result<bool, SiftError> {
     let entry = ptr::from_ref(entry).cast();
-    unsafe { pg_try(move || part_has_col_delta(rel.as_ptr(), entry)) }
+    unsafe { pg_try(move || part_has_col_delta(rel, entry)) }
 }
 pub(super) unsafe fn matching_view(
     rel: &HostRel,

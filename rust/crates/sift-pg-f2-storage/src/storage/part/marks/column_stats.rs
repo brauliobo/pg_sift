@@ -4,6 +4,9 @@ use crate::f2::storage::meta::{
     daymask::sift_daymask_concat, key_marks::sift_key_marks_concat, mstats_build::sift_mstats_merge,
     stats::sift_col_stats_merge_with_mstats,
 };
+use crate::storage::meta::stats::{
+    SiftColStatsBuilder, sift_col_stats_ndv, sift_col_stats_set_ndv_exact, sift_ndv_add_i64,
+};
 use sift_abi::handles::SiftMStatsBuilder;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
@@ -35,11 +38,12 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
     dict: *const CDictEnc,
 ) {
     unsafe {
-        let ndv = sift_f2d_col_stats_ndv(b.cast(), c);
-        sift_f2d_col_stats_granule(b.cast(), c, nrows, nnull, cref.cast());
+        let mut builder = b.cast::<SiftColStatsBuilder>().as_mut();
+        sift_f2d_col_stats_granule(builder.as_deref_mut(), c, nrows, nnull, &*cref.cast());
         if !dict.is_null() {
             return;
         }
+        let mut ndv = sift_col_stats_ndv(builder, c);
         let col_ref = &*col.cast::<CColIn>();
         let kind = col_ref.kind;
         let mut last = CKeyVal { isnull: true, ..CKeyVal::default() };
@@ -50,10 +54,10 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             }
             last = v;
             if kind == (SIFT_CELL_STR as i32) {
-                sift_f2d_ndv_add_bytes(ndv, v.p, v.len);
+                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), v.p, v.len);
             } else {
                 let bits = if kind == (SIFT_CELL_INT as i32) { v.i } else { v.f.to_bits() as i64 };
-                sift_f2d_ndv_add_i64(ndv, bits);
+                sift_ndv_add_i64(ndv.as_deref_mut(), bits);
             }
         }
     }
@@ -261,10 +265,10 @@ pub unsafe fn sift_f2_col_stats_codes(
     seen: &[u64],
 ) {
     unsafe {
-        let ndv = sift_f2d_col_stats_ndv(b.as_ptr().cast(), c);
+        let mut ndv = sift_col_stats_ndv(b.as_ptr().cast::<SiftColStatsBuilder>().as_mut(), c);
         for i in 0..(dict.n as usize) {
             if (seen[i >> 6] & (1u64 << (i & 63))) != 0 {
-                sift_f2d_ndv_add_bytes(ndv, (*dict.p.add(i)).cast::<u8>(), *dict.len.add(i));
+                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), (*dict.p.add(i)).cast::<u8>(), *dict.len.add(i));
             }
         }
     }
@@ -284,11 +288,11 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                     continue;
                 }
                 let dr = &*d;
-                let ndv = sift_f2d_col_stats_ndv(b.cast(), c as c_int);
+                let mut ndv = sift_col_stats_ndv(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int);
                 for i in 0..(dr.n as usize) {
-                    sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
+                    sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
                 }
-                sift_f2d_col_stats_set_ndv_exact(b.cast(), c as c_int, dr.n);
+                sift_col_stats_set_ndv_exact(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int, dr.n);
             }
         }
         crate::f2::storage::meta::stats::sift_col_stats_finish(b.cast(), ng, len)
@@ -390,7 +394,7 @@ pub unsafe fn sift_f2_seed_filter(
     unsafe {
         pg_result(rel.as_ptr(), || {
             sift_f2d_seed_filter_apply_try(
-                rel.as_ptr(),
+                rel,
                 ptr::from_ref(part),
                 ptr::from_ref(d).cast(),
                 if preds.is_empty() { ptr::null() } else { preds.as_ptr() },

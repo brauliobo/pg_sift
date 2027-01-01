@@ -336,7 +336,7 @@ impl PathCoverage for SealedHost<'_> {
             let st = match self.store {
                 Some(st) => st,
                 None => {
-                    let opened = &*store_open_impl(self.rel.as_ptr())?;
+                    let opened = &*store_open_impl(self.rel)?;
                     self.store = Some(opened);
                     opened
                 }
@@ -416,7 +416,7 @@ unsafe fn sealed_paths(
         if pend2_pending {
             return Ok(false);
         }
-        let store = if is_table || limit.is_some() { store_open_impl(rel.as_ptr())? } else { ptr::null_mut() };
+        let store = if is_table || limit.is_some() { store_open_impl(rel)? } else { ptr::null_mut() };
         let pl_op_plan = super::op_dispatch::cached_plan(rel, flushed)?;
         let plan = pl_op_plan.cast::<CPlanSnapshot>();
         let pl_ref = &*plan;
@@ -453,9 +453,7 @@ unsafe fn sealed_paths(
     }
 }
 pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(relid: u32, att: c_int, path: *const sift_abi::PgList) -> c_int {
-    run_store(ptr::null_mut(), -1, || unsafe {
-        resolve_jsonb_leaf(&*store_from_oid_impl(relid)?, att, path.as_ref(), 1)
-    })
+    run_store(None, -1, || unsafe { resolve_jsonb_leaf(&*store_from_oid_impl(relid)?, att, path.as_ref(), 1) })
 }
 pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
@@ -466,7 +464,7 @@ pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
     if is_table {
         return true;
     }
-    run_store(ptr::null_mut(), false, || unsafe {
+    run_store(None, false, || unsafe {
         Ok(resolve_jsonb_leaf(&*store_from_oid_impl(relid)?, att, path.as_ref(), 2)? != 0)
     })
 }
@@ -476,7 +474,7 @@ pub unsafe fn sift_f2_path_granule_exact(
     dir: *const CGranuleDesc,
     exc: *const SiftVariantExcSummary,
 ) -> bool {
-    run_store(rel.as_ptr(), false, || unsafe {
+    run_store(Some(rel), false, || unsafe {
         let p = &*part;
         let dir_s = crate::guard::opt_slice(dir, p.hdr().ngranules as usize);
         path_granule_exact_impl(rel, p, dir_s, &*exc)
@@ -484,7 +482,7 @@ pub unsafe fn sift_f2_path_granule_exact(
 }
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::HostRel, _is_table: bool) -> bool {
     unsafe {
-        run_store(rel, false, || {
+        run_store(rel.as_ref(), false, || {
             let rel = &*rel;
             let pend_pending = super::op_dispatch::stage_pending(rel)?;
             if pend_pending {
@@ -506,7 +504,11 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
     is_table: bool,
     paths: *const sift_abi::PgBitmapset,
 ) -> bool {
-    run_store(rel, false, || unsafe { sealed_paths(&*rel, is_table, paths.as_ref(), None, -1) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), None, -1))
+    }
 }
 pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
     rel: *mut sift_abi::HostRel,
@@ -514,7 +516,11 @@ pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
     group_leaf: c_int,
     paths: *const sift_abi::PgBitmapset,
 ) -> bool {
-    run_store(rel, false, || unsafe { sealed_paths(&*rel, is_table, paths.as_ref(), None, group_leaf) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), None, group_leaf))
+    }
 }
 pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
     rel: *mut sift_abi::HostRel,
@@ -522,14 +528,18 @@ pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
     paths: *const sift_abi::PgBitmapset,
     limit: f64,
 ) -> bool {
-    run_store(rel, false, || unsafe { sealed_paths(&*rel, is_table, paths.as_ref(), Some(limit), -1) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_store(Some(open), false, || sealed_paths(open, is_table, paths.as_ref(), Some(limit), -1))
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int) -> bool {
     if is_table {
         return false;
     }
-    run_store(ptr::null_mut(), false, || {
+    run_store(None, false, || {
         super::op_dispatch_meta::leaf_holds(u64::from(relid), is_table, att, super::types::SAGG_C_TEXT as c_int)
     })
 }
@@ -539,7 +549,7 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
     att: c_int,
     path: *const sift_abi::PgList,
 ) -> c_int {
-    run_store(ptr::null_mut(), -1, || unsafe {
+    run_store(None, -1, || unsafe {
         if sift_pg_base::pg::list_len(path.cast_mut()) > 1 {
             return resolve_jsonb_leaf(&*store_from_oid_impl(relid)?, att, path.as_ref(), 0);
         }

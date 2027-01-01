@@ -65,13 +65,13 @@ fn make_sec(tag: u16, data: &[u8]) -> CSecInput {
     }
 }
 fn write_part_desc(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ncols: u16,
     ngranules: u32,
     nrows: u64,
     secs: &[CSecInput],
 ) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
-    let pgen = manifest_new_gen(rel, 1)?;
+    let pgen = manifest_new_gen(rel.as_ptr(), 1)?;
     let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = 1;
     pin.part_gen = pgen;
@@ -81,7 +81,7 @@ fn write_part_desc(
     pin.ngranules = ngranules;
     pin.sections = secs.as_ptr();
     pin.nsections = secs.len() as c_int;
-    let d = part_write_rs(rel, &pin)?;
+    let d = part_write_rs(rel.as_ptr(), &pin)?;
     let part = part_open_rs(rel, d.header_blk, pgen, 1)?;
     Ok((d, part))
 }
@@ -172,12 +172,12 @@ fn row_pack_case(rel: &HostRel, mode: i32, check: bool) -> Result<(), SiftError>
             schema[1] = 1;
             let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
-            let (d, _) = write_part_desc(rel.as_ptr(), 1, 0, 1, &secs)?;
+            let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
             commit_add_part(rel.as_ptr(), &d)?;
             return check_keys_call(rel.as_ptr());
         }
         let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_ROW_PACK, &s)];
-        let (_, part) = write_part_desc(rel.as_ptr(), 1, 1, 1, &secs)?;
+        let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
         use sift_pg_base::pg::{McxtOps, McxtRef};
         let cx = McxtRef::from_raw(ptr::null_mut());
         let blk = sift_pg_table::row::orch::row_pack_read_block_rs(cx, rel, &*part.cast(), 0)?;
@@ -333,15 +333,15 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
         }
     }
 }
-fn schema_nsort_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
+fn schema_nsort_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     let mut schema = [0u8; 512];
     let hdr = [2u16, mode as u16];
     schema[0..2].copy_from_slice(&hdr[0].to_ne_bytes());
     schema[2..4].copy_from_slice(&hdr[1].to_ne_bytes());
     let secs = [make_sec(SEC_SCHEMA, &schema)];
     let (d, _) = write_part_desc(rel, 2, 0, 0, &secs)?;
-    commit_add_part(rel, &d)?;
-    check_keys_call(rel)
+    commit_add_part(rel.as_ptr(), &d)?;
+    check_keys_call(rel.as_ptr())
 }
 #[inline]
 fn tid_hash_mix(tid: u64) -> u64 {
@@ -352,7 +352,7 @@ fn tid_hash_mix(tid: u64) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
+fn tid_hash_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     let tid = 12345u64;
     let h = tid_hash_mix(tid);
     let fp16 = (h & 0xFFFF) as u16;
@@ -384,7 +384,7 @@ struct CPreaggCaseBytes {
     gran_dir: [u32; 2],
 }
 sift_pg_base::from_zeros!(CPreaggCaseBytes);
-fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
+fn preagg_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
     let mut bytes: CPreaggCaseBytes = sift_pg_base::zero::FromZeros::new_zeroed();
     bytes.hdr.magic = F2T_PREAGG_MAGIC;
@@ -398,7 +398,7 @@ fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     push_pod(&mut raw, &bytes);
     let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_PREAGG, &raw)];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc = requests::OpenPreagg { relation: (rel).cast(), part: (part).cast() };
+    let mut pc = requests::OpenPreagg { relation: rel.as_ptr(), part: (part).cast() };
     pc.call()
 }
 pub fn dispatch_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool) -> Result<(), SiftError> {
@@ -406,9 +406,9 @@ pub fn dispatch_subxact(kind: i32, rel: Option<&HostRel>, mode: i32, check: bool
         (0, Some(rel)) => row_pack_case(rel, mode, check),
         (1, Some(rel)) => blob_case(rel.as_ptr(), mode),
         (2, _) => chunk_case(mode),
-        (3, Some(rel)) => schema_nsort_case(rel.as_ptr(), mode),
-        (4, Some(rel)) => tid_hash_case(rel.as_ptr(), mode),
-        (5, Some(rel)) => preagg_case(rel.as_ptr(), mode),
+        (3, Some(rel)) => schema_nsort_case(rel, mode),
+        (4, Some(rel)) => tid_hash_case(rel, mode),
+        (5, Some(rel)) => preagg_case(rel, mode),
         _ => Err(err_msg("no such decoder subxact case")),
     }
 }
@@ -573,7 +573,7 @@ pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             make_sec(SEC_PREAGG, if mode == 2 { &preagg_b[..4] } else { preagg_b })
         };
         let secs = [make_sec(SEC_SCHEMA, sb), sec1];
-        let (d, _) = write_part_desc(rel.raw(), 2, 0, 1, &secs)?;
+        let (d, _) = write_part_desc(rel.host(), 2, 0, 1, &secs)?;
         commit_add_part(rel.raw(), &d)?;
         Ok(SqlRet::Void)
     }

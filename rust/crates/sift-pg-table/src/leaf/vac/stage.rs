@@ -60,11 +60,11 @@ impl RewriteBatch {
             let part = &raw mut current;
             if (*part).dv_blk != INVALID_BLOCK_NUMBER {
                 let mut length = 0;
-                sift_r3_dv_refresh_desc(raw.rel, part.cast(), &raw mut length)?;
+                sift_r3_dv_refresh_desc(sift_pg_base::pg::held(raw.rel), part.cast(), &raw mut length)?;
                 if sift_dv_settle_due(part.cast(), horizon) {
                     sift_manifest_batch_expect(raw.list.cast(), stored, length);
                     let (mut old, mut count) = (ptr::null_mut(), 0);
-                    sift_dv_settle_part(raw.rel, part_id, part.cast(), horizon, &raw mut old, &raw mut count);
+                    sift_dv_settle_part(&*raw.rel, part_id, part.cast(), horizon, &raw mut old, &raw mut count);
                     let output = SiftPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..*part };
                     sift_spool_write(raw.outputs.cast(), (&raw const output).cast(), size_of::<SiftPartDesc>());
                     sift_manifest_batch_retire(raw.list.cast(), old, count);

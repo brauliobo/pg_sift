@@ -223,7 +223,7 @@ pub(crate) fn alloc(rel: &HostRel, nblocks: u32) -> Result<CSiftExtent, SiftErro
 }
 
 pub unsafe fn sift_fsm_alloc(rel: &HostRel, nblocks: u32) -> CSiftExtent {
-    pg_call_res(rel.as_ptr(), || alloc(rel, nblocks))
+    pg_call_res(Some(rel), || alloc(rel, nblocks))
 }
 
 /// Takes free extents below `max_blk` into `out`, and returns how many.
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_below(
 ) -> c_int {
     // SAFETY: C passes an open relation and room for `max` extents.
     let (rel_ref, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize)) };
-    pg_call_res(rel, || Ok(alloc_below(rel_ref, npages, max_blk, one_run, out)? as c_int))
+    pg_call_res(unsafe { rel.as_ref() }, || Ok(alloc_below(rel_ref, npages, max_blk, one_run, out)? as c_int))
 }
 
 /// Takes `nblocks` blocks in extents of up to `chunk` blocks, into `out` from `next` on.
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_stream(
     let mut n: c_int = 0;
     // SAFETY: C passes an open relation and room for `max` extents.
     let (rel, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize)) };
-    pg_call_res(rel.as_ptr(), || alloc_stream(rel, nblocks, SIFT_FSM_MAX_EXTENT, out, &mut n));
+    pg_call_res(Some(rel), || alloc_stream(rel, nblocks, SIFT_FSM_MAX_EXTENT, out, &mut n));
     n
 }
 

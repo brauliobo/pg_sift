@@ -158,41 +158,6 @@ pub fn exc_block_len(h: &CExcHeader) -> u64 {
     }
 }
 pub use sift_f2_wire::abi_granule_gp_wire_types::{CCcInfo, CKeyPresentHdr};
-/// C-ABI mirror of `SiftAlpRd` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CAlpRd {
-    pub codes: *const u8,
-    pub rights: *const u8,
-    pub exc: *const u8,
-    pub clen: u64,
-    pub rlen: u64,
-    pub nn: u32,
-    pub n_exc: u32,
-    pub nd: c_int,
-    pub rb: c_int,
-    pub tz: c_int,
-    pub dict: [u16; SIFT_ALP_RD_DICT],
-    pub _pad: u32,
-}
-impl Default for CAlpRd {
-    fn default() -> Self {
-        Self {
-            codes: core::ptr::null(),
-            rights: core::ptr::null(),
-            exc: core::ptr::null(),
-            clen: 0,
-            rlen: 0,
-            nn: 0,
-            n_exc: 0,
-            nd: 0,
-            rb: 0,
-            tz: 0,
-            dict: [0; SIFT_ALP_RD_DICT],
-            _pad: 0,
-        }
-    }
-}
 /// C-ABI mirror of `SiftChunkSplice` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -227,11 +192,11 @@ pub struct CCfTest {
 }
 pub use crate::f2::storage::root::stor::sift_r3_cf_cc_note;
 pub use sift_pg_col::gran::host::{
-    sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave,
-    sift_r3_arena_scoped, sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
-    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
-    sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try,
-    sift_r3_granule_part_dict_try, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
+    sift_r3_alloc_aligned, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave, sift_r3_arena_scoped,
+    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add,
+    sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try,
+    sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
+    sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
@@ -242,7 +207,6 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
     unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut() }
 }
 pub use crate::codec_policy::sift_cc_policy_default;
-pub use crate::f2::storage::codec::granule_float::sift_alp_npatch;
 pub use crate::host::sift_colz_decompress;
 #[inline]
 pub unsafe fn sift_fsst_train(

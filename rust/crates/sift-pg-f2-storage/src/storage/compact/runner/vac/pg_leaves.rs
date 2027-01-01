@@ -11,7 +11,6 @@ use crate::f2::storage::tier::policy::{
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_table::types::CSiftF2GranuleBuf;
@@ -22,8 +21,8 @@ unsafe extern "C" {
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 #[inline]
-unsafe fn sift_derived_request_for_base(rel: *mut HostRel) {
-    unsafe { (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast()) };
+unsafe fn sift_derived_request_for_base(rel: &HostRel) {
+    unsafe { (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.as_ptr().cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock};
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
@@ -122,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
     out: *mut SiftDropResult,
 ) {
     unsafe {
-        run_pg_out(ptr::null_mut(), (), || {
+        run_pg_out(None, (), || {
             let mut p_op = CTierPgOp { n0: 4, s0: c"sift.drop_parts_before()".as_ptr(), ..Default::default() };
             sift_pg_base::host_result!(sift_tier_pg_op_try(22, &mut p_op))?;
             if cutoff == i64::MIN || cutoff == i64::MAX {
@@ -254,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             })??;
             pg_try(move || {
                 if res.parts_dropped > 0 {
-                    sift_derived_request_for_base(rel);
+                    sift_derived_request_for_base(sift_pg_base::pg::held(rel));
                 }
                 sift_vac_rel_close_nolock(&*rel);
             })?;

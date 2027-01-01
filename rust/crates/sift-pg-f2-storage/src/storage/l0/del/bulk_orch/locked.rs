@@ -25,7 +25,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
     allow_flush: bool,
 ) -> Result<LockedDelete<'a>, SiftError> {
     unsafe {
-        let state = crate::manifest::fsm::release_guard::UncommittedGuard::new(rel.as_ptr());
+        let state = crate::manifest::fsm::release_guard::UncommittedGuard::new(rel);
         let mut guard = BulkDeleteGuard::new(state);
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let (_lock, now) = if let Some(hi) = key_hi {
@@ -67,7 +67,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             sift_pg_base::guard::call_host(|err| {
                 sift_r3_pend_del_read_chain(
-                    rel.as_ptr(),
+                    rel,
                     part_id,
                     tv.pd_head(),
                     &mut settled,

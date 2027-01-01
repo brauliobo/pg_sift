@@ -381,7 +381,7 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
             {
                 return Ok(rej);
             }
-            let wlen = PreaggSection::new(rel.as_ptr(), pp.cast()).granule_len(cube, slot)?;
+            let wlen = PreaggSection::new(rel, &*pp.cast()).granule_len(cube, slot)?;
             rej = map_budget_dir_rejects(
                 cer.has_budget_rej,
                 cer.rej_wlen,

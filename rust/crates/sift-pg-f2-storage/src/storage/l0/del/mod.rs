@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, e
 }
 
 pub unsafe fn sift_pend_del_chain_ready_at(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     head_page: *const u8,
@@ -132,9 +132,9 @@ pub unsafe fn sift_pend_del_chain_ready_at(
     blocked_slab: *mut u32,
 ) -> bool {
     unsafe {
-        pg_result_out(rel, false, |r| {
+        pg_result_out(rel.as_ptr(), false, |r| {
             *r = route_slab::chain_ready_impl(
-                &*rel,
+                rel,
                 &*e.cast(),
                 tv.cast::<crate::manifest::common::CSiftPartTailView>().as_ref(),
                 head_page.cast::<[u8; sift_abi::pg::BLCKSZ]>().as_ref(),
@@ -148,7 +148,7 @@ pub unsafe fn sift_pend_del_chain_ready_at(
         })
     }
 }
-pub unsafe fn sift_pend_del_worker_ready(rel: *mut HostRel, e: *const CPartitionEntryBuf, urgent: bool) -> bool {
+pub unsafe fn sift_pend_del_worker_ready(rel: &HostRel, e: *const CPartitionEntryBuf, urgent: bool) -> bool {
     unsafe {
         sift_pend_del_chain_ready_at(
             rel,
@@ -163,18 +163,18 @@ pub unsafe fn sift_pend_del_worker_ready(rel: *mut HostRel, e: *const CPartition
         )
     }
 }
-pub(crate) unsafe fn sift_l0_slab_due(rel: *mut HostRel, entry: *const CPartitionEntryBuf, horizon: u64) -> CSlabDue {
+pub(crate) unsafe fn sift_l0_slab_due(rel: &HostRel, entry: *const CPartitionEntryBuf, horizon: u64) -> CSlabDue {
     unsafe {
-        pg_result_out(rel, FromZeros::new_zeroed(), |d| {
-            *d = slab_flush::l0_slab_due_impl(&*rel, entry, horizon)?;
+        pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |d| {
+            *d = slab_flush::l0_slab_due_impl(rel, entry, horizon)?;
             Ok(())
         })
     }
 }
-pub unsafe fn sift_pend_del_read_live(rel: *mut HostRel, part_id: u64, head: u32, n: *mut c_int) -> *mut CPendDelRec {
+pub unsafe fn sift_pend_del_read_live(rel: &HostRel, part_id: u64, head: u32, n: *mut c_int) -> *mut CPendDelRec {
     let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, core::ptr::null_mut(), |r, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel.as_ptr(), core::ptr::null_mut(), |r, eb| {
             crate::storage::l0::del::pend::sift_r3_pend_del_read_chain(
                 rel,
                 part_id,
@@ -195,15 +195,15 @@ pub unsafe fn sift_pend_del_read_live(rel: *mut HostRel, part_id: u64, head: u32
         })
     }
 }
-pub unsafe fn sift_pend_del_stamp(rel: *mut HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
+pub unsafe fn sift_pend_del_stamp(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |st| {
-            crate::storage::l0::del::pend::sift_r3_pend_del_stamp(&*rel, part_id, head, scope, st)
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |st| {
+            crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st)
         })
     }
 }
 pub unsafe fn sift_del_bulk(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs_in: *const CPendDelRec,

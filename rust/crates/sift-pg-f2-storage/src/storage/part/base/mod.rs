@@ -44,3 +44,11 @@ pub use crate::f2::storage::root::stor::{
 sift_pg_base::ptr_field_accessors! { val;
     pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void = @184;
 }
+
+fn store_part(
+    part: sift_pg_col::host::types::CSiftPart,
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, sift_host::SiftError> {
+    use sift_pg_base::pg::{McxtOps as _, McxtRef, xact};
+    let cx = unsafe { McxtRef::from_raw(xact::current_context()) };
+    Ok(core::ptr::from_mut(cx.alloc(part)?))
+}

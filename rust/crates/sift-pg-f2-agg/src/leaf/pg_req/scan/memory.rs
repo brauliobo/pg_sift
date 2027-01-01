@@ -93,7 +93,7 @@ pg_try_status_fns! {
             sift_pg_f2_storage::storage::root::trampolines::sift_f2_scan_pin(p_0, p_1.cast(), u32_0)
         } else {
             let st = if p_2.is_null() { sift_pg_f2_storage::storage::store::sift_f2_store_open(p_0) } else { p_2.cast() };
-            sift_pg_f2_storage::storage::compact::runner::rust_deps::sift_f2_pin_open(p_0, st.cast(), p_1, u32_0).cast()
+            sift_pg_f2_storage::storage::compact::runner::rust_deps::sift_f2_pin_open(sift_pg_base::pg::held(p_0), st.cast(), p_1, u32_0).cast()
         };
         *p_3 = if b_1 && !p.is_null() {
             sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_pin_hold(p).cast()

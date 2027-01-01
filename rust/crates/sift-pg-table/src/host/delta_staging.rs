@@ -28,7 +28,7 @@ rs_unsafe fn sift_f2_inspect_partitions(
     arg: *mut c_void,
 ) -> CSiftF2Counts;
 rs_try fn sift_f2_pg_blk_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     lockmode: c_int,
     out_buf: *mut i32,
@@ -37,17 +37,17 @@ rs_unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32;
 rs_unsafe fn sift_f2_pg_buf_page(buf: i32) -> *mut u8;
 rs_unsafe fn sift_f2_pg_buf_unlock_release(buf: i32);
 rs_try fn sift_f2_pg_col_meta_lock_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     lockmode: c_int,
     out_buf: *mut i32,
     out_page: *mut *mut u8);
 rs_unsafe fn sift_f2_pg_col_meta_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     out_meta: *mut sift_f2_manifest::wire::SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_f2_pg_page_expect_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     page: *const u8,
     blk: u32,
     ptype: u16,
@@ -60,7 +60,7 @@ rs_unsafe fn sift_f2_pg_xlog_register_try(
     buf: i32,
     flags: c_int,
     out_page: *mut *mut u8) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel,
+rs_unsafe fn sift_f2_pg_xlog_start_try(rel: Option<&HostRel>,
     x: *mut CSiftXlog) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_f2_say_table_vacuum(
     trace: &TableTrace,

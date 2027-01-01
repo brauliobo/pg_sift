@@ -233,7 +233,7 @@ pub fn ddl_define_leaves_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<
         ddl_define_from(rel, store, rid)?;
     } else {
         let source = sift_pg_base::pg::OpenRel::<HostRel>::open(fr, sift_pg_base::pg::LockMode::NO_LOCK)?;
-        let original = store_open_impl(source.as_ptr())?;
+        let original = store_open_impl(&source)?;
         unsafe { ddl_adopt_layout_try(rel, store, &*original) }?;
     }
     Ok(())
@@ -343,7 +343,7 @@ pub unsafe fn ddl_build_col_map_try<'a>(
     }
 }
 pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     let pk = upg_peek_try(rel)?;
     if pk.status == SIFT_FMT_EMPTY as i32 {
         return Ok(());
@@ -355,10 +355,10 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::Si
         unsafe { part_tail_read_inner(rel, e, &mut *ptr::from_mut(&mut tv)) }?;
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             if store.is_null() {
-                store = store_open_impl(rel.as_ptr())?;
+                store = store_open_impl(rel)?;
             }
             let spec = ptr::from_ref(unsafe { &(*store).spec });
-            unsafe { sift_l0_slab_flush(rel.as_ptr(), e.part_id, e.key_lo.as_ptr(), spec) };
+            unsafe { sift_l0_slab_flush(rel, e.part_id, e.key_lo.as_ptr(), spec) };
         }
     }
     Ok(())
@@ -389,7 +389,7 @@ pub unsafe fn ddl_before_try(
     stmt: PgRef<'_, sift_pg_base::sys::pg::AlterTableStmt>,
 ) -> Result<DdlBeforeErr, sift_host::SiftError> {
     unsafe {
-        let s = &*store_open_impl(rel.as_ptr())?;
+        let s = &*store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
         let topts: [(&core::ffi::CStr, *const c_char); 8] = [
             (c"key_order", s.opts.key_order),
@@ -537,7 +537,7 @@ pub unsafe fn ddl_after_try(
     } else if io.b1 {
         check_publication_res(rel)?;
     } else if io.b2 {
-        let _ = store_open_impl(rel.as_ptr())?;
+        let _ = store_open_impl(rel)?;
     }
     Ok(())
 }

@@ -69,7 +69,7 @@ SiftStatus sift_r3_lock_is_plain_heap_try(uint32 oid, bool *out_plain, SiftErrBu
 			ReleaseSysCache(t));
 }
 SiftStatus sift_cm_refuse_alter(void *p0, void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_lane_alter_refuse(p0, p1)); }
-SiftStatus sift_cm_relation_oid(uint64 hoid, void *schema, void *name, int64 lockmode, bool missing_ok, uint64 *result_out, SiftErrBuf *eb) {
+SiftStatus sift_cm_relation_oid(uint64 hoid, const void *schema, const void *name, int64 lockmode, bool missing_ok, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = sift_conn_relation_oid((Oid) hoid, schema, name, (LOCKMODE) lockmode, missing_ok)));
 }
 SiftStatus sift_cm_relation_options(void *p0, bool *out_b0, uint64 *out_u0, SiftErrBuf *eb) {
@@ -149,7 +149,7 @@ SiftStatus sift_r3_pred_tz_to_date_try(size_t d, int32 *out_day, bool *out_valid
 	CF_TRY(err, DateADT day = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, (Datum) d));
 		   ((*out_day = day), (*out_valid_neighbors = IS_VALID_DATE(day - 1) && IS_VALID_DATE(day + 1))));
 }
-SiftStatus sift_cm_unchanged(void *p1, void *heap, void *stamp, void *snap, bool *out_b1, bool *out_b0, SiftErrBuf *eb) {
+SiftStatus sift_cm_unchanged(void *p1, void *heap, const void *stamp, void *snap, bool *out_b1, bool *out_b0, SiftErrBuf *eb) {
 	CF_TRY(eb, ((*out_b1 = J_OF(p1)->unchanged != NULL),
 				(*out_b0 = *out_b1 && J_OF(p1)->unchanged(heap, p1, stamp, snap))));
 }
@@ -260,11 +260,11 @@ SiftStatus sift_cm_names_catalog_exists(void *p0, bool *result_out, SiftErrBuf *
 	CF_TRY(eb, Oid schema = get_namespace_oid("sift", true);
 		   (*result_out = OidIsValid(schema) && OidIsValid(get_relname_relid(p0, schema))));
 }
-SiftStatus sift_cm_names_change_info(void *p0, uint64 u0, int64 *out_i0, void **out_p1, void **out_p2, void **out_p3, uint64 *out_u1, SiftErrBuf *eb) {
-	CF_TRY(eb, Node *stmt = p0;
+SiftStatus sift_cm_names_change_info(const void *p0, uint64 u0, int64 *out_i0, void **out_p1, void **out_p2, void **out_p3, uint64 *out_u1, SiftErrBuf *eb) {
+	CF_TRY(eb, const Node *stmt = p0;
 	Oid relid = (Oid) u0;
-	RenameStmt *rs = IsA(stmt, RenameStmt) ? (RenameStmt *) stmt : NULL;
-	AlterObjectSchemaStmt *as = IsA(stmt, AlterObjectSchemaStmt) ? (AlterObjectSchemaStmt *) stmt : NULL;
+	const RenameStmt *rs = IsA(stmt, RenameStmt) ? (const RenameStmt *) stmt : NULL;
+	const AlterObjectSchemaStmt *as = IsA(stmt, AlterObjectSchemaStmt) ? (const AlterObjectSchemaStmt *) stmt : NULL;
 	(*out_i0 = 0), (OidIsValid(relid) ? (*out_p1 = sift_namespace_name(get_rel_namespace(relid))) : NULL);
 	if (rs && (rs->renameType == OBJECT_SCHEMA || rs->renameType == OBJECT_COLUMN))
 	(*out_i0 = rs->renameType == OBJECT_SCHEMA ? 1 : 2), (*out_p2 = rs->subname), (*out_p3 = rs->newname);

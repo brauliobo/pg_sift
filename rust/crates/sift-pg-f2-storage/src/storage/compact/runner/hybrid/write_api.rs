@@ -68,15 +68,10 @@ use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granul
 use crate::f2::storage::compact::runner::hybrid::point_api::sift_part_read_granule_cols;
 use crate::host::sift_part_read_granule;
 #[inline]
-unsafe fn sift_granule_open(
-    rel: *mut HostRel,
-    rec: *const c_char,
-    len: u32,
-    gd: *const CGranuleDesc,
-) -> CSiftGranuleView {
+unsafe fn sift_granule_open(rel: &HostRel, rec: *const c_char, len: u32, gd: *const CGranuleDesc) -> CSiftGranuleView {
     unsafe {
         {
-            let _r = crate::host::sift_granule_open(rel, rec, len, gd.cast());
+            let _r = crate::host::sift_granule_open(rel.as_ptr(), rec, len, gd.cast());
             core::ptr::read((&raw const _r))
         }
     }
@@ -228,7 +223,7 @@ unsafe fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGr
                 (&raw mut gd).cast(),
             )
         };
-        let v = sift_granule_open(h.rel.as_ptr(), rec, gd.data_len, &gd);
+        let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
         sift_pg_base::pg::frame::global::result(|| sift_r3_granule_key_range(h.spec, &v, &mut kr));
         if rec != ogr.rec {
             pg_free(rec);
@@ -282,7 +277,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         for k in 0..sp.nsort.max(0) as usize {
             *want.add(usize::from(*sp.sort_cols.add(k))) = true;
         }
-        sift_part_read_granule_into(h.rel.as_ptr(), inp.part, g, ptr::null(), gd, rec);
+        sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
         let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
         sift_pg_base::pg::frame::global::result(|| {
             sift_r3_rowbuf_add_granule_ex(

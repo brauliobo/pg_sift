@@ -113,7 +113,7 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
     guard: &mut UncommittedGuard,
 ) -> bool {
     unsafe {
-        let prev_meta = sift_fsm_meta_move_set(index.as_ptr());
+        let prev_meta = sift_fsm_meta_move_set(Some(index));
         let mut state = (false, guard, next);
         run_with_try_with(
             &mut state,
@@ -133,41 +133,34 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
                 );
             },
             |_| {
-                let _ = sift_fsm_meta_move_set(prev_meta.cast());
+                let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
             },
         );
-        let _ = sift_fsm_meta_move_set(prev_meta.cast());
+        let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
         state.0
     }
 }
 pub unsafe fn sift_host_derived_move_ready_tail(
-    index: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
     skip_gen_from: u64,
     has_relocate_out: &mut bool,
 ) -> bool {
     unsafe {
-        let ops = sift_derived_ops(index);
+        let ops = sift_derived_ops(Some(index));
         let relocate = ops.relocate_tail;
         *has_relocate_out = relocate.is_some();
         let Some(relocate_fn) = relocate else {
             return false;
         };
-        let meta = sift_col_meta_read(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
+        let meta = sift_col_meta_read(index.as_ptr());
         let mut previous = SiftDerivedLedger::default();
-        sift_derived_previous(index, (&raw const meta).cast(), &mut previous);
+        sift_derived_previous(Some(index), (&raw const meta).cast(), &mut previous);
         let mut moved = false;
         if previous.header.derived_state == SIFT_DERIVED_READY {
-            let mut state = (false, UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())));
+            let mut state = (false, UncommittedGuard::new(index));
             run_with_try_with(
                 &mut state,
-                |(moved, guard)| {
-                    *moved = relocate_fn(
-                        index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                        &previous,
-                        guard,
-                        skip_gen_from,
-                    )
-                },
+                |(moved, guard)| *moved = relocate_fn(index.as_ptr().cast(), &previous, guard, skip_gen_from),
                 |(_, guard)| guard.finish(false),
             );
             moved = state.0;
@@ -207,15 +200,15 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
             shortage = left;
         }
         if used > 0 {
-            let prev_meta = sift_fsm_meta_move_set(index);
+            let prev_meta = sift_fsm_meta_move_set(index.as_ref());
             run_with_try_with(
                 &mut moved,
                 |m| *m = sift_fsm_rehome_lists(&*index, cut),
                 |_| {
-                    let _ = sift_fsm_meta_move_set(prev_meta.cast());
+                    let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
                 },
             );
-            let _ = sift_fsm_meta_move_set(prev_meta.cast());
+            let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
         }
         adopted || moved > 0
     }
@@ -522,7 +515,7 @@ pub unsafe extern "C" fn sift_derived_rekey(
             let mut next = prev.clone();
             next.header.base_schema_hash = new_id.base_schema_hash;
             next.header.spec_hash = new_id.spec_hash;
-            let mut guard = UncommittedGuard::new(index);
+            let mut guard = UncommittedGuard::new(&*index);
             sift_derived_ledger_write(index, &next, &prev, &mut guard);
             guard.finish(false);
         }

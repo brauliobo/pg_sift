@@ -205,14 +205,8 @@ pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut sift_abi::HostRel, 
         let sync = !derived_async_build_rs(unsafe { &*index.cast::<sift_abi::HostRel>() });
         let result = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                let _ = sift_derived_refresh(
-                    &*heap,
-                    index.cast::<sift_abi::HostRel>().as_ref(),
-                    (&raw const base).cast(),
-                    sync,
-                    ptr::null(),
-                    ptr::null_mut(),
-                );
+                let _ =
+                    sift_derived_refresh(&*heap, &*index, (&raw const base).cast(), sync, ptr::null(), ptr::null_mut());
             })
         };
         let _ = derived_base_close_rs(&mut base, heap);

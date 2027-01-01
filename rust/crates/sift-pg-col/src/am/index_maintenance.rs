@@ -83,9 +83,7 @@ impl<'a> ColIndexStmt<'a> {
     }
 
     pub fn child(&self, mode: c_int) -> Result<u32, SiftError> {
-        host_out(0, |out, eb| unsafe {
-            sift_r3_lock_child_relid_try(ptr::from_ref(self.stmt).cast_mut(), mode, out, eb)
-        })
+        host_out(0, |out, eb| unsafe { sift_r3_lock_child_relid_try(ptr::from_ref(self.stmt), mode, out, eb) })
     }
 }
 pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), SiftError> {
@@ -108,12 +106,7 @@ pub fn sift_r3_lock_collect_auto_parents_try(
 ) -> Result<Vec<(u32, i16)>, SiftError> {
     unsafe {
         let (mut n, mut data) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_auto_parents(
-            u64::from(child),
-            ptr::from_ref(stmt.stmt).cast_mut().cast(),
-            &mut data,
-            &mut n
-        ))?;
+        host_result!(access::sift_cm_auto_parents(u64::from(child), ptr::from_ref(stmt.stmt), &mut data, &mut n))?;
         let keys = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast::<u64>(), n as usize));
         Ok(keys.as_deref().unwrap_or_default().iter().map(|&v| ((v >> 16) as u32, v as i16)).collect())
     }
@@ -244,7 +237,7 @@ sift_pg_base::pg_status! {
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_col_ops_buildphasename_try(ops: *const SiftColFormatOps, phase: i64, out: *mut *mut c_char);
-    pub fn sift_r3_lock_child_relid_try(stmt: *mut IndexStmt, mode: c_int, out_oid: *mut u32);
+    pub fn sift_r3_lock_child_relid_try(stmt: *const IndexStmt, mode: c_int, out_oid: *mut u32);
     pub fn sift_r3_lock_is_plain_heap_try(oid: u32, out_plain: *mut bool);
 }
 

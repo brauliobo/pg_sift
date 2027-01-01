@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
             let mut zp = ptr::null_mut();
-            sift_f2d_pin_zones_try(index.as_ptr(), ptr::from_mut(pin).cast(), leaf, &mut zp)?;
+            sift_f2d_pin_zones_try(index, ptr::from_mut(pin).cast(), leaf, &mut zp)?;
             *slot = zp;
             if !zbl.is_null() && leaf >= 0 && (leaf as u32) < part_ncols && by_leaf[leaf as usize].is_null() {
                 by_leaf[leaf as usize] = zp;
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && by_leaf[leaf].is_null() {
                     let mut zp = ptr::null_mut();
-                    sift_f2d_pin_zones_try(index.as_ptr(), ptr::from_mut(pin).cast(), leaf as c_int, &mut zp)?;
+                    sift_f2d_pin_zones_try(index, ptr::from_mut(pin).cast(), leaf as c_int, &mut zp)?;
                     by_leaf[leaf] = zp;
                 }
             }
@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 return Ok(());
             }
             let mut skip = ptr::null_mut();
-            sift_f2d_skip_open_try(index.as_ptr(), part, &mut skip)?;
+            sift_f2d_skip_open_try(index, part, &mut skip)?;
             prr.skip = skip;
             if !skip.is_null() {
                 let sq = pg_alloc(None, (npred as usize) * core::mem::size_of::<usize>(), true).cast::<*mut c_void>();
@@ -394,7 +394,16 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     let no_nulls = !zk.is_null() && (*zk.add(at as usize)).nnull == 0;
                     let mut kind: c_int = 0;
                     let mut res: c_int = 0;
-                    sift_f2d_skip_probe_kind_try(index, part, skip, sqk, at, no_nulls, &mut kind, &mut res)?;
+                    sift_f2d_skip_probe_kind_try(
+                        sift_pg_base::pg::held(index),
+                        part,
+                        skip,
+                        sqk,
+                        at,
+                        no_nulls,
+                        &mut kind,
+                        &mut res,
+                    )?;
                     if res == SIFT_SKIP_PRUNE {
                         if sift_f2d_skip_kind_is_bloom(kind) {
                             stats.granules_bloom_skipped += 1;

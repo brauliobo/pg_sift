@@ -363,7 +363,8 @@ impl<'a> CubeBuilder<'a> {
                 return Ok(None);
             };
             prior.stamps = GranuleStates::from_section(read_stamps(&*index, record, part)?);
-            let section = sift_part_view_section(index, part, sift_part_section(part, cubes.sec_tag));
+            let section =
+                sift_part_view_section(sift_pg_base::pg::held(index), part, sift_part_section(part, cubes.sec_tag));
             prior.section = section.cast::<c_char>().add(cubes.sec_base as usize);
             Ok(Some(prior))
         }

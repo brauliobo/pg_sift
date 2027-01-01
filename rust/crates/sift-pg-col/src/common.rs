@@ -75,8 +75,8 @@ pub fn resolve_scope_rel(
     let oid = host_out(0u64, |out, eb| unsafe {
         access::sift_cm_relation_oid(
             u64::from(hoid),
-            schema.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            name.as_ptr().cast_mut().cast(),
+            schema.map_or(ptr::null(), |s| s.as_ptr()),
+            name.as_ptr().cast(),
             i64::from(lockmode),
             missing_ok,
             out,

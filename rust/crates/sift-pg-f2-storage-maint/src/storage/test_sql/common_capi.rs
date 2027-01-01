@@ -126,9 +126,9 @@ pub unsafe extern "C" fn f2t_find_gen(parts: *mut CSiftPartDesc, n: c_int, pgen:
         })
     }
 }
-pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> *mut u16 {
+pub unsafe fn f2t_dir_rows(rel: &sift_abi::HostRel, p: *const CSiftPart) -> *mut u16 {
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let rows = dir_rows_vec(rel, p)?;
                 let mem = pg_alloc(None, rows.len().max(1) * core::mem::size_of::<u16>(), false).cast::<u16>();

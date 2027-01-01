@@ -73,8 +73,7 @@ impl StagingWorker {
                 shared.merge(build)?;
                 let fuse = shared.fuse.load(Ordering::Acquire);
                 if fuse != 0 {
-                    let (at, files) = (area.address(fuse)?, shared.files.get().cast());
-                    sift_r3_par_fuse_par_worker_try(at, files, area.as_ptr().cast())?;
+                    sift_r3_par_fuse_par_worker_try(area, fuse, &shared.files)?;
                 }
             }
             shared.heap_rows.fetch_add(heap_rows as u64, Ordering::Relaxed);
@@ -114,7 +113,7 @@ impl StagingWorker {
             })?;
             let fuse = shared.fuse.load(Ordering::Acquire);
             if fuse != 0 {
-                build.fuse_attach(area.address(fuse)?, shared.files.get().cast(), number as i32)?;
+                build.fuse_attach(area, fuse, &shared.files, number as i32)?;
             }
         }
         Ok(())
@@ -145,7 +144,7 @@ unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), Sif
         let shared = BuildSegment(of.shared.cast());
         let (mut outer, mut outer_bulk) = (0, 0);
         sift_r3_par_worker_enter_globals(&*of.index, shared.has_private_file, &mut outer, &mut outer_bulk);
-        let mut build = Build::begin(of.heap, of.index, shared.participants)?;
+        let mut build = Build::begin(&*of.heap, &*of.index, shared.participants)?;
         if of.restored {
             let derived = &mut *build.derived;
             (derived.snapshot, derived.stamps, derived.cx) = (of.snapshot, shared.derived_stamps, cx);

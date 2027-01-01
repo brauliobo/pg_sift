@@ -148,14 +148,14 @@ pub(crate) fn sift_xform_pg_cache_counted(hit: bool) {
         ROOT_CACHE_COUNTS.misses.fetch_add(1, Ordering::Relaxed);
     }
 }
-pub unsafe fn sift_transform_has_preagg(rel: *mut HostRel) -> bool {
+pub unsafe fn sift_transform_has_preagg(rel: &HostRel) -> bool {
     unsafe {
-        if (*rel).kind() == b'i' {
-            return (crate::host::bindings().preagg.sift_derived_has_preagg)(rel);
+        if rel.kind() == b'i' {
+            return (crate::host::bindings().preagg.sift_derived_has_preagg)(rel.as_ptr());
         }
         let preagg_am = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_am();
         let mut count = 0;
-        let oids_p = crate::f2::storage::store::types::sift_store_indexes(rel, &mut count);
+        let oids_p = crate::f2::storage::store::types::sift_store_indexes(rel.as_ptr(), &mut count);
         let n = count as usize;
         let mut found = false;
         for i in 0..n {
@@ -261,7 +261,7 @@ pub unsafe fn sift_f2v_policy_raw(rel: &HostRel, l0: &mut c_int, sc: &mut f64, p
     }
 }
 pub unsafe fn sift_f2v_maint_read_all(rel: &HostRel) -> CSiftManifestRead {
-    let mr = unsafe { sift_manifest_read_range(rel.as_ptr(), ptr::null(), ptr::null()) };
+    let mr = unsafe { sift_manifest_read_range(rel, ptr::null(), ptr::null()) };
     #[cfg(feature = "testing")]
     crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| {
         if c.get() == 0 {
@@ -319,7 +319,7 @@ pub(crate) fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
 unsafe fn l0_bytes_rs(rel: &HostRel, e: *const CSiftPartitionEntry) -> u64 {
     unsafe {
         let mut np: c_int = 0;
-        let parts = sift_manifest_read_parts(rel.as_ptr(), e, &mut np);
+        let parts = sift_manifest_read_parts(rel, e, &mut np);
         let mut bytes = 0u64;
         for d in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
             if d.level == 0 {

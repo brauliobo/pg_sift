@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: bool, out_buf: *mut c_char, cap: usize) {
-    run_pg_out(ptr::null_mut(), (), || {
+    run_pg_out(None, (), || {
         let (mut r, mut h, mut w, mut s) = (0u64, 0u64, 0u64, 0u64);
         crate::storage::compact::runner::xform_rcache_api::sift_xform_test_stats_take(
             false, &mut r, &mut h, &mut w, &mut s,
@@ -56,19 +56,21 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: boo
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_policy(rel: *mut HostRel, relid: u32, kind: c_int, rescan: bool) -> c_int {
-    use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
-    run_pg_out(rel, 0, || unsafe {
-        pg_try(move || {
-            if kind == SIFT_MK_TAIL_SHRINK {
-                c_int::from(crate::storage::compact::runner::f2cv_op::sift_f2v_tail_tier(rel) >= 0)
-            } else {
-                if rescan {
-                    crate::storage::compact::runner::vac::maint_api::sift_f2_rescan_rel(rel);
+    unsafe {
+        use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
+        run_pg_out(rel.as_ref(), 0, || {
+            pg_try(move || {
+                if kind == SIFT_MK_TAIL_SHRINK {
+                    c_int::from(crate::storage::compact::runner::f2cv_op::sift_f2v_tail_tier(rel) >= 0)
+                } else {
+                    if rescan {
+                        crate::storage::compact::runner::vac::maint_api::sift_f2_rescan_rel(rel);
+                    }
+                    crate::f2::storage::compact::vac_req_seal::sift_f2_vac_asked(relid, kind)
                 }
-                crate::f2::storage::compact::vac_req_seal::sift_f2_vac_asked(relid, kind)
-            }
+            })
         })
-    })
+    }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
@@ -80,31 +82,32 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
     key_lo: *const u8,
     out3: *mut i64,
 ) {
-    unsafe extern "C" {
-        static sift_test_manifest_full_reads: u64;
-    }
-    run_pg_out(rel, (), || {
-        let mut claim = CMaintClaim::default();
-        claim.db = db;
-        claim.rel = relid;
-        claim.kind = kind as u32;
-        claim.tier = 1; // SIFT_TIER_P1
-        claim.part_id = part_id;
-        unsafe { sift_pg_base::guard::copy_opt(key_lo, claim.part_key.raw.as_mut_ptr(), 40) };
-        let full = unsafe { sift_test_manifest_full_reads };
-        crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.set(0));
-        let cp = &raw const claim;
-        let res =
-            unsafe { pg_try(move || crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp)) };
-        let vis = crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.replace(u64::MAX));
-        let step = res?;
-        unsafe {
+    unsafe {
+        unsafe extern "C" {
+            static sift_test_manifest_full_reads: u64;
+        }
+        run_pg_out(rel.as_ref(), (), || {
+            let mut claim = CMaintClaim::default();
+            claim.db = db;
+            claim.rel = relid;
+            claim.kind = kind as u32;
+            claim.tier = 1; // SIFT_TIER_P1
+            claim.part_id = part_id;
+            sift_pg_base::guard::copy_opt(key_lo, claim.part_key.raw.as_mut_ptr(), 40);
+            let full = sift_test_manifest_full_reads;
+            crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.set(0));
+            let cp = &raw const claim;
+            let res = pg_try(move || crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp));
+            let vis = crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.replace(u64::MAX));
+            let step = res?;
+
             *out3 = i64::from(step);
             *out3.add(1) = (sift_test_manifest_full_reads - full) as i64;
             *out3.add(2) = vis as i64;
-        }
-        Ok(())
-    });
+
+            Ok(())
+        });
+    }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
@@ -114,25 +117,25 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
     part_id: u64,
     tier: c_int,
 ) -> *const c_char {
-    const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
-    run_pg_out(rel, c"failed".as_ptr(), || {
-        let mut claim = CMaintClaim::default();
-        claim.db = db;
-        claim.rel = relid;
-        claim.tier = tier as u32;
-        claim.part_id = part_id;
-        let cp = &raw mut claim;
-        let step = unsafe {
-            pg_try(move || {
+    unsafe {
+        const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
+        run_pg_out(rel.as_ref(), c"failed".as_ptr(), || {
+            let mut claim = CMaintClaim::default();
+            claim.db = db;
+            claim.rel = relid;
+            claim.tier = tier as u32;
+            claim.part_id = part_id;
+            let cp = &raw mut claim;
+            let step = pg_try(move || {
                 let sub = crate::storage::compact::runner::vac::maint_api::sift_f2v_has_sub_l2_parts(rel, cp);
                 (*cp).kind =
                     (if sub && tier < SIFT_TIER_P2 { SIFT_MK_COMPACT_PART } else { SIFT_MK_COMPACT_L2 }) as u32;
                 crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, cp.cast_const())
-            })?
-        };
-        let idx = (step as usize).min(STEP_NAMES.len() - 1);
-        Ok(STEP_NAMES[idx].as_ptr())
-    })
+            })?;
+            let idx = (step as usize).min(STEP_NAMES.len() - 1);
+            Ok(STEP_NAMES[idx].as_ptr())
+        })
+    }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
@@ -146,7 +149,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
 ) -> *const c_char {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        run_pg_out(rel, ptr::null(), || {
+        run_pg_out(rel.as_ref(), ptr::null(), || {
             if part_id == 0 || !matches!(kind, 1 | 2 | 3 | 11 | 13) {
                 pg_ereport(
                     PG_ERROR,

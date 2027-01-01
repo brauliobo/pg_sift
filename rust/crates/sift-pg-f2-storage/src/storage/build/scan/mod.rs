@@ -125,7 +125,7 @@ pub(crate) fn scan_sink_bitmap_impl(
     op_dispatch_ops::scan_call_sink(s, &batch)
 }
 pub unsafe extern "C" fn compile_preds(s: *mut sift_abi::HostF2Scan, schema: *const CSiftColSchema) {
-    run_pg(ptr::null_mut(), || filters::compile(unsafe { &*s }, unsafe { &*schema }));
+    run_pg(None, || filters::compile(unsafe { &*s }, unsafe { &*schema }));
 }
 
 pub(crate) fn part_cfilt_typed(
@@ -215,7 +215,11 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
     cf_ok: *const bool,
     cf: *mut CSiftCfiltPred,
 ) -> bool {
-    run_pg_out(rel, false, || unsafe { part_cfilt_impl(&*rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf) })
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), false, || part_cfilt_impl(open, part, schema, exc, nexc, preds, npreds, cf_ok, cf))
+    }
 }
 pub(crate) fn scan_part_preds_impl(
     rel: &sift_abi::HostRel,
@@ -309,13 +313,17 @@ pub unsafe extern "C" fn load_rest(
     decided: *const bool,
     need_tids: bool,
 ) {
-    run_pg(rel, || unsafe {
-        let (rel_ref, s_ref, schema_ref, lg_ref) = (&*rel, &*s, &*schema, &mut *lg);
-        let np = CScanPgInfo::load(s_ref).npreds.max(0) as usize;
-        let dec = crate::guard::opt_slice(decided, np);
-        load_pred_chunks_impl(rel_ref, s_ref, schema_ref, lg_ref, dec)?;
-        load_payload_chunks_impl(rel_ref, s_ref, lg_ref, need_tids)
-    });
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg(Some(open), || {
+            let (rel_ref, s_ref, schema_ref, lg_ref) = (open, &*s, &*schema, &mut *lg);
+            let np = CScanPgInfo::load(s_ref).npreds.max(0) as usize;
+            let dec = crate::guard::opt_slice(decided, np);
+            load_pred_chunks_impl(rel_ref, s_ref, schema_ref, lg_ref, dec)?;
+            load_payload_chunks_impl(rel_ref, s_ref, lg_ref, need_tids)
+        });
+    }
 }
 fn partition_search_plan(
     parts: &[CSiftPartitionEntry],
@@ -377,13 +385,17 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {
-    run_pg(ptr::null_mut(), || filters::count(unsafe { &*scan }));
+    run_pg(None, || filters::count(unsafe { &*scan }));
 }
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
 ) -> *const CPlanSnapshotPrefix {
-    run_pg_out(rel, ptr::null(), || op_dispatch_ops::scan_plan_hydrated_get_matching(unsafe { &*rel }, unsafe { &*s }))
+    unsafe {
+        let open = sift_pg_base::pg::held(rel);
+
+        run_pg_out(Some(open), ptr::null(), || op_dispatch_ops::scan_plan_hydrated_get_matching(open, &*s))
+    }
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_build_scan: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

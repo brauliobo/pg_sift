@@ -127,16 +127,8 @@ pub fn chunk_strs_own_impl(
                 }
                 let mut tmp = vec![0i64; m];
                 let body = chunk_body(c);
-                let mut whole = 0u32;
-                let mut lane = cc_blob_open_impl(body, nn as u32, Some(&mut whole))?;
-                for h in 0..2usize {
-                    if h == 1 {
-                        lane = cc_blob_open_impl(&body[whole as usize..], nn as u32, None)?;
-                    }
-                    let rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(lane.cast());
-                    let res = sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp.as_mut_ptr());
-                    (crate::host::bindings().runtime.sift_cc_close)(lane);
-                    res?;
+                for (h, lane) in fixed_lanes(body, nn as u32)?.iter().enumerate() {
+                    lane.decode_range(k0 as u32, &mut tmp[..(k1 - k0) as usize])?;
                     for (i, &val) in tmp.iter().enumerate().take((k1 - k0) as usize) {
                         sift_pg_base::guard::opt_slice_mut(vals.add(i * 16 + 8 * h).cast::<u8>(), 8)
                             .copy_from_slice(&val.to_ne_bytes());
@@ -174,27 +166,15 @@ pub(crate) fn chunk_fixed16_sel_impl(
         let cnt = idx.len();
         let vals = scope_alloc(cnt.max(1) * 16, false)?.cast::<c_char>();
         let mut tmp = vec![0i64; cnt.max(1)];
-        let mut decode_lane = |body: &[u8], whole_out: Option<&mut u32>, lane_off: usize| -> Result<(), SiftError> {
-            let lane = cc_blob_open_impl(body, c.nnonnull as u32, whole_out)?;
-            let res = sift_rs_cc_decode_sel(
-                (crate::host::bindings().runtime.sift_cc_rs_handle)(lane.cast()),
-                idx.as_ptr(),
-                cnt as u32,
-                tmp.as_mut_ptr(),
-            );
-            (crate::host::bindings().runtime.sift_cc_close)(lane);
-            res?;
-            for (k, &val) in tmp.iter().enumerate().take(cnt) {
-                sift_pg_base::guard::opt_slice_mut(vals.add(k * 16 + lane_off).cast::<u8>(), 8)
-                    .copy_from_slice(&val.to_ne_bytes());
-            }
-            Ok(())
-        };
         let body = chunk_body(c);
-        let mut whole = 0u32;
         let res: Result<(), SiftError> = (|| {
-            decode_lane(body, Some(&mut whole), 0)?;
-            decode_lane(&body[whole as usize..], None, 8)?;
+            for (h, lane) in fixed_lanes(body, c.nnonnull as u32)?.iter().enumerate() {
+                lane.decode_sel(idx, &mut tmp[..cnt])?;
+                for (k, &val) in tmp.iter().enumerate().take(cnt) {
+                    sift_pg_base::guard::opt_slice_mut(vals.add(k * 16 + h * 8).cast::<u8>(), 8)
+                        .copy_from_slice(&val.to_ne_bytes());
+                }
+            }
             fill_str_range(0, cnt as i32, ptrs, lens, |i| Ok((vals.add(i as usize * 16).cast_const(), 16)))
         })();
         if res.is_err() {
@@ -217,13 +197,7 @@ pub(crate) fn chunk_str_one_impl(
         if c.enc == SIFT_CENC_DICT_CODE && (chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0 {
             let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
             let body = chunk_body(c);
-            let cc = cc_blob_open_impl(body, c.nnonnull as u32, None)?;
-            let mut code = 0i64;
-            let __r = (|| {
-                sift_rs_cc_decode_sel((crate::host::bindings().runtime.sift_cc_rs_handle)(cc.cast()), &uk, 1, &mut code)
-            })();
-            (crate::host::bindings().runtime.sift_cc_close)(cc);
-            __r?;
+            let code = cc_blob_open_stack(body, c.nnonnull as u32)?.get(uk)?;
             if (code as u64) >= pd.n as u64 {
                 return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
             }

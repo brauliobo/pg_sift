@@ -91,7 +91,7 @@ impl<'a> VmHostCtx<'a> {
             let store = match self.store {
                 Some(store) => store,
                 None => {
-                    let store = PgRef::from_raw(store_open_impl(rel.as_ptr())?)
+                    let store = PgRef::from_raw(store_open_impl(rel)?)
                         .ok_or_else(|| SiftError::invariant("missing sweep store"))?;
                     self.store = Some(store);
                     store
@@ -102,7 +102,7 @@ impl<'a> VmHostCtx<'a> {
             let mut parts = {
                 let _lock = PartLock::Change.of(rel, ent.part_id).hold(LockMode::SHARE)?;
                 sift_r3_del_manifest_find_entry_try(
-                    rel.as_ptr(),
+                    rel,
                     ent.part_id,
                     ent.key_lo.as_ptr(),
                     (&raw mut cur).cast(),
@@ -136,7 +136,7 @@ impl<'a> VmHostCtx<'a> {
                 let mut pgs = ptr::null_mut();
                 let mut npg: c_int = 0;
                 sift_r3_pend_del_read_chain(
-                    rel.as_ptr(),
+                    rel,
                     cur.part_id,
                     tv.pd_head,
                     ptr::null_mut(),
@@ -161,7 +161,7 @@ impl<'a> VmHostCtx<'a> {
             }
             for d in &mut parts {
                 let mut out_len = 0u32;
-                sift_r3_dv_refresh_desc(rel.as_ptr(), ptr::from_mut(d).cast(), &mut out_len)?;
+                sift_r3_dv_refresh_desc(rel, ptr::from_mut(d).cast(), &mut out_len)?;
             }
             for (i, d) in parts.iter().enumerate() {
                 out.parts.push(VmPartDescInfo {
@@ -193,7 +193,7 @@ impl<'a> VmHostCtx<'a> {
             let desc = self.plan_parts.get(handle).ok_or_else(|| SiftError::invariant("invalid VM part handle"))?;
             let mut pin_raw = ptr::null_mut();
             let store = self.store.ok_or_else(|| SiftError::invariant("missing sweep store"))?;
-            sift_r3_pin_open(rel.as_ptr(), store.as_ptr(), ptr::from_ref(desc).cast(), part_id, false, &mut pin_raw)?;
+            sift_r3_pin_open(rel, store.as_ptr(), ptr::from_ref(desc).cast(), part_id, false, &mut pin_raw)?;
             let held = PgRef::from_raw(pin_raw.cast()).ok_or_else(|| SiftError::invariant("missing sweep pin"))?;
             hold(Hold::Pin(held))?;
             let res = (|| -> Result<(), SiftError> {
@@ -204,7 +204,7 @@ impl<'a> VmHostCtx<'a> {
                     if (gd.tid_max >> 16) < lo || (gd.tid_min >> 16) >= hi {
                         continue;
                     }
-                    sift_r3_pin_granule_tids(rel.as_ptr(), pin_raw, g as u32, tids.as_mut_ptr())?;
+                    sift_r3_pin_granule_tids(rel, pin, g as u32, &mut tids)?;
                     for &t in tids.iter().take(usize::from(gd.nrows)) {
                         cb(t);
                     }

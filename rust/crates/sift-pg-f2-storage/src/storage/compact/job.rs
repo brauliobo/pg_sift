@@ -249,10 +249,10 @@ impl<T: Copy> HostList<'_, T> {
 
 /// The column deltas that a compaction folds into the rows; null when there are none.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct CompactFold(*mut c_void);
+pub struct CompactFold(*mut c_void);
 
 impl CompactFold {
-    pub(crate) const NONE: Self = Self(ptr::null_mut());
+    pub const NONE: Self = Self(ptr::null_mut());
 
     /// # Safety
     /// `fold` is null or came from `sift_f2c_fold_open` and is not finished before the last use of the value.

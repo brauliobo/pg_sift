@@ -146,7 +146,8 @@ unsafe fn lookup_raw_remap_inner(
                 if !ok {
                     break;
                 }
-                let gran = PreaggSection::new(src.source, spa).granule(k as c_int, g, false, None)?;
+                let gran = PreaggSection::new(sift_pg_base::pg::held(src.source), &*spa)
+                    .granule(k as c_int, g, false, None)?;
                 let nbytes = (gran.ncells as usize) * csize;
                 if nbytes > 0 && !gran.cells.is_null() {
                     let cs = sift_pg_base::guard::opt_slice(gran.cells.cast::<u8>(), nbytes);
