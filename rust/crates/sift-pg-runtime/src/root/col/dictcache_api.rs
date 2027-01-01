@@ -16,6 +16,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::{SegGOrdHead, SiftColSegment};
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::datum_cache::CacheChunk;
 use std::collections::HashSet;
 const CDICT_SLOT_BYTES: usize = 20;
 const CDICT_DEFAULT_BUDGET_BYTES: usize = 32 * 1024 * 1024;
@@ -70,18 +71,15 @@ impl<'a> SegmentSlot<'a> {
         }
     }
     /// The object, made by `make` in a context of its own when the cache has none.
-    fn find_or_make(self, make: impl FnOnce(*mut HostMemCtx, &mut *mut HostMemCtx) -> *mut c_void) -> *mut c_void {
+    fn find_or_make(self, make: impl FnOnce(McxtRef<'a>) -> Option<CacheChunk<'a>>) -> Option<CachedObj> {
         if let Some(found) = self.find() {
-            return found.as_ptr();
+            return Some(found);
         }
-        let mut cx = ptr::null_mut();
-        let made = make(self.mcxt.map_or(ptr::null_mut(), |m| m.as_ptr()), &mut cx);
-        if let Some(obj) = CachedObj::from_raw(made)
-            && !cx.is_null()
-        {
-            self.keep(unsafe { McxtRef::from_raw(cx) }, obj);
-        }
-        made
+        let parent = self.mcxt.unwrap_or_else(|| unsafe { McxtRef::from_raw(ptr::null_mut()) });
+        let (cx, made, _) = make(parent)?.into_raw_parts();
+        let obj = CachedObj::from_raw(made)?;
+        self.keep(unsafe { McxtRef::from_raw(cx) }, obj);
+        Some(obj)
     }
     /// What the readers of this dictionary asked for so far.
     fn asks<R>(&self, note: impl FnOnce(&mut AskEnt) -> R) -> R {
@@ -337,8 +335,7 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     }
     let kept = insert_entry(slot.key, cx_ref, obj, size, slot.mcxt);
     if let Some(id) = kept.filter(|_| needs_built_cb) {
-        let arg = ptr::with_exposed_provenance_mut(id as usize);
-        unsafe { sift_flip7_dc_dict_set_built(d, dict_cached_built_cb, arg) };
+        unsafe { sift_flip7_dc_dict_set_built(&mut *d.cast(), dict_cached_built_cb, id) };
     }
     d
 }
@@ -355,7 +352,7 @@ pub unsafe extern "C" fn sift_cseg_bisect(
     col: c_int,
 ) -> *mut sift_abi::handles::SiftCBisect {
     let slot = SegmentSlot::of(unsafe { &*seg }, col, BISECT_UNIT);
-    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect(McxtRef::from_raw(mcxt), cx) }).cast()
+    slot.find_or_make(sift_flip7_dc_alloc_bisect).map_or(ptr::null_mut(), CachedObj::as_ptr).cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_bisect_slots(
@@ -365,7 +362,9 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
 ) -> *mut sift_abi::handles::SiftCBisectSlots {
     let slot = SegmentSlot::of(unsafe { &*seg }, col, SLOTS_UNIT);
     let slots = (n / 4).checked_next_power_of_two().unwrap_or(BISECT_SLOTS_MAX).clamp(256, BISECT_SLOTS_MAX);
-    slot.find_or_make(|mcxt, cx| unsafe { sift_flip7_dc_alloc_bisect_slots(McxtRef::from_raw(mcxt), slots, cx) }).cast()
+    slot.find_or_make(|cx| sift_flip7_dc_alloc_bisect_slots(cx, slots))
+        .map_or(ptr::null_mut(), CachedObj::as_ptr)
+        .cast()
 }
 pub unsafe fn sift_cseg_lens_find(
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
@@ -395,22 +394,20 @@ pub unsafe fn sift_cseg_lens_keep(
     nelems: u32,
 ) {
     let _ = ensure_init();
-    let (slot, has_long) = unsafe {
-        (
-            SegmentSlot::of(&*seg.cast::<SiftColSegment>(), col, unit),
-            sift_pg_base::guard::opt_slice(counts, n as usize).iter().any(|&c| c > u16::MAX.into()),
-        )
-    };
-    if has_long || !vacate_key(&slot.key) || !has_room(16 + (n as usize) * size_of::<u16>()) {
+    let slot = SegmentSlot::of(unsafe { &*seg.cast::<SiftColSegment>() }, col, unit);
+    let counts = unsafe { sift_pg_base::guard::opt_slice(counts, n as usize) };
+    if counts.iter().any(|&c| c > u16::MAX.into())
+        || !vacate_key(&slot.key)
+        || !has_room(16 + counts.len() * size_of::<u16>())
+    {
         return;
     }
-    let (mut cx, mut size) = (ptr::null_mut(), 0usize);
-    let lens = unsafe {
-        sift_flip7_dc_alloc_lens(sift_pg_base::guard::opt_slice(counts, n as usize), nelems, &mut cx, &mut size)
+    let parent = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    let Some(chunk) = sift_flip7_dc_alloc_lens(parent, counts, nelems) else {
+        return;
     };
-    if let Some(obj) = CachedObj::from_raw(lens)
-        && !cx.is_null()
-    {
+    let (cx, lens, size) = chunk.into_raw_parts();
+    if let Some(obj) = CachedObj::from_raw(lens) {
         #[cfg(feature = "testing")]
         sift_cdict_cache_stats.loads.fetch_add(1, Ordering::Relaxed);
         let _ = insert_entry(slot.key, unsafe { McxtRef::from_raw(cx) }, obj, size, None);

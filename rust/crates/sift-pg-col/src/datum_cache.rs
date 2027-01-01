@@ -1,6 +1,4 @@
-use crate::am::relation_access::{
-    attribute_info, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_srf_put,
-};
+use crate::am::relation_access::{attribute_info, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_srf_put};
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
 use crate::leaves::{access, values};
 use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_mcxt_mem_alloc_rec};
@@ -20,9 +18,11 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_col_am::dictcache::DictKey;
 use sift_host::SiftError;
 use sift_pg_base::guard::{call_host, copy_opt, host_out, opt_slice};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
+use sift_pg_sys::pg::FmgrInfo;
 
 pub unsafe fn sift_flip7_types_values_to_datum(
     def: &SiftColDef,
@@ -155,15 +155,23 @@ pub fn memo_slot(next: &mut u32, size: usize, site: &'static CStr) -> usize {
 }
 
 pub unsafe fn sift_flip7_dc_dict_set_built(
-    d: *mut c_void,
+    d: &mut SiftCDict,
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    arg: *mut c_void,
+    id: u64,
 ) {
-    // SAFETY: caller guarantees `d`, `cb`, and `arg` are valid.
-    unsafe { values::sift_cm_dc_dict_set_built(d, (cb as *mut u8).cast(), arg) };
+    // SAFETY: the callback reads the identifier as an address without dereferencing it.
+    unsafe {
+        values::sift_cm_dc_dict_set_built(
+            ptr::from_mut(d).cast(),
+            (cb as *mut u8).cast(),
+            ptr::without_provenance_mut(id as usize),
+        )
+    };
 }
 
-struct CacheChunk<'a> {
+#[derive(Debug)]
+pub struct CacheChunk<'a> {
+    size: usize,
     context: PgMemCtx<'a>,
     data: ptr::NonNull<c_void>,
 }
@@ -172,55 +180,30 @@ impl<'a> CacheChunk<'a> {
         let context = PgMemCtx::small(parent, name).ok()?;
         // SAFETY: the new context owns this allocation until publication.
         let data = unsafe { crate::pg_prim::palloc_in_res(context.mcxt().as_ptr(), size, zero) }.ok()?;
-        Some(Self { context, data: ptr::NonNull::new(data)? })
+        Some(Self { size, context, data: ptr::NonNull::new(data)? })
     }
 
-    fn publish(self, cx_out: &mut *mut HostMemCtx) -> *mut c_void {
-        *cx_out = self.context.into_raw();
-        self.data.as_ptr()
+    /// Transfer the child context and its allocation to the segment or cache.
+    pub fn into_raw_parts(self) -> (*mut HostMemCtx, *mut c_void, usize) {
+        (self.context.into_raw(), self.data.as_ptr(), self.size)
     }
 }
 
-pub fn sift_flip7_dc_alloc_bisect(seg_mcxt: McxtRef<'_>, cx_out: &mut *mut HostMemCtx) -> *mut c_void {
-    *cx_out = ptr::null_mut();
-    CacheChunk::new(seg_mcxt, c"sift cache segment bisection", size_of::<SiftCBisectC>(), true)
-        .map_or(ptr::null_mut(), |chunk| chunk.publish(cx_out))
+pub fn sift_flip7_dc_alloc_bisect(parent: McxtRef<'_>) -> Option<CacheChunk<'_>> {
+    CacheChunk::new(parent, c"sift cache segment bisection", size_of::<SiftCBisectC>(), true)
 }
 
-pub fn sift_flip7_dc_alloc_bisect_slots(
-    seg_mcxt: McxtRef<'_>,
-    slots: u32,
-    cx_out: &mut *mut HostMemCtx,
-) -> *mut c_void {
-    *cx_out = ptr::null_mut();
-    let Some(sz) = (slots as usize)
-        .checked_mul(size_of::<BisectSlotC>())
-        .and_then(|n| n.checked_add(size_of::<SiftCBisectSlotsC>()))
-    else {
-        return ptr::null_mut();
-    };
-    let Some(chunk) = CacheChunk::new(seg_mcxt, c"sift cache segment bisection slots", sz, true) else {
-        return ptr::null_mut();
-    };
+pub fn sift_flip7_dc_alloc_bisect_slots(parent: McxtRef<'_>, slots: u32) -> Option<CacheChunk<'_>> {
+    let sz = (slots as usize).checked_mul(size_of::<BisectSlotC>())?.checked_add(size_of::<SiftCBisectSlotsC>())?;
+    let chunk = CacheChunk::new(parent, c"sift cache segment bisection slots", sz, true)?;
     // SAFETY: the zeroed chunk starts with the slot header.
     unsafe { (*chunk.data.as_ptr().cast::<SiftCBisectSlotsC>()).mask = slots.wrapping_sub(1) };
-    chunk.publish(cx_out)
+    Some(chunk)
 }
 
-pub fn sift_flip7_dc_alloc_lens(
-    counts: &[u32],
-    nelems: u32,
-    cx_out: &mut *mut HostMemCtx,
-    size_out: &mut usize,
-) -> *mut c_void {
-    *cx_out = ptr::null_mut();
-    *size_out = 0;
+pub fn sift_flip7_dc_alloc_lens<'a>(parent: McxtRef<'a>, counts: &[u32], nelems: u32) -> Option<CacheChunk<'a>> {
     let sz = size_of::<SiftCLensC>() + counts.len() * size_of::<u16>();
-    // SAFETY: the current context stays active until the cache takes over the child.
-    let parent = unsafe { McxtRef::from_raw(sift_cpg_mcxt_current()) };
-    let Some(chunk) = CacheChunk::new(parent, c"sift cache segment lengths", sz, false) else {
-        return ptr::null_mut();
-    };
+    let chunk = CacheChunk::new(parent, c"sift cache segment lengths", sz, false)?;
     // SAFETY: the header and its trailing counts occupy the whole private chunk.
     unsafe {
         let l = chunk.data.as_ptr().cast::<SiftCLensC>();
@@ -230,22 +213,20 @@ pub fn sift_flip7_dc_alloc_lens(
         }
         l.write(SiftCLensC { nelems, counts: kept });
     }
-    *size_out = sz;
-    chunk.publish(cx_out)
+    Some(chunk)
 }
 
 pub unsafe fn sift_flip7_col_emit_cluster_row(
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     index: &HostRel,
     col_idx: c_int,
     def: &SiftColDef,
     units: i64,
-    lc_p: *const SiftLeafClust,
-    scored: bool,
+    score: Option<&SiftLeafClust>,
 ) {
     let mut v = [0usize; 11];
     let mut nulls = [false, false, false, true, true, true, true, true, true, true, true];
-    // SAFETY: `index` is open; caller guarantees `rsi`, `def.path`, and `lc_p` (when `scored`) are valid.
+    // SAFETY: `index` is open; caller guarantees `rsi`, `def.path`, and the score strings are valid.
     unsafe {
         let nm = if !def.path.is_null() && *def.path != 0 {
             def.path
@@ -256,8 +237,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
         let Ok(nm_txt) = crate::pg_prim::cstr_to_text_z(nm) else { return };
         v[1] = nm_txt;
         v[2] = units as usize;
-        if scored {
-            let lc = &*lc_p;
+        if let Some(lc) = score {
             nulls[3] = false;
             v[3] = lc.n as usize;
             if !lc.useful_pct.is_nan() {
@@ -279,7 +259,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
                 v[9] = v_txt;
             }
         }
-        let _ = sift_pg_base::host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nulls.as_ptr()));
+        let _ = sift_pg_base::host_result!(sift_cpg_srf_put(ptr::from_mut(rsi).cast(), v.as_ptr(), nulls.as_ptr()));
     }
 }
 
@@ -337,32 +317,34 @@ pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> Result<i6
     host_out(0i64, |o, eb| unsafe { values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb) })
 }
 
-pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller guarantees `mcxt` is a valid `MemoryContext`.
-    host_out(ptr::null_mut(), |o, eb| unsafe { values::sift_cm_shape_fmgr_init(mcxt.cast(), i64::from(op), o, eb) })
+pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result<PgRef<'_, FmgrInfo>, SiftError> {
+    // SAFETY: fmgr_info_cxt initializes the function in the supplied context.
+    unsafe {
+        let info = host_out(ptr::null_mut(), |o, eb| {
+            values::sift_cm_shape_fmgr_init(mcxt.as_ptr().cast(), i64::from(op), o, eb)
+        })?;
+        Ok(PgRef::from_raw(info.cast()).expect("fmgr_info_cxt succeeded"))
+    }
 }
 
 pub unsafe fn sift_flip7_shape_decide(
-    unit: *const c_void,
+    unit: &SiftColUnit,
     col: c_int,
-    fn_info: *mut c_void,
+    fn_info: PgRef<'_, FmgrInfo>,
     operand: usize,
     unary: bool,
     negate: bool,
-    rows: *mut SiftColSel,
+    rows: &mut SiftColSel,
 ) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `rows`, `unit`, `fn_info`, and `operand` are valid.
     unsafe {
-        if (*rows).count == 0 {
-            return Ok(());
-        }
         call_host(|eb| {
             values::sift_cm_shape_decide(
-                rows.cast(),
-                unit.cast_mut().cast(),
+                ptr::from_mut(rows).cast(),
+                ptr::from_ref(unit).cast_mut().cast(),
                 i64::from(col),
                 unary,
-                fn_info,
+                fn_info.as_ptr().cast(),
                 operand as u64,
                 negate,
                 eb,

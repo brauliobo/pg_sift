@@ -5,7 +5,7 @@ use crate::root::col::abi::{
     SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue, SiftColWTest,
 };
 use crate::root::filter::host_alloc_typed;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::SiftColUnit;
@@ -16,9 +16,10 @@ use sift_col_am::shape::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_pg_col::host::types::SiftColVecC;
 #[repr(C)]
-struct SiftColShape {
+struct SiftColShape<'a> {
     nalt: c_int,
     npred: [c_int; 2],
     pred: [[SiftColPred; SIFT_COL_SHAPE_PREDS]; 2],
@@ -26,7 +27,7 @@ struct SiftColShape {
     anc: [SiftColValue; (NET_W6 as usize) + 1],
     decide_all: bool,
     decide_rows: bool,
-    fn_info: *mut c_void,
+    fn_info: Option<PgRef<'a, sift_pg_sys::pg::FmgrInfo>>,
     operand: usize,
     unary: bool,
     negate: bool,
@@ -85,7 +86,7 @@ const fn pred(col: c_int, op: c_int, nvals: c_int, vals: *const SiftColValue) ->
 const fn not_null(col: c_int) -> SiftColPred {
     pred(col, SIFT_COL_CMP_NOTNULL as c_int, 0, ptr::null())
 }
-fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePlan) {
+fn materialize_plan(sh: &mut SiftColShape<'_>, wt: &mut SiftColWTest, plan: &ShapePlan) {
     wt.verdict = plan.verdict;
     sh.nalt = plan.nalt as i32;
     sh.decide_all = plan.decide_all;
@@ -227,12 +228,12 @@ pub unsafe extern "C" fn sift_col_shape_test(
             let (Some(def), Some(wt)) = (def.as_ref(), t.as_mut()) else {
                 return Ok(());
             };
-            let sh_ptr = host_alloc_typed::<SiftColShape>(mcxt, 1, true);
+            let sh_ptr = host_alloc_typed::<SiftColShape<'_>>(mcxt, 1, true);
             let Some(sh) = sh_ptr.as_mut() else {
                 return Ok(());
             };
             sh.operand = operand;
-            sh.fn_info = sift_flip7_shape_fmgr_init(op, mcxt)?;
+            sh.fn_info = Some(sift_flip7_shape_fmgr_init(op, McxtRef::from_raw(mcxt))?);
             wt.shape = sh_ptr.cast();
             wt.pred.col = def.id as i32;
             materialize_plan(sh, wt, &shape_plan(def, typid, op, operand)?);
@@ -253,7 +254,7 @@ pub unsafe extern "C" fn sift_colw_alts(
         if wt.verdict != SIFT_COLW_SHAPE || wt.shape.is_null() || alt_sl.len() < 2 || npred_sl.len() < 2 {
             return 0;
         }
-        let sh = &*wt.shape.cast::<SiftColShape>();
+        let sh = &*wt.shape.cast::<SiftColShape<'_>>();
         if sh.decide_all {
             return 0;
         }
@@ -275,7 +276,7 @@ fn sel_andnot_into(dst: &mut SiftColSel, src: &SiftColSel) {
     bitmap_andnot_into(words_mut(dst), words(src));
     recount(dst);
 }
-fn parity_rows(unit: Unit<'_>, sh: &SiftColShape, rows: &mut SiftColSel) {
+fn parity_rows(unit: Unit<'_>, sh: &SiftColShape<'_>, rows: &mut SiftColSel) {
     if rows.count > 0 {
         filter_parity_bits(unit.integers(sh.parity, rows), sh.negate, words_mut(rows));
         recount(rows);
@@ -284,7 +285,7 @@ fn parity_rows(unit: Unit<'_>, sh: &SiftColShape, rows: &mut SiftColSel) {
 /// Splits `rows` into those that the lanes prove to pass and those that the operator itself must decide.
 fn split_rows<'a>(
     unit: Unit<'a>,
-    sh: &SiftColShape,
+    sh: &SiftColShape<'_>,
     col: c_int,
     rows: &mut SiftColSel,
 ) -> (&'a mut SiftColSel, &'a mut SiftColSel) {
@@ -314,7 +315,7 @@ fn split_rows<'a>(
     }
     (pass, open)
 }
-fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape, rows: &mut SiftColSel) -> bool {
+fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape<'_>, rows: &mut SiftColSel) -> bool {
     let col = wt.pred.col;
     if sh.nalt == 1 && !sh.decide_all && !sh.decide_rows && unit.shape(col) == SIFT_COL_SHAPE_INET {
         if !unit.filter(&sh.pred[0][..sh.npred[0] as usize], rows) {
@@ -323,10 +324,11 @@ fn shape_apply(unit: Unit<'_>, wt: &SiftColWTest, sh: &SiftColShape, rows: &mut 
         return recount(rows) > 0;
     }
     let (pass, open) = split_rows(unit, sh, col, rows);
-    recount(open);
-    let unit = ptr::from_ref(unit.0).cast();
-    unsafe {
-        pg_global::result(|| sift_flip7_shape_decide(unit, col, sh.fn_info, sh.operand, sh.unary, sh.negate, open));
+    if recount(open) > 0 {
+        let info = sh.fn_info.expect("shape test initialized");
+        unsafe {
+            pg_global::result(|| sift_flip7_shape_decide(unit.0, col, info, sh.operand, sh.unary, sh.negate, open))
+        };
     }
     sel_or_into(pass, open);
     words_mut(rows).copy_from_slice(words(pass));
@@ -341,6 +343,6 @@ pub unsafe extern "C" fn sift_col_shape_apply(
         let (Some(unit), Some(wt), Some(rows)) = (unit.as_ref(), t.as_ref(), sel.as_mut()) else {
             return false;
         };
-        wt.shape.cast::<SiftColShape>().as_ref().is_some_and(|sh| shape_apply(Unit(unit), wt, sh, rows))
+        wt.shape.cast::<SiftColShape<'_>>().as_ref().is_some_and(|sh| shape_apply(Unit(unit), wt, sh, rows))
     }
 }
