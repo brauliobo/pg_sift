@@ -161,37 +161,28 @@ pub(crate) fn sift_rs_maint_force_min_ok(
     (sel.len() as u64) <= need
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_maint_switch_bounds(
+pub(crate) fn sift_rs_maint_switch_bounds(
     index: &HostRel,
     mcxt: &HostMemCtx,
-    out: *const SiftSegEntry,
-    pf: c_int,
-    pn: c_int,
-    lo0: *const SiftBound,
-    known: *const [u8; SIFT_BOUND_BYTES],
-    lo_out: *mut [u8; SIFT_BOUND_BYTES],
+    out: &[SiftSegEntry],
+    lo0: Option<&SiftBound>,
+    known: Option<&[[u8; SIFT_BOUND_BYTES]]>,
+    lo_out: &mut [[u8; SIFT_BOUND_BYTES]],
 ) -> Result<(), SiftError> {
     unsafe {
-        if pn <= 0 {
-            return Ok(());
-        }
-        let (pn_u, pf_u) = (pn as usize, pf as usize);
-        let lo_sl = opt_slice_mut(lo_out, pn_u);
         let mut em: SiftBound = FromZeros::new_zeroed();
         sift_bound_clear(&raw mut em);
-        sift_bound_pack(if lo0.is_null() { &raw const em } else { lo0 }, lo_sl[0].as_mut_ptr());
-        let kn_sl = if known.is_null() { &[] } else { opt_slice(known.add(pf_u), pn_u) };
-        let out_sl = opt_slice(out.add(pf_u), pn_u);
-        for j in 1..pn_u {
-            if !kn_sl.is_empty() {
-                lo_sl[j] = kn_sl[j];
+        sift_bound_pack(lo0.map_or(&raw const em, ptr::from_ref), lo_out[0].as_mut_ptr());
+        for j in 1..lo_out.len() {
+            if let Some(known) = known {
+                lo_out[j] = known[j];
                 continue;
             }
-            let ent = &out_sl[j];
+            let ent = &out[j];
             let bound = with_open_seg(index, ent, mcxt, |seg| segment_bound(seg, false))?.ok_or_else(|| {
                 SiftError::corrupt_index(format!("Segment {} is a partition of the key and holds no row.", ent.seg_gen))
             })?;
-            sift_bound_pack(&raw const bound, lo_sl[j].as_mut_ptr());
+            sift_bound_pack(&raw const bound, lo_out[j].as_mut_ptr());
         }
         Ok(())
     }

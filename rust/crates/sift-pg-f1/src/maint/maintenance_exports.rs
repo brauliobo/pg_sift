@@ -19,7 +19,6 @@ use sift_abi::{HostCallInfo, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::sys::pg::IndexBulkDeleteResult;
-use sift_pg_core::sys::root::range::SiftBound;
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
@@ -291,33 +290,4 @@ pub unsafe fn sift_col_merge_from(
     };
     unsafe { merge_segments_slice(idx, in_segs, &sl) };
     made
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_col_merge_switch(
-    index: &HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-    out: *const SiftSegEntry,
-    nout: c_int,
-    start: i64,
-    pf: c_int,
-    pn: c_int,
-    lo0: *const SiftBound,
-    known: *const [u8; 40],
-) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
-            let known = (!known.is_null()).then(|| sift_pg_base::guard::opt_slice(known, pn.max(0) as usize));
-            crate::maint::merge::driver::merge_switch_impl(
-                &*index.as_ptr(),
-                sift_pg_base::guard::opt_slice(in_segs, n.max(0) as usize),
-                sift_pg_base::guard::opt_slice(out, nout.max(0) as usize),
-                start,
-                pf,
-                pn,
-                lo0.as_ref(),
-                known,
-            )
-        });
-    }
 }

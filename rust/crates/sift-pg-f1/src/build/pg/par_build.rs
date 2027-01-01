@@ -249,20 +249,16 @@ unsafe fn colp_merge_impl(
             }
         }
         let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
-        (sift_pg_base::pg::pg_try_call(|| {
-            crate::maint::maintenance_exports::sift_col_merge_switch(
-                index,
-                in_segs.cast(),
-                n,
-                made.cast(),
-                nout,
-                start,
-                0,
-                if partitions { nout } else { 0 },
-                ptr::null(),
-                ptr::null(),
-            )
-        }))?;
+        crate::maint::merge::driver::merge_switch_impl(
+            index,
+            opt_slice(in_segs, n.max(0) as usize),
+            opt_slice(made, nout.max(0) as usize),
+            start,
+            0,
+            if partitions { nout } else { 0 },
+            None,
+            None,
+        )?;
         Ok(true)
     }
 }
