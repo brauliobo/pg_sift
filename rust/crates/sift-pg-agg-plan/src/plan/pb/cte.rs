@@ -15,16 +15,11 @@ use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
-pub(super) fn save_arms_ref<'a>() -> NodeOpt<'a> {
-    // SAFETY: `arms_save_rs` returns null or a live saved-arms snapshot.
-    unsafe { PgRef::from_raw(arms_save_rs()) }
-}
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CteTrial<'a> {
     pub cx: CxOpt<'a>,
     pub stmt: NodeOpt<'a>,
-    pub saved: NodeOpt<'a>,
+    pub saved: usize,
     pub has_agg: bool,
     pub has_family: bool,
     pub has_scope: bool,
@@ -83,8 +78,8 @@ pub fn stmt_total_cost(stmt: NodeOpt<'_>) -> f64 {
     pi.total
 }
 pub fn trial_reset_arms(t: &mut CteTrial<'_>, scan_cost: f64, normal_cost: f64) -> Result<(), SiftError> {
-    arms_restore_rs(t.saved.as_ptr(), None, 0, scan_cost, normal_cost)?;
-    t.saved = save_arms_ref();
+    arms_restore_rs(t.saved, None, 0, scan_cost, normal_cost)?;
+    t.saved = arms_save_rs();
     Ok(())
 }
 pub fn trial_discard(
@@ -93,9 +88,10 @@ pub fn trial_discard(
     propagate_mask: u32,
     normal_cost: f64,
 ) -> Result<(), SiftError> {
-    if let Some(saved) = t.saved.take() {
+    let saved = core::mem::take(&mut t.saved);
+    if saved != 0 {
         let sc = stmt_total_cost(t.stmt);
-        arms_restore_rs(saved.as_ptr(), cost_arm, propagate_mask, sc, normal_cost)?;
+        arms_restore_rs(saved, cost_arm, propagate_mask, sc, normal_cost)?;
     }
     if let Some(cx) = t.cx.take() {
         pg_mcxt_delete(cx.as_ptr())?;
@@ -156,7 +152,7 @@ pub fn plan_with_fences<'a>(
 ) -> Result<(), SiftError> {
     let n = fences.len() as i32;
     if save_arms {
-        trial.saved = save_arms_ref();
+        trial.saved = arms_save_rs();
     }
     let rewritten = {
         let _mcxt = switch_cx(trial.cx);
@@ -170,7 +166,7 @@ pub fn plan_with_fences<'a>(
                 break;
             }
             let partial = pass == 0 && hit_n < n;
-            if trial.saved.is_some() {
+            if trial.saved != 0 {
                 trial_reset_arms(trial, stmt_total_cost(rewritten), plain_cost)?;
             }
             let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(fences, hit_q, alt_orig, partial)?;

@@ -429,14 +429,11 @@ pub fn aggregate_groups(root: *mut PgNode, scratch: *mut PgNode, rows: f64, nkey
     pg::estimate_groups(root, unsafe { *exprs.cast::<*mut PgNode>() }, rows)
 }
 pub fn refuse() -> Result<(), SiftError> {
-    crate::plan::pb::refuse::export_agg_refuse(
-        c"search".as_ptr().cast_mut().cast(),
-        c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings"
-            .as_ptr()
-            .cast_mut()
-            .cast(),
+    crate::plan::pb::refuse::agg_refuse_rs(
+        "search",
         11,
-        0.0f64,
+        Some("a scan of a btree on the other conditions reads fewer rows than the scan walks postings"),
+        0.0,
         -1.0,
     )?;
     Ok(())

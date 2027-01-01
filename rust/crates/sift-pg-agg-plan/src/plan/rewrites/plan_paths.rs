@@ -9,7 +9,7 @@ use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
-    SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
+    SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
 use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
@@ -174,14 +174,8 @@ pub fn add_join_path_impl(
             if sift_agg_search_key_first(PgRef::from_raw((root).cast()), (rel).cast(), tuples * tsel).map(u64::from)?
                 != 0
             {
-                let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
-                crate::plan::pb::refuse::export_agg_refuse(
-                    SIFT_AGG_ARM_SEARCH.as_ptr().cast_mut().cast(),
-                    msg.as_ptr().cast_mut().cast(),
-                    AGG_REFUSE_COST,
-                    0.0,
-                    -1.0,
-                )?;
+                let msg = "a scan of a btree on the other conditions reads fewer rows than the scan walks postings";
+                crate::plan::pb::refuse::agg_refuse_rs("search", AGG_REFUSE_COST, Some(msg), 0.0, -1.0)?;
                 return Ok(());
             }
         }
@@ -463,13 +457,7 @@ pub fn scan_paths_impl(
     let srcs = srcs.cast::<PgNode>();
     let nsrc = nsrc as c_int;
     if nsrc == 0 {
-        crate::plan::pb::refuse::export_agg_refuse(
-            SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
-            ptr::null_mut(),
-            AGG_REFUSE_NO_SOURCE,
-            0.0f64,
-            -1.0,
-        )?;
+        crate::plan::pb::refuse::agg_refuse_rs("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0)?;
     } else if !extra.is_null() && root_r.num_ordered_aggs() > 0 {
         price_distinct_sorts_impl(Some(root_r), Some(output_rel_r))?;
     }

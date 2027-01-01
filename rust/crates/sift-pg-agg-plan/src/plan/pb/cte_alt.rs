@@ -1,9 +1,10 @@
 use super::backend::query;
 use super::cte::{
     CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx,
-    plan_postgres_rs, plan_with_fences, save_arms_ref, stmt_total_cost, trial_discard, trial_refresh, trial_reset_arms,
+    plan_postgres_rs, plan_with_fences, stmt_total_cost, trial_discard, trial_refresh, trial_reset_arms,
 };
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
+use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{
     PlanOpt, backend, expr_ref, node_tag, pg_copy_ref as copy_node, pg_equal, pg_mcxt_delete, pg_query_walk, switch_cx,
@@ -506,7 +507,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let run_trial_base = |t: &mut CteTrial<'a>| -> Result<(), SiftError> {
-        t.saved = save_arms_ref();
+        t.saved = arms_save_rs();
         let result = {
             let _mcxt = switch_cx(t.cx);
             pp.hybrid_plan(alt)?

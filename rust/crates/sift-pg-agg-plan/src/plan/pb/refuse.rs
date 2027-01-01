@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::refuse_why::{explain_take_rs, report_arm};
+use super::refuse_why::report_arm;
 use super::{backend, cstr_opt};
 use crate::pg::NodeOpt;
 use core::cell::RefCell;
@@ -8,7 +8,7 @@ use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub use sift_plan_ir::refusal_tracker::{ArmPrice, ArmTracker, arm_detail, arm_why};
 
 #[derive(Debug)]
@@ -228,19 +228,19 @@ pub fn arm_candidate_refused_rs(
     Ok(())
 }
 
-pub fn arms_save_rs() -> *mut PgNode {
-    (REFUSE.with(|r| {
+/// The token of the arms set aside for a trial plan; 0 when none are noted.
+pub fn arms_save_rs() -> usize {
+    REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         if !is_noting_arms(&st) {
-            return ptr::null_mut();
+            return 0;
         }
-        st.tracker.save_snapshot() as *mut u8
-    }))
-    .cast()
+        st.tracker.save_snapshot()
+    })
 }
 
 pub fn arms_restore_rs(
-    saved: *mut PgNode,
+    saved: usize,
     cost_arm: Option<&str>,
     propagate_mask: u32,
     scan_cost: f64,
@@ -250,9 +250,7 @@ pub fn arms_restore_rs(
         return Ok(());
     }
     backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| {
-        r.borrow_mut().tracker.restore_snapshot(saved as usize, cost_arm, propagate_mask, scan_cost, normal_cost)
-    });
+    REFUSE.with(|r| r.borrow_mut().tracker.restore_snapshot(saved, cost_arm, propagate_mask, scan_cost, normal_cost));
     Ok(())
 }
 
@@ -273,19 +271,17 @@ pub fn agg_refuse_rs(arm: &str, why: u32, detail: Option<&str>, scan: f64, norma
 }
 
 pub(super) fn arm_priced_spill(
-    name: *mut core::ffi::c_char,
+    arm: &str,
     rows: f64,
     scan: f64,
     normal: f64,
     spill: f64,
-    detail: *mut PgNode,
+    detail: Option<&str>,
 ) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
     }
     backend::run::path_properties::touch_transaction()?;
-    let arm = unsafe { cstr_opt(name.cast()) }.unwrap_or("");
-    let detail = unsafe { cstr_opt(detail.cast()) };
     REFUSE.with(|r| r.borrow_mut().tracker.record_priced_spill(arm, rows, scan, normal, spill, detail));
     Ok(())
 }
@@ -323,44 +319,36 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn export_agg_refuse(ar: *mut PgNode, dt: *mut PgNode, w: u32, sc: f64, nm: f64) -> Result<(), SiftError> {
-    unsafe {
-        let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let detail = cstr_opt(dt.cast());
-        agg_refuse_rs(arm, w, detail, sc, nm)
-    }
+pub(crate) fn export_arm_refused_by(ar: *mut PgNode, dt: *mut PgNode, w: u32) -> Result<(), SiftError> {
+    // SAFETY: both are C strings or NULL.
+    let (arm, detail) = unsafe { (cstr_opt(ar.cast()), cstr_opt(dt.cast())) };
+    arm_refused_rs(arm.unwrap_or(""), w, detail, false, 0.0)
 }
 
-pub(super) fn export_arm_cand_priced(ar: NodeOpt<'_>, c: NodeOpt<'_>, sc: f64, nm: f64) -> Result<(), SiftError> {
+pub(super) fn export_arm_cand_priced(arm: &str, c: NodeOpt<'_>, sc: f64, nm: f64) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
-    let arm = unsafe { cstr_opt(ar.as_ptr().cast()) }.unwrap_or("");
     let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
     REFUSE.with(|r| r.borrow_mut().tracker.record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm));
     Ok(())
 }
 
 pub(super) fn export_arm_cand_refused(
-    ar: *mut PgNode,
-    c: *mut PgNode,
-    dt: *mut PgNode,
+    arm: &str,
+    c: NodeOpt<'_>,
+    detail: Option<&str>,
     w: u32,
     os: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let (oid, amoid, cube_ord, cov, lr) = read_cand(PgRef::from_raw(c));
-        let detail = cstr_opt(dt.cast());
-        arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
-    }
+    let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
+    arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
 }
 
-pub(crate) fn export_arm_used(ar: *mut PgNode, lv: c_int) -> Result<(), SiftError> {
+pub(crate) fn export_arm_used(arm: &str, lv: c_int) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
     let prev = sift_agg_refuse_enter_level(lv);
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -371,51 +359,12 @@ pub(crate) fn export_arm_used(ar: *mut PgNode, lv: c_int) -> Result<(), SiftErro
     Ok(())
 }
 
-pub(crate) fn export_arm_refused_by(ar: *mut PgNode, dt: *mut PgNode, w: u32) -> Result<(), SiftError> {
-    unsafe {
-        let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let detail = cstr_opt(dt.cast());
-        arm_refused_rs(arm, w, detail, false, 0.0)
-    }
-}
-
-pub(super) fn export_arm_refused_rows(ar: NodeOpt<'_>, dt: NodeOpt<'_>, w: u32, rw: f64) -> Result<(), SiftError> {
-    unsafe {
-        let arm = cstr_opt(ar.as_ptr().cast()).unwrap_or("");
-        let detail = cstr_opt(dt.as_ptr().cast());
-        arm_refused_rs(arm, w, detail, false, rw)
-    }
-}
-
 /// Notes why the aggregate of one relation is not taken.
 pub(crate) fn single_refused(why: u32, category: u32, detail: &str) -> Result<(), SiftError> {
     if touch_arms()? {
         REFUSE.with(|r| r.borrow_mut().tracker.record_refused_cat("single", why, Some(detail), category));
     }
     Ok(())
-}
-
-pub(crate) fn export_arm_refused_cat(ar: *mut PgNode, dt: *mut PgNode, w: u32, ct: u32) -> Result<(), SiftError> {
-    unsafe {
-        if !touch_arms()? {
-            return Ok(());
-        }
-        let arm = cstr_opt(ar.cast()).unwrap_or("");
-        let detail = cstr_opt(dt.cast());
-        REFUSE.with(|r| r.borrow_mut().tracker.record_refused_cat(arm, w, detail, ct));
-        Ok(())
-    }
-}
-
-pub(super) fn export_arms_restore(
-    sv: *mut PgNode,
-    ca: *mut PgNode,
-    pm: u32,
-    sc: f64,
-    nm: f64,
-) -> Result<(), SiftError> {
-    let cost_arm = unsafe { cstr_opt(ca.cast()) };
-    arms_restore_rs(sv, cost_arm, pm, sc, nm)
 }
 
 pub(super) use backend::run::path_properties::refuse_init_pg as export_refuse_init;
@@ -438,8 +387,4 @@ fn is_noting_arms(st: &RefuseState) -> bool {
 
 pub fn arms_noted() -> bool {
     REFUSE.with(|r| is_noting_arms(&r.borrow()))
-}
-
-pub(super) fn export_explain_take() -> Result<*mut PgNode, SiftError> {
-    Ok(explain_take_rs()?)
 }

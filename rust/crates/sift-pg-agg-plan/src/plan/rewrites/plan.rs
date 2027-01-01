@@ -7,8 +7,8 @@ use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::{safety, util};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_ARM_SINGLE, SIFT_AGG_ARM_TOPN,
-    SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class, agg_refused_at,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_FUSE_PATHS_DONE, TAG_GROUPING_FUNC, agg_col_class,
+    agg_refused_at,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg::{lappend_oid, list_copy_head, list_first, list_nth, pg_equal, run_pg, tag_of};
@@ -282,8 +282,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             };
             let spec = sp.as_mut_ptr();
             let q_lvl = ((nodes::planner_global(PgRef::from_raw(ru.cast()))[1] >> 8) & 0xFFFF_FFFF) as i32;
-            let arm = if sp.rows { SIFT_AGG_ARM_TOPN } else { SIFT_AGG_ARM_SINGLE };
-            crate::plan::pb::refuse::export_arm_used(arm.as_ptr().cast_mut().cast(), q_lvl as i32)?;
+            let arm = if sp.rows { "topn" } else { "single" };
+            crate::plan::pb::refuse::export_arm_used(arm, q_lvl as i32)?;
             let par_aware = ((b0[0] >> 16) & 1) != 0;
             let par_safe = ((b0[0] >> 17) & 1) != 0;
             let mut tl = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;

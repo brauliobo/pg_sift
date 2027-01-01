@@ -3,12 +3,12 @@ use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_make_ptrs, p_u64, pg_call, pg_call_ret,
-    pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+    OID_DATE, OID_TIMESTAMP, list_append, list_make_ptrs, p_u64, pg_call, pg_call_ret, pg_cost_gucs, pg_var_info,
+    u64_p, u64_pm,
 };
 use crate::plan::join::search::ext::pairs;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_col_api::agg_join::host::{JoinHost, RelSet};
@@ -153,22 +153,20 @@ pub fn join_prep_test_dim(
         u64_p(ptr::from_mut(sh)),
     )
 }
-fn refuse_eval_order(msg: &CStr) -> Result<(), SiftError> {
-    crate::plan::pb::refuse::export_arm_refused_cat(
-        crate::plan::join::search::ptr_cast(SIFT_AGG_ARM_SINGLE.as_ptr()),
-        crate::plan::join::search::ptr_cast(msg.as_ptr()),
+fn refuse_eval_order(msg: &str) -> Result<(), SiftError> {
+    crate::plan::pb::refuse::single_refused(
         crate::plan::consts::AGG_REFUSE_JOIN,
         crate::plan::join::pg::SAGG_RCAT_EVAL_ORDER,
-    )?;
-    Ok(())
+        msg,
+    )
 }
 pub(crate) fn join_refuse_unread_lookup() -> Result<(), SiftError> {
-    refuse_eval_order(c"a lookup that may raise, which PostgreSQL may not run")
+    refuse_eval_order("a lookup that may raise, which PostgreSQL may not run")
 }
 pub(crate) fn join_test_dims_reordered(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let td_bad = sh.td_bad;
     if td_bad {
-        refuse_eval_order(c"EXISTS test dimension error-order proof failed")?;
+        refuse_eval_order("EXISTS test dimension error-order proof failed")?;
     }
     Ok(td_bad)
 }

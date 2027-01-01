@@ -8,6 +8,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub mod card;
 #[cfg(feature = "host-pg")]
 pub mod join;
+use crate::plan::pb::cstr_opt;
 use crate::plan::pb::{card_groups, card_prune, misc, misc_plan, refuse, rules, rules_cte};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -90,15 +91,17 @@ pub unsafe extern "C" fn agg_explain_planned(ps: *mut PgNode) {
     planner_entry(|| crate::plan::pb::refuse_why::explain_planned_rs(unsafe { PgRef::from_raw(ps.cast()) }))
 }
 pub unsafe extern "C" fn agg_explain_take() -> *mut PgNode {
-    planner_entry(|| refuse::export_explain_take()).cast()
+    planner_entry(|| crate::plan::pb::refuse_why::explain_take_rs()).cast()
 }
 pub unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64) {
-    planner_entry(|| refuse::export_agg_refuse(ar.cast(), dt.cast(), w, sc, nm))
+    // SAFETY: the caller passes C strings or NULL.
+    let (arm, detail) = unsafe { (cstr_opt(ar.cast()), cstr_opt(dt.cast())) };
+    planner_entry(|| refuse::agg_refuse_rs(arm.unwrap_or(""), w, detail, sc, nm))
 }
 pub unsafe extern "C" fn sift_agg_arm_candidate_priced(ar: *mut PgNode, c: *mut PgNode, sc: f64, nm: f64) {
-    planner_entry(|| unsafe {
-        refuse::export_arm_cand_priced(PgRef::from_raw(ar.cast()), PgRef::from_raw(c.cast()), sc, nm)
-    })
+    // SAFETY: the caller passes a C string or NULL, and its candidate or NULL.
+    let (arm, c) = unsafe { (cstr_opt(ar.cast()), PgRef::from_raw(c.cast())) };
+    planner_entry(|| refuse::export_arm_cand_priced(arm.unwrap_or(""), c, sc, nm))
 }
 pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
     ar: *mut PgNode,
@@ -107,23 +110,30 @@ pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
     dt: *mut PgNode,
     os: bool,
 ) {
-    planner_entry(|| refuse::export_arm_cand_refused(ar.cast(), c.cast(), dt.cast(), w, os))
+    // SAFETY: the caller passes C strings or NULL, and its candidate or NULL.
+    let (arm, c, detail) = unsafe { (cstr_opt(ar.cast()), PgRef::from_raw(c.cast()), cstr_opt(dt.cast())) };
+    planner_entry(|| refuse::export_arm_cand_refused(arm.unwrap_or(""), c, detail, w, os))
 }
 pub unsafe fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) {
-    planner_entry(|| refuse::arm_priced_spill(ar.cast(), 0.0, sc, nm, 0.0, ptr::null_mut()))
+    // SAFETY: the caller passes a C string or NULL.
+    let arm = unsafe { cstr_opt(ar.cast()) };
+    planner_entry(|| refuse::arm_priced_spill(arm.unwrap_or(""), 0.0, sc, nm, 0.0, None))
 }
 pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char) {
-    let ar: *mut PgNode = ar.cast();
-    planner_entry(|| refuse::export_arm_used(ar, lv))
+    // SAFETY: the caller passes a C string or NULL.
+    let arm = unsafe { cstr_opt(ar) };
+    planner_entry(|| refuse::export_arm_used(arm.unwrap_or(""), lv))
 }
 pub unsafe fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *mut c_void) {
     planner_entry(|| refuse::export_arm_refused_by(ar.cast(), dt.cast(), w))
 }
 pub unsafe extern "C" fn sift_agg_arms_save() -> *mut PgNode {
-    planner_entry(|| Ok(refuse::arms_save_rs())).cast()
+    core::ptr::without_provenance_mut(planner_entry(|| Ok(refuse::arms_save_rs())))
 }
 pub unsafe extern "C" fn sift_agg_arms_restore(sv: *mut PgNode, ca: *mut PgNode, pm: u32, sc: f64, nm: f64) {
-    planner_entry(|| refuse::export_arms_restore(sv.cast(), ca.cast(), pm, sc, nm))
+    // SAFETY: the caller passes a C string or NULL.
+    let cost_arm = unsafe { cstr_opt(ca.cast()) };
+    planner_entry(|| refuse::arms_restore_rs(sv.addr(), cost_arm, pm, sc, nm))
 }
 pub fn sift_agg_refuse_init() {
     planner_entry(|| crate::plan::pb::refuse::export_refuse_init())
@@ -299,10 +309,14 @@ pub unsafe fn sift_agg_arm_priced_spill(
     sp: f64,
     dt: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    refuse::arm_priced_spill(ar.as_ptr().cast(), rw, sc, nm, sp, dt.as_ptr().cast())
+    // SAFETY: both are C strings or NULL.
+    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr().cast()), cstr_opt(dt.as_ptr().cast())) };
+    refuse::arm_priced_spill(arm.unwrap_or(""), rw, sc, nm, sp, detail)
 }
 pub unsafe fn sift_agg_arm_refused_rows(ar: NodeOpt<'_>, w: u32, dt: NodeOpt<'_>, rw: f64) -> Result<(), SiftError> {
-    refuse::export_arm_refused_rows(ar, dt, w, rw)
+    // SAFETY: both are C strings or NULL.
+    let (arm, detail) = unsafe { (cstr_opt(ar.as_ptr().cast()), cstr_opt(dt.as_ptr().cast())) };
+    refuse::arm_refused_rs(arm.unwrap_or(""), w, detail, false, rw)
 }
 pub unsafe fn sift_hybrid_par_can_parallel(
     r: NodeOpt<'_>,
