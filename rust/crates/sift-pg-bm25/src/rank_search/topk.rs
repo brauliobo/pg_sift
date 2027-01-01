@@ -507,7 +507,7 @@ pub(super) unsafe fn rank_wbuf_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
         let p = &*r.plan;
         for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit.max(0) as usize) {
             if (!p.score_root.is_null() && h.score <= 0.0)
-                || (!p.filter.is_null() && !sift_pg_core::sys::root::filter::sift_filter_has(p.filter.cast(), h.key))
+                || (!p.filter.is_null() && !sift_pg_core::sys::root::filter::sift_filter_has(&*p.filter.cast(), h.key))
                 || (!p.bridge.is_null() && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
             {
                 continue;
@@ -535,7 +535,7 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
                         check_interrupts_err()?;
                         let p2 = &*r.plan;
                         let flt_ok = p2.filter.is_null()
-                            || sift_pg_core::sys::root::filter::sift_filter_has(p2.filter.cast(), key);
+                            || sift_pg_core::sys::root::filter::sift_filter_has(&*p2.filter.cast(), key);
                         let br_ok = p2.bridge.is_null() || eval_tidbridge_probe_tid(p2.bridge, key) != SIFT_TIDPROBE_NO;
                         if flt_ok && br_ok {
                             let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;

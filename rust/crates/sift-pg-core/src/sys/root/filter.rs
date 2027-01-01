@@ -1,6 +1,5 @@
 use super::{
-    SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, host_alloc_in,
-    host_grow_copy,
+    HostArray, SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, host_alloc_in,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::mem::{align_of, size_of};
@@ -17,40 +16,31 @@ const fn block_sb(blk: u32) -> u32 {
 const fn key_block(key: u64) -> u32 {
     (key >> 16) as u32
 }
-pub unsafe fn grow_c_array<T>(mcxt: *mut sift_abi::HostMemCtx, ptr: &mut *mut T, len: usize, new_cap: usize) -> bool {
-    let old_bytes = if ptr.is_null() { 0 } else { len * size_of::<T>() };
-    let new_bytes = new_cap * size_of::<T>();
-    let grown = unsafe { host_grow_copy(mcxt, (*ptr).cast(), old_bytes, new_bytes, align_of::<T>()) }.cast::<T>();
-    if grown.is_null() {
-        return false;
-    }
-    *ptr = grown;
-    true
-}
 #[inline]
 pub unsafe fn host_alloc_typed<T>(mcxt: *mut sift_abi::HostMemCtx, count: usize, zero: bool) -> *mut T {
+    if count == 0 {
+        return ptr::null_mut();
+    }
     unsafe { host_alloc_in(mcxt, count * size_of::<T>(), align_of::<T>(), zero) }.cast::<T>()
 }
-unsafe fn append_slot<'a, T>(
-    mcxt: *mut HostMemCtx,
-    ptr: &'a mut *mut T,
-    len: &mut i64,
-    cap: &mut i64,
-    val: T,
-) -> Option<&'a mut T> {
-    unsafe {
-        if *len == *cap {
-            let new_cap = cap.saturating_mul(2).max(FILTER_INIT_CAP);
-            if !(grow_c_array(mcxt, ptr, *len as usize, new_cap as usize)) {
+impl<'a, T> HostArray<'a, T> {
+    /// The capacity is the number of slots owned by this filter.
+    unsafe fn append_slot(mut self, cap: &mut i64, val: T) -> Option<&'a mut T> {
+        if self.len == *cap as usize {
+            let next = cap.saturating_mul(2).max(FILTER_INIT_CAP);
+            if next as usize <= self.len || !self.grow(next as usize) {
                 return None;
             }
-            *cap = new_cap;
+            *cap = next;
         }
-        let idx = *len as usize;
-        *len += 1;
-        let slot = &mut *ptr.add(idx);
-        *slot = val;
-        Some(slot)
+        if self.storage.is_null() {
+            return None;
+        }
+        unsafe {
+            let slot = self.storage.add(self.len);
+            slot.write(val);
+            Some(&mut *slot)
+        }
     }
 }
 fn open_sb(f: &mut SiftFilter, sb: u32) -> Option<&mut SiftFilterSB> {
@@ -63,11 +53,18 @@ fn open_sb(f: &mut SiftFilter, sb: u32) -> Option<&mut SiftFilterSB> {
         }
         let init =
             SiftFilterSB { sb, row: f.nrow as u32, pages: [0; SIFT_PAGEMASK_WORDS], lossy: [0; SIFT_PAGEMASK_WORDS] };
-        append_slot(f.mcxt, &mut f.sb, &mut f.nsb, &mut f.capsb, init)
+        let slot = HostArray::borrow(f.mcxt, &mut f.sb, f.nsb as usize).append_slot(&mut f.capsb, init)?;
+        f.nsb += 1;
+        Some(slot)
     }
 }
 fn new_row(f: &mut SiftFilter) -> Option<&mut [u64; SIFT_OFFMASK_WORDS]> {
-    unsafe { append_slot(f.mcxt, &mut f.row, &mut f.nrow, &mut f.caprow, [0; SIFT_OFFMASK_WORDS]) }
+    unsafe {
+        let slot = HostArray::borrow(f.mcxt, &mut f.row, f.nrow as usize)
+            .append_slot(&mut f.caprow, [0; SIFT_OFFMASK_WORDS])?;
+        f.nrow += 1;
+        Some(slot)
+    }
 }
 pub unsafe extern "C" fn sift_filter_create(mcxt: *mut HostMemCtx) -> *mut SiftFilter {
     unsafe {
@@ -84,45 +81,39 @@ pub unsafe extern "C" fn sift_filter_create(mcxt: *mut HostMemCtx) -> *mut SiftF
     }
 }
 pub unsafe fn sift_rs_filter_add_tbm_page(
-    f: *mut SiftFilter,
+    filt: &mut SiftFilter,
     blockno: u32,
     lossy_in: bool,
-    offs: *const u16,
-    n: i32,
+    offs: &[u16],
     maxbytes: u64,
 ) {
-    unsafe {
-        let Some(filt) = f.as_mut() else {
-            return;
-        };
-        let row_bytes = size_of::<[u64; SIFT_OFFMASK_WORDS]>() as u64;
-        let maxrows = (maxbytes / row_bytes).min(u64::from(u32::MAX)) as i64;
-        let lossy = lossy_in || filt.nrow >= maxrows;
-        if !lossy && n <= 0 {
-            return;
-        }
-        let page = (blockno as usize) & (SIFT_SB_PAGES - 1);
-        let bit = 1u64 << (page & 63);
-        let Some(fs) = open_sb(filt, block_sb(blockno)) else {
-            return;
-        };
-        if let Some(pw) = fs.pages.get_mut(page / 64) {
-            *pw |= bit;
-        }
-        if lossy {
-            if let Some(lw) = fs.lossy.get_mut(page / 64) {
-                *lw |= bit;
-            }
-            filt.lossy_pages += 1;
-            return;
-        }
-        let (Some(row), offs_sl) = (new_row(filt), opt_slice(offs, n.max(0) as usize)) else {
-            return;
-        };
-        set_tbm_offsets(row, offs_sl);
-        filt.exact_pages += 1;
-        filt.tuples += offs_sl.len() as i64;
+    let row_bytes = size_of::<[u64; SIFT_OFFMASK_WORDS]>() as u64;
+    let maxrows = (maxbytes / row_bytes).min(u64::from(u32::MAX)) as i64;
+    let lossy = lossy_in || filt.nrow >= maxrows;
+    if !lossy && offs.is_empty() {
+        return;
     }
+    let page = (blockno as usize) & (SIFT_SB_PAGES - 1);
+    let bit = 1u64 << (page & 63);
+    let Some(fs) = open_sb(filt, block_sb(blockno)) else {
+        return;
+    };
+    if let Some(pw) = fs.pages.get_mut(page / 64) {
+        *pw |= bit;
+    }
+    if lossy {
+        if let Some(lw) = fs.lossy.get_mut(page / 64) {
+            *lw |= bit;
+        }
+        filt.lossy_pages += 1;
+        return;
+    }
+    let Some(row) = new_row(filt) else {
+        return;
+    };
+    set_tbm_offsets(row, offs);
+    filt.exact_pages += 1;
+    filt.tuples += offs.len() as i64;
 }
 pub unsafe extern "C" fn sift_filter_add_page(f: *mut SiftFilter, blk: u32, offmask: *const u64) {
     unsafe {
@@ -153,11 +144,8 @@ pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const
         }
     }
 }
-pub unsafe fn sift_filter_has(f: *const SiftFilter, key: u64) -> bool {
+pub unsafe fn sift_filter_has(filt: &SiftFilter, key: u64) -> bool {
     unsafe {
-        let Some(filt) = f.as_ref() else {
-            return false;
-        };
         let blk = key_block(key);
         let (sbs, rows) =
             (opt_slice(filt.sb, filt.nsb.max(0) as usize), opt_slice(filt.row, filt.nrow.max(0) as usize));

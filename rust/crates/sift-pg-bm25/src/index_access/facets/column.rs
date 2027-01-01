@@ -108,7 +108,7 @@ impl<'a> Matches<'a> {
 
     fn add_page(&mut self, block: u32, rows: &PageRows) -> Result<(), PgError> {
         // SAFETY: this value owns the rows.
-        guard(|| unsafe { sift_tidbridge_add_page_mask(self.rows.as_ptr(), block, rows.as_ptr()) })
+        guard(|| unsafe { sift_tidbridge_add_page_mask(&mut *self.rows.as_ptr(), block, rows) })
     }
 
     fn bytes(&self) -> usize {

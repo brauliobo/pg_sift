@@ -142,7 +142,7 @@ struct TestFilter(NonNull<SiftFilter>);
 impl TestFilter {
     fn has(&self, key: u64) -> bool {
         // SAFETY: `self.0` is a live `SiftFilter` built by `TestRoot` op 2.
-        unsafe { sift_filter_has(self.0.as_ptr(), key) }
+        unsafe { sift_filter_has(self.0.as_ref(), key) }
     }
     fn block_has(&self, key: u64) -> bool {
         unsafe {

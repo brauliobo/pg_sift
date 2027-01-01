@@ -286,9 +286,9 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
         offmask[0] = (1u64 << 0) | (1u64 << 5);
         sift_filter_add_page(f, 3, offmask.as_ptr());
-        assert!(sift_filter_has(f, (3u64 << 16) | 1));
-        assert!(sift_filter_has(f, (3u64 << 16) | 6));
-        assert!(!sift_filter_has(f, (3u64 << 16) | 2));
+        assert!(sift_filter_has(&*f, (3u64 << 16) | 1));
+        assert!(sift_filter_has(&*f, (3u64 << 16) | 6));
+        assert!(!sift_filter_has(&*f, (3u64 << 16) | 2));
         let fs = sift_filter_sb(f, 0);
         assert!(!fs.is_null());
         let mut blk_out = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
@@ -343,7 +343,7 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let mut pm = [0u64; SIFT_OFFMASK_WORDS];
         pm[0] = 1u64 << 4;
         let br2 = sift_tidbridge_create(ptr::null_mut(), 1024 * 1024, 0);
-        sift_tidbridge_add_page_mask(br2, 5, pm.as_ptr());
+        sift_tidbridge_add_page_mask(&mut *br2, 5, &pm);
         sift_tidbridge_finalize(br2);
         assert_eq!(sift_tidbridge_probe_tid(br2, (5u64 << 16) | 5, ptr::null_mut()), SiftTidProbe::Exact);
 

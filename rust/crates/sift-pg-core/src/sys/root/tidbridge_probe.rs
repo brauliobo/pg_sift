@@ -1,4 +1,4 @@
-use super::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT, host_alloc_in, host_free_ptr};
+use super::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT, host_alloc_in};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::sys::root::tidbridge::{
     SIDE_FLAGS, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SIFT_TIDB_MAX_OFFSET, SIFT_TIDP_ARRAY, SIFT_TIDP_LOSSY,
@@ -32,12 +32,6 @@ fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
         )
     }
 }
-unsafe fn alloc_opt<T>(mcxt: *mut HostMemCtx, count: u32) -> *mut T {
-    if count == 0 {
-        return ptr::null_mut();
-    }
-    unsafe { crate::sys::root::filter::host_alloc_typed::<T>(mcxt, count as usize, false) }
-}
 fn pack_pages(br: &mut SiftTidBridge) {
     unsafe {
         let npages = br.npages as usize;
@@ -63,9 +57,9 @@ fn pack_pages(br: &mut SiftTidBridge) {
         order.sort_unstable();
         let nexact = order.len() as u32;
         let (pages_ptr, arr_ptr, bm_ptr) = (
-            alloc_opt::<SiftTidBridgePage>(br.mcxt, nexact),
-            alloc_opt::<u16>(br.mcxt, narray),
-            alloc_opt::<[u64; SIFT_OFFMASK_WORDS]>(br.mcxt, nbm),
+            super::filter::host_alloc_typed::<SiftTidBridgePage>(br.mcxt, nexact as usize, true),
+            super::filter::host_alloc_typed::<u16>(br.mcxt, narray as usize, true),
+            super::filter::host_alloc_typed::<[u64; SIFT_OFFMASK_WORDS]>(br.mcxt, nbm as usize, true),
         );
         let (dst_pages, dst_arr, dst_bm) = (
             opt_slice_mut(pages_ptr, nexact as usize),
@@ -90,9 +84,9 @@ fn pack_pages(br: &mut SiftTidBridge) {
             side += if p.kind == SIFT_TIDP_ARRAY { p.n as u32 } else { row_count(&dst_bm[p.payload_off as usize]) };
             dst_pages[j] = p;
         }
-        host_free_ptr(br.pages.cast());
-        host_free_ptr(br.array_pool.cast());
-        host_free_ptr(br.bm_pool.cast());
+        crate::guard::free_opt(br.pages);
+        crate::guard::free_opt(br.array_pool);
+        crate::guard::free_opt(br.bm_pool);
         br.pages = pages_ptr;
         br.array_pool = arr_ptr;
         br.bm_pool = bm_ptr;
@@ -239,10 +233,10 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         if (br.flags & SIDE_FLAGS) != 0 {
             place_side(br);
         }
-        host_free_ptr(br.pending.cast());
+        crate::guard::free_opt(br.pending);
         br.pending = ptr::null_mut();
         br.pending_cap = 0;
-        host_free_ptr(br.pblk.cast());
+        crate::guard::free_opt(br.pblk);
         br.pblk = ptr::null_mut();
         map_free(&mut br.sb_map);
         map_free(&mut br.page_map);

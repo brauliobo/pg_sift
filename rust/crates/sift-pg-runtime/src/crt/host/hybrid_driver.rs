@@ -428,7 +428,9 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                 if !pg_try_call(|| next(arg, &raw mut blk, offmask.as_mut_ptr()))? {
                     break;
                 }
-                sift_tidbridge_add_page_mask(r.br, blk, offmask.as_ptr());
+                if let Some(br) = r.br.as_mut() {
+                    sift_tidbridge_add_page_mask(br, blk, &offmask);
+                }
                 pages += 1;
             }
             *out = finish_tidbridge_chunk(r, pages, "compact chunk", "pages")?;

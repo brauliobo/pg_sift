@@ -1,6 +1,5 @@
 use crate::crt::entry::{tz_is_utc, tz_local_offset, tz_next_dst};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::root::filter::grow_c_array;
 use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
@@ -11,6 +10,7 @@ use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::alloc_typed_in;
+use sift_pg_core::sys::root::HostArray;
 /// The verdict of `pg_next_dst_boundary`, the offset before the next change, and the time of that change.
 fn next_change(z: &ZoneOff, unix_secs: i64) -> (c_int, i64, i64) {
     let (mut before, mut boundary) = (0i64, 0i64);
@@ -34,7 +34,9 @@ fn store_pieces(z: &mut ZoneOff, pieces: &[(i64, i64)]) -> Result<(), SiftError>
     z.n = 0;
     if n > z.cap as usize {
         let cap = n.next_power_of_two().max(16);
-        if !unsafe { grow_c_array(z.cxt, &mut z.from, 0, cap) && grow_c_array(z.cxt, &mut z.off, 0, cap) } {
+        if !unsafe {
+            HostArray::borrow(z.cxt, &mut z.from, 0).grow(cap) && HostArray::borrow(z.cxt, &mut z.off, 0).grow(cap)
+        } {
             return Err(SiftError::oom("out of memory for the offsets of a time zone", ""));
         }
         z.cap = cap as c_int;

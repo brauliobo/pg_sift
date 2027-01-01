@@ -1,5 +1,4 @@
-use super::host_grow_copy;
-use core::mem::{align_of, size_of};
+use super::HostArray;
 use core::ptr;
 pub use sift_abi::ffi::CSiftExtent as SiftExtent;
 
@@ -20,19 +19,10 @@ impl SiftExtVec {
             if cap <= self.n {
                 return;
             }
-            let grown = unsafe {
-                host_grow_copy(
-                    ptr::null_mut(),
-                    self.ext.cast(),
-                    self.n as usize * size_of::<SiftExtent>(),
-                    cap as usize * size_of::<SiftExtent>(),
-                    align_of::<SiftExtent>(),
-                )
-            };
-            if grown.is_null() {
+            let mut ext = unsafe { HostArray::borrow(ptr::null_mut(), &mut self.ext, self.n as usize) };
+            if !ext.grow(cap as usize) {
                 return;
             }
-            self.ext = grown.cast();
             self.cap = cap;
         }
         unsafe { self.ext.add(self.n as usize).write(e) };
@@ -59,19 +49,10 @@ impl<'a> ReleaseExtents<'a> {
         let Some(total) = old.checked_add(src.len()).and_then(|n| i32::try_from(n).ok()) else { return };
         let cap = (total as usize + 1).max(16).next_power_of_two();
         unsafe {
-            let dst = host_grow_copy(
-                ptr::null_mut(),
-                self.data.cast(),
-                old * size_of::<SiftExtent>(),
-                cap * size_of::<SiftExtent>(),
-                align_of::<SiftExtent>(),
-            )
-            .cast::<SiftExtent>();
-            if dst.is_null() {
+            if !HostArray::borrow(ptr::null_mut(), self.data, old).grow(cap) {
                 return;
             }
-            sift_pg_base::guard::write_slice(dst.add(old), src);
-            *self.data = dst;
+            sift_pg_base::guard::write_slice(self.data.add(old), src);
             *self.len = total;
         }
     }
