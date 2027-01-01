@@ -155,7 +155,7 @@ local_request!(ReadDeletes, relation: *mut HostRel, data: *mut u8, count: i64, p
 local_request!(TrySeal, relation: *mut HostRel, part: *mut u8, flags: u64, sealed: bool => |c| {
     let mut hc = <crate::host::CXidHorizonCache as sift_pg_base::zero::FromZeros>::new_zeroed();
     crate::host::sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: sift_pg_base::pg::externs::ReadNextFullTransactionId() });
-    c.sealed = root::trampolines::sift_part_try_seal(c.relation, c.flags as u32, c.part.cast(), (&raw mut hc).cast());
+    c.sealed = root::trampolines::sift_part_try_seal(&*c.relation, c.flags as u32, c.part.cast(), (&raw mut hc).cast());
 });
 local_request!(OpenPreagg, relation: *mut HostRel, part: *mut u8 => |c| { let _ = crate::host::sift_preagg_part_open(c.relation, c.part.cast()); });
 request!(Visibility, sift_f2t_visibility, relation: *mut HostRel, guard: *mut u8, visibility: *mut u8, generation: u64, heap_pages_offset: u64);
@@ -171,7 +171,7 @@ request!(NextPull, sift_f2t_next_pull, pull: *mut c_void, batch: *mut u8);
 request!(EndPull, sift_f2t_end_pull, pull: *mut c_void);
 request!(CardView, sift_f2t_card_view, view: *mut u8, oid: u64, exact: bool);
 local_request!(PinWindow, relation: *mut HostRel, snapshot: *mut HostSnap, window: *mut u8, schema: *mut u8, predicates: *mut sift_abi::PgList, count: i64 => |c| {
-    let w = root::scan::pin_win::sift_pin_win_new(c.relation, c.snapshot, core::ptr::null(), 0, 1, core::ptr::null(), core::ptr::null_mut());
+    let w = root::scan::pin_win::sift_pin_win_new(&*c.relation, c.snapshot, core::ptr::null(), 0, 1, core::ptr::null(), core::ptr::null_mut());
     c.window = w.cast();
     root::scan::pin_win::sift_pin_win_table_preds(w, c.schema.cast(), c.predicates.cast(), c.count as i32);
 });

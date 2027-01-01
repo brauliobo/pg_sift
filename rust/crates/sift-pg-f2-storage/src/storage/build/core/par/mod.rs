@@ -1,4 +1,5 @@
 pub(crate) use crate::host::{sift_par_end, sift_par_stop, sift_par_worker_end};
+use crate::storage::codec::p1::merge::WorkerSummary;
 mod worker;
 pub use self::worker::{sift_r3_f2_build_par, sift_r3_f2_build_worker, sift_r3_f2_build_workers};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -207,27 +208,25 @@ unsafe fn leader_publish_codecs(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let npart = sift_r3_par_pcxt_nworkers(pcxt) + 1;
-        let mut local_sums: Vec<*const crate::f2::storage::codec::p1::CP1WorkerSummary> =
-            vec![ptr::null(); npart as usize];
-        let mut blobs = vec![ptr::null(); npart as usize];
-        let mut lens = vec![0usize; npart as usize];
-        local_sums[0] = sift_r3_f2_build_stage_p1_summary(leader).cast();
-        for w in 1..npart as usize {
-            let sl = &*slots.add(w);
-            if sl.p1_dp != INVALID_DSA_POINTER {
-                blobs[w] = sift_r3_bs_dsa_get_address(dsa, sl.p1_dp);
-                lens[w] = sl.p1_len;
-            }
-        }
-        let mut sc = ptr::null_mut();
-        sift_r3_p1_build_shared_codecs(
+        let leader_summary = sift_r3_f2_build_stage_p1_summary(leader)
+            .cast::<crate::storage::codec::p1::CP1WorkerSummary>()
+            .as_ref()
+            .map(WorkerSummary::Local);
+        let workers: Vec<_> = (1..npart as usize)
+            .filter_map(|w| {
+                let sl = &*slots.add(w);
+                if sl.p1_dp == INVALID_DSA_POINTER {
+                    return None;
+                }
+                let data = sift_r3_bs_dsa_get_address(dsa, sl.p1_dp);
+                (!data.is_null()).then(|| WorkerSummary::Serialized(crate::guard::opt_slice(data.cast(), sl.p1_len)))
+            })
+            .collect();
+
+        let sc = sift_r3_p1_build_shared_codecs(
             &*sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
             SIFT_TIER_COLD_L2,
-            local_sums.as_ptr(),
-            blobs.as_ptr(),
-            lens.as_ptr(),
-            npart,
-            &mut sc,
+            leader_summary.into_iter().chain(workers),
         )?;
         for w in 1..npart as usize {
             let sl = &mut *slots.add(w);
@@ -236,8 +235,7 @@ unsafe fn leader_publish_codecs(
                 sl.p1_dp = INVALID_DSA_POINTER;
             }
         }
-        let (mut sc_blob, mut sc_len) = (ptr::null_mut(), 0usize);
-        sift_r3_shared_codecs_serialize(sc, &mut sc_blob, &mut sc_len)?;
+        let (sc_blob, sc_len) = sift_r3_shared_codecs_serialize(&*sc)?;
         let sc_dp = match sift_r3_bs_dsa_alloc_try(dsa, sc_len) {
             Ok(dp) => dp,
             Err(e) => {
@@ -267,12 +265,9 @@ unsafe fn leader_publish_codecs(
 }
 unsafe fn worker_take_codecs(sh: &CF2BuildShared, bs: &HostF2Build, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
     unsafe {
-        let mut sc = ptr::null_mut();
-        sift_r3_shared_codecs_deserialize(
+        let sc = sift_r3_shared_codecs_deserialize(
             &*sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
-            sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp).cast(),
-            sh.shared_codecs_len,
-            &mut sc,
+            crate::guard::opt_slice(sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp).cast(), sh.shared_codecs_len),
         )?;
         sift_r3_f2_build_stage_set_shared_codecs(bs, sc.cast());
         if sh.fuse_dp != INVALID_DSA_POINTER {

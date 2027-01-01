@@ -360,8 +360,8 @@ impl crate::types::TidIndex {
     }
 }
 #[derive(Debug)]
-pub struct TidScan {
-    pub rel: *mut HostRel,
+pub struct TidScan<'a> {
+    pub rel: &'a HostRel,
     pub store: *mut c_void,
     pub view: *const crate::types::CSiftPlanSnapshot,
     pub index: *mut crate::types::TidIndex,

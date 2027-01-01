@@ -230,7 +230,7 @@ impl ScopedSpans {
 impl Drop for ScopedSpans {
     fn drop(&mut self) {
         if self.0.items != crate::host::input_ptr(&raw const self.0.local) {
-            pg_free(self.0.items.cast());
+            unsafe { pg_free(self.0.items.cast()) };
         }
     }
 }

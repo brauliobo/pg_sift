@@ -9,7 +9,7 @@ use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use core::ffi::{c_char, c_int, c_void};
-pub use merge::*;
+pub(crate) use merge::*;
 pub use part_codecs::*;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) use summary::*;
@@ -60,61 +60,61 @@ pub use sift_pg_col::host::types::{CDictsEntry, CPartCodecs};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CP1ColSummary {
-    pub kind: u8,
-    pub hint: u8,
-    pub group1: u8,
-    pub astext: bool,
-    pub dict_overflow: bool,
-    pub has_exc: bool,
-    pub any_key_present: bool,
-    pub any_key_absent: bool,
-    pub has_int_range: bool,
-    pub int_overflow: bool,
-    pub int_ndist: u8,
-    pub _pad0: [u8; 5],
-    pub int_min: i64,
-    pub int_max: i64,
-    pub int_seen: [i64; SIFT_P1_INT_CARD_CAP],
-    pub non_null_count: u64,
-    pub total_str_bytes: u64,
-    pub distinct_est_hll: [u64; 64],
-    pub dict_bytes: CStringInfoData,
-    pub dict_off: *mut u32,
-    pub dict_len: *mut u32,
-    pub dict_freq: *mut u64,
-    pub dict_slots: *mut i32,
-    pub dict_n: u32,
-    pub dict_cap: u32,
-    pub dict_slot_cap: u32,
-    pub dict_max: u32,
-    pub dict_bytes_max: u32,
-    pub nsamples: u32,
-    pub sample_cap: u32,
-    pub _pad1: u32,
-    pub seen: u64,
-    pub str_samp: *mut *mut c_char,
-    pub str_samp_len: *mut u32,
-    pub str_samp_tag: *mut u8,
-    pub str_samp_bytes: u64,
-    pub f8_samp: *mut f64,
+    kind: u8,
+    hint: u8,
+    group1: u8,
+    astext: bool,
+    dict_overflow: bool,
+    has_exc: bool,
+    any_key_present: bool,
+    any_key_absent: bool,
+    has_int_range: bool,
+    int_overflow: bool,
+    int_ndist: u8,
+    _pad0: [u8; 5],
+    int_min: i64,
+    int_max: i64,
+    int_seen: [i64; SIFT_P1_INT_CARD_CAP],
+    non_null_count: u64,
+    total_str_bytes: u64,
+    distinct_est_hll: [u64; 64],
+    dict_bytes: CStringInfoData,
+    dict_off: *mut u32,
+    dict_len: *mut u32,
+    dict_freq: *mut u64,
+    dict_slots: *mut i32,
+    dict_n: u32,
+    dict_cap: u32,
+    dict_slot_cap: u32,
+    dict_max: u32,
+    dict_bytes_max: u32,
+    nsamples: u32,
+    sample_cap: u32,
+    _pad1: u32,
+    seen: u64,
+    str_samp: *mut *mut c_char,
+    str_samp_len: *mut u32,
+    str_samp_tag: *mut u8,
+    str_samp_bytes: u64,
+    f8_samp: *mut f64,
 }
 sift_pg_base::from_zeros!(CP1ColSummary);
 /// C-ABI mirror of `SiftP1WorkerSummary` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CP1WorkerSummary {
-    pub cx: *mut HostMemCtx,
-    pub f: *const CF2Rel,
-    pub budget: usize,
-    pub ncols: c_int,
-    pub _pad0: c_int,
-    pub total_rows: u64,
-    pub cols: *mut CP1ColSummary,
-    pub preagg_rb: *mut CRowBuf,
-    pub preagg_cap: u32,
-    pub _pad1: u32,
-    pub preagg_mem_cap: usize,
-    pub prng_state: u64,
+    cx: *mut HostMemCtx,
+    f: *const CF2Rel,
+    budget: usize,
+    ncols: c_int,
+    _pad0: c_int,
+    total_rows: u64,
+    cols: *mut CP1ColSummary,
+    preagg_rb: *mut CRowBuf,
+    preagg_cap: u32,
+    _pad1: u32,
+    preagg_mem_cap: usize,
+    prng_state: u64,
 }
 /// C-ABI mirror of `SiftDictLookup` (16 bytes).
 #[repr(C)]
@@ -195,24 +195,36 @@ const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 pub use crate::f2::storage::build::core::pg::build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
 #[inline]
-pub unsafe fn sift_r3_p1_zstd_train_dict(
-    dict: *mut u8,
-    cap: usize,
-    samples: *const u8,
-    sizes: *const usize,
-    ns: u32,
+pub(super) unsafe fn sift_r3_p1_zstd_train_dict(
+    dict: &mut [core::mem::MaybeUninit<u8>],
+    samples: &[u8],
+    sizes: &[usize],
 ) -> usize {
-    unsafe { crate::host::sift_colz_zstd_train_dict(dict.cast(), cap, samples, sizes, ns) }
+    unsafe {
+        crate::host::sift_colz_zstd_train_dict(
+            dict.as_mut_ptr().cast(),
+            dict.len(),
+            samples.as_ptr(),
+            sizes.as_ptr(),
+            sizes.len() as u32,
+        )
+    }
 }
 #[inline]
-pub unsafe fn sift_r3_p1_zstd_compress_zdict(
-    cdict: *const sift_abi::handles::ZstdCDict,
-    src: *const u8,
-    src_len: usize,
-    dst: *mut u8,
-    dst_cap: usize,
+pub(super) unsafe fn sift_r3_p1_zstd_compress_zdict(
+    cdict: &sift_abi::handles::ZstdCDict,
+    src: &[u8],
+    dst: &mut [u8],
 ) -> usize {
-    unsafe { crate::host::sift_colz_compress_zdict(cdict.cast_mut(), src.cast(), src_len, dst.cast(), dst_cap) }
+    unsafe {
+        crate::host::sift_colz_compress_zdict(
+            cdict.as_ptr(),
+            src.as_ptr().cast(),
+            src.len(),
+            dst.as_mut_ptr().cast(),
+            dst.len(),
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {

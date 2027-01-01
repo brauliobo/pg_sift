@@ -230,7 +230,7 @@ pub unsafe fn filter_page_visit_try(
     unsafe { crate::leaf::serializable_check(vr.rel, vr.snap.cast(), lo, 3) }?;
     let store = store_open_impl(vr.rel)?;
     unsafe {
-        visit_granules_res(vr.rel, store, lo, lo | 0xFFFF, (filt_gran_cb as *const u8).cast(), (&raw mut f).cast())?;
+        visit_granules_res(&*vr.rel, store, lo, lo | 0xFFFF, (filt_gran_cb as *const u8).cast(), (&raw mut f).cast())?;
     }
     if let Some(e) = f.err {
         return Err(e);
@@ -298,7 +298,7 @@ pub unsafe fn locate_visible_res(
         let store = store_open_impl(rel)?.cast();
         *store_slot = store;
         let mut found = locate_checked_packed_res(
-            rel,
+            &*rel,
             store.cast(),
             tid,
             (chk_vis_cb as *const u8).cast(),
@@ -317,7 +317,7 @@ pub unsafe fn locate_visible_res(
                     return Ok(true);
                 }
                 found = locate_checked_packed_res(
-                    rel,
+                    &*rel,
                     store.cast(),
                     tid,
                     (chk_vis_cb as *const u8).cast(),

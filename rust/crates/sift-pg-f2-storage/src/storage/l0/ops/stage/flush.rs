@@ -217,7 +217,7 @@ pub(super) fn renew_part(st: &mut CTxnStage, at: usize) -> Result<(), SiftError>
 
 unsafe fn on_stage_written(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let (_, host) = host_of(rel.as_ptr())?;
+        let (_, host) = host_of(rel)?;
         Ok(host.on_stage_written.map_or(Ok(()), |written| sift_pg_base::pg::guard(|| written(rel.as_ptr())))?)
     }
 }

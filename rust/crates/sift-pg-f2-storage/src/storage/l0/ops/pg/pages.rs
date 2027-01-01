@@ -23,7 +23,7 @@ use crate::f2::storage::l0::ops::shard_dir::walk::SlabPage;
 /// Locks a page of a slab of the partition to change it.
 pub(crate) fn lock_slab_page(rel: &HostRel, part_id: u32, blk: u32) -> Result<PgBuf, SiftError> {
     let page = PgBuf::read(rel, blk, Lock::Exclusive)?;
-    page_expect_snap_inner(rel, page.page().as_ptr(), blk, SIFT_PT_L0_SLAB, 0, part_id, 0)?;
+    page_expect_snap_inner(rel, page.page(), blk, SIFT_PT_L0_SLAB, 0, part_id, 0)?;
     Ok(page)
 }
 

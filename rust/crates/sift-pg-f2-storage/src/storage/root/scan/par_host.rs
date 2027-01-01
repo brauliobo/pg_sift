@@ -1,3 +1,4 @@
+use super::HostCallback;
 use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::manifest::common::CSiftPartTailView;
@@ -23,8 +24,8 @@ use crate::host::sift_f2_entry_meets_keys;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftParPartHdr;
@@ -96,21 +97,19 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
         res
     }
 }
-pub(super) unsafe fn par_stream_ref_rs(stream: *mut c_void, r: *const c_void) -> Result<(), SiftError> {
-    unsafe {
-        let page = CSiftParPlan {
-            refs: r.cast_mut(),
-            ref_bytes: size_of::<CSiftParPartRef>(),
-            nrefs: 1,
-            _pad0: 0,
-            staged_dead: ptr::null_mut(),
-            nstaged: 0,
-            _pad1: 0,
-            cdview: ptr::null_mut(),
-            cdview_bytes: 0,
-        };
-        par_emit_rs(&mut *stream.cast::<CPlanStream>(), &page)
-    }
+pub(super) fn par_stream_ref_rs(stream: &mut CPlanStream, r: &CSiftParPartRef) -> Result<(), SiftError> {
+    let page = CSiftParPlan {
+        refs: ptr::from_ref(r).cast_mut().cast(),
+        ref_bytes: size_of::<CSiftParPartRef>(),
+        nrefs: 1,
+        _pad0: 0,
+        staged_dead: ptr::null_mut(),
+        nstaged: 0,
+        _pad1: 0,
+        cdview: ptr::null_mut(),
+        cdview_bytes: 0,
+    };
+    par_emit_rs(stream, &page)
 }
 struct ParMcxtGuard {
     mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
@@ -140,13 +139,11 @@ impl Drop for SourceCurGuard {
 }
 unsafe fn stream_parts_inner<FM, FV>(
     rel: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&HostSnap>,
     bytes: usize,
     min_bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    has_match: bool,
-    mut match_cb: FM,
+    emit: HostCallback,
+    mut match_cb: Option<FM>,
     mut visit_cb: FV,
 ) -> Result<usize, SiftError>
 where
@@ -175,8 +172,8 @@ where
         let in_rec = recovery_out;
         let _mg = ParMcxtGuard { mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(scx)), scx };
         let mut stream = CPlanStream {
-            emit,
-            arg,
+            emit: emit.function,
+            arg: emit.argument,
             caller,
             cx: scx,
             bytes,
@@ -187,7 +184,7 @@ where
         if !in_rec && sift_stage_has_pending(rel.as_ptr()) {
             sift_r3_stage_flush(rel.as_ptr())?;
         }
-        sift_r3_stage_stream_dead(rel.as_ptr(), snap, |ids| {
+        sift_r3_stage_stream_dead(rel.as_ptr(), snap.map_or(ptr::null_mut(), HostSnap::as_ptr), |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
@@ -206,12 +203,14 @@ where
         let _wi = WalkInlDrop(walk.inl);
         let ver = walk.version;
         walk_entries_inner(&walk, |e| {
-            if has_match && !match_cb(e)? {
+            if let Some(matches) = &mut match_cb
+                && !matches(e)?
+            {
                 return Ok(false);
             }
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-            f2e_stream_note(crate::host::input_ptr(&raw const tv), has_match);
+            f2e_stream_note(crate::host::input_ptr(&raw const tv), match_cb.is_some());
             stream.cd_view_off = 0;
             if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
                 let mut data_out = ptr::null_mut();
@@ -274,35 +273,25 @@ where
 }
 
 pub(super) unsafe fn par_stream_parts_rs(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
+    rel: &HostRel,
+    snap: Option<&HostSnap>,
     bytes: usize,
     min_bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    match_fn: *const c_void,
-    visit: *const c_void,
-    state: *mut c_void,
-    peak_out: *mut usize,
-) -> Result<(), sift_host::SiftError> {
+    emit: HostCallback,
+    visit: HostCallback,
+) -> Result<usize, sift_host::SiftError> {
     unsafe {
-        let peak = stream_parts_inner(
-            &*rel,
+        stream_parts_inner(
+            rel,
             snap,
             bytes,
             min_bytes,
             emit,
-            arg,
-            !match_fn.is_null(),
-            |e| {
-                sift_pg_base::guard::host_out(false, |output, eb| {
-                    f2e_stream_match(match_fn.cast_mut(), crate::host::input_ptr(ptr::from_ref(e)), state, output, eb)
-                })
-            },
+            None::<fn(&SiftPartitionEntry) -> Result<bool, SiftError>>,
             |stream, e, tv, ver, d| {
                 host_result!(f2e_stream_visit(
-                    visit.cast_mut(),
-                    state,
+                    visit.function.cast_mut(),
+                    visit.argument,
                     ptr::from_mut(stream).cast(),
                     crate::host::input_ptr(ptr::from_ref(e)),
                     crate::host::input_ptr(ptr::from_ref(tv)),
@@ -310,9 +299,7 @@ pub(super) unsafe fn par_stream_parts_rs(
                     d.map_or(ptr::null_mut(), |x| crate::host::input_ptr(ptr::from_ref(x)))
                 ))
             },
-        )?;
-        *peak_out = peak;
-        Ok(())
+        )
     }
 }
 fn par_est_work(d: &SiftPartDesc, ng: u32) -> u64 {
@@ -355,14 +342,16 @@ struct ParPlanAcc {
     router: *const c_void,
 }
 impl PreparedScan {
-    unsafe fn prepare(scan: *mut c_void) -> Result<Self, SiftError> {
-        sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe { f2e_parallel_prepare(scan.cast(), out, eb) })
+    unsafe fn prepare(scan: &sift_abi::HostIndexScan) -> Result<Self, SiftError> {
+        sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
+            f2e_parallel_prepare(scan.as_ptr().cast(), out, eb)
+        })
     }
-    fn accumulator(&self, shared_si: *mut c_void, capacity: usize) -> ParPlanAcc {
+    fn accumulator(&self, capacity: usize) -> ParPlanAcc {
         ParPlanAcc {
             refs: Vec::with_capacity(capacity),
             stream: ptr::null_mut(),
-            shared_si,
+            shared_si: ptr::null_mut(),
             last_cd_part_id: 0,
             last_cd_off: 0,
             heard_xmin: self.heard_xmin,
@@ -509,10 +498,9 @@ unsafe extern "C" fn collect_unit_cb(_s: *mut c_void, _rel: *mut c_void, u: *con
 }
 pub(super) unsafe fn par_plan_build_rs(
     scan: &sift_abi::HostIndexScan,
-    out_raw: *mut CSiftParPlan,
+    out: &mut CSiftParPlan,
 ) -> Result<(), SiftError> {
     unsafe {
-        let out = &mut *out_raw.cast::<CSiftParPlan>();
         *out = CSiftParPlan {
             refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
             ref_bytes: size_of::<CSiftParPartRef>(),
@@ -524,7 +512,7 @@ pub(super) unsafe fn par_plan_build_rs(
             cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
-        let prepared = PreparedScan::prepare(scan.as_ptr().cast())?;
+        let prepared = PreparedScan::prepare(scan)?;
         let PreparedScan { irel, snap, scan_s, possible, recovery, .. } = prepared;
         if !possible {
             return Ok(());
@@ -552,7 +540,8 @@ pub(super) unsafe fn par_plan_build_rs(
             pg_free(staged);
         }
         wr?;
-        let mut acc = prepared.accumulator(shared_si, units.len().max(16));
+        let mut acc = prepared.accumulator(units.len().max(16));
+        acc.shared_si = shared_si;
         for u in &units {
             acc.plan_unit(&*irel.cast::<sift_abi::HostRel>(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
         }
@@ -575,28 +564,23 @@ pub(super) unsafe fn par_plan_build_rs(
 pub(super) unsafe fn par_plan_stream_rs(
     scan: &sift_abi::HostIndexScan,
     bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    peak_out: *mut usize,
-) -> Result<(), SiftError> {
+    emit: HostCallback,
+) -> Result<usize, SiftError> {
     unsafe {
-        let prepared = PreparedScan::prepare(scan.as_ptr().cast())?;
+        let prepared = PreparedScan::prepare(scan)?;
         let PreparedScan { irel, snap, scan_s, possible, keys, time, survey, .. } = prepared;
         if !possible {
-            *peak_out = 0;
-            return Ok(());
+            return Ok(0);
         }
-        let mut acc = prepared.accumulator(ptr::null_mut(), 0);
+        let mut acc = prepared.accumulator(0);
         let min_bytes = super::par::sift_f2_plan_window();
-        let peak = stream_parts_inner(
+        stream_parts_inner(
             &*irel.cast::<sift_abi::HostRel>(),
-            snap,
+            snap.as_ref(),
             bytes,
             min_bytes,
             emit,
-            arg,
-            true,
-            |e| Ok(sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast())),
+            Some(|e: &SiftPartitionEntry| Ok(sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()))),
             |stream, e, tv, ver, d| {
                 if !sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()) {
                     return Ok(());
@@ -629,9 +613,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                 acc.stream = ptr::from_mut(stream);
                 acc.plan_unit(&*irel.cast::<sift_abi::HostRel>(), e, tv, ver, d)
             },
-        )?;
-        *peak_out = peak;
-        Ok(())
+        )
     }
 }
 use crate::storage::root::scan::parallel::*;

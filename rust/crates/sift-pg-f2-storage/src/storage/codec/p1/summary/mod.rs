@@ -1,7 +1,6 @@
 mod observe;
 pub(crate) use self::observe::{
-    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf,
-    sift_r3_p1_summary_serialize,
+    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
@@ -17,22 +16,15 @@ use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_rowbuf_free};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_f2_l0::p1_observe::{
-    P1_FAST_SLOTS, fast_str_slot, hll_add_str, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
-    tags_have_exc, xorshift64,
+    P1_FAST_SLOTS, fast_str_slot, hll_add_str, observe_f8_reservoir, observe_int_col, scan_key_presence, tags_have_exc,
+    xorshift64,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {
-    if hll.is_null() {
-        return 0;
-    }
-    let regs = unsafe { &*hll.cast::<[u64; 64]>() };
-    hll_estimate(regs)
-}
 pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
     unsafe {
         if !cs.dict_bytes.data.is_null() {
@@ -77,19 +69,15 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
         Ok(())
     }
 }
-#[inline]
-fn p1_fast_str_slot(s: *const c_char, len: u32) -> usize {
-    fast_str_slot(unsafe { raw_slice(s.cast::<u8>(), len as usize) })
-}
 pub(crate) fn dict_set_insert_id(
     cs: &mut CP1ColSummary,
-    s: *const c_char,
-    len: u32,
+    target: &[u8],
     hash: u32,
     freq: u64,
     mut is_new: Option<&mut bool>,
 ) -> Result<i32, SiftError> {
     unsafe {
+        let len = target.len() as u32;
         if let Some(ref mut fl) = is_new {
             **fl = false;
         }
@@ -114,7 +102,6 @@ pub(crate) fn dict_set_insert_id(
         }
         let mask = cs.dict_slot_cap - 1;
         let mut at = hash & mask;
-        let target = if len == 0 { &[] } else { opt_slice(s.cast::<u8>(), len as usize) };
         let slots = opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
         let offsets = opt_slice(cs.dict_off, cs.dict_n as usize);
         let lengths = opt_slice(cs.dict_len, cs.dict_n as usize);
@@ -154,8 +141,8 @@ pub(crate) fn dict_set_insert_id(
         cs.dict_off.add(idx).write(cs.dict_bytes.len as u32);
         cs.dict_len.add(idx).write(len);
         cs.dict_freq.add(idx).write(freq);
-        if len > 0 {
-            sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
+        if !target.is_empty() {
+            sb_append_raw(&mut cs.dict_bytes, target.as_ptr(), target.len())?;
         }
         sift_pg_base::guard::opt_slice_mut(cs.dict_slots, cs.dict_slot_cap as usize)[at as usize] = idx as i32;
         if let Some(fl) = is_new {
@@ -165,7 +152,11 @@ pub(crate) fn dict_set_insert_id(
         Ok(idx as i32)
     }
 }
-fn p1_summary_begin_impl(f: &CF2Rel, budget: usize, seed: u64) -> Result<*mut CP1WorkerSummary, SiftError> {
+pub(crate) unsafe fn sift_r3_p1_summary_begin(
+    f: &CF2Rel,
+    budget: usize,
+    seed: u64,
+) -> Result<*mut CP1WorkerSummary, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
@@ -221,15 +212,9 @@ fn p1_summary_begin_impl(f: &CF2Rel, budget: usize, seed: u64) -> Result<*mut CP
         res
     }
 }
-fn observe_str_sample(
-    prng: &mut u64,
-    cs: &mut CP1ColSummary,
-    s: *const c_char,
-    len: u32,
-    tag: u8,
-) -> Result<(), SiftError> {
+fn observe_str_sample(prng: &mut u64, cs: &mut CP1ColSummary, s: &[u8], tag: u8) -> Result<(), SiftError> {
     unsafe {
-        let clen = len.min(512);
+        let clen = (s.len() as u32).min(512);
         if cs.sample_cap == 0 {
             return Ok(());
         }
@@ -239,7 +224,7 @@ fn observe_str_sample(
             cs.nsamples += 1;
             let copy = if clen > 0 {
                 let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-                sift_pg_base::guard::copy_opt(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
+                sift_pg_base::guard::copy_opt(s.as_ptr(), p.cast::<u8>(), clen as usize);
                 p
             } else {
                 ptr::null_mut()
@@ -258,7 +243,7 @@ fn observe_str_sample(
             if (cs.str_samp_bytes as i64) + delta <= SIFT_P1_STR_SAMPLE_BYTES as i64 {
                 let copy = if clen > 0 {
                     let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-                    sift_pg_base::guard::copy_opt(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
+                    sift_pg_base::guard::copy_opt(s.as_ptr(), p.cast::<u8>(), clen as usize);
                     p
                 } else {
                     ptr::null_mut()

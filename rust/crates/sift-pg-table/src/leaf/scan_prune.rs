@@ -304,7 +304,7 @@ pub unsafe fn pr_granule_try(
         {
             ex = true;
         } else if !pm.part_sq[k].is_null() {
-            let z = unsafe { sift_f2_pin_zones(rel, pin_raw.cast(), ph) };
+            let z = unsafe { sift_f2_pin_zones(&*rel, pin_raw.cast(), ph) };
             let z_ptr = z.cast::<CSiftZone>();
             let zones = unsafe { sift_pg_base::guard::opt_slice(z_ptr, g as usize + 1) };
             let no_nulls = zones.get(g as usize).is_some_and(|zn| zn.nnull == 0);

@@ -550,7 +550,7 @@ pub unsafe fn ft_fetch_order_try(sc: *mut c_void, tid: u64, o: *mut u64) -> Resu
     unsafe {
         let rel = fetch_rel(sc);
         let st = store_open_impl(rel.cast())?;
-        *o = sift_f2_locate_order(rel.cast(), st, tid);
+        *o = sift_f2_locate_order(&*rel.cast(), st, tid);
         Ok(())
     }
 }

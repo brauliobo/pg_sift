@@ -183,7 +183,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                     let part = (*hx.in_parts.add(usize::from(og.src_part))).part.cast::<CSiftPart>();
                     let rec = sift_part_read_granule_cols(hx.rel, part.cast(), og.src_g, want, (&raw mut gd).cast());
-                    sift_granule_open_part(hx.rel, part, rec, gd.data_len, &gd)
+                    sift_granule_open_part(&*hx.rel, part, rec, gd.data_len, &gd)
                 };
                 let _ = &mut v;
                 let mut ints: [*mut i64; SIFT_POINT_MAX_COMP] = [ptr::null_mut(); SIFT_POINT_MAX_COMP];

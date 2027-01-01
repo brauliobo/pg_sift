@@ -157,7 +157,7 @@ pub(super) fn scan_pin_zones(
     col: c_int,
 ) -> Result<*const SiftZone, SiftError> {
     let pin_ptr = from_mut(pin);
-    unsafe { pg_try(move || trampolines::sift_f2_pin_zones(rel.as_ptr(), pin_ptr.cast(), col).cast()) }
+    unsafe { pg_try(move || trampolines::sift_f2_pin_zones(rel, pin_ptr.cast(), col).cast()) }
 }
 pub(super) fn scan_pin_tidx(rel: &HostRel, pin: &mut CSiftF2PartPin) -> Result<*const CTidIndexEntry, SiftError> {
     let pin_ptr = from_mut(pin);
@@ -207,7 +207,7 @@ pub(super) fn scan_dyn_prune_granule(
     gm: Option<&CSiftColDeltaGranMap>,
 ) -> Result<c_int, SiftError> {
     let (pin_ptr, gm_ptr) = (from_mut(pin), opt_ptr(gm));
-    pg_try(move || {
+    pg_try(move || unsafe {
         let info = CScanPgInfo::load(s);
         crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
             rel,

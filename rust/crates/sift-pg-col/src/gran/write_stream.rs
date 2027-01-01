@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
             let Some(rel) = rel else { return Ok(()) };
             let rh = &*rows.cast::<crate::host::types::SiftRowsHeadC>();
             let mut uf = core::ptr::null_mut();
-            crate::host::f2_store::sift_rs_uniq_filter_begin(rel.as_ptr(), rh.nrows as u64, cx.cast(), &mut uf)?;
+            crate::host::f2_store::sift_rs_uniq_filter_begin(Some(rel), rh.nrows as u64, cx.cast(), &mut uf)?;
             if uf.is_null() {
                 return Ok(());
             }

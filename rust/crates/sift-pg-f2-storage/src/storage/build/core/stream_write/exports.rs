@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.has_kll() = true;
         }
         let mut uf = ptr::null_mut();
-        { crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin(*w.rel(), est_rows, cx, &mut uf) }?;
+        { crate::f2::storage::l0::gc_retire::sift_rs_uniq_filter_begin((*w.rel()).as_ref(), est_rows, cx, &mut uf) }?;
         *w.uniq_filter() = uf;
         Ok(w_raw.cast())
     }

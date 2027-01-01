@@ -264,7 +264,7 @@ fn seal_parts_entry(
     settled_version: Option<&mut u64>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _vguard = VacReadGuard::begin(rel.as_ptr())?;
+        let _vguard = VacReadGuard::begin(rel)?;
         let mut hc: crate::host::CXidHorizonCache = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: horizon });
         match target {

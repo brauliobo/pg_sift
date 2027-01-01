@@ -219,7 +219,7 @@ pub use crate::pg::externs::sift_pg_raise_status;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     len: u32,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     unsafe {
         {
-            let _r = crate::host::sift_granule_open_part(rel, part.cast(), rec, len, desc.cast());
+            let _r = crate::host::sift_granule_open_part(rel.as_ptr(), part.cast(), rec, len, desc.cast());
             core::ptr::read((&raw const _r))
         }
     }
@@ -235,8 +235,8 @@ pub(crate) unsafe fn sift_granule_open_part(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn sift_part_granule_dir(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
+    (unsafe { crate::host::sift_part_granule_dir(rel.as_ptr().cast(), part) }).cast()
 }

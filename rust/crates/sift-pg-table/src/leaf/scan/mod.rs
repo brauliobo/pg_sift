@@ -239,7 +239,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
         let mut fr = false;
         unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, store.cast(), &mut fr) }?;
         if fr {
-            view = unsafe { sift_f2_parallel_view(rel, store, cx.cast()) };
+            view = unsafe { sift_f2_parallel_view(&*rel, store, cx.cast()) };
             let v = unsafe { &*view };
             for i in 0..v.npartitions() {
                 let np = v.partition_nparts(i);
@@ -326,7 +326,7 @@ pub unsafe fn sc_validate_window_try(
         let s = scan_rs_mut(sc);
         if s.validate_parts.is_none() {
             if s.view.is_null() {
-                s.view = view_matching_res(s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)?;
+                s.view = view_matching_res(&*s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)?;
             }
             let (v, mut parts) = (&*s.view, Vec::new());
             for p in 0..v.npartitions() {

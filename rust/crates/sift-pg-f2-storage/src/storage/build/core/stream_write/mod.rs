@@ -153,7 +153,12 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
             let is_null = !col.isnull.is_null() && *col.isnull.add(i);
-            let code = if is_null { 0 } else { shared_dict_code_impl(&*sh, c, *col.s.add(i), *col.slen.add(i))? };
+            let code = if is_null {
+                0
+            } else {
+                let word = sift_pg_base::guard::opt_slice((*col.s.add(i)).cast::<u8>(), (*col.slen.add(i)) as usize);
+                shared_dict_code_impl(&*sh, c, word)?
+            };
             *dc.add(i) = code;
             if !is_null {
                 *seen.add((code >> 6) as usize) |= 1u64 << (code & 63);

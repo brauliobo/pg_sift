@@ -98,7 +98,7 @@ pub unsafe fn pg_open_state_try(
     let mut ow = ptr::null_mut();
     let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
         unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow)) }?;
-        let ts = unsafe { tid_scan_open_res(rel.cast(), st, ow)? };
+        let ts = unsafe { tid_scan_open_res(&*rel.cast(), st, ow)? };
         let cx = crate::leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
         unsafe {
             sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()).cast());

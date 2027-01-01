@@ -191,14 +191,13 @@ pub(super) fn write_rows_impl(
             if tier >= SIFT_TIER_WARM_L1 {
                 let dicts = part_dict_encs(input)?;
                 let (promos, npromo) = part_promos(input, dicts)?;
-                let mut codecs = ptr::null_mut();
-                crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
-                    rows.cast(),
+                let count = input.ncols.max(0) as usize;
+                let codecs = crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
+                    input,
                     tier,
-                    dicts.cast(),
-                    promos,
-                    input.adopt_dicts.cast::<CPartDicts>(),
-                    &mut codecs,
+                    opt_slice(dicts.cast(), count),
+                    opt_slice(promos, count),
+                    input.adopt_dicts.cast::<CPartDicts>().as_ref(),
                 )?;
                 writer.dicts = dicts.cast();
                 writer.promos = promos;

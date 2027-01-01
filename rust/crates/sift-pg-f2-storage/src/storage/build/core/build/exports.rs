@@ -1,4 +1,5 @@
 use crate::storage::build::core::build::*;
+use crate::storage::codec::p1::merge::WorkerSummary;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_f2_build_part_gen(bs: *mut sift_abi::HostF2Build, range: c_int) -> Result<u64, SiftError> {
     unsafe {
@@ -255,17 +256,9 @@ pub unsafe fn sift_r3_f2_ambuild(
                     let mut uok = false;
                     sift_r3_bld_stage_check_unique_try(*b.stage(), &*bs_raw, ptr::null_mut(), &mut uok)?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-                    let mut sc = ptr::null_mut();
-                    let p1_arr = [p1.cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>().cast_const()];
-                    sift_r3_p1_build_shared_codecs(
-                        &*b.f(),
-                        SIFT_TIER_COLD_L2,
-                        p1_arr.as_ptr(),
-                        ptr::null(),
-                        ptr::null(),
-                        1,
-                        &mut sc,
-                    )?;
+                    let worker =
+                        p1.cast::<crate::storage::codec::p1::CP1WorkerSummary>().as_ref().map(WorkerSummary::Local);
+                    let sc = sift_r3_p1_build_shared_codecs(&*b.f(), SIFT_TIER_COLD_L2, worker)?;
                     sift_r3_f2_build_stage_set_shared_codecs(&*bs_raw, sc.cast());
                     sift_r3_f2_build_fuse_begin(&*bs_raw)?;
                     let _fz = sift_r3_f2_build_fuse_decide(&*bs_raw, sc.cast(), 1)?;

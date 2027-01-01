@@ -7,13 +7,11 @@ use crate::f2::storage::codec::cfilt::types::SiftCfTest;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
 use crate::f2::storage::codec::shred_dyn::{
-    CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone, sift_rs_dyn_builder_add_jsonb_bytes,
-    sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row,
-    sift_rs_dyn_builder_finish, sift_rs_dyn_builder_put_bool, sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64,
-    sift_rs_dyn_builder_put_null, sift_rs_dyn_builder_put_raw_json, sift_rs_dyn_builder_put_str,
-    sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol, sift_rs_dyn_get_value, sift_rs_dyn_part_attno,
-    sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_serialize, sift_rs_dyn_subcol_type_mask,
-    sift_rs_dyn_subcol_zone,
+    CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone, RsDynBuilder, RsDynPart, builder_mut,
+    sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
+    sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize,
+    sift_rs_dyn_find_subcol, sift_rs_dyn_get_value, sift_rs_dyn_part_attno, sift_rs_dyn_part_drop,
+    sift_rs_dyn_part_stats, sift_rs_dyn_serialize, sift_rs_dyn_subcol_type_mask, sift_rs_dyn_subcol_zone, slice_bytes,
 };
 use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::{c_char, c_int, c_void};
@@ -174,8 +172,8 @@ pub unsafe extern "C" fn sift_dyn_builder_end_row(b: *mut sift_abi::handles::Sif
     }
 }
 pub unsafe fn sift_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_null(handle_rs(b.cast()), key, klen) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) } {
+        unsafe { builder.put_null(slice_bytes(key, klen)) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_bool(
@@ -184,8 +182,8 @@ pub unsafe extern "C" fn sift_dyn_builder_put_bool(
     klen: u32,
     v: bool,
 ) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_bool(handle_rs(b.cast()), key, klen, v) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) } {
+        unsafe { builder.put_bool(slice_bytes(key, klen), v) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_i64(
@@ -194,8 +192,8 @@ pub unsafe extern "C" fn sift_dyn_builder_put_i64(
     klen: u32,
     v: i64,
 ) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_i64(handle_rs(b.cast()), key, klen, v) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) } {
+        unsafe { builder.put_i64(slice_bytes(key, klen), v) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_f64(
@@ -204,8 +202,8 @@ pub unsafe extern "C" fn sift_dyn_builder_put_f64(
     klen: u32,
     v: f64,
 ) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_f64(handle_rs(b.cast()), key, klen, v) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) } {
+        unsafe { builder.put_f64(slice_bytes(key, klen), v) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_str(
@@ -215,8 +213,8 @@ pub unsafe extern "C" fn sift_dyn_builder_put_str(
     s: *const c_char,
     slen: u32,
 ) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_str(handle_rs(b.cast()), key, klen, s, slen) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) } {
+        unsafe { builder.put_str(slice_bytes(key, klen), slice_bytes(s, slen)) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_raw_json(
@@ -227,8 +225,10 @@ pub unsafe extern "C" fn sift_dyn_builder_put_raw_json(
     raw: *const c_char,
     rlen: u32,
 ) {
-    if !b.is_null() {
-        unsafe { sift_rs_dyn_builder_put_raw_json(handle_rs(b.cast()), key, klen, tag, raw, rlen) };
+    if let Some(builder) = unsafe { builder_mut(handle_rs(b.cast()).cast::<RsDynBuilder>().as_mut()) }
+        && let Some(tag) = u8::try_from(tag).ok().and_then(sift_shred::dyn_jsonb::DynTypeTag::from_u8)
+    {
+        unsafe { builder.put_raw_json(slice_bytes(key, klen), tag, slice_bytes(raw, rlen)) };
     }
 }
 pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn sift_dyn_part_stats(p: *const sift_abi::handles::SiftDy
     unsafe { sift_rs_dyn_part_stats(handle_rs(p.cast())) }
 }
 pub unsafe fn sift_dyn_part_attno(p: *const c_void) -> i16 {
-    unsafe { sift_rs_dyn_part_attno(handle_rs(p.cast()).cast()) }
+    unsafe { sift_rs_dyn_part_attno(handle_rs(p.cast()).cast::<RsDynPart>().as_ref()) }
 }
 pub unsafe extern "C" fn sift_dyn_find_subcol(
     p: *const sift_abi::handles::SiftDynPart,
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_dyn_find_subcol(
     unsafe { sift_rs_dyn_find_subcol(handle_rs(p.cast()), key, klen) }
 }
 pub unsafe extern "C" fn sift_dyn_subcol_type_mask(p: *const sift_abi::handles::SiftDynPart, subcol: c_int) -> u16 {
-    unsafe { sift_rs_dyn_subcol_type_mask(handle_rs(p.cast()).cast(), subcol) }
+    unsafe { sift_rs_dyn_subcol_type_mask(handle_rs(p.cast()).cast::<RsDynPart>().as_ref(), subcol) }
 }
 pub unsafe extern "C" fn sift_dyn_subcol_zone(
     p: *const sift_abi::handles::SiftDynPart,
@@ -326,7 +326,15 @@ pub unsafe extern "C" fn sift_dyn_get_value(
     klen: u32,
     out: *mut CSiftDynValue,
 ) -> bool {
-    unsafe { sift_rs_dyn_get_value(handle_rs(p.cast()).cast(), row, key, klen, out) }
+    unsafe {
+        let Some(part) = handle_rs(p.cast()).cast::<RsDynPart>().as_ref() else { return false };
+        if out.is_null() {
+            return false;
+        }
+        let Some(value) = sift_rs_dyn_get_value(part, row, slice_bytes(key, klen)) else { return false };
+        out.write(value);
+        true
+    }
 }
 unsafe fn dyn_serialize_common(p: *const c_void, zones_only: bool, len_out: *mut u64) -> *mut c_void {
     unsafe {

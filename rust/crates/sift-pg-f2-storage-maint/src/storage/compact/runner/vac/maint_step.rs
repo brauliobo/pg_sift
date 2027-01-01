@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                 return Ok(());
             }
             {
-                let _vac = VacReadGuard::begin(rel)?;
+                let _vac = VacReadGuard::begin(&*rel)?;
                 pg_try_void(move || {
                     let mr = sift_f2v_maint_read_all(&*rel);
                     let horizon = sift_standby_safe_horizon(rel, false);
@@ -198,9 +198,9 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
 pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintClaim) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
-            let _vac = VacReadGuard::begin(rel)?;
+            let _vac = VacReadGuard::begin(&*rel)?;
             pg_try(move || {
-                let mr = sift_f2v_plan_cache_dir(rel);
+                let mr = sift_f2v_plan_cache_dir(&*rel);
                 let mut found = false;
                 for i in 0..mr.n.max(0) as usize {
                     if found {

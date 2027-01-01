@@ -243,8 +243,7 @@ pub unsafe fn sift_rs_f2_key_set(
             *ks = sift_pg_base::zero::FromZeros::new_zeroed();
             let spec = (f.cast::<u8>().add(136)).cast::<u8>();
             let sig = sift_f2_spec_key_sig(spec.cast());
-            let mut tgen = 0u64;
-            sift_f2d_key_trusted_gen_try(rel.as_ptr(), sig, &mut tgen)?;
+            let tgen = sift_f2d_key_trusted_gen_try(rel, sig)?;
             let ksr = &mut *ks;
             ksr.trusted_gen = tgen;
             let pslice = if npreds <= 0 || preds.is_null() {

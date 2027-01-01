@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                 let mut aop = CTierPgOp { rel, s0: col, ..Default::default() };
                 tier_op(24, &mut aop)?;
                 let col_s = sift_pg_base::cstr::cstr_lossy(col);
-                if aop.n0 == 0 || { sift_tier_time_slot(rel, store, col) } < 0 {
+                if aop.n0 == 0 || { sift_tier_time_slot(rel.as_ref(), store, col) } < 0 {
                     pg_ereport(
                         PG_ERROR,
                         POLICY_INVALID_PARAMETER,

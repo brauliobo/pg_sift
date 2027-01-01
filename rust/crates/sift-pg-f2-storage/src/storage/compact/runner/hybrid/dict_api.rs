@@ -178,7 +178,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
                 .unwrap_or(ptr::null_mut())
                 .cast::<c_char>();
             sift_part_read_granule_into(hx.rel, inp.part, g, want, gd, raw_rec);
-            let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, gd.data_len, gd);
+            let v = sift_granule_open_part(&*hx.rel, inp.part, raw_rec, gd.data_len, gd);
             let nchunks = (*hx.spec).ncols + 1;
             *raw_rec_out = raw_rec;
             *nchunks_out = nchunks;
@@ -205,7 +205,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
         pg_try_void(move || {
             let hx = &*hx_p;
             let inp = &*hx.in_parts.add(p as usize);
-            let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
+            let v = sift_granule_open_part(&*hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
             let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_chunk_open((&raw const v).cast(), k, &mut ch);
             let nn = ch.nnonnull;

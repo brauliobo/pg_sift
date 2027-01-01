@@ -328,7 +328,7 @@ impl GranuleHost for PgCompact<'_> {
         // SAFETY: the input is open, and `desc` describes its granule `g`.
         let read = pg_try(|| unsafe {
             sift_part_read_granule_into(rel.as_ptr(), part, g, ptr::null(), desc, bytes);
-            let view = sift_granule_open_part(rel.as_ptr(), part, bytes, desc.data_len, desc);
+            let view = sift_granule_open_part(rel, part, bytes, desc.data_len, desc);
             let versions = sift_part_read_vers(rel.as_ptr(), part.cast(), dir.as_ptr().cast(), g);
             ReadGranule::new(view, versions.cast())
         })?;

@@ -117,7 +117,7 @@ pub unsafe fn sift_f2v_has_tier_or_ttl(rel: &HostRel) -> bool {
         let mut tier = CSiftTierPolicy::default();
         let mut ttl = CSiftTtlPolicy::default();
         crate::f2::storage::tier::policy::sift_tier_policy_of(rel, &mut tier)
-            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel.as_ptr(), &mut ttl)
+            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
     }
 }
 #[cfg(feature = "testing")]
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             if name_ptr.is_null() {
                 let mut ttl = CSiftTtlPolicy::default();
                 let ttl_p = &raw mut ttl;
-                let has_ttl = pg_try(move || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, ttl_p))?;
+                let has_ttl = pg_try(move || crate::f2::storage::tier::policy::sift_ttl_policy_of(&*rel, ttl_p))?;
                 if has_ttl {
                     name_ptr = ttl.col;
                 }
@@ -218,8 +218,9 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             let quoted = col_op.s1;
             let mut clock: i64 = 0;
             let mut horizon: u64 = 0;
-            let slot =
-                pg_try(move || crate::f2::storage::tier::policy::sift_tier_time_slot(rel, store, resolved_name))?;
+            let slot = pg_try(move || {
+                crate::f2::storage::tier::policy::sift_tier_time_slot(rel.as_ref(), store, resolved_name)
+            })?;
             let cname =
                 if resolved_name.is_null() { "" } else { { CStr::from_ptr(resolved_name) }.to_str().unwrap_or("") };
             if attno == 0 || slot < 0 {

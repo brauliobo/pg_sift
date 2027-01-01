@@ -73,7 +73,7 @@ impl RewriteBatch {
                     *part = *stored;
                 }
             }
-            raw.changed |= sift_part_try_seal(raw.rel, part_id, part.cast(), seal.as_raw().cast());
+            raw.changed |= sift_part_try_seal(&*raw.rel, part_id, part.cast(), seal.as_raw().cast());
             raw.plan_rewrites |= (*part).level > 0 || u32::from((*part).flags) & SIFT_PART_FLAG_UNFROZEN != 0;
             sift_manifest_batch_put(raw.list.cast(), part);
             Ok::<_, SiftError>(())

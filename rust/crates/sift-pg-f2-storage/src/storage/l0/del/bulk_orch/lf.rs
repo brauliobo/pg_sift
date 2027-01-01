@@ -28,7 +28,7 @@ pub(super) unsafe fn lf_attempt(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut guard = UncommittedGuard::new(rel)?;
-        let vac_guard = Some(VacReadGuard::begin(rel)?);
+        let vac_guard = Some(VacReadGuard::begin(&*rel)?);
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends) = (0u64, 0u64);

@@ -265,7 +265,7 @@ pub unsafe fn sift_f2_tier_maintain(
             let mut qop = CTierPgOp { rel, p0: (&raw mut ttl).cast(), ..Default::default() };
             tier_op(2, &mut qop)?;
             let has_ttl = qop.b1;
-            let ttl_slot = if has_ttl { sift_tier_time_slot(rel, store, ttl.col) } else { -1 };
+            let ttl_slot = if has_ttl { sift_tier_time_slot(rel.as_ref(), store, ttl.col) } else { -1 };
             let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
             if has_ttl && ttl_slot < 0 {
                 let cs = sift_pg_base::cstr::cstr_lossy(ttl.col);

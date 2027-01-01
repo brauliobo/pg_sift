@@ -65,7 +65,7 @@ pub(super) fn build_str_codec(
                 }
             }
             let zlen =
-                sift_r3_p1_zstd_train_dict(dict, dict_cap, sbuf.as_ptr().cast(), sizes.as_ptr(), sizes.len() as u32);
+                sift_r3_p1_zstd_train_dict(sift_pg_base::guard::opt_slice_mut(dict.cast(), dict_cap), &sbuf, &sizes);
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
                 let (cb, cdict) = match sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen) {
                     Ok(v) => v,
@@ -74,7 +74,7 @@ pub(super) fn build_str_codec(
                         return Err(e);
                     }
                 };
-                if !cdict.is_null() {
+                if let Some(dictionary) = cdict.as_ref() {
                     let mut raw = Vec::new();
                     for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
                         if raw.len() >= 16384 {
@@ -86,13 +86,7 @@ pub(super) fn build_str_codec(
                     }
                     let bcap = colz::bound(SIFT_CC_ALG_ZSTD, sample_bytes as usize);
                     let mut bout = vec![0u8; bcap.max(1)];
-                    let with_d = sift_r3_p1_zstd_compress_zdict(
-                        cdict,
-                        raw.as_ptr().cast(),
-                        raw.len(),
-                        bout.as_mut_ptr().cast(),
-                        bcap,
-                    );
+                    let with_d = sift_r3_p1_zstd_compress_zdict(dictionary, &raw, &mut bout[..bcap]);
                     let plain = host_colz_compress(
                         i32::from(SIFT_CC_ALG_ZSTD),
                         SIFT_ZSTD_L2_LEVEL,
@@ -125,13 +119,10 @@ pub(super) fn build_str_codec(
         Ok(())
     }
 }
-pub(crate) fn p1_build_shared_codecs_impl(
+pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
     f: &CF2Rel,
     tier: c_int,
-    local_sums: *const *const CP1WorkerSummary,
-    blobs: *const *const c_void,
-    blob_lens: *const usize,
-    n: c_int,
+    workers: impl IntoIterator<Item = WorkerSummary<'a>>,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
@@ -191,24 +182,25 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 .collect();
             let mut total_rows = 0u64;
             let mut preagg_rb: *mut CRowBuf = ptr::null_mut();
-            for i in 0..n as usize {
-                if !local_sums.is_null() && !(*local_sums.add(i)).is_null() {
-                    let ls = &**local_sums.add(i);
-                    total_rows += ls.total_rows;
-                    merge_from_local(&mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
-                    if preagg_rb.is_null() && !ls.preagg_rb.is_null() && (&*ls.preagg_rb).n > 0 {
-                        preagg_rb = ls.preagg_rb;
+            for worker in workers {
+                match worker {
+                    WorkerSummary::Local(ls) => {
+                        total_rows += ls.total_rows;
+                        merge_from_local(&mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
+                        if preagg_rb.is_null() && !ls.preagg_rb.is_null() && (&*ls.preagg_rb).n > 0 {
+                            preagg_rb = ls.preagg_rb;
+                        }
                     }
-                } else if !blobs.is_null() && !(*blobs.add(i)).is_null() {
-                    merge_from_blob(
-                        &mut mc,
-                        f.ncols as usize,
-                        *blobs.add(i).cast(),
-                        *blob_lens.add(i),
-                        &mut total_rows,
-                        SIFT_P1_STR_SAMPLES,
-                        SIFT_P1_F8_SAMPLES,
-                    )?;
+                    WorkerSummary::Serialized(blob) => {
+                        merge_from_blob(
+                            &mut mc,
+                            f.ncols as usize,
+                            blob,
+                            &mut total_rows,
+                            SIFT_P1_STR_SAMPLES,
+                            SIFT_P1_F8_SAMPLES,
+                        )?;
+                    }
                 }
             }
             let _sc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc_cx.cast());
@@ -232,7 +224,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.cast();
             for (c, m) in mc.iter().enumerate().take(f.ncols as usize) {
                 let scol = &mut *sc.scope_cols.add(c);
-                let ndv = p1_hll_estimate_impl(m.hll.as_ptr());
+                let ndv = sift_f2_l0::p1_observe::hll_estimate(&m.hll);
                 if m.kind == (SIFT_CELL_INT as u8) && m.group1 == 0 {
                     let ic = if m.int_overflow {
                         ndv.max((SIFT_P1_INT_CARD_CAP + 1) as u64).min(255) as u8
@@ -339,7 +331,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                             *rc_slot = if !isnull.is_null() && *isnull.add(i) {
                                 0
                             } else {
-                                shared_dict_code_impl(sc, c, *sv.add(i), *sl.add(i))?
+                                shared_dict_code_impl(sc, c, opt_slice((*sv.add(i)).cast(), *sl.add(i) as usize))?
                             };
                         }
                         let mut dc = Box::new(*dptr);
@@ -372,20 +364,5 @@ pub(crate) fn p1_build_shared_codecs_impl(
             sift_r3_p1_mem_delete_release(sc_cx.cast());
         }
         res
-    }
-}
-pub unsafe fn sift_r3_p1_build_shared_codecs(
-    f: &CF2Rel,
-    tier: c_int,
-    local_sums: *const *const CP1WorkerSummary,
-    blobs: *const *const c_void,
-    blob_lens: *const usize,
-    n: c_int,
-    out: *mut *mut CBuildSharedCodecs,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sc = p1_build_shared_codecs_impl(f, tier, local_sums, blobs, blob_lens, n)?;
-        *out = sc;
-        Ok(())
     }
 }

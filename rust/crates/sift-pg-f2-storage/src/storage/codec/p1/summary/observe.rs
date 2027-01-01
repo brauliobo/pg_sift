@@ -1,7 +1,10 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CRowBuf) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_r3_p1_summary_observe_rowbuf(
+    sum: &mut CP1WorkerSummary,
+    rb: &CRowBuf,
+) -> Result<(), SiftError> {
     unsafe {
         if rb.n == 0 {
             return Ok(());
@@ -109,7 +112,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                             if hit_mru {
                                 *cs.dict_freq.add(last_id as usize) += 1;
                             } else {
-                                let slot = if use_fast { p1_fast_str_slot(s, len) } else { 0 };
+                                let slot = if use_fast { fast_str_slot(s_sl) } else { 0 };
                                 let fid = if use_fast { fast[slot] } else { -1 };
                                 let hit_fast = fid >= 0 && {
                                     let flen = *cs.dict_len.add(fid as usize);
@@ -128,7 +131,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                                 } else {
                                     let h = hash_bytes(s_sl);
                                     let mut is_new = false;
-                                    let id = dict_set_insert_id(cs, s, len, h, 1, Some(&mut is_new))?;
+                                    let id = dict_set_insert_id(cs, s_sl, h, 1, Some(&mut is_new))?;
                                     if is_new || cs.dict_overflow {
                                         hll_add_str(&mut cs.distinct_est_hll, s_sl);
                                     }
@@ -150,10 +153,13 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
                             hll_add_str(&mut cs.distinct_est_hll, s_sl);
                         }
                         let take_sample = track_dict && (i & samp_mask) == 0
-                            || !track_dict && i >= next_samp && { next_samp = i.saturating_add(samp_step); true };
+                            || !track_dict && i >= next_samp && {
+                                next_samp = i.saturating_add(samp_step);
+                                true
+                            };
                         if cs.sample_cap > 0 && take_sample {
                             let tg = tag_opt.map_or(0, |t| t[iu]);
-                            observe_str_sample(&mut sum.prng_state, cs, s, len, tg)?;
+                            observe_str_sample(&mut sum.prng_state, cs, s_sl, tg)?;
                             if cs.non_null_count > 65536 && cs.nsamples >= cs.sample_cap {
                                 samp_mask = 1023;
                             }
@@ -179,7 +185,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(sum: &mut CP1WorkerSummary, rb: &CR
         res
     }
 }
-pub(super) fn p1_summary_serialize_impl(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
+pub(crate) unsafe fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
     let mut buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     sb_init(&mut buf)?;
     let res: Result<(), SiftError> = (|| {
@@ -241,26 +247,23 @@ pub(super) fn p1_summary_serialize_impl(sum: &CP1WorkerSummary) -> Result<(*mut 
     }
     Ok((buf.data.cast(), buf.len as usize))
 }
-pub(crate) fn rd_bytes(p: &mut *const u8, end: *const u8, dst: *mut u8, n: usize) -> Result<(), SiftError> {
-    if (end as usize).saturating_sub(*p as usize) < n {
+pub(crate) fn rd_bytes(cur: &mut &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
+    if cur.len() < dst.len() {
         return Err(invalid_err("sift: p1 summary truncated"));
     }
-    if n > 0 {
-        unsafe {
-            sift_pg_base::guard::copy_opt(*p, dst, n);
-            *p = (*p).add(n);
-        }
-    }
+    let (head, rest) = cur.split_at(dst.len());
+    dst.copy_from_slice(head);
+    *cur = rest;
     Ok(())
 }
-pub(crate) fn rd_u32(p: &mut *const u8, end: *const u8) -> Result<u32, SiftError> {
+pub(crate) fn rd_u32(cur: &mut &[u8]) -> Result<u32, SiftError> {
     let mut b = [0u8; 4];
-    rd_bytes(p, end, b.as_mut_ptr(), 4)?;
+    rd_bytes(cur, &mut b)?;
     Ok(u32::from_ne_bytes(b))
 }
-pub(crate) fn rd_u64(p: &mut *const u8, end: *const u8) -> Result<u64, SiftError> {
+pub(crate) fn rd_u64(cur: &mut &[u8]) -> Result<u64, SiftError> {
     let mut b = [0u8; 8];
-    rd_bytes(p, end, b.as_mut_ptr(), 8)?;
+    rd_bytes(cur, &mut b)?;
     Ok(u64::from_ne_bytes(b))
 }
 #[unsafe(no_mangle)]
@@ -279,35 +282,4 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
         pg_mcxt_delete(sum.cx);
         sift_r3_p1_mem_release_os(freed);
     }
-}
-pub unsafe fn sift_r3_p1_summary_begin(
-    f: &CF2Rel,
-    budget: usize,
-    seed: u64,
-    out: *mut *mut CP1WorkerSummary,
-) -> Result<(), sift_host::SiftError> {
-    let sum = p1_summary_begin_impl(f, budget, seed)?;
-    unsafe { *out = sum };
-    Ok(())
-}
-pub unsafe fn sift_r3_p1_summary_observe_rowbuf(
-    sum: *mut CP1WorkerSummary,
-    rb: *const CRowBuf,
-) -> Result<(), sift_host::SiftError> {
-    if sum.is_null() || rb.is_null() {
-        return Ok(());
-    }
-    p1_summary_observe_rowbuf_impl(unsafe { &mut *sum }, unsafe { &*rb })
-}
-pub unsafe fn sift_r3_p1_summary_serialize(
-    sum: *const CP1WorkerSummary,
-    out_ptr: *mut *mut c_void,
-    out_len: *mut usize,
-) -> Result<(), sift_host::SiftError> {
-    let (p, l) = p1_summary_serialize_impl(unsafe { &*sum })?;
-    unsafe {
-        *out_ptr = p.cast();
-        *out_len = l;
-    }
-    Ok(())
 }

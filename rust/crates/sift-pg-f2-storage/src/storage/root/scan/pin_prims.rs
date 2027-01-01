@@ -3,20 +3,21 @@ use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
 use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::handles::{
     ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr, SiftPendDelIndex,
     SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::McxtRef;
 
 pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     rel: &HostRel,
-    schema: *const sift_abi::handles::SiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    pp: *const c_void,
+    schema: &SiftColSchema,
+    pin: &mut CSiftF2PartPin,
+    pp: &PartPreds,
     g: u32,
-    want: *const bool,
-    ncols: c_int,
+    want: &[bool],
     zone_leaf: c_int,
     nrows_out: &mut u16,
     data_len_out: &mut u32,
@@ -25,15 +26,23 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     z_out: &mut CSiftZone,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let gd = &*(*pin).gdir.add(g as usize);
+        let gd = &*pin.gdir.add(g as usize);
         *nrows_out = gd.nrows;
         *data_len_out = gd.data_len;
         let mut eligible_out = false;
-        f2e_pin_eligible(crate::host::input_ptr(schema), crate::host::input_ptr(pp), g, want, ncols, &mut eligible_out);
+        f2e_pin_eligible(
+            crate::host::input_ptr(ptr::from_ref(schema)),
+            ptr::from_ref(pp).cast_mut(),
+            g,
+            want.as_ptr(),
+            want.len() as c_int,
+            &mut eligible_out,
+        );
         *ok_out = eligible_out;
         *has_zone_out = false;
         if eligible_out && zone_leaf >= 0 {
-            let zptr = crate::f2::storage::part::pin_scan::pin_zones(rel.as_ptr(), pin.cast(), zone_leaf)?;
+            let zptr =
+                crate::f2::storage::part::pin_scan::pin_zones(rel.as_ptr(), ptr::from_mut(pin).cast(), zone_leaf)?;
             if !zptr.is_null() {
                 *has_zone_out = true;
                 *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
@@ -44,84 +53,78 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
 }
 
 pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     rel: &HostRel,
-    schema: *const sift_abi::handles::SiftColSchema,
-    _host: *const c_void,
-    pin: *const CSiftF2PartPin,
+    schema: &SiftColSchema,
+    pin: &CSiftF2PartPin,
     g: u32,
-    tpreds: *const c_void,
-    ntpreds: c_int,
-    tcf: *const c_void,
-    tcf_ok: *const bool,
-    last_same: bool,
-    last_cf: *const c_void,
-    pp_out: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    window: &super::pin_win::PinWin<'_>,
+    reuse: Option<&super::pin_win::PinPartEntry>,
+    pp_out: &mut [u8],
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut exc = core::ptr::null();
         let mut nexc: c_int = 0;
         crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
             rel.as_ptr(),
-            crate::host::input_ptr(pin),
+            crate::host::input_ptr(ptr::from_ref(pin)),
             &mut nexc,
             &mut exc,
         )?;
-        let ntp = usize::try_from(ntpreds).unwrap_or(0);
-        for k in 0..ntp {
-            let col = *tpreds.byte_add(k * 32).cast::<c_int>();
-            if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
-                *ok_out = false;
-                return Ok(());
+        let ntp = usize::try_from(window.ntpreds).unwrap_or(0);
+        if !window.tpreds.is_null() {
+            for k in 0..ntp {
+                let col = *window.tpreds.byte_add(k * 32).cast::<c_int>();
+                if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
+                    return Ok(false);
+                }
             }
         }
-        let ready = sift_pg_base::guard::host_out(false, |output, eb| {
+        let filters = reuse.map_or(window.tcf, |p| p.pp_cf.cast_mut());
+        sift_pg_base::guard::host_out(false, |output, eb| {
             f2e_pin_predicates(
-                cx,
+                cx.as_ptr(),
                 rel.as_ptr(),
-                schema.cast_mut(),
-                pin.cast_mut(),
-                tpreds.cast_mut(),
-                if last_same { last_cf } else { tcf }.cast_mut(),
-                tcf_ok,
-                pp_out,
+                ptr::from_ref(schema).cast_mut(),
+                ptr::from_ref(pin).cast_mut(),
+                window.tpreds.cast_mut(),
+                filters,
+                window.tcf_ok,
+                pp_out.as_mut_ptr().cast(),
                 crate::host::input_ptr(exc),
-                ntpreds,
+                window.ntpreds,
                 nexc,
-                last_same,
+                reuse.is_some(),
                 output,
                 eb,
             )
-        })?;
-        *ok_out = ready;
-        Ok(())
+        })
     }
 }
 
 pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     rel: &HostRel,
-    snap: *mut HostSnap,
-    c_part: *const c_void,
+    snap: Option<&HostSnap>,
+    part_entry: &super::pin_win::PinPartEntry,
     g: u32,
     jobno: u32,
-    want: *const bool,
-    ncols: c_int,
-    decided: *const bool,
+    want: &[bool],
+    decided: &[bool],
     slot: &mut CPinSlot,
     new_slab_cap: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pin = *c_part.cast::<*mut CSiftF2PartPin>();
+        let pin = *part_entry.c_part.cast::<*mut CSiftF2PartPin>();
         let gd = &*(*pin).gdir.add(g as usize);
         let mut wmask = [false; 1024];
-        let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
-        sift_pg_base::guard::copy_opt(want, wmask.as_mut_ptr(), nc);
+        let nc = want.len().min(wmask.len());
+        wmask[..nc].copy_from_slice(&want[..nc]);
+        let dec_ptr = if decided.is_empty() { ptr::null() } else { decided.as_ptr() };
         crate::guard::call_host(|eb| {
-            f2e_pin_reserve(cx, crate::host::input_ptr(c_part), decided, wmask.as_mut_ptr(), slot, new_slab_cap, eb)
+            f2e_pin_reserve(cx.as_ptr(), part_entry.c_part.cast(), dec_ptr, wmask.as_mut_ptr(), slot, new_slab_cap, eb)
         })?;
-        let slab = (*slot).slab;
+        let slab = slot.slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel.as_ptr(),
             (*pin).part,
@@ -136,14 +139,14 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             slab.cast(),
             gd.data_len,
             gd,
-            &mut (*slot).view,
+            &mut slot.view,
         )?;
-        crate::guard::call_host(|eb| f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr(), eb))?;
-        (*slot).part = c_part.cast();
-        (*slot).granule = g;
-        (*slot).job = jobno;
-        (*slot).nrows = gd.nrows;
-        (*slot).decided = decided;
+        crate::guard::call_host(|eb| f2e_pin_dicts(&raw mut slot.view, wmask.as_mut_ptr(), eb))?;
+        slot.part = part_entry.c_part.cast();
+        slot.granule = g;
+        slot.job = jobno;
+        slot.nrows = gd.nrows;
+        slot.decided = dec_ptr;
         let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
             crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel.as_ptr(), pin.cast(), g, out)
         })?;
@@ -152,25 +155,25 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             crate::guard::call_host(|eb| {
                 crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
                     dg,
-                    snap,
-                    (*slot).dead.as_mut_ptr(),
+                    snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
+                    slot.dead.as_mut_ptr(),
                     &mut ndead,
                     eb,
                 )
             })?;
         }
-        (*slot).any_dead = ndead > 0;
+        slot.any_dead = ndead > 0;
         Ok(())
     }
 }
 pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
     rel: &HostRel,
-    c_part: *const c_void,
+    part_entry: &super::pin_win::PinPartEntry,
     g: u32,
-    tids_out: *mut u64,
+    tids_out: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pin = *c_part.cast::<*mut CSiftF2PartPin>();
+        let pin = *part_entry.c_part.cast::<*mut CSiftF2PartPin>();
         let part = (*pin).part;
         let gd = &*(*pin).gdir.add(g as usize);
         let ncols = usize::from((*part).hdr().ncols).max(1);
@@ -194,27 +197,25 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             gd,
             &mut v,
         )?;
-        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, c_int::from(gd.nrows), tids_out)?;
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, c_int::from(gd.nrows), tids_out.as_mut_ptr())?;
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_pin_win_gran_len(pin: *const CSiftF2PartPin, g: u32) -> usize {
-    let raw = unsafe { (*(*pin).gdir.add(g as usize)).data_len as usize };
+pub(super) unsafe fn sift_f2s3_pin_win_gran_len(pin: &CSiftF2PartPin, g: u32) -> usize {
+    let raw = unsafe { (*pin.gdir.add(g as usize)).data_len as usize };
     (raw + 7) & !7
 }
-pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(dst: *mut u64, mask: *const u64, nrows: u16) -> u32 {
+pub(super) fn sift_f2s3_pin_slot_mask_and(dst: &mut [u64], mask: &[u64], nrows: u16) -> u32 {
     let nw = usize::from(nrows).div_ceil(64);
     let (mut cnt, tail_bits) = (0u32, usize::from(nrows) & 63);
     let last_mask = if tail_bits == 0 { u64::MAX } else { (1u64 << tail_bits) - 1 };
     for i in 0..nw {
-        unsafe {
-            let mut w = (*dst.add(i)) & (*mask.add(i));
-            if i + 1 == nw {
-                w &= last_mask;
-            }
-            *dst.add(i) = w;
-            cnt += w.count_ones();
+        let mut w = dst[i] & mask[i];
+        if i + 1 == nw {
+            w &= last_mask;
         }
+        dst[i] = w;
+        cnt += w.count_ones();
     }
     cnt
 }

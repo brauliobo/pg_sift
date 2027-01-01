@@ -256,23 +256,24 @@ fn w5_extract_cell(
     }
 }
 pub unsafe fn sift_f2d_uniq_filter_begin_try(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_ptr = ptr::null_mut();
-        if rel.is_null() || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
+        let Some(rel) = rel else { return Ok(()) };
+        if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
             return Ok(());
         }
         let mut ver = 0u16;
-        crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(rel, 0, &mut ver)?;
+        crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(rel.as_ptr(), 0, &mut ver)?;
         if ver < SIFT_PARTHDR_VERSION_2_3 {
             return Ok(());
         }
         let mut info: CUniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast())? {
+        if !sift_f2d_uniq_filter_pg_init_try(rel.as_ptr(), cx, (&raw mut info).cast())? {
             return Ok(());
         }
         let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;

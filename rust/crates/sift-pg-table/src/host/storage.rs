@@ -202,7 +202,7 @@ rs_unsafe fn sift_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 );
-rs_unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) -> bool;
+rs_unsafe fn sift_ttl_policy_of(rel: &HostRel, out: *mut CSiftTtlPolicy) -> bool;
 rs_unsafe fn sift_ttl_rearm_rocompat(rel: *mut HostRel) -> bool;
 c_unsafe fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool;
 c_unsafe fn sift_vis_part_inserts_settled(d: *const CPartDesc, snap_xmin: u64) -> bool;

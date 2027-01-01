@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
                 let store = store_open_impl(rel)?;
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(
-                    rel,
+                    &*rel,
                     store,
                     tid,
                     false,

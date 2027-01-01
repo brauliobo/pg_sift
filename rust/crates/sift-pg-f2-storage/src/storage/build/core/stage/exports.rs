@@ -106,8 +106,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 st.heads = scope_alloc((nparts as usize) * core::mem::size_of::<CStageHead>(), true)?.cast();
             }
             sb_init(&mut st.slice_buf)?;
-            let mut p1 = ptr::null_mut();
-            sift_r3_p1_summary_begin(&*f, budget, (worker_id as u64) + 1, &mut p1)?;
+            let p1 = sift_r3_p1_summary_begin(&*f, budget, (worker_id as u64) + 1)?;
             st.p1 = p1.cast();
             Ok(st_ptr)
         })();
@@ -175,7 +174,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                 return Ok(());
             }
             if !st.p1.is_null() {
-                sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr)?;
+                sift_r3_p1_summary_observe_rowbuf(&mut *st.p1.cast(), rb)?;
             }
             if rb.n > st.perm_cap {
                 let bytes = ((rb.max as usize) + (st.epoch_rows as usize)) * 4;
@@ -256,9 +255,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), si
             return Ok(());
         }
         if !st.p1.is_null() && st.worker_id != 0 {
-            let mut p1_blob = ptr::null_mut();
-            let mut p1_len = 0usize;
-            sift_r3_p1_summary_serialize(st.p1.cast(), &mut p1_blob, &mut p1_len)?;
+            let (p1_blob, p1_len) = sift_r3_p1_summary_serialize(&*st.p1.cast())?;
             let dp = match sift_r3_bs_dsa_alloc_try(st.dsa, p1_len) {
                 Ok(dp) => dp,
                 Err(e) => {

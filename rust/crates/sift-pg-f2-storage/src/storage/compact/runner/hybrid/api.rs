@@ -101,7 +101,7 @@ unsafe fn decode_rewrites(
                     .unwrap_or(ptr::null_mut())
                     .cast::<c_char>();
                 sift_part_read_granule_into(h.rel, inp.part, it.granule, ptr::null(), gd, rec);
-                let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
+                let v = sift_granule_open_part(&*h.rel, inp.part, rec, gd.data_len, gd);
                 let vers = sift_part_read_vers(h.rel, inp.part.cast(), inp.dir.cast(), it.granule);
                 let nrows = i32::from((*v.hdr).nrows);
                 sift_pg_base::pg::frame::global::result(|| {

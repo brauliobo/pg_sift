@@ -612,7 +612,7 @@ pub unsafe fn gc_locate_checked_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let found = locate_checked_packed_res(
-            rel,
+            &*rel,
             s.cast(),
             tid,
             ptr::null(),

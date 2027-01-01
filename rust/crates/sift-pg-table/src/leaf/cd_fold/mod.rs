@@ -385,7 +385,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
         m.tid = w;
         unsafe {
             sift_tid_hash_probe(
-                rel,
+                &*rel,
                 part,
                 dir,
                 d.nrows,

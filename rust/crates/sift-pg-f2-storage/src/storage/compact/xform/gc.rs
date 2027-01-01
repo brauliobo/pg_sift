@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let mut new_root_ext: Vec<CExtent> = Vec::new();
         let mut wire = Vec::new();
         {
-            let _vac = VacReadGuard::begin(rel.as_ptr())?;
+            let _vac = VacReadGuard::begin(rel)?;
             let mut meta_buf = [0u8; 512];
             let _ = read_meta_dir_try(rel, &mut meta_buf)?;
             if let Some(oref) = find_lineage_ref_try(rel, &meta_buf)? {

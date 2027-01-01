@@ -4,9 +4,7 @@ use crate::f2::storage::abi::consts::SEC_SCHEMA;
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
 use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::f2::storage::codec::shred_dyn::{
-    CSiftDynConfig, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_put_bool,
-    sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64, sift_rs_dyn_builder_put_null,
-    sift_rs_dyn_builder_put_str,
+    CSiftDynConfig, RsDynBuilder, builder_mut, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_end_row, slice_bytes,
 };
 use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in, sift_rs_granule_f8,
@@ -406,22 +404,23 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     }
                     let vnull =
                         if probe.val_kind == SIFT_CELL_STR as i32 { val_strs[e].p.is_null() } else { val_null[e] };
-                    if !vnull {
-                        {
-                            if probe.val_kind == SIFT_CELL_INT as i32 {
+                    if !vnull || val_tags[e] == SIFT_COLTAG_JNULL {
+                        if let Some(builder) = builder_mut(b_rs.cast::<RsDynBuilder>().as_mut()) {
+                            let key = slice_bytes(ks, kl);
+                            if vnull {
+                                builder.put_null(key);
+                            } else if probe.val_kind == SIFT_CELL_INT as i32 {
                                 if probe.val_is_bool {
-                                    sift_rs_dyn_builder_put_bool(b_rs, ks, kl, val_ints[e] != 0);
+                                    builder.put_bool(key, val_ints[e] != 0);
                                 } else {
-                                    sift_rs_dyn_builder_put_i64(b_rs, ks, kl, val_ints[e]);
+                                    builder.put_i64(key, val_ints[e]);
                                 }
                             } else if probe.val_kind == SIFT_CELL_F8 as i32 {
-                                sift_rs_dyn_builder_put_f64(b_rs, ks, kl, val_f8s[e]);
+                                builder.put_f64(key, val_f8s[e]);
                             } else {
-                                sift_rs_dyn_builder_put_str(b_rs, ks, kl, val_strs[e].p, val_strs[e].len);
+                                builder.put_str(key, slice_bytes(val_strs[e].p, val_strs[e].len));
                             }
                         }
-                    } else if val_tags[e] == SIFT_COLTAG_JNULL {
-                        sift_rs_dyn_builder_put_null(b_rs, ks, kl);
                     } else if val_tags[e] != 0 {
                         let jb = { dyn_read_exc_jsonb(&v, probe.val_col, e as c_int, &mut jbuf, row_cx, scratch)? };
                         if jb.is_null() {

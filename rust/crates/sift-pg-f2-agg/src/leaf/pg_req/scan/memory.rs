@@ -69,12 +69,12 @@ pg_try_status_fns! {
         *p_3 = if b_0 {
             sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_slab_view(&*p_0, p_1.cast(), p_4.cast(), cx)
         } else {
-            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_parallel_view(p_0, p_1.cast(), cx)
+            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_parallel_view(&*p_0, p_1.cast(), cx)
         }.cast::<sift_abi::handles::SiftPlanSnapshot>().cast_mut();
     };
     pub(crate) sift_pg_f2scan_f2_manifest_meta(p_0: *mut sift_abi::HostRel, b_0: bool, u64_0: *mut u64) => {
         *u64_0 = if b_0 {
-            sift_pg_f2_storage::storage::root::cache::sift_f2_manifest_meta(p_0).manifest_version
+            sift_pg_f2_storage::storage::root::cache::sift_f2_manifest_meta(&*p_0).manifest_version
         } else {
             sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_manifest_now(p_0)
         };

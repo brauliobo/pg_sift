@@ -168,7 +168,7 @@ pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: &HostRel, st: &mut CTxnStag
         if st.bulk_rows == 0
             && bytes >= work_mem_bytes()
             && count > 0
-            && host_of(rel.as_ptr())?.1.host_kind == SIFT_F2_HOST_INDEX
+            && host_of(rel)?.1.host_kind == SIFT_F2_HOST_INDEX
         {
             st.bulk_budget = sift_r3_stg_bulk_budget();
             st.bulk_rows = sift_batch_flush_rows(st.bulk_budget, bytes / count);
@@ -203,7 +203,7 @@ pub fn sift_r3_sf_manifest_commit_add_try(
 pub unsafe fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     unsafe {
-        let (store, host) = host_of(rel.as_ptr())?;
+        let (store, host) = host_of(rel)?;
         guard(|| (host.reset_shred_keys)(rel.as_ptr(), store))?;
         queue_derived(rel, if compressed { BaseChange::COMPRESSED } else { BaseChange::ROWS }, runs)
     }

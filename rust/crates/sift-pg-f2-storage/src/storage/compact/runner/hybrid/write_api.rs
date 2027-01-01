@@ -316,7 +316,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
             *want.add(usize::from(*sp.sort_cols.add(k))) = true;
         }
         sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
-        let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
+        let v = sift_granule_open_part(&*h.rel, inp.part, rec, gd.data_len, gd);
         sift_pg_base::pg::frame::global::result(|| {
             sift_r3_rowbuf_add_granule_ex(
                 &mut *rb,
@@ -383,7 +383,7 @@ pub(crate) unsafe fn add_kll_section(
             } else {
                 og.rec
             };
-            let v = sift_granule_open_part(h.rel, part, rec, gd.data_len, &gd);
+            let v = sift_granule_open_part(&*h.rel, part, rec, gd.data_len, &gd);
             sift_f2_kll_add_granule(kll, &v, sp.kinds, sp.scales);
             sift_f2d_mcxt_reset(scratch);
         }

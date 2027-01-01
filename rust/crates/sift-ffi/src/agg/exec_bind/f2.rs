@@ -46,7 +46,7 @@ pub const F2: F2Hooks = F2Hooks {
     sift_pin_win_job_zone: crate::f2::storage::root::scan::pin_win::sift_pin_win_job_zone,
     #[cfg(feature = "host-pg")]
     sift_pin_win_new: |a0, a1, a2, a3, a4, a5, a6| unsafe {
-        crate::f2::storage::root::scan::pin_win::sift_pin_win_new(a0, a1, a2, a3, a4, a5, a6).cast()
+        crate::f2::storage::root::scan::pin_win::sift_pin_win_new(&*a0, a1, a2, a3, a4, a5, a6).cast()
     },
     #[cfg(feature = "host-pg")]
     sift_pin_win_refused: crate::f2::storage::root::scan::pin_win::sift_pin_win_refused,

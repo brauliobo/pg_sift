@@ -296,7 +296,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
         unsafe {
             pg_try_void(move || {
                 run_pg_call(rel.as_ptr(), || {
-                    let _vac = VacReadGuard::begin(rel.as_ptr())?;
+                    let _vac = VacReadGuard::begin(rel)?;
                     pg_try_void(move || {
                         let rd = sift_f2v_maint_read_claim(rel, claim);
                         sift_f2_maint_note_parts(rel.as_ptr(), rd.entries, rd.n, true);

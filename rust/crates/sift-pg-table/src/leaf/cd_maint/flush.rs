@@ -77,7 +77,7 @@ fn cdf_relocate_stale(
                     )
                 } else {
                     locate_checked_packed_res(
-                        rel,
+                        &*rel,
                         st.cast(),
                         h.tid(),
                         ptr::null(),

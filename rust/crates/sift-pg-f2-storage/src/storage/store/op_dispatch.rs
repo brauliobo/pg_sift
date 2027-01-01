@@ -324,7 +324,7 @@ pub(super) unsafe fn granule_dir(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || sift_part_granule_dir(rel, part).cast()) }
+    unsafe { pg_try(move || sift_part_granule_dir(&*rel, part).cast()) }
 }
 
 pub(super) unsafe fn open_reader(
@@ -347,7 +347,7 @@ pub(super) unsafe fn open_reader(
                 desc.cast(),
                 rec.cast(),
             );
-            let v = sift_granule_open_part(rel, part, rec.cast(), (*desc).data_len, desc);
+            let v = sift_granule_open_part(&*rel, part, rec.cast(), (*desc).data_len, desc);
             crate::host::sift_exc_reader_open(&v, col as c_int, reader.cast());
         })
     }

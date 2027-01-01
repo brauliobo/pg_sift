@@ -600,7 +600,7 @@ pub unsafe fn sift_lookup_raw_open(
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut len: u64 = 0;
-        let data: *mut c_char = part_read_section(rel.as_ptr(), part, SEC_LOOKUP_RAW_CUBE, &mut len);
+        let data: *mut c_char = part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
         let rcp_ptr = host_alloc_bytes(size_of::<CLookupRawCubePart>(), true).cast::<CLookupRawCubePart>();
         let rcp = &mut *rcp_ptr;
         let err = sift_rs_lookup_raw_decode_api(

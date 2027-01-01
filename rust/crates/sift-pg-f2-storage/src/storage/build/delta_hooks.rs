@@ -267,9 +267,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if !joinable {
             return Ok(false);
         }
-        let p0_sig = sift_pg_base::guard::host_out(0u32, |out, err| {
-            sift_rs_f2_part_key_sig(rel.as_ptr(), src[0].cast(), out, err)
-        })?;
+        let p0_sig =
+            sift_pg_base::guard::host_out(0u32, |out, err| sift_rs_f2_part_key_sig(rel, src[0].cast(), out, err))?;
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
             || !sift_dv_join_sparse(opt_slice(nrows.as_ptr(), n.max(0) as usize), ndead.as_ptr(), sift_dead_rewrite_pct)

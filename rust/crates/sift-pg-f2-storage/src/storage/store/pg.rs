@@ -108,9 +108,7 @@ pub(crate) unsafe fn pg_pin_zones(
     pin: *mut CSiftF2PartPin,
     col: c_int,
 ) -> Result<*const SiftZone, SiftError> {
-    unsafe {
-        pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_zones(rel.as_ptr(), pin.cast(), col).cast())
-    }
+    unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_zones(rel, pin.cast(), col).cast()) }
 }
 pub(crate) unsafe fn pg_pin_tidx(rel: &sift_abi::HostRel, pin: *mut CSiftF2PartPin) -> Result<*const u8, SiftError> {
     unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(rel.as_ptr(), pin.cast()).cast()) }

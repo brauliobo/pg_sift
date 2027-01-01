@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
             for (i, &p) in parts.iter().enumerate() {
                 let (sec_ptr, slen) = pg_try_call(|| {
                     let mut len = 0;
-                    let data: *mut u8 = sift_part_read_section(rel.as_ptr(), p, SEC_PREAGG, &mut len);
+                    let data: *mut u8 = sift_part_read_section(rel, p, SEC_PREAGG, &mut len);
                     (data, len)
                 })?;
                 if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {

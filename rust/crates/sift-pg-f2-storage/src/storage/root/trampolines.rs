@@ -76,13 +76,8 @@ pub unsafe fn sift_part_inserts_visible(
         })
     }
 }
-pub unsafe fn sift_part_try_seal(
-    rel: *mut HostRel,
-    part_id: u32,
-    d: *mut CPartDesc,
-    hc: *mut SiftXidHorizonCache,
-) -> bool {
-    unsafe { pg_result_out(rel, false, |out| sift_rs_part_try_seal(&*rel, part_id, d, hc.cast(), out)) }
+pub unsafe fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: *mut CPartDesc, hc: *mut SiftXidHorizonCache) -> bool {
+    unsafe { pg_result_out(rel.as_ptr(), false, |out| sift_rs_part_try_seal(rel, part_id, d, hc.cast(), out)) }
 }
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
     unsafe {
@@ -116,10 +111,10 @@ pub unsafe extern "C" fn sift_f2_pin_exc(
 ) -> *const CVariantExcSummary {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_exc(rel, pin.cast(), nexc, out)) }
 }
-pub unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone {
+pub unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null(), |out| {
-            sift_rs_f2_pin_zones(&*rel, pin.cast(), leaf, core::ptr::from_mut(out).cast())
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null(), |out| {
+            sift_rs_f2_pin_zones(rel, pin.cast(), leaf, core::ptr::from_mut(out).cast())
         })
     }
 }
@@ -178,8 +173,8 @@ pub unsafe fn sift_tid_hash_find(
     }
 }
 #[derive(Debug)]
-pub struct SiftTidHashProbeArgs {
-    pub rel: *mut HostRel,
+pub struct SiftTidHashProbeArgs<'a> {
+    pub rel: &'a HostRel,
     pub part: *const sift_pg_col::host::types::CSiftPart,
     pub dir: *const CGranuleDesc,
     pub nrows: u64,
@@ -189,11 +184,11 @@ pub struct SiftTidHashProbeArgs {
     pub arg: *mut c_void,
 }
 pub unsafe fn sift_tid_hash_probe(
-    SiftTidHashProbeArgs { rel, part, dir, nrows, tid, probe, match_fn, arg }: SiftTidHashProbeArgs,
+    SiftTidHashProbeArgs { rel, part, dir, nrows, tid, probe, match_fn, arg }: SiftTidHashProbeArgs<'_>,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_tid_hash_probe(&*rel, part, dir, nrows, tid, probe, match_fn, arg)
+        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg)
         });
     }
 }

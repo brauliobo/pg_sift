@@ -105,7 +105,7 @@ unsafe fn sift_granule_open_part(
     len: u32,
     desc: *const sift_abi::PgTupleDesc,
 ) -> CSiftGranuleView {
-    unsafe { abi_granule_open_part(rel, part, rec, len, desc.cast()) }
+    unsafe { abi_granule_open_part(&*rel, part, rec, len, desc.cast()) }
 }
 unsafe extern "C" {
     static sift_f2_delta_ops: CDeltaOps;
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let args = crate::storage::root::scan::locate_ops::SiftF2LocatePublishedIfArgs {
-                rel: index,
+                rel: &*index,
                 store,
                 tid,
                 live_only: true,

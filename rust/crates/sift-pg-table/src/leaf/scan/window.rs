@@ -48,7 +48,7 @@ pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     if eio.b0 {
         unsafe { crate::leaf::scan_prune::sp_read_root_try(s.rel, &mut s.root) }?;
     } else {
-        let v = unsafe { view_matching_res(s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)? };
+        let v = unsafe { view_matching_res(&*s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)? };
         s.view = unsafe { sift_col_delta_scan_set_view(s.delta.cast(), v.cast()) }.cast();
         s.root = CScanRoot { block: INVALID_BLOCK_NUMBER, level: 0, version: unsafe { (*s.view).manifest_version } };
     }
@@ -109,7 +109,7 @@ fn sc_next_src(
                     }
                     let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                     if !sift_f2_slab_desc_read(
-                        s.rel,
+                        &*s.rel,
                         s.store,
                         ptr::from_ref(&e),
                         c.tail.l0_head,

@@ -277,7 +277,7 @@ impl WriteHost for PgCompact<'_> {
             unsafe {
                 let dir = pg_try(|| {
                     let _cx = PgMcxtGuard::switch(cx);
-                    sift_part_granule_dir(rel.as_ptr(), part)
+                    sift_part_granule_dir(rel, part)
                 })?;
                 inputs.set_dir(input, dir);
             }

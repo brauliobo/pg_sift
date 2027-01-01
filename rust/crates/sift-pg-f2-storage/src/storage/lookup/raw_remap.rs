@@ -333,12 +333,8 @@ unsafe fn lookup_raw_remap_inner(
                 if !ok {
                     break;
                 }
-                let mut gran = crate::f2::storage::preagg::v2_read::empty_preagg_gran(
-                    ptr::null_mut(),
-                    ptr::null(),
-                    ptr::null_mut(),
-                    0,
-                );
+                let mut gran =
+                    crate::f2::storage::preagg::v2_read::empty_preagg_gran(None, ptr::null(), ptr::null_mut(), 0);
                 sift_r3_raw_gran_read_try(&*src_source.cast::<sift_abi::HostRel>(), spa, k as c_int, g, &mut gran)?;
                 let nbytes = (gran.ncells as usize) * csize;
                 if nbytes > 0 && !gran.cells.is_null() {

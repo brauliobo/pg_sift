@@ -204,7 +204,7 @@ pub fn sift_f2_gbuf_forget(rel: &HostRel) {
         #[repr(C)]
         struct CLoc(u32, u32, u32);
         let loc = CLoc(spc, db, rnum);
-        f2_locate_forget((&raw const loc).cast());
+        f2_locate_forget(Some(&*(&raw const loc).cast()));
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::SiftF2PartPin) {

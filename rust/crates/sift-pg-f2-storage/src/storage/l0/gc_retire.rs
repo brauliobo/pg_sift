@@ -50,12 +50,12 @@ pub unsafe extern "C" fn sift_uniq_filter_begin(
 ) -> *mut c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_uniq_filter_begin(p_0, p_1, p_2, out)
+            sift_rs_uniq_filter_begin(p_0.as_ref(), p_1, p_2, out)
         })
     }
 }
 pub unsafe fn sift_rs_uniq_filter_begin(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,

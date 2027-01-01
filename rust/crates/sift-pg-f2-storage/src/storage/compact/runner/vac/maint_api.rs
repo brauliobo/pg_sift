@@ -139,7 +139,7 @@ pub unsafe fn single_dead_l0(rel: *mut HostRel, e: *const CSiftPartitionEntry) -
             return false;
         }
         run_pg_call_out(rel, false, || {
-            let _vac = VacReadGuard::begin(rel)?;
+            let _vac = VacReadGuard::begin(&*rel)?;
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut due = false;
@@ -259,7 +259,7 @@ pub unsafe fn partition_compact_due(
 ) -> bool {
     unsafe {
         run_pg_call_out(rel.as_ptr(), false, || {
-            let _vac = VacReadGuard::begin(rel.as_ptr())?;
+            let _vac = VacReadGuard::begin(rel)?;
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut l2_groups: c_int = 0;

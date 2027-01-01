@@ -498,7 +498,9 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
             let hit = !check_match || crate::storage::root::cache::sift_plan_cache_matches(rel, &meta);
             *out_matched = hit;
             if hit {
-                *out_plan = crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt).cast();
+                use sift_pg_base::pg::{McxtOps, McxtRef};
+                *out_plan =
+                    crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, McxtRef::from_raw(mcxt)).cast();
             }
         })
     }

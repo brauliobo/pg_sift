@@ -459,7 +459,7 @@ pub unsafe fn ddl_before_try(rel: *mut HostRel, stmt: *mut c_void) -> Result<Ddl
             let cname = cio.cp0.cast::<c_char>();
             let mut ttl: CSiftTtlPolicy = FromZeros::new_zeroed();
             if sub == DDL_AT_REMOVE_NOT_NULL {
-                if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
+                if sift_ttl_policy_of(&*rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
                     return Ok(DdlBeforeErr {
                         kind: 2,
                         col: cname,
@@ -468,7 +468,7 @@ pub unsafe fn ddl_before_try(rel: *mut HostRel, stmt: *mut c_void) -> Result<Ddl
                     });
                 }
             } else if sub == DDL_AT_REMOVE_CONSTRAINT {
-                if sift_ttl_policy_of(rel, &mut ttl) {
+                if sift_ttl_policy_of(&*rel, &mut ttl) {
                     let mut nio = CSiftF2PgIo { p0: rel.cast(), cp0: ttl.col.cast(), ..Default::default() };
                     c_op(38, &mut nio)?;
                     if !nio.cp1.is_null() && cstr_str(nio.cp1.cast()) == cstr_str(cname) {
@@ -492,7 +492,7 @@ pub unsafe fn ddl_before_try(rel: *mut HostRel, stmt: *mut c_void) -> Result<Ddl
                         });
                     }
                 }
-                if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
+                if sift_ttl_policy_of(&*rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
                     return Ok(DdlBeforeErr {
                         kind: 2,
                         col: cname,
@@ -505,7 +505,7 @@ pub unsafe fn ddl_before_try(rel: *mut HostRel, stmt: *mut c_void) -> Result<Ddl
                 let mut tio = CSiftF2PgIo { p0: rel.cast(), p1: cio.p2, cp0: cname.cast(), ..Default::default() };
                 c_op(39, &mut tio)?;
                 if !sift_rs_f2_ddl_is_time(tio.u0 as u32)
-                    && sift_ttl_policy_of(rel, &mut ttl)
+                    && sift_ttl_policy_of(&*rel, &mut ttl)
                     && cstr_str(ttl.col) == cstr_str(cname)
                 {
                     return Ok(DdlBeforeErr {

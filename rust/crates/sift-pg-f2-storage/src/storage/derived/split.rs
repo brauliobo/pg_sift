@@ -18,7 +18,7 @@ use crate::host::{sift_derived_range_has_dirty, sift_format_write_ceiling};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
@@ -53,14 +53,6 @@ use crate::host::{
     SiftDerivedRecord, pg_try_eb, record_payload_range, record_range_slice, sift_derived_granule_record,
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut HostRel,
-    desc: *const SiftPartDesc,
-    pid: u32,
-) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { part_open_desc(&*rel, desc, pid) }
-}
 #[repr(C)]
 struct DerivedRangeIterC {
     ledger: *const crate::host::SiftDerivedLedger,
@@ -131,10 +123,10 @@ unsafe fn sift_r3_derived_open_part_dir_try(
         *out_part = ptr::null();
         *out_dir = ptr::null();
         pg_try_eb(err, || {
-            let p = sift_part_open_desc(base_rel.as_ptr(), desc, part_id);
+            let p = part_open_desc(base_rel, desc, part_id);
             *out_part = p;
             if !p.is_null() {
-                *out_dir = sift_part_granule_dir(base_rel.as_ptr(), p);
+                *out_dir = sift_part_granule_dir(base_rel, p);
             }
         })
     }
@@ -171,7 +163,7 @@ unsafe fn sift_r3_derived_dv_read_try(
             for g in 0..ng {
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
-            *out_dv = sift_dv_read(base_rel.as_ptr(), desc, part_id, grows);
+            *out_dv = sift_dv_read(base_rel, desc, part_id, grows);
             sift_host_free(grows);
         })
     })

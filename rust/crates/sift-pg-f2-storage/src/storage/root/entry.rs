@@ -42,19 +42,11 @@ pub struct CStrArena {
     pub nchunks: usize,
     pub bytes: usize,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CWalk {
-    pub rel: *mut HostRel,
-    pub what: *const c_char,
-    pub steps: u64,
-    pub bound: u64,
-}
 const _: () = assert!(core::mem::size_of::<CDvJoinIn>() == 16);
 const _: () = assert!(core::mem::size_of::<CStrArena>() == 48);
 use crate::f2::storage::build::hooks::{
-    sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_main_nblocks_try,
-    sift_f2d_pdel_idx_chain, sift_f2d_pend_del_read_live_try,
+    sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_pdel_idx_chain,
+    sift_f2d_pend_del_read_live_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
@@ -254,12 +246,12 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CS
 pub unsafe fn sift_f2_part_key_sig(p_0: &HostRel, p_1: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), 0, |out, eb| {
-            sift_rs_f2_part_key_sig(p_0.as_ptr(), p_1, out, eb)
+            sift_rs_f2_part_key_sig(p_0, p_1, out, eb)
         })
     }
 }
 pub unsafe fn sift_rs_f2_part_key_sig(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sig_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -269,7 +261,13 @@ pub unsafe fn sift_rs_f2_part_key_sig(
             let _f = || {
                 *sig_out = 0;
                 let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw))?;
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+                    rel.as_ptr(),
+                    part,
+                    SEC_SCHEMA,
+                    &mut len,
+                    &mut raw
+                ))?;
                 if raw.is_null() {
                     return Ok(());
                 }
@@ -313,30 +311,29 @@ pub unsafe fn sift_rs_f2_part_key_sig(
     }
 }
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
-    unsafe { pg_result_out(p_0, 0, |out| sift_rs_f2_key_trusted_gen(p_0, p_1, out)) }
-}
-pub unsafe fn sift_rs_f2_key_trusted_gen(
-    rel: *mut HostRel,
-    sig: u32,
-    gen_out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if sig == 0 {
-            *gen_out = 0;
-            return Ok(());
-        }
-        let (mut active_hash, mut change_gen) = (0u32, 0u64);
-        sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen)?;
-        let out = if active_hash == 0 {
-            0
-        } else if active_hash == sig {
-            change_gen
-        } else {
-            u64::MAX
-        };
-        *gen_out = out;
-        Ok(())
+    if p_1 == 0 {
+        return 0;
     }
+    unsafe {
+        pg_result_out(p_0, 0, |out| {
+            *out = sift_rs_f2_key_trusted_gen(&*p_0, p_1)?;
+            Ok(())
+        })
+    }
+}
+pub unsafe fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64, sift_host::SiftError> {
+    if sig == 0 {
+        return Ok(0);
+    }
+    let (mut active_hash, mut change_gen) = (0u32, 0u64);
+    unsafe { sift_f2d_key_trusted_gen_read(rel.as_ptr(), &mut active_hash, &mut change_gen) }?;
+    Ok(if active_hash == 0 {
+        0
+    } else if active_hash == sig {
+        change_gen
+    } else {
+        u64::MAX
+    })
 }
 /* ---- 4. pending.c ---- */
 unsafe fn collect_unsorted_pending_dead(
@@ -497,27 +494,6 @@ pub unsafe fn sift_rs_f2_check_l0(
 }
 pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_check_objects_try(rel.as_ptr()) }
-}
-/* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
-use crate::f2::consts::SIFT_WALK_EAGER;
-pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut nblks = 0u32;
-        sift_f2d_main_nblocks_try(&*wr.rel, &mut nblks)?;
-        wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);
-        if wr.steps > wr.bound {
-            let what = if wr.what.is_null() {
-                "chain"
-            } else {
-                core::ffi::CStr::from_ptr(wr.what).to_str().unwrap_or("chain")
-            };
-            return Err(corrupt_err(format!(
-                "Block {blk}: {what} has more pages than the index has blocks ({}), a link loops back.",
-                wr.bound
-            )));
-        }
-        Ok(())
-    }
 }
 pub unsafe fn sift_mf_write_image(rel: &HostRel, blk: u32, image: *const c_char) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_f2d_mf_write_image_try(rel, blk, image)) };

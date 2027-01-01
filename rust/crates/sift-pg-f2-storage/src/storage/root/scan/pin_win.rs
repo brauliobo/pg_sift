@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub(super) use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;
@@ -50,9 +51,9 @@ pub(super) struct PinPartEntry {
     pub(super) host: *const c_void,
 }
 #[derive(Debug)]
-pub struct PinWin {
+pub struct PinWin<'a> {
     pub(super) cx: *mut sift_abi::HostMemCtx,
-    pub(super) rel: *mut HostRel,
+    pub(super) rel: &'a HostRel,
     pub(super) snap: *mut sift_abi::HostSnap,
     pub(super) scan: *mut c_void,
     pub(super) replay: *const c_void,
@@ -89,7 +90,7 @@ pub(super) use crate::storage::root::scan::prims::{
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     unsafe {
-        let Some(w) = sift_pg_base::guard::take_raw_box(arg.cast::<PinWin>()) else {
+        let Some(w) = sift_pg_base::guard::take_raw_box(arg.cast::<PinWin<'_>>()) else {
             return;
         };
         for p in &w.parts {
@@ -98,16 +99,16 @@ unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn sift_pin_win_new(
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut sift_abi::HostSnap,
     leaves: *const c_int,
     nleaves: c_int,
     nslots: u32,
     part_ok: *const c_void,
     part_arg: *mut c_void,
-) -> *mut PinWin {
+) -> *mut PinWin<'_> {
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
                 let nl = usize::try_from(nleaves).unwrap_or(0);
                 let lsl = opt_slice(leaves, nl);
@@ -164,16 +165,16 @@ pub unsafe extern "C" fn sift_pin_win_new(
     }
 }
 pub unsafe extern "C" fn sift_pin_win_items(w: *const c_void) -> u32 {
-    unsafe { (*w.cast::<PinWin>()).jobs.len() as u32 }
+    unsafe { (*w.cast::<PinWin<'_>>()).jobs.len() as u32 }
 }
 pub unsafe extern "C" fn sift_pin_win_refused(w: *const c_void) -> u32 {
-    unsafe { (*w.cast::<PinWin>()).refused }
+    unsafe { (*w.cast::<PinWin<'_>>()).refused }
 }
 pub unsafe fn sift_pin_win_rows(w: *const c_void) -> u64 {
-    unsafe { (*w.cast::<PinWin>()).rows }
+    unsafe { (*w.cast::<PinWin<'_>>()).rows }
 }
 pub unsafe extern "C" fn sift_pin_win_slot(w: *const c_void, item: u32) -> *const c_void {
-    let wr = unsafe { &*w.cast::<PinWin>() };
+    let wr = unsafe { &*w.cast::<PinWin<'_>>() };
     (&raw const wr.slots[(item % wr.nslots) as usize]).cast()
 }
 pub unsafe fn sift_pin_slot_nrows(sl: *const c_void) -> u32 {
@@ -186,10 +187,10 @@ pub unsafe extern "C" fn sift_pin_memo_new(a: *mut c_void) -> *mut c_void {
     unsafe { crate::storage::root::scan::pin_prims::sift_f2s3_pin_win_memo_new(a.cast()).cast() }
 }
 pub unsafe fn sift_pin_win_serial_head(w: *mut c_void, n: u32) {
-    unsafe { (*w.cast::<PinWin>()).head = n };
+    unsafe { (*w.cast::<PinWin<'_>>()).head = n };
 }
 pub unsafe fn sift_pin_win_track_zone(w: *mut c_void, leaf: c_int) {
-    unsafe { (*w.cast::<PinWin>()).zone_leaf = leaf };
+    unsafe { (*w.cast::<PinWin<'_>>()).zone_leaf = leaf };
 }
 pub unsafe fn sift_pin_win_job_zone(
     w: *const c_void,
@@ -199,7 +200,7 @@ pub unsafe fn sift_pin_win_job_zone(
     has_null: *mut bool,
 ) -> bool {
     unsafe {
-        let wr = &*w.cast::<PinWin>();
+        let wr = &*w.cast::<PinWin<'_>>();
         let j = &wr.jobs[job as usize];
         *min = j.zmin;
         *max = j.zmax;
@@ -209,25 +210,28 @@ pub unsafe fn sift_pin_win_job_zone(
 }
 pub unsafe fn sift_pin_win_zone_range(w: *const c_void, min: *mut i64, max: *mut i64) -> bool {
     unsafe {
-        let wr = &*w.cast::<PinWin>();
+        let wr = &*w.cast::<PinWin<'_>>();
         *min = wr.zmin;
         *max = wr.zmax;
         wr.zones_ok && !wr.jobs.is_empty()
     }
 }
 
-unsafe fn list_granule(
-    w: &mut PinWin,
-    rel: &HostRel,
-    schema: *const sift_abi::handles::SiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    pp: *const c_void,
-    preds: *const c_void,
-    npreds: c_int,
+struct GranulePredicates<'a> {
+    part: &'a sift_abi::handles::PartPreds,
+    preds: *const sift_abi::handles::SiftColPred,
+    count: c_int,
     tids_unneeded: bool,
     host: *const c_void,
+}
+unsafe fn list_granule(
+    w: &mut PinWin<'_>,
+    rel: &HostRel,
+    schema: &sift_abi::handles::SiftColSchema,
+    pin: &mut CSiftF2PartPin,
+    predicates: GranulePredicates<'_>,
     g: u32,
-    decided: *const bool,
+    decided: Option<&[bool]>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut nrows = 0u16;
@@ -239,10 +243,9 @@ unsafe fn list_granule(
             rel,
             schema,
             pin,
-            pp,
+            predicates.part,
             g,
-            w.want.as_ptr(),
-            w.want.len() as c_int,
+            &w.want,
             w.zone_leaf,
             &mut nrows,
             &mut data_len,
@@ -256,36 +259,39 @@ unsafe fn list_granule(
         let mut c_part = ptr::null_mut();
         let mut part_gen = 0u64;
         let mut pp_cf = ptr::null();
+        let host_ptr = predicates.host;
         sift_pg_base::host_result!(sift_f2s3_pin_win_attach_part_try(
             w.cx,
-            schema.cast(),
-            pin,
-            pp.cast(),
-            preds.cast(),
-            npreds,
-            tids_unneeded,
-            host,
+            ptr::from_ref(schema),
+            ptr::from_mut(pin),
+            predicates.part,
+            predicates.preds,
+            predicates.count,
+            predicates.tids_unneeded,
+            host_ptr,
             &mut c_part,
             &mut part_gen,
             &mut pp_cf
         ))?;
         let part_idx = if let Some(last) = w.parts.last()
             && last.pp_cf == pp_cf.cast()
-            && last.host == host
+            && last.host == host_ptr
             && last.part_gen == part_gen
         {
             sift_f2s3_pin_win_release_part(c_part);
             (w.parts.len() - 1) as u32
         } else {
             let idx = w.parts.len() as u32;
-            w.parts.push(PinPartEntry { c_part: c_part.cast(), pin, part_gen, pp_cf: pp_cf.cast(), host });
+            w.parts.push(PinPartEntry {
+                c_part: c_part.cast(),
+                pin: ptr::from_mut(pin),
+                part_gen,
+                pp_cf: pp_cf.cast(),
+                host: host_ptr,
+            });
             idx
         };
-        let dec = if !decided.is_null() && npreds > 0 {
-            opt_slice(decided, npreds.max(0) as usize).to_vec()
-        } else {
-            Vec::new()
-        };
+        let dec = decided.map_or_else(Vec::new, |s| s.to_vec());
         let mut zone_ok = false;
         let mut zmin = 0i64;
         let mut zmax = 0i64;
@@ -313,7 +319,7 @@ unsafe fn list_granule(
     }
 }
 pub unsafe extern "C" fn sift_pin_win_take(
-    w: *mut PinWin,
+    w: *mut PinWin<'_>,
     rel: *mut HostRel,
     s: *mut sift_abi::handles::F2Scan,
     schema: *const sift_abi::handles::SiftColSchema,
@@ -355,18 +361,18 @@ pub unsafe extern "C" fn sift_pin_win_take(
                     if !ok {
                         return Ok(());
                     }
+                    let Some(part) = pp.as_ref() else {
+                        return Ok(());
+                    };
+                    let dec_sl = (!decided.is_null() && npreds > 0).then(|| opt_slice(decided, npreds as usize));
                     if !list_granule(
                         wr,
                         &*rel,
-                        schema.cast(),
-                        pin,
-                        pp.cast(),
-                        preds.cast(),
-                        npreds,
-                        tids_unneeded,
-                        ptr::null(),
+                        &*schema,
+                        &mut *pin,
+                        GranulePredicates { part, preds, count: npreds, tids_unneeded, host: ptr::null() },
                         g,
-                        decided,
+                        dec_sl,
                     )? {
                         return Ok(());
                     }
@@ -380,7 +386,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
     }
 }
 pub unsafe extern "C" fn sift_pin_win_table_preds(
-    w: *mut PinWin,
+    w: *mut PinWin<'_>,
     schema: *const c_void,
     preds: *const c_void,
     npreds: c_int,
@@ -389,7 +395,7 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
         let wr = &mut *w;
         wr.tpreds = preds;
         wr.ntpreds = npreds;
-        pg_rs_call(wr.rel, |eb| {
+        pg_rs_call(wr.rel.as_ptr(), |eb| {
             sift_f2s3_pin_win_table_preds_try(
                 wr.cx,
                 schema.cast(),
@@ -404,7 +410,7 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
     }
 }
 pub unsafe extern "C" fn sift_pin_win_take_table(
-    w: *mut PinWin,
+    w: *mut PinWin<'_>,
     rel: *mut HostRel,
     schema: *const c_void,
     host: *const c_void,
@@ -427,41 +433,25 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let mut pp_buf = [0u8; 256];
-                let mut ok = false;
-                let (last_same, last_cf) =
-                    wr.parts.last().map_or((false, ptr::null()), |p| (p.host == host && p.pin == pin, p.pp_cf));
-                sift_f2s3_pin_win_take_table_try(
-                    wr.cx,
+                let reuse = wr.parts.last().filter(|p| p.host == host && p.pin == pin);
+                let ok = sift_f2s3_pin_win_take_table_try(
+                    McxtRef::from_raw(wr.cx),
                     &*rel,
-                    schema.cast(),
-                    host,
-                    pin,
+                    &*schema.cast(),
+                    &*pin,
                     g,
-                    wr.tpreds,
-                    wr.ntpreds,
-                    wr.tcf,
-                    wr.tcf_ok,
-                    last_same,
-                    last_cf,
-                    pp_buf.as_mut_ptr().cast(),
-                    &mut ok,
+                    wr,
+                    reuse,
+                    &mut pp_buf,
                 )?;
-                let (wr_tpreds, wr_ntpreds) = (wr.tpreds, wr.ntpreds);
-                if !ok
-                    || !list_granule(
-                        wr,
-                        &*rel,
-                        schema.cast(),
-                        pin,
-                        pp_buf.as_ptr().cast(),
-                        wr_tpreds,
-                        wr_ntpreds,
-                        false,
-                        host,
-                        g,
-                        ptr::null(),
-                    )?
-                {
+                let predicates = GranulePredicates {
+                    part: &*pp_buf.as_ptr().cast(),
+                    preds: wr.tpreds.cast(),
+                    count: wr.ntpreds,
+                    tids_unneeded: false,
+                    host,
+                };
+                if !ok || !list_granule(wr, &*rel, &*schema.cast(), &mut *pin, predicates, g, None)? {
                     return Ok(());
                 }
                 wr.replay = replay;
@@ -474,34 +464,35 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32) -> bool {
+pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin<'_>, item: u32, jobno: u32) -> bool {
     unsafe {
         let wr = &mut *w;
         if (jobno as usize) >= wr.jobs.len() {
             return false;
         }
-        pg_rs_call_out(wr.rel, false, |out, eb| {
+        pg_rs_call_out(wr.rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
                 let job = &wr.jobs[jobno as usize];
                 let pt = &wr.parts[job.part as usize];
                 let sl_idx = (item % wr.nslots) as usize;
-                let need = sift_f2s3_pin_win_gran_len(pt.pin, job.granule);
+                let need = sift_f2s3_pin_win_gran_len(&*pt.pin, job.granule);
                 let new_cap = if wr.slots[sl_idx].slab_cap < need {
                     sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(wr.slots[sl_idx].slab_cap, need)
                 } else {
                     0
                 };
-                let dec_ptr = if job.decided.is_empty() { ptr::null() } else { job.decided.as_ptr() };
+                if pt.c_part.is_null() {
+                    return Ok(());
+                };
                 sift_f2s3_pin_win_feed_try(
-                    wr.cx,
-                    &*wr.rel,
-                    wr.snap,
-                    pt.c_part,
+                    McxtRef::from_raw(wr.cx),
+                    wr.rel,
+                    wr.snap.as_ref(),
+                    pt,
                     job.granule,
                     jobno,
-                    wr.want.as_ptr(),
-                    wr.want.len() as c_int,
-                    dec_ptr,
+                    &wr.want,
+                    &job.decided,
                     &mut wr.slots[sl_idx],
                     new_cap,
                 )?;
@@ -512,7 +503,7 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pin_win_release(_w: *mut PinWin, _item: u32) {}
+pub unsafe extern "C" fn sift_pin_win_release(_w: *mut PinWin<'_>, _item: u32) {}
 pub use super::pin_slot::*;
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_7_pin_win: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

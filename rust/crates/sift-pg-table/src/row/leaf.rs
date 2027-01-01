@@ -238,7 +238,7 @@ fn locate_checked_rs(
     unsafe {
         let store = store_open_impl(rel)?;
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
-        let ok = sift_f2_locate_checked(rel, store, tid, (cb as *const u8).cast(), arg, &mut loc, ptr::null_mut());
+        let ok = sift_f2_locate_checked(&*rel, store, tid, (cb as *const u8).cast(), arg, &mut loc, ptr::null_mut());
         Ok((ok, loc))
     }
 }
@@ -370,7 +370,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             }
         }
         11 => {
-            io.u32_0 = unsafe { sift_f2_manifest_meta(io.p0.cast()).npartitions };
+            io.u32_0 = unsafe { sift_f2_manifest_meta(&*io.p0.cast()).npartitions };
         }
         12 => {
             io.b0 = crate::f2::pg::removable(io.p0.cast(), io.u32_0)?;

@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf};
 pub use crate::pg::externs::sift_r3_host_read_next_fxid;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::{hash_bytes, hash_bytes_seeded};
-use sift_pg_base::pg::RelFields as _;
 #[inline]
 pub fn sift_f2d_read_next_fxid() -> u64 {
     sift_pg_base::pg::xact::next_full_xid()
@@ -232,11 +231,6 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
     base: *const HostPendingIndex,
 ) -> *mut HostPendingIndex {
     unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast()).cast() }
-}
-#[inline]
-pub fn sift_f2d_main_nblocks_try(rel: &HostRel, out_n: &mut u32) -> Result<(), sift_host::SiftError> {
-    *out_n = rel.blocks()?;
-    Ok(())
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 pub use sift_pg_base::string_info::len as sift_f2d_strinfo_len;

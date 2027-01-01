@@ -36,7 +36,7 @@ pub(crate) fn ensure_granule_dir_impl(
     }
 }
 pub(crate) fn empty_preagg_gran(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     pp: *const CPreaggPart,
     cx: *mut sift_abi::HostMemCtx,
     granule: u32,
@@ -45,7 +45,7 @@ pub(crate) fn empty_preagg_gran(
         ncells: 0,
         granule,
         cells: ptr::null_mut(),
-        rel,
+        rel: rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr),
         pp,
         cx,
         dist: SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 },

@@ -24,18 +24,18 @@ pub unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatu
     (unsafe { crate::f2::storage::compact::runner::vac::pg_leaves::sift_f2_pg_check_interrupts_try(err) }) as SiftStatus
 }
 #[derive(Debug)]
-pub struct VacReadGuard {
-    rel: *mut HostRel,
+pub struct VacReadGuard<'a> {
+    rel: &'a HostRel,
 }
-impl VacReadGuard {
-    pub unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
-        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel)) }?;
+impl<'a> VacReadGuard<'a> {
+    pub unsafe fn begin(rel: &'a HostRel) -> Result<Self, SiftError> {
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr())) }?;
         Ok(Self { rel })
     }
 }
-impl Drop for VacReadGuard {
+impl Drop for VacReadGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_horizon_vacuum_read_end(self.rel) };
+        unsafe { sift_horizon_vacuum_read_end(self.rel.as_ptr()) };
     }
 }
 pub unsafe fn mf_read_parts(

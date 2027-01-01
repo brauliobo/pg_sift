@@ -106,22 +106,22 @@ pub fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn tier_op_manifest_refs(a: &mut CTierPgOp) -> Result<(), SiftError> {
+pub unsafe fn tier_op_manifest_refs(rel: &HostRel, a: &mut CTierPgOp) -> Result<(), SiftError> {
     let ap: *mut CTierPgOp = a;
     unsafe {
         pg_try(move || {
             let a = &mut *ap;
-            let meta = sift_col_meta_read(a.rel);
+            let meta = sift_col_meta_read(rel.as_ptr());
             a.u0 = u64::from(meta.ntier_parts);
             a.u1 = meta.tier_dir_gen;
             a.u2 = meta.common.ro_compat_flags;
             a.i0 = meta.common.compat_flags as i64;
             if a.n0 == 1 {
-                a.p0 = crate::f2::manifest::mf::rt_parts::sift_manifest_read_tier(&*a.rel, &meta, &mut a.n1).cast();
+                a.p0 = crate::f2::manifest::mf::rt_parts::sift_manifest_read_tier(rel, &meta, &mut a.n1).cast();
             } else if a.n0 == 2 {
                 a.u0 = a.i1 as u64;
                 a.b0 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier(
-                    &*a.rel,
+                    rel,
                     &meta,
                     a.u0,
                     a.p0.cast(),
@@ -129,7 +129,7 @@ pub fn tier_op_manifest_refs(a: &mut CTierPgOp) -> Result<(), SiftError> {
                 );
             } else if a.n0 == 3 {
                 a.n1 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier_batch(
-                    &*a.rel,
+                    rel,
                     &meta,
                     a.p0.cast(),
                     a.n1,
@@ -172,9 +172,9 @@ pub unsafe fn sift_tier_policy_of(rel: &HostRel, out: &mut CSiftTierPolicy) -> b
         policy_row_by_relid(info.u0 as u32, &mut *out)
     })
 }
-pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) -> bool {
-    run_pg_out(rel, false, || {
-        let mut op = CTierPgOp { rel, p0: out.cast(), ..Default::default() };
+pub unsafe fn sift_ttl_policy_of(rel: &HostRel, out: *mut CSiftTtlPolicy) -> bool {
+    run_pg_out(rel.as_ptr(), false, || {
+        let mut op = CTierPgOp { rel: rel.as_ptr(), p0: out.cast(), ..Default::default() };
         tier_op_c(2, &mut op)?;
         Ok(op.b1)
     })
@@ -188,8 +188,8 @@ pub fn rel_refs_header(rel: &HostRel) -> Result<(u32, u32, u32, usize, u64), Sif
     let mut ri = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
     unsafe { sift_tier_pg_info(1, &mut ri) };
     let (spc, db, rnum) = ((ri.u2 >> 32) as u32, ri.u2 as u32, ri.u1 as u32);
-    let mut mo = CTierPgOp { rel: rel.as_ptr(), n0: 0, ..Default::default() };
-    tier_op_manifest_refs(&mut mo)?;
+    let mut mo = CTierPgOp::default();
+    unsafe { tier_op_manifest_refs(rel, &mut mo) }?;
     Ok((spc, db, rnum, mo.u0 as usize, mo.u1))
 }
 pub unsafe fn tier_refs_impl(rel: &HostRel, n_out: *mut c_int) -> Result<*const SiftTierPartRefC, SiftError> {
@@ -203,8 +203,8 @@ pub unsafe fn tier_refs_impl(rel: &HostRel, n_out: *mut c_int) -> Result<*const 
         if !hit.is_null() {
             return Ok(hit);
         }
-        let mut ro = CTierPgOp { rel: rel.as_ptr(), n0: 1, ..Default::default() };
-        tier_op_manifest_refs(&mut ro)?;
+        let mut ro = CTierPgOp { n0: 1, ..Default::default() };
+        tier_op_manifest_refs(rel, &mut ro)?;
         let got_n = ro.n1.max(0) as usize;
         *n_out = ro.n1;
         let slice = {
@@ -236,15 +236,9 @@ pub unsafe extern "C" fn sift_tier_ref_find(rel: *mut HostRel, part_gen: u64, ou
                 }
                 return Ok(f_arr[0]);
             }
-            let mut fo = CTierPgOp {
-                rel,
-                n0: 2,
-                i1: part_gen as i64,
-                p0: out.cast(),
-                p1: ptr::null_mut(),
-                ..Default::default()
-            };
-            tier_op_manifest_refs(&mut fo)?;
+            let mut fo =
+                CTierPgOp { n0: 2, i1: part_gen as i64, p0: out.cast(), p1: ptr::null_mut(), ..Default::default() };
+            tier_op_manifest_refs(&*rel, &mut fo)?;
             Ok(fo.b0)
         })
     }
@@ -276,7 +270,6 @@ pub unsafe fn sift_tier_ref_find_batch(
                 return Ok(nf as i32);
             }
             let mut fo = CTierPgOp {
-                rel: rel.as_ptr(),
                 n0: 3,
                 p0: crate::host::input_ptr(part_gens),
                 n1: n,
@@ -284,23 +277,23 @@ pub unsafe fn sift_tier_ref_find_batch(
                 p2: found.cast(),
                 ..Default::default()
             };
-            tier_op_manifest_refs(&mut fo)?;
+            tier_op_manifest_refs(rel, &mut fo)?;
             Ok(fo.n1)
         })
     }
 }
-pub unsafe fn sift_tier_time_slot(rel: *mut HostRel, store: *const CSiftF2Store, col: *const c_char) -> c_int {
+pub unsafe fn sift_tier_time_slot(rel: Option<&HostRel>, store: *const CSiftF2Store, col: *const c_char) -> c_int {
     unsafe {
-        if rel.is_null() || store.is_null() || col.is_null() {
+        let (Some(rel), Some(st)) = (rel, store.as_ref()) else { return -1 };
+        if col.is_null() {
             return -1;
         }
-        let st = &*store;
         let want = sift_pg_base::cstr::cstr_bytes(col);
         for s in 0..2usize {
             let leaf = st.spec.time_cols[s] - 1;
             let attno = if leaf >= 0 { *st.leaf_attno.add(leaf as usize) } else { 0 };
             if attno > 0 {
-                let mut op = CTierPgOp { rel, n0: c_int::from(attno), ..Default::default() };
+                let mut op = CTierPgOp { rel: rel.as_ptr(), n0: c_int::from(attno), ..Default::default() };
                 sift_tier_pg_info(2, &mut op);
                 if !op.s0.is_null() && CStr::from_ptr(op.s0).to_bytes() == want {
                     return s as i32;

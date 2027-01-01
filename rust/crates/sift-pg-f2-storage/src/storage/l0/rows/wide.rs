@@ -29,8 +29,8 @@ type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mu
 ///
 /// # Safety
 /// `rel` is an open relation of this extension; its store stays open as long as it does.
-pub unsafe fn host_of<'a>(rel: *mut HostRel) -> Result<(*mut CSiftF2Store, &'a CSiftF2HostOps), SiftError> {
-    let store = store_open_impl(rel)?.cast::<CSiftF2Store>();
+pub unsafe fn host_of(rel: &HostRel) -> Result<(*mut CSiftF2Store, &CSiftF2HostOps), SiftError> {
+    let store = store_open_impl(rel.as_ptr())?.cast::<CSiftF2Store>();
     // SAFETY: an open store has a table of functions, which is static.
     Ok((store, unsafe { &*(*store).host }))
 }
@@ -48,11 +48,11 @@ pub fn has_wide_of(rows: &Rows, sub: u32) -> bool {
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn spill_wide(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftError> {
+pub unsafe fn spill_wide(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
         let (_, host) = host_of(rel)?;
-        if host.host_kind == SIFT_F2_HOST_TABLE { spill_wide_values(&*rel, rows) } else { Ok(()) }
+        if host.host_kind == SIFT_F2_HOST_TABLE { spill_wide_values(rel, rows) } else { Ok(()) }
     }
 }
 
@@ -61,14 +61,14 @@ pub unsafe fn spill_wide(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftE
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn release_wide(rel: *mut HostRel, rows: &mut Rows, is_dead: impl Fn(&Rows, usize) -> bool) {
+pub unsafe fn release_wide(rel: &HostRel, rows: &mut Rows, is_dead: impl Fn(&Rows, usize) -> bool) {
     if !rows.payloads_of(SIFT_COLTAG_WIDE_BLOB).any(|(row, _)| is_dead(rows, row)) {
         return;
     }
     // SAFETY: the caller promises it.
     unsafe {
         if release_pages(rel, rows, &is_dead).is_err() {
-            note_orphans(&*rel);
+            note_orphans(rel);
         }
     }
     for row in 0..rows.len() {
@@ -78,17 +78,13 @@ pub unsafe fn release_wide(rel: *mut HostRel, rows: &mut Rows, is_dead: impl Fn(
     }
 }
 
-unsafe fn release_pages(
-    rel: *mut HostRel,
-    rows: &Rows,
-    is_dead: impl Fn(&Rows, usize) -> bool,
-) -> Result<(), SiftError> {
+unsafe fn release_pages(rel: &HostRel, rows: &Rows, is_dead: impl Fn(&Rows, usize) -> bool) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
         let Some(release) = host_of(rel)?.1.release_wide_ref else {
             return Ok(());
         };
-        rt_release::release(&*rel, &extents_of(rel, release, rows, is_dead)?, 0)
+        rt_release::release(rel, &extents_of(rel, release, rows, is_dead)?, 0)
     }
 }
 
@@ -97,7 +93,7 @@ unsafe fn release_pages(
 /// # Safety
 /// `rel` must be open, and `release` the function of its access method.
 unsafe fn extents_of(
-    rel: *mut HostRel,
+    rel: &HostRel,
     release: ReleaseWideRef,
     rows: &Rows,
     is_of: impl Fn(&Rows, usize) -> bool,
@@ -109,7 +105,7 @@ unsafe fn extents_of(
         let found = rows
             .payloads_of(SIFT_COLTAG_WIDE_BLOB)
             .filter(|&(row, _)| is_of(rows, row))
-            .try_for_each(|(_, value)| guard(|| release(rel, value.as_ptr().cast(), value.len() as u32, to)));
+            .try_for_each(|(_, value)| guard(|| release(rel.as_ptr(), value.as_ptr().cast(), value.len() as u32, to)));
         let list = opt_slice(extents.ext, extents.n.max(0) as usize).to_vec();
         if !extents.ext.is_null() {
             sift_host_free(extents.ext);
@@ -124,15 +120,14 @@ unsafe fn extents_of(
 /// # Safety
 /// As for [`host_of`].
 pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Result<Vec<CSiftExtent>, SiftError> {
-    let host_rel = ptr::from_ref(rel).cast_mut();
     // SAFETY: the caller promises it.
     unsafe {
-        let (store, host) = host_of(host_rel)?;
+        let (store, host) = host_of(rel)?;
         let (Some(_), Some(release)) = (host.reclaim_dead_blobs, host.release_wide_ref) else {
             return Ok(Vec::new());
         };
         let (spec, mut rows) = (&(*store).spec, new_rows(&(*store).spec)?);
         read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
-        extents_of(host_rel, release, &rows, |_, _| true)
+        extents_of(rel, release, &rows, |_, _| true)
     }
 }

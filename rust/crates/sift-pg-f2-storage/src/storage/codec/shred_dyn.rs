@@ -21,7 +21,7 @@ pub struct CSiftDynValue {
     pub s: *const c_char,
     pub slen: u32,
 }
-struct RsDynBuilder {
+pub(crate) struct RsDynBuilder {
     inner: Option<DynBuilder>,
 }
 pub(crate) struct RsDynPart {
@@ -73,75 +73,22 @@ pub unsafe fn sift_rs_dyn_builder_drop(b: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<RsDynBuilder>()) };
 }
 #[inline]
-unsafe fn builder_mut<'a>(b: *mut RsDynBuilder) -> Option<&'a mut DynBuilder> {
-    if b.is_null() {
-        return None;
-    }
-    unsafe { (*b.cast::<RsDynBuilder>()).inner.as_mut() }
+pub(crate) fn builder_mut(builder: Option<&mut RsDynBuilder>) -> Option<&mut DynBuilder> {
+    builder?.inner.as_mut()
 }
 pub unsafe fn sift_rs_dyn_builder_begin_row(b: *mut c_void) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
+    if let Some(bld) = unsafe { builder_mut(b.cast::<RsDynBuilder>().as_mut()) } {
         bld.begin_row();
     }
 }
 pub unsafe fn sift_rs_dyn_builder_end_row(b: *mut c_void) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
+    if let Some(bld) = unsafe { builder_mut(b.cast::<RsDynBuilder>().as_mut()) } {
         bld.end_row();
     }
 }
 #[inline]
-unsafe fn slice_bytes<'a>(p: *const c_char, len: u32) -> &'a [u8] {
+pub(crate) unsafe fn slice_bytes<'a>(p: *const c_char, len: u32) -> &'a [u8] {
     unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
-        bld.put_null(unsafe { slice_bytes(key, klen) });
-    }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_bool(b: *mut c_void, key: *const c_char, klen: u32, v: bool) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
-        bld.put_bool(unsafe { slice_bytes(key, klen) }, v);
-    }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_i64(b: *mut c_void, key: *const c_char, klen: u32, v: i64) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
-        bld.put_i64(unsafe { slice_bytes(key, klen) }, v);
-    }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_f64(b: *mut c_void, key: *const c_char, klen: u32, v: f64) {
-    if let Some(bld) = unsafe { builder_mut(b.cast()) } {
-        bld.put_f64(unsafe { slice_bytes(key, klen) }, v);
-    }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_str(
-    b: *mut c_void,
-    key: *const c_char,
-    klen: u32,
-    s: *const c_char,
-    slen: u32,
-) {
-    unsafe {
-        if let Some(bld) = builder_mut(b.cast()) {
-            bld.put_str(slice_bytes(key, klen), slice_bytes(s, slen));
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_dyn_builder_put_raw_json(
-    b: *mut c_void,
-    key: *const c_char,
-    klen: u32,
-    tag: c_int,
-    raw: *const c_char,
-    rlen: u32,
-) {
-    unsafe {
-        let Some(t) = u8::try_from(tag).ok().and_then(DynTypeTag::from_u8) else {
-            return;
-        };
-        if let Some(bld) = builder_mut(b.cast()) {
-            bld.put_raw_json(slice_bytes(key, klen), t, slice_bytes(raw, rlen));
-        }
-    }
 }
 pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     b: *mut c_void,
@@ -149,7 +96,7 @@ pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     jb_len: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bld = builder_mut(b.cast())
+        let bld = builder_mut(b.cast::<RsDynBuilder>().as_mut())
             .ok_or_else(|| SiftError::invalid("sift_dyn_builder_add_jsonb: null or finished builder"))?;
         if jb_bytes.is_null() || jb_len == 0 {
             bld.add_jsonb(None)?;
@@ -181,11 +128,8 @@ pub unsafe fn sift_rs_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
     }
     CSiftDynStats::from(unsafe { &*p.cast::<RsDynPart>() }.inner.stats())
 }
-pub(crate) unsafe fn sift_rs_dyn_part_attno(p: *const RsDynPart) -> i16 {
-    if p.is_null() {
-        return 0;
-    }
-    unsafe { &*p.cast::<RsDynPart>() }.inner.attno()
+pub(crate) fn sift_rs_dyn_part_attno(p: Option<&RsDynPart>) -> i16 {
+    p.map_or(0, |part| part.inner.attno())
 }
 pub unsafe fn sift_rs_dyn_find_subcol(p: *const c_void, key: *const c_char, klen: u32) -> c_int {
     unsafe {
@@ -197,11 +141,11 @@ pub unsafe fn sift_rs_dyn_find_subcol(p: *const c_void, key: *const c_char, klen
         part.inner.find_subcol(k).map_or(-1, |idx| idx as i32)
     }
 }
-pub(crate) unsafe fn sift_rs_dyn_subcol_type_mask(p: *const RsDynPart, subcol: c_int) -> u16 {
-    if p.is_null() || subcol < 0 {
-        return 0;
+pub(crate) fn sift_rs_dyn_subcol_type_mask(p: Option<&RsDynPart>, subcol: c_int) -> u16 {
+    match (p, usize::try_from(subcol)) {
+        (Some(part), Ok(index)) => part.inner.subcol_type_mask(index),
+        _ => 0,
     }
-    unsafe { &*p.cast::<RsDynPart>() }.inner.subcol_type_mask(subcol as usize)
 }
 pub unsafe fn sift_rs_dyn_subcol_zone(p: *const c_void, subcol: c_int, g: u32) -> *const CSiftDynZone {
     if p.is_null() || subcol < 0 {
@@ -242,53 +186,37 @@ pub unsafe extern "C" fn sift_dyn_skip_may_match_str(z: *const CSiftDynZone, s: 
         (zone.bloom & bits) == bits
     }
 }
-pub(crate) unsafe fn sift_rs_dyn_get_value(
-    p: *const RsDynPart,
-    row: u32,
-    key: *const c_char,
-    klen: u32,
-    out: *mut CSiftDynValue,
-) -> bool {
-    unsafe {
-        if p.is_null() || out.is_null() {
-            return false;
+pub(crate) fn sift_rs_dyn_get_value(part: &RsDynPart, row: u32, key: &[u8]) -> Option<CSiftDynValue> {
+    let val = part.inner.get_value(row, key)?;
+    let mut cv = CSiftDynValue { tag: 0, b: false, i: 0, f: 0.0, s: ptr::null(), slen: 0 };
+    match val {
+        DynValue::Null => {
+            cv.tag = DynTypeTag::Null as i32;
         }
-        let part = &*p.cast::<RsDynPart>();
-        let k = slice_bytes(key, klen);
-        let Some(val) = part.inner.get_value(row, k) else {
-            return false;
-        };
-        let mut cv = CSiftDynValue { tag: 0, b: false, i: 0, f: 0.0, s: ptr::null(), slen: 0 };
-        match val {
-            DynValue::Null => {
-                cv.tag = DynTypeTag::Null as i32;
-            }
-            DynValue::Bool(b) => {
-                cv.tag = DynTypeTag::Bool as i32;
-                cv.b = b;
-            }
-            DynValue::Int64(i) => {
-                cv.tag = DynTypeTag::Int64 as i32;
-                cv.i = i;
-            }
-            DynValue::Float64(f) => {
-                cv.tag = DynTypeTag::Float64 as i32;
-                cv.f = f;
-            }
-            DynValue::String(s) | DynValue::Array(s) | DynValue::Object(s) | DynValue::Blob(s) => {
-                cv.tag = match val {
-                    DynValue::String(_) => DynTypeTag::String,
-                    DynValue::Array(_) => DynTypeTag::Array,
-                    DynValue::Object(_) => DynTypeTag::Object,
-                    _ => DynTypeTag::Blob,
-                } as i32;
-                cv.s = s.as_ptr().cast::<c_char>();
-                cv.slen = s.len() as u32;
-            }
+        DynValue::Bool(b) => {
+            cv.tag = DynTypeTag::Bool as i32;
+            cv.b = b;
         }
-        ptr::write(out, cv);
-        true
+        DynValue::Int64(i) => {
+            cv.tag = DynTypeTag::Int64 as i32;
+            cv.i = i;
+        }
+        DynValue::Float64(f) => {
+            cv.tag = DynTypeTag::Float64 as i32;
+            cv.f = f;
+        }
+        DynValue::String(s) | DynValue::Array(s) | DynValue::Object(s) | DynValue::Blob(s) => {
+            cv.tag = match val {
+                DynValue::String(_) => DynTypeTag::String,
+                DynValue::Array(_) => DynTypeTag::Array,
+                DynValue::Object(_) => DynTypeTag::Object,
+                _ => DynTypeTag::Blob,
+            } as i32;
+            cv.s = s.as_ptr().cast::<c_char>();
+            cv.slen = s.len() as u32;
+        }
     }
+    Some(cv)
 }
 pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
     p: *const c_void,

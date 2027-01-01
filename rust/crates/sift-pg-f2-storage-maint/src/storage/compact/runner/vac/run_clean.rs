@@ -373,7 +373,7 @@ pub unsafe fn sift_compact_foreground(
             let part_id = init_ref.part_id;
             let key_lo = init_ref.key_lo.as_ptr();
             let _part_lock = PartLock::Compact.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
-            let _vac = VacReadGuard::begin(rel)?;
+            let _vac = VacReadGuard::begin(&*rel)?;
             let mut step = SIFT_MSTEP_DONE;
             if !cd_written.is_null() {
                 let mut step_out = step;

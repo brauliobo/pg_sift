@@ -173,18 +173,26 @@ pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[cfg(feature = "host-pg")]
 pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     part: *const sift_pg_col::host::types::CSiftPart,
     f: F,
 ) {
     unsafe {
         let corrupt = |st, eb: &SiftErrBuf| {
-            if st == SiftStatus::ErrCorruptIndex && !eb.has_report() && !rel.is_null() && !part.is_null() {
+            if st == SiftStatus::ErrCorruptIndex
+                && !eb.has_report()
+                && !part.is_null()
+                && let Some(rel) = rel
+            {
                 let pgen = (*part.cast::<crate::host::CPart>()).hdr().part_gen;
-                sift_host_derived_seg_corrupt(rel, pgen, SiftError::damage_of(eb).msg.as_ptr().cast());
+                sift_host_derived_seg_corrupt(rel.as_ptr(), pgen, SiftError::damage_of(eb).msg.as_ptr().cast());
             }
         };
-        sift_pg_base::pg::frame::pg_rs_call_or(rel, f, corrupt);
+        sift_pg_base::pg::frame::pg_rs_call_or(
+            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
+            f,
+            corrupt,
+        );
     }
 }
 #[cfg(feature = "host-pg")]
@@ -222,12 +230,12 @@ pub(crate) unsafe fn part_open_desc<P>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_read_section<T>(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
 ) -> *mut T {
-    unsafe { crate::f2::storage::part::base::api::sift_part_read_section(rel, part, tag, len_out).cast() }
+    unsafe { crate::f2::storage::part::base::api::sift_part_read_section(rel.as_ptr(), part, tag, len_out).cast() }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) use crate::f2::storage::part::base::api::sift_part_read_section_bytes as part_read_section_bytes;
@@ -247,12 +255,12 @@ pub(crate) unsafe fn part_write(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn dv_read(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const crate::f2::storage::abi::SiftPartDesc,
     pid: u32,
     grows: *const u16,
 ) -> *mut c_void {
-    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), pid, grows).cast() }
+    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_read(rel.as_ptr(), desc.cast(), pid, grows).cast() }
 }
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::MAX_ALLOC_SIZE;

@@ -1,17 +1,17 @@
+use super::HostCallback;
 use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::storage::root::scan::prims::{
     sift_f2s3_par_morsel_begin_try, sift_f2s3_par_morsel_run_try, sift_f2s3_par_morsel_set_cdview,
-    sift_f2s3_par_morsel_set_tids_unneeded, sift_f2s3_par_morsel_set_view, sift_f2s3_par_plan_build_try,
-    sift_f2s3_par_plan_stream_try, sift_f2s3_par_stream_fixed, sift_f2s3_par_stream_parts_try,
-    sift_f2s3_par_stream_ref_try, sift_f2s3_par_visit_window,
+    sift_f2s3_par_morsel_set_tids_unneeded, sift_f2s3_par_plan_build_try, sift_f2s3_par_plan_stream_try,
+    sift_f2s3_par_stream_fixed, sift_f2s3_par_stream_parts_try, sift_f2s3_par_stream_ref_try,
+    sift_f2s3_par_visit_window,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::handles::{SiftParPartRef, SiftParPlan, SiftPendDelIndex, SiftPlanStream};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -24,35 +24,24 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
     }
 }
 pub unsafe fn sift_f2_stream_ref(stream: *mut SiftPlanStream, r: *const SiftParPartRef) {
-    unsafe { sift_pg_base::pg::frame::global::result(|| sift_f2s3_par_stream_ref_try(stream.cast(), r.cast())) };
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| sift_f2s3_par_stream_ref_try(&mut *stream.cast(), &*r.cast()))
+    };
 }
 
-pub unsafe fn sift_f2_stream_parts_matching(
+unsafe fn stream_parts(
     rel: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&HostSnap>,
     bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    match_fn: *const c_void,
-    visit: *const c_void,
-    state: *mut c_void,
+    emit: HostCallback,
+    visit: HostCallback,
 ) -> usize {
     let min_bytes = sift_f2_plan_window();
     unsafe {
         pg_rs_call_out(rel.as_ptr(), 0usize, |out, eb| {
             run_ffi(eb, || {
-                sift_f2s3_par_stream_parts_try(
-                    rel.as_ptr(),
-                    snap,
-                    bytes,
-                    min_bytes,
-                    emit,
-                    arg,
-                    match_fn,
-                    visit,
-                    state,
-                    out,
-                )
+                *out = sift_f2s3_par_stream_parts_try(rel, snap, bytes, min_bytes, emit, visit)?;
+                Ok(())
             })
         })
     }
@@ -66,11 +55,13 @@ pub unsafe fn sift_f2_stream_parts(
     visit: *const c_void,
     state: *mut c_void,
 ) -> usize {
-    unsafe { sift_f2_stream_parts_matching(rel, snap, bytes, emit, arg, ptr::null(), visit, state) }
+    unsafe {
+        stream_parts(rel, snap.as_ref(), bytes, HostCallback::from_raw(emit, arg), HostCallback::from_raw(visit, state))
+    }
 }
 pub unsafe extern "C" fn sift_f2_par_plan_build(scan: *mut sift_abi::HostIndexScan, out: *mut SiftParPlan) {
     let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags);
-    unsafe { pg_global::result(|| sift_f2s3_par_plan_build_try(&*scan, out.cast())) };
+    unsafe { pg_global::result(|| sift_f2s3_par_plan_build_try(&*scan, &mut *out.cast())) };
 }
 pub unsafe extern "C" fn sift_f2_par_plan_stream(
     scan: *mut sift_abi::HostIndexScan,
@@ -78,7 +69,12 @@ pub unsafe extern "C" fn sift_f2_par_plan_stream(
     emit: *const c_void,
     arg: *mut c_void,
 ) -> usize {
-    unsafe { pg_global::result_out(0usize, |out| sift_f2s3_par_plan_stream_try(&*scan, bytes, emit, arg, out)) }
+    unsafe {
+        pg_global::result_out(0usize, |out| {
+            *out = sift_f2s3_par_plan_stream_try(&*scan, bytes, HostCallback::from_raw(emit, arg))?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_f2_scan_morsel_begin(
     scan: *mut sift_abi::HostIndexScan,
@@ -89,20 +85,21 @@ pub unsafe fn sift_f2_scan_morsel_begin(
     staged: *const SiftPendDelIndex,
 ) {
     unsafe {
-        pg_global::result(|| sift_f2s3_par_morsel_begin_try(&*scan, sink, arg, leaves, nleaves, staged.cast()));
+        let leaf_sl = crate::guard::opt_slice(leaves, nleaves.max(0) as usize);
+        pg_global::result(|| {
+            sift_f2s3_par_morsel_begin_try(&*scan, HostCallback::from_raw(sink, arg), leaf_sl, staged.as_ref())
+        });
     }
 }
-pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view: *const u64) {
-    unsafe { sift_f2s3_par_morsel_set_view(scan.as_ptr().cast(), view) };
-}
+pub use super::morsel::sift_f2_scan_morsel_set_view;
 pub unsafe fn sift_f2_scan_morsel_set_cdview(scan: &sift_abi::HostIndexScan, read_fn: *const c_void, arg: *mut c_void) {
-    unsafe { sift_f2s3_par_morsel_set_cdview(scan, read_fn, arg) };
+    unsafe { sift_f2s3_par_morsel_set_cdview(scan, HostCallback::from_raw(read_fn, arg)) };
 }
 pub unsafe fn sift_f2_scan_morsel_set_tids_unneeded(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
     unsafe { sift_f2s3_par_morsel_set_tids_unneeded(scan, tids_unneeded) };
 }
 pub unsafe fn sift_f2_scan_morsel(scan: *mut sift_abi::HostIndexScan, r: *const SiftParPartRef, first: u32, n: u32) {
     unsafe {
-        pg_global::result(|| sift_f2s3_par_morsel_run_try(&*scan, r.cast(), first, n));
+        pg_global::result(|| sift_f2s3_par_morsel_run_try(&*scan, &*r.cast(), first, n));
     }
 }

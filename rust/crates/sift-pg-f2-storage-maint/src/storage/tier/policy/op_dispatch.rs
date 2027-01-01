@@ -97,7 +97,7 @@ pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftE
                 a.b0 = pg_try(move || crate::host::sift_tbl_check_publication(rel))?;
                 Ok(())
             }
-            9 => super::tier_op_manifest_refs(a),
+            9 => super::tier_op_manifest_refs(&*a.rel, a),
             _ => dispatch_tier_op_rs(op, a),
         }
     }

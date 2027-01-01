@@ -293,7 +293,7 @@ pub(super) fn gran_read_stored(
             return Err(corrupt("a granule number"));
         }
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        *out = empty_preagg_gran(rel.as_ptr(), pp as *const _, cur_cx.cast(), g);
+        *out = empty_preagg_gran(Some(rel), pp as *const _, cur_cx.cast(), g);
         ensure_granule_dir_impl(rel, pp, cd, r)?;
         let (from, to) = gran_wire_range(cd, layout, r.dir, g);
         let wlen = to.saturating_sub(from);

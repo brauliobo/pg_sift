@@ -204,7 +204,8 @@ unsafe fn write_spilled(
                     return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
                 }
             }
-            let append = |rows: &mut Rows, stored: &mut usize| slab_append(rel, range, rows, bounds, stored);
+            let append =
+                |rows: &mut Rows, stored: &mut usize| slab_append(rel, range, rows, input.spec, bounds, stored);
             let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written::as_slab(done));
@@ -225,7 +226,7 @@ unsafe fn write_values(
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        spill_wide(rel.as_ptr(), rows)?;
+        spill_wide(rel, rows)?;
         write_spilled(rel, input, to, rows, run)
     }
 }
@@ -248,7 +249,8 @@ unsafe fn write_refs(
             }
         }
         let flush_cold = !input.bulk;
-        let append = |_: &mut Rows, stored: &mut usize| append_refs(rel, range, &refs, bounds, flush_cold, stored);
+        let append =
+            |_: &mut Rows, stored: &mut usize| append_refs(rel, range, &refs, bounds, input.spec, flush_cold, stored);
         Ok(Written::as_slab(store(rel, rows, false, append)?))
     }
 }
@@ -293,7 +295,7 @@ unsafe fn write_values_of_refs(
                 staged.forget(at, next, rows.tids())?;
             }
             if !matches!(&written, Ok(written) if written.done != SIFT_L0_MOVED) {
-                release_wide(rel.as_ptr(), &mut rows, |_, _| true);
+                release_wide(rel, &mut rows, |_, _| true);
             }
             let written = written?;
             if written.done == SIFT_L0_MOVED {
@@ -455,7 +457,7 @@ pub(super) unsafe fn give_back(rel: &HostRel, st: &mut CTxnStage) {
         let running = pg::GetCurrentSubTransactionId();
         for at in 0..st.rows.parts().len() {
             let rows = &mut st.rows.part_mut(at).rows;
-            release_wide(rel.as_ptr(), rows, |rows, row| rows.subxids()[row] == running);
+            release_wide(rel, rows, |rows, row| rows.subxids()[row] == running);
         }
         note_orphans(rel);
     }

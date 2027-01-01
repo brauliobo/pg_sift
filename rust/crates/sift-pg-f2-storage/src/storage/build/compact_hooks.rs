@@ -212,7 +212,7 @@ unsafe fn load_part_marks(r: &mut CompactRanges, idx: usize) -> Result<(), sift_
             let part = sift_f2d_compact_open_input_raw_try(r.rel, r.parts.add(idx).cast(), r.part_id, &mut part_cx)?;
             let res: Result<(), sift_host::SiftError> = (|| {
                 let mut sig = 0u32;
-                sift_pg_base::host_result!(sift_rs_f2_part_key_sig(r.rel, part, &mut sig))?;
+                sift_pg_base::host_result!(sift_rs_f2_part_key_sig(&*r.rel, part, &mut sig))?;
                 if sig == r.key_sig {
                     let (mut blob, mut len) = (ptr::null_mut(), 0u64);
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_try(

@@ -101,7 +101,7 @@ host_group! { f2_store: F2StoreHost {
         ncols: i32,
         nrows: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_uniq_filter_begin(rel: *mut sift_abi::HostRel,
+    raw sift_rs_uniq_filter_begin(rel: Option<&sift_abi::HostRel>,
         est_rows: u64,
         cx: *mut HostMemCtx,
         out_ptr: *mut *mut c_void) -> Result<(), sift_host::SiftError>;

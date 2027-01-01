@@ -310,7 +310,7 @@ pub unsafe fn sift_f2as_pg_pin_aux(
             4 => sift_f2_pin_daymask(&*rel, pin.cast()).cast(),
             5 => sift_f2_pin_point(&*rel, pin.cast()).cast(),
             6 => sift_f2_pin_exc(rel, pin.cast(), &mut 0).cast(),
-            _ => sift_f2_pin_zones(rel, pin.cast(), arg as c_int).cast(),
+            _ => sift_f2_pin_zones(&*rel, pin.cast(), arg as c_int).cast(),
         })
     }
 }

@@ -210,10 +210,9 @@ unsafe fn part_dirty_granules_rs(
         if dr.dv_blk != INVALID_BLOCK_NUMBER {
             let mut grows = Vec::new();
             if dr.dv_nblocks > 1 && !part.is_null() {
-                let dir = sift_pg_base::pg::pg_try_call(|| {
-                    crate::f2::storage::abi::sift_part_granule_dir(rel.as_ptr(), part.cast())
-                })?
-                .cast::<u8>();
+                let dir =
+                    sift_pg_base::pg::pg_try_call(|| crate::f2::storage::abi::sift_part_granule_dir(rel, part.cast()))?
+                        .cast::<u8>();
                 grows.reserve(ng as usize);
                 for g in 0..ng as usize {
                     grows.push(dir.add(g * 64 + 12).cast::<u16>().read_unaligned());

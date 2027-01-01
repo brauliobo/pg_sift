@@ -1,3 +1,4 @@
+use super::HostCallback;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -8,6 +9,7 @@ use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CSiftF2Store;
@@ -35,11 +37,11 @@ struct SlabReads<'a> {
     in_recovery: bool,
 }
 
-unsafe fn slab_reads<'a>(store: *const CSiftF2Store) -> Result<SlabReads<'a>, SiftError> {
+unsafe fn slab_reads<'a>(store: &CSiftF2Store) -> Result<SlabReads<'a>, SiftError> {
     let (mut spec, mut snap, mut in_recovery) = (ptr::null_mut(), ptr::null_mut(), false);
     // SAFETY: the caller has the store open, and its spec lives as long.
     unsafe {
-        host_result!(f2e_slab_info(store.cast_mut(), &mut spec, &mut snap, &mut in_recovery))?;
+        host_result!(f2e_slab_info(ptr::from_ref(store).cast_mut(), &mut spec, &mut snap, &mut in_recovery))?;
         Ok(SlabReads { spec: &*spec.cast(), snap, in_recovery })
     }
 }
@@ -58,7 +60,7 @@ pub(super) fn slab_error(what: &str, part_id: u64) -> SiftError {
 /// `store` must be that of the open relation `rel`.
 pub(super) unsafe fn slab_visible_rows(
     rel: &HostRel,
-    store: *const CSiftF2Store,
+    store: &CSiftF2Store,
     part_id: u64,
     head: u32,
     expected: Option<u64>,
@@ -88,7 +90,7 @@ pub(super) unsafe fn slab_visible_rows(
 /// `store` must be that of the open relation `rel`, and `rows` made for its spec and not empty.
 pub(super) unsafe fn slab_part(
     rel: &HostRel,
-    store: *const CSiftF2Store,
+    store: &CSiftF2Store,
     part_id: u64,
     rows: &Rows,
 ) -> Result<(*mut CSiftPart, CSiftPartDesc), SiftError> {
@@ -112,58 +114,49 @@ pub(super) unsafe fn slab_part(
 }
 
 pub(super) unsafe fn slab_locate_rs(
-    rel: *mut HostRel,
-    store: *const CSiftF2Store,
-    e: *const CSiftPartitionEntry,
+    rel: &HostRel,
+    store: &CSiftF2Store,
+    e: &CSiftPartitionEntry,
     l0_head: u32,
     tid: u64,
-    loc_out: *mut CSiftF2Loc,
-    found_out: *mut bool,
-) -> Result<(), SiftError> {
+    loc_out: &mut CSiftF2Loc,
+) -> Result<bool, SiftError> {
     // SAFETY: the caller has the relation and its store open, and gives a place for the answer.
     unsafe {
         let SlabReads { spec, snap, .. } = slab_reads(store)?;
         let (pick, mut rows) = (Pick { tid: Some(tid), cols: None }, new_rows(spec)?);
-        read_slab(&*rel, (*e).part_id, l0_head, spec, snap, &pick, Some(&mut rows))?;
+        read_slab(rel, e.part_id, l0_head, spec, snap, &pick, Some(&mut rows))?;
         let row = rows.tids().iter().position(|&at| at == tid);
-        *found_out = row.is_some();
         if let Some(row) = row {
-            let gb = sift_r3_gbuf_single_row(&*rel, e.cast(), l0_head, &rows, row)?;
+            let gb = sift_r3_gbuf_single_row(rel, ptr::from_ref(e).cast(), l0_head, &rows, row)?;
             *loc_out = CSiftF2Loc { entry: *e, gb, ..CSiftF2Loc::new_zeroed() };
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }
 pub(super) unsafe fn slab_hydrated_rs(
-    rel: *mut HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
-    match_fn: *const c_void,
-    arg: *mut c_void,
+    rel: &HostRel,
+    mcxt: McxtRef<'_>,
+    matcher: HostCallback,
     flush_stage: bool,
-    snap_out: &mut *const CSiftPlanSnapshot,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*const CSiftPlanSnapshot, sift_host::SiftError> {
     unsafe {
-        if flush_stage && sift_stage_has_pending(rel) {
-            sift_r3_stage_flush(rel)?;
+        if flush_stage && sift_stage_has_pending(rel.as_ptr()) {
+            sift_r3_stage_flush(rel.as_ptr())?;
         }
         let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            f2e_slab_plan(rel, mcxt, match_fn.cast_mut(), arg, output, eb)
+            f2e_slab_plan(rel.as_ptr(), mcxt.as_ptr(), matcher.function.cast_mut(), matcher.argument, output, eb)
         })?;
-        *snap_out = plan_out.cast();
-        Ok(())
+        Ok(plan_out.cast())
     }
 }
 pub(super) unsafe fn slab_flush_part_rs(
-    rel: *mut HostRel,
-    store: *const CSiftF2Store,
-    e: *const CSiftPartitionEntry,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let spec = &*slab_reads(store)?.spec;
-        *ok_out = flush_slab(&*rel, (*e).part_id, &*(&raw const (*e).key_lo).cast(), spec, INVALID_BLOCK_NUMBER)?;
-    }
-    Ok(())
+    rel: &HostRel,
+    store: &CSiftF2Store,
+    e: &CSiftPartitionEntry,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { flush_slab(rel, e.part_id, &e.key_lo, slab_reads(store)?.spec, INVALID_BLOCK_NUMBER) }
 }
 sift_pg_base::pg_status! {
     fn f2e_slab_plan(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx, matches: *mut c_void, arg: *mut c_void, plan: *mut *mut c_void);

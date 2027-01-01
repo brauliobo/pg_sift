@@ -1,8 +1,7 @@
 use crate::c::limit_of;
-use crate::f2::storage::abi::base::{CColIn, CColPromo};
+use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartDict};
 use crate::f2::storage::abi::granule::{
-    CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
-    SIFT_PROMO_NONE,
+    CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE, SIFT_PROMO_NONE,
 };
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_GRANULE_ROWS,
@@ -134,17 +133,8 @@ fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
         if best > 0 { best as u64 } else { sm.bytes }
     }
 }
-fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranulePartDict {
-    if adopt.is_null() {
-        return ptr::null();
-    }
-    let a = unsafe { &*adopt };
-    for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n.max(0) as usize) } {
-        if i32::from(d.col) == col && i32::from(d.kind) == kind {
-            return ptr::from_ref(d).cast();
-        }
-    }
-    ptr::null()
+fn adopted(dicts: &[CPartDict], col: c_int, kind: c_int) -> Option<&CPartDict> {
+    dicts.iter().find(|d| i32::from(d.col) == col && i32::from(d.kind) == kind)
 }
 #[inline]
 fn fsst_run_ok(coded: u64, block: u64, tier: c_int) -> bool {
@@ -156,12 +146,12 @@ fn fsst_for(
     sm: &StrSample,
     tier: c_int,
     alg: c_int,
-    adopt: *const CGranulePartDict,
+    adopt: Option<&CPartDict>,
     table: &mut CStringInfoData,
 ) -> Result<(*mut crate::codec::SiftFsst, u64), SiftError> {
     unsafe {
         let t = scope_alloc(SIFT_FSST_SIZE, false)?.cast::<crate::codec::SiftFsst>();
-        if let Some(adopt) = adopt.as_ref() {
+        if let Some(adopt) = adopt {
             let afsst = adopt.fsst;
             sift_pg_base::guard::copy_opt(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
             let coded = coded_bytes(t, sm);
@@ -197,7 +187,7 @@ fn fsst_for(
         }
     }
 }
-fn zstd_probe(col: &CColIn, n: usize, cdict: *const sift_abi::handles::ZstdCDict) -> (u64, u64, u64) {
+fn zstd_probe(col: &CColIn, n: usize, cdict: &sift_abi::handles::ZstdCDict) -> (u64, u64, u64) {
     unsafe {
         let mut buf = Vec::with_capacity(SIFT_CODEC_ZSTD_PROBE);
         for i in 0..n {
@@ -214,8 +204,7 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: *const sift_abi::handles::ZstdCDict
         }
         let cap = colz::bound(SIFT_CC_ALG_ZSTD, buf.len());
         let mut out = vec![0u8; cap.max(1)];
-        let with_dict =
-            sift_r3_p1_zstd_compress_zdict(cdict, buf.as_ptr().cast(), buf.len(), out.as_mut_ptr().cast(), cap) as u64;
+        let with_dict = sift_r3_p1_zstd_compress_zdict(cdict, &buf, &mut out[..cap]) as u64;
         let plain = host_colz_compress(
             i32::from(SIFT_CC_ALG_ZSTD),
             SIFT_ZSTD_L2_LEVEL,
@@ -233,17 +222,17 @@ fn zstd_for(
     n: usize,
     sm: &StrSample,
     fsst_est: u64,
-    adopt: *const CGranulePartDict,
+    adopt: Option<&CPartDict>,
 ) -> Result<(*mut sift_abi::handles::ZstdCDict, *mut u8, u32), SiftError> {
     unsafe {
         let zlim = limit_of(c"zstd_dict_bytes", 16_384) as u64;
         let mut dict_cap = zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(sm.total_bytes / 16)) as usize;
-        if let Some(adopt) = adopt.as_ref().filter(|a| u64::from(a.n) <= zlim) {
+        if let Some(adopt) = adopt.filter(|a| u64::from(a.n) <= zlim) {
             dict_cap = dict_cap.max(adopt.n as usize);
         }
         let dict = scope_alloc(dict_cap.max(1), false)?.cast::<u8>();
         let mut zlen = 0usize;
-        if let Some(adopt) = adopt.as_ref() {
+        if let Some(adopt) = adopt {
             let an = adopt.n as usize;
             let copy_n = an.min(dict_cap);
             sift_pg_base::guard::copy_opt(adopt.bytes.cast::<u8>(), dict, copy_n);
@@ -271,7 +260,7 @@ fn zstd_for(
                     }
                 }
             }
-            zlen = sift_r3_p1_zstd_train_dict(dict, dict_cap, buf.as_ptr().cast(), sizes.as_ptr(), sizes.len() as u32);
+            zlen = sift_r3_p1_zstd_train_dict(sift_pg_base::guard::opt_slice_mut(dict.cast(), dict_cap), &buf, &sizes);
         }
         if zlen < SIFT_ZSTD_DICT_MIN_BYTES {
             scope_free(dict);
@@ -284,16 +273,16 @@ fn zstd_for(
                 return Err(e);
             }
         };
-        if cdict.is_null() {
+        let Some(dictionary) = cdict.as_ref() else {
             scope_free(dict);
             return Ok((ptr::null_mut(), ptr::null_mut(), 0));
-        }
-        let (with_dict, plain, probe_raw) = zstd_probe(col, n, cdict);
+        };
+        let (with_dict, plain, probe_raw) = zstd_probe(col, n, dictionary);
         let est_dict = (zlen as u64) + sm.total_bytes * with_dict / probe_raw.max(1);
         let est_plain = sm.total_bytes * plain / probe_raw.max(1);
         let keep = with_dict > 0
             && plain > 0
-            && if !adopt.is_null() {
+            && if adopt.is_some() {
                 with_dict * 100 <= plain * SIFT_CODEC_ZSTD_ADOPT_PCT
             } else {
                 est_dict * 100 <= est_plain * 92 && (fsst_est == u64::MAX || est_dict * 100 < fsst_est * 90)
@@ -306,12 +295,12 @@ fn zstd_for(
         Ok((ptr::null_mut(), ptr::null_mut(), 0))
     }
 }
-fn part_codecs_train_impl(
+pub(crate) unsafe fn sift_r3_part_codecs_train(
     rows: &CRows,
     tier: c_int,
-    dicts: *const *const CR3DictEnc,
-    promos: *const CColPromo,
-    adopt: *const CPartDicts,
+    dicts: &[*const CR3DictEnc],
+    promos: &[CColPromo],
+    adopt: Option<&CPartDicts>,
 ) -> Result<*mut CPartCodecs, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
@@ -329,8 +318,7 @@ fn part_codecs_train_impl(
             pc.rawlen = scope_alloc(nc * 4, true)?.cast();
             let ng = (rows.nrows as usize).div_ceil(SIFT_GRANULE_ROWS);
             let cols = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols as usize);
-            let dicts = sift_pg_base::guard::opt_slice(dicts, cols.len());
-            let promos = sift_pg_base::guard::opt_slice(promos, cols.len());
+            let adopt = adopt.map_or(&[][..], |a| sift_pg_base::guard::opt_slice(a.d, a.n.max(0) as usize));
             for (c, col) in cols.iter().enumerate() {
                 sift_pg_base::pg::check_interrupts()?;
                 let n = if col.group1 > 0 {
@@ -416,16 +404,4 @@ pub unsafe fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
         unsafe { pg_mcxt_delete((*pc).cx.cast()) };
     }
-}
-pub unsafe fn sift_r3_part_codecs_train(
-    rows: *const CRows,
-    tier: c_int,
-    dicts: *const *const CR3DictEnc,
-    promos: *const CColPromo,
-    adopt: *const CPartDicts,
-    out: *mut *mut CPartCodecs,
-) -> Result<(), sift_host::SiftError> {
-    let pc = part_codecs_train_impl(unsafe { &*rows }, tier, dicts, promos, adopt)?;
-    unsafe { *out = pc };
-    Ok(())
 }

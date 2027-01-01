@@ -363,27 +363,17 @@ impl PreaggPlan<'_> {
         let nc = self.store.ncols;
         unsafe {
             pg_try(move || {
-                let (mut loaded, mut count) = (0u64, 0 as c_int);
-                let (mut cubes, mut phys, mut cov) = (ptr::null(), ptr::null(), ptr::null());
-                let found = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
-                    self.plan.cast(),
+                let view = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
+                    &*self.plan.cast(),
                     d.part_gen,
                     d.header_blk,
                     self.store.schema_hash,
                     nc,
-                    &mut count,
-                    &mut cubes,
-                    &mut phys,
-                    &mut loaded,
-                    &mut cov,
-                );
-                if !found {
-                    return None;
-                }
+                )?;
                 Some(CachedPreagg {
-                    cubes: crate::guard::opt_slice(cubes.cast(), count.max(0) as usize),
-                    physical: crate::guard::opt_slice(phys, nc.max(0) as usize),
-                    coverage: CubeCoverage { values: *cov.cast::<[f64; SIFT_PREAGG_MAX_CUBES]>(), loaded },
+                    cubes: crate::guard::opt_slice(view.cubes.as_ptr().cast(), view.ncubes.max(0) as usize),
+                    physical: view.phys,
+                    coverage: CubeCoverage { values: *view.cov, loaded: view.cov_loaded },
                 })
             })
         }
@@ -394,17 +384,18 @@ impl PreaggPlan<'_> {
         let schema_hash = self.store.schema_hash;
         unsafe {
             pg_try(move || {
+                let cube_bytes =
+                    crate::guard::opt_slice(data.cubes.as_ptr().cast::<u8>(), core::mem::size_of_val(data.cubes));
                 crate::f2::storage::root::cache::views::sift_plan_preagg_put(
-                    plan.cast(),
+                    &mut *plan.cast_mut().cast(),
                     d.part_gen,
                     d.header_blk,
                     schema_hash,
                     data.cubes.len() as c_int,
-                    data.cubes.as_ptr().cast(),
-                    if data.physical.is_empty() { ptr::null() } else { data.physical.as_ptr() },
-                    data.physical.len() as c_int,
+                    cube_bytes,
+                    data.physical,
                     data.coverage.loaded,
-                    data.coverage.values.as_ptr(),
+                    Some(&data.coverage.values),
                 );
             })
         }
@@ -413,7 +404,7 @@ impl PreaggPlan<'_> {
         unsafe {
             pg_try(move || {
                 crate::f2::storage::root::cache::views::sift_plan_preagg_set_cov(
-                    self.plan.cast(),
+                    &mut *self.plan.cast_mut().cast(),
                     d.part_gen,
                     d.header_blk,
                     self.store.schema_hash,

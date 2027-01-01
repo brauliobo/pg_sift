@@ -306,7 +306,7 @@ unsafe fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool
                 || r.version != ver
         });
         if need_refresh {
-            let mr = sift_plan_cache_directory(rel.as_ptr());
+            let mr = sift_plan_cache_directory(rel);
             let target = sift_compact_pressure_target(mr.entries.cast(), mr.n);
             pg_free(mr.entries);
             PRESSURE_CACHE.with(|c| {

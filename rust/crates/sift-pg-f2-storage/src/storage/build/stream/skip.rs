@@ -334,7 +334,14 @@ pub(super) fn stream_skip_add_impl(
                         let code = if !col.dcode.is_null() {
                             *col.dcode.add(r)
                         } else {
-                            shared_dict_code_impl(&*shared, c, *col.s.add(r), *col.slen.add(r))?
+                            shared_dict_code_impl(
+                                &*shared,
+                                c,
+                                sift_pg_base::guard::opt_slice(
+                                    (*col.s.add(r)).cast::<u8>(),
+                                    (*col.slen.add(r)) as usize,
+                                ),
+                            )?
                         };
                         if code >= dn {
                             return Err(invalid_err("sift: dictionary code out of range in stream skip"));
