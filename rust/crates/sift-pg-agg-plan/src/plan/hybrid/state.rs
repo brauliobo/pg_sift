@@ -3,7 +3,7 @@ use crate::pg::NodeOpt;
 use crate::plan::hybrid::bitmask::{CHybridParHdr, CHybridParTotals, CSiftMatchKeys};
 use crate::plan::hybrid::exec::{HybridChunkBuf, POINT_BATCH};
 use crate::plan::s1::hybrid::exec;
-use core::cell::RefCell;
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -18,6 +18,7 @@ pub use sift_plan_ir::hybrid_state_abi_types::{
 use sift_planner::hybrid_scan::{INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_match_page_next};
 pub use sift_planner::hybrid_scan::{SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25};
 use std::collections::HashSet;
+use std::rc::Rc;
 pub const SIFT_HYB_ADAPTIVE: u32 = 3;
 pub use crate::abi::consts::INVALID_DSA_POINTER;
 pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
@@ -311,6 +312,39 @@ impl Default for RustHybState {
 use core::ptr::NonNull;
 use sift_pg_base::pg::borrow::PgRef;
 
+// PostgreSQL can release its owner while a scan operation is running.
+struct HybridScanState(Cell<Option<Rc<RustHybState>>>);
+
+struct StateUpdate {
+    slot: Rc<HybridScanState>,
+    value: Option<Rc<RustHybState>>,
+}
+
+impl Drop for StateUpdate {
+    fn drop(&mut self) {
+        self.slot.0.set(self.value.take());
+    }
+}
+
+impl HybridScanState {
+    fn read<R>(&self, f: impl FnOnce(&RustHybState) -> R) -> Result<R, SiftError> {
+        let state = self.0.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
+        self.0.set(Some(Rc::clone(&state)));
+        Ok(f(&state))
+    }
+
+    fn update<R>(self: Rc<Self>, f: impl FnOnce(&mut RustHybState) -> R) -> Result<R, SiftError> {
+        let value = self.0.take().ok_or_else(|| SiftError::invariant("hybrid state is being updated"))?;
+        let mut update = StateUpdate { slot: self, value: Some(value) };
+        let state = update
+            .value
+            .as_mut()
+            .and_then(Rc::get_mut)
+            .ok_or_else(|| SiftError::invariant("hybrid state is being read"))?;
+        Ok(f(state))
+    }
+}
+
 #[derive(Copy, Clone, Debug)]
 pub struct HybShell(NonNull<PgNode>);
 
@@ -398,22 +432,19 @@ impl HybShell {
     pub fn work_mem_kb(self) -> Result<i64, SiftError> {
         Ok(self.shell_fields()?[19] as i64)
     }
-    fn state(&self) -> Result<&RefCell<RustHybState>, SiftError> {
+    fn state(self) -> Result<Rc<HybridScanState>, SiftError> {
         let mut fields = [0u64; 24];
         let rs = crate::plan::s1::hybrid::exec::shell_pointers(self.as_ptr(), fields.as_mut_ptr().cast())?;
-        // SAFETY: the shell holds the boxed cell from attach_state until the scan closes.
-        unsafe { rs.cast::<RefCell<RustHybState>>().as_ref() }
+        // SAFETY: clone the registered owner before any call that can close the scan.
+        unsafe { rs.cast::<Rc<HybridScanState>>().as_ref() }
+            .cloned()
             .ok_or_else(|| SiftError::invalid("sift: hybrid state not initialized"))
     }
     pub fn with_state<R>(self, f: impl FnOnce(&RustHybState) -> R) -> Result<R, SiftError> {
-        let state =
-            self.state()?.try_borrow().map_err(|_| SiftError::invariant("hybrid state already being updated"))?;
-        Ok(f(&state))
+        self.state()?.read(f)
     }
     pub fn with_state_mut<R>(self, f: impl FnOnce(&mut RustHybState) -> R) -> Result<R, SiftError> {
-        let mut state =
-            self.state()?.try_borrow_mut().map_err(|_| SiftError::invariant("hybrid state already borrowed"))?;
-        Ok(f(&mut state))
+        self.state()?.update(f)
     }
     pub fn attach_state(self, estate: Option<PgRef<'_, PgNode>>) -> Result<[u64; 24], SiftError> {
         let p = self.shell_fields()?;
@@ -429,7 +460,7 @@ impl HybShell {
         st.tuple_cx = crate::pg::node_ptr(p[18]);
         st.snap = crate::pg::node_ptr(p[22]);
         st.scanrelid = (p[23] & 0xffff_ffff) as u32;
-        let raw = Box::into_raw(Box::new(RefCell::new(st)));
+        let raw = Box::into_raw(Box::new(Rc::new(HybridScanState(Cell::new(Some(Rc::new(st)))))));
         let _ = crate::plan::s1::hybrid::exec::attach_state(
             self.as_ptr(),
             raw.cast(),
@@ -488,7 +519,7 @@ impl RustHybState {
 }
 pub unsafe extern "C" fn hyb_state_drop(ptr: *mut c_void) {
     // SAFETY: `ptr` was created by `Box::into_raw` in `HybShell::attach_state`.
-    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RefCell<RustHybState>>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<Rc<HybridScanState>>()) };
 }
 pub fn hyb_run_stats(run: u64) -> Result<CSiftHybridStats, SiftError> {
     let p = crate::plan::s1::hybrid::exec::hybrid_stats(crate::pg::node_ptr(run))?.cast::<CSiftHybridStats>();
