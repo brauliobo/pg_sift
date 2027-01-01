@@ -60,7 +60,7 @@ fn level(query: &Query<'_>, cx: McxtRef<'_>, is_delta: &mut bool) -> Result<(), 
     let layout = source.stored()?.ok_or(Refusal::Unserved)?;
     let joins = ScopeJoins::of(&query.inner, &source, &layout).ok_or(Refusal::Unserved)?.rows(query)?;
     let calls = OuterCalls::bind(query, &source, &layout)?;
-    let filters = Filters::bind(query.quals(layout.predicate, cx)?, &source, &layout)?;
+    let filters = Filters::bind(query.quals(&layout, cx)?, &source, &layout)?;
     let keys = OuterKeys::bind(query, &source, &layout, joins.periods.as_ref(), cx)?;
     let asked = match query.asked_keys()? {
         AskedKeys::None => return Ok(()),

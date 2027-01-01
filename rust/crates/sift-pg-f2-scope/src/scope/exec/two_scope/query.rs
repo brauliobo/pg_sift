@@ -11,7 +11,7 @@ use crate::f2::scope::unnest::run::abi::{CScanKeyData, CUnLeaves, UN_QUALS_EXACT
 use crate::f2::scope::unnest::where_eval::{parse_quals_ctx, sift_f2_unnest_nn_elem};
 use crate::host::{agg_class_of_oid, sift_agg_preagg_fn_map, sift_agg_preagg_fn_ok, vqual_compile_inner};
 use crate::scope::leaf::call_host_init;
-use crate::scope::store::open::{OpenRequest, OpenScope, ScopeRead, ScopeSource};
+use crate::scope::store::open::{OpenRequest, OpenScope, ScopeLayout, ScopeRead, ScopeSource};
 use crate::shared::{
     CSiftAggCall, CSiftAggCol, CSiftAggExt, CSiftAggScopeRoute, CSiftAggSpec, CSiftAggXDim, CSiftColSchema,
     CSiftF2GranOffer, CSiftStarDim, CSiftTwoExtPlan, CSiftTwoKeyPlan, SiftColPred,
@@ -198,33 +198,32 @@ pub(super) struct Quals<'p> {
 /// A comparison of a column with constants.
 #[derive(Clone, Copy)]
 pub(super) struct ColumnTest<'p> {
-    pred: &'p SiftColPred,
+    leaf: i32,
+    op: u32,
+    collation: u32,
+    values: &'p [SiftColValue],
     is_text: bool,
 }
 
 impl<'p> ColumnTest<'p> {
     pub(super) const fn leaf(&self) -> i32 {
-        self.pred.col
+        self.leaf
     }
     pub(super) const fn op(&self) -> u32 {
-        self.pred.op
+        self.op
     }
     pub(super) const fn collation(&self) -> u32 {
-        self.pred.collid
+        self.collation
     }
     pub(super) const fn is_text(&self) -> bool {
         self.is_text
     }
-    fn values(&self) -> &'p [SiftColValue] {
-        // SAFETY: a condition holds `nvals` values.
-        unsafe { opt_slice(self.pred.vals, self.pred.nvals.max(0) as usize) }
-    }
     pub(super) fn ints(&self) -> impl Iterator<Item = i64> {
         // SAFETY: every field of the value fills its eight bytes.
-        self.values().iter().map(|value| unsafe { value.v.i })
+        self.values.iter().map(|value| unsafe { value.v.i })
     }
     pub(super) fn texts(&self) -> impl Iterator<Item = &'p [u8]> {
-        let values = if self.is_text { self.values() } else { &[] };
+        let values = if self.is_text { self.values } else { &[] };
         // SAFETY: the values of a text column are texts of `len` bytes.
         values.iter().map(|value| unsafe { opt_slice(value.v.s.cast(), value.len as usize) })
     }
@@ -363,7 +362,7 @@ impl<'p> Query<'p> {
         }
     }
     /// The conditions that rows with the scope's `predicate` still have to meet, all of them exact.
-    pub(super) fn quals<'c>(&self, predicate: *mut PgList, cx: McxtRef<'c>) -> Result<Quals<'c>, Refusal>
+    pub(super) fn quals<'c>(&self, layout: &ScopeLayout, cx: McxtRef<'c>) -> Result<Quals<'c>, Refusal>
     where
         'p: 'c,
     {
@@ -373,27 +372,37 @@ impl<'p> Query<'p> {
             let store = call_host_init(store, |r, err| r.call(err))?;
             let schema = &*store.arg1.cast::<CSiftColSchema>();
             let leaves = CUnLeaves { schema, first: store.arg2.cast(), key_leaf: store.arg4.cast() };
-            let conditions = self.remaining(predicate)?;
+            let conditions = self.remaining(layout.predicate.as_ref())?;
             let parsed = parse_quals_ctx(self.index.as_ptr(), None, &leaves, conditions, self.scan_keys)?;
             needs(parsed.state == UN_QUALS_EXACT)?;
             let columns = schema.cols();
             let is_text = |pred: &SiftColPred| columns.get(pred.col as usize).is_some_and(|c| c.store == SIFT_COLS_STR);
             let tests = opt_slice(parsed.preds, parsed.count.max(0) as usize).iter();
             Ok(Quals {
-                tests: tests.map(|pred| ColumnTest { pred, is_text: is_text(pred) }).collect(),
+                tests: tests
+                    .map(|pred| ColumnTest {
+                        leaf: pred.col,
+                        op: pred.op,
+                        collation: pred.collid,
+                        values: opt_slice(pred.vals, pred.nvals.max(0) as usize),
+                        is_text: is_text(pred),
+                    })
+                    .collect(),
                 days: self.vector_days(schema)?,
             })
         })
     }
     /// The conditions on rows without those that `predicate` implies.
-    unsafe fn remaining(&self, predicate: *mut PgList) -> Result<*const PgList, SiftError> {
+    unsafe fn remaining(&self, predicate: Option<&PgList>) -> Result<*const PgList, SiftError> {
         let conditions = self.inner.ext.r#where.cast::<PgList>();
-        if predicate.is_null() {
-            return Ok(conditions);
-        }
+        let Some(predicate) = predicate else { return Ok(conditions) };
         // SAFETY: the lists hold expressions over the columns of the index and its table.
         unsafe {
-            let map = leaf::custom_scan::MakeAttrmap::new(self.index.as_ptr().cast(), self.heap, predicate.cast());
+            let map = leaf::custom_scan::MakeAttrmap::new(
+                self.index.as_ptr().cast(),
+                self.heap,
+                ptr::from_ref(predicate).cast_mut().cast(),
+            );
             let predicate = call_host_init(map, |r, err| r.call(err))?.arg0;
             let mut rest = ptr::null_mut();
             for condition in list_iter_ptr::<c_void>(conditions.cast()) {
