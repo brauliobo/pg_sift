@@ -18,7 +18,14 @@ DECLARE
 	metrics text;
 	source text;
 	buckets text;
-	bucket record;
+	ref jsonb;
+	bucket jsonb;
+	level int;
+	mo date;
+	dy date;
+	days date[];
+	day_plan jsonb;
+	day_values jsonb;
 	stmt text;
 	plan jsonb;
 	stored record;
@@ -63,28 +70,57 @@ BEGIN
 				GROUP BY GROUPING SETS ((), (date_trunc(''month'', f.%1$s)::date), (f.%1$s::date))
 				ORDER BY 1 DESC, 2, 3', time_col, metrics, source) END;
 		FOR k IN EXECUTE format('SELECT DISTINCT key FROM (%s) pool(key) WHERE key IS NOT NULL ORDER BY key', path.pool_sql) LOOP
-			FOR bucket IN EXECUTE buckets USING k LOOP
-				stmt := 'SELECT ' || metrics || source;
-				label := format('%s=%s %s', path.scope_name, k, CASE bucket.level WHEN 3 THEN 'total'
-					WHEN 1 THEN 'month ' || bucket.mo ELSE 'day ' || coalesce(bucket.dy::text, 'NULL') END);
-				IF bucket.level <> 3 THEN
-					IF bucket.mo IS NULL AND bucket.dy IS NULL THEN
-						CONTINUE WHEN bucket.level = 1;
-						stmt := stmt || format(' AND f.%s IS NULL', time_col);
-					ELSIF NOT isfinite(coalesce(bucket.mo, bucket.dy)) THEN
-						stmt := stmt || format(' AND f.%s = %L', time_col, coalesce(bucket.mo, bucket.dy));
-					ELSE
-						stmt := stmt || format(' AND f.%1$s >= %2$L AND f.%1$s < %3$L', time_col, coalesce(bucket.mo, bucket.dy),
-							coalesce((bucket.mo + interval '1 month')::date, bucket.dy + 1));
-					END IF;
-				END IF;
+			EXECUTE format('SELECT jsonb_agg(to_jsonb(b) ORDER BY b.level DESC, b.mo, b.dy) FROM (%s) b', buckets)
+				INTO ref USING k;
+			-- One statement reads every finite day: the summary cannot group distinct members by day, and planning costs more than a day's read.
+			days := ARRAY(SELECT (b->>'dy')::date FROM jsonb_array_elements(ref) b
+				WHERE b->>'level' = '2' AND isfinite((b->>'dy')::date));
+			day_values := NULL;
+			IF days <> '{}' THEN
+				stmt := format('SELECT d.dy, s.* FROM unnest(%L::date[]) d(dy) CROSS JOIN LATERAL '
+					'(SELECT %s%s AND f.%s >= d.dy AND f.%4$s < d.dy + 1) s', days, metrics, source, time_col);
 				PERFORM set_config('sift.enable_agg', 'on', true);
-				plan := sift._scope_plan(stmt, k)->0->'Plan';
+				plan := sift._scope_plan(stmt || ' LIMIT 1', k);
+				day_plan := jsonb_path_query_first(plan, 'strict $.** ? (exists(@."Scope Source"))');
+				IF day_plan->>'Scope Source' = 'Stored summary' THEN
+					EXECUTE format('SELECT jsonb_object_agg(to_jsonb(x.dy) #>> ''{}'', to_jsonb(x) - ''dy'') FROM (%s) x', stmt)
+						INTO day_values USING k;
+				END IF;
+				PERFORM set_config('sift.enable_agg', 'off', true);
+			END IF;
+			FOR bucket IN SELECT * FROM jsonb_array_elements(ref) LOOP
+				level := bucket->>'level';
+				mo := bucket->>'mo';
+				dy := bucket->>'dy';
+				CONTINUE WHEN level = 1 AND mo IS NULL;
+				label := format('%s=%s %s', path.scope_name, k, CASE level WHEN 3 THEN 'total'
+					WHEN 1 THEN 'month ' || mo ELSE 'day ' || coalesce(dy::text, 'NULL') END);
+				expected := bucket - ARRAY['level','mo','dy'];
+				IF day_values ? (bucket->>'dy') THEN
+					plan := day_plan;
+					actual := day_values->(bucket->>'dy');
+				ELSE
+					stmt := 'SELECT ' || metrics || source;
+					IF level <> 3 THEN
+						IF coalesce(mo, dy) IS NULL THEN
+							stmt := stmt || format(' AND f.%s IS NULL', time_col);
+						ELSIF NOT isfinite(coalesce(mo, dy)) THEN
+							stmt := stmt || format(' AND f.%s = %L', time_col, coalesce(mo, dy));
+						ELSE
+							stmt := stmt || format(' AND f.%1$s >= %2$L AND f.%1$s < %3$L', time_col, coalesce(mo, dy),
+								coalesce((mo + interval '1 month')::date, dy + 1));
+						END IF;
+					END IF;
+					PERFORM set_config('sift.enable_agg', 'on', true);
+					plan := sift._scope_plan(stmt, k)->0->'Plan';
+					IF plan->>'Scope Source' = 'Stored summary' THEN
+						EXECUTE stmt INTO stored USING k;
+						actual := to_jsonb(stored);
+					END IF;
+					PERFORM set_config('sift.enable_agg', 'off', true);
+				END IF;
 				IF plan->>'Scope Source' = 'Stored summary'
 				   AND plan->>'Scope Index' = format('%s (%s)', index_name, (parse_ident(path.scope_name))[1]) THEN
-					EXECUTE stmt INTO stored USING k;
-					expected := to_jsonb(bucket) - ARRAY['level','mo','dy'];
-					actual := to_jsonb(stored);
 					FOR metric IN SELECT jsonb_object_keys(expected) LOOP
 						IF actual->metric IS DISTINCT FROM expected->metric THEN
 							problem := 'scope summary differs';
@@ -105,7 +141,6 @@ BEGIN
 					reported := reported + 1;
 					IF reported >= lim THEN RETURN; END IF;
 				END IF;
-				PERFORM set_config('sift.enable_agg', 'off', true);
 			END LOOP;
 		END LOOP;
 	END LOOP;

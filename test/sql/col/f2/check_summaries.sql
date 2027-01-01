@@ -28,6 +28,10 @@ REINDEX INDEX visits_scope;
 SELECT count(*) AS rebuilt FROM sift.check('visits_scope', summaries => true);
 SET sift.agg_scope = off;
 SELECT problem, detail LIKE '%planner used %' AS reason FROM sift.check('visits_scope', max_problems => 1, summaries => true);
+SELECT count(*) FILTER (WHERE detail LIKE '% total expected %') AS totals,
+       count(*) FILTER (WHERE detail LIKE '% month %expected %') AS months,
+       count(*) FILTER (WHERE detail LIKE '% day %expected %') AS days
+FROM sift.check('visits_scope', summaries => true) WHERE problem = 'scope summary unverified';
 RESET sift.agg_scope;
 BEGIN;
 SET LOCAL sift.test_no_track = on;
