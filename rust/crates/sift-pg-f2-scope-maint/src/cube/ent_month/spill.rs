@@ -12,7 +12,7 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
         let ssz = a.slot_size;
         let mut order: Vec<usize> = (0..n).collect();
         sift_host::sort::sort_unstable_by(&mut order[..], &mut |&ia, &ib| {
-            let key = |i: usize| &(&*em_slot_at(a, i as u32).cast::<EmSlotHdrC>()).k;
+            let key = |i: usize| &em_slot_at(a, i as u32).k;
             em_key_cmp(key(ia), key(ib))
         });
         crate::f2::cube::permute_fixed_records(a.slots.cast::<u8>(), n, ssz, &order);
@@ -28,14 +28,14 @@ unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) ->
             if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
                 sift_pg_base::pg::check_interrupts()?;
             }
-            let slot = em_slot_at(a, i);
+
             let mut cube = SiftScopeCubeAccC::default();
-            em_slot_to_cube(a, slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
+            em_slot_to_cube(a, i, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
             let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
-                let hdr = &*slot.cast::<EmSlotHdrC>();
-                sift_em_dm_from_slot(&*hdr, em_slot_dmasks(a, slot), u32::from(a.shape.nmeas), &mut dm);
-                (hdr.k, &dm)
+                let slot = EntityMonthSlot::at(a, i);
+                sift_em_dm_from_slot(slot.hdr, slot.days, &mut dm);
+                (slot.hdr.k, &dm)
             };
             w.put(&key, &cube, dm_ref)?;
         }
@@ -92,15 +92,10 @@ impl EmCursor {
             let Some(run) = &self.run else {
                 let idx = self.mem_pos;
                 self.mem_pos += 1;
-                let slot = em_slot_at(ar, idx);
-                self.k = (*slot.cast::<EmSlotHdrC>()).k;
-                em_slot_to_cube(ar, slot, &mut self.cube, self.leaf)?;
-                sift_em_dm_from_slot(
-                    &*slot.cast::<EmSlotHdrC>(),
-                    em_slot_dmasks(ar, slot),
-                    u32::from(ar.shape.nmeas),
-                    &mut self.dm,
-                );
+                em_slot_to_cube(ar, idx, &mut self.cube, self.leaf)?;
+                let slot = EntityMonthSlot::at(ar, idx);
+                self.k = slot.hdr.k;
+                sift_em_dm_from_slot(slot.hdr, slot.days, &mut self.dm);
                 self.valid = true;
                 return Ok(());
             };
@@ -132,7 +127,7 @@ impl EmCursor {
             }
             self.in_f.skip(clen as usize);
             if dmlen > 0 {
-                let dok = sift_em_dm_decode(self.in_f.rest().as_ptr().cast(), u32::from(dmlen), dm_wide, &mut self.dm);
+                let dok = sift_em_dm_decode(&self.in_f.rest()[..usize::from(dmlen)], dm_wide, &mut self.dm);
                 if !dok {
                     sift_scube_free(&mut self.cube);
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill day mask"));

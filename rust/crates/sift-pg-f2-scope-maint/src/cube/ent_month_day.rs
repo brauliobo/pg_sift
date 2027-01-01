@@ -3,7 +3,7 @@ use crate::cube::abi::SiftScopeMetaC;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
-    SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC, SiftScopeShapeC,
+    SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC,
     sift_f2a_em_presence_done,
 };
 use crate::f2::cube::cube::scope_month_of;
@@ -13,7 +13,7 @@ use crate::f2::cube::dayblock::{
 use crate::f2::cube::ent_month_read::{cursor::cube_offset, em_seek};
 use crate::f2::cube::extrema::{mm_and, mm_andnot, mm_any, mm_or, mm_popcount, mm_set};
 use crate::f2::cube::wire::put_pod;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_WORDS;
@@ -24,87 +24,69 @@ fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
     *m = SiftMeasMaskC::from_wire(w);
     r
 }
-pub unsafe fn sift_rs_f2a_em_dm_encode(
-    dm: Option<&SiftEmDayMasksC>,
+pub fn sift_rs_f2a_em_dm_encode(
+    dmr: &SiftEmDayMasksC,
     nmeas: u32,
     out: &mut dyn ScopeOut,
-    len_out: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(dm) = dm else {
-            {
-                *len_out = 0
-            };
-            return Ok(());
-        };
-        let dmr = &*dm;
-        if !dmr.valid || dmr.day_mask == 0 {
-            {
-                *len_out = 0
-            };
-            return Ok(());
-        }
-        let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP);
-        let mut full = SiftMeasMaskC::default();
-        let mut part = SiftMeasMaskC::default();
-        let skip = dmr.skip_mask;
-        for m in 0..lim {
-            let mm = dmr.meas_day_mask[m as usize] & dmr.day_mask;
-            if mm == 0 {
-                continue;
-            }
-            if mm == dmr.day_mask {
-                mm_set(&mut full, m);
-            } else {
-                mm_set(&mut part, m);
-            }
-        }
-        let has_hi = full.to_wire().has_high32() || part.to_wire().has_high32() || skip.to_wire().has_high32();
-        let mut buf = Vec::with_capacity(64);
-        let ret_len = if !has_hi {
-            let hdr = SiftEmDayMaskHdrC {
-                day_mask: dmr.day_mask,
-                full_meas_mask: full.to_wire().low32(),
-                part_meas_mask: part.to_wire().low32(),
-                skip_mask: skip.to_wire().low32(),
-            };
-            put_pod(&mut buf, &hdr);
-            let mut pm = hdr.part_meas_mask;
-            while pm != 0 {
-                let m = pm.trailing_zeros() as usize;
-                let v = dmr.meas_day_mask[m] & dmr.day_mask;
-                buf.extend_from_slice(&v.to_ne_bytes());
-                pm &= pm - 1;
-            }
-            buf.len() as u8
-        } else {
-            let nwords = SIFT_SCOPE_MEAS_WORDS as u16;
-            let total_len = (size_of::<u16>()
-                + size_of::<u32>()
-                + size_of::<u16>()
-                + 3 * size_of::<[u64; SIFT_SCOPE_MEAS_WORDS]>()
-                + (mm_popcount(part) as usize) * size_of::<u32>()) as u16;
-            buf.extend_from_slice(&total_len.to_ne_bytes());
-            buf.extend_from_slice(&dmr.day_mask.to_ne_bytes());
-            buf.extend_from_slice(&nwords.to_ne_bytes());
-            put_pod(&mut buf, &full.w);
-            put_pod(&mut buf, &part.w);
-            put_pod(&mut buf, &skip.w);
-            let mut pm = part;
-            while let Some(m) = mm_next(&mut pm) {
-                let v = dmr.meas_day_mask[m as usize] & dmr.day_mask;
-                buf.extend_from_slice(&v.to_ne_bytes());
-            }
-            SIFT_EM_DM_WIDE_LEN
-        };
-        let st = out.append(&buf);
-        if st.is_ok() {
-            {
-                *len_out = ret_len
-            };
-        }
-        st
+) -> Result<u8, sift_host::SiftError> {
+    if !dmr.valid || dmr.day_mask == 0 {
+        return Ok(0);
     }
+    let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP);
+    let mut full = SiftMeasMaskC::default();
+    let mut part = SiftMeasMaskC::default();
+    let skip = dmr.skip_mask;
+    for m in 0..lim {
+        let mm = dmr.meas_day_mask[m as usize] & dmr.day_mask;
+        if mm == 0 {
+            continue;
+        }
+        if mm == dmr.day_mask {
+            mm_set(&mut full, m);
+        } else {
+            mm_set(&mut part, m);
+        }
+    }
+    let has_hi = full.to_wire().has_high32() || part.to_wire().has_high32() || skip.to_wire().has_high32();
+    let mut buf = Vec::with_capacity(64);
+    let ret_len = if !has_hi {
+        let hdr = SiftEmDayMaskHdrC {
+            day_mask: dmr.day_mask,
+            full_meas_mask: full.to_wire().low32(),
+            part_meas_mask: part.to_wire().low32(),
+            skip_mask: skip.to_wire().low32(),
+        };
+        put_pod(&mut buf, &hdr);
+        let mut pm = hdr.part_meas_mask;
+        while pm != 0 {
+            let m = pm.trailing_zeros() as usize;
+            let v = dmr.meas_day_mask[m] & dmr.day_mask;
+            buf.extend_from_slice(&v.to_ne_bytes());
+            pm &= pm - 1;
+        }
+        buf.len() as u8
+    } else {
+        let nwords = SIFT_SCOPE_MEAS_WORDS as u16;
+        let total_len = (size_of::<u16>()
+            + size_of::<u32>()
+            + size_of::<u16>()
+            + 3 * size_of::<[u64; SIFT_SCOPE_MEAS_WORDS]>()
+            + (mm_popcount(part) as usize) * size_of::<u32>()) as u16;
+        buf.extend_from_slice(&total_len.to_ne_bytes());
+        buf.extend_from_slice(&dmr.day_mask.to_ne_bytes());
+        buf.extend_from_slice(&nwords.to_ne_bytes());
+        put_pod(&mut buf, &full.w);
+        put_pod(&mut buf, &part.w);
+        put_pod(&mut buf, &skip.w);
+        let mut pm = part;
+        while let Some(m) = mm_next(&mut pm) {
+            let v = dmr.meas_day_mask[m as usize] & dmr.day_mask;
+            buf.extend_from_slice(&v.to_ne_bytes());
+        }
+        SIFT_EM_DM_WIDE_LEN
+    };
+    out.append(&buf)?;
+    Ok(ret_len)
 }
 pub(crate) unsafe fn em_dm_wire_len_inner(
     sec: Section<'_>,
@@ -129,13 +111,13 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
     *len_out = u32::from(wlen);
     Ok(true)
 }
-pub unsafe fn sift_em_dm_decode(bytes: *const c_char, len: u32, wide: bool, out: &mut SiftEmDayMasksC) -> bool {
+pub unsafe fn sift_em_dm_decode(sl: &[u8], wide: bool, out: &mut SiftEmDayMasksC) -> bool {
     unsafe {
         {
             *out = sift_pg_base::zero::FromZeros::new_zeroed()
         };
         let or = &mut *out;
-        let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize) };
+
         if !wide {
             let hdr_sz = size_of::<SiftEmDayMaskHdrC>();
             if sl.len() < hdr_sz {
@@ -207,22 +189,15 @@ pub unsafe fn sift_em_dm_decode(bytes: *const c_char, len: u32, wide: bool, out:
         true
     }
 }
-pub unsafe fn sift_em_dm_merge(dr: &mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
-    unsafe {
-        if !dr.valid || src.is_null() {
-            dr.valid = false;
-            return;
-        }
-        let sr = &*src;
-        if !sr.valid {
-            dr.valid = false;
-            return;
-        }
-        dr.day_mask |= sr.day_mask;
-        dr.skip_mask = mm_or(dr.skip_mask, sr.skip_mask);
-        for m in 0..(SIFT_SCOPE_MEAS_CAP as usize) {
-            dr.meas_day_mask[m] |= sr.meas_day_mask[m];
-        }
+pub fn sift_em_dm_merge(dr: &mut SiftEmDayMasksC, sr: &SiftEmDayMasksC) {
+    dr.valid &= sr.valid;
+    if !dr.valid {
+        return;
+    }
+    dr.day_mask |= sr.day_mask;
+    dr.skip_mask = mm_or(dr.skip_mask, sr.skip_mask);
+    for (d, s) in dr.meas_day_mask.iter_mut().zip(&sr.meas_day_mask) {
+        *d |= *s;
     }
 }
 #[inline]
@@ -236,94 +211,56 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
     h.day_mask |= bit;
     Some(bit)
 }
-pub unsafe fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: *mut u32, sh: &SiftScopeShapeC, valid: &[bool], ts: i64) {
-    unsafe {
-        let (hr, shr) = (h, &*sh);
-        if hr.k.month_id == SIFT_SCOPE_NO_MONTH || !sift_day_time_ok(ts) {
-            hr.set_day_unknown(true);
-            return;
-        }
-        let Some(dbit) = em_dm_day_bit(hr, sift_scope_day_of(ts)) else {
-            return;
-        };
-        let valid_s = sift_pg_base::guard::opt_slice(valid.as_ptr(), usize::from(shr.nmeas));
-        let dm_s = sift_pg_base::guard::opt_slice_mut(dm, usize::from(shr.nmeas));
-        for m in 0..usize::from(shr.nmeas) {
-            if valid_s[m] {
-                {
-                    dm_s[m] |= dbit
-                };
+pub fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: &mut [u32], valid: &[bool], ts: i64) {
+    if h.k.month_id == SIFT_SCOPE_NO_MONTH || !sift_day_time_ok(ts) {
+        h.set_day_unknown(true);
+        return;
+    }
+    if let Some(bit) = em_dm_day_bit(h, sift_scope_day_of(ts)) {
+        for (mask, &ok) in dm.iter_mut().zip(valid) {
+            if ok {
+                *mask |= bit;
             }
         }
     }
 }
-pub unsafe fn sift_em_dm_add_cube(h: &mut EmSlotHdrC, dm: *mut u32, sh: &SiftScopeShapeC, src: &SiftScopeCubeAccC) {
-    unsafe {
-        let (hr, shr, sr) = (h, &*sh, src);
-        if hr.k.month_id == SIFT_SCOPE_NO_MONTH
-            || !sr.has_time
-            || !sift_day_time_ok(sr.time_min)
-            || !sift_day_time_ok(sr.time_max)
-        {
-            hr.set_day_unknown(true);
-            return;
-        }
-        let d0 = sift_scope_day_of(sr.time_min);
-        let d1 = sift_scope_day_of(sr.time_max);
-        if d0 != d1 {
-            hr.set_day_unknown(true);
-            return;
-        }
-        let Some(dbit) = em_dm_day_bit(hr, d0) else {
-            return;
-        };
-        let leaf_s = sift_pg_base::guard::opt_slice(sr.leaf, usize::from(shr.nmeas));
-        let dm_s = sift_pg_base::guard::opt_slice_mut(dm, usize::from(shr.nmeas));
-        for m in 0..usize::from(shr.nmeas) {
-            if sr.row_count > { leaf_s[m].nnull } {
-                {
-                    dm_s[m] |= dbit
-                };
+pub unsafe fn sift_em_dm_add_cube(h: &mut EmSlotHdrC, dm: &mut [u32], src: &SiftScopeCubeAccC) {
+    if h.k.month_id == SIFT_SCOPE_NO_MONTH
+        || !src.has_time
+        || !sift_day_time_ok(src.time_min)
+        || !sift_day_time_ok(src.time_max)
+        || sift_scope_day_of(src.time_min) != sift_scope_day_of(src.time_max)
+    {
+        h.set_day_unknown(true);
+        return;
+    }
+    if let Some(bit) = em_dm_day_bit(h, sift_scope_day_of(src.time_min)) {
+        let leaves = unsafe { sift_pg_base::guard::opt_slice(src.leaf, dm.len()) };
+        for (mask, leaf) in dm.iter_mut().zip(leaves) {
+            if src.row_count > leaf.nnull {
+                *mask |= bit;
             }
         }
     }
 }
-pub unsafe fn sift_em_dm_merge_slot(
-    dhr: &mut EmSlotHdrC,
-    ddm: *mut u32,
-    shr: &EmSlotHdrC,
-    sdm: *const u32,
-    nmeas: u32,
-) {
-    unsafe {
-        dhr.day_mask |= shr.day_mask;
-        if shr.day_unknown() {
-            dhr.set_day_unknown(true);
-        }
-        let ddm_s = sift_pg_base::guard::opt_slice_mut(ddm, nmeas as usize);
-        let sdm_s = sift_pg_base::guard::opt_slice(sdm, nmeas as usize);
-        for m in 0..(nmeas as usize) {
-            ddm_s[m] |= sdm_s[m];
-        }
+pub fn sift_em_dm_merge_slot(dst: &mut EmSlotHdrC, ddm: &mut [u32], src: &EmSlotHdrC, sdm: &[u32]) {
+    dst.day_mask |= src.day_mask;
+    if src.day_unknown() {
+        dst.set_day_unknown(true);
+    }
+    for (d, s) in ddm.iter_mut().zip(sdm) {
+        *d |= *s;
     }
 }
-pub unsafe fn sift_em_dm_from_slot(h: &EmSlotHdrC, dm: *const u32, nmeas: u32, out: &mut SiftEmDayMasksC) {
-    unsafe {
-        *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (hr, or) = (h, &mut *out);
-        if hr.day_unknown() || hr.day_mask == 0 || hr.k.month_id == SIFT_SCOPE_NO_MONTH {
-            return;
-        }
-        or.valid = true;
-        or.day_mask = hr.day_mask;
-        or.skip_mask = hr.skip_mask;
-        let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP) as usize;
-        if lim > 0 {
-            {
-                sift_pg_base::guard::copy_opt(dm, or.meas_day_mask.as_mut_ptr(), lim)
-            };
-        }
+pub fn sift_em_dm_from_slot(h: &EmSlotHdrC, dm: &[u32], out: &mut SiftEmDayMasksC) {
+    *out = sift_pg_base::zero::FromZeros::new_zeroed();
+    if h.day_unknown() || h.day_mask == 0 || h.k.month_id == SIFT_SCOPE_NO_MONTH {
+        return;
     }
+    out.valid = true;
+    out.day_mask = h.day_mask;
+    out.skip_mask = h.skip_mask;
+    out.meas_day_mask[..dm.len()].copy_from_slice(dm);
 }
 pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     m: *const c_void,
@@ -389,14 +326,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 }
                 { em_sec.read_slice(dm_off, &mut dmbuf[..dm_bytes as usize]) }?;
                 let mut dm: SiftEmDayMasksC = sift_pg_base::zero::FromZeros::new_zeroed();
-                if !{
-                    sift_em_dm_decode(
-                        dmbuf.as_ptr().cast::<c_char>(),
-                        dm_bytes,
-                        e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                        &mut dm,
-                    )
-                } {
+                if !{ sift_em_dm_decode(&dmbuf[..dm_bytes as usize], e.day_mask_len == SIFT_EM_DM_WIDE_LEN, &mut dm) } {
                     {
                         *unknown_out = true
                     };

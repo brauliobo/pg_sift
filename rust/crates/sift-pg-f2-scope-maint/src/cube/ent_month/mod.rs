@@ -29,7 +29,7 @@ use crate::f2::cube::extrema::{
 use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
 use crate::f2::cube::{palloc_huge, palloc_in, pfree, repalloc_huge};
 use core::cmp::Ordering;
-use core::ffi::c_char;
+
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
@@ -134,27 +134,42 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
     sift_em_hll_estimate(&a.hll[..EM_HLL_M]) > lim
         || (!a.drop_part_id && sift_em_hll_estimate(&a.global_hll[..EM_HLL_M]) > lim)
 }
-#[inline]
-pub(crate) fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
-    unsafe { a.slots.add((idx as usize) * a.slot_size) }
+pub(crate) unsafe fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> &EmSlotHdrC {
+    unsafe { &*a.slots.add(idx as usize * a.slot_size).cast() }
 }
-#[inline]
-unsafe fn em_slot_leaves(slot: *mut c_char) -> *mut EmLeafC {
-    unsafe { slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>() }
+pub(crate) unsafe fn em_slot_header_mut(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut EmSlotHdrC {
+    unsafe { &mut *a.slots.add(idx as usize * a.slot_size).cast() }
 }
-#[inline]
-unsafe fn em_slot_dmasks(a: &SiftEntityMonthAccC, slot: *mut c_char) -> *mut u32 {
-    unsafe { slot.add(size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()).cast::<u32>() }
+struct EntityMonthSlot<'a> {
+    hdr: &'a mut EmSlotHdrC,
+    bin_slots: &'a [i8],
+    cut: &'a [[f64; 2]],
+    leaves: &'a mut [EmLeafC],
+    days: &'a mut [u32],
+    bins: &'a mut [[u64; 5]],
 }
-#[inline]
-unsafe fn em_slot_bins(a: &SiftEntityMonthAccC, slot: *mut c_char, bslot: i8) -> *mut u64 {
-    let dm_n = (usize::from(a.shape.nmeas) + 1) & !1usize;
-    let base = size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>() + dm_n * size_of::<u32>();
-    unsafe { slot.add(base).cast::<u64>().add((bslot as usize) * 5) }
+impl EntityMonthSlot<'_> {
+    unsafe fn at(a: &mut SiftEntityMonthAccC, idx: u32) -> EntityMonthSlot<'_> {
+        unsafe {
+            let p = a.slots.add(idx as usize * a.slot_size);
+            let n = usize::from(a.shape.nmeas);
+            let leaves = p.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>();
+            let days = leaves.add(n).cast::<u32>();
+            let bins = days.add((n + 1) & !1).cast::<[u64; 5]>();
+            EntityMonthSlot {
+                hdr: &mut *p.cast(),
+                bin_slots: &a.bin_slot,
+                cut: &a.bin_cut,
+                leaves: sift_pg_base::guard::opt_slice_mut(leaves, n),
+                days: sift_pg_base::guard::opt_slice_mut(days, n),
+                bins: sift_pg_base::guard::opt_slice_mut(bins, usize::from(a.nbins)),
+            }
+        }
+    }
 }
-#[inline]
-fn em_slot_dims(a: &SiftEntityMonthAccC, dim_slot: u32) -> *mut SiftScopeDimC {
-    unsafe { a.slot_dims.add((dim_slot as usize) * (a.ndim_all as usize)) }
+unsafe fn em_slot_dims(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut [SiftScopeDimC] {
+    let n = a.ndim_all as usize;
+    unsafe { sift_pg_base::guard::opt_slice_mut(a.slot_dims.add(idx as usize * n), n) }
 }
 fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     if !a.slot_dims.is_null() {
@@ -197,13 +212,15 @@ fn ci128_add(a: &mut crate::f2::cube::abi::SiftCI128A8, b: crate::f2::cube::abi:
 }
 unsafe fn em_slot_to_cube(
     a: &mut SiftEntityMonthAccC,
-    slot: *const c_char,
+    idx: u32,
     dst: &mut SiftScopeCubeAccC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_scube_view(dst, a.shape, leaf)?;
-        let (h, el, dr) = (&*slot.cast::<EmSlotHdrC>(), slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>(), &mut *dst);
+        let sh = a.shape;
+        let EntityMonthSlot { hdr: h, leaves: el_slice, bins, bin_slots, .. } = EntityMonthSlot::at(a, idx);
+        let dr = dst;
         dr.row_count = h.row_count;
         dr.time_min = h.time_min;
         dr.time_max = h.time_max;
@@ -211,11 +228,11 @@ unsafe fn em_slot_to_cube(
         dr.time_min_cnt = u64::from(h.time_min_cnt);
         dr.time_max_cnt = u64::from(h.time_max_cnt);
         dr.has_time = slot_has_time(h);
-        let el_slice = sift_pg_base::guard::opt_slice(el, usize::from(a.shape.nmeas));
+
         let mut dr_view = crate::f2::cube::views::CubeAccViewMut::new(dr);
         for (mi, (l, elm)) in dr_view.measures_mut().iter_mut().zip(el_slice.iter()).enumerate() {
             let m = mi as u32;
-            let fl = mm_test(a.shape.float_meas, m);
+            let fl = mm_test(sh.float_meas, m);
             l.zflags = (if fl { SIFT_SLA_FLOAT } else { 0 })
                 | (if mm_test(h.skip_mask, m) { SIFT_SLA_SKIP } else { 0 })
                 | (if mm_test(h.bin_mask, m) { SIFT_SLA_BINS } else { 0 });
@@ -230,17 +247,15 @@ unsafe fn em_slot_to_cube(
                 l.sum = elm.sum;
             }
             if mm_test(h.bin_mask, m) {
-                let bn = em_slot_bins(a, slot.cast_mut(), a.bin_slot[mi]);
-                l.bin_n.copy_from_slice(sift_pg_base::guard::opt_slice(bn, 5));
+                l.bin_n = bins[bin_slots[mi] as usize];
             }
         }
+        let dim = slot_dim_slot(h);
         if !a.slot_dims.is_null() {
-            let sd = em_slot_dims(a, slot_dim_slot(h));
-            let source = sift_pg_base::guard::opt_slice(sd, a.ndim_all as usize);
-            let dest =
-                dr.dim[..usize::from(a.shape.ndims)].iter_mut().chain(&mut dr.rollup[..usize::from(a.shape.nrollups)]);
+            let source = em_slot_dims(a, dim);
+            let dest = dr.dim[..usize::from(sh.ndims)].iter_mut().chain(&mut dr.rollup[..usize::from(sh.nrollups)]);
             for (view, dim) in dest.zip(source) {
-                sift_sdim_sort(&a.shape, dim);
+                sift_sdim_sort(&sh, dim);
                 view.ngroups = dim.ngroups;
                 view.nk = dim.nk;
                 view.overflow = dim.overflow;
@@ -252,13 +267,16 @@ unsafe fn em_slot_to_cube(
 }
 pub unsafe fn sift_rs_f2a_em_slot_add_row(
     a: &mut SiftEntityMonthAccC,
-    slot: *mut c_char,
+    idx: u32,
     r: &SiftScopeRowsC,
     row: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ar, h, el, rr) = (&mut *a, &mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot), &*r);
+        let (ar, rr) = (a, r);
         let sh = ar.shape;
+        let has_cut = ar.has_cut;
+
+        let EntityMonthSlot { hdr: h, leaves: el, days, bins, bin_slots, cut } = EntityMonthSlot::at(ar, idx);
         let ri = row as usize;
         let mut valid = [false; SIFT_SCOPE_MEAS_CAP as usize];
         for m in 0..u32::from(sh.nmeas) {
@@ -273,10 +291,10 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 mm_set(&mut h.skip_mask, m);
                 continue;
             }
-            let elm = &mut sift_pg_base::guard::opt_slice_mut(el, sh.nmeas as usize)[mi];
+            let elm = &mut el[mi];
             if state != 0 {
                 elm.nnull += 1;
-                if ar.bin_slot[mi] >= 0 && ar.has_cut {
+                if bin_slots[mi] >= 0 && has_cut {
                     mm_set(&mut h.bin_mask, m);
                 }
                 continue;
@@ -306,71 +324,65 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 &mut dmin2,
                 &mut dmax2,
             );
-            if ar.bin_slot[mi] >= 0 && ar.has_cut {
+            if bin_slots[mi] >= 0 && has_cut {
                 let mut tmp: SiftScopeLeafAggC = FromZeros::new_zeroed();
                 let tmp = &mut tmp;
-                shape_bin_add(&sh, &ar.bin_cut, tmp, m, v);
+                shape_bin_add(&sh, cut, tmp, m, v);
                 if (tmp.zflags & SIFT_SLA_BINS) != 0 {
-                    add_slot_bins(ar, slot, h, m, ar.bin_slot[mi], &tmp.bin_n);
+                    add_slot_bins(&mut bins[bin_slots[mi] as usize], h, m, &tmp.bin_n);
                 }
             }
-        }
-        if !ar.slot_dims.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
-            let st = sift_rs_f2a_scube_dim_add_row(
-                &ar.shape,
-                em_slot_dims(ar, slot_dim_slot(h)),
-                r,
-                row,
-                &valid,
-                if ar.has_cut { &ar.bin_cut } else { &[] },
-                Some(&mut ar.dim_bytes),
-            );
-            drop(_mcxt);
-            st?;
         }
         let has_t = !rr.time.is_null()
             && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 });
         if has_t {
             let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
             em_time_add(h, ts, ts, 1, 1, 1);
-            sift_em_dm_add_row(&mut *h, em_slot_dmasks(ar, slot), &sh, &valid, ts);
+            sift_em_dm_add_row(h, days, &valid, ts);
         } else {
             h.set_day_unknown(true);
         }
         h.row_count += 1;
+        let dim = slot_dim_slot(h);
+        if !ar.slot_dims.is_null() {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
+            let mut dim_bytes = ar.dim_bytes;
+            let n = ar.ndim_all as usize;
+            let dims = sift_pg_base::guard::opt_slice_mut(ar.slot_dims.add(dim as usize * n), n);
+            let st = sift_rs_f2a_scube_dim_add_row(
+                &sh,
+                dims,
+                r,
+                row,
+                &valid,
+                if has_cut { &ar.bin_cut } else { &[] },
+                Some(&mut dim_bytes),
+            );
+            ar.dim_bytes = dim_bytes;
+            drop(_mcxt);
+            st?;
+        }
         Ok(())
     }
 }
-unsafe fn add_slot_bins(
-    a: &SiftEntityMonthAccC,
-    slot: *mut c_char,
-    h: &mut EmSlotHdrC,
-    m: u32,
-    bin_slot: i8,
-    bin_n: &[u64; 5],
-) {
-    let bn = unsafe { em_slot_bins(a, slot, bin_slot) };
-    for (b, &cnt) in bin_n.iter().enumerate() {
-        unsafe { sift_pg_base::guard::opt_slice_mut(bn, bin_n.len())[b] += cnt };
+fn add_slot_bins(bins: &mut [u64; 5], h: &mut EmSlotHdrC, m: u32, counts: &[u64; 5]) {
+    for (bin, n) in bins.iter_mut().zip(counts) {
+        *bin += n;
     }
     mm_set(&mut h.bin_mask, m);
 }
 unsafe fn em_slot_add_cube(
     a: &mut SiftEntityMonthAccC,
-    slot: *mut c_char,
+    idx: u32,
     src: &SiftScopeCubeAccC,
     track_day: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (h, el) = (&mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot));
         let sh = a.shape;
+        let EntityMonthSlot { hdr: h, leaves: el, days, bins, bin_slots, .. } = EntityMonthSlot::at(a, idx);
         for m in 0..u32::from(sh.nmeas) {
             let mi = m as usize;
-            let (o, elm) = (
-                &sift_pg_base::guard::opt_slice(src.leaf, (sh.nmeas) as usize)[mi],
-                &mut sift_pg_base::guard::opt_slice_mut(el, sh.nmeas as usize)[mi],
-            );
+            let (o, elm) = (&sift_pg_base::guard::opt_slice(src.leaf, (sh.nmeas) as usize)[mi], &mut el[mi]);
             if (o.zflags & SIFT_SLA_SKIP) != 0 {
                 mm_set(&mut h.skip_mask, m);
                 if mm_test(sh.float_meas, m) {
@@ -409,32 +421,31 @@ unsafe fn em_slot_add_cube(
             } else {
                 ci128_add(&mut elm.sum, o.sum);
             }
-            if a.bin_slot[mi] >= 0 {
+            if bin_slots[mi] >= 0 {
                 if (o.zflags & SIFT_SLA_BINS) != 0 && (h.row_count == 0 || mm_test(h.bin_mask, m)) {
-                    add_slot_bins(a, slot, h, m, a.bin_slot[mi], &o.bin_n);
+                    add_slot_bins(&mut bins[bin_slots[mi] as usize], h, m, &o.bin_n);
                 } else {
                     mm_clear(&mut h.bin_mask, m);
                 }
             }
         }
-        if !a.slot_dims.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.mcxt);
-            let st = sift_rs_f2a_scube_dim_merge_dims(
-                &a.shape,
-                em_slot_dims(a, slot_dim_slot(h)),
-                src,
-                Some(&mut a.dim_bytes),
-            );
-            drop(_mcxt);
-            st?;
-        }
         if src.has_time {
             em_time_add(h, src.time_min, src.time_max, src.time_nn, src.time_min_cnt, src.time_max_cnt);
         }
         if track_day {
-            sift_em_dm_add_cube(&mut *h, em_slot_dmasks(a, slot), &sh, src);
+            sift_em_dm_add_cube(h, days, src);
         }
         h.row_count += src.row_count;
+        let dim = slot_dim_slot(h);
+        if !a.slot_dims.is_null() {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.mcxt);
+            let mut dim_bytes = a.dim_bytes;
+            let dims = em_slot_dims(a, dim);
+            let st = sift_rs_f2a_scube_dim_merge_dims(&sh, dims, src, Some(&mut dim_bytes));
+            a.dim_bytes = dim_bytes;
+            drop(_mcxt);
+            st?;
+        }
         Ok(())
     }
 }

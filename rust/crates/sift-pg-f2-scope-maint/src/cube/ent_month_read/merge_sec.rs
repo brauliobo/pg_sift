@@ -177,12 +177,7 @@ pub(crate) unsafe fn em_merge_sections(
             let mut have = false;
             let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), e.cube_len, dst_cube, true, true, &mut have);
             if res.is_ok() && have && dm_bytes > 0 {
-                let _ = sift_em_dm_decode(
-                    bytes.as_ptr().cast::<c_char>().add(e.cube_len as usize),
-                    dm_bytes,
-                    e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                    dst_dm,
-                );
+                let _ = sift_em_dm_decode(&bytes[e.cube_len as usize..], e.day_mask_len == SIFT_EM_DM_WIDE_LEN, dst_dm);
             }
             res?;
             Ok(have)

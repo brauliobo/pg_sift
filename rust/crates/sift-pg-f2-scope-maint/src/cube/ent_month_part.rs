@@ -1,15 +1,15 @@
 use crate::cube::common::pg_bytes;
 use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
-    EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC,
-    SiftScopeDimC, SiftScopeRowsFullC, sift_f2a_em_test_note_slot_cache_hit,
+    EmKeyC, EmPartFileC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDimC,
+    SiftScopeRowsFullC, sift_f2a_em_test_note_slot_cache_hit,
 };
 use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
-use crate::f2::cube::ent_month::em_slot_at;
 use crate::f2::cube::ent_month::run_writer::{
     EmFrameIn, sift_em_drop, sift_rs_f2a_em_flush_frame, sift_rs_f2a_em_merge_slot, sift_rs_f2a_em_rehash,
 };
+use crate::f2::cube::ent_month::{em_slot_at, em_slot_header_mut};
 use crate::f2::cube::ent_month::{
     sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_get, sift_rs_f2a_em_slot_add_row, sift_rs_f2a_em_spill,
 };
@@ -212,7 +212,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             && let Some(slot_idx) = em_cache_hit(ar, &key)
         {
             sift_f2a_em_test_note_slot_cache_hit();
-            return sift_rs_f2a_em_slot_add_row(ar, em_slot_at(ar, slot_idx), r, row);
+            return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
         }
         if ar.n > 0 && used > ar.budget {
             let must_spill = used > ar.budget + ar.budget / 4 || !sift_rs_f2a_em_part_open(ar)?;
@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             key.part_id = 0;
         }
         if let Some(slot_idx) = sift_rs_f2a_em_get(ar, key, true)? {
-            return sift_rs_f2a_em_slot_add_row(ar, em_slot_at(ar, slot_idx), r, row);
+            return sift_rs_f2a_em_slot_add_row(ar, slot_idx, r, row);
         }
         if ar.parted {
             if ar.drop_part_id {
@@ -267,23 +267,18 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(ar: &mut SiftEntityMonthAccC) -> Res
             let n = ar.n as usize;
             let ssz = ar.slot_size;
             for i in 0..n {
-                (&mut *em_slot_at(ar, i as u32).cast::<EmSlotHdrC>()).k.part_id = 0;
+                em_slot_header_mut(ar, i as u32).k.part_id = 0;
             }
             crate::f2::cube::ent_month::spill::sort_slots_by_key(ar);
             let mut out = 0usize;
             for i in 0..n {
-                let cur = em_slot_at(ar, i as u32);
-                let same = out > 0 && {
-                    let prev = &(&*em_slot_at(ar, (out - 1) as u32).cast::<EmSlotHdrC>()).k;
-                    let curk = &(&*cur.cast::<EmSlotHdrC>()).k;
-                    em_key_cmp(prev, curk) == Ordering::Equal
-                };
-                if same {
-                    let prev = em_slot_at(ar, (out - 1) as u32);
-                    sift_rs_f2a_em_merge_slot(ar, prev, cur)?;
+                if out > 0
+                    && em_key_cmp(&em_slot_at(ar, (out - 1) as u32).k, &em_slot_at(ar, i as u32).k) == Ordering::Equal
+                {
+                    sift_rs_f2a_em_merge_slot(ar, (out - 1) as u32, i as u32)?;
                 } else {
                     if out != i {
-                        sift_pg_base::guard::copy_opt(cur.cast::<u8>(), ar.slots.add(out * ssz).cast::<u8>(), ssz);
+                        sift_pg_base::guard::copy_opt(ar.slots.add(i * ssz), ar.slots.add(out * ssz), ssz);
                     }
                     out += 1;
                 }
@@ -292,24 +287,24 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(ar: &mut SiftEntityMonthAccC) -> Res
                 let ndim = ar.ndim_all as usize;
                 let mut owner = vec![0u32; ar.cap as usize];
                 for j in 0..out {
-                    let ds = slot_dim_slot(&*em_slot_at(ar, j as u32).cast::<EmSlotHdrC>());
+                    let ds = slot_dim_slot(em_slot_at(ar, j as u32));
                     owner[ds as usize] = (j + 1) as u32;
                 }
                 for j in 0..out {
-                    let hj = &mut *em_slot_at(ar, j as u32).cast::<EmSlotHdrC>();
+                    let hj = em_slot_at(ar, j as u32);
                     let src = slot_dim_slot(hj) as usize;
                     if src == j {
                         continue;
                     }
                     if owner[j] != 0 {
                         let k = (owner[j] - 1) as usize;
-                        let hk = &mut *em_slot_at(ar, k as u32).cast::<EmSlotHdrC>();
+
                         for d in 0..ndim {
                             let pj = ar.slot_dims.add(j * ndim + d);
                             let ps = ar.slot_dims.add(src * ndim + d);
                             ptr::swap(pj, ps);
                         }
-                        set_slot_dim_slot(hk, src as u32);
+                        set_slot_dim_slot(em_slot_header_mut(ar, k as u32), src as u32);
                         owner[src] = (k + 1) as u32;
                     } else {
                         for d in 0..ndim {
@@ -318,7 +313,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(ar: &mut SiftEntityMonthAccC) -> Res
                         }
                         owner[src] = 0;
                     }
-                    set_slot_dim_slot(hj, j as u32);
+                    set_slot_dim_slot(em_slot_header_mut(ar, j as u32), j as u32);
                     owner[j] = (j + 1) as u32;
                 }
             }
@@ -450,7 +445,7 @@ pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
     let mut rows = 0u64;
     let mut ents = 0u64;
     for i in 0..(ar.n as usize) {
-        let h = unsafe { &*em_slot_at(ar, i as u32).cast::<EmSlotHdrC>() };
+        let h = unsafe { em_slot_at(ar, i as u32) };
         if h.k.part_id != ar.cur_part_id {
             rows += h.row_count;
             ents += 1;

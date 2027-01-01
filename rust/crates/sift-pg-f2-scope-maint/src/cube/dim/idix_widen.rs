@@ -129,9 +129,9 @@ pub unsafe fn sift_scube_shape_dim_note(
         }
     }
 }
-pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScopeDimC) {
+pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: &mut [SiftScopeDimC]) {
     let nd = usize::from(sr.ndims);
-    let dims = unsafe { sift_pg_base::guard::opt_slice_mut(dims, nd + usize::from(sr.nrollups)) };
+
     let (simple, rollups) = dims.split_at_mut(nd);
     for dim in simple {
         dim.nk = 1;
@@ -146,7 +146,7 @@ fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
 }
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     s: &SiftScopeShapeC,
-    dims: *mut SiftScopeDimC,
+    dims: &mut [SiftScopeDimC],
     r: &SiftScopeRowsC,
     row: u32,
     valid: &[bool],
@@ -157,11 +157,11 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {
-        let d_ptr = unsafe { dims.add(i as usize) };
-        let before = if bytes_io.is_some() { dim_bytes_of(sr, unsafe { &*d_ptr }) } else { 0 };
-        unsafe { crate::f2::cube::cube::ops::dim_note_row(s, &mut *d_ptr, i, &*r, row, valid, bin_cut)? };
+        let d = &mut dims[i as usize];
+        let before = if bytes_io.is_some() { dim_bytes_of(sr, d) } else { 0 };
+        unsafe { crate::f2::cube::cube::ops::dim_note_row(s, d, i, &*r, row, valid, bin_cut)? };
         if let Some(bytes_io) = bytes_io.as_deref_mut() {
-            let after = dim_bytes_of(sr, unsafe { &*d_ptr });
+            let after = dim_bytes_of(sr, d);
             let bio = &mut *bytes_io;
             if after >= before {
                 *bio += after - before;
@@ -286,7 +286,7 @@ pub unsafe fn sift_rs_f2a_scube_widen(
 }
 pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
-    dst_dims: *mut SiftScopeDimC,
+    dst_dims: &mut [SiftScopeDimC],
     src: &SiftScopeCubeAccC,
     mut bytes_io: Option<&mut usize>,
 ) -> Result<(), sift_host::SiftError> {
@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {
-        let ddr = unsafe { &mut *dst_dims.add(i as usize) };
+        let ddr = &mut dst_dims[i as usize];
         let sdr = if i < ndims { &srcr.dim[i as usize] } else { &srcr.rollup[(i - ndims) as usize] };
         let before = if bytes_io.is_some() { dim_bytes_of(sr, ddr) } else { 0 };
         if sdr.overflow {

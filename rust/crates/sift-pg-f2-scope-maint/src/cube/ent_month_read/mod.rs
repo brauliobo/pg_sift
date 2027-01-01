@@ -138,8 +138,7 @@ impl<'a> EmOut<'a> {
         let off = self.len();
         unsafe { sift_rs_f2a_scube_write(self.out, cube) }?;
         let cube_len = (self.len() - off) as u32;
-        let mut day_mask_len = 0u8;
-        unsafe { sift_rs_f2a_em_dm_encode(Some(dm), u32::from(cube.shape.nmeas), self.out, &mut day_mask_len) }?;
+        let day_mask_len = sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), self.out)?;
         self.push(k, off, cube_len, day_mask_len)
     }
     pub(crate) fn finish(mut self) -> Result<(), SiftError> {

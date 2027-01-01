@@ -6,8 +6,8 @@ use sift_pg_base::pg::{PgBytes, SpillFile};
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: &mut SiftEntityMonthAccC,
-    dst_slot: *mut c_char,
-    src_slot: *mut c_char,
+    dst_slot: u32,
+    src_slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
@@ -16,17 +16,16 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
         em_slot_to_cube(ar, src_slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
         em_slot_add_cube(ar, dst_slot, &cube, false)?;
-        sift_em_dm_merge_slot(
-            &mut *dst_slot.cast::<EmSlotHdrC>(),
-            em_slot_dmasks(ar, dst_slot),
-            &*src_slot.cast::<EmSlotHdrC>(),
-            em_slot_dmasks(ar, src_slot),
-            u32::from(ar.shape.nmeas),
-        );
+        let mut masks = [0; SIFT_SCOPE_MEAS_CAP as usize];
+        let src = EntityMonthSlot::at(ar, src_slot);
+        let n = src.days.len();
+        masks[..n].copy_from_slice(src.days);
+        let h = *src.hdr;
+        let dst = EntityMonthSlot::at(ar, dst_slot);
+        sift_em_dm_merge_slot(dst.hdr, dst.days, &h, &masks[..n]);
         if !ar.slot_dims.is_null() {
-            let ds = em_slot_dims(ar, slot_dim_slot(&*src_slot.cast::<EmSlotHdrC>()));
-            for i in 0..(ar.ndim_all as usize) {
-                sift_sdim_release(&mut *ds.add(i));
+            for d in em_slot_dims(ar, slot_dim_slot(&h)) {
+                sift_sdim_release(d);
             }
         }
         Ok(())
@@ -48,7 +47,7 @@ pub unsafe fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Re
             drop(_mcxt);
             let mask = cap - 1;
             for i in 0..ar.n {
-                let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();
+                let h = em_slot_at(ar, i);
                 let mut at = em_hash(&h.k) & mask;
                 while sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize] != 0 {
                     at = (at + 1) & mask;
@@ -251,16 +250,13 @@ impl EmRunWriter<'_> {
         &mut self,
         k: &EmKeyC,
         cube: &SiftScopeCubeAccC,
-        dm: *const SiftEmDayMasksC,
+        dm: &SiftEmDayMasksC,
     ) -> Result<(), sift_host::SiftError> {
         unsafe {
             self.cube.clear();
             sift_rs_f2a_scube_write(&mut self.cube, cube)?;
             let clen = self.cube.len() as u32;
-            let mut dm_tag = 0u8;
-            if !dm.is_null() {
-                sift_rs_f2a_em_dm_encode(dm.as_ref(), u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
-            }
+            let dm_tag = sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube)?;
             let dm_bytes = (self.cube.len() as u32 - clen) as u16;
             let rec_len = 24u32 + self.cube.len() as u32;
             if !self.frame.is_empty() && self.frame.len() as u32 + rec_len > self.frame_blk {

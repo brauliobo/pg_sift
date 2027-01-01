@@ -35,8 +35,7 @@ pub unsafe fn sift_rs_f2a_em_get(
                 break;
             }
             let idx = entry - 1;
-            let slot = em_slot_at(ar, idx);
-            let hk = (*slot.cast::<EmSlotHdrC>()).k;
+            let hk = em_slot_at(ar, idx).k;
             if hk.entity_id == k.entity_id
                 && hk.month_id == k.month_id
                 && hk.is_excl == k.is_excl
@@ -113,7 +112,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             ar.cap = cap;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
             ar.slots = (if ar.slots.is_null() { palloc_huge(sz, false) } else { repalloc_huge(ar.slots.cast(), sz) })
-                .cast::<c_char>();
+                .cast::<core::ffi::c_char>();
             if ar.ndim_all > 0 {
                 let dsz = (ar.cap as usize) * (ar.ndim_all as usize) * size_of::<SiftScopeDimC>();
                 ar.slot_dims = (if ar.slot_dims.is_null() {
@@ -126,15 +125,16 @@ pub unsafe fn sift_rs_f2a_em_get(
             drop(_mcxt);
         }
         let idx = ar.n;
-        let slot = em_slot_at(ar, idx);
+        let slot = ar.slots.add(idx as usize * ar.slot_size);
         sift_pg_base::guard::opt_slice_mut(slot, ar.slot_size).fill(0);
         let h = &mut *slot.cast::<EmSlotHdrC>();
         h.k = k;
         set_slot_dim_slot(h, idx);
         if !ar.slot_dims.is_null() {
-            let ds = em_slot_dims(ar, idx);
-            sift_pg_base::zero::zero_slice(ds, ar.ndim_all as usize);
-            sift_scube_dim_init_arr(&ar.shape, ds);
+            let sh = ar.shape;
+            let n = ar.ndim_all as usize;
+            sift_pg_base::zero::zero_slice(ar.slot_dims.add(idx as usize * n), n);
+            sift_scube_dim_init_arr(&sh, em_slot_dims(ar, idx));
         }
         ar.n += 1;
         if u64::from(ar.n) * 2 > u64::from(ar.ht_cap) {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
         let Some(slot_idx) = sift_rs_f2a_em_get(ar, k, false)? else {
             return Ok(());
         };
-        em_slot_add_cube(ar, em_slot_at(ar, slot_idx), src, true)
+        em_slot_add_cube(ar, slot_idx, src, true)
     }
 }
 unsafe fn em_accept_entity(ar: &mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
