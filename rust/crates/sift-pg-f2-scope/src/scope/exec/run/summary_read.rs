@@ -215,7 +215,7 @@ pub unsafe fn list_cube_run(
     let tail = unsafe { state_tail(st_ref) };
     let ext = tail.dim_ext;
     let derived = if matches!(SpecView::new(sp).dimensions().groups, [dg] if dg.join == -2) {
-        unsafe { super::execution::DerivedDim::at(&ext, 0) }
+        unsafe { super::execution::DimInputs::new(sp, Some(&ext)) }.derived(0)
     } else {
         None
     };

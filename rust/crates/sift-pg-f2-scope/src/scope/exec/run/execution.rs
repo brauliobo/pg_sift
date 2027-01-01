@@ -17,39 +17,81 @@ use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
-#[inline]
-pub(crate) fn pg_scope_fclause_info(ex: &CSiftScopeDimExt, j: i32) -> (i64, bool) {
-    unsafe {
-        let code = if ex.fclause_code.is_null() { 0 } else { *ex.fclause_code.add(j as usize) };
-        let missing = !ex.fclause_missing.is_null() && *ex.fclause_missing.add(j as usize);
-        (code, missing)
+#[derive(Default)]
+pub(crate) struct DimInputs<'a> {
+    pub(crate) present: bool,
+    codes: &'a [i64],
+    missing: &'a [bool],
+    joins: &'a [super::abi::CSiftScopeJoinExt],
+    groups: &'a [CSiftScopeDimGroupExec],
+    derived: &'a [CSiftScopeDerivedDim],
+}
+
+impl<'a> DimInputs<'a> {
+    /// # Safety
+    /// The arrays prepared for this plan must remain live and unchanged during emission.
+    pub(crate) unsafe fn new(sp: &CScopeSpec, ext: Option<&'a CSiftScopeDimExt>) -> Self {
+        let Some(ex) = ext else { return Self::default() };
+        let naggs = sp.naggs.max(0) as usize;
+        let ngroups = sp.ngroup_dims.max(0) as usize;
+        Self {
+            present: true,
+            codes: unsafe { opt_slice(ex.fclause_code, naggs) },
+            missing: unsafe { opt_slice(ex.fclause_missing, naggs) },
+            joins: unsafe { opt_slice(ex.joins, sp.ndim_joins.max(0) as usize) },
+            groups: unsafe { opt_slice(ex.groups, ngroups) },
+            derived: unsafe { opt_slice(ex.derived, ngroups) },
+        }
+    }
+
+    pub(crate) fn clause(&self, j: usize) -> (i64, bool) {
+        (self.codes.get(j).copied().unwrap_or(0), self.missing.get(j).copied().unwrap_or(false))
+    }
+
+    pub(crate) fn group_meta(&self, sp: &CScopeSpec, sc: &ScopeHandle, index: usize) -> DimGroupMeta<'a> {
+        let dims = SpecView::new(sp).dimensions();
+        let dg = &dims.groups[index];
+        let is_dict = sc.meta().dim_desc[dg.dim as usize].kind == 1;
+        let left_join = dg.join >= 0 && dims.joins[dg.join as usize].left;
+        let (null_val, null_isnull) = self.groups.get(index).map_or((0, true), |g| (g.null_val, g.null_isnull));
+        let table = self.joins.get(dg.join as usize).and_then(|join| unsafe { PkTableView::from_join(join) });
+
+        DimGroupMeta { table, dim: dg.dim, join: dg.join, attr: dg.attr, left_join, is_dict, null_val, null_isnull }
+    }
+
+    pub(crate) fn derived(&self, index: usize) -> Option<DerivedDim<'a>> {
+        Some(DerivedDim { group: self.groups.get(index)?, expr: self.derived.get(index)? })
     }
 }
 
 pub(crate) unsafe fn pg_scope_join_filter_match(
     sp: &CScopeSpec,
     dx: &CSiftScopeDimExec,
-    ext: Option<&CSiftScopeDimExt>,
+    inputs: &DimInputs<'_>,
     idx: i32,
     v: i64,
 ) -> bool {
-    let Some(ext) = ext else {
+    if !inputs.present {
+        return false;
+    }
+    let spec = SpecView::new(sp);
+    let Some(refs) = (unsafe { spec.lists() }).join_filters else { return false };
+    let (jk, slot) = unsafe { list_int_pair(refs, idx) };
+    let (j, slot) = (jk as usize, slot as usize);
+    let joins = spec.dimensions().joins;
+    let keys = unsafe { opt_slice(dx.joins, joins.len()) };
+    let (Some(join), Some(ext), Some(plan)) = (keys.get(j), inputs.joins.get(j), joins.get(j)) else {
         return false;
     };
-    unsafe {
-        let spec = SpecView::new(sp);
-        let Some(refs) = spec.lists().join_filters else { return false };
-        let (jk, slot) = list_int_pair(refs, idx);
-        let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
-        if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
-            return spec.dimensions().joins[jk as usize].left
-                && !eje.filter_nulls.is_null()
-                && *eje.filter_nulls.add(slot as usize);
-        }
-        let fk = *eje.filter_keys.add(slot as usize);
-        let fnk = *eje.filter_nkeys.add(slot as usize);
-        sorted_has_i64(opt_slice(fk, fnk as usize), fnk, v)
+    let n = plan.nfilters.max(0) as usize;
+    let members = unsafe { opt_slice(join.keys, join.nkeys.max(0) as usize) };
+    if v == i64::MIN || members.binary_search(&v).is_err() {
+        return plan.left && unsafe { opt_slice(ext.filter_nulls, n) }.get(slot) == Some(&true);
     }
+    let filters = unsafe { opt_slice(ext.filter_keys, n) };
+    let lengths = unsafe { opt_slice(ext.filter_nkeys, n) };
+    let Some((&ptr, &len)) = filters.get(slot).zip(lengths.get(slot)) else { return false };
+    unsafe { opt_slice(ptr, len.max(0) as usize) }.binary_search(&v).is_ok()
 }
 
 #[inline]
@@ -87,32 +129,6 @@ pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     unsafe { date_utc_bucket_safe(grain, bucket) }.unwrap_or(false)
 }
 
-pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) -> Option<PkTableView<'_>> {
-    let index = usize::try_from(j).ok()?;
-    if ext_p.joins.is_null() {
-        return None;
-    }
-    unsafe { PkTableView::from_join(&*ext_p.joins.add(index)) }
-}
-
-pub(crate) unsafe fn pg_scope_dim_group_meta(
-    sp: &CScopeSpec,
-    sc_p: &ScopeHandle,
-    ext: Option<&CSiftScopeDimExt>,
-    s: i32,
-) -> DimGroupMeta {
-    unsafe {
-        let spec = SpecView::new(sp);
-        let dims = spec.dimensions();
-        let dg = &dims.groups[s as usize];
-        let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
-        let left_join = dg.join >= 0 && dims.joins[dg.join as usize].left;
-        let (null_val, null_isnull) =
-            dimension_groups(ext, dims.groups.len()).get(s as usize).map_or((0, true), |g| (g.null_val, g.null_isnull));
-        DimGroupMeta { dim: dg.dim, join: dg.join, attr: dg.attr, left_join, is_dict, null_val, null_isnull }
-    }
-}
-
 pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: &CScopeSpec,
     sc: &ScopeHandle,
@@ -140,18 +156,12 @@ impl CSiftScopeDimGroupExec {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct DerivedDim<'a> {
+pub(crate) struct DerivedDim<'a> {
     expr: &'a CSiftScopeDerivedDim,
     pub group: &'a CSiftScopeDimGroupExec,
 }
 
 impl<'a> DerivedDim<'a> {
-    pub(super) unsafe fn at(ext: &'a CSiftScopeDimExt, index: usize) -> Option<Self> {
-        let group = unsafe { dimension_groups(Some(ext), index + 1) }.get(index)?;
-        let expr = unsafe { opt_slice(ext.derived, index + 1) }.get(index)?;
-        Some(Self { expr, group })
-    }
-
     pub(super) fn evaluate(
         self,
         mut input: impl FnMut(&CSiftScopeDerivedInput) -> Result<Option<(Datum, bool)>, SiftError>,
@@ -176,15 +186,13 @@ impl<'a> DerivedDim<'a> {
     }
 }
 
-pub unsafe fn eval_derived_dim(
+pub(crate) unsafe fn eval_derived_dim(
     sc: &ScopeHandle,
-    ext: &CSiftScopeDimExt,
-    slot: usize,
+    dim: DerivedDim<'_>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
 ) -> Result<(Datum, bool), SiftError> {
-    let dim = unsafe { DerivedDim::at(ext, slot) }.ok_or_else(|| SiftError::invariant("missing derived dimension"))?;
     let m = sc.meta();
     dim.evaluate(|inp| {
         let d = inp.dim as usize;
@@ -195,14 +203,6 @@ pub unsafe fn eval_derived_dim(
         }
         unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv) }.map(Some)
     })
-}
-
-#[inline]
-pub fn sorted_has_i64(ptr: &[i64], n: i32, key: i64) -> bool {
-    if ptr.is_empty() || n <= 0 {
-        return false;
-    }
-    ptr.binary_search(&key).is_ok()
 }
 
 pub(crate) use crate::scope::exec::run::lookup::*;

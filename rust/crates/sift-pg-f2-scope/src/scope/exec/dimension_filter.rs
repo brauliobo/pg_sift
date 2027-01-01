@@ -1,6 +1,5 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, SpecView, check_interrupts_rs,
-    pg_scope_fclause_info, pg_scope_join_filter_match, scope_rec_size,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, SpecView, check_interrupts_rs, scope_rec_size,
 };
 use crate::f2::scope::exec::map_each::{DimRecSlices, dim_rec_at};
 use crate::scope::exec::run::abi::CSiftScopeDimExec;
@@ -14,8 +13,8 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct DimGroupMeta {
+pub(crate) struct DimGroupMeta<'a> {
+    pub table: Option<PkTableView<'a>>,
     pub dim: i32,
     pub join: i32,
     pub attr: i32,
@@ -97,9 +96,8 @@ struct PreparedDimEmit<'a> {
     info: &'a ScopeSpecInfo,
     dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
     filters: Vec<ScopeDimFilterDesc>,
-    fclause_info: Vec<(i64, bool)>,
-    gmetas: Vec<DimGroupMeta>,
-    pk_views: Vec<Option<PkTableView<'a>>>,
+    inputs: DimInputs<'a>,
+    gmetas: Vec<DimGroupMeta<'a>>,
 }
 impl<'a> PreparedDimEmit<'a> {
     fn new(
@@ -108,7 +106,6 @@ impl<'a> PreparedDimEmit<'a> {
         dx_ref: Option<&CSiftScopeDimExec>,
         ext: Option<&'a crate::scope::exec::run::abi::CSiftScopeDimExt>,
         info: &'a ScopeSpecInfo,
-        aggs_desc: &[ScopeAggDesc],
         dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
     ) -> Self {
         let spec_v = Some(SpecView::new(sp));
@@ -117,42 +114,14 @@ impl<'a> PreparedDimEmit<'a> {
         for f in 0..nf {
             filters.push(load_dim_filter_desc(spec_v, sc, dx_ref, f));
         }
-        let mut fclause_info = Vec::with_capacity(aggs_desc.len());
-        for (j, a) in aggs_desc.iter().enumerate() {
-            let pair = if a.fclause != 0 {
-                ext.map_or((0, false), |e| pg_scope_fclause_info(e, j as i32))
-            } else {
-                (0, false)
-            };
-            fclause_info.push(pair);
-        }
+        let inputs = unsafe { DimInputs::new(sp, ext) };
         let ngd = info.ngroup_dims.max(0) as usize;
-        let mut gmetas = Vec::with_capacity(ngd);
-        let mut pk_views = Vec::with_capacity(ngd);
-        for s in 0..ngd {
-            let gm = unsafe { pg_scope_dim_group_meta(sp, sc, ext, s as i32) };
-            let pkv = if gm.join >= 0 { ext.and_then(|e| unsafe { pg_scope_pk_table_view(e, gm.join) }) } else { None };
-            gmetas.push(gm);
-            pk_views.push(pkv);
-        }
-        Self { info, dim_slot, filters, fclause_info, gmetas, pk_views }
+        let gmetas = (0..ngd).map(|s| inputs.group_meta(sp, sc, s)).collect();
+        Self { info, dim_slot, filters, inputs, gmetas }
     }
 }
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::host::fmix64 as c_sift_fmix64;
-pub unsafe fn sift_f2_scope_ext_pk_lookup(
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
-    join_idx: i32,
-    pk: i64,
-    attr_idx: i32,
-) -> Option<(Datum, bool)> {
-    unsafe {
-        let Some(ext) = ext else {
-            return None;
-        };
-        pg_scope_pk_table_view(ext, join_idx)?.lookup(pk, attr_idx)
-    }
-}
 fn eval_one_dim_filter(
     flt: &ScopeDimFilterDesc,
     keys: &[i64],
@@ -225,7 +194,7 @@ pub fn sift_f2_scope_ext_cell_matches(
 fn eval_fclause_with_info(
     sp: &CScopeSpec,
     dx: Option<&CSiftScopeDimExec>,
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
+    inputs: &DimInputs<'_>,
     fc: i32,
     key_sl: &[i64],
     ds: &[i32; SIFT_SCOPE_DIMS_CAP],
@@ -234,8 +203,8 @@ fn eval_fclause_with_info(
     fc_missing: bool,
     inexact: &mut bool,
 ) -> bool {
-    match eval_dim_fclause_cell(fc, ext.is_some(), key_sl, ds, dim_kinds, fc_code, fc_missing, |idx, v| unsafe {
-        dx.is_some_and(|dx| pg_scope_join_filter_match(sp, dx, ext, idx as i32, v))
+    match eval_dim_fclause_cell(fc, inputs.present, key_sl, ds, dim_kinds, fc_code, fc_missing, |idx, v| unsafe {
+        dx.is_some_and(|dx| pg_scope_join_filter_match(sp, dx, inputs, idx as i32, v))
     }) {
         None => {
             *inexact = true;
@@ -247,15 +216,25 @@ fn eval_fclause_with_info(
 fn filter_matches_prepared(
     sp: &CScopeSpec,
     dx: Option<&CSiftScopeDimExec>,
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     prep: &PreparedDimEmit<'_>,
     j: usize,
     fc: i32,
     keys: &[i64],
     inexact: &mut bool,
 ) -> bool {
-    let (fc_code, fc_missing) = prep.fclause_info.get(j).copied().unwrap_or((0, false));
-    eval_fclause_with_info(sp, dx, ext, fc, keys, &prep.dim_slot, &prep.info.dim_kinds, fc_code, fc_missing, inexact)
+    let (fc_code, fc_missing) = prep.inputs.clause(j);
+    eval_fclause_with_info(
+        sp,
+        dx,
+        &prep.inputs,
+        fc,
+        keys,
+        &prep.dim_slot,
+        &prep.info.dim_kinds,
+        fc_code,
+        fc_missing,
+        inexact,
+    )
 }
 pub fn sift_f2_scope_ext_filter_matches(
     sp: &CScopeSpec,
@@ -274,16 +253,16 @@ pub fn sift_f2_scope_ext_filter_matches(
     let info = SpecView::new(sp).spec_info(Some(sc));
     let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
     ds.copy_from_slice(&dim_slot[..SIFT_SCOPE_DIMS_CAP]);
-    let (fc_code, fc_missing) = ext.map_or((0i64, false), |e| pg_scope_fclause_info(e, j));
-    eval_fclause_with_info(sp, dx, ext, fc, keys, &ds, &info.dim_kinds, fc_code, fc_missing, inexact)
+    let inputs = unsafe { DimInputs::new(sp, ext) };
+    let (fc_code, fc_missing) = inputs.clause(j as usize);
+    eval_fclause_with_info(sp, dx, &inputs, fc, keys, &ds, &info.dim_kinds, fc_code, fc_missing, inexact)
 }
 fn resolve_one_dim_group(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     s: i32,
-    gm: &DimGroupMeta,
-    pk_view: Option<&PkTableView<'_>>,
+    gm: &DimGroupMeta<'_>,
+    inputs: &DimInputs<'_>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     rvals: &mut [Datum],
@@ -305,10 +284,11 @@ fn resolve_one_dim_group(
     }
     let dv = keys[slot_i as usize];
     let (val, isnull) = if gm.join == -2 {
-        let Some(ext_ref) = ext else {
+        if !inputs.present {
             return Ok(false);
-        };
-        let r = unsafe { eval_derived_dim(sc, ext_ref, s as usize, keys, dim_slot, inexact)? };
+        }
+        let dim = inputs.derived(su).ok_or_else(|| sift_host::SiftError::invariant("missing derived dimension"))?;
+        let r = unsafe { eval_derived_dim(sc, dim, keys, dim_slot, inexact)? };
         if *inexact {
             return Ok(false);
         }
@@ -321,14 +301,7 @@ fn resolve_one_dim_group(
         unsafe { pg_scope_dim_group_datum(sp, sc, s, dv)? }
     } else {
         let attr_idx = gm.attr - 2;
-        let hit = if dv != SIFT_SCOPE_DIM_NULL {
-            match pk_view {
-                Some(v) => v.lookup(dv, attr_idx),
-                None => unsafe { sift_f2_scope_ext_pk_lookup(ext, gm.join, dv, attr_idx) },
-            }
-        } else {
-            None
-        };
+        let hit = if dv != SIFT_SCOPE_DIM_NULL { gm.table.as_ref().and_then(|v| v.lookup(dv, attr_idx)) } else { None };
         if let Some(pair) = hit {
             pair
         } else {
@@ -345,7 +318,6 @@ fn resolve_one_dim_group(
 fn resolve_dim_out_prepared(
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     prep: &PreparedDimEmit<'_>,
     keys: &[i64],
     rvals: &mut [Datum],
@@ -353,8 +325,7 @@ fn resolve_dim_out_prepared(
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     for (s, gm) in prep.gmetas.iter().enumerate() {
-        let pk_view = prep.pk_views.get(s).and_then(|v| v.as_ref());
-        if !resolve_one_dim_group(sp, sc, ext, s as i32, gm, pk_view, keys, &prep.dim_slot, rvals, rnulls, inexact)? {
+        if !resolve_one_dim_group(sp, sc, s as i32, gm, &prep.inputs, keys, &prep.dim_slot, rvals, rnulls, inexact)? {
             return Ok(false);
         }
     }
@@ -371,9 +342,10 @@ pub fn sift_rs_scope_resolve_dim_out(
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     let info = SpecView::new(sp).spec_info(Some(sc));
+    let inputs = unsafe { DimInputs::new(sp, ext) };
     for s in 0..info.ngroup_dims {
-        let gm = unsafe { pg_scope_dim_group_meta(sp, sc, ext, s) };
-        if !resolve_one_dim_group(sp, sc, ext, s, &gm, None, keys, dim_slot, rvals, rnulls, inexact)? {
+        let gm = inputs.group_meta(sp, sc, s as usize);
+        if !resolve_one_dim_group(sp, sc, s, &gm, &inputs, keys, dim_slot, rvals, rnulls, inexact)? {
             return Ok(false);
         }
     }
@@ -382,7 +354,6 @@ pub fn sift_rs_scope_resolve_dim_out(
 fn ext_accumulate_aggs_prepared(
     sp: &CScopeSpec,
     dx: Option<&CSiftScopeDimExec>,
-    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     prep: &PreparedDimEmit<'_>,
     aggs_desc: &[ScopeAggDesc],
     shape: SiftScopeShapeC,
@@ -394,7 +365,7 @@ fn ext_accumulate_aggs_prepared(
     *has_rows = true;
     for (j, a) in aggs_desc.iter().enumerate() {
         if a.fclause != 0 {
-            let matched = filter_matches_prepared(sp, dx, ext, prep, j, a.fclause, rv.keys, inexact);
+            let matched = filter_matches_prepared(sp, dx, prep, j, a.fclause, rv.keys, inexact);
             if *inexact {
                 return;
             }
@@ -538,7 +509,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             return Ok(());
         };
         let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp_ref);
-        let prep = PreparedDimEmit::new(sp_ref, sc, dx_in, ext_ref, &info, &aggs_desc, dim_slot);
+        let prep = PreparedDimEmit::new(sp_ref, sc, dx_in, ext_ref, &info, dim_slot);
         if sd.ngroups > 0 && sd.groups.is_null() {
             *inexact = true;
             return Ok(());
@@ -546,7 +517,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         let rsz = scope_rec_size(&c.shape, nk);
         let mut inex = false;
         let acc_rv = |rv: &DimRecSlices<'_>, aggs: &mut [ScopeAggAccC], has_rows: &mut bool, inex: &mut bool| {
-            ext_accumulate_aggs_prepared(sp_ref, dx_in, ext_ref, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
+            ext_accumulate_aggs_prepared(sp_ref, dx_in, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
         };
         if info.ngroup_dims == 0 {
             let mut single_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
@@ -650,8 +621,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if !matched {
                     continue;
                 }
-                let ok =
-                    resolve_dim_out_prepared(sp_ref, sc, ext_ref, &prep, rv.keys, &mut rvals, &mut rnulls, &mut inex)?;
+                let ok = resolve_dim_out_prepared(sp_ref, sc, &prep, rv.keys, &mut rvals, &mut rnulls, &mut inex)?;
                 if inex {
                     *inexact = true;
                     return Ok(());
