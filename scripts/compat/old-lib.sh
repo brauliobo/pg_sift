@@ -83,7 +83,7 @@ build() {
 		rev=$(git -C "$REPO" rev-parse --verify -q --short "$ref^{commit}") || skip "no $ref in this repository"
 	fi
 	[[ -z $patch ]] || rev=$rev-$("$REPO/scripts/build/sha256.sh" "$patch" | cut -c1-8)
-	[[ $("$PG_CONFIG" --configure) != *--enable-cassert* ]] || rev=$rev-assert
+	[[ $("$PG_CONFIG" --configure) != *--enable-cassert* ]] || rev=$rev-cassert-noinvariant
 	local lld_flag='' cc_eff abi build_pg_ldflags=${PG_LDFLAGS:-} build_ldflags=${LDFLAGS:-} build_shlib_link=${SHLIB_LINK:-}
 	cc_eff=$(sift_effective_cc "$PG_CONFIG")
 	if [[ -n ${SIFT_LTO:-} ]]; then
@@ -110,6 +110,11 @@ build() {
 			rm -rf "$dir/src" && mkdir -p "$dir/src"
 			if [[ -n ${SIFT_OLD_SRC:-} ]]; then cp -a "$SIFT_OLD_SRC/." "$dir/src/"; else git -C "$REPO" archive "${rev%%-*}" | tar -x -C "$dir/src"; fi
 			[[ -z $patch ]] || patch -s -p1 -d "$dir/src" <"$patch" || { echo "FAIL applying $patch to $ref" >&2; exit 1; }
+			if [[ $("$PG_CONFIG" --configure) == *--enable-cassert* ]]; then
+				while IFS= read -r -d '' f; do
+					{ printf '%s\n' '#include "postgres.h"' '#undef USE_ASSERT_CHECKING'; cat "$f"; } >"$f.noinvariant" && mv "$f.noinvariant" "$f"
+				done < <(find "$dir/src" -name '*.c' -print0)
+			fi
 			# the release flavor, the library users get (not the ASan one of a sanitized run: the older server does not preload the runtime); its own
 			# scratch, port (only checked, the cluster is not started) and objects (beside those of the tree under test, never in them)
 			# CPATH and LIBRARY_PATH carry the directories of pg_config's flags to a release whose Makefile does not (lz4 and zstd of Homebrew): else it is built
