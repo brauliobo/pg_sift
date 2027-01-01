@@ -681,6 +681,15 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         }
         let rsi = init_srf(fcinfo)?;
         sift_agg_group_finish(g.cast());
+        let add = crate::leaf::sift_r3_dist_finish_add_fn();
+        let key = 1u64;
+        match crate::leaf::direct::try_pg(|| add(g, 0, 0, (&raw const key).cast(), 8)) {
+            Err(e) if e.to_string().contains("a pair came after the counts reached the groups") => {}
+            Err(e) => return Err(e),
+            Ok(()) => {
+                return Err(sift_host::SiftError::invariant("dictionary drain accepted a key after finalization"));
+            }
+        }
         let mut values = [0u64; 3];
         let mut nulls = [false; 3];
         while sift_agg_group_next(g.cast(), values.as_mut_ptr(), nulls.as_mut_ptr()) {

@@ -411,13 +411,12 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
 }
 pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
     unsafe extern "C" fn finish_add_cb(arg: *mut c_void, set_idx: u32, slot: u32, key: *const c_void, len: u32) {
-        unsafe {
+        crate::common::pg_run_void(|| unsafe {
             let g = arg.cast::<CSiftAggGroup>();
             let set = (*g).set_ptr(set_idx as usize);
-            if let Ok(d) = sift_rs_group_dist_dist_of(g, set) {
-                let _ = sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len);
-            }
-        }
+            let d = sift_rs_group_dist_dist_of(g, set)?;
+            sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len)
+        })
     }
     finish_add_cb
 }
