@@ -1,4 +1,5 @@
 8	block	sift_rs_posblk_record_vec
+12	block	unwrap_promotable_clause
 1	const	BATCH
 1	const	BLK_MULTI
 1	const	BLK_WIDTH_MASK
@@ -35,6 +36,7 @@
 3	fn	andnot_into
 8	fn	attr_datum_rs
 17	fn	attr_get_val
+3	fn	blob_arg
 26	fn	bm25a_fb_plan_leaf_try
 4	fn	bm25a_fcinfo_set_extra
 4	fn	bm25a_support_set_sel
@@ -44,24 +46,25 @@
 4	fn	compare
 4	fn	compare_candidate
 8	fn	compile_one_regex
-5	fn	count_row
-7	fn	dl_row_rs
+6	fn	count_row
+2	fn	dict_cost
 5	fn	ensure_room
-15	fn	epq_next_trampoline
 7	fn	eval_index_k1_b
 3	fn	from
 14	fn	from
 3	fn	group_width_ok
+3	fn	header_add_fields
+2	fn	header_or_bloom
 3	fn	hit_better
 3	fn	host_phase_visit
+3	fn	in_work_context
 3	fn	is_intlike
 2	fn	item_key
-6	fn	keep_scored_tie
+5	fn	keep_scored_tie
 1	fn	key_of
 12	fn	lbcur_settle
 4	fn	list_set_nth
 6	fn	list_set_nth_int
-7	fn	match_text_impl
 7	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs
 15	fn	max_merge_slices
@@ -73,7 +76,6 @@
 8	fn	pg_dir_version
 7	fn	pg_lz4_decompress
 13	fn	post_group_read
-6	fn	postw_end_term
 4	fn	progress_write
 12	fn	prune_gt_scalar_rs
 13	fn	prune_gt_slices
@@ -106,15 +108,11 @@
 9	fn	sift_plan_bind
 12	fn	sift_plan_bind_shared
 9	fn	sift_plan_eval_doc
-7	fn	sift_posbuf_grow
+5	fn	sift_posbuf_grow
 8	fn	sift_post_pos_record
 11	fn	sift_post_window_seek
 6	fn	sift_query_parse
-6	fn	sift_rs_bm25a_cscan_rescan
-16	fn	sift_rs_bm25a_fb_exec
-12	fn	sift_rs_bm25a_fb_rescan
-19	fn	sift_rs_bm25a_field_query
-19	fn	sift_rs_bm25a_highlight
+10	fn	sift_rs_bm25a_fb_exec
 9	fn	sift_rs_cur_andnot_seek
 5	fn	sift_rs_cur_init_andnot
 9	fn	sift_rs_cur_or_seek
@@ -135,8 +133,10 @@
 2	fn	skip
 5	fn	swar_popcount64
 13	fn	term_mask
+3	fn	text_arg
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
+5	fn	with_state
 4	fn	write_str
 12	fn	zero_gcounts
 9	fn	zero_page_match
@@ -247,5 +247,6 @@
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
+1	text	the custom scan has ended
 1	text	unknown function % of the text index
 1	text	unknown sift stemmer \"%\

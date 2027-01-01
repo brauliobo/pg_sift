@@ -244,7 +244,6 @@
 10	fn	sift_f1_src_fetch
 10	fn	sift_f1_src_filter_key
 6	fn	sift_f1c_read_page_raw_try
-7	fn	sift_f1c_wal_conflict_try
 8	fn	sift_f1lt_regrow_huge_try
 8	fn	sift_f1lt_sync_batch_grow_try
 10	fn	sift_f1s_imm_extents_rs
@@ -291,6 +290,7 @@
 10	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
 10	fn	sift_rs_wbuf_collect_rows
+14	fn	sift_scope_groups
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
 11	fn	sift_tbl_load_ring_worker_rs

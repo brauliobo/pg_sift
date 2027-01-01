@@ -175,8 +175,6 @@
 1	const	SIFT_ROW_BOUNDS_MAX
 1	const	SIFT_SCOPE_DIM_NULL
 1	const	SIFT_SCOPE_LIST_ENUM_MAX
-1	const	SIFT_SLC_MAX_STR
-1	const	SIFT_SLC_MAX_VAL
 1	const	SIFT_TIER_HOT_L0
 1	const	SIFT_TIER_WARM_L1
 1	const	SPK_F64
@@ -359,7 +357,6 @@
 18	struct	F2RsCardKeepMetaC
 9	struct	F2RsPartFpEntryC
 5	struct	F2RsPlanPartStatInC
-11	struct	LcCellC
 18	struct	ParsedCubeDesc
 6	struct	ScaledCubeStats
 10	struct	ScopeMonthWindowC

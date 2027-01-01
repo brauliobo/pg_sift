@@ -80,7 +80,6 @@
 6	fn	decode
 11	fn	decode
 12	fn	decode
-12	fn	decode
 14	fn	decode
 18	fn	decode
 11	fn	decode_v3_run
@@ -107,19 +106,14 @@
 6	struct	CScopePackedRange
 5	struct	CScopePartMapEntry
 5	struct	CScopePlaneSpan
-7	struct	CScopeSecEntry
 12	struct	CScopeStreamChunkPlan
 5	struct	CScopeSubChunk
 8	struct	CScopeSubIdxWin
 5	struct	CScopeTopKDesc
-5	struct	CScopeTrailer
-7	struct	CScopeZone
-7	struct	CSiftPairBlockV2
 10	struct	CSiftPairCkptV2Hdr
 8	struct	CSiftScopeAbsorbedCell
 31	struct	CSiftScopeChunkStats
 10	struct	CSiftScopeEntityMonthEntry
-14	struct	CSiftScopeListCubeHdr
 8	struct	CSiftScopeListCubeKeyEntry
 5	struct	CSiftScopePartMapEntry
 7	struct	CSiftScopeSecEntry
@@ -141,10 +135,7 @@
 9	struct	ScopeEmSpan
 5	struct	ScopePlaneSpan
 6	struct	ScopeRefId
-10	struct	V3AffPart
-6	struct	V3GenRun
 7	struct	V3ManifestItem
-7	struct	V3PartDirEntry
 13	struct	V3RootHeader
 1	text	ompacted summary part has no usable bridge
 1	text	scope level-1 month cube

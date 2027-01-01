@@ -140,7 +140,6 @@
 5	struct	CSiftAggSkipStats
 7	struct	CSiftDateBin
 18	struct	CSiftDuStats
-6	struct	CSiftParCfg
 7	struct	CSiftProjLink
 5	struct	CSiftProjPartServe
 6	struct	CSiftSipStats

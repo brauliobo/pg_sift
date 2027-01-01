@@ -86,7 +86,6 @@
 11	fn	new
 3	fn	prev_power2_u32
 7	fn	read_maybe_eof
-4	fn	set_ctrl
 7	fn	sip_mask_popcount
 3	fn	spill_rec_hash
 3	fn	spill_rec_len

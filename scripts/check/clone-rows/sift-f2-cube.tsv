@@ -44,8 +44,6 @@
 6	fn	sift_up
 8	fn	varint_len
 13	fn	write_pf_run
-7	struct	COptDirHdr
-9	struct	COptStreamFooter
 6	struct	CsrPairMapView
 7	struct	EmKeyC
 5	struct	MemberSpan
@@ -91,7 +89,6 @@
 6	struct	SiftScopeTopKEntryWideC
 5	struct	SiftScopeTrailerC
 7	struct	SiftScopeYearCellC
-7	struct	SiftScopeZoneC
 5	struct	TopKNewest
 1	text	SLC1 spill write failed
 1	text	orrupt scope object: absorbed column deltas of part are out

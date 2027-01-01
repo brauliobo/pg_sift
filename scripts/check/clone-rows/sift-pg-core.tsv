@@ -41,6 +41,8 @@
 6	struct	CConnItem
 8	struct	CNameChange
 7	struct	CPaceLoad
+6	struct	CParCfg
+5	struct	CParThreadArenas
 7	struct	CScopeRel
 6	struct	CShmArena
 7	struct	CShmErr

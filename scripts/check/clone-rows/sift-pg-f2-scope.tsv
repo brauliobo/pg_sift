@@ -46,6 +46,7 @@
 9	fn	same_col
 4	fn	scope_span_months
 8	fn	sift_agg_budget_release
+9	fn	sift_f2_scope_meta_topk_in_reach
 4	fn	slot_col
 4	fn	spec_key_bin
 13	fn	star_parent_left

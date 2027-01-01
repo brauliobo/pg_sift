@@ -1,5 +1,5 @@
 14	block	pullable_sub
-18	block	rewrite_level
+16	block	rewrite_level
 1	const	AGG_REFUSE_WHERE
 1	const	BTEQUAL_STRAT
 1	const	BTEQUAL_STRAT

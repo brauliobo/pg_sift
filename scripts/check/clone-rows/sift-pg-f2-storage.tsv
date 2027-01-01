@@ -314,7 +314,6 @@
 8	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
-1	fn	new
 7	fn	new
 11	fn	next_run
 7	fn	note_min
@@ -397,6 +396,7 @@
 2	fn	sift_derived_list_used
 11	fn	sift_dv_dirty_granules
 12	fn	sift_dv_image_read
+24	fn	sift_dvd_deserialize
 15	fn	sift_dvd_deserialize_packed
 5	fn	sift_dyn_builder_put_bool
 5	fn	sift_dyn_builder_put_f64
@@ -453,6 +453,7 @@
 12	fn	sift_granule_point_f8_a
 12	fn	sift_granule_point_ints_a
 12	fn	sift_granule_point_str_a
+14	fn	sift_granule_state_serialize_cols
 9	fn	sift_heap_probe_ended
 19	fn	sift_key_marks_add_sub
 14	fn	sift_l0_slab_flush_at
@@ -531,6 +532,7 @@
 9	fn	sift_scope_list_meas_write
 3	fn	sift_scope_router_wants
 12	fn	sift_shared_dict_code
+24	fn	sift_skip_build
 13	fn	sift_skip_query
 3	fn	sift_store_mvcc
 9	fn	sift_store_open_meta
@@ -543,6 +545,7 @@
 12	fn	sift_transform_part_blocks
 6	fn	sift_transform_root_free
 10	fn	sift_uncommitted_guard_track_blocks
+13	fn	sift_vac_sparse_collect
 3	fn	sift_vis_part_inserts_settled
 5	fn	sift_vm_dirty_overlaps
 4	fn	sift_vm_dirty_overlaps_bloom
@@ -614,14 +617,9 @@
 8	struct	CKeyPred
 5	struct	CKeySpec
 5	struct	CL0HeapRef
-11	struct	CListCubeGroup
-5	struct	CListEnum
 6	struct	CListLookupSource
-12	struct	CListMeasure
 12	struct	CLookupRawHdr
 10	struct	CManifestMaintainResult
-9	struct	CMapMeasure
-6	struct	CMapMeasures
 5	struct	CMemCtxCallback
 18	struct	CP1ScopeCol
 5	struct	CPartCx
@@ -796,9 +794,7 @@
 5	struct	SiftScopeReadMaskC
 6	struct	SiftScopeRouter
 27	struct	SiftScopeRowsC
-7	struct	SiftScopeSectionC
 11	struct	SiftScopeShapeC
-14	struct	SiftScopeWriteC
 14	struct	SiftTierPartRefC
 11	struct	SiftTierPartSrcC
 5	struct	SiftTierSrcC
