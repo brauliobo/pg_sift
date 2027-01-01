@@ -119,9 +119,8 @@ fail(const char *what, int shape, uint32 n, uint32 q)
 static void
 levels(const uint8 *blob, uint32 len, uint32 m, int64 first, int shape, uint32 q, const char *what)
 {
-	uint32		rows = (m + SIFT_GQ_MB - 1) / SIFT_GQ_MB * SIFT_GQ_MB;
-	int64	   *want = aligned_alloc(64, (rows + 8) * 8),
-			   *got = aligned_alloc(64, (rows + 8) * 8);
+	int64	   *want = malloc(m * sizeof(*want)),
+			   *got = malloc(m * sizeof(*got));
 	uint32		wsh = 0,
 				gsh = 0;
 	bool		w = sift_gq_decode_for(SIFT_SIMD_SCALAR) (blob, len, m, first, want, &wsh);
@@ -132,10 +131,10 @@ levels(const uint8 *blob, uint32 len, uint32 m, int64 first, int shape, uint32 q
 
 		if (l > (int) sift_cpu.detected)
 			break;
-		memset(got, 0x5a, (rows + 8) * 8);
+		memset(got, 0x5a, m * sizeof(*got));
 		g = sift_gq_decode_for((SiftSimdLevel) l) (blob, len, m, first, got, &gsh);
 		checks++;
-		if (g != w || (w && (gsh != wsh || memcmp(want, got, rows * 8) != 0)))
+		if (g != w || (w && (gsh != wsh || memcmp(want, got, m * sizeof(*got)) != 0)))
 			fail(what, shape, m, q);
 	}
 	free(want);
@@ -196,7 +195,7 @@ craft(uint32 m, uint8 *blob, int64 first, int64 *want, uint32 *sh)
 			}
 			used += 2 + n + ((n * e + 7) >> 3);
 		}
-		for (uint32 i = 0; i < SIFT_GQ_MB; i++)
+		for (uint32 i = 0; i < SIFT_GQ_MB && j * SIFT_GQ_MB + i < m; i++)
 		{
 			q += d[i];
 			want[j * SIFT_GQ_MB + i] = (int64) ((uint64) first + ((uint64) q << *sh));
@@ -227,13 +226,12 @@ main(int argc, char **argv)
 		for (int shape = 0; shape < SHAPES; shape++)
 		{
 			uint32		m = it % 5 == 0 ? 512 : 1 + rnd() % 512,
-						q = qs[rnd() % 5],
-						rows = (m + SIFT_GQ_MB - 1) / SIFT_GQ_MB * SIFT_GQ_MB;
+						q = qs[rnd() % 5];
 			StringInfoData out;
 			uint8	   *blob;
 			uint32		len = 0;
 			SiftErrBuf	eb;
-			int64	   *kmin = aligned_alloc(64, (rows + 8) * 8);
+			int64	   *kmin = malloc((m + 1) * sizeof(*kmin));
 			uint32		sh;
 
 			gen(shape, m, key);
@@ -255,6 +253,7 @@ main(int argc, char **argv)
 					used += 2 + blob[p + used] + ((blob[p + used] * blob[p + used + 1] + 7) >> 3);
 				p += used;
 			}
+			kmin[m] = INT64_MIN;
 			if (!sift_gq_decode_for(SIFT_SIMD_SCALAR) (blob, len, m, key[0], kmin, &sh))
 				fail("sound blob refused", shape, m, q);
 			else
@@ -265,9 +264,8 @@ main(int argc, char **argv)
 				for (uint32 i = 0; i < m; i++)
 					if (key[i] < kmin[i] || key[i] > sift_gq_kmax(kmin[i], sh) || (i > 0 && kmin[i] < kmin[i - 1]))
 						fail("bucket", shape, m, q);
-				for (uint32 i = m; i < rows; i++)
-					if (kmin[i] != kmin[m - 1])
-						fail("padding", shape, m, q);
+				if (kmin[m] != INT64_MIN)
+					fail("output overrun", shape, m, q);
 			}
 			levels(blob, len, m, key[0], shape, q, "levels");
 			/* damaged blobs: a few bytes changed, or the blob cut short */
@@ -290,13 +288,12 @@ main(int argc, char **argv)
 	for (int it = 0; it < iters * 4; it++)
 	{
 		uint32		m = 1 + rnd() % 512,
-					rows = (m + SIFT_GQ_MB - 1) / SIFT_GQ_MB * SIFT_GQ_MB,
 					len,
 					sh,
 					gsh;
 		uint8	   *blob = malloc(16 * (1 + 128 + 2 + 32 + 128) + PAD);
-		int64	   *want = aligned_alloc(64, (rows + 8) * 8),
-				   *got = aligned_alloc(64, (rows + 8) * 8);
+		int64	   *want = malloc(m * sizeof(*want)),
+				   *got = malloc(m * sizeof(*got));
 		int64		first = (int64) rnd();
 
 		len = craft(m, blob, first, want, &sh);
@@ -305,9 +302,9 @@ main(int argc, char **argv)
 		{
 			if (l > (int) sift_cpu.detected)
 				break;
-			memset(got, 0x5a, (rows + 8) * 8);
+			memset(got, 0x5a, m * sizeof(*got));
 			checks++;
-			if (!sift_gq_decode_for((SiftSimdLevel) l) (blob, len, m, first, got, &gsh) || gsh != sh || memcmp(want, got, rows * 8) != 0)
+			if (!sift_gq_decode_for((SiftSimdLevel) l) (blob, len, m, first, got, &gsh) || gsh != sh || memcmp(want, got, m * sizeof(*got)) != 0)
 				fail("crafted blob", l, m, 0);
 		}
 		levels(blob, len, m, first, 99, 0, "crafted");

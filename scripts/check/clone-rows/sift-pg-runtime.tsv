@@ -83,9 +83,7 @@
 6	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime
 5	fn	sift_maint_clean_set
-17	fn	sift_maint_crash_clear_count
-6	fn	sift_maint_crash_count_delete
-6	fn	sift_maint_crash_end
+6	fn	sift_maint_crash_clear_count
 2	fn	sift_maint_tail_cursor
 8	fn	sift_mem_delete_release
 8	fn	sift_meta_resolve_minor

@@ -159,7 +159,6 @@
 6	fn	write
 7	struct	CChainStamp
 6	struct	CDHashLocal
-5	struct	CExtVec
 10	struct	CF2KeyRange
 5	struct	CItemPtr
 10	struct	CMetaCommon

@@ -1,4 +1,4 @@
-9	block	sift_rs_crash_reap_leftovers
+8	block	alloc_page_slot
 1	const	BUDGET_MAINT_MEM
 1	const	SIFT_COL_ARR_NOIMAGE
 1	const	SIFT_ERR_LIMIT
@@ -11,9 +11,12 @@
 6	fn	andnot_wide_gen
 10	fn	bm25_andnot_avx512
 3	fn	bm25_ranks_avx512
+3	fn	borrow
+6	fn	bridge_slices
 2	fn	def_arrlen_lane
 6	fn	def_is_image
 12	fn	default
+2	fn	fmt
 11	fn	from
 14	fn	grp_count_mask_inline
 3	fn	grp_npages
@@ -23,11 +26,10 @@
 8	fn	mode_from_u32
 10	fn	or2
 15	fn	sbbf_probe_word_avx2
-6	fn	sift_alloc0
 6	fn	sift_cc_policy_validate_list
 7	fn	sift_fmix64
-19	fn	sift_like_find_neon
-11	fn	sift_rs_crash_end
+20	fn	sift_like_find_neon
+4	fn	sift_tidbridge_add_tid
 6	fn	sift_tidbridge_probe_tid
 8	fn	wide_and_count_k
 7	struct	CPaceLoad
@@ -35,9 +37,10 @@
 5	struct	CParThreadArenas
 6	struct	CShmArena
 7	struct	CShmErr
+13	struct	CSiftLikeNeedle
 6	struct	CSiftScope
 13	struct	DsaAttachReq
-10	struct	SiftCPaggCol
+5	struct	ReleaseExtents
 8	struct	SiftCcPolicy
 8	struct	SiftColPred
 6	struct	SiftColRow
@@ -50,7 +53,6 @@
 8	struct	SiftGrp
 7	struct	SiftHll
 7	struct	SiftKllSpecCol
-13	struct	SiftLikeNeedle
 8	struct	SiftShredDec
 21	struct	SiftUxOp
 1	text	a column is listed once in hll(...)

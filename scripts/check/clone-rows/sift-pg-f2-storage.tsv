@@ -440,6 +440,7 @@
 14	fn	sift_r3_chunk_f8_sel
 7	fn	sift_r3_del_note_flushes_try
 5	fn	sift_r3_dv_ops_committed
+3	fn	sift_r3_l0_bound_set_tid
 9	fn	sift_r3_part_open
 11	fn	sift_r3_pdel_idx_chain
 4	fn	sift_r3_wide_note_disk

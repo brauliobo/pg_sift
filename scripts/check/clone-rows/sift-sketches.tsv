@@ -17,7 +17,6 @@
 6	fn	mix64
 7	fn	ndv_add_inline
 7	fn	splitmix64_next
-5	struct	KllSecInput
 1	text	SEC_KLL shorter than 16-byte heade
 1	text	a column is listed once in hll(...)
 1	text	a column is listed once in kll(...)
