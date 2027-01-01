@@ -55,7 +55,8 @@ pub(crate) fn declared_paths_rs(
     extra: Option<&str>,
 ) -> Result<Option<std::ffi::CString>, SiftError> {
     let rel_ptr = rel.as_ptr();
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
+    let descriptor = super::seal::descriptor(rel);
+    let desc = ptr::from_ref(descriptor).cast_mut();
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let mut specs: Vec<Option<String>> = vec![None; natts];
     let reloid = sift_cat_oid_rs(c"table_paths")?;
@@ -77,12 +78,9 @@ pub(crate) fn declared_paths_rs(
                     if a as i16 == skip {
                         continue;
                     }
-                    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc.cast())?;
-                    // SAFETY: `ai.name` is a live attribute name C string.
-                    if ai.dropped == 0
-                        && (ai.typid as u32) == JSONBOID
-                        && unsafe { cstr_str(ai.name.cast()) } == col_name
-                    {
+                    let ai = super::datum_io::attribute(descriptor, a)?;
+
+                    if !ai.dropped && (ai.typid) == JSONBOID && ai.name.to_str().unwrap_or("") == col_name {
                         specs[a - 1] = Some(path_val.clone());
                     }
                 }
@@ -139,7 +137,8 @@ pub(crate) fn layout_build_rs<'a>(
 ) -> Result<&'a TableLayout, SiftError> {
     let rel_ptr = rel.as_ptr();
     let cxt_ptr = cxt.as_ptr();
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
+    let descriptor = super::seal::descriptor(rel);
+    let desc = ptr::from_ref(descriptor).cast_mut();
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let l = pg_alloc_in(cxt_ptr, size_of::<TableLayout>(), true)?.cast::<TableLayout>();
     let leaf = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
@@ -164,15 +163,14 @@ pub(crate) fn layout_build_rs<'a>(
     let mut att_names: Vec<*const c_char> = vec![ptr::null(); natts + 1];
     for a in 1..=natts {
         leaf_sl[a] = -1;
-        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc.cast())?;
-        att_names[a] = ai.name.cast();
-        if ai.dropped != 0 {
+        let ai = super::datum_io::attribute(descriptor, a)?;
+        att_names[a] = ai.name.as_ptr();
+        if ai.dropped {
             continue;
         }
-        let base_oid = crate::table::f2::pg::base_type(ai.typid as u32)?;
-        // SAFETY: `ai.attr` is a live `FormData_pg_attribute` from `TupleDesc`.
-        let (store, scale) =
-            crate::dml::datum_io::att_store_rs(unsafe { &*ai.attr.cast() }, base_oid, ai.byval != 0, ai.length as i16);
+        let base_oid = crate::table::f2::pg::base_type(ai.typid)?;
+
+        let (store, scale) = crate::dml::datum_io::att_store_rs(ai.form, base_oid, ai.byval, ai.length);
         let ty = sift_col_type_of_oid(base_oid);
         leaf_sl[a] = n as i32;
         defs[n] = SiftColDef {
@@ -254,7 +252,7 @@ pub(crate) fn layout_build_rs<'a>(
 pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result<Vec<SiftCcPolicyC>, SiftError> {
     let st = tbl_rel(rel)?;
     let cols = layout.schema.cols();
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.as_ptr().cast());
+    let desc = super::seal::descriptor(rel);
     let mut pol = vec![SiftCcPolicyC::default(); cols.len()];
     let mut names: Vec<*const c_char> = Vec::with_capacity(cols.len().max(1));
     for (i, def) in cols.iter().enumerate() {
@@ -265,7 +263,7 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result
         } else if has_path {
             def.path
         } else {
-            crate::table::f2::leaf_fast::tuple_attr(i64::from(def.attno), desc.cast())?.name.cast()
+            super::datum_io::attribute(desc, def.attno as usize)?.name.as_ptr()
         };
         names.push(nm);
     }

@@ -227,9 +227,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
         }
         for k in nvalid..natts {
             if !isn_sl[k as usize] {
-                let byval = crate::table::f2::leaf_fast::tuple_attr(i64::from(k + 1), ptr::from_ref(desc).cast_mut())?
-                    .byval
-                    != 0;
+                let byval = super::datum_io::attribute(desc, (k + 1) as usize)?.byval;
                 if !byval {
                     // SAFETY: `gscan_fill_rs` palloc'd this pass-by-ref datum inside `slot.tts_mcxt`.
                     if let Some(p) = unsafe {

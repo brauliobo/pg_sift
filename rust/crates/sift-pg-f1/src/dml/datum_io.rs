@@ -6,7 +6,7 @@ use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::common::pg_alloc_in;
-use crate::table::f2::leaf_fast::TupleAttr;
+
 use crate::table::f2::pg::base_type;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -33,8 +33,33 @@ fn f8_from_key_rs(k: i64) -> f64 {
 }
 #[inline]
 /// Whether the attribute holds a uuid or a domain over it; only a type of its length needs the catalog.
-fn is_uuid(att: &TupleAttr) -> Result<bool, SiftError> {
-    Ok(att.length == UUID_LEN as u64 && base_type(att.typid as u32)? == UUIDOID)
+fn is_uuid(att: &Attribute<'_>) -> Result<bool, SiftError> {
+    Ok(att.length == UUID_LEN as i16 && base_type(att.typid)? == UUIDOID)
+}
+pub(super) struct Attribute<'a> {
+    pub name: &'a core::ffi::CStr,
+    pub form: &'a sift_pg_sys::pg::FormData_pg_attribute,
+    pub dropped: bool,
+    pub typid: u32,
+    pub length: i16,
+    pub byval: bool,
+}
+pub(super) fn attribute(desc: &sift_abi::PgTupleDesc, number: usize) -> Result<Attribute<'_>, SiftError> {
+    let raw = ptr::from_ref(desc).cast_mut();
+    if number == 0 || number > crate::table::f2::leaf_fast::natts(raw)? as usize {
+        return Err(SiftError::invariant("attribute outside tuple descriptor"));
+    }
+    let attr = crate::table::f2::leaf_fast::tuple_attr(number as i64, raw)?;
+    // SAFETY: the checked descriptor entry owns the attribute and its terminated name.
+    let (form, name) = unsafe { (&*attr.attr.cast(), core::ffi::CStr::from_ptr(attr.name)) };
+    Ok(Attribute {
+        name,
+        form,
+        dropped: attr.dropped != 0,
+        typid: attr.typid as u32,
+        length: attr.length as i16,
+        byval: attr.byval != 0,
+    })
 }
 pub(crate) fn att_store_rs(
     att: &sift_pg_sys::pg::FormData_pg_attribute,
@@ -76,10 +101,10 @@ pub(crate) fn image_datum_rs(attbyval: bool, attlen: i16, src: &[u8]) -> Result<
     Ok(sift_abi::datum::from_len(attlen, i64::from_le_bytes(buf)) as u64)
 }
 impl<'a> RowDatums<'a> {
-    fn image(&self, index: usize, attr: &TupleAttr) -> Result<&[u8], SiftError> {
+    fn image(&self, index: usize, attr: &Attribute<'_>) -> Result<&[u8], SiftError> {
         let d = self.slices().0[index];
-        let len = attr.length as i16;
-        if attr.byval != 0 {
+        let len = attr.length;
+        if attr.byval {
             let bytes = d.to_ne_bytes();
             let n = (len.max(0) as usize).min(bytes.len());
             let dst = pg_alloc_in(ptr::null_mut(), bytes.len(), false)?;
@@ -104,8 +129,8 @@ pub(crate) fn value_out_rs(
     vec: &SiftColVecC,
     idx: u32,
 ) -> Result<u64, SiftError> {
-    let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), ptr::from_ref(desc).cast_mut())?;
-    let (attlen, attbyval) = (ai.length as i16, ai.byval != 0);
+    let ai = super::datum_io::attribute(desc, attno as usize)?;
+    let (attlen, attbyval) = (ai.length, ai.byval);
     let i = idx as usize;
     // SAFETY: `vec` holds at least `i + 1` decoded values for `def.store`.
     unsafe {
@@ -152,7 +177,6 @@ pub(crate) fn row_in_rs(
     datums: RowDatums<'_>,
 ) -> Result<SiftColRowC, SiftError> {
     let (values, isnull) = datums.slices();
-    let desc_ptr = ptr::from_ref(desc).cast_mut();
     let sv = lr.schema;
     let schema = sv.raw();
     let nc = schema.ncols.max(0) as usize;
@@ -176,8 +200,8 @@ pub(crate) fn row_in_rs(
             continue;
         }
         let def = &sv.cols()[leaf_i as usize];
-        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc_ptr)?;
-        let attlen = ai.length as i16;
+        let ai = super::datum_io::attribute(desc, a)?;
+        let attlen = ai.length;
         let d = values_sl[a - 1] as u64;
         let mut fits = true;
         match def.store {

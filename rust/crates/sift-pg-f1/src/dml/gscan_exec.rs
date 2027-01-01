@@ -178,8 +178,8 @@ fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32,
     Ok(if windowed { pos - g.win_lo } else { pos })
 }
 fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool), SiftError> {
-    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, ptr::from_ref(g.desc).cast_mut())?;
-    if ai.dropped != 0 {
+    let ai = super::datum_io::attribute(g.desc, a)?;
+    if ai.dropped {
         return Ok((0, true));
     }
     let leaf = g.sources[g.cur].leaf[a];
@@ -208,7 +208,7 @@ fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool
                 opt_slice(base, off1.saturating_sub(off0) as usize)
             };
             if let Some(image) = find_exception(row, a as c_int) {
-                let d = crate::dml::datum_io::image_datum_rs(ai.byval != 0, ai.length as i16, image)?;
+                let d = crate::dml::datum_io::image_datum_rs(ai.byval, ai.length, image)?;
                 return Ok((d, false));
             }
         }

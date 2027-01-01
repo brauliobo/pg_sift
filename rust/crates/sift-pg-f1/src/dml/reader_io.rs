@@ -21,7 +21,7 @@ use crate::table::col::api::SiftColDef;
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -78,9 +78,8 @@ fn rdr_wide_read_rs(
 ) -> Result<(), SiftError> {
     // SAFETY: `t.lay` is a live `SiftSrcLayoutC` with `nleaves > leaf`.
     let attno = unsafe { opt_slice(t.lay.leaf, t.lay.nleaves.max(0) as usize)[leaf].attno };
-    let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.as_ptr().cast());
-    let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?;
-    let attname: *const c_char = att_info.name.cast();
+    let desc = super::seal::descriptor(t.rel);
+    let attr = super::datum_io::attribute(desc, attno as usize)?;
 
     crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, &mut t.buf[leaf], n as u64)?;
     if t.wcxt[leaf].is_null() {
@@ -92,8 +91,7 @@ fn rdr_wide_read_rs(
     let wd_cap =
         unsafe { crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1) as usize };
     let mut wd = WideDict::new(wd_cap, crate::consts::SIFT_COL_UNIT_MAX_ROWS);
-    // SAFETY: the name of a live attribute is a C string.
-    let column = unsafe { core::ffi::CStr::from_ptr(attname) }.to_str().unwrap_or("?");
+    let column = attr.name.to_str().unwrap_or("?");
     let lbuf = t.buf[leaf];
     let b_data: *mut u32 = lbuf.data.cast();
     // SAFETY: `srcsel_leaf_buf` sized `lbuf.data` and `lbuf.isnull` for `n + SIFT_SRC_PAD` elements.
@@ -119,12 +117,11 @@ fn rdr_wide_read_rs(
                 continue;
             }
             let d = if let (Some(vr), Some(def)) = (v, def_ref) {
-                // SAFETY: `desc` is the live tuple descriptor of `t.rel`.
-                crate::dml::datum_io::value_out_rs(unsafe { &*desc.cast() }, attno, def, vr, i as u32)?
+                crate::dml::datum_io::value_out_rs(desc, attno, def, vr, i as u32)?
             } else {
                 dflt
             };
-            let det = crate::table::f2::pg::datum_bytes(desc.cast(), d as usize, attno)?;
+            let det = crate::table::f2::pg::datum_bytes(ptr::from_ref(desc).cast_mut().cast(), d as usize, attno)?;
             // SAFETY: `datum_bytes` gave out `length` readable bytes.
             let value = unsafe { opt_slice(det.data.cast::<u8>(), det.length) };
             b_data_sl[i] = wd.intern(value, column)?;
