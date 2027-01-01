@@ -237,7 +237,9 @@ pub(crate) unsafe fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Resu
         let state = scan_collected(scan, ptr::null_mut())?;
         let mut t = 0u64;
         let got = if !state.stream.get().is_null() {
-            sift_f2_stream_next(state.raw(), dir, &mut t)
+            let Some(key) = sift_f2_stream_next(&*state.raw(), dir) else { return Ok(false) };
+            t = key;
+            true
         } else if !state.sort.get().is_null() && dir != 0 {
             call_eb(|eb| sift_f2as_pg_tuplesort_get_tid(state.sort.get(), state.get.get().cast(), dir > 0, &mut t, eb))?
         } else {
@@ -320,7 +322,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         call_eb(|eb| sift_f2as_pg_call_gran_sink(state.gran_sink.get(), state.gran_arg.get(), &offer, eb))
     }
 }
-pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
+pub unsafe fn pa_deferred_leaf_zone_impl(
     load: &F2DeferredLoadCtx,
     leaf: i32,
 ) -> Result<Option<(SiftZone, u32)>, SiftError> {
@@ -340,14 +342,13 @@ pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
         Ok(crate::abi_readers::read_zone_at(&*load.rel, section, leaf, load.g)?.map(|zone| (zone, load.n as u32)))
     }
 }
-pub(crate) unsafe fn pa_deferred_load_elems_impl(
+pub unsafe fn pa_deferred_load_elems_impl(
     ctx: &mut F2DeferredLoadCtx,
     leaf: c_int,
-    elems: *const u16,
-    nelems: c_int,
+    elems: &[u16],
 ) -> Result<(), SiftError> {
     unsafe {
-        if leaf < 0 || nelems <= 0 {
+        if leaf < 0 || elems.is_empty() {
             return Ok(());
         }
         let load = ctx;
@@ -360,13 +361,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         let schema = &*load.schema.cast::<SiftColSchema>();
         let index = leaf as usize;
         let col = schema.cols_ptr().add(index);
-        sift_f2_decode_elem_view(
-            &*col.cast(),
-            &*load.v,
-            leaf,
-            opt_slice(elems, nelems as usize),
-            &mut *load.views.add(index),
-        );
+        sift_f2_decode_elem_view(&*col.cast(), &*load.v, leaf, elems, &mut *load.views.add(index));
         Ok(())
     }
 }

@@ -1,4 +1,3 @@
-use crate::common::host_free_ptr;
 use crate::scan::fill::ScanSchema;
 use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{mcxt_cur, sift_pg_scan_rel_meta};
@@ -160,7 +159,7 @@ pub(crate) unsafe fn read_unit(
     n: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let hdr = unit.as_ptr();
+        let hdr = unit.header().as_ptr().cast_const();
         let into = into.map_or(ptr::null_mut(), ptr::from_mut);
         let s = ptr::from_mut(sr);
         sr.into = into.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
@@ -207,10 +206,8 @@ pub(crate) unsafe fn read_unit(
         res
     }
 }
-pub(crate) unsafe fn release(s: *mut u8) -> Result<(), SiftError> {
+pub(crate) unsafe fn release(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
-        let s = s.cast::<CAggScan<'_>>();
-        let sr = &mut *s;
         let cubes = sr.emit.is_some() && sr.rows.is_none() && !spec_distinct(&*sr.spec);
         pg_try(|eb| {
             leaf::preaggregate::agg_preagg_finish(
@@ -229,9 +226,7 @@ pub(crate) unsafe fn release(s: *mut u8) -> Result<(), SiftError> {
             sr.vis.close()?;
             pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
         }
-        scan_end_impl(&mut *s)?;
-        host_free_ptr(s);
-        Ok(())
+        scan_end_impl(sr)
     }
 }
 pub unsafe extern "C" fn sift_agg_scan_rows(

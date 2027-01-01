@@ -1,7 +1,7 @@
 use crate::preagg::core::host::run_pg_ret;
 use crate::scan::am_exec::{
-    pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl, pa_prefetch_window_impl,
-    scan_amendscan_impl, scan_amgetbitmap_impl, scan_amrescan_impl, scan_sink_run_impl,
+    pa_part_dicts_answer_impl, pa_prefetch_window_impl, scan_amendscan_impl, scan_amgetbitmap_impl, scan_amrescan_impl,
+    scan_sink_run_impl,
 };
 use crate::scan::fetch_part::pa_zones_answer_impl;
 use crate::scan::frontier::{
@@ -85,28 +85,6 @@ pub unsafe extern "C" fn sift_f2_amgetbitmap(scan: *mut sift_abi::HostF2Scan, tb
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
     unsafe {
         pg_global::result(|| scan_amendscan_impl(&*scan.cast()));
-    }
-}
-pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
-    ctx: *mut c_void,
-    leaf: c_int,
-    z: *mut SiftZone,
-    nr: *mut u32,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            if let Some((zone, rows)) = pa_deferred_leaf_zone_impl(&*ctx.cast(), leaf)? {
-                z.write(zone);
-                nr.write(rows);
-                *out = true;
-            }
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int) {
-    unsafe {
-        pg_global::result(|| pa_deferred_load_elems_impl(&mut *ctx.cast(), leaf, elems, nelems));
     }
 }
 #[derive(Debug)]
