@@ -34,8 +34,9 @@ use sift_ht::hybrid_plan::{
     hyb_run_scan_pathlist,
 };
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 use sift_planner::hybrid_scan::{hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost};
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
 #[inline]
@@ -102,27 +103,46 @@ fn min_path_cost(root: *mut PgNode, rel: *mut PgNode) -> Result<f64, SiftError> 
     }
     Ok(best)
 }
-struct S1HybPlanHost {
-    root: *mut PgNode,
-    rel: *mut PgNode,
-    out: *mut PgNode,
-    rte: *mut PgNode,
-    extra: u64,
-    scratch: *mut PgNode,
+struct S1HybPlanHost<'a> {
+    root: PgRef<'a, sys::PlannerInfo>,
+    rel: PgRef<'a, sys::RelOptInfo>,
+    out: Option<PgRef<'a, sys::RelOptInfo>>,
+    rte: Option<PgRef<'a, sys::RangeTblEntry>>,
+    extra: Option<PgRef<'a, PgNode>>,
+    scratch: PgRef<'a, PgNode>,
     relid: u64,
     is_table: bool,
     numeric_keys: bool,
     tbl_relid: u32,
-    scan_tlist: *mut PgNode,
+    scan_tlist: PgListRef<'a, sys::Node>,
 }
-impl S1HybPlanHost {
+fn raw<T>(node: PgRef<'_, T>) -> *mut PgNode {
+    node.as_ptr().cast()
+}
+fn node_ptr<T>(node: Option<PgRef<'_, T>>) -> *mut PgNode {
+    node.map_or(ptr::null_mut(), raw)
+}
+impl S1HybPlanHost<'_> {
+    fn shape(&self, for_agg: bool) -> Result<(u64, u64, u64, u64), SiftError> {
+        crate::plan::s1::hybrid::plan_shape(
+            raw(self.root),
+            raw(self.rel),
+            node_ptr(self.out),
+            node_ptr(self.rte),
+            i64::from(for_agg),
+        )
+    }
     fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
         let vp = pg_fields::var_info(v.cast_const());
         let attno = ((vp >> 16) & 0xffff) as i16;
         let typid = pg_fields::var_type(v.cast_const()) as u32;
         if ix == 0 && self.is_table {
-            let bits =
-                crate::plan::s1::hybrid::index_column_facts(self.scratch, 0, u64::from(typid), attno as u16 as u64)?;
+            let bits = crate::plan::s1::hybrid::index_column_facts(
+                self.scratch.as_ptr(),
+                0,
+                u64::from(typid),
+                attno as u16 as u64,
+            )?;
             return Ok(hyb_col_holds(true, attno, typid, (bits & 1) != 0, (bits & 2) != 0, false, false));
         }
         let ixi = crate::plan::s1::hybrid::store_ops_may_own(crate::pg::node_ptr(ix))?;
@@ -131,18 +151,18 @@ impl S1HybPlanHost {
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
             return Ok(false);
         };
-        let bits = crate::plan::s1::hybrid::index_column_facts(self.scratch, colrel, u64::from(typid), col as u64)?;
+        let bits =
+            crate::plan::s1::hybrid::index_column_facts(self.scratch.as_ptr(), colrel, u64::from(typid), col as u64)?;
         Ok(hyb_col_holds(false, attno, typid, true, false, (bits & 4) != 0, (bits & 8) != 0))
     }
 }
-fn prepare_hybrid(root: PgRef<'_, PgNode>, rel: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
-    let sh = crate::plan::s1::hybrid::plan_shape(root.as_ptr(), rel.as_ptr(), ptr::null_mut(), ptr::null_mut(), 0)?;
+fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
+    let sh = crate::plan::s1::hybrid::plan_shape(raw(root), raw(rel), ptr::null_mut(), ptr::null_mut(), 0)?;
     if (sh.2 >> 32) == 0 {
         return Ok(false);
     }
-    let ixl = crate::pg::u64_ptr::<PgList>(sh.3);
-    for i in 0..(pg_fields::length(ixl.cast_const()) as i64) {
-        if (crate::plan::s1::hybrid::store_ops_may_own(pg_fields::nth(ixl.cast_const(), i))?.1 & 1) != 0 {
+    for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
+        if (crate::plan::s1::hybrid::store_ops_may_own(raw(ix))?.1 & 1) != 0 {
             return Ok(true);
         }
     }
@@ -155,14 +175,27 @@ fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
     } else {
         (ptr::null_mut(), crate::pg::node_ptr(r.context), 0, crate::pg::node_ptr(r.target))
     };
-    // SAFETY: both planner handles live throughout the S1 call.
-    let (Some(root_r), Some(rel_r)) = (unsafe { PgRef::from_raw(root) }, unsafe { PgRef::from_raw(rel) }) else {
+    // SAFETY: S1 keeps the planner, relations, optional grouping data and scratch space live for this call.
+    let (Some(root), Some(rel), Some(scratch), out, extra) = (unsafe {
+        (
+            PgRef::from_raw(root.cast()),
+            PgRef::from_raw(rel.cast()),
+            PgRef::from_raw(scratch),
+            PgRef::from_raw(out.cast()),
+            PgRef::from_raw(crate::pg::node_ptr(extra)),
+        )
+    }) else {
         return Ok(());
     };
-    if scratch.is_null() || !prepare_hybrid(root_r, rel_r)? {
+    if !prepare_hybrid(root, rel)? {
         return Ok(());
     }
-    let rte = if for_agg { crate::plan::s1::hybrid::planner_rte(root, rel)?.1 } else { rte };
+    let rte = if for_agg {
+        root.rte(rel.relid())
+    } else {
+        // SAFETY: the scan hook passes the entry for this relation.
+        unsafe { PgRef::from_raw(rte.cast()) }
+    };
     let mut host = S1HybPlanHost {
         root,
         rel,
@@ -174,7 +207,7 @@ fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
         is_table: false,
         numeric_keys: false,
         tbl_relid: 0,
-        scan_tlist: ptr::null_mut(),
+        scan_tlist: PgListRef::NIL,
     };
     if for_agg { hyb_run_agg_paths(&mut host) } else { hyb_run_scan_pathlist(&mut host) }
 }

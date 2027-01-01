@@ -12,7 +12,7 @@ use crate::plan::s1::hybrid::{custom_scan, exec};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::col::{
@@ -83,7 +83,7 @@ fn has_extern_param(root: u64) -> Result<bool, SiftError> {
 
 struct VarMapCtx<'a> {
     att_map: Option<&'a [i16]>,
-    tlist: *mut PgList,
+    tlist: PgListRef<'a, sift_pg_sys::Node>,
     target_varno: u64,
     index_var16: u64,
 }
@@ -96,12 +96,15 @@ fn map_var_step(node: u64, m: &VarMapCtx<'_>) -> Result<u64, SiftError> {
         if pg_fields::tag(x.cast_const()) == TAG_VAR {
             let vp = pg_fields::var_info(x.cast_const());
             if (vp & 0xffff) == m.index_var16 {
-                let idx = (((vp >> 16) & 0xffff) as i16 - 1) as i64;
-                let te = pg_fields::nth(m.tlist.cast_const(), idx).cast::<PgNode>();
-                let v = pg_fields::target_expr(te.cast_const());
+                let idx = ((vp >> 16) & 0xffff) as usize;
+                let te = idx
+                    .checked_sub(1)
+                    .and_then(|i| m.tlist.get(i))
+                    .ok_or_else(|| SiftError::invalid("invalid hybrid target column"))?;
+                let v = pg_fields::target_expr(te.as_ptr().cast());
                 let vatt = ((pg_fields::var_info(v.cast_const()) >> 16) & 0xffff) as i16;
                 let att = match m.att_map {
-                    Some(mp) => mp[idx as usize],
+                    Some(mp) => mp[idx - 1],
                     None => vatt,
                 };
                 if att < 0 {
@@ -474,16 +477,6 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         }
     }
     let (_, outer_var, index_var) = s1_special_vars()?;
-    let map_q = |q: u64, target_varno: u64, use_idx_map: bool| -> Result<u64, SiftError> {
-        let ctx = VarMapCtx {
-            att_map: if use_idx_map && !is_table { Some(&idx_map) } else { None },
-            tlist: scan_tlist,
-            target_varno,
-            index_var16: u64::from(index_var & 0xffff),
-        };
-        map_var_step(q, &ctx)
-    };
-
     let mut pushed = Vec::new();
     let mut heap_forms = Vec::new();
     let mut rel_forms = Vec::new();
@@ -495,11 +488,24 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let mut exts = Vec::new();
 
     let total_exprs = pg_fields::length(cexprs.cast_const()) as i64;
-    let first_p = if !is_table {
-        unsafe { exec::col_rel(PgRef::from_raw(store_index.cast())) }?.cast::<c_int>()
-    } else {
-        ptr::null()
+
+    // SAFETY: the shell holds the scan plan and its targets throughout setup.
+    let (targets, first_p) = unsafe {
+        (
+            PgListRef::<sift_pg_sys::Node>::from_raw(scan_tlist.cast()),
+            if !is_table { exec::col_rel(PgRef::from_raw(store_index.cast()))?.cast::<c_int>() } else { ptr::null() },
+        )
     };
+    let map_q = |q: u64, target_varno: u64, use_idx_map: bool| -> Result<u64, SiftError> {
+        let ctx = VarMapCtx {
+            att_map: if use_idx_map && !is_table { Some(&idx_map) } else { None },
+            tlist: targets,
+            target_varno,
+            index_var16: u64::from(index_var & 0xffff),
+        };
+        map_var_step(q, &ctx)
+    };
+
     for ei in i64::from(nqueries)..total_exprs {
         let qi = ei - i64::from(nqueries);
         let q = native_ast::nth(cexprs.cast_const(), ei);

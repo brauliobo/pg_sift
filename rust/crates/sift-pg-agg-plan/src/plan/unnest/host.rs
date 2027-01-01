@@ -275,12 +275,12 @@ pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
     r.arg0 = s.as_ptr() as *mut PgNode;
     Ok(r.execute()?.u64s[0])
 }
-pub fn jb_lit(jbv: NodeOpt<'_>) -> Result<Option<CLit>, SiftError> {
+pub fn jb_lit(jbv: *const PgNode) -> Result<Option<CLit>, SiftError> {
     let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
 
     let mut r = requests::JsonValue::default();
     r.i32s[0] = 6;
-    r.arg0 = jbv.as_ptr();
+    r.arg0 = jbv.cast_mut();
     r.arg1 = (&raw mut lit).cast();
     Ok((r.execute()?.u64s[0] != 0).then_some(lit))
 }

@@ -28,6 +28,7 @@ use crate::plan::unnest::jsonb::{rte_column, seed_recordset};
 use crate::plan::views::UnnestLeavesView;
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
@@ -141,7 +142,7 @@ pub unsafe fn unnest_elem_seed_inner(
         let r = requests::PlanAction {
             arg0: ptr::from_mut(p).cast(),
             arg1: core::ptr::from_mut(e).cast(),
-            arg2: core::ptr::from_ref(rte) as *mut sift_abi::PgNode,
+            arg2: core::ptr::from_ref(rte) as *mut PgNode,
             arg3: core::ptr::from_mut(names).cast(),
             ..Default::default()
         };
@@ -183,7 +184,7 @@ pub unsafe fn unnest_seed_inner(
         Ok(true)
     }
 }
-fn is_value_var(p: &CAggPlan, n: *const sift_abi::PgNode, typid: u32) -> Result<bool, SiftError> {
+fn is_value_var(p: &CAggPlan, n: *const PgNode, typid: u32) -> Result<bool, SiftError> {
     let vn = node_inspect(n.cast())?;
     if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != typid {
         return Ok(false);

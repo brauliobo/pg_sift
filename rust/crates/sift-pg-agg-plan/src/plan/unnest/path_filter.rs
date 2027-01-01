@@ -427,7 +427,7 @@ unsafe fn object_clauses(c: &mut PathCtx<'_>, obj: NodeOpt<'_>, jbv_sz: usize) -
         if ov.i32s[0] != WJB_VALUE {
             return Ok(ptr::null_mut());
         }
-        let Some(lit) = jb_lit(unsafe { PgRef::from_raw(v_buf.as_ptr().cast()) })? else {
+        let Some(lit) = jb_lit(v_buf.as_ptr().cast())? else {
             return Ok(ptr::null_mut());
         };
         let mut dr = requests::Datum::default();
