@@ -7,8 +7,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_f2d_current_mcxt() -> *mut HostMemCtx;
-    #[cfg(feature = "host-pg")]
-    raw sift_f2d_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
     raw sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize);
     #[cfg(feature = "host-pg")]
     raw sift_dyn_skip_may_match_i64(z: *const crate::host::types::CSiftDynZone, val: i64) -> bool;

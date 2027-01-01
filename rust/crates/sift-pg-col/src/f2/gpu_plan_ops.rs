@@ -4,7 +4,7 @@ use crate::{
     f2::gpu_plan::CSiftGpuDictView, f2::gpu_plan::CSiftGpuPlan, f2::gpu_plan::GpuPlanPriv,
     f2::gpu_plan::pg_hash_combine64, f2::gpu_plan::release_pins, f2::gpu_plan::sift_r3_gpu_load_granule_view,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
@@ -73,13 +73,6 @@ pub unsafe extern "C" fn sift_gpu_f2_dict(p: *const CSiftGpuPlan, i: u32, slot: 
         pv.parts[i as usize].dict[slot as usize]
     }
 }
-pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {
-    unsafe { crate::host::f2_store::pg_mcxt_delete(cx) };
-}
-pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut HostMemCtx) {
-    unsafe { crate::host::f2_store::pg_mcxt_reset(cx) };
-}
-pub use crate::host::f2_store::sift_f2d_mcxt_switch as sift_r3_gpu_switch_cx;
 pub unsafe fn sift_r3_gpu_stage_has_pending(rel: &HostRel, out: &mut bool) {
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel.as_ptr()) };
 }
@@ -112,8 +105,8 @@ pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut 
         pg_result_out(rel.cast(), ptr::null_mut(), |out| crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out))
     }
 }
-pub unsafe fn sift_gpu_f2_load(
-    p: *mut CSiftGpuPlan,
+pub unsafe extern "C" fn sift_gpu_f2_load(
+    p: *mut c_void,
     g0: u32,
     gmax: u32,
     max_bytes: u64,
@@ -123,32 +116,44 @@ pub unsafe fn sift_gpu_f2_load(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok_out| {
-            let (end_g, ok) = sift_rs_gpu_f2_load(p, (g0, gmax), max_bytes, resident, why)?;
+            let plan = &mut *p.cast::<CSiftGpuPlan>();
+            let count = plan.ngran as usize * plan.ncols as usize;
+            let resident = sift_pg_base::guard::opt_slice(resident, count);
+            let (end_g, reason) = load_granules(plan, g0..gmax, max_bytes, resident)?;
             *g1 = end_g;
-            *ok_out = ok;
+            *ok_out = reason.is_none();
+            if let Some(reason) = reason {
+                sift_pg_base::guard::write_opt(why, reason.as_ptr());
+            }
             Ok(())
         })
     }
 }
-pub unsafe fn sift_rs_gpu_f2_load(
-    p: *mut CSiftGpuPlan,
-    gran_range: (u32, u32),
+unsafe fn load_granules(
+    plan: &mut CSiftGpuPlan,
+    granules: core::ops::Range<u32>,
     max_bytes: u64,
-    resident: *const u8,
-    why: *mut *const c_char,
-) -> Result<(u32, bool), SiftError> {
-    let (g0, gmax) = gran_range;
+    resident: &[u8],
+) -> Result<(u32, Option<&'static CStr>), SiftError> {
+    let g0 = granules.start;
+    if granules.end > plan.ngran || plan.ncols as usize > SIFT_VK_MAXCOLS {
+        return Err(SiftError::invariant("GPU load exceeds the planned granules or columns"));
+    }
     unsafe {
-        let plan = &mut *p;
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
         let ncols = plan.ncols as usize;
-        let old_cx = sift_r3_gpu_switch_cx(pv.load_cx);
+        let _context = sift_pg_base::pg::PgMcxtGuard::switch(pv.load_cx);
+        let descriptors = sift_pg_base::guard::opt_slice(plan.gran, plan.ngran as usize);
+        let entries = sift_pg_base::guard::opt_slice_mut(plan.chunk, descriptors.len() * ncols);
         pv.loaded_lo = pv.loaded_lo.min(g0);
-        let (mut bytes, mut g, mut ok) = (0u64, g0, true);
+        let (mut bytes, mut g, mut reason) = (0u64, g0, None);
         let res = (|| -> Result<(), SiftError> {
-            for cur_g in g0..gmax {
+            for cur_g in granules {
                 g = cur_g;
-                let has_dead = !(*plan.gran.add(g as usize)).dead.is_null();
+                let descriptor = &descriptors[g as usize];
+                let start = g as usize * ncols;
+                let row = &mut entries[start..start + ncols];
+                let has_dead = !descriptor.dead.is_null();
                 let meta = wire_gran_meta(plan.ncols, has_dead);
                 if g > g0 && bytes + meta > max_bytes {
                     break;
@@ -158,15 +163,11 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 let mut chunks: [c_int; SIFT_VK_MAXCOLS] = [0; SIFT_VK_MAXCOLS];
                 let mut col = [0usize; SIFT_VK_MAXCOLS];
                 let mut n = 0usize;
-                for c in 0..ncols {
-                    let idx = (g as usize) * ncols + c;
-                    {
-                        let ch = &mut *plan.chunk.add(idx);
-                        let key = ch.key;
-                        *ch = sift_pg_base::zero::FromZeros::new_zeroed();
-                        ch.key = key;
-                    }
-                    let is_res = !resident.is_null() && *resident.add(idx) != 0;
+                for (c, ch) in row.iter_mut().enumerate() {
+                    let key = ch.key;
+                    *ch = sift_pg_base::zero::FromZeros::new_zeroed();
+                    ch.key = key;
+                    let is_res = resident.get(start + c).is_some_and(|&r| r != 0);
                     if !is_res {
                         chunks[n] = (pp.phys[c] as c_int) + 1;
                         col[n] = c;
@@ -175,7 +176,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 }
                 let mut data = 0u64;
                 if n > 0 {
-                    let expected_nrows = (*plan.gran.add(g as usize)).nrows;
+                    let expected_nrows = descriptor.nrows;
                     let mut v = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
                     let mut nrows_ok = false;
                     sift_r3_gpu_load_granule_view(
@@ -190,33 +191,26 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         &mut nrows_ok,
                     )?;
                     if !nrows_ok {
-                        if !why.is_null() {
-                            *why = c"a granule of the part is not the one planned".as_ptr();
-                        }
-                        ok = false;
+                        reason = Some(c"a granule of the part is not the one planned");
                         break;
                     }
                     for &c in col.iter().take(n) {
-                        let idx = (g as usize) * ncols + c;
-                        let filled = {
-                            let ch = plan.chunk.add(idx);
-                            let z = pp.zone[c].add(gl as usize);
-                            sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], z, ch, why)
-                        };
-                        if !filled {
-                            ok = false;
+                        let zone = &*pp.zone[c].add(gl as usize);
+                        let chunk = &mut row[c];
+                        if let Err(why) = sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], zone, chunk) {
+                            reason = Some(why);
                             break;
                         }
-                        let clen = u64::from((*plan.chunk.add(idx)).len);
+                        let clen = u64::from(chunk.len);
                         data += (clen + 7) & !7u64;
                     }
                 }
-                if !ok {
+                if reason.is_some() {
                     break;
                 }
                 if g > g0 && bytes + meta + data > max_bytes {
-                    for c in 0..ncols {
-                        (*plan.chunk.add((g as usize) * ncols + c)).bytes = ptr::null();
+                    for chunk in row {
+                        chunk.bytes = ptr::null();
                     }
                     break;
                 }
@@ -225,10 +219,9 @@ pub unsafe fn sift_rs_gpu_f2_load(
             }
             Ok(())
         })();
-        sift_r3_gpu_switch_cx(old_cx);
         res?;
-        pv.loaded_hi = pv.loaded_hi.max(if ok { g } else { g + 1 });
-        Ok((g, ok))
+        pv.loaded_hi = pv.loaded_hi.max(g + u32::from(reason.is_some()));
+        Ok((g, reason))
     }
 }
 pub unsafe extern "C" fn sift_gpu_f2_unload(p: *mut CSiftGpuPlan) {
@@ -240,7 +233,7 @@ pub unsafe extern "C" fn sift_gpu_f2_unload(p: *mut CSiftGpuPlan) {
         for i in lo..hi {
             (*plan.chunk.add(i)).bytes = ptr::null();
         }
-        sift_r3_gpu_load_cx_reset(pv.load_cx);
+        crate::host::f2_store::pg_mcxt_reset(pv.load_cx);
         pv.loaded_lo = plan.ngran;
         pv.loaded_hi = 0;
     }
@@ -251,7 +244,7 @@ pub unsafe extern "C" fn sift_gpu_f2_free(p: *mut CSiftGpuPlan) {
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
         release_pins(pv);
         if !pv.plan_cx.is_null() {
-            sift_r3_gpu_plan_cx_delete(pv.plan_cx);
+            crate::host::f2_store::pg_mcxt_delete(pv.plan_cx);
             pv.plan_cx = ptr::null_mut();
             pv.load_cx = ptr::null_mut();
         }

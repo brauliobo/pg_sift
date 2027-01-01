@@ -419,8 +419,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
 pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_col::host::f2_store::F2StoreHost {
     #[cfg(feature = "host-pg")]
     sift_f2d_current_mcxt: crate::f2::storage::build::hooks_c::sift_f2d_current_mcxt,
-    #[cfg(feature = "host-pg")]
-    sift_f2d_mcxt_switch: crate::f2::storage::build::hooks_c::sift_f2d_mcxt_switch,
     sift_rs_cc_buf_free: crate::f2::storage::codec::core::sift_rs_cc_buf_free,
     #[cfg(feature = "host-pg")]
     sift_dyn_skip_may_match_i64: crate::f2::storage::codec::shred_dyn::sift_dyn_skip_may_match_i64,

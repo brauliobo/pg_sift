@@ -97,17 +97,6 @@ use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
 unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
     unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
 }
-unsafe extern "C" fn sift_gpu_f2_load(
-    p: *mut c_void,
-    g0: u32,
-    gmax: u32,
-    max_bytes: u64,
-    resident: *const u8,
-    g1: *mut u32,
-    why: *mut *const core::ffi::c_char,
-) -> bool {
-    unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load(p.cast(), g0, gmax, max_bytes, resident, g1, why) }
-}
 use crate::leaf::trampolines::{
     sift_agg_scan_morsel_begin, sift_agg_scan_morsel_set_cdview, sift_agg_scan_morsel_stream, sift_agg_scan_plan,
     sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
@@ -139,7 +128,7 @@ sift_pg_base::pg_extern! {
 pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
     plan: sift_gpu_f2_plan,
     free: sift_gpu_f2_free,
-    load: sift_gpu_f2_load,
+    load: sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load,
     unload: sift_gpu_f2_unload,
     keys: sift_gpu_f2_keys,
     tab_key: sift_gpu_f2_tab_key,
