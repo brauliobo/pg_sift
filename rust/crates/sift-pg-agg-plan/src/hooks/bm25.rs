@@ -107,9 +107,7 @@ pub unsafe extern "C" fn sift_rank_begin(
 pub unsafe extern "C" fn sift_rank_end(a0: *mut SiftRanker) {
     unsafe { sift_pg_bm25::rank_api::sift_rank_end(a0.cast()) }
 }
-pub unsafe extern "C" fn sift_rank_feedback(a0: *mut core::ffi::c_void, a1: i64, a2: i64, a3: i64) {
-    unsafe { sift_pg_bm25::rank_api::sift_rank_feedback(a0.cast(), a1, a2, a3) }
-}
+pub use sift_pg_bm25::rank_api::sift_rank_feedback;
 pub unsafe extern "C" fn sift_rank_next(
     a0: *mut SiftRanker,
     a1: *mut sift_abi::ffi::CItemPointerData,

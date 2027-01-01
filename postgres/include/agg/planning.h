@@ -399,6 +399,16 @@ typedef bool (*SiftHybridHeapCheck) (void *arg, SiftKey key, bool quals);
 typedef void (*SiftHybridBatchCheck) (void *arg, const SiftHybridBatch *b, uint64 *live);
 typedef bool (*SiftHybridHitFn) (void *arg, SiftKey *key, float4 *score);
 typedef bool (*SiftHybridPageFn) (void *arg, BlockNumber *blk, uint64 *offmask);
+extern const SiftHybridHeapCheck sift_ap_hyb_vetted_later;
+extern const SiftHybridHeapCheck sift_ap_hyb_heap_chk;
+extern const SiftHybridBatchCheck sift_ap_hyb_vis_batch;
+extern const SiftHybridHitFn sift_ap_hyb_next_hit;
+extern const SiftHybridHitFn sift_ap_hyb_next_cand;
+extern const SiftHybridPageFn sift_ap_hyb_match_pages;
+extern const SiftHybridHitFn sift_ap_hyb_par_hit;
+extern const SiftHybridSink sift_ap_hyb_fold_sink;
+extern const SiftHybridPageFn sift_ap_hyb_iter_page;
+extern const SiftHybridSink sift_ap_hyb_row_sink;
 typedef struct SiftHybridRun
 {
 	SiftHybridDir dir;

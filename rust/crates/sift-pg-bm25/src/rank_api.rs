@@ -56,7 +56,7 @@ pub unsafe fn sift_rank_group_floor(r: &RankHandle, cell: *mut f32) {
 pub unsafe fn sift_rank_reopen(r: &RankHandle) {
     unsafe { sift_rs_r3_rank_reopen(&mut *r.rs) };
 }
-pub unsafe extern "C" fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
+pub unsafe fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
     unsafe { sift_rs_r3_rank_feedback(&mut *(*r).rs, read, kept, want) };
 }
 pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle, tid: *mut CItemPointerData) {

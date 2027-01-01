@@ -8,6 +8,22 @@ use sift_pg_sys::pg::{GetMemoryChunkSpace, ReinitializeParallelWorkers, ReleaseB
 
 use crate::plan::node::direct;
 
+use sift_pg_agg_abi::sys::hybrid_driver::{
+    SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn, SiftHybridSink,
+};
+unsafe extern "C" {
+    static sift_ap_hyb_vetted_later: SiftHybridHeapCheck;
+    static sift_ap_hyb_heap_chk: SiftHybridHeapCheck;
+    static sift_ap_hyb_vis_batch: SiftHybridBatchCheck;
+    static sift_ap_hyb_next_hit: SiftHybridHitFn;
+    static sift_ap_hyb_next_cand: SiftHybridHitFn;
+    static sift_ap_hyb_match_pages: SiftHybridPageFn;
+    static sift_ap_hyb_par_hit: SiftHybridHitFn;
+    static sift_ap_hyb_fold_sink: SiftHybridSink;
+    static sift_ap_hyb_iter_page: SiftHybridPageFn;
+    static sift_ap_hyb_row_sink: SiftHybridSink;
+}
+
 enum ColumnDatum<'a> {
     Null(bool),
     Tagged,
@@ -167,22 +183,26 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
         }
         5 => {
             let hp = a.hybrid_fields();
-            let chk = s1_cb(if a.size != 0 { 11 } else { 12 });
-            let r = crate::plan::host::invoke::ptr_ptr_u32_ptr_size_ptr_ptr(
-                sift_hybrid_begin as *mut PgNode,
-                p1.cast(),
-                a.flags,
-                hp.store.cast(),
-                a.count,
-                chk,
-                p0.cast(),
-            )?;
-            if (a.limit & 1) != 0 {
-                crate::plan::host::invoke::void_ptr_ptr(sift_hybrid_set_batch_check as *mut PgNode, r, s1_cb(13))?;
-            }
-            if (a.limit >> 1) != 0 {
-                unsafe { sift_hybrid_set_limit(r.cast(), (a.limit >> 1) as i64) };
-            }
+            let r = unsafe {
+                let check = if a.size != 0 { sift_ap_hyb_vetted_later } else { sift_ap_hyb_heap_chk };
+                let run = pg_try_call(|| {
+                    sift_hybrid_begin(
+                        p1.cast(),
+                        a.flags as c_int,
+                        hp.store.cast(),
+                        a.count as usize,
+                        Some(check),
+                        p0.cast(),
+                    )
+                })?;
+                if a.limit & 1 != 0 {
+                    sift_hybrid_set_batch_check(run.cast(), Some(sift_ap_hyb_vis_batch));
+                }
+                if a.limit >> 1 != 0 {
+                    sift_hybrid_set_limit(run.cast(), (a.limit >> 1) as i64);
+                }
+                run
+            };
             a.state = r.cast();
             Ok(true)
         }
@@ -191,60 +211,42 @@ fn handle_rank_and_par(a: &mut crate::plan::host::operations::ApStarExec) -> Res
 }
 
 fn handle_chunk_scan(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
-    let p0 = a.state;
-    let p1 = a.input;
-    let p2 = a.context.cast::<u8>();
-
-    match a.flags {
-        0 => {
-            a.action = crate::plan::host::invoke::bool_ptr_ptr_ptr_bool(
-                sift_hybrid_b_chunk as *mut PgNode,
-                p1.cast(),
-                s1_cb(if a.count != 0 { 14 } else { 15 }),
-                p0.cast(),
-                a.size,
-            )?
-        }
-        1 => {
-            a.action = crate::plan::host::invoke::bool_ptr_ptr_ptr(
-                sift_hybrid_b_chunk_pages as *mut PgNode,
-                p1.cast(),
-                s1_cb(16),
-                a.hybrid_fields().matches.as_ptr().cast(),
-            )?
-        }
-        2 => {
-            crate::plan::host::invoke::void_ptr_ptr_ptr(
-                sift_hybrid_b_emit as *mut PgNode,
-                p1.cast(),
-                s1_cb(17),
-                p0.cast(),
-            )?;
-            if !p2.is_null() {
-                let base = a.input;
-                let bt = fd_get(base.cast_const().cast(), FD_SIFTHYBRIDRUN_STATS_BRIDGE_TIDS);
-                let re = fd_get(base.cast_const().cast(), FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED);
-                crate::plan::host::invoke::void_ptr_u64_u64_i64(
-                    sift_rank_feedback as *mut PgNode,
-                    p2.cast(),
-                    bt,
-                    re,
-                    a.index as u64,
-                )?;
+    let run = a.input.cast();
+    let arg = a.state.cast();
+    let scores = a.size != 0;
+    unsafe {
+        match a.flags {
+            0 => {
+                let next = if a.count != 0 { sift_ap_hyb_next_hit } else { sift_ap_hyb_next_cand };
+                a.action = u64::from(pg_try_call(|| sift_hybrid_b_chunk(run, next, arg, scores))?);
             }
-        }
-        3 => {
-            let nxt = s1_cb(if a.count == 0 {
-                14
-            } else if a.count == 1 {
-                15
-            } else {
-                18
-            });
-            hybrid_b_loop(p1.cast(), 0, nxt, p0.cast(), a.size != 0, s1_cb(19), p0.cast())?;
-        }
-        _ => {
-            hybrid_b_loop(p1.cast(), 1, s1_cb(20), p0.cast(), false, s1_cb(19), p0.cast())?;
+            1 => {
+                let matches = a.hybrid_fields().matches.as_ptr().cast();
+                a.action = u64::from(pg_try_call(|| sift_hybrid_b_chunk_pages(run, sift_ap_hyb_match_pages, matches))?);
+            }
+            2 => {
+                pg_try_call(|| sift_hybrid_b_emit(run, sift_ap_hyb_row_sink, arg))?;
+                if !a.context.is_null() {
+                    let tids = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_BRIDGE_TIDS);
+                    let rows = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED);
+                    pg_try_call(|| sift_rank_feedback(a.context.cast(), tids as i64, rows as i64, a.index as i64))?;
+                }
+            }
+            3 => {
+                let next = match a.count {
+                    0 => sift_ap_hyb_next_hit,
+                    1 => sift_ap_hyb_next_cand,
+                    _ => sift_ap_hyb_par_hit,
+                };
+                while pg_try_call(|| sift_hybrid_b_chunk(run, next, arg, scores))? {
+                    pg_try_call(|| sift_hybrid_b_emit(run, sift_ap_hyb_fold_sink, arg))?;
+                }
+            }
+            _ => {
+                while pg_try_call(|| sift_hybrid_b_chunk_pages(run, sift_ap_hyb_iter_page, arg))? {
+                    pg_try_call(|| sift_hybrid_b_emit(run, sift_ap_hyb_fold_sink, arg))?;
+                }
+            }
         }
     }
     Ok(true)

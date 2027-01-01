@@ -461,13 +461,24 @@ SIFT_CSCAN_CREATE_STATE(ap_hyb_agg_create, ApHybShell, ap_hyb_agg_exec_m, NULL)
 const CustomScanMethods sift_hybrid_plan_methods = {"Sift Hybrid Scan", ap_hyb_create};
 const CustomScanMethods sift_hybrid_agg_plan_methods = {"Sift Hybrid Aggregate", ap_hyb_agg_create};
 
+const SiftHybridHeapCheck sift_ap_hyb_vetted_later = ap_hyb_vetted_later;
+const SiftHybridHeapCheck sift_ap_hyb_heap_chk = ap_hyb_heap_chk;
+const SiftHybridBatchCheck sift_ap_hyb_vis_batch = ap_hyb_vis_batch;
+const SiftHybridHitFn sift_ap_hyb_next_hit = ap_hyb_next_hit;
+const SiftHybridHitFn sift_ap_hyb_next_cand = ap_hyb_next_cand;
+const SiftHybridPageFn sift_ap_hyb_match_pages = ap_hyb_match_pages;
+const SiftHybridHitFn sift_ap_hyb_par_hit = ap_hyb_par_hit;
+const SiftHybridSink sift_ap_hyb_fold_sink = ap_hyb_fold_sink;
+const SiftHybridPageFn sift_ap_hyb_iter_page = ap_hyb_iter_page;
+const SiftHybridSink sift_ap_hyb_row_sink = ap_hyb_row_sink;
+
 void *
 sift_ap_s1_cb(uint32 idx)
 {
 	static void *const tbl[] = {
 		(void *) &ap_hyb_path_methods, (void *) &ap_hyb_agg_path_methods, (void *) &sift_hybrid_plan_methods, (void *) &sift_hybrid_agg_plan_methods, ap_s1_star_emit_nulls,
-		ap_hyb_ver_a, ap_hyb_ver_b, ap_hyb_ver_pt, ap_hyb_ver_rest, sift_par_next_range, ap_hyb_par_sb, ap_hyb_vetted_later, ap_hyb_heap_chk, ap_hyb_vis_batch, ap_hyb_next_hit,
-		ap_hyb_next_cand, ap_hyb_match_pages, ap_hyb_row_sink, ap_hyb_par_hit, ap_hyb_fold_sink, ap_hyb_iter_page, ap_hyb_agg_recheck, ap_hyb_or_agg, ap_hyb_or_scan, ap_hyb_store_quals, ap_hyb_store_bridge, ap_hyb_index_text, ap_hyb_par_morsel
+		ap_hyb_ver_a, ap_hyb_ver_b, ap_hyb_ver_pt, ap_hyb_ver_rest, sift_par_next_range, ap_hyb_par_sb,
+		[21] = ap_hyb_agg_recheck, ap_hyb_or_agg, ap_hyb_or_scan, ap_hyb_store_quals, ap_hyb_store_bridge, ap_hyb_index_text, ap_hyb_par_morsel
 	};
 
 	return idx < lengthof(tbl) ? tbl[idx] : NULL;

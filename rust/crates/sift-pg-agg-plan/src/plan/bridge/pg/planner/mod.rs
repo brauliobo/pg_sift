@@ -10,9 +10,6 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef, externs, pg_try_call, server};
 use sift_pg_sys::pg as sys;
 sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_plan_hybrid_b_chunk(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, u_0: &mut u64);
-    pub(crate) fn sift_pg_plan_hybrid_b_chunk_pages(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, u_0: &mut u64);
-    pub(crate) fn sift_pg_plan_hybrid_b_emit(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode);
     pub(crate) fn sift_pg_plan_agg_star_fit_raw_push(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, p_3: *mut PgNode, i_1: i64, u_0: &mut u64);
     pub(crate) fn sift_pg_plan_agg_star_fit_push(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, i_1: i64, u_0: &mut u64);
     pub(crate) fn sift_pg_plan_expression_tree_walker(p_0: *mut PgNode, p_1: *mut PgNode, u_0: &mut u64);

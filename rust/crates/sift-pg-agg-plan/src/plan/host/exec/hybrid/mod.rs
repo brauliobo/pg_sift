@@ -18,7 +18,6 @@ use crate::hooks::{
     sift_rank_begin, sift_rank_feedback, sift_rank_next, sift_rank_ties, sift_shared_dir, sift_state_close,
     sift_state_open, sift_state_open_dir, sift_state_open_shared, sift_vis_fetch,
 };
-use crate::plan::bridge::shells::hybrid_b_loop;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size};
 use crate::plan::host::externs::{ExecIndexBuildScanKeys, deparse_expression, sift_ap_s1_cb};
 use crate::plan::host::fields::*;

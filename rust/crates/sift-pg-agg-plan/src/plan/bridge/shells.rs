@@ -65,36 +65,6 @@ pub unsafe fn gj_bits_close(b: *mut PgNode) {
         drop(owned.take());
     }
 }
-/* ---- Hybrid B-Agg drivers ---- */
-pub fn hybrid_b_loop(
-    run: *mut PgNode,
-    chunk_sub: i64,
-    src_fn: *const PgNode,
-    src_arg: *mut PgNode,
-    reads_score: bool,
-    fold: *const PgNode,
-    fold_arg: *mut PgNode,
-) -> Result<u64, SiftError> {
-    let mut chunks = 0u64;
-    unsafe {
-        loop {
-            let mut more = u64::from(reads_score);
-            call_host(|e| {
-                if chunk_sub == 0 {
-                    planner::sift_pg_plan_hybrid_b_chunk(run, src_fn.cast_mut(), src_arg, &mut more, e)
-                } else {
-                    planner::sift_pg_plan_hybrid_b_chunk_pages(run, src_fn.cast_mut(), src_arg, &mut more, e)
-                }
-            })?;
-            if more == 0 {
-                break;
-            }
-            call_host(|e| planner::sift_pg_plan_hybrid_b_emit(run, fold.cast_mut(), fold_arg, e))?;
-            chunks += 1;
-        }
-    }
-    Ok(chunks)
-}
 /* ---- ASOF join stream driver ---- */
 pub unsafe extern "C" fn sift_asof_open(
     cx: *mut sift_abi::HostMemCtx,
