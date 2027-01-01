@@ -423,31 +423,31 @@ pub fn run_window(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
             })?;
         }
         let max_bytes = (pg_work_mem_kb()?.max(64) as u64) * 1024;
-        let w_ptr = sift_rs_window_create(
+        let mut w = sift_rs_window_create(
             McxtRef::from_raw(cx),
             &spec,
             max_bytes,
             Some(wsrc_next_cb),
             Some(wsrc_skip_cb),
-            (&mut *src as *mut WinSrcState).cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut *src),
             Some(win_sink_cb),
-            (&mut *emit_ctx as *mut WinEmitCtx).cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut *emit_ctx),
         )?;
         loop {
-            match sift_rs_window_step(&mut *w_ptr) {
+            match sift_rs_window_step(&mut w) {
                 Ok(more) => {
                     if !more || emit_ctx.failed {
                         break;
                     }
                 }
                 Err(e) => {
-                    sift_window_free(w_ptr);
+                    sift_window_free(w);
                     return Err(e);
                 }
             }
         }
-        let ws: CSiftWinStats = (*w_ptr).st;
-        sift_window_free(w_ptr);
+        let ws: CSiftWinStats = w.st;
+        sift_window_free(w);
         if let Some(e) = src.error.take() {
             return Err(e);
         }

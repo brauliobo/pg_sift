@@ -48,7 +48,10 @@ pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
     if m.is_null() {
         return true;
     }
-    unsafe { sift_pg_agg_exec::win::stream::bit_at(m, i as usize) }
+    sift_pg_agg_exec::win::stream_abi::slice_bit(
+        unsafe { crate::guard::opt_slice(m, (i as usize >> 6) + 1) },
+        i as usize,
+    )
 }
 #[inline]
 pub unsafe fn host_free_ptr<T>(p: *mut T) {

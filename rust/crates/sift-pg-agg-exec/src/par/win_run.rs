@@ -188,7 +188,7 @@ pub unsafe fn sift_par_win_spill_open(
             for k in 0..n_ord_u {
                 out_peers[k] = peers[k].as_mut_ptr();
             }
-            s.sp = c_try(|| sift_win_spill_begin(McxtRef::from_raw(scx.cast()), &ps, max_bytes))?;
+            s.sp = sift_win_spill_begin(McxtRef::from_raw(scx.cast()), &ps, max_bytes)?.into_raw();
             Ok(ptr::from_mut(s))
         })
     }
@@ -331,11 +331,11 @@ pub unsafe fn sift_par_win_spill_close(s: *mut CSiftParWinSpill) {
                 let r = &*s;
                 (r.engine, r.sp, r.cx)
             };
-            if !engine.is_null() {
-                sift_window_free(engine.cast());
+            if let Some(engine) = sift_pg_base::pg::PgBox::from_raw(engine.cast()) {
+                sift_window_free(engine);
             }
             c_try(|| {
-                sift_win_spill_end(sp);
+                sift_win_spill_end(sift_pg_base::pg::PgBox::from_raw(sp));
                 MemoryContextDelete(cx);
                 pfree(s.cast());
             })

@@ -144,7 +144,18 @@ pub unsafe extern "C" fn sift_window_create(
     emit_arg: *mut c_void,
 ) -> *mut CSiftWindowExec {
     crate::common::pg_run(ptr::null_mut(), || unsafe {
-        sift_rs_window_create(McxtRef::from_raw(cx), &*spec, max_bytes, next, skip, src.cast(), emit, emit_arg)
+        use sift_pg_base::pg::borrow::PgRef;
+        sift_rs_window_create(
+            McxtRef::from_raw(cx),
+            &*spec,
+            max_bytes,
+            next,
+            skip,
+            PgRef::from_raw(src),
+            emit,
+            PgRef::from_raw(emit_arg),
+        )
+        .map(|w| w.into_raw())
     })
 }
 pub unsafe extern "C" fn sift_window_step(w: *mut CSiftWindowExec) -> bool {
