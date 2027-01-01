@@ -3,7 +3,8 @@
 12	block	fold_col_runs
 8	block	format_prefix
 14	block	judge
-8	block	sift_daymask_add_granule
+8	block	reserve_payload
+9	block	sift_daymask_add_granule
 10	block	sift_derived_list_begin_on_view
 9	block	sift_f2_locate_order
 11	block	sift_f2s3_jrnl_ops_changed
@@ -412,7 +413,6 @@
 9	fn	sift_f2_journal_ready
 16	fn	sift_f2_journal_unaffected
 13	fn	sift_f2_key_set
-16	fn	sift_f2_locate_ordinal
 6	fn	sift_f2_maint_queue_rewrites
 13	fn	sift_f2_part_cfilt
 13	fn	sift_f2_pending_dead_head
@@ -482,10 +482,8 @@
 10	fn	sift_r3_cd_writer_new_page_try
 13	fn	sift_r3_cfilt_compile
 11	fn	sift_r3_cfstr_bits_live_in
-10	fn	sift_r3_chunk_strs_own
 4	fn	sift_r3_del_maint_note_parts_try
 12	fn	sift_r3_derived_gran_rec_try
-13	fn	sift_r3_dict_code
 6	fn	sift_r3_dv_ops_committed
 11	fn	sift_r3_dv_visible_rows
 4	fn	sift_r3_f2_build_stage_end
@@ -668,7 +666,6 @@
 10	struct	CSiftParLeader
 17	struct	CSiftParPartRef
 7	struct	CSiftPartBulkWriter
-6	struct	CSiftPartDicts
 16	struct	CSiftPreaggQual
 5	struct	CSiftPromoPrefix
 8	struct	CSiftRefreshPolicy

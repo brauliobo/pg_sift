@@ -93,7 +93,6 @@
 4	fn	load_tail
 8	fn	make_byte_bm
 3	fn	next_units
-2	fn	pages_of
 12	fn	parse_alt
 27	fn	plan_spool_end
 3	fn	push_varint

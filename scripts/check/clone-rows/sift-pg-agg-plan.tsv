@@ -188,6 +188,7 @@
 3	fn	copy_tuple_attribute
 7	fn	cost_join_cb
 8	fn	cost_join_cb_0_3_5
+3	fn	count
 3	fn	cstr_to_pg
 4	fn	cstr_to_text_datum
 2	fn	cte
@@ -345,6 +346,7 @@
 3	fn	or_rows_end
 7	fn	or_rows_next
 6	fn	or_rows_put
+3	fn	overlaps
 6	fn	own_quals_from_sets
 13	fn	owned_drop
 2	fn	p_u64s_to_list

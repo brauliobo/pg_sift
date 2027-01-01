@@ -47,7 +47,6 @@
 1	const	sift_test_col_gorder_choice
 1	const	sift_test_col_gorder_ends
 1	const	sift_test_col_gorder_noskip
-8	fn	alloc_cx
 5	fn	anchor_flags_of
 5	fn	append_inpl_fast
 6	fn	as_mut_slice

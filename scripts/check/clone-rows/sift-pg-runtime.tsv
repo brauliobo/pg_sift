@@ -69,7 +69,6 @@
 7	fn	sift_cc_encode_strs_dict
 14	fn	sift_cc_filter_member_a
 5	fn	sift_change_owner
-14	fn	sift_col_numeric_wide_key
 10	fn	sift_create_index
 8	fn	sift_create_trigger
 3	fn	sift_cseg_dict_heavy

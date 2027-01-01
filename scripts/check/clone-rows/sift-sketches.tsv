@@ -12,7 +12,6 @@
 1	const	SBBF_BPK
 1	const	SBBF_BPK_LEAN
 5	fn	add_hash
-20	fn	encode_into
 5	fn	insert_hash
 13	fn	merge_sorted
 6	fn	mix64

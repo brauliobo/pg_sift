@@ -106,7 +106,6 @@
 9	struct	CSiftScopeLayoutListCube
 7	struct	CStarCell
 5	struct	DimAggCheck
-10	struct	ScopeDecl
 9	struct	SiftRsPartLeafPrice
 8	struct	SpecialJoinDesc
 1	text	a condition of the table of keys is volatile, reads a sub-se

@@ -117,6 +117,7 @@
 1	text	missing dimension values
 1	text	missing scope relation
 1	text	missing scope relation
+1	text	missing scope snapshot
 1	text	multi-match dimension key
 1	text	multi-match dimension key
 1	text	overing scope does not contain all live members of the scope

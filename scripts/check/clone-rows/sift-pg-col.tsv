@@ -16,14 +16,13 @@
 1	const	SIFT_SCOPE_JOURNALS
 1	const	SIFT_STR_MEMO_MAX
 8	fn	add_int_hashed
-6	fn	begin_batch
+4	fn	begin_batch
 11	fn	blob_enc
 4	fn	btree_unique
 13	fn	capture_derived
-8	fn	check_dup_hop_err
-14	fn	check_select
+6	fn	check_dup_hop_err
+15	fn	check_select
 2	fn	col_mode
-4	fn	copy_why
 3	fn	default
 22	fn	default
 2	fn	entry_word
@@ -32,32 +31,29 @@
 14	fn	from
 2	fn	hist_fences
 12	fn	next
-7	fn	no_recorded_err
+8	fn	no_recorded_err
 8	fn	notice_err
 6	fn	pairs_multiset_index
-5	fn	palloc_array
 8	fn	pay_ht_insert
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique
+3	fn	register
+10	fn	reserve_elems
 11	fn	scope_users_vec
-6	fn	shred_scalar_target
-8	fn	sift_col_key_preds
-12	fn	sift_col_shred_create_for
-12	fn	sift_col_swap_origin_evidence
+5	fn	set_list_slot
+7	fn	sift_col_hear_may_make
+8	fn	sift_col_swap_origin
 10	fn	sift_conn_parents
 12	fn	sift_conn_route_serving
 6	fn	sift_f2_kll_type_ok
-15	fn	sift_f2_prefetch_cols
-13	fn	sift_f2_prefetch_spans
+7	fn	sift_granule_exc_payload
 10	fn	sift_granule_open
 10	fn	sift_granule_open_part
-12	fn	sift_jrnl_inserted_rows
+18	fn	sift_jrnl_inserted_rows
 10	fn	sift_jrnl_take
 12	fn	sift_jrnl_unchanged
-12	fn	sift_jrnl_vouches
 10	fn	sift_lazy_granule_load
-15	fn	sift_lazy_granule_load_framed
 12	fn	sift_part_dict_load
 9	fn	sift_part_granule_dir
 13	fn	sift_part_read_granule_cols
@@ -67,16 +63,16 @@
 4	fn	sift_r3_conn_major_of_try
 5	fn	sift_r3_pred_numeric_key_try
 6	fn	sift_r3_rel_create_cache_memo_try
-15	fn	sift_rs_col_hear_find
-16	fn	sift_rs_scope_changed
+10	fn	sift_rs_scope_take
 2	fn	sift_rs_sj_groups_oldest
-8	fn	sift_scope_hop_journal
-8	fn	sift_scope_take
-8	fn	sift_scope_vouch
 3	fn	sift_shred_key
 7	fn	sift_srcfold_heap_quals
 11	fn	sift_srcfold_scankey_quals
+7	fn	stale_scopes
 2	fn	step_err
+6	fn	string
+8	fn	take_journals_loop
+3	fn	text_datum_bytes
 9	fn	to_cr3
 14	fn	width_of
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
@@ -140,9 +136,9 @@
 7	struct	CmFoldColumns
 7	struct	CmOptionFields
 8	struct	CmTriggerInfo
+6	struct	HearPlan
 8	struct	KsRelation
 8	struct	NameChange
-7	struct	OwnedScopeRel
 5	struct	SiftBoundC
 8	struct	SiftCPaggDimC
 7	struct	SiftCPaggRollupC
@@ -167,7 +163,6 @@
 12	struct	SiftLeafClust
 8	struct	SiftNameChange
 15	struct	SiftPreaggDecl
-7	struct	SiftRsScopeRelView
 9	struct	SiftSecInputC
 9	struct	SiftTombC
 6	struct	StringInfoDataC
@@ -188,8 +183,9 @@
 1	text	\"%\" is a scope key store, managed by sift
 1	text	allocation size overflow
 1	text	allocation size overflow
-1	text	allocation size overflow
+1	text	invalid GPU chunk blo
 1	text	invalid sketches option \"%\": %
+1	text	missing joined scope table
 1	text	not fired by the event trigger manage
 1	text	olumn \"%\" does not exist
 1	text	scope \"%\": \"%\" has row-level security enabled

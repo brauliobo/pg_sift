@@ -14,7 +14,6 @@
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
 23	struct	CteWalk
-9	struct	Hear
 14	struct	LazyShared
 13	struct	LazySpec
 39	struct	PartBind
