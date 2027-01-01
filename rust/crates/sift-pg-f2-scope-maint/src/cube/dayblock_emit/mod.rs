@@ -25,12 +25,12 @@ pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { SIFT_EXT_TOP2_MIN_ROWS } else { 0 }
 }
 #[derive(Debug, Default)]
-pub struct Directory<T: Record> {
+pub struct DayBlockDirectory<T: Record> {
     data: *mut T,
     len: u32,
     cap: u32,
 }
-impl<T: Record> Directory<T> {
+impl<T: Record> DayBlockDirectory<T> {
     fn push(&mut self, mcxt: &HostMemCtx, init: u32, value: T) -> Result<(), sift_host::SiftError> {
         if self.len == self.cap {
             let cap = if self.cap == 0 {
@@ -74,7 +74,7 @@ impl<T: Record> Directory<T> {
         Ok(())
     }
 }
-impl<T: Record> Drop for Directory<T> {
+impl<T: Record> Drop for DayBlockDirectory<T> {
     fn drop(&mut self) {
         unsafe { pfree(self.data) }
     }
@@ -169,7 +169,7 @@ unsafe fn copy_dayblock_run(
     new_ord: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: &mut Directory<SiftScopeDayBlockEntryC>,
+    entries: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -195,7 +195,7 @@ unsafe fn copy_year_from_meta(
     new_ord: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    cells: &mut Directory<SiftScopeYearCellC>,
+    cells: &mut DayBlockDirectory<SiftScopeYearCellC>,
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
-    cells: &mut Directory<SiftScopeYearCellC>,
+    cells: &mut DayBlockDirectory<SiftScopeYearCellC>,
     dir_mcxt: &HostMemCtx,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -253,13 +253,13 @@ fn emit_dir_section<T: Record + Default>(
         u32,
         &SiftKeyRecC,
         u64,
-        &mut Directory<T>,
+        &mut DayBlockDirectory<T>,
         &HostMemCtx,
     ) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     let base = out.len();
     let mcxt = unsafe { sift_pg_base::pg::context(sift_host_current_mcxt()) };
-    let mut dir = Directory::default();
+    let mut dir = DayBlockDirectory::default();
     for (i, rec) in recs.iter().enumerate() {
         emit_one(out, i as u32, rec, base, &mut dir, mcxt)?;
     }

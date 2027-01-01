@@ -4,7 +4,7 @@ pub(super) fn pack_day_table(
     dt: Option<&mut SiftScopeDayTableC>,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: &mut Directory<SiftScopeDayBlockEntryC>,
+    entries: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     let Some(dt) = dt else {
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: &mut Directory<SiftScopeDayBlockEntryC>,
+    entries: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

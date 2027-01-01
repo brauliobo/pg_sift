@@ -13,7 +13,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
-    Directory, sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
+    DayBlockDirectory, sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
 };
 use crate::f2::cube::emit::{
     compute_l1_dayindex_entry, scope_monthmap_offset, sift_emit_end_section, sift_rs_f2a_emit_begin_section,
@@ -123,12 +123,12 @@ pub struct SiftEmitStreamState {
     nexcl_years: u32,
     nexcl_months: u32,
     nexcl_dbs: u32,
-    tmp_years: Directory<SiftScopeYearCellC>,
-    tmp_days: Directory<SiftScopeDayBlockEntryC>,
-    tmp_ekeys: Directory<SiftScopeExclKeyC>,
-    tmp_eyears: Directory<SiftScopeYearCellC>,
-    tmp_emonths: Directory<SiftScopeExclMonthCellC>,
-    tmp_edbs: Directory<SiftScopeDayBlockEntryC>,
+    tmp_years: DayBlockDirectory<SiftScopeYearCellC>,
+    tmp_days: DayBlockDirectory<SiftScopeDayBlockEntryC>,
+    tmp_ekeys: DayBlockDirectory<SiftScopeExclKeyC>,
+    tmp_eyears: DayBlockDirectory<SiftScopeYearCellC>,
+    tmp_emonths: DayBlockDirectory<SiftScopeExclMonthCellC>,
+    tmp_edbs: DayBlockDirectory<SiftScopeDayBlockEntryC>,
 }
 impl SiftEmitStreamState {
     fn all_pools_mut(&mut self) -> [(&mut SiftScopePoolC, &mut bool); 15] {
@@ -158,12 +158,12 @@ impl SiftEmitStreamState {
         }
     }
     fn free_tmp_arrays(&mut self) {
-        self.tmp_years = Directory::default();
-        self.tmp_days = Directory::default();
-        self.tmp_ekeys = Directory::default();
-        self.tmp_eyears = Directory::default();
-        self.tmp_emonths = Directory::default();
-        self.tmp_edbs = Directory::default();
+        self.tmp_years = DayBlockDirectory::default();
+        self.tmp_days = DayBlockDirectory::default();
+        self.tmp_ekeys = DayBlockDirectory::default();
+        self.tmp_eyears = DayBlockDirectory::default();
+        self.tmp_emonths = DayBlockDirectory::default();
+        self.tmp_edbs = DayBlockDirectory::default();
     }
     unsafe fn sample_peak(&self) {
         unsafe {

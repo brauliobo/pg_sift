@@ -7,10 +7,10 @@ unsafe fn copy_excl_from_meta(
     new_ord: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    keys: &mut Directory<SiftScopeExclKeyC>,
-    years: &mut Directory<SiftScopeYearCellC>,
-    months: &mut Directory<SiftScopeExclMonthCellC>,
-    dbs: &mut Directory<SiftScopeDayBlockEntryC>,
+    keys: &mut DayBlockDirectory<SiftScopeExclKeyC>,
+    years: &mut DayBlockDirectory<SiftScopeYearCellC>,
+    months: &mut DayBlockDirectory<SiftScopeExclMonthCellC>,
+    dbs: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -76,7 +76,7 @@ impl ExclCopyCtx<'_> {
     unsafe fn copy_cells<T: Record>(
         &mut self,
         (dir_off, first, count): (u64, u32, u16),
-        (cells, init_cap): (&mut Directory<T>, u32),
+        (cells, init_cap): (&mut DayBlockDirectory<T>, u32),
         mut get_cube: impl FnMut(&T) -> (u64, u32),
         mut set_cube: impl FnMut(&mut T, u64, u32),
     ) -> Result<(), sift_host::SiftError> {
@@ -98,7 +98,7 @@ pub(super) unsafe fn emit_year_table_cells(
     yt: &crate::f2::cube::abi::SiftScopeYearTableC,
     out: &mut dyn ScopeOut,
     base: u64,
-    cells: &mut Directory<SiftScopeYearCellC>,
+    cells: &mut DayBlockDirectory<SiftScopeYearCellC>,
     init_cap: u32,
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
@@ -129,10 +129,10 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
-    keys: &mut Directory<SiftScopeExclKeyC>,
-    years: &mut Directory<SiftScopeYearCellC>,
-    months: &mut Directory<SiftScopeExclMonthCellC>,
-    dbs: &mut Directory<SiftScopeDayBlockEntryC>,
+    keys: &mut DayBlockDirectory<SiftScopeExclKeyC>,
+    years: &mut DayBlockDirectory<SiftScopeYearCellC>,
+    months: &mut DayBlockDirectory<SiftScopeExclMonthCellC>,
+    dbs: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -216,10 +216,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_excl(
 ) -> Result<(), sift_host::SiftError> {
     let base = out.len();
     let mcxt = unsafe { sift_pg_base::pg::context(sift_host_current_mcxt()) };
-    let mut keys = Directory::default();
-    let mut years = Directory::default();
-    let mut months = Directory::default();
-    let mut dbs = Directory::default();
+    let mut keys = DayBlockDirectory::default();
+    let mut years = DayBlockDirectory::default();
+    let mut months = DayBlockDirectory::default();
+    let mut dbs = DayBlockDirectory::default();
     for (i, rec) in recs.iter().enumerate() {
         unsafe {
             sift_rs_f2a_emit_excl_key(
