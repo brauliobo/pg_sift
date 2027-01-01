@@ -5,7 +5,7 @@ use crate::plan::node::{
 use crate::plan::spill::iter::RsGroupSpillIter;
 use crate::plan::spill::set::RsGroupSpill;
 use core::ffi::c_void;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::HostMemCtx;
 use sift_abi::handles::SiftGroupSpillIter;
 use sift_host::SiftError;
@@ -17,26 +17,25 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
-/* ---- 2. SiftGenKey (offset 0 MUST stay `*mut GenKeyTable` for ht_generic direct exports) ---- */
+type Functions = [sift_pg_sys::pg::FmgrInfo; 3];
+// The direct hash table exports read the table pointer at offset zero.
 #[repr(C)]
 #[derive(Debug)]
-pub(crate) struct RsGenKey {
-    rs: *mut GenKeyTable,
-    owned: *mut sift_abi::handles::SiftRsOwned,
+pub(crate) struct RsGenKey<'a> {
+    rs: NonNull<GenKeyTable>,
+    owned: NonNull<sift_abi::handles::SiftRsOwned>,
     typid: u32,
     collid: u32,
     typlen: i16,
     typbyval: bool,
     by_image: bool,
-    finfos: *mut sift_pg_sys::pg::FmgrInfo,
-    cx: *mut HostMemCtx,
-    vcx: *mut c_void,
+    finfos: PgRef<'a, Functions>,
+    vcx: PgRef<'a, HostMemCtx>,
 }
 
-impl RsGenKey {
-    pub(crate) fn new(cx: PgRef<'_, HostMemCtx>, typid: u32, collid: u32) -> Result<*mut Self, SiftError> {
+impl<'a> RsGenKey<'a> {
+    pub(crate) fn new(cx: PgRef<'a, HostMemCtx>, typid: u32, collid: u32) -> Result<*mut Self, SiftError> {
         let cx_p = cx.as_ptr();
-        type Functions = [sift_pg_sys::pg::FmgrInfo; 3];
         let finfos = pg_alloc_cx(cx_p, size_of::<Functions>(), align_of::<Functions>(), true)?.cast::<Functions>();
         let tc = ca::type_info(typid, Some(unsafe { (&mut *finfos, &*cx_p) }))?;
         let k = pg_alloc_cx(cx_p, size_of::<Self>(), align_of::<Self>(), true)?.cast::<Self>();
@@ -45,18 +44,17 @@ impl RsGenKey {
         let vcx = pg_mcxt_create(0, cx_p, c"sift generic key values")?;
         // SAFETY: `k` points to uninitialized space for one `RsGenKey`.
         unsafe {
-            *k = Self {
-                rs: tbl,
-                owned,
+            k.write(Self {
+                rs: NonNull::new(tbl).ok_or_else(|| SiftError::invariant("missing generic key table"))?,
+                owned: NonNull::new(owned).ok_or_else(|| SiftError::invariant("missing generic key owner"))?,
                 typid,
                 collid,
                 typlen: tc.index0 as i16,
                 typbyval: tc.flag2,
                 by_image: !tc.flag1,
-                finfos: finfos.cast(),
-                cx: cx_p,
-                vcx: vcx.cast(),
-            };
+                finfos: PgRef::from_raw(finfos).ok_or_else(|| SiftError::invariant("missing key functions"))?,
+                vcx: PgRef::from_raw(vcx).ok_or_else(|| SiftError::invariant("missing key values context"))?,
+            });
         }
         Ok(k)
     }
@@ -81,18 +79,18 @@ impl RsGenKey {
             // SAFETY: `data` holds `len` varlena payload bytes.
             return Ok(unsafe { hash_bytes(opt_slice(data, len)) });
         }
-        crate::plan::node::direct::fn_call1_coll(self.finfos.cast(), self.collid, value as u64)
+        crate::plan::node::direct::fn_call1_coll(self.finfos.as_ptr().cast(), self.collid, value as u64)
     }
 
     pub(crate) fn equal(&self, a_val: usize, b_val: usize) -> Result<bool, SiftError> {
         // SAFETY: `self.finfos` has 3 `FmgrInfo` slots; slot 1 is the equality function.
-        let eq_finfo = unsafe { self.finfos.add(1) };
+        let eq_finfo = self.finfos.as_ptr().cast::<sift_pg_sys::pg::FmgrInfo>().wrapping_add(1);
         crate::plan::node::direct::fn_call2_coll(eq_finfo.cast(), self.collid, a_val as u64, b_val as u64)
     }
 
     fn find_slot(&self, value: usize, hash: u32) -> Result<(u32, u32), SiftError> {
         // SAFETY: `self.rs` is the live `GenKeyTable` owned by `self.owned`.
-        let tbl = unsafe { &*self.rs };
+        let tbl = unsafe { self.rs.as_ref() };
         let mut at = tbl.probe_start(hash);
         loop {
             let Some((code, cand)) = tbl.probe_next(hash, &mut at) else {
@@ -116,7 +114,7 @@ impl RsGenKey {
             return Ok(found);
         }
         // SAFETY: `self.vcx` is the live value memory context owned by `self`.
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.vcx.cast::<HostMemCtx>()) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.vcx.as_ptr()) };
         let cpres = crate::plan::node::direct::datum_copy(value as u64, self.typbyval, self.typlen);
         drop(_old_mcxt);
         let copied = cpres? as usize;
@@ -126,7 +124,7 @@ impl RsGenKey {
             crate::plan::node::direct::datum_size(copied as u64, self.typbyval, self.typlen)?
         };
         // SAFETY: `self.rs` is exclusively accessed through `&mut self`.
-        let Some(code) = unsafe { &mut *self.rs }.insert(at, hash, copied, val_bytes) else {
+        let Some(code) = unsafe { self.rs.as_mut() }.insert(at, hash, copied, val_bytes) else {
             return Err(SiftError::limit(
                 "an aggregate key column has more distinct values than one interner holds",
                 "Group by fewer keys, or run the statement with sift.enable_agg = off.",
@@ -138,8 +136,8 @@ impl RsGenKey {
     pub(crate) fn reset(&mut self) {
         // SAFETY: `self.vcx` and `self.rs` are live and owned by `self`.
         unsafe {
-            sift_r3_mcxt_reset(self.vcx.cast::<HostMemCtx>());
-            (&mut *self.rs).reset();
+            sift_r3_mcxt_reset(self.vcx.as_ptr());
+            self.rs.as_mut().reset();
         }
     }
 
@@ -154,10 +152,10 @@ impl RsGenKey {
         };
         // SAFETY: `vcx` and `owned` belong exclusively to `k_ptr`.
         unsafe {
-            sift_r3_mcxt_delete(vcx.cast::<HostMemCtx>());
-            sift_pg_base::pg::externs::sift_rs_owned_drop(owned);
+            sift_r3_mcxt_delete(vcx.as_ptr());
+            sift_pg_base::pg::externs::sift_rs_owned_drop(owned.as_ptr());
         }
-        pg_free(finfos.cast());
+        pg_free(finfos.as_ptr().cast());
         pg_free(k_ptr.cast());
     }
 }
@@ -381,7 +379,7 @@ pub unsafe fn sift_genkey_new(cx: *mut HostMemCtx, typid: u32, collid: u32) -> *
 }
 pub unsafe fn sift_genkey_intern(k: NodeOpt<'_>, value: usize) -> u32 {
     // SAFETY: caller passes a live `RsGenKey` pointer.
-    rs_out(|| unsafe { &mut *k.as_ptr().cast::<RsGenKey>() }.intern(value))
+    rs_out(|| unsafe { &mut *k.as_ptr().cast::<RsGenKey<'_>>() }.intern(value))
 }
 pub unsafe fn sift_genkey_free(k: *mut sift_abi::PgNode) {
     // SAFETY: caller transfers ownership of `k`.

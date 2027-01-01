@@ -31,7 +31,7 @@ pub struct RsAggGenKeys {
     scratch: *mut sift_abi::HostMemCtx,
     owned: *mut sift_abi::handles::SiftRsOwned,
     nkeys: usize,
-    agen: [*mut RsGenKey; SIFT_AGG_MAX_KEYS],
+    agen: [*mut RsGenKey<'static>; SIFT_AGG_MAX_KEYS],
     raw: [[Option<RawKeysCore>; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
     raw_scale: [[i32; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
     raw_probes: [[u16; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS],
@@ -265,7 +265,7 @@ pub fn genkeys_new_res(
             gk.typid[i] = b;
             gk.scale[i] = i32::from(col.scale);
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null genkeys context"))?;
-            gk.agen[i] = RsGenKey::new(cx_r, b, col.collid)?;
+            gk.agen[i] = RsGenKey::new(cx_r, b, col.collid)?.cast();
             let tc = ca::type_info(b, None)?;
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;
