@@ -231,7 +231,7 @@ fn route_finish_impl(
             }
             sift_pg_base::pg::check_interrupts()?;
             if blocked_slab != INVALID_BLOCK_NUMBER {
-                flush_slab(&*rel, part_id, &cur_key, blocked_slab)?;
+                flush_slab(&*rel, part_id, &cur_key, &*spec, blocked_slab)?;
             }
             let mut resolved = 0;
             sift_r3_del_bulk_try(

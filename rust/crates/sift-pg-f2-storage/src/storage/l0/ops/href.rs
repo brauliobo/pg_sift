@@ -62,6 +62,7 @@ pub(crate) fn append_refs(
     range: &PartRange,
     refs: &[u8],
     bounds: &CL0Bounds,
+    spec: &crate::abi::sift_types::CSiftPartSpec,
     flush_cold: bool,
     stored: &mut usize,
 ) -> Result<c_int, SiftError> {
@@ -102,7 +103,7 @@ pub(crate) fn append_refs(
         }
         drop(part);
         note(L0Event::ColdHrefFlush);
-        flush_slab(rel, part_id, &range.key_lo, head)?;
+        flush_slab(rel, part_id, &range.key_lo, spec, head)?;
     };
     let is_first = part.tail.l0_head == INVALID_BLOCK_NUMBER;
     let tail = append_chain(rel, &mut part, refs, bounds, stored)?;

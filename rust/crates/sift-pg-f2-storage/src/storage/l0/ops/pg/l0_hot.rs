@@ -133,7 +133,7 @@ fn flush_if_wanted(slab: &HotSlab, rel: &HostRel, part_id: u64, key_lo: &BoundBy
         return request_slab_flush(rel, part_id, key_lo, true);
     }
     if want == SIFT_L0_FLUSH_NOW && dir != INVALID_BLOCK_NUMBER && slab.start_flush() {
-        let flushed = flush_slab(rel, part_id, key_lo, dir);
+        let flushed = flush_slab(rel, part_id, key_lo, store_spec(rel)?, dir);
         if !matches!(flushed, Ok(true)) {
             slab.change_flush(SIFT_L0_FLUSH_RUNNING, SIFT_L0_FLUSH_NOW);
         }

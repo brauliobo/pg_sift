@@ -199,7 +199,8 @@ unsafe fn write_spilled(
                     return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
                 }
             }
-            let append = |rows: &mut Rows, stored: &mut usize| slab_append(&*rel, range, rows, bounds, stored);
+            let append =
+                |rows: &mut Rows, stored: &mut usize| slab_append(&*rel, range, rows, &(*st).spec, bounds, stored);
             let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written::as_slab(done));
@@ -243,7 +244,9 @@ unsafe fn write_refs(
             }
         }
         let flush_cold = (*st).bulk_rows == 0;
-        let append = |_: &mut Rows, stored: &mut usize| append_refs(&*rel, range, &refs, bounds, flush_cold, stored);
+        let append = |_: &mut Rows, stored: &mut usize| {
+            append_refs(&*rel, range, &refs, bounds, &(*st).spec, flush_cold, stored)
+        };
         Ok(Written::as_slab(store(rel, rows, false, append)?))
     }
 }

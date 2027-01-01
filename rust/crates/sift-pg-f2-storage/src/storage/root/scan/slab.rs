@@ -160,8 +160,8 @@ pub(super) unsafe fn slab_flush_part_rs(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        slab_reads(store)?;
-        *ok_out = flush_slab(&*rel, (*e).part_id, &*(&raw const (*e).key_lo).cast(), INVALID_BLOCK_NUMBER)?;
+        let spec = &*slab_reads(store)?.spec;
+        *ok_out = flush_slab(&*rel, (*e).part_id, &*(&raw const (*e).key_lo).cast(), spec, INVALID_BLOCK_NUMBER)?;
     }
     Ok(())
 }

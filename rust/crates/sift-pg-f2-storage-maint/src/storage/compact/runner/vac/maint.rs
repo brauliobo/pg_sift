@@ -229,8 +229,10 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn slab_flush_at(&mut self, e: &VacPartInfo, head: u32) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
-        let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, raw.key_lo.as_ptr(), head)) }
+        let (rel, store) = (self.ctx.rel, self.ctx.store);
+        unsafe {
+            pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, raw.key_lo.as_ptr(), &raw const (*store).spec, head))
+        }
     }
 
     fn pend_del_ready(&mut self, e: &VacPartInfo, is_p0: bool) -> Result<bool, SiftError> {

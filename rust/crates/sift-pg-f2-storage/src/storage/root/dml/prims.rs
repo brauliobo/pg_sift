@@ -51,7 +51,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     unsafe {
         if action == 0 {
             let key_lo = &*(&raw const (*e).key_lo).cast();
-            flush_slab(rel, (*e).part_id, key_lo, sift_abi::pg::INVALID_BLOCK_NUMBER)
+            flush_slab(rel, (*e).part_id, key_lo, &*spec, sift_abi::pg::INVALID_BLOCK_NUMBER)
         } else if action == 1 {
             let mut n = 0;
             crate::f2::storage::l0::del::sift_r3_del_bulk_try(

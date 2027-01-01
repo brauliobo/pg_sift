@@ -25,16 +25,17 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoD
 /// Writes the slab of a partition as a part. Raises an error of the server when that fails.
 ///
 /// # Safety
-/// `key_lo` points to a key.
+/// `key_lo` points to a key, and `spec` is the layout that the rows of the slab were written with.
 pub unsafe fn sift_l0_slab_flush_at(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
+    spec: *const crate::abi::sift_types::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |flushed| {
-            *flushed = flush_slab(rel, part_id, &*key_lo.cast(), expect_head)?;
+            *flushed = flush_slab(rel, part_id, &*key_lo.cast(), &*spec, expect_head)?;
             Ok(())
         })
     }
@@ -43,9 +44,9 @@ pub unsafe fn sift_l0_slab_flush(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    _spec: *const sift_pg_base::abi::CSiftPartSpec,
+    spec: *const crate::abi::sift_types::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, INVALID_BLOCK_NUMBER) }
+    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {

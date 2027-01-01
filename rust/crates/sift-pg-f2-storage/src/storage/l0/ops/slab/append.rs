@@ -98,6 +98,7 @@ pub(crate) fn slab_append(
     rel: &HostRel,
     range: &PartRange,
     rows: &Rows,
+    spec: &CSiftPartSpec,
     bounds: &CL0Bounds,
     stored: &mut usize,
 ) -> Result<c_int, SiftError> {
@@ -122,7 +123,7 @@ pub(crate) fn slab_append(
         match open_slab(rel, range, left.len(), shards, left.len() < batches.len())? {
             Opened::Slab(slab) => break slab,
             Opened::Hot => {}
-            Opened::Full(head) => drop(flush_slab(rel, range.part_id, &range.key_lo, head)?),
+            Opened::Full(head) => drop(flush_slab(rel, range.part_id, &range.key_lo, spec, head)?),
             Opened::No(reason) => return Ok(reason),
         }
     };

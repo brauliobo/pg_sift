@@ -19,7 +19,6 @@ use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{lock_range, route};
 use crate::f2::storage::l0::ops::pg::heads::{part_of_key, part_tail};
 use crate::f2::storage::l0::ops::pg::l0::{after_slab_flush, note_slab_flush, pace_pay, slab_flush_prepare};
-use crate::f2::storage::l0::ops::pg::l0_hot::store_spec;
 use crate::f2::storage::l0::ops::pg::l0_hot_flush::flush_dir;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
 use crate::f2::storage::l0::ops::slab::{read_slab, slab_publish};
@@ -149,8 +148,14 @@ fn lock_to_flush(
 }
 
 /// Writes the slab of the partition with this key as a part, unless it is no longer the one at `expected`, which can be
-/// the invalid block for any. Returns whether it did.
-pub(crate) fn flush_slab(rel: &HostRel, part_id: u64, key_lo: &BoundBytes, expected: u32) -> Result<bool, SiftError> {
+/// the invalid block for any. `spec` is the layout that the rows of the slab were written with. Returns whether it did.
+pub(crate) fn flush_slab(
+    rel: &HostRel,
+    part_id: u64,
+    key_lo: &BoundBytes,
+    spec: &CSiftPartSpec,
+    expected: u32,
+) -> Result<bool, SiftError> {
     let (must_wait, started) = slab_flush_prepare(rel, part_id)?;
     if must_wait {
         return Ok(false);
@@ -158,7 +163,7 @@ pub(crate) fn flush_slab(rel: &HostRel, part_id: u64, key_lo: &BoundBytes, expec
     let Some((mut entry, change, flush, head)) = lock_to_flush(rel, part_id, key_lo, expected)? else {
         return Ok(false);
     };
-    let (part_id, key_lo, spec, mut change) = (entry.part_id, entry.key_lo, store_spec(rel)?, Some(change));
+    let (part_id, key_lo, mut change) = (entry.part_id, entry.key_lo, Some(change));
     let kind = SlabKind::of(rel, part_id as u32, head)?;
     let flushed = if kind.directory {
         flush_dir(rel, part_id, &key_lo, spec, head, started, &mut change)?

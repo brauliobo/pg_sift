@@ -525,7 +525,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             if resolved < 0 || flush == INVALID_BLOCK_NUMBER || (n_in == 0 && sift_f2_pg_maint_step_budget_spent()) {
                 break;
             }
-            flush_slab(rel, part_id, &*key_lo.cast(), flush)?;
+            flush_slab(rel, part_id, &*key_lo.cast(), &*spec, flush)?;
         }
         Ok(resolved)
     }

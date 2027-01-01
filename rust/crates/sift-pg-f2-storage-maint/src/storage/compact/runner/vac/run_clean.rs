@@ -38,7 +38,7 @@ pub(crate) unsafe fn settle_due(rel: *mut HostRel, spec: *const CSiftPartSpec, h
             let slab = sift_l0_slab_due(rel, e, horizon);
             run_pg_call(rel, vac_delay_point);
             if !backpressure && slab.state == SIFT_SLAB_DUE {
-                let _ = sift_l0_slab_flush_at(&*rel, e.part_id, e.key_lo.as_ptr(), slab.head);
+                let _ = sift_l0_slab_flush_at(&*rel, e.part_id, e.key_lo.as_ptr(), spec, slab.head);
             }
             if !sift_maint_step_spent(budget)
                 && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
