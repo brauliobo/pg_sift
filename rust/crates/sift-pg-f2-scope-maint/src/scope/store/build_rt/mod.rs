@@ -24,7 +24,7 @@ pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::sift_f2s_write_summary;
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
-pub(super) use crate::c::{sift_host_alloc, sift_host_free};
+pub(super) use crate::c::sift_host_alloc;
 pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
 pub(super) use crate::f2::cube::abi::{SiftScopePairMapC, SiftScopeRingCandC, SiftScopeShapeC};
 pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;

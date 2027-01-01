@@ -81,9 +81,7 @@ const _: () = {
 use crate::f2::cube::api_build::sift_scope_rmask_build;
 use crate::f2::cube::api_build::sift_scope_rmask_members;
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
-use crate::scope::store::rt::{
-    sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head, sift_pg_w5b_part_open,
-};
+use crate::scope::store::rt::{sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head};
 pub(super) struct RouteCacheState {
     slots: Box<[RouteMetaSlot; ROUTE_META_CACHE_SLOTS]>,
     pool: Box<SiftPinCache>,
@@ -214,8 +212,12 @@ pub(super) unsafe fn route_meta_acquire(
     let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe { crate::pg_result(rel.as_ptr(), || sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx)) };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    let mut part = ptr::null_mut();
-    unsafe { crate::pg_result(rel.as_ptr(), || sift_pg_w5b_part_open(rel, sref.header_blk, sref.meta_gen, &mut part)) };
+    let part = unsafe {
+        crate::pg_result_val(Some(rel), || {
+            crate::scope::store::pg_leaf::sift_pg_part_open(Some(rel), sref.header_blk, sref.meta_gen)
+        })
+    }
+    .as_ptr();
     let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
     let mut reader: *mut c_void = ptr::null_mut();
     let mut ok = false;

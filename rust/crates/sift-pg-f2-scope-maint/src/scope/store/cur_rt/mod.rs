@@ -6,7 +6,7 @@ use super::mem_replace::sift_f2s_mem_map;
 use super::mem_replace::{translate, translate_stored};
 use super::open::{CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_reads_leaf, sift_f2s_storage_cfg};
 use super::ops_api::sift_f2s_mem_open;
-use super::pack_open::CSiftManifestScopeRef;
+
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug1_str;
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
@@ -83,13 +83,10 @@ pub(super) unsafe fn object_flagged(
     m: &mut SiftScopeMetaC,
     open_flags: u32,
 ) -> bool {
-    let (mut refs, mut n) = (ptr::null_mut::<CSiftManifestScopeRef>(), 0i32);
-    unsafe {
-        crate::pg_result(rel.as_ptr(), || {
-            crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n)
-        })
+    let refs = unsafe {
+        crate::pg_result_val(Some(rel), || crate::scope::store::types::sift_pg_manifest_read_scopes(rel, None))
     };
-    for r in unsafe { opt_slice(refs, n.max(0) as usize) } {
+    for r in &refs {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
             unsafe { sift_f2_scope_open_ref(rel, r, m, open_flags) };
             return true;

@@ -1,4 +1,3 @@
-use super::host_pfree;
 use super::pack_open::CSiftManifestScopeRef;
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
 
@@ -64,20 +63,16 @@ pub(crate) unsafe fn expected_refs(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut old, mut count) = (ptr::null_mut(), 0);
-        sift_f2b_hook_read_manifest_scopes(rel, &mut old, &mut count)?;
-        for (ord, entry) in refs.iter_mut().enumerate() {
-            *entry = CSiftManifestScopeRef { scope_ord: ord as u16, ..Default::default() };
-        }
-        for &entry in sift_pg_base::guard::opt_slice(old, count.max(0) as usize) {
-            if let Some(slot) = refs.get_mut(usize::from(entry.scope_ord)) {
-                *slot = entry;
-            }
-        }
-        host_pfree(old);
-        Ok(())
+    let old = sift_f2b_hook_read_manifest_scopes(rel, None)?;
+    for (ord, entry) in refs.iter_mut().enumerate() {
+        *entry = CSiftManifestScopeRef { scope_ord: ord as u16, ..Default::default() };
     }
+    for entry in old {
+        if let Some(slot) = refs.get_mut(usize::from(entry.scope_ord)) {
+            *slot = entry;
+        }
+    }
+    Ok(())
 }
 pub unsafe fn sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nrefs: i32) {
     if refs.is_null() || nrefs <= 0 {

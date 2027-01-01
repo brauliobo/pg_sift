@@ -8,12 +8,11 @@ pub(crate) use crate::scope::store::pg::{
     gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end, gate_scope_next,
     sift_pg_bulk_run_eligible, sift_pg_col_meta_compat_flags, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_tail_cut,
-    sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
-    sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_index_ready_ok, sift_pg_limit_exceeded_err,
-    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact, sift_pg_part_blocks,
-    sift_pg_part_move_tail, sift_pg_part_move_tail_guarded, sift_pg_part_write_scope, sift_pg_plan_cache_get,
-    sift_pg_read_next_fxid, sift_pg_readiness_env, sift_pg_rel_locator_copy, sift_pg_rel_nblocks,
-    sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
+    sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans, sift_pg_hold_interrupts,
+    sift_pg_horizon_vac_begin, sift_pg_index_ready_ok, sift_pg_limit_exceeded_err, sift_pg_manifest_commit_scopes,
+    sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact, sift_pg_part_blocks, sift_pg_part_write_scope,
+    sift_pg_plan_cache_get, sift_pg_read_next_fxid, sift_pg_readiness_env, sift_pg_rel_locator_copy,
+    sift_pg_rel_nblocks, sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
 };
 pub(crate) use crate::scope::store::pg::{
     sift_pg_scan_sibling_preagg_open, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next,
@@ -27,6 +26,10 @@ use core::mem::{offset_of, size_of};
 use sift_abi::HostRel;
 pub(crate) use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+pub(crate) use sift_pg_f2_storage::{
+    manifest::fsm::rt_release::release as sift_pg_fsm_release,
+    storage::part::base::sift_r3_part_move_tail_guarded as move_part_tail,
+};
 /// Exact C ABI mirror of `ScopeObjectOutput` (1480 bytes).
 #[repr(C)]
 #[derive(Debug)]

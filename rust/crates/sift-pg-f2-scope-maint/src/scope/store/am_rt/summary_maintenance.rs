@@ -366,7 +366,13 @@ unsafe fn release_old_blocks(
         let (ext, n) = (vec.ext.cast_const().cast(), vec.n);
         drop(old_cx);
         if n > 0 {
-            crate::pg_result(index.as_ptr(), || sift_pg_w6a_fsm_release(index, &*ext, n));
+            crate::pg_result(index.as_ptr(), || {
+                crate::scope::store::types::sift_pg_fsm_release(
+                    index,
+                    sift_pg_base::guard::opt_slice(ext, n as usize),
+                    0,
+                )
+            });
         }
         delete_mcxt(index, cx);
     }
@@ -380,12 +386,14 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let (old_root, new_root) = (old_root_ptr, &*new_root_ptr);
         let (cx, old_cx) =
             crate::f2::scope::store::common::mcxt_create_switch(Some(index), c"sift scope release superseded", false);
-        let (mut old_p, mut new_p) = (ptr::null_mut(), ptr::null_mut());
-        let open_part = |blk: u32, gen_id: u64, dst: &mut *mut sift_pg_col::host::types::CSiftPart| {
-            crate::pg_result(index.as_ptr(), || sift_pg_w5b_part_open(index, blk, gen_id, dst));
+        let open_part = |blk, gen_id| {
+            crate::pg_result_val(Some(index), || {
+                crate::scope::store::pg_leaf::sift_pg_part_open(Some(index), blk, gen_id)
+            })
+            .as_ptr()
         };
-        open_part(old_root.header_blk, old_root.part_gen, &mut old_p);
-        open_part(new_root.header_blk, new_root.part_gen, &mut new_p);
+        let mut old_p = open_part(old_root.header_blk, old_root.part_gen);
+        let mut new_p = open_part(new_root.header_blk, new_root.part_gen);
         let old_dj = crate::pg_result_val(Some(index), || journal_header(Some(index), &*old_p));
         let new_dj = crate::pg_result_val(Some(index), || journal_header(Some(index), &*new_p));
         if old_dj.is_none() && new_dj.is_some_and(|dj| dj.base_header_blk == old_root.header_blk) {
@@ -403,12 +411,10 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             crate::pg_result(index.as_ptr(), || {
                 sift_pg_w6a_part_blocks_add(index, old_dj.base_header_blk, old_dj.base_part_gen, &mut vec)
             });
-            open_part(old_dj.base_header_blk, old_dj.base_part_gen, &mut old_p);
+            old_p = open_part(old_dj.base_header_blk, old_dj.base_part_gen);
         }
         if let Some(new_dj) = new_dj {
-            crate::pg_result(index.as_ptr(), || {
-                sift_pg_w5b_part_open(index, new_dj.base_header_blk, new_dj.base_part_gen, &mut new_p)
-            });
+            new_p = open_part(new_dj.base_header_blk, new_dj.base_part_gen);
         }
         crate::pg_result(index.as_ptr(), || {
             if let Some(old) = open_directory(Some(index), &*old_p)? {

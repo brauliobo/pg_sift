@@ -81,14 +81,11 @@ unsafe fn cow_span_part(
         let slot = &mut *r.cow_parts.add(s.part_slot as usize);
         if slot.is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
-            let mut opened = ptr::null_mut();
-            let res =
-                sift_pg_part_open(r.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen, 0, &mut opened);
-            if res.is_ok() && !r.verify && !r.cow_read_page.is_null() {
+            let opened =
+                sift_pg_part_open(r.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen)?.as_ptr();
+            if !r.verify && !r.cow_read_page.is_null() {
                 sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15);
             }
-            drop(_mcxt);
-            res?;
             *slot = opened;
         }
         Ok(*slot)
@@ -243,7 +240,8 @@ unsafe fn read_batch_into(
             } else {
                 let slot = &mut *b.parts.add(s.part_slot as usize);
                 if slot.is_null() {
-                    sift_pg_part_open(b.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen, 0, slot)?;
+                    *slot = sift_pg_part_open(b.rel.cast::<sift_abi::HostRel>().as_ref(), s.header_blk, s.part_gen)?
+                        .as_ptr();
                 }
                 let sec = cow_payload_sec(&*b.rel, &**slot, s)?;
                 sift_pg_part_read_sec_bytes(
@@ -462,7 +460,7 @@ pub(crate) unsafe fn link(
         base_rec.part.min_xid = frozen;
         base_rec.part.max_xid = frozen;
         build.append(&base_rec, false)?;
-        unsafe { sift_pg_part_open(Some(rel), dj.base_header_blk, dj.base_part_gen, 0, &mut p1) }?;
+        p1 = unsafe { sift_pg_part_open(Some(rel), dj.base_header_blk, dj.base_part_gen) }?.as_ptr();
     }
     let mut all_spans = Vec::new();
     unsafe {

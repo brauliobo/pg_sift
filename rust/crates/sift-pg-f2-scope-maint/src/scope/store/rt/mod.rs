@@ -27,18 +27,18 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w6a_index_info_read, sift_pg_w6a_lock_heap_nowait, sift_pg_w6a_part_blocks_add,
     sift_pg_w6a_part_blocks_init, sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx,
     sift_pg_w6a_rel_is_tbl_am, sift_pg_w6a_scope_take, sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape,
-    sift_pg_w6b_alloc_huge, sift_pg_w6b_build_stats_ptr, sift_pg_w6b_commit_scope_move, sift_pg_w6b_crc32c_step,
-    sift_pg_w6b_current_resowner, sift_pg_w6b_fsm_reclaim, sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share,
-    sift_pg_w6b_index_open_share, sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode,
-    sift_pg_w6b_limit_build_mem_min, sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback,
-    sift_pg_w6b_manifest_read_scopes, sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent,
-    sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event, sift_pg_w6b_par_enter,
-    sift_pg_w6b_par_launch, sift_pg_w6b_par_setup, sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit,
-    sift_pg_w6b_pool_detach_register, sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part,
-    sift_pg_w6b_progress_set_parts_total, sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge,
-    sift_pg_w6b_scan_progress, sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init,
-    sift_pg_w6b_top_xact_mcxt, sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest,
-    sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
+    sift_pg_w6b_alloc_huge, sift_pg_w6b_build_stats_ptr, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner,
+    sift_pg_w6b_fsm_reclaim, sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
+    sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode, sift_pg_w6b_limit_build_mem_min,
+    sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_max_par_maint_workers,
+    sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay,
+    sift_pg_w6b_par_barrier_event, sift_pg_w6b_par_enter, sift_pg_w6b_par_launch, sift_pg_w6b_par_setup,
+    sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_pool_detach_register,
+    sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part, sift_pg_w6b_progress_set_parts_total,
+    sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge, sift_pg_w6b_scan_progress,
+    sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init, sift_pg_w6b_top_xact_mcxt,
+    sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest, sift_pg_w6b_unreg_snap_owner,
+    sift_pg_w6b_vacuum_delay_point,
 };
 use crate::scope::store::pg_leaf::sift_pg_stringinfo_init;
 use core::ffi::CStr;
@@ -55,23 +55,6 @@ pub(crate) unsafe fn sift_pg_w5b_part_l0_head(
         sift_part_tail_read(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), e.cast(), &mut tv);
         tv.l0_head
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5b_part_open(
-    rel: &HostRel,
-    blk: u32,
-    part_gen: u64,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::scope::store::pg_leaf::sift_pg_part_open(Some(rel), blk, part_gen, 0, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6a_fsm_release(
-    index: &HostRel,
-    ext: &sift_abi::ffi::CSiftExtent,
-    n: i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::scope::store::types::sift_pg_fsm_release(index.as_ptr(), core::ptr::from_ref(ext).cast(), n, 0) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_meta_resolve_minor(rel: &HostRel) -> i32 {
@@ -259,7 +242,7 @@ pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {
 pub(crate) use crate::host::{
     sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end, sift_horizon_vacuum_read_end as sift_pg_w4_horizon_end,
 };
-pub(crate) use crate::scope::store::pg::sift_pg_part_move_tail as sift_pg_w6b_part_move_tail;
+
 pub(crate) use crate::scope::store::rt::calls::*;
 pub(crate) use sift_derived_record as sift_pg_w6a_derived_record;
 pub(crate) use sift_derived_refresh_mode as sift_pg_w6a_derived_refresh_mode;

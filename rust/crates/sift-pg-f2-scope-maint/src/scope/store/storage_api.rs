@@ -5,8 +5,7 @@ use super::scan_storage::{
     storage_open,
 };
 use crate::scope::store::cow::root::{
-    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks,
-    sift_rs_f2b_scope_root_read,
+    CScopeChunkExtent, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -174,25 +173,20 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     root_to: *const sift_abi::ffi::CSiftExtent,
     nroot_to: i32,
 ) -> bool {
-    let mut ret_val = false;
     unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_move_chunk(
+        crate::pg_result_val(rel.as_ref(), || {
+            super::cow::ext_rt::move_chunk(
                 &*rel,
                 ord,
                 slot,
                 gen_id,
                 header,
                 cut,
-                to.cast(),
-                nto,
-                root_to.cast(),
-                nroot_to,
-                &mut ret_val,
+                sift_pg_base::guard::opt_slice(to, nto.max(0) as usize),
+                sift_pg_base::guard::opt_slice(root_to, nroot_to.max(0) as usize),
             )
-        });
+        })
     }
-    ret_val
 }
 pub unsafe extern "C" fn sift_scope_part_blocks(
     rel: *mut sift_abi::HostRel,

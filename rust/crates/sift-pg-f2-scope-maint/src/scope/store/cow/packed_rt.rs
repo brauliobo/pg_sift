@@ -385,16 +385,16 @@ unsafe fn store_extent(
                 ptr::null_mut(),
                 &mut rf,
             );
-            let mut pt = ptr::null_mut();
-            let st = if st.is_ok() { sift_pg_part_open(Some(rel), rf.header_blk, rf.meta_gen, 0, &mut pt) } else { st };
-            if st.is_ok() {
+            let st = st.and_then(|()| sift_pg_part_open(Some(rel), rf.header_blk, rf.meta_gen));
+            if let Ok(pt) = st {
+                let pt = pt.as_ref();
                 #[cfg(feature = "testing")]
                 {
                     count_extent_writes(1);
                     count_extent_payload(len);
-                    note_part_blocks(&*pt);
+                    note_part_blocks(pt);
                 }
-                let total_ext = (*pt).hdr().total_extents;
+                let total_ext = pt.hdr().total_extents;
                 *ex.add(sl as usize) = CScopeChunkExtent {
                     chunk_gen: rf.meta_gen,
                     len,
@@ -578,9 +578,8 @@ pub(crate) unsafe fn write_root_object(
         #[cfg(feature = "testing")]
         {
             count_root_payload(sec_len);
-            let mut op = ptr::null_mut();
-            if sift_pg_part_open(Some(rel), rf.header_blk, rf.meta_gen, 0, &mut op).is_ok() {
-                note_part_blocks(&*op);
+            if let Ok(op) = sift_pg_part_open(Some(rel), rf.header_blk, rf.meta_gen) {
+                note_part_blocks(op.as_ref());
             }
         }
         *ref_out = rf;

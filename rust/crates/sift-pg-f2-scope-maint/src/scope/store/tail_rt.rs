@@ -7,18 +7,17 @@ use crate::f2::consts::{
     SIFT_TAIL_SHRINK_MIN_BLOCKS,
 };
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::f2::preagg::derived_maint_api::tail::take_tail_room;
+
 use crate::host::UncommittedGuard;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_any_moved;
 use crate::scope::store::chunk::cow::{CScopeCowDir, cow_spans_mut, encode_directory, open_directory};
 use crate::scope::store::pg::part_manifest::open_derived_part;
 use crate::scope::store::types::{
-    CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
+    CSecInput, CSiftExtent, CSiftPartMove, move_part_tail, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
     sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut, sift_pg_fsm_alloc_below, sift_pg_fsm_meta_move_set,
-    sift_pg_fsm_move_meta_below, sift_pg_fsm_release, sift_pg_part_move_tail_guarded, sift_pg_read_next_fxid,
-    sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut, sift_pg_uncommitted_abort_quiet,
-    sift_pg_uncommitted_track_extents,
+    sift_pg_fsm_move_meta_below, sift_pg_fsm_release, sift_pg_read_next_fxid, sift_pg_tail_blocks_from,
+    sift_pg_tail_write_below_cut, sift_pg_uncommitted_abort_quiet, sift_pg_uncommitted_track_extents,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -181,8 +180,7 @@ unsafe fn relocate_tail_in_cx(
                         break;
                     }
                     if sp.header_blk != INVALID_BLOCK_NUMBER && seen.insert(sp.part_gen) {
-                        let mut cp = ptr::null_mut();
-                        sift_pg_part_open(Some(ix), sp.header_blk, sp.part_gen, 0, &mut cp)?;
+                        let cp = sift_pg_part_open(Some(ix), sp.header_blk, sp.part_gen)?.as_ptr();
                         ok_cut = collect_chunk(&*cp, sg, hw, &mut cut, &mut ch);
                     }
                 }
@@ -336,8 +334,8 @@ unsafe fn relocate_tail_exec(
         for c in ch.iter_mut() {
             let part = &*c.p;
             let pw = sift_pg_tail_blocks_from(part.extents_ptr(), part.hdr().total_extents, cut);
-            let (pt, pn) = sift_pg_base::pg::pg_try_call(|| take_tail_room(&mut room, pw))?;
-            sift_pg_part_move_tail_guarded(ix, c.p, cut, pt, pn, guard, &mut c.mv)?;
+            let targets: Vec<_> = room.take(pw).collect();
+            c.mv = move_part_tail(ix, part, cut, &targets, guard.as_mut())?;
             c.nh = c.mv.header_blk;
             mvg.push(c.gen_id);
             mvb.push(c.nh);
@@ -413,7 +411,7 @@ unsafe fn relocate_tail_exec(
         sift_pg_derived_ledger_write_below(ix, nx, prev, guard, cut)?;
         let hz = sift_pg_read_next_fxid();
         for c in ch.iter() {
-            sift_pg_fsm_release(ix.as_ptr().cast(), c.mv.freed, c.mv.nfreed, hz)?;
+            sift_pg_fsm_release(ix, sift_pg_base::guard::opt_slice(c.mv.freed, c.mv.nfreed as usize), hz)?;
         }
         *moved_out = true;
         Ok(())

@@ -152,8 +152,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     gen_val: u64,
     vec: &mut CExtVec,
 ) -> Result<(), sift_host::SiftError> {
-    let mut cp = ptr::null_mut();
-    unsafe { sift_pg_part_open(Some(index), hdr, gen_val, 0, &mut cp) }?;
+    let cp = unsafe { sift_pg_part_open(Some(index), hdr, gen_val) }?.as_ptr();
     let mut cb = 0i32;
     let mut cext = ptr::null_mut();
     unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext) }?;

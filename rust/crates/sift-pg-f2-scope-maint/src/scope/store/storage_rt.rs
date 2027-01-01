@@ -26,7 +26,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_f2_scope_store::hooks_exec2::classify_readiness_retired;
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn storage_ref(
@@ -96,12 +96,9 @@ unsafe fn refs_extents(
             if (r.flags & SIFT_SCOPEREF_HELD) == 0 {
                 continue;
             }
-            let mut rp = ptr::null_mut();
-            sift_pg_part_open(Some(rel), r.header_blk, r.meta_gen, 0, &mut rp)?;
+            let rp = sift_pg_part_open(Some(rel), r.header_blk, r.meta_gen)?.as_ptr();
             let kp = if let Some(ks) = keep {
-                let mut kptr = ptr::null_mut();
-                sift_pg_part_open(Some(rel), ks[i].header_blk, ks[i].meta_gen, 0, &mut kptr)?;
-                kptr
+                sift_pg_part_open(Some(rel), ks[i].header_blk, ks[i].meta_gen)?.as_ptr()
             } else {
                 ptr::null_mut()
             };
@@ -127,7 +124,7 @@ unsafe fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) 
             r.flags = 0;
         }
         if !made.is_empty() {
-            return sift_pg_fsm_release(rel.as_ptr(), made.as_ptr(), made.len() as i32, 0);
+            return sift_pg_fsm_release(rel, &made, 0);
         }
         Ok(())
     }
@@ -159,19 +156,17 @@ pub(crate) unsafe fn commit_scopes(
         return Ok(false);
     }
     unsafe {
-        let (mut old, mut nold) = (ptr::null_mut(), 0i32);
-        sift_pg_manifest_read_scopes(rel, &mut old, &mut nold)?;
+        let old = sift_pg_manifest_read_scopes(rel, None)?;
         let mut release: Vec<CSiftExtent> = Vec::new();
-        if nold > 0 {
-            let osl = sift_pg_base::guard::opt_slice(old, nold.max(0) as usize);
-            let oid = to_ref_ids(osl);
+        if !old.is_empty() {
+            let oid = to_ref_ids(&old);
             let nid = to_ref_ids(refs);
             for (oi, ni) in superseded_pairs(&oid, &nid, SIFT_SCOPEREF_HELD) {
-                let o = osl[oi];
+                let o = old[oi];
                 let n = refs[ni];
-                let (mut op, mut np_p) = (ptr::null_mut(), ptr::null_mut());
-                sift_pg_part_open(Some(rel), o.header_blk, o.meta_gen, 0, &mut op)?;
-                sift_pg_part_open(Some(rel), n.header_blk, n.meta_gen, 0, &mut np_p)?;
+
+                let op = sift_pg_part_open(Some(rel), o.header_blk, o.meta_gen)?.as_ptr();
+                let np_p = sift_pg_part_open(Some(rel), n.header_blk, n.meta_gen)?.as_ptr();
                 let (mut e, mut nb) = (ptr::null_mut(), 0i32);
                 sift_rs_f2b_scope_part_blocks(rel, &*op, np_p, false, &mut nb, &mut e)?;
                 if nb > 0 {
@@ -186,16 +181,7 @@ pub(crate) unsafe fn commit_scopes(
             }
         }
         gate_scope()?;
-        sift_pg_manifest_commit_scopes(
-            rel,
-            refs.as_mut_ptr(),
-            refs.len() as i32,
-            ptr::null(),
-            release.as_ptr(),
-            release.len() as i32,
-            ptr::null_mut(),
-            committed.map_or(ptr::null_mut(), core::ptr::from_mut),
-        )?;
+        sift_pg_manifest_commit_scopes(rel, refs, None, &release, None, committed)?;
         sift_f2s_unnamed_named(rel.as_ptr());
         Ok(!release.is_empty())
     }
@@ -233,15 +219,14 @@ unsafe fn commit_scopes_cas_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_horizon_vac_begin(rel.as_ptr())?;
-        let (mut cur, mut ncur) = (ptr::null_mut(), 0i32);
+
         let mut matched = false;
         let mut release: Vec<CSiftExtent> = Vec::new();
         let vac_res: Result<(), sift_host::SiftError> = (|| {
-            sift_pg_manifest_read_scopes(rel, &mut cur, &mut ncur)?;
-            let cid = to_ref_ids(opt_slice(cur, ncur.max(0) as usize));
+            let cid = to_ref_ids(&sift_pg_manifest_read_scopes(rel, None)?);
             let eid = to_ref_ids(expect);
             matched = sift_rs_f2b_scope_refs_cas_match(&cid, &eid);
-            sift_pg_base::guard::free_opt(cur);
+
             if matched {
                 release = refs_extents(rel, expect, Some(refs))?;
             }
@@ -252,16 +237,7 @@ unsafe fn commit_scopes_cas_inner(
         if matched {
             *applied = true;
             gate_scope()?;
-            sift_pg_manifest_commit_scopes(
-                rel,
-                refs.as_mut_ptr(),
-                refs.len() as i32,
-                expect.as_ptr(),
-                release.as_ptr(),
-                release.len() as i32,
-                applied,
-                committed,
-            )?;
+            sift_pg_manifest_commit_scopes(rel, refs, Some(expect), &release, Some(applied), Some(committed))?;
         }
         if !*applied {
             return release_made_inner(rel, refs);

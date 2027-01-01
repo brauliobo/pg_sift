@@ -23,11 +23,10 @@ use crate::scope::store::pg_leaf::{
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::types::{
-    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPartMove, sift_pg_fsm_release,
+    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, move_part_tail, sift_pg_fsm_release,
     sift_pg_horizon_vac_end, sift_pg_maint_step_active, sift_pg_maint_step_can_reserve_since,
     sift_pg_maint_step_lock_waiter, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
-    sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_part_move_tail, sift_pg_tail_write_preferred,
-    sift_pg_transform_part_blocks,
+    sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
@@ -128,8 +127,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ex, mut p_ptr) = (&*ex_ptr, ptr::null_mut());
-        sift_pg_part_open(Some(rel), ex.header_blk, ex.chunk_gen, 0, &mut p_ptr)?;
+        let ex = &*ex_ptr;
+        let p_ptr = sift_pg_part_open(Some(rel), ex.header_blk, ex.chunk_gen)?.as_ptr();
         let s = sift_pg_part_section(&*p_ptr, SEC_SCOPE_CHUNK);
         let p = &*p_ptr;
         if s.is_null() || { (*s).len } != ex.len || p.hdr().total_extents != ex.extent_count {
@@ -269,58 +268,45 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
         });
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
+pub(crate) unsafe fn move_chunk(
     rel: &HostRel,
     ord: i32,
     sl: u32,
     gen_id: u64,
     hdr: u32,
     cut: u32,
-    to: *const c_void,
-    nto: i32,
-    rto: *const CSiftExtent,
-    nrto: i32,
-    app_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    to: &[CSiftExtent],
+    rto: &[CSiftExtent],
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (cx, old) = match crate::scope::store::types::enter_temp_mcxt_vac(rel, c"sift scope chunk move".as_ptr()) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        let (cx, old) = crate::scope::store::types::enter_temp_mcxt_vac(rel, c"sift scope chunk move".as_ptr())?;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut op = false;
         let mut cons = false;
         let mut app = false;
-        let mut refs = ptr::null_mut();
-        let mut nrefs = 0i32;
-        let mut status = sift_pg_manifest_read_scopes(rel, &mut refs, &mut nrefs);
-        if status.is_ok() {
-            let rto_sl = if nrto > 0 { sift_pg_base::guard::opt_slice(rto, nrto.max(0) as usize) } else { &[] };
-            let rv: u64 = rto_sl.iter().map(|e| u64::from(e.nblocks)).sum();
-            for &cur in opt_slice(refs, nrefs.max(0) as usize) {
+        let status = (|| -> Result<(), sift_host::SiftError> {
+            let refs = sift_pg_manifest_read_scopes(rel, None)?;
+            let rv: u64 = rto.iter().map(|e| u64::from(e.nblocks)).sum();
+            for cur in refs {
                 if i32::from(cur.scope_ord) != ord || (cur.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                     continue;
                 }
-                let mut pt_ptr = ptr::null_mut();
-                status = sift_pg_part_open(Some(rel), cur.header_blk, cur.meta_gen, 0, &mut pt_ptr);
-                if status.is_err() {
-                    break;
-                }
-                status = super::super::ctree_open_rt::open_summary_part(
+                let pt = sift_pg_part_open(Some(rel), cur.header_blk, cur.meta_gen)?;
+                let pt = pt.as_ref();
+                op = super::super::ctree_open_rt::open_summary_part(
                     Some(rel),
-                    crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(&*pt_ptr),
+                    crate::scope::store::ctree_open_rt::SummaryPart::Borrowed(pt),
                     &mut m,
                     SIFT_SMETA_OPEN_LAZY_TOPK,
-                )
-                .map(|opened| op = opened);
-                if status.is_err() || !op {
+                )?;
+                if !op {
                     break;
                 }
                 let r = &mut *m.chunk_reader.cast::<CScopeChunkReader>();
                 if sl >= r.nextents {
                     break;
                 }
-                let pt = &*pt_ptr;
+
                 let rb: u64 =
                     (0..(pt.hdr().total_extents as usize)).map(|j| u64::from((*pt.extents_ptr().add(j)).nblocks)).sum();
                 let ex = &mut *r.extents.add(sl as usize);
@@ -335,32 +321,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     extent_count: ex.extent_count,
                 };
                 let mut ep = ptr::null_mut();
-                status = sift_rs_f2b_scope_extent_open(rel, &ex_c, &mut ep);
-                if status.is_err() {
-                    break;
-                }
-                let mut mv = CSiftPartMove::default();
-                status = sift_pg_part_move_tail(rel, ep, cut, to, nto, &mut mv);
-                if status.is_err() {
-                    break;
-                }
+                sift_rs_f2b_scope_extent_open(rel, &ex_c, &mut ep)?;
+                let mv = move_part_tail(rel, &*ep, cut, to, None)?;
                 ex.header_blk = mv.header_blk;
-                let mut np_ptr = ptr::null_mut();
-                status = sift_pg_part_open(Some(rel), mv.header_blk, gen_id, 0, &mut np_ptr);
-                if status.is_err() {
-                    break;
-                }
-                ex.extent_count = (*np_ptr).hdr().total_extents;
+                ex.extent_count = sift_pg_part_open(Some(rel), mv.header_blk, gen_id)?.as_ref().hdr().total_extents;
                 let mut hot = vec![0u8; r.hdr.hot_hdr_len as usize];
-                status = ctree_packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut hot);
-                if status.is_err() {
-                    break;
-                }
+                ctree_packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut hot)?;
                 let mut new_gen = 0u64;
-                status = sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen);
-                if status.is_err() {
-                    break;
-                }
+                sift_pg_manifest_new_gen(rel.as_ptr(), 1, &mut new_gen)?;
                 let mut w = RhwArg {
                     rel: rel.as_ptr(),
                     ord,
@@ -371,17 +339,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     nr: pt.hdr().nrows as u32,
                     upd: CSiftManifestScopeRef::default(),
                 };
-                status = sift_pg_tail_write_preferred(rel.as_ptr(), rto, nrto, rhw_cb, (&raw mut w).cast());
-                if status.is_err() {
-                    break;
-                }
+                sift_pg_tail_write_preferred(
+                    rel.as_ptr(),
+                    rto.as_ptr(),
+                    rto.len() as i32,
+                    rhw_cb,
+                    (&raw mut w).cast(),
+                )?;
                 cons = true;
                 let mut pblks = ptr::null_mut();
                 let mut npblks = 0i32;
-                status = sift_pg_part_blocks(pt_ptr, &mut npblks, &mut pblks);
-                if status.is_err() {
-                    break;
-                }
+                sift_pg_part_blocks(pt, &mut npblks, &mut pblks)?;
                 let mut rl = Vec::with_capacity((npblks.max(0) + mv.nfreed.max(0)) as usize);
                 if npblks > 0 {
                     rl.extend_from_slice(sift_pg_base::guard::opt_slice(pblks, npblks.max(0) as usize));
@@ -389,34 +357,29 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 if mv.nfreed > 0 {
                     rl.extend_from_slice(sift_pg_base::guard::opt_slice(mv.freed, mv.nfreed.max(0) as usize));
                 }
-                status = sift_pg_manifest_commit_scopes(
+                sift_pg_manifest_commit_scopes(
                     rel,
-                    &mut w.upd,
-                    1,
-                    &cur,
-                    rl.as_ptr(),
-                    rl.len() as i32,
-                    &mut app,
-                    ptr::null_mut(),
-                );
-                if status.is_err() {
-                    break;
-                }
+                    core::slice::from_mut(&mut w.upd),
+                    Some(core::slice::from_ref(&cur)),
+                    &rl,
+                    Some(&mut app),
+                    None,
+                )?;
                 if !app {
-                    let mut up_ptr = ptr::null_mut();
-                    if sift_pg_part_open(Some(rel), w.upd.header_blk, w.upd.meta_gen, 0, &mut up_ptr) == Ok(()) {
+                    if let Ok(up_ptr) = sift_pg_part_open(Some(rel), w.upd.header_blk, w.upd.meta_gen) {
                         let mut md = ptr::null_mut();
                         let mut nm = 0i32;
-                        if sift_pg_part_blocks(up_ptr, &mut nm, &mut md) == Ok(()) {
-                            let _ = sift_pg_fsm_release(rel.as_ptr(), md, nm, 0);
+                        if sift_pg_part_blocks(up_ptr.as_ptr(), &mut nm, &mut md) == Ok(()) {
+                            let _ = sift_pg_fsm_release(rel, opt_slice(md, nm as usize), 0);
                         }
                     }
-                    let _ = sift_pg_fsm_release(rel.as_ptr(), mv.made, mv.nmade, 0);
+                    let _ = sift_pg_fsm_release(rel, opt_slice(mv.made, mv.nmade as usize), 0);
                 }
                 sift_f2s_unnamed_named(rel.as_ptr());
                 break;
             }
-        }
+            Ok(())
+        })();
         drop(old);
         if op {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
@@ -425,15 +388,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         sift_pg_horizon_vac_end(rel.as_ptr());
         status?;
         if !cons {
-            if nto > 0 {
-                sift_pg_fsm_release(rel.as_ptr(), to.cast(), nto, 0)?;
-            }
-            if nrto > 0 {
-                sift_pg_fsm_release(rel.as_ptr(), rto, nrto, 0)?;
+            for extents in [to, rto] {
+                if !extents.is_empty() {
+                    sift_pg_fsm_release(rel, extents, 0)?;
+                }
             }
         }
-        *app_out = app;
-        Ok(())
+        Ok(app)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
