@@ -151,11 +151,11 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
         Ok(())
     }
 }
-pub unsafe fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
-    if ds.is_null() {
+pub fn sift_col_delta_scan_reset(ds: Option<&mut SiftColDeltaScanRs>) {
+    let Some(ds) = ds else {
         return;
-    }
-    let s = unsafe { &mut *ds };
+    };
+    let s = &mut *ds;
     for sp in s.parts.values_mut() {
         sp.valid = false;
     }
@@ -206,11 +206,11 @@ pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnu
         }
     }
 }
-pub unsafe fn sift_col_delta_scan_part_map(ds: *const SiftColDeltaScanRs) -> *mut c_void {
-    if ds.is_null() {
+pub fn sift_col_delta_scan_part_map(ds: Option<&SiftColDeltaScanRs>) -> *mut c_void {
+    let Some(s) = ds else {
         return ptr::null_mut();
-    }
-    let s = unsafe { &*ds };
+    };
+
     s.cur_key.and_then(|k| s.parts.get(&k)).map_or(ptr::null_mut(), |sp| sp.map)
 }
 struct ScanGranule<'a> {

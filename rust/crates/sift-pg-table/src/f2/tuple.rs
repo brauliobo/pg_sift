@@ -128,7 +128,7 @@ pub unsafe fn form_index_tuple<'a>(
         PgRef::from_raw(tuple).ok_or_else(|| SiftError::invariant("missing formed tuple"))
     }
 }
-pub unsafe fn deform_heap(
+pub fn deform_heap(
     tuple: &HeapTupleData,
     desc: &sift_abi::PgTupleDesc,
     values: &mut [u64],
@@ -266,7 +266,7 @@ pub fn sort_keys(relation: &sift_abi::HostRel, keys: &[i16]) -> Result<HeapSort,
         keys.len() as i32,
     )
 }
-pub unsafe fn sort_finish(
+pub fn sort_finish(
     relation: &sift_abi::HostRel,
     scan: PgRef<'_, TableScanDescData>,
     mut state: HeapSort,

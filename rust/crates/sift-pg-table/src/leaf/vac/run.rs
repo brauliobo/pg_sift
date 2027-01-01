@@ -66,8 +66,7 @@ fn sift_rs_f2_vacuum_entry(
 }
 
 fn visit(phase: c_int) -> Result<(), PgError> {
-    // SAFETY: only counts in a testing build.
-    guard(|| unsafe { sift_f2_pg_phase_visit_tbl(phase) })
+    guard(|| sift_f2_pg_phase_visit_tbl(phase))
 }
 
 /// What this backend told the maintenance scheduler and its caches. Taken back however the VACUUM ends.
@@ -593,8 +592,7 @@ impl F2VacFullHost for Vacuum<'_> {
             min_mxid: self.run.goal.oldest_mxact,
             ..rel.stats()
         })?;
-        // SAFETY: only waits in a testing build.
-        guard(|| unsafe { sift_f2_pg_gate(GATE_CHECKPOINT) })
+        guard(|| sift_f2_pg_gate(GATE_CHECKPOINT))
     }
 
     fn vac_say_deferred(&mut self) -> Result<(), PgError> {

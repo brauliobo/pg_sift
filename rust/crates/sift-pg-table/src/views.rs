@@ -151,7 +151,7 @@ impl<'a> PartView<'a> {
     /// # Safety
     /// All slice pointers on `part` must be null or valid for their header/descriptor lengths for `'a`.
     #[inline]
-    pub unsafe fn from_ref(part: &'a CSiftPart) -> Self {
+    pub fn from_ref(part: &'a CSiftPart) -> Self {
         Self {
             raw: part,
             hdr: part.hdr(),

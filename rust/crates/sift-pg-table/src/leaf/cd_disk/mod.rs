@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_col_delta_horizon_status(ctx: *mut CXidHorizonCach
         sift_xid_horizon_status(hc, xid)
     }
 }
-pub unsafe fn sift_col_delta_view_tail<'a>(
+pub fn sift_col_delta_view_tail<'a>(
     v: &'a CSiftPlanSnapshot,
     e: &CSiftPartitionEntry,
 ) -> Option<&'a CSiftPartTailView> {

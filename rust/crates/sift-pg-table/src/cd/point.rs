@@ -165,7 +165,7 @@ impl Lookup<'_> {
         let (cursor, page) = self.pages.decoded(blk, depth)?;
         let sought = *self.target;
         for rec in page.matches(self.reverse, &sought) {
-            if !unsafe { cdp_visible_try(self.ops, rec.xmin, rec.cid) }? {
+            if !cdp_visible_try(self.ops, rec.xmin, rec.cid)? {
                 continue;
             }
             let found = &mut *self.target;

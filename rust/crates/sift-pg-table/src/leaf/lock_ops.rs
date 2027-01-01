@@ -26,7 +26,8 @@ impl LockSpillFile {
 
     /// The number of whole rows read.
     pub fn read(self, rows: &mut [CSiftTouched], aborting: bool) -> Result<usize, SiftError> {
-        let n = crate::f2::pg::spill_read(self.0.as_ptr(), rows.as_mut_ptr().cast(), size_of_val(rows) as u64, aborting)?;
+        let n =
+            crate::f2::pg::spill_read(self.0.as_ptr(), rows.as_mut_ptr().cast(), size_of_val(rows) as u64, aborting)?;
         Ok(n as usize / size_of::<CSiftTouched>())
     }
 

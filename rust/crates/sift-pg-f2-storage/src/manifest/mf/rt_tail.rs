@@ -594,7 +594,7 @@ fn hydrated_copy<'a>(
 ) -> Result<&'a SiftPlanSnapshot, SiftError> {
     let copy = cx.alloc(*plan)?;
     // SAFETY: a view for each partition, in the context of the copy.
-    unsafe { copy.set_tails(Some(tails.leak())) };
+    copy.set_tails(Some(tails.leak()));
     Ok(copy)
 }
 pub unsafe extern "C" fn sift_plan_hydrated_get_matching(

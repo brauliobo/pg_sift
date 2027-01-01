@@ -31,7 +31,7 @@ fn keys_use_relation_order_and_exact_path_lengths() {
         key_attno: &mut key_attno,
     };
     // SAFETY: the arrays all have two columns and live longer than the unmoved relation.
-    unsafe { rel.set_arrays(columns, &[1, 0]) };
+    rel.set_arrays(columns, &[1, 0]);
     assert_eq!(rel.key_cols(), &[1, 0]);
     assert_eq!(rel.spec.sort_cols, rel.key_cols().as_ptr());
     assert_eq!(rel.spec.parent, rel.parent().as_ptr());

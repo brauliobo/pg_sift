@@ -33,11 +33,11 @@ use crate::types::CSiftF2Store;
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::offset_of;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::HostRel;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::partlist_stream::EntryVisitor;
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -295,11 +295,11 @@ pub fn sift_f2_pg_point(name: &core::ffi::CStr) {
     let _ = crate::f2::pg::point(name.as_ptr());
 }
 #[inline]
-pub unsafe fn sift_f2_pg_gate(phase: c_int) {
+pub fn sift_f2_pg_gate(phase: c_int) {
     let _ = crate::f2::pg::gate(phase);
 }
 #[inline]
-pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
+pub fn sift_f2_pg_phase_visit_tbl(which: c_int) {
     let _ = crate::f2::pg::phase_visit_tbl(which);
 }
 #[inline]

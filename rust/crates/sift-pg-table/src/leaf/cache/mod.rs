@@ -540,24 +540,22 @@ pub(crate) unsafe fn cc_pd_load_try(
         }
     }
 }
-pub(crate) unsafe fn cc_cd_watch_matches(l: &ColDeltaLogRs, e: &CSiftPartitionEntry, t: &CSiftPartTailView) -> bool {
-    unsafe {
-        let a = &t.col_delta;
-        let m = watch_matches(
-            &l.watch,
-            WatchFields {
-                npages: c_int::from(a.npages),
-                manifest_blk: e.manifest_blk,
-                manifest_gen: e.manifest_gen,
-                tail_blk: partentry_disk_tail_blk(e),
-                delta_head_blkno: a.delta_head_blkno,
-            },
-        );
-        if m {
-            sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
-        }
-        m
+pub(crate) fn cc_cd_watch_matches(l: &ColDeltaLogRs, e: &CSiftPartitionEntry, t: &CSiftPartTailView) -> bool {
+    let a = &t.col_delta;
+    let m = watch_matches(
+        &l.watch,
+        WatchFields {
+            npages: c_int::from(a.npages),
+            manifest_blk: e.manifest_blk,
+            manifest_gen: e.manifest_gen,
+            tail_blk: partentry_disk_tail_blk(e),
+            delta_head_blkno: a.delta_head_blkno,
+        },
+    );
+    if m {
+        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
     }
+    m
 }
 unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c_char, from: u32) -> bool {
     unsafe {

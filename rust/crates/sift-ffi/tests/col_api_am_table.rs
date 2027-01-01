@@ -219,7 +219,7 @@ fn ident_schema_and_arr_img_roundtrip() {
     assert_eq!(sift_cschema_nscope(Some(schema)), 0);
     assert_eq!(sift_cschema_nconn(None), 0);
     assert_eq!(sift_cschema_nscope(None), 0);
-    assert!(unsafe { cschema_serialize_vec(None) }.is_empty());
+    assert!(cschema_serialize_vec(None).is_empty());
     let def = &schema.cols()[0];
     assert!(unsafe { sift_cset_pres_leaf_ok(Some(schema), def) });
     assert!(!unsafe { sift_cset_leaf_ok(None, def) });
@@ -232,7 +232,7 @@ fn ident_schema_and_arr_img_roundtrip() {
     let err = unsafe { sift_cgord_layout_parse(c"compact: id".as_ptr(), schema, names.as_ptr(), layout.as_mut_ptr()) };
     assert!(err.is_null());
     assert_ne!(layout[0], 0);
-    let wire = unsafe { cschema_serialize_vec(Some(schema)) };
+    let wire = cschema_serialize_vec(Some(schema));
     // SAFETY: valid wire buffer.
     let parsed = unsafe { sift_cschema_parse(ptr::null_mut(), wire.as_ptr().cast(), wire.len()) };
     assert!(!parsed.is_null());

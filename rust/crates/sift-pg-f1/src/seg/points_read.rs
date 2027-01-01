@@ -264,7 +264,7 @@ pub(crate) fn point_leaves<'s>(seg: Segment<'s>) -> Result<&'s [PointLeafC], Sif
             let pk = pars[ipk];
             ipk += 1;
             // SAFETY: `pk` is a valid `SiftCPackParC` reference.
-            let expected_sz = unsafe { sift_cpoint_pk_bytes(&pk, rec[1]) };
+            let expected_sz = sift_cpoint_pk_bytes(Some(&pk), rec[1]);
             let bad_pk = rec[0] >= (ncols as u32)
                 || i64::from(rec[0]) <= prev
                 || (mode != SIFT_CPOINT_MODE_ROWS && mode != SIFT_CPOINT_MODE_TIDS)

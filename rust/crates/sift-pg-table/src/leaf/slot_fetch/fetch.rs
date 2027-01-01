@@ -1,4 +1,5 @@
 use super::*;
+use crate::cd::scan::SiftColDeltaScanRs;
 use core::ffi::c_void;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Slot;
@@ -105,7 +106,13 @@ fn ft_new<'a>(
     }
     let fr = unsafe { &mut *rs };
     unsafe {
-        sift_rs_col_delta_scan_begin(sift_pg_base::pg::held(rel_p), fr.vis.as_ptr().cast(), sift_pg_base::pg::context(par_p), true, ptr::from_mut(&mut fr.delta).cast())
+        sift_rs_col_delta_scan_begin(
+            sift_pg_base::pg::held(rel_p),
+            fr.vis.as_ptr().cast(),
+            sift_pg_base::pg::context(par_p),
+            true,
+            ptr::from_mut(&mut fr.delta).cast(),
+        )
     }?;
     let shell = par.alloc(F2FetchShell { rel: rel_p, header_room: [0; 2], rs })?;
     unsafe { PgRef::from_raw(shell) }.ok_or_else(|| SiftError::invariant("missing fetch shell"))
@@ -140,7 +147,7 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<()
         f.drop_pd();
         unsafe {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut f.vis.borrow_mut(), &*f.rel, s);
-            sift_col_delta_scan_reset(f.delta.cast());
+            sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut());
         }
     }
     let mut vis = f.vis.borrow_mut();
@@ -226,7 +233,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                     };
                     if ok_cd {
                         crate::f2::gcache_fb::with_row_pack_block(&*rel, pin, block, |blk| {
-                            let pm = sift_col_delta_scan_part_map(f.delta.cast());
+                            let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
                             sift_rs_f2_slot_store_packed(
                                 SlotStoreTarget { slot: p.slot, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
                                 SlotDeltaCtx { gb, map: pm, gm },
@@ -350,7 +357,7 @@ fn ft_attempt(
             &mut ok_cd,
         ))?;
         if ok_cd {
-            let pm = sift_col_delta_scan_part_map(f.delta.cast());
+            let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
             (sift_rs_f2_slot_store(
                 SlotStoreTarget { slot: sl, rel: &*rel, store: f.store, rowcx: &*f.rowcx },
                 SlotDeltaCtx { gb: f.gb.cast(), map: pm, gm },
@@ -450,7 +457,7 @@ pub(crate) unsafe fn fetch_one(
         let mut flushed = false;
         unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*f.rel, &mut flushed) }?;
         if flushed {
-            unsafe { sift_col_delta_scan_reset(f.delta.cast()) };
+            unsafe { sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut()) };
         }
         f.reset = false;
     }

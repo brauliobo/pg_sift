@@ -38,11 +38,11 @@ impl core::fmt::Debug for CarryChain {
     }
 }
 impl CarryChain {
-    pub unsafe fn new(rel: &sift_abi::HostRel, entry: &CSiftPartitionEntry) -> Self {
+    pub fn new(rel: &sift_abi::HostRel, entry: &CSiftPartitionEntry) -> Self {
         let disk = DiskChainRs::new(rel, entry, None);
         Self {
             output: CarryPages { disk, anchor: cd_anchor_none(), next: 0 },
-            carry: Some(unsafe { sift_col_delta_carry_begin() }),
+            carry: Some(sift_col_delta_carry_begin()),
         }
     }
     pub fn anchor(&self) -> &CSiftColDeltaAnchor {

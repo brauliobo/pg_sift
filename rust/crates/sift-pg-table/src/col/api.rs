@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 }
                 Err(e) => {
                     let msg = e.to_string();
-                    write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                    write_err(err.as_mut(), SiftStatus::ErrInvalidParam, &msg, "", "");
                     return ptr::null_mut();
                 }
             }
@@ -94,14 +94,14 @@ pub unsafe extern "C" fn sift_rs_ident_take(
             if !closed {
                 let s = String::from_utf8_lossy(&raw[open..]);
                 let msg = format!("invalid list of column names: the quote that opens at \"{s}\" is not closed");
-                write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                write_err(err.as_mut(), SiftStatus::ErrInvalidParam, &msg, "", "");
                 return ptr::null_mut();
             }
             pos += raw[pos..].iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(raw.len() - pos);
             if pos < raw.len() && !stop_bytes.contains(&raw[pos]) {
                 let s = String::from_utf8_lossy(&raw[pos..]);
                 let msg = format!("invalid list of column names: \"{s}\" follows a quoted name");
-                write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+                write_err(err.as_mut(), SiftStatus::ErrInvalidParam, &msg, "", "");
                 return ptr::null_mut();
             }
         } else {
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
         let slice = opt_slice(defs, n.max(0) as usize);
         if let Some(why) = schema_check_c(slice) {
             let msg = format!("invalid sift_col leaf list: {why}");
-            write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
+            write_err(err.as_mut(), SiftStatus::ErrInvalidParam, &msg, "", "");
             return ptr::null_mut();
         }
         schema_build_c(mcxt.as_ref(), slice)
@@ -345,7 +345,7 @@ pub fn sift_cschema_nconn(s: Option<&SiftColSchema>) -> c_int {
 pub fn sift_cschema_nscope(s: Option<&SiftColSchema>) -> c_int {
     schema_count_flag(s, SIFT_COLD_SCOPE)
 }
-pub unsafe fn cschema_serialize_vec(s: Option<&SiftColSchema>) -> Vec<u8> {
+pub fn cschema_serialize_vec(s: Option<&SiftColSchema>) -> Vec<u8> {
     let Some(sr) = s else { return Vec::new() };
     if sr.ncols_raw() < 0 || (sr.ncols_raw() > 0 && sr.cols_ptr().is_null()) {
         return Vec::new();

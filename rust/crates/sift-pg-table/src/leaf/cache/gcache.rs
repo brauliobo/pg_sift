@@ -252,7 +252,7 @@ pub(crate) unsafe fn gc_g_adopt_and_attach_try<'a>(
         PgRef::from_raw(raw.cast()).ok_or_else(|| SiftError::invariant("missing granule cache entry"))
     }
 }
-pub(crate) unsafe fn gc_g_set_idle_cb(e: PgRef<'_, CF2GcEntry>, g: &mut CSiftF2GranuleBuf) {
+pub(crate) fn gc_g_set_idle_cb(e: PgRef<'_, CF2GcEntry>, g: &mut CSiftF2GranuleBuf) {
     g.cache_entry = e.as_ptr().cast();
     g.on_idle = Some(f2_gc_idle_cb);
 }

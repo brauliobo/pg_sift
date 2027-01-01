@@ -518,12 +518,12 @@ pub unsafe fn sp_freeze_parts(
     }
     Ok(())
 }
-pub unsafe fn sp_read_root_try(rel: &HostRel, o: &mut CScanRoot) -> Result<(), sift_host::SiftError> {
+pub fn sp_read_root_try(rel: &HostRel, o: &mut CScanRoot) -> Result<(), sift_host::SiftError> {
     let m = crate::leaf::read_col_meta(rel)?;
-    unsafe {
-        sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
-        *o = CScanRoot { block: m.partdir_root_blk, level: m.partdir_level as u16, version: m.manifest_version };
-    }
+
+    sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
+    *o = CScanRoot { block: m.partdir_root_blk, level: m.partdir_level as u16, version: m.manifest_version };
+
     Ok(())
 }
 pub fn sp_reinit(scan: &CSiftTblF2Parallel) {

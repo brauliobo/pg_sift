@@ -306,7 +306,7 @@ pub unsafe fn sc_par_init_try(rel: &HostRel, pscan: PgRef<'_, CSiftTblF2Parallel
         let cur = unsafe { crate::host::sift_r3_mcxt_current() };
         let _ = unsafe { struct_epoch_hold(rel, &*cur) };
         let mut root = crate::f2::scan_prune::CScanRoot::default();
-        unsafe { crate::leaf::scan_prune::sp_read_root_try(rel, &mut root) }?;
+        crate::leaf::scan_prune::sp_read_root_try(rel, &mut root)?;
         unsafe { (*pscan.as_ptr()).lock.lock().root = root };
     }
     unsafe {

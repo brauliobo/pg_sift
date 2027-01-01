@@ -294,7 +294,7 @@ impl CSiftF2Rel {
     /// # Safety
     /// The columns and their key strings stay initialized and immutable in the relation context.
     /// The relation is in its final location and all arrays have the same column count.
-    pub unsafe fn set_arrays(&mut self, columns: RelationColumns<'_>, keys: &[u16]) {
+    pub fn set_arrays(&mut self, columns: RelationColumns<'_>, keys: &[u16]) {
         self.ncols = columns.kinds.len() as c_int;
         self.kinds = columns.kinds.as_mut_ptr();
         self.hints = columns.hints.as_mut_ptr();
@@ -324,7 +324,7 @@ impl CSiftF2Rel {
     /// # Safety
     /// `sr`'s per-column pointers must outlive the returned `CSiftF2Rel`.
     #[inline]
-    pub unsafe fn from_store(sr: &CSiftF2Store) -> Self {
+    pub fn from_store(sr: &CSiftF2Store) -> Self {
         let mut rel: Self = sift_pg_base::zero::FromZeros::new_zeroed();
         rel.ncols = sr.ncols;
         rel.kinds = sr.kinds;

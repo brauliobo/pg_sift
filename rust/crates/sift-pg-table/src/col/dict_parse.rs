@@ -249,7 +249,13 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
                 }
                 Ok(None) => ptr::null_mut(),
                 Err(msg) => {
-                    write_err(err, SiftStatus::ErrUnsupported, msg, "", "Rebuild pg_sift with liblz4/libzstd support.");
+                    write_err(
+                        err.as_mut(),
+                        SiftStatus::ErrUnsupported,
+                        msg,
+                        "",
+                        "Rebuild pg_sift with liblz4/libzstd support.",
+                    );
                     ptr::null_mut()
                 }
             };

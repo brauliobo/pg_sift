@@ -79,18 +79,16 @@ fn vm_can_clear(rel: &HostRel) -> Result<bool, SiftError> {
     }
 }
 fn vm_lock_writer(rel: &HostRel, stripe: u32) -> Result<(), SiftError> {
-    unsafe {
-        let (mut loc, mut newly_locked) = (RelFileLocator::default(), false);
-        vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
-        if newly_locked {
-            let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
-            let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
-            sift_rs_vm_clear_batch_invalidate();
-        } else if VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe)) {
-            let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
-        }
-        Ok(())
+    let (mut loc, mut newly_locked) = (RelFileLocator::default(), false);
+    vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
+    if newly_locked {
+        let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
+        let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
+        sift_rs_vm_clear_batch_invalidate();
+    } else if VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe)) {
+        let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
     }
+    Ok(())
 }
 #[pg_entry]
 pub fn sift_tbl_vm_clear_release_cb(is_top_level: bool) -> Result<(), SiftError> {

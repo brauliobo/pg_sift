@@ -44,7 +44,7 @@ pub unsafe fn cd_gc_replace_segment(
     pfx: &CSiftColDeltaAnchor,
 ) {
     crate::leaf::cd_visit_id(22);
-    let mut co = unsafe { CarryChain::new(rel, e) };
+    let mut co = CarryChain::new(rel, e);
     let pfx_a = *pfx;
     if cd_anchor_has_chain(&pfx_a) {
         co.set_prefix(pfx_a);
@@ -166,7 +166,7 @@ pub fn cd_cddir_cov_append_prep(
         || ents.is_empty()
         || !cov_page_room(page, ents.len() as c_int, ncov)
     {
-        unsafe { cd_invariant_fail(c"CDDIR v2 append exceeds page bounds") };
+        cd_invariant_fail(c"CDDIR v2 append exceeds page bounds");
     }
     if hdr.flags & SIFT_CDDIR_CHAIN_MASK == 0 {
         hdr.flags |= SIFT_CDDIR_CHAIN_MASK;
@@ -177,7 +177,7 @@ pub fn cd_cddir_cov_append_prep(
     }
     hdr.encode_le(&mut page[PAGE_DATA_OFF..]);
 }
-pub unsafe fn cd_invariant_fail(msg: &'static core::ffi::CStr) -> ! {
+pub fn cd_invariant_fail(msg: &'static core::ffi::CStr) -> ! {
     let _ = crate::f2::pg::cd_error(core::ptr::null_mut(), 2, msg.as_ptr());
     unreachable!()
 }
@@ -241,7 +241,7 @@ pub struct PageVisit<'a, F> {
 impl<'a, F: Copy> PageVisit<'a, F> {
     /// # Safety
     /// `call` takes a `T` as its first argument.
-    pub unsafe fn new<T>(call: F, state: &'a mut T) -> Self {
+    pub fn new<T>(call: F, state: &'a mut T) -> Self {
         Self { call, state: ptr::from_mut(state).cast(), borrow: PhantomData }
     }
 }

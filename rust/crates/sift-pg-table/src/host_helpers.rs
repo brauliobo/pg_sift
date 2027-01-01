@@ -51,8 +51,8 @@ pub fn host_limit(name: &CStr, default_val: i64) -> i64 {
     limit_of(name, default_val)
 }
 #[inline]
-pub unsafe fn write_err(err: *mut SiftErrBuf, st: SiftStatus, msg: &str, detail: &str, hint: &str) {
-    if let Some(eb) = unsafe { err.as_mut() } {
+pub fn write_err(err: Option<&mut SiftErrBuf>, st: SiftStatus, msg: &str, detail: &str, hint: &str) {
+    if let Some(eb) = err {
         eb.set(st, msg, detail, hint);
     }
 }

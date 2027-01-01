@@ -149,7 +149,7 @@ fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
     }
 }
 pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) {
-    unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(1) };
+    crate::leaf::sift_f2_pg_phase_visit_tbl(1);
     let key = to_gkey(*key_ptr);
     let hit = GC.with(|c| c.borrow().g_get(&key).map(|s| (s.c_entry, s.gb)));
     let Some((c_entry, gb)) = hit else {

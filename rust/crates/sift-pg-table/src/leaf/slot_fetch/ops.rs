@@ -1,3 +1,4 @@
+use crate::cd::scan::SiftColDeltaScanRs;
 use crate::common;
 use crate::host::pg_drop_owned_slot;
 use crate::leaf::slot_fetch::*;
@@ -312,7 +313,7 @@ unsafe fn try_store_delta_point(
         let (mut gm, mut ok) = (ptr::null(), false);
         (sift_rs_col_delta_scan_point(f.delta.cast(), ptr::from_ref(&loc.entry).cast(), loc.gb, 0, &mut gm, &mut ok))?;
         if ok {
-            let pm = sift_col_delta_scan_part_map(f.delta.cast());
+            let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
             sift_rs_f2_slot_store(
                 SlotStoreTarget { slot: sl, rel, store, rowcx: cur_cx },
                 SlotDeltaCtx { gb: loc.gb, map: pm, gm },

@@ -417,7 +417,7 @@ fn dml_key_slot(
         let (d, isn) = unsafe { crate::leaf::slot_fetch::sl_getattr_single_try(sl, a) }?;
         cells[lf].isnull = isn;
         if !isn {
-            unsafe { cell_of_datum(None, s, Some(sl), a as u32, d, &mut cells[lf]) }?;
+            cell_of_datum(None, s, Some(sl), a as u32, d, &mut cells[lf])?;
         }
     }
     *key = row_key(&s.spec, &cells, Some(tid))?;

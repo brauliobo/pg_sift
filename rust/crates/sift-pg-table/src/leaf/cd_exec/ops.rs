@@ -137,11 +137,11 @@ pub unsafe fn cds_load_map_try(
         Ok(ScanMap { map: loaded.cast(), bytes, settled, from_cache: hit })
     }
 }
-pub unsafe fn cds_view_tail<'a>(
+pub fn cds_view_tail<'a>(
     view: Option<&'a CSiftPlanSnapshot>,
     entry: &CSiftPartitionEntry,
 ) -> (Option<&'a CSiftPartTailView>, u64) {
-    view.map_or((None, 0), |v| (unsafe { sift_col_delta_view_tail(v, entry) }, v.manifest_version))
+    view.map_or((None, 0), |v| (sift_col_delta_view_tail(v, entry), v.manifest_version))
 }
 unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
     // SAFETY: caller guarantees `gb_p` points to a live `CSiftF2GranuleBuf` with valid column arrays.

@@ -129,7 +129,7 @@ fn outermost_sub<'a>(items: impl Iterator<Item = &'a crate::types::CSiftStageCol
 }
 struct HeldLocation(CSiftF2Loc);
 impl HeldLocation {
-    unsafe fn hold(loc: CSiftF2Loc) -> Result<Self, SiftError> {
+    fn hold(loc: CSiftF2Loc) -> Result<Self, SiftError> {
         hold_location(&loc)?;
         Ok(Self(loc))
     }

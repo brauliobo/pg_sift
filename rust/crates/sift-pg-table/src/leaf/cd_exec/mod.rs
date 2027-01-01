@@ -200,7 +200,7 @@ pub fn cdp_page_link_try(rel: &HostRel, blk: u32, depth: u32, page: &PageCopy) -
     }
     Ok(link)
 }
-pub(crate) unsafe fn cdp_visible_try(ops: &CSiftColDeltaOps, xmin: u32, cid: u32) -> Result<bool, SiftError> {
+pub(crate) fn cdp_visible_try(ops: &CSiftColDeltaOps, xmin: u32, cid: u32) -> Result<bool, SiftError> {
     crate::f2::pg::cd_visible(ops.visible, ops.ctx, xmin, cid)
 }
 pub(crate) unsafe fn cdp_visit_page_try(
@@ -304,7 +304,7 @@ pub unsafe fn cdp_chain_dir_try(
 }
 /* ---- 2. Scan cache / attach (`cd_scan.rs`) ---- */
 pub fn cds_gate_scan_view() {
-    unsafe { sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW) };
+    sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
 }
 impl CParViewHolder {
     pub fn set(
@@ -318,10 +318,10 @@ impl CParViewHolder {
         h.tv = tv;
         h.view = FromZeros::new_zeroed();
         h.view.manifest_version = ver;
-        unsafe {
-            h.view.set_partitions(core::slice::from_ref(&h.entry));
-            h.view.set_tails(Some(core::slice::from_ref(&h.tv)));
-        }
+
+        h.view.set_partitions(core::slice::from_ref(&h.entry));
+        h.view.set_tails(Some(core::slice::from_ref(&h.tv)));
+
         &h.view
     }
 }

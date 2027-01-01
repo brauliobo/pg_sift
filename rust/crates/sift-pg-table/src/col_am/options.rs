@@ -288,10 +288,7 @@ fn warn_f2_deprecated_impl(index: &HostRel, before: usize) -> Result<(), sift_ho
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
-    index: &HostRel,
-    before: usize,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_col_warn_f2_deprecated_relopts(index: &HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     warn_f2_deprecated_impl(index, before)
 }
 pub unsafe fn sift_rs_col_warn_f2_build_relopts(heap: &HostRel, index: &HostRel) -> Result<(), sift_host::SiftError> {

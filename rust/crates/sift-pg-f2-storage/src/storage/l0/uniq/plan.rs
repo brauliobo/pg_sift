@@ -209,10 +209,8 @@ impl<'a> UniquePlan<'a> {
         }
         let mut next = *self.0;
         // SAFETY: `memory` keeps both for as long as the plan.
-        unsafe {
-            next.set_partitions(partitions);
-            next.set_tails(Some(tails));
-        }
+        next.set_partitions(partitions);
+        next.set_tails(Some(tails));
         Ok(Self(memory.alloc(next)?))
     }
 

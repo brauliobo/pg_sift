@@ -107,7 +107,7 @@ pub unsafe fn lrow_drop_overflow_try(
     drop(grow);
     run
 }
-pub unsafe fn lrow_xact_wait_try(
+pub fn lrow_xact_wait_try(
     xmax: u32,
     rel: &sift_abi::HostRel,
     wf: CItemPointerData,

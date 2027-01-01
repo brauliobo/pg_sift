@@ -1,3 +1,4 @@
+use crate::cd::scan::SiftColDeltaScanRs;
 use crate::leaf::scan::*;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::zero::FromZeros;
@@ -107,7 +108,7 @@ pub unsafe fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::S
     }
     sc_release(s);
     let cx = s.cx;
-    unsafe { scan_shell_end(sc) }?;
+    scan_shell_end(sc)?;
     unsafe { pg_mcxt_delete(cx) };
     Ok(())
 }
@@ -118,7 +119,7 @@ pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host
     let mut flushed = false;
     unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*s.rel, &mut flushed) }?;
     if flushed {
-        unsafe { sift_col_delta_scan_reset(s.delta.cast()) };
+        unsafe { sift_col_delta_scan_reset(s.delta.cast::<SiftColDeltaScanRs>().as_mut()) };
         s.pdel_valid = false;
         if s.cursor.is_some() {
             s.counted = false;
@@ -134,7 +135,7 @@ pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host
     if s.cursor.is_some() {
         sc_restart(s);
     }
-    unsafe { scan_shell_end_bitmap(sc) }
+    scan_shell_end_bitmap(sc)
 }
 pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
@@ -237,7 +238,11 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
                 )
             }?;
         }
-        let pm = if reloc { unsafe { sift_col_delta_scan_part_map(s.delta.cast()) } } else { ptr::null_mut() };
+        let pm = if reloc {
+            unsafe { sift_col_delta_scan_part_map(s.delta.cast::<SiftColDeltaScanRs>().as_ref()) }
+        } else {
+            ptr::null_mut()
+        };
         unsafe {
             sift_rs_f2_slot_store(
                 SlotStoreTarget { slot: sl, rel: &*s.rel, store: s.store, rowcx: &*s.rowcx },

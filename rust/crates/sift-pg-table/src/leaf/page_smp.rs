@@ -1,3 +1,4 @@
+use crate::cd::scan::SiftColDeltaScanRs;
 use crate::cd::scan::{sift_col_delta_scan_part_map, sift_rs_col_delta_scan_granule};
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
@@ -89,7 +90,7 @@ unsafe fn pg_visit_cb(
         let g = &*gb;
         let mut gm = ptr::null();
         sift_rs_col_delta_scan_granule(pg.delta.cast(), ptr::from_ref(e).cast(), g.pin.cast(), g.granule_id, &mut gm)?;
-        let pm = sift_col_delta_scan_part_map(pg.delta.cast());
+        let pm = sift_col_delta_scan_part_map(pg.delta.cast::<SiftColDeltaScanRs>().as_ref());
         let mut vis = pl.vis.borrow_mut();
         let pid = e.part_id;
         if pg.pdel_part != pid {
@@ -201,15 +202,11 @@ pub(crate) unsafe fn smp_sparse_part_try(
     }
     Ok(())
 }
-pub unsafe fn smp_next_block_try(ss: &mut sift_pg_sys::pg::SampleScanState, nb: u32) -> Result<Option<u32>, SiftError> {
+pub fn smp_next_block_try(ss: &mut sift_pg_sys::pg::SampleScanState, nb: u32) -> Result<Option<u32>, SiftError> {
     let next = crate::f2::pg::sample_next_block(ptr::from_mut(ss), nb)?;
     Ok(next.ok.then_some(next.block))
 }
-pub unsafe fn smp_next_tuple_try(
-    ss: &mut sift_pg_sys::pg::SampleScanState,
-    blk: u32,
-    mx: u16,
-) -> Result<u16, SiftError> {
+pub fn smp_next_tuple_try(ss: &mut sift_pg_sys::pg::SampleScanState, blk: u32, mx: u16) -> Result<u16, SiftError> {
     crate::f2::pg::sample_next_tuple(ptr::from_mut(ss), blk, mx)
 }
 pub unsafe fn smp_bitmap_next_try(

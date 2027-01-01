@@ -337,7 +337,14 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         }
         6 => {
             let w = unsafe {
-                col_delta_writers_rs(&*io.p0.cast::<sift_abi::HostRel>(), &*io.p1.cast::<sift_abi::HostSnap>(), &*io.p2.cast(), io.u64_0, 0, 0)
+                col_delta_writers_rs(
+                    &*io.p0.cast::<sift_abi::HostRel>(),
+                    &*io.p1.cast::<sift_abi::HostSnap>(),
+                    &*io.p2.cast(),
+                    io.u64_0,
+                    0,
+                    0,
+                )
             };
             io.b0 = w.seen.found;
             io.u32_0 = w.seen.xid;

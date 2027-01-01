@@ -71,11 +71,11 @@ pub unsafe fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
 pub fn sift_cpoint_hash(key: i64) -> u64 {
     fmix64(key as u64)
 }
-pub unsafe fn sift_cpoint_pk_bytes(par: *const SiftCPackParC, n: u32) -> u64 {
-    if par.is_null() {
+pub fn sift_cpoint_pk_bytes(par: Option<&SiftCPackParC>, n: u32) -> u64 {
+    let Some(par) = par else {
         return 0;
-    }
-    let p = unsafe { *par };
+    };
+    let p = *par;
     let dir_bytes = ((u64::from(p.nbuckets) + 1) * 4 + 7) & !7u64;
     let body_bits = u64::from(n) * u64::from(p.rbits + p.pbits);
     let body_bytes = (body_bits.div_ceil(8) + 7) & !7u64;
@@ -128,7 +128,7 @@ fn pk_build(
             return None;
         }
     }
-    let bytes = unsafe { sift_cpoint_pk_bytes(&par, n) };
+    let bytes = sift_cpoint_pk_bytes(Some(&par), n);
     if limit > 0 && bytes >= limit {
         return None;
     }

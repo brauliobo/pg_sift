@@ -143,7 +143,7 @@ impl CSiftPlanSnapshot {
     /// # Safety
     /// The entries outlive the snapshot and all its views.
     #[inline]
-    pub unsafe fn set_partitions(&mut self, entries: &[CSiftPartitionEntry]) {
+    pub fn set_partitions(&mut self, entries: &[CSiftPartitionEntry]) {
         (self.partitions, self.npartitions) = (
             if entries.is_empty() { core::ptr::null_mut() } else { entries.as_ptr().cast_mut() },
             entries.len() as c_int,
@@ -153,7 +153,7 @@ impl CSiftPlanSnapshot {
     /// # Safety
     /// When present, the slice has a view for each partition, which outlive the snapshot and all its views.
     #[inline]
-    pub unsafe fn set_tails(&mut self, tails: Option<&[crate::types::CSiftPartTailView]>) {
+    pub fn set_tails(&mut self, tails: Option<&[crate::types::CSiftPartTailView]>) {
         self.tails = tails.map_or(core::ptr::null(), <[_]>::as_ptr);
     }
 
@@ -354,7 +354,7 @@ impl crate::types::TidIndex {
         true
     }
     pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(&self, lo: u64, hi: u64, mut f: F) -> bool {
-        unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(2) };
+        crate::leaf::sift_f2_pg_phase_visit_tbl(2);
         let n = self.slots.len();
         if n > 0 {
             let mut stack = [0usize; 64];

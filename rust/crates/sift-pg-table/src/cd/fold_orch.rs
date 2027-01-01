@@ -103,7 +103,7 @@ pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;
 #[cfg(feature = "testing")]
 pub use crate::leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
 pub use crate::leaf::cd_fold::cd_xlog_pages_written as sift_pg_cd_xlog_pages_written;
-pub unsafe fn trail_free(t: &mut Trail) {
+pub fn trail_free(t: &mut Trail) {
     t.rs.pages.clear();
     t.rs.dir_blks.clear();
     t.npages = 0;
@@ -168,7 +168,8 @@ pub unsafe fn trail_open_anchor(
         return false;
     }
     unsafe {
-        let dir = crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_entries(&*rel.as_ptr(), pid, &a));
+        let dir =
+            crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_entries(&*rel.as_ptr(), pid, &a));
         t.finish(rel.as_ptr(), pid, a, pre, dir.why, (dir.entries, dir.dir_blks, dir.ndir))
     }
 }
@@ -176,7 +177,9 @@ pub unsafe fn trail_open(t: &mut Trail, rel: &HostRel, entry: *const c_void, pre
     *t = Trail::default();
     unsafe {
         let e = &*entry.cast::<crate::types::CSiftPartitionEntry>();
-        let Some((a, dir)) = crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_open(&*rel.as_ptr(), e)) else {
+        let Some((a, dir)) =
+            crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_open(&*rel.as_ptr(), e))
+        else {
             return false;
         };
         a.delta_head_blkno != u32::MAX

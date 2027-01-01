@@ -27,7 +27,7 @@ impl TrailHost for PgTrailHost<'_> {
         }
     }
 }
-pub unsafe fn sift_rs_trail_open(
+pub fn sift_rs_trail_open(
     part_id: u64,
     anchor: &CSiftColDeltaAnchor,
     entries: Option<&[DirEntry]>,
@@ -61,7 +61,7 @@ impl Default for TrailPageRead {
         Self { page: ptr::null(), nrec: 0, first_seq: 0, why: ptr::null() }
     }
 }
-pub unsafe fn sift_rs_trail_read_page(
+pub fn sift_rs_trail_read_page(
     trail: &mut TrailState,
     idx: c_int,
     reader: &CSiftColDeltaPageReader,

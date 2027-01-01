@@ -300,7 +300,7 @@ pub fn sift_rs_col_delta_compact_stream(
 ) -> Result<(), sift_host::SiftError> {
     stream_records_impl(src, gens, live, hz, fold_limit, freeze, plan)
 }
-pub unsafe fn sift_col_delta_carry_begin() -> SiftColDeltaCarryRs {
+pub fn sift_col_delta_carry_begin() -> SiftColDeltaCarryRs {
     let run = cdc_run_new();
     SiftColDeltaCarryRs { mm: HashMap::new(), page: crate::types::CSiftColDeltaBatch::default(), run, next: 0 }
 }

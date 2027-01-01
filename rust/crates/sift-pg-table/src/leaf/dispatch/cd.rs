@@ -204,7 +204,7 @@ pub fn cd_test_flag(name: &core::ffi::CStr) -> bool {
 }
 
 #[inline]
-pub unsafe fn cd_stage_pack_cell(
+pub fn cd_stage_pack_cell(
     rel: &HostRel,
     slot: &HostSlot,
     cell: &mut sift_pg_base::abi::sift_types::CSiftCell,
@@ -299,7 +299,7 @@ pub unsafe fn cd_flush_bag_copy_slot(fs: &HostSlot, vs: &HostSlot) -> Result<(),
     slot_store_virtual_tuple(vs)
 }
 
-pub unsafe fn cd_flush_bag_clear_slots(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
+pub fn cd_flush_bag_clear_slots(fs: &HostSlot, vs: &HostSlot) -> Result<(), SiftError> {
     fs.clear()?;
     Ok(vs.clear()?)
 }

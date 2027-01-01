@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         if u64::from(len) > max_value {
             let label = sift_cleaf_label(dr.leaf.as_ref());
             let msg = format!("a value of {len} bytes does not fit {label} (at most {max_value} bytes)");
-            write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
+            write_err(err.as_mut(), SiftStatus::ErrLimit, &msg, "", hint);
             return u32::MAX;
         }
         let slice = opt_slice(s.cast::<u8>(), len as usize);
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         }
         let label = sift_cleaf_label(dr.leaf.as_ref());
         let msg = format!("the strings of one unit of {label} exceed {max_value} bytes");
-        write_err(err, SiftStatus::ErrLimit, &msg, "", hint);
+        write_err(err.as_mut(), SiftStatus::ErrLimit, &msg, "", hint);
         u32::MAX
     }
 }

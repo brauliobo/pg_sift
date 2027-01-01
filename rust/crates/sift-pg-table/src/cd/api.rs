@@ -147,16 +147,16 @@ pub fn sift_cddir_cov_page_append(
     let (lo, hi) = xids;
     cd_cddir_cov_append_prep(page, ents, cov.len() as u32, ep);
     if !sift_rs_cddir_cov_page_append(page, ents, cov, lo.value, hi.value) {
-        unsafe { cd_invariant_fail(c"CDDIR v2 append overflowed page") };
+        cd_invariant_fail(c"CDDIR v2 append overflowed page");
     }
     page_seal(page);
 }
-pub unsafe fn sift_cddir_cov_page_widen_last(page: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], batch: &[u8]) {
+pub fn sift_cddir_cov_page_widen_last(page: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], batch: &[u8]) {
     if batch.is_empty() {
         return;
     }
     if !sift_rs_cddir_cov_page_widen_last(page, batch) {
-        unsafe { cd_invariant_fail(c"CDDIR v2 widen_last overflowed page") };
+        cd_invariant_fail(c"CDDIR v2 widen_last overflowed page");
     }
     page_seal(page);
 }

@@ -90,7 +90,7 @@ pub fn make_single_slot(rel: &HostRel, f2: bool) -> Result<SingleSlot, SiftError
     let slot = crate::f2::pg::single_slot(rel.as_ptr(), f2)?;
     core::ptr::NonNull::new(slot).map(SingleSlot).ok_or_else(|| SiftError::invariant("missing tuple slot"))
 }
-pub unsafe fn att_datum_equal(
+pub fn att_datum_equal(
     rel: &HostRel,
     attnum: u32,
     a: usize,
@@ -100,7 +100,7 @@ pub unsafe fn att_datum_equal(
 ) -> Result<bool, SiftError> {
     crate::f2::pg::datum_equal(rel.as_ptr(), attnum as i32, a, a_null, b, b_null)
 }
-pub unsafe fn cell_of_datum(
+pub fn cell_of_datum(
     rel: Option<&HostRel>,
     store: &CSiftF2Store,
     slot: Option<&HostSlot>,
@@ -152,10 +152,10 @@ pub(crate) unsafe fn scan_shell_alloc<'a>(
 pub unsafe fn scan_shell_set_snap(sc: &sift_abi::HostScan, snap: &sift_abi::HostSnap) {
     unsafe { wr_at(sc.as_ptr(), pg_layout().scan_snapshot, snap.as_ptr()) };
 }
-pub unsafe fn scan_shell_end(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
+pub fn scan_shell_end(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
     crate::f2::pg::scan_end_shell(sc.as_ptr().cast(), true)
 }
-pub unsafe fn scan_shell_end_bitmap(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
+pub fn scan_shell_end_bitmap(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
     crate::f2::pg::scan_end_shell(sc.as_ptr().cast(), false)
 }
 pub fn par_scan_init(rel: &HostRel, pscan: &mut CSiftTblF2Parallel) -> Result<(), SiftError> {
@@ -338,7 +338,7 @@ pub fn slot_mark_nonempty(slot: &HostSlot) {
 pub fn slot_store_virtual_tuple(slot: &HostSlot) -> Result<(), SiftError> {
     crate::f2::pg::store_virtual(slot.as_ptr())
 }
-pub unsafe fn slot_getattr(slot: &HostSlot, attnum: u32) -> Result<(usize, bool), SiftError> {
+pub fn slot_getattr(slot: &HostSlot, attnum: u32) -> Result<(usize, bool), SiftError> {
     Ok(match slot.value(attnum as usize - 1)? {
         Some(d) => (d, false),
         None => (0, true),
@@ -407,11 +407,11 @@ pub fn numeric_exception(bytes: Option<&[u8]>, mcxt: McxtRef<'_>) -> Result<usiz
     let (pay, len) = bytes.map_or((ptr::null(), 0), |b| (b.as_ptr().cast(), b.len() as u32));
     unsafe { sift_r3_rs_num64_exc_datum(pay, len, mcxt.as_ptr()) }.map(|d| d as usize)
 }
-pub unsafe fn datum_copy_for_slot(slot: &HostSlot, attnum: u32, datum: usize) -> Result<usize, SiftError> {
+pub fn datum_copy_for_slot(slot: &HostSlot, attnum: u32, datum: usize) -> Result<usize, SiftError> {
     let att = crate::f2::pg::slot_attr(slot.as_ptr(), attnum as i32)?;
     crate::f2::pg::datum_copy(att, datum)
 }
-pub unsafe fn lazy_granule_load(
+pub fn lazy_granule_load(
     rel: &HostRel,
     gb: PgRef<'_, crate::types::CSiftF2GranuleBuf>,
     chunk: u32,

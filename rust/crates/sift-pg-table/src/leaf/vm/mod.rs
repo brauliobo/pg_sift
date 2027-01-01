@@ -356,7 +356,7 @@ pub fn vmc_can_clear_try(rel: &HostRel, out_st: &mut c_int) -> Result<(), sift_h
     *out_st = res;
     Ok(())
 }
-pub unsafe fn vmc_lock_stripe_try(
+pub fn vmc_lock_stripe_try(
     rel: &HostRel,
     stripe: u32,
     out_loc: &mut RelFileLocator,
@@ -366,7 +366,7 @@ pub unsafe fn vmc_lock_stripe_try(
     *out_new = crate::f2::pg::vm_lock_share(rel.as_ptr(), stripe)?;
     Ok(())
 }
-pub unsafe fn vmc_clear_one_try(
+pub fn vmc_clear_one_try(
     rel: &HostRel,
     vb: u32,
     out_xid: &mut u64,

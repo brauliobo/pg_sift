@@ -22,9 +22,9 @@ pub use crate::leaf::lock::shared::*;
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    lock_2pc_acquire, lock_2pc_present_host, lock_2pc_probe_host, lock_mx_grow, lock_mx_read,
-    sift_f2_pg_point, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, slot_inspect, slot_set_tid,
-    slot_store_virtual_tuple, slot_virtual_clear, snapshot_any,
+    lock_2pc_acquire, lock_2pc_present_host, lock_2pc_probe_host, lock_mx_grow, lock_mx_read, sift_f2_pg_point,
+    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, slot_inspect, slot_set_tid, slot_store_virtual_tuple,
+    slot_virtual_clear, snapshot_any,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::sift_esc_prepared_locks_possible;
