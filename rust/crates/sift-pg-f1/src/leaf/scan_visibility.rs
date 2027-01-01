@@ -222,7 +222,7 @@ pub(crate) unsafe fn dir_read_try(
 pub(crate) unsafe fn dir_read_segs_try(index: *mut HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            *out = crate::store::abi::dir_read_segs_rs(&*index)?.cast();
+            *out = crate::store::abi::dir_read_segs_rs(&*index)?.into_raw().cast();
             Ok(())
         })
     };

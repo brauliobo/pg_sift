@@ -25,7 +25,7 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::lane::live_repair::{
         CSiftLiveAudit, CSiftLiveUnit, sift_rs_f1_live_audit, sift_rs_f1_live_repair,
     };
-    pub(crate) use crate::f1::store::dirchain::{SiftRsF1DirchainReadArgs, sift_rs_f1_dirchain_read};
+    pub(crate) use crate::f1::store::dirchain::read_directory_chain;
     pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
     pub(crate) use crate::f1::store::host::try_read_buf;
     pub(crate) use crate::f1::store::host::{
@@ -35,9 +35,9 @@ pub(super) mod prelude {
         CSiftDirChange, freelist_walk_rs, read_full_directory, sift_dir_free, try_dir_update,
     };
     pub(crate) use crate::f1::store::store::try_store_new_gen;
-    pub(crate) use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
+    pub(crate) use crate::f1::store::types::{CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::root::range::{
-        SiftBound, SiftComp, SiftRange, sift_bound_clear, sift_bound_comp, sift_bound_pack, sift_bound_push_i64,
+        SiftBound, SiftComp, SiftKeyRange, sift_bound_clear, sift_bound_comp, sift_bound_pack, sift_bound_push_i64,
         sift_bound_push_tid, sift_bound_tid, sift_bound_unpack, sift_prefix_range,
     };
     pub(crate) use core::ffi::{c_int, c_void};
@@ -394,19 +394,7 @@ pub(super) fn run_dir_read_stale(fc: &HostCallInfo) -> CtResult<()> {
         }
         let (root, ver) = (*s.chain, u64::from(s.version) + 1);
         sift_dir_free(snap);
-        let mut segs = ptr::null_mut();
-        let mut chain = CSiftDirChain::default();
-        let mut n = 0;
-        sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-            index: &idx,
-            root,
-            version: ver,
-            room: 0,
-            keys: ptr::null(),
-            segs_out: &mut segs,
-            chain_out: &mut chain,
-            n_out: &mut n,
-        })
+        read_directory_chain(&idx, root, ver, None).map(|_| ())
     }
 }
 pub(super) fn run_dir_parts(fc: &HostCallInfo) -> CtResult<()> {
@@ -501,14 +489,8 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         let digits = fc_array_slice::<i32>(fc, 1)?;
         let tid = fc_i64(fc, 2)?;
         let snap = read_full_directory(&idx)?;
-        #[repr(C)]
-        struct KeyRange {
-            keys: SiftRange,
-            shared: bool,
-            _pad: [u8; 7],
-        }
         let mut prefix: SiftBound = FromZeros::new_zeroed();
-        let mut kr = KeyRange { keys: FromZeros::new_zeroed(), shared: false, _pad: [0; 7] };
+        let mut kr = SiftKeyRange::default();
         {
             sift_bound_clear(&mut prefix);
             for &d in digits {
@@ -521,28 +503,17 @@ pub(super) fn run_dir_prefix(fc: &HostCallInfo) -> CtResult<()> {
         }
         srf_init(fc)?;
         let s = &*snap;
-        let mut chain = CSiftDirChain::default();
-        let (mut segs, mut n) = (ptr::null_mut(), 0);
-        if s.nchain > 0 {
-            if let Err(e) = sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                index: &idx,
-                root: *s.chain,
-                version: u64::from(s.version),
-                room: 0,
-                keys: ptr::from_ref(&kr).cast(),
-                segs_out: &mut segs,
-                chain_out: &mut chain,
-                n_out: &mut n,
-            }) {
-                sift_dir_free(snap);
-                return Err(e);
+        let read = if s.nchain > 0 {
+            Some(read_directory_chain(&idx, *s.chain, u64::from(s.version), Some(&kr)))
+        } else {
+            None
+        };
+        sift_dir_free(snap);
+        if let Some(chain) = read.transpose()? {
+            for entry in &chain.segs {
+                srf_put(fc, &[entry.generation, chain.blocks.len() as u64], &[false; 2])?;
             }
         }
-        for i in 0..n.max(0) as usize {
-            let g = (*segs.add(i)).generation;
-            srf_put(fc, &[g, chain.nblocks as u64], &[false; 2])?;
-        }
-        sift_dir_free(snap);
         idx.close()
     }
 }

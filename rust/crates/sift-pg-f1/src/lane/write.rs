@@ -10,7 +10,8 @@ use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn lock_active_read_dir(index: *mut sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
     try_lock_page(unsafe { &*index }, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
-    try_dir_read(unsafe { &*index }, true, ptr::null())
+    try_dir_read(unsafe { &*index }, true, None)
+        .map(|dir| dir.into_raw())
         .inspect_err(|_| unlock_page(unsafe { &*index }, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
 }
 #[allow(clippy::too_many_arguments)]
@@ -127,7 +128,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     unsafe {
         loop {
             try_check_interrupts()?;
-            let snap = try_dir_read(&*index, true, ptr::null())?;
+            let snap = try_dir_read(&*index, true, None)?.into_raw();
             let (meta_hash, has_layout) = {
                 let s = &*snap;
                 let mh = u32::from_ne_bytes(
@@ -180,7 +181,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
             if !room {
                 let made = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index).try_run()?.b0;
                 if !made {
-                    let s3 = try_dir_read(&*index, true, ptr::null())?;
+                    let s3 = try_dir_read(&*index, true, None)?.into_raw();
                     let why = last_failure_str(s3);
                     let n3 = (*s3).nsegs;
                     sift_dir_free(s3);

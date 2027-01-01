@@ -311,11 +311,11 @@ pub(crate) fn sift_r3_dir_read(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let index = unsafe { &*index };
     let snap = match kind {
-        0 => try_dir_read(index, true, ptr::null())?,
+        0 => try_dir_read(index, true, None)?,
         1 => dir_read_segs_rs(index)?,
-        _ => try_dir_read(index, true, keys)?,
+        _ => try_dir_read(index, true, unsafe { keys.cast::<sift_abi::range::SiftKeyRange>().as_ref() })?,
     };
-    Ok(snap.cast())
+    Ok(snap.into_raw().cast())
 }
 pub(crate) unsafe fn sift_r3_dir_copy(snap: *const sift_abi::HostSnap) -> Result<*mut c_void, sift_host::SiftError> {
     // SAFETY: caller passes valid directory snapshot pointer.
