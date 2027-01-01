@@ -61,12 +61,6 @@ pub(crate) fn custom_scan(state: &sift_abi::PgCustomScanState) -> Result<(Ptr, P
     let (_, rewritten, targets, children) = ca::custom_op(ca::CustomOp::Inspect(state))?;
     Ok((rewritten.cast(), targets.cast(), children.cast()))
 }
-pub(crate) fn clear_store(store: Ptr) -> Result<(), SiftError> {
-    direct::tuplestore_clear_store(store)
-}
-pub(crate) fn end_store(store: Ptr) -> Result<(), SiftError> {
-    direct::tuplestore_end_store(store)
-}
 pub(crate) fn reset_expr_cache(expression: Ptr) -> Result<(), SiftError> {
     direct::pgexpr_reset_cache(expression)
 }

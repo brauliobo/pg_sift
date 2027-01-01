@@ -1,6 +1,6 @@
 use crate::hooks::{
     agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound, group_bulk_settle,
-    group_compact_batch, group_dist_init, group_gid_fold_slice, group_sets_settle, mcxt_chunk_cx, sift_agg_first_new,
+    group_compact_batch, group_dist_init, group_gid_fold_slice, group_sets_settle, sift_agg_first_new,
     sift_agg_first_next, sift_agg_first_offer, sift_agg_key_expr_reset, sift_agg_par_node_summary,
     sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip, sift_agg_star_close, sift_agg_star_one_pass,
     sift_ht_presize, sift_ht_reserve_batch, sift_ht_upsert_batch, sift_ht_upsert_wide_lazy,
@@ -22,13 +22,11 @@ use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
     ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
     FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
-    datumGetSize, estimate_num_groups, float_overflow_error, tuplestore_begin_heap, tuplestore_end,
-    tuplestore_putvalues,
+    datumGetSize, estimate_num_groups, float_overflow_error,
 };
 use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
 use sift_pg_agg_abi::pwt_pg_leaves::{c_try, fn_ptr};
-use sift_pg_agg_abi::stream_exec;
 use sift_pg_agg_abi::stream_state::agg_state_tail;
 use sift_pg_agg_abi::vector;
 use sift_pg_agg_exec::group::fast::{
@@ -54,7 +52,6 @@ unsafe extern "C" {
     );
     fn ExplainPropertyListNested(qlabel: *const c_char, data: *mut c_void, es: *mut sift_abi::PgExplainState);
     pub fn tuplestore_gettupleslot(ts: *mut c_void, fwd: bool, copy: bool, slot: *mut sift_abi::HostSlot) -> bool;
-    fn tuplestore_clear(ts: *mut c_void);
 }
 
 #[inline]
@@ -179,51 +176,6 @@ pub(crate) fn explain_marker(marker: Ptr, route: Ptr, es: Ptr, relid: u32) -> Re
             route_plan::sift_agg_scope_route_explain(route.cast(), relid, es.cast());
         })
     }
-}
-
-pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let res = (|| -> Result<(), SiftError> {
-            let rcx = c_try(|| {
-                sift_pg_sys::pg::AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
-            })?
-            .cast();
-            let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
-            let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
-            let f = &mut *fifo.cast::<stream_exec::CSiftAggFifo>();
-            f.row_cx = rcx;
-            f.store = ts.cast();
-            Ok(())
-        })();
-        drop(_old_mcxt);
-        res
-    }
-}
-
-#[inline]
-pub(crate) fn tuplestore_put(store: Ptr, desc: Ptr, values: Ptr, isnull: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| tuplestore_putvalues(store.cast(), desc.cast(), values.cast(), isnull.cast())) }
-}
-
-#[inline]
-pub(crate) fn tuplestore_get(store: Ptr, slot: Ptr) -> Result<bool, SiftError> {
-    unsafe { c_try(|| tuplestore_gettupleslot(store.cast(), true, false, slot.cast())) }
-}
-
-#[inline]
-pub(crate) fn tuplestore_clear_store(store: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| tuplestore_clear(store.cast())) }
-}
-
-#[inline]
-pub(crate) fn tuplestore_end_store(store: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| tuplestore_end(store.cast())) }
-}
-
-#[inline]
-pub(crate) fn chunk_cx(p: Ptr) -> Ptr {
-    mcxt_chunk_cx(p.cast_const().cast()).cast()
 }
 
 #[inline]

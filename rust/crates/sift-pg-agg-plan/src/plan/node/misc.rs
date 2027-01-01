@@ -33,8 +33,20 @@ use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 
+use sift_pg_agg_abi::externs::{tuplestore_begin_heap, tuplestore_end, work_mem};
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
+use sift_pg_sys::pg::{tuplestore_clear, tuplestore_putvalues};
+
 pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut HostMemCtx) {
-    rs_void(|| super::direct::fifo_init(f.cast(), query_cx.cast()));
+    rs_void(|| unsafe {
+        let _query = sift_pg_base::pg::PgMcxtGuard::switch(query_cx);
+        let row_cx = c_try(|| {
+            sift_pg_sys::pg::AllocSetContextCreateInternal(query_cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
+        })?;
+        let store = c_try(|| tuplestore_begin_heap(false, false, work_mem.max(1024)))?;
+        f.write(CSiftAggFifo { row_cx: row_cx.cast(), store: store.cast() });
+        Ok(())
+    });
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_put(
@@ -43,67 +55,47 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
     values: *const usize,
     isnull: *const bool,
 ) {
-    unsafe {
-        rs_void(|| {
-            // SAFETY: caller guarantees `f` is valid.
-            let fifo = &*f;
-            let (store, row_cx) = (fifo.store, fifo.row_cx);
-            super::direct::tuplestore_put(
-                store.cast(),
-                desc.cast(),
-                values as *mut sift_abi::PgNode,
-                isnull as *mut sift_abi::PgNode,
-            )?;
-            sift_r3_mcxt_reset(row_cx);
-            Ok(())
-        });
-    }
+    rs_void(|| unsafe {
+        c_try(|| tuplestore_putvalues((*f).store.cast(), desc.cast(), values.cast(), isnull))?;
+        sift_r3_mcxt_reset((*f).row_cx);
+        Ok(())
+    });
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_void) -> *mut c_void {
-    unsafe {
-        rs_out(|| {
-            let store = (&*f).store;
-            let cx = super::direct::chunk_cx(store.cast());
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast::<HostMemCtx>());
-            let res = super::direct::tuplestore_get(store.cast(), slot.cast());
-            drop(_old_mcxt);
-            if res? {
-                return Ok(slot);
-            }
-            snapshot::clear_store(store.cast())?;
-            Ok(ptr::null_mut())
-        })
-    }
+    rs_out(|| unsafe {
+        let store = (*f).store;
+        let found = {
+            let cx = crate::hooks::mcxt_chunk_cx(store.cast());
+            let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            c_try(|| super::direct::tuplestore_gettupleslot(store, true, false, slot.cast()))?
+        };
+        if found {
+            return Ok(slot);
+        }
+        c_try(|| tuplestore_clear(store.cast()))?;
+        Ok(ptr::null_mut())
+    })
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
-    rs_void(|| super::direct::tuplestore_clear_store(unsafe { (&*f).store.cast() }));
+    rs_void(|| unsafe { c_try(|| tuplestore_clear((*f).store.cast())) });
 }
 
 pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
-    unsafe {
-        rs_void(|| {
-            // SAFETY: caller guarantees `f` is valid.
-            let fifo = &*f;
-            let (store, row_cx) = (fifo.store, fifo.row_cx);
-            if !store.is_null() {
-                snapshot::end_store(store.cast())?;
-            }
-            if !row_cx.is_null() {
-                sift_r3_mcxt_delete(row_cx);
-            }
-            {
-                let fifo = &mut *f;
-                fifo.row_cx = ptr::null_mut();
-                fifo.store = ptr::null_mut();
-            }
-            Ok(())
-        });
-    }
+    rs_void(|| unsafe {
+        let fifo = &mut *f;
+        if !fifo.store.is_null() {
+            c_try(|| tuplestore_end(fifo.store.cast()))?;
+            fifo.store = ptr::null_mut();
+        }
+        if !fifo.row_cx.is_null() {
+            sift_r3_mcxt_delete(fifo.row_cx);
+            fifo.row_cx = ptr::null_mut();
+        }
+        Ok(())
+    });
 }
-
-/* ---- 2. Lateral RTE registration (agg/ffi.h) ---- */
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
