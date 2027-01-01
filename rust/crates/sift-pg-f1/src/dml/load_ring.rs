@@ -15,13 +15,16 @@ use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{HeapTupleData, ParallelContext};
+use std::rc::Rc;
 pub const SIFT_LOAD_LOCK_BLKNO: u64 = 5;
 pub const SIFT_ACTIVE_LOCK_BLKNO: u64 = 2;
 const SIFT_WAIT_LOAD_RING: c_int = 3;
@@ -155,12 +158,12 @@ pub(crate) struct CLoadSlot {
     pub done: AtomicU32,
     pub _pad: u32,
     pub run: CLoadRun,
-    pub segs: [CSiftSegEntry; LOAD_MAX_GROUPS],
+    segs: [CSiftSegEntry; LOAD_MAX_GROUPS],
 }
 #[repr(C)]
 pub(crate) struct CLoadRing {
     pub common: [u8; 44],
-    pub cv: [u8; 12],
+    cv: core::cell::UnsafeCell<[u8; 12]>,
     pub closed: AtomicU32,
     pub nslots: c_int,
     pub cap: usize,
@@ -169,16 +172,17 @@ pub(crate) struct CLoadRing {
 impl CLoadRing {
     #[inline]
     pub(crate) fn cv_ptr(&self) -> *mut sift_pg_base::sys::pg::ConditionVariable {
-        // SAFETY: `cv` is an embedded `ConditionVariable` inside `CLoadRing` in DSM.
-        unsafe { ptr::from_ref(self).cast::<u8>().add(offset_of!(Self, cv)).cast_mut().cast() }
+        self.cv.get().cast()
     }
     #[inline]
     pub(crate) fn slot_ptr(&self, idx: usize) -> *mut CLoadSlot {
+        assert!(idx < self.nslots.max(0) as usize);
         // SAFETY: `nslots` `CLoadSlot` items immediately follow `CLoadRing` in DSM.
         unsafe { ptr::from_ref(self).add(1).cast::<CLoadSlot>().add(idx).cast_mut() }
     }
     #[inline]
     pub(crate) fn slot_rows_ptr(&self, idx: usize) -> *mut u8 {
+        assert!(idx < self.nslots.max(0) as usize);
         // SAFETY: slot `idx` row buffer sits at `data_off + idx * cap` in DSM.
         unsafe { ptr::from_ref(self).cast::<u8>().add(self.data_off + idx * self.cap).cast_mut() }
     }
@@ -188,29 +192,41 @@ impl CLoadRing {
         unsafe { opt_slice(self.slot_rows_ptr(idx), self.cap) }
     }
 }
+struct RingMapping {
+    leader: NonNull<F1ParLeader>,
+    ring: NonNull<CLoadRing>,
+    _context: Rc<PgMemCtx<'static>>,
+}
+impl RingMapping {
+    fn header(&self) -> &CLoadRing {
+        // SAFETY: successful setup maps the ring until finish consumes the leader.
+        unsafe { self.ring.as_ref() }
+    }
+    fn finish(self) -> Result<(), SiftError> {
+        crate::table::f2::pg::parallel_wait(self.leader.as_ptr().cast())?;
+        crate::table::f2::pg::parallel_end(self.leader.as_ptr().cast())
+    }
+}
 pub(crate) struct LoadRingLeader {
-    ldr: *mut c_void,
-    rg: *mut CLoadRing,
+    mapping: RingMapping,
     pub participants: c_int,
-    pub head: u64,
-    pub tail: u64,
-    pub seq: u32,
-    pub segs: Vec<CSiftSegEntry>,
+    head: u64,
+    tail: u64,
+    seq: u32,
+    segs: Vec<CSiftSegEntry>,
 }
 impl LoadRingLeader {
     pub(crate) fn reserve(&mut self, rel: &HostRel) -> Result<(), SiftError> {
-        // SAFETY: the leader owns the DSM mapping until ring_stop_drain consumes it.
-        let slots = unsafe { (*self.rg).nslots as u64 };
+        let slots = self.mapping.header().nslots as u64;
         while self.head - self.tail >= slots {
             ring_reap(self, rel, true)?;
         }
         Ok(())
     }
     pub(crate) fn publish(&mut self, run: CLoadRun, groups: c_int) -> Result<(), SiftError> {
-        // SAFETY: the leader keeps the ring mapped while publishing a run.
-        let ring = unsafe { &*self.rg };
+        let ring = self.mapping.header();
         let slots = ring.nslots as u64;
-        if self.head - self.tail >= slots {
+        if !(1..=LOAD_MAX_GROUPS as c_int).contains(&groups) || self.head - self.tail >= slots {
             return Err(SiftError::invariant("no free load slot"));
         }
         let slot = ring.slot_ptr((self.head % slots) as usize);
@@ -228,8 +244,7 @@ impl LoadRingLeader {
         Ok(())
     }
     pub(crate) fn row_space(&mut self, offset: usize, len: usize) -> Option<&mut [u8]> {
-        // SAFETY: the leader keeps the ring mapped until parallel_end.
-        let ring = unsafe { &*self.rg };
+        let ring = self.mapping.header();
         let slots = ring.nslots as u64;
         if self.head - self.tail >= slots || ring.cap.min(i32::MAX as usize).saturating_sub(offset) <= len {
             return None;
@@ -288,10 +303,10 @@ pub(crate) fn ring_claim(rg: &CLoadRing) -> Option<(usize, c_int)> {
     let nslots = rg.nslots.max(0) as usize;
     for i in 0..nslots {
         // SAFETY: slot `i < nslots` is live in DSM; only its atomic `claim` is touched here.
-        let sl = unsafe { &*rg.slot_ptr(i) };
-        let mut c = sl.claim.load(Ordering::Acquire);
+        let claim = unsafe { &(*rg.slot_ptr(i)).claim };
+        let mut c = claim.load(Ordering::Acquire);
         while (c & 0xff) < ((c >> 8) & 0xff) {
-            match sl.claim.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Acquire) {
+            match claim.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => return Some((i, (c & 0xff) as c_int)),
                 Err(cur) => c = cur,
             }
@@ -308,8 +323,10 @@ pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) ->
     // SAFETY: `segs[g]` is exclusively owned by this worker until `done` is incremented.
     let (done, need) = unsafe {
         (*sl_ptr).segs[g as usize] = seg;
-        let sl = &*sl_ptr;
-        (sl.done.fetch_add(1, Ordering::AcqRel) + 1, ((sl.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32)
+        (
+            (*sl_ptr).done.fetch_add(1, Ordering::AcqRel) + 1,
+            ((*sl_ptr).claim.load(Ordering::Acquire) >> 8 & 0xff) as u32,
+        )
     };
     if done == need {
         crate::table::f2::pg::cv_broadcast(rg.cv_ptr().cast())?;
@@ -317,14 +334,14 @@ pub(crate) fn ring_write(rg: &CLoadRing, idx: usize, g: c_int, rel: &HostRel) ->
     Ok(())
 }
 fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool, SiftError> {
-    // SAFETY: `rl.rg` is the live `CLoadRing` in DSM for the lifetime of the leader.
-    let rg = unsafe { &*rl.rg };
+    let rg = rl.mapping.header();
     let nslots = rg.nslots as u64;
     let sl_ptr = rg.slot_ptr((rl.tail % nslots) as usize);
     let is_ready = || -> bool {
         // SAFETY: only atomic loads of `done` and `claim` occur before all workers finish.
-        let sl = unsafe { &*sl_ptr };
-        sl.done.load(Ordering::Acquire) == ((sl.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32
+        unsafe {
+            (*sl_ptr).done.load(Ordering::Acquire) == ((*sl_ptr).claim.load(Ordering::Acquire) >> 8 & 0xff) as u32
+        }
     };
     if rl.tail == rl.head || (!wait && !is_ready()) {
         return Ok(false);
@@ -357,16 +374,16 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
     #[cfg(feature = "testing")]
     // SAFETY: `sift_test_load_reap_late` is a plain `bool` GUC.
     if unsafe { sift_test_load_reap_late } {
-        // SAFETY: `rl.rg` is live in DSM.
-        let rg = unsafe { &*rl.rg };
+        let rg = rl.mapping.header();
         let nslots = rg.nslots as u64;
         let cv = rg.cv_ptr();
         let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
         for t in rl.tail..rl.head {
             // SAFETY: slot `(t % nslots)` is live in DSM; only atomic fields are read.
-            let late = unsafe { &*rg.slot_ptr((t % nslots) as usize) };
+            let late = rg.slot_ptr((t % nslots) as usize);
+            let (done, claim) = unsafe { (&(*late).done, &(*late).claim) };
             crate::table::f2::pg::cv_prepare(cv.cast())?;
-            while late.done.load(Ordering::Acquire) != ((late.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32 {
+            while done.load(Ordering::Acquire) != ((claim.load(Ordering::Acquire) >> 8) & 0xff) as u32 {
                 crate::table::f2::pg::cv_sleep(cv, we)?;
             }
             crate::table::f2::pg::cv_cancel()?;
@@ -396,7 +413,7 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
 pub(crate) fn ring_start(
     rel: &HostRel,
     st: &F1TblRel,
-    cxt: &HostMemCtx,
+    cxt: &Rc<PgMemCtx<'static>>,
     unit_kb: c_int,
     rows_buf: &[u8],
 ) -> Result<Option<LoadRingLeader>, SiftError> {
@@ -406,6 +423,9 @@ pub(crate) fn ring_start(
     let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
+    if ns <= 0 {
+        return Ok(None);
+    }
     let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
     st.reload_dir(rel);
     if rows_buf.len() > cap
@@ -415,7 +435,7 @@ pub(crate) fn ring_start(
         return Ok(None);
     }
     // SAFETY: `cxt` is the owning load memory context.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.mcxt().as_ptr()) };
     let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
         crate::table::f2::pg::current_xid()?;
         let ldr = crate::table::f2::pg::parallel_enter(false)?;
@@ -428,15 +448,15 @@ pub(crate) fn ring_start(
         )?;
         if setup_ok {
             // SAFETY: `parallel_setup` initialized `ldr->shared` with `head + ns * cap` bytes.
-            let (rg_ptr, rg) = unsafe {
+            let rg = unsafe {
                 let lp = &*ldr.cast::<F1ParLeader>();
                 let p = lp.shared.cast::<CLoadRing>();
-                (p, &mut *p)
+                &mut *p
             };
             let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
             rg.common.fill(0);
             rg.common[..4].copy_from_slice(&relid.to_ne_bytes());
-            crate::table::f2::pg::cv_init((&raw mut rg.cv).cast())?;
+            crate::table::f2::pg::cv_init(rg.cv.get().cast())?;
             rg.closed.store(0, Ordering::Release);
             rg.nslots = ns;
             rg.cap = cap;
@@ -454,8 +474,11 @@ pub(crate) fn ring_start(
                 // SAFETY: `dst` has room for `cap >= rows_buf.len()` bytes in slot 0.
                 unsafe { sift_pg_base::guard::write_slice(dst, rows_buf) };
                 let rl = LoadRingLeader {
-                    ldr: ldr.cast(),
-                    rg: rg_ptr,
+                    mapping: RingMapping {
+                        leader: NonNull::new(ldr.cast()).expect("live parallel leader"),
+                        ring: NonNull::from(rg),
+                        _context: Rc::clone(cxt),
+                    },
                     participants: 1 + launched,
                     head: 0,
                     tail: 0,
@@ -557,8 +580,7 @@ pub(crate) fn par_run_groups(
     Ok(segs)
 }
 pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<Vec<CSiftSegEntry>, SiftError> {
-    // SAFETY: `rl.rg` is live in DSM until `parallel_end`.
-    let rg = unsafe { &*rl.rg };
+    let rg = rl.mapping.header();
     rg.closed.store(1, Ordering::Release);
     crate::table::f2::pg::cv_broadcast(rg.cv_ptr().cast())?;
     while let Some((idx, g)) = ring_claim(rg) {
@@ -567,8 +589,7 @@ pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<V
     while rl.tail < rl.head {
         let _ = ring_reap(&mut rl, rel, true)?;
     }
-    crate::table::f2::pg::parallel_wait(rl.ldr.cast())?;
-    crate::table::f2::pg::parallel_end(rl.ldr.cast())?;
+    rl.mapping.finish()?;
     #[cfg(feature = "testing")]
     crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_STOP as i32)?;
     Ok(rl.segs)

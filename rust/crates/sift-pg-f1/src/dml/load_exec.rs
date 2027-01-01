@@ -255,7 +255,7 @@ fn load_end_run_rs(
         && ld.run.units == LOAD_RING_UNITS
         && ld.rows.len() >= load_parallel_bytes_rs() * (LOAD_RING_UNITS as usize) / (LOAD_SBS as usize)
     {
-        if let Some(rl) = ring_start(rel, st, ld.cxt.mcxt(), ld.unit_kb, &ld.rows)? {
+        if let Some(rl) = ring_start(rel, st, &ld.cxt, ld.unit_kb, &ld.rows)? {
             ld.ring_len = ld.rows.len();
             ld.rows.clear();
             ld.rl = Some(rl);
