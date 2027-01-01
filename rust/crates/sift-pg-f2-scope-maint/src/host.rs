@@ -489,7 +489,7 @@ c_safe fn sift_progress_build_unit();
 rs_safe fn sift_progress_checkpoint();
 c_safe fn sift_progress_end_more(began: bool, more: bool);
 rs_safe fn sift_progress_in_build() -> bool;
-rs_unsafe fn sift_progress_subphase(subphase: *const c_char);
+rs_unsafe fn sift_progress_subphase(subphase: &core::ffi::CStr);
 rs_unsafe fn sift_r3_pg_list_append_in(cx: *mut HostMemCtx, list: *mut PgList, elem: *mut c_void, err: *mut SiftErrBuf) -> *mut PgList;
 rs_unsafe fn sift_r3_pg_list_len(list: *const PgList) -> c_int;
 rs_unsafe fn sift_r3_pg_list_nth(list: *const PgList, i: c_int) -> *mut c_void;

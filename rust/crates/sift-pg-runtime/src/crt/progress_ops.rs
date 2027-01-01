@@ -455,9 +455,9 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
         }
     }
 }
-pub unsafe fn sift_progress_subphase(subphase: *const c_char) {
+pub unsafe fn sift_progress_subphase(subphase: &core::ffi::CStr) {
     unsafe {
-        let sub_str = cstr_or_empty(subphase);
+        let sub_str = cstr_or_empty(subphase.as_ptr());
         let changed = PROG.with(|cell| {
             let mut st = cell.borrow_mut();
             let Some(idx) = st.active_idx() else {

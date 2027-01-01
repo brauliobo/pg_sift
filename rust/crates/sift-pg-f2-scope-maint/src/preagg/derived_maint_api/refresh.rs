@@ -147,7 +147,7 @@ pub(super) unsafe fn build_parts_cb(
                 return SIFT_MSTEP_DEFERRED;
             }
         }
-        sift_host_derived_progress_subphase(c"source_collect".as_ptr());
+        sift_host_derived_progress_subphase(c"source_collect");
         let build_ref = &mut *build;
         let sorted = sift_host_derived_collect_sorted_sources(
             base.cast(),
@@ -160,7 +160,7 @@ pub(super) unsafe fn build_parts_cb(
         if info.is_null() {
             sift_maint_set_phase(SIFT_PHASE_PLAN);
         }
-        sift_host_derived_progress_subphase(c"dirty_plan".as_ptr());
+        sift_host_derived_progress_subphase(c"dirty_plan");
         let mut cursor = if !previous.is_null() { (*previous).resume } else { SiftDerivedResumeCursor::default() };
         let mut dplan: CDerivedDirtyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         derived_plan_from_sorted(

@@ -523,16 +523,16 @@ fn tranche_shared(name: &CStr) -> Result<c_int, SiftError> {
 
 /// # Safety
 /// `name` must be a C string that stays valid.
-pub unsafe fn core_tranche_new(name: *const c_char) -> c_int {
+pub unsafe fn core_tranche_new(name: &core::ffi::CStr) -> c_int {
     // SAFETY: as the caller promises.
-    unsafe { raised(0, || tranche_new(c_str(name))) }
+    unsafe { raised(0, || tranche_new(c_str(name.as_ptr()))) }
 }
 
 /// # Safety
 /// As [`core_tranche_new`].
-pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
+pub unsafe fn core_tranche_register(tranche: c_int, name: &core::ffi::CStr) {
     // SAFETY: as the caller promises.
-    unsafe { raised((), || tranche_register(tranche, c_str(name))) };
+    unsafe { raised((), || tranche_register(tranche, c_str(name.as_ptr()))) };
 }
 
 /// # Safety

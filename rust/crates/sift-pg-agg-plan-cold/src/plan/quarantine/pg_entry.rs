@@ -104,7 +104,7 @@ unsafe extern "C" fn init_quar_table(at: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the registry passes the new segment, which `quar_table` asked for with this size.
     unsafe {
         sift_pg_base::zero::zero_slice(at.cast::<QuarShm>(), 1);
-        QuarShm::init(at.cast(), core_tranche_new(QUAR_TABLE.as_ptr()));
+        QuarShm::init(at.cast(), core_tranche_new(&QUAR_TABLE));
     }
 }
 pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
@@ -129,7 +129,7 @@ pub fn quar_table() -> Result<Option<&'static QuarShm>, SiftError> {
     let table = unsafe { at.cast::<QuarShm>().as_ref() };
     if let Some(table) = table {
         // SAFETY: names the lock tranche in this process.
-        guard(|| unsafe { core_tranche_register(table.tranche, QUAR_TABLE.as_ptr()) })?;
+        guard(|| unsafe { core_tranche_register(table.tranche, &QUAR_TABLE) })?;
     }
     QUAR_SHARED.set(Some(table));
     Ok(table)
