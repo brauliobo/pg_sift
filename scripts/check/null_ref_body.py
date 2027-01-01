@@ -288,7 +288,9 @@ class Source:
             if s[i] == '.' and s[i + 1] in BRANCHING and s[i + 2] == '(':
                 first = (self.f.split(i + 3, match[i + 2]) or [(0, 0)])[0]
                 given = s[first[0]:first[1]]
-                return self.null_branch(*first) or given[-1:] and given[-1] in NULL_CALLS
+                if given[:2] == ['|', '|']:
+                    return self.null_branch(first[0] + 2, first[1])
+                return self.null_branch(*first) or bool(given and given[-1] in NULL_CALLS)
             i += 1
         return False
 
@@ -509,11 +511,10 @@ class Body:
         if path is None:
             return None, None
         head = path.split('.')[0]
-        here = [x for x in self.lets if x[0] == head and x[1] <= at <= x[2]]
-        if here:
+        if local := self.local_binding(head, at):
             if head != path or depth > 6:
                 return None, path
-            start, stop = max(here, key=lambda x: x[1])[3]
+            start, stop = local[3]
             if not self.src.c and self.s[start - 4:start - 1] == ['(', head, ')']:
                 return None, path
             n, source = self.value(start, stop, start, depth + 1)
@@ -727,6 +728,10 @@ class Body:
                         return n
         return None
 
+    def local_binding(self, name, at):
+        here = (x for x in self.lets if x[0] == name and x[1] <= at <= x[2])
+        return max(here, key=lambda v: v[1], default=None)
+
     def nullness(self, a, b, at):
         """(origin kind or None, parameter forwarded or None) of the argument [a, b) of the call at `at`."""
         s, src = self.s, self.src
@@ -751,16 +756,14 @@ class Body:
         paths = {head, path}
         if self.guarded(paths, at):
             return None, None
-        if n is None:
-            here = [x for x in self.lets if x[0] == head and x[1] <= at <= x[2]]
-            if here:
-                name, scope, end, (x, y) = max(here, key=lambda v: v[1])
-                n = None if src.c else self.optional(x, y, x)
-                if n is not None:
-                    return None, n
-                if src.null_branch(x, y) and not self.filled(head, scope, at):
-                    certain = src.is_null_literal(x, y) and not self.written(head, scope, at)
-                    return (LITERAL if certain else BRANCH), None
+        if n is None and (local := self.local_binding(head, at)):
+            _, scope, _, (x, y) = local
+            n = None if src.c else self.optional(x, y, x)
+            if n is not None:
+                return None, n
+            if src.null_branch(x, y) and not self.filled(head, scope, at):
+                certain = src.is_null_literal(x, y) and not self.written(head, scope, at)
+                return (LITERAL if certain else BRANCH), None
         wanted = {(name, self.binding(name, at)) for name in paths if name}
         if any((name, scope) in wanted and not self.apart(i, at) for name, scope, i in self.tested):
             return TESTED, n
@@ -786,7 +789,7 @@ class Body:
 
 
 def sinks(body):
-    """(parameter, token, expression) of every reference made from a parameter that no null test protects."""
+    """Unguarded references to raw parameters or locals with nullable initializers."""
     src, s, match = body.src, body.s, body.src.f.match
     for i in range(body.a, body.b):
         a = b = None
@@ -808,11 +811,13 @@ def sinks(body):
         else:
             continue
         n, path = body.value(a, b, i)
-        if n is None or not body.params[n][1]:
-            continue
-        paths = {path, src.path(a, b)}
-        if not body.guarded(paths, i):
-            yield n, i, src.text(i, end)
+        if n is not None and body.params[n][1]:
+            if not body.guarded({path, src.path(a, b)}, i):
+                yield n, i, f'{body.params[n][0]} > {src.text(i, end)}'
+        elif n is None and path and not src.c and (local := body.local_binding(path, i)):
+            _, scope, _, (x, y) = local
+            if src.null_branch(x, y) and not body.filled(path, scope, i) and not body.guarded({path}, i):
+                yield None, i, f'{path} = {src.text(x, y)} > {src.text(i, end)}'
 
 
 def operand_end(src, a, b):

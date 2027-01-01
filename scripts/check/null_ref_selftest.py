@@ -12,6 +12,14 @@ struct Ops { visit: unsafe fn(*mut S), other: Option<unsafe fn(*mut S)> }
 static OPS: Ops = Ops { visit: by_field, other: Some(by_option) };
 #[no_mangle]
 pub static vtbl: FnTable<2> = FnTable([unused as *const (), m::from_c as *const ()]);
+unsafe fn local_overlay() { let p = overlay().map_or(ptr::null(), ptr::from_ref); read(&*p); }
+unsafe fn local_mut(x: Option<&mut S>) { let p = x.map_or(ptr::null_mut(), ptr::from_mut); write(&mut *p); }
+unsafe fn local_branch(ok: bool) { let p = if ok { get() } else { ptr::null() }; read(&(*p).a); }
+unsafe fn local_lazy() { let p = get().unwrap_or_else(ptr::null); read(&*p); }
+unsafe fn local_closure() { let p = get().map_or_else(|| ptr::null(), ptr::from_ref); read(&*p); }
+unsafe fn local_guard() { let p = get().unwrap_or(ptr::null()); if !p.is_null() { read(&*p); } }
+unsafe fn local_filled() { let mut p = ptr::null_mut(); fill(&mut p); read(&*p); }
+unsafe fn local_shadow() { let p = get().unwrap_or(ptr::null()); let p = make(); read(&*p); }
 unsafe fn literal(p: *mut S) { let s = &mut *p; }
 unsafe fn calls_literal() { literal(ptr::null_mut()) }
 unsafe fn tested_first(p: *const S) { if p.is_null() { return; } let s = &*p; }
@@ -121,7 +129,8 @@ void c_middle(S *p) { through_c(p); }
     results = [scan_rust('rust/crates/sift-pg-x/src/a.rs', rust.encode()),
                scan_rust('rust/crates/sift-pg-x/src/b.rs', other.encode()), scan_c('postgres/a.c', c.encode())]
     found = sorted(row[2] for row in lint.analyze(results, callbacks))
-    want = sorted(['literal', 'sink', 'declared', 'field', 'second', 'watched', 'by_field', 'by_option', 'from_c',
+    want = sorted(['local_overlay', 'local_mut', 'local_branch', 'local_lazy', 'local_closure',
+                   'literal', 'sink', 'declared', 'field', 'second', 'watched', 'by_field', 'by_option', 'from_c',
                    'through_c', 'x_amvacuumcleanup', 'flagged_too', 'op_four', 'hosted_sink', 'opt_sink', 'ref_sink'])
     assert found == want, (sorted(set(found) - set(want)), sorted(set(want) - set(found)))
     with tempfile.TemporaryDirectory() as tree:

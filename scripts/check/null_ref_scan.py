@@ -14,7 +14,7 @@ def summarize(src, name, params, a, b, test):
         known = [body.literal(x, y) for x, y in args]
         whole = [body.param_of(x, y, at) if value is None else None for (x, y), value in zip(args, known)]
         found.append((callee, qualifier, how, passed, src.line(at), texts, body.needs(at), known, whole))
-    refs = [(n, src.line(i), f'{params[n][0]} > {text}', body.needs(i)) for n, i, text in sinks(body)]
+    refs = [(n, src.line(i), text, body.needs(i)) for n, i, text in sinks(body)]
     return {'name': name, 'params': [p[0] for p in params], 'calls': found, 'sinks': refs, 'line': src.line(a),
             'test': test, 'c': src.c}
 

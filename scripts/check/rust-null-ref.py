@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a reference made from a raw-pointer parameter that a caller passes as null.
+"""Refuse a reference made from a nullable raw-pointer parameter or local.
 
 `&*p`, `&mut *p`, `&(*p).f` and `p.as_ref().unwrap()` of a null pointer are undefined behaviour, and the server dies.
 A parameter is refused when no null test comes before the reference and some caller passes null: a literal, a value
@@ -24,7 +24,7 @@ from null_ref_scan import scan_c, scan_rust
 RULE = 'null-ref'
 BASELINE = 'scripts/check/rust-null-ref.baseline'
 CALLBACKS = 'scripts/check/rust-null-ref.callbacks'
-MESSAGE = ('a caller passes null here: test it first and say what null means, take `Option<&T>`, or make the caller '
+MESSAGE = ('the pointer can be null: test it first and say what null means, take `Option<&T>`, or make the caller '
            'unable to pass null')
 UNEXPLAINED = 'a row of the baseline needs the reason it is harmless: repair the place, or end the row with the reason'
 KINDS = ('literal', 'postgres', 'null branch', 'tested')
@@ -152,6 +152,9 @@ class Program:
         rows = []
         for key, fn in self.fns.items():
             for n, line, detail, needs in fn['sinks']:
+                if n is None:
+                    rows.append((key[0], line, fn['name'], RULE, detail, 'local', 'nullable initializer'))
+                    continue
                 for env, (kind, why, test) in reached.get((key, n), {}).items():
                     if allowed(needs, env, self.consts):
                         label = KINDS[kind] + (' (test)' if test else '')
